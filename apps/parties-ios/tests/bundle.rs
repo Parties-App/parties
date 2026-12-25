@@ -1,5 +1,6 @@
-//! What `bundle.sh` puts around the program, as far as it can be read without
-//! a Mac: the rest is checked by the script itself.
+//! What `bundle.sh` puts around the program and `sign.sh` lets it do, as far
+//! as it can be read without a Mac: the rest is checked by the scripts
+//! themselves.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,14 @@ fn value(list: &str, key: &str) -> String {
         .split_once(&format!("<key>{key}</key>"))
         .unwrap_or_else(|| panic!("there is no {key}"));
     rest.split("<key>").next().unwrap_or_default().to_owned()
+}
+
+/// The texts between `<string>` and `</string>`.
+fn strings(list: &str) -> Vec<&str> {
+    list.split("<string>")
+        .skip(1)
+        .filter_map(|text| Some(text.split_once("</string>")?.0))
+        .collect()
 }
 
 /// The messages of a file whose messages are all one line, as `bundle.sh`
@@ -65,13 +74,8 @@ fn the_user_finds_what_they_saved_and_is_asked_for_no_photos() {
 fn nothing_is_sent_to_the_phone_for_a_notification() {
     let info = read(here("res/Info.plist"));
     let modes = value(&info, "UIBackgroundModes");
-    let modes: Vec<_> = modes
-        .split("<string>")
-        .skip(1)
-        .filter_map(|mode| Some(mode.split_once("</string>")?.0))
-        .collect();
-    assert_eq!(modes, ["audio", "voip"]);
-    for file in ["build.rs", "bundle.sh"] {
+    assert_eq!(strings(&modes), ["audio", "voip"]);
+    for file in ["build.rs", "bundle.sh", "sign.sh"] {
         assert!(!read(here(file)).contains("aps-environment"), "{file}");
     }
 }
@@ -117,4 +121,77 @@ fn ios_can_ask_for_each_permission_in_every_language() {
             assert!(text.ends_with('.'), "{name} is no whole sentence: {text}");
         }
     }
+}
+
+/// The lines of `sign.sh` that do something.
+fn signing() -> String {
+    let script = read(here("sign.sh"));
+    let lines = script.lines();
+    lines
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The keychain gives an entry to every application of its group. On a phone
+/// as in the simulator that is this one alone: its group is its identifier.
+#[test]
+fn the_keys_of_the_user_are_for_this_application_alone() {
+    for file in ["build.rs", "sign.sh"] {
+        let script = read(here(file));
+        let id = value(&script, "application-identifier");
+        let groups = value(&script, "keychain-access-groups");
+        assert_eq!(strings(&id).len(), 1, "{file}");
+        assert_eq!(strings(&groups), strings(&id), "{file}");
+        assert!(!strings(&groups)[0].contains('*'), "{file}");
+    }
+}
+
+/// A phone refuses a program that asks for what its profile does not have.
+#[test]
+fn a_phone_is_asked_for_four_entitlements() {
+    let script = signing();
+    let keys: Vec<_> = script
+        .split("<key>")
+        .skip(1)
+        .filter_map(|key| Some(key.split_once("</key>")?.0))
+        .collect();
+    let expected = [
+        "application-identifier",
+        "com.apple.developer.team-identifier",
+        "get-task-allow",
+        "keychain-access-groups",
+    ];
+    assert_eq!(keys, expected);
+}
+
+/// Who signs is found on their Mac. A team is ten capitals and digits, a
+/// certificate forty hexadecimal digits, and the file of a profile a UUID.
+#[test]
+fn the_script_that_signs_knows_nobody() {
+    let script = read(here("sign.sh"));
+    for word in script.split(|c: char| !c.is_ascii_alphanumeric() && c != '-') {
+        let team = word.len() == 10
+            && word
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        let hexadecimal = word.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+        assert!(!team && !(hexadecimal && word.len() >= 36), "{word}");
+    }
+    for name in ["Apple Development:", "iPhone Developer:", "/Users/"] {
+        assert!(!script.contains(name), "{name}");
+    }
+    let signs: Vec<_> = script.split("--sign ").skip(1).collect();
+    assert_eq!(signs.len(), 1);
+    assert!(signs[0].starts_with("\"$identity\" "));
+}
+
+/// Of the keychain it is asked which certificates can be used, and nothing
+/// else: even reading a profile with `security cms` leaves certificates there.
+#[test]
+fn signing_leaves_the_keychain_as_it_is() {
+    let script = signing();
+    let asked: Vec<_> = script.split("security ").skip(1).collect();
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].starts_with("find-identity -v -p codesigning "));
 }

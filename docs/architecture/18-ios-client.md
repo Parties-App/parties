@@ -66,6 +66,7 @@ apps/parties-ios/
   src/ios/        what calls the system, and the start and the end; for iOS alone
   res/            Info.plist, the privacy manifest, the icon and the colour of the launch screen
   bundle.sh       puts a built program and these together into Parties.app
+  sign.sh         signs a Parties.app for a phone, with the profile and the key of whoever runs it
 crates/parties-audio/src/device/ios/    a backend on the voice-processing unit, with the audio session
 crates/parties-ui/src/components/phone/    the phone layout, for both phones
 ```
@@ -196,6 +197,12 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   Apple's reasons for two kinds of calls the program links: times of files, and the clock that runs since the start of
   the phone. SQLite also asks for the kind of a file system, which Apple counts as a question about free space; none of
   its reasons for that is true for us, so none is given, and App Store Connect may object (step 10).
+- **The signature for a phone.** `sign.sh APP [PROFILE]` signs that bundle with a development profile of whoever runs it: the one it is
+  given, or the best of those Xcode keeps on the Mac. The program gets four entitlements, made from the profile: its identifier, the team,
+  `get-task-allow` and a keychain group of its own. Then the signature is verified and the entitlements are read back. What does not fit is refused with a
+  sentence. A signing that fails takes off all of the signature, an earlier one too; where it cannot, as in a folder that may not be written, it
+  says that the bundle is not to be used. The script knows no team, and names none. Tried on a Mac with a made-up profile and a
+  signature without an identity; **with a real profile and key, and on a phone, it has not run.**
 - **The audio session belongs to `parties-audio`**, behind the seam `CallAudio` that Android has too: category, mode,
   routes, interruptions, a restart of the media services. The application makes an `IosBackend` and is told nothing;
   it says when it comes to the front (`Front`), so that a microphone which was refused behind a locked screen is
@@ -325,6 +332,49 @@ Step 5 depends on no other and can start as soon as it is known where to draw. S
 
 After the first version: sending the screen (ReplayKit), push notifications, iPad, passkeys and hardware keys.
 
+### The first trial on an iPhone
+
+Nothing here has run with an iPhone. The commands and their options are those of Xcode 27.2 (read, `--help`).
+
+**The profile**, once (not tried). Connect the phone and turn its developer mode on. In Xcode make an empty iOS App project with the
+identifier `app.parties.client`, choose your team, and press "Run" once. Xcode then registers the phone and the identifier, and makes the
+certificate and the profile (assumed). **This takes the identifier for that team**: question 8 of section 6 is to be answered before. Xcode may
+make a profile for any identifier instead, which `sign.sh` takes too.
+
+**Build, sign, start**, in a terminal on the Mac itself: signing takes the unlocked login keychain, so over SSH it is expected to fail
+(assumed). In release, because the load and the battery of a debug build say nothing.
+
+```sh
+export IPHONEOS_DEPLOYMENT_TARGET=26.0
+cargo build --release -p parties-ios --target aarch64-apple-ios
+sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-ios target/ios
+sh apps/parties-ios/sign.sh target/ios/Parties.app
+xcrun devicectl list devices                     # the identifier for PHONE below
+xcrun devicectl device install app --device PHONE target/ios/Parties.app
+xcrun devicectl device process launch --console --terminate-existing --device PHONE app.parties.client 2>&1 | tee -i target/ios/parties.log
+```
+
+Parties takes the place of the empty application (assumed). **The log** is the standard error of the program, so it is in that terminal and the
+file beside the bundle, and nowhere else: started with a finger, the application leaves none. Ctrl+C there goes to the application and is
+expected to end it. Whether iOS suspends an application that a Mac started like any other is not known, so row 8 is done once more with a
+start by finger.
+
+**What to try**, in this order: rows 1 to 4 in one go at the Mac, then those that take a second person or time. What is only assumed about each is in section 7.
+
+| # | Do | Should be seen |
+|---|---|---|
+| 1 | Start, make an identity, end the application and start it again | The window with its text and safe area; the second start knows the identity (Keychain) |
+| 2 | Join a party with a join code | Its rooms and its chat |
+| 3 | Enter a voice room, answer the question for the microphone, talk with a second client | One question for the microphone, one for notifications after it; both hear each other. The log has "whether iOS is told of the voice room" with `tells=true` |
+| 4 | Loudspeaker, earpiece, then a headset in and out | The sound follows; over the loudspeaker the other side hears no echo of itself |
+| 5 | Lock the phone in the room; mute, unmute and end there | The call with room and party on the locked screen; mute is seen by the other client; "end" leaves the room |
+| 6 | Take a telephone call in the room twice: one you end, one the other side ends | The room is on hold and comes back by itself, both times |
+| 7 | Watch a stream for 30 minutes, upright and turned | "watched stream" in the log: a `decoder` that begins with VideoToolbox and not OpenH264, `fps_decoded` near `fps_received`; the phone does not get hot |
+| 8 | Ten minutes in the background: in a room, then outside of one | In the room the talk goes on. Outside the server ends the session, and the application connects again when it is opened |
+| 9 | Send a photo and a file, save one that came | The other client shows them, the photo upright; the saved file is in Files under Parties |
+| 10 | In a room, with another application in front, let somebody mention you | One notification with sound; a tap opens Parties |
+| 11 | Half an hour in a voice room with the phone locked: once on the cable for the log, once without it for the battery | "noise suppression works" in the log and no warning after it; how much the battery lost and how warm the phone is |
+
 ## 5. What the App Store asks for
 
 From the review guidelines, read on 2026-12-23:
@@ -348,7 +398,7 @@ From the review guidelines, read on 2026-12-23:
 | 5 | Messages while the application is closed | Not in version one: it takes a relay run by the project, for Android too |
 | 6 | Reporting and blocking | Start early, for all clients at once |
 | 7 | Where the phone screens are drawn, and which direction | Answered on 2026-12-23: in Mazok; tabs |
-| 8 | The identifier of the application. 1.x had another one on iOS (`com.parties.ios`), so for iOS and the App Store 2.0 is a new application and no update of it. To be settled before step 10 | `app.parties.client`, as on Android: 2.0 starts anew |
+| 8 | The identifier of the application. 1.x had another one on iOS (`com.parties.ios`), so for iOS and the App Store 2.0 is a new application and no update of it. To be settled before the first trial on an iPhone, whose profile takes the identifier for a team | `app.parties.client`, as on Android: 2.0 starts anew |
 
 Answers are in [12](12-decisions.md) as D-43.
 

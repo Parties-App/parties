@@ -3101,8 +3101,12 @@ has four parts, three of them pure:
   as on the whole screen, and go when the pointer leaves the picture or the
   window. They stay while the slider of the volume is held, wherever the
   pointer went with it, and while the keyboard is in the bar (section 6.7).
-  A press of the mouse keeps nothing: the toolkit gives a pressed slider the
-  focus, so what counts is a focus that shows its ring. The diagnostics card
+  A press of the mouse keeps nothing, there and on the whole screen: the
+  toolkit leaves the focus on a slider that was pressed, and shows its ring
+  with the next key, a push-to-talk key too. So only a focus counts that Tab
+  brought into the bar or moved there (`stream_view/holding.rs`); the arrows
+  go on moving a slider that was pressed for as long as the bar is there.
+  The diagnostics card
   while it is open, the small picture of a camera and the line that says why
   there is no picture stay without the pointer. Nothing moves when the two
   come and go: each has a place of its own that stays. All of this is held
@@ -3741,7 +3745,7 @@ The tokens:
 | `duration::FAST` | 140 ms | A colour that follows the pointer or a state, the colour of a text, a focus ring, a press, the way out of a menu or a view |
 | `duration::BASE` | 220 ms | The way in of a menu, a row, a tile, a page; a switch, a check box, a radio mark; the way out of a dialog |
 | `duration::SLOW` | 320 ms | The way in of a dialog, a view, a side panel, a notice; a row that leaves a list |
-| `duration::SLOWER` | 480 ms | The controls over a stream that fills the screen, going |
+| `duration::SLOWER` | 480 ms | Who shares a stream and the controls over it, in the window as on the whole screen, going |
 | `easing::STANDARD` | cubic-bezier(0.4, 0, 0.2, 1) | Between two states it can return from: a colour, the thumb of a switch |
 | `easing::ENTER` | cubic-bezier(0.3, 0.2, 0.2, 1) | A way in: it gathers speed in its first frames, then settles |
 | `easing::EXIT` | cubic-bezier(0.4, 0, 1, 1) | A way out: it gathers speed |

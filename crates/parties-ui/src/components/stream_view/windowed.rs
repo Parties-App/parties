@@ -14,14 +14,18 @@ use std::sync::Arc;
 
 use lurq::{
     app::{component::Component, ctx::Ctx},
-    components::{Row, Stack},
+    components::Row,
     core::{ElementRef, Signal},
     node::Element,
 };
 
-use super::{Place, picture};
+use super::{Place, holding::Holding, picture};
 use crate::{
-    components::{control::Said, surface::FILL, tokens},
+    components::{
+        control::{Said, stop_around},
+        surface::FILL,
+        tokens,
+    },
     model::{RoomMember, RoomStream, StreamView},
     msg,
     view_model::{ShellModel, set_if_changed},
@@ -46,23 +50,12 @@ enum End {
 
 /// What a stream in the window has to do with its bar of controls.
 pub(super) struct InWindow {
-    /// The bar, and the last control in it.
-    bar: ElementRef,
+    pub(super) holding: Holding,
+    /// The last control in the bar.
     pub(super) last: ElementRef,
-    /// The slider of the volume was taken hold of (`true`) or let go.
-    pub(super) slider_held: Arc<dyn Fn(bool) + Send + Sync>,
     /// The end the keyboard came to while the bar was away; `None` once it
     /// is in the bar.
     enters: Signal<Option<End>>,
-}
-
-impl InWindow {
-    /// `bar` as the bar of controls the keyboard is followed in.
-    pub(super) fn follow(&self, bar: Row) -> Row {
-        let enters = self.enters.clone();
-        bar.ref_element(self.bar.clone())
-            .on_focus(move || set_if_changed(&enters, None))
-    }
 }
 
 pub(super) struct StreamInWindow {
@@ -70,6 +63,8 @@ pub(super) struct StreamInWindow {
     pointer: Signal<bool>,
     /// The slider of the volume is held.
     slider: Signal<bool>,
+    /// Tab brought the keyboard into the bar.
+    keyboard: Signal<bool>,
     bar: InWindow,
 }
 
@@ -77,16 +72,29 @@ impl Component for StreamInWindow {
     type Props = StreamInWindowProps;
 
     fn create(ctx: &mut Ctx) -> Self {
-        let slider = ctx.signal(false);
-        let held = slider.clone();
+        let (slider, keyboard) = (ctx.signal(false), ctx.signal(false));
+        let enters = ctx.signal(None);
+        let holding = Holding::new(
+            Arc::new({
+                let (keyboard, enters) = (keyboard.clone(), enters.clone());
+                move |here| {
+                    set_if_changed(&keyboard, here);
+                    set_if_changed(&enters, None);
+                }
+            }),
+            Arc::new({
+                let slider = slider.clone();
+                move |held| set_if_changed(&slider, held)
+            }),
+        );
         Self {
             pointer: ctx.signal(false),
             slider,
+            keyboard,
             bar: InWindow {
-                bar: ElementRef::new(),
+                holding,
                 last: ElementRef::new(),
-                slider_held: Arc::new(move |now| set_if_changed(&held, now)),
-                enters: ctx.signal(None),
+                enters,
             },
         }
     }
@@ -102,12 +110,16 @@ impl Component for StreamInWindow {
         } = ctx.props::<StreamInWindowProps>().clone();
         // Each is read whatever the others say, for each to bring a render.
         let (pointer, slider) = (self.pointer.get(), self.slider.get());
-        // The keyboard, and not the focus alone: a press takes the focus to
-        // the slider as well, and would keep the bar for good.
-        let keyboard = self.bar.bar.focus_visible_within();
+        // A press beside the bar may leave the focus where it is and puts
+        // its ring away: the keyboard is no longer in use then.
+        let (brought, ringed) = (
+            self.keyboard.get(),
+            self.bar.holding.bar.focus_visible_within(),
+        );
+        let keyboard = brought && ringed;
         let enters = self.bar.enters.get();
         match enters {
-            Some(End::First) => ctx.focus_handle().focus_visible(&self.bar.bar),
+            Some(End::First) => ctx.focus_handle().focus_visible(&self.bar.holding.bar),
             Some(End::Last) => ctx.focus_handle().focus_visible(&self.bar.last),
             None => {}
         }
@@ -133,21 +145,31 @@ impl Component for StreamInWindow {
 /// only until the render that follows, which draws the bar and puts the
 /// keyboard into it. Neither shows, and neither takes the pointer.
 pub(super) fn stand_ins(window: &InWindow) -> Row {
-    let stop = |end: End, name: &str| {
-        let enters = window.enters.clone();
-        Stack::new()
+    let stop = |end: End, id: &str, name: &str| {
+        let (enters, holding) = (window.enters.clone(), window.holding.clone());
+        stop_around()
+            .id(id)
             .flex(1.0)
             .height(FILL)
-            .tab_index(0)
-            .focusable(true)
             .called(name)
-            .on_focus(move || set_if_changed(&enters, Some(end)))
+            .on_focus(move || {
+                holding.entered();
+                set_if_changed(&enters, Some(end));
+            })
     };
     Row::new()
-        .key("stream-bar-stand-ins")
+        .id("stream-bar-stand-ins")
         .width(FILL)
         .height(FILL)
         .pointer_events_none()
-        .child(stop(End::First, msg::control_back_to_room()))
-        .child(stop(End::Last, msg::control_fullscreen()))
+        .child(stop(
+            End::First,
+            "stream-stand-in-first",
+            msg::control_back_to_room(),
+        ))
+        .child(stop(
+            End::Last,
+            "stream-stand-in-last",
+            msg::control_fullscreen(),
+        ))
 }

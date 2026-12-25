@@ -127,7 +127,10 @@ type Placed = (NodeId, String, audit::Rect);
 fn stands(shell: &Harness) -> Vec<Placed> {
     let nodes = audit::nodes(&shell.tree);
     (0..nodes.len())
-        .filter(|&index| !COMES.iter().any(|id| audit::is_in(&nodes, index, id)))
+        .filter(|&index| {
+            let mut comes = COMES.iter().chain(&["stream-bar-stand-ins"]);
+            !comes.any(|id| audit::is_in(&nodes, index, id))
+        })
         .filter_map(|index| {
             let node = &nodes[index];
             Some((node.node, node.id.clone()?, node.rect))
@@ -240,18 +243,6 @@ fn they_fade_as_on_the_whole_screen() {
     }
 }
 
-/// Takes hold of the slider of the volume, which the pointer comes to over
-/// the picture. Returns where it was pressed.
-fn hold_the_slider(shell: &mut Harness) -> (f32, f32) {
-    shell.over_stream();
-    let (x, y, width, height) = shell.bounds("stream-volume-slider");
-    let at = (x + width / 2.0, y + height / 2.0);
-    shell.move_to(at);
-    shell.tree.mouse_down(at.0, at.1, MouseButton::Left);
-    shell.pass();
-    at
-}
-
 fn let_go(shell: &mut Harness, at: (f32, f32)) {
     shell.tree.mouse_up(at.0, at.1, MouseButton::Left);
     shell.pass();
@@ -265,7 +256,8 @@ fn they_stay_while_the_slider_is_held_outside_the_picture() {
         // it had when it was pressed.
         for by in [40.0, 0.0] {
             let mut shell = opened(state(), size);
-            let from = hold_the_slider(&mut shell);
+            shell.over_stream();
+            let from = shell.hold_the_slider();
             let volume = shell.model.stream_volume_signal().get_untracked();
             let (_, y) = middle(&mut shell, "stream-strip");
             shell.move_to((from.0 + 60.0, y));
@@ -281,7 +273,8 @@ fn they_stay_while_the_slider_is_held_outside_the_picture() {
 
         // The pointer leaves the window with it.
         let mut shell = opened(state(), size);
-        let from = hold_the_slider(&mut shell);
+        shell.over_stream();
+        let from = shell.hold_the_slider();
         shell.tree.mouse_leave_window();
         shell.pass();
         assert!(shown(&mut shell), "{size:?}: held outside the window");
@@ -291,7 +284,8 @@ fn they_stay_while_the_slider_is_held_outside_the_picture() {
         assert!(!shown(&mut shell), "{size:?}: let go outside the window");
 
         // And comes back with it.
-        let from = hold_the_slider(&mut shell);
+        shell.over_stream();
+        let from = shell.hold_the_slider();
         shell.tree.mouse_leave_window();
         shell.pass();
         shell.move_to(from);
@@ -374,32 +368,129 @@ fn the_bar_stays_while_the_keyboard_is_in_it_whatever_the_pointer_does() {
     }
 }
 
+/// The two stops that stand where the bar would be are told as what they
+/// lead to: buttons, called as the controls at its ends.
+#[cfg(feature = "mcp")]
+#[test]
+fn what_stands_in_for_the_bar_is_called_as_the_controls_at_its_ends() {
+    let called = |shell: &mut Harness, id: &str| {
+        let element = shell.tree.get_element_by_id_mut(id).expect("the element");
+        element.description("a11y_name").expect("a name")
+    };
+    let mut shell = opened(state(), SIZES[0]);
+    let stops = ["stream-stand-in-first", "stream-stand-in-last"];
+    for node in audit::nodes(&shell.tree) {
+        if node.id.as_deref().is_some_and(|id| stops.contains(&id)) {
+            assert_eq!(node.tag, "Button", "{:?}", node.id);
+        }
+    }
+    let stand_ins = stops.map(|id| called(&mut shell, id));
+    shell.over_stream();
+    let ends = ["stream-back", "stream-fullscreen"].map(|id| called(&mut shell, id));
+    assert_eq!(stand_ins, ends);
+}
+
+/// Goes on with Tab until the keyboard is on the control `id` of the bar.
+fn tab_to(shell: &mut Harness, id: &str) {
+    for _ in 0..40 {
+        shell.key("Tab");
+        if shell.focused().as_deref() == Some(id) {
+            return;
+        }
+    }
+    panic!("Tab does not come to {id}");
+}
+
+/// Keys that are no way to go on, and Enter: each shows the ring of whatever
+/// has the focus.
+const PLAIN: [&str; 4] = ["v", "F8", "Enter", "ArrowRight"];
+
 #[test]
 fn a_press_of_the_mouse_leaves_nothing_stuck() {
-    let pressed = [
+    let slider = PLAIN.into_iter().chain([""]);
+    let slider = slider.map(|key| ("stream-volume-slider", key));
+    let buttons = [
         "stream-mute",
-        "stream-volume-slider",
         "stream-camera-toggle",
         "stream-diagnostics-toggle",
     ];
+    // An empty key is none.
+    let pressed: Vec<_> = buttons
+        .into_iter()
+        .flat_map(|id| ["v", ""].map(|key| (id, key)))
+        .chain(slider)
+        .collect();
     for size in SIZES {
-        for id in pressed {
+        for &(id, key) in &pressed {
             for keyboard_first in [false, true] {
+                let at = format!("{size:?}: {id}, then {key:?}, Tab first: {keyboard_first}");
                 let mut shell = opened(state(), size);
                 shell.over_stream();
                 if keyboard_first {
-                    put(&mut shell, id);
+                    tab_to(&mut shell, id);
                 }
                 shell.click(id);
-                assert!(shown(&mut shell), "{size:?}: on {id}");
+                if !key.is_empty() {
+                    shell.key(key);
+                }
+                assert!(shown(&mut shell), "{at}");
                 let away = beside(&mut shell);
                 shell.move_to(away);
                 shell.pass();
-                assert!(
-                    !shown(&mut shell),
-                    "{size:?}: {id}, the keyboard there first: {keyboard_first}"
-                );
+                assert!(!shown(&mut shell), "{at}");
+                // Nor does a key bring it back, or a look at the picture
+                // while it still fades, which finds the focus where it was.
+                shell.key("v");
+                assert!(!shown(&mut shell), "{at}, then another");
+                shell.over_stream();
+                shell.move_to(away);
+                assert!(!shown(&mut shell), "{at}, over it once more");
+
+                // The same out of the window.
+                shell.over_stream();
+                shell.click(id);
+                if !key.is_empty() {
+                    shell.key(key);
+                }
+                shell.tree.mouse_leave_window();
+                shell.pass();
+                assert!(!shown(&mut shell), "{at}, out of the window");
             }
         }
     }
+}
+
+#[test]
+fn a_key_while_the_slider_is_held_leaves_nothing_stuck() {
+    for size in SIZES {
+        for key in PLAIN {
+            let mut shell = opened(state(), size);
+            shell.over_stream();
+            shell.hold_the_slider();
+            shell.key(key);
+            let away = beside(&mut shell);
+            shell.move_to(away);
+            assert!(shown(&mut shell), "{size:?}: held, {key}");
+            let_go(&mut shell, away);
+            assert!(!shown(&mut shell), "{size:?}: let go, {key}");
+        }
+    }
+}
+
+#[test]
+fn a_slider_that_was_pressed_goes_by_the_arrows_while_the_bar_is_there() {
+    let mut shell = opened(state(), SIZES[1]);
+    shell.over_stream();
+    shell.click("stream-volume-slider");
+    let volume = shell.model.stream_volume_signal().get_untracked();
+    shell.key("ArrowRight");
+    shell.key("ArrowRight");
+    let now = shell.model.stream_volume_signal().get_untracked();
+    assert_eq!(now, volume + 2);
+    // Tab goes on from it: the keyboard is in the bar from then on.
+    shell.key("Tab");
+    assert_eq!(shell.focused().as_deref(), Some("stream-camera-toggle"));
+    let away = beside(&mut shell);
+    shell.move_to(away);
+    assert!(shown(&mut shell));
 }

@@ -14,7 +14,7 @@ use lurq::{
         events::{KeyboardEvent, MouseEvent},
     },
     components::{Row, Stack},
-    core::{ElementRef, Signal},
+    core::Signal,
     layout::{Alignment, layout_kind::Justify},
     node::{
         Element,
@@ -22,7 +22,7 @@ use lurq::{
     },
 };
 
-use super::{BAR, INSET, Place, picture};
+use super::{BAR, INSET, Place, holding::Holding, picture};
 use crate::{
     components::{surface::FILL, tokens},
     msg,
@@ -46,19 +46,36 @@ pub(super) const SLOT_WIDTH: f32 = 168.0;
 pub(super) struct Parking {
     enter: Arc<dyn Fn() + Send + Sync>,
     leave: Arc<dyn Fn() + Send + Sync>,
-    /// The bar of controls, and what happens as the keyboard comes to it
-    /// (`true`) and leaves it.
-    bar: ElementRef,
-    keyboard: Arc<dyn Fn(bool) + Send + Sync>,
+    pub(super) holding: Holding,
 }
 
-impl Parking {
-    /// `bar` as the bar of controls the keyboard is followed in.
-    pub(super) fn follow(&self, bar: Row) -> Row {
-        let (came, left) = (Arc::clone(&self.keyboard), Arc::clone(&self.keyboard));
-        bar.ref_element(self.bar.clone())
-            .on_focus(move || came(true))
-            .on_blur(move || left(false))
+/// Hides what lies on the picture once nothing holds it.
+struct Lingering {
+    hide: Timeout,
+    /// The keyboard is in the bar.
+    keyboard: AtomicBool,
+    /// The slider of the volume is held.
+    slider: AtomicBool,
+}
+
+impl Lingering {
+    /// It hides [`FULLSCREEN_BAR_LINGER`] from now, unless something holds it.
+    fn restart(&self) {
+        if !self.keyboard.load(Ordering::Acquire) && !self.slider.load(Ordering::Acquire) {
+            self.hide.restart();
+        }
+    }
+
+    /// `holds`, one of the two above, now does (`now`) or no longer does.
+    fn hold(&self, holds: &AtomicBool, now: bool) {
+        if holds.swap(now, Ordering::AcqRel) == now {
+            return;
+        }
+        if now {
+            self.hide.cancel();
+        } else {
+            self.restart();
+        }
     }
 }
 
@@ -84,7 +101,7 @@ pub(crate) struct StreamFullscreen {
     /// Whether what lies on the picture is shown.
     overlays: Signal<bool>,
     /// Hides it again.
-    hide: Timeout,
+    lingering: Arc<Lingering>,
     /// The pointer is in the cursor parking slot.
     in_slot: Arc<AtomicBool>,
     /// Parks a pointer that stands still in the slot.
@@ -93,13 +110,11 @@ pub(crate) struct StreamFullscreen {
     parked: Arc<AtomicBool>,
     /// Where the pointer last was.
     pointer: Arc<PointerPlace>,
-    /// The bar of controls.
-    bar: ElementRef,
+    /// The bar of controls, and what holds it.
+    holding: Holding,
     /// Tab brought the bar back, and the next render, which draws it, gives
     /// it the keyboard.
     enters: Arc<AtomicBool>,
-    /// The keyboard is in the bar, which stays for as long as it is.
-    keyboard: Arc<AtomicBool>,
 }
 
 /// Where the pointer of the mouse last was over the stream.
@@ -144,17 +159,31 @@ impl Component for StreamFullscreen {
         });
         // They are there when the stream opens, to say how to get back.
         hide.start();
+        let lingering = Arc::new(Lingering {
+            hide,
+            keyboard: AtomicBool::new(false),
+            slider: AtomicBool::new(false),
+        });
+        let holding = Holding::new(
+            Arc::new({
+                let lingering = Arc::clone(&lingering);
+                move |here| lingering.hold(&lingering.keyboard, here)
+            }),
+            Arc::new({
+                let lingering = Arc::clone(&lingering);
+                move |held| lingering.hold(&lingering.slider, held)
+            }),
+        );
         Self {
             model,
             overlays,
-            hide,
+            lingering,
             in_slot: Arc::default(),
             park,
             parked,
             pointer: Arc::default(),
-            bar: ElementRef::new(),
+            holding,
             enters: Arc::default(),
-            keyboard: Arc::default(),
         }
     }
 
@@ -177,14 +206,6 @@ impl Component for StreamFullscreen {
                 .find(|stream| stream.owner == view.owner && stream.source == view.source)
                 .map(|stream| (stream, view))
         });
-        let linger = {
-            let (hide, keyboard) = (self.hide.clone(), Arc::clone(&self.keyboard));
-            move || {
-                if !keyboard.load(Ordering::Acquire) {
-                    hide.restart();
-                }
-            }
-        };
         let parking = Parking {
             enter: Arc::new({
                 let (in_slot, park) = (Arc::clone(&self.in_slot), self.park.clone());
@@ -194,7 +215,7 @@ impl Component for StreamFullscreen {
                 }
             }),
             leave: Arc::new({
-                let (overlays, linger) = (self.overlays.clone(), linger.clone());
+                let (overlays, lingering) = (self.overlays.clone(), Arc::clone(&self.lingering));
                 let (in_slot, park) = (Arc::clone(&self.in_slot), self.park.clone());
                 let parked = Arc::clone(&self.parked);
                 move || {
@@ -202,26 +223,15 @@ impl Component for StreamFullscreen {
                     park.cancel();
                     if parked.swap(false, Ordering::AcqRel) {
                         overlays.set(true);
-                        linger();
+                        lingering.restart();
                     }
                 }
             }),
-            bar: self.bar.clone(),
-            keyboard: Arc::new({
-                let (hide, keyboard) = (self.hide.clone(), Arc::clone(&self.keyboard));
-                move |here| {
-                    keyboard.store(here, Ordering::Release);
-                    if here {
-                        hide.cancel();
-                    } else {
-                        hide.restart();
-                    }
-                }
-            }),
+            holding: self.holding.clone(),
         };
         let shown = self.overlays.get();
         if shown && self.enters.swap(false, Ordering::AcqRel) {
-            ctx.focus_handle().focus_visible(&self.bar);
+            ctx.focus_handle().focus_visible(&self.holding.bar);
         }
         let stage = match (room, watched) {
             (Some(room), Some((stream, view))) => {
@@ -241,16 +251,18 @@ impl Component for StreamFullscreen {
             // Between two updates of the state there is nothing to draw.
             _ => Stack::new().id("stream-view").background(tokens.well.fill),
         };
-        let overlays = self.overlays.clone();
+        let (overlays, lingering) = (self.overlays.clone(), Arc::clone(&self.lingering));
         let (parked, pointer) = (Arc::clone(&self.parked), Arc::clone(&self.pointer));
         let (in_slot, park) = (Arc::clone(&self.in_slot), self.park.clone());
         let (key_overlays, enters) = (self.overlays.clone(), Arc::clone(&self.enters));
+        let holding = self.holding.clone();
         stage
             .width(FILL)
             .height(FILL)
             .on_key_down(move |event: KeyboardEvent| {
                 if event.key == "Tab" && !key_overlays.get_untracked() {
                     event.prevent_default();
+                    holding.entered();
                     enters.store(true, Ordering::Release);
                     key_overlays.set(true);
                 }
@@ -264,7 +276,7 @@ impl Component for StreamFullscreen {
                 if !overlays.get_untracked() {
                     overlays.set(true);
                 }
-                linger();
+                lingering.restart();
                 if in_slot.load(Ordering::Acquire) {
                     park.restart();
                 }

@@ -12,7 +12,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{HEIGHT, Harness, WIDTH};
-use lurq::{layout::quad::QuadContent, node::CursorIcon};
+use lurq::{app::events::MouseButton, layout::quad::QuadContent, node::CursorIcon};
 use parties_ui::{
     Command,
     components::stream_view::{FULLSCREEN_BAR_LINGER, PARKING_REST},
@@ -492,6 +492,39 @@ fn a_hidden_pointer_is_hidden_over_what_stays_on_the_stream() {
     shell.click("stream-diagnostics-close");
     shell.pass();
     assert!(!shell.exists("stream-diagnostics-close"));
+}
+
+#[test]
+fn a_press_on_the_slider_keeps_the_bar_no_longer_than_it_lasts() {
+    for key in [None, Some("v"), Some("F8"), Some("ArrowRight")] {
+        // The keyboard may have been in the bar before the press.
+        for tab_first in [false, true] {
+            let at = format!("{key:?}, Tab first: {tab_first}");
+            let mut shell = fullscreen();
+            if tab_first {
+                linger(&mut shell);
+                shell.key("Tab");
+                linger(&mut shell);
+                assert!(shell.exists("stream-bar"), "{at}: Tab brought it");
+            }
+            let place = shell.hold_the_slider();
+            if let Some(key) = key {
+                shell.key(key);
+            }
+            linger(&mut shell);
+            assert!(shell.exists("stream-bar"), "{at}: held");
+            shell.tree.mouse_up(place.0, place.1, MouseButton::Left);
+            shell.pass();
+            linger(&mut shell);
+            assert!(!shell.exists("stream-bar"), "{at}: let go");
+
+            // Nor does it stay once the pointer moved again.
+            shell.move_to((700.0, 400.0));
+            assert!(shell.exists("stream-bar"), "{at}: moved");
+            linger(&mut shell);
+            assert!(!shell.exists("stream-bar"), "{at}: moved and rests");
+        }
+    }
 }
 
 #[test]

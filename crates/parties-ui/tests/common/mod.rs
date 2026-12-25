@@ -251,6 +251,17 @@ impl Harness {
         self.press(id, 0.5, MouseButton::Left);
     }
 
+    /// Takes hold of the slider of a watched stream's volume, in its middle.
+    /// Returns where the pointer is.
+    pub fn hold_the_slider(&mut self) -> (f32, f32) {
+        let (x, y, width, height) = self.bounds("stream-volume-slider");
+        let at = (x + width / 2.0, y + height / 2.0);
+        self.move_to(at);
+        self.tree.mouse_down(at.0, at.1, MouseButton::Left);
+        self.pass();
+        at
+    }
+
     /// A left click on nothing: the gap between the left panel of a party
     /// and the middle one.
     pub fn click_between_panels(&mut self) {

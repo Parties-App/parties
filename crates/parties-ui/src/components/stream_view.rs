@@ -58,6 +58,7 @@ pub(crate) use self::fullscreen::StreamFullscreen;
 pub use self::fullscreen::{FULLSCREEN_BAR_LINGER, PARKING_REST};
 use self::{
     fullscreen::{Parking, SLOT_WIDTH, parking_slot},
+    holding::Holding,
     windowed::{InWindow, StreamInWindow, StreamInWindowProps, stand_ins},
 };
 use super::{
@@ -66,7 +67,7 @@ use super::{
     icon::{Icon, icon},
     icon_button,
     party_settings::primary_button,
-    slider::{percent_behind, slider, slider_held},
+    slider::{percent_behind, slider_held},
     stream_still::stream_still,
     stream_strip::{GAP, STRIP, StreamStrip, StreamStripProps},
     surface::{FILL, surfaced, throwing},
@@ -87,6 +88,7 @@ use crate::{
 };
 
 mod fullscreen;
+mod holding;
 mod windowed;
 
 /// Distance of the overlays from the edge of the picture.
@@ -158,6 +160,15 @@ pub(crate) fn stream_picture(model: &ShellModel, stream: &RoomStream) -> Option<
 enum Place<'a> {
     Window(&'a InWindow),
     Screen(&'a Parking),
+}
+
+impl<'a> Place<'a> {
+    const fn holding(self) -> &'a Holding {
+        match self {
+            Self::Window(window) => &window.holding,
+            Self::Screen(parking) => &parking.holding,
+        }
+    }
 }
 
 /// The middle panel while a stream is watched: the stream and the strip,
@@ -306,10 +317,7 @@ fn picture(
         .keeps_leaving();
     if overlays {
         let bar = control_bar(tokens, model, stream, view, place);
-        let bar = match place {
-            Place::Window(window) => window.follow(bar),
-            Place::Screen(parking) => parking.follow(bar),
-        };
+        let bar = place.holding().follow(bar);
         bar_place = bar_place.child(
             bar.entering(motion, Enter::Fade)
                 .leaving(motion, Exit::Linger),
@@ -645,16 +653,8 @@ fn sound_controls(tokens: &Tokens, model: &ShellModel, view: &StreamView, place:
     let percent = msg::common_percent(view.volume);
     let called = ("stream-volume", msg::control_stream_volume());
     let (volume, range) = (model.stream_volume_signal(), (0, StreamView::VOLUME_MAX));
-    let volume = match place {
-        Place::Window(window) => slider_held(
-            tokens,
-            called,
-            volume,
-            range,
-            Arc::clone(&window.slider_held),
-        ),
-        Place::Screen(_) => slider(tokens, called, volume, range),
-    };
+    let held = Arc::clone(&place.holding().slider);
+    let volume = slider_held(tokens, called, volume, range, held);
     // Where the bar is short the number goes, then the slider narrows.
     let controls = Row::new()
         .id("stream-sound")

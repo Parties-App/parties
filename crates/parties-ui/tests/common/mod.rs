@@ -40,6 +40,19 @@ pub struct Harness {
     clock: Option<Instant>,
 }
 
+/// Brings the pointer over the picture of the stream `tree` shows; says
+/// whether it shows one.
+pub fn over_stream(app: &mut App, tree: &mut Tree) -> bool {
+    let area = tree
+        .get_element_by_id_mut("stream-view")
+        .and_then(|picture| picture.bounds());
+    if let Some(area) = &area {
+        tree.mouse_move(area.x + area.width * 0.4, area.y + area.height * 0.6);
+        tree.pass_headless(app);
+    }
+    area.is_some()
+}
+
 /// A tree for the views, as the window gives it to them: with the
 /// keyframes of the interface's motion. `moving` says whether the window
 /// moves as designed, or as little as it can.
@@ -67,9 +80,35 @@ impl Harness {
     }
 
     /// The window on a watched stream, as the stream frame of the design
-    /// draws it.
+    /// draws it: with the pointer over the picture, which brings who shares
+    /// it and the bar of controls.
     pub fn stream() -> Self {
-        Self::with(fixtures::glass_stream(&Pictures::none()))
+        Self::watching(fixtures::glass_stream(&Pictures::none()))
+    }
+
+    /// The window on `state`, in which a stream is watched, with the pointer
+    /// over its picture.
+    pub fn watching(state: ShellState) -> Self {
+        let mut harness = Self::with(state);
+        harness.over_stream();
+        harness
+    }
+
+    /// Brings the pointer over the picture of the watched stream.
+    pub fn over_stream(&mut self) {
+        let there = over_stream(&mut self.app, &mut self.tree);
+        assert!(there, "no stream is watched");
+    }
+
+    /// The same where the window may show no stream.
+    pub fn over_any_stream(&mut self) {
+        over_stream(&mut self.app, &mut self.tree);
+    }
+
+    /// Brings the pointer to a point of the window.
+    pub fn move_to(&mut self, (x, y): (f32, f32)) {
+        self.tree.mouse_move(x, y);
+        self.pass();
     }
 
     /// The window with the join dialog open, as its frame of the design

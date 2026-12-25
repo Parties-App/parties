@@ -22,6 +22,7 @@ fn the_streams_are_one_stop_that_the_arrows_go_through() {
         .model
         .dispatch(Command::WatchStream(UserId(4), StreamSource::Screen));
     shell.pass();
+    shell.over_stream();
     // Tab enters at the one on show, after the controls of the stream.
     focus(&mut shell, "stream-back");
     let mut stops = Vec::new();

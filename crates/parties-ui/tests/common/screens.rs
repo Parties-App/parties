@@ -15,7 +15,7 @@ use parties_ui::{
     },
 };
 
-use super::tree_for;
+use super::{over_stream, tree_for};
 
 /// Ten files, as many as a message takes, with names of every length.
 pub fn ten_files() -> Pasted {
@@ -390,5 +390,7 @@ pub fn drawn(screen: &Screen, size: (u32, u32)) -> (App, Tree) {
     }
     // Once more: what a pass asked to be drawn again has been.
     tree.pass_headless(&mut app);
+    // The bar of a watched stream is there only under the pointer.
+    over_stream(&mut app, &mut tree);
     (app, tree)
 }

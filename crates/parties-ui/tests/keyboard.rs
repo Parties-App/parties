@@ -78,6 +78,8 @@ impl<'a> Listener<'a> {
         window.tree.resize(size.0, size.1);
         window.pass();
         window.pass();
+        // The bar of a stream stays the same one, whatever the keyboard is on.
+        window.over_any_stream();
         let layer = on_top(&nodes(&window.tree));
         let listener = Self {
             screen,

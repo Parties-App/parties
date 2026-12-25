@@ -63,7 +63,7 @@ fn views() -> Vec<(&'static str, ShellState)> {
 fn no_view_of_a_stream_has_a_choice_of_quality() {
     for (name, state) in views() {
         let mut shell = Harness::with(state);
-        shell.pass();
+        shell.over_any_stream();
         for id in QUALITY_IDS {
             assert!(!shell.exists(id), "{id} in {name}");
         }
@@ -156,6 +156,7 @@ fn kind(command: &Command) -> String {
 fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
     let state = fixtures::glass_stream_camera(&Pictures::none());
     let (mut shell, sent) = recorded(state.clone());
+    shell.over_stream();
     let bar = shell.bounds("stream-bar");
     let y = bar.1 + bar.3 / 2.0;
     // A press every few pixels along the whole bar reaches every control
@@ -164,8 +165,7 @@ fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
     while x < bar.0 + bar.2 {
         shell.model.apply(state.clone());
         shell.pass();
-        shell.pass();
-        shell.tree.mouse_move(x, y);
+        shell.move_to((x, y));
         shell.tree.mouse_down(x, y, MouseButton::Left);
         shell.tree.mouse_up(x, y, MouseButton::Left);
         shell.pass();

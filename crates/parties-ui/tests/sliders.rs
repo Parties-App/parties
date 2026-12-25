@@ -29,6 +29,7 @@ fn stays(
     for size in SIZES {
         shell.tree.resize(size.0, size.1);
         shell.pass();
+        shell.over_any_stream();
         let mut first = None;
         for &to in values {
             set(&shell, to);

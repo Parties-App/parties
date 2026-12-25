@@ -321,7 +321,7 @@ fn escape_leaves_the_hotkey_that_is_being_captured() {
 fn a_watched_stream_is_left_by_its_button_and_by_escape() {
     let pictures = Pictures::none();
     // The button of the bar.
-    let mut shell = Harness::with(glass_stream(&pictures));
+    let mut shell = Harness::watching(glass_stream(&pictures));
     assert!(shell.exists("stream-view"));
     assert!(shell.exists("stream-back"));
     shell.click("stream-back");

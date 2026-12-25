@@ -313,7 +313,7 @@ fn the_control_of_the_window_puts_the_stream_back_into_the_main_window() {
     // The stream is where it was, still watched, and drawn once again.
     assert!(shell.model.snapshot().stream_view.is_some());
     assert!(!shell.exists("stream-popped-out-line"));
-    assert!(shell.exists("stream-bar"));
+    assert!(shell.exists("stream-live-4-screen"));
     assert_eq!((pictures(&shell.tree), window.pictures()), (1, 0));
     assert!(window.closed());
 }

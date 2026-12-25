@@ -99,7 +99,7 @@ fn the_percent_of_a_watched_stream_has_figures_of_one_width() {
         let mut state = fixtures::glass_stream(&Pictures::none());
         let view: &mut StreamView = state.stream_view.as_mut().expect("a stream is watched");
         view.volume = volume;
-        let mut shell = Harness::with(state);
+        let mut shell = Harness::watching(state);
         assert_eq!(shell.text("stream-volume-value"), format!("{volume}%"));
         shell.bounds("stream-volume-value").2
     };

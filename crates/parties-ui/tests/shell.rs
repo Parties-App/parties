@@ -1918,7 +1918,7 @@ fn the_speaker_of_the_stream_bar_mutes_the_stream_and_a_silent_stream_has_it_dim
     if let Some(view) = &mut state.stream_view {
         view.has_sound = false;
     }
-    let mut silent = Harness::with(state);
+    let mut silent = Harness::watching(state);
     assert!(silent.has_class("stream-sound", "inert"));
     silent.click("stream-mute");
     assert_eq!(

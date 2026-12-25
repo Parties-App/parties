@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use crate::client::{Area, Client, Res, State};
 use crate::motion::Motion;
+use crate::screen::has_layer;
 use crate::tree::Layout;
 
 /// The most frames a press is recorded for.
@@ -264,12 +265,36 @@ pub fn press_at(client: &Client, at: (f32, f32), name: &str, area: &Area) -> Res
     Ok(pressed)
 }
 
-/// Presses the element with `id` and says what it did.
+/// Lets the window come to rest with the pointer over the picture of the
+/// stream it watches, where it watches one and no layer lies over it: who
+/// shares it and the bar of its controls are there only then.
+///
+/// # Errors
+///
+/// When the client cannot be driven.
+pub fn settle_over_stream(client: &Client) -> Res<()> {
+    client.settle();
+    let layout = client.layout()?;
+    if let Some(stream) = layout.by_id("stream-view")
+        && !has_layer(&layout)
+    {
+        let (x, y) = stream.rect.center();
+        client.hover_at(x, y)?;
+        client.settle();
+    }
+    Ok(())
+}
+
+/// Presses the element with `id` and says what it did. The pointer brings
+/// the bar of a watched stream first, where `id` is not there without it.
 ///
 /// # Errors
 ///
 /// When there is no such element or the client cannot be driven.
 pub fn press(client: &Client, id: &str, name: &str, area: &Area) -> Res<Pressed> {
+    if !client.layout()?.has(id) {
+        settle_over_stream(client)?;
+    }
     let node = client.reach(id)?;
     press_at(client, node.rect.center(), name, area)
 }

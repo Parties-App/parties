@@ -1,7 +1,10 @@
 //! The one slider of the window: a volume, a sensitivity, a zoom, a
 //! bitrate. Wherever a number is set by hand it is set with this.
 
+use std::sync::Arc;
+
 use lurq::{
+    app::events::{MouseButton, MouseEvent},
     components::{Row, Slider, Text},
     core::Signal,
     layout::{Alignment, layout_kind::Justify},
@@ -53,6 +56,29 @@ pub(crate) fn slider_telling(
     let track = track(tokens, (id, name), value, range)
         // A slider of one value gives that value as both its ends.
         .on_change(move |value, _| changed(value.round() as i32));
+    placed(id, track)
+}
+
+/// A [`slider`] that tells `held` when a press takes hold of it (`true`) and
+/// when it is let go, wherever the pointer is by then.
+pub(crate) fn slider_held(
+    tokens: &Tokens,
+    (id, name): (&str, &str),
+    value: Signal<i32>,
+    range: (i32, i32),
+    held: Arc<dyn Fn(bool) + Send + Sync>,
+) -> Row {
+    let let_go = Arc::clone(&held);
+    let track = track(tokens, (id, name), value, range)
+        .on_mouse_down(move |event: MouseEvent| {
+            if event.button == MouseButton::Left {
+                held(true);
+            }
+        })
+        // This is how the toolkit tells the end of a drag, too, and of every
+        // one: `on_change_end` is silent about a drag that came back to the
+        // value it began at, and nothing hears the button go up.
+        .on_blur(move || let_go(false));
     placed(id, track)
 }
 

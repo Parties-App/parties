@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Harness, close};
+use common::{HEIGHT, Harness, WIDTH, close};
 use parties_ui::{
     fixtures::{self, Pictures},
     model::ShellState,
@@ -26,6 +26,8 @@ fn sized(state: ShellState, size: (u32, u32)) -> Harness {
     shell.tree.resize(size.0, size.1);
     shell.pass();
     shell.pass();
+    // The bar of a stream is there only under the pointer.
+    shell.over_any_stream();
     shell
 }
 
@@ -33,7 +35,7 @@ fn sized(state: ShellState, size: (u32, u32)) -> Harness {
 /// every narrow size, with the names of the fixtures and with the longest
 /// names a party admits.
 fn holds(name: &str, state: &ShellState, pairs: &[(&str, &str)]) {
-    let mut designed = Harness::with(state.clone());
+    let mut designed = sized(state.clone(), (WIDTH, HEIGHT));
     for (inner, outer) in pairs {
         let wanted = gap(&mut designed, inner, outer);
         let designed_width = designed.bounds(outer).2;

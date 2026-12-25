@@ -3094,6 +3094,30 @@ has four parts, three of them pure:
   presses that follow for half a second (`ARROW_LINGER`) or until the pointer
   leaves it, so a double press puts no stream on show. By itself the
   strip scrolls only to a stream that comes on show.
+- **What lies on a stream in the window follows the pointer**
+  (`components/stream_view/windowed.rs`). Who shares it, at the top left,
+  and the bar of controls are there while the pointer is over the picture;
+  whatever lies on the picture counts as the picture. They fade in and out
+  as on the whole screen, and go when the pointer leaves the picture or the
+  window. They stay while the slider of the volume is held, wherever the
+  pointer went with it, and while the keyboard is in the bar (section 6.7).
+  A press of the mouse keeps nothing: the toolkit gives a pressed slider the
+  focus, so what counts is a focus that shows its ring. The diagnostics card
+  while it is open, the small picture of a camera and the line that says why
+  there is no picture stay without the pointer. Nothing moves when the two
+  come and go: each has a place of its own that stays. All of this is held
+  by the component of the one stream it is given, not by the view.
+- **A double click on the picture is the button "Full screen"**: with the
+  left button, it sends `Command::SetStreamFullscreen`, on to the whole
+  screen and back into the window, for one's own stream too. What lies on
+  the picture takes none, and neither does the cursor parking slot. The time
+  (500 ms) and the distance (4 px) between the two presses are the toolkit's
+  (`on_dblclick`), as for one's own name; lurq does not ask the system for
+  them. The toolkit keeps a click on anything *inside* an element with a
+  double click back until it can no longer become one, so an empty layer
+  between the picture and what lies on it has the handler
+  (`stream_view::double_click_area`), and the buttons of the bar answer at
+  once.
 - **A camera next to a screen is a picture in a corner of it.** When the
   member whose screen is on show has a camera on, the camera is a small
   picture in a corner of the stream's area, with rounded corners and the
@@ -3351,8 +3375,8 @@ has four parts, three of them pure:
   it was before. `tests/full_screen.rs` checks both on a desktop that is never
   on the screen. Who shares the stream and the bar of controls
   (volume, diagnostics, the way back) come when the pointer
-  moves and leave three seconds after it stopped. Escape and the button
-  of the bar go back into the window; so does the end of the stream, a
+  moves and leave three seconds after it stopped. Escape, a double click
+  on the picture and the button of the bar go back into the window; so does the end of the stream, a
   move to another room and leaving the room. What the window reports of
   itself while it fills the screen is not kept as its place. Seen in
   the window on 2026-11-16: the button, the end of the share and Escape
@@ -3789,7 +3813,7 @@ Where each applies:
 | The button down to the newest message, and the count or the dot over it | Fades in and out where it is. The number changes at once, and the list jumps. A chat that opens far back has it from the first frame |
 | A message on its way and then delivered | Dimmed, and it brightens |
 | Somebody starts or stops speaking | The ring around the picture fades in and out; the tile's surface blends |
-| The controls over a stream on the whole screen | Fade in 220 ms and out in 480 ms |
+| Who shares a stream and the controls over it, in the window as on the whole screen | Fade in 220 ms and out in 480 ms |
 | The two buttons of a popped-out stream, as the pointer comes over its window and leaves it | Fade in 220 ms and out in 140 ms |
 
 **Reduced motion.** `Motion::Reduced` is in force when the system asks for
@@ -4063,6 +4087,8 @@ stop without a name.
 | A picture that is being adjusted | Arrows | Move it; the slider under it zooms |
 | The description of a party in its settings | Enter, Ctrl+Enter (Cmd+Enter) | A new line; saves |
 | The streams in the strip under a stream | Left, Right, Home, End | To the previous or the next, to the ends: one stop, which Tab enters at the one on show. Enter and Space watch it, the menu key opens the card of who shares |
+| A stream in the window | Tab, Shift+Tab | Bring its bar when they come to it, from before or after it, and go through it; it stays while the keyboard is in it |
+| A stream on the whole screen | Tab | Shows its bar and goes to the first control |
 | The camera over a stream | Arrows | To another corner |
 | A popped-out stream | Tab | Shows its controls |
 | | Arrows, Shift+arrows | Move the window; change its size |

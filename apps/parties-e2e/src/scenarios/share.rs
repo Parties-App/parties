@@ -70,10 +70,10 @@ fn stop_share(client: &Client) -> Res<()> {
     Ok(())
 }
 
-/// Opens the stream of `owner` in the stream view of `viewer`.
+/// Opens the stream of `owner` in `viewer`, with the pointer over its picture.
 pub(super) fn watch(viewer: &Client, owner: u64) -> Res<()> {
     if truthy(viewer.state()?.at("stream_view")) {
-        return Ok(());
+        return press::settle_over_stream(viewer);
     }
     join_room(viewer)?;
     let button = format!("stage-stream-{owner}-watch");
@@ -87,7 +87,7 @@ pub(super) fn watch(viewer: &Client, owner: u64) -> Res<()> {
     viewer.wait_layout("the picture of the stream", NETWORK, |layout| {
         layout.has(&format!("stream-live-{owner}-screen"))
     })?;
-    Ok(())
+    press::settle_over_stream(viewer)
 }
 
 /// How a stream moved while it was looked at.

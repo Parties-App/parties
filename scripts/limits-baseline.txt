@@ -203,7 +203,7 @@
 778 0 crates/parties-ui/src/components/prompts.rs
 904 0 crates/parties-ui/src/components/room_stage.rs
 697 0 crates/parties-ui/src/components/settings.rs
-1042 0 crates/parties-ui/src/components/stream_view.rs
+821 0 crates/parties-ui/src/components/stream_view.rs
 1316 0 crates/parties-ui/src/fixtures/core.rs
 843 0 crates/parties-ui/src/fixtures/core/admin.rs
 1171 0 crates/parties-ui/src/fixtures/mod.rs
@@ -236,7 +236,7 @@
 1045 0 crates/parties-ui/src/mcp/sheet.rs
 1080 0 crates/parties-ui/src/model/party_admin.rs
 781 0 crates/parties-ui/src/theme/motion.rs
-2364 0 crates/parties-ui/src/view_model.rs
+2358 0 crates/parties-ui/src/view_model.rs
 647 0 crates/parties-ui/tests/chat.rs
 626 0 crates/parties-ui/tests/lists.rs
 1571 0 crates/parties-ui/tests/live_chat.rs

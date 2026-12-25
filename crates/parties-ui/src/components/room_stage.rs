@@ -205,7 +205,7 @@ impl Component for RoomStage {
         });
         let body: Element = match watched {
             Some((stream, view)) => {
-                stream_view(&tokens, &model, room, stream, &view, (me.user, size)).into()
+                stream_view(&model, room, stream, &view, (me.user, size)).into()
             }
             None if room.streams.len() >= GRID_FROM => {
                 streams_grid(&tokens, &model, room, me.user, size.1)

@@ -242,7 +242,7 @@ fn the_diagnostics_card_has_the_note_whole() {
     let card = plain.bounds("stream-diagnostics");
 
     let stream = fixtures::glass_stream(&Pictures::none());
-    let mut shell = Harness::with(noted(stream, 4, NOTE));
+    let mut shell = Harness::watching(noted(stream, 4, NOTE));
     assert_eq!(shell.text("stream-diagnostics-note"), NOTE);
     // The card is as wide as it was and taller by the note, which lies
     // inside its padding, under the numbers, on as many lines as it

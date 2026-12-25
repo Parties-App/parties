@@ -145,9 +145,10 @@ fn what_lies_on_the_stream_leaves_when_the_pointer_stops_and_comes_back_when_it_
     shell.pass();
     assert!(shell.exists("stream-bar"));
 
-    // In the window the bar never leaves.
+    // In the window the bar stays under a pointer that stands still.
     shell.click("stream-fullscreen");
     assert!(!on_whole_screen(&shell));
+    shell.over_stream();
     linger(&mut shell);
     assert!(shell.exists("stream-bar") && shell.exists("stream-view-owner"));
 }
@@ -252,7 +253,7 @@ fn another_stream_of_the_same_member_keeps_the_whole_screen() {
             });
         }
     }
-    let mut shell = Harness::with(state);
+    let mut shell = Harness::watching(state);
     shell.click("stream-fullscreen");
     shell
         .model
@@ -496,6 +497,8 @@ fn a_hidden_pointer_is_hidden_over_what_stays_on_the_stream() {
 #[test]
 fn what_lies_on_the_stream_fades_out_and_in() {
     let mut shell = Harness::moving(fixtures::glass_stream(&Pictures::none()));
+    shell.settle();
+    shell.over_stream();
     shell.click("stream-fullscreen");
     assert!(on_whole_screen(&shell));
     shell.settle();

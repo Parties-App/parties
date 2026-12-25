@@ -37,7 +37,7 @@ const MARGINS: InsetMargins = InsetMargins {
 
 /// ivan's screen on show, with his camera in a corner of it.
 fn watching() -> Harness {
-    let mut shell = Harness::with(fixtures::glass_stream_camera(&Pictures::none()));
+    let mut shell = Harness::watching(fixtures::glass_stream_camera(&Pictures::none()));
     // The picture is placed by the size of the stream's area, which the
     // first pass laid out.
     shell.pass();

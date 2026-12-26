@@ -57,7 +57,7 @@ parties-video = { path = "../../crates/parties-video" }
 parties-ui = { path = "../../crates/parties-ui" }
 # Logs, which end in the log of the system (MIT).
 tracing = { version = "0.1", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # Typed errors (docs/architecture/02-target-architecture.md section 7).
 thiserror = { version = "2", default-features = false, features = ["std"] }
 

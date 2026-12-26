@@ -288,7 +288,7 @@ a setting. The switches for echo and gain are not on the phone: the phone does b
 | Notifications | switch rows Mentions, Someone joins your room, A stream started, all three off in a new client; under them `phone-notify-hint`; while Do not disturb is on, `app-notifications-do-not-disturb` over them | `AppAndNotifications` |
 | Appearance | the eight lights as circles of 44, four in a row, the chosen one ringed, its name under them; switch rows "Reduce transparency", "Reduce motion", "Show images in chat" | `Appearance` |
 | Storage | "In use" with its value, button "Clear" plain | `Storage` |
-| About | "Version", "Build", and the language once there is more than one | none: view state |
+| About | "Version", "Build", the language once there is more than one, and "Licences" (section 10a) | none: view state |
 
 **As built**: Appearance and Storage are over two panels each, the lights and what is in use in the first. About and the first page of the tab
 are told to the state as `Profile`: neither needs anything of it. What needs a file from the device ("Change picture", "Choose another", the
@@ -307,6 +307,149 @@ the logs folder, and everything about updates: an application store does that.
 **Adjusting a picture** (`crop`): a page of the whole window: the picture in a square of the width less 24, round mask, moved by one finger
 and made larger by two; slider "Zoom"; foot "Save picture" accent, "Choose another" plain. **As built**: in a low window the square is
 smaller, down to 200, so that the slider is in the window with it: a finger on the picture moves the picture and scrolls nothing.
+
+### 10a. Licences
+
+Frames, section "E · Licences": E1 About (`dbwwt7`), E2 Licences (`02g4ma`), E3 A licence (`cgtx1t`), E4 A licence, further down (`jxqzrd`),
+E5 A licence, smallest phone (`v4087i`), E6 Licences, not read (`oo1gxb`). Set: Licence row. The waiting page is **not drawn**.
+
+What other people made and the application brings along, with the texts they ask to go with it. No new tokens, icons or roles of text.
+
+**About** (E1) gets a last row "Licences" with `Next` 16 `text_muted` at its end, 52 high, id `phone-about-licences`. It has no sign before its
+name, as the rows over it have none: `leads_to` takes its sign as something it may have. Without licences from the host there is no row.
+
+**The list** (E2), a page over About. Head: back, "Licences". One panel to the end of the page (`flex` 1), padding 8, that scrolls in itself, as
+that of Members. All of it is one list of `long_list.rs`, gap 0, without lines between its rows, as no long list of the phone has them:
+
+| Line | Height | What |
+|---|---|---|
+| Own licence | 56 | "Parties", under it `phone-licences-own` |
+| Title | 32 | `phone-licences-others` and the number of entries, `Control` `text_muted`, spacing 8; not there without entries |
+| Each entry, in the order of the file | 56 | name, under it version and licence |
+
+A **licence row**: Row, padding 0 8, spacing 12, align Center: Column flex 1 (name `Label` `text`; line `Caption` `text_muted`), `Next` 16 `text_muted`. Name
+and line are one line each and end in an ellipsis. The line is `phone-licences-line`, "0.9.5 · MIT OR Apache-2.0"; without a version the licence
+alone. The words of a licence are shown as the file has them. Two entries of one name differ by their version. "Parties" is the name of
+the application and is not translated.
+
+Every height is known: an entry n, from 0, stands 8 + 56 + 32 + 56 n under the start of what scrolls, and 600 of them are 33 696 high. At 390 x 844 fewer
+than 30 rows are built, wherever the view is.
+
+**An entry** (E3 to E5), a page over the list. Head: back, the name (one line, ellipsis). One panel to the end of the page, that scrolls in
+itself; in it, under each other and all in the one scroll:
+
+| Part | How | When |
+|---|---|---|
+| Name | name over value | the name has more than 24 characters: the head may not show all of it (E5) |
+| Version | name and value beside each other | there is one |
+| Licence | beside each other | it is not empty |
+| Authors | name over value, joined by ", " | there are any |
+| Part of | beside each other | there is one |
+| Source | name over value: the address as text, not pressable | there is one |
+| Each text | below | in the order of the entry |
+
+*Beside each other* is the row of About (`says_that`): least height 52, padding 8 16, name `Label` `text`, value `Control` `text_muted` at the right, whole: it wraps.
+*Name over value* is `words` in a row with padding 8 16: name `Label` `text`, 2 under it the value `Detail` `text_muted`, whole: it wraps, an address also inside a
+word. A hairline between two parts, and between the last of them and the first text, 16 clear of the edges. Space over the first part: 4.
+
+*A text*: padding 12 16, 12 between its paragraphs. With more than one text each begins with `phone-licence-text`, "Text 1 of 2", `Control` `text_muted`, and there
+is a hairline between two of them. An entry without a text that can be shown has `phone-licence-no-text` `Detail` `text_muted` in their place.
+**The own licence** is a page of the same kind, called "Parties", with its text alone: no parts, no hairline.
+
+**How a text is set.** `Detail` in `text_body`, a `paragraph`, in the font of the interface: `Code` is for codes, and would take 670 for 80 columns. A line of 334
+holds about 50 letters, or 39 capitals. The lines of the file are joined to paragraphs, or every second line would be a short one. Nothing scrolls sideways. The
+rules, a function of the text alone, in this order:
+
+1. Ends of lines are LF, a tab goes to the next column of eight, a form feed is an empty line, spaces at the end of a line are dropped.
+2. A line of nothing but three or more of `- = * _ # ~ + /` and spaces is drawn as a hairline.
+3. An empty line ends a block. A block whose lines all begin with 16 spaces or more is a title: its lines stay as they are, each
+   centred, without space between them (E4: "Apache License").
+4. In any other block a line goes on after the one before it with a space, or without one after a letter and "-". It begins a paragraph of its own when
+   - it is the first; or
+   - it begins with a mark: "Copyright", "©", "All rights reserved", or, with a space after it, "-", "*", "•", a number or a letter with "." or ")" ("1.", "2.1.",
+     "a)"), up to four characters in brackets ("(c)", "(iii)"); or
+   - the line before it is shorter than two thirds of the longest of the block, both without their indents: it was ended on purpose; or
+   - it or the line before it has three or more spaces between words: a table keeps its lines.
+5. A paragraph is moved in by the least indent of its lines, less the least of the whole text (titles do not count): nothing at 0, 12 for 1 to
+   4 columns, 24 for more. The lines after its first are moved in as much as the first.
+6. Several spaces are one. A paragraph of more than 4000 characters is cut at a space, so that no row of the list is too large to build.
+
+A rule that guesses wrong breaks a line where none was, or joins two; no word or sign is lost, added or moved but for the drawn lines, so the frame of a comment of a program stays in the text. That is what a test
+has to hold for every text of a real file: without spaces and without the drawn lines of 2 the letters are the same before and after.
+The texts are in the language they are in, and are not translated.
+
+**A long text** is not built whole. The heights of its paragraphs are not known beforehand, so this page is lurq's `VirtualizedList`, as
+the messages of a channel: one row for each part, title of a text, block in the middle, hairline and paragraph. Not measured yet, a paragraph
+counts as its letters times 6.6 (8.6 where most are capitals), over the width, rounded up, times 20, and 12. The first file written for a phone has 1.5 MB:
+399 entries and 287 texts, the longest of 472 KB, the next of 130 KB. A licence of the usual length becomes 5 to 100 rows; half a megabyte of licences becomes
+about 1700. At 390 x 844 fewer than 40 rows are built, whatever the entry.
+
+**As built**: a text is set where the file is read, on a thread that may wait, and not when its page is opened: 500 KB take 6 to 10 ms on a desktop processor with
+optimisation and 40 to 75 ms in a test build, which on the thread of the window would be seen. The whole of that first file is read and set in about 250 ms in a test
+build. Opening the page of its longest text (2405 rows) took 34 to 62 ms there, that of the font Inter (one licence) 26 to 61 ms, and that of a text of two words 13 to
+27 ms, three times each, from the press to the frame with the page. What is laid out is the same few rows; what grows with the text is making the
+list of its rows, so that has a bound. With optimisation and on a phone it was not measured.
+
+The bounds of the file are in `live/limits.rs`: 4 MiB in all, 4096 entries and 4096 texts, 1 MiB for one text, 1024 bytes for a name, a version, a licence, an author or
+an address. For one entry: 64 texts, which have 16 384 blocks together, and 256 authors, which are 4096 bytes in their one row. A file beyond one of them is Failed as a whole,
+as one that is no such file, and so is one whose own licence has no word. A text that an entry names twice is there once, and one without a word (empty, or drawn
+lines alone) counts as missing. A line of a title counts as 50 characters at least towards the 4000 of rule 6, so that short lines make no endless row.
+
+| State | What is shown |
+|---|---|
+| Read, one entry or many | the list as above; it stays read for as long as the application runs |
+| Read, no entry | the row of the own licence alone |
+| Waiting | the panel, empty; after 600 ms `phone-licences-loading` in the middle of it, `Body` `text_muted`, as in a channel (`Wait`) |
+| Failed (E6) | no panel: `phone-licences-failed` `HeadingLarge` `text`, under it `phone-licences-failed-hint` `Body` `text_secondary`, wrapping (`says`); in `panels()` a wide button plain, `Retry` 20, `common-try-again` |
+
+A licence row has no fill, pressed `row_hover`, focused `focus_ring`; it is never disabled. "Try again" is as every wide button, and a press on it leads to Waiting.
+A text of an entry whose place is not in the file is left out, and the others are numbered without it. It does not make the page fail.
+
+**Behaviour**
+
+- *Places*: About, the list and an entry lie over each other in that order, on the tab You. All three are told to the state as `Profile`. Back goes one of them
+  back, and the list is where it was. An entry begins at its top, each time. The second tap of two does nothing, as on every page.
+- *Motion*: pages as in `phone-frame.md`. The line of Waiting and the page of Failed come by `Enter::Fade`; so does the list when the line was there before it, else it is
+  there at once. With less motion the same, with the times that has. A list has no motion of its own.
+- *Focus order*: list: back, then the rows as one stop, with the arrows from row to row. An entry: back, then nothing in the page that is pressed.
+- *What a screen reader is told*: a row is one button, called by its name and its line; name and value of a part are read as one.
+- *Narrow and wide*: at 360 the texts wrap sooner, no size changes. In a window lower than 480 the head is 48, the panel is at most 640 wide in the middle
+  (`middle`), and the parts of an entry scroll away with its texts. When the window is turned the paragraph at the top of the view stays there.
+  **As built**: it comes back with its first line at the top, not with the line that was there: the list of lurq brings a row into view, not a place in one.
+
+**Commands**
+
+| What the user does | Sent |
+|---|---|
+| "Licences" in About | `ReadLicences` (**new**): the file is read unless it was; the page itself is view state |
+| Try again | `ReadLicences` |
+| An entry, the own licence, back | view state: which one is open |
+
+**Ids**: `phone-about-licences`; `phone-licences` (the panel), `phone-licence-own`, `phone-licence-{n}` with n the place in the file from 0, `phone-licences-loading`,
+`phone-licences-failed`, `phone-licences-again`; on an entry `phone-licence` (the panel), `phone-licence-name`, `-version`, `-terms`, `-authors`, `-part-of`, `-source`, each with
+its value in `…-value`, `phone-licence-text-{n}` for the title of a text, from 1, `phone-licence-no-text`.
+
+**New texts** in `l10n/en/ui/phone.ftl`:
+
+| Key | Text |
+|---|---|
+| `phone-licences` | Licences (the row and the title of the page) |
+| `phone-licences-own` | The licence of this application |
+| `phone-licences-others` | Made by others |
+| `phone-licences-line` | { $version } · { $licence } |
+| `phone-licences-loading` | The licences are on their way. |
+| `phone-licences-failed` | The licences could not be opened |
+| `phone-licences-failed-hint` | Try again. If it does not help, install Parties again: a part of it is missing or damaged. |
+| `phone-licence-name`, `phone-licence-terms` | Name; Licence |
+| `phone-licence-authors`, `phone-licence-part-of`, `phone-licence-source` | Authors; Part of; Source |
+| `phone-licence-text` | Text { $number } of { $count } |
+| `phone-licence-no-text` | Its text is missing in this copy of Parties. |
+
+Texts that exist: `phone-version`, `common-try-again`, `common-back`.
+
+**Not known without a phone**: how long the file takes to be read, and so whether Waiting is ever seen; whether a fast swipe through a long text shows empty places
+before its paragraphs are built, or moves the scroll bar in jumps while guessed heights are replaced; whether 14 is large enough to read such a text in the
+hand; which font of the system draws a name in a script that Inter lacks; what a screen reader makes of it (lurq hands it nothing yet).
 
 ## Tokens
 
@@ -327,7 +470,7 @@ From `phone-frame.md`, and `field` (FFFFFF0F / 1A), `card`, `switch_track` (FFFF
 |---|---|---|---|
 | Join | nothing typed | "Looking for the party…" | the sentence of the state; the fields keep their text |
 | Members | the search finds nobody: `prompt-no-such-name` `Body` `text_muted`, centred | the list is there with the party | Connection lost: the list stays, rows open, moderation 0.4 |
-| Keys | only this phone | — | the notice of the existing error |
+| Keys | only this phone | a key is being removed: its row stays, its `Trash` is 0.4 and deaf | the notice of the existing error; the `Trash` works again |
 | Voice and audio | no microphone: `voice-no-microphone`; not allowed: `voice-microphone-not-allowed` in `danger_label` over the slider, which is deaf | — | — |
 | First start | no name: "Continue" is 0.4 and deaf | making the key: "Continue" deaf | the sentence of the state in `danger_label` over the button |
 

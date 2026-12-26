@@ -21,7 +21,10 @@ document sets the bar for that.
 | Android | The job `android` of `rust.yml`: clippy for a phone, the release build of the library and of the package, `apps/parties-android/check_apk.py` | A warning; it does not build; the library names a folder of the computer it was built on, a call that logs what is typed is left, or a name that native code looks up is gone. Its tests that need no phone have a job of their own on Windows, `android-tests`. Written 2026-12-25, **not run on GitHub yet** ([20](20-android-client.md), section 6) |
 | Docs | Link check on `docs/` | Broken link |
 
-CI runs the whole suite on every platform it can.
+CI runs the whole suite on every platform it can. On Linux that is all but
+the runner of the end-to-end tests, the installer of Windows and the clients
+of the phones; the desktop client is in it, although it is not released there
+([19](19-linux-client.md)).
 
 On the machine of a developer or an agent the gate is
 `scripts/gate.ps1`: limits, formatting and lints of the packages a change
@@ -492,7 +495,7 @@ by version as in the other workflows, not pinned by commit as section 4 asks.
 ### 5.4 Licence notices and bills of materials
 
 ```sh
-cargo run -p parties-release -- licences <client|server|android> --out <folder> [--target <triple>]
+cargo run -p parties-release -- licences <client|server|android|ios> --out <folder> [--target <triple>]
 ```
 
 writes `THIRD-PARTY-NOTICES.txt` for the package and
@@ -500,7 +503,10 @@ writes `THIRD-PARTY-NOTICES.txt` for the package and
 bill of materials in the form of CycloneDX 1.6. The command `windows` does it
 by itself, before it builds; the workflow and the `Dockerfile` of the server
 call it. It needs cargo, the sources cargo has, and nothing else; for Android
-also the NDK and what Gradle wrote.
+also the NDK and what Gradle wrote. Without `--target`, `client` and `server`
+are made for the machine the command runs on, `android` for
+`aarch64-linux-android` and `ios` for `aarch64-apple-ios`: the crates of the
+phones build for a computer too, without most of what a phone gets.
 
 | Question | Answer |
 |---|---|
@@ -508,7 +514,7 @@ also the NDK and what Gradle wrote.
 | Which texts | Every licence, copyright, notice and patent file in the sources of the crate, those of C code it compiles in included; without its tests and examples, and without the GPL where a permissive licence is offered beside it. A text that several share stands once |
 | When a text is missing | The text is recognised, not the name of its file. When the texts of a crate do not cover the licence it declares, the command fails and names the crate |
 | What helps then | The table `WITHOUT_TEXT` in `apps/parties-release/src/licences/known.rs`: the standard text of one of the declared licences, with the copyright line of the project's repository, or its authors where it has none. An entry that is no longer needed fails too |
-| What no crate declares | The table `WORKS` beside it: SQLite, OpenH264, Opus, BoringSSL, the code that was translated to Rust, the vendor headers, the fonts, the icons, the word list, the sounds. **Whoever adds a crate or a file that brings in something of others adds a line there**: nothing finds it out |
+| What no crate declares | The table `WORKS` beside it: SQLite, OpenH264, Opus, BoringSSL, the code that was translated to Rust, the vendor headers, the fonts, the icons, the word list, the sounds, the descriptions of the X11 protocol. **Whoever adds a crate or a file that brings in something of others adds a line there**: nothing finds it out |
 | A crate with a correction of ours (`vendor/`) | The bill gives it a name of ours, `parties:swash@0.2.10`, and names the package of the registry it was made from as its ancestor (`pedigree`): it is not that package, but what is known of that one may hold for it |
 | The standard library of Rust | From the statement that comes with the toolchain (`COPYRIGHT-library.html`), which covers it on every system |
 | The same twice | No time, no serial number, everything sorted: the same lockfile and toolchain give the same bytes |
@@ -523,6 +529,16 @@ also the NDK and what Gradle wrote.
 | What is of the NDK | libc++, libc++abi, libunwind and compiler-rt, and the start-up code and headers of the C library: the `NOTICE` of the compiler and the one of its sysroot, both whole. Neither says which of its texts belongs to which file. The second is mostly about the C library that is on the phone and not in the package: 472 KB, a third of the notices |
 | Who makes them | The release build itself: Gradle calls the command and puts `THIRD-PARTY-NOTICES.txt`, `licences.json` and our `LICENSE.txt` into the assets. Without them there is no release package; a debug package has none. The bill of materials stays in `app/build/licences` |
 | `licences.json` | For a page of the client, in the products for phones alone: `own` (our licence), `parts` (`name`, `version`, `part_of`, `licence`, `authors`, `source`, `texts`) and `texts`, each once. The numbers in `texts` of a part are places in that list, from 0; in the text file they begin with 1. The rest is the same, from the same data |
+
+**The bundle for iOS** has nothing beside its crates that needs a line (looked through on 2026-12-26). `bundle.sh` puts in the program, our
+texts, the privacy manifest and the icon, which is made from the mark of Phosphor Icons and named with them; the fonts and the sounds are inside of the
+program. The crates are those of the client for macOS without its own, and five more: `objc2-ui-kit`, which winit brings; `x11rb`, `x11rb-protocol`
+and `gethostname`, because the clipboard of lurq (`arboard`) takes iOS for a Unix with X11; and `fontconfig-parser`, because `fontdb` does the same.
+
+- What the toolchain of Apple may put into the program, compiler-rt of clang and what the headers of libc++ expand to, is under the Apache licence 2.0
+  with the LLVM exception, which asks for no notice in object form: our reading, not legal advice.
+- Nothing calls the command: whoever makes a bundle hands `licences.json` to `bundle.sh` ([18](18-ios-client.md), section 4). Of our own licence
+  the page shows the text, `own`; `THIRD-PARTY-NOTICES.txt` is not in the bundle.
 
 The tests of `parties-release` make the files of every package and check
 them, the structure of the bills of materials included, so a change of the

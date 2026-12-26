@@ -32,6 +32,7 @@ live = [
     "dep:parties-transport",
     "dep:tokio",
     "dep:image",
+    "dep:serde_json",
 ]
 # The window as a test drives it: lurq's embedded MCP server (screenshots,
 # the element tree, synthetic input, on 127.0.0.1 behind a token) with the
@@ -102,8 +103,9 @@ tokio = { version = "1.44", default-features = false, features = ["macros", "rt"
 # the chat draws (MIT OR Apache-2.0). lurq decodes pictures with the same
 # crate and the same four codecs, so this adds nothing to the build.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
-# `mcp`: what the tools answer with (MIT OR Apache-2.0). lurq's MCP server
-# brings the crate already.
+# `live`: reads the file with the licences of what others made. `mcp`: what
+# the tools answer with (MIT OR Apache-2.0). lurq's MCP server brings the
+# crate already.
 serde_json = { version = "1", default-features = false, features = ["std"], optional = true }
 # `window`: a frame the graphics card failed at, and which card it was, for
 # the crash reports. `live`: whether this build has any to switch.

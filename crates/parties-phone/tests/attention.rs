@@ -187,6 +187,61 @@ fn somebody_who_joins_the_room_is_told_while_the_user_is_away() {
     runtime.block_on(server.shutdown()).expect("it stops");
 }
 
+/// A phone that asks its user before it shows a notification: what it was told
+/// of the settings.
+#[derive(Default)]
+struct Asking(Mutex<Vec<bool>>);
+
+impl NoticeDisplay for Asking {
+    fn show(&self, _notice: &Notice) {}
+
+    fn clear(&self) {}
+
+    fn wanted(&self, any: bool) {
+        self.0.lock().expect("no test panics").push(any);
+    }
+}
+
+/// In no party, so that nothing but the settings can wake whoever tells it.
+#[test]
+fn a_phone_hears_at_once_of_the_first_notification_that_is_turned_on() {
+    let data = tempdir();
+    let start = || {
+        let phone = Arc::new(Asking::default());
+        let displays = Displays {
+            notices: Some(phone.clone()),
+            ..heedless(Arc::new(NoCall))
+        };
+        let client = new_client(data.path(), displays, Services::default());
+        (client, phone)
+    };
+    let told = |phone: &Asking| phone.0.lock().expect("no test panics").clone();
+    let hears = |phone: &Asking, all: &[bool]| within_a_step(|| (told(phone) == all).then_some(()));
+
+    let (client, phone) = start();
+    create_identity(&client);
+    assert!(told(&phone).is_empty(), "all are off in a new client");
+    let switch = |which, on| {
+        let model = client.model();
+        model.dispatch(Command::SetAppSwitch(which, on));
+        shows(&client, "the switch", |state| state.app.is_on(which) == on);
+    };
+    switch(AppSwitch::NoticeRoom, true);
+    hears(&phone, &[true]);
+    switch(AppSwitch::NoticeMentions, true);
+    switch(AppSwitch::NoticeRoom, false);
+    switch(AppSwitch::NoticeMentions, false);
+    hears(&phone, &[true, false]);
+    switch(AppSwitch::NoticeStreams, true);
+    hears(&phone, &[true, false, true]);
+    client.stop();
+
+    // The next run says so at its start.
+    let (client, phone) = start();
+    hears(&phone, &[true]);
+    client.stop();
+}
+
 fn unread(state: &ShellState, channel: ChannelId) -> bool {
     let mut channels = state.text_channels.iter();
     channels.any(|listed| listed.id == channel && listed.unread)

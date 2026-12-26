@@ -463,6 +463,8 @@ pub enum Command {
     /// number of the row's id: the pick itself, or a tick where several
     /// rows are chosen.
     Pick(u64),
+    /// Read the licences of what others made, unless they were read.
+    ReadLicences,
     /// Something the settings of the party ask for.
     Admin(AdminCommand),
 }

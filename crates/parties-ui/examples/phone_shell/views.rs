@@ -10,7 +10,7 @@ use parties_ui::{
     },
 };
 
-use super::{held::Pose, viewer};
+use super::{held::Pose, licences, viewer};
 
 /// The keys of two parties that are none.
 const KEY: &str = "amber vessel orbit lunar candle river";
@@ -48,6 +48,13 @@ pub enum View {
     Keys,
     Voice,
     Appearance,
+    About,
+    Licences,
+    LicencesWaiting,
+    LicencesFailed,
+    Licence,
+    LicenceOfMany,
+    LicenceOwn,
     Muted,
     NoRoom,
     Question,
@@ -74,7 +81,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [Self; 51] = [
+    pub const ALL: [Self; 58] = [
         Self::Parties,
         Self::NoParties,
         Self::Party,
@@ -103,6 +110,13 @@ impl View {
         Self::Keys,
         Self::Voice,
         Self::Appearance,
+        Self::About,
+        Self::Licences,
+        Self::LicencesWaiting,
+        Self::LicencesFailed,
+        Self::Licence,
+        Self::LicenceOfMany,
+        Self::LicenceOwn,
         Self::Muted,
         Self::NoRoom,
         Self::Question,
@@ -158,6 +172,13 @@ impl View {
             Self::Keys => "keys",
             Self::Voice => "voice",
             Self::Appearance => "appearance",
+            Self::About => "about",
+            Self::Licences => "licences",
+            Self::LicencesWaiting => "licences-waiting",
+            Self::LicencesFailed => "licences-failed",
+            Self::Licence => "licence",
+            Self::LicenceOfMany => "licence-of-many",
+            Self::LicenceOwn => "licence-own",
             Self::Muted => "muted",
             Self::NoRoom => "no-room",
             Self::Question => "question",
@@ -193,6 +214,7 @@ impl View {
             return state;
         }
         let state = self.getting_in(pictures);
+        let state = state.or_else(|| self.in_licences().then(|| licences::read(pictures)));
         if let Some(state) = state.or_else(|| self.in_voice(pictures)) {
             return state;
         }
@@ -250,6 +272,20 @@ impl View {
             _ => {}
         }
         state
+    }
+
+    /// Whether it is a page with the licences, or the one that leads there.
+    const fn in_licences(self) -> bool {
+        matches!(
+            self,
+            Self::About
+                | Self::Licences
+                | Self::LicencesWaiting
+                | Self::LicencesFailed
+                | Self::Licence
+                | Self::LicenceOfMany
+                | Self::LicenceOwn
+        )
     }
 
     /// The state of somebody who is on the way into a voice room, or whom
@@ -342,6 +378,34 @@ impl View {
             Self::Keys => &["phone-tab-you", "phone-tab-you", "phone-you-keys"],
             Self::Voice => &["phone-tab-you", "phone-tab-you", "phone-you-voice"],
             Self::Appearance => &["phone-tab-you", "phone-tab-you", "phone-you-appearance"],
+            Self::About => &["phone-tab-you", "phone-tab-you", "phone-you-about"],
+            Self::Licences | Self::LicencesWaiting | Self::LicencesFailed => &[
+                "phone-tab-you",
+                "phone-tab-you",
+                "phone-you-about",
+                "phone-about-licences",
+            ],
+            Self::Licence => &[
+                "phone-tab-you",
+                "phone-tab-you",
+                "phone-you-about",
+                "phone-about-licences",
+                "phone-licence-0",
+            ],
+            Self::LicenceOfMany => &[
+                "phone-tab-you",
+                "phone-tab-you",
+                "phone-you-about",
+                "phone-about-licences",
+                "phone-licence-1",
+            ],
+            Self::LicenceOwn => &[
+                "phone-tab-you",
+                "phone-tab-you",
+                "phone-you-about",
+                "phone-about-licences",
+                "phone-licence-own",
+            ],
             Self::Join => &["phone-join"],
             _ => &[],
         }
@@ -383,6 +447,11 @@ impl View {
             Self::Keys => "phone-keys-list",
             Self::Voice => "phone-voice",
             Self::Appearance => "phone-looks",
+            Self::About => "phone-about-licences",
+            Self::Licences => "phone-licences-others",
+            Self::LicencesWaiting => "phone-licences-loading",
+            Self::LicencesFailed => "phone-licences-failed",
+            Self::Licence | Self::LicenceOfMany | Self::LicenceOwn => "phone-licence",
             Self::NoRoom => "phone-no-room",
             Self::Question => "phone-question",
             Self::WatchingFilled | Self::WatchingTurned => "phone-stream-ground",

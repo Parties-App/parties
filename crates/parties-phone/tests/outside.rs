@@ -19,8 +19,8 @@ use parties_phone::files::{FileService, Words};
 use parties_phone::links::Links;
 use parties_phone::zone::{Zone, ZoneOfPhone};
 use parties_ui::Command;
-use parties_ui::live::FileRequest;
-use parties_ui::model::Delivery;
+use parties_ui::live::{FileRequest, ReadLicences};
+use parties_ui::model::{Delivery, LicenceText, Licences};
 use tokio::runtime::Runtime;
 
 /// A link that started the application waits for the end of the first start,
@@ -119,6 +119,31 @@ fn says_something(client: &Client) {
         let sent = messages(&chat).any(|message| message.delivery == Delivery::Sent);
         sent.then_some(())
     });
+}
+
+/// The licences are in the package of the application: the window is offered
+/// them only where the phone hands them over.
+#[test]
+fn the_licences_of_the_package_reach_the_window() {
+    let read: ReadLicences =
+        Arc::new(|| Ok(br#"{ "own": "ours", "parts": [], "texts": [] }"#.to_vec()));
+    for licences in [None, Some(read)] {
+        let data = tempdir();
+        let has_some = licences.is_some();
+        let services = Services {
+            licences,
+            ..Services::default()
+        };
+        let client = new_client(data.path(), heedless(Arc::new(AnyCall)), services);
+        let shown = || client.model().snapshot().app.licences;
+        assert_eq!(shown(), has_some.then_some(Licences::Unread));
+        client.model().dispatch(Command::ReadLicences);
+        if has_some {
+            let book = soon("the licences", || shown()?.book().cloned());
+            assert_eq!(*book.own, LicenceText::of("ours"));
+        }
+        client.stop();
+    }
 }
 
 /// A phone so many seconds ahead of UTC.

@@ -19,6 +19,7 @@ use lurq::{
 
 use super::{
     connection_lost::lost_in_front,
+    licences::OpenLicence,
     own_room::{can_fill, is_filled},
     places::{self, Place, Shown, Tab},
     shows::{Shows, may_show_words},
@@ -53,6 +54,8 @@ pub(super) struct Navigation {
     /// Whether the party in front was lost then.
     lost: Arc<AtomicBool>,
     joining: Arc<Joining>,
+    /// The licence that was opened last.
+    licence: Arc<Mutex<OpenLicence>>,
 }
 
 /// What of joining a party is the phone's own.
@@ -95,6 +98,7 @@ impl Navigation {
             sheet: Signal::new(None),
             lost: Arc::default(),
             joining: Arc::default(),
+            licence: Arc::default(),
         };
         navigation.show(places::start(&navigation.shown()));
         navigation
@@ -172,6 +176,28 @@ impl Navigation {
         self.model.dispatch(Command::SelectChannel(channel));
         self.to_root(Tab::Chat);
         self.open(Place::Channel);
+    }
+
+    /// Opens the licences of what others made, which are read now unless they
+    /// were before.
+    pub(super) fn open_licences(&self) {
+        self.model.dispatch(Command::ReadLicences);
+        self.open(Place::Licences);
+    }
+
+    /// Opens the page of `licence` over the list of them.
+    pub(super) fn open_licence(&self, licence: OpenLicence) {
+        *self.licence() = licence;
+        self.open(Place::Licence);
+    }
+
+    /// The licence a page that is opened now is for.
+    pub(super) fn opened_licence(&self) -> OpenLicence {
+        *self.licence()
+    }
+
+    fn licence(&self) -> MutexGuard<'_, OpenLicence> {
+        self.licence.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Opens the page a join code is put into, with the keyboard for it.

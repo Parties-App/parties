@@ -16,7 +16,7 @@ use crate::{
         icon::{Icon, icon},
         icon_button,
         phone::{
-            buttons::wide_button,
+            buttons::{able, wide_button},
             first_start::phrase_words,
             frame::{Frame, GAP, ICON, MARGIN, TARGET},
             navigation::Navigation,
@@ -54,8 +54,11 @@ impl Component for Keys {
         let frame = Frame::of(ctx);
         let model = ctx.props::<Navigation>().model().clone();
         let own = is_kept_here(&model).then(|| own_key(&tokens, &model).into());
-        let others = model.keys().keys;
-        let others = others.iter().map(|key| other_key(&tokens, &model, key));
+        let keys = model.keys();
+        let others = keys.keys.iter().map(|key| {
+            let is_going = keys.removing.contains(&key.id);
+            other_key(&tokens, &model, key, is_going)
+        });
         let mut page = panels()
             .child(hint(&tokens, msg::phone_keys_hint()))
             .child(rows_panel(&tokens, own.into_iter().chain(others)).id("phone-keys-list"));
@@ -114,8 +117,9 @@ fn own_key(tokens: &Tokens, model: &ShellModel) -> Row {
     key_row(tokens, Icon::Fingerprint, words).id("phone-key-here")
 }
 
-/// Another key, and the button that takes it away once the user said so.
-fn other_key(tokens: &Tokens, model: &ShellModel, key: &KeyEntry) -> Element {
+/// Another key, and the button that takes it away once the user said so. The
+/// button can do nothing while the key `is_going` already.
+fn other_key(tokens: &Tokens, model: &ShellModel, key: &KeyEntry, is_going: bool) -> Element {
     let sign = match key.kind {
         KeyKind::Passkey => Icon::Fingerprint,
         KeyKind::HardwareKey => Icon::Key,
@@ -132,8 +136,8 @@ fn other_key(tokens: &Tokens, model: &ShellModel, key: &KeyEntry) -> Element {
         RADIUS_CONTROL,
         tokens.row_hover.fill,
     )
-    .id(format!("phone-key-{}-remove", key.id))
-    .on_click(model.command(Command::RemoveKey(key.id)));
+    .id(format!("phone-key-{}-remove", key.id));
+    let remove = able(remove, !is_going, model.command(Command::RemoveKey(key.id)));
     key_row(tokens, sign, words)
         .id(format!("phone-key-{}", key.id))
         .child(remove.named(msg::common_remove()))

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use parties_core::StateReader;
 use parties_shell::facts::{self, Happening, NotifyFor};
 use parties_ui::ShellModel;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::l10n::msg;
 use crate::orders::Attention;
@@ -114,6 +114,18 @@ pub trait NoticeDisplay: Send + Sync {
 
     /// Takes all of them away.
     fn clear(&self);
+
+    /// Whether the settings want any of them from now on. Said when the first
+    /// is turned on, and at the start if one is on already, and when the last
+    /// is turned off. "Do not disturb" changes nothing of it. For a system
+    /// that asks the user before it shows one.
+    fn wanted(&self, _any: bool) {}
+}
+
+/// Whether the settings want a notification of any [`Kind`], also of a user who
+/// is not to be disturbed now.
+const fn wants_any(wanted: NotifyFor) -> bool {
+    wanted.mentions || wanted.room || wanted.streams
 }
 
 /// The display, and whether the user is at the window. Both under one lock:
@@ -144,17 +156,32 @@ impl Board {
     }
 }
 
-/// The task: it runs until it is aborted.
+/// Tells `display` whether any is wanted, each time that changed.
+async fn tell_wanted(turned: &Notify, model: &ShellModel, display: &dyn NoticeDisplay) {
+    let mut told = false;
+    loop {
+        let any = wants_any(NotifyFor::from(&model.app()));
+        if any != told {
+            display.wanted(any);
+            told = any;
+        }
+        turned.notified().await;
+    }
+}
+
+/// The task: it runs until it is aborted. `turned` says that the window may
+/// show something else now, and so other settings.
 pub async fn follow(
     state: StateReader,
     model: ShellModel,
+    turned: Arc<Notify>,
     mut said: watch::Receiver<Attention>,
     display: Arc<dyn NoticeDisplay>,
 ) {
     // Those of a process the system ended are still there.
     display.clear();
     let board = Board {
-        display,
+        display: Arc::clone(&display),
         attended: Mutex::new(said.borrow_and_update().attended),
     };
     // Which chat the user looks at matters only while they are at the window:
@@ -175,11 +202,15 @@ pub async fn follow(
             board.attend(attended);
         }
     };
-    tokio::join!(shows, leaves);
+    tokio::join!(shows, leaves, tell_wanted(&turned, &model, &*display));
 }
 
 #[cfg(test)]
 mod tests {
+    use parties_ui::Command;
+    use parties_ui::fixtures::{Pictures, glass_shell};
+    use parties_ui::model::AppSwitch;
+
     use super::*;
 
     const ALL: NotifyFor = NotifyFor {
@@ -294,5 +325,72 @@ mod tests {
                 None
             ]
         );
+    }
+
+    /// A phone that asks its user before it shows a notification.
+    #[derive(Default)]
+    struct Asking(Mutex<Vec<bool>>);
+
+    impl Asking {
+        /// What it was told since the last look.
+        async fn told(&self) -> Vec<bool> {
+            for _ in 0..3 {
+                tokio::task::yield_now().await;
+            }
+            core::mem::take(&mut *self.0.lock().expect("one thread"))
+        }
+    }
+
+    impl NoticeDisplay for Asking {
+        fn show(&self, _notice: &Notice) {}
+
+        fn clear(&self) {}
+
+        fn wanted(&self, any: bool) {
+            self.0.lock().expect("one thread").push(any);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_phone_hears_of_the_first_that_is_wanted_and_of_the_last() {
+        let model = ShellModel::new(glass_shell(&Pictures::none()));
+        let (turned, phone) = (Arc::new(Notify::new()), Arc::new(Asking::default()));
+        let task = tokio::spawn({
+            let (turned, model, phone) = (Arc::clone(&turned), model.clone(), Arc::clone(&phone));
+            async move { tell_wanted(&turned, &model, &*phone).await }
+        });
+        assert!(phone.told().await.is_empty(), "all are off");
+        let switch = async |which, on| {
+            model.dispatch(Command::SetAppSwitch(which, on));
+            turned.notify_one();
+            phone.told().await
+        };
+        // The sound of a mention, and what no phone shows.
+        for other in [AppSwitch::SoundMentions, AppSwitch::NoticeOwnStream] {
+            assert!(switch(other, true).await.is_empty(), "{other:?}");
+        }
+        for which in [
+            AppSwitch::NoticeMentions,
+            AppSwitch::NoticeRoom,
+            AppSwitch::NoticeStreams,
+        ] {
+            assert_eq!(switch(which, true).await, [true], "{which:?}");
+            assert!(switch(which, true).await.is_empty(), "said once");
+            assert_eq!(switch(which, false).await, [false], "{which:?}");
+        }
+        assert_eq!(switch(AppSwitch::NoticeRoom, true).await, [true]);
+        assert!(switch(AppSwitch::NoticeStreams, true).await.is_empty());
+        assert!(switch(AppSwitch::NoticeRoom, false).await.is_empty());
+        task.abort();
+    }
+
+    #[test]
+    fn do_not_disturb_leaves_wanted_what_is_on() {
+        let quiet = NotifyFor {
+            do_not_disturb: true,
+            ..ALL
+        };
+        assert!(wants_any(quiet));
+        assert!(!wants_any(NotifyFor::default()));
     }
 }

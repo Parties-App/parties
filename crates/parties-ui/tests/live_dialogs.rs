@@ -68,22 +68,28 @@ fn party_of(live: &Live) -> PartyId {
 async fn the_window_knows_what_its_shell_can_do() {
     let can = |live: &Live| {
         let model = &live.model;
-        [model.copies_texts(), model.picks_files(), model.notifies()]
+        [
+            model.copies_texts(),
+            model.picks_files(),
+            model.notifies(),
+            model.sends_camera(),
+        ]
     };
-    assert_eq!(can(&Live::start().await), [false; 3]);
-    for only in 0..3 {
+    assert_eq!(can(&Live::start().await), [false; 4]);
+    for only in 0..4 {
         let live = Live::with(Setup {
             options: LiveOptions {
                 clipboard: (only == 0).then(|| -> Clipboard { Arc::new(|_text: &str| {}) }),
                 files: (only == 1)
                     .then(|| -> ChooseFiles { Arc::new(|_request, _chosen| Vec::new()) }),
                 notifies: only == 2,
+                sends_camera: only == 3,
                 ..LiveOptions::default()
             },
             ..Setup::default()
         })
         .await;
-        assert_eq!(can(&live), [0, 1, 2].map(|ability| ability == only));
+        assert_eq!(can(&live), [0, 1, 2, 3].map(|ability| ability == only));
     }
 }
 

@@ -33,6 +33,7 @@ mod music;
 mod names;
 mod notice;
 mod onboarding;
+mod own_camera;
 mod party_admin;
 mod party_profile;
 mod paste;
@@ -100,6 +101,7 @@ pub use self::{
         BackupPhrase, CheckedPhrase, CreateIdentity, KeyHome, Onboarding, PHRASE_WORDS,
         RestoreIdentity, RestoreMethod,
     },
+    own_camera::{CameraSide, OwnCamera, OwnPicture},
     party_admin::{
         Access, AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog,
         AuditPart, Ban, ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus,

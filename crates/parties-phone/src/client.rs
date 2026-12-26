@@ -11,9 +11,9 @@ use parties_core::video::VideoHost;
 use parties_core::{Engine, EngineError, PlatformServices};
 use parties_store::{DATABASE_FILE_NAME, Keystore, Store, StoreError};
 use parties_transport::handshake::client::ClientInfo;
-use parties_ui::ShellModel;
 use parties_ui::live::video::CardOpener;
-use parties_ui::live::{ChooseFiles, FileRequest, LiveCore, LiveError, LiveOptions};
+use parties_ui::live::{ChooseFiles, FileRequest, LiveCore, LiveError, LiveOptions, Observer};
+use parties_ui::{Command, ShellModel};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
@@ -120,9 +120,22 @@ pub struct Services {
     pub links: Arc<Links>,
     /// The time zone of the phone; the times are UTC without it.
     pub zone: Option<Arc<Zone>>,
+    /// The way to the settings of the phone, where the user changes what the
+    /// application may do.
+    pub settings: Option<Arc<dyn PhoneSettings>>,
+    /// Whether the phone has a camera its video can share, as it was found at
+    /// the start.
+    pub sends_camera: bool,
     /// Draws the pictures its decoders leave on the graphics card; the
     /// default draws none, and streams are shown from memory.
     pub card: CardOpener,
+}
+
+/// The settings of the phone.
+pub trait PhoneSettings: Send + Sync {
+    /// Shows what the application may do. On the window's thread: it does not
+    /// wait.
+    fn open(&self);
 }
 
 /// Tells the window's feed whether somebody sees the window, until it is
@@ -209,6 +222,8 @@ impl Client {
             files,
             links,
             zone,
+            settings,
+            sends_camera,
             card,
         } = services;
         if let Some(zone) = &zone {
@@ -241,6 +256,15 @@ impl Client {
                 move |fills| screen.fill(fills)
             })),
             notifies: displays.notices.is_some(),
+            sends_camera,
+            phone_camera: true,
+            observe: settings.map(|settings| {
+                Arc::new(move |command: &Command| {
+                    if matches!(command, Command::OpenPhoneSettings) {
+                        settings.open();
+                    }
+                }) as Observer
+            }),
             card,
             ..LiveOptions::default()
         };

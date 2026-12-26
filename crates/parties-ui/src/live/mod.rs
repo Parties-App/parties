@@ -475,8 +475,8 @@
 //!   is the answer; then it has no start. "Start camera" shares the
 //!   camera and writes its name to that row. While the camera is on, the
 //!   row of the Stream menu stops it. A screen and a camera run at once:
-//!   the engine has a share of each kind for a session. The menu has no
-//!   preview: the Video and sharing page has one.
+//!   the engine has a share of each kind for a session. On a phone the
+//!   menu shows the user their own picture first ([`route::own_camera`]).
 //! - **A share that goes out lower than it was set says so**, to the one
 //!   who shares, in one line ([`RoomStream::note`](crate::model::RoomStream::note)):
 //!   on the tile of the share in place of "Sharing a screen", and whole
@@ -825,10 +825,9 @@ impl LiveCore {
             client.settings.app.language.as_deref(),
             &options.languages,
         ));
-        let mut view = ViewState::new(
-            client.identity.is_some(),
-            &client.settings.account.display_name,
-        );
+        let name = &client.settings.account.display_name;
+        let mut view = ViewState::new(client.identity.is_some(), name);
+        view.own_camera.phone = options.phone_camera;
         view.keys = view::KeyRequests::of(options.authenticator.as_deref());
         // A key that is on record and not in the keystore is brought back
         // before anything else: by its phrase, its passkey or its hardware

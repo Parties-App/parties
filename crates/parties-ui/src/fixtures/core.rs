@@ -278,9 +278,9 @@ impl FixtureCore {
                 }
             }
             // A fixture has nothing new to find.
-            Command::RefreshCameras => {}
+            Command::RefreshCameras | Command::TurnCamera => {}
             Command::StartCamera => start_camera(state),
-            Command::CloseCameraMenu => state.camera_menu = None,
+            Command::CloseCameraMenu | Command::OpenPhoneSettings => state.camera_menu = None,
             Command::SelectMusicSource(id) => {
                 if let Some(menu) = &mut state.music_menu
                     && menu.sources.iter().any(|source| source.id == id)

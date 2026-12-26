@@ -15,6 +15,7 @@ mod admin;
 mod appearance;
 mod attach;
 mod away;
+mod camera;
 mod card;
 mod chat;
 mod devices;
@@ -30,6 +31,7 @@ mod names;
 mod open_lists;
 mod outside;
 mod pages;
+mod phone_camera;
 mod picks;
 mod pictures;
 mod profile;
@@ -38,6 +40,7 @@ mod rooms;
 mod settle;
 mod share_behind;
 mod signed_in;
+mod sliders;
 mod stills;
 mod trust;
 mod updates;
@@ -51,8 +54,7 @@ use parties_store::settings as stored;
 pub use self::admin::moves_upkeep;
 pub use self::chat::{chat_changed, wanted_chat};
 pub use self::devices::{
-    audio_changed, camera_preview_changed, chosen_camera, devices_upkeep, follow_preview,
-    video_page_in_view,
+    audio_changed, chosen_camera, devices_upkeep, follow_preview, video_page_in_view,
 };
 pub use self::history::note_place;
 use self::keys::ask_key;
@@ -61,9 +63,11 @@ pub use self::mentions::{kept_mentions, written};
 use self::names::{ask_own_name, set_nickname};
 use self::outside::copy;
 pub use self::pages::{capture_upkeep, pages_upkeep};
+pub use self::phone_camera::{camera_preview_said, own_camera, phone_camera_upkeep};
 pub use self::pictures::{full_news, wanted_full, wanted_previews};
 pub use self::reading::{chat_on_show, chat_upkeep, in_view};
 pub use self::settle::{sessions_changed, settle};
+pub use self::sliders::slider_settings;
 pub use self::stills::wanted_stills;
 pub use self::updates::{updates_told, updates_upkeep};
 pub use self::video::{
@@ -73,11 +77,9 @@ pub use self::video::{
 pub(super) use self::video::{camera_on_show, heard};
 use super::effect::{Ask, Effect, Page, PartyRequest, Then};
 use super::lists;
-use super::project::{
-    channel_row, mbps, meter_in_view, sensitivity_db, stored_light, stored_switch, volume_percent,
-};
+use super::project::{channel_row, meter_in_view, stored_light, stored_switch, volume_percent};
 use super::source::{PartyData, SessionSource, Sources};
-use super::view::{Owned, ViewState};
+use super::view::ViewState;
 use crate::commands::Command;
 use crate::model::{
     AdminChannel, CenterView, ChannelId, CodecChoice, Confirm, ConfirmAction, CreateChannel,
@@ -290,66 +292,6 @@ pub fn write_through(sources: &mut Sources, effects: &[Effect]) {
             _ => {}
         }
     }
-}
-
-/// The settings a slider of the window holds: the sliders write their
-/// values themselves, without a command. Returns the effect that keeps
-/// them, when one moved.
-pub fn slider_settings(sources: &Sources, view: &ViewState, owned: &Owned) -> Vec<Effect> {
-    // The sensitivity and the output volume are the engine's: a slider
-    // that shows something else than the engine has was moved.
-    let mut audio = sources.audio.settings;
-    if owned.sensitivity_db != sensitivity_db(audio.sensitivity) {
-        let floor = *stored::SENSITIVITY_RANGE.start();
-        let db = owned
-            .sensitivity_db
-            .clamp(floor, *stored::SENSITIVITY_RANGE.end());
-        audio.sensitivity = (db - floor) as f32 / -(floor as f32);
-    }
-    if owned.output_volume != volume_percent(audio.output_volume) {
-        audio.output_volume = owned.output_volume.clamp(
-            i32::from(*stored::VOLUME_RANGE.start()),
-            i32::from(*stored::VOLUME_RANGE.end()),
-        ) as f32
-            / 100.0;
-    }
-    let mut effects = Vec::new();
-    if audio != sources.audio.settings {
-        effects.push(Effect::SetAudio(audio));
-    }
-    // The slider of the open card of a member: how loud they are for the
-    // user.
-    if let (Some(user), Some(volume), Some((_, session))) =
-        (view.profile_card, owned.card_volume, front(view, sources))
-        && volume != volume_percent(sources.audio.user(session.key, user).volume)
-    {
-        effects.push(Effect::SetUserVolume {
-            session: session.key,
-            user,
-            volume: volume.clamp(0, crate::model::ProfileCard::VOLUME_MAX) as f32 / 100.0,
-        });
-    }
-    // The slider of the stream on show: how loud its sound is.
-    effects.extend(video::stream_volume(sources, view, owned.stream_volume));
-    effects.extend(save(sources, |settings| {
-        // The slider holds whole Mbps; the bitrate on record changes only
-        // when the slider says something else than it shows.
-        if owned.share_bitrate_mbps != mbps(settings.video.share_bitrate_kbps) {
-            settings.video.share_bitrate_kbps = u32::try_from(owned.share_bitrate_mbps.max(0))
-                .unwrap_or(0)
-                .saturating_mul(1000)
-                .clamp(
-                    *stored::SHARE_BITRATE_RANGE.start(),
-                    *stored::SHARE_BITRATE_RANGE.end(),
-                );
-        }
-        if owned.sound_volume != i32::from(settings.app.notification_volume) {
-            settings.app.notification_volume = u16::try_from(owned.sound_volume.max(0))
-                .unwrap_or(u16::MAX)
-                .clamp(*stored::VOLUME_RANGE.start(), *stored::VOLUME_RANGE.end());
-        }
-    }));
-    effects
 }
 
 /// Whether what the engine keeps on disk is in view: the Storage page is.
@@ -1420,6 +1362,8 @@ pub fn route(
         | Command::RefreshCameras
         | Command::StartCamera
         | Command::CloseCameraMenu
+        | Command::TurnCamera
+        | Command::OpenPhoneSettings
         | Command::SelectMusicSource(_)
         | Command::RefreshMusicSources
         | Command::StartMusic
@@ -1478,6 +1422,8 @@ mod key_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod middle_tests;
+#[cfg(test)]
+mod phone_camera_tests;
 #[cfg(test)]
 mod pictures_tests;
 #[cfg(test)]

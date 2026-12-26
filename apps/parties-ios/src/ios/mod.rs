@@ -163,6 +163,9 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         files: Some(Arc::new(files)),
         links: Arc::clone(&links),
         zone: Some(Arc::clone(&zone)),
+        // Its cameras are not read yet.
+        settings: None,
+        sends_camera: false,
         // Streams are shown from memory.
         card: CardOpener::default(),
     };

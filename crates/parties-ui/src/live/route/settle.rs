@@ -18,7 +18,9 @@ use super::super::text;
 use super::super::view::{PartyPages, ViewState};
 use super::share_behind::tell_shares_behind;
 use super::signed_in::signed_in;
-use super::{card, chat, devices, join, lookup, show_party, stream_on_show, trust, video};
+use super::{
+    card, chat, devices, join, lookup, phone_camera, show_party, stream_on_show, trust, video,
+};
 use crate::l10n::sentences;
 use crate::model::{
     CodeEnds, KeyDialog, NewJoinCode, Onboarding, PartyId, Role, RoleId, RoleKind, TrustDialog,
@@ -406,12 +408,15 @@ pub fn settle(
             }
             Vec::new()
         }
-        Outcome::ShareTargets(targets) => {
-            video::listed(view, sources, targets);
-            Vec::new()
+        Outcome::ShareTargets(targets) => video::listed(view, sources, targets),
+        Outcome::CameraTurned { source, result } => {
+            phone_camera::turned(view, sources, &source, result, now_ms)
         }
         Outcome::Cameras(cameras) => devices::cameras_listed(view, sources, cameras, now_ms),
         Outcome::CameraPreviewRefused(error) => {
+            if let Some(asked) = phone_camera::picture_refused(view, sources, &error, now_ms) {
+                return asked;
+            }
             view.camera_preview = false;
             // A preview that failed is said where the engine says so.
             if !matches!(sources.camera_preview, CameraPreviewState::Failed(_)) {
@@ -450,7 +455,9 @@ pub fn settle(
             Vec::new()
         }
         Outcome::ShareEnded { kind, reason } => {
-            if let Some(said) = text::share_ended_text(kind, &reason) {
+            if let Some(said) = text::share_ended_text(kind, &reason)
+                && !phone_camera::ended_unseen(view, kind)
+            {
                 view.failed(said, now_ms);
             }
             Vec::new()

@@ -1,6 +1,6 @@
-//! What the screen of the phone does for a watched stream: the bars of the
-//! system leave one that fills the phone, and the light stays on while the
-//! user looks at one.
+//! What the screen of the phone does for a stream: the bars of the system leave
+//! one that fills the phone, and the light stays on while the user looks at one,
+//! or is on one with their own camera.
 //!
 //! Both follow what the window shows. The feed of the window says that a
 //! stream is to fill the phone in the middle of a turn, where nothing may
@@ -26,14 +26,16 @@ pub struct Screen {
 impl Screen {
     /// For what `model` shows, where a stream fills the phone or not. A
     /// stream is watched on behind a chat too, for its sound: the light is
-    /// only for the page of the room, which has its picture.
+    /// only for the page of the room, which has its picture. The user's own camera
+    /// ends with a phone that locks itself, so it keeps the light on every page.
     fn of(fills: bool, model: &ShellModel) -> Self {
+        let films = model.me().streams.camera;
         let in_its_room = matches!(model.switcher().view, View::Party(_))
             && model.center() == CenterView::Room
             && model.me().room_here().is_some();
         Self {
             hides_bars: fills,
-            stays_lit: fills || in_its_room && model.stream_view().is_some(),
+            stays_lit: fills || films || in_its_room && model.stream_view().is_some(),
         }
     }
 }
@@ -133,6 +135,15 @@ mod tests {
             watch.look();
             assert_eq!(told(&phone).await, [expected], "{what}");
             assert!(model.stream_view().is_some() || what == "LeaveRoom");
+        }
+        // Their own camera, wherever they look.
+        model.dispatch(Command::ShowView(View::Home));
+        for (films, expected) in [(true, LIT), (false, Screen::default())] {
+            let mut state = model.snapshot();
+            state.me.streams.camera = films;
+            model.apply(state);
+            watch.look();
+            assert_eq!(told(&phone).await, [expected], "{films}");
         }
         // Another turn that changes nothing of it.
         watch.look();

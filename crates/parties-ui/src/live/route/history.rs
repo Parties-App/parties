@@ -6,10 +6,12 @@ use parties_proto::v2::ChannelKind;
 use super::super::effect::Effect;
 use super::super::project::{selected_channel, stream_source};
 use super::super::source::{SessionSource, Sources};
-use super::super::view::ViewState;
+use super::super::view::{ViewState, WatchedStream};
 use super::route;
 use super::watched::{is_shared, stream_of};
-use crate::model::{CanvasPlace, ChannelId, Direction, PartyPlace, Place, ShellState, UserId};
+use crate::model::{
+    CanvasPlace, ChannelId, Direction, PartyPlace, Place, ShellState, StreamName, UserId,
+};
 
 /// Notes the place `state`, what the window shows after a turn, is.
 pub fn note_place(view: &mut ViewState, sources: &Sources, state: &ShellState) {
@@ -49,7 +51,11 @@ pub(super) fn travel(
             .map(|session| open_channel(view, sources, party.0, session)),
         Place::Home | Place::Settings(_) => None,
     };
-    (place.way(selected, canvas(view)).into_iter())
+    let now = canvas(view);
+    if place.is_another_canvas(now) {
+        view.watched.begin_canvas();
+    }
+    (place.way(selected, now).into_iter())
         .flat_map(|command| route(view, sources, command, now_ms))
         .collect()
 }
@@ -67,9 +73,11 @@ fn open_channel(
 
 /// The canvas the user has now, whether or not the room is in view.
 fn canvas(view: &ViewState) -> Option<CanvasPlace> {
-    let names = view.watched.on_canvas();
-    let names = names.map(|watched| (UserId(watched.owner), stream_source(watched.kind)));
-    CanvasPlace::new(view.watched.canvas(), names)
+    CanvasPlace::new(view.watched.canvas(), view.watched.on_canvas().map(name))
+}
+
+fn name(watched: &WatchedStream) -> StreamName {
+    (UserId(watched.owner), stream_source(watched.kind))
 }
 
 /// What there still is of `place`: a canvas without the streams that ended;
@@ -79,12 +87,10 @@ fn left_of(view: &ViewState, sources: &Sources, place: Place) -> Option<Place> {
         return is_there(view, sources, place).then_some(place);
     };
     let data = &sources.session_of(party.0)?.data;
-    let left = streams.left(canvas(view), |name| {
-        stream_of(name).is_some_and(|stream| {
-            // Watched again it would be in the window it has of its own.
-            let apart = view.watched.get(stream).is_some_and(|it| it.popped_out);
-            !apart && is_shared(data, stream)
-        })
+    let apart = view.watched.iter().filter(|watched| watched.popped_out);
+    let apart: Vec<StreamName> = apart.map(name).collect();
+    let left = streams.left(canvas(view), &apart, |name| {
+        stream_of(name).is_some_and(|stream| is_shared(data, stream))
     });
     left.map(|left| Place::Party(party, PartyPlace::Canvas(left)))
 }

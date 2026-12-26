@@ -23,8 +23,8 @@ pub struct Watching {
     /// canvas.
     pub full_screen: Option<StreamName>,
     /// Which canvas it is, counted: a stream that is added or left changes
-    /// the one there is, and only "Watch" makes another
-    /// ([`Place`](super::Place)).
+    /// the one there is; "Watch" makes another, and so does going back or
+    /// forward to one ([`Place`](super::Place)).
     pub canvas: u64,
 }
 

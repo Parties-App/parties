@@ -278,6 +278,49 @@ fn on_the_whole_screen_only_one_is_received_and_the_others_are_heard() {
 }
 
 #[test]
+fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
+    let sources = two_sharers();
+    let mut view = both(&sources);
+    let camera = (UserId(MARC), StreamSource::Camera);
+    go(&mut view, &sources, Command::AddStream(camera));
+    go(&mut view, &sources, Command::PopOutStream(HIS));
+    go(
+        &mut view,
+        &sources,
+        Command::SetStreamFullscreen(Some(SCREEN)),
+    );
+    let filled = view.watched.full_screen();
+    assert_eq!(filled, Some((JONAS, VideoKind::Screen)));
+
+    let nobodys = (UserId(4242), StreamSource::Screen);
+    let music = (UserId(MARC), StreamSource::Music);
+    let unwatched = (UserId(JONAS), StreamSource::Camera);
+    for (which, name) in [
+        ("one that ended", nobodys),
+        ("sound alone", music),
+        ("one nobody watches", unwatched),
+        ("one in a window of its own", HIS),
+    ] {
+        go(
+            &mut view,
+            &sources,
+            Command::SetStreamFullscreen(Some(name)),
+        );
+        assert_eq!(view.watched.full_screen(), filled, "{which}");
+    }
+    // Another of the canvas does, and none gives it back.
+    go(
+        &mut view,
+        &sources,
+        Command::SetStreamFullscreen(Some(camera)),
+    );
+    let filled = view.watched.full_screen();
+    assert_eq!(filled, Some((MARC, VideoKind::Camera)));
+    go(&mut view, &sources, Command::SetStreamFullscreen(None));
+    assert_eq!(view.watched.full_screen(), None);
+}
+
+#[test]
 fn a_camera_is_received_once_and_only_where_there_is_room_for_it() {
     let sources = two_sharers();
     let mut view = both(&sources);

@@ -83,10 +83,22 @@ impl CanvasPlace {
     }
 
     /// What there still is of it: the canvas as it is `now` when it is the
-    /// same one, or else the streams of it that `there` allows.
-    pub fn left(&self, now: Option<Self>, there: impl Fn(StreamName) -> bool) -> Option<Self> {
+    /// same one, or else the streams of it that are still shared, as many as
+    /// there is room for. The ones in windows of their own, `apart`, are
+    /// among the most that are watched, and stay in their windows.
+    ///
+    /// What the way back brings is exactly this, so that the window is then
+    /// on the place the history says it is on.
+    pub fn left(
+        &self,
+        now: Option<Self>,
+        apart: &[StreamName],
+        is_shared: impl Fn(StreamName) -> bool,
+    ) -> Option<Self> {
+        let comes = |name: &StreamName| !apart.contains(name) && is_shared(*name);
+        let room = MAX_WATCHED.saturating_sub(apart.len());
         now.filter(|now| now.canvas == self.canvas)
-            .or_else(|| Self::new(self.canvas, self.streams().filter(|name| there(*name))))
+            .or_else(|| Self::new(self.canvas, self.streams().filter(comes).take(room)))
     }
 
     pub fn has_streams_of(&self, other: &Self) -> bool {
@@ -173,6 +185,19 @@ impl Place {
             PartyPlace::Settings(_) => {}
         }
         way
+    }
+
+    /// Whether this is a canvas, and another one than there is `now`. Who
+    /// goes to it begins a canvas of its own number, also where a stream of
+    /// it is on the canvas already: "Watch" makes none for one that is alone
+    /// there, and the canvas that is left would count as the one come to.
+    pub fn is_another_canvas(&self, now: Option<CanvasPlace>) -> bool {
+        match self {
+            Self::Party(_, PartyPlace::Canvas(place)) => {
+                now.is_none_or(|now| now.canvas != place.canvas)
+            }
+            _ => false,
+        }
     }
 
     /// Whether the window has not left this place for `other`.

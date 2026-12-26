@@ -100,20 +100,22 @@ fn a_stream_has_its_place_back_when_it_comes_out_of_its_window() {
 #[test]
 fn the_whole_screen_is_of_one_stream_of_the_canvas() {
     let mut watched = watching(3);
-    watched.fill_screen(Some(screen(99)));
+    watched.fill_screen(screen(99));
     assert_eq!(watched.full_screen(), None);
-    watched.fill_screen(Some(screen(2)));
+    watched.fill_screen(screen(2));
     assert_eq!(watched.full_screen(), Some(screen(2)));
+    watched.fill_screen(screen(99));
+    assert_eq!(watched.full_screen(), Some(screen(2)), "it keeps it");
     // Another that leaves changes nothing, itself gives the screen back.
     watched.leave(screen(1));
     assert_eq!(watched.full_screen(), Some(screen(2)));
     watched.leave(screen(2));
     assert_eq!(watched.full_screen(), None);
 
-    watched.fill_screen(Some(screen(3)));
+    watched.fill_screen(screen(3));
     watched.pop_out(screen(3));
     assert_eq!(watched.full_screen(), None);
-    watched.fill_screen(Some(screen(3)));
+    watched.fill_screen(screen(3));
     assert_eq!(watched.full_screen(), None, "it is not on the canvas");
 }
 
@@ -149,7 +151,7 @@ fn a_camera_has_room_alone_and_beside_others_where_the_window_says_so() {
     assert!(!watched.has_camera_room(screen(1)));
     assert!(watched.has_camera_room(screen(2)));
     // On the whole screen only the stream that fills it has.
-    watched.fill_screen(Some(screen(1)));
+    watched.fill_screen(screen(1));
     assert!(watched.has_camera_room(screen(1)));
     assert!(!watched.has_camera_room(screen(2)));
 }

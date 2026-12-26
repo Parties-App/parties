@@ -2,6 +2,7 @@
 //! streams that ended meanwhile.
 
 use super::*;
+use crate::model::MAX_WATCHED;
 
 const ANNA: u64 = 21;
 const MARC: u64 = 22;
@@ -105,4 +106,79 @@ fn a_way_back_to_the_canvas_the_user_has_changes_nothing_on_it() {
             .iter()
             .any(|stream| stream.owner == MARC && stream.popped_out)
     );
+}
+
+/// Goes back until the window moves no more, a bounded number of times:
+/// every canvas on the way.
+fn back_to_the_end(view: &mut ViewState, sources: &Sources) -> Vec<Vec<u64>> {
+    let mut canvases = Vec::new();
+    for _ in 0..12 {
+        if let Place::Party(_, PartyPlace::Canvas(_)) = go(view, sources, Command::GoBack) {
+            canvases.push(watched(view));
+        }
+    }
+    canvases
+}
+
+#[test]
+fn a_full_canvas_comes_back_with_the_streams_there_is_room_for_and_back_goes_on() {
+    let owners: Vec<u64> = (100..=100 + MAX_WATCHED as u64).collect();
+    let (ninth, eight) = owners.split_last().expect("nine");
+    let sources = shared_by(&owners);
+    let mut view = at_home(&sources);
+    turn(&mut view, &sources, Command::ShowView(View::Party(NIGHT)));
+    turn(&mut view, &sources, Command::ShowRoom);
+    for owner in eight {
+        turn(&mut view, &sources, Command::AddStream(screen_of(*owner)));
+    }
+    assert_eq!(watched(&view), eight);
+    let ninth = screen_of(*ninth);
+    turn(&mut view, &sources, Command::WatchStream(ninth.0, ninth.1));
+    turn(&mut view, &sources, Command::PopOutStream(ninth));
+
+    // The one in its own window is one of the eight.
+    let seven = &eight[..MAX_WATCHED - 1];
+    let canvases = back_to_the_end(&mut view, &sources);
+    assert_eq!(canvases, [seven], "one canvas, once");
+    assert_eq!(place(&view, &sources), Place::Home);
+    let forward = (0..12).map(|_| {
+        go(&mut view, &sources, Command::GoForward);
+        watched(&view)
+    });
+    assert!(forward.collect::<Vec<_>>().contains(&seven.to_vec()));
+}
+
+#[test]
+fn forward_leads_to_the_stream_that_was_watched_alone_after_the_canvas_with_it() {
+    let sources = shared_by(&[JONAS, ANNA]);
+    let mut view = at_home(&sources);
+    let alone = Command::WatchStream(UserId(JONAS), StreamSource::Screen);
+    turn(&mut view, &sources, Command::ShowView(View::Party(NIGHT)));
+    turn(&mut view, &sources, Command::ShowRoom);
+    turn(&mut view, &sources, alone.clone());
+    turn(&mut view, &sources, Command::AddStream(screen_of(ANNA)));
+    turn(&mut view, &sources, alone);
+    assert_eq!(watched(&view), [JONAS]);
+    for _ in 0..2 {
+        turn(&mut view, &sources, Command::GoBack);
+        assert_eq!(watched(&view), [JONAS, ANNA]);
+        turn(&mut view, &sources, Command::GoForward);
+        assert_eq!(watched(&view), [JONAS]);
+    }
+}
+
+#[test]
+fn watching_the_stream_that_is_alone_on_the_canvas_again_is_no_new_place() {
+    let sources = shared_by(&[JONAS, ANNA]);
+    let mut view = at_home(&sources);
+    let alone = Command::WatchStream(UserId(JONAS), StreamSource::Screen);
+    turn(&mut view, &sources, Command::ShowView(View::Party(NIGHT)));
+    turn(&mut view, &sources, Command::ShowRoom);
+    turn(&mut view, &sources, alone.clone());
+    let canvas = place(&view, &sources);
+    turn(&mut view, &sources, alone);
+    assert_eq!(place(&view, &sources), canvas, "the same canvas");
+    turn(&mut view, &sources, Command::AddStream(screen_of(ANNA)));
+    let room = go(&mut view, &sources, Command::GoBack);
+    assert_eq!(room, Place::Party(NIGHT, PartyPlace::Room(RoomId(LOBBY))));
 }

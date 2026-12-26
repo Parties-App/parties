@@ -11,6 +11,8 @@ use crate::{
     theme::LightId,
 };
 
+mod canvas;
+
 fn fixture() -> (FixtureCore, ShellState) {
     (FixtureCore::new(), glass_shell(&Pictures::none()))
 }

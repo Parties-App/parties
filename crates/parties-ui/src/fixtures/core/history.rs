@@ -3,7 +3,7 @@
 use super::{FixtureCore, streams};
 use crate::{
     commands::Command,
-    model::{CanvasPlace, Direction, PartyPlace, Place, ShellState},
+    model::{CanvasPlace, Direction, PartyPlace, Place, ShellState, StreamName, StreamView},
 };
 
 impl FixtureCore {
@@ -43,6 +43,9 @@ impl FixtureCore {
             self.history.is_left_with(left);
         }
         let canvas = CanvasPlace::of(&state.watching);
+        if left.is_some_and(|place| place.is_another_canvas(canvas)) {
+            state.watching.canvas += 1;
+        }
         let way = left.map(|place| place.way(Some(state.selected_channel), canvas));
         for command in way.into_iter().flatten() {
             self.apply(state, command);
@@ -50,12 +53,11 @@ impl FixtureCore {
     }
 }
 
-/// What there still is of a canvas: the streams that did not end. One that
-/// is in a window of its own is not watched on the canvas again.
+/// What there still is of a canvas.
 fn left_of(state: &ShellState, canvas: CanvasPlace) -> Option<CanvasPlace> {
-    canvas.left(CanvasPlace::of(&state.watching), |name| {
-        let apart = state.watching.get(name).is_some_and(|view| view.popped_out);
-        !apart && streams::is_shared(state, name)
+    let apart: Vec<StreamName> = state.watching.apart().map(StreamView::name).collect();
+    canvas.left(CanvasPlace::of(&state.watching), &apart, |name| {
+        streams::is_shared(state, name)
     })
 }
 

@@ -61,7 +61,8 @@ pub struct WatchedStreams {
     streams: Vec<WatchedStream>,
     /// The stream that fills the whole screen: one of the canvas.
     full_screen: Option<StreamOf>,
-    /// Counts the canvases: every "Watch" makes one.
+    /// Counts the canvases: every "Watch" makes one, and so does going back
+    /// or forward to one.
     canvas: u64,
     /// Where the small picture of the camera of the next stream rests: the
     /// corner the user last let one go in.
@@ -136,9 +137,14 @@ impl WatchedStreams {
         }
         let filled = self.full_screen.is_some();
         self.retain(stays);
-        self.canvas += 1;
+        self.begin_canvas();
         self.push(stream);
         self.full_screen = filled.then_some(stream);
+    }
+
+    /// Counts another canvas: the window goes to one of its history.
+    pub fn begin_canvas(&mut self) {
+        self.canvas += 1;
     }
 
     /// Adds `stream` at the end of the canvas. Nothing is added beyond the
@@ -179,10 +185,17 @@ impl WatchedStreams {
         self.full_screen = self.full_screen.filter(|stream| self.contains(*stream));
     }
 
-    /// Gives the whole screen to a stream of the canvas, or to none.
-    pub fn fill_screen(&mut self, stream: Option<StreamOf>) {
-        self.full_screen =
-            stream.filter(|stream| self.on_canvas().any(|on| on.shared() == *stream));
+    /// Gives the whole screen to a stream of the canvas. Any other changes
+    /// nothing: the one that has the screen keeps it.
+    pub fn fill_screen(&mut self, stream: StreamOf) {
+        if self.on_canvas().any(|on| on.shared() == stream) {
+            self.full_screen = Some(stream);
+        }
+    }
+
+    /// No stream has the whole screen: the canvas is in the window.
+    pub fn leave_screen(&mut self) {
+        self.full_screen = None;
     }
 
     /// Moves `stream` to a window of its own. There is one such window: what

@@ -172,7 +172,7 @@ pub enum Command {
     /// let it go.
     MoveStreamCamera(StreamName, Corner),
     /// Show a stream of the canvas on the whole screen, or with none go back
-    /// into the window.
+    /// into the window. A stream that is not on the canvas changes nothing.
     SetStreamFullscreen(Option<StreamName>),
     ToggleMute,
     ToggleDeafen,

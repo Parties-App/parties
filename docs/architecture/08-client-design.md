@@ -3719,8 +3719,11 @@ has four parts, three of them pure:
   places the user was on: Home, a page of Settings, and in a party its chat
   with the channel, the voice room, the canvas with the streams on it, or a page of
   its settings. A canvas is one place while streams are added to it and left;
-  `WatchStream` makes a new one. Going back to one that was replaced watches
-  its streams again, without those that ended. The same place twice is one, and a new place drops what
+  `WatchStream` makes a new one, but for a stream that is alone on the canvas
+  already. Going back to one that was replaced watches
+  its streams again, without those that ended, and only as many as there is
+  room for beside those in windows of their own; it is a canvas of its own from
+  then on. The same place twice is one, and a new place drops what
   Forward would lead to. `GoBack` and `GoForward` turn the window with the
   commands a press would use. Back first closes what lies over the place, by
   the rule of Escape, one layer at a time; Forward does nothing under a

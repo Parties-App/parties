@@ -40,12 +40,14 @@ pub(super) fn apply(state: &mut ShellState, command: Command, camera_corner: &mu
         }
         // The window draws the stream alone; making the window as large as
         // its screen is the shell's.
-        Command::SetStreamFullscreen(name) => {
+        Command::SetStreamFullscreen(None) => state.watching.full_screen = None,
+        Command::SetStreamFullscreen(Some(name)) => {
             let in_view = state.center == CenterView::Room
                 && matches!(state.switcher.view, View::Party(_))
                 && state.party_settings.is_none();
-            state.watching.full_screen = name.filter(|_| in_view);
-            state.watching.retain(|_| true);
+            if in_view && state.watching.on_canvas().any(|view| view.name() == name) {
+                state.watching.full_screen = Some(name);
+            }
         }
         // The window on the screen is the shell's; the state says that the
         // stream is in one of its own.

@@ -932,15 +932,15 @@ mod tests {
             (VideoKind::Camera, StreamSource::Camera),
         ] {
             view.watched.watch_only((JONAS, kind));
-            let filling = (kind == VideoKind::Camera).then_some((JONAS, kind));
-            view.watched.fill_screen(filling);
+            if kind == VideoKind::Camera {
+                view.watched.fill_screen((JONAS, kind));
+            }
             let watching = project(&sources, &view, NOW).watching;
-            let is_full = watching.full_screen.is_some();
             let shown = &watching.streams[0];
             assert_eq!((shown.owner, shown.source), (UserId(JONAS), source));
-            // Whether it fills the screen is carried as the view state
-            // holds it.
-            assert_eq!(is_full, kind == VideoKind::Camera);
+            // What fills the screen is carried as the view state holds it.
+            let filling = (kind == VideoKind::Camera).then_some((UserId(JONAS), source));
+            assert_eq!(watching.full_screen, filling);
         }
         // A stream its owner does not share is not on show.
         view.watched.watch_only((ME, VideoKind::Screen));

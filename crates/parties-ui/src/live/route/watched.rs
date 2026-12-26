@@ -37,13 +37,15 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
         Command::LeaveStream(name) => with(name, |stream| view.watched.leave(stream)),
         // The room shows its tiles again.
         Command::CloseStream => view.watched.clear_canvas(),
-        Command::SetStreamFullscreen(name) => {
+        Command::SetStreamFullscreen(None) => view.watched.leave_screen(),
+        Command::SetStreamFullscreen(Some(name)) => {
             let on_show = front(view, sources)
                 .is_some_and(|(party, session)| room_on_show(view, party, &session.data));
-            let stream = name.and_then(stream_of).filter(|_| on_show);
-            view.watched.fill_screen(stream);
-            if view.watched.full_screen().is_some() {
-                view.close_menus();
+            if let Some(stream) = stream_of(name).filter(|_| on_show) {
+                view.watched.fill_screen(stream);
+                if view.watched.full_screen() == Some(stream) {
+                    view.close_menus();
+                }
             }
         }
         Command::PopOutStream(name) => with(name, |stream| view.watched.pop_out(stream)),
@@ -173,6 +175,6 @@ pub(super) fn watched_upkeep(view: &mut ViewState, sources: &Sources) {
         voiced.is_some_and(|(_, session)| is_shared(&session.data, watched.shared()))
     });
     if !on_show {
-        view.watched.fill_screen(None);
+        view.watched.leave_screen();
     }
 }

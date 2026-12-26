@@ -51,6 +51,7 @@
 //! | [`Chat::MAX_UPLOADS`](crate::model::Chat::MAX_UPLOADS) | What is being attached and is no upload yet takes the places of a message as well: beyond ten a paste is refused |
 //! | [`MAX_FAKE_CREDENTIALS`] | The authenticator of the tests ([`FakeAuthenticator`](super::authenticator::FakeAuthenticator)) answers that it is full, as a security key with every slot taken does |
 //! | [`MAX_LINK_LINES`] | "Passkey added" lists no more parties than this; the rest are linked without a line |
+//! | [`MAX_LICENCE_FILE_BYTES`], [`MAX_LICENCE_PARTS`], [`MAX_LICENCE_TEXTS`], [`MAX_LICENCE_TEXT_BYTES`], [`MAX_LICENCE_AUTHORS`], [`MAX_LICENCE_AUTHORS_BYTES`], [`MAX_TEXTS_OF_A_PART`], [`MAX_LICENCE_BLOCKS`], [`MAX_LICENCE_LINE_BYTES`] | A file with the licences of others beyond one of these is not shown at all: the page says that it could not be opened |
 //! | [`KEY_STEP_LIMIT`] | A step of a security key that nobody answers ends the request: "The request ran out of time" |
 //! | [`KEY_CANCEL_AGAIN`] | How often an authenticator is told again that the user ended its request, until it lets go; not a bound of anything that grows |
 //! | [`KEY_LOOKING`] | A request the authenticator has said nothing about yet shows its first step, with the way to cancel it; not a bound of anything that grows |
@@ -352,6 +353,34 @@ pub const MAX_FAKE_CREDENTIALS: usize = 25;
 /// How many parties the dialog that follows a new key lists with how far
 /// their link is: what fits the window at its smallest size.
 pub const MAX_LINK_LINES: usize = 8;
+
+/// The longest file with the licences of others that is read. The first had
+/// one and a half megabytes: 399 parts and 287 texts.
+pub const MAX_LICENCE_FILE_BYTES: usize = 4 * 1024 * 1024;
+
+/// How many parts such a file names, and how many texts it holds.
+pub const MAX_LICENCE_PARTS: usize = 4096;
+pub const MAX_LICENCE_TEXTS: usize = 4096;
+
+/// The longest of its texts; that of the first file had 472 kilobytes.
+pub const MAX_LICENCE_TEXT_BYTES: usize = 1024 * 1024;
+
+/// How many authors a part has, and how long they are together: they are one
+/// row of its page, and a row is laid out whole. In the first file they were
+/// 4 and 78 bytes at most.
+pub const MAX_LICENCE_AUTHORS: usize = 256;
+pub const MAX_LICENCE_AUTHORS_BYTES: usize = 4096;
+
+/// How many texts go with a part; 25 at most in the first file.
+pub const MAX_TEXTS_OF_A_PART: usize = 64;
+
+/// How many blocks the texts of a part have together, and so how many rows
+/// its page, which the thread of the window makes.
+pub const MAX_LICENCE_BLOCKS: usize = 16 * 1024;
+
+/// The longest of what stands on a line of such a file: the name of a part,
+/// its version, its licence, an author, an address.
+pub const MAX_LICENCE_LINE_BYTES: usize = 1024;
 
 /// How long one step of a security key waits for the user, where the
 /// window asks: the thread that talks with the key is let go then. Longer

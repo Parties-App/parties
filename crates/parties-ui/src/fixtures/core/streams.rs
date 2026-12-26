@@ -1,4 +1,4 @@
-//! Watching streams of the user's room.
+//! Watching streams of the user's room, and sharing music into it.
 
 use super::super::watched_stream;
 use crate::{
@@ -15,6 +15,17 @@ pub(super) fn is_shared(state: &ShellState, name: StreamName) -> bool {
     let own = state.me.room.as_ref().map(|own| own.id);
     let mut rooms = state.voice_rooms.iter();
     rooms.any(|room| Some(room.id) == own && room.stream(name).is_some())
+}
+
+/// Shares what is chosen in the music menu. Where nothing is, the menu stays.
+pub(super) fn start_music(state: &mut ShellState) {
+    let menu = state.music_menu.as_ref();
+    if menu.is_some_and(|menu| menu.chosen().is_some()) {
+        state.music_menu = None;
+        if state.me.room.is_some() {
+            state.me.streams.set(StreamSource::Music, true);
+        }
+    }
 }
 
 /// Answers a command about a watched stream. The small picture of a camera

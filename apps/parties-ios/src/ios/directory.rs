@@ -1,6 +1,7 @@
 //! The directories in the container of the application: that of the client
 //! database, `Library/Application Support/Parties`, `Documents` for what the
-//! user saves, and `tmp`.
+//! user saves, and `tmp`. And that of the application itself, which it can only
+//! read.
 //!
 //! The first is kept out of the backups of the phone. The keys of the user are
 //! in the keychain for this device only, so a backup that is restored on
@@ -64,6 +65,13 @@ pub(super) fn documents() -> Option<PathBuf> {
         tracing::warn!(%error, "no file of a message can be saved");
     }
     documents.ok()
+}
+
+/// The folder with what `bundle.sh` put beside the program. None if iOS names
+/// none.
+pub(super) fn resources() -> Option<PathBuf> {
+    let folder = autoreleasepool(|_| NSBundle::mainBundle().resourcePath())?;
+    Some(PathBuf::from(folder.to_string()))
 }
 
 /// The directory of what is only there to be sent, without what earlier runs

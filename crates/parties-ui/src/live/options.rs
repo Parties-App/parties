@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{ChooseFiles, authenticator, updates, video};
+use super::{ChooseFiles, ReadLicences, authenticator, updates, video};
 use crate::Command;
 #[cfg(doc)]
 use crate::live::LiveCore;
@@ -98,6 +98,10 @@ pub struct LiveOptions {
     /// handles, so it belongs to a host that may be `unsafe`. The default
     /// has watched streams come in memory.
     pub card: video::CardOpener,
+    /// Hands over the licences of what others made, which are in the package
+    /// of the application ([`licences`](super::licences)). Without it no page
+    /// leads to them.
+    pub licences: Option<ReadLicences>,
 }
 
 impl LiveOptions {
@@ -125,6 +129,7 @@ impl core::fmt::Debug for LiveOptions {
             .field("updater", &self.updater.is_some())
             .field("authenticator", &self.authenticator.is_some())
             .field("card", &self.card)
+            .field("licences", &self.licences.is_some())
             .finish()
     }
 }

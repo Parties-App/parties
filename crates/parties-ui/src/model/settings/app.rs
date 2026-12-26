@@ -1,7 +1,7 @@
 //! What the App and notifications page shows and edits: its switches, the
 //! sound of the client, the language, the build and its updates.
 
-use super::super::Updates;
+use super::super::{Licences, Updates};
 use crate::{ON_A_MAC, msg};
 
 /// What the App and notifications page shows and edits.
@@ -32,6 +32,9 @@ pub struct AppSettings {
     /// This client can send crash reports, and so has a switch for them. A
     /// build from source has nobody to send them to.
     pub reports_crashes: bool,
+    /// The licences of what others made. `None` where the host brings no
+    /// file with them: nothing leads to them then.
+    pub licences: Option<Licences>,
 }
 
 impl AppSettings {
@@ -179,6 +182,7 @@ mod tests {
             build: String::new(),
             updates: None,
             reports_crashes: false,
+            licences: None,
         };
         assert!(app.is_on(AppSwitch::CloseToTray));
         app.set(AppSwitch::CloseToTray, true);

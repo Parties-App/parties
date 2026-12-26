@@ -49,6 +49,7 @@ pub(super) fn app_settings(settings: &stored::Settings, view: &ViewState) -> App
         build: format!("Parties {version}"),
         updates: (view.updates.as_ref()).map(|has| updates::updates(&settings.updates, has)),
         reports_crashes: view.reports_crashes,
+        licences: view.licences.clone(),
     }
 }
 

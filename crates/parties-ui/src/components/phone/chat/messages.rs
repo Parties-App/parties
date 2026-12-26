@@ -370,20 +370,6 @@ fn over_the_end(tokens: &Tokens, button: Button, has_news: bool) -> Element {
         .into()
 }
 
-/// What stands in place of the messages while they are on their way.
-pub(super) fn on_their_way(tokens: &Tokens) -> Column {
-    Column::new()
-        .size(FILL, FILL)
-        .padding(20.0)
-        .align_items(Alignment::Center)
-        .justify(Justify::Center)
-        .child(
-            paragraph(TextRole::Body, tokens.text_muted, msg::phone_chat_loading())
-                .id("phone-chat-loading")
-                .text_align(TextAlign::Center),
-        )
-}
-
 /// What stands in place of the messages of a channel nobody wrote in.
 pub(super) fn nobody_wrote(tokens: &Tokens, may_write: bool) -> Column {
     let line = |role, color, words| {

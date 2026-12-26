@@ -18,7 +18,9 @@ use super::super::text;
 use super::super::view::{PartyPages, ViewState, WatchedStream};
 use super::share_behind::tell_shares_behind;
 use super::signed_in::signed_in;
-use super::{card, chat, devices, join, lookup, show_party, trust, video, wishes::opened_as};
+use super::{
+    card, chat, devices, join, licences, lookup, show_party, trust, video, wishes::opened_as,
+};
 use crate::l10n::sentences;
 use crate::model::{
     CodeEnds, KeyDialog, NewJoinCode, Onboarding, PartyId, Role, RoleId, RoleKind, TrustDialog,
@@ -310,16 +312,7 @@ pub fn settle(
             Vec::new()
         }
         Outcome::IdentityRemoved(Ok(())) => {
-            // The first run again, as on a device that never had a key.
-            // The parties stay in the list: another identity may join them
-            // with a join code.
-            view.leave_party_view();
-            view.front = None;
-            view.view = View::Home;
-            view.prompt = None;
-            view.trust = None;
-            view.join = None;
-            view.onboarding = Some(super::first_step());
+            super::first_run::again(view);
             Vec::new()
         }
         Outcome::IdentityRemoved(Err(text)) => {
@@ -489,6 +482,10 @@ pub fn settle(
         }
         Outcome::Looked { address, found } => {
             lookup::looked(view, address, found);
+            Vec::new()
+        }
+        Outcome::LicencesRead(read) => {
+            licences::show(view, read);
             Vec::new()
         }
         Outcome::Busy => {

@@ -28,6 +28,7 @@ mod owned;
 mod profile_draft;
 mod rooms;
 mod saving;
+mod start;
 mod watched;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,9 +56,9 @@ use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};
 use super::pictures::PicturesView;
 use super::updates::UpdatesView;
 use crate::model::{
-    AdminChannel, CenterView, History, Hotkeys, JoinDialog, KeyDialog, ListField, MentionQuery,
-    MentionTarget, Onboarding, PartySettingsPage, PictureCrop, Prompt, ReplyDraft, Secret,
-    SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
+    AdminChannel, CenterView, History, Hotkeys, JoinDialog, KeyDialog, Licences, ListField,
+    MentionQuery, MentionTarget, Onboarding, PartySettingsPage, PictureCrop, Prompt, ReplyDraft,
+    Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
 };
 
 pub use self::music::{MusicPick, MusicTarget};
@@ -369,6 +370,8 @@ pub struct ViewState {
     pub updates: Option<UpdatesView>,
     /// This client can send crash reports.
     pub reports_crashes: bool,
+    /// The licences of what others made, where the host brings them along.
+    pub licences: Option<Licences>,
     /// The streams of the room the user watches.
     pub watched: WatchedStreams,
     /// The share of the user whose diagnostics card is open over the
@@ -529,6 +532,7 @@ impl ViewState {
             shown: true,
             updates: None,
             reports_crashes: parties_crash::is_available(),
+            licences: None,
             watched: WatchedStreams::default(),
             share_diagnostics: None,
             share: None,

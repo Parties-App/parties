@@ -68,6 +68,9 @@ const ALLOWED: &[&str] = &[
     "Rose",
     "Honey",
     "Moss",
+    // How a paragraph of a licence begins, in the language licences are in.
+    "Copyright",
+    "All rights reserved",
     // What only the log and the debugger show.
     "CardOpener(..)",
     "Picture",

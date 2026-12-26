@@ -1,6 +1,6 @@
 # 19 — The Linux desktop client
 
-> Status: plan, 2026-12-23. The owner asked for the client (D-44); everything else here is proposed.
+> Status: plan, 2026-12-27. The owner asked for the client and answered section 9 (D-44); the rest here is proposed.
 > The window was tried on virtual displays in Linux ([spike 004](../spikes/004-lurq-on-linux.md)). The client compiles there
 > (section 3) and was tried there on such displays, with silent devices and test patterns. "Read" is from sources on disk, "run" says what ran,
 > "reported" is from the web, "assumed" is neither.
@@ -120,7 +120,7 @@ keeps one open of its own on Linux for as long as it runs (`src/os/linux/clipboa
 
 ### 4.2 What this suggests
 
-**Proposed: the window runs under X11, which is XWayland in a Wayland session**, by leaving `WAYLAND_DISPLAY` out of what winit
+**Decided (D-44): the window of the first version runs under X11, which is XWayland in a Wayland session**, by leaving `WAYLAND_DISPLAY` out of what winit
 sees. Desktops that dropped their X11 session keep XWayland (reported for GNOME 50). Capture, shortcuts and notifications go
 over D-Bus and do not care. The price is a slightly blurred window at scales such as 125%
 ([picture](../spikes/assets/004/scale-125.png)). `Mailbox` is set on Linux all the same, so that a Wayland window can be offered
@@ -178,7 +178,7 @@ be shown: the client tells the room what it decodes ([08](08-client-design.md) s
 | `.deb`, `.rpm` | Debian, Ubuntu; Fedora, openSUSE | The system, from a repository we would have to run and sign; without one, by hand | The tools are in the server's workflow already |
 | Flatpak | Every distribution, through Flathub | Flathub, not Depot | A sandbox around shortcuts and devices, and a second way to release |
 
-**Proposed:** x86-64 only. AppImage first, since it alone has updates from Depot (D-41) at once; `.deb` and `.rpm` with it,
+**Decided (D-44):** the three forms and their order. **Proposed:** x86-64 only. AppImage first, since it alone has updates from Depot (D-41) at once; `.deb` and `.rpm` with it,
 as they cost little, telling of a new version without installing it; Flatpak later. Built on Debian 12 like the server.
 
 Neither the release workflow nor Depot changes before the owner agrees. Depot was not read for how it takes a new platform.
@@ -214,8 +214,8 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 | # | Question | Proposed |
 |---|---|---|
 | 1 | Where may the trial run? | **Answered:** in a separate Ubuntu in WSL 2, removed afterwards. Done |
-| 2 | Is there a real Linux desktop for L3 and later, and with which graphics card? | Without one, voice, scaling, the portals and hardware video stay untried. A live system on a USB stick would do |
-| 3 | Which distributions have to work? | Ubuntu 24.04 and newer, Debian 12 and newer, current Fedora. Others are welcome and not promised |
-| 4 | Is a window under XWayland good enough for the first version? | Yes; the trial agrees (section 4.2) |
-| 5 | Which packages? | AppImage with updates from Depot, `.deb` and `.rpm` beside it, Flatpak later |
-| 6 | May a first version go out with voice, chat and watching, before sharing with hardware encoders? | Yes, as a beta |
+| 2 | Is there a real Linux desktop for L3 and later, and with which graphics card? | Open; L3 is written meanwhile. Without one, voice, scaling, the portals and hardware video stay untried. A live system on a USB stick would do |
+| 3 | Which distributions have to work? | **Answered 2026-12-27:** Ubuntu 24.04 and newer, Debian 12 and newer, current Fedora. Others are welcome and not promised |
+| 4 | Is a window under XWayland good enough for the first version? | **Answered 2026-12-27:** yes; the trial agrees (section 4.2) |
+| 5 | Which packages? | **Answered 2026-12-27:** AppImage with updates from Depot, `.deb` and `.rpm` beside it, Flatpak later |
+| 6 | May a first version go out with voice, chat and watching, before sharing with hardware encoders? | **Answered 2026-12-27:** yes, as a beta |

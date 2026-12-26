@@ -1034,8 +1034,12 @@ The other questions of [18](18-ios-client.md) section 6 are open.
 **Decided by the owner (2026-12-23):** there will be a client for Linux, beside the ones for iOS and Android. This changes
 the non-goals of [02](02-target-architecture.md) section 1.
 
-**Proposed, and not agreed yet:** the order of work, the window under X11 and XWayland at first, the portals for capture and
-shortcuts, x86-64 only, and an AppImage with updates from Depot beside a `.deb` and an `.rpm`. Reasons and questions are in
+**Decided by the owner (2026-12-27):** the systems it has to work on are Ubuntu 24.04 and newer, Debian 12 and newer and the
+current Fedora; others are welcome and not promised. The window of the first version runs under X11, which is XWayland in a Wayland
+session. It comes as an AppImage with updates from Depot, with a `.deb` and an `.rpm` beside it, and as a Flatpak later. The first
+version is a beta with voice, chat and watching; sharing with hardware encoders comes after it.
+
+**Proposed, and not agreed yet:** the portals for capture and shortcuts, and x86-64 only. Reasons and questions are in
 [19](19-linux-client.md).
 
 **State:** surveyed. The window was tried on virtual displays ([spike 004](../spikes/004-lurq-on-linux.md)): it works under X11

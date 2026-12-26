@@ -465,7 +465,7 @@ From `phone-frame.md`, and `field` (FFFFFF0F / 1A), `card`, `switch_track` (FFFF
 |---|---|---|---|
 | Join | nothing typed | "Looking for the party…" | the sentence of the state; the fields keep their text |
 | Members | the search finds nobody: `prompt-no-such-name` `Body` `text_muted`, centred | the list is there with the party | Connection lost: the list stays, rows open, moderation 0.4 |
-| Keys | only this phone | — | the notice of the existing error |
+| Keys | only this phone | a key is being removed: its row stays, its `Trash` is 0.4 and deaf | the notice of the existing error; the `Trash` works again |
 | Voice and audio | no microphone: `voice-no-microphone`; not allowed: `voice-microphone-not-allowed` in `danger_label` over the slider, which is deaf | — | — |
 | First start | no name: "Continue" is 0.4 and deaf | making the key: "Continue" deaf | the sentence of the state in `danger_label` over the button |
 

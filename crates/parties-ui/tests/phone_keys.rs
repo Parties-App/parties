@@ -110,6 +110,52 @@ fn another_key_is_taken_away_after_a_question() {
     assert!(phone.exists("phone-key-3"));
 }
 
+/// The key is being removed and a party has not answered: its row stays, and
+/// nothing asks for it a second time. The others are as they were.
+#[test]
+fn the_row_of_a_key_that_is_being_removed_waits() {
+    const WAITS: &str = "phone-key-8-remove";
+    const OTHER: &str = "phone-key-3-remove";
+    let mut state = me();
+    state.keys.keys = other_keys();
+    let mut phone = page(state, "keys");
+    phone.slow_core();
+    phone.change(|state| state.keys.removing = vec![8]);
+    phone.sent();
+    assert!(phone.exists("phone-key-8"), "it is there until it is gone");
+    let (_, _, width, height) = phone.bounds(WAITS);
+    assert_eq!((width, height), (44.0, 44.0));
+    assert!(phone.window.has_class(WAITS, "dim"));
+    assert!(!phone.window.has_class(OTHER, "dim"));
+    phone.press(WAITS);
+    assert_eq!(phone.sent(), []);
+    phone.press(OTHER);
+    assert_eq!(phone.sent(), [Command::RemoveKey(3)]);
+
+    // It was not removed: a party is away.
+    phone.change(|state| state.keys.removing.clear());
+    assert!(!phone.window.has_class(WAITS, "dim"));
+    phone.press(WAITS);
+    assert_eq!(phone.sent(), [Command::RemoveKey(8)]);
+}
+
+/// lurq keeps what is said to a screen reader only for the tools of a test
+/// build.
+#[cfg(feature = "mcp")]
+#[test]
+fn a_screen_reader_hears_which_row_waits() {
+    let mut state = me();
+    state.keys.keys = other_keys();
+    let mut phone = page(state, "keys");
+    phone.change(|state| state.keys.removing = vec![8]);
+    for (id, is_off) in [("phone-key-8-remove", true), ("phone-key-3-remove", false)] {
+        let button = phone.window.tree.get_element_by_id_mut(id).expect(id);
+        assert_eq!(button.description("a11y_name").as_deref(), Some("Remove"));
+        let said = button.description("a11y_disabled");
+        assert_eq!(said.as_deref() == Some("true"), is_off, "{id}");
+    }
+}
+
 #[test]
 fn the_words_are_there_with_their_sheet_and_gone_with_it() {
     type Way = (&'static str, fn(&mut Phone));

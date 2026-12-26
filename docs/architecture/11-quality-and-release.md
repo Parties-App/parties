@@ -1097,10 +1097,12 @@ installation, the address that was accessed. The connection itself shows Sentry 
 connection does. What the addresses of the calls are called is found at Sentry, in the debug files of the release
 (section 5.8).
 
-**How much.** A problem is reported once in a run, at most 5 reports in a run, at most 10 in a day over all starts, and 3
-of these for the same problem (`limits.rs`). At most 10 reports wait, for at most 7 days, in the folder `crash-reports`
-of the data directory. What Sentry refuses is deleted; when there is no way to it, the next try is after a quarter of an
-hour. Nothing waits for a delivery, neither the start nor the end of the program.
+**How much.** A problem is reported once in a run, at most 5 reports in a run, at most 10 in a day over all starts, and
+3 of these for the same problem (`limits.rs`). A crash is counted and kept once, at whatever moment the next start dies:
+its report has the name of the record it was made from, and the counts remember that name. At most 10 reports wait, for
+at most 7 days, in the folder `crash-reports` of the data directory. What Sentry refuses is deleted; when there is no
+way to it, the next try is after a quarter of an hour. Nothing waits for a delivery, neither the start nor the end of
+the program.
 
 **Switched off**, at once and without a restart: nothing is collected, nothing is sent, and what waits is deleted. What
 cannot be called back is a report whose transmission is under way at that moment. A file that cannot be deleted keeps no

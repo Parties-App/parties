@@ -927,7 +927,7 @@ impl SessionTask {
                 }
                 // The encoder of a share makes frames of a new format.
                 () = self.video.wake.notified() => {
-                    self.video_announce(&mut live);
+                    self.video_woken(&mut live);
                 }
                 // The sound of a share: packets its encoder handed over.
                 // The task holds a sender itself, so the queue never ends.

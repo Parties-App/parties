@@ -124,6 +124,8 @@ mod falling_behind;
 mod log;
 mod music;
 mod previews;
+mod start;
+mod turning;
 mod waiting;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -149,7 +151,7 @@ use parties_video::stream_audio::{
 };
 use parties_video::{
     FrameTransport, KeyframeRequestSink, OutgoingFrame, ReceiveConfig, ReceiveInput,
-    ReceivePipeline, SendConfig, SendPipeline, SoundClock, StartError,
+    ReceivePipeline, SendConfig, SoundClock,
 };
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::task::{AbortHandle, JoinError, JoinSet};
@@ -157,6 +159,8 @@ use tokio::time::{Instant, timeout};
 
 use self::log::{Height, share_name, source_name};
 use self::previews::Previews;
+pub(crate) use self::start::Running;
+use self::start::StartJob;
 use super::task::SessionTask;
 use super::wire::{Answer, Live};
 use crate::error::RequestError;
@@ -171,9 +175,9 @@ use crate::limits::{
 use crate::state::{Change, Row, Table};
 use crate::transfer::worker::StreamFailure;
 use crate::video::backoff::{Evidence, LimitBackoff, ServerReason, Step, StoppedFrame, classify};
+use crate::video::camera::{RunningCamera, upright_height};
 use crate::video::falling_behind::LagWatch;
 use crate::video::music::MusicSource;
-use crate::video::preview::PreviewTee;
 use crate::video::share::{
     Phase, Published, ShareMachine, Started, Stopped, apply_limits, codec_of_wire, codecs_to_wire,
     encode_box, preferred_codec, room_codecs,
@@ -185,7 +189,7 @@ use crate::video::watch::{
     Added, Carried, RouteTable, Routed, WatchRefusal, WatchSet, Watching, carried,
 };
 use crate::video::{
-    AppliedSettings, PreviewSlot, SentStream, Share, ShareCeiling, ShareEnd, ShareKind, SharePhase,
+    AppliedSettings, SentStream, Share, ShareCeiling, ShareEnd, ShareKind, SharePhase,
     SharePreview, ShareSettings, ShareSound, ShareSource, SoundProblem, VideoCounters,
     VideoDiagnostics, VideoError, VideoFrames, VideoHost, VideoStream, WatchState, WatchedStream,
 };
@@ -200,6 +204,13 @@ pub(crate) enum VideoCommand {
     Share {
         source: ShareSource,
         settings: ShareSettings,
+        /// The camera of its preview, still running.
+        camera: Option<RunningCamera>,
+        reply: VideoReply,
+    },
+    /// Go over to another camera while one is shared.
+    Turn {
+        source: ShareSource,
         reply: VideoReply,
     },
     /// Stop a share.
@@ -662,12 +673,6 @@ struct Link {
     _ingress: AbortOnDrop,
 }
 
-/// A share that runs: what the start job made.
-pub(crate) struct Running {
-    pipeline: SendPipeline,
-    preview: Arc<PreviewSlot>,
-}
-
 /// A capture of a share's sound that runs, and the end of its queue the
 /// encoder reads.
 pub(crate) struct Captured {
@@ -741,6 +746,7 @@ struct Told {
     scale: parties_video::sizing::Scale,
     preferred: parties_encdec::Codec,
     allowed: CodecSet,
+    upright_height: Option<u32>,
 }
 
 /// One share of the session: its state machine, and what runs for it.
@@ -748,9 +754,13 @@ struct ShareSlot {
     machine: ShareMachine,
     /// What is shared, with what settings, while a share is under way.
     wanted: Option<(ShareSource, ShareSettings)>,
+    /// The camera of the preview before the share, until the start job has it.
+    camera: Option<RunningCamera>,
     /// What the limits of the member's roles leave of the settings: the
     /// clamp, and the configured ceiling of the share.
     applied: AppliedSettings,
+    /// How high its upright pictures may be ([`upright_height`]).
+    upright_height: Option<u32>,
     /// How far refusals of the server hold the share below that.
     backoff: LimitBackoff,
     /// What the share sent, counted where its frames leave.
@@ -800,11 +810,13 @@ impl ShareSlot {
         Self {
             machine: ShareMachine::new(),
             wanted: None,
+            camera: None,
             applied: AppliedSettings {
                 fps: 0,
                 bitrate_bps: 0,
                 max_height: 0,
             },
+            upright_height: None,
             backoff: LimitBackoff::new(),
             outflow: None,
             lag: LagWatch::new(),
@@ -1119,41 +1131,6 @@ const fn audio_scope(source: &ShareSource) -> Option<StreamAudioScope> {
     }
 }
 
-/// What a start job needs.
-struct StartJob {
-    host: Arc<VideoHost>,
-    source: ShareSource,
-    config: SendConfig,
-    egress: Egress,
-}
-
-impl StartJob {
-    /// Opens the source and starts the pipeline. Runs on the blocking
-    /// pool: a capture may take seconds to open.
-    fn run(self) -> Result<Running, VideoError> {
-        let opened = self.host.sources.open(&self.source)?;
-        let (source, preview) = PreviewTee::new(opened.source, opened.preview);
-        let config = SendConfig {
-            // A camera, whose pictures are in memory, is encoded on a
-            // device like a screen's, or no hardware encoder takes it.
-            device: self.host.share_device(&self.source, opened.device),
-            scaler: opened.scaler,
-            ..self.config
-        };
-        let pipeline = SendPipeline::start(
-            config,
-            Box::new(source),
-            self.host.codecs.clone(),
-            Box::new(self.egress),
-        )
-        .map_err(|error| match error {
-            StartError::Source(error) => VideoError::Source(error),
-            StartError::Thread(error) => VideoError::Pipeline(error.to_string()),
-        })?;
-        Ok(Running { pipeline, preview })
-    }
-}
-
 /// Starts the capture of a share's sound. Runs on the blocking pool: a
 /// platform may take its time to activate a capture.
 fn start_capture(host: &VideoHost, scope: StreamAudioScope) -> Result<Captured, StreamAudioError> {
@@ -1233,6 +1210,7 @@ impl SessionTask {
             let reply = match command {
                 VideoCommand::Share { reply, .. }
                 | VideoCommand::Stop { reply, .. }
+                | VideoCommand::Turn { reply, .. }
                 | VideoCommand::Watch { reply, .. }
                 | VideoCommand::Unwatch { reply, .. }
                 | VideoCommand::Pictures { reply, .. }
@@ -1256,8 +1234,10 @@ impl SessionTask {
             VideoCommand::Share {
                 source,
                 settings,
+                camera,
                 reply,
-            } => self.video_share(live, source, settings, reply),
+            } => self.video_share(live, (source, settings), camera, reply),
+            VideoCommand::Turn { source, reply } => self.video_turn(source, reply),
             VideoCommand::Stop { kind, reply } => {
                 let stopped = self.video_stop(kind);
                 self.video.answers.push((reply, stopped));
@@ -1296,28 +1276,33 @@ impl SessionTask {
     fn video_share(
         &mut self,
         live: &mut Live,
-        source: ShareSource,
-        settings: ShareSettings,
+        (source, settings): (ShareSource, ShareSettings),
+        camera: Option<RunningCamera>,
         reply: VideoReply,
     ) {
         let kind = source.kind();
         let begun = (|| {
             let channel = self.video.channel.ok_or(VideoError::NotInRoom)?;
-            let applied =
-                apply_limits(&settings, &self.video_limits(channel)).map_err(VideoError::Limit)?;
+            let limits = self.video_limits(channel);
+            let applied = apply_limits(&settings, &limits).map_err(VideoError::Limit)?;
             let slot = &mut self.video.slots[kind.index()];
             let generation = slot.machine.begin().map_err(|_| VideoError::Busy)?;
+            slot.upright_height = upright_height(kind, &limits);
             Ok((applied, generation))
         })();
         let (applied, generation) = match begun {
             Ok(begun) => begun,
             Err(error) => {
                 self.video.answers.push((reply, Err(error)));
+                if let Some(camera) = camera {
+                    self.video_retire(camera);
+                }
                 return;
             }
         };
         let slot = &mut self.video.slots[kind.index()];
         slot.wanted = Some((source, settings));
+        slot.camera = camera;
         slot.applied = applied;
         // A new share starts at its clamp, whatever became of the last.
         slot.backoff = LimitBackoff::new();
@@ -1656,9 +1641,12 @@ impl SessionTask {
             scale: settings.scale,
             preferred,
             allowed,
+            upright_height: slot.upright_height,
         });
         let job = StartJob {
             host: self.shared.video.host(),
+            camera: slot.camera.take(),
+            wake: Arc::clone(&self.video.wake),
             config: SendConfig {
                 fps: applied.fps,
                 target_bitrate_bps: applied.bitrate_bps,
@@ -1670,6 +1658,7 @@ impl SessionTask {
                 allowed_codecs: allowed,
                 scale: settings.scale,
                 max_size: Some(encode_box(&applied)),
+                upright_height: slot.upright_height,
                 ..SendConfig::new(TrackId(track))
             },
             source,
@@ -2201,6 +2190,7 @@ impl SessionTask {
         self.video.answer_share(kind, Err(VideoError::Stopped));
         let slot = &mut self.video.slots[kind.index()];
         slot.wanted = None;
+        let camera = slot.camera.take();
         slot.announcement = None;
         slot.outflow = None;
         slot.backoff = LimitBackoff::new();
@@ -2216,8 +2206,8 @@ impl SessionTask {
         slot.stills.stop();
         let ran = slot.running.take();
         let was_running = ran.is_some();
-        if let Some(running) = ran {
-            self.video_retire(running);
+        if ran.is_some() || camera.is_some() {
+            self.video_retire((ran, camera));
         }
         // The track of the sound ends with the share's at the server.
         self.video_sound_end(kind, false);
@@ -2422,6 +2412,7 @@ impl SessionTask {
             scale: settings.scale,
             preferred: preferred_codec(settings.codec, allowed),
             allowed,
+            upright_height: slot.upright_height,
         };
         // While the source opens the pipeline has no handle yet: it is
         // told when it has.
@@ -2455,6 +2446,9 @@ impl SessionTask {
         }
         if now.scale != told.scale || now.applied.max_height != told.applied.max_height {
             pipeline.set_scale(now.scale, Some(encode_box(&now.applied)));
+        }
+        if now.upright_height != told.upright_height {
+            pipeline.set_upright_height(now.upright_height);
         }
         if now.preferred != told.preferred || now.allowed != told.allowed {
             pipeline.set_codecs(now.preferred, now.allowed);
@@ -2592,6 +2586,7 @@ impl SessionTask {
                 match apply_limits(settings, &limits) {
                     Ok(applied) => {
                         slot.applied = applied;
+                        slot.upright_height = upright_height(kind, &limits);
                         self.video_tell_pipeline(kind);
                     }
                     Err(limit) => self.video_end_share(kind, ShareEnd::Limit(limit)),

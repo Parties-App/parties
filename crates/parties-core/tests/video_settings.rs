@@ -20,8 +20,8 @@ use parties_core::video::{
 };
 use parties_core::{
     Camera, CameraFormat, CameraPreviewState, Connect, EncoderSurvey, ProbedEncoder, ServerRef,
-    ShareKind, SharePhase, ShareSettings, ShareSource, ShareTargets, VideoControl, VideoHost,
-    VideoSources,
+    ShareKind, SharePhase, ShareSettings, ShareSource, ShareTargets, VideoControl, VideoError,
+    VideoHost, VideoSources,
 };
 use parties_encdec::CodecSet;
 use parties_proto::v2::{self, ChannelKind};
@@ -439,18 +439,44 @@ async fn a_camera_that_is_shared_is_taken_from_the_preview() {
     let share = state.shares.get(ShareKind::Camera).expect("the share");
     assert_eq!(share.phase, SharePhase::Live);
 
-    // The room has the camera: the preview is off, and at no moment were
-    // two of it open.
+    // The room has the camera: the preview is off, and it was handed on
+    // running. It was opened and started once.
     assert_eq!(*video.camera_preview().borrow(), CameraPreviewState::Off);
     assert!(video.camera_preview_frames().is_none());
-    assert_eq!(desk.opened.load(Ordering::Acquire), 2);
-    assert_eq!(desk.most_open.load(Ordering::Acquire), 1);
+    assert_eq!(desk.opened.load(Ordering::Acquire), 1);
+    assert_eq!(desk.requests().len(), 1);
     assert_eq!(desk.open_now.load(Ordering::Acquire), 1);
+    assert_eq!(desk.stopped.load(Ordering::Acquire), 0);
 
     soon(video.stop_share(session, ShareKind::Camera))
         .await
         .expect("the camera is turned off");
     eventually("the camera is released after the share", || desk.released()).await;
+
+    // A preview at another rate is of no use to the share, which opens the
+    // camera itself once the preview let go of it.
+    let slow = CameraFormat { fps: 15, ..FORMAT };
+    video
+        .start_camera_preview(&desk_camera(), slow)
+        .expect("a camera is previewed");
+    preview(&video, |state| *state == CameraPreviewState::Running).await;
+    soon(video.share(session, desk_camera().source, settings))
+        .await
+        .expect("the camera goes live");
+    let rates: Vec<u32> = desk.requests().iter().map(|request| request.fps).collect();
+    assert_eq!(rates, [30, 15, 30]);
+    assert_eq!(desk.most_open.load(Ordering::Acquire), 1);
+
+    // A share the session refuses takes the camera of the preview along.
+    video
+        .start_camera_preview(&desk_camera(), FORMAT)
+        .expect("a camera is previewed");
+    let refused = soon(video.share(session, desk_camera().source, settings)).await;
+    assert!(matches!(refused, Err(VideoError::Busy)), "{refused:?}");
+    soon(video.stop_share(session, ShareKind::Camera))
+        .await
+        .expect("the camera is turned off");
+    eventually("both cameras are released", || desk.released()).await;
 }
 
 fn probed(preferred: Codec, codec: Codec, backend: Backend, device: Option<&str>) -> ProbedEncoder {

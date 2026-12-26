@@ -99,8 +99,7 @@ use parties_encdec::{
     Surface, VideoEncoder,
 };
 use parties_media::{
-    ConnectionStatsSample, VIDEO_ADAPT_MIN_BITRATE, VIDEO_DEFAULT_BITRATE, VIDEO_MAX_BITRATE,
-    VIDEO_MIN_BITRATE, VideoSendController, VideoSendControllerConfig,
+    ConnectionStatsSample, VIDEO_MAX_BITRATE, VIDEO_MIN_BITRATE, VideoSendController,
 };
 use parties_proto::ids::TrackId;
 use thiserror::Error;
@@ -119,90 +118,24 @@ use crate::meter::{DurationMeter, RateMeter};
 use crate::pacing::{FramePacer, Paced};
 use crate::refusal::{HoldDecision, RefusalHold};
 use crate::scale::{GpuScaler, MAX_CONSECUTIVE_SCALE_FAILURES, ScaleError, ScalerFactory, fits};
-use crate::sizing::{Scale, encode_size, even, scale_i420};
-use crate::source::{CapturedFrame, SourceError, SourceRequest, VideoSource};
+use crate::sizing::{Scale, even, scale_i420};
+use crate::source::{CapturedFrame, SourceError, VideoSource};
 use crate::source_rates::SourceRates;
 use crate::stats::{SendDrop, SendDrops, SendStats};
 use crate::sync::{LatestSlot, lock, spawn_counted};
 use crate::transport::{CompletionCounters, FrameTransport, NewestSeq};
 
+mod config;
 mod finished;
 mod statistics;
+
+pub use config::SendConfig;
+use config::Settings;
 
 /// The floor of a camera's adapted bitrate: a webcam stays watchable far below
 /// the screen-share floor (no text to read), so congestion may push it lower
 /// before frames are dropped.
 pub const CAMERA_MIN_BITRATE_BPS: u32 = 250_000;
-
-/// How a send pipeline starts.
-#[derive(Clone, Debug)]
-pub struct SendConfig {
-    /// The published track.
-    pub track: TrackId,
-    /// Frames per second, clamped to [`MIN_FPS`]..=[`MAX_FPS`].
-    pub fps: u32,
-    /// The user's ceiling, in bits per second, clamped to
-    /// [`VIDEO_MIN_BITRATE`]..=[`VIDEO_MAX_BITRATE`].
-    pub target_bitrate_bps: u32,
-    /// The floor of the adaptation, in bits per second
-    /// ([`VIDEO_ADAPT_MIN_BITRATE`] for a screen,
-    /// [`CAMERA_MIN_BITRATE_BPS`] for a camera); lowered to the target when
-    /// above it.
-    pub min_bitrate_bps: u32,
-    /// The codec to try first.
-    pub preferred_codec: Codec,
-    /// The codecs every viewer in the room can decode
-    /// (`08-client-design.md` section 5.3).
-    pub allowed_codecs: CodecSet,
-    /// The scale setting.
-    pub scale: Scale,
-    /// The largest encode size, if any (a camera preset).
-    pub max_size: Option<(u32, u32)>,
-    /// The Direct3D 11 device the source's textures live on, for the
-    /// encoders that take textures (Windows).
-    pub device: Option<NativeHandle>,
-    /// The scaler of the source's frames on the GPU, on that device
-    /// ([`crate::scale`]). `None`: such frames are encoded at their
-    /// captured size.
-    pub scaler: Option<ScalerFactory>,
-    /// Overrides of the send controller's settings; the target and the
-    /// floor above win over the ones in it.
-    pub controller: VideoSendControllerConfig,
-}
-
-impl SendConfig {
-    /// A screen share of `track` with the default settings: 30 frames per
-    /// second, 2 Mbps, AV1 preferred, every codec allowed, full scale.
-    #[must_use]
-    pub fn new(track: TrackId) -> Self {
-        Self {
-            track,
-            fps: 30,
-            target_bitrate_bps: VIDEO_DEFAULT_BITRATE,
-            min_bitrate_bps: VIDEO_ADAPT_MIN_BITRATE,
-            preferred_codec: Codec::Av1,
-            allowed_codecs: CodecSet::ALL,
-            scale: Scale::Full,
-            max_size: None,
-            device: None,
-            scaler: None,
-            controller: VideoSendControllerConfig::default(),
-        }
-    }
-
-    /// The controller's settings for this configuration.
-    #[must_use]
-    pub fn controller_config(&self) -> VideoSendControllerConfig {
-        let target = self
-            .target_bitrate_bps
-            .clamp(VIDEO_MIN_BITRATE, VIDEO_MAX_BITRATE);
-        VideoSendControllerConfig {
-            target_bitrate_bps: target,
-            min_bitrate_bps: self.min_bitrate_bps.min(target),
-            ..self.controller
-        }
-    }
-}
 
 /// Why a send pipeline could not start.
 #[derive(Debug, Error)]
@@ -266,14 +199,6 @@ struct SendShared {
     stats: Mutex<SendStats>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Settings {
-    scale: Scale,
-    max_size: Option<(u32, u32)>,
-    preferred_codec: Codec,
-    allowed_codecs: CodecSet,
-}
-
 /// A clonable handle to a running send pipeline: what the engine and the
 /// transport call from any thread. Nothing here waits for the pipeline.
 #[derive(Clone, Debug)]
@@ -330,6 +255,15 @@ impl SendHandle {
         let mut settings = lock(&self.shared.settings);
         settings.scale = scale;
         settings.max_size = max_size;
+        self.shared
+            .settings_generation
+            .fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Changes the largest height of upright pictures
+    /// ([`SendConfig::upright_height`]).
+    pub fn set_upright_height(&self, height: Option<u32>) {
+        lock(&self.shared.settings).upright_height = height;
         self.shared
             .settings_generation
             .fetch_add(1, Ordering::AcqRel);
@@ -428,10 +362,7 @@ impl SendPipeline {
         transport: Box<dyn FrameTransport>,
     ) -> Result<Self, StartError> {
         let fps = config.fps.clamp(MIN_FPS, MAX_FPS);
-        source.start(&SourceRequest {
-            fps,
-            max_size: config.max_size,
-        })?;
+        source.start(&config.source_request())?;
         let shared = Arc::new(SendShared {
             track: config.track,
             stop: AtomicBool::new(false),
@@ -439,12 +370,7 @@ impl SendPipeline {
             counters: Arc::new(CompletionCounters::default()),
             fps: AtomicU32::new(fps),
             settings_generation: AtomicU64::new(0),
-            settings: Mutex::new(Settings {
-                scale: config.scale,
-                max_size: config.max_size,
-                preferred_codec: config.preferred_codec,
-                allowed_codecs: config.allowed_codecs,
-            }),
+            settings: Mutex::new(Settings::of(&config)),
             pending_target_bps: Mutex::new(None),
             connection_stats: Mutex::new(None),
             keyframe_gate: Mutex::new(KeyframeRequestGate::new()),
@@ -960,7 +886,7 @@ impl SendCore {
         // Frames in memory are scaled here, frames on the GPU by the
         // source's scaler; without one they go at their captured size (see
         // the module documentation).
-        let wanted = encode_size(frame.width, frame.height, settings.scale, settings.max_size);
+        let wanted = settings.encode_size(frame.width, frame.height);
         let in_memory = matches!(frame.surface, Surface::I420(_));
         let scaled = in_memory || self.gpu_scaler_for(&frame, wanted);
         let (width, height) = if scaled {
@@ -1189,6 +1115,9 @@ impl SendCore {
     }
 
     fn on_encode_error(&mut self, error: &EncodeError) {
+        if self.consecutive_failures == 0 {
+            tracing::warn!(track = self.track.0, %error, "a frame could not be encoded");
+        }
         self.drops.add(SendDrop::EncodeFailed);
         self.controller.on_encoder_drop();
         self.force_keyframe = true;

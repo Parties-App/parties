@@ -59,11 +59,13 @@ pub enum Product {
     Server,
     /// The client for Android: the library, and what its package brings along.
     Android,
+    /// The client for iOS.
+    Ios,
 }
 
 impl Product {
     /// Every product.
-    pub const ALL: [Self; 3] = [Self::Client, Self::Server, Self::Android];
+    pub const ALL: [Self; 4] = [Self::Client, Self::Server, Self::Android, Self::Ios];
 
     /// The name on the command line.
     #[must_use]
@@ -72,6 +74,7 @@ impl Product {
             Self::Client => "client",
             Self::Server => "server",
             Self::Android => "android",
+            Self::Ios => "ios",
         }
     }
 
@@ -79,14 +82,32 @@ impl Product {
     /// source tree.
     const fn workspace(self) -> &'static str {
         match self {
-            Self::Client | Self::Server => "",
+            Self::Client | Self::Server | Self::Ios => "",
             Self::Android => "apps/parties-android",
         }
     }
 
     /// Whether its client has a page that shows the notices.
     const fn has_a_page(self) -> bool {
-        matches!(self, Self::Android)
+        matches!(self, Self::Android | Self::Ios)
+    }
+
+    /// What it is built for: the target that is `named`. When none is, this
+    /// machine for what runs on computers, and a phone for what runs on
+    /// phones. Our crates for those build for a computer too, without most of
+    /// what a phone gets: the notices would lack that, and nobody would know.
+    ///
+    /// # Errors
+    ///
+    /// A [`ReleaseError`] when `rustc` does not say what this machine is.
+    pub fn target(self, named: Option<&str>) -> Result<String, ReleaseError> {
+        let target = match (named, self) {
+            (Some(named), _) => named,
+            (None, Self::Client | Self::Server) => return host(),
+            (None, Self::Android) => "aarch64-linux-android",
+            (None, Self::Ios) => "aarch64-apple-ios",
+        };
+        Ok(target.to_owned())
     }
 
     /// Reads that name.
@@ -103,6 +124,7 @@ impl Product {
             Self::Client => "the Parties client and its installer",
             Self::Server => "the Parties server and partiesctl",
             Self::Android => "the Parties client for Android",
+            Self::Ios => "the Parties client for iOS",
         }
     }
 
@@ -149,6 +171,10 @@ impl Product {
                 package: "parties-android",
                 binary: "libparties_android",
             }]],
+            Self::Ios => &[&[Program {
+                package: "parties-ios",
+                binary: "parties-ios",
+            }]],
         }
     }
 }
@@ -178,7 +204,7 @@ pub struct Papers {
 /// licence has no text.
 pub fn papers(product: Product, target: &str) -> Result<Papers, ReleaseError> {
     let beside = match product {
-        Product::Client | Product::Server => Vec::new(),
+        Product::Client | Product::Server | Product::Ios => Vec::new(),
         Product::Android => beside_the_android_library()?,
     };
     papers_with(product, target, &beside)
@@ -294,12 +320,8 @@ impl Toolchain {
     }
 }
 
-/// The target programs are built for when none is named: this machine's.
-///
-/// # Errors
-///
-/// A [`ReleaseError`] when `rustc` does not run.
-pub fn host() -> Result<String, ReleaseError> {
+/// The target of this machine.
+fn host() -> Result<String, ReleaseError> {
     version_line(&source_root()?, "host: ")
 }
 

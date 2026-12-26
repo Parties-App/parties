@@ -19,6 +19,7 @@
 //! | [`files`] | Who answers what the window asks of files, and the words about them |
 //! | `l10n` | The texts of the notifications, and what is said of files |
 //! | [`links`] | `parties://` links on their way into the window |
+//! | [`log_rule`] | Which events the log takes |
 //! | [`notices`] | The notifications of what happens in a party |
 //! | [`orders`] | What the application tells the client: the buttons, who looks at the window, and that it ends |
 //! | [`screen`] | What the screen of the phone does for a watched stream |
@@ -35,6 +36,7 @@ pub mod file_names;
 pub mod files;
 mod l10n;
 pub mod links;
+pub mod log_rule;
 pub mod notices;
 pub mod orders;
 pub mod screen;

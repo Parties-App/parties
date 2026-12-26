@@ -81,6 +81,7 @@ fn page(on: impl Fn(AppSwitch) -> bool, do_not_disturb: bool) -> AppSettings {
         build: String::new(),
         updates: None,
         reports_crashes: false,
+        licences: None,
     }
 }
 

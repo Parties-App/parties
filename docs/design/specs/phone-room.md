@@ -2,7 +2,12 @@
 
 Source: `design/parties-phone.mazok`, section "A · Tabs" — frames: A2 Room (`rp1io2`), A10 Watching, turned (`5eyfpn`),
 and the controls of A12 Connection lost (`8su0lc`); section "D · Full pictures and voice states" — frames: D9 Going into a room
-(`jht9sn`), D11 Nobody hears you (`ntw10m`). Sets: Stream, Person tile, Talk button, Controls, Icon button.
+(`jht9sn`), D11 Nobody hears you (`ntw10m`); section "E · Stream volume, camera, own picture", page "Volume of a stream" — frames: E1 the
+button (`azkpf2`), E2 open (`f6qjf6`), E3 filled and turned (`rloegy`), E26 filled upright (`d8ui39`), E27 the same, open (`8249z6`), E28 muted
+(`wbm5up`), E29 muted and open (`xufddu`), E30 a stream without sound (`0p41h2`), E31 beside the small camera (`xuvml1`), E32 smallest phone
+(`lwachc`), E33 the same, turned (`gzpdpp`), E34 the lowest stage (`bybjpp`). Sets: Stream, Person tile, Talk button, Controls, Icon button. The
+page "Not chosen" of that section is not built. The frames of the volume show the controls with the button Camera: that one comes with the camera, not
+with the volume.
 
 Brief: the page of the voice room the user is in: streams, people, the row of controls; and a stream that fills the phone.
 
@@ -33,8 +38,9 @@ themselves, which another device of theirs may send, are neither on the stage no
 | Part | Place | Look |
 |---|---|---|
 | picture | fill | not watched: `RoomStream.preview`, fills the box and is cut (`cover`). Watched: the live picture, whole (`contain`) |
-| `phone-stream-owner` | left 8, bottom 8 | chip of height 28, padding 0 10, spacing 6, `overlay_chip` with `RADIUS_CHIP`: `Sharing` 16 (or `Camera` 16) `text`, the owner's name `Caption` `text`; one line, at most the box less 68 |
+| `phone-stream-owner` | left 8, bottom 8 | chip of height 28, padding 0 10, spacing 6, `overlay_chip` with `RADIUS_CHIP`: `Sharing` 16 (or `Camera` 16) `text`, the owner's name `Caption` `text`; one line, at most the box less 68, or less 120 beside `phone-stream-volume` |
 | `phone-stream-fill` | right 8, bottom 8, 44 x 44 | `overlay_chip` with `RADIUS_CONTROL`, `Fullscreen` 20; only while the stream is watched |
+| `phone-stream-volume` | right 60, bottom 8, 44 x 44 | section 5; only while the stream is watched and `StreamView::has_sound` |
 | `phone-stream-watch` | centre, 44 high | `overlay_chip` with `RADIUS_CONTROL`, padding 0 16, `Play` 18 and "Watch" `Control`; only while it is not watched (**not drawn**) |
 | `phone-stream-close` | right 8, top 8, 44 x 44 | `overlay_chip` with `RADIUS_CONTROL`, `Close` 20; only while it is watched (**not drawn**) |
 
@@ -53,7 +59,9 @@ that nothing is seen twice. One picture is live at a time: `ShellState` has one
 
 **The camera of the one who shares**: when `stream_view.camera` is some, it is an inset of 27 % of the width, 16 : 9,
 `RADIUS_CONTROL`, in the corner the inset names. It is never lower than 44, so that a finger gets hold of it. It keeps 8 to the left and
-the upper edge, 60 to the right and 44 to the lower one: `Close`, `Fullscreen` and the chip stay free in every corner. Upright it is only on
+the upper edge, 60 to the right and 44 to the lower one: `Close`, `Fullscreen` and the chip stay free in every corner. While the stream has
+sound it keeps **60 to the lower edge**, in every corner, so that neither `phone-stream-volume` nor the open slider touches it (E31, E32); on the
+lowest stage of 112 that leaves exactly its 44. It does not move when the slider opens or folds up. Upright it is only on
 the stage. It can be dragged to another corner by a finger, as on the desktop. A long press on it hides it; the chip then has a button
 `Camera` 44 x 44 beside it that brings it back. The same button stands beside the chip of a filled picture.
 
@@ -133,6 +141,7 @@ black: the new token `behind_video` 000000), under the system's bars too.
 | picture | fill | live, `contain`, centred: whole, never cut, never stretched |
 | `phone-stream-owner` | left E, top T | 44 high, padding 0 14, spacing 8, `overlay_chip` with `RADIUS_CONTROL`; `Sharing` 18, name `Control` |
 | `phone-stream-shrink` | right E, top T, 44 x 44 | `FullscreenExit` 20 |
+| `phone-stream-volume` | right E + 52, top T, 44 x 44 | section 5; only while `StreamView::has_sound`. The owner's row ends 8 before it |
 | `phone-stream-speaker` | left E, bottom B, 44 high | padding 0 14 0 8, spacing 8; picture 28, name `Control`, `Speaking` 16 `accent`; only while somebody speaks |
 | `phone-stream-mic`, `-sound` | right E, bottom B, 44 x 44 each, spacing 8 | `Mic` `accent` / `MicOff` `danger_label`; `Headphones` `text` / `SpeakerOff` `danger_label` |
 
@@ -148,6 +157,37 @@ stop, so that it does not flicker.
 
 The camera inset lies over the picture as on the stage, 22 % of the width and no lower than 44, and keeps clear of the parts: E to the
 sides, T and B with the 44 of a part and 8 more to the upper and the lower edge. It stays there when the parts have gone.
+
+### 5. The volume of a stream (E1 to E3, E26 to E34)
+
+One part, `StreamVolume`, on the stage and on a filled picture. It is the volume of **the one stream on the stage** for this user alone: apart from
+the owner's voice (`ToggleProfileCard`, "Volume for you") and from their music. It stands in the row of the stream, beside `Close`, `Fullscreen` and
+`FullscreenExit`; what is about the user themselves (Mic, Sound) stands elsewhere, so that the speaker is not taken for the headphones.
+
+**Closed**: `phone-stream-volume`, a button 44 x 44, `overlay_chip` with `RADIUS_CONTROL`, `Speaker` 20 `text`; muted `SpeakerOff` 20 `text`.
+
+**Open**: `phone-stream-sound` takes its place, grown to the left; its right edge stays where the button's was. A Row, height 44, `overlay_chip` with
+`RADIUS_CONTROL`, padding 0 14 0 0, children centred:
+
+| Part | Size | Look |
+|---|---|---|
+| `phone-stream-mute` | 44 x 44 | `Speaker` 20 `text`; muted `SpeakerOff` 20 `text` |
+| the slider `phone-stream-volume-slider` | flex 1, 44 high, margin 0 12 0 4 | `slides` of `phone/slider.rs`: track 4 `switch_track`, filled part `accent`, knob 22, 26 under a finger. 0 to `StreamView::VOLUME_MAX` (200): 100 % is the middle, 60 % is 0.3 of the way |
+| `phone-stream-volume-value` | 40, right aligned | `common-percent`, `Control` `text`, figures of one width |
+
+| Where | Width of the open part | At |
+|---|---|---|
+| stage | the stage less 68: 298 at 390, 268 at 360 | left 8, right 60, bottom 8 |
+| filled | the smaller of 320 and the window less 2 E less 52: 314 at 390 x 844 (E27), 320 turned (E3, E33) | right E + 52, top T |
+
+- **Narrower than 220** (a low window, whose stage can be 199 x 112): the value is left out and the slider's margin is 0 0 0 4 (E34, 131 wide). The
+  slider then keeps 69. The value is still told by the slider itself (`called`, `a11y`).
+- **The chip of the owner gives way**: while the slider is open on the stage, the chip and the button that brings the camera back are not drawn. On a
+  filled picture the owner's row keeps what is left of the slider; with less than 96 left (upright, always) it is not drawn. They come back as it
+  folds up.
+
+A stream without sound (`has_sound` false: a camera, a screen shared without its sound) has **none** of this: no button, not a dimmed one, unlike the
+desktop's bar (E30). The chip then has its old width and the small camera its 44.
 
 ## Tokens
 
@@ -167,6 +207,18 @@ All from `phone-frame.md`, and:
 | Talk button | table above | 72 % | `focus_ring` | 0.4, deaf |
 | Tile, stage, still | as above | 72 % | ring | — |
 | Button over a picture | `overlay_chip` | 72 % | ring | — |
+| Slider of the volume | section 5 | knob 26 | ring around the whole of it (`ringed_apart`) | never: it is not drawn then |
+
+| The volume | What it shows |
+|---|---|
+| heard, closed (E1, E26) | `Speaker` |
+| heard, open (E2, E3, E27) | filled part `accent`, value `text` |
+| muted, closed (E28) | `SpeakerOff`; nothing else says it, no colour of danger: it is the user's own choice about one stream |
+| muted, open (E29) | `SpeakerOff`; filled part and value `text_muted`; the knob stays where it was and can be moved: it says how loud the stream is once it is heard again. Moving it does not end the mute, as on the desktop |
+| 0 % and not muted | `Speaker`, the knob at the left end |
+| picture on its way, or `stream_view.problem` | the same as with a picture: the sound may be there before it |
+| the volume of the phone itself | not shown and not changed; its keys turn everything at once |
+| the user's own sound is off (`me.deafened`) | the same as heard: this part follows the stream alone |
 
 **Held by a moderator**: `server_muted` puts Mic to its off look at 0.4 and deaf, `server_deafened` does it to Sound. A line
 `voice-held-*` stands over the controls: `Caption` `text_secondary`, centred, 8 above them (**not drawn**).
@@ -199,6 +251,29 @@ where the stream takes their place: the state is the same, only the drawing diff
 **The sound of a stream** goes on when the user goes to another tab, and its pictures are not fetched then. That is the
 existing rule of `wanted_stream` and follows from the table of places. It ends with `CloseStream`, with the stream, or with
 the room.
+
+**The volume** (section 5). A tap on the button only opens the slider; it never mutes. Where the
+button was then stands the value, which takes no press, so a second tap in the same place changes nothing. A tap or a drag anywhere on the track sets the
+volume; it is heard at once.
+
+- **It folds up 3 s after the last touch** (`FULLSCREEN_BAR_LINGER`). A finger on the slider holds it for as long as it rests (`is_held`), and the 3 s
+  begin when it is lifted or lost. A press on `phone-stream-mute` begins them anew. It never folds up under a finger, nor while the keyboard is in it.
+- **It folds up at once** with a tap on the picture beside it (such a tap does nothing else, on the stage and on a filled picture), when the phone fills or shrinks the
+  stream, when another stream comes onto the stage, when `has_sound` goes, and when the tab is left.
+- **On a filled picture one clock runs, not two**: an open slider keeps all parts there (a new reason in `Stays`), and as it folds up the parts begin
+  their own 3 s. While a finger holds it, neither a swipe down nor two fingers reach the picture under it.
+- **Motion**: it grows out of the button to the left in `duration::BASE` and folds back in the same; the chip goes by `Exit::Fade` and comes by
+  `Enter::Fade`. With less motion both are a fade in place. The button comes by `Enter::Fade` when the party tells that a stream has sound.
+- **Keyboard**: Enter or Space on the button opens it, and the focus goes to the slider; the arrows move it as every slider here, Tab goes back to `phone-stream-mute`. Escape,
+  and the phone's way back, fold it up first and give the focus back to the button; the stream stays. (If the toolkit does not ask the open part
+  before the page, back does what it did before; say so instead of building a way round it.)
+- **Names**: the button is `control-stream-volume` and says whether it is open (`expanded`); the slider has the same name and its value; the speaker is a
+  switch called `control-mute-stream`, on while muted.
+
+**Whose volume it is.** The open part belongs to the stream on the stage, by its owner and its source: it is mounted under that key, so another stream
+begins with it closed and with its own value. Nothing here may read "the" volume of the window without naming the stream where a name can be given:
+the branch `multi-streams` gives `Command::SetStreamMuted` and `stream_volume_signal` the name of a stream (read there, not merged here), because the
+desktop will watch several. The phone goes on showing one, `OwnRoom::on_stage`, and hands on that one's name.
 
 **A party that is lost** has nothing to watch: the stage is not drawn, "back" does not close it, and a stream that filled the phone goes
 back to the room (`SetStreamFullscreen(false)`). It does not fill the phone again by itself when the party is back. Nor does "back" close a
@@ -267,7 +342,7 @@ itself: the engine goes on asking, and there is nothing to press. It is left out
 **Motion**: the line over the controls comes by `Enter::Fade` and goes by `Exit::Fade`, and the page over it takes its new height at once. A person or a stream comes by `Enter::Tile` and leaves by `Exit::Fade`; the light of a speaker is `glow`. Filling and
 shrinking by the button is a fade of `duration::BASE`.
 
-**Focus order**: Members, stage with its buttons, stills, tiles, controls, tabs. In a filled stream: shrink, mic, sound. The
+**Focus order**: Members, stage with its buttons (close, volume, fill), stills, tiles, controls, tabs. In a filled stream: shrink, volume, mic, sound. The
 line over the controls takes no focus. When the join ends, the focus stays on the button it is on.
 
 **What a screen reader is told** (names are set, nothing is heard yet: `phone-frame.md`): the line over the controls is a status, to be said once when it
@@ -287,6 +362,9 @@ buttons need over each other. The controls never.
 | Watch a stream or a camera | `WatchStream(owner, source)` |
 | Close the watched stream | `CloseStream` |
 | Fill, shrink, turn | `SetStreamFullscreen(true)`, `SetStreamFullscreen(false)` |
+| Open or fold up the volume | view only |
+| Move the volume | `stream_volume_signal()`, which the slider edits in place; the engine is told by the existing rule (`route/video.rs`) |
+| The speaker beside the slider | `SetStreamMuted(!muted)` |
 | Hide, show, move the camera inset | `SetStreamCameraShown(bool)`, `MoveStreamCamera(corner)` |
 | Tap a person's tile, long press on a camera's tile | `ToggleProfileCard(user)` |
 | Tap one's own tile | nothing: it is no press target |
@@ -299,13 +377,13 @@ buttons need over each other. The controls never.
 `SetStreamFullscreen(true)` also asks the shell for the whole screen (`LiveOptions::full_screen`); on a phone the shell
 hides the system's bars for it, if it can.
 
-**State shown**: `voice_rooms` (the one of `me.room`), `stream_view`, `stream_surface(owner, source)`, `me` (`muted`, `deafened`,
+**State shown**: `voice_rooms` (the one of `me.room`), `stream_view` (with `volume`, `muted`, `has_sound`), `stream_surface(owner, source)`, `me` (`muted`, `deafened`,
 `server_*`, `going_into`, `room.unheard`), `music_heard(owner)`, `reconnecting`.
 
 **Texts that exist**: `voice-mic`, `voice-sound`, `voice-leave`, `stream-camera`, `voice-held-mute`, `voice-held-deafen`,
 `voice-held-both`, `voice-unheard`, `room-watch`, `room-sharing-music`, `home-people`, `control-fullscreen`, `control-leave-fullscreen`,
 `control-show-camera`, `control-stream-camera`, `control-mute-music`, `control-members`, `common-close`,
-`microphone-not-allowed`.
+`microphone-not-allowed`, and for the volume `control-stream-volume`, `control-mute-stream`, `common-percent`: it needs no new text.
 
 **New texts** in `l10n/en/ui/phone.ftl`:
 
@@ -325,7 +403,7 @@ Icons that exist: `Sharing`, `Camera`, `Music`, `Fullscreen`, `FullscreenExit`, 
 
 ## Needs new lurq component
 
-None. `ZoomScroll`, `on_swipe` and `on_long_press` of lurq 0.85.0 are used and tried in headless tests: the picture that is drawn larger
+None. The volume is lurq's `Slider` as `phone/slider.rs` has it; `slides` takes the colour of its filled part as well, for a muted stream. `ZoomScroll`, `on_swipe` and `on_long_press` of lurq 0.85.0 are used and tried in headless tests: the picture that is drawn larger
 is the one the window was given, with a transform. Not tried: the same with a picture of a real decoder on a phone. A turned phone is
 noticed by the size of the window, so `AppEvent::Rotated` is not needed.
 
@@ -337,8 +415,7 @@ upright filled picture, as described.
 1. **"Watch" as a tap of its own**: the drawing shows a live picture at once. This spec asks for a tap, as on the desktop, for
    the sake of battery and mobile data. Say if a room with one stream should show it by itself.
 2. **Front or back camera** has no command and no drawing: needed with the camera, after the first test build.
-3. **The volume of a stream** and its mute are not on the phone's page: the drawing has none, and the phone's own keys turn
-   everything at once, voices too. `SetStreamMuted` and `stream_volume_signal` exist; a place for them would have to be drawn.
+3. **The volume of a stream** and its mute: answered by the owner on 2026-12-26, a button on the picture that opens a slider (section 5).
 4. **Several live pictures at once** are named in step 7 of `docs/architecture/18-ios-client.md`; `ShellState` has one
    `stream_view`. Version one shows one live picture and stills.
 5. **The room the user is going into**: answered by `SelfState::going_into`.

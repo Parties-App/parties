@@ -36,19 +36,20 @@ use lurq::{
 use self::{
     composer::{Composer, ComposerProps, may_not_write},
     lines::{names, purpose, typing, uploads},
-    messages::{Messages, nobody_wrote, on_their_way},
+    messages::{Messages, nobody_wrote},
     part::Listed,
 };
 use super::{
     connection_lost::lost_in_front,
     frame::{Frame, GAP},
     navigation::Navigation,
-    panel::{middle, panel, panels},
+    panel::{middle, on_its_way, panel, panels},
     waits::Wait,
 };
 use crate::{
     components::{surface::FILL, tokens},
     model::{Chat, FilesComing},
+    msg,
     theme::{Tokens, tokens::RADIUS_PANEL},
 };
 
@@ -188,7 +189,9 @@ impl Channel {
             .key("list");
         let mut place = place.child(list);
         if says_it_waits {
-            place = place.child(on_their_way(tokens).key("waits"));
+            place = place.child(
+                on_its_way(tokens, msg::phone_chat_loading(), "phone-chat-loading").key("waits"),
+            );
         } else if is_empty && is_whole && !is_loading {
             place = place.child(nobody_wrote(tokens, may_write).key("empty"));
         }

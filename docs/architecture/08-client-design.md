@@ -2739,6 +2739,23 @@ the page of last time for a moment. The host of the window says whether it is
 seen: a phone application calls `LiveCore::set_shown(false)` when it goes to
 the background and `set_shown(true)` when it comes back.
 
+The licences of what others made (`phone/licences/`, section 10a of that
+document) come from one file that the host hands over
+(`LiveOptions::licences`). Without it `AppSettings::licences` is `None`, "About"
+has no row for them, and `ReadLicences` does nothing. With it that command has
+the file read on a thread that may wait: once for as long as it succeeded, and
+again after a failure. `live/licences.rs` describes the file and parses it,
+within the bounds of `live/limits.rs`; anything that is not as described fails
+as a whole. Left out of an entry are only the number of a text that is not
+there, one that is named again, and a text without a word. The texts of one
+entry have a bound together, because the thread of the window makes a row for
+each of their blocks when the entry is opened.
+The texts, one of which may have half a megabyte, are set to paragraphs in the
+same place (`model/licences/setting.rs`, a function of the text alone that
+loses no letter), so that the window only builds the rows near the view: of
+the list with known heights, of a text with guessed ones. Which of the pages
+is open is state of the view. The desktop does not offer them.
+
 Every layer the state can have is one "back" goes through, so the phone must
 draw it or give it up. It draws the card of a member only over the party and
 the recovery phrase only over "Keys" with no page of the whole window over

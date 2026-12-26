@@ -24,6 +24,7 @@ use super::{
     chat::{Channel, Channels},
     connection_lost::{self, lost_at, lost_in_front},
     frame::{Frame, MARGIN},
+    licences::{Entry, EntryProps, LicenceList, OpenLicence},
     members::Members,
     navigation::Navigation,
     no_room::{self, NoRoom, no_party},
@@ -178,7 +179,8 @@ impl Head {
         self
     }
 
-    fn of(place: Place, model: &ShellModel) -> Self {
+    /// The head of `place`; `licence` is the one a page of a licence shows.
+    fn of(place: Place, licence: OpenLicence, model: &ShellModel) -> Self {
         match place {
             Place::YourParties => Self::view(msg::home_title()),
             Place::You => Self::view(msg::settings_group_you()),
@@ -208,6 +210,8 @@ impl Head {
                 ..Self::page(&model.chat().name).line(model.party().name)
             },
             Place::Own(page) => Self::page(page.title()),
+            Place::Licences => Self::page(msg::phone_licences()),
+            Place::Licence => Self::page(&licence.title(model)),
         }
     }
 
@@ -257,13 +261,19 @@ fn room_line(model: &ShellModel) -> String {
 struct Page {
     /// The room of the user was on it, and it is in front since then.
     had_room: AtomicBool,
+    /// The licence it is of, if it is a page of one. It stays the same: another
+    /// one is opened as a page of its own.
+    licence: OpenLicence,
 }
 
 impl Component for Page {
     type Props = Place;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
+        let navigation = ctx.use_context::<Navigation>();
+        let licence = navigation.map(|navigation| navigation.opened_licence());
         Self {
+            licence: licence.unwrap_or_default(),
             had_room: AtomicBool::new(false),
         }
     }
@@ -277,7 +287,7 @@ impl Component for Page {
             return Element::new();
         };
         let is_writing = place == Place::Channel && frame.keyboard_up;
-        let mut head = Head::of(place, navigation.model());
+        let mut head = Head::of(place, self.licence, navigation.model());
         if is_writing {
             head = head.while_writing(navigation.model());
         }
@@ -376,6 +386,11 @@ impl Page {
             }
             Place::You => ctx.mount::<You>(navigation.clone()),
             Place::Own(page) => you::page(ctx, page, navigation),
+            Place::Licences => ctx.mount::<LicenceList>(navigation.clone()),
+            Place::Licence => ctx.mount::<Entry>(EntryProps {
+                navigation: navigation.clone(),
+                licence: self.licence,
+            }),
             // The user is put back into their room as soon as it is there.
             Place::Room => Element::new(),
         }
@@ -397,7 +412,7 @@ const fn page_id(place: Place) -> &'static str {
         Place::Channels => "phone-channels",
         Place::Channel => "phone-chat",
         Place::You => "phone-you",
-        Place::Own(_) => "phone-settings",
+        Place::Own(_) | Place::Licences | Place::Licence => "phone-settings",
     }
 }
 

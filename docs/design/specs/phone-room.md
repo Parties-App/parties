@@ -2,16 +2,16 @@
 
 Source: `design/parties-phone.mazok`, section "A · Tabs" — frames: A2 Room (`rp1io2`), A10 Watching, turned (`5eyfpn`),
 and the controls of A12 Connection lost (`8su0lc`); section "D · Full pictures and voice states" — frames: D9 Going into a room
-(`jht9sn`), D11 Nobody hears you (`ntw10m`); section "E · Stream volume, camera, own picture", page "Volume of a stream" — frames: E1 the
-button (`azkpf2`), E2 open (`f6qjf6`), E3 filled and turned (`rloegy`), E26 filled upright (`d8ui39`), E27 the same, open (`8249z6`), E28 muted
-(`wbm5up`), E29 muted and open (`xufddu`), E30 a stream without sound (`0p41h2`), E31 beside the small camera (`xuvml1`), E32 smallest phone
-(`lwachc`), E33 the same, turned (`gzpdpp`), E34 the lowest stage (`bybjpp`). Sets: Stream, Person tile, Talk button, Controls, Icon button. The
+(`jht9sn`), D11 Nobody hears you (`ntw10m`); section "F · Stream volume, camera, own picture", page "Volume of a stream" — frames: F1 the
+button (`azkpf2`), F2 open (`f6qjf6`), F3 filled and turned (`rloegy`), F26 filled upright (`d8ui39`), F27 the same, open (`8249z6`), F28 muted
+(`wbm5up`), F29 muted and open (`xufddu`), F30 a stream without sound (`0p41h2`), F31 beside the small camera (`xuvml1`), F32 smallest phone
+(`lwachc`), F33 the same, turned (`gzpdpp`), F34 the lowest stage (`bybjpp`). Sets: Stream, Person tile, Talk button, Controls, Icon button. The
 page "Not chosen" of that section is not built. The frames of the volume show the controls with the button Camera: that one comes with the camera, not
-with the volume. Page "The phone's camera" of the same section — frames: E10 before the start (`abm61p`), E11 on, while a screen is watched (`hgk446`),
-E12 on, on another page (`167oy6`), E19 not allowed (`erqqgl`), E20 could not be opened (`wp9bgo`), E36 being opened (`typxk4`), E37 the back one
-(`46tr1c`), E38 a phone with one camera (`s4qheg`), E39 the own tile (`wrdnhf`), E40 turned off on another page (`alebqb`), E41 a filled stream
-(`s5joxy`), E42 the same turned, muted (`qq6sjf`), E43 the sheet on the smallest phone (`jzrb9k`), E44 the same turned (`4egsrb`), E45 the room on the
-smallest phone (`khlkog`), E46 the room turned (`lsb4a5`), E47 it went off by itself (`78hvcu`). Sets: Camera sheet (`oaia2l`), Own camera tile
+with the volume. Page "The phone's camera" of the same section — frames: F10 before the start (`abm61p`), F11 on, while a screen is watched (`hgk446`),
+F12 on, on another page (`167oy6`), F19 not allowed (`erqqgl`), F20 could not be opened (`wp9bgo`), F36 being opened (`typxk4`), F37 the back one
+(`46tr1c`), F38 a phone with one camera (`s4qheg`), F39 the own tile (`wrdnhf`), F40 turned off on another page (`alebqb`), F41 a filled stream
+(`s5joxy`), F42 the same turned, muted (`qq6sjf`), F43 the sheet on the smallest phone (`jzrb9k`), F44 the same turned (`4egsrb`), F45 the room on the
+smallest phone (`khlkog`), F46 the room turned (`lsb4a5`), F47 it went off by itself (`78hvcu`). Sets: Camera sheet (`oaia2l`), Own camera tile
 (`bkbah9`), Voice strip, camera on (`wpr042`), Sheet that says why (`vderlk`).
 
 Brief: the page of the voice room the user is in: streams, people, the row of controls; a stream that fills the phone; and the phone's own camera.
@@ -65,7 +65,7 @@ that nothing is seen twice. One picture is live at a time: `ShellState` has one
 **The camera of the one who shares**: when `stream_view.camera` is some, it is an inset of 27 % of the width, 16 : 9,
 `RADIUS_CONTROL`, in the corner the inset names. It is never lower than 44, so that a finger gets hold of it. It keeps 8 to the left and
 the upper edge, 60 to the right and 44 to the lower one: `Close`, `Fullscreen` and the chip stay free in every corner. While the stream has
-sound it keeps **60 to the lower edge**, in every corner, so that neither `phone-stream-volume` nor the open slider touches it (E31, E32); on the
+sound it keeps **60 to the lower edge**, in every corner, so that neither `phone-stream-volume` nor the open slider touches it (F31, F32); on the
 lowest stage of 112 that leaves exactly its 44. It does not move when the slider opens or folds up. Upright it is only on
 the stage. It can be dragged to another corner by a finger, as on the desktop. A long press on it hides it; the chip then has a button
 `Camera` 44 x 44 beside it that brings it back. The same button stands beside the chip of a filled picture.
@@ -146,7 +146,7 @@ black: the new token `behind_video` 000000), under the system's bars too.
 | `phone-stream-volume` | right E + 52, top T, 44 x 44 | section 5; only while `StreamView::has_sound`. The owner's row ends 8 before it |
 | `phone-stream-speaker` | left E, bottom B, 44 high | padding 0 14 0 8, spacing 8; picture 28, name `Control`, `Speaking` 16 `accent`; only while somebody speaks |
 | `phone-stream-mic`, `-sound` | right E, bottom B, 44 x 44 each, spacing 8 | `Mic` `accent` / `MicOff` `danger_label`; `Headphones` `text` / `SpeakerOff` `danger_label` |
-| `phone-stream-own-camera` | in the same row, before `phone-stream-mic`, 44 x 44 | `Camera` 20 `accent`; only while the user's own camera is on (E41, E42). A tap turns it off at once and the button goes; it is turned on in the room |
+| `phone-stream-own-camera` | in the same row, before `phone-stream-mic`, 44 x 44 | `Camera` 20 `accent`; only while the user's own camera is on (F41, F42). A tap turns it off at once and the button goes; it is turned on in the room |
 
 E is 12 more than the larger of the two safe areas at the sides, the same left and right. T is the larger of 16 and the
 safe area's top plus 8. B is the larger of 24 and the safe area's bottom plus 8. For the drawn 844 x 390 with 72 at the
@@ -161,7 +161,7 @@ stop, so that it does not flicker.
 The camera inset lies over the picture as on the stage, 22 % of the width and no lower than 44, and keeps clear of the parts: E to the
 sides, T and B with the 44 of a part and 8 more to the upper and the lower edge. It stays there when the parts have gone.
 
-### 5. The volume of a stream (E1 to E3, E26 to E34)
+### 5. The volume of a stream (F1 to F3, F26 to F34)
 
 One part, `StreamVolume`, on the stage and on a filled picture. It is the volume of **the one stream on the stage** for this user alone: apart from
 the owner's voice (`ToggleProfileCard`, "Volume for you") and from their music. It stands in the row of the stream, beside `Close`, `Fullscreen` and
@@ -181,9 +181,9 @@ the owner's voice (`ToggleProfileCard`, "Volume for you") and from their music. 
 | Where | Width of the open part | At |
 |---|---|---|
 | stage | the stage less 68: 298 at 390, 268 at 360 | left 8, right 60, bottom 8 |
-| filled | the smaller of 320 and the window less 2 E less 52: 314 at 390 x 844 (E27), 320 turned (E3, E33) | right E + 52, top T |
+| filled | the smaller of 320 and the window less 2 E less 52: 314 at 390 x 844 (F27), 320 turned (F3, F33) | right E + 52, top T |
 
-- **Narrower than 220** (a low window, whose stage can be 199 x 112): the value is left out and the slider's margin is 0 0 0 4 (E34, 131 wide). The
+- **Narrower than 220** (a low window, whose stage can be 199 x 112): the value is left out and the slider's margin is 0 0 0 4 (F34, 131 wide). The
   slider then keeps 69. The value is still told by the slider itself (`called`, `a11y`).
 - **The chip of the owner gives way**: while the slider is open on the stage, the chip and the button that brings the camera back are not drawn. On a
   filled picture the owner's row keeps what is left of the slider; with less than 96 left (upright, always) it is not drawn, and 52 more are asked
@@ -192,9 +192,9 @@ the owner's voice (`ToggleProfileCard`, "Volume for you") and from their music. 
   80, which is its sign and two or three letters. It is left out then.
 
 A stream without sound (`has_sound` false: a camera, a screen shared without its sound) has **none** of this: no button, not a dimmed one, unlike the
-desktop's bar (E30). The chip then has its old width and the small camera its 44.
+desktop's bar (F30). The chip then has its old width and the small camera its 44.
 
-### 6. The phone's own camera (E10 to E12, E19, E20, E36 to E47)
+### 6. The phone's own camera (F10 to F12, F19, F20, F36 to F47)
 
 Turning it **on** always leads through the sheet with the user's own picture; turning it **off** is one tap, wherever the lit button stands. Nothing is
 sent before "Start camera".
@@ -216,13 +216,13 @@ sheet
    +- phone-camera-cancel    wide button plain, common-cancel
 ```
 
-- **P** is what the sheet leaves (`Frame::sheet`), at most 380 and at least 160: 380 at 390 x 844, 334 at 360 x 640 (E43). Buttons and words never give
+- **P** is what the sheet leaves (`Frame::sheet`), at most 380 and at least 160: 380 at 390 x 844, 334 at 360 x 640 (F43). Buttons and words never give
   way; below 160 the sheet scrolls.
-- **In a low window** (E44) the sheet is a Row, spacing 16, padding 24 16 S 16, two halves: the preview on the left, as high as the right half; the words, a space that grows, and the
+- **In a low window** (F44) the sheet is a Row, spacing 16, padding 24 16 S 16, two halves: the preview on the left, as high as the right half; the words, a space that grows, and the
   buttons on the right. It is 244 high inside and fits 640 x 360.
 - There is no list of cameras, no size and no frame rate: the phone takes those of its settings as they are.
 
-**The user's own tile** while the camera is on (E11, E39): as the tile of a camera in section 2, with these differences:
+**The user's own tile** while the camera is on (F11, F39): as the tile of a camera in section 2, with these differences:
 
 | Part | Look |
 |---|---|
@@ -234,7 +234,7 @@ sheet
 
 The tile itself stays no press target. The own camera is never on the stage and never among the stills, also when nobody else shares anything.
 
-**On the other pages** (E12): the voice strip changes while the camera is on.
+**On the other pages** (F12): the voice strip changes while the camera is on.
 
 | Part of the strip | With the camera on |
 |---|---|
@@ -242,7 +242,7 @@ The tile itself stays no press target. The own camera is never on the stage and 
 | second line | `room-camera-on` "Camera is on" `accent`, in place of "In General". The lines about a lost connection, a join and "Nobody hears you yet" come before it |
 | `phone-strip-camera` | 44 x 44, `control_lit`, `Camera` 20 `accent`, before `phone-strip-mic`. A tap turns the camera off at once |
 
-With the camera off there is no such button (E40): the strip is the plain one again, and the camera is turned on in the room.
+With the camera off there is no such button (F40): the strip is the plain one again, and the camera is turned on in the room.
 
 **Mirrored or not.** The front camera is mirrored wherever the user sees **themselves**: sheet, tile, strip. The back camera never is. What is sent is never
 mirrored: the others read a text held into either camera. The still of the preview service follows what is sent.
@@ -272,25 +272,25 @@ All from `phone-frame.md`, and:
 | The camera | What it shows |
 |---|---|
 | off | `phone-camera` in `control`; the own tile with the round picture |
-| being opened (E36) | the sheet at once: the preview black with a `Spinner` of 28 and `video-preview-starting` `Control` `text` under it, spacing 12; no chip, no turning; "Start camera" 0.4; Cancel works. Should the system ask whether Parties may use the camera, it asks over this |
-| the user's own picture (E10, E37, E38) | the sheet, whole |
+| being opened (F36) | the sheet at once: the preview black with a `Spinner` of 28 and `video-preview-starting` `Control` `text` under it, spacing 12; no chip, no turning; "Start camera" 0.4; Cancel works. Should the system ask whether Parties may use the camera, it asks over this |
+| the user's own picture (F10, F37, F38) | the sheet, whole |
 | being turned | the last picture at 0.5 until the first one of the other camera; the button 0.4. In the room the others keep the last picture meanwhile |
 | starting | the sheet goes; `phone-camera` is lit from the tap on "Start camera" (`me.streams.camera`); the tile takes the picture as soon as it has one, else "no picture yet" |
-| on (E11) | section 6 |
-| not allowed, and the system would not ask again (E19) | "Sheet that says why" in place of the sheet: `CameraOff` 28 `idle`, `phone-camera-refused`, `phone-camera-refused-hint`, "Open settings" accent, Cancel |
-| could not be opened: held by another application, or any other failure (E20) | the same sheet: `phone-camera-failed`, `phone-camera-failed-hint`, "Try again" accent, Cancel |
-| no camera any more, before the start | as E20 |
-| gone while it was on, or ended by the party (E47) | the stream ends; a notice with the sentence of the existing error, which begins with `share-ended-camera`; button and tile as when off |
+| on (F11) | section 6 |
+| not allowed, and the system would not ask again (F19) | "Sheet that says why" in place of the sheet: `CameraOff` 28 `idle`, `phone-camera-refused`, `phone-camera-refused-hint`, "Open settings" accent, Cancel |
+| could not be opened: held by another application, or any other failure (F20) | the same sheet: `phone-camera-failed`, `phone-camera-failed-hint`, "Try again" accent, Cancel |
+| no camera any more, before the start | as F20 |
+| gone while it was on, or ended by the party (F47) | the stream ends; a notice with the sentence of the existing error, which begins with `share-ended-camera`; button and tile as when off |
 | refused by the party when it starts | the notice of the existing error (`failed-turn-on-camera`) |
 | the connection is lost | the stream has ended, and the party coming back does not bring it (the rule of the engine); the button 0.4 and deaf until then |
 | on the way into a room | the button 0.4 and deaf: there is nobody to send it to yet |
 
 | The volume | What it shows |
 |---|---|
-| heard, closed (E1, E26) | `Speaker` |
-| heard, open (E2, E3, E27) | filled part `accent`, value `text` |
-| muted, closed (E28) | `SpeakerOff`; nothing else says it, no colour of danger: it is the user's own choice about one stream |
-| muted, open (E29) | `SpeakerOff`; filled part and value `text_muted`; the knob stays where it was and can be moved: it says how loud the stream is once it is heard again. Moving it does not end the mute, as on the desktop |
+| heard, closed (F1, F26) | `Speaker` |
+| heard, open (F2, F3, F27) | filled part `accent`, value `text` |
+| muted, closed (F28) | `SpeakerOff`; nothing else says it, no colour of danger: it is the user's own choice about one stream |
+| muted, open (F29) | `SpeakerOff`; filled part and value `text_muted`; the knob stays where it was and can be moved: it says how loud the stream is once it is heard again. Moving it does not end the mute, as on the desktop |
 | 0 % and not muted | `Speaker`, the knob at the left end |
 | picture on its way, or `stream_view.problem` | the same as with a picture: the sound may be there before it |
 | the volume of the phone itself | not shown and not changed; its keys turn everything at once |
@@ -357,13 +357,13 @@ desktop will watch several. The phone goes on showing one, `OwnRoom::on_stage`, 
   existing setting. "Start camera" sends and closes the sheet. Cancel, a tap beside, a drag down and back close it, and **the camera is off again at
   once**: its light on the phone must not stay on.
 - **The right to use it** is asked by the system at the first tap, not at the start of Parties. Refused just now: the sheet goes down without a word, the
-  user has only then said no. At the next tap the system asks again if it still does; if not, E19 comes at once. "Open settings" opens the page of Parties
+  user has only then said no. At the next tap the system asks again if it still does; if not, F19 comes at once. "Open settings" opens the page of Parties
   in the phone's settings and closes the sheet. Coming back changes nothing by itself: the next tap tries.
 - **Off**: a tap on the lit button, in the room, on the strip or over a filled picture. At once, without a question, without a notice.
 - **Turning** goes from front to back and back again, in the sheet and while it is on. A phone with several cameras at the back takes the first the system
   names. A camera that cannot be turned to keeps the one that runs; the notice is `failed-turn-camera`.
 - **Watching goes on.** The camera and a watched stream have nothing to do with each other: the stage, a filled picture, its volume and its sound stay as
-  they are when the camera comes on or goes off (E11, E41).
+  they are when the camera comes on or goes off (F11, F41).
 - **Another application comes to the front, or the phone is locked: the camera stops, the voice goes on.** The stream simply ends: the others see the round
   picture again. There is no paused state. When Parties is back in front, the notice `share-ended-camera` says it once and the button is off. The camera does
   not start again by itself: that is a tap, through the sheet. An open sheet closes the same way, without a notice. What only covers Parties for a moment
@@ -458,7 +458,7 @@ called `voice-leave`, also during a join.
 **Sizes**: 360 x 640: stage 336 x 189, tiles 104 wide, one row of people is seen without scrolling. 390 x 844: as drawn.
 430 x 932: stage 406 x 228. In a low window of 844 x 390 with 47 at the sides the controls are 114 wide each and the tabs
 88, with 59 they are 110 and 85; at 640 x 360 with 47 they are 90 and 55, with nothing at the sides 96 and 75. With the button Camera there are four: 78
-each at 360 x 640, 84 at 844 x 390 with 59 (E46), about 66 at 640 x 360 with 47, still enough for the word under each. The people give way first,
+each at 360 x 640, 84 at 844 x 390 with 59 (F46), about 66 at 640 x 360 with 47, still enough for the word under each. The people give way first,
 then the stage: in a low window it is as high as the page leaves it with the stills under it, and never lower than 112, which its two
 buttons need over each other. The controls never.
 

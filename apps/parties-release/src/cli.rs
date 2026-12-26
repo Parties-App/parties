@@ -50,7 +50,7 @@ pub enum Command {
     Licences {
         /// What is shipped.
         product: Product,
-        /// What it is built for; this machine when not given.
+        /// What it is built for; see [`Product::target`] when not given.
         target: Option<String>,
         /// The folder the files are put into.
         out: PathBuf,
@@ -321,7 +321,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, CliErr
             let (target, out) = (given.text("--target")?, given.needed("--out")?);
             let name = given.only("product")?;
             let Some(product) = name.to_str().and_then(Product::from_name) else {
-                return wrong("the product is client, server or android");
+                return wrong("the product is client, server, android or ios");
             };
             Command::Licences {
                 product,
@@ -442,7 +442,7 @@ pub fn run(command: &Command) -> Result<String, ReleaseError> {
             target,
             out,
         } => {
-            let target = target.clone().map_or_else(licences::host, Ok)?;
+            let target = product.target(target.as_deref())?;
             let papers = licences::papers(*product, &target)?;
             let written = licences::write(&papers, out)?;
             let written = written.iter().map(|path| path.display().to_string());

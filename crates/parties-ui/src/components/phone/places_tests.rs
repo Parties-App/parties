@@ -180,9 +180,10 @@ fn the_user_and_their_pages_are_the_settings_with_a_page() {
             settings.clone()
         ]
     );
-    for page in OwnPage::ALL {
-        let place = Place::Own(page);
-        let settings_page = page.settings_page();
+    let about = OwnPage::About.settings_page();
+    let own = OwnPage::ALL.map(|page| (Place::Own(page), page.settings_page()));
+    let licences = [Place::Licences, Place::Licence].map(|place| (place, about));
+    for (place, settings_page) in own.into_iter().chain(licences) {
         let there = Shown {
             settings_page,
             ..SETTINGS
@@ -370,6 +371,11 @@ fn a_page_is_over_those_of_its_tab_that_lead_to_it() {
     );
     assert_eq!(over(Place::RoomMembers), [Place::Room]);
     assert_eq!(over(Place::Own(OwnPage::Voice)), [Place::You]);
+    let own: Vec<_> = Place::all()
+        .filter(|place| matches!(place, Place::You | Place::Own(_)))
+        .collect();
+    assert_eq!(over(Place::Licences), own);
+    assert_eq!(over(Place::Licence), [own, vec![Place::Licences]].concat());
     for tab in Tab::ALL {
         assert_eq!(over(tab.root()), []);
     }

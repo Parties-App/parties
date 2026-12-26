@@ -18,7 +18,8 @@
 Non-goals for the first Rust release: Android, a Linux desktop client, a web
 client, federation between servers. The design keeps the door open for each
 (see [09-feature-parity.md](09-feature-parity.md)).
-The Android client was asked for on 2026-12-23 and is planned in [20](20-android-client.md) (D-45).
+The Android client was asked for on 2026-12-23 and is planned in [20](20-android-client.md) (D-45). So was the Linux
+client, planned in [19](19-linux-client.md) (D-44): the desktop client compiles there already, and is not released.
 
 ## 2. Design principles
 
@@ -75,7 +76,7 @@ crates/
   parties-testkit/         headless bot client, impairment socket, fixtures
   parties-fuzz/            harnesses for everything that parses foreign input
 apps/
-  parties-desktop/         Windows and macOS executable
+  parties-desktop/         Windows and macOS executable; compiles for Linux
   parties-setup/           Windows installer and uninstaller of the client
   parties-release/         release command: installer build, release key, update manifests, licence notices
   parties-ios/             the iOS executable, and the script that makes the bundle around it; no Xcode project
@@ -104,7 +105,7 @@ xtask/                     packaging of the other products, iOS archive, schema 
 | `parties-core` | all client crates except UI | Forbidden | Headless-capable |
 | `parties-ui` | `parties-core`, lurq; beside the core, what the core's own interface names: `parties-store`, `parties-identity`, `parties-proto`, `parties-perm`, `parties-transport` (the reasons of a refusal only), tokio, `image` (the codecs lurq draws pictures with, to cut and encode the user's own picture) | Forbidden | Decision D-04. Everything but lurq and `parties-perm` is behind the feature `live`: without it the crate is the window on fixture data |
 | `parties-shell` | `parties-ui` (`live`, without its window), `parties-core`; `parties-audio`, `parties-store`, `parties-identity`, `parties-proto`, `parties-l10n`, tokio | Forbidden | The rules every shell needs and no system: which cue and which notification a change in a party is, the check of a link from outside and its wait for the end of the first run, the name a file is saved under. Calls into a system stay in the applications. `parties-desktop` and `parties-phone` use it |
-| `parties-phone` | `parties-ui` (`live`, without its window), `parties-shell`, `parties-core`; `parties-store`, `parties-transport` (what the client says of itself in the handshake), `parties-l10n`, tokio | Forbidden | The start and the end of a client on a phone, and the tasks that follow it: the call and its notification, the other notifications, the screen, a secret on it, links, the clipboard, the time zone; and what both phones do with files: the question that is open, the names files get, the place of one that is saved. It knows no system: the application hands in the displays, the files, its version and how long the client may take to stop. `parties-android` and `parties-ios` use it. [18](18-ios-client.md) section 2 |
+| `parties-phone` | `parties-ui` (`live`, without its window), `parties-shell`, `parties-core`; `parties-store`, `parties-transport` (what the client says of itself in the handshake), `parties-l10n`, tokio | Forbidden | The start and the end of a client on a phone, and the tasks that follow it: the call and its notification, the other notifications, the screen, a secret on it, links, the clipboard, the time zone; and what both phones do with files: the question that is open, the names files get, the place of one that is saved; and which events the log takes. It knows no system: the application hands in the displays, the files, its version and how long the client may take to stop. `parties-android` and `parties-ios` use it. [18](18-ios-client.md) section 2 |
 | `parties-l10n` | fluent-bundle, unic-langid | Forbidden | Shared by the window, the shells and the installer. Decision D-40 |
 | `parties-l10n-build` | fluent-syntax | Forbidden | A build dependency only; reads `l10n/` |
 | `parties-resources-build` | None | Forbidden | A build dependency; a test of each program reads the executable back with it. [11](11-quality-and-release.md) section 5.5 |
@@ -178,8 +179,8 @@ policy (see [11](11-quality-and-release.md)).
 | Video encode/decode | The C++ `encdec` library: NVENC, NVDEC, AMF, MFT, VideoToolbox, dav1d, libhevc, OpenH264 | `parties-encdec` on top of two new wrappers, `parties-amf` and `parties-nvcodec`, plus MFT, VideoToolbox and a software AV1 decoder | D-12: a full port, no C++ bridge |
 | GPU and video display | DX12, Metal, custom converters | lurq's renderer (`wgpu`) showing textures the decoders produced | On Windows lurq draws the textures the hardware decoders share (since 2026-12-22; [08](08-client-design.md) section 6.4). Pictures in memory go through lurq's NV12 streaming image |
 | UI | RmlUi (RML/RCSS) | lurq | D-04 |
-| Tray, menus, hotkeys | Win32, AppKit | `tray-icon` with `muda`; shortcuts by polling the state of the keys | A registered hotkey (`global-hotkey`) gives neither a bare key nor its release; see [08](08-client-design.md) section 7 |
-| File dialogs | `GetOpenFileNameA` | `rfd` | Fixes the Apple attachment gap |
+| Tray, menus, hotkeys | Win32, AppKit | `tray-icon` with `muda`, not on Linux ([19](19-linux-client.md)); shortcuts by polling the state of the keys | A registered hotkey (`global-hotkey`) gives neither a bare key nor its release; see [08](08-client-design.md) section 7 |
+| File dialogs | `GetOpenFileNameA` | `rfd`; on Linux through the desktop portal | Fixes the Apple attachment gap |
 | Secret storage | Plain SQLite | `keyring` (DPAPI / Keychain) | |
 | Updates | Custom WinHTTP, Sparkle | `parties-update` with `ureq` on rustls on Windows; the same is proposed for macOS and built. See [11](11-quality-and-release.md) | D-17 |
 | Tests | Hand-rolled programs | `cargo nextest`, `proptest`, `cargo-fuzz`, `insta` | |

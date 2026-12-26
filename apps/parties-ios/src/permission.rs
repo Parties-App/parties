@@ -1,18 +1,16 @@
 //! When iOS is to ask the user whether the client may show notifications.
 //!
-//! With the first voice room, where they are of use, and never at the start.
-//! The room is about to ask for the microphone by itself, and two questions at
-//! once are one too many: this one waits until that one was answered. A user
-//! who never opens their microphone is not asked either, until they do.
-//!
-//! iOS keeps the answer and asks nobody twice, so nothing is written down here.
+//! When the first of them is turned on in the settings, and at once: then the
+//! user knows what the question is about. While all are off nobody is asked,
+//! for there is nothing to show. One that is on since an earlier run asks iOS
+//! again, which answers for the user, without a question, if they have
+//! answered: so nothing is written down here.
 
 /// The question, until it was asked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NoticeQuestion {
-    in_a_room: bool,
-    /// The user has allowed the microphone, or refused it, now or long ago.
-    microphone_is_answered: bool,
+    /// The settings want a notification of any kind.
+    is_wanted: bool,
     /// The application takes input. With a question of iOS over it, it does not.
     in_front: bool,
     was_asked: bool,
@@ -20,19 +18,10 @@ pub struct NoticeQuestion {
 
 /// Each says whether iOS is to ask now, which is so once in a run.
 impl NoticeQuestion {
-    /// The user is in a voice room, and it was looked up whether they have
-    /// answered for the microphone.
+    /// The settings want notifications from now on, or none any more.
     #[must_use]
-    pub fn room_entered(&mut self, microphone_is_answered: bool) -> bool {
-        self.in_a_room = true;
-        self.microphone_is_answered |= microphone_is_answered;
-        self.asks()
-    }
-
-    /// They answered for the microphone, and the question is gone.
-    #[must_use]
-    pub fn microphone_answered(&mut self) -> bool {
-        self.microphone_is_answered = true;
+    pub fn wanted(&mut self, any: bool) -> bool {
+        self.is_wanted = any;
         self.asks()
     }
 
@@ -43,18 +32,13 @@ impl NoticeQuestion {
         self.asks()
     }
 
-    /// The user is in no voice room any more.
-    pub fn room_left(&mut self) {
-        self.in_a_room = false;
-    }
-
     /// The application takes no input any more.
     pub fn left_the_front(&mut self) {
         self.in_front = false;
     }
 
     fn asks(&mut self) -> bool {
-        let now = self.in_a_room && self.microphone_is_answered && self.in_front;
+        let now = self.is_wanted && self.in_front;
         now && !core::mem::replace(&mut self.was_asked, true)
     }
 }
@@ -63,68 +47,55 @@ impl NoticeQuestion {
 mod tests {
     use super::*;
 
-    /// An application in front of its user.
+    /// An application in front of its user, with everything off.
     fn started() -> NoticeQuestion {
         let mut question = NoticeQuestion::default();
-        assert!(!question.came_to_the_front(), "never at the start");
+        assert!(!question.came_to_the_front(), "nothing is wanted");
         question
     }
 
     #[test]
-    fn the_first_room_asks_once_the_microphone_is_answered() {
-        // The answer comes before iOS gives the input back, or after it.
-        for answer_first in [true, false] {
-            let mut question = started();
-            assert!(!question.room_entered(false));
-            // The question for the microphone lies over the application. What the
-            // room says of itself meanwhile changes nothing.
-            question.left_the_front();
-            assert!(!question.room_entered(false));
-            let asked = if answer_first {
-                [question.microphone_answered(), question.came_to_the_front()]
-            } else {
-                [question.came_to_the_front(), question.microphone_answered()]
-            };
-            assert_eq!(asked, [false, true], "{answer_first}");
-        }
+    fn nobody_is_asked_while_all_are_off() {
+        let mut question = started();
+        assert!(!question.wanted(false));
+        question.left_the_front();
+        assert!(!question.came_to_the_front());
     }
 
     #[test]
-    fn a_microphone_that_was_answered_long_ago_leaves_it_to_the_room() {
+    fn the_first_that_is_turned_on_asks_at_once_and_only_once() {
         let mut question = started();
-        assert!(question.room_entered(true));
-    }
-
-    #[test]
-    fn nobody_is_asked_twice() {
-        let mut question = started();
-        assert!(question.room_entered(true));
+        assert!(question.wanted(true));
         // The question itself takes the input away and gives it back.
         question.left_the_front();
         assert!(!question.came_to_the_front());
-        question.room_left();
-        assert!(!question.room_entered(true));
-        assert!(!question.microphone_answered());
+        assert!(!question.wanted(false));
+        assert!(!question.wanted(true), "off and on again");
     }
 
-    /// They left while they were asked for the microphone: outside of a room a
-    /// second question would come from nowhere.
+    /// The settings are read before the window is there.
     #[test]
-    fn a_user_who_left_is_asked_with_the_next_room() {
-        let mut question = started();
-        assert!(!question.room_entered(false));
-        question.room_left();
-        assert!(!question.microphone_answered());
-        // Whoever looked it up looked too early: the answer is not forgotten.
-        assert!(question.room_entered(false));
+    fn one_that_is_on_since_an_earlier_run_asks_with_the_window() {
+        let mut question = NoticeQuestion::default();
+        assert!(!question.wanted(true));
+        assert!(question.came_to_the_front());
     }
 
-    /// The session came back into its room behind a locked screen.
     #[test]
     fn nobody_is_asked_while_they_are_away() {
         let mut question = started();
         question.left_the_front();
-        assert!(!question.room_entered(true));
+        assert!(!question.wanted(true));
         assert!(question.came_to_the_front());
+    }
+
+    #[test]
+    fn one_that_was_turned_off_while_they_were_away_asks_nothing() {
+        let mut question = started();
+        question.left_the_front();
+        assert!(!question.wanted(true));
+        assert!(!question.wanted(false));
+        assert!(!question.came_to_the_front());
+        assert!(question.wanted(true), "nobody was asked yet");
     }
 }

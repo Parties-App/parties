@@ -1,13 +1,21 @@
 #!/bin/sh
-# Puts a built program together with its Info.plist, texts, icon and privacy
-# manifest into Parties.app. Runs on a Mac with Xcode.
+# Puts a built program together with its Info.plist, texts, icon, privacy
+# manifest and the licences of what others made into Parties.app. Runs on a Mac with Xcode.
 #
 #     export IPHONEOS_DEPLOYMENT_TARGET=26.0
 #     cargo build -p parties-ios --target aarch64-apple-ios-sim
 #     sh apps/parties-ios/bundle.sh simulator \
 #         target/aarch64-apple-ios-sim/debug/parties-ios target/ios
 #
-#     bundle.sh simulator|device PROGRAM FOLDER
+#     bundle.sh simulator|device PROGRAM FOLDER [LICENCES]
+#
+# LICENCES is the licences.json that belongs to the program, which this makes in
+# target/ios/licences (for the simulator with --target aarch64-apple-ios-sim):
+#
+#     cargo run -p parties-release -- licences ios --out target/ios/licences
+#
+# Without it the application has no page with them, which is right for a trial
+# and for nothing that is given to others.
 #
 # FOLDER/Parties.app is made anew. For the simulator it is signed ad hoc, which
 # takes no identity; the entitlements are in the program (build.rs). For a
@@ -23,7 +31,7 @@ fail() {
     exit 1
 }
 
-[ $# = 3 ] || fail "usage: bundle.sh simulator|device PROGRAM FOLDER"
+[ $# = 3 ] || [ $# = 4 ] || fail "usage: bundle.sh simulator|device PROGRAM FOLDER [LICENCES]"
 case $1 in
 simulator) platform=iphonesimulator named=iPhoneSimulator built=IOSSIMULATOR ;;
 device) platform=iphoneos named=iPhoneOS built=IOS ;;
@@ -31,7 +39,9 @@ device) platform=iphoneos named=iPhoneOS built=IOS ;;
 esac
 program=$2
 folder=$3
+licences=${4-}
 [ -f "$program" ] || fail "there is no program at $program"
+[ $# = 3 ] || [ -s "$licences" ] || fail "there are no licences at '$licences'"
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -50,6 +60,12 @@ mkdir -p "$app"
 cp "$program" "$app/Parties"
 cp "$here/res/PrivacyInfo.xcprivacy" "$app/"
 printf 'APPL????' > "$app/PkgInfo"
+# Its name is known to src/licences.rs.
+if [ -n "$licences" ]; then
+    cp "$licences" "$app/licences.json"
+else
+    echo "bundle.sh: no licences.json was given: Parties.app shows no licences of others" >&2
+fi
 
 version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
 # A version of the App Store is numbers alone; what follows a dash is ours.

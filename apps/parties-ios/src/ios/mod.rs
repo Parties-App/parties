@@ -50,6 +50,7 @@ use self::zone::PhoneZone;
 use crate::files::{Access, Files};
 use crate::hosting::{Hearing, options};
 use crate::l10n::start_failed;
+use crate::licences;
 
 mod call_kit;
 mod call_objects;
@@ -165,6 +166,7 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         zone: Some(Arc::clone(&zone)),
         // Streams are shown from memory.
         card: CardOpener::default(),
+        licences: directory::resources().and_then(|folder| licences::of(&folder)),
     };
     let client = Client::start(
         APPLICATION,

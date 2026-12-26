@@ -123,6 +123,22 @@ fn ios_can_ask_for_each_permission_in_every_language() {
     }
 }
 
+/// The licences are put under the name the application looks for, before the
+/// bundle is signed, and one that is made without them is not made in silence.
+#[test]
+fn the_licences_are_in_the_bundle_or_it_is_said_that_they_are_not() {
+    let script = read(here("bundle.sh"));
+    let copied = format!("cp \"$licences\" \"$app/{}\"", parties_ios::licences::FILE);
+    let (before, after) = script.split_once(&copied).expect("they are copied");
+    assert!(before.contains("licences=${4-}"));
+    assert!(before.contains("|| [ -s \"$licences\" ] || fail"));
+    assert!(before.trim_end().ends_with("if [ -n \"$licences\" ]; then"));
+    let without = after.lines().nth(2).expect("what else is done");
+    assert!(without.contains("no licences.json was given"), "{without}");
+    assert!(without.ends_with(">&2"), "{without}");
+    assert!(!before.contains("codesign") && after.contains("codesign"));
+}
+
 /// The lines of `sign.sh` that do something.
 fn signing() -> String {
     let script = read(here("sign.sh"));

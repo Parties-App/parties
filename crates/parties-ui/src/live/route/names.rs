@@ -1,12 +1,12 @@
-//! The names people go by in a party: the dialog that changes one, and what
-//! it asks of the party.
+//! The names people go by: the user's own, and the dialog that changes one in
+//! a party, with what each asks of the parties.
 
 use parties_proto::v2;
 
 use super::super::effect::{Effect, PartyRequest, Then};
 use super::super::source::Sources;
 use super::super::view::ViewState;
-use super::{ask, front};
+use super::{ask, everywhere, front, save};
 use crate::model::{Nickname, NicknameOf, PartyId, Prompt};
 use crate::msg;
 
@@ -28,6 +28,30 @@ fn own_names(sources: &Sources, party: u64) -> (Option<String>, String) {
             sources.client.settings.account.display_name.clone(),
         ),
     }
+}
+
+/// Takes the name in the field as the user's own, and tells every party.
+pub(super) fn commit_display_name(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
+    let name = view.display_name.trim().to_owned();
+    if name.is_empty() {
+        // An empty field is not a name: it gets the current one back.
+        view.display_name
+            .clone_from(&sources.client.settings.account.display_name);
+        return Vec::new();
+    }
+    view.display_name.clone_from(&name);
+    let mut effects = save(sources, |settings| {
+        settings.account.display_name.clone_from(&name);
+    });
+    if !effects.is_empty() {
+        effects.extend(everywhere(sources, msg::failed_change_name(), || {
+            PartyRequest::UpdateProfile(v2::UpdateProfile {
+                display_name: Some(name.clone()),
+                picture_sha512: None,
+            })
+        }));
+    }
+    effects
 }
 
 /// Opens the dialog that changes the user's name in `party`.

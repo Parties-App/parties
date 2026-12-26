@@ -21,6 +21,7 @@ mod devices;
 mod first_run;
 mod history;
 mod join;
+mod licences;
 mod lookup;
 mod mentions;
 mod middle;
@@ -56,7 +57,7 @@ pub use self::devices::{
 pub use self::history::note_place;
 pub use self::lookup::{join_upkeep, parties_watched, wanted_lookup, watch_effect};
 pub use self::mentions::{kept_mentions, written};
-use self::names::{ask_own_name, set_nickname};
+use self::names::{ask_own_name, commit_display_name, set_nickname};
 use self::outside::copy;
 pub use self::pages::{capture_upkeep, pages_upkeep};
 pub use self::pictures::{full_news, wanted_full, wanted_previews};
@@ -1389,29 +1390,7 @@ pub fn route(
             Some(kept) if kept.files > 0 => vec![Effect::ClearPictures],
             _ => Vec::new(),
         },
-        Command::CommitDisplayName => {
-            let name = view.display_name.trim().to_owned();
-            if name.is_empty() {
-                // An empty field is not a name: it gets the current one
-                // back.
-                view.display_name
-                    .clone_from(&sources.client.settings.account.display_name);
-                return Vec::new();
-            }
-            view.display_name.clone_from(&name);
-            let mut effects = save(sources, |settings| {
-                settings.account.display_name.clone_from(&name);
-            });
-            if !effects.is_empty() {
-                effects.extend(everywhere(sources, msg::failed_change_name(), || {
-                    PartyRequest::UpdateProfile(v2::UpdateProfile {
-                        display_name: Some(name.clone()),
-                        picture_sha512: None,
-                    })
-                }));
-            }
-            effects
-        }
+        Command::CommitDisplayName => commit_display_name(view, sources),
         // The first page of the emoji picker: what was picked last.
         Command::EmojiUsed(emoji) => save(sources, |settings| {
             settings.app.recent_emoji =
@@ -1527,6 +1506,7 @@ pub fn route(
         Command::CloseFeatures => updates::close_features(view),
         Command::FollowFeature(feature) => updates::follow_feature(view, sources, &feature),
         Command::RestartToUpdate => updates::restart(view, sources),
+        Command::ReadLicences => licences::read(view),
         Command::ToggleMembersPanel => {
             view.members_panel_open = !view.members_panel_open;
             Vec::new()

@@ -1,4 +1,4 @@
-//! Watching a stream of the user's room.
+//! Watching a stream of the user's room, and sharing music into it.
 
 use crate::model::{CameraInset, CenterView, Corner, ShellState, StreamSource, StreamView, UserId};
 
@@ -13,6 +13,17 @@ pub(super) fn is_shared(state: &ShellState, owner: UserId, source: StreamSource)
             .flat_map(|room| &room.streams)
             .any(|stream| stream.owner == owner && stream.source == source)
     })
+}
+
+/// Shares what is chosen in the music menu. Where nothing is, the menu stays.
+pub(super) fn start_music(state: &mut ShellState) {
+    let menu = state.music_menu.as_ref();
+    if menu.is_some_and(|menu| menu.chosen().is_some()) {
+        state.music_menu = None;
+        if state.me.room.is_some() {
+            state.me.streams.set(StreamSource::Music, true);
+        }
+    }
 }
 
 /// Puts a stream on show in place of the tiles of the room. The small

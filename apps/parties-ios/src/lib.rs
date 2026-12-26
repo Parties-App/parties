@@ -9,6 +9,7 @@
 //! | [`data`] | The directory of the client's data |
 //! | [`files`] | The files of the phone, for the feed of the window |
 //! | [`hosting`] | What the window tells the client |
+//! | [`licences`] | The licences of what others made, from the bundle |
 //! | [`l10n`] | What this client alone says in its window |
 //! | [`notices`] | The notifications of a party as iOS is asked for them |
 //! | [`paste`] | A text of the clipboard as the system hands it over |
@@ -31,6 +32,7 @@ pub mod hosting;
 #[cfg(target_os = "ios")]
 pub mod ios;
 pub mod l10n;
+pub mod licences;
 pub mod notices;
 pub mod paste;
 pub mod permission;

@@ -13,7 +13,7 @@ use parties_store::{DATABASE_FILE_NAME, Keystore, Store, StoreError};
 use parties_transport::handshake::client::ClientInfo;
 use parties_ui::ShellModel;
 use parties_ui::live::video::CardOpener;
-use parties_ui::live::{ChooseFiles, FileRequest, LiveCore, LiveError, LiveOptions};
+use parties_ui::live::{ChooseFiles, FileRequest, LiveCore, LiveError, LiveOptions, ReadLicences};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
@@ -123,6 +123,9 @@ pub struct Services {
     /// Draws the pictures its decoders leave on the graphics card; the
     /// default draws none, and streams are shown from memory.
     pub card: CardOpener,
+    /// Hands over the file with the licences of what others made, from the
+    /// package of the application. Without one the window has no way to them.
+    pub licences: Option<ReadLicences>,
 }
 
 /// Tells the window's feed whether somebody sees the window, until it is
@@ -210,6 +213,7 @@ impl Client {
             links,
             zone,
             card,
+            licences,
         } = services;
         if let Some(zone) = &zone {
             zone.install();
@@ -242,6 +246,7 @@ impl Client {
             })),
             notifies: displays.notices.is_some(),
             card,
+            licences,
             ..LiveOptions::default()
         };
         let (state, core) = runtime.block_on(async {

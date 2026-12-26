@@ -22,6 +22,7 @@
 //! | [`video`] | The pictures of a stream on their way to the screen ([`video::Surface`]), and how often a stream froze lately. Nothing in it waits |
 //! | [`diagnostics`] | What the diagnostics are projected from: a sample of everything the engine says, taken once a second while they are on show, and the values of the last minute ([`diagnostics::DiagnosticsBook`]). Pure |
 //! | `driver` | [`LiveCore`]: the part that waits. It runs effects and follows the engine |
+//! | [`licences`] | The file with the licences of what others made: how the host hands it over, and what is in it. Pure but for [`licences::read_file`] |
 //! | [`limits`] | Every bound |
 //!
 //! ```no_run
@@ -731,6 +732,7 @@ mod driver;
 pub mod effect;
 mod error;
 mod files;
+pub mod licences;
 pub mod limits;
 pub mod lists;
 mod options;
@@ -761,6 +763,7 @@ use self::driver::{Places, Shared};
 pub use self::effect::{Effect, Outcome};
 pub use self::error::LiveError;
 pub use self::files::{ChooseFiles, FileRequest, files_left_out};
+pub use self::licences::ReadLicences;
 use self::limits::STOP_POLL;
 pub use self::options::{ApplyOn, Clipboard, FullScreen, LiveOptions, Observer, OpenLink, Wake};
 pub use self::project::project;
@@ -824,22 +827,7 @@ impl LiveCore {
             client.settings.app.language.as_deref(),
             &options.languages,
         ));
-        let mut view = ViewState::new(
-            client.identity.is_some(),
-            &client.settings.account.display_name,
-        );
-        // The identity is on record and its key is not in the keystore:
-        // the data was copied from another computer, or the system's
-        // credential is gone. Its recovery phrase brings it back.
-        // A key that is not at hand is brought back before anything else:
-        // by its phrase, its passkey or its hardware key.
-        if let Some(step) = client
-            .identity
-            .as_ref()
-            .and_then(source::IdentityData::locked_step)
-        {
-            view.onboarding = Some(step);
-        }
+        let view = ViewState::at_start(&client, &options);
         // The first use of the engine's audio lists the devices; none is
         // opened for it.
         let audio = AudioData::of(&engine.audio().state(), 0.0);

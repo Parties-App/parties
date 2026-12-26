@@ -1,6 +1,8 @@
 //! The App and notifications page of the fixture window, and the updater of
 //! a client that has one, in each of its states.
 
+pub mod licences;
+
 use parties_update::FeatureName;
 
 use crate::model::{
@@ -29,6 +31,7 @@ pub(super) fn glass() -> AppSettings {
         build: "Parties 0.8.0 \u{b7} protocol 2.0".to_owned(),
         updates: None,
         reports_crashes: true,
+        licences: None,
     }
 }
 

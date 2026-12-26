@@ -87,9 +87,15 @@ impl Component for You {
         let rows = rows.map(|page| {
             let value = value(model, page);
             let id = format!("phone-you-{}", &page.path()[1..]);
-            leads_to(&tokens, page.sign(), page.title(), value.as_deref(), &id)
-                .on_click(navigation.on_press(move |navigation| navigation.open(Place::Own(page))))
-                .into()
+            leads_to(
+                &tokens,
+                Some(page.sign()),
+                page.title(),
+                value.as_deref(),
+                &id,
+            )
+            .on_click(navigation.on_press(move |navigation| navigation.open(Place::Own(page))))
+            .into()
         });
         let page = panels()
             .child(panel(&tokens, about_me).id("phone-you-me"))

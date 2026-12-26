@@ -3,9 +3,9 @@
 
 use super::super::effect::Effect;
 use super::super::view::ViewState;
-use super::ask_key;
+use super::{ask_key, first_step};
 use crate::model::{
-    CheckedPhrase, KeyHome, KeyKind, KeyTask, Onboarding, PHRASE_WORDS, RestoreMethod, Secret,
+    CheckedPhrase, KeyHome, KeyKind, KeyTask, Onboarding, PHRASE_WORDS, RestoreMethod, Secret, View,
 };
 use crate::msg;
 
@@ -27,6 +27,19 @@ pub(super) fn create(view: &mut ViewState) -> Vec<Effect> {
         KeyHome::Passkey => ask_key(view, KeyKind::Passkey, KeyTask::Create),
         KeyHome::HardwareKey => ask_key(view, KeyKind::HardwareKey, KeyTask::Create),
     }
+}
+
+/// The identity is gone from this device: the first run again, as on one that
+/// never had a key. The parties stay in the list: another identity may join
+/// them with a join code.
+pub(super) fn again(view: &mut ViewState) {
+    view.leave_party_view();
+    view.front = None;
+    view.view = View::Home;
+    view.prompt = None;
+    view.trust = None;
+    view.join = None;
+    view.onboarding = Some(first_step());
 }
 
 /// "Restore": what is typed is read as a key first, and stored once the user

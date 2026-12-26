@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use self::own_voice::{own_activity, set_muted, sync_own_activity};
 use self::{admin::AdminCore, middle::Middle};
 use super::{
-    FIXTURE_FINGERPRINT, FIXTURE_PHRASE, Pictures, camera_menu, chat::other_chat, crop_of,
+    FIXTURE_FINGERPRINT, FIXTURE_PHRASE, Pictures, app, camera_menu, chat::other_chat, crop_of,
     hardware_key_wait, music::music_menu, passkey_links, sample_picture, share_picker,
 };
 use crate::{
@@ -289,19 +289,7 @@ impl FixtureCore {
             }
             // A fixture has nothing new to find.
             Command::RefreshMusicSources => {}
-            Command::StartMusic => {
-                // Nothing is chosen: the menu stays.
-                if state
-                    .music_menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.chosen().is_some())
-                {
-                    state.music_menu = None;
-                    if state.me.room.is_some() {
-                        state.me.streams.set(StreamSource::Music, true);
-                    }
-                }
-            }
+            Command::StartMusic => streams::start_music(state),
             Command::CloseMusicMenu => state.music_menu = None,
             Command::SetMusicMuted(owner, muted) => {
                 music_heard(state, owner, |heard| heard.muted = muted);
@@ -478,6 +466,7 @@ impl FixtureCore {
             Command::CloseFeatures => updates::close_features(state),
             Command::FollowFeature(feature) => updates::follow_feature(state, feature),
             Command::RestartToUpdate => updates::restart(state),
+            Command::ReadLicences => app::licences::read(state),
             Command::OpenLogsFolder | Command::TestOutput => {}
             Command::CycleLight => state.light = state.light.next(),
             Command::ToggleReaction { message, index } => toggle_reaction(state, message, index),

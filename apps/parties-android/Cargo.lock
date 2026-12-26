@@ -3066,6 +3066,7 @@ dependencies = [
  "parties-update",
  "phosphor-svgs",
  "qrcode",
+ "serde_json",
  "tokio",
  "tracing",
  "unicode-segmentation",

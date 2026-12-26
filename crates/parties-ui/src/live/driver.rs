@@ -187,6 +187,7 @@ use lurq::images::ImageData;
 mod attach;
 mod files;
 mod full_picture;
+mod licences;
 mod lookup;
 mod outside;
 mod pictures;
@@ -2909,6 +2910,7 @@ impl Shared {
                 self.ask_updater(model, ask);
                 None
             }
+            Effect::ReadLicences => self.read_licences().await,
             Effect::RemoveIdentity => {
                 // No session goes on with a key that is about to be gone.
                 for session in engine.sessions() {
@@ -2937,27 +2939,7 @@ impl Shared {
             Effect::OpenLink { address } => self.open_link(model, address).await,
             Effect::Chat(ask) => self.chat(model, &engine, *ask).await,
             Effect::ChoosePicture => self.choose_picture().await,
-            Effect::SavePicture(crop) => {
-                // Decoding and encoding take a moment: off the runtime.
-                let cut = tokio::task::spawn_blocking(move || picture::cut(&crop))
-                    .await
-                    .ok()?;
-                let saved = match cut {
-                    Ok(bytes) => match engine.set_picture(Bytes::from(bytes)).await {
-                        Ok(update) => Ok(update
-                            .sessions
-                            .iter()
-                            .filter(|(_, taken)| taken.is_err())
-                            .count()),
-                        Err(error) => Err(text::picture_error_text(&error)),
-                    },
-                    Err(text) => Err(text),
-                };
-                if saved.is_ok() {
-                    self.reload_rows(model, false).await;
-                }
-                Some(Outcome::PictureSaved(saved))
-            }
+            Effect::SavePicture(crop) => self.save_picture(model, &engine, crop).await,
             Effect::SavePartyPicture { session, crop } => {
                 let handle = Self::handle(&engine, session)?;
                 // Decoding and encoding take a moment: off the runtime.

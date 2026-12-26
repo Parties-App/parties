@@ -19,6 +19,7 @@ mod hotkeys;
 mod inset;
 mod key_dialog;
 mod layer;
+mod licences;
 mod list;
 mod me;
 mod member_actions;
@@ -77,6 +78,7 @@ pub use self::{
         KeyProblem, KeyTask, KeyWait, PartyLinkLine,
     },
     layer::{Dialog, Layer, Popup, WayOut, shown_once},
+    licences::{Inset, LicenceBlock, LicenceBook, LicencePart, LicenceText, Licences, SetWords},
     list::{ListField, ListOption, OpenList},
     me::{GoingInto, RoomRef, SelfState, VoiceBlockMenu},
     member_actions::MemberActions,

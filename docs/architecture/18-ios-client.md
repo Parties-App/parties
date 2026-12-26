@@ -188,7 +188,7 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
     it is gone (read, `AVAudioApplication.h`), which `parties-audio` hands on; whether it was answered long ago is looked up when a room is
     entered. So whoever never opens their microphone is not asked. iOS keeps the answer and asks nobody twice, and a refusal changes
     nothing else. **Known gap:** after a refusal the page of the settings is still there, and does not say that nothing will come.
-- **The bundle.** `bundle.sh simulator|device PROGRAM FOLDER` checks for what the program was built, writes the version of
+- **The bundle.** `bundle.sh simulator|device PROGRAM FOLDER [LICENCES]` checks for what the program was built, writes the version of
   the workspace into the `Info.plist`, puts the texts of the permissions beside it for each language
   (`l10n/<language>/ios-permissions.ftl`, [16](16-translation.md)), compiles the icon and the colour of the launch screen,
   and checks what came out. It signs with no identity. The simulator reads the entitlements from a section of the program
@@ -197,6 +197,10 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   Apple's reasons for two kinds of calls the program links: times of files, and the clock that runs since the start of
   the phone. SQLite also asks for the kind of a file system, which Apple counts as a question about free space; none of
   its reasons for that is true for us, so none is given, and App Store Connect may object (step 10).
+- **The licences of others.** With the argument LICENCES `bundle.sh` puts that file into the bundle as `licences.json`, and `licences.rs` hands
+  it to the window, which has it read when the user opens "Licences" under "About" ([08](08-client-design.md) says what is in it). Without the
+  argument it says so and makes a bundle whose application offers no licences: right for a trial, not for one that is given to others.
+  Nothing writes the file for iOS yet: `parties-release` knows no product for it. Built, not run on iOS.
 - **The signature for a phone.** `sign.sh APP [PROFILE]` signs that bundle with a development profile of whoever runs it: the one it is
   given, or the best of those Xcode keeps on the Mac. The program gets four entitlements, made from the profile: its identifier, the team,
   `get-task-allow` and a keychain group of its own. Then the signature is verified and the entitlements are read back. What does not fit is refused with a
@@ -293,9 +297,10 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
     ends. How a file is chosen is each application's own. Both use `choices` (the question that is open), `file_names`, and `downloads`
     (the place of a file that is saved);
   - `clipboard`, `links`, `zone`: texts, `parties://` links on their way into the window, the time zone;
+  - `Services::licences`: how the file with the licences of others is read from the package. `parties-android` hands in none yet;
   - the texts of the notifications and of files, `l10n/en/phone.ftl` ([16](16-translation.md)).
 
-  Of these `parties-ios` has all. Its display for the call is CallKit, and the question for the notifications hears of the first room beside it. A display
+  Of these `parties-ios` has all, the licences where its bundle has the file. Its display for the call is CallKit, and the question for the notifications hears of the first room beside it. A display
   may ask to be told that a call is coming (`CallDisplay::expect`), which only CallKit needs.
 
 ## 3. What a phone cannot do as a computer does
@@ -347,7 +352,7 @@ make a profile for any identifier instead, which `sign.sh` takes too.
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=26.0
 cargo build --release -p parties-ios --target aarch64-apple-ios
-sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-ios target/ios
+sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-ios target/ios   # and a licences.json, where there is one
 sh apps/parties-ios/sign.sh target/ios/Parties.app
 xcrun devicectl list devices                     # the identifier for PHONE below
 xcrun devicectl device install app --device PHONE target/ios/Parties.app

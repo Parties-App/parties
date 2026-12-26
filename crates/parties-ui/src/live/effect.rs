@@ -2,6 +2,8 @@
 //! ([`Outcome`]). Both are plain values, so that routing and the handling of
 //! outcomes are tested without an engine.
 
+use std::sync::Arc;
+
 use parties_core::video::{Codec, SourceError};
 use parties_core::{
     AudioSettings, Camera, CameraFormat, KeyChange, LeaveCause, MusicEnd, MusicSource, NamedKey,
@@ -25,8 +27,9 @@ pub use self::lists::{Page, PageKind, Rows};
 pub use self::request::PartyRequest;
 pub use self::voice::{JoinEnd, RoomJoin};
 use super::authenticator::AuthenticatorError;
+use super::licences::LicencesError;
 use super::source::SessionKey;
-use crate::model::{KeyKind, KeyTask, PartyLinkLine, Picture, PictureCrop, Secret};
+use crate::model::{KeyKind, KeyTask, LicenceBook, PartyLinkLine, Picture, PictureCrop, Secret};
 
 /// Something outside the view state that a command asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +136,8 @@ pub enum Effect {
     RemoveIdentity,
     /// Ask something of the updater of the shell.
     Updater(super::updates::UpdaterAsk),
+    /// Read the licences of what others made.
+    ReadLicences,
     /// Put a text on the clipboard, and say so with `said` once it is
     /// there. Nothing happens when the shell gave the core no clipboard.
     Copy { text: Secret<String>, said: String },
@@ -548,6 +553,8 @@ pub enum Outcome {
         address: Secret<String>,
         found: Looked,
     },
+    /// The file with the licences was read, or not.
+    LicencesRead(Result<Arc<LicenceBook>, LicencesError>),
     /// The queue of effects is full: nothing of the command was done.
     Busy,
     /// Time passed.

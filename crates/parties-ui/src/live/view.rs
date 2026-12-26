@@ -27,6 +27,7 @@ mod owned;
 mod profile_draft;
 mod rooms;
 mod saving;
+mod start;
 mod stream;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,7 +54,7 @@ use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};
 use super::pictures::PicturesView;
 use super::updates::UpdatesView;
 use crate::model::{
-    AdminChannel, CenterView, Corner, History, Hotkeys, JoinDialog, KeyDialog, ListField,
+    AdminChannel, CenterView, Corner, History, Hotkeys, JoinDialog, KeyDialog, Licences, ListField,
     MentionQuery, MentionTarget, Onboarding, PartySettingsPage, PictureCrop, Prompt, ReplyDraft,
     Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
 };
@@ -368,6 +369,8 @@ pub struct ViewState {
     pub updates: Option<UpdatesView>,
     /// This client can send crash reports.
     pub reports_crashes: bool,
+    /// The licences of what others made, where the host brings them along.
+    pub licences: Option<Licences>,
     /// The stream of the room that is on show full size: the one stream
     /// the window watches, while its room is in view.
     pub stream: Option<StreamOnShow>,
@@ -533,6 +536,7 @@ impl ViewState {
             shown: true,
             updates: None,
             reports_crashes: parties_crash::is_available(),
+            licences: None,
             stream: None,
             share_diagnostics: None,
             share: None,

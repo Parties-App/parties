@@ -21,18 +21,6 @@ use super::{front, voice};
 use crate::commands::Command;
 use crate::model::{CenterView, StreamName, StreamView, UserId};
 
-/// Shows the room the user is in.
-pub(super) fn show_room(view: &mut ViewState, sources: &Sources) {
-    if front(view, sources).is_some_and(|(_, session)| session.data.own_room().is_some()) {
-        if view.center == CenterView::Room {
-            // Already on the room: back from the canvas to its tiles.
-            view.watched.clear_canvas();
-        } else {
-            view.center = CenterView::Room;
-        }
-    }
-}
-
 /// Routes a command about a watched stream.
 pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> {
     match command {

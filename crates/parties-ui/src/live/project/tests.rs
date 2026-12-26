@@ -22,9 +22,9 @@ use super::super::testing::{
 use super::super::view::ViewState;
 use super::*;
 use crate::model::{
-    Access, AdminChannel, AppSwitch, CodeStatus, CodecChoice, MemberActions, MemberFilter,
-    OverrideState, PartySettingsPage, RoleColor, RoleId, RoleKind, RoomActivity, RoomId,
-    SettingsPage, StreamSource, ToastKind, UserId,
+    Access, AdminChannel, AppSwitch, CenterView, CodeStatus, CodecChoice, MemberActions,
+    MemberFilter, OverrideState, PartySettingsPage, RoleColor, RoleId, RoleKind, RoomActivity,
+    RoomId, SettingsPage, StreamSource, ToastKind, UserId,
 };
 
 /// The window on the party with the id 1.
@@ -407,7 +407,7 @@ fn the_banner_is_about_the_party_in_front_when_two_are_lost() {
     view.front = Some(2);
 
     let banner = project(&sources, &view, NOW).reconnecting.unwrap();
-    assert_eq!(banner.party, "Cinema Sunday");
+    assert_eq!(banner.party_id, Some(PartyId(2)));
     assert_eq!(banner.rejoin, None);
 
     // With no party in front it is the first that is trying.
@@ -697,8 +697,8 @@ fn a_room_lists_who_is_in_it_and_what_they_do() {
     assert_eq!(room.streams[0].source, StreamSource::Screen);
     assert_eq!(room.streams[0].quality, "1440p, AV1");
     assert_eq!(
-        state.me.room.as_ref().map(|room| room.name.as_str()),
-        Some("Lobby")
+        (state.me.room.as_ref()).map(|room| (room.name.as_str(), room.party_id)),
+        Some(("Lobby", PartyId(1)))
     );
     // The members panel says where they are.
     let kai = state
@@ -931,7 +931,7 @@ fn the_settings_of_the_database_are_what_the_pages_show() {
     settings.video.share_bitrate_kbps = 7500;
     settings.video.codec = stored::CodecChoice::H265;
     settings.app.close_to_tray = false;
-    settings.app.notify_streams = true;
+    settings.app.notice_streams = true;
     settings.appearance.show_chat_images = false;
     settings.app.recent_emoji = vec!["\u{1f525}".to_owned()];
     // The Voice and audio page is the engine's.
@@ -960,7 +960,7 @@ fn the_settings_of_the_database_are_what_the_pages_show() {
     assert_eq!(state.video.codec, CodecChoice::H265);
     assert_eq!(state.video.camera_resolution, "1280 \u{d7} 720 (720p)");
     assert!(!state.app.is_on(AppSwitch::CloseToTray));
-    assert!(state.app.is_on(AppSwitch::NotifyStreams));
+    assert!(state.app.is_on(AppSwitch::NoticeStreams));
     assert!(!state.show_chat_images);
     assert_eq!(state.recent_emoji, ["\u{1f525}"]);
     assert_eq!(state.profile.display_name, "Mila");

@@ -6,6 +6,8 @@ use super::super::super::project::project;
 use super::*;
 use crate::model::MAX_WATCHED;
 
+mod one_at_a_time;
+
 /// Somebody who shares a screen on track 6, and a camera on 9.
 const MARC: u64 = 11;
 const HIS: StreamName = (UserId(MARC), StreamSource::Screen);

@@ -33,7 +33,7 @@
 //! toolkit's own names for them ([`Said`]). They are the one place a screen
 //! reader has to be fed from, once the toolkit can.
 
-use std::sync::Arc;
+mod grid;
 
 use lurq::{
     app::{
@@ -45,13 +45,14 @@ use lurq::{
     core::{ElementRef, Signal},
     layout::Alignment,
     node::{
-        CursorIcon, Element, FocusGroup, FocusRows, HitTestBehavior,
+        CursorIcon, Element, FocusGroup, HitTestBehavior,
         border::{Border, BorderPlacement},
         color::Color,
     },
     ui::{Tooltip, TooltipPart},
 };
 
+pub(crate) use self::grid::{InGrid, grid, grid_row};
 use super::tokens;
 use crate::{
     commands::Command,
@@ -119,7 +120,8 @@ pub(crate) fn still() -> Button {
         .focusable(false)
 }
 
-/// What a control is, where it is something else than a button.
+/// What a control is, where it is something else than a button, and what
+/// something is that is no control and still has a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     /// On or off.
@@ -135,6 +137,13 @@ pub(crate) enum Role {
     Choice,
     /// A field that opens a list of choices.
     Field,
+    /// Lies over the window until it is closed.
+    Dialog,
+    Image,
+    /// Says how far something is.
+    Status,
+    /// Says that something went wrong.
+    Alert,
 }
 
 impl Role {
@@ -149,6 +158,10 @@ impl Role {
             Self::MenuItem => "menuitem",
             Self::Choice => "option",
             Self::Field => "combobox",
+            Self::Dialog => "dialog",
+            Self::Image => "img",
+            Self::Status => "status",
+            Self::Alert => "alert",
         }
     }
 }
@@ -251,59 +264,6 @@ macro_rules! grouped {
 }
 
 grouped!(Row, Column);
-
-/// The rows of a [`grid`]. All of them are built.
-struct GridRows(usize);
-
-impl FocusRows for GridRows {
-    fn count(&self) -> usize {
-        self.0
-    }
-
-    fn label(&self, _row: usize) -> Option<String> {
-        None
-    }
-
-    fn reveal(&self, _row: usize) {}
-}
-
-/// Makes `column` a list of `rows` rows that hold several controls each,
-/// one stop of Tab: up and down go from row to row and keep to the place
-/// in the row, left and right go along a [`grid_row`]. Each control says
-/// where it is ([`InGrid::cell`]).
-pub(crate) fn grid(column: Column, rows: usize) -> Column {
-    column
-        .focus_group(
-            FocusGroup::vertical()
-                .one_stop(true)
-                .pages(true)
-                .wrap(false),
-        )
-        .focus_rows(Arc::new(GridRows(rows)))
-}
-
-/// Makes `row` a row of a [`grid`], along which left and right go.
-pub(crate) fn grid_row(row: Row) -> Row {
-    row.focus_group(FocusGroup::horizontal().wrap(false))
-}
-
-/// A control in a [`grid`].
-pub(crate) trait InGrid: Sized {
-    /// Its row, and its place in the row.
-    fn cell(self, row: usize, column: usize) -> Self;
-}
-
-macro_rules! in_grid {
-    ($($builder:ty),* $(,)?) => {$(
-        impl InGrid for $builder {
-            fn cell(self, row: usize, column: usize) -> Self {
-                self.focus_row(row).focus_column(column)
-            }
-        }
-    )*};
-}
-
-in_grid!(Button, Column);
 
 /// Makes `column`, which is there to be read, a stop: the keyboard goes to
 /// it, brings it into view, and opens its menu. A press of the mouse on it
@@ -462,6 +422,9 @@ macro_rules! has_menu {
 }
 
 has_menu!(Button, Column, Row, Stack);
+
+/// Opacity of a control that has nothing to act on (no room joined).
+pub(crate) const INERT: f32 = 0.4;
 
 /// A control that can do nothing now.
 pub(crate) trait Off {

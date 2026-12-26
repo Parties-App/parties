@@ -8,7 +8,7 @@
 //! screen, where there is one, the names are bare (`stream-bar`).
 //!
 //! The picture is the live picture of the stream while it has one
-//! ([`stream_picture`]), else the preview picture the room has of it. A stream
+//! ([`stream_picture`](super::stream_picture)), else the preview picture the room has of it. A stream
 //! that cannot be shown right now says why in one quiet line where its
 //! picture would be ([`StreamView::problem`]).
 //!
@@ -42,12 +42,12 @@
 //! in it.
 
 use lurq::{
-    components::{Column, Rect, Row, Spacer, Stack, Video},
+    components::{Column, Rect, Row, Spacer, Stack},
     layout::{
         Alignment,
         layout_kind::{Justify, ShrinkLimit},
     },
-    node::{CursorIcon, Element, HitTestBehavior},
+    node::{CursorIcon, HitTestBehavior},
 };
 
 pub(crate) use self::control_bar::bar_button;
@@ -64,7 +64,7 @@ use self::{
 use super::{
     avatar::{AvatarLook, avatar},
     diagnostics::CARD_LEAST,
-    stream_still::stream_still,
+    stream_picture::stream_picture,
     surface::{FILL, surfaced},
 };
 use crate::{
@@ -99,44 +99,6 @@ const BAR_LEAST: (f32, f32) = (2.0 * INSET + 124.0, 2.0 * INSET + BAR);
 /// the room it keeps to the edges of the picture.
 const PROBLEM_WIDTH: f32 = 440.0;
 const PROBLEM_INSET: f32 = 24.0;
-/// The picture of a stream in its box: the live picture while the stream
-/// has one ([`ShellModel::stream_surface`]), which shows whatever frame
-/// its owner drew into it last, else the still the room has of the stream
-/// ([`RoomStream::preview`]): the preview picture its owner sends for
-/// those who do not watch. A stream may have its picture in two places at
-/// once: `place` begins the name of each.
-///
-/// One rule sizes the live picture wherever it is drawn, on a tile of the
-/// room as in the stream view: the whole picture, as large as fits the
-/// box, in its middle, with what the box is filled with around it. Nothing
-/// of a shared window is cut off, whatever the shape of the box; a picture
-/// in the proportions of its box fills it.
-///
-/// The still follows the other rule, in both places: it fills its box and
-/// is never squeezed ([`super::stream_still`]).
-///
-/// The live picture is lurq's `Video` node: the toolkit draws the main
-/// window again when the picture has a frame it has not drawn, and takes the
-/// pixels the surface holds then. Nothing is built again for a frame there;
-/// the window of a popped-out stream has to ask (`pop_out::PopOutPicture`).
-pub(crate) fn stream_picture(
-    model: &ShellModel,
-    place: &str,
-    stream: &RoomStream,
-) -> Option<Element> {
-    let slug = stream.source.slug();
-    if let Some(live) = model.stream_surface(stream.owner, stream.source) {
-        return Some(
-            Video::new(live)
-                .contain()
-                .id(format!("{place}-live-{}-{slug}", stream.owner.0))
-                .width(FILL)
-                .height(FILL)
-                .into(),
-        );
-    }
-    stream_still(place, stream)
-}
 
 /// Where a stream is drawn: what follows the pointer and the keyboard there.
 #[derive(Clone, Copy)]

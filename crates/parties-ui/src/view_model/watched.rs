@@ -177,6 +177,21 @@ impl ShellModel {
         self.inner.watched.watching.with(on_canvas)
     }
 
+    /// The stream of a phone, which shows one at a time: the one its room
+    /// draws, or that fills it. Everything that is a phone's asks here and
+    /// nowhere else.
+    ///
+    /// There is never a second one behind it. A phone sends
+    /// [`Command::WatchStream`](crate::commands::Command::WatchStream) alone,
+    /// which takes the place of what is watched; it adds no stream, has no
+    /// window for one, and its "back" is one of pages, not of the places of
+    /// the window.
+    pub fn stream_of_phone(&self) -> Option<StreamView> {
+        let on_canvas = |watching: &Watching| watching.on_canvas().map(StreamView::name).next();
+        let name = self.inner.watched.watching.with(on_canvas)?;
+        self.watched(name)
+    }
+
     /// The streams in windows of their own.
     pub fn popped_out(&self) -> Vec<StreamName> {
         let apart = |watching: &Watching| watching.apart().map(StreamView::name).collect();

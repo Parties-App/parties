@@ -35,24 +35,30 @@ use crate::model::{CenterView, ChannelId, PartyId, View};
 use crate::msg;
 
 /// Whether the chat of the party in front is what the user looks at: the
-/// window is on the party, on its chat and not on its settings or a room,
-/// and somebody looks at the window. See "Chat, files and pictures" in the
-/// documentation of [`crate::live`].
+/// window is on the party, on its chat and not on its settings, a room or
+/// only its lists, and somebody looks at the window. See "Chat, files and
+/// pictures" in the documentation of [`crate::live`].
 pub fn in_view(view: &ViewState, data: &PartyData) -> bool {
     view.attended && drawn(view, data)
 }
 
 /// Whether the chat of the party in front is what the middle of the
 /// window draws: the window is on the party, on its chat and not on its
-/// settings or a room. Whether anybody looks is another question.
+/// settings, a room or only its lists. Whether anybody looks is another
+/// question.
 pub(super) fn drawn(view: &ViewState, data: &PartyData) -> bool {
     view.onboarding.is_none()
         && view.party_settings.is_none()
-        // A room is in the middle only while the user is in one.
-        && (view.center == CenterView::Chat || data.own_room().is_none())
+        && view.middle(data.own_room().is_some()) == CenterView::Chat
         && view
             .front
             .is_some_and(|party| view.view == View::Party(PartyId(party)))
+}
+
+/// The chat the middle of the window draws ([`drawn`]), if it draws one.
+pub fn chat_on_show(view: &ViewState, sources: &Sources) -> Option<ChatKey> {
+    let (chat, session, _) = shown(view, sources)?;
+    drawn(view, &session.data).then_some(chat)
 }
 
 /// Follows the chat on show after every turn: forgets what belonged to the

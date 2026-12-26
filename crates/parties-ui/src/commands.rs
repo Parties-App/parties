@@ -137,6 +137,9 @@ pub enum Command {
     ShowRoom,
     /// Show the chat of the selected text channel there.
     ShowChat,
+    /// Show neither: a phone has only lists of the party in front. The chat
+    /// is not looked at from then on, and does not come back by itself.
+    ShowLists,
     /// Watch only this stream of the user's room: the screen or the camera of
     /// the member who shares it, who may share both. It takes the place of
     /// all that is on the canvas. Streams in windows of their own stay.
@@ -177,6 +180,9 @@ pub enum Command {
     /// into the window. A stream that is not on the canvas changes nothing.
     SetStreamFullscreen(Option<StreamName>),
     ToggleMute,
+    /// Mute the user, or lift their mute. For who decided by a state that may
+    /// be of a moment ago: said twice it is the same, and a toggle is not.
+    SetMuted(bool),
     ToggleDeafen,
     /// Open the Stream menu, or close it when it is open.
     ToggleStreamMenu,
@@ -316,8 +322,11 @@ pub enum Command {
     CancelJoin,
     /// Join with what the dialog holds.
     ContinueJoin,
-    /// Trust the key the party presents and enter.
-    TrustParty,
+    /// Trust the key the user was shown, and enter: the six words of the
+    /// key a party presents, or the hash a join code names its key by
+    /// ([`TrustKind::asks_about`](crate::model::TrustKind::asks_about)). It
+    /// does nothing when another key is asked about by now.
+    TrustParty(String),
     /// Leave the check of a party's key without trusting it.
     CancelTrust,
     /// Whether the key becomes the party's pin when it is trusted.
@@ -360,6 +369,10 @@ pub enum Command {
     CopyMemberFingerprint,
     /// Stop trying to get back to the party that was lost.
     CancelReconnect,
+    /// Leave the voice room for sure: as [`Command::LeaveRoom`], and when
+    /// the party of the room is lost, stop trying to get back to it, or the
+    /// user would be in the room again.
+    GiveUpRoom,
     /// Send a short notice away, by its id.
     DismissToast(u32),
     /// Start sharing a source after asking what exactly, or stop sharing

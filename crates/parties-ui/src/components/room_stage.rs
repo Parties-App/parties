@@ -16,9 +16,8 @@
 //! ([`stream_picture`]), so a shared window looks the same to the one who
 //! shares it and to the one who watches. A stream nobody opened has no
 //! live picture here: its tile shows the preview picture its owner sends
-//! ([`RoomStream::preview`]), which fills the tile and is cut to its
-//! shape, never squeezed. Until the first one arrived the tile shows its
-//! fill.
+//! ([`RoomStream::preview`]), by the other rule there. Until the first one
+//! arrived the tile shows its fill.
 //!
 //! A stream is known by who shares it and what it is: a member who shares
 //! a screen and a camera has two tiles, and either opens its own stream
@@ -46,7 +45,7 @@ use super::{
     person_tile::{LEAST_HEIGHT, person_id, person_tile},
     stage_grid::{in_the_middle, row_height, width_of, with_a_stream},
     stream_canvas::canvas_and_strip,
-    stream_view::stream_picture,
+    stream_picture::stream_picture,
     surface::{FILL, surfaced},
     tokens,
 };

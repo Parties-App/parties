@@ -17,6 +17,7 @@ use crate::{
         icon_button, room_stage,
         slider::{percent_behind, slider_held},
         surface::{FILL, surfaced},
+        unavailable::Unavailable,
     },
     model::{RoomStream, StreamView},
     msg,
@@ -123,15 +124,7 @@ fn sound_controls(tokens: &Tokens, model: &ShellModel, view: &StreamView, place:
             .shrink_order(-1)
             .shrink_limit(ShrinkLimit::Drop),
         );
-    if view.has_sound {
-        controls
-    } else {
-        controls
-            .opacity(0.45)
-            .class("inert")
-            .inert(true)
-            .pointer_events_none()
-    }
+    controls.unavailable_if(!view.has_sound)
 }
 
 /// What the way back is called: the room is there again only after the last

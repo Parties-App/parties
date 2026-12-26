@@ -13,29 +13,22 @@ use std::{
 
 use common::{
     Harness,
-    audit::{is_in, is_on_a_value, name, nodes, takes_a_value},
+    audit::{Node, is_in, is_inert, is_on_a_value, name, nodes, takes_a_value},
     screens::{Screen, on_top, screens, state_of},
-    tree_for,
 };
-use lurq::{
-    app::{App, events::MouseButton},
-    core::NodeId,
-};
+use lurq::{app::events::MouseButton, core::NodeId};
 use parties_ui::{
     Command, ShellModel, ShellState,
-    components::{
-        pop_out::{PopOut, PopOutProps},
-        stream_view::FULLSCREEN_BAR_LINGER,
-    },
+    components::stream_view::FULLSCREEN_BAR_LINGER,
     fixtures::{self, MESSAGE_SARA, Pictures},
     model::{HotkeyAction, InputMode, KeyChord, KeyName},
-    theme::{self, metrics::TITLE_BAR_HEIGHT},
+    theme::metrics::TITLE_BAR_HEIGHT,
 };
 
 /// Windows as tall as the longest page, so that all of it is in reach of
 /// the pointer: as wide as the design, and the narrowest one, which lays
 /// some views out another way.
-const WINDOWS: [(u32, u32); 2] = [(1440, 1700), (960, 1700)];
+const WINDOWS: [(u32, u32); 2] = [(1440, 1700), (960, 1950)];
 
 /// The keys that go from one control to another.
 const MOVES: [&str; 5] = ["Tab", "ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"];
@@ -136,23 +129,26 @@ impl<'a> Listener<'a> {
                 return found;
             };
             clicked.insert((x.to_bits(), y.to_bits()));
-            let tree = &mut self.window.tree;
-            tree.mouse_move(x, y);
+            self.window.tree.mouse_move(x, y);
             self.window.pass();
             // The pointer may have brought a slider here, with the bar.
             let now = nodes(&self.window.tree);
             if is_on_a_value(&now, pressed, (x, y)) {
                 continue;
             }
-            let tree = &mut self.window.tree;
-            tree.mouse_down(x, y, MouseButton::Left);
-            tree.mouse_up(x, y, MouseButton::Left);
-            self.window.pass();
+            self.window.press_at((x, y), MouseButton::Left);
             for command in self.asked() {
                 found.entry(command).or_insert_with(|| name.clone());
             }
             self.opened_anew();
         }
+    }
+
+    /// Whether a press in the middle of the field reaches it, which puts
+    /// the keyboard on it.
+    fn takes_a_press(&mut self, field: &Node) -> bool {
+        self.window.press_at(field.middle(), MouseButton::Left);
+        self.focus() == Some(field.node)
     }
 
     /// Goes wherever Tab and the arrows lead: every element the keyboard
@@ -260,7 +256,10 @@ fn whatever_the_mouse_can_do_the_keyboard_can() {
         let stops = keys.stops();
 
         // What takes a value from where it is pressed, and what is typed
-        // into: the keyboard can be on each.
+        // into: the keyboard can be on each. One that is dimmed, having
+        // nothing to act on, is for neither the keyboard nor the mouse.
+        let mut presses = Listener::new(screen, size);
+        let within = nodes(&presses.window.tree);
         let fields: Vec<String> = seen
             .iter()
             .enumerate()
@@ -269,6 +268,7 @@ fn whatever_the_mouse_can_do_the_keyboard_can() {
                     && !node.dropped
                     && !stops.contains(&node.node)
                     && layer.is_none_or(|layer| is_in(&seen, *index, layer))
+                    && !(is_inert(&seen, *index) && !presses.takes_a_press(&within[*index]))
             })
             .map(|(index, node)| format!("{}: {}", name(&seen, index), node.tag))
             .collect();
@@ -574,24 +574,4 @@ fn the_controls_of_a_stream_on_the_whole_screen_come_with_tab() {
         .tick_timers_at(Instant::now() + 2 * FULLSCREEN_BAR_LINGER);
     shell.pass();
     assert!(shell.exists("stream-bar"));
-}
-
-#[test]
-fn the_controls_of_a_popped_out_stream_come_with_tab() {
-    let mut app = App::new();
-    theme::install(&mut app);
-    let mut tree = tree_for(&app, false);
-    let model = ShellModel::new(fixtures::glass_pop_out(&Pictures::none()));
-    tree.resize(480, 270);
-    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(model));
-    tree.pass_headless(&mut app);
-    let mut press = |key: &str| {
-        tree.key_down(key.to_owned(), key.to_owned(), false, false, false);
-        tree.pass_headless(&mut app);
-        tree.pass_headless(&mut app);
-        tree.focused_element()
-            .and_then(|element| element.id().map(str::to_owned))
-    };
-    assert_eq!(press("Tab").as_deref(), Some("pop-out-return"));
-    assert_eq!(press("Tab").as_deref(), Some("pop-out-close"));
 }

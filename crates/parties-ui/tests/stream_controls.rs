@@ -192,3 +192,23 @@ fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
         assert!(!said.contains("quality"), "{said}");
     }
 }
+
+#[test]
+fn the_controls_of_a_popped_out_stream_come_with_tab() {
+    let mut app = App::new();
+    theme::install(&mut app);
+    let mut tree = common::tree_for(&app, false);
+    let model = ShellModel::new(fixtures::glass_pop_out(&Pictures::none()));
+    tree.resize(480, 270);
+    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(model));
+    tree.pass_headless(&mut app);
+    let mut press = |key: &str| {
+        tree.key_down(key.to_owned(), key.to_owned(), false, false, false);
+        tree.pass_headless(&mut app);
+        tree.pass_headless(&mut app);
+        tree.focused_element()
+            .and_then(|element| element.id().map(str::to_owned))
+    };
+    assert_eq!(press("Tab").as_deref(), Some("pop-out-return"));
+    assert_eq!(press("Tab").as_deref(), Some("pop-out-close"));
+}

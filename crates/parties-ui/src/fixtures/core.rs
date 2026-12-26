@@ -6,8 +6,9 @@
 
 use std::collections::HashMap;
 
-use self::admin::AdminCore;
 pub use self::keys::WRONG_PIN;
+use self::own_voice::{own_activity, set_muted, sync_own_activity};
+use self::{admin::AdminCore, middle::Middle};
 use super::{
     FIXTURE_FINGERPRINT, FIXTURE_PHRASE, Pictures, camera_menu, chat::other_chat, crop_of,
     music::music_menu, sample_picture, share_picker,
@@ -19,9 +20,9 @@ use crate::{
         Corner, CreateIdentity, HardwareKeyName, History, HotkeyClash, JoinDialog, JoinHolds,
         JoinServer, KeyDialog, KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname,
         NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, PictureCrop,
-        Presence, Prompt, RestoreIdentity, RestoreMethod, RoomActivity, RoomId, RoomMember,
-        RoomRef, ShareKind, ShellState, StorageSettings, StreamSource, Streams, Toast, ToastKind,
-        TrustDialog, TrustKind, UserId, View, VoiceBlockMenu, Watching,
+        Presence, Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShareKind,
+        ShellState, StorageSettings, StreamSource, Streams, Toast, ToastKind, UserId, View,
+        VoiceBlockMenu, Watching,
     },
     msg,
 };
@@ -38,6 +39,7 @@ pub struct FixtureCore {
     /// The corner the small picture of a camera rests in, for every stream
     /// that has one: where the user last let it go.
     camera_corner: Corner,
+    middle: Middle,
     admin: AdminCore,
     /// Where the window has been.
     history: History,
@@ -57,6 +59,7 @@ impl FixtureCore {
             next_upload: 100,
             hidden_pictures: chat::HiddenPictures::new(),
             camera_corner: Corner::default(),
+            middle: Middle::default(),
             admin: AdminCore::default(),
             history: History::default(),
         }
@@ -85,13 +88,10 @@ impl FixtureCore {
                     state.center = CenterView::Room;
                 }
             }
-            Command::LeaveRoom => {
-                leave_room(state);
-                state.center = CenterView::Chat;
-                state.watching = Watching::default();
-            }
-            Command::ShowRoom => streams::show_room(state),
+            Command::LeaveRoom | Command::GiveUpRoom => leave_room(state),
+            Command::ShowRoom => self.middle.show_room(state),
             Command::ShowChat => state.center = CenterView::Chat,
+            Command::ShowLists => self.middle.show_lists(state),
             Command::SetShareDiagnostics(source) => super::diagnostics::set_share(state, source),
             Command::WatchStream(..)
             | Command::AddStream(_)
@@ -108,14 +108,8 @@ impl FixtureCore {
             | Command::MoveStreamCamera(..) => {
                 streams::apply(state, command, &mut self.camera_corner);
             }
-            Command::ToggleMute => {
-                state.me.muted = !state.me.muted;
-                if !state.me.muted {
-                    // Speaking while deafened makes no sense: unmuting turns the sound back on.
-                    state.me.deafened = false;
-                }
-                sync_own_activity(state);
-            }
+            Command::ToggleMute => set_muted(state, !state.me.muted),
+            Command::SetMuted(muted) => set_muted(state, muted),
             Command::ToggleDeafen => {
                 state.me.deafened = !state.me.deafened;
                 sync_own_activity(state);
@@ -172,14 +166,11 @@ impl FixtureCore {
             }
             Command::CreateIdentity => create_identity(state),
             Command::ShowRestore => {
-                if state.onboarding.is_some() {
-                    state.onboarding = Some(Onboarding::Restore(RestoreIdentity::new()));
-                }
+                state.onboarding = state.onboarding.take().map(Onboarding::restores);
             }
             Command::BackToCreate => {
-                if state.onboarding.is_some() {
-                    state.onboarding = Some(first_step());
-                }
+                let step = state.onboarding.take();
+                state.onboarding = step.map(|step| step.left().unwrap_or_else(first_step));
             }
             Command::UseAnotherIdentity => {
                 state.prompt = Some(Prompt::Confirm(Confirm::use_another_identity()));
@@ -375,7 +366,7 @@ impl FixtureCore {
             // once.
             Command::ShowRecoveryPhrase => {
                 state.key_dialog = Some(KeyDialog::RecoveryPhrase(
-                    FIXTURE_PHRASE.map(str::to_owned).to_vec(),
+                    FIXTURE_PHRASE.map(str::to_owned).to_vec().into(),
                 ));
             }
             Command::EditPartyName(party) => ask_own_name(state, party),
@@ -507,24 +498,9 @@ impl FixtureCore {
             Command::JoinWithCode => open_join(state),
             Command::CancelJoin => state.join = None,
             Command::ContinueJoin => continue_join(state),
-            Command::TrustParty => {
-                // The party is trusted: the client enters it.
-                if state.trust.take().is_some()
-                    && let Some(party) = state.switcher.connected
-                {
-                    state.switcher.view = View::Party(party);
-                }
-            }
+            Command::TrustParty(key) => trust::accept(state, &key),
             Command::CancelTrust => state.trust = None,
-            Command::SetRememberKey(remember) => {
-                if let Some(TrustDialog {
-                    kind: TrustKind::FirstContact { remember: kept, .. },
-                    ..
-                }) = &mut state.trust
-                {
-                    *kept = remember;
-                }
-            }
+            Command::SetRememberKey(remember) => trust::set_remember(state, remember),
             // The clipboard belongs to the shell; the notice is what a
             // person sees of it.
             Command::CopyFingerprint => toast(state, ToastKind::Done, msg::copied_fingerprint()),
@@ -543,6 +519,7 @@ impl FixtureCore {
                 self.admin.refresh_card(state);
             }
         }
+        self.middle.follow(state);
         // The diagnostics follow what is open now: the card of the stream
         // with its button, the overlay with its switch.
         super::diagnostics::sync(state);
@@ -570,7 +547,7 @@ impl FixtureCore {
             .parked_chats
             .remove(&channel)
             .unwrap_or_else(|| other_chat(&target));
-        let previous = std::mem::replace(&mut state.chat, next);
+        let previous = chat::turn_to(state, next);
         self.parked_chats.insert(previous.channel, previous);
         // A draft belongs to the channel it was typed in; the fixture drops it.
         state.draft.clear();
@@ -608,7 +585,7 @@ fn create_identity(state: &mut ShellState) {
     // A key on a hardware key has no phrase to write down (doc 13, 6.7).
     if home != KeyHome::HardwareKey {
         state.onboarding = Some(Onboarding::Backup(BackupPhrase {
-            words: FIXTURE_PHRASE.map(str::to_owned).to_vec(),
+            words: FIXTURE_PHRASE.map(str::to_owned).to_vec().into(),
             written: false,
             in_passkey: home == KeyHome::Passkey,
         }));
@@ -634,7 +611,7 @@ fn restore_identity(state: &mut ShellState) {
     } else if restore.found().is_none() && restore.missing.is_none() {
         // The key of the words is shown first, as the live core does.
         restore.checked = Some(CheckedPhrase {
-            words,
+            words: words.into(),
             fingerprint: FIXTURE_FINGERPRINT.to_owned(),
         });
     } else {
@@ -644,11 +621,7 @@ fn restore_identity(state: &mut ShellState) {
 
 /// The step that makes an identity: what the first run opens with.
 pub(super) fn first_step() -> Onboarding {
-    Onboarding::Create(CreateIdentity {
-        name: String::new(),
-        picture: None,
-        home: KeyHome::Passkey,
-    })
+    Onboarding::Create(CreateIdentity::new(String::new(), KeyHome::Passkey))
 }
 
 /// The row of the Stream menu for `source`: stop it when it is live; else
@@ -801,31 +774,6 @@ fn toggle_menu(state: &mut ShellState, menu: VoiceBlockMenu) {
     };
 }
 
-fn own_activity(state: &ShellState) -> RoomActivity {
-    if state.me.deafened {
-        RoomActivity::Deafened
-    } else if state.me.muted {
-        RoomActivity::Muted
-    } else {
-        RoomActivity::Listening
-    }
-}
-
-/// Copies the user's mute state to their entry in the room they are in.
-fn sync_own_activity(state: &mut ShellState) {
-    let activity = own_activity(state);
-    let user = state.me.user;
-    for member in state
-        .voice_rooms
-        .iter_mut()
-        .flat_map(|room| &mut room.members)
-    {
-        if member.user == user {
-            member.activity = activity;
-        }
-    }
-}
-
 fn set_own_status(state: &mut ShellState) {
     let status = match &state.me.room {
         Some(room) => msg::voice_in_room(&room.name),
@@ -858,12 +806,9 @@ fn remove_from_rooms(state: &mut ShellState) {
 }
 
 fn join_room(state: &mut ShellState, room: RoomId) {
-    if state
-        .me
-        .room
-        .as_ref()
-        .is_some_and(|current| current.id == room)
-    {
+    state.me.going_into = None;
+    let current = state.me.room.as_ref();
+    if current.is_some_and(|current| current.id == room) {
         return;
     }
     let activity = own_activity(state);
@@ -882,13 +827,15 @@ fn join_room(state: &mut ShellState, room: RoomId) {
             activity,
         },
     );
-    state.me.room = Some(RoomRef::new(room, target.name.clone()));
+    let party = state.switcher.connected.unwrap_or(super::NIGHT_SHIFT);
+    state.me.room = Some(RoomRef::here(room, &target.name, party));
     set_own_status(state);
 }
 
 fn leave_room(state: &mut ShellState) {
     remove_from_rooms(state);
-    state.me.room = None;
+    (state.me.room, state.me.going_into) = (None, None);
+    state.watching = Watching::default();
     // Leaving a room ends whatever was being shared into it.
     state.me.streams = Streams::default();
     state.camera_menu = None;
@@ -1142,7 +1089,7 @@ fn open_join(state: &mut ShellState) {
     state.join = Some(JoinDialog {
         holds: JoinHolds::Nothing,
         server: JoinServer::Unknown,
-        code: String::new(),
+        code: Secret::default(),
         name: state.me.name.clone(),
         error: None,
     });
@@ -1200,9 +1147,12 @@ pub(crate) mod chat;
 mod history;
 mod keys;
 mod lists;
+mod middle;
 pub(super) mod moves;
+mod own_voice;
 mod pictures;
 mod streams;
 #[cfg(test)]
 mod tests;
+mod trust;
 mod updates;

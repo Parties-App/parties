@@ -14,6 +14,10 @@ const AT_ONCE: Duration = Duration::ZERO;
 
 const MONITOR: Size = (1920.0, 1080.0);
 
+/// What a canvas has in a window without a size, which a minimised one may
+/// be told it is.
+const NOTHING: Size = (0.0, 0.0);
+
 /// Small, larger, and one maximised on [`MONITOR`].
 const WINDOWS: [Size; 7] = [
     (1020.0, 640.0),
@@ -212,7 +216,9 @@ fn two() -> (Canvas, Size) {
 #[test]
 fn a_window_that_comes_back_in_steps_or_only_much_later_shows_what_it_did() {
     let (mut canvas, small) = two();
-    // Minimised: it is as large as the monitor until it is opened again.
+    // Nobody saw what a window is told that is minimised from the whole
+    // screen. Here it is told nothing, so that it counts as large as the
+    // monitor until it is opened again; `NOTHING` is the other case.
     let step = room_in((1700.0, 1000.0), false);
     canvas.in_room(step, COMES_BACK * 100);
     assert!(stacked(&canvas.in_room(small, COMES_BACK / 2)));
@@ -235,4 +241,134 @@ fn a_canvas_that_came_on_the_whole_screen_is_laid_out_afresh_in_the_window() {
     let mut canvas = Canvas::of(2);
     canvas.fill_the_screen(false);
     assert!(stacked(&canvas.back_to(false, small)));
+}
+
+#[test]
+fn a_window_minimised_during_the_whole_screen_changes_nothing() {
+    let small = room_in((1020.0, 680.0), false);
+    let mut canvas = Canvas::laid_out(2, small);
+    canvas.fill_the_screen(false);
+    let on_screen = canvas.in_room(room_in(MONITOR, false), AT_ONCE);
+    assert_eq!(canvas.in_room(NOTHING, COMES_BACK * 100), on_screen);
+    assert_eq!(canvas.laid_out.size, Some(small));
+    canvas.in_room(room_in(MONITOR, false), AT_ONCE);
+    assert!(stacked(&canvas.back_to(false, small)));
+}
+
+#[test]
+fn a_window_minimised_after_the_whole_screen_shows_what_it_did_however_late() {
+    for minimised in [AT_ONCE, COMES_BACK * 100] {
+        let (mut canvas, small) = two();
+        let large = canvas.in_room(room_in(MONITOR, false), AT_ONCE);
+        assert_eq!(canvas.in_room(NOTHING, AT_ONCE), large);
+        assert_eq!(canvas.in_room(NOTHING, minimised), large);
+        // Opened again it may grow in steps, too.
+        canvas.in_room(room_in((1700.0, 1000.0), false), AT_ONCE);
+        assert!(stacked(&canvas.in_room(small, COMES_BACK / 2)));
+        assert!(canvas.keeps_nothing());
+    }
+}
+
+#[test]
+fn a_window_minimised_without_a_whole_screen_keeps_its_layout() {
+    // Side by side there, and that stays in a window where one that comes
+    // anew has them one over the other.
+    let (large, small) = ((1920.0, 1040.0), (1020.0, 680.0));
+    let mut canvas = Canvas::laid_out(2, room_in(large, false));
+    let before = canvas.in_room(room_in(large, false), AT_ONCE);
+    let expected = canvas.in_room(room_in(small, false), AT_ONCE);
+    assert!(!stacked(&expected));
+    assert_eq!(canvas.in_room(room_in(large, false), AT_ONCE), before);
+    // No size at all, one that only leaves the strip, and one too narrow.
+    for none in [NOTHING, (1108.0, 0.0), (0.0, 624.0)] {
+        assert_eq!(canvas.in_room(none, AT_ONCE), before, "{none:?}");
+        assert!(canvas.keeps_nothing());
+    }
+    assert_eq!(canvas.in_room(room_in(small, false), AT_ONCE), expected);
+}
+
+#[test]
+fn a_trip_that_is_over_leaves_nothing_to_the_next_one() {
+    let window = (1020.0, 640.0);
+    let (with_members, without) = (room_in(window, true), room_in(window, false));
+    let mut canvas = Canvas::of(3);
+    let third = canvas.streams.pop().expect("a stream");
+    canvas.in_room(with_members, AT_ONCE);
+    canvas.fill_the_screen(true);
+    // The members panel closed meanwhile: another size than before.
+    canvas.back_to(false, without);
+    assert!(!canvas.keeps_nothing(), "or the test is about nothing");
+    canvas.streams.push(third);
+    let before = canvas.in_room(without, COMES_BACK / 2);
+    // Nothing is laid out for longer than a window takes to come back.
+    canvas.now += COMES_BACK * 2;
+    canvas.fill_the_screen(false);
+    assert_eq!(canvas.back_to(false, without), before);
+}
+
+#[test]
+fn the_size_of_the_screen_is_the_last_one_the_canvas_had_there() {
+    let small = room_in((1020.0, 680.0), false);
+    let mut canvas = Canvas::laid_out(2, small);
+    // The state is there before the window is.
+    canvas.full_screen(true);
+    canvas.in_room(small, AT_ONCE);
+    canvas.in_room(room_in(MONITOR, false), AT_ONCE);
+    canvas.full_screen(false);
+    // The window is still as large as the monitor, for as long as it takes.
+    canvas.in_room(room_in(MONITOR, false), AT_ONCE);
+    canvas.in_room(room_in(MONITOR, false), COMES_BACK * 2);
+    assert!(stacked(&canvas.in_room(small, AT_ONCE)));
+}
+
+#[test]
+fn a_second_trip_begins_while_the_window_is_on_its_way_back() {
+    let (mut canvas, small) = two();
+    canvas.in_room(room_in((1700.0, 1000.0), false), AT_ONCE);
+    canvas.fill_the_screen(false);
+    // On the screen for longer than a window takes to come back, and nothing
+    // is laid out there.
+    canvas.now += COMES_BACK * 2;
+    assert!(stacked(&canvas.back_to(false, small)));
+}
+
+#[test]
+fn as_many_streams_that_are_others_are_laid_out_afresh() {
+    // Two that stand side by side keep that in a small window.
+    let (large, small) = ((1920.0, 1040.0), (1020.0, 680.0));
+    let (large, small) = (room_in(large, false), room_in(small, false));
+    let mut canvas = Canvas::of(3);
+    let third = canvas.streams.pop().expect("a stream");
+    canvas.in_room(large, AT_ONCE);
+    assert!(!stacked(&canvas.in_room(small, AT_ONCE)));
+    canvas.fill_the_screen(false);
+    canvas.streams[1] = third;
+    canvas.in_room(room_in(MONITOR, false), AT_ONCE);
+    assert!(stacked(&canvas.back_to(false, small)));
+}
+
+#[test]
+fn shapes_that_change_meanwhile_and_another_size_of_the_window_follow_the_rule() {
+    let all = Canvas::of(MAX_WATCHED).model.snapshot();
+    let pictures = fixtures::canvas_pictures(&all, &MIXED);
+    each(|streams, window, members| {
+        let room = room_in(window, members);
+        let change = |canvas: &Canvas| {
+            let theirs = pictures.iter().take(streams).cloned().collect();
+            canvas.model.set_stream_surfaces(theirs);
+        };
+        for other in WINDOWS {
+            let to = room_in(other, members);
+            let mut stayed = Canvas::laid_out(streams, room);
+            change(&stayed);
+            stayed.in_room(room, AT_ONCE);
+            let expected = stayed.in_room(to, AT_ONCE);
+            let mut canvas = Canvas::laid_out(streams, room);
+            canvas.fill_the_screen(members);
+            change(&canvas);
+            canvas.in_room(room_in(MONITOR, members), AT_ONCE);
+            let found = canvas.back_to(members, to);
+            assert_eq!(found, expected, "{streams} from {window:?} to {other:?}");
+        }
+    });
 }

@@ -50,6 +50,7 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
         }
         Command::PopOutStream(name) => with(name, |stream| view.watched.pop_out(stream)),
         Command::ReturnStream(name) => with(name, |stream| view.watched.bring_back(stream)),
+        Command::ReturnStreams => view.watched.bring_all_back(),
         Command::SetStreamCameraShown(name, shown) => {
             with(name, |stream| view.watched.show_camera(stream, shown));
         }

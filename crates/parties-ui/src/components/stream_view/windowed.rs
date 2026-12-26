@@ -26,7 +26,7 @@ use lurq::{
     node::Element,
 };
 
-use super::{Place, holding::Holding, picture};
+use super::{Place, control_bar::back_name, holding::Holding, picture};
 use crate::{
     components::{
         control::{Said, stop_around},
@@ -223,7 +223,7 @@ impl Component for StreamInWindow {
 /// each end of it, called as the control there is. The keyboard is on one
 /// only until the render that follows, which draws the bar and puts the
 /// keyboard into it. Neither shows, and neither takes the pointer.
-pub(super) fn stand_ins(window: &InWindow, place: Place<'_>) -> Row {
+pub(super) fn stand_ins(model: &ShellModel, window: &InWindow, place: Place<'_>) -> Row {
     let stop = |end: End, id: &str, name: &str| {
         let (enters, holding) = (window.enters.clone(), window.holding.clone());
         stop_around()
@@ -241,11 +241,7 @@ pub(super) fn stand_ins(window: &InWindow, place: Place<'_>) -> Row {
         .width(FILL)
         .height(FILL)
         .pointer_events_none()
-        .child(stop(
-            End::First,
-            "stream-stand-in-first",
-            msg::control_back_to_room(),
-        ))
+        .child(stop(End::First, "stream-stand-in-first", back_name(model)))
         .child(stop(
             End::Last,
             "stream-stand-in-last",

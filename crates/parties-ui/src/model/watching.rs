@@ -8,6 +8,13 @@ use super::{CameraInset, StreamSource, UserId};
 /// watches sixteen.
 pub const MAX_WATCHED: usize = 8;
 
+/// Whether another stream can be watched beside `kept` others: all that are
+/// watched where it is added, those in windows of their own where it takes
+/// the place of the canvas.
+pub const fn has_room_beside(kept: usize) -> bool {
+    kept < MAX_WATCHED
+}
+
 /// Which stream: who shares it, and whether it is their screen or their
 /// camera.
 pub type StreamName = (UserId, StreamSource);

@@ -2,24 +2,26 @@
 //! stream of the room, and the people who share none.
 //!
 //! With two streams or more that have a picture, each has a tile, the ones
-//! that are watched too: a press puts the stream of a tile on the canvas. With one there
-//! is nothing to switch to, and the strip has the people without its owner.
-//! Music has no picture: whoever shares only that is a person with a sign.
+//! that are watched too: its buttons put the stream on the canvas and take it
+//! off again ([`super::stream_tile`]). With one there is nothing to choose
+//! from, and the strip has the people without its owner. Music has no
+//! picture: whoever shares only that is a person with a sign.
 //!
 //! The pictures are the stills of the room's tiles ([`RoomStream::preview`]),
 //! also of the streams that play above: no stream is received for the strip.
 //! Of the user's own streams it is the still the others are sent.
 //!
-//! What does not fit is scrolled to: with the wheel, with the arrow over the
-//! end behind which there is more, and by the keyboard, which goes through
-//! the streams as one stop. The strip scrolls by itself only to the stream
-//! that comes on show.
+//! What does not fit is scrolled to: with the wheel, with the arrow in the
+//! corner of the end behind which there is more, which lies over no button of
+//! a tile, and by the keyboard, which goes through the buttons of the streams
+//! as one stop. The strip scrolls by itself only
+//! to a stream that comes on the canvas, and never under the pointer.
 //!
 //! Every tile has a place of its own in the row, reckoned here: one that
 //! fades out leaves its place at once to those that stay.
 
 use std::sync::{
-    Mutex, PoisonError,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
@@ -31,7 +33,7 @@ use lurq::{
         events::{MouseEvent, ScrollEvent},
     },
     components::{Button, Row, ScrollHorizontal, Stack},
-    core::{ElementRef, Signal},
+    core::Signal,
     layout::{
         Alignment,
         layout_kind::{Justify, ScrollState},
@@ -45,13 +47,14 @@ use super::{
     control::{Grouped, Said, control},
     icon::{Icon, icon},
     person_tile::strip_tile,
-    stream_tile::{Control, Shown, StreamTile, StreamTileProps, stream_id},
+    stream_tile::{Kept, Shown, StreamTile, StreamTileProps, stream_id},
     surface::{FILL, surfaced},
     tokens,
 };
 use crate::{
     model::{
         RoomMember, RoomStream, STRIP_TILES_FROM, StreamName, StreamSource, UserId, VoiceRoom,
+        has_room_beside,
     },
     msg,
     theme::{
@@ -70,13 +73,15 @@ pub(super) const STREAM: f32 = 206.0;
 /// The least the tile of a person is wide; the people share what the
 /// streams leave.
 const PERSON_LEAST: f32 = 176.0;
-/// An arrow, and how far it stands from the end of the strip.
-const ARROW: (f32, f32) = (28.0, 44.0);
+/// An arrow, and how far it stands from the end and from the top of the
+/// strip: in the corner, above the buttons in the middle of a tile.
+const ARROW: f32 = 28.0;
 const ARROW_INSET: f32 = 8.0;
-/// How long after a press on an arrow its place takes the presses that
-/// follow, when the arrow is gone: as long as the second press of a double
-/// one may take.
-pub const ARROW_LINGER: Duration = Duration::from_millis(500);
+/// How long the second press of a double one may take. What is under the
+/// pointer then may be something else than what was pressed: after a press on
+/// an arrow its place takes the presses that follow, when the arrow is gone,
+/// and after one on a button of a tile the tile does.
+pub const SECOND_PRESS: Duration = Duration::from_millis(500);
 /// Less than this out of view is nothing to scroll to.
 const SAME: f32 = 0.5;
 
@@ -99,13 +104,15 @@ pub(super) struct StreamStrip {
     scroll: ScrollState,
     /// Whether there is more on the left and on the right.
     more: Signal<(bool, bool)>,
-    /// The arrow that was pressed, for [`ARROW_LINGER`] or until the pointer
+    /// The arrow that was pressed, for [`SECOND_PRESS`] or until the pointer
     /// moves off its place.
     pressed: Signal<Option<Side>>,
     lets_go: Timeout,
     drawn: Mutex<Drawn>,
     /// The tile the keyboard was on is gone.
     left_the_keyboard: AtomicBool,
+    /// The pointer is over the strip.
+    pointed_at: Arc<AtomicBool>,
 }
 
 /// What the strip was drawn with last.
@@ -113,6 +120,8 @@ pub(super) struct StreamStrip {
 struct Drawn {
     /// The streams that are watched; none before the first time.
     watched: Vec<StreamName>,
+    /// Those of them that are on the canvas.
+    on_canvas: Vec<StreamName>,
     tiles: Vec<Placed>,
 }
 
@@ -120,8 +129,8 @@ struct Drawn {
 #[derive(Clone)]
 struct Placed {
     id: String,
-    /// The control of the tile of a stream.
-    button: ElementRef,
+    /// The tile of a stream and its buttons.
+    kept: Kept,
     /// It came after the strip was first drawn.
     came: bool,
 }
@@ -137,14 +146,12 @@ impl Drawn {
                 Some(known) => before.swap_remove(known),
                 None => Placed {
                     id,
-                    button: ElementRef::new(),
+                    kept: Kept::new(),
                     came: !first,
                 },
             })
             .collect();
-        before
-            .iter()
-            .any(|gone| gone.button.focus_signal().get_untracked())
+        before.iter().any(|gone| gone.kept.has_focus())
     }
 
     fn tile(&self, id: &str) -> Option<&Placed> {
@@ -217,7 +224,7 @@ impl Component for StreamStrip {
 
     fn create(ctx: &mut Ctx) -> Self {
         let pressed = ctx.signal(None);
-        let lets_go = ctx.create_timeout(ARROW_LINGER, {
+        let lets_go = ctx.create_timeout(SECOND_PRESS, {
             let pressed = pressed.clone();
             move || pressed.set(None)
         });
@@ -230,6 +237,7 @@ impl Component for StreamStrip {
             lets_go,
             drawn: Mutex::default(),
             left_the_keyboard: AtomicBool::new(false),
+            pointed_at: Arc::default(),
         }
     }
 
@@ -253,10 +261,17 @@ impl Component for StreamStrip {
         if drawn.follow(ids.chain(people.iter().map(|member| person_id(member)))) {
             self.left_the_keyboard.store(true, Ordering::Relaxed);
         }
-        let before = core::mem::replace(&mut drawn.watched, watched);
-        let came = drawn.watched.iter().rfind(|name| !before.contains(name));
+        let has_room = has_room_beside(watched.len());
+        let has_room_on_canvas = has_room_beside(props.apart.len());
+        let mut names = streams.iter().map(|(stream, _)| name(stream));
+        let entry = names.find(|name| watched.contains(name));
+        drawn.watched = watched;
+        let before = core::mem::replace(&mut drawn.on_canvas, props.on_canvas.clone());
+        let came = props.on_canvas.iter().rfind(|name| !before.contains(name));
+        // What is under the pointer stays there.
+        let came = came.filter(|_| !self.pointed_at.load(Ordering::Relaxed));
         if let Some(tile) = came.and_then(|name| drawn.tile(&stream_id(*name))) {
-            ctx.scroll_into_view(&tile.button);
+            ctx.scroll_into_view(&tile.kept.tile);
         }
 
         let mut row = Row::new().width(places.whole).height(FILL).keeps_leaving();
@@ -284,7 +299,11 @@ impl Component for StreamStrip {
                     } else {
                         Shown::No
                     },
-                    button: Control(placed.button.clone()),
+                    beside_others: !props.on_canvas.is_empty(),
+                    has_room,
+                    has_room_on_canvas,
+                    is_entry: entry == Some(name(stream)),
+                    kept: placed.kept.clone(),
                 };
                 let tile = Element::component_keyed::<StreamTile>(placed.id.clone(), tile);
                 group = group.child(place(&tokens, placed, Places::stream(index), tile));
@@ -302,8 +321,11 @@ impl Component for StreamStrip {
         }
         drop(drawn);
 
+        let [entered, left] = std::array::from_fn(|_| Arc::clone(&self.pointed_at));
         let mut strip = Stack::new()
             .id("stream-strip")
+            .on_mouse_enter(move || entered.store(true, Ordering::Relaxed))
+            .on_mouse_leave(move || left.store(false, Ordering::Relaxed))
             .width(FILL)
             .height(STRIP)
             .rounded(RADIUS_MENU)
@@ -321,7 +343,7 @@ impl Component for StreamStrip {
             );
         let (back, more) = self.more.get();
         let step = (props.width - STREAM - GAP).max(STREAM + GAP);
-        let right = props.width - ARROW_INSET - ARROW.0;
+        let right = props.width - ARROW_INSET - ARROW;
         for (side, there, x) in [(Side::Back, back, ARROW_INSET), (Side::More, more, right)] {
             if there {
                 strip = strip.child(self.arrow(&tokens, side, x, step));
@@ -344,7 +366,7 @@ impl Component for StreamStrip {
             let mut watched = drawn.watched.iter();
             // The last tiles went: the streams themselves are what is there.
             match watched.find_map(|name| drawn.tile(&stream_id(*name))) {
-                Some(tile) => self.focus.focus_visible(&tile.button),
+                Some(tile) => self.focus.focus_visible(&tile.kept.button),
                 None => self.focus.focus_visible(&self.model.canvas_area()),
             }
         }
@@ -403,7 +425,7 @@ impl StreamStrip {
         Stack::new()
             .id(id)
             .key(id)
-            .absolute(x, (STRIP - ARROW.1) / 2.0, ARROW.0, ARROW.1)
+            .absolute(x, ARROW_INSET, ARROW, ARROW)
             .on_mouse_down(move |event: MouseEvent| {
                 event.stop_propagation();
                 lets_go.restart();
@@ -412,7 +434,7 @@ impl StreamStrip {
             .on_wheel(self.turned())
     }
 
-    /// The arrow over an end behind which there is more. The keyboard
+    /// The arrow in the corner of an end behind which there is more. The keyboard
     /// scrolls the strip with the tiles it goes to and has no use for it.
     fn arrow(&self, tokens: &Tokens, side: Side, x: f32, step: f32) -> Button {
         let (id, glyph, name, by) = match side {
@@ -438,7 +460,7 @@ impl StreamStrip {
                 ..tokens.overlay_panel
             }
         )
-        .absolute(x, (STRIP - ARROW.1) / 2.0, ARROW.0, ARROW.1)
+        .absolute(x, ARROW_INSET, ARROW, ARROW)
         .focusable(false)
         .on_click(move |event: MouseEvent| {
             event.stop_propagation();

@@ -2178,7 +2178,7 @@ button opens it as well; on the user's own row there that one renames. In the
 members panel the left button of a mouse only holds a member (see "Moving a
 member"), and the tap of a finger opens the card as it does in the left panel
 (`card_place::toggles_card`, `toggles_card_without_mouse`). Enter and the menu key open it on the rows of both panels, and the menu
-key on the tile of a stream in the strip. The tiles of people are no stops of the
+key on a button of the tile of a stream in the strip. The tiles of people are no stops of the
 keyboard: whoever has a tile has a row under the room in the left panel,
 which is the way to their card without the mouse. The card
 stands beside what it was opened from and level with it, and is moved as far
@@ -3072,7 +3072,11 @@ has four parts, three of them pure:
     canvas, `AddStream` adds one at the end, `LeaveStream` leaves one, and
     `CloseStream` leaves the canvas as a whole. Adding does nothing when
     eight are watched, when the stream is watched already, and when it is
-    not shared. The strip has no button for adding yet.
+    not shared. The strip has a button for each (below). While all eight are in
+    windows of their own, `WatchStream` does nothing either.
+  - While every watched stream is in a window of its own, the canvas says so
+    in words, for one and for several, and `ReturnStreams` brings all of them
+    back.
   - How the cells lie is one function without a window (`model::arrange`),
     by the rule in [the spec](../design/specs/multi-streams.md): of every way
     to cut the order into rows or into columns, the one whose pictures have
@@ -3089,7 +3093,9 @@ has four parts, three of them pure:
     one to beat until the canvas has its old size again, or until two seconds
     after the window has another size than the monitor's. At another size than
     before the rule applies as if the window had gone there directly, and when
-    streams came or went meanwhile they are laid out afresh.
+    streams came or went meanwhile they are laid out afresh. A minimised
+    window may give the canvas no size at all: nothing is laid out for that,
+    and the cells and the cameras that are asked for stay.
   - A cell is keyed by its stream, and every element, signal and slider in it
     is named after the stream (`stream-bar-4-screen`). So a picture that stays
     is the same node on the same surface when another one comes, goes or ends
@@ -3134,11 +3140,23 @@ has four parts, three of them pure:
   the still from before as well (`RoomStream::preview_before`), and the
   tile shows that one until the new one is decoded: a tile does not go
   empty once a minute. That is two pictures a stream at most.
-- **The strip under a stream switches between streams**
+- **The strip under the canvas watches, adds and leaves streams**
   (`components/stream_strip.rs`, `stream_tile.rs`). Once the room has two
   streams with a picture, each has a tile there, the ones on the canvas too, in
-  the order of the room, and the people without one follow; a press sends
-  `Command::WatchStream`. With one stream there is nothing to switch to:
+  the order of the room, and the people without one follow. A tile has its
+  buttons in the middle while the pointer is over it or the keyboard is on one
+  of them (`stream_tile/buttons.rs`): "Watch" puts the stream in the place of
+  the canvas, "Add" beside what is there, "Stop watching" leaves it and "Bring
+  it back" takes it from its own window. At rest the tile of a watched stream says
+  "Watching" or "In its own window". A press beside the buttons does nothing, so
+  one that missed "Add" does not clear the canvas; only while the canvas is empty
+  does a press anywhere on a tile watch it, and then it has no "Add". At eight
+  "Add" is dimmed and says why (`model::has_room_beside`), and stays a stop of the
+  keyboard. The buttons that take each other's place are one element, so the
+  keyboard stays on it, and neither the tile nor its picture is built anew. A press
+  that changed the buttons is followed by none for half a second, or until the
+  pointer leaves the tile (`SECOND_PRESS`): a double press on "Watch" does not
+  leave the stream again. With one stream there is nothing to switch to:
   the strip has the people without its owner. Whoever shares only music
   is a person with a sign. The tiles show stills, that of the stream
   above too: `wanted_stills` then asks for those of every stream of
@@ -3148,11 +3166,14 @@ has four parts, three of them pure:
   still the others are sent, not the capture: a second live picture would
   be read back from the graphics card for it. The tiles of streams are 206 px
   wide and 116 px high, and people give way down to 176; what does not fit is scrolled to
-  with the wheel, the arrows over the ends, and the keyboard. The press that
+  with the wheel, the arrows at the ends, and the keyboard. An arrow stands in
+  the top corner of its end, 8 px above the buttons in the middle of a tile, and
+  so covers none of them on the tile that is cut. The press that
   reaches an end takes its arrow away; the place of the arrow takes the
-  presses that follow for half a second (`ARROW_LINGER`) or until the pointer
-  leaves it, so a double press puts no stream on show. By itself the
-  strip scrolls only to a stream that comes on show.
+  presses that follow for half a second (`SECOND_PRESS`) or until the pointer
+  leaves it, so a double press watches no stream. By itself the
+  strip scrolls only to a stream that comes on the canvas, the shortest way, and
+  not while the pointer is over it.
 - **What lies on a stream in the window follows the pointer**
   (`components/stream_view/windowed.rs`). Who shares it, at the top left,
   and the bar of controls are there while the pointer is over the picture;
@@ -3758,7 +3779,11 @@ has four parts, three of them pure:
   shares, and there is none before the first run is done. lurq's router is
   not used: it changes the view by itself, and here only a command does.
 - **A watched stream** is left without leaving the room by the first
-  control of its bar (an arrow back); with the last one the tiles come back.
+  control of its bar (an arrow back) and by "Stop watching" in the strip; with the
+  last one the tiles come back. The arrow is called "Stop watching" while others
+  are watched, and "Back to the room" on the last one
+  (`stream_view::control_bar::back_name`). When a key left the last one from the
+  strip, the keyboard goes to the tile of that stream in the room.
   Escape leaves the whole canvas;
   on the whole screen the first Escape goes back into the window and the
   second back to the tiles.
@@ -3898,7 +3923,7 @@ Where each applies:
 | The bar under the Roles page and under Overview (`components/unsaved_bar.rs`) | It is there whether or not something is changed. What it says ("No unsaved changes" with its two buttons at rest, or what is changed with "Reset" and "Save changes") changes through a fade. It was a bar that came with the first change: it took the last 72 px of the page from under the pointer, the switch just pressed among them, and put "Save changes" where that switch had been |
 | The picture of the Profile page and the initials that stand for it; its "Remove" button | Change places through a fade; the button fades as it comes and goes, and stands before "Change picture", which keeps its place |
 | A message that arrives; somebody joining the room; a stream that starts | The row rises 6 px, the tile grows from 94%. Only what comes after its list was first drawn: the rows a view opens with stand still |
-| A tile of the strip under a stream that comes or goes; "Watch" and "Watching" on it; the arrows of the strip | A tile grows from 94% and fades out; the rest fades. The other tiles stand in their places at once: none glides, and the one that fades pushes nobody |
+| A tile of the strip under a stream that comes or goes; the buttons on it and what it says at rest; the arrows of the strip | A tile grows from 94% and fades out; the rest fades. When a press changes what a button does, its words change at once. The other tiles stand in their places at once: none glides, and the one that fades pushes nobody |
 | The button down to the newest message, and the count or the dot over it | Fades in and out where it is. The number changes at once, and the list jumps. A chat that opens far back has it from the first frame |
 | A message on its way and then delivered | Dimmed, and it brightens |
 | Somebody starts or stops speaking | The ring around the picture fades in and out; the tile's surface blends |
@@ -4175,7 +4200,7 @@ stop without a name.
 | A slider | Arrows, Home, End | Moves it; to its ends |
 | A picture that is being adjusted | Arrows | Move it; the slider under it zooms |
 | The description of a party in its settings | Enter, Ctrl+Enter (Cmd+Enter) | A new line; saves |
-| The streams in the strip under a stream | Left, Right, Home, End | To the previous or the next, to the ends: one stop, which Tab enters at the one on show. Enter and Space watch it, the menu key opens the card of who shares |
+| The buttons in the strip under a stream | Left, Right, Home, End | Through the buttons of every tile, to the first and the last: one stop, which Tab enters at the first stream that is watched. Enter and Space press the button, the menu key opens the card of who shares |
 | A stream in the window | Tab, Shift+Tab | Bring its bar when they come to it, from before or after it, and go through it; it stays while the keyboard is in it |
 | A stream on the whole screen | Tab | Shows its bar and goes to the first control |
 | The camera over a stream | Arrows | To another corner |

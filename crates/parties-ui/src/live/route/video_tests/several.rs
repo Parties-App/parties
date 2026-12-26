@@ -150,6 +150,9 @@ fn eight_streams_are_watched_and_a_ninth_is_refused_by_the_command() {
     go(&mut view, &sources, Command::PopOutStream(name(2)));
     go(&mut view, &sources, Command::AddStream(name(8)));
     assert_eq!(names(&view), first_eight);
+    go(&mut view, &sources, Command::ReturnStreams);
+    assert_eq!(view.watched.on_canvas().count(), MAX_WATCHED);
+    go(&mut view, &sources, Command::PopOutStream(name(2)));
     // "Watch" makes room.
     go(&mut view, &sources, watch(108));
     let two = [(102, VideoKind::Screen), (108, VideoKind::Screen)];

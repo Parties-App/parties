@@ -12,6 +12,9 @@
 //! monitor, which is no size of the canvas: it stays laid out as it was in
 //! the window, and is that again when the window is back ([`InWindow`]).
 //!
+//! A minimised window may be told that it has no size at all. Then nothing is
+//! laid out: what was is there again with the window.
+//!
 //! A stream that was moved to a window of its own
 //! ([`PopOut`](super::pop_out::PopOut)) has no cell. When none but such are
 //! watched, the canvas says where they are and brings them back.
@@ -23,7 +26,7 @@ use std::{
 };
 
 use lurq::{
-    app::{component::Component, ctx::Ctx, events::MouseEvent},
+    app::{component::Component, ctx::Ctx},
     components::{Column, Spacer, Stack},
     layout::{Alignment, layout_kind::Justify},
     node::Element,
@@ -154,7 +157,8 @@ impl InWindow {
 
 impl LaidOut {
     /// Lays `streams` out in a canvas of `size` at `now`; returns whether
-    /// another cell may have come where there was one before.
+    /// another cell may have come where there was one before. A canvas of no
+    /// size changes nothing.
     fn follow(
         &mut self,
         model: &ShellModel,
@@ -162,6 +166,9 @@ impl LaidOut {
         size: (f32, f32),
         now: Instant,
     ) -> bool {
+        if size.0 <= 0.0 || size.1 <= 0.0 {
+            return false;
+        }
         let ratios = self.ratios_of(model, streams);
         let same_streams = self.streams == streams;
         let full_screen = model.full_screen().is_some();
@@ -183,6 +190,12 @@ impl LaidOut {
         self.ratios = ratios;
         self.size = Some(size);
         moved
+    }
+
+    /// Where `stream` lies, unless it came while nothing was laid out.
+    fn cell_of(&self, stream: StreamName) -> Option<&Cell> {
+        let place = self.streams.iter().position(|laid| *laid == stream)?;
+        self.layout.cells.get(place)
     }
 
     /// The shapes of the pictures of `streams`.
@@ -209,6 +222,8 @@ impl LaidOut {
         full_screen: bool,
         now: Instant,
     ) -> ((f32, f32), Option<Arrangement>) {
+        // Before the next one begins: nothing may have been laid out since.
+        self.in_window.take_if(|in_window| in_window.is_over(now));
         let shown = &self.layout.arrangement;
         if full_screen {
             self.in_window.get_or_insert_with(|| InWindow {
@@ -217,8 +232,6 @@ impl LaidOut {
                 on_screen: size,
                 left: None,
             });
-        } else {
-            self.in_window.take_if(|in_window| in_window.is_over(now));
         }
         let Some(in_window) = &mut self.in_window else {
             return (size, shown.clone().filter(|_| same_streams));
@@ -254,11 +267,15 @@ impl Component for StreamCanvas {
         if laid_out.follow(&model, &streams, size, Instant::now()) {
             self.resting.wait_for_a_move();
         }
-        let cells = &laid_out.layout.cells;
-        let alone = streams.len() == 1;
+        // By name: a window of no size has the cells of before, whatever is
+        // watched by now.
+        let cells = streams
+            .iter()
+            .filter_map(|name| Some((name, laid_out.cell_of(*name)?)));
+        let alone = laid_out.streams.len() == 1;
         let has_camera_room = |cell: &Cell| alone || cell.holds_camera();
         // The owner of the state asks for the cameras these have room for.
-        let camera_cells = streams.iter().zip(cells);
+        let camera_cells = cells.clone();
         let camera_cells = camera_cells.filter(|(_, cell)| has_camera_room(cell));
         let camera_cells = camera_cells.map(|(stream, _)| *stream).collect();
         set_if_changed(&model.camera_cells_signal(), camera_cells);
@@ -268,7 +285,7 @@ impl Component for StreamCanvas {
             .width(FILL)
             .flex(1.0)
             .ref_element(model.canvas_area());
-        for (name, cell) in streams.iter().zip(cells) {
+        for (name, cell) in cells {
             let cell = StreamInWindowProps {
                 model: model.clone(),
                 name: *name,
@@ -299,11 +316,19 @@ impl StreamCanvas {
 /// What stands on the canvas while the streams that are watched are in
 /// windows of their own: that they are, and the way back.
 fn in_own_window(tokens: &Tokens, model: &ShellModel) -> Column {
-    let (back, apart) = (model.clone(), model.popped_out());
-    let bring_back = move |_: MouseEvent| {
-        for stream in &apart {
-            back.dispatch(Command::ReturnStream(*stream));
-        }
+    let apart = model.popped_out().len();
+    let (line, hint, bring_back) = if apart > 1 {
+        (
+            msg::stream_own_windows(apart),
+            msg::stream_own_windows_hint(),
+            msg::stream_bring_all_back(),
+        )
+    } else {
+        (
+            msg::stream_own_window().to_owned(),
+            msg::stream_own_window_hint(),
+            msg::stream_bring_back(),
+        )
     };
     surfaced!(
         Column::new()
@@ -311,7 +336,7 @@ fn in_own_window(tokens: &Tokens, model: &ShellModel) -> Column {
             .width(FILL)
             .height(FILL)
             .padding(WORDS_INSET)
-            .spacing(6.0)
+            .spacing(8.0)
             .align_items(Alignment::Center)
             .justify(Justify::Center),
         Surface {
@@ -320,24 +345,12 @@ fn in_own_window(tokens: &Tokens, model: &ShellModel) -> Column {
         }
     )
     .child(icon(Icon::PopOut, 28.0, tokens.text_muted))
-    .child(Spacer::new().height(6.0))
+    .child(text(TextRole::Title, tokens.text, &line).id("stream-popped-out-line"))
+    .child(text(TextRole::Detail, tokens.text_muted, hint))
+    .child(Spacer::new().height(0.0))
     .child(
-        text(TextRole::Title, tokens.text, msg::stream_own_window()).id("stream-popped-out-line"),
-    )
-    .child(text(
-        TextRole::Detail,
-        tokens.text_muted,
-        msg::stream_own_window_hint(),
-    ))
-    .child(Spacer::new().height(10.0))
-    .child(
-        primary_button(
-            tokens,
-            "stream-return",
-            Some(Icon::PopIn),
-            msg::stream_bring_back(),
-        )
-        .on_click(bring_back),
+        primary_button(tokens, "stream-return", Some(Icon::PopIn), bring_back)
+            .on_click(model.command(Command::ReturnStreams)),
     )
 }
 

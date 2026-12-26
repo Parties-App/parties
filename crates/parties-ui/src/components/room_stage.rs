@@ -260,6 +260,9 @@ impl Component for RoomStage {
                 in_the_middle(&tokens, grid, heights, size.1)
             }
         };
+        if !watched && let Some(tile) = model.takes_the_keyboard() {
+            ctx.focus_visible(&tile);
+        }
         // The diagnostics card of a share of the user lies over the stage
         // while it is open.
         stage.child(super::diagnostics::over_stage(
@@ -812,13 +815,9 @@ fn streams_grid(
                     .opens_card(model, owner.user, CardSide::Tile),
             )
         } else {
-            Element::from(
-                grid_tile(tokens, model, &id, stream, owner, owner.user == me).opens_card(
-                    model,
-                    owner.user,
-                    CardSide::Tile,
-                ),
-            )
+            let place = model.tile_in_room((stream.owner, stream.source));
+            let tile = grid_tile(tokens, model, &id, stream, owner, owner.user == me);
+            Element::from(tile.opens_card_as(model, owner.user, CardSide::Tile, place))
         });
     }
     in_the_middle(tokens, grid, vec![row; rows], height)

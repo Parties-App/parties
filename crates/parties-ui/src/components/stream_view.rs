@@ -289,7 +289,7 @@ fn picture(
                 .leaving(motion, Exit::Linger),
         );
     } else if let Place::Window(window, _) = place {
-        bar_place = bar_place.child(stand_ins(window, place));
+        bar_place = bar_place.child(stand_ins(model, window, place));
     }
     let bottom = Row::new()
         .width(FILL)

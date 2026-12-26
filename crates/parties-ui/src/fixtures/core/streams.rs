@@ -4,8 +4,8 @@ use super::super::watched_stream;
 use crate::{
     commands::Command,
     model::{
-        CameraInset, CenterView, Corner, MAX_WATCHED, ShellState, StreamName, StreamSource,
-        StreamView, View,
+        CameraInset, CenterView, Corner, ShellState, StreamName, StreamSource, StreamView, View,
+        has_room_beside,
     },
 };
 
@@ -62,6 +62,11 @@ pub(super) fn apply(state: &mut ShellState, command: Command, camera_corner: &mu
             state.watching.retain(|_| true);
         }
         Command::ReturnStream(name) => with(state, name, |view| view.popped_out = false),
+        Command::ReturnStreams => {
+            for view in &mut state.watching.streams {
+                view.popped_out = false;
+            }
+        }
         Command::SetStreamCameraShown(name, shown) => {
             with_camera(state, name, |inset| inset.hidden = !shown);
         }
@@ -105,6 +110,10 @@ fn watch(state: &mut ShellState, name: StreamName) {
     if alone || watching.get(name).is_some_and(|view| view.popped_out) {
         return;
     }
+    let apart = watching.apart().count();
+    if watching.get(name).is_none() && !has_room_beside(apart) {
+        return;
+    }
     let filled = watching.full_screen.is_some();
     watching.retain(|view| view.popped_out || view.name() == name);
     watching.canvas += 1;
@@ -124,7 +133,7 @@ fn add(state: &mut ShellState, name: StreamName) {
         return;
     }
     state.center = CenterView::Room;
-    if state.watching.streams.len() < MAX_WATCHED && state.watching.get(name).is_none() {
+    if has_room_beside(state.watching.streams.len()) && state.watching.get(name).is_none() {
         come(state, name);
     }
 }

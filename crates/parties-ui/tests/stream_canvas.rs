@@ -313,6 +313,76 @@ fn a_canvas_whose_only_streams_are_in_own_windows_says_so_and_brings_them_back()
     assert_eq!(names(&shell), streams, "its place among them is kept");
 }
 
+/// Several streams in windows of their own, and none on the canvas.
+#[test]
+fn a_canvas_whose_streams_are_all_in_own_windows_counts_them_and_brings_all_back() {
+    let mut shell = wide(3);
+    let streams = names(&shell);
+    let apart = |shell: &mut Harness, count: usize| {
+        let mut state = shell.model.snapshot();
+        for view in state.watching.streams.iter_mut().take(count) {
+            view.popped_out = true;
+        }
+        shell.model.apply(state);
+        shell.pass();
+    };
+    let said = |shell: &Harness| -> Vec<String> {
+        let nodes = common::audit::nodes(&shell.tree);
+        let texts = (0..nodes.len()).filter_map(|index| {
+            let inside = common::audit::is_in(&nodes, index, "stream-popped-out");
+            nodes[index].text.clone().filter(|_| inside)
+        });
+        texts.collect()
+    };
+    apart(&mut shell, 2);
+    assert!(!shell.exists("stream-popped-out"), "one is on the canvas");
+    apart(&mut shell, 3);
+    let words = [
+        "3 streams are in their own windows",
+        "They stay on top of your other windows.",
+        "Bring them back",
+    ];
+    assert_eq!(said(&shell), words);
+    shell.click("stream-return");
+    assert_eq!(names(&shell), streams, "all of them, where they stood");
+
+    // The words for one.
+    let mut shell = wide(1);
+    apart(&mut shell, 1);
+    let words = [
+        "This stream is in its own window",
+        "It stays on top of your other windows.",
+        "Bring it back",
+    ];
+    assert_eq!(said(&shell), words);
+}
+
+/// The way back in the bar takes off its own stream. The room is behind the
+/// last one only, wherever the others are.
+#[cfg(feature = "mcp")]
+#[test]
+fn the_way_back_says_where_it_leads() {
+    let called = |shell: &mut Harness, id: &str| {
+        let element = shell.tree.get_element_by_id_mut(id).expect("the control");
+        element.description("a11y_name").expect("a name")
+    };
+    let mut shell = wide(2);
+    let streams = names(&shell);
+    // Under the pointer, and in the stop that stands in for it.
+    let stand_in = on_cell("stream-stand-in-first", streams[0]);
+    let back = on_cell("stream-back", streams[0]);
+    assert_eq!(called(&mut shell, &stand_in), "Stop watching");
+    let (x, y, width, height) = cell(&mut shell, streams[0]);
+    shell.move_to((x + width / 2.0, y + height / 2.0));
+    assert_eq!(called(&mut shell, &back), "Stop watching");
+    send(&mut shell, Command::PopOutStream(streams[1]));
+    assert_eq!(called(&mut shell, &back), "Stop watching");
+    send(&mut shell, Command::LeaveStream(streams[1]));
+    assert_eq!(called(&mut shell, &back), "Back to the room");
+    shell.move_to((2.0, 2.0));
+    assert_eq!(called(&mut shell, &stand_in), "Back to the room");
+}
+
 #[test]
 fn escape_leaves_the_whole_canvas_and_the_whole_screen_first() {
     let mut shell = wide(3);

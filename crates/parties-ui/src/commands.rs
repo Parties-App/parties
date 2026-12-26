@@ -162,6 +162,8 @@ pub enum Command {
     /// Put a stream that is in a window of its own back into the main window,
     /// where it stood among the others.
     ReturnStream(StreamName),
+    /// Put every stream that is in a window of its own back there.
+    ReturnStreams,
     /// Stop watching every stream on the canvas. The room shows its tiles
     /// again. A stream in a window of its own stays.
     CloseStream,

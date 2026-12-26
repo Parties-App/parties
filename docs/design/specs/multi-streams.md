@@ -463,7 +463,8 @@ None is known to be missing. To check in lurq before building on it, none of it 
 Document 08 says the same in its paragraphs on the strip, a watched stream, the camera in the corner, Escape and the keys (section 6.7): they
 change with the code.
 
-All else there holds: what stands in the strip and in which order, sizes, the tiles of people, the arrows, the stills.
+All else there holds: what stands in the strip and in which order, sizes, the tiles of people, the arrows, the stills. Only the place of
+the arrows changed (decided 2026-12-26, because the tiles have buttons now): 28 by 28 in the top corner of their side, so they never lie over a button.
 
 ## Decided in the design
 

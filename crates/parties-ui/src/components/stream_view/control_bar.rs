@@ -134,6 +134,16 @@ fn sound_controls(tokens: &Tokens, model: &ShellModel, view: &StreamView, place:
     }
 }
 
+/// What the way back is called: the room is there again only after the last
+/// of the streams.
+pub(super) fn back_name(model: &ShellModel) -> &'static str {
+    if model.watches_several() {
+        msg::strip_stop()
+    } else {
+        msg::control_back_to_room()
+    }
+}
+
 /// The bar along the bottom: volume, who watches, and the buttons. A
 /// stream is watched as it is sent, so nothing here chooses a quality.
 ///
@@ -165,7 +175,7 @@ pub(super) fn control_bar(
     let back = bar_button(tokens, Icon::Back, false)
         .id(place.id("stream-back"))
         .on_click(model.command(Command::LeaveStream(name)))
-        .named(msg::control_back_to_room());
+        .named(back_name(model));
     let sound = sound_controls(tokens, model, view, place);
     // How many watch, where the party told: it tells the one who shares.
     let watching = watching.map(|watching| {

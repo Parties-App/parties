@@ -1135,8 +1135,8 @@ can go to a window of its own.
 **Proposed, and built that way (2026-12-26):** at most eight, in the order they were added; nobody moves for speaking and
 there is no reordering. All of them are heard together. One at a time fills the whole screen: the others are heard on, and
 their pictures are not received. The layout rule is that of [the spec](../design/specs/multi-streams.md). A stream is
-received as it is sent, however small its cell is. Until the next steps are built, one stream at a time has a window of
-its own, and the strip has no button for adding one.
+received as it is sent, however small its cell is. The strip has the buttons "Watch", "Add" and "Stop
+watching". Until the next step is built, one stream at a time has a window of its own.
 
 **Costs:** each stream has a decoder and its pictures: 9.3 MB for 1920 x 1080, 108 MB for eight of them with eight
 cameras (calculated). Eight hardware decoders at once were not tried.

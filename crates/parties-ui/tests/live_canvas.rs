@@ -1,6 +1,7 @@
 //! Several streams on the canvas, behind the window and end to end: two
 //! members of a voice room of the real server in process share a screen with
-//! sound, and a third watches both at once.
+//! sound, and a third watches both at once, by commands and by presses in the
+//! strip of its window.
 //!
 //! What the third client receives is read from its engine: which streams it
 //! decodes and whose. What it hears is read from virtual speakers, on which
@@ -11,16 +12,18 @@
 
 #![cfg(feature = "live")]
 
+mod common;
 mod live_support;
 
 use core::time::Duration;
 use std::sync::Arc;
 
+use common::{Harness, strip};
 use live_support::video::*;
 use live_support::{Live, POLL, Setup, soon, sound};
 use parties_audio::device::virtual_device::VirtualBackend;
 use parties_ui::Command;
-use parties_ui::model::{StreamName, StreamSource};
+use parties_ui::model::{ShellState, StreamName, StreamSource, StreamView};
 use parties_video::stream_audio::{SyntheticStreamAudio, SyntheticTone};
 
 /// The frequencies the shares of the two have on the left.
@@ -125,21 +128,30 @@ fn drawn(viewer: &Live, stream: StreamName) -> bool {
     viewer.model.stream_surface(stream.0, stream.1).is_some()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
+/// Two who share a screen with sound each, and one who watches.
+struct Three {
+    /// The first who shares, and the one who watches.
+    stage: Stage,
+    sara: Live,
+    /// Where the one who watches hears.
+    speakers: VirtualBackend,
+}
+
+/// Brings the three into one room, on identities from `seed` on.
+async fn three(seed: u8) -> Three {
     let speakers = VirtualBackend::null();
     speakers.record_playback(true);
     let viewer = Live::with(Setup {
-        identity: Some(92),
+        identity: Some(seed + 2),
         name: "Jonas",
         video: Some(host()),
         audio: Some(speakers.clone()),
         ..Setup::default()
     })
     .await;
-    let stage = Stage::with(90, sharer(91, "Mila", FIRST_HZ).await, viewer).await;
+    let stage = Stage::with(seed, sharer(seed + 1, "Mila", FIRST_HZ).await, viewer).await;
     let (mila, viewer) = (&stage.mila, &stage.jonas);
-    let sara = sharer(93, "Sara", SECOND_HZ).await;
+    let sara = sharer(seed + 3, "Sara", SECOND_HZ).await;
     let link = invite(mila).await;
     join(&sara, &link).await;
     sara.dispatch(Command::JoinRoom(stage.room));
@@ -160,6 +172,36 @@ async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
                 .all(|name| sounds(name).is_some_and(|stream| stream.sound))
         })
         .await;
+    Three {
+        stage,
+        sara,
+        speakers,
+    }
+}
+
+impl Three {
+    /// The streams of the two.
+    fn shared(&self) -> [StreamName; 2] {
+        [&self.stage.mila, &self.sara].map(|live| screen_of(live.state().me.user))
+    }
+
+    /// Ends the test: nothing went wrong on the way.
+    async fn stop(self) {
+        self.stage.jonas.settled().await;
+        for live in [&self.stage.mila, &self.stage.jonas, &self.sara] {
+            assert_eq!(failures(&live.state()), [""; 0]);
+        }
+        self.sara.core.stop().await;
+        self.stage.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
+    let three = three(90).await;
+    let [first, second] = three.shared();
+    let (mila, viewer) = (&three.stage.mila, &three.stage.jonas);
+    let (sara, speakers) = (&three.sara, &three.speakers);
 
     // ----- Both at once: the pictures and the sound of each -----
     viewer.dispatch(Command::WatchStream(first.0, first.1));
@@ -169,22 +211,22 @@ async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
     receives(viewer, &[first, second]).await;
     moves(viewer, first, "the first of two").await;
     moves(viewer, second, "the second of two").await;
-    hears(&speakers, (true, true)).await;
+    hears(speakers, (true, true)).await;
     assert!(
         surface(&viewer.model, first.0, first.1).await == kept,
         "the first is on the surface it had when the second came"
     );
     told_of(mila, 1).await;
-    told_of(&sara, 1).await;
+    told_of(sara, 1).await;
 
     // ----- One of them muted: the other is heard on -----
     viewer.dispatch(Command::SetStreamMuted(first, true));
-    hears(&speakers, (false, true)).await;
+    hears(speakers, (false, true)).await;
     viewer.dispatch(Command::SetStreamMuted(first, false));
     viewer.dispatch(Command::SetStreamVolume(second, 0));
-    hears(&speakers, (true, false)).await;
+    hears(speakers, (true, false)).await;
     viewer.dispatch(Command::SetStreamVolume(second, 100));
-    hears(&speakers, (true, true)).await;
+    hears(speakers, (true, true)).await;
 
     // ----- One on the whole screen: no pictures of the other, its sound
     // goes on -----
@@ -194,7 +236,7 @@ async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
     assert!(!drawn(viewer, first), "nothing is drawn of the other");
     let whose: Vec<u64> = received(viewer).iter().map(|(user, _)| *user).collect();
     assert_eq!(whose, [second.0.0], "and nothing received");
-    hears(&speakers, (true, true)).await;
+    hears(speakers, (true, true)).await;
     // Who shares still counts a viewer: the sound is one.
     told_of(mila, 1).await;
     viewer.dispatch(Command::SetStreamFullscreen(None));
@@ -207,10 +249,10 @@ async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
     viewer.dispatch(Command::LeaveStream(first));
     receives(viewer, &[second]).await;
     told_of(mila, 0).await;
-    hears(&speakers, (false, true)).await;
+    hears(speakers, (false, true)).await;
     assert!(!drawn(viewer, first));
     assert_moving(&numbers(&kept, 4).await, "the one that stayed");
-    told_of(&sara, 1).await;
+    told_of(sara, 1).await;
 
     // ----- One ends by itself, with another beside it -----
     viewer.dispatch(Command::AddStream(first));
@@ -222,18 +264,70 @@ async fn two_streams_are_watched_at_once_and_each_is_left_alone() {
         })
         .await;
     receives(viewer, &[first]).await;
-    hears(&speakers, (true, false)).await;
+    hears(speakers, (true, false)).await;
 
     // ----- The canvas is left: nothing is received -----
     viewer.dispatch(Command::CloseStream);
     receives(viewer, &[]).await;
-    hears(&speakers, (false, false)).await;
+    hears(speakers, (false, false)).await;
     told_of(mila, 0).await;
 
-    viewer.settled().await;
-    for live in [mila, viewer, &sara] {
-        assert_eq!(failures(&live.state()), [""; 0]);
-    }
-    sara.core.stop().await;
-    stage.stop().await;
+    three.stop().await;
+}
+
+/// Presses the button `which` of the tile of `stream`, and waits until the
+/// canvas is `then`.
+async fn pressed(
+    (viewer, window): (&Live, &mut Harness),
+    stream: StreamName,
+    which: &str,
+    then: &[StreamName],
+) {
+    let (owner, source) = stream;
+    let tile = format!("strip-stream-{}-{}", owner.0, source.slug());
+    window.pass();
+    strip::press(window, &tile, which);
+    viewer
+        .until("what the press asked for", |state| {
+            let canvas = state.watching.on_canvas();
+            canvas.map(StreamView::name).eq(then.iter().copied())
+        })
+        .await;
+    window.pass();
+}
+
+/// The window of the one who watches, on the live client: each press goes
+/// through the client to the server and back into the strip.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_buttons_of_the_strip_watch_one_add_one_and_leave_one() {
+    let three = three(100).await;
+    let [first, second] = three.shared();
+    let viewer = &three.stage.jonas;
+    let mut window = Harness::on_model(viewer.model.clone(), false);
+    viewer.dispatch(Command::WatchStream(first.0, first.1));
+    receives(viewer, &[first]).await;
+
+    pressed((viewer, &mut window), second, "add", &[first, second]).await;
+    receives(viewer, &[first, second]).await;
+    told_of(&three.stage.mila, 1).await;
+    told_of(&three.sara, 1).await;
+    pressed((viewer, &mut window), first, "button", &[second]).await;
+    receives(viewer, &[second]).await;
+    told_of(&three.stage.mila, 0).await;
+    hears(&three.speakers, (false, true)).await;
+    // "Watch" takes the place of the other.
+    pressed((viewer, &mut window), first, "button", &[first]).await;
+    receives(viewer, &[first]).await;
+    hears(&three.speakers, (true, false)).await;
+    told_of(&three.sara, 0).await;
+    // From its own window it comes back by the strip, and the last one that
+    // is left gives the room its tiles again.
+    viewer.dispatch(Command::PopOutStream(first));
+    let apart = |state: &ShellState| state.watching.apart().count() == 1;
+    viewer.until("the stream in its own window", apart).await;
+    pressed((viewer, &mut window), first, "button", &[first]).await;
+    pressed((viewer, &mut window), first, "button", &[]).await;
+    receives(viewer, &[]).await;
+    assert!(!window.exists("stream-strip") && window.exists("streams-grid"));
+    three.stop().await;
 }

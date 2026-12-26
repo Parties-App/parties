@@ -44,6 +44,10 @@ pub(super) struct WatchedPlace {
     /// Where the canvas is drawn: the keyboard goes there when the strip
     /// under it has no place for it any more.
     canvas_area: ElementRef,
+    /// The stream that a key in the strip stopped watching, and its tile in
+    /// the room once that is drawn: the keyboard goes there if the strip went
+    /// with the stream.
+    left_by_key: Mutex<Option<(StreamName, ElementRef)>>,
 }
 
 impl WatchedPlace {
@@ -55,7 +59,14 @@ impl WatchedPlace {
             watching: Signal::new(watching),
             camera_cells: Signal::new(Vec::new()),
             canvas_area: ElementRef::new(),
+            left_by_key: Mutex::default(),
         }
+    }
+
+    fn left_by_key(&self) -> MutexGuard<'_, Option<(StreamName, ElementRef)>> {
+        self.left_by_key
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn held(&self) -> MutexGuard<'_, HashMap<StreamName, Held>> {
@@ -109,6 +120,9 @@ impl WatchedPlace {
                 set_if_changed(&held.camera_drag, None);
             }
         }
+        // Others are still watched: the strip is there, and the keyboard in it.
+        self.left_by_key()
+            .take_if(|(left, _)| !watching.is_empty() && watching.get(*left).is_none());
         set_if_changed(&self.watching, watching);
     }
 }
@@ -184,6 +198,36 @@ impl ShellModel {
     /// the owner of the state asks for no camera beyond these.
     pub fn camera_cells_signal(&self) -> Signal<Vec<StreamName>> {
         self.inner.watched.camera_cells.clone()
+    }
+
+    /// Whether more than one stream is watched, on the canvas or in windows
+    /// of their own.
+    pub(crate) fn watches_several(&self) -> bool {
+        let several = |watching: &Watching| watching.streams.len() > 1;
+        self.inner.watched.watching.with(several)
+    }
+
+    /// Notes that a key in the strip stops watching `stream`.
+    pub(crate) fn leaves_by_key(&self, stream: StreamName) {
+        *self.inner.watched.left_by_key() = Some((stream, ElementRef::new()));
+    }
+
+    /// The place of the tile of `stream` in the room, for the element that
+    /// draws it.
+    pub(crate) fn tile_in_room(&self, stream: StreamName) -> ElementRef {
+        let left = self.inner.watched.left_by_key();
+        let left = left.as_ref().filter(|(left, _)| *left == stream);
+        left.map_or_else(ElementRef::new, |(_, tile)| tile.clone())
+    }
+
+    /// The tile the keyboard goes to, now that the tiles of the room are
+    /// drawn again.
+    pub(crate) fn takes_the_keyboard(&self) -> Option<ElementRef> {
+        self.inner
+            .watched
+            .left_by_key()
+            .take()
+            .map(|(_, tile)| tile)
     }
 
     /// The place of the canvas, for the element that draws it.

@@ -98,6 +98,28 @@ fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
 }
 
 #[test]
+fn with_eight_in_windows_of_their_own_no_other_is_watched_until_they_come_back() {
+    let (mut core, mut state, shared) = at_home(MAX_WATCHED + 1);
+    let (ninth, eight) = shared.split_last().expect("nine");
+    for name in eight {
+        core.handle(&mut state, Command::AddStream(*name));
+    }
+    for view in &mut state.watching.streams {
+        view.popped_out = true;
+    }
+    for command in [
+        Command::WatchStream(ninth.0, ninth.1),
+        Command::AddStream(*ninth),
+    ] {
+        core.handle(&mut state, command);
+        assert_eq!(state.watching.apart().count(), MAX_WATCHED);
+        assert_eq!(canvas(&state), []);
+    }
+    core.handle(&mut state, Command::ReturnStreams);
+    assert_eq!(canvas(&state), eight, "where they stood");
+}
+
+#[test]
 fn back_passes_a_canvas_of_which_only_what_is_on_show_is_left() {
     let (mut core, mut state, shared) = at_home(2);
     let room = Place::of(&state);

@@ -62,8 +62,7 @@ impl FixtureCore {
         }
     }
 
-    /// Applies `command`, which goes nowhere through the history, to
-    /// `state`.
+    /// Applies `command`, which goes nowhere through the history, to `state`.
     fn apply(&mut self, state: &mut ShellState, command: Command) {
         // What the open card holds for its member is theirs from now on.
         self.admin.remember_card(state);
@@ -112,6 +111,7 @@ impl FixtureCore {
             | Command::SetStreamFullscreen(_)
             | Command::PopOutStream(_)
             | Command::ReturnStream(_)
+            | Command::ReturnStreams
             | Command::SetStreamCameraShown(..)
             | Command::MoveStreamCamera(..) => {
                 streams::apply(state, command, &mut self.camera_corner);

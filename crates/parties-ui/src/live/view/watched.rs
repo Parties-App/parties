@@ -9,7 +9,7 @@
 
 use parties_core::ShareKind as VideoKind;
 
-use crate::model::{Corner, MAX_WATCHED};
+use crate::model::{Corner, has_room_beside};
 
 /// A stream by who shares it and what it is: a member may share a screen
 /// and a camera both, and each is a stream of its own
@@ -54,8 +54,9 @@ impl WatchedStream {
     }
 }
 
-/// The streams the user watches, at most [`MAX_WATCHED`], in the order they
-/// were added. One in a window of its own keeps its place among them.
+/// The streams the user watches, at most
+/// [`MAX_WATCHED`](crate::model::MAX_WATCHED), in the order they were added.
+/// One in a window of its own keeps its place among them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WatchedStreams {
     streams: Vec<WatchedStream>,
@@ -132,7 +133,7 @@ impl WatchedStreams {
         }
         let stays = |watched: &WatchedStream| watched.popped_out || watched.shared() == stream;
         let after = self.iter().filter(|watched| stays(watched)).count();
-        if !self.contains(stream) && after >= MAX_WATCHED {
+        if !self.contains(stream) && !has_room_beside(after) {
             return;
         }
         let filled = self.full_screen.is_some();
@@ -152,7 +153,7 @@ impl WatchedStreams {
     pub fn add(&mut self, stream: StreamOf) {
         if !self.has_canvas() {
             self.watch_only(stream);
-        } else if self.streams.len() < MAX_WATCHED {
+        } else if has_room_beside(self.streams.len()) {
             self.push(stream);
         }
     }
@@ -215,6 +216,13 @@ impl WatchedStreams {
     /// Brings `stream` back from its own window.
     pub fn bring_back(&mut self, stream: StreamOf) {
         if let Some(watched) = self.get_mut(stream) {
+            watched.popped_out = false;
+        }
+    }
+
+    /// Brings every stream back that is in a window of its own.
+    pub fn bring_all_back(&mut self) {
+        for watched in &mut self.streams {
             watched.popped_out = false;
         }
     }

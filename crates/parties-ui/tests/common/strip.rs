@@ -1,11 +1,15 @@
 //! The strip under a stream that is watched, for the test files that look
 //! at it.
 
+use std::time::{Duration, Instant};
+
 use lurq::app::events::ScrollPhase;
+use lurq::layout::quad::QuadContent;
+use lurq::node::color::Color;
 use parties_ui::{
+    components::stream_strip::SECOND_PRESS,
     fixtures::{self, Pictures},
     model::{RoomActivity, ShellState, StreamSource, UserId},
-    theme::{LightId, Tokens},
 };
 
 use super::Harness;
@@ -98,16 +102,65 @@ pub fn whole(shell: &mut Harness, id: &str) -> bool {
     tile.0 >= strip.0 - 0.5 && tile.0 + tile.2 <= strip.0 + strip.2 + 0.5
 }
 
-/// Whether the ring of the keyboard is drawn inside the edge of `id`.
-pub fn ringed_inside(shell: &mut Harness, id: &str) -> bool {
+/// Whether a ring of the keyboard in `color` is drawn inside the edge of `id`.
+pub fn ringed_in(shell: &mut Harness, id: &str, color: Color) -> bool {
     let (x, y, width, height) = shell.bounds(id);
-    let ring = Tokens::for_light(LightId::Night).focus_ring;
     shell.quads().iter().any(|quad| {
         let border = quad.border.as_ref().and_then(|border| border.top.as_ref());
-        border.is_some_and(|border| border.color == ring)
+        border.is_some_and(|border| border.color == color)
             && quad.x >= x
             && quad.y >= y
             && quad.x + quad.width <= x + width
             && quad.y + quad.height <= y + height
     })
+}
+
+/// The point of the element `id`, `along` its width and `down` its height.
+pub fn point(shell: &mut Harness, id: &str, (along, down): (f32, f32)) -> (f32, f32) {
+    let (x, y, width, height) = shell.bounds(id);
+    (x + width * along, y + height * down)
+}
+
+/// Brings the pointer over the tile `id`, beside its buttons.
+pub fn over(shell: &mut Harness, id: &str) {
+    let at = point(shell, id, (0.5, 0.95));
+    shell.move_to(at);
+}
+
+/// The words in the middle of the tile `id` that are drawn, from the left. In
+/// a window that moves they are those at rest.
+pub fn words(shell: &mut Harness, id: &str) -> Vec<String> {
+    let (x, y, width, height) = shell.bounds(id);
+    let mut drawn: Vec<(f32, String)> = shell
+        .quads()
+        .iter()
+        .filter(|quad| {
+            let at = (quad.x + quad.width / 2.0, quad.y + quad.height / 2.0);
+            quad.opacity > 0.0
+                && (x..x + width).contains(&at.0)
+                && (y + 44.0..y + height - 44.0).contains(&at.1)
+        })
+        .filter_map(|quad| match &quad.content {
+            QuadContent::Text { text, .. } => Some((quad.x, text.clone())),
+            _ => None,
+        })
+        .collect();
+    drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
+    drawn.into_iter().map(|(_, text)| text).collect()
+}
+
+/// Lets pass what the second press of a double one may take.
+pub fn later(shell: &mut Harness) {
+    let then = Instant::now() + SECOND_PRESS + Duration::from_millis(50);
+    shell.tree.tick_timers_at(then);
+    shell.pass();
+}
+
+/// Presses the button `which` ("button" or "add") of the tile `id`, which the
+/// pointer comes to, long after any press before.
+pub fn press(shell: &mut Harness, id: &str, which: &str) {
+    over(shell, id);
+    later(shell);
+    shell.click(&format!("{id}-{which}"));
+    shell.pass();
 }

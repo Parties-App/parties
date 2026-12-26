@@ -91,12 +91,39 @@ control-pop-out = Show in a window of its own
 control-fullscreen = Full screen
 control-leave-fullscreen = Leave full screen
 
-# The small pictures under the stream: each puts the stream it shows on show.
+# The small pictures under the streams that are watched, one for each stream
+# of the room.
 # $member (String) - the name of a member
 control-strip-screen = Screen of { $member }
 # $member (String) - the name of a member
 control-strip-camera = Camera of { $member }
 control-strip-your-screen = Your screen
+# The buttons on these pictures, each named by the stream it is for. "Watch"
+# puts away the other streams, "Add" puts the stream beside them.
+# $member (String) - the name of a member
+control-strip-watch-screen = Watch only the screen of { $member }
+# $member (String) - the name of a member
+control-strip-watch-camera = Watch only the camera of { $member }
+control-strip-watch-your-screen = Watch only your screen
+control-strip-watch-your-camera = Watch only your camera
+# $member (String) - the name of a member
+control-strip-add-screen = Add the screen of { $member }
+# $member (String) - the name of a member
+control-strip-add-camera = Add the camera of { $member }
+control-strip-add-your-screen = Add your screen
+control-strip-add-your-camera = Add your camera
+# $member (String) - the name of a member
+control-strip-stop-screen = Stop watching the screen of { $member }
+# $member (String) - the name of a member
+control-strip-stop-camera = Stop watching the camera of { $member }
+control-strip-stop-your-screen = Stop watching your screen
+control-strip-stop-your-camera = Stop watching your camera
+# $member (String) - the name of a member
+control-strip-return-screen = Bring back the screen of { $member }
+# $member (String) - the name of a member
+control-strip-return-camera = Bring back the camera of { $member }
+control-strip-return-your-screen = Bring back your screen
+control-strip-return-your-camera = Bring back your camera
 # The arrows over the ends of the row of small pictures.
 control-strip-back = Scroll left
 control-strip-more = Scroll right

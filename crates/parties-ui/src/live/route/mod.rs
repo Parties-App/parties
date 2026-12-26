@@ -1694,12 +1694,12 @@ pub fn route(
         | Command::SetStreamFullscreen(_)
         | Command::PopOutStream(_)
         | Command::ReturnStream(_)
+        | Command::ReturnStreams
         | Command::CloseStream
         | Command::SetStreamCameraShown(..)
         | Command::MoveStreamCamera(..) => watched::route(view, sources, command),
 
         // No source yet: see the table in the documentation of `live`.
-        //
         // A member's record does not carry their key.
         Command::CopyMemberFingerprint
         // File dialogs and the file manager belong to the shell.

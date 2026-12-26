@@ -504,16 +504,24 @@ pub(crate) trait Named: Sized {
     /// The same for one that shows its name as a text some of the time:
     /// the tooltip is there while `hidden`.
     fn named_if(self, name: &str, hidden: bool) -> Element;
+
+    /// The end of the chain of a control that shows what it does: a tooltip
+    /// says `words`, why it does nothing now, while `shown`.
+    fn hinted(self, words: &str, shown: bool) -> Element;
 }
 
 macro_rules! named {
     ($($builder:ty),* $(,)?) => {$(
         impl Named for $builder {
             fn named_if(self, name: &str, hidden: bool) -> Element {
-                Element::component::<NamedControl>(NamedProps {
-                    name: name.to_owned(),
-                    hidden,
-                    control: self.called(name).into(),
+                self.called(name).hinted(name, hidden)
+            }
+
+            fn hinted(self, words: &str, shown: bool) -> Element {
+                Element::component::<HintedControl>(HintedProps {
+                    words: words.to_owned(),
+                    shown,
+                    control: self.into(),
                 })
             }
         }
@@ -523,26 +531,26 @@ macro_rules! named {
 named!(Button, Stack);
 
 #[derive(Clone)]
-struct NamedProps {
-    name: String,
-    /// Whether the name is nowhere to be read but in the tooltip.
-    hidden: bool,
+struct HintedProps {
+    words: String,
+    /// Whether the words are nowhere to be read but in the tooltip.
+    shown: bool,
     control: Element,
 }
 
 /// The control is built anew by every render of what holds it, so it is
 /// never the one it was.
-impl PartialEq for NamedProps {
+impl PartialEq for HintedProps {
     fn eq(&self, _: &Self) -> bool {
         false
     }
 }
 
-/// A control and the tooltip that says its name.
-struct NamedControl;
+/// A control and the tooltip that says its name, or why it does nothing.
+struct HintedControl;
 
-impl Component for NamedControl {
-    type Props = NamedProps;
+impl Component for HintedControl {
+    type Props = HintedProps;
 
     fn create(_ctx: &mut Ctx) -> Self {
         Self
@@ -550,13 +558,13 @@ impl Component for NamedControl {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
-        let NamedProps {
-            name,
-            hidden,
+        let HintedProps {
+            words,
+            shown,
             control,
-        } = ctx.props::<NamedProps>().clone();
-        tooltip(&tokens, &name)
-            .disabled(!hidden)
+        } = ctx.props::<HintedProps>().clone();
+        tooltip(&tokens, &words)
+            .disabled(!shown)
             .mount(ctx, control)
     }
 }

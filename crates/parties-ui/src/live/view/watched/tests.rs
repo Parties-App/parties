@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::MAX_WATCHED;
 
 const fn screen(owner: u64) -> StreamOf {
     (owner, VideoKind::Screen)
@@ -95,6 +96,22 @@ fn a_stream_has_its_place_back_when_it_comes_out_of_its_window() {
     assert_eq!(canvas(&watched), [1, 2, 3, 4]);
     watched.pop_out(screen(99));
     assert_eq!(canvas(&watched), [1, 2, 3, 4]);
+}
+
+#[test]
+fn every_stream_in_a_window_of_its_own_comes_back_at_once() {
+    let mut watched = watching(MAX_WATCHED as u64);
+    for stream in &mut watched.streams {
+        stream.popped_out = stream.owner != 3;
+    }
+    assert_eq!(canvas(&watched), [3]);
+    watched.streams[2].popped_out = true;
+    // Nothing is on the canvas, and still there is no room for a ninth.
+    watched.watch_only(screen(9));
+    watched.add(screen(9));
+    assert_eq!(canvas(&watched), [0; 0]);
+    watched.bring_all_back();
+    assert_eq!(canvas(&watched), [1, 2, 3, 4, 5, 6, 7, 8]);
 }
 
 #[test]

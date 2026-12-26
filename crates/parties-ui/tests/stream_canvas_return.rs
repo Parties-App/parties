@@ -111,6 +111,47 @@ fn a_window_that_comes_back_in_steps_has_the_canvas_as_it_was() {
     assert_eq!(cells(&mut shell), before);
 }
 
+/// A minimised window may be told that it has no size at all.
+#[test]
+fn a_window_without_a_size_leaves_the_canvas_and_what_is_asked_for() {
+    let window = (1920, 1080);
+    let mut shell = opened(3, window);
+    let told = shell.model.camera_cells_signal();
+    let (before, cameras, drawn) = (cells(&mut shell), told.get_untracked(), pictures(&shell));
+    let streams = shell.model.canvas();
+    assert_eq!(cameras.len(), 3, "each has room for a camera");
+    let minimised = |shell: &mut Harness, which: &str| {
+        resize(shell, (0, 0));
+        assert_eq!(told.get_untracked(), cameras, "{which}");
+        assert_eq!(pictures(shell), drawn, "{which}: the pictures");
+        resize(shell, window);
+        assert_eq!(cells(shell), before, "{which}");
+        assert_eq!(told.get_untracked(), cameras, "{which}: back");
+    };
+    minimised(&mut shell, "in the window");
+    to_the_screen(&mut shell, streams[0]);
+    resize(&mut shell, (0, 0));
+    assert_eq!(told.get_untracked(), cameras, "on the screen");
+    send(&mut shell, Command::SetStreamFullscreen(None));
+    minimised(&mut shell, "after the screen");
+
+    // The first ends meanwhile: the others keep their own places until the
+    // window is back.
+    resize(&mut shell, (0, 0));
+    let state = ended(&shell, streams[0]);
+    shell.model.apply(state);
+    shell.pass();
+    let without: Vec<StreamName> = cameras
+        .iter()
+        .copied()
+        .filter(|it| *it != streams[0])
+        .collect();
+    assert_eq!(told.get_untracked(), without);
+    resize(&mut shell, window);
+    let expected = fresh(&mut shell);
+    assert_eq!(cells(&mut shell), expected);
+}
+
 /// `change` puts other streams on the canvas while the first has the whole
 /// screen: the window shows them as if it had never shown any before.
 fn lies_afresh(change: fn(&mut Harness)) {

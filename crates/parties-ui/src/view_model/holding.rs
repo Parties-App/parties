@@ -31,9 +31,7 @@ use lurq::{
 use super::{ShellModel, set_if_changed};
 use crate::{
     commands::{AdminCommand, Command},
-    model::{
-        Avatar, MemberMoves, Movable, MoveRefusal, RoomId, StreamView, UserId, View, VoiceRoom,
-    },
+    model::{Avatar, MemberMoves, Movable, MoveRefusal, RoomId, UserId, View, VoiceRoom},
 };
 
 /// How far the pointer goes from where the button went down before the press
@@ -58,7 +56,7 @@ const ROOMS_SETTLE: f32 = 0.5;
 struct PlaceShown {
     view: View,
     party_settings: bool,
-    /// The watched stream is all the window draws.
+    /// A watched stream is all the window draws.
     stream_fullscreen: bool,
     /// A picture of a message is looked at, over the view.
     picture_viewer: bool,
@@ -372,13 +370,10 @@ impl ShellModel {
     /// Follows nothing.
     fn place_shown(&self) -> PlaceShown {
         let signals = &self.inner.signals;
-        let fills = |view: &StreamView| view.fullscreen;
         PlaceShown {
             view: signals.switcher.with_untracked(|switcher| switcher.view),
             party_settings: signals.party_settings.with_untracked(Option::is_some),
-            stream_fullscreen: signals
-                .stream_view
-                .with_untracked(|view| view.as_ref().is_some_and(fills)),
+            stream_fullscreen: self.inner.watched.full_screen_untracked(),
             picture_viewer: self.inner.chat_pictures.viewer_open_untracked(),
         }
     }

@@ -13,7 +13,7 @@ use std::{
 
 use common::{
     Harness,
-    audit::{Node, is_in, name, nodes, takes_a_value},
+    audit::{Node, is_in, is_on_a_value, name, nodes, takes_a_value},
     screens::{LAYERS, Screen, screens, state_of},
     tree_for,
 };
@@ -137,14 +137,21 @@ impl<'a> Listener<'a> {
                     && !takes_a_value(&seen, index)
                     && !clicked.contains(&(x.to_bits(), y.to_bits()))
                     && self.layer.is_none_or(|layer| is_in(&seen, index, layer)))
-                .then(|| ((x, y), name(&seen, index)))
+                .then(|| (node.node, (x, y), name(&seen, index)))
             });
-            let Some(((x, y), name)) = next else {
+            let Some((pressed, (x, y), name)) = next else {
                 return found;
             };
             clicked.insert((x.to_bits(), y.to_bits()));
             let tree = &mut self.window.tree;
             tree.mouse_move(x, y);
+            self.window.pass();
+            // The pointer may have brought a slider here, with the bar.
+            let now = nodes(&self.window.tree);
+            if is_on_a_value(&now, pressed, (x, y)) {
+                continue;
+            }
+            let tree = &mut self.window.tree;
             tree.mouse_down(x, y, MouseButton::Left);
             tree.mouse_up(x, y, MouseButton::Left);
             self.window.pass();
@@ -329,9 +336,10 @@ fn every_control_has_a_name() {
 
 /// Puts the keyboard on the element with `id`, as Tab would.
 fn put(shell: &mut Harness, id: &str) {
+    let name = shell.name(id);
     shell
         .tree
-        .get_element_by_id_mut(id)
+        .get_element_by_id_mut(&name)
         .unwrap_or_else(|| panic!("no element with id {id}"))
         .focus();
     shell.pass();

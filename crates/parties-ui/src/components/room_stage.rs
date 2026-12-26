@@ -44,7 +44,8 @@ use super::{
     icon_button,
     person_tile::{LEAST_HEIGHT, person_id, person_tile},
     stage_grid::{in_the_middle, row_height, width_of, with_a_stream},
-    stream_view::{stream_picture, stream_view},
+    stream_canvas::canvas_and_strip,
+    stream_view::stream_picture,
     surface::{FILL, surfaced},
     tokens,
 };
@@ -196,21 +197,15 @@ impl Component for RoomStage {
             )
         };
 
-        // A stream that is watched takes the place of the tiles.
-        let watched = model.stream_view().and_then(|view| {
-            room.streams
-                .iter()
-                .find(|stream| stream.owner == view.owner && stream.source == view.source)
-                .map(|stream| (stream, view))
-        });
+        // Streams that are watched take the place of the tiles.
+        let watched = [model.canvas(), model.popped_out()].concat();
+        let watched = watched.into_iter().any(|name| room.stream(name).is_some());
         let body: Element = match watched {
-            Some((stream, view)) => {
-                stream_view(&model, room, stream, &view, (me.user, size)).into()
-            }
-            None if room.streams.len() >= GRID_FROM => {
+            true => canvas_and_strip(&model, room, (me.user, size)).into(),
+            false if room.streams.len() >= GRID_FROM => {
                 streams_grid(&tokens, &model, room, me.user, size.1)
             }
-            None => {
+            false => {
                 let tiles = tiles(room);
                 let name = |tile: &Tile<'_>| match tile {
                     Tile::Person(member) => person_id(member),
@@ -485,7 +480,7 @@ fn stream_tile(
         .width(FILL)
         .flex(1.0)
         .background(tokens.well.fill);
-    if let Some(shown) = stream_picture(model, stream) {
+    if let Some(shown) = stream_picture(model, "stream", stream) {
         picture = picture.child(shown);
     }
     let picture = picture
@@ -645,7 +640,7 @@ fn grid_tile(
         .width(FILL)
         .flex(1.0)
         .background(tokens.well.fill);
-    if let Some(shown) = stream_picture(model, stream) {
+    if let Some(shown) = stream_picture(model, "stream", stream) {
         picture = picture.child(shown);
     }
     // What the stream is, at the top left of its picture.

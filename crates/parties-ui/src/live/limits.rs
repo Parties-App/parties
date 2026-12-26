@@ -19,7 +19,7 @@
 //! | [`MAX_PICTURE_FILE_BYTES`], [`MAX_PICTURE_FILE_SIDE`], [`MAX_DECODE_BYTES`] | A file beyond these is refused as the user's picture before it is read or decoded |
 //! | [`MAX_SHARE_TARGETS`] | The share dialog lists no more screens and windows than this, and the camera menu no more cameras; the rest are left out |
 //! | [`MAX_TARGET_TEXT_CHARS`] | A title or a detail of the share dialog is cut there |
-//! | [`MAX_SHOWN_STREAMS`] | The window draws the pictures of no more streams than this at once: the stream it watches with the camera of its owner in a corner, or the user's own shares |
+//! | [`MAX_SHOWN_STREAMS`] | The window draws the pictures of no more streams than this at once: the [`MAX_WATCHED`](crate::model::MAX_WATCHED) it watches, each with the camera of its owner in a corner; or the user's own shares |
 //! | [`MAX_ROOM_MUSIC`] | The window keeps how the user hears the music of no more members of the room than this; the tile of the music of a member beyond it shows it as it was sent, whatever was set |
 //! | [`MAX_SHOWN_STILLS`] | The tiles of the room, or the strip under a stream, show the preview pictures of no more streams than this at once; a stream beyond it has a tile without a picture |
 //! | [`SURFACE_CHECK`], [`SLOT_POLL`] | How often the streams on show are looked at when no picture comes, and how often the engine is asked for the pictures of one that has none yet; not bounds of anything that grows |
@@ -56,6 +56,8 @@
 //! (`parties_core::limits`, "Server query").
 
 use core::time::Duration;
+
+use crate::model::MAX_WATCHED;
 
 /// How many effects wait between the window and the driver.
 pub const EFFECT_QUEUE_CAPACITY: usize = 64;
@@ -142,10 +144,19 @@ pub const MAX_SHARE_TARGETS: usize = 256;
 /// made it.
 pub const MAX_TARGET_TEXT_CHARS: usize = 120;
 
-/// How many streams the window draws pictures of at once: the one stream
-/// it watches and, on a screen, the camera of the same member in a corner
-/// of it; or else the user's own screen and camera.
-pub const MAX_SHOWN_STREAMS: usize = 2;
+/// How many streams the window draws pictures of at once: the ones it
+/// watches and, on each screen, the camera of the same member in a corner of
+/// it; or else the user's own screen and camera. It is what the engine
+/// watches at most (`parties_core::limits::MAX_WATCHED_STREAMS`).
+///
+/// Each costs a decoder of its own, and room for its pictures. In memory
+/// that is two buffers here (the picture that is drawn, and the one that is
+/// filled next) and a texture of the toolkit, each of one and a half bytes a
+/// pixel: 9.3 MB together for 1920 x 1080. So eight screens of that size
+/// with eight cameras of 1280 x 720 take 108 MB, without what the decoders
+/// keep for themselves (calculated, not measured). A decoder that leaves its
+/// pictures on the graphics card has its set of textures there instead.
+pub const MAX_SHOWN_STREAMS: usize = 2 * MAX_WATCHED;
 
 /// How many streams the tiles of a room, or the strip under the one on show,
 /// have the preview picture of at once ([`wanted_stills`](super::route::wanted_stills)): as many as the

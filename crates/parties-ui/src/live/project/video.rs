@@ -1,5 +1,5 @@
-//! Video as the window shows it: what is shared into a room, the stream on
-//! show with its numbers, the share dialog and the camera menu.
+//! Video as the window shows it: what is shared into a room, the
+//! watched streams with their numbers, the share dialog and the camera menu.
 //!
 //! The pictures themselves are not here: a frame is not state. They reach
 //! the screen on their own way (`super::super::video`).
@@ -11,9 +11,10 @@ use parties_store::settings as stored;
 
 use super::super::limits::MAX_ROOM_MUSIC;
 use super::super::lists;
+use super::super::route::{camera_of, heard as heard_by_user};
 use super::super::source::{AudioData, PartyData, SessionKey, Sources};
 use super::super::text;
-use super::super::view::{SharePick, ViewState};
+use super::super::view::{SharePick, ViewState, WatchedStream};
 use super::share_note::share_note;
 use crate::model::{
     CameraChoice, CameraInset, CameraMenu, CodecChoice, MusicChoice, MusicHeard, MusicMenu,
@@ -262,15 +263,15 @@ fn whole(rate: f64) -> u32 {
     }
 }
 
-/// The stream on show: the one the user opened, while its owner still
-/// shares into the room the user is in. `heard` is how the user hears the
-/// stream of that member: its volume and its mute.
+/// A stream the user watches, while its owner still shares into the room
+/// the user is in. `heard` is how the user hears the stream of that member:
+/// its volume and its mute.
 pub(super) fn stream_view(
     data: &PartyData,
     view: &ViewState,
+    shown: &WatchedStream,
     heard: parties_core::UserAudio,
 ) -> Option<StreamView> {
-    let shown = view.stream?;
     if !data.in_room() {
         return None;
     }
@@ -281,16 +282,15 @@ pub(super) fn stream_view(
         // How loud the sound of this member's stream is, and whether it
         // is muted, is the engine's: it is heard as it is shown.
         volume: super::volume_percent(heard.volume),
-        has_sound: super::super::route::heard(stream),
+        has_sound: heard_by_user(stream),
         muted: heard.muted,
         diagnostics_open: shown.diagnostics && !shown.popped_out,
-        fullscreen: shown.fullscreen && !shown.popped_out,
         problem: stream_problem(data, stream),
         // The camera of the same member, while they share both: a small
-        // picture in the corner the user last let one go in.
-        camera: super::super::route::camera_on_show(view, data).map(|_| CameraInset {
+        // picture in the corner the user last let this one go in.
+        camera: camera_of(view, data, shown.shared()).map(|_| CameraInset {
             hidden: shown.camera_hidden,
-            corner: view.camera_corner,
+            corner: shown.camera_corner,
         }),
         popped_out: shown.popped_out,
         stats: stream_stats(data, stream),
@@ -541,7 +541,6 @@ mod tests {
     use super::super::super::testing::{
         JONAS, LOBBY, ME, NOW, data, in_lobby, one_party, share, stream, voice_state,
     };
-    use super::super::super::view::StreamOnShow;
     use super::super::project;
     use super::*;
     use crate::model::{PartyId, RoomActivity, View};
@@ -552,6 +551,15 @@ mod tests {
         view.front = Some(1);
         view.view = View::Party(PartyId(1));
         view
+    }
+
+    /// The screen of Jonas.
+    const SCREEN: (u64, VideoKind) = (JONAS, VideoKind::Screen);
+
+    /// The first stream that is watched, as the window shows it.
+    fn shown_first(sources: &Sources, view: &ViewState) -> Option<StreamView> {
+        let watching = project(sources, view, NOW).watching;
+        watching.streams.into_iter().next()
     }
 
     #[test]
@@ -705,11 +713,9 @@ mod tests {
         );
         // Nothing of it can be opened from outside the room.
         let mut view = on_party();
-        view.stream = Some(StreamOnShow {
-            diagnostics: true,
-            ..StreamOnShow::new(JONAS, VideoKind::Screen)
-        });
-        assert_eq!(project(&sources, &view, NOW).stream_view, None);
+        view.watched.watch_only(SCREEN);
+        view.watched.show_diagnostics(SCREEN, true);
+        assert!(project(&sources, &view, NOW).watching.is_empty());
     }
 
     #[test]
@@ -765,13 +771,9 @@ mod tests {
         party.video.recent_freezes = [(5, 2)].into_iter().collect();
 
         let mut view = on_party();
-        view.stream = Some(StreamOnShow {
-            diagnostics: true,
-            ..StreamOnShow::new(JONAS, VideoKind::Screen)
-        });
-        let shown = project(&sources, &view, NOW)
-            .stream_view
-            .expect("the stream is on show");
+        view.watched.watch_only(SCREEN);
+        view.watched.show_diagnostics(SCREEN, true);
+        let shown = shown_first(&sources, &view).expect("the stream is on show");
         assert_eq!(shown.volume, 100);
         assert!(shown.diagnostics_open);
         assert_eq!(
@@ -797,9 +799,7 @@ mod tests {
             synced.sound.following = true;
             synced.sound.offset_us = offset_us;
             Arc::make_mut(&mut data(&mut sources).video.diagnostics).watched[0].stats = synced;
-            let shown = project(&sources, &view, NOW)
-                .stream_view
-                .expect("the stream is on show");
+            let shown = shown_first(&sources, &view).expect("the stream is on show");
             assert_eq!(shown.stats.sync, text);
         }
 
@@ -810,9 +810,7 @@ mod tests {
             codec: parties_encdec::Codec::Av1,
         });
         Arc::make_mut(&mut data(&mut sources).video.diagnostics).watched[0].stats = named;
-        let shown = project(&sources, &view, NOW)
-            .stream_view
-            .expect("the stream is on show");
+        let shown = shown_first(&sources, &view).expect("the stream is on show");
         assert_eq!(shown.stats.decode, "2.1 ms \u{b7} NVDEC");
 
         // Before the first sample there is nothing to show, and nothing
@@ -820,7 +818,7 @@ mod tests {
         let party = data(&mut sources);
         party.rtt = None;
         party.video = VideoData::default();
-        let empty = project(&sources, &view, NOW).stream_view.unwrap().stats;
+        let empty = shown_first(&sources, &view).unwrap().stats;
         assert_eq!(
             (
                 empty.fps,
@@ -846,7 +844,7 @@ mod tests {
             }],
             ..VideoDiagnostics::default()
         });
-        let frozen = project(&sources, &view, NOW).stream_view.unwrap().stats;
+        let frozen = shown_first(&sources, &view).unwrap().stats;
         assert_eq!(
             (frozen.fps, frozen.freezes.as_str()),
             (0, "1 freeze in the last 5 min")
@@ -881,12 +879,10 @@ mod tests {
             vec![watched],
         );
         let mut view = on_party();
-        view.stream = Some(StreamOnShow::new(JONAS, VideoKind::Screen));
+        view.watched.watch_only(SCREEN);
         let problem = |sources: &Sources, view: &ViewState| {
-            project(sources, view, NOW)
-                .stream_view
-                .expect("the stream is on show")
-                .problem
+            let shown = shown_first(sources, view);
+            shown.expect("the stream is on show").problem
         };
 
         // Before the first sample, and while the stream decodes: nothing.
@@ -910,11 +906,11 @@ mod tests {
         // It is the stream's own line: the tiles of the room say nothing
         // of it, and the user's own stream, which nothing decodes, has
         // none whatever the statistics hold.
-        view.stream = Some(StreamOnShow::new(ME, VideoKind::Camera));
+        view.watched.watch_only((ME, VideoKind::Camera));
         assert_eq!(problem(&sources, &view), "");
 
         // The first keyframe of the codec the stream switched to ends it.
-        view.stream = Some(StreamOnShow::new(JONAS, VideoKind::Screen));
+        view.watched.watch_only(SCREEN);
         data(&mut sources).video.diagnostics = decoding(None);
         assert_eq!(problem(&sources, &view), "");
     }
@@ -935,21 +931,20 @@ mod tests {
             (VideoKind::Screen, StreamSource::Screen),
             (VideoKind::Camera, StreamSource::Camera),
         ] {
-            view.stream = Some(StreamOnShow {
-                fullscreen: kind == VideoKind::Camera,
-                ..StreamOnShow::new(JONAS, kind)
-            });
-            let shown = project(&sources, &view, NOW)
-                .stream_view
-                .expect("the stream is on show");
+            view.watched.watch_only((JONAS, kind));
+            let filling = (kind == VideoKind::Camera).then_some((JONAS, kind));
+            view.watched.fill_screen(filling);
+            let watching = project(&sources, &view, NOW).watching;
+            let is_full = watching.full_screen.is_some();
+            let shown = &watching.streams[0];
             assert_eq!((shown.owner, shown.source), (UserId(JONAS), source));
             // Whether it fills the screen is carried as the view state
             // holds it.
-            assert_eq!(shown.fullscreen, kind == VideoKind::Camera);
+            assert_eq!(is_full, kind == VideoKind::Camera);
         }
         // A stream its owner does not share is not on show.
-        view.stream = Some(StreamOnShow::new(ME, VideoKind::Screen));
-        assert_eq!(project(&sources, &view, NOW).stream_view, None);
+        view.watched.watch_only((ME, VideoKind::Screen));
+        assert!(project(&sources, &view, NOW).watching.is_empty());
     }
 
     #[test]
@@ -973,9 +968,9 @@ mod tests {
             ..VideoDiagnostics::default()
         });
         let mut view = on_party();
-        view.stream = Some(StreamOnShow::new(ME, VideoKind::Screen));
+        view.watched.watch_only((ME, VideoKind::Screen));
         let state = project(&sources, &view, NOW);
-        let shown = state.stream_view.expect("the user's own stream");
+        let shown = &state.watching.streams[0];
         assert_eq!(shown.owner.0, ME);
         assert_eq!(
             shown.stats,

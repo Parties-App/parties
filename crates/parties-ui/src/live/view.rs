@@ -23,6 +23,7 @@ mod music;
 mod notices;
 mod profile_draft;
 mod saving;
+mod watched;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,67 +40,18 @@ pub use self::moving::{MoveNumber, MovingMembers, NotBegun};
 pub use self::notices::TimedToast;
 pub use self::profile_draft::ProfileDraft;
 pub use self::saving::Saves;
+pub use self::watched::{StreamOf, WatchedStream, WatchedStreams};
 use super::effect::ChatKey;
 use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};
 use super::pictures::PicturesView;
 use super::updates::UpdatesView;
 use crate::model::{
-    AdminChannel, CenterView, ChatDrawer, Corner, History, Hotkeys, JoinDialog, KeyDialog,
-    ListField, MentionQuery, MentionTarget, Onboarding, PartySettingsPage, PictureCrop, Prompt,
-    ReplyDraft, SettingsPage, ShareKind, ShellState, TrustDialog, View, VoiceBlockMenu,
+    AdminChannel, CenterView, ChatDrawer, History, Hotkeys, JoinDialog, KeyDialog, ListField,
+    MentionQuery, MentionTarget, Onboarding, PartySettingsPage, PictureCrop, Prompt, ReplyDraft,
+    SettingsPage, ShareKind, ShellState, TrustDialog, View, VoiceBlockMenu,
 };
 
 pub use self::music::{MusicPick, MusicTarget};
-
-/// The stream the window shows full size, in place of the tiles of the
-/// room.
-///
-/// It stays the stream on show while the user looks elsewhere (a text
-/// channel, the settings of the party, Home, a window in the tray), and
-/// it stays watched: its sound goes on. Its pictures are received only
-/// while its room is in view
-/// ([`wanted_stream`](super::route::wanted_stream)), and are there again
-/// when the user comes back. How loud its sound is, and whether the user
-/// muted it, is the engine's
-/// ([`AudioData::streams`](super::source::AudioData::streams)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StreamOnShow {
-    /// Who shares it.
-    pub owner: u64,
-    /// What it is: their screen or their camera. A member may share both,
-    /// and each is a stream of its own
-    /// ([`PartyData::stream`](super::source::PartyData::stream)).
-    pub kind: VideoKind,
-    /// The diagnostics card is open.
-    pub diagnostics: bool,
-    /// The stream fills the whole screen: the window is asked to, and
-    /// draws nothing but the stream
-    /// ([`full_screen`](super::route::full_screen)).
-    pub fullscreen: bool,
-    /// The user put the small picture of the owner's camera away. While it
-    /// is away the camera is not watched
-    /// ([`camera_wish`](super::route::camera_wish)).
-    pub camera_hidden: bool,
-    /// The stream is in a window of its own: the main window draws no
-    /// picture of it, and the pictures are taken whatever the main window
-    /// shows ([`wanted_stream`](super::route::wanted_stream)).
-    pub popped_out: bool,
-}
-
-impl StreamOnShow {
-    /// The stream `kind` of `owner` as it comes on show: in the window,
-    /// with its diagnostics card closed.
-    pub const fn new(owner: u64, kind: VideoKind) -> Self {
-        Self {
-            owner,
-            kind,
-            diagnostics: false,
-            fullscreen: false,
-            camera_hidden: false,
-            popped_out: false,
-        }
-    }
-}
 
 /// One thing the share dialog lists: a screen, a window, or a test pattern
 /// of a client without capture devices. Its texts are what
@@ -412,11 +364,10 @@ pub struct ViewState {
     pub updates: Option<UpdatesView>,
     /// This client can send crash reports.
     pub reports_crashes: bool,
-    /// The stream of the room that is on show full size: the one stream
-    /// the window watches, while its room is in view.
-    pub stream: Option<StreamOnShow>,
+    /// The streams of the room the user watches.
+    pub watched: WatchedStreams,
     /// The share of the user whose diagnostics card is open over the
-    /// tiles of the room. It closes when a stream takes the place of the
+    /// tiles of the room. It closes when streams take the place of the
     /// tiles, and with the share.
     pub share_diagnostics: Option<VideoKind>,
     /// The share dialog, while it is open.
@@ -425,10 +376,6 @@ pub struct ViewState {
     pub camera: Option<CameraPick>,
     /// The music menu, while it is open.
     pub music: Option<MusicPick>,
-    /// The corner the small picture of a camera rests in, on whichever
-    /// stream has one: where the user last let it go. Kept while the
-    /// client runs.
-    pub camera_corner: Corner,
     pub admin: AdminView,
 }
 
@@ -573,12 +520,11 @@ impl ViewState {
             shown: true,
             updates: None,
             reports_crashes: parties_crash::is_available(),
-            stream: None,
+            watched: WatchedStreams::default(),
             share_diagnostics: None,
             share: None,
             camera: None,
             music: None,
-            camera_corner: Corner::default(),
             admin: AdminView::default(),
         }
     }
@@ -608,13 +554,11 @@ impl ViewState {
         self.center = CenterView::Chat;
         self.renaming = None;
         self.prompt = None;
-        // A stream in the main window belongs to the room of the party it
-        // was watched in, and goes with it. One in a window of its own
+        // The streams on the canvas belong to the room of the party they
+        // were watched in, and go with it. One in a window of its own
         // stays: it follows the room the user is in, whichever party is in
         // front.
-        if self.stream.is_some_and(|shown| !shown.popped_out) {
-            self.stream = None;
-        }
+        self.watched.clear_canvas();
         self.share = None;
         self.camera = None;
         self.leave_chat();
@@ -710,9 +654,6 @@ impl ViewState {
         {
             self.crop = Some(crop.at(zoom, center));
         }
-        // The slider of the stream on show holds what the engine has: a
-        // slider that moved is set of the engine
-        // (`route::slider_settings`), not kept here.
         if now.renaming != seen.renaming
             && let (Some(text), Some(shown)) = (&mut self.renaming, &now.renaming)
         {
@@ -789,8 +730,6 @@ pub struct Owned {
     pub prompt_name: Option<String>,
     pub key_dialog_text: Option<String>,
     pub card_volume: Option<i32>,
-    /// The volume of the stream on show.
-    pub stream_volume: Option<i32>,
     pub sensitivity_db: i32,
     pub output_volume: i32,
     pub share_bitrate_mbps: i32,
@@ -844,7 +783,6 @@ impl Owned {
                 .and_then(KeyDialog::text)
                 .map(str::to_owned),
             card_volume: state.profile_card.as_ref().map(|card| card.volume),
-            stream_volume: state.stream_view.as_ref().map(|view| view.volume),
             sensitivity_db: state.voice.sensitivity_db,
             output_volume: state.voice.output_volume,
             share_bitrate_mbps: state.video.share_bitrate_mbps,

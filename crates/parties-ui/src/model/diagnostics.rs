@@ -7,7 +7,7 @@
 //! of what is shown, and the last freezes with what each was. A reading
 //! that is not known shows [`UNKNOWN`], never a zero.
 
-use super::{StreamSource, UserId};
+use super::{StreamName, StreamSource, UserId};
 use crate::msg;
 
 /// What a reading shows when its value is not known: a dash.
@@ -208,6 +208,13 @@ impl StreamCard {
     }
 }
 
+/// The open card of a stream the user watches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WatchedCard {
+    pub stream: StreamName,
+    pub card: StreamCard,
+}
+
 /// The card of a share of the user that is open over the room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareCard {
@@ -298,8 +305,8 @@ impl Overlay {
 /// Everything of the diagnostics that is on show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Diagnostics {
-    /// The card of the stream in the stream view, while it is open.
-    pub stream: Option<StreamCard>,
+    /// The cards that are open on the canvas, at most one for each stream.
+    pub streams: Vec<WatchedCard>,
     /// The card of a share of the user, while it is open over the room.
     pub share: Option<ShareCard>,
     /// The overlay, while it is shown.
@@ -309,7 +316,13 @@ pub struct Diagnostics {
 impl Diagnostics {
     /// Whether anything of the diagnostics is on show.
     pub const fn any(&self) -> bool {
-        self.stream.is_some() || self.share.is_some() || self.overlay.is_some()
+        !self.streams.is_empty() || self.share.is_some() || self.overlay.is_some()
+    }
+
+    /// The open card of a watched stream.
+    pub fn card(&self, stream: StreamName) -> Option<&StreamCard> {
+        let of = |shown: &&WatchedCard| shown.stream == stream;
+        self.streams.iter().find(of).map(|shown| &shown.card)
     }
 }
 

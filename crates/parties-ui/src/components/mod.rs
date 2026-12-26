@@ -130,6 +130,7 @@ pub mod share_picker;
 pub mod shell;
 mod slider;
 mod stage_grid;
+mod stream_canvas;
 mod stream_still;
 pub mod stream_strip;
 mod stream_tile;

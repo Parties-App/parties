@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Harness, WIDTH, close};
+use common::{Harness, SCREEN, WIDTH, close};
 use parties_ui::{
     Command,
     fixtures::{self, Pictures, USER_TUXICK},
@@ -144,7 +144,7 @@ fn a_graph_holds_a_minute_of_bars_and_marks_the_second_of_a_freeze() {
     // A state that holds more than a minute is drawn as a minute: the
     // newest sixty.
     let mut state = shell.model.snapshot();
-    let card = state.diagnostics.stream.as_mut().expect("the card is open");
+    let card = &mut state.diagnostics.streams[0].card;
     let fps = card
         .graphs
         .iter_mut()
@@ -175,25 +175,25 @@ fn the_card_of_a_stream_closes_and_opens_with_its_buttons() {
     assert!(!shell.exists("stream-diagnostics"));
     assert!(!shell.has_class("stream-diagnostics-toggle", "on"));
     let state = shell.model.snapshot();
-    assert!(!state.stream_view.expect("still watched").diagnostics_open);
-    assert!(state.diagnostics.stream.is_none());
+    assert!(!state.watching.streams[0].diagnostics_open);
+    assert!(state.diagnostics.streams.is_empty());
     assert!(!state.diagnostics.any());
 
     shell.click("stream-diagnostics-toggle");
     assert!(shell.exists("stream-diagnostics"));
-    assert!(shell.model.snapshot().diagnostics.stream.is_some());
+    assert!(!shell.model.snapshot().diagnostics.streams.is_empty());
     // Leaving the stream takes its card along.
     shell.model.dispatch(Command::ShowRoom);
     shell.pass();
     assert!(!shell.exists("stream-diagnostics"));
-    assert!(shell.model.snapshot().diagnostics.stream.is_none());
+    assert!(shell.model.snapshot().diagnostics.streams.is_empty());
 }
 
 #[test]
 fn a_reading_that_is_not_known_is_drawn_as_a_dash() {
     let mut shell = Harness::stream();
     let mut state = shell.model.snapshot();
-    let card = state.diagnostics.stream.as_mut().expect("the card is open");
+    let card = &mut state.diagnostics.streams[0].card;
     for group in &mut card.groups {
         for row in &mut group.rows {
             UNKNOWN.clone_into(&mut row.value);
@@ -322,8 +322,8 @@ fn the_card_of_a_share_lies_over_the_tiles_and_lets_presses_through_beside_it() 
     shell.click("stage-stream-4");
     let state = shell.model.snapshot();
     assert_eq!(
-        state.stream_view.map(|view| view.owner),
-        Some(UserId(4)),
+        state.watching.streams[0].owner,
+        UserId(4),
         "the press reached the tile"
     );
     assert!(state.diagnostics.share.is_none());
@@ -577,9 +577,11 @@ fn the_overlay_and_a_card_are_on_show_together() {
     assert!(shell.exists("stream-diagnostics"));
     assert!(shell.exists("diagnostics-overlay"));
     let state = shell.model.snapshot();
-    assert!(state.diagnostics.stream.is_some() && state.diagnostics.overlay.is_some());
+    assert!(!state.diagnostics.streams.is_empty() && state.diagnostics.overlay.is_some());
     // The card keeps its own close button under the overlay's layer.
-    shell.model.dispatch(Command::SetStreamDiagnostics(false));
+    shell
+        .model
+        .dispatch(Command::SetStreamDiagnostics(SCREEN, false));
     shell.pass();
     assert!(!shell.exists("stream-diagnostics"));
     assert!(shell.exists("diagnostics-overlay"));

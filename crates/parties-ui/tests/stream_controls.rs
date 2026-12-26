@@ -6,7 +6,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use common::Harness;
+use common::{Harness, SCREEN};
 use lurq::app::{App, events::MouseButton};
 use parties_ui::{
     Command, PopOut, ShellModel,
@@ -28,20 +28,19 @@ const QUALITY_IDS: [&str; 4] = [
 fn views() -> Vec<(&'static str, ShellState)> {
     let pictures = Pictures::none();
     let mut whole_screen = fixtures::glass_stream(&pictures);
-    whole_screen
-        .stream_view
-        .as_mut()
-        .expect("a stream")
-        .fullscreen = true;
+    whole_screen.watching.full_screen = Some(SCREEN);
     let mut own = fixtures::glass_streams(&pictures);
-    own.stream_view = fixtures::glass_stream(&pictures)
-        .stream_view
+    own.watching.streams = fixtures::glass_stream(&pictures)
+        .watching
+        .streams
+        .into_iter()
         .map(|view| StreamView {
             owner: own.me.user,
             source: StreamSource::Camera,
             has_sound: false,
             ..view
-        });
+        })
+        .collect();
     vec![
         ("the room", fixtures::glass_room(&pictures)),
         ("the grid of streams", fixtures::glass_streams(&pictures)),
@@ -96,7 +95,6 @@ fn the_stream_on_show_holds_no_quality() {
         has_sound: true,
         muted: false,
         diagnostics_open: false,
-        fullscreen: false,
         problem: String::new(),
         camera: Some(CameraInset {
             hidden: false,
@@ -180,12 +178,13 @@ fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
     assert_eq!(
         kinds,
         [
-            "CloseStream",
+            "LeaveStream",
             "PopOutStream",
             "SetStreamCameraShown",
             "SetStreamDiagnostics",
             "SetStreamFullscreen",
             "SetStreamMuted",
+            "SetStreamVolume",
         ]
     );
     for command in sent.lock().expect("a list").iter() {

@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use live_support::real::RealServer;
 use live_support::sound::tone;
+use live_support::video::{first_card, show_card};
 use live_support::{Live, Setup};
 use parties_audio::device::virtual_device::VirtualBackend;
 use parties_core::video::{OpenedSource, SourceError, SyntheticSources, VideoSources};
@@ -313,12 +314,8 @@ async fn shows(live: &Live, what: &str, wanted: impl Fn(&Diagnostics) -> bool) -
 
 /// Waits until the card of the stream on show satisfies `wanted`.
 async fn card_shows(live: &Live, what: &str, wanted: impl Fn(&StreamCard) -> bool) -> StreamCard {
-    shows(live, what, |shown| {
-        shown.stream.as_ref().is_some_and(&wanted)
-    })
-    .await
-    .stream
-    .expect("the card is open")
+    let wanted = |shown: &Diagnostics| first_card(shown).is_some_and(&wanted);
+    shows(live, what, wanted).await.streams.remove(0).card
 }
 
 /// Waits until the overlay satisfies `wanted`.
@@ -390,7 +387,7 @@ async fn nothing_is_sampled_while_no_diagnostics_are_on_show() {
     // The stream is on show with its card closed, pictures flow, the
     // voice is heard: nobody looks at a number.
     jonas
-        .until("the stream on show", |state| state.stream_view.is_some())
+        .until("the stream on show", |state| !state.watching.is_empty())
         .await;
     tokio::time::sleep(STILL).await;
     assert_eq!(jonas.core.diagnostics_samples(), 0);
@@ -398,7 +395,7 @@ async fn nothing_is_sampled_while_no_diagnostics_are_on_show() {
     assert_eq!(jonas.state().diagnostics, Diagnostics::default());
 
     // The card opens: a sample a second, each of them one of the engine's.
-    jonas.dispatch(Command::SetStreamDiagnostics(true));
+    show_card(jonas, stage.mila_id, true);
     card_shows(jonas, "the first numbers", |card| {
         read(card, "picture", "received").is_some_and(|frames| frames > 0.0)
     })
@@ -411,13 +408,13 @@ async fn nothing_is_sampled_while_no_diagnostics_are_on_show() {
     let taken = jonas.core.diagnostics_samples() - before;
     assert!((2..=7).contains(&taken), "{taken} samples in five seconds");
     // And a graph has a bar for each of them, never more than a minute.
-    let card = jonas.state().diagnostics.stream.expect("the card is open");
+    let card = jonas.state().diagnostics.streams.remove(0).card;
     let bars = card.graph("fps").expect("the frame rate").samples.len();
     assert!((2..=GRAPH_SAMPLES).contains(&bars), "{bars} bars");
 
     // The card closes: nothing is sampled any more, here or in the engine,
     // whatever goes on flowing.
-    jonas.dispatch(Command::SetStreamDiagnostics(false));
+    show_card(jonas, stage.mila_id, false);
     jonas
         .until("the card closed", |state| !state.diagnostics.any())
         .await;
@@ -426,13 +423,13 @@ async fn nothing_is_sampled_while_no_diagnostics_are_on_show() {
 
     // Opened again, the card starts over: what it shows is of now, and its
     // graphs have nothing from before.
-    jonas.dispatch(Command::SetStreamDiagnostics(true));
+    show_card(jonas, stage.mila_id, true);
     let card = card_shows(jonas, "numbers again", |card| {
         read(card, "picture", "received").is_some()
     })
     .await;
     assert!(card.graph("fps").expect("the frame rate").samples.len() <= 3);
-    jonas.dispatch(Command::SetStreamDiagnostics(false));
+    show_card(jonas, stage.mila_id, false);
     jonas
         .until("the card closed", |state| !state.diagnostics.any())
         .await;
@@ -477,7 +474,7 @@ async fn the_cards_and_the_overlay_show_what_the_engine_measures() {
     stage.share_and_talk().await;
     stage.watch();
     let (mila, jonas) = (&stage.mila, &stage.jonas);
-    jonas.dispatch(Command::SetStreamDiagnostics(true));
+    show_card(jonas, stage.mila_id, true);
     jonas.dispatch(Command::SetAppSwitch(AppSwitch::DiagnosticsOverlay, true));
 
     // ----- The card of the stream Jonas watches -----
@@ -593,7 +590,7 @@ async fn the_cards_and_the_overlay_show_what_the_engine_measures() {
         })
     })
     .await;
-    assert!(shown.stream.is_none());
+    assert!(shown.streams.is_empty());
     let share = shown.share.expect("the card of the share");
     assert_eq!(share.source, StreamSource::Screen);
     let card = share.card;
@@ -669,7 +666,7 @@ async fn each_number_moves_for_its_own_reason() {
     // Jonas opens the stream: a viewer needs a keyframe to start from,
     // and the one who shares is asked for it.
     stage.watch();
-    jonas.dispatch(Command::SetStreamDiagnostics(true));
+    show_card(jonas, stage.mila_id, true);
     jonas.dispatch(Command::SetAppSwitch(AppSwitch::DiagnosticsOverlay, true));
     shows(mila, "the keyframe a viewer asked for", |shown| {
         shown.share.as_ref().is_some_and(|share| {
@@ -683,7 +680,7 @@ async fn each_number_moves_for_its_own_reason() {
 
     // ----- A clean path: nothing is lost, nothing is late -----
     let warm = |shown: &Diagnostics| {
-        shown.stream.as_ref().is_some_and(|card| {
+        first_card(shown).is_some_and(|card| {
             read(card, "picture", "received").is_some_and(|frames| frames > 60.0)
                 && read(card, "sound", "packets").is_some_and(|packets| packets > 100.0)
         }) && shown.overlay.as_ref().is_some_and(|overlay| {
@@ -699,7 +696,7 @@ async fn each_number_moves_for_its_own_reason() {
     // a packet late and a picture freeze; such a stretch is not counted,
     // and the next one is looked at.
     let counts = |shown: &Diagnostics| {
-        let card = shown.stream.as_ref().expect("the card");
+        let card = &shown.streams[0].card;
         let overlay = shown.overlay.as_ref().expect("the overlay");
         [
             card.value("picture", "lost").to_owned(),
@@ -732,12 +729,12 @@ async fn each_number_moves_for_its_own_reason() {
         "a clean stretch after {stretches} of three seconds: {:?}",
         counts(&clean)
     );
-    let card = clean.stream.expect("the card");
+    let card = &clean.streams[0].card;
     // The relay dropped nothing on the clean path: whatever the counts
     // say was lost before the stretch was lost on this machine.
     assert_eq!(stage.jonas_link.downlink_stats().dropped(), 0);
     let clean_requests = card.value("picture", "requests").to_owned();
-    let clean_delay = read(&card, "timing", "delay").expect("the delay");
+    let clean_delay = read(card, "timing", "delay").expect("the delay");
 
     // ----- Loss and reordering on the way to Jonas -----
     // A tenth of what the server sends him is lost, and the rest takes 20
@@ -754,7 +751,7 @@ async fn each_number_moves_for_its_own_reason() {
                 && number(&mila.concealed).is_some_and(|concealed| concealed > 0.0)
                 && number(overlay.voice.value("lost")).is_some_and(|lost| lost > 0.0)
                 && number(overlay.voice.value("late")).is_some_and(|late| late > 0.0)
-        }) && shown.stream.as_ref().is_some_and(|card| {
+        }) && first_card(shown).is_some_and(|card| {
             // The sound of the stream goes the same way as the voice.
             read(card, "sound", "lost").is_some_and(|lost| lost > 0.0)
                 // Frames arrive unevenly: the playout delay follows.

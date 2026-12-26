@@ -6,6 +6,7 @@
 //! same [`ShellState`] and this module stays for tests and screenshots.
 
 pub mod app;
+mod canvas;
 mod chat;
 mod chat_behind;
 mod core;
@@ -19,8 +20,9 @@ mod strip;
 
 use std::path::{Path, PathBuf};
 
-use self::chat::clips_chat;
+use self::{canvas::watched_stream, chat::clips_chat};
 pub use self::{
+    canvas::{MIXED, canvas_pictures, glass_canvas},
     chat::glass_links,
     chat_behind::glass_chat_behind,
     core::{FIXTURE_JOIN_CODE, FixtureCore, REFUSED_JOIN_CODE, WRONG_PIN},
@@ -44,7 +46,7 @@ use crate::{
         RoomActivity, RoomId, RoomMember, RoomPreview, RoomRef, RoomStream, SelfState,
         SettingsPage, ShareKind, SharePicker, ShareSource, ShellState, StorageSettings,
         StreamSource, StreamStats, StreamView, Switcher, TextChannel, TrustDialog, TrustKind,
-        UserId, VideoSettings, View, VoiceRoom, VoiceSettings,
+        UserId, VideoSettings, View, VoiceRoom, VoiceSettings, Watching,
     },
     theme::LightId,
 };
@@ -368,7 +370,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
         ],
         selected_channel: CHANNEL_CLIPS,
         center: CenterView::Chat,
-        stream_view: None,
+        watching: Watching::default(),
         chat: clips_chat(pictures, &ice_troll, &ivan, &sara, &maks, &maya),
         draft: "Second round starts at 22:00, who is in?".to_owned(),
         members: MemberList {
@@ -690,19 +692,11 @@ pub(crate) fn stream_stats() -> StreamStats {
 pub fn glass_stream(pictures: &Pictures) -> ShellState {
     let mut state = glass_room(pictures);
     state.members_panel_open = false;
-    state.stream_view = Some(StreamView {
-        owner: UserId(4),
-        source: StreamSource::Screen,
+    state.watching.streams = vec![StreamView {
         volume: 70,
-        has_sound: true,
-        muted: false,
         diagnostics_open: true,
-        fullscreen: false,
-        problem: String::new(),
-        camera: None,
-        popped_out: false,
-        stats: stream_stats(),
-    });
+        ..watched_stream(UserId(4), StreamSource::Screen)
+    }];
     diagnostics::sync(&mut state);
     state
 }
@@ -745,7 +739,7 @@ pub fn glass_stream_camera(pictures: &Pictures) -> ShellState {
             preview_before: None,
         });
     }
-    if let Some(view) = &mut state.stream_view {
+    if let Some(view) = state.watching.streams.first_mut() {
         view.diagnostics_open = false;
         view.camera = Some(CameraInset {
             hidden: false,
@@ -760,7 +754,7 @@ pub fn glass_stream_camera(pictures: &Pictures) -> ShellState {
 /// [`PopOut`](crate::PopOut) on the same state.
 pub fn glass_pop_out(pictures: &Pictures) -> ShellState {
     let mut state = glass_stream(pictures);
-    if let Some(view) = &mut state.stream_view {
+    if let Some(view) = state.watching.streams.first_mut() {
         view.diagnostics_open = false;
         view.popped_out = true;
     }

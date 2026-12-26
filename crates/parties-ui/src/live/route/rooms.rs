@@ -28,7 +28,7 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
     view.center = CenterView::Room;
     if session.data.own_room() != Some(room) {
         // A stream stays in the room it was shared into.
-        view.stream = None;
+        view.watched.clear();
         view.share = None;
         view.camera = None;
     }
@@ -43,12 +43,12 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
 /// nor in one they are on the way to.
 pub(super) fn leave(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     // The share dialog and the camera menu are the room's; the middle of
-    // the window and the stream on show are the party in front's, and go
+    // the window and the watched streams are the party in front's, and go
     // only when that is the room that is left.
     let voice = voice(view, sources);
     if voice.map(|(party, _)| party) == view.front {
         view.center = CenterView::Chat;
-        view.stream = None;
+        view.watched.clear();
     }
     view.share = None;
     view.camera = None;

@@ -19,6 +19,7 @@ use crate::client::{Area, Client, Res, State};
 use crate::motion::Motion;
 use crate::screen::has_layer;
 use crate::tree::Layout;
+use crate::watched;
 
 /// The most frames a press is recorded for.
 const FRAMES: u32 = 120;
@@ -275,7 +276,7 @@ pub fn press_at(client: &Client, at: (f32, f32), name: &str, area: &Area) -> Res
 pub fn settle_over_stream(client: &Client) -> Res<()> {
     client.settle();
     let layout = client.layout()?;
-    if let Some(stream) = layout.by_id("stream-view")
+    if let Some(stream) = watched::picture(&layout)
         && !has_layer(&layout)
     {
         let (x, y) = stream.rect.center();

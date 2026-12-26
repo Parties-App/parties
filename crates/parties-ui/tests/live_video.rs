@@ -138,7 +138,7 @@ async fn one_window_shares_and_the_other_watches() {
                 .is_some_and(|stream| stream.quality == "180p, H.264")
         })
         .await;
-    assert_eq!(state.stream_view, None, "nothing is watched by itself");
+    assert!(state.watching.is_empty(), "nothing is watched by itself");
     assert!(!state.me.streams.screen);
     assert!(
         jonas.model.stream_surfaces().is_empty(),
@@ -155,9 +155,9 @@ async fn one_window_shares_and_the_other_watches() {
     // ----- It watches, and is shown pictures -----
     jonas.dispatch(Command::WatchStream(mila_id, StreamSource::Screen));
     let state = jonas
-        .until("the stream on show", |state| state.stream_view.is_some())
+        .until("the stream on show", |state| !state.watching.is_empty())
         .await;
-    assert_eq!(state.stream_view.map(|view| view.owner), Some(mila_id));
+    assert_eq!(state.watching.streams[0].owner, mila_id);
     let watched = surface(&jonas.model, mila_id, StreamSource::Screen).await;
     assert_eq!((watched.image.width(), watched.image.height()), SCREEN);
     assert_moving(&numbers(&watched, 12).await, "the watched stream");
@@ -171,15 +171,15 @@ async fn one_window_shares_and_the_other_watches() {
     .await;
 
     // ----- The diagnostics card shows what the pipeline measured -----
-    jonas.dispatch(Command::SetStreamDiagnostics(true));
+    jonas.dispatch(Command::SetStreamDiagnostics(screen_of(mila_id), true));
     let state = jonas
         .until("the numbers of the stream", |state| {
-            state.stream_view.as_ref().is_some_and(|view| {
+            state.watching.streams.first().is_some_and(|view| {
                 view.diagnostics_open && view.stats.fps > 0 && view.stats.bitrate != "0 kbps"
             })
         })
         .await;
-    let stats = state.stream_view.expect("on show").stats;
+    let stats = &state.watching.streams[0].stats;
     assert!(stats.rtt.ends_with(" ms"), "{stats:?}");
     assert_eq!(stats.loss, "0.0 %", "{stats:?}");
 
@@ -222,7 +222,7 @@ async fn one_window_shares_and_the_other_watches() {
         let state = live
             .until("no stream any more", |state| {
                 own_room(state).is_some_and(|room| room.streams.is_empty())
-                    && state.stream_view.is_none()
+                    && state.watching.is_empty()
                     && !state.me.streams.screen
             })
             .await;
@@ -360,7 +360,7 @@ async fn a_share_that_ends_with_its_room_says_nothing() {
     // the stream back, and opening it again asks for it again.
     jonas.dispatch(Command::ShowRoom);
     jonas
-        .until("the tiles again", |state| state.stream_view.is_none())
+        .until("the tiles again", |state| state.watching.is_empty())
         .await;
     soon(async {
         while !jonas.model.stream_surfaces().is_empty() {
@@ -392,8 +392,7 @@ async fn a_share_that_ends_with_its_room_says_nothing() {
     // its last picture. That is no news there.
     let state = jonas
         .until("no stream any more", |state| {
-            own_room(state).is_some_and(|room| room.streams.is_empty())
-                && state.stream_view.is_none()
+            own_room(state).is_some_and(|room| room.streams.is_empty()) && state.watching.is_empty()
         })
         .await;
     assert_eq!(state.me.room.map(|room| room.id), Some(stage.room));
@@ -600,7 +599,7 @@ async fn a_share_higher_than_the_roles_allow_says_so_on_its_tile() {
             stream_of(state, me, StreamSource::Screen).is_some_and(|stream| !stream.note.is_empty())
         })
         .await;
-    assert_eq!(state.stream_view, None);
+    assert!(state.watching.is_empty());
     let stream = stream_of(&state, me, StreamSource::Screen).expect("the share");
     assert_eq!(stream.note, "Sent at 2160p: the limit of your roles");
     // The share has its sound, and its tile says so to both.
@@ -719,11 +718,8 @@ async fn a_stream_is_watched_only_while_its_room_is_in_view() {
     // The stream is still the one on show, though nothing draws it.
     let state = jonas.state();
     assert_eq!(
-        state
-            .stream_view
-            .as_ref()
-            .map(|view| (view.owner, view.source)),
-        Some((mila_id, StreamSource::Screen))
+        state.watching.streams[0].name(),
+        (mila_id, StreamSource::Screen)
     );
     assert_eq!(state.center, parties_ui::model::CenterView::Chat);
 
@@ -745,7 +741,7 @@ async fn a_stream_is_watched_only_while_its_room_is_in_view() {
     // ----- A window that is not on the screen -----
     jonas.core.set_shown(false);
     not_decoding(jonas, mila, mila_id).await;
-    assert!(jonas.state().stream_view.is_some());
+    assert!(!jonas.state().watching.is_empty());
     jonas.core.set_shown(true);
     let shown = surface(&jonas.model, mila_id, StreamSource::Screen).await;
     assert_moving(&numbers(&shown, 4).await, "the stream, on the screen again");
@@ -937,7 +933,7 @@ async fn the_sound_of_a_watched_stream_goes_on_while_its_pictures_stop() {
     assert_moving(&numbers(&watched, 4).await, "the watched stream");
     drop(watched);
     let unity = hears(&speakers, 0.15).await;
-    let shown = jonas.state().stream_view.expect("the stream is on show");
+    let shown = jonas.state().watching.streams.remove(0);
     assert_eq!(
         (shown.volume, shown.has_sound, shown.muted),
         (100, true, false)
@@ -1008,13 +1004,13 @@ async fn the_sound_of_a_watched_stream_goes_on_while_its_pictures_stop() {
     drop(shown);
 
     // ----- The slider and the speaker of the bar -----
-    jonas.model.stream_volume_signal().set(50);
-    jonas.dispatch(Command::SetStreamDiagnostics(false));
+    jonas.dispatch(Command::SetStreamVolume(screen_of(mila_id), 50));
     jonas
         .until("the volume the slider stands at", |state| {
             state
-                .stream_view
-                .as_ref()
+                .watching
+                .streams
+                .first()
                 .is_some_and(|view| view.volume == 50)
         })
         .await;
@@ -1039,21 +1035,25 @@ async fn the_sound_of_a_watched_stream_goes_on_while_its_pictures_stop() {
         }
     })
     .await;
-    jonas.dispatch(Command::SetStreamMuted(true));
+    jonas.dispatch(Command::SetStreamMuted(screen_of(mila_id), true));
     jonas
         .until("the stream is muted", |state| {
-            state.stream_view.as_ref().is_some_and(|view| view.muted)
+            state
+                .watching
+                .streams
+                .first()
+                .is_some_and(|view| view.muted)
         })
         .await;
     hears_nothing(&speakers).await;
-    jonas.dispatch(Command::SetStreamMuted(false));
+    jonas.dispatch(Command::SetStreamMuted(screen_of(mila_id), false));
     hears(&speakers, 0.01).await;
 
     // ----- The user closes the stream: its sound ends with it -----
     jonas.dispatch(Command::ShowRoom);
     jonas
         .until("the tiles of the room again", |state| {
-            state.stream_view.is_none()
+            state.watching.is_empty()
         })
         .await;
     hears_nothing(&speakers).await;
@@ -1116,7 +1116,7 @@ async fn the_shell_is_told_when_the_stream_fills_the_screen_and_when_it_leaves_i
 
     // Nothing on show: nothing fills the screen, and the shell hears
     // nothing.
-    jonas.dispatch(Command::SetStreamFullscreen(true));
+    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
     assert_eq!(told(), [false; 0]);
 
     jonas.dispatch(Command::WatchStream(mila_id, StreamSource::Screen));
@@ -1124,10 +1124,10 @@ async fn the_shell_is_told_when_the_stream_fills_the_screen_and_when_it_leaves_i
     assert_eq!(told(), [false; 0], "a stream opens in the window");
 
     // The button of the bar: once, however many turns follow.
-    jonas.dispatch(Command::SetStreamFullscreen(true));
-    assert!(jonas.model.stream_fullscreen());
-    jonas.dispatch(Command::SetStreamFullscreen(true));
-    jonas.dispatch(Command::SetStreamDiagnostics(true));
+    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
+    assert!(jonas.model.full_screen().is_some());
+    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
+    jonas.dispatch(Command::SetStreamDiagnostics(screen_of(mila_id), true));
     jonas.settled().await;
     assert_eq!(told(), [true]);
     // It is still watched, on the whole screen.
@@ -1136,20 +1136,20 @@ async fn the_shell_is_told_when_the_stream_fills_the_screen_and_when_it_leaves_i
     drop(full);
 
     // Escape, or the button again.
-    jonas.dispatch(Command::SetStreamFullscreen(false));
-    assert!(!jonas.model.stream_fullscreen());
+    jonas.dispatch(Command::SetStreamFullscreen(None));
+    assert!(!jonas.model.full_screen().is_some());
     assert_eq!(told(), [true, false]);
-    assert!(jonas.state().stream_view.is_some(), "still on show");
+    assert!(!jonas.state().watching.is_empty(), "still on show");
 
     // The stream ends while it fills the screen: the shell is told to
     // bring the window back, without a command of the user.
-    jonas.dispatch(Command::SetStreamFullscreen(true));
+    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
     assert_eq!(told(), [true, false, true]);
     mila.dispatch(Command::ChooseShare(StreamSource::Screen));
     jonas
-        .until("no stream any more", |state| state.stream_view.is_none())
+        .until("no stream any more", |state| state.watching.is_empty())
         .await;
-    assert!(!jonas.model.stream_fullscreen());
+    assert!(!jonas.model.full_screen().is_some());
     assert_eq!(told(), [true, false, true, false]);
 
     mila.core.stop().await;

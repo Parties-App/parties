@@ -1,5 +1,5 @@
 //! The diagnostics: from what the driver sampled
-//! ([`DiagnosticsData`]) to the card of the watched stream, the card of a
+//! ([`DiagnosticsData`]) to the cards of the watched streams, the card of a
 //! share of the user and the overlay.
 //!
 //! Only what is on show is projected
@@ -9,6 +9,7 @@
 //! sample does not hold is a dash ([`UNKNOWN`]), never a zero: before the
 //! first sample every reading of a card is one.
 
+mod cards;
 mod microphone;
 
 use parties_core::audio::Dropouts;
@@ -48,17 +49,7 @@ pub(super) fn diagnostics(sources: &Sources, view: &ViewState) -> Diagnostics {
     }
     let data = &sources.diagnostics;
     let front = view.front.and_then(|party| sources.session_of(party));
-    let stream = front
-        .filter(|_| wish.stream)
-        .zip(view.stream)
-        .and_then(|(session, shown)| {
-            let stream = session.data.stream(shown.owner, shown.kind)?;
-            Some(if stream.own {
-                share_card(data, session, stream.kind)
-            } else {
-                watched_card(data, session, stream)
-            })
-        });
+    let streams = front.filter(|_| wish.streams);
     let share = front
         .filter(|_| wish.share)
         .zip(view.share_diagnostics)
@@ -67,7 +58,7 @@ pub(super) fn diagnostics(sources: &Sources, view: &ViewState) -> Diagnostics {
             card: share_card(data, session, kind),
         });
     Diagnostics {
-        stream,
+        streams: streams.map_or_else(Vec::new, |session| cards::watched(data, session, view)),
         share,
         overlay: wish.overlay.then(|| overlay(data, sources, view)),
     }

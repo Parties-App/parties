@@ -47,14 +47,10 @@ fn from_two_streams_on_the_stage_is_a_grid_of_two_columns() {
 fn a_click_on_a_stream_watches_it_but_not_on_the_own_camera() {
     let mut shell = streams();
     shell.click("stage-stream-1");
-    assert_eq!(shell.model.snapshot().stream_view, None);
+    assert!(shell.model.snapshot().watching.is_empty());
 
     shell.click("stage-stream-3");
-    let view = shell
-        .model
-        .snapshot()
-        .stream_view
-        .expect("the stream is watched");
+    let view = shell.first_watched();
     assert_eq!((view.owner, view.source), (UserId(3), StreamSource::Screen));
     assert!(!shell.exists("streams-grid"));
 }
@@ -98,7 +94,7 @@ fn a_member_who_shares_a_screen_and_a_camera_has_two_tiles_and_each_opens_its_ow
 
     // The camera opens the camera.
     shell.click("stage-stream-4-camera");
-    let view = shell.model.snapshot().stream_view.expect("on show");
+    let view = shell.first_watched();
     assert_eq!((view.owner, view.source), (UserId(4), StreamSource::Camera));
     assert!(!shell.exists("streams-grid"));
     assert!(shell.exists("stream-view"));
@@ -108,7 +104,7 @@ fn a_member_who_shares_a_screen_and_a_camera_has_two_tiles_and_each_opens_its_ow
     shell.pass();
     assert!(shell.exists("streams-grid"));
     shell.click("stage-stream-4");
-    let view = shell.model.snapshot().stream_view.expect("on show");
+    let view = shell.first_watched();
     assert_eq!((view.owner, view.source), (UserId(4), StreamSource::Screen));
 }
 
@@ -276,7 +272,7 @@ fn the_diagnostics_card_says_how_the_pictures_keep_time_with_the_sound() {
     // A stream whose pictures follow no sound keeps the row, with a dash:
     // the card does not change its size with what it knows.
     let mut state = fixtures::glass_stream(&Pictures::none());
-    let card = state.diagnostics.stream.as_mut().expect("the card is open");
+    let card = &mut state.diagnostics.streams[0].card;
     let timing = card
         .groups
         .iter_mut()

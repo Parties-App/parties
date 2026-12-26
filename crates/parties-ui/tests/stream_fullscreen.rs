@@ -11,7 +11,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{HEIGHT, Harness, WIDTH};
+use common::{HEIGHT, Harness, SCREEN, WIDTH};
 use lurq::{app::events::MouseButton, layout::quad::QuadContent, node::CursorIcon};
 use parties_ui::{
     Command,
@@ -39,11 +39,7 @@ fn fullscreen() -> Harness {
 }
 
 fn on_whole_screen(shell: &Harness) -> bool {
-    shell
-        .model
-        .snapshot()
-        .stream_view
-        .is_some_and(|view| view.fullscreen)
+    shell.model.snapshot().watching.full_screen.is_some()
 }
 
 /// Lets the time of the bar pass.
@@ -171,7 +167,7 @@ fn escape_and_the_button_of_the_bar_go_back_into_the_window() {
     // the room, which the user stays in.
     press_escape(&mut shell);
     let state = shell.model.snapshot();
-    assert!(state.stream_view.is_none());
+    assert!(state.watching.is_empty());
     assert!(state.me.room.is_some());
     assert!(shell.exists("room"));
 
@@ -211,7 +207,7 @@ fn leaving_the_stream_leaves_the_whole_screen() {
     let mut shell = fullscreen();
     shell.model.dispatch(Command::LeaveRoom);
     shell.pass();
-    assert_eq!(shell.model.snapshot().stream_view, None);
+    assert!(shell.model.snapshot().watching.is_empty());
     assert!(shell.exists("title-bar") && shell.exists("left-panel"));
     assert!(!shell.exists("stream-view"));
 
@@ -221,7 +217,7 @@ fn leaving_the_stream_leaves_the_whole_screen() {
     for room in &mut state.voice_rooms {
         room.streams.clear();
     }
-    state.stream_view = None;
+    state.watching = Default::default();
     shell.model.apply(state);
     shell.pass();
     assert!(shell.exists("title-bar") && shell.exists("room-panel"));
@@ -259,11 +255,10 @@ fn another_stream_of_the_same_member_keeps_the_whole_screen() {
         .model
         .dispatch(Command::WatchStream(UserId(4), StreamSource::Camera));
     shell.pass();
-    let view = shell.model.snapshot().stream_view.expect("on show");
-    assert_eq!(
-        (view.owner, view.source, view.fullscreen),
-        (UserId(4), StreamSource::Camera, true)
-    );
+    let camera = (UserId(4), StreamSource::Camera);
+    let watching = shell.model.snapshot().watching;
+    assert_eq!(watching.streams.len(), 1);
+    assert_eq!(watching.full_screen, Some(camera));
     assert_eq!(
         shell.bounds("stream-view"),
         (0.0, 0.0, WIDTH as f32, HEIGHT as f32)
@@ -463,9 +458,11 @@ fn a_hidden_pointer_is_hidden_over_what_stays_on_the_stream() {
     // The small picture of the camera and the card of the diagnostics have
     // pointers of their own, and stay when the bar has left.
     let mut state = fixtures::glass_stream_camera(&Pictures::none());
-    state.stream_view.as_mut().expect("the stream").fullscreen = true;
+    state.watching.full_screen = Some(SCREEN);
     let mut shell = Harness::with(state);
-    shell.model.dispatch(Command::SetStreamDiagnostics(true));
+    shell
+        .model
+        .dispatch(Command::SetStreamDiagnostics(SCREEN, true));
     shell.pass();
     shell.pass();
     for (id, own) in [

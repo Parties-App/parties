@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{HEIGHT, Harness, WIDTH, audit};
+use common::{HEIGHT, Harness, SCREEN, WIDTH, audit, on_cell};
 use lurq::{app::events::MouseButton, core::NodeId, images::StreamingImage};
 use parties_ui::{
     Command,
@@ -23,7 +23,7 @@ const COMES: [&str; 2] = ["stream-view-owner", "stream-bar"];
 /// ivan's screen with his camera in a corner, and the diagnostics card open.
 fn state() -> ShellState {
     let mut state = fixtures::glass_stream_camera(&Pictures::none());
-    let view = state.stream_view.as_mut().expect("on show");
+    let view = state.watching.streams.first_mut().expect("on show");
     view.diagnostics_open = true;
     state
 }
@@ -103,7 +103,7 @@ fn what_was_asked_for_stays_without_the_pointer() {
     const PROBLEM: &str = "This device cannot decode H.265 right now.";
     for size in SIZES {
         let mut troubled = state();
-        troubled.stream_view.as_mut().expect("on show").problem = PROBLEM.to_owned();
+        troubled.watching.streams[0].problem = PROBLEM.to_owned();
         for (state, stays) in [
             (state(), ["stream-diagnostics", "stream-camera"]),
             (troubled, ["stream-diagnostics", "stream-problem"]),
@@ -129,7 +129,7 @@ fn stands(shell: &Harness) -> Vec<Placed> {
     (0..nodes.len())
         .filter(|&index| {
             let mut comes = COMES.iter().chain(&["stream-bar-stand-ins"]);
-            !comes.any(|id| audit::is_in(&nodes, index, id))
+            !comes.any(|id| audit::is_in(&nodes, index, &on_cell(id, SCREEN)))
         })
         .filter_map(|index| {
             let node = &nodes[index];
@@ -163,7 +163,7 @@ fn nothing_moves_and_no_picture_is_built_anew() {
         let still = stands(&shell);
         for id in [
             "stream-live-4-screen",
-            "stream-camera-live-4",
+            "stream-camera-live-4-screen",
             "stream-strip",
         ] {
             assert!(still.iter().any(|(_, name, _)| name == id), "{id}");
@@ -258,16 +258,19 @@ fn they_stay_while_the_slider_is_held_outside_the_picture() {
             let mut shell = opened(state(), size);
             shell.over_stream();
             let from = shell.hold_the_slider();
-            let volume = shell.model.stream_volume_signal().get_untracked();
+            let volume = shell.model.stream_volume_signal(SCREEN).get_untracked();
             let (_, y) = middle(&mut shell, "stream-strip");
             shell.move_to((from.0 + 60.0, y));
             assert!(shown(&mut shell), "{size:?}: held over the strip");
-            assert_ne!(shell.model.stream_volume_signal().get_untracked(), volume);
+            assert_ne!(
+                shell.model.stream_volume_signal(SCREEN).get_untracked(),
+                volume
+            );
             shell.move_to((from.0 + by, y));
             assert!(shown(&mut shell));
             let_go(&mut shell, (from.0 + by, y));
             assert!(!shown(&mut shell), "{size:?}: let go {by} px on");
-            let after = shell.model.stream_volume_signal().get_untracked();
+            let after = shell.model.stream_volume_signal(SCREEN).get_untracked();
             assert_eq!(after == volume, by == 0.0, "{size:?}: {by} px on");
         }
 
@@ -310,7 +313,11 @@ const CONTROLS: [&str; 7] = [
 
 /// Puts the keyboard on the element with `id`, as Tab would.
 fn put(shell: &mut Harness, id: &str) {
-    let mut element = shell.tree.get_element_by_id_mut(id).expect("the element");
+    let name = shell.name(id);
+    let mut element = shell
+        .tree
+        .get_element_by_id_mut(&name)
+        .expect("the element");
     element.focus_visible();
     shell.pass();
 }
@@ -361,7 +368,7 @@ fn the_bar_stays_while_the_keyboard_is_in_it_whatever_the_pointer_does() {
         shell.pass();
         assert!(shell.exists("stream-popped-out"), "{size:?}");
         // The stream comes back without the pointer: nothing is left of it.
-        shell.model.dispatch(Command::ReturnStream);
+        shell.model.dispatch(Command::ReturnStream(SCREEN));
         shell.pass();
         shell.pass();
         assert!(!shown(&mut shell), "{size:?}: {:?}", shell.focused());
@@ -374,13 +381,18 @@ fn the_bar_stays_while_the_keyboard_is_in_it_whatever_the_pointer_does() {
 #[test]
 fn what_stands_in_for_the_bar_is_called_as_the_controls_at_its_ends() {
     let called = |shell: &mut Harness, id: &str| {
-        let element = shell.tree.get_element_by_id_mut(id).expect("the element");
+        let name = shell.name(id);
+        let element = shell
+            .tree
+            .get_element_by_id_mut(&name)
+            .expect("the element");
         element.description("a11y_name").expect("a name")
     };
     let mut shell = opened(state(), SIZES[0]);
     let stops = ["stream-stand-in-first", "stream-stand-in-last"];
     for node in audit::nodes(&shell.tree) {
-        if node.id.as_deref().is_some_and(|id| stops.contains(&id)) {
+        let is_stop = |id: &str| stops.iter().any(|stop| id == on_cell(stop, SCREEN));
+        if node.id.as_deref().is_some_and(is_stop) {
             assert_eq!(node.tag, "Button", "{:?}", node.id);
         }
     }
@@ -482,10 +494,10 @@ fn a_slider_that_was_pressed_goes_by_the_arrows_while_the_bar_is_there() {
     let mut shell = opened(state(), SIZES[1]);
     shell.over_stream();
     shell.click("stream-volume-slider");
-    let volume = shell.model.stream_volume_signal().get_untracked();
+    let volume = shell.model.stream_volume_signal(SCREEN).get_untracked();
     shell.key("ArrowRight");
     shell.key("ArrowRight");
-    let now = shell.model.stream_volume_signal().get_untracked();
+    let now = shell.model.stream_volume_signal(SCREEN).get_untracked();
     assert_eq!(now, volume + 2);
     // Tab goes on from it: the keyboard is in the bar from then on.
     shell.key("Tab");

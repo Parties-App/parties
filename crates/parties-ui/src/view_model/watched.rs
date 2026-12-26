@@ -1,0 +1,193 @@
+//! The watched streams, and what of each is the toolkit's while a hand is on
+//! it: the volume its slider holds, and where the small picture of a camera
+//! is dragged. Every stream has these for itself, so two that are on the
+//! canvas together share neither.
+
+use std::{
+    collections::HashMap,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+
+use lurq::core::{ElementRef, Signal};
+
+use super::{ShellModel, set_if_changed};
+use crate::model::{CenterView, StreamName, StreamView, View, Watching};
+
+/// What a slider and a drag write themselves, for one stream.
+#[derive(Clone)]
+struct Held {
+    /// How loud its sound is, in percent.
+    volume: Signal<i32>,
+    /// The top left corner of the small picture in the stream's area while
+    /// it is dragged; `None` while it rests in its corner.
+    camera_drag: Signal<Option<(f32, f32)>>,
+}
+
+impl Held {
+    fn new(volume: i32) -> Self {
+        Self {
+            volume: Signal::new(volume),
+            camera_drag: Signal::new(None),
+        }
+    }
+}
+
+/// The part of the view model that is about the watched streams.
+pub(super) struct WatchedPlace {
+    /// The streams; their volumes are stale here, the sliders own them.
+    watching: Signal<Watching>,
+    /// One for each watched stream, and none for others.
+    held: Mutex<HashMap<StreamName, Held>>,
+    /// The streams whose cells were laid out large enough for a camera. Not
+    /// part of the state: it says what the window drew.
+    camera_cells: Signal<Vec<StreamName>>,
+    /// Where the canvas is drawn: the keyboard goes there when the strip
+    /// under it has no place for it any more.
+    canvas_area: ElementRef,
+}
+
+impl WatchedPlace {
+    pub(super) fn new(watching: Watching) -> Self {
+        let held = watching.streams.iter();
+        let held = held.map(|view| (view.name(), Held::new(view.volume)));
+        Self {
+            held: Mutex::new(held.collect()),
+            watching: Signal::new(watching),
+            camera_cells: Signal::new(Vec::new()),
+            canvas_area: ElementRef::new(),
+        }
+    }
+
+    fn held(&self) -> MutexGuard<'_, HashMap<StreamName, Held>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What is held of a stream; for one that is not watched, something that
+    /// nothing else has.
+    fn held_of(&self, name: StreamName) -> Held {
+        let held = self.held().get(&name).cloned();
+        held.unwrap_or_else(|| Held::new(100))
+    }
+
+    /// The streams with the volumes the sliders hold.
+    pub(super) fn now(&self) -> Watching {
+        let mut watching = self.watching.get_untracked();
+        for view in &mut watching.streams {
+            view.volume = self.held_of(view.name()).volume.get_untracked();
+        }
+        watching
+    }
+
+    pub(super) fn full_screen_untracked(&self) -> bool {
+        self.watching
+            .with_untracked(|watching| watching.full_screen.is_some())
+    }
+
+    /// Takes the watched streams. A volume that is in `base` as it is in
+    /// `watching` was not changed by the owner of the state: its slider may
+    /// have moved on since, and keeps what it holds.
+    pub(super) fn take(&self, watching: Watching, base: Option<&Watching>) {
+        let streams: Vec<(Held, &StreamView)> = {
+            let mut held = self.held();
+            held.retain(|name, _| watching.get(*name).is_some());
+            let streams = watching.streams.iter().map(|view| {
+                let new = || Held::new(view.volume);
+                let held = held.entry(view.name()).or_insert_with(new);
+                (held.clone(), view)
+            });
+            streams.collect()
+        };
+        for (held, view) in streams {
+            let before = base.and_then(|base| base.get(view.name()));
+            if before.is_none_or(|before| before.volume != view.volume) {
+                set_if_changed(&held.volume, view.volume);
+            }
+            // A drag ends with its picture: when the stream has none to
+            // draw, where the drag had it is forgotten.
+            let drawn = !view.popped_out && view.camera.is_some_and(|inset| !inset.hidden);
+            if !drawn {
+                set_if_changed(&held.camera_drag, None);
+            }
+        }
+        set_if_changed(&self.watching, watching);
+    }
+}
+
+impl ShellModel {
+    /// The streams the user watches, with the volumes their sliders hold
+    /// right now.
+    pub fn watching(&self) -> Watching {
+        let place = &self.inner.watched;
+        let mut watching = place.watching.get();
+        for view in &mut watching.streams {
+            view.volume = place.held_of(view.name()).volume.get();
+        }
+        watching
+    }
+
+    /// A stream the user watches. Unlike [`Self::watching`] it follows the
+    /// volume of no other.
+    pub fn watched(&self, name: StreamName) -> Option<StreamView> {
+        let place = &self.inner.watched;
+        let view = place
+            .watching
+            .with(|watching| watching.get(name).cloned())?;
+        let volume = place.held_of(name).volume.get();
+        Some(StreamView { volume, ..view })
+    }
+
+    /// The streams the main window draws, in their order.
+    pub fn canvas(&self) -> Vec<StreamName> {
+        let on_canvas = |watching: &Watching| watching.on_canvas().map(StreamView::name).collect();
+        self.inner.watched.watching.with(on_canvas)
+    }
+
+    /// The streams in windows of their own.
+    pub fn popped_out(&self) -> Vec<StreamName> {
+        let apart = |watching: &Watching| watching.apart().map(StreamView::name).collect();
+        self.inner.watched.watching.with(apart)
+    }
+
+    /// The first of them, as the window of it asks when it is closed.
+    pub(crate) fn popped_out_untracked(&self) -> Option<StreamName> {
+        let first = |watching: &Watching| watching.apart().map(StreamView::name).next();
+        self.inner.watched.watching.with_untracked(first)
+    }
+
+    /// The stream the window draws alone, over all of itself: it is to fill
+    /// the screen, and its room is what the middle of the window shows. A
+    /// view that reads it is drawn again when any of that changes.
+    pub fn full_screen(&self) -> Option<StreamName> {
+        let signals = &self.inner.signals;
+        let stream = self.inner.watched.watching.with(|it| it.full_screen)?;
+        let shown = !self.onboarding_shown()
+            && matches!(signals.switcher.get().view, View::Party(_))
+            && signals.party_settings.get().is_none()
+            && signals.center.get() == CenterView::Room;
+        shown.then_some(stream)
+    }
+
+    /// The volume of a watched stream in percent. The slider edits it in
+    /// place.
+    pub fn stream_volume_signal(&self, stream: StreamName) -> Signal<i32> {
+        self.inner.watched.held_of(stream).volume
+    }
+
+    /// Where the camera's small picture on a stream is while it is dragged;
+    /// the drag edits it in place, and writes `None` when it ends.
+    pub fn camera_drag_signal(&self, stream: StreamName) -> Signal<Option<(f32, f32)>> {
+        self.inner.watched.held_of(stream).camera_drag
+    }
+
+    /// Which streams have a cell on the canvas that is large enough for the
+    /// camera in its corner. The canvas writes it when it is laid out, and
+    /// the owner of the state asks for no camera beyond these.
+    pub fn camera_cells_signal(&self) -> Signal<Vec<StreamName>> {
+        self.inner.watched.camera_cells.clone()
+    }
+
+    /// The place of the canvas, for the element that draws it.
+    pub(crate) fn canvas_area(&self) -> ElementRef {
+        self.inner.watched.canvas_area.clone()
+    }
+}

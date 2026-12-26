@@ -1114,6 +1114,20 @@ command of `partiesctl`, a rule for who may use it, and an answer for the names 
 **Where:** `former_members` in the database, `parties_proto::names`, `World::former_in_messages` and its neighbours,
 `SessionState::former`.
 
+### D-50 — Several streams at once on one canvas
+**Asked for by the owner:** several streams are watched at once and fit into the canvas in the most compact way; each has
+controls and a state of its own; one more is added beside the others, or one takes the place of all; and any of them
+can go to a window of its own.
+**Proposed, and built that way (2026-12-26):** at most eight, in the order they were added; nobody moves for speaking and
+there is no reordering. All of them are heard together. One at a time fills the whole screen: the others are heard on, and
+their pictures are not received. The layout rule is that of [the spec](../design/specs/multi-streams.md). A stream is
+received as it is sent, however small its cell is. Until the next steps are built, one stream at a time has a window of
+its own, and the strip has no button for adding one.
+
+**Costs:** each stream has a decoder and its pictures: 9.3 MB for 1920 x 1080, 108 MB for eight of them with eight
+cameras (calculated). Eight hardware decoders at once were not tried.
+**Where:** [08](08-client-design.md) section 6.4, `model::arrange`, `route::stream_wishes`, `live::view::WatchedStreams`.
+
 ## 2. Questions for the project owner
 
 | # | Question | Why it matters |

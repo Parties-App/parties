@@ -65,8 +65,7 @@ async fn next_picture<'a>(surfaces: impl Iterator<Item = &'a Surface> + Clone) {
 /// is on show, nothing runs.
 pub(in crate::live) async fn keep_pictures(shared: Arc<Shared>, model: ShellModel) {
     let mut shown = shared.streams_shown.subscribe();
-    let mut asked = shared.stream_asked.subscribe();
-    let mut camera = shared.camera_asked.subscribe();
+    let mut asked = shared.streams_asked.subscribe();
     let mut stopped = shared.stopped();
     // At most `MAX_SHOWN_STREAMS`: the list of the streams on show is.
     let mut drawn: Vec<Drawn> = Vec::new();
@@ -77,20 +76,16 @@ pub(in crate::live) async fn keep_pictures(shared: Arc<Shared>, model: ShellMode
             break;
         }
         // The user's own shares, and of the streams of others the ones
-        // the engine is asked for right now (the stream on show, and the
-        // camera in its corner): a stream that was given back and is not
-        // asked for again yet has only its last picture to show.
-        let watched = [*asked.borrow_and_update(), *camera.borrow_and_update()];
+        // the engine is asked for right now: a stream that was given back
+        // and is not asked for again yet has only its last picture to show.
+        let watched = asked.borrow_and_update().clone();
         // Which time of asking for a stream its pictures are of; `None`
         // for one that is not asked for.
         let round = |stream: &ShownStream| {
             if stream.own {
                 return Some(0);
             }
-            watched
-                .iter()
-                .find(|asked| asked.stream == Some(stream.stream))
-                .map(|asked| asked.round)
+            watched.round(stream.stream)
         };
         let wanted: Vec<ShownStream> = shown
             .borrow_and_update()
@@ -233,11 +228,6 @@ pub(in crate::live) async fn keep_pictures(shared: Arc<Shared>, model: ShellMode
                 }
             }
             changed = asked.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-            }
-            changed = camera.changed() => {
                 if changed.is_err() {
                     break;
                 }

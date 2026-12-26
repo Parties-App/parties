@@ -114,16 +114,16 @@ Window less title bar, panels, header 52, padding 16, strip 116 and the gap of 1
 
 ### Worked numbers
 
-Calculated by hand, not by code. `x, y, width, height` after rounding; the score before it.
+Calculated by hand and checked by the code (`model/canvas/tests.rs`). `x, y, width, height` after rounding; the score before it.
 
 | Canvas | Pictures | Arrangement | Score | Cells |
 |---|---|---|---|---|
 | 832 by 624 | 2 of 16:9 | rows 1 + 1 | 308.0 (one row: 231.8) | 142,0,548,308 / 142,316,548,308 |
 | 832 by 624 | 3 of 16:9 | rows 1 + 2 | 257.8 | 50,0,732,412 / 50,420,362,204 / 420,420,362,204 |
 | 832 by 624 | 4 of 16:9 | rows 2 + 2 | 231.8 (rows 1 + 3: 200.7) | 0,76,412,232 / 420,76,412,232 / 0,316,412,232 / 420,316,412,232 |
-| 832 by 624 | 5 of 16:9 | columns 2, 3 | 217.4 (rows 2 + 3: 180.7) | 497 by 280 twice, 327 by 184 three times |
+| 832 by 624 | 5 of 16:9 | columns 2, 3 | 217.4 (rows 2 + 3: 180.6) | 497 by 280 twice, 327 by 184 three times |
 | 832 by 624 | 6 of 16:9 | rows 2 + 2 + 2 | 202.7 | 360 by 203 each |
-| 832 by 624 | 7 of 16:9 | rows 2 + 2 + 3 | 191.3 | 229 high four times, 151 high three times |
+| 832 by 624 | 7 of 16:9 | rows 2 + 2 + 3 | 191.3 | 228.6 high four times (229 in the first row, 228 in the second, by their edges), 151 high three times |
 | 832 by 624 | 8 of 16:9 | rows 2 + 3 + 3 | 169.7 (2 + 2 + 4: 162.3) | y 35: 412 by 232 at x 0, 420; y 275 and y 436: 272 by 153 at x 0, 280, 560 |
 | 832 by 624 | 16:9, 21:9 (3440 by 1440), phone (1080 by 2340) | columns 2, 1 | 348.1 (rows 1 + 2: 276) | 0,31,565,318 / 0,357,565,236 / 573,31,259,562 |
 | 412 by 364 | 2 of 16:9 | rows 1 + 1 | 178.0 | 48,0,316,178 / 48,186,316,178 |
@@ -131,7 +131,7 @@ Calculated by hand, not by code. `x, y, width, height` after rounding; the score
 | 412 by 364 | 8 phones | rows 4 + 4 | 178.0 | 82 by 178 each |
 | 1312 by 804 | 2 of 16:9 | rows 1 + 1 | 398.0 | 708 by 398 each |
 | 1312 by 804 | 4 of 16:9 | rows 2 + 2 | 366.8 | 652 by 367 at x 0, 660 and y 31, 406 |
-| 1312 by 804 | 8 of 16:9 | rows 2 + 3 + 3 | 248.9 | 339 high twice, 225 high six times |
+| 1312 by 804 | 8 of 16:9 | rows 2 + 3 + 3 | 248.9 | 339 high twice, 224.5 high six times (224 in the second row, 225 in the third, by their edges) |
 
 **It stays, in numbers**: two 16:9 streams at 1440 with members open stand one over the other. Members close, the canvas is 1108 by 624, and
 one row would now score 309.4 against 308.0. That is not 10 % better: they stay.

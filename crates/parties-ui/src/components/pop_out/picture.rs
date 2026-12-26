@@ -51,7 +51,7 @@ impl Component for PopOutPicture {
         // Read to be rendered anew when it moves on; the number is nothing
         // to the picture.
         let _drawn = self.drawn.get();
-        match stream_picture(model, stream) {
+        match stream_picture(model, "stream", stream) {
             Some(picture) => Stack::new()
                 .id("pop-out-picture")
                 .width(FILL)

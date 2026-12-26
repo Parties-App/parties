@@ -172,7 +172,7 @@ pub fn follow_pop_out(
     hold_shape: Option<&HoldShape>,
     open: &AtomicBool,
 ) {
-    if !model.stream_popped_out() {
+    if model.popped_out().is_empty() {
         open.store(false, Ordering::Release);
     } else if !open.swap(true, Ordering::AcqRel) {
         open_pop_out(ctx, model, hold_shape);
@@ -189,8 +189,9 @@ fn open_pop_out(ctx: &mut Ctx, model: &ShellModel, hold_shape: Option<&HoldShape
     let scaled = |logical: u32| (logical as f32 * scale).round().max(1.0) as u32;
     // In the proportions of the picture, where there is one already.
     let proportions = model
-        .stream_view()
-        .and_then(|view| model.stream_surface(view.owner, view.source))
+        .popped_out()
+        .first()
+        .and_then(|(owner, source)| model.stream_surface(*owner, *source))
         .map_or_else(Proportions::default, |image| {
             Proportions::of(image.width(), image.height())
         });

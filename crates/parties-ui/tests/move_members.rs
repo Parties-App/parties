@@ -10,7 +10,7 @@ mod presses;
 #[path = "move_members/window.rs"]
 mod window;
 
-use common::Harness;
+use common::{Harness, SCREEN};
 use lurq::app::events::MouseButton;
 use parties_ui::{
     Command,
@@ -271,18 +271,18 @@ fn a_hold_that_ended_moves_nobody() {
         ("the stream fills the window", |window| {
             window.changes(|state| {
                 state.center = CenterView::Room;
-                state.stream_view = fixtures::glass_stream(&Pictures::none()).stream_view;
+                state.watching = fixtures::glass_stream(&Pictures::none()).watching;
             });
             // A stream in the window, or in one of its own, leaves the rooms.
-            window.shell.model.dispatch(Command::PopOutStream);
+            window.shell.model.dispatch(Command::PopOutStream(SCREEN));
             window.shell.pass();
-            window.shell.model.dispatch(Command::ReturnStream);
+            window.shell.model.dispatch(Command::ReturnStream(SCREEN));
             window.shell.pass();
             assert!(window.holds());
             window
                 .shell
                 .model
-                .dispatch(Command::SetStreamFullscreen(true));
+                .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
             window.shell.pass();
             assert!(!window.shell.exists("room-2"));
         }),

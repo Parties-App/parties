@@ -33,6 +33,8 @@ mod signed_in;
 mod stills;
 mod updates;
 mod video;
+mod watched;
+mod wishes;
 
 use parties_core::{AudioSettings, DeviceChoice, DeviceError, DeviceId, DeviceProblem};
 use parties_proto::v2::{self, ChannelKind};
@@ -54,11 +56,11 @@ pub use self::reading::{chat_upkeep, in_view};
 pub use self::settle::{sessions_changed, settle};
 pub use self::stills::wanted_stills;
 pub use self::updates::{updates_told, updates_upkeep};
-pub(super) use self::video::camera_on_show;
-pub(super) use self::video::heard;
-pub use self::video::{
-    DiagnosticsWish, StreamWish, camera_wish, diagnostics_in_view, full_screen, shown_streams,
-    stats_in_view, stream_on_show, stream_upkeep, stream_wish, wanted_stream, watch_steps,
+pub use self::video::stream_upkeep;
+pub(super) use self::watched::{camera_of, heard, stream_of};
+pub use self::wishes::{
+    DiagnosticsWish, StreamWish, diagnostics_in_view, full_screen, shown_streams, stats_in_view,
+    stream_wishes,
 };
 use super::effect::{Ask, Effect, JoinTarget, Page, PartyRequest, Then};
 use super::lists;
@@ -326,8 +328,6 @@ pub fn slider_settings(sources: &Sources, view: &ViewState, owned: &Owned) -> Ve
             volume: volume.clamp(0, crate::model::ProfileCard::VOLUME_MAX) as f32 / 100.0,
         });
     }
-    // The slider of the stream on show: how loud its sound is.
-    effects.extend(video::stream_volume(sources, view, owned.stream_volume));
     effects.extend(save(sources, |settings| {
         // The slider holds whole Mbps; the bitrate on record changes only
         // when the slider says something else than it shows.
@@ -1220,12 +1220,8 @@ pub fn route(
         Command::ShowRoom => {
             if front(view, sources).is_some_and(|(_, session)| session.data.own_room().is_some()) {
                 if view.center == CenterView::Room {
-                    // Already on the room: back from the stream to its
-                    // tiles. The stream is not watched any more, unless it
-                    // is in a window of its own: that one stays.
-                    if view.stream.is_some_and(|shown| !shown.popped_out) {
-                        view.stream = None;
-                    }
+                    // Already on the room: back from the canvas to its tiles.
+                    view.watched.clear_canvas();
                 } else {
                     view.center = CenterView::Room;
                 }
@@ -1845,16 +1841,20 @@ pub fn route(
         | Command::CloseMusicMenu
         | Command::SetMusicMuted(..)
         | Command::SetMusicVolume(..)
-        | Command::WatchStream(..)
-        | Command::SetStreamDiagnostics(_)
-        | Command::SetShareDiagnostics(_)
-        | Command::SetStreamMuted(_)
+        | Command::SetShareDiagnostics(_) => video::route(view, sources, command, now_ms),
+
+        Command::WatchStream(..)
+        | Command::AddStream(_)
+        | Command::LeaveStream(_)
+        | Command::SetStreamDiagnostics(..)
+        | Command::SetStreamMuted(..)
+        | Command::SetStreamVolume(..)
         | Command::SetStreamFullscreen(_)
-        | Command::PopOutStream
-        | Command::ReturnStream
+        | Command::PopOutStream(_)
+        | Command::ReturnStream(_)
         | Command::CloseStream
-        | Command::SetStreamCameraShown(_)
-        | Command::MoveStreamCamera(_) => video::route(view, sources, command, now_ms),
+        | Command::SetStreamCameraShown(..)
+        | Command::MoveStreamCamera(..) => watched::route(view, sources, command),
 
         // No source yet: see the table in the documentation of `live`.
         //

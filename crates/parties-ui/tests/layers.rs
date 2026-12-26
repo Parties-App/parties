@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::Harness;
+use common::{Harness, SCREEN};
 use lurq::app::events::MouseButton;
 use parties_ui::{
     Command,
@@ -325,27 +325,34 @@ fn a_watched_stream_is_left_by_its_button_and_by_escape() {
     assert!(shell.exists("stream-view"));
     assert!(shell.exists("stream-back"));
     shell.click("stream-back");
-    assert_eq!(state(&shell).stream_view, None);
+    assert!(state(&shell).watching.is_empty());
     assert!(shell.exists("room"), "the tiles of the room are back");
 
     // Escape: out of the whole screen first, then out of the stream.
     let mut shell = Harness::with(glass_stream(&pictures));
-    shell.model.dispatch(Command::SetStreamFullscreen(true));
+    shell
+        .model
+        .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
     shell.pass();
     // The card of the numbers is no layer: its button shows and hides
     // it, and Escape leaves it alone.
     assert_eq!(layers(&shell), [Layer::Fullscreen, Layer::Stream]);
     let numbers = state(&shell)
-        .stream_view
+        .watching
+        .streams
+        .first()
         .is_some_and(|view| view.diagnostics_open);
     escape(&mut shell);
     let view = state(&shell)
-        .stream_view
+        .watching
+        .streams
+        .into_iter()
+        .next()
         .expect("the stream is still watched");
-    assert!(!view.fullscreen);
+    assert_eq!(state(&shell).watching.full_screen, None);
     assert_eq!(view.diagnostics_open, numbers);
     escape(&mut shell);
-    assert_eq!(state(&shell).stream_view, None);
+    assert!(state(&shell).watching.is_empty());
     // The user is still in the room.
     assert_eq!(
         state(&shell).me.room.map(|room| room.id),

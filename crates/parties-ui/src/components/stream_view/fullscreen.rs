@@ -79,10 +79,10 @@ impl Lingering {
     }
 }
 
-/// The watched stream on the whole screen: all the window draws.
+/// A watched stream on the whole screen: all the window draws.
 ///
-/// Mounted by the shell in place of every panel while
-/// [`ShellModel::stream_fullscreen`] holds. Who shares the stream and the
+/// Mounted by the shell while there is one ([`ShellModel::full_screen`]);
+/// every panel gives way to it. Who shares the stream and the
 /// bar of controls are there when it opens, fade in whenever the pointer
 /// moves, and fade out [`FULLSCREEN_BAR_LINGER`] after it stopped, or
 /// [`PARKING_REST`] after it stopped in the cursor parking slot. Tab brings them
@@ -199,12 +199,9 @@ impl Component for StreamFullscreen {
         let room = me
             .room_here()
             .and_then(|own| rooms.iter().find(|room| room.id == own.id));
-        let watched = model.stream_view().and_then(|view| {
-            room?
-                .streams
-                .iter()
-                .find(|stream| stream.owner == view.owner && stream.source == view.source)
-                .map(|stream| (stream, view))
+        let watched = model.full_screen().and_then(|name| {
+            let stream = room?.stream(name)?;
+            Some((stream, model.watched(name)?))
         });
         let parking = Parking {
             enter: Arc::new({

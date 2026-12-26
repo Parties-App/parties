@@ -72,7 +72,7 @@ const NEVER: [&str; 16] = [
     "*-unban",
     "*-leave",
     "party-menu-*",
-    "stream-fullscreen",
+    "stream-fullscreen-*",
 ];
 
 /// The classes of a control that shows the present choice: the page

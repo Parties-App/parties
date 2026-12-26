@@ -11,11 +11,13 @@ use super::super::testing::{
 };
 use super::*;
 use crate::commands::AdminCommand;
-use crate::model::{PartyPlace, Place, StreamSource, UserId};
+use crate::model::{CanvasPlace, PartyPlace, Place, StreamSource, UserId};
 
 const CLIPS: u64 = 77;
 const NIGHT: PartyId = PartyId(1);
 const FILMS: PartyId = PartyId(2);
+
+mod canvas;
 
 /// The Lobby and these text channels.
 fn channels(text: &[u64]) -> parties_core::Table<u64, parties_proto::v2::Channel> {
@@ -94,10 +96,20 @@ fn every_kind_of_place_is_gone_back_to_and_forward_again() {
         turn(&mut view, &sources, step);
     }
     let party = |part| Place::Party(NIGHT, part);
+    // "Watch" makes another canvas each time; of a canvas that is brought
+    // back the streams are the same.
+    let screen = (UserId(JONAS), StreamSource::Screen);
+    let canvas = CanvasPlace::new(0, [screen].into_iter()).expect("one stream");
+    let same_canvas = |place| match place {
+        Place::Party(party, PartyPlace::Canvas(of)) if of.has_streams_of(&canvas) => {
+            Place::Party(party, PartyPlace::Canvas(canvas))
+        }
+        other => other,
+    };
     let back = [
         party(PartyPlace::Settings(PartySettingsPage::Members)),
         party(PartyPlace::Settings(PartySettingsPage::Roles)),
-        party(PartyPlace::Stream(UserId(JONAS), StreamSource::Screen)),
+        party(PartyPlace::Canvas(canvas)),
         party(PartyPlace::Room(RoomId(LOBBY))),
         chat(CLIPS),
         chat(GENERAL),
@@ -107,12 +119,18 @@ fn every_kind_of_place_is_gone_back_to_and_forward_again() {
     ];
     let films = place(&view, &sources);
     for expected in back {
-        assert_eq!(go(&mut view, &sources, Command::GoBack), expected);
+        assert_eq!(
+            same_canvas(go(&mut view, &sources, Command::GoBack)),
+            expected
+        );
     }
     // At the end nothing moves.
     assert_eq!(go(&mut view, &sources, Command::GoBack), Place::Home);
     for expected in back.into_iter().rev().skip(1).chain([films]) {
-        assert_eq!(go(&mut view, &sources, Command::GoForward), expected);
+        assert_eq!(
+            same_canvas(go(&mut view, &sources, Command::GoForward)),
+            expected
+        );
     }
 }
 

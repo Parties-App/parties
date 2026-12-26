@@ -12,12 +12,18 @@
 //!
 //! What lies over a place (a menu, a card, a dialog) is no place: going
 //! back closes that first (`ShellModel::go`).
+//!
+//! The streams that are watched in the middle of the window are one place,
+//! the canvas ([`CanvasPlace`]). A stream that is added to it, leaves it or
+//! ends changes that place and makes no other; "Watch", which puts another
+//! canvas in its stead, does, and going back brings the streams back that it
+//! replaced, without those that ended.
 
 use std::collections::VecDeque;
 
 use super::{
     CenterView, ChannelId, PartyId, PartySettingsPage, RoomId, SettingsPage, ShellState,
-    StreamSource, UserId, View,
+    StreamName, View, Watching, watching::MAX_WATCHED,
 };
 use crate::commands::Command;
 
@@ -41,10 +47,75 @@ pub enum PartyPlace {
     /// The tiles of the voice room the user is in. A stream that is in a
     /// window of its own leaves the tiles where they are.
     Room(RoomId),
-    /// A stream of that room, watched in its place.
-    Stream(UserId, StreamSource),
+    /// Streams of that room, watched in its place.
+    Canvas(CanvasPlace),
     /// A page of the settings of the party.
     Settings(PartySettingsPage),
+}
+
+/// The streams on the canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CanvasPlace {
+    /// Which canvas it is ([`Watching::canvas`]).
+    canvas: u64,
+    /// In their order, with nothing between two of them.
+    streams: [Option<StreamName>; MAX_WATCHED],
+}
+
+impl CanvasPlace {
+    /// The canvas of `watching`; `None` while no stream is on it.
+    pub fn of(watching: &Watching) -> Option<Self> {
+        let names = watching.on_canvas().map(|view| view.name());
+        Self::new(watching.canvas, names)
+    }
+
+    /// The canvas `canvas` with these streams; `None` without any.
+    pub fn new(canvas: u64, names: impl Iterator<Item = StreamName>) -> Option<Self> {
+        let mut streams = [None; MAX_WATCHED];
+        for (place, name) in streams.iter_mut().zip(names) {
+            *place = Some(name);
+        }
+        streams[0].is_some().then_some(Self { canvas, streams })
+    }
+
+    fn streams(&self) -> impl Iterator<Item = StreamName> {
+        self.streams.iter().copied().flatten()
+    }
+
+    /// What there still is of it: the canvas as it is `now` when it is the
+    /// same one, or else the streams of it that `there` allows.
+    pub fn left(&self, now: Option<Self>, there: impl Fn(StreamName) -> bool) -> Option<Self> {
+        now.filter(|now| now.canvas == self.canvas)
+            .or_else(|| Self::new(self.canvas, self.streams().filter(|name| there(*name))))
+    }
+
+    pub fn has_streams_of(&self, other: &Self) -> bool {
+        self.streams == other.streams
+    }
+
+    /// Whether the window has not left it: the canvas is the same one, or
+    /// has the same streams.
+    fn is_still(&self, other: &Self) -> bool {
+        self.canvas == other.canvas || self.has_streams_of(other)
+    }
+
+    /// The commands that bring it back in a room whose canvas has the
+    /// streams `now`.
+    fn way(&self, now: Option<Self>) -> Vec<Command> {
+        let mut names = self.streams();
+        let Some(first) = names.next() else {
+            return Vec::new();
+        };
+        if now.is_some_and(|now| now.has_streams_of(self)) {
+            // They are watched, and only the room has to come into view: a
+            // stream that is there already is not added a second time.
+            return vec![Command::AddStream(first)];
+        }
+        let watch = Command::WatchStream(first.0, first.1);
+        core::iter::once(watch)
+            .chain(names.map(Command::AddStream))
+            .collect()
+    }
 }
 
 impl Place {
@@ -59,13 +130,12 @@ impl Place {
             View::Settings => return Some(Self::Settings(state.settings_page)),
             View::Party(party) => party,
         };
-        let watched = state.stream_view.as_ref().filter(|view| !view.popped_out);
+        let canvas = CanvasPlace::of(&state.watching);
         let part = match (&state.party_settings, state.center, &state.me.room) {
             (Some(page), ..) => PartyPlace::Settings(*page),
-            (None, CenterView::Room, Some(room)) => watched
-                .map_or(PartyPlace::Room(room.id), |view| {
-                    PartyPlace::Stream(view.owner, view.source)
-                }),
+            (None, CenterView::Room, Some(room)) => {
+                canvas.map_or(PartyPlace::Room(room.id), PartyPlace::Canvas)
+            }
             _ => PartyPlace::Chat(state.selected_channel),
         };
         Some(Self::Party(party, part))
@@ -73,8 +143,9 @@ impl Place {
 
     /// The commands that bring the window here from anywhere. `selected` is
     /// the channel its party has open now: that one is only shown, since a
-    /// press on it means its newest messages.
-    pub fn way(self, selected: Option<ChannelId>) -> Vec<Command> {
+    /// press on it means its newest messages. `canvas` is what the user
+    /// watches now, wherever the window is.
+    pub fn way(self, selected: Option<ChannelId>, canvas: Option<CanvasPlace>) -> Vec<Command> {
         let (party, part) = match self {
             Self::Home => return vec![Command::CloseMenus, Command::ShowView(View::Home)],
             Self::Settings(page) => {
@@ -98,10 +169,21 @@ impl Place {
             // The first brings the room into view, with the stream that was
             // watched there; the second goes from that to the tiles.
             PartyPlace::Room(_) => way.extend([Command::ShowRoom, Command::ShowRoom]),
-            PartyPlace::Stream(owner, source) => way.push(Command::WatchStream(owner, source)),
+            PartyPlace::Canvas(place) => way.extend(place.way(canvas)),
             PartyPlace::Settings(_) => {}
         }
         way
+    }
+
+    /// Whether the window has not left this place for `other`.
+    fn is_still(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Party(party, PartyPlace::Canvas(canvas)),
+                Self::Party(other_party, PartyPlace::Canvas(other)),
+            ) => party == other_party && canvas.is_still(other),
+            _ => self == other,
+        }
     }
 }
 
@@ -140,7 +222,11 @@ impl History {
     /// was deleted, the room was left, the stream is over. What the window
     /// shows instead takes its turn, and the way forward stays.
     pub fn arrive(&mut self, place: Place, is_there: impl Fn(Place) -> bool) {
-        let Some(left) = self.here.replace(place).filter(|left| *left != place) else {
+        let Some(left) = self
+            .here
+            .replace(place)
+            .filter(|left| !left.is_still(&place))
+        else {
             return;
         };
         if is_there(left) {
@@ -148,7 +234,7 @@ impl History {
             push_bounded(&mut self.back, left);
         } else {
             // It may be where the window was before what went.
-            self.back.pop_back_if(|before| *before == place);
+            self.back.pop_back_if(|before| before.is_still(&place));
         }
     }
 
@@ -166,7 +252,8 @@ impl History {
                 Direction::Forward => self.forward.pop(),
             }?;
             // The places between two of the same may be gone.
-            if Some(next) != self.here && is_there(next) {
+            let elsewhere = self.here.is_none_or(|here| !here.is_still(&next));
+            if elsewhere && is_there(next) {
                 break next;
             }
         };
@@ -177,6 +264,12 @@ impl History {
             }
         }
         Some(next)
+    }
+
+    /// The place the window goes to is only this much of what it was: some
+    /// of its streams ended meanwhile.
+    pub fn is_left_with(&mut self, place: Place) {
+        self.here = Some(place);
     }
 }
 

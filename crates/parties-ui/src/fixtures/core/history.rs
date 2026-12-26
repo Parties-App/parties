@@ -3,7 +3,7 @@
 use super::{FixtureCore, streams};
 use crate::{
     commands::Command,
-    model::{Direction, PartyPlace, Place, ShellState},
+    model::{CanvasPlace, Direction, PartyPlace, Place, ShellState},
 };
 
 impl FixtureCore {
@@ -32,11 +32,31 @@ impl FixtureCore {
             return;
         }
         let next = self.history.step(direction, |place| is_there(state, place));
-        let way = next.map(|place| place.way(Some(state.selected_channel)));
+        let left = next.map(|place| match place {
+            Place::Party(party, PartyPlace::Canvas(canvas)) => {
+                let left = left_of(state, canvas).unwrap_or(canvas);
+                Place::Party(party, PartyPlace::Canvas(left))
+            }
+            other => other,
+        });
+        if let Some(left) = left {
+            self.history.is_left_with(left);
+        }
+        let canvas = CanvasPlace::of(&state.watching);
+        let way = left.map(|place| place.way(Some(state.selected_channel), canvas));
         for command in way.into_iter().flatten() {
             self.apply(state, command);
         }
     }
+}
+
+/// What there still is of a canvas: the streams that did not end. One that
+/// is in a window of its own is not watched on the canvas again.
+fn left_of(state: &ShellState, canvas: CanvasPlace) -> Option<CanvasPlace> {
+    canvas.left(CanvasPlace::of(&state.watching), |name| {
+        let apart = state.watching.get(name).is_some_and(|view| view.popped_out);
+        !apart && streams::is_shared(state, name)
+    })
 }
 
 /// Whether the window can still be brought to `place`. The fixture has the
@@ -45,19 +65,12 @@ fn is_there(state: &ShellState, place: Place) -> bool {
     let Place::Party(party, part) = place else {
         return true;
     };
-    let watched_apart = state
-        .stream_view
-        .as_ref()
-        .is_some_and(|view| view.popped_out);
     let known = state.switcher.parties.iter().any(|tab| tab.id == party);
     known
         && match part {
             PartyPlace::Chat(channel) => state.text_channels.iter().any(|it| it.id == channel),
             PartyPlace::Room(room) => state.me.room.as_ref().is_some_and(|own| own.id == room),
-            // Watched again it would be in the window it has of its own.
-            PartyPlace::Stream(owner, source) => {
-                !watched_apart && streams::is_shared(state, owner, source)
-            }
+            PartyPlace::Canvas(canvas) => left_of(state, canvas).is_some(),
             PartyPlace::Settings(_) => true,
         }
 }

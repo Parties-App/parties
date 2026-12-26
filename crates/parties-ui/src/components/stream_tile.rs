@@ -1,6 +1,6 @@
-//! The tile of a stream in the strip under the one that is watched
+//! The tile of a stream in the strip under the ones that are watched
 //! ([`super::stream_strip`]): its still, what it is, who shares it, and
-//! whether it is the one on show. The whole tile is the control.
+//! whether it is watched. The whole tile is the control.
 
 use lurq::{
     app::{component::Component, ctx::Ctx},
@@ -23,7 +23,7 @@ use super::{
 };
 use crate::{
     commands::Command,
-    model::{RoomActivity, RoomMember, RoomStream, StreamSource, UserId},
+    model::{RoomActivity, RoomMember, RoomStream, StreamName, StreamSource},
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens,
@@ -41,30 +41,17 @@ const PLATE: f32 = 26.0;
 /// "Watch" and "Watching".
 const MIDDLE: f32 = 28.0;
 
-/// Who shares a stream, and what it is.
-pub(super) type StreamName = (UserId, StreamSource);
-
 /// The id of the tile of a stream: `strip-stream-4-screen`.
 pub(super) fn stream_id((owner, source): StreamName) -> String {
     format!("strip-stream-{}-{}", owner.0, source.slug())
 }
 
-/// Whether the stream of a tile is on show, and where.
+/// Whether the stream of a tile is watched, and where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shown {
     No,
     Here,
     InItsOwnWindow,
-}
-
-impl Shown {
-    pub(super) const fn of(on_show: bool, popped_out: bool) -> Self {
-        match (on_show, popped_out) {
-            (false, _) => Self::No,
-            (true, false) => Self::Here,
-            (true, true) => Self::InItsOwnWindow,
-        }
-    }
 }
 
 /// The control of a tile, which the strip keeps: always the one of its

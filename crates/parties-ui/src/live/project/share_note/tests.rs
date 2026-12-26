@@ -7,7 +7,7 @@ use parties_core::{KeepingUp, SentStream, Share, ShareCeiling};
 
 use super::super::super::source::Sources;
 use super::super::super::testing::{JONAS, ME, NOW, data, in_lobby, one_party, share, stream};
-use super::super::super::view::{StreamOnShow, ViewState};
+use super::super::super::view::ViewState;
 use super::super::project;
 use super::*;
 use crate::model::{PartyId, View};
@@ -157,14 +157,15 @@ fn a_share_scaled_under_the_height_of_the_roles_says_so() {
 fn the_note_is_on_the_stream_on_show_as_on_its_tile() {
     let sources = sharing(Some(sent((3840, 2160), 1080)), None);
     let mut view = on_party();
-    view.stream = Some(StreamOnShow {
-        diagnostics: true,
-        ..StreamOnShow::new(ME, VideoKind::Screen)
-    });
+    view.watched.watch_only((ME, VideoKind::Screen));
+    view.watched.show_diagnostics((ME, VideoKind::Screen), true);
     let state = project(&sources, &view, NOW);
     assert!(
         state
-            .stream_view
+            .watching
+            .streams
+            .into_iter()
+            .next()
             .is_some_and(|shown| shown.diagnostics_open)
     );
     // The card reads the note of the stream it is about.

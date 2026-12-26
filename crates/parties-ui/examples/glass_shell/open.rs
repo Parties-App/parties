@@ -73,10 +73,27 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
                 usage("--open strip-<streams>-<people> or strip-<streams>-<people>-popped");
             };
             let mut state = fixtures::glass_strip(&pictures(), streams, people);
-            if let (Some("popped"), Some(view)) = (parts.next(), &mut state.stream_view) {
+            if let (Some("popped"), Some(view)) = (parts.next(), state.watching.streams.first_mut())
+            {
                 view.popped_out = true;
             }
             model.apply(state);
+        }
+        // "canvas-3", "canvas-5-mixed": so many streams watched at once, all
+        // of the shape of a screen or each of another.
+        canvas if canvas.starts_with("canvas-") => {
+            let (count, sizes) = match canvas["canvas-".len()..].split_once('-') {
+                Some((count, "mixed")) => (count, &fixtures::MIXED[..]),
+                Some(_) => ("", &[][..]),
+                None => (&canvas["canvas-".len()..], &fixtures::MIXED[..1]),
+            };
+            let Ok(count) = count.parse() else {
+                usage("--open canvas-<streams> or canvas-<streams>-mixed");
+            };
+            let state = fixtures::glass_canvas(&pictures(), count);
+            let surfaces = fixtures::canvas_pictures(&state, sizes);
+            model.apply(state);
+            model.set_stream_surfaces(surfaces);
         }
         // Members of whom nothing is told under their names.
         "quiet-members" => model.apply(fixtures::glass_quiet_members(&pictures())),
@@ -131,7 +148,8 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         // The card of the stream the user watches: ivan's screen.
         "diagnostics" => {
             model.dispatch(Command::WatchStream(UserId(4), StreamSource::Screen));
-            model.dispatch(Command::SetStreamDiagnostics(true));
+            let screen = (UserId(4), StreamSource::Screen);
+            model.dispatch(Command::SetStreamDiagnostics(screen, true));
         }
         // The card of the user's own screen share, over the tiles.
         "share-diagnostics" => {
@@ -164,7 +182,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
             "unknown --open {other}: use party-menu, channel-menu, profile, create-room, create-channel, rename, \
              join-code-ask, join-code, kick, join, crop, phrase, qr, list, pick-holder, pick-roles, nickname, \
              message-menu, picture-menu[-corner], viewer[-<state>], music, music-card, people-<count>, \
-             people-<count>-music, strip-<streams>-<people>[-popped], quiet-members, newest-<count>, newest-quiet, \
+             people-<count>-music, strip-<streams>-<people>[-popped], canvas-<streams>[-mixed], quiet-members, newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
              share-diagnostics, overlay or key-<name>"
         )),

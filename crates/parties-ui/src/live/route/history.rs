@@ -4,12 +4,12 @@
 use parties_proto::v2::ChannelKind;
 
 use super::super::effect::Effect;
-use super::super::project::selected_channel;
+use super::super::project::{selected_channel, stream_source};
 use super::super::source::{SessionSource, Sources};
 use super::super::view::ViewState;
 use super::route;
-use super::video::video_kind;
-use crate::model::{ChannelId, Direction, PartyPlace, Place, ShellState};
+use super::watched::{is_shared, stream_of};
+use crate::model::{CanvasPlace, ChannelId, Direction, PartyPlace, Place, ShellState, UserId};
 
 /// Notes the place `state`, what the window shows after a turn, is.
 pub fn note_place(view: &mut ViewState, sources: &Sources, state: &ShellState) {
@@ -34,8 +34,13 @@ pub(super) fn travel(
     }
     let mut history = core::mem::take(&mut view.history);
     let next = history.step(direction, |place| is_there(view, sources, place));
+    let left = next.and_then(|place| {
+        let left = left_of(view, sources, place)?;
+        history.is_left_with(left);
+        Some(left)
+    });
     view.history = history;
-    let Some(place) = next else {
+    let Some(place) = left else {
         return Vec::new();
     };
     let selected = match place {
@@ -44,7 +49,7 @@ pub(super) fn travel(
             .map(|session| open_channel(view, sources, party.0, session)),
         Place::Home | Place::Settings(_) => None,
     };
-    (place.way(selected).into_iter())
+    (place.way(selected, canvas(view)).into_iter())
         .flat_map(|command| route(view, sources, command, now_ms))
         .collect()
 }
@@ -58,6 +63,30 @@ fn open_channel(
     session: &SessionSource,
 ) -> ChannelId {
     ChannelId(selected_channel(sources, view, party, &session.data).unwrap_or(0))
+}
+
+/// The canvas the user has now, whether or not the room is in view.
+fn canvas(view: &ViewState) -> Option<CanvasPlace> {
+    let names = view.watched.on_canvas();
+    let names = names.map(|watched| (UserId(watched.owner), stream_source(watched.kind)));
+    CanvasPlace::new(view.watched.canvas(), names)
+}
+
+/// What there still is of `place`: a canvas without the streams that ended;
+/// any other place as it was, or nothing.
+fn left_of(view: &ViewState, sources: &Sources, place: Place) -> Option<Place> {
+    let Place::Party(party, PartyPlace::Canvas(streams)) = place else {
+        return is_there(view, sources, place).then_some(place);
+    };
+    let data = &sources.session_of(party.0)?.data;
+    let left = streams.left(canvas(view), |name| {
+        stream_of(name).is_some_and(|stream| {
+            // Watched again it would be in the window it has of its own.
+            let apart = view.watched.get(stream).is_some_and(|it| it.popped_out);
+            !apart && is_shared(data, stream)
+        })
+    });
+    left.map(|left| Place::Party(party, PartyPlace::Canvas(left)))
 }
 
 /// Whether the window can still be brought to `place` without anything
@@ -79,13 +108,7 @@ fn is_there(view: &ViewState, sources: &Sources, place: Place) -> bool {
                 || channel == open_channel(view, sources, party.0, session)
         }
         PartyPlace::Room(room) => data.own_room() == Some(room.0),
-        PartyPlace::Stream(owner, source) => {
-            // Watched again it would be in the window it has of its own.
-            let apart = view.stream.is_some_and(|shown| shown.popped_out);
-            !apart
-                && data.in_room()
-                && video_kind(source).is_some_and(|kind| data.stream(owner.0, kind).is_some())
-        }
+        PartyPlace::Canvas(_) => left_of(view, sources, place).is_some(),
         PartyPlace::Settings(page) => data.settings_pages().contains(&page),
     }
 }

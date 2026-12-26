@@ -249,7 +249,7 @@ fn a_surface_is_the_picture_of_its_tile_and_of_the_stream_view() {
 
     // Watched, the stream fills the panel, with the same surface.
     shell.click("stage-stream-4-watch");
-    assert!(shell.model.snapshot().stream_view.is_some());
+    assert!(!shell.model.snapshot().watching.is_empty());
     let view = shell.bounds("stream-view");
     let live = shell.bounds("stream-live-4-screen");
     assert!(common::close(live.0, view.0) && common::close(live.1, view.1));
@@ -356,11 +356,7 @@ fn a_stream_that_cannot_be_decoded_says_so_where_its_picture_would_be() {
     let bar = shell.bounds("stream-bar");
 
     let mut state = shell.model.snapshot();
-    state
-        .stream_view
-        .as_mut()
-        .expect("the stream is on show")
-        .problem = PROBLEM.to_owned();
+    state.watching.streams[0].problem = PROBLEM.to_owned();
     shell.model.apply(state.clone());
     shell.pass();
     // One line in the middle of the stream, and no picture under it: the
@@ -390,7 +386,7 @@ fn a_stream_that_cannot_be_decoded_says_so_where_its_picture_would_be() {
     assert!(line.1 >= view.1 && line.1 + line.3 <= view.1 + view.3);
 
     // Pictures arrive again: the line is gone and the picture is back.
-    state.stream_view.as_mut().expect("on show").problem.clear();
+    state.watching.streams[0].problem.clear();
     shell.model.apply(state);
     shell.pass();
     assert!(!shell.exists("stream-problem"));

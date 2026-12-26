@@ -9,7 +9,7 @@
 
 mod common;
 
-use common::{Harness, close};
+use common::{Harness, SCREEN, close};
 use lurq::app::events::MouseButton;
 use lurq::images::StreamingImage;
 use lurq::layout::quad::QuadContent;
@@ -45,7 +45,14 @@ fn watching() -> Harness {
 }
 
 fn inset(shell: &Harness) -> Option<CameraInset> {
-    shell.model.snapshot().stream_view?.camera
+    shell
+        .model
+        .snapshot()
+        .watching
+        .streams
+        .into_iter()
+        .next()?
+        .camera
 }
 
 /// The stream's area and the small picture in it, as the window laid them
@@ -143,16 +150,16 @@ fn the_camera_of_who_shares_the_screen_is_a_small_picture_in_a_corner() {
 
     // The layer of the picture takes no press of its own: what lies on the
     // stream under it still works.
-    assert!(!shell.model.snapshot().stream_view.unwrap().diagnostics_open);
+    assert!(!shell.model.snapshot().watching.streams[0].diagnostics_open);
     shell.click("stream-diagnostics-toggle");
-    assert!(shell.model.snapshot().stream_view.unwrap().diagnostics_open);
+    assert!(shell.model.snapshot().watching.streams[0].diagnostics_open);
 }
 
 #[test]
 fn the_small_picture_draws_the_camera_in_its_proportions() {
     let mut shell = watching();
     // Nothing of the camera has arrived: an empty frame, no picture.
-    assert!(!shell.exists("stream-camera-live-4"));
+    assert!(!shell.exists("stream-camera-live"));
     // The camera's first picture, 4 to 3.
     let luma = 192 * 144;
     let image = StreamingImage::new_nv12(vec![128; luma + luma / 2], 192, 144);
@@ -163,7 +170,7 @@ fn the_small_picture_draws_the_camera_in_its_proportions() {
     }]);
     shell.pass();
     shell.pass();
-    assert!(shell.exists("stream-camera-live-4"));
+    assert!(shell.exists("stream-camera-live"));
     let small = shell.bounds("stream-camera");
     assert!(close(small.3 / small.2, 0.75), "{small:?}");
     // The picture fills its frame, and the frame still rests in its corner.
@@ -213,7 +220,7 @@ fn only_a_member_who_shares_a_screen_and_a_camera_has_one() {
         screen.owner = UserId(3);
         streams.push(screen);
     });
-    state.stream_view = None;
+    state.watching = Default::default();
     let mut shell = Harness::with(state);
     shell
         .model
@@ -262,12 +269,18 @@ fn a_drag_moves_the_picture_with_the_pointer() {
         inset(&shell).map(|inset| inset.corner),
         Some(Corner::BottomRight)
     );
-    assert!(shell.model.camera_drag_signal().get_untracked().is_some());
+    assert!(
+        shell
+            .model
+            .camera_drag_signal(SCREEN)
+            .get_untracked()
+            .is_some()
+    );
 
     // Let go so near its corner, it goes back to it.
     let_go(&mut shell, at);
     assert!(!shell.has_class("stream-camera", "dragged"));
-    assert_eq!(shell.model.camera_drag_signal().get_untracked(), None);
+    assert_eq!(shell.model.camera_drag_signal(SCREEN).get_untracked(), None);
     assert_eq!(
         inset(&shell).map(|inset| inset.corner),
         Some(Corner::BottomRight)
@@ -360,7 +373,7 @@ fn the_corner_is_remembered_for_the_next_stream() {
     );
     // Back to the tiles, and the stream opened again.
     shell.model.dispatch(Command::CloseStream);
-    assert_eq!(shell.model.snapshot().stream_view, None);
+    assert!(shell.model.snapshot().watching.is_empty());
     shell
         .model
         .dispatch(Command::WatchStream(UserId(4), StreamSource::Screen));
@@ -383,7 +396,7 @@ fn the_button_of_the_bar_puts_the_picture_away_and_brings_it_back() {
     // to where it was.
     shell
         .model
-        .dispatch(Command::MoveStreamCamera(Corner::TopRight));
+        .dispatch(Command::MoveStreamCamera(SCREEN, Corner::TopRight));
     shell.pass();
     let before = shell.bounds("stream-camera");
 
@@ -414,11 +427,17 @@ fn the_picture_leaves_when_the_camera_ends() {
     // In the middle of a drag, the camera ends: the owner of the state
     // says that the stream has no camera any more.
     drag(&mut shell, (-80.0, -40.0), 4);
-    assert!(shell.model.camera_drag_signal().get_untracked().is_some());
+    assert!(
+        shell
+            .model
+            .camera_drag_signal(SCREEN)
+            .get_untracked()
+            .is_some()
+    );
     let mut state = with_streams(|streams| {
         streams.retain(|stream| stream.source != StreamSource::Camera);
     });
-    state.stream_view.as_mut().expect("the stream").camera = None;
+    state.watching.streams[0].camera = None;
     shell.model.apply(state);
     shell.pass();
     assert!(!shell.exists("stream-camera"));
@@ -426,7 +445,7 @@ fn the_picture_leaves_when_the_camera_ends() {
     // The screen is still on show, and the drag is forgotten with the
     // picture it held.
     assert!(shell.exists("stream-bar"));
-    assert_eq!(shell.model.camera_drag_signal().get_untracked(), None);
+    assert_eq!(shell.model.camera_drag_signal(SCREEN).get_untracked(), None);
 }
 
 #[test]
@@ -435,7 +454,7 @@ fn the_picture_is_on_the_stream_on_the_whole_screen_too() {
     shell.click("stream-fullscreen");
     shell.pass();
     shell.pass();
-    assert!(shell.model.stream_fullscreen());
+    assert!(shell.model.full_screen().is_some());
     let area = shell.bounds("stream-view");
     assert_eq!(
         area,

@@ -848,7 +848,7 @@ async fn attend(inner: Weak<Inner>) {
             core.set_shown(visible);
         }
         if let Some(model) = inner.model() {
-            let now = policy::stays_awake(model.me().room.is_some(), model.stream_view().is_some());
+            let now = policy::stays_awake(model.me().room.is_some(), !model.watching().is_empty());
             if now != awake {
                 awake = now;
                 if let Err(error) = inner.wakefulness.stay(now) {

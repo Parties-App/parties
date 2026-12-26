@@ -45,7 +45,7 @@ use crate::{
     commands::Command,
     model::{
         AppSwitch, FreezeKind, FreezeLine, GRAPH_FULL, GRAPH_SAMPLES, Graph, Health, Overlay,
-        Reading, ReadingGroup, RoomStream, SpeakerRow, StreamCard, StreamLine, StreamSource,
+        Reading, ReadingGroup, SpeakerRow, StreamCard, StreamLine, StreamName,
     },
     msg,
     theme::{
@@ -56,6 +56,10 @@ use crate::{
     },
     view_model::ShellModel,
 };
+
+pub(crate) use self::share_button::{share_button, share_button_on_picture};
+
+mod share_button;
 
 /// Width of a bar of a graph and the gap to the next one.
 const BAR: f32 = 3.0;
@@ -81,6 +85,9 @@ const PADDING: f32 = 12.0;
 const HEADER: f32 = 20.0;
 /// Width of a card.
 pub(crate) const CARD_WIDTH: f32 = COLUMN + COLUMN_GAP + READINGS + PADDING * 2.0;
+/// The least room a card can be drawn in: one column, of which one row is seen.
+pub(crate) const CARD_LEAST: (f32, f32) =
+    (READINGS + PADDING * 2.0, PADDING * 2.0 + HEADER + 8.0 + ROW);
 /// Distance of the card of a share from the edge of the stage.
 const INSET: f32 = 12.0;
 /// Distance of the overlay from the edge of the window.
@@ -374,7 +381,7 @@ fn card(
                 .width(FILL),
         );
     }
-    let under = (room.1 - PADDING * 2.0 - HEADER - 8.0).max(ROW);
+    let under = (room.1 - CARD_LEAST.1).max(0.0) + ROW;
     surfaced!(
         // What is under the card is blurred: the text of a tile or the
         // picture of a stream is not read through its numbers.
@@ -405,9 +412,9 @@ fn card(
     )
 }
 
-/// The diagnostics card of the stream in the stream view, while it is
-/// open: `None` until the first numbers of it are there. `note` is what
-/// holds a share of the user back ([`RoomStream::note`]), and `pointer` the
+/// The diagnostics card of a watched stream, while it is open: `None` until
+/// the first numbers of it are there. `id` is its name. `note` is what
+/// holds a share of the user back ([`RoomStream::note`](crate::model::RoomStream::note)), and `pointer` the
 /// pointer over its button: none while a stream on the whole screen hides
 /// it.
 ///
@@ -415,85 +422,20 @@ fn card(
 pub(crate) fn stream_card(
     tokens: &Tokens,
     model: &ShellModel,
+    (id, stream): (&str, StreamName),
     note: &str,
     room: (f32, f32),
     pointer: CursorIcon,
 ) -> Option<Column> {
-    let shown = model.diagnostics().stream?;
+    let diagnostics = model.diagnostics();
     Some(card(
         tokens,
         model,
-        "stream-diagnostics",
-        &shown,
+        id,
+        diagnostics.card(stream)?,
         note,
-        (Command::SetStreamDiagnostics(false), pointer, room),
+        (Command::SetStreamDiagnostics(stream, false), pointer, room),
     ))
-}
-
-/// The button on the tile of a share of the user that opens its
-/// diagnostics card over the room, lit while that card is open. `None`
-/// for the stream of somebody else: their card is in the stream view.
-/// `id` is the id of the tile.
-pub(crate) fn share_button(
-    tokens: &Tokens,
-    model: &ShellModel,
-    id: &str,
-    stream: &RoomStream,
-) -> Option<Element> {
-    if model.me().user != stream.owner || stream.source == StreamSource::Music {
-        return None;
-    }
-    let open = model
-        .diagnostics()
-        .share
-        .is_some_and(|share| share.source == stream.source);
-    let (surface, color) = if open {
-        (tokens.control_lit, tokens.accent)
-    } else {
-        (tokens.overlay_chip, tokens.text)
-    };
-    let button = surfaced!(
-        icon_button(
-            tokens,
-            Icon::Speaking,
-            14.0,
-            color,
-            (28.0, 28.0),
-            RADIUS_CHIP,
-            tokens.control_hover.fill,
-        )
-        .id(format!("{id}-diagnostics"))
-        .on_click(model.command(Command::SetShareDiagnostics(
-            (!open).then_some(stream.source)
-        ))),
-        Surface {
-            radius: RADIUS_CHIP,
-            ..surface
-        }
-    );
-    let button = if open { button.class("on") } else { button };
-    Some(button.named(msg::control_diagnostics()))
-}
-
-/// [`share_button`] where the tile of a stream has its buttons: at the top
-/// right of its picture, left of the one that opens the stream. A press
-/// beside it reaches what is under the row it stands in.
-pub(crate) fn share_button_on_picture(
-    tokens: &Tokens,
-    model: &ShellModel,
-    id: &str,
-    stream: &RoomStream,
-) -> Option<Row> {
-    let button = share_button(tokens, model, id, stream)?;
-    Some(
-        Row::new()
-            .absolute(0.0, 12.0, FILL, 28.0)
-            // The button that opens the stream, and the room between.
-            .padding_right(12.0 + 28.0 + 8.0)
-            .justify(Justify::End)
-            .hit_test(HitTestBehavior::ContentOnly)
-            .child(button),
-    )
 }
 
 /// The stage of the room with the card of a share of the user over it,

@@ -1,13 +1,13 @@
-//! The strip under a stream that is watched: a small picture of every
+//! The strip under the streams that are watched: a small picture of every
 //! stream of the room, and the people who share none.
 //!
-//! With two streams or more that have a picture, each has a tile, the one
-//! on show too: a press puts the stream of a tile on show. With one there
+//! With two streams or more that have a picture, each has a tile, the ones
+//! that are watched too: a press puts the stream of a tile on the canvas. With one there
 //! is nothing to switch to, and the strip has the people without its owner.
 //! Music has no picture: whoever shares only that is a person with a sign.
 //!
 //! The pictures are the stills of the room's tiles ([`RoomStream::preview`]),
-//! also of the stream that plays above: no stream is received for the strip.
+//! also of the streams that play above: no stream is received for the strip.
 //! Of the user's own streams it is the still the others are sent.
 //!
 //! What does not fit is scrolled to: with the wheel, with the arrow over the
@@ -45,12 +45,14 @@ use super::{
     control::{Grouped, Said, control},
     icon::{Icon, icon},
     person_tile::strip_tile,
-    stream_tile::{Control, Shown, StreamName, StreamTile, StreamTileProps, stream_id},
+    stream_tile::{Control, Shown, StreamTile, StreamTileProps, stream_id},
     surface::{FILL, surfaced},
     tokens,
 };
 use crate::{
-    model::{RoomMember, RoomStream, STRIP_TILES_FROM, StreamSource, UserId, VoiceRoom},
+    model::{
+        RoomMember, RoomStream, STRIP_TILES_FROM, StreamName, StreamSource, UserId, VoiceRoom,
+    },
     msg,
     theme::{
         Animated, Enter, Exit, Surface, Tokens,
@@ -83,10 +85,10 @@ pub(super) struct StreamStripProps {
     pub(super) model: ShellModel,
     pub(super) me: UserId,
     pub(super) room: VoiceRoom,
-    /// The stream above the strip.
-    pub(super) on_show: StreamName,
-    /// It is in a window of its own.
-    pub(super) popped_out: bool,
+    /// The streams above the strip, in their order.
+    pub(super) on_canvas: Vec<StreamName>,
+    /// The streams in windows of their own.
+    pub(super) apart: Vec<StreamName>,
     /// The width of the strip.
     pub(super) width: f32,
 }
@@ -109,8 +111,8 @@ pub(super) struct StreamStrip {
 /// What the strip was drawn with last.
 #[derive(Default)]
 struct Drawn {
-    /// `None` before the first time.
-    on_show: Option<StreamName>,
+    /// The streams that are watched; none before the first time.
+    watched: Vec<StreamName>,
     tiles: Vec<Placed>,
 }
 
@@ -128,7 +130,7 @@ impl Drawn {
     /// Takes the tiles that are drawn now. Returns whether the keyboard was
     /// on one that is gone.
     fn follow(&mut self, ids: impl Iterator<Item = String>) -> bool {
-        let first = self.on_show.is_none();
+        let first = self.watched.is_empty();
         let mut before = core::mem::take(&mut self.tiles);
         self.tiles = ids
             .map(|id| match before.iter().position(|tile| tile.id == id) {
@@ -236,9 +238,10 @@ impl Component for StreamStrip {
         let props = ctx.props::<StreamStripProps>().clone();
         let StreamStripProps { model, room, .. } = &props;
         let streams = streams(room);
+        let watched = [props.on_canvas.as_slice(), props.apart.as_slice()].concat();
         // With one stream it is its owner who is not there again.
         let has_a_tile = |user: UserId| {
-            user == props.on_show.0 && streams.is_empty()
+            streams.is_empty() && watched.iter().any(|(owner, _)| *owner == user)
                 || streams.iter().any(|(_, owner)| owner.user == user)
         };
         let people: Vec<&RoomMember> = room.people_without(has_a_tile).collect();
@@ -250,9 +253,9 @@ impl Component for StreamStrip {
         if drawn.follow(ids.chain(people.iter().map(|member| person_id(member)))) {
             self.left_the_keyboard.store(true, Ordering::Relaxed);
         }
-        if drawn.on_show.replace(props.on_show) != Some(props.on_show)
-            && let Some(tile) = drawn.tile(&stream_id(props.on_show))
-        {
+        let before = core::mem::replace(&mut drawn.watched, watched);
+        let came = drawn.watched.iter().rfind(|name| !before.contains(name));
+        if let Some(tile) = came.and_then(|name| drawn.tile(&stream_id(*name))) {
             ctx.scroll_into_view(&tile.button);
         }
 
@@ -274,7 +277,13 @@ impl Component for StreamStrip {
                     stream: (*stream).clone(),
                     owner: (*owner).clone(),
                     is_self: owner.user == props.me,
-                    shown: Shown::of(name(stream) == props.on_show, props.popped_out),
+                    shown: if props.on_canvas.contains(&name(stream)) {
+                        Shown::Here
+                    } else if props.apart.contains(&name(stream)) {
+                        Shown::InItsOwnWindow
+                    } else {
+                        Shown::No
+                    },
                     button: Control(placed.button.clone()),
                 };
                 let tile = Element::component_keyed::<StreamTile>(placed.id.clone(), tile);
@@ -332,11 +341,11 @@ impl Component for StreamStrip {
         }
         if self.left_the_keyboard.swap(false, Ordering::Relaxed) {
             let drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
-            let on_show = drawn.on_show.and_then(|name| drawn.tile(&stream_id(name)));
-            // The last tiles went: the stream itself is what is on show.
-            match on_show {
+            let mut watched = drawn.watched.iter();
+            // The last tiles went: the streams themselves are what is there.
+            match watched.find_map(|name| drawn.tile(&stream_id(*name))) {
                 Some(tile) => self.focus.focus_visible(&tile.button),
-                None => self.focus.focus_visible(&self.model.stream_area()),
+                None => self.focus.focus_visible(&self.model.canvas_area()),
             }
         }
     }

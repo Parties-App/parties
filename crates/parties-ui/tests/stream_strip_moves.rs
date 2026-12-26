@@ -316,7 +316,7 @@ fn the_tile_of_the_stream_that_comes_on_show_is_scrolled_into_view() {
         let streams = &state.voice_rooms[0].streams;
         (streams[5].clone(), streams[0].clone())
     };
-    let view = state.stream_view.as_mut().expect("watched");
+    let view = state.watching.streams.first_mut().expect("watched");
     (view.owner, view.source) = (sixth.owner, sixth.source);
     let mut shell = Harness::with(state);
     shell.pass();
@@ -382,7 +382,7 @@ fn no_strip_is_left_when_the_stream_on_show_ends() {
     let mut shell = Harness::with(strip(3, 1));
     change(&mut shell, |state| {
         state.voice_rooms[0].streams.remove(0);
-        state.stream_view = None;
+        state.watching = Default::default();
     });
     assert!(!shell.exists("stream-strip"));
     assert!(shell.exists("streams-grid"));

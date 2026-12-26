@@ -269,18 +269,18 @@ fn ones_own_stream_is_there_like_the_others() {
 }
 
 #[test]
-fn a_stream_in_its_own_window_says_so_and_another_takes_its_window() {
+fn a_stream_in_its_own_window_says_so_and_another_comes_on_the_canvas() {
     let mut state = strip(2, 1);
-    state.stream_view.as_mut().expect("watched").popped_out = true;
+    state.watching.streams[0].popped_out = true;
     let mut shell = Harness::with(state);
     assert!(shell.exists("stream-popped-out"));
     let own = |id: &str| format!("{id}-own-window");
     assert_eq!(said(&shell, &own(FIRST)), "In its own window");
     assert!(!shell.exists(&format!("{FIRST}-watching")));
     shell.click(SECOND);
-    let view = shell.model.snapshot().stream_view.expect("watched");
-    assert_eq!((view.owner, view.popped_out), (UserId(4), true));
-    assert!(shell.exists(&own(SECOND)) && !shell.exists(&own(FIRST)));
+    assert_eq!(shell.model.canvas(), [(UserId(4), StreamSource::Screen)]);
+    assert!(shell.exists(&format!("{SECOND}-watching")));
+    assert!(shell.exists(&own(FIRST)) && !shell.exists(&own(SECOND)));
 }
 
 #[test]

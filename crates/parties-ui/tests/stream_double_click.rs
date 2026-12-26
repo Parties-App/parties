@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{HEIGHT, Harness, WIDTH};
+use common::{HEIGHT, Harness, SCREEN, WIDTH};
 use lurq::app::events::MouseButton;
 use parties_ui::{
     Command, ShellModel,
@@ -84,8 +84,7 @@ impl Watched {
     }
 
     fn on_whole_screen(&self) -> bool {
-        let view = self.shell.model.snapshot().stream_view;
-        view.is_some_and(|view| view.fullscreen)
+        self.shell.model.snapshot().watching.full_screen.is_some()
     }
 
     /// What was asked for since the last call.
@@ -112,13 +111,18 @@ fn someone_elses() -> ShellState {
 /// The user's own share on show.
 fn own() -> ShellState {
     let mut state = fixtures::glass_streams(&Pictures::none());
-    state.stream_view = someone_elses().stream_view.map(|view| StreamView {
-        owner: state.me.user,
-        source: StreamSource::Screen,
-        has_sound: false,
-        diagnostics_open: false,
-        ..view
-    });
+    state.watching.streams = someone_elses()
+        .watching
+        .streams
+        .into_iter()
+        .map(|view| StreamView {
+            owner: state.me.user,
+            source: StreamSource::Screen,
+            has_sound: false,
+            diagnostics_open: false,
+            ..view
+        })
+        .collect();
     let room = &state.voice_rooms[0];
     let (me, source) = (state.me.user, StreamSource::Screen);
     let shares =
@@ -135,13 +139,14 @@ fn own() -> ShellState {
 fn it_leads_onto_the_whole_screen_and_back() {
     for size in SIZES {
         for (whose, state) in [("another's", someone_elses()), ("one's own", own())] {
+            let name = state.watching.streams[0].name();
             let mut window = Watched::new(state, size);
             let before = window.shell.bounds("stream-view");
             let at = window.picture();
             window.double_click(at);
             assert!(window.on_whole_screen(), "{size:?}: {whose}");
             // What the button asks for, once, and nothing else.
-            assert_eq!(window.asked(), [Command::SetStreamFullscreen(true)]);
+            assert_eq!(window.asked(), [Command::SetStreamFullscreen(Some(name))]);
             assert_eq!(
                 window.shell.bounds("stream-view"),
                 (0.0, 0.0, size.0 as f32, size.1 as f32)
@@ -150,7 +155,7 @@ fn it_leads_onto_the_whole_screen_and_back() {
             // The pointer stands where it stood: over the picture in both.
             window.double_click(at);
             assert!(!window.on_whole_screen(), "{size:?}: {whose}, back");
-            assert_eq!(window.asked(), [Command::SetStreamFullscreen(false)]);
+            assert_eq!(window.asked(), [Command::SetStreamFullscreen(None)]);
             assert_eq!(window.shell.bounds("stream-view"), before);
             assert!(window.shell.exists("stream-bar"), "{size:?}: {whose}");
         }
@@ -205,8 +210,8 @@ fn what_lies_on_the_picture_takes_no_double_click() {
     for size in SIZES {
         for whole_screen in [false, true] {
             let mut state = fixtures::glass_stream_camera(&Pictures::none());
-            let view = state.stream_view.as_mut().expect("on show");
-            (view.fullscreen, view.diagnostics_open) = (whole_screen, true);
+            state.watching.full_screen = whole_screen.then_some(SCREEN);
+            state.watching.streams[0].diagnostics_open = true;
             let mut window = Watched::new(state, size);
             window.shell.over_stream();
             window.shell.pass();
@@ -250,7 +255,11 @@ fn a_control_of_the_bar_answers_its_press_at_once() {
         window.shell.over_stream();
         let at = window.middle("stream-mute");
         window.press(at, MouseButton::Left);
-        assert_eq!(window.asked(), [Command::SetStreamMuted(true)], "{size:?}");
+        assert_eq!(
+            window.asked(),
+            [Command::SetStreamMuted(SCREEN, true)],
+            "{size:?}"
+        );
     }
 }
 
@@ -276,7 +285,7 @@ fn a_parked_pointer_stays_parked_by_a_double_click() {
 fn the_place_of_a_popped_out_stream_takes_none() {
     let state = fixtures::glass_pop_out(&Pictures::none());
     let mut window = Watched::new(state, (WIDTH, HEIGHT));
-    let at = window.picture();
-    window.double_click(at);
+    let (x, y, width, height) = window.shell.bounds("stream-canvas");
+    window.double_click((x + width * 0.15, y + height * 0.5));
     assert_eq!(window.asked(), []);
 }

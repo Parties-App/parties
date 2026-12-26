@@ -50,7 +50,7 @@ pub fn tiles(shell: &mut Harness) -> Vec<String> {
 }
 
 pub fn on_show(shell: &Harness) -> Option<(UserId, StreamSource)> {
-    let view = shell.model.snapshot().stream_view?;
+    let view = shell.model.snapshot().watching.streams.into_iter().next()?;
     Some((view.owner, view.source))
 }
 
@@ -82,7 +82,11 @@ pub fn wheel(shell: &mut Harness, (dx, dy): (f32, f32)) {
 
 /// Puts the keyboard on the element `id`, as Tab does.
 pub fn focus(shell: &mut Harness, id: &str) {
-    let mut element = shell.tree.get_element_by_id_mut(id).expect("the element");
+    let name = shell.name(id);
+    let mut element = shell
+        .tree
+        .get_element_by_id_mut(&name)
+        .expect("the element");
     element.focus();
     shell.pass();
     shell.pass();

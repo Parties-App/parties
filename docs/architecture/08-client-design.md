@@ -3038,17 +3038,51 @@ has four parts, three of them pure:
 - **Streams are state, frames are not.** The room the user is in lists
   the streams the session mirrors (who shares what, what was announced,
   and for the user's own how many watch); every other room lists who
-  shares what from the tracks of the party. The window watches one
-  stream, the one the user opened, which fills the room in place of its
-  tiles; like the chat that is open it is a wish a task of the driver
-  follows, and the stream that left the show is given back. The engine
-  would watch sixteen. A stream is named by who shares it and what it
-  is (`Command::WatchStream(UserId, StreamSource)`): a member who shares
-  a screen and a camera has two tiles, and either opens its own stream.
+  shares what from the tracks of the party. The window watches up to
+  eight streams at once (`model::MAX_WATCHED`), those in windows of their
+  own counted, in the order the user added them (`ShellState::watching`);
+  they fill the room in place of its tiles. Like the chat that is open they
+  are a wish the driver follows (`route::stream_wishes`), with a task for
+  each stream (`live/driver/watching.rs`), and a stream that was left is
+  given back. The engine watches sixteen: the eight, each with the camera of
+  its owner. A stream is named by who shares it and what it is
+  (`StreamName`): a member who shares a screen and a camera has two tiles,
+  and either is a stream of its own. Every command about a watched stream
+  says which one, and does nothing for one that is not watched.
+- **The canvas is where the watched streams stand side by side**
+  (`components/stream_canvas.rs`), a cell for each.
+  - `WatchStream` puts one stream in the place of all that are on the
+    canvas, `AddStream` adds one at the end, `LeaveStream` leaves one, and
+    `CloseStream` leaves the canvas as a whole. Adding does nothing when
+    eight are watched, when the stream is watched already, and when it is
+    not shared. The strip has no button for adding yet.
+  - How the cells lie is one function without a window (`model::arrange`),
+    by the rule in [the spec](../design/specs/multi-streams.md): of every way
+    to cut the order into rows or into columns, the one whose pictures have
+    the largest geometric mean of their heights. Nobody moves for speaking,
+    and a resized window scales the pictures without moving them from row to
+    row until another cut is more than 10 % better. It runs when a stream
+    comes or goes, when the shape of a picture is known or changes, and when
+    the canvas changes its size. Eight streams are 256 cuts: 0.12 ms in a
+    debug build and 0.015 ms in an optimised one, measured on one machine.
+  - A cell is keyed by its stream, and every element, signal and slider in it
+    is named after the stream (`stream-bar-4-screen`). So a picture that stays
+    is the same node on the same surface when another one comes, goes or ends
+    and when one fills the screen. With one stream its cell is the whole
+    canvas.
+  - After the cells moved, the one that came under a resting pointer shows
+    its controls only once the pointer moves (`Resting`).
+  - A cell that is too small for the chip, the card of the diagnostics or the
+    bar is drawn without them. The card stays open in the state, and is there
+    again with the room for it.
+  - A stream that ends leaves the canvas by itself; with the last one the
+    tiles of the room come back.
 - **A stream is watched as it is sent.** Nothing is transcoded, and a
-  viewer has no choice of quality: the bar of the stream view has no
+  viewer has no choice of quality: the bar of a stream has no
   such control, the model no such field, and there is no command for
-  one. What a stream is sent as is chosen by the one who shares it.
+  one. What a stream is sent as is chosen by the one who shares it. That
+  holds for a small cell of the canvas too: how large a stream is drawn is
+  not said to the engine, so eight streams cost what eight whole ones cost.
 - **A stream nobody opened shows a still.** The tile of a stream of
   another member shows the preview picture its owner's client sends
   (section 5.5), from soon after the stream starts and anew once a
@@ -3077,7 +3111,7 @@ has four parts, three of them pure:
   empty once a minute. That is two pictures a stream at most.
 - **The strip under a stream switches between streams**
   (`components/stream_strip.rs`, `stream_tile.rs`). Once the room has two
-  streams with a picture, each has a tile there, the one on show too, in
+  streams with a picture, each has a tile there, the ones on the canvas too, in
   the order of the room, and the people without one follow; a press sends
   `Command::WatchStream`. With one stream there is nothing to switch to:
   the strip has the people without its owner. Whoever shares only music
@@ -3110,7 +3144,8 @@ has four parts, three of them pure:
   while it is open, the small picture of a camera and the line that says why
   there is no picture stay without the pointer. Nothing moves when the two
   come and go: each has a place of its own that stays. All of this is held
-  by the component of the one stream it is given, not by the view.
+  by the component of the one stream it is given, so of several streams on
+  the canvas only the one under the pointer shows its controls.
 - **A double click on the picture is the button "Full screen"**: with the
   left button, it sends `Command::SetStreamFullscreen`, on to the whole
   screen and back into the window, for one's own stream too. What lies on
@@ -3123,41 +3158,49 @@ has four parts, three of them pure:
   (`stream_view::double_click_area`), and the buttons of the bar answer at
   once.
 - **A camera next to a screen is a picture in a corner of it.** When the
-  member whose screen is on show has a camera on, the camera is a small
-  picture in a corner of the stream's area, with rounded corners and the
-  edge of a panel. It is the one pair of streams the window watches at
-  once, a second wish of the driver with a task of its own
-  (`route::video::camera_wish`). The rule of the next point holds for it:
-  the camera is watched only while its picture is drawn, so not while the
+  member whose screen is watched has a camera on, the camera is a small
+  picture in a corner of the stream's cell, with rounded corners and the
+  edge of a panel. To the engine it is one stream more
+  (`route::stream_wishes`). The camera is watched only while its picture is
+  drawn, so not while the
   user put it away (a button of the stream's bar puts it away and brings
   it back), not while the room is out of view or the window in the tray,
-  and not while the stream is in a window of its own. A camera has no
+  not while the stream is in a window of its own, not while that camera is
+  watched as a stream itself, and not in a cell of less than 480 by 210
+  (`Cell::holds_camera`), unless the stream is alone on the canvas. Where the
+  cells are laid out is where that is known: the canvas says which ones have
+  the room (`ShellModel::camera_cells_signal`), and a task of the driver has a
+  turn take it. A camera has no
   sound, so nothing of it is kept in between. The picture is dragged
   with the pointer and never leaves the stream's area; let go, it goes
   to the nearest of the four corners, where it rests clear of the bar
   and of who shares. The drag is the toolkit's and the arithmetic the
   model's (`InsetFrame`: where a corner is, how far a drag goes, which
-  corner is nearest), so that it is tested without a window. The corner
-  is the window's, for whichever stream has a camera, while the client
-  runs; it is in no database, and neither is that a picture was put
+  corner is nearest), so that it is tested without a window. Each
+  stream has a corner of its own; the next one begins with the corner that was
+  chosen last, while the client
+  runs. It is in no database, and neither is that a picture was put
   away, which holds for the stream it was put away on. The picture
   leaves when the camera ends. The user's own screen shows their own
   camera the same way, from what was captured, with nothing watched.
 - **A stream can be popped out.** The button of the stream's bar moves
-  the stream on show to a window of its own (`Command::PopOutStream`):
+  its stream to a window of its own (`Command::PopOutStream`):
   small, without a frame, above the other windows, drawing the stream
   alone (a screen without the camera of its owner). It is moved by its
   picture and resized by its edges in the proportions of the picture;
   two controls come while the pointer is over it, one that puts the
   stream back into the main window and one that closes it, which stops
-  the watching. Meanwhile the main window says where the stream is, with
-  the way back, and draws no picture of it: the stream is still the one
-  stream on show, and is watched once. Its own window is on the screen
+  the watching. One stream at a time has such a window: another one brings
+  the first back to the canvas, to the place among the others it had
+  (`WatchedStreams::pop_out`). Meanwhile the stream has no cell on the
+  canvas, is still one of the eight, and is watched once. When no other is
+  watched, the canvas says where it is, with
+  the way back. A stream that is opened from the room meanwhile comes on the
+  canvas, and the window keeps the one it has. Its own window is on the screen
   for as long as it is open, so its pictures are taken whatever the main
   window shows, the tray included; how it comes to draw them is under
   "Pictures" below. The window leaves with the stream:
-  when it ends, when the room is left, when another party comes in
-  front. What is decided is in the state (`StreamView::popped_out`) and
+  when it ends and when the room is left. What is decided is in the state (`StreamView::popped_out`) and
   tested there; the root of the main window opens the second window
   when the state says so (`window::follow_pop_out`), and that window
   closes itself when it no longer does. Where it was is remembered while
@@ -3175,29 +3218,37 @@ has four parts, three of them pure:
   (`src/os/macos/stream_window.rs`) AppKit keeps the proportions, and
   the shell tells them to it again at every step of a drag (section 7).
 - **The pictures of a stream that is not in view are not taken; the
-  stream stays watched.** The wish has two parts
-  (`route::video::stream_wish`). The stream on show is watched for as
-  long as it is on show: that is the user's choice, and it ends when
-  they close the stream, leave the room, or the stream ends. Its
-  pictures follow what the window shows: they are taken only while its
-  room is what the middle of the window draws, in a window that is on
-  the screen (`route::video::wanted_stream`). In a text channel, in the
-  settings of the party, on Home or in Settings, during the first run,
-  and in a window that is in the tray or minimised, the engine is told
+  stream stays watched.** The wish for a stream has two parts
+  (`route::stream_wishes`). It is watched for as long as the user has it
+  open: until they leave it, leave the room, or the stream ends. Its
+  pictures are taken only while they are drawn where somebody can see them:
+
+  | Where the stream is | Its pictures are taken |
+  |---|---|
+  | On the canvas | While the room is what the middle of the window draws, in a window that is on the screen, and no other stream has the whole screen |
+  | On the whole screen | While the room is in view, as above |
+  | In a window of its own | Always |
+  | The camera in the corner of a screen | While its small picture is drawn |
+
+  In a text channel, in the settings of the party, on Home or in Settings,
+  during the first run, and in a window that is in the tray or minimised,
+  and for the others while one fills the screen, the engine is told
   to take none (`VideoControl::set_pictures`): no frame is forwarded
   and nothing is decoded ([02](02-target-architecture.md) section 10,
   rule 5), and **the sound goes on**, because the engine then asks the
   party for the sound alone. A stream without sound, or one the user
   muted, costs nothing meanwhile: it is not subscribed to. A window that
   is merely behind another one is on the screen and goes on taking
-  pictures. When the user comes back the pictures are asked for again
+  pictures. When they come back into view the pictures are asked for again
   and start with a keyframe. In between, the stream has no picture: the
   surface of a stream whose pictures went is dropped with them, and a
   new one is made only from the new slot, so the last picture from
-  before is never shown as if it were live. Another party in front
-  still puts the stream away for good, sound and all.
-- **The sound of the stream on show** has a slider (0 to 200 %) and a
-  speaker that mutes it, in the bar of the stream view and of the whole
+  before is never shown as if it were live. A stream whose surface went
+  keeps the shape of its cell. Another party in front puts the streams of
+  the canvas away for good, sound and all.
+- **The sound of every watched stream is heard**, all of them together. Each
+  has a slider (0 to 200 %, `Command::SetStreamVolume`) and a
+  speaker that mutes it, in its bar in the window and on the whole
   screen. Both are the engine's, for the member who shares, apart from
   that member's voice, and kept for that member
   (`AudioControl::set_stream_volume`, `set_stream_muted`). A stream
@@ -3211,8 +3262,8 @@ has four parts, three of them pure:
   computer plays for a screen, its application for a window), so the
   dialog says which and offers no choice.
 - **Pictures.** A task of the driver takes the pictures of the streams
-  on show (the watched one, or else the user's own shares on their tiles,
-  which are what was captured) from the picture slots of the engine to
+  on show (the watched ones, at most sixteen with their cameras, or else the
+  user's own shares on their tiles, which are what was captured) from the picture slots of the engine to
   pictures of the toolkit, drawn by its `Video` node with the colours
   converted in the shader. A picture a hardware decoder left on the
   graphics card is handed over as it is ("Pictures on the graphics card"
@@ -3355,7 +3406,7 @@ has four parts, three of them pure:
   screen.
 - **A stream this device cannot decode says so.** When no decoder of a
   watched stream's codec can be made (`WatchedStream::cannot_be_shown`:
-  an H.265 stream after the hardware decoder was lost), the stream view
+  an H.265 stream after the hardware decoder was lost), its cell
   shows one quiet line in place of the picture, "This device cannot
   decode H.265 right now. The stream will switch.", and no picture under
   it; it leaves with the first picture of the codec the stream switched
@@ -3363,9 +3414,12 @@ has four parts, three of them pure:
   no notice for it, unless it has lasted five seconds: then one, once
   for a stream. The state comes with the statistics; a sample that
   changes it starts a turn whether or not the statistics are on show.
-- **The whole screen.** The stream on show can fill the screen
+- **The whole screen.** One watched stream can fill the screen
   (`Command::SetStreamFullscreen`): the window then draws the stream and
-  nothing else (no title bar, no lists, no strip), and the
+  nothing else (no title bar, no lists, no strip). The others are heard on
+  and their pictures are not taken. The panels and the cells stay mounted
+  without room (`ShrinkLimit::Drop`, inert), so the pictures are the same
+  nodes when they come back. The
   shell is told to make the window as large as its monitor
   (`LiveOptions::full_screen`, carried out with lurq's borderless full
   screen; the system puts the window back to the place, the size and the
@@ -3638,7 +3692,7 @@ has four parts, three of them pure:
   (`model::layer`): a menu or a list, the list of mentions, a dialog or a
   prompt, the viewer of a picture, a rename in place, the capture of a
   shortcut, the card of a member, the drawer of the chat (pins, search), an
-  edit or a reply in the composer, a stream on the whole screen, a watched stream. The root of
+  edit or a reply in the composer, a stream on the whole screen, the canvas. The root of
   the window has the one handler for Escape: it closes the topmost layer
   and nothing under it, so two presses close two layers. A layer that
   must not be dismissed stays and says why (the dialog with a join code
@@ -3663,18 +3717,21 @@ has four parts, three of them pure:
   and the lists of the chat's header (pins, search) are menus here.
 - **Back and forward** (`model::history`). The window remembers up to 50
   places the user was on: Home, a page of Settings, and in a party its chat
-  with the channel, the voice room, the stream that is watched, or a page of
-  its settings. The same place twice is one, and a new place drops what
+  with the channel, the voice room, the canvas with the streams on it, or a page of
+  its settings. A canvas is one place while streams are added to it and left;
+  `WatchStream` makes a new one. Going back to one that was replaced watches
+  its streams again, without those that ended. The same place twice is one, and a new place drops what
   Forward would lead to. `GoBack` and `GoForward` turn the window with the
   commands a press would use. Back first closes what lies over the place, by
   the rule of Escape, one layer at a time; Forward does nothing under a
   layer. A place that is gone (a party that was left or is not connected, a
-  deleted channel, a room the user is no longer in, a stream that ended) is
-  passed. Neither ever joins or leaves a room, connects, leaves a party or
+  deleted channel, a room the user is no longer in, a canvas whose streams all
+  ended) is passed. Neither ever joins or leaves a room, connects, leaves a party or
   shares, and there is none before the first run is done. lurq's router is
   not used: it changes the view by itself, and here only a command does.
-- **A watched stream** is left without leaving the room: the first
-  control of its bar (an arrow back) and Escape go back to the tiles;
+- **A watched stream** is left without leaving the room by the first
+  control of its bar (an arrow back); with the last one the tiles come back.
+  Escape leaves the whole canvas;
   on the whole screen the first Escape goes back into the window and the
   second back to the tiles.
 - **No source yet.** What the window shows that nothing can give yet
@@ -4311,7 +4368,7 @@ implementations. What the table leaves open and the shell settles:
 |---|---|
 | Push-to-talk and hotkeys on macOS | Written (section 7), to be tried with the permission given |
 | Camera on macOS and iOS | Written for macOS with AVFoundation (section 5.8), to be tried in a room; iOS in Phase 6 |
-| Multi-stream viewing on Apple | Same grid as Windows, Phase 3 |
+| Multi-stream viewing on Apple | The same canvas as on Windows (section 6.4), to be tried on a Mac |
 | Chat attachments on Apple | Cross-platform file dialogs and the iOS document picker, Phase 4 |
 | In-app share picker on macOS | Done with ScreenCaptureKit (section 5.1) |
 | iOS publishing (screen, camera) | Camera in Phase 6; screen through ReplayKit after launch |
@@ -4424,7 +4481,7 @@ What it says against the targets:
   opened as a wish while the user was in the room; rule 5 of
   [02](02-target-architecture.md) section 10 wants nothing decoded that
   nobody sees. Changed since: the wish follows the view
-  (`route::video::wanted_stream`, section 6.4), so the stream is given
+  (`route::stream_wishes`, section 6.4), so the stream is given
   back while its room is not what the window draws or the window is not
   on the screen, and asked for again on the way back. Seen in the
   window (a debug build): the viewer's decode engine went from 5% to

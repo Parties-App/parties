@@ -289,6 +289,8 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
         links: Arc::clone(&LINKS),
         zone: Some(Arc::clone(ZONE.get_or_init(|| zone))),
         card: drawn_buffers::opener(),
+        // The package has no file with them yet.
+        licences: None,
     };
     let decoders = {
         let activity = activity.clone();

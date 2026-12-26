@@ -131,6 +131,14 @@ fn every_command_is_read() {
         })
     );
     assert_eq!(
+        read(&["licences", "ios", "--out", "dist"]),
+        Ok(Command::Licences {
+            product: Product::Ios,
+            target: None,
+            out: "dist".into(),
+        })
+    );
+    assert_eq!(
         read(&["licences", "client", "--target", "a-b-c", "--out", "dist"]),
         Ok(Command::Licences {
             product: Product::Client,
@@ -139,6 +147,21 @@ fn every_command_is_read() {
         })
     );
     assert_eq!(read(&["--help"]), Ok(Command::Help));
+}
+
+/// The help and the refusal name every product, and the target of a phone is
+/// said where it differs from what the others do.
+#[test]
+fn the_products_and_their_targets_are_in_the_help() {
+    let names = Product::ALL.map(Product::name);
+    assert!(HELP.contains(&format!("licences <{}> --out", names.join("|"))));
+    for phone in [Product::Android, Product::Ios] {
+        let target = phone.target(None).expect("a target");
+        let words = HELP.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(words.contains(&format!("{target} for `{}`", phone.name())));
+    }
+    let refused = read(&["licences", "toaster", "--out", "dist"]).expect_err("no product");
+    assert!(names.iter().all(|name| refused.0.contains(name)));
 }
 
 #[test]

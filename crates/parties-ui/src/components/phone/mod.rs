@@ -24,6 +24,7 @@
 //! - [`members`]: the people of the party, which [`held_rows`] keeps in
 //!   place while others come and go, and [`member`], the sheet of one.
 //! - [`you`]: the user, and their pages, which [`own_pages`] lists.
+//!   [`licences`]: those of what others made, opened from "About".
 //! - [`panel`], [`rows`], [`setting_rows`], [`long_list`]: what that is made
 //!   from.
 //! - [`whole`]: the pages that have the window for themselves: [`joining`],
@@ -57,6 +58,7 @@ mod held_rows;
 mod join_code;
 mod joining;
 mod just_came;
+mod licences;
 mod long_list;
 mod looked_at;
 mod member;

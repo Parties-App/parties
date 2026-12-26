@@ -3,7 +3,7 @@
 
 use lurq::{
     components::{Column, Stack},
-    layout::{Alignment, text_style::TextAlign},
+    layout::{Alignment, layout_kind::Justify, text_style::TextAlign},
     node::{Element, padding::Padding},
 };
 
@@ -19,7 +19,7 @@ use crate::{
 /// Space above the first panel of a page.
 const OVER: f32 = 4.0;
 /// The widest a panel gets in a window turned sideways.
-const LOW_WIDTH: f32 = 640.0;
+pub(super) const LOW_WIDTH: f32 = 640.0;
 
 /// The place of the panels of a page, under each other.
 pub(super) fn panels() -> Column {
@@ -81,6 +81,20 @@ pub(super) fn nothing(tokens: &Tokens, words: &str) -> Column {
             .width(FILL)
             .text_align(TextAlign::Center),
     )
+}
+
+/// What stands in the middle of the place of something that is on its way.
+pub(super) fn on_its_way(tokens: &Tokens, words: &str, id: &str) -> Column {
+    Column::new()
+        .size(FILL, FILL)
+        .padding(20.0)
+        .align_items(Alignment::Center)
+        .justify(Justify::Center)
+        .child(
+            paragraph(TextRole::Body, tokens.text_muted, words)
+                .id(id)
+                .text_align(TextAlign::Center),
+        )
 }
 
 /// Height of the title of a group.

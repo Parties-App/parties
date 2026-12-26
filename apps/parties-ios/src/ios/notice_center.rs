@@ -8,11 +8,11 @@
 //! it calls back may come on any thread.
 //!
 //! A tap on one opens the application, which iOS does by itself. Without the
-//! permission ([`super::first_room`]) iOS shows none and says so to the log.
+//! permission ([`NoticePermission`]) iOS shows none and says so to the log.
 
 #![allow(unsafe_code)]
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use block2::{DynBlock, RcBlock};
 use objc2::rc::{Retained, autoreleasepool};
@@ -30,16 +30,25 @@ use parties_phone::notices::{Notice, NoticeDisplay};
 use parties_phone::orders::Attention;
 use tokio::sync::watch;
 
+use super::notice_permission::NoticePermission;
 use crate::notices::{Category, Level, Request, categories};
 
 /// The notifications of this phone.
-#[derive(Default)]
 pub(super) struct PhoneNotices {
+    permission: Arc<NoticePermission>,
     /// What iOS was told of the categories last.
     told: Mutex<Option<[Category; 3]>>,
 }
 
 impl PhoneNotices {
+    /// Made once, and before the application comes to the front.
+    pub(super) fn new() -> Self {
+        Self {
+            permission: NoticePermission::awaited(),
+            told: Mutex::default(),
+        }
+    }
+
     /// Tells iOS of the categories, if they are not in the language that is in
     /// use now.
     fn tell_categories(&self, center: &UNUserNotificationCenter) {
@@ -75,6 +84,10 @@ impl NoticeDisplay for PhoneNotices {
         autoreleasepool(|_| {
             UNUserNotificationCenter::currentNotificationCenter().removeAllDeliveredNotifications();
         });
+    }
+
+    fn wanted(&self, any: bool) {
+        self.permission.wanted(any);
     }
 }
 

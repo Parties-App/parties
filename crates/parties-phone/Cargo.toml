@@ -28,8 +28,10 @@ parties-transport = { path = "../parties-transport" }
 parties-ui = { path = "../parties-ui", default-features = false, features = ["live"] }
 # The runtime the engine and the driver run on (MIT).
 tokio = { version = "1.44", default-features = false, features = ["macros", "rt-multi-thread", "sync", "time"] }
-# Logs (MIT). Where they end is the application's to say.
+# Logs, and which of them are kept (MIT). Where they end is the application's to
+# say.
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 # Typed errors (docs/architecture/02-target-architecture.md section 7).
 thiserror = { version = "2", default-features = false, features = ["std"] }
 

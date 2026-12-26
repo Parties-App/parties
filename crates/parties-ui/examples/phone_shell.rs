@@ -43,7 +43,11 @@
 //!   after the window was turned on its side. `members` are those of a party
 //!   and `member` the sheet of one, `member-music` that of somebody whose music
 //!   the user hears, and `member-music-muted` the same once it is muted; `keys`,
-//!   `voice` and `appearance` are pages of the tab `you`. The pages of the whole window are `join`, just opened and
+//!   `voice`, `appearance` and `about` are pages of the tab `you`, and
+//!   `licences` what others made, opened from there, `licences-waiting` while
+//!   their file is on its way, `licences-failed` when it could not be read,
+//!   `licence` one of them, `licence-of-many` one with five texts, and
+//!   `licence-own` that of the application. The pages of the whole window are `join`, just opened and
 //!   over the space of the keyboard, `join-found` with the party of its code,
 //!   `trust` and `key-changed` about the key of a party, and `first-start`,
 //!   `backup` and `restore` of the first run.
@@ -86,6 +90,8 @@ mod capture;
 mod drawing;
 #[path = "phone_shell/held.rs"]
 mod held;
+#[path = "phone_shell/licences.rs"]
+mod licences;
 #[path = "phone_shell/viewer.rs"]
 mod viewer;
 #[path = "phone_shell/views.rs"]
@@ -319,6 +325,7 @@ impl Walk {
             self.model.dispatch(command);
         }
         viewer::open(&self.model, view);
+        licences::open(&self.model, view);
         if view.pose() != Pose::Upright {
             self.held.hold(tree, window, view.pose());
         }

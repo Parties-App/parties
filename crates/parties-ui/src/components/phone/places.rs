@@ -15,7 +15,7 @@
 //! | the room, its members | `Party(id)` | `Room`; `Lists` while the user is in none of the party |
 //! | the channels, the members from a channel | `Party(id)` | `Lists` |
 //! | a channel | `Party(id)` | `Chat` |
-//! | the user, a page of theirs | `Settings`, with `settings_page` | `Lists` |
+//! | the user, a page of theirs, the licences, one of them | `Settings`, with `settings_page` | `Lists` |
 //!
 //! `id` is the party in front. Without one there is nothing to show of a
 //! party, and the view is `Home` with `Lists`.
@@ -89,6 +89,10 @@ pub(super) enum Place {
     /// The user, and the way to their pages.
     You,
     Own(OwnPage),
+    /// The licences of what others made, opened from "About".
+    Licences,
+    /// One of them, opened from there.
+    Licence,
 }
 
 impl Place {
@@ -107,6 +111,7 @@ impl Place {
         ]
         .into_iter()
         .chain(OwnPage::ALL.map(Self::Own))
+        .chain([Self::Licences, Self::Licence])
     }
 
     pub(super) const fn tab(self) -> Tab {
@@ -114,7 +119,7 @@ impl Place {
             Self::YourParties | Self::Party | Self::PartyMembers => Tab::Parties,
             Self::Room | Self::RoomMembers => Tab::Room,
             Self::Channels | Self::Channel | Self::ChannelMembers => Tab::Chat,
-            Self::You | Self::Own(_) => Tab::You,
+            Self::You | Self::Own(_) | Self::Licences | Self::Licence => Tab::You,
         }
     }
 
@@ -134,7 +139,8 @@ impl Place {
     /// Whether the page is one that opens over `other`.
     pub(super) fn is_over(self, other: Self) -> bool {
         let depth = |place: Self| match place {
-            Self::PartyMembers | Self::ChannelMembers => 2,
+            Self::PartyMembers | Self::ChannelMembers | Self::Licences => 2,
+            Self::Licence => 3,
             place => u8::from(!place.is_root()),
         };
         self.tab() == other.tab() && depth(self) > depth(other)
@@ -148,6 +154,8 @@ impl Place {
             Self::PartyMembers | Self::RoomMembers | Self::ChannelMembers => "/members",
             Self::Channel => "/channel",
             Self::Own(page) => page.path(),
+            Self::Licences => "/licences",
+            Self::Licence => "/licence",
         }
     }
 
@@ -210,6 +218,7 @@ impl Place {
         match self {
             Self::You => Some(SettingsPage::Profile),
             Self::Own(page) => Some(page.settings_page()),
+            Self::Licences | Self::Licence => Some(OwnPage::About.settings_page()),
             _ => None,
         }
     }

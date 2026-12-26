@@ -206,7 +206,7 @@ somebody looks. What the documents left open and the crate settles:
   | "Leave" is not answered in the time of a request, or the session leaves by itself for a room elsewhere and is refused | It is asked for again after 0.5 s, then after twice as long each time, five times in all. Nothing is sent to the room meanwhile or afterwards, and the session does not come back to it |
   | "Leave", pressed in the room, is refused | The user is still in the room and heard there, and is told so |
   | "Leave" gave its place to another room, which refuses | The user is in no room |
-  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room |
+  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room. If the server then has them in the room, it is by the press of that join. One given up before it was sent, behind another, is no such join: the server never had it |
 
   In one session one join or leave is under way at a time, and of the
   ones asked for meanwhile only the last is sent. The callers of the others

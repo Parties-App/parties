@@ -389,6 +389,7 @@ impl SessionTask {
                 if matches!(effect, Effect::Joined { .. } | Effect::Left) {
                     self.departure.own_answered();
                     self.media_stale = true;
+                    self.wish.unanswered(&entry.job);
                 }
                 self.finish(entry.job, Err(RequestError::TimedOut));
             }

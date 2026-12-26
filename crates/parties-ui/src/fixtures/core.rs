@@ -62,7 +62,8 @@ impl FixtureCore {
         }
     }
 
-    /// Applies `command`, which goes nowhere through the history, to `state`.
+    /// Applies `command`, which goes nowhere through the history, to
+    /// `state`.
     fn apply(&mut self, state: &mut ShellState, command: Command) {
         // What the open card holds for its member is theirs from now on.
         self.admin.remember_card(state);
@@ -89,16 +90,7 @@ impl FixtureCore {
                 state.center = CenterView::Chat;
                 state.watching = Watching::default();
             }
-            Command::ShowRoom => {
-                if state.me.room.is_none() {
-                    // Nothing to show.
-                } else if state.center == CenterView::Room {
-                    // Already on the room: back from the streams to its tiles.
-                    streams::leave_canvas(state);
-                } else {
-                    state.center = CenterView::Room;
-                }
-            }
+            Command::ShowRoom => streams::show_room(state),
             Command::ShowChat => state.center = CenterView::Chat,
             Command::SetShareDiagnostics(source) => super::diagnostics::set_share(state, source),
             Command::WatchStream(..)

@@ -93,9 +93,21 @@ fn with_camera(state: &mut ShellState, name: StreamName, change: impl FnOnce(&mu
     });
 }
 
+/// Shows the room the user is in.
+pub(super) fn show_room(state: &mut ShellState) {
+    if state.me.room.is_none() {
+        // Nothing to show.
+    } else if state.center == CenterView::Room {
+        // Already on the room: back from the streams to its tiles.
+        leave_canvas(state);
+    } else {
+        state.center = CenterView::Room;
+    }
+}
+
 /// The tiles of the room come back, and what is in a window of its own
 /// stays there.
-pub(super) fn leave_canvas(state: &mut ShellState) {
+fn leave_canvas(state: &mut ShellState) {
     state.watching.retain(|view| view.popped_out);
 }
 

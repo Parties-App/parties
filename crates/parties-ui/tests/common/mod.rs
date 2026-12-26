@@ -14,6 +14,7 @@ pub mod canvas;
 pub mod chat;
 pub mod key;
 pub mod links;
+pub mod presses;
 pub mod screens;
 pub mod strip;
 

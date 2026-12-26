@@ -1069,14 +1069,7 @@ pub fn route(
         Command::JoinRoom(RoomId(room)) => rooms::join(view, sources, room),
         Command::LeaveRoom => rooms::leave(view, sources),
         Command::ShowRoom => {
-            if front(view, sources).is_some_and(|(_, session)| session.data.own_room().is_some()) {
-                if view.center == CenterView::Room {
-                    // Already on the room: back from the canvas to its tiles.
-                    view.watched.clear_canvas();
-                } else {
-                    view.center = CenterView::Room;
-                }
-            }
+            watched::show_room(view, sources);
             Vec::new()
         }
         Command::ShowChat => {
@@ -1700,6 +1693,7 @@ pub fn route(
         | Command::MoveStreamCamera(..) => watched::route(view, sources, command),
 
         // No source yet: see the table in the documentation of `live`.
+        //
         // A member's record does not carry their key.
         Command::CopyMemberFingerprint
         // File dialogs and the file manager belong to the shell.

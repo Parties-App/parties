@@ -2171,7 +2171,7 @@ mod share_thumbnails;
 mod signals;
 mod stream_surfaces;
 mod updates;
-mod watched;
+pub mod watched;
 
 pub use self::chat_pictures::FullPixels;
 pub(crate) use self::holding::{Held, Over, RoomLook, RoomsPlace};

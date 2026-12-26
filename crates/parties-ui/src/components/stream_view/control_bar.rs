@@ -174,7 +174,7 @@ pub(super) fn control_bar(
     // room come back.
     let back = bar_button(tokens, Icon::Back, false)
         .id(place.id("stream-back"))
-        .on_click(model.command(Command::LeaveStream(name)))
+        .on_click(model.changes_watching(Command::LeaveStream(name)))
         .named(back_name(model));
     let sound = sound_controls(tokens, model, view, place);
     // How many watch, where the party told: it tells the one who shares.
@@ -212,7 +212,7 @@ pub(super) fn control_bar(
         buttons.push(
             bar_button(tokens, Icon::PopOut, false)
                 .id(place.id("stream-pop-out"))
-                .on_click(model.command(Command::PopOutStream(name)))
+                .on_click(model.changes_watching(Command::PopOutStream(name)))
                 .named(msg::control_pop_out()),
         );
     }

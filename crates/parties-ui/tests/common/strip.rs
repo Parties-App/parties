@@ -7,9 +7,9 @@ use lurq::app::events::ScrollPhase;
 use lurq::layout::quad::QuadContent;
 use lurq::node::color::Color;
 use parties_ui::{
-    components::stream_strip::SECOND_PRESS,
     fixtures::{self, Pictures},
     model::{RoomActivity, ShellState, StreamSource, UserId},
+    view_model::watched::SECOND_PRESS,
 };
 
 use super::Harness;

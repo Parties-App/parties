@@ -8,11 +8,19 @@
 //! them does nothing, for one that missed "Add" must not put the other
 //! streams away. While nothing is on the canvas there is nothing to put away,
 //! and the whole tile is "Watch".
+//!
+//! A finger brings the buttons with a tap on the tile, which presses none of
+//! them, and presses with the next ([`ShellModel::open_tile`]). Which presses
+//! count is said in [`crate::view_model::watched`].
 
 use std::sync::{Mutex, PoisonError};
 
 use lurq::{
-    app::{component::Component, ctx::Ctx, events::MouseEvent},
+    app::{
+        component::Component,
+        ctx::{Ctx, Timeout},
+        events::{MouseEvent, PointerKind},
+    },
     components::{Row, Stack},
     core::{ElementRef, Signal},
     layout::{Alignment, layout_kind::Justify},
@@ -39,12 +47,12 @@ use crate::{
         tokens::{RADIUS_CHIP, RADIUS_MENU},
         typography::{fixed, text},
     },
-    view_model::{CardSide, ShellModel, set_if_changed},
+    view_model::{CardSide, ShellModel, set_if_changed, watched::STAYS_OPEN},
 };
 
 mod buttons;
 
-use buttons::{Act, OnePress, Stands, giving_way};
+use buttons::{Act, Stands, giving_way};
 
 /// How far the chips and the plate stand from the edge of the tile.
 const INSET: f32 = 8.0;
@@ -66,14 +74,17 @@ pub(super) enum Shown {
     InItsOwnWindow,
 }
 
-/// The places of a tile and of its buttons, which the strip keeps: always
-/// those of its stream, so that no two of them differ.
+/// The places of a tile and of its buttons, and what the strip follows of
+/// it. The strip keeps them, always those of its stream, so that no two of
+/// them differ.
 #[derive(Clone)]
 pub(super) struct Kept {
     pub(super) tile: ElementRef,
     /// "Watch", "Stop watching" and "Bring it back" are one button.
     pub(super) button: ElementRef,
     pub(super) add: ElementRef,
+    /// The pointer is on the tile, and moved to it.
+    pub(super) hovered: Signal<bool>,
 }
 
 impl Kept {
@@ -82,6 +93,7 @@ impl Kept {
             tile: ElementRef::new(),
             button: ElementRef::new(),
             add: ElementRef::new(),
+            hovered: Signal::new(false),
         }
     }
 
@@ -117,8 +129,8 @@ pub(super) struct StreamTileProps {
 }
 
 pub(super) struct StreamTile {
-    hovered: Signal<bool>,
-    one_press: OnePress,
+    /// Closes the tile that a tap opened.
+    closes: Timeout,
     /// The button the ring of the keyboard was on at the last render.
     ringed: Mutex<Option<Act>>,
 }
@@ -127,9 +139,10 @@ impl Component for StreamTile {
     type Props = StreamTileProps;
 
     fn create(ctx: &mut Ctx) -> Self {
+        let StreamTileProps { model, stream, .. } = ctx.props::<StreamTileProps>();
+        let (model, own) = (model.clone(), (stream.owner, stream.source));
         Self {
-            hovered: ctx.signal(false),
-            one_press: OnePress::new(ctx),
+            closes: ctx.create_timeout(STAYS_OPEN, move || model.close_tile(|open| open == own)),
             ringed: Mutex::default(),
         }
     }
@@ -144,7 +157,8 @@ impl Component for StreamTile {
             kept,
             ..
         } = &props;
-        let id = stream_id((stream.owner, stream.source));
+        let own = (stream.owner, stream.source);
+        let id = stream_id(own);
         let on_show = *shown != Shown::No;
         let act = match shown {
             Shown::No => Act::Watch,
@@ -153,30 +167,22 @@ impl Component for StreamTile {
         };
         let can_add = !on_show && props.beside_others;
         let ringed = self.follow_the_keyboard(ctx, kept, act, can_add);
-        let offered = self.hovered.get() || ringed.is_some();
+        // Each is read whatever the others say, for each to bring a render.
+        let (hovered, opened) = (kept.hovered.get(), model.opened_tile() == Some(own));
+        let offered = hovered || opened || ringed.is_some();
         let full = msg::strip_full(MAX_WATCHED);
         let refused = (act == Act::Watch && !props.has_room_on_canvas).then_some(&*full);
         // Nothing would be put away: the whole tile is "Watch".
         let anywhere = !on_show && !props.beside_others && refused.is_none();
 
-        let hovers = |to: bool| {
-            let (hovered, one_press) = (self.hovered.clone(), self.one_press.clone());
-            move || {
-                if !to {
-                    one_press.is_over();
-                }
-                set_if_changed(&hovered, to);
-            }
-        };
-        let mut tile = Row::new()
+        let tile = Row::new()
             .id(id.clone())
             .width(FILL)
             .height(FILL)
             .rounded(RADIUS_MENU)
             .clip()
-            .background(tokens.well.fill)
-            .on_mouse_enter(hovers(true))
-            .on_mouse_leave(hovers(false))
+            .background(tokens.well.fill);
+        let mut tile = follow_the_pointer(tile, &props)
             .opens_card_as(model, stream.owner, CardSide::Tile, kept.tile.clone())
             .called(&name(&props));
         if on_show {
@@ -186,7 +192,9 @@ impl Component for StreamTile {
             tile = tile
                 .cursor(CursorIcon::Pointer)
                 .pressable()
-                .on_click(self.press(&props, act));
+                .on_click(press(&props, act));
+        } else {
+            tile = tile.on_click(self.opens(&props));
         }
 
         let mut layers = Stack::new().width(FILL).height(FILL).keeps_leaving();
@@ -262,6 +270,23 @@ impl Component for StreamTile {
 }
 
 impl StreamTile {
+    /// The answer to a tap beside the buttons, or on a tile that shows none:
+    /// the tile stays open for a while. A pointer that hovers has the buttons
+    /// already.
+    fn opens(&self, props: &StreamTileProps) -> impl Fn(MouseEvent) + Send + Sync + use<> {
+        let StreamTileProps { model, kept, .. } = props.clone();
+        let own = (props.stream.owner, props.stream.source);
+        let closes = self.closes.clone();
+        move |event: MouseEvent| {
+            let has_buttons = kept.hovered.get_untracked();
+            let by_finger = event.pointer_kind != PointerKind::Mouse;
+            if by_finger && !has_buttons && !model.follows_a_press(&event) {
+                model.open_tile(own, &kept.tile);
+                closes.restart();
+            }
+        }
+    }
+
     /// The button of the tile the ring of the keyboard is on. The whole tile
     /// comes into view with a button the ring comes to, and when "Add" goes
     /// from under it, it goes to the other button.
@@ -297,32 +322,29 @@ impl StreamTile {
             .ref_element(place.clone())
             .focus_entry(props.is_entry && !is_add);
         if stands.refused.is_none() {
-            button = button.on_click(self.press(props, act));
+            button = button.on_click(press(props, act));
         }
         button.hinted(stands.refused.unwrap_or_default(), stands.refused.is_some())
     }
+}
 
-    /// The answer to a press of what does `act`, and to none that follows it
-    /// at once.
-    fn press(
-        &self,
-        props: &StreamTileProps,
-        act: Act,
-    ) -> impl Fn(MouseEvent) + Send + Sync + use<> {
-        let stream = (props.stream.owner, props.stream.source);
-        let (model, one_press) = (props.model.clone(), self.one_press.clone());
-        let (command, shown) = (act.command(stream), props.shown);
-        move |event: MouseEvent| {
-            if !one_press.takes(shown) {
-                event.stop_propagation();
-                return;
-            }
-            if act == Act::Stop && event.from_keyboard {
-                model.leaves_by_key(stream);
-            }
-            model.command(command.clone())(event);
-        }
-    }
+/// Follows on `tile` whether the pointer points at it. The toolkit says that
+/// it entered after it said that it moved, and also where the tile came under
+/// it.
+fn follow_the_pointer(tile: Row, props: &StreamTileProps) -> Row {
+    let [over, moves, off] = std::array::from_fn(|_| props.kept.hovered.clone());
+    let [entered, moved] = std::array::from_fn(|_| props.model.clone());
+    tile.on_mouse_enter(move || set_if_changed(&over, entered.points()))
+        .on_mouse_move(move |event: MouseEvent| {
+            set_if_changed(&moves, moved.pointer_moved(&event));
+        })
+        .on_mouse_leave(move || set_if_changed(&off, false))
+}
+
+/// The answer to a press of what does `act`.
+fn press(props: &StreamTileProps, act: Act) -> impl Fn(MouseEvent) + Send + Sync + use<> {
+    let stream = (props.stream.owner, props.stream.source);
+    props.model.changes_watching(act.command(stream))
 }
 
 /// The middle of the tile, for the words and the buttons there.

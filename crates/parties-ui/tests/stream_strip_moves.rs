@@ -3,7 +3,11 @@
 
 mod common;
 
-use common::{Harness, close, strip::*};
+use common::{
+    Harness, close,
+    presses::{key_down, key_up},
+    strip::*,
+};
 use lurq::app::events::{MouseButton, ScrollPhase};
 use parties_ui::{
     Command,
@@ -116,17 +120,14 @@ fn the_keyboard_stays_on_the_tile_whose_button_it_pressed() {
     assert_eq!(names(&shell), [2]);
     assert_eq!(shell.focused(), Some(button(SECOND)));
     later(&mut shell);
-    // "Watch": "Stop watching" there.
-    shell.key("Enter");
-    shell.pass();
-    assert_eq!(names(&shell), [4]);
-    assert_eq!(shell.focused(), Some(button(SECOND)));
-    // A key that is held is one press.
+    // "Watch": "Stop watching" there. A key that is held is one press.
     for _ in 0..5 {
-        shell.key("Enter");
+        key_down(&mut shell, "Enter");
+        assert_eq!(names(&shell), [4]);
+        assert_eq!(shell.focused(), Some(button(SECOND)));
+        later(&mut shell);
     }
-    assert_eq!(names(&shell), [4]);
-    later(&mut shell);
+    key_up(&mut shell, "Enter");
     // The last one: its tile in the room.
     shell.key("Enter");
     shell.pass();

@@ -27,6 +27,7 @@
 use lurq::{
     app::{component::Component, ctx::Ctx},
     components::{Button, Column, Grid, Rect, Row, Spacer, Stack},
+    core::ElementRef,
     layout::{
         Alignment,
         layout_kind::{Justify, ShrinkLimit},
@@ -61,6 +62,10 @@ use crate::{
     },
     view_model::{CardSide, ShellModel},
 };
+
+mod live_line;
+
+use live_line::live_line;
 
 /// Height of the room header, as the chat header.
 const HEADER: f32 = 52.0;
@@ -200,6 +205,7 @@ impl Component for RoomStage {
         // Streams that are watched take the place of the tiles.
         let watched = [model.canvas(), model.popped_out()].concat();
         let watched = watched.into_iter().any(|name| room.stream(name).is_some());
+        model.room_shows(watched, &room.streams);
         let body: Element = match watched {
             true => canvas_and_strip(&model, room, (me.user, size)).into(),
             false if room.streams.len() >= GRID_FROM => {
@@ -250,7 +256,13 @@ impl Component for RoomStage {
                                 .column_span(STREAM_SPAN)
                         }
                     };
-                    let built = built.opens_card(&model, tile.user(), CardSide::Tile);
+                    let place = match tile {
+                        Tile::Person(_) => ElementRef::new(),
+                        Tile::Stream(stream, _) => {
+                            model.tile_in_room((stream.owner, stream.source))
+                        }
+                    };
+                    let built = built.opens_card_as(&model, tile.user(), CardSide::Tile, place);
                     grid = grid.child(if opened_with.contains(&name(tile)) {
                         built
                     } else {
@@ -261,6 +273,9 @@ impl Component for RoomStage {
             }
         };
         if !watched && let Some(tile) = model.takes_the_keyboard() {
+            // The user's own tile may have nothing to press: then the
+            // keyboard goes on to what follows.
+            ctx.focus_handle().focus_onward();
             ctx.focus_visible(&tile);
         }
         // The diagnostics card of a share of the user lies over the stage
@@ -505,7 +520,7 @@ fn stream_tile(
                             tokens.control_hover.fill,
                         )
                         .id(format!("{id}-expand"))
-                        .on_click(model.command(watch.clone())),
+                        .on_click(model.changes_watching(watch.clone())),
                         Surface {
                             radius: RADIUS_CHIP,
                             ..tokens.overlay_chip
@@ -580,7 +595,7 @@ fn stream_tile(
             .spacing(8.0)
             .align_items(Alignment::Center)
             .rounded(RADIUS_CONTROL)
-            .on_click(model.command(watch))
+            .on_click(model.changes_watching(watch))
             .child(icon(Icon::Screen, 14.0, tokens.on_accent))
             .child(fixed(
                 TextRole::LabelStrong,
@@ -601,31 +616,6 @@ fn stream_tile(
 }
 
 // --- The grid of streams ---
-
-/// "2 screens and 2 cameras live": what the header says while the stage
-/// shows streams. `None` below that.
-fn live_line(room: &VoiceRoom) -> Option<String> {
-    if room.streams.len() < GRID_FROM {
-        return None;
-    }
-    let count = |source: StreamSource, said: fn(usize) -> String| {
-        let count = room
-            .streams
-            .iter()
-            .filter(|stream| stream.source == source)
-            .count();
-        (count > 0).then(|| said(count))
-    };
-    let parts: Vec<String> = [
-        count(StreamSource::Screen, msg::room_live_screens),
-        count(StreamSource::Camera, msg::room_live_cameras),
-        count(StreamSource::Music, msg::room_live_music),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    (!parts.is_empty()).then(|| msg::room_live(&crate::l10n::list(&parts)))
-}
 
 /// One stream of the grid. A click watches it full size; the user's own
 /// camera is only shown. `id` is [`tile_id`].
@@ -773,7 +763,8 @@ fn grid_tile(
     let tile = if is_self {
         still()
     } else {
-        control(tokens).on_click(model.command(Command::WatchStream(stream.owner, stream.source)))
+        let watch = Command::WatchStream(stream.owner, stream.source);
+        control(tokens).on_click(model.changes_watching(watch))
     };
     let tile = surfaced!(tile.id(id).clip(), surface).child(content);
     if speaking {

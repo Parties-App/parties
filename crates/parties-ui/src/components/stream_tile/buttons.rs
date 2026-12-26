@@ -1,23 +1,18 @@
 //! The buttons in the middle of the tile of a stream: what each does, what it
-//! looks like and what it is called, and the guard against the second press
-//! of a double one ([`OnePress`]).
-
-use std::sync::{Arc, Mutex, PoisonError};
+//! looks like and what it is called.
 
 use lurq::{
-    app::ctx::{Ctx, Timeout},
     components::{Button, Row},
     layout::{Alignment, layout_kind::ShrinkLimit},
     node::{CursorIcon, color::Color, padding::Padding},
 };
 
-use super::{MIDDLE, Shown, StreamTileProps};
+use super::{MIDDLE, StreamTileProps};
 use crate::{
     commands::Command,
     components::{
         control::{Said, Waits, control_around},
         icon::{Icon, icon},
-        stream_strip::SECOND_PRESS,
         surface::{FILL, surfaced},
     },
     model::{StreamName, StreamSource},
@@ -184,43 +179,4 @@ pub(super) fn giving_way(glyph: Icon, color: Color) -> Row {
         .shrink_order(-1)
         .shrink_limit(ShrinkLimit::Drop)
         .child(icon(glyph, 14.0, color))
-}
-
-/// Lets one press through and none that follows it at once, when the first
-/// one changed what the buttons do: another one is under the pointer by then,
-/// and "Watch" there would put away every other stream. A key that is held is
-/// one press.
-#[derive(Clone)]
-pub(super) struct OnePress {
-    /// Whether the stream was watched when a press was let through.
-    pressed: Arc<Mutex<Option<Shown>>>,
-    ends: Timeout,
-}
-
-impl OnePress {
-    pub(super) fn new(ctx: &mut Ctx) -> Self {
-        let pressed = Arc::new(Mutex::default());
-        let ends = ctx.create_timeout(SECOND_PRESS, {
-            let pressed = Arc::clone(&pressed);
-            move || forget(&pressed)
-        });
-        Self { pressed, ends }
-    }
-
-    /// Whether this press, on the tile of a stream that is `shown`, is one to
-    /// answer.
-    pub(super) fn takes(&self, shown: Shown) -> bool {
-        self.ends.restart();
-        let mut pressed = self.pressed.lock().unwrap_or_else(PoisonError::into_inner);
-        *pressed.get_or_insert(shown) == shown
-    }
-
-    /// The pointer went elsewhere: what it presses next is meant.
-    pub(super) fn is_over(&self) {
-        forget(&self.pressed);
-    }
-}
-
-fn forget(pressed: &Mutex<Option<Shown>>) {
-    *pressed.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }

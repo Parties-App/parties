@@ -3153,10 +3153,8 @@ has four parts, three of them pure:
   does a press anywhere on a tile watch it, and then it has no "Add". At eight
   "Add" is dimmed and says why (`model::has_room_beside`), and stays a stop of the
   keyboard. The buttons that take each other's place are one element, so the
-  keyboard stays on it, and neither the tile nor its picture is built anew. A press
-  that changed the buttons is followed by none for half a second, or until the
-  pointer leaves the tile (`SECOND_PRESS`): a double press on "Watch" does not
-  leave the stream again. With one stream there is nothing to switch to:
+  keyboard stays on it, and neither the tile nor its picture is built anew.
+  With one stream there is nothing to switch to:
   the strip has the people without its owner. Whoever shares only music
   is a person with a sign. The tiles show stills, that of the stream
   above too: `wanted_stills` then asks for those of every stream of
@@ -3174,6 +3172,38 @@ has four parts, three of them pure:
   leaves it, so a double press watches no stream. By itself the
   strip scrolls only to a stream that comes on the canvas, the shortest way, and
   not while the pointer is over it.
+- **A press does what its button said, or nothing**
+  (`view_model/watched/presses.rs`). A press that changes what is watched
+  changes the buttons, and with the first and the last stream the strip and the
+  tiles of the room take each other's place. So the tiles of the strip, those of
+  the room and, in the bar of a stream, the way back and the one into a window
+  of its own press through one guard (`ShellModel::changes_watching`), which is
+  the window's and no part of the state.
+  - After a press that counted, one of the same pointer in the same place counts
+    for nothing for 500 ms (`SECOND_PRESS`): within 4 px (`SAME_PLACE`), for a
+    finger within 40 (`SAME_PLACE_OF_A_FINGER`). One that counts for nothing does
+    not start the time anew, a pointer that went further ends it, and a press
+    elsewhere counts at once. So "Add" on one tile and on the next both count.
+  - A key is one press until it is let go, for the system repeats it as long as
+    it is held and begins with that when it likes. A window that loses the
+    keyboard does not hear a key come up and counts it as let go.
+  - Where tiles move by themselves, for a stream or a person before them came or
+    went or the strip scrolled, the pointer that rests there pointed at none of
+    them: they have no buttons and take no press until it moves, however little.
+    That is the rule of the cells of the canvas (`Resting`), where it also holds
+    for one stream in the place of another. The tiles of the room keep it too,
+    when the last stream that is watched ends or their order changes. So does
+    whatever a key brings under such a pointer: the tiles of the room, the strip
+    and the canvas, which has no bar until then. A tile that stayed in its
+    place, and a strip that is turned with the wheel or an arrow, go on.
+  - A finger points at nothing before it presses. A tap on a tile of the strip
+    opens it: the buttons are there, and the next tap presses. It closes with that
+    press, with one elsewhere, when it moves by itself, and after 4 s
+    (`STAYS_OPEN`). Where the whole tile is "Watch", and in the room, the first tap
+    counts. A pen that hovers is as a mouse.
+  - A key that takes away the button it pressed takes the keyboard to where the
+    stream is then: to its tile in the strip or in the room, and with one stream
+    in the room to the canvas.
 - **What lies on a stream in the window follows the pointer**
   (`components/stream_view/windowed.rs`). Who shares it, at the top left,
   and the bar of controls are there while the pointer is over the picture;
@@ -3782,9 +3812,7 @@ has four parts, three of them pure:
   control of its bar (an arrow back) and by "Stop watching" in the strip; with the
   last one the tiles come back. The arrow is called "Stop watching" while others
   are watched, and "Back to the room" on the last one
-  (`stream_view::control_bar::back_name`). When a key left the last one from the
-  strip, the keyboard goes to the tile of that stream in the room.
-  Escape leaves the whole canvas;
+  (`stream_view::control_bar::back_name`). Escape leaves the whole canvas;
   on the whole screen the first Escape goes back into the window and the
   second back to the tiles.
 - **No source yet.** What the window shows that nothing can give yet

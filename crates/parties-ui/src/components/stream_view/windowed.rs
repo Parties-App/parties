@@ -14,10 +14,7 @@
 //! ([`stand_ins`]): the keyboard finds it where it would be, from both
 //! sides, and brings it.
 
-use std::sync::{
-    Arc, Mutex, PoisonError,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 use lurq::{
     app::{component::Component, ctx::Ctx, events::MouseEvent},
@@ -35,7 +32,7 @@ use crate::{
     },
     model::{Cell, StreamName, StreamView, VoiceRoom},
     msg,
-    view_model::{ShellModel, set_if_changed},
+    view_model::{ShellModel, set_if_changed, watched::Resting},
 };
 
 #[derive(Clone)]
@@ -59,37 +56,6 @@ impl PartialEq for StreamInWindowProps {
             == (&other.model, other.name, &other.room, other.cell)
             && self.fills_canvas == other.fills_canvas
             && self.has_camera_room == other.has_camera_room
-    }
-}
-
-/// Whether the pointer rests on the canvas while the cells move under it.
-/// The toolkit says that it entered the one that comes there, and that is no
-/// reason to show anything: nobody pointed at it.
-#[derive(Default)]
-pub(in crate::components) struct Resting {
-    waits: AtomicBool,
-    /// Where the pointer last was over a cell. The toolkit reports a move
-    /// also when nothing but what is under the pointer changed.
-    last: Mutex<Option<(f32, f32)>>,
-}
-
-impl Resting {
-    pub(in crate::components) fn wait_for_a_move(&self) {
-        self.waits.store(true, Ordering::Release);
-    }
-
-    fn waits(&self) -> bool {
-        self.waits.load(Ordering::Acquire)
-    }
-
-    /// The pointer is reported at `place`; returns whether it is one that
-    /// moves.
-    fn moved_to(&self, place: (f32, f32)) -> bool {
-        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        if last.replace(place) != Some(place) {
-            self.waits.store(false, Ordering::Release);
-        }
-        !self.waits()
     }
 }
 
@@ -190,6 +156,9 @@ impl Component for StreamInWindow {
         let owner = members.find(|member| member.user == name.0);
         let [over, moves, off] = std::array::from_fn(|_| self.pointer.clone());
         let [entered, moved] = std::array::from_fn(|_| Arc::clone(&props.resting));
+        // The canvas itself may have come under a pointer that rests, and its
+        // buttons take no press then.
+        let [came, reported] = std::array::from_fn(|_| model.clone());
         let place = Place::Window(&self.bar, *name);
         let picture = picture(
             &tokens,
@@ -206,12 +175,13 @@ impl Component for StreamInWindow {
         };
         picture
             .on_mouse_enter(move || {
-                if !entered.waits() {
+                if !entered.waits() && !came.waits_for_a_move() {
                     set_if_changed(&over, true);
                 }
             })
             .on_mouse_move(move |event: MouseEvent| {
-                if moved.moved_to((event.x, event.y)) {
+                reported.pointer_moved(&event);
+                if moved.moved_to((event.x, event.y)) && !reported.waits_for_a_move() {
                     set_if_changed(&moves, true);
                 }
             })

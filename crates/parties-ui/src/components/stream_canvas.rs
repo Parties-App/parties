@@ -36,7 +36,7 @@ use super::{
     icon::{Icon, icon},
     party_settings::primary_button,
     stream_strip::{GAP, STRIP, StreamStrip, StreamStripProps},
-    stream_view::{Resting, StreamInWindow, StreamInWindowProps, cell_id},
+    stream_view::{StreamInWindow, StreamInWindowProps, cell_id},
     surface::{FILL, surfaced},
     tokens,
 };
@@ -48,7 +48,7 @@ use crate::{
     },
     msg,
     theme::{Surface, TextRole, Tokens, tokens::RADIUS_MENU, typography::text},
-    view_model::{ShellModel, set_if_changed},
+    view_model::{ShellModel, set_if_changed, watched::Resting},
 };
 
 /// The room the words of a canvas without a picture keep to its edges.
@@ -184,7 +184,8 @@ impl LaidOut {
             in_window.arrangement.clone_from(&layout.arrangement);
         }
         let had_cells = !self.streams.is_empty() && !streams.is_empty();
-        let moved = had_cells && layout.cells != self.layout.cells;
+        // One stream in the place of another has the very same cell.
+        let moved = had_cells && (!same_streams || layout.cells != self.layout.cells);
         self.layout = layout;
         self.streams = streams.to_vec();
         self.ratios = ratios;

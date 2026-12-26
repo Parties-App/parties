@@ -63,7 +63,8 @@ pub struct Shell {
 impl Component for Shell {
     type Props = ShellModel;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
+        ctx.props::<ShellModel>().clone().time_presses(ctx);
         Self {
             still: AtomicBool::new(false),
         }
@@ -114,11 +115,16 @@ impl Component for Shell {
         let (back, forward) = (model.clone(), model.clone());
         let backdrop = backdrop
             .on_key_down(move |event: KeyboardEvent| {
+                keys.follow_held_key(&event, true);
                 layer_key(&keys, &event);
                 paste_key(&keys, &pastes_in, &event);
             })
-            .on_key_up(move |event: KeyboardEvent| released.follow_features_key(&event, false))
+            .on_key_up(move |event: KeyboardEvent| {
+                released.follow_held_key(&event, false);
+                released.follow_features_key(&event, false);
+            })
             .on_mouse_move(move |event: MouseEvent| {
+                moved.pointer_moved(&event);
                 moved.features_key_under(&event);
                 moved.hold_moved((event.x, event.y));
             })
@@ -128,9 +134,13 @@ impl Component for Shell {
                 }
             })
             .on_mouse_leave(move || {
+                left.pointer_left();
                 left.end_hold();
             })
-            .on_mouse_down(move |event: MouseEvent| press.press_on_view(&event))
+            .on_mouse_down(move |event: MouseEvent| {
+                press.pressed_beside_tile(&event);
+                press.press_on_view(&event);
+            })
             // The side buttons of the mouse and the keys of the system for
             // it: the toolkit knows them, and asks here from everywhere.
             .on_history_back(move |event: HistoryEvent| back.navigates(&event))

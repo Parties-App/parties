@@ -53,7 +53,7 @@ use lurq::{
 pub(crate) use self::control_bar::bar_button;
 pub(crate) use self::fullscreen::StreamFullscreen;
 pub use self::fullscreen::{FULLSCREEN_BAR_LINGER, PARKING_REST};
-pub(super) use self::windowed::{Resting, StreamInWindow, StreamInWindowProps};
+pub(super) use self::windowed::{StreamInWindow, StreamInWindowProps};
 use self::{
     camera::camera_layer,
     control_bar::control_bar,

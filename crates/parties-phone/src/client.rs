@@ -206,7 +206,7 @@ impl Client {
         });
         let language = LanguageWatch::new();
         let screen = Arc::new(ScreenWatch::default());
-        let turned = Arc::new(Notify::new());
+        let (turned, switched) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
         let Services {
             clipboard,
             files,
@@ -223,10 +223,12 @@ impl Client {
             wake: Some(Arc::new({
                 let (language, screen) = (Arc::clone(&language), Arc::clone(&screen));
                 let (turned, links) = (Arc::clone(&turned), Arc::clone(&links));
+                let switched = Arc::clone(&switched);
                 move || {
                     language.look();
                     screen.look();
                     turned.notify_one();
+                    switched.notify_one();
                     links.turned();
                 }
             })),
@@ -273,7 +275,8 @@ impl Client {
         ];
         if let Some(display) = displays.notices {
             let said = attention.subscribe();
-            tasks.push(runtime.spawn(notices::follow(state, core.model(), said, display)));
+            let follows = notices::follow(state, core.model(), switched, said, display);
+            tasks.push(runtime.spawn(follows));
         }
         if let Some(display) = displays.screen {
             tasks.push(runtime.spawn(screen::follow(screen, core.model(), display)));

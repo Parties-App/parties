@@ -257,9 +257,13 @@ fn cards() -> [(&'static str, ProfileCard); 4] {
 fn look_in_the_sheet(window: Window) {
     let mut phone = window.open(party_of(list(1..=3, [])), &["phone-open-members"]);
     for (name, card) in cards() {
+        let mut parts = vec!["sheet", "phone-member-name", "phone-member-status"];
+        if !card.is_self {
+            parts.extend(["phone-member-volume", "phone-member-mute"]);
+        }
         phone.change(|state| state.profile_card = Some(card));
-        let places = |phone: &mut Phone| {
-            ["sheet", "phone-member-name", "phone-member-status"].map(|part| phone.in_sheet(part))
+        let places = |phone: &mut Phone| -> Vec<_> {
+            parts.iter().map(|part| phone.in_sheet(part)).collect()
         };
         let before = places(&mut phone);
         phone.change(|state| speaks(state, true));

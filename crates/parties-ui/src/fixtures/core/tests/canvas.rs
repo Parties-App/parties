@@ -96,3 +96,21 @@ fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
     core.handle(&mut state, Command::SetStreamFullscreen(None));
     assert_eq!(state.watching.full_screen, None);
 }
+
+#[test]
+fn back_passes_a_canvas_of_which_only_what_is_on_show_is_left() {
+    let (mut core, mut state, shared) = at_home(2);
+    let room = Place::of(&state);
+    for command in [
+        Command::AddStream(shared[0]),
+        Command::AddStream(shared[1]),
+        Command::WatchStream(shared[1].0, shared[1].1),
+        Command::AddStream(shared[0]),
+        Command::PopOutStream(shared[1]),
+    ] {
+        core.handle(&mut state, command);
+    }
+    assert_eq!(canvas(&state), shared[..1]);
+    core.handle(&mut state, Command::GoBack);
+    assert_eq!(Place::of(&state), room);
+}

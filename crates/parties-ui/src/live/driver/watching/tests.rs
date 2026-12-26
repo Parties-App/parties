@@ -80,6 +80,7 @@ impl Calls for Noting {
 /// The driver on an engine of the test.
 struct Driven {
     wishes: watch::Sender<Vec<StreamWish>>,
+    asked: watch::Sender<AskedStreams>,
     engine: Arc<Noting>,
     /// Kept: without it the core has stopped.
     _stop: watch::Sender<bool>,
@@ -99,14 +100,16 @@ impl Driven {
             confirms: Semaphore::new(confirms),
             gives_back: Semaphore::new(gives_back),
         });
+        let asked = watch::Sender::new(AskedStreams::default());
         let followers = Followers {
             wanted: wishes.subscribe(),
-            asked: watch::Sender::new(AskedStreams::default()),
+            asked: asked.clone(),
             calls: Arc::clone(&engine),
         };
         let task = tokio::spawn(followers.keep(stop.subscribe()));
         Self {
             wishes,
+            asked,
             engine,
             _stop: stop,
             task,
@@ -127,6 +130,12 @@ impl Driven {
         }
         assert!(!self.task.is_finished(), "the driver goes on");
         core::mem::take(&mut self.engine.noted.lock().unwrap().calls)
+    }
+
+    /// Which time of asking for the pictures of a stream it is; `None`
+    /// while none of them is drawn.
+    fn round(&self, track: u32) -> Option<u64> {
+        self.asked.borrow().round(opened(track).stream)
     }
 
     fn watched(&self) -> Vec<u32> {
@@ -181,6 +190,45 @@ async fn a_stream_is_asked_for_once_and_given_back_once() {
         driven.wish([]);
         assert_eq!(driven.calls().await, [Unwatch(5)]);
     }
+}
+
+/// The last picture from before a pause is never drawn as the first one
+/// after it: none is read while the pictures are off, and the ones that come
+/// back are of another round.
+#[tokio::test]
+async fn pictures_are_read_only_while_they_are_asked_for_and_each_time_anew() {
+    let driven = Driven::on(&[], AT_ONCE, 0);
+    let unseen = StreamWish {
+        pictures: false,
+        ..opened(5)
+    };
+    let mut rounds = Vec::new();
+    driven.wish([opened(5), opened(6)]);
+    driven.calls().await;
+    let other = driven.round(6);
+    assert!(other.is_some());
+    rounds.extend(driven.round(5));
+    for _ in 0..3 {
+        driven.wish([unseen, opened(6)]);
+        driven.calls().await;
+        assert_eq!(driven.round(5), None, "the pictures are off");
+        driven.wish([opened(5), opened(6)]);
+        driven.calls().await;
+        rounds.extend(driven.round(5));
+    }
+    // From the moment it goes, not only once it was given back.
+    driven.wish([opened(6)]);
+    assert_eq!(driven.calls().await, [Unwatch(5)]);
+    assert_eq!(driven.round(5), None, "the stream goes");
+    driven.engine.gives_back.add_permits(1);
+    driven.calls().await;
+    assert_eq!(driven.round(5), None, "the stream is given back");
+    driven.wish([opened(5), opened(6)]);
+    driven.calls().await;
+    rounds.extend(driven.round(5));
+    assert_eq!(rounds.len(), 5);
+    assert!(rounds.is_sorted_by(|one, next| one < next), "{rounds:?}");
+    assert_eq!(driven.round(6), other, "the other one is left alone");
 }
 
 #[tokio::test]

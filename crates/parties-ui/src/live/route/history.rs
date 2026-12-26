@@ -35,14 +35,9 @@ pub(super) fn travel(
         return Vec::new();
     }
     let mut history = core::mem::take(&mut view.history);
-    let next = history.step(direction, |place| is_there(view, sources, place));
-    let left = next.and_then(|place| {
-        let left = left_of(view, sources, place)?;
-        history.is_left_with(left);
-        Some(left)
-    });
+    let next = history.step(direction, |place| left_of(view, sources, place));
     view.history = history;
-    let Some(place) = left else {
+    let Some(place) = next else {
         return Vec::new();
     };
     let selected = match place {

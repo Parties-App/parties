@@ -263,38 +263,41 @@ impl History {
         }
     }
 
-    /// Goes one place in `direction`, past the ones that `is_there` denies,
-    /// which are forgotten, and says where to. `None`, and nothing has
-    /// moved, where no place is left that way.
+    /// The place the window is recorded to be on.
+    #[cfg(test)]
+    pub fn here(&self) -> Option<Place> {
+        self.here
+    }
+
+    /// Goes one place in `direction` and says where to: to what `left_of`
+    /// leaves of it, since some of the streams of a canvas may have ended.
+    /// Places of which nothing is left are passed and forgotten. `None`, and
+    /// nothing has moved, where no place is left that way.
     pub fn step(
         &mut self,
         direction: Direction,
-        is_there: impl Fn(Place) -> bool,
+        left_of: impl Fn(Place) -> Option<Place>,
     ) -> Option<Place> {
         let next = loop {
             let next = match direction {
                 Direction::Back => self.back.pop_back(),
                 Direction::Forward => self.forward.pop(),
             }?;
-            // The places between two of the same may be gone.
-            let elsewhere = self.here.is_none_or(|here| !here.is_still(&next));
-            if elsewhere && is_there(next) {
+            // The places between two of the same may be gone, and what is
+            // left of a canvas may be what the window shows.
+            let elsewhere = |next: &Place| self.here.is_none_or(|here| !here.is_still(next));
+            if let Some(next) = left_of(next).filter(elsewhere) {
                 break next;
             }
         };
-        if let Some(left) = self.here.replace(next).filter(|left| is_there(*left)) {
+        let left = self.here.replace(next);
+        if let Some(left) = left.filter(|left| left_of(*left).is_some()) {
             match direction {
                 Direction::Back => self.forward.push(left),
                 Direction::Forward => push_bounded(&mut self.back, left),
             }
         }
         Some(next)
-    }
-
-    /// The place the window goes to is only this much of what it was: some
-    /// of its streams ended meanwhile.
-    pub fn is_left_with(&mut self, place: Place) {
-        self.here = Some(place);
     }
 }
 
@@ -327,7 +330,7 @@ mod tests {
     }
 
     fn walk(history: &mut History, direction: Direction) -> Vec<Place> {
-        std::iter::from_fn(|| history.step(direction, |_| true)).collect()
+        std::iter::from_fn(|| history.step(direction, Some)).collect()
     }
 
     #[test]
@@ -346,36 +349,37 @@ mod tests {
     fn coming_to_where_one_is_adds_nothing_and_keeps_the_way_forward() {
         let mut history = been(&[Place::Home, Place::Home, chat(3), chat(3)]);
         assert_eq!(history, been(&[Place::Home, chat(3)]));
-        assert_eq!(history.step(Direction::Back, |_| true), Some(Place::Home));
+        assert_eq!(history.step(Direction::Back, Some), Some(Place::Home));
         history.arrive(Place::Home, |_| true);
-        assert_eq!(history.step(Direction::Forward, |_| true), Some(chat(3)));
+        assert_eq!(history.step(Direction::Forward, Some), Some(chat(3)));
     }
 
     #[test]
     fn a_new_place_after_going_back_drops_the_way_forward() {
         let mut history = been(&[Place::Home, chat(3), chat(4)]);
-        history.step(Direction::Back, |_| true);
+        history.step(Direction::Back, Some);
         history.arrive(chat(5), |_| true);
-        assert_eq!(history.step(Direction::Forward, |_| true), None);
+        assert_eq!(history.step(Direction::Forward, Some), None);
         assert_eq!(walk(&mut history, Direction::Back), [chat(3), Place::Home]);
     }
 
     #[test]
     fn a_place_that_went_is_passed_and_what_came_instead_is_no_new_place() {
-        let gone = |place: Place| place != chat(4);
+        let is_there = |place: Place| place != chat(4);
+        let left = |place: Place| Some(place).filter(|place| is_there(*place));
         let mut history = been(&[Place::Home, chat(3), chat(4), chat(3), chat(5)]);
         // Between the two visits of one channel there is nothing any more.
-        assert_eq!(history.step(Direction::Back, gone), Some(chat(3)));
-        assert_eq!(history.step(Direction::Back, gone), Some(Place::Home));
+        assert_eq!(history.step(Direction::Back, left), Some(chat(3)));
+        assert_eq!(history.step(Direction::Back, left), Some(Place::Home));
 
         // The channel the window is on goes, and the window falls back on
         // the one before it.
         let mut history = been(&[Place::Home, chat(3), chat(4), chat(5)]);
-        history.step(Direction::Back, |_| true);
-        history.arrive(chat(3), gone);
-        assert_eq!(history.step(Direction::Back, gone), Some(Place::Home));
-        assert_eq!(history.step(Direction::Forward, gone), Some(chat(3)));
-        assert_eq!(history.step(Direction::Forward, gone), Some(chat(5)));
+        history.step(Direction::Back, Some);
+        history.arrive(chat(3), is_there);
+        assert_eq!(history.step(Direction::Back, left), Some(Place::Home));
+        assert_eq!(history.step(Direction::Forward, left), Some(chat(3)));
+        assert_eq!(history.step(Direction::Forward, left), Some(chat(5)));
     }
 
     #[test]

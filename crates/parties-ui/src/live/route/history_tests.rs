@@ -18,6 +18,7 @@ const NIGHT: PartyId = PartyId(1);
 const FILMS: PartyId = PartyId(2);
 
 mod canvas;
+mod walks;
 
 /// The Lobby and these text channels.
 fn channels(text: &[u64]) -> parties_core::Table<u64, parties_proto::v2::Channel> {

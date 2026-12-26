@@ -31,34 +31,31 @@ impl FixtureCore {
         if state.onboarding.is_some() {
             return;
         }
-        let next = self.history.step(direction, |place| is_there(state, place));
-        let left = next.map(|place| match place {
-            Place::Party(party, PartyPlace::Canvas(canvas)) => {
-                let left = left_of(state, canvas).unwrap_or(canvas);
-                Place::Party(party, PartyPlace::Canvas(left))
-            }
-            other => other,
-        });
-        if let Some(left) = left {
-            self.history.is_left_with(left);
-        }
+        let next = self.history.step(direction, |place| left_of(state, place));
+        let Some(place) = next else {
+            return;
+        };
         let canvas = CanvasPlace::of(&state.watching);
-        if left.is_some_and(|place| place.is_another_canvas(canvas)) {
+        if place.is_another_canvas(canvas) {
             state.watching.canvas += 1;
         }
-        let way = left.map(|place| place.way(Some(state.selected_channel), canvas));
-        for command in way.into_iter().flatten() {
+        for command in place.way(Some(state.selected_channel), canvas) {
             self.apply(state, command);
         }
     }
 }
 
-/// What there still is of a canvas.
-fn left_of(state: &ShellState, canvas: CanvasPlace) -> Option<CanvasPlace> {
+/// What there still is of `place`: a canvas without the streams that ended;
+/// any other place as it was, or nothing.
+fn left_of(state: &ShellState, place: Place) -> Option<Place> {
+    let Place::Party(party, PartyPlace::Canvas(canvas)) = place else {
+        return is_there(state, place).then_some(place);
+    };
     let apart: Vec<StreamName> = state.watching.apart().map(StreamView::name).collect();
-    canvas.left(CanvasPlace::of(&state.watching), &apart, |name| {
+    let left = canvas.left(CanvasPlace::of(&state.watching), &apart, |name| {
         streams::is_shared(state, name)
-    })
+    });
+    left.map(|left| Place::Party(party, PartyPlace::Canvas(left)))
 }
 
 /// Whether the window can still be brought to `place`. The fixture has the
@@ -72,7 +69,7 @@ fn is_there(state: &ShellState, place: Place) -> bool {
         && match part {
             PartyPlace::Chat(channel) => state.text_channels.iter().any(|it| it.id == channel),
             PartyPlace::Room(room) => state.me.room.as_ref().is_some_and(|own| own.id == room),
-            PartyPlace::Canvas(canvas) => left_of(state, canvas).is_some(),
+            PartyPlace::Canvas(_) => left_of(state, place).is_some(),
             PartyPlace::Settings(_) => true,
         }
 }

@@ -182,3 +182,36 @@ fn watching_the_stream_that_is_alone_on_the_canvas_again_is_no_new_place() {
     let room = go(&mut view, &sources, Command::GoBack);
     assert_eq!(room, Place::Party(NIGHT, PartyPlace::Room(RoomId(LOBBY))));
 }
+
+#[test]
+fn back_passes_a_canvas_of_which_only_what_is_on_show_is_left() {
+    let room = Place::Party(NIGHT, PartyPlace::Room(RoomId(LOBBY)));
+    let watch = |owner| Command::WatchStream(UserId(owner), StreamSource::Screen);
+    let add = |owner| Command::AddStream(screen_of(owner));
+    let both = shared_by(&[JONAS, ANNA]);
+    let after = |steps: &[Command]| {
+        let mut view = at_home(&both);
+        turn(&mut view, &both, Command::ShowView(View::Party(NIGHT)));
+        turn(&mut view, &both, Command::ShowRoom);
+        for step in steps {
+            turn(&mut view, &both, step.clone());
+        }
+        view
+    };
+
+    // The other one ended.
+    let mut view = after(&[watch(JONAS), add(ANNA), watch(JONAS)]);
+    let one = shared_by(&[JONAS]);
+    assert_eq!(watched(&view), [JONAS]);
+    assert_eq!(go(&mut view, &one, Command::GoBack), room);
+    // One place forward, and no more.
+    let canvas = go(&mut view, &one, Command::GoForward);
+    assert_eq!(watched(&view), [JONAS]);
+    assert_eq!(go(&mut view, &one, Command::GoForward), canvas);
+
+    // Nothing ended: the other one is in a window of its own.
+    let out = Command::PopOutStream(screen_of(ANNA));
+    let mut view = after(&[watch(JONAS), add(ANNA), watch(ANNA), add(JONAS), out]);
+    assert_eq!(watched(&view), [JONAS]);
+    assert_eq!(go(&mut view, &both, Command::GoBack), room);
+}

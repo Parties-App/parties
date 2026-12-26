@@ -3729,7 +3729,7 @@ has four parts, three of them pure:
   the rule of Escape, one layer at a time; Forward does nothing under a
   layer. A place that is gone (a party that was left or is not connected, a
   deleted channel, a room the user is no longer in, a canvas whose streams all
-  ended) is passed. Neither ever joins or leaves a room, connects, leaves a party or
+  ended) is passed, and so is a canvas of which no more is left than what is on show. Neither ever joins or leaves a room, connects, leaves a party or
   shares, and there is none before the first run is done. lurq's router is
   not used: it changes the view by itself, and here only a command does.
 - **A watched stream** is left without leaving the room by the first

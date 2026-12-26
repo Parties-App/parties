@@ -188,7 +188,7 @@ impl Registry {
     /// OpenH264 or the AV1 decoder for decoding. On macOS and iOS: the
     /// VideoToolbox encoder and decoder, then the software backends. On
     /// Android the software backends alone: the application finds out which
-    /// decoders the phone has and registers them
+    /// codecs the phone has and registers them
     /// ([`crate::backends::media_codec`]).
     ///
     /// Making the registry and asking it for [`machine`](Self::machine)

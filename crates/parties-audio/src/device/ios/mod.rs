@@ -248,19 +248,6 @@ impl<S: SystemSession + 'static, M: UnitMaker + 'static> PhoneBackend<S, M> {
     }
 }
 
-/// Told that the user answered the question for the microphone and that it is
-/// gone from the screen, on a thread of the system. May not wait.
-#[cfg(target_os = "ios")]
-pub type OnAnswer = Arc<dyn Fn() + Send + Sync>;
-
-/// Whether the user has answered that question, now or in an earlier run. Asks
-/// nothing, on any thread.
-#[cfg(target_os = "ios")]
-#[must_use]
-pub fn microphone_is_answered() -> bool {
-    objc2::rc::autoreleasepool(|_| super::permission::is_answered())
-}
-
 /// The sound of the phone.
 #[cfg(target_os = "ios")]
 pub struct IosBackend(PhoneBackend<av_session::AvSession, unit::UnitFactory>);
@@ -279,11 +266,10 @@ impl IosBackend {
     /// audio session. Nothing is asked of the system yet, except to tell
     /// what happens to the session. The application says at `front` when it
     /// comes there, and at `activation` when the system activates the session.
-    /// It hears of the answer for the microphone if this run asks for it.
     #[must_use]
-    pub fn new(front: Front, activation: Activation, microphone_answered: OnAnswer) -> Self {
+    pub fn new(front: Front, activation: Activation) -> Self {
         let log = SharedLog::new(front).following(activation);
-        let system = av_session::AvSession::new(log.clone(), microphone_answered);
+        let system = av_session::AvSession::new(log.clone());
         let maker = unit::UnitFactory::new(log.clone());
         Self(PhoneBackend::new(system, log, maker))
     }

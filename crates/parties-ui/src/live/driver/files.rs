@@ -1,18 +1,20 @@
-//! The files the shell asks the user about: what they attach to a message, their
-//! own picture, and where a file of a message is saved. What becomes of files for
-//! a message is in [`super::attach`].
+//! The files the shell asks the user about: what they attach to a message,
+//! their own picture, which is stored here too, and where a file of a message
+//! is saved. What becomes of files for a message is in [`super::attach`].
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use parties_core::{SessionHandle, TransferId, TransferStatus};
+use parties_core::{Engine, SessionHandle, TransferId, TransferStatus};
+use parties_proto::bytes::Bytes;
 use parties_proto::v2;
 
 use super::super::effect::{ChatDone, ChatKey, Outcome};
 use super::super::files::FileRequest;
-use super::super::picture;
+use super::super::{picture, text};
 use super::{Input, Shared};
+use crate::model::PictureCrop;
 use crate::view_model::ShellModel;
 
 /// The engine's id of the transfer the window knows by `number`.
@@ -123,6 +125,35 @@ impl Shared {
         .await
         .ok()?;
         Some(Outcome::PictureChosen(chosen))
+    }
+
+    /// Stores what `crop` cuts out as the picture of the user, and tells the
+    /// connected parties.
+    pub(super) async fn save_picture(
+        self: &Arc<Self>,
+        model: &ShellModel,
+        engine: &Engine,
+        crop: Box<PictureCrop>,
+    ) -> Option<Outcome> {
+        // Decoding and encoding take a moment: off the runtime.
+        let cut = tokio::task::spawn_blocking(move || picture::cut(&crop))
+            .await
+            .ok()?;
+        let saved = match cut {
+            Ok(bytes) => match engine.set_picture(Bytes::from(bytes)).await {
+                Ok(update) => Ok(update
+                    .sessions
+                    .iter()
+                    .filter(|(_, taken)| taken.is_err())
+                    .count()),
+                Err(error) => Err(text::picture_error_text(&error)),
+            },
+            Err(text) => Err(text),
+        };
+        if saved.is_ok() {
+            self.reload_rows(model, false).await;
+        }
+        Some(Outcome::PictureSaved(saved))
     }
 
     /// Saves a file of a message where the shell says. `again` is the

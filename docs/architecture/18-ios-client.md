@@ -5,7 +5,8 @@ Written on 2026-12-23 from the code and from documentation. Later that day the e
 window ran in the simulator ([spike 016](../spikes/016-ios-first-window.md)), and then the engine with a connection to
 a server ([spike 008](../spikes/008-ios-connection.md)). The application itself, `apps/parties-ios`, is written since
 2026-12-24. Since 2026-12-25 it runs in the simulator with silent sound
-([spike 013](../spikes/013-ios-client-in-the-simulator.md)); **nothing ran on an iPhone yet**. "Seen" is
+([spike 013](../spikes/013-ios-client-in-the-simulator.md)); on 2026-12-26 it ran on an iPhone
+for the first time ([spike 019](../spikes/019-ios-first-iphone.md)). "Seen" is
 from our code or from the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "tried" is
 from the spikes, "assumed" is none of them.
 
@@ -327,12 +328,12 @@ Each ends in something to look at. A step starts when the one before was shown.
 |---|---|---|---|
 | 1 | **First window.** The program and its bundle, a lurq window with our theme and fixtures | A picture from the simulator, taken without its window; a report in `docs/spikes/` | Rust's iOS targets on the Mac, and leave to start a simulator. **Shown on 2026-12-23 with a probe, and on 2026-12-25 with the program and its bundle ([spike 013](../spikes/013-ios-client-in-the-simulator.md))** |
 | 2 | **A connection.** Keychain, data directory, engine; joins a party on a test server and lists its rooms | A picture, and the log of the server | Leave for a simulator and a test server. **Shown on 2026-12-23 with a probe, and on 2026-12-25 with the program and the Keychain** |
-| 3 | **Voice.** The voice-processing unit; first in the simulator with silent devices, then on an iPhone. The backend is written since 2026-12-24 and has not run; with silent devices a room was entered and left on 2026-12-25 | Two people hear each other; echo over the loudspeaker is judged by ear | An iPhone, the identifier and the profile; leave for the microphone |
+| 3 | **Voice.** The voice-processing unit; first in the simulator with silent devices, then on an iPhone. **On an iPhone since 2026-12-26 ([spike 019](../spikes/019-ios-first-iphone.md))**: microphone and speaker open in a room. Echo, headsets and the change between them are still to be tried | Two people hear each other; echo over the loudspeaker is judged by ear | An iPhone, the identifier and the profile; leave for the microphone |
 | 4 | **Voice in the background.** Locked screen, a phone call in between, headphones in and out, Wi-Fi to mobile data | An hour without a drop, from the log | Time with the phone. With and without CallKit: a telephone call that the user ends and one that the other side ends, both behind a locked screen |
 | 5 | **The phone layout**, drawn in Mazok in `design/parties-phone.mazok`: three directions for the main screens (tabs as in November; one party with voice as a sheet; room and chat together), then every screen of the chosen one. **The owner chose the tabs; their screens are drawn** | The drawings | A look at the screens |
 | 6 | **The layout built**: parties, rooms, chat, voice, settings; built and tested on Windows as an emulated phone first | Pictures at three sizes, then the simulator. Gone through in the simulator on 2026-12-25 | — |
 | 7 | **Watching**: decoding with VideoToolbox, one stream filling the screen, turned sideways, several at once. One stream was watched in the simulator, upright and turned, on 2026-12-25 | A stream from a computer on the phone, with frame rate and temperature after 30 minutes | — |
-| 8 | **Being a good application**: CallKit, files and photos in the chat, notifications in a voice room, links, copying a text. Written since 2026-12-24, CallKit since 2026-12-25. Files, photos, links and copying work in the simulator; notifications and CallKit have not run | A checklist gone through on the phone, with the call on the locked screen, in the island, on a headset and in a car | An answer about CallKit in China: whether the client is offered there, and whether the region of the phone is the right thing to go by |
+| 8 | **Being a good application**: CallKit, files and photos in the chat, notifications in a voice room, links, copying a text. Written since 2026-12-24, CallKit since 2026-12-25. Files, photos, links and copying work in the simulator. On an iPhone the owner tried the locked screen in a room and says that it works; notifications have not been seen | A checklist gone through on the phone, with the call on the locked screen, in the island, on a headset and in a car | An answer about CallKit in China: whether the client is offered there, and whether the region of the phone is the right thing to go by |
 | 9 | **The camera** | A picture on another client | Leave for the camera |
 | 10 | **TestFlight**: signing, archive, privacy manifest, the workflow on GitHub | A build in TestFlight | The entry in App Store Connect, the profile, the word for each upload |
 
@@ -342,15 +343,17 @@ After the first version: sending the screen (ReplayKit), push notifications, iPa
 
 ### The first trial on an iPhone
 
-Nothing here has run with an iPhone. The commands and their options are those of Xcode 27.2 (read, `--help`).
+Done for the first time on 2026-12-26 with Xcode 27.2; what was tried and what is still open is in
+[spike 019](../spikes/019-ios-first-iphone.md).
 
-**The profile**, once (not tried). Connect the phone and turn its developer mode on. In Xcode make an empty iOS App project with the
+**The profile.** Where applications were put on the phone from this Mac before, a profile that fits may be there already
+(seen): run `sign.sh` first, it says if there is none. Then, once (not tried): connect the phone and turn its developer mode on. In Xcode make an empty iOS App project with the
 identifier `app.parties.client`, choose your team, and press "Run" once. Xcode then registers the phone and the identifier, and makes the
 certificate and the profile (assumed). **This takes the identifier for that team**: question 8 of section 6 is to be answered before. Xcode may
 make a profile for any identifier instead, which `sign.sh` takes too.
 
-**Build, sign, start**, in a terminal on the Mac itself: signing takes the unlocked login keychain, so over SSH it is expected to fail
-(assumed). In release, because the load and the battery of a debug build say nothing.
+**Build, sign, start**, in a terminal on the Mac itself: signing takes the unlocked login keychain, and over SSH it fails
+(seen). In release, because the load and the battery of a debug build say nothing.
 
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=26.0
@@ -415,7 +418,7 @@ Answers are in [12](12-decisions.md) as D-43.
 
 | Risk | Answer |
 |---|---|
-| lurq was tried on no phone here: text input and scrolling work in the simulator, battery is not known | The first trial on an iPhone; what is broken is reported upstream |
+| lurq on a phone: it draws and takes touch and text there ([spike 019](../spikes/019-ios-first-iphone.md)). It warned of rows that leave a hole while a chat is scrolled; whether that is seen, and the battery, are not known | A fast scroll through a long chat, and row 11 of the first trial |
 | The voice-processing unit changes the volume of other sound, and gives its own sample rate | Step 3, on a real phone, before the layout is built |
 | The backend for the sound was written from Apple's headers and guides. Assumed, and to be tried in step 3: the unit plays with its input off and does not make iOS ask; the order of the loudspeaker, the preferred microphone and the category moves the sound between loudspeaker, earpiece and headset; the notification of an interruption, deprecated in iOS 27, still comes; asking for the sound during a telephone call is refused and disturbs nothing; the list of the inputs stays the same when only the route changes, and a device that goes is missing there by the poll after its notification; a car lists its microphone among the inputs; three seconds are enough for a unit to call for the first time; a new unit works beside one that hangs (`kAudioUnitErr_MultipleVoiceProcessors` says that some platforms refuse it); how long the gap is when a microphone opens | Step 3 with a list of these, on a real phone |
 | When both directions keep failing and no interruption is told, the call is given up a second after the last try and begun again by the next (`CALL_LINGER` in `call/live.rs`). Each begin and end may stop and start the music of another application (assumed) | Step 3: music plays in another application while the sound of the client is refused, for example behind a locked screen; judged by ear and from the log |

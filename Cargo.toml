@@ -148,3 +148,23 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.opusic-sys]
 opt-level = 2
+
+# The window library, and what shapes a text and reads its font: the tests of
+# the window lay out thousands of pages. In processor time `hostile_pages.rs`
+# of `parties-ui` took 60 to 110 s unoptimized and takes 11 s, `keyboard.rs`
+# about 1,000 s and 530 s. The crates take 15 minutes of it to build in place
+# of 3, most of them lurq, once for each version.
+[profile.dev.package.lurq]
+opt-level = 2
+[profile.dev.package.cosmic-text]
+opt-level = 2
+[profile.dev.package.swash]
+opt-level = 2
+[profile.dev.package.harfrust]
+opt-level = 2
+[profile.dev.package.skrifa]
+opt-level = 2
+[profile.dev.package.read-fonts]
+opt-level = 2
+[profile.dev.package.font-types]
+opt-level = 2

@@ -60,8 +60,8 @@ wants it to.
   --show-stats` says what it did.
 - **On GitHub: a package.** The compiled dependencies are an artifact of the
   container registry, `ghcr.io/<owner>/parties-rust-deps`, one tag for each
-  system and state of `Cargo.lock` and `vendor/` (`.github/scripts/deps-cache.sh`). The
-  cache of the actions holds 10 GB for a repository, which the four systems
+  system and state of `Cargo.lock`, `vendor/` and the profiles in `Cargo.toml`
+  (`.github/scripts/deps-cache.sh`). The cache of the actions holds 10 GB for a repository, which the four systems
   outgrow. Only builds of this repository write it; a
   pull request from a fork reads it. The packages of the client are built
   without it (section 5.7): a pull request can write to it.

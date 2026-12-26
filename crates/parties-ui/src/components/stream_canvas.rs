@@ -8,6 +8,10 @@
 //! that stays is the same one wherever it moves. With one stream its cell is
 //! the whole canvas.
 //!
+//! While a stream has the whole screen the window is as large as the
+//! monitor, which is no size of the canvas: it stays laid out as it was in
+//! the window, and is that again when the window is back ([`InWindow`]).
+//!
 //! A stream that was moved to a window of its own
 //! ([`PopOut`](super::pop_out::PopOut)) has no cell. When none but such are
 //! watched, the canvas says where they are and brings them back.
@@ -15,6 +19,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
 };
 
 use lurq::{
@@ -35,7 +40,8 @@ use super::{
 use crate::{
     commands::Command,
     model::{
-        CanvasLayout, Cell, StreamName, UNKNOWN_RATIO, UserId, VoiceRoom, arrange, picture_ratio,
+        Arrangement, CanvasLayout, Cell, StreamName, UNKNOWN_RATIO, UserId, VoiceRoom, arrange,
+        picture_ratio,
     },
     msg,
     theme::{Surface, TextRole, Tokens, tokens::RADIUS_MENU, typography::text},
@@ -44,6 +50,10 @@ use crate::{
 
 /// The room the words of a canvas without a picture keep to its edges.
 const WORDS_INSET: f32 = 24.0;
+
+/// How long a window that leaves the whole screen may take to its own size,
+/// from the first other size it has: a system may shrink it in steps.
+const COMES_BACK: Duration = Duration::from_secs(2);
 
 /// The middle panel while streams of `room` are watched: the canvas and the
 /// strip, in a stage of `size`.
@@ -94,17 +104,89 @@ struct StreamCanvas {
 struct LaidOut {
     streams: Vec<StreamName>,
     ratios: Vec<f32>,
-    size: (f32, f32),
+    /// `None` until the canvas was laid out once.
+    size: Option<(f32, f32)>,
     layout: CanvasLayout,
     /// The shape of the pictures the streams last had. A stream whose
     /// picture went, while another has the whole screen, keeps its shape.
     known: HashMap<StreamName, f32>,
+    /// Set while a stream has the whole screen, and until the window is back
+    /// at a size of its own.
+    in_window: Option<InWindow>,
+}
+
+/// How the canvas lies in the window while the window is as large as the
+/// monitor. What is laid out for the monitor never decides how it lies in the
+/// window: it would stay there, being less than a tenth worse.
+struct InWindow {
+    /// `None` when the canvas came while a stream had the whole screen.
+    size: Option<(f32, f32)>,
+    /// `None` when nothing is to stay: the streams are others now.
+    arrangement: Option<Arrangement>,
+    /// The size a canvas would have on the whole screen. The state leaves it
+    /// before the window does, and long before a minimised one.
+    on_screen: (f32, f32),
+    /// When the window first had another size than that again.
+    left: Option<Instant>,
+}
+
+impl InWindow {
+    /// The size to lay the canvas out at, when the window has room for
+    /// `size` at `now`.
+    fn size_for(&mut self, size: (f32, f32), full_screen: bool, now: Instant) -> (f32, f32) {
+        if full_screen {
+            self.on_screen = size;
+            self.left = None;
+            return self.size.unwrap_or(size);
+        }
+        if size != self.on_screen {
+            self.left.get_or_insert(now);
+        }
+        size
+    }
+
+    /// Whether the window has had a size of its own for long enough.
+    fn is_over(&self, now: Instant) -> bool {
+        self.left
+            .is_some_and(|left| now.saturating_duration_since(left) > COMES_BACK)
+    }
 }
 
 impl LaidOut {
-    /// Lays `streams` out in a canvas of `size`; returns whether another cell
-    /// may have come where there was one before.
-    fn follow(&mut self, model: &ShellModel, streams: &[StreamName], size: (f32, f32)) -> bool {
+    /// Lays `streams` out in a canvas of `size` at `now`; returns whether
+    /// another cell may have come where there was one before.
+    fn follow(
+        &mut self,
+        model: &ShellModel,
+        streams: &[StreamName],
+        size: (f32, f32),
+        now: Instant,
+    ) -> bool {
+        let ratios = self.ratios_of(model, streams);
+        let same_streams = self.streams == streams;
+        let full_screen = model.full_screen().is_some();
+        let (size, previous) = self.place(size, same_streams, full_screen, now);
+        if same_streams && self.ratios == ratios && self.size == Some(size) {
+            return false;
+        }
+        let layout = arrange(&ratios, size, previous.as_ref());
+        if let Some(in_window) = &mut self.in_window
+            && full_screen
+            && in_window.size.is_some()
+        {
+            in_window.arrangement.clone_from(&layout.arrangement);
+        }
+        let had_cells = !self.streams.is_empty() && !streams.is_empty();
+        let moved = had_cells && layout.cells != self.layout.cells;
+        self.layout = layout;
+        self.streams = streams.to_vec();
+        self.ratios = ratios;
+        self.size = Some(size);
+        moved
+    }
+
+    /// The shapes of the pictures of `streams`.
+    fn ratios_of(&mut self, model: &ShellModel, streams: &[StreamName]) -> Vec<f32> {
         self.known.retain(|stream, _| streams.contains(stream));
         for stream in streams {
             if let Some(picture) = model.stream_surface(stream.0, stream.1) {
@@ -113,22 +195,43 @@ impl LaidOut {
             }
         }
         let ratio = |stream| self.known.get(stream).copied().unwrap_or(UNKNOWN_RATIO);
-        let ratios: Vec<f32> = streams.iter().map(ratio).collect();
-        let same_streams = self.streams == streams;
-        if same_streams && self.ratios == ratios && self.size == size {
-            return false;
+        streams.iter().map(ratio).collect()
+    }
+
+    /// The size to lay the canvas out at, when the window has room for
+    /// `size`, and the arrangement that stays there unless another is much
+    /// better. Only another set of streams may turn the canvas over for a
+    /// small gain.
+    fn place(
+        &mut self,
+        size: (f32, f32),
+        same_streams: bool,
+        full_screen: bool,
+        now: Instant,
+    ) -> ((f32, f32), Option<Arrangement>) {
+        let shown = &self.layout.arrangement;
+        if full_screen {
+            self.in_window.get_or_insert_with(|| InWindow {
+                size: self.size,
+                arrangement: shown.clone(),
+                on_screen: size,
+                left: None,
+            });
+        } else {
+            self.in_window.take_if(|in_window| in_window.is_over(now));
         }
-        // Only another set of streams may turn the canvas over for a small
-        // gain.
-        let previous = self.layout.arrangement.as_ref().filter(|_| same_streams);
-        let layout = arrange(&ratios, size, previous);
-        let had_cells = !self.streams.is_empty() && !streams.is_empty();
-        let moved = had_cells && layout.cells != self.layout.cells;
-        self.layout = layout;
-        self.streams = streams.to_vec();
-        self.ratios = ratios;
-        self.size = size;
-        moved
+        let Some(in_window) = &mut self.in_window else {
+            return (size, shown.clone().filter(|_| same_streams));
+        };
+        if !same_streams {
+            in_window.arrangement = None;
+        }
+        let size = in_window.size_for(size, full_screen, now);
+        let previous = in_window.arrangement.clone();
+        if !full_screen && in_window.size == Some(size) {
+            self.in_window = None;
+        }
+        (size, previous)
     }
 }
 
@@ -148,7 +251,7 @@ impl Component for StreamCanvas {
         let mut streams = model.canvas();
         streams.retain(|name| room.stream(*name).is_some());
         let mut laid_out = self.laid_out();
-        if laid_out.follow(&model, &streams, size) {
+        if laid_out.follow(&model, &streams, size, Instant::now()) {
             self.resting.wait_for_a_move();
         }
         let cells = &laid_out.layout.cells;
@@ -237,3 +340,6 @@ fn in_own_window(tokens: &Tokens, model: &ShellModel) -> Column {
         .on_click(bring_back),
     )
 }
+
+#[cfg(test)]
+mod tests;

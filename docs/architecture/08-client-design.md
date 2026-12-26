@@ -3065,6 +3065,14 @@ has four parts, three of them pure:
     comes or goes, when the shape of a picture is known or changes, and when
     the canvas changes its size. Eight streams are 256 cuts: 0.12 ms in a
     debug build and 0.015 ms in an optimised one, measured on one machine.
+  - While a stream has the whole screen, the canvas stays laid out for the
+    size it had in the window: what is best on the monitor never decides how
+    it lies in the window. The state leaves the whole screen before the window
+    does, a minimised one long before. So the arrangement of before stays the
+    one to beat until the canvas has its old size again, or until two seconds
+    after the window has another size than the monitor's. At another size than
+    before the rule applies as if the window had gone there directly, and when
+    streams came or went meanwhile they are laid out afresh.
   - A cell is keyed by its stream, and every element, signal and slider in it
     is named after the stream (`stream-bar-4-screen`). So a picture that stays
     is the same node on the same surface when another one comes, goes or ends

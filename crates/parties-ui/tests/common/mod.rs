@@ -10,6 +10,7 @@
 #![allow(dead_code, reason = "each test file uses its own part of the harness")]
 
 pub mod audit;
+pub mod canvas;
 pub mod chat;
 pub mod links;
 pub mod screens;
@@ -180,12 +181,17 @@ impl Harness {
 
     /// The window on `model`, which a test made with a handler of its own.
     pub fn on_model(model: ShellModel, moving: bool) -> Self {
+        Self::on_model_in(model, moving, (WIDTH, HEIGHT))
+    }
+
+    /// The same in a window that never had another size than `size`.
+    pub fn on_model_in(model: ShellModel, moving: bool, size: (u32, u32)) -> Self {
         let mut app = App::new();
         theme::install(&mut app);
         let mut tree = tree_for(&app, moving);
         let clock = moving.then(Instant::now);
         tree.set_animation_clock(clock);
-        tree.resize(WIDTH, HEIGHT);
+        tree.resize(size.0, size.1);
         tree.mount_root::<Shell>(&mut app, model.clone());
         let mut harness = Self {
             app,

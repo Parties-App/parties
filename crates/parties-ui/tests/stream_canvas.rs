@@ -5,34 +5,18 @@
 
 mod common;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use common::audit::{is_in, name, nodes};
+use common::canvas::{canvas, cell, ended, exactly, pictures, send};
 use common::{Harness, all_close, on_cell};
 use lurq::app::events::MouseButton;
-use lurq::core::NodeId;
+use parties_ui::Command;
 use parties_ui::fixtures::{self, MIXED, Pictures};
-use parties_ui::model::{
-    MAX_WATCHED, ShellState, StreamName, StreamSource, arrange, picture_ratio,
-};
-use parties_ui::{Command, ShellModel};
-
-type Bounds = (f32, f32, f32, f32);
+use parties_ui::model::{MAX_WATCHED, StreamName, StreamSource, arrange, picture_ratio};
 
 /// The sizes of the window the canvas is looked at in.
 const SIZES: [(u32, u32); 2] = [(1440, 900), (1020, 640)];
-
-/// `streams` streams on the canvas, with pictures of the sizes `sizes`.
-fn canvas(streams: usize, sizes: &[(u32, u32)], window: (u32, u32)) -> Harness {
-    let state = fixtures::glass_canvas(&Pictures::none(), streams);
-    let model = ShellModel::new(state.clone());
-    model.set_stream_surfaces(fixtures::canvas_pictures(&state, sizes));
-    let mut shell = Harness::on_model(model, false);
-    shell.tree.resize(window.0, window.1);
-    shell.pass();
-    shell.pass();
-    shell
-}
 
 fn wide(streams: usize) -> Harness {
     canvas(streams, &MIXED[..1], SIZES[0])
@@ -42,20 +26,8 @@ fn names(shell: &Harness) -> Vec<StreamName> {
     shell.model.canvas()
 }
 
-/// The bounds of exactly the element `id`.
-fn exactly(shell: &mut Harness, id: &str) -> Bounds {
-    let element = shell.tree.get_element_by_id_mut(id);
-    let bounds = element.and_then(|element| element.bounds());
-    let bounds = bounds.unwrap_or_else(|| panic!("no element {id}"));
-    (bounds.x, bounds.y, bounds.width, bounds.height)
-}
-
 fn has(shell: &mut Harness, id: &str) -> bool {
     shell.tree.get_element_by_id(id).is_some()
-}
-
-fn cell(shell: &mut Harness, name: StreamName) -> Bounds {
-    exactly(shell, &on_cell("stream-view", name))
 }
 
 /// A point of a cell on which nothing lies.
@@ -74,34 +46,6 @@ fn press(shell: &mut Harness, (x, y): (f32, f32)) {
     shell.tree.mouse_down(x, y, MouseButton::Left);
     shell.tree.mouse_up(x, y, MouseButton::Left);
     shell.pass();
-}
-
-/// The nodes of the live pictures in the window, by their names.
-fn pictures(shell: &Harness) -> HashMap<String, NodeId> {
-    let nodes = nodes(&shell.tree);
-    let named = nodes
-        .into_iter()
-        .filter_map(|node| Some((node.id?, node.node)));
-    named
-        .filter(|(id, _)| id.starts_with("stream-live-"))
-        .collect()
-}
-
-fn send(shell: &mut Harness, command: Command) {
-    shell.model.dispatch(command);
-    shell.pass();
-    shell.pass();
-}
-
-/// The state without what `name` shares: its owner stopped.
-fn ended(shell: &Harness, name: StreamName) -> ShellState {
-    let mut state = shell.model.snapshot();
-    for room in &mut state.voice_rooms {
-        room.streams
-            .retain(|stream| (stream.owner, stream.source) != name);
-    }
-    state.watching.retain(|view| view.name() != name);
-    state
 }
 
 #[test]

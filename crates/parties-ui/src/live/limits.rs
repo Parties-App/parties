@@ -52,6 +52,10 @@
 //! | [`MAX_FAKE_CREDENTIALS`] | The authenticator of the tests ([`FakeAuthenticator`](super::authenticator::FakeAuthenticator)) answers that it is full, as a security key with every slot taken does |
 //! | [`MAX_LINK_LINES`] | "Passkey added" lists no more parties than this; the rest are linked without a line |
 //! | [`MAX_LICENCE_FILE_BYTES`], [`MAX_LICENCE_PARTS`], [`MAX_LICENCE_TEXTS`], [`MAX_LICENCE_TEXT_BYTES`], [`MAX_LICENCE_AUTHORS`], [`MAX_LICENCE_AUTHORS_BYTES`], [`MAX_TEXTS_OF_A_PART`], [`MAX_LICENCE_BLOCKS`], [`MAX_LICENCE_LINE_BYTES`] | A file with the licences of others beyond one of these is not shown at all: the page says that it could not be opened |
+//! | [`KEY_STEP_LIMIT`] | A step of a security key that nobody answers ends the request: "The request ran out of time" |
+//! | [`KEY_CANCEL_AGAIN`] | How often an authenticator is told again that the user ended its request, until it lets go; not a bound of anything that grows |
+//! | [`KEY_LOOKING`] | A request the authenticator has said nothing about yet shows its first step, with the way to cancel it; not a bound of anything that grows |
+//! | [`KEY_UNSEEN`] | "Plug in your security key" says what to do with a key that is in already; not a bound of anything that grows |
 //!
 //! How many queries the join dialog sends in a minute, how long one waits
 //! and how often the saved parties are asked are bounds of the engine
@@ -366,3 +370,22 @@ pub const MAX_LICENCE_BLOCKS: usize = 16 * 1024;
 /// The longest of what stands on a line of such a file: the name of a part,
 /// its version, its licence, an author, an address.
 pub const MAX_LICENCE_LINE_BYTES: usize = 1024;
+
+/// How long one step of a security key waits for the user, where the
+/// window asks: the thread that talks with the key is let go then. Longer
+/// than it takes to look for a key in another room.
+pub const KEY_STEP_LIMIT: Duration = Duration::from_secs(600);
+
+/// How long a request may look for a key before the window says anything:
+/// a key that is plugged in is found sooner, and "plug it in" would only
+/// flash before the step it is at.
+pub const KEY_LOOKING: Duration = Duration::from_millis(300);
+
+/// How long no key is seen before the window says that one may be in and
+/// not be seen.
+pub const KEY_UNSEEN: Duration = Duration::from_secs(15);
+
+/// How long after a cancel an authenticator that has not let go is told
+/// again: a cancel that comes before its dialog is open finds nothing to
+/// close there.
+pub const KEY_CANCEL_AGAIN: Duration = Duration::from_millis(250);

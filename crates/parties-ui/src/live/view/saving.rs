@@ -106,6 +106,12 @@ impl ViewState {
                 Effect::JoinVoice(join) => self.room_presses.ended(join.number),
                 // The page of them offers to try again.
                 Effect::ReadLicences => self.licences = Some(Licences::Failed),
+                Effect::AskKey { request, .. } if self.keys.request() == Some(*request) => {
+                    self.end_key_request();
+                }
+                Effect::RemoveKey { key } => {
+                    self.keys.removing.retain(|removing| removing != key);
+                }
                 _ => {}
             }
         }

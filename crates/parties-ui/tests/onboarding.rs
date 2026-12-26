@@ -71,6 +71,7 @@ fn an_identity_needs_a_name() {
     assert_eq!(state.onboarding, None);
     assert_eq!(state.switcher.view, View::Home);
     assert_eq!(state.me.name, "Mila");
+    shell.pass();
     assert!(shell.exists("switcher"));
 }
 

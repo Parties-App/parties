@@ -550,7 +550,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     assert_eq!(state.share, None, "nothing is asked");
     let_go(&fakes).await;
     until("the sound of the user's own share", || {
-        fakes.cues.cues().contains(&Cue::StreamStarted)
+        fakes.cues.cues().contains(&Cue::ShareLive)
     })
     .await;
     fakes.keys.hold(ctrl_shift, &[Key::Code(0x45)]);
@@ -648,7 +648,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     assert_eq!(fakes.window.full_screen_changes(), 4);
 
     // ----- 4. Someone else comes into the room -----
-    model.dispatch(Command::SetAppSwitch(AppSwitch::NotifyRoomJoins, true));
+    model.dispatch(Command::SetAppSwitch(AppSwitch::NoticeRoom, true));
     settled(&shell).await;
     assert!(
         fakes.notifier.shown().is_empty(),
@@ -752,7 +752,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
 
     let (seed, entropy) = keystore_secrets(data.path());
     let secrets = Secrets {
-        words,
+        words: words.into_inner(),
         seed,
         entropy,
         code,
@@ -774,7 +774,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     assert!(!state.home.identity.fingerprint.is_empty());
     // The settings: the switches, the input mode, the shortcuts.
     assert!(model.app().is_on(AppSwitch::StartWithSystem));
-    assert!(model.app().is_on(AppSwitch::NotifyRoomJoins));
+    assert!(model.app().is_on(AppSwitch::NoticeRoom));
     assert!(!model.app().is_on(AppSwitch::CloseToTray));
     assert_eq!(model.voice().input_mode, model::InputMode::PushToTalk);
     assert_eq!(

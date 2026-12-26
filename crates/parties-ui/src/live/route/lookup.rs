@@ -43,7 +43,8 @@ use super::super::effect::{Effect, Looked, Lookup};
 use super::super::source::Sources;
 use super::super::target;
 use super::super::view::{JoinLine, ViewState};
-use crate::model::{JoinHolds, JoinServer, View};
+use super::join;
+use crate::model::{JoinHolds, JoinServer, Secret, View};
 use crate::msg;
 
 /// What the line of the dialog calls a party that answered without a name
@@ -69,9 +70,13 @@ pub fn watch_effect(was: bool, view: &ViewState) -> Option<Effect> {
 /// Opens the join dialog with a link that was opened outside the window. The
 /// link and the word that it is not to be asked about come in one turn: no
 /// turn sees the field hold it without the word.
-pub(super) fn join_with_link(view: &mut ViewState, sources: &Sources, link: String) -> Vec<Effect> {
-    let effects = super::open_join(view, sources);
-    view.join_unasked = Some(link.trim().to_owned());
+pub(super) fn join_with_link(
+    view: &mut ViewState,
+    sources: &Sources,
+    link: Secret<String>,
+) -> Vec<Effect> {
+    let effects = join::open(view, sources);
+    view.join_unasked = Some(link.trim().to_owned().into());
     if let Some(dialog) = &mut view.join {
         dialog.code = link;
     }
@@ -95,19 +100,19 @@ pub fn join_upkeep(view: &mut ViewState) {
     // holds it: what the user writes there is theirs to ask about.
     if view
         .join_unasked
-        .as_deref()
-        .is_some_and(|unasked| unasked != code)
+        .as_ref()
+        .is_some_and(|unasked| **unasked != code)
     {
         view.join_unasked = None;
     }
     // While a connect is under way the line is the connect's.
-    if view.joining {
+    if view.joining.is_under_way() {
         return;
     }
     let about_this = view
         .join_line
         .as_ref()
-        .is_some_and(|line| line.address == code);
+        .is_some_and(|line| *line.address == code);
     if !about_this {
         // A line that is taken away makes what the field holds something
         // new to ask about, also when it holds the same text again later.
@@ -117,7 +122,7 @@ pub fn join_upkeep(view: &mut ViewState) {
             view.join_asks = view.join_asks.wrapping_add(1);
         }
         // A link from outside that nobody was asked about says so.
-        dialog.server = if view.join_unasked.as_deref() == Some(code) {
+        dialog.server = if view.join_unasked.is_some() {
             JoinServer::NotAsked
         } else {
             JoinServer::Unknown
@@ -131,20 +136,24 @@ pub fn join_upkeep(view: &mut ViewState) {
 /// has said how the party is already.
 pub fn wanted_lookup(view: &ViewState) -> Option<Lookup> {
     let dialog = view.join.as_ref()?;
-    if view.joining {
+    if view.joining.is_under_way() {
         return None;
     }
     let address = dialog.code.trim();
     let told_by_connect = view
         .join_line
         .as_ref()
-        .is_some_and(|line| line.from_connect && line.address == address);
+        .is_some_and(|line| line.from_connect && *line.address == address);
     if told_by_connect {
         return None;
     }
     // A link that came from outside the window names a host its author
     // chose: nothing is sent there before the user acts.
-    if view.join_unasked.as_deref() == Some(address) {
+    if view
+        .join_unasked
+        .as_ref()
+        .is_some_and(|unasked| **unasked == address)
+    {
         return None;
     }
     target::lookup(address).map(|lookup| Lookup {
@@ -155,13 +164,13 @@ pub fn wanted_lookup(view: &ViewState) -> Option<Lookup> {
 
 /// The party the dialog names was asked how it is: the line of the party
 /// says so, when the field still holds the text that was asked about.
-pub(super) fn looked(view: &mut ViewState, address: String, found: Looked) {
+pub(super) fn looked(view: &mut ViewState, address: Secret<String>, found: Looked) {
     let Some(dialog) = &mut view.join else {
         return;
     };
     // The user may have typed the text before the same link was opened outside
     // the window: what is still under way for it says nothing any more.
-    if view.join_unasked.as_deref() == Some(address.as_str()) {
+    if view.join_unasked.as_ref() == Some(&address) {
         return;
     }
     // The connect's line stands, and so does what a connect found out.
@@ -169,7 +178,7 @@ pub(super) fn looked(view: &mut ViewState, address: String, found: Looked) {
         .join_line
         .as_ref()
         .is_some_and(|line| line.from_connect && line.address == address);
-    if view.joining || told_by_connect || dialog.code.trim() != address {
+    if view.joining.is_under_way() || told_by_connect || dialog.code.trim() != *address {
         return;
     }
     // Whether the code admits: a party that asks new people for a join

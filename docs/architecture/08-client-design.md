@@ -3600,8 +3600,10 @@ has four parts, three of them pure:
   its pin signed it), and then the name and the count are shown. An
   answer of another key, or one whose signature does not hold, is shown
   only as "A server answers at this address. Its key is checked when you
-  join." A link the shell put there for a link from outside is not asked
-  about until the user acts.
+  join." A link that was opened outside the window is not asked about until
+  the user acts: its author chose the host, who would learn the user's
+  address. The shell opens the dialog with it by one command, so that no
+  delay between two steps lets the driver take it for typed.
 - **A key that changed.** A reconnect to a party that presents another
   key than its pin is refused; its dialog shows both keys and says that a
   new join code from the party's owner is the way back. A join code pasted

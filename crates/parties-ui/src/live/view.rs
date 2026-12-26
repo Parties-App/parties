@@ -313,8 +313,8 @@ pub struct ViewState {
     /// the dialog asks about carries this number, so that the same code
     /// is asked about anew after the line about it was taken away.
     pub join_asks: u32,
-    /// The text the shell put into the field of the join dialog for a link that was
-    /// opened outside the window (in a browser, in another program). The
+    /// The link in the field of the join dialog that was opened outside the
+    /// window (in a browser, in another program). The
     /// party it names is not asked how it is: a link somebody else wrote
     /// must not make the client contact a host of that somebody's
     /// choosing before the user did anything. It ends when the field

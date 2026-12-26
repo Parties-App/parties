@@ -40,6 +40,7 @@
 //! the code before anything is sent to it.
 
 use super::super::effect::{Effect, Looked, Lookup};
+use super::super::source::Sources;
 use super::super::target;
 use super::super::view::{JoinLine, ViewState};
 use crate::model::{JoinHolds, JoinServer, View};
@@ -63,6 +64,18 @@ pub fn parties_watched(view: &ViewState) -> bool {
 pub fn watch_effect(was: bool, view: &ViewState) -> Option<Effect> {
     let now = parties_watched(view);
     (now != was).then_some(Effect::WatchParties(now))
+}
+
+/// Opens the join dialog with a link that was opened outside the window. The
+/// link and the word that it is not to be asked about come in one turn: no
+/// turn sees the field hold it without the word.
+pub(super) fn join_with_link(view: &mut ViewState, sources: &Sources, link: String) -> Vec<Effect> {
+    let effects = super::open_join(view, sources);
+    view.join_unasked = Some(link.trim().to_owned());
+    if let Some(dialog) = &mut view.join {
+        dialog.code = link;
+    }
+    effects
 }
 
 /// Keeps the join dialog in line with the text of its field: what the
@@ -146,6 +159,11 @@ pub(super) fn looked(view: &mut ViewState, address: String, found: Looked) {
     let Some(dialog) = &mut view.join else {
         return;
     };
+    // The user may have typed the text before the same link was opened outside
+    // the window: what is still under way for it says nothing any more.
+    if view.join_unasked.as_deref() == Some(address.as_str()) {
+        return;
+    }
     // The connect's line stands, and so does what a connect found out.
     let told_by_connect = view
         .join_line

@@ -453,7 +453,7 @@ fn connect(view: &mut ViewState, sources: &Sources, party: u64) -> Vec<Effect> {
 
 /// Opens the join dialog with its field empty: Home has no field of its
 /// own, the code is pasted into the dialog's.
-fn open_join(view: &mut ViewState, sources: &Sources) {
+fn open_join(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     view.join_line = None;
     // A new dialog asks anew, also about a code the last one held.
     view.join_asks = view.join_asks.wrapping_add(1);
@@ -464,6 +464,7 @@ fn open_join(view: &mut ViewState, sources: &Sources) {
         name: sources.client.settings.account.display_name.clone(),
         error: None,
     });
+    Vec::new()
 }
 
 /// "Join" of the join dialog: connect to the party its code names, with
@@ -1583,10 +1584,8 @@ pub fn route(
             view.members_panel_open = !view.members_panel_open;
             Vec::new()
         }
-        Command::JoinWithCode => {
-            open_join(view, sources);
-            Vec::new()
-        }
+        Command::JoinWithCode => open_join(view, sources),
+        Command::JoinWithLink(link) => lookup::join_with_link(view, sources, link),
         Command::CancelJoin => {
             // The connect that may be under way is not waited for any more.
             view.joining = false;

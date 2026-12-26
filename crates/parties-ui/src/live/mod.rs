@@ -629,7 +629,9 @@
 //!   a join code, said in the handshake) is not asked about again; it was
 //!   said by a party whose key was checked.
 //! - **A link opened from outside the window** fills the field, and
-//!   nothing is sent to the host it names before the user acts
+//!   nothing is sent to the host it names before the user acts: one command
+//!   opens the dialog with it (`Command::JoinWithLink`), so that no turn
+//!   sees it in the field and takes it for typed
 //!   ([`route::join_upkeep`], `JoinServer::NotAsked`).
 //! - **A party whose key changed.** A reconnect to a party that presents
 //!   another key than its pin is refused, and its dialog says that a new
@@ -932,8 +934,7 @@ impl LiveCore {
             Watch::new(move || shared.typed(draft.with(String::is_empty)))
         };
         // So is the field of the join dialog, which the user types or
-        // pastes a join code into and the shell puts a link from outside
-        // into. lurq runs this
+        // pastes a join code into. lurq runs this
         // whenever the field was written, on the thread that wrote it; it
         // compares two texts and wakes the task that asks about the
         // address.
@@ -995,21 +996,6 @@ impl LiveCore {
     /// assumes that the window is always on the screen.
     pub fn set_shown(&self, shown: bool) {
         self.shared.set_shown(&self.model, shown);
-    }
-
-    /// Says that the text the shell is putting into the address field of
-    /// the join dialog is a link that was opened outside the window: in a
-    /// browser, in a chat of another program, on the command line. The
-    /// shell calls it with the join dialog open, right after it wrote the
-    /// field.
-    ///
-    /// Such a link names a host its author chose. The window does not ask
-    /// that host how it is, as it does for an address the user typed: no
-    /// name is resolved and nothing is sent until the user presses
-    /// "Continue" or writes something else into the field. Opening a link
-    /// therefore tells nobody that this client exists or where it is.
-    pub fn link_from_outside(&self, link: &str) {
-        self.shared.outside_link(&self.model, link);
     }
 
     /// Runs `work` on the client database the engine owns, as

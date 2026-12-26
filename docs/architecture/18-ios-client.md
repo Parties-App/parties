@@ -109,6 +109,8 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   way lurq replaces its answer about the ways the phone may be turned.
 - **The log** goes to the standard error of the program. iOS keeps that for nobody: it is read from a Mac that started the
   application (`xcrun simctl launch --console`, `xcrun devicectl device process launch --console`).
+  It takes nothing of winit, as on Android (`log_rule.rs` of `parties-phone`): winit prints whole events, at 100 to 270 lines a
+  second on an iPhone while something moved (seen 2026-12-26), and the event of a key has the text that was typed (read in its source).
 - **Files that are sent.** The rules are `files.rs`, `question.rs`, `photos.rs` and `temporary.rs`, and are tested on every system; the
   calls are `ios/pickers.rs` and `ios/image_io.rs`. Photos and files were sent from the simulator ([spike 013](../spikes/013-ios-client-in-the-simulator.md))
   and not from an iPhone.

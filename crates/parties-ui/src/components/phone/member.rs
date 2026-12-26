@@ -17,7 +17,7 @@ use super::{
     connection_lost::lost_in_front,
     frame::{Frame, ICON},
     setting_rows::{grows, ruled, switch_row, words},
-    sheet_parts::{SPACE, sheet},
+    sheet_parts::{SPACE, sheet_over},
     slider::{deaf_slider, slider_that},
 };
 use crate::{
@@ -112,8 +112,14 @@ pub(super) fn member_sheet(
     (volumes, is_up): (&Volumes, bool),
 ) -> Column {
     let card = &shown.card;
+    // A party of today's protocol does not tell it.
+    let has_key = !card.fingerprint.is_empty();
+    let is_head_last = card.is_self && !has_key;
+    // The ring hangs over the head: the room for it is there also while they
+    // are silent, so that the sheet does not move with their voice.
+    let hangs = if is_head_last { RING } else { 0.0 };
     // The music goes while the rest stays: it fades over what takes its place.
-    let content = sheet(frame).id("phone-member").keeps_leaving();
+    let content = sheet_over(frame, hangs).id("phone-member").keeps_leaving();
     let mut content = content.child(who(tokens, shown).key("who"));
     if !card.is_self {
         let volume = volume(tokens, model, window, card, (&volumes.voice, is_up));
@@ -137,8 +143,7 @@ pub(super) fn member_sheet(
             content = content.child(group.key("acts"));
         }
     }
-    // A party of today's protocol does not tell it.
-    if !card.fingerprint.is_empty() {
+    if has_key {
         let key = Column::new()
             .width(FILL)
             .spacing(2.0)

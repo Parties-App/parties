@@ -37,12 +37,19 @@ pub(super) const RULE: f32 = 1.0;
 
 /// The content of a sheet, empty yet.
 pub(super) fn sheet(frame: &Frame) -> Column {
+    sheet_over(frame, 0.0)
+}
+
+/// [`sheet`] whose last row paints as far as `hangs` under itself. Where the
+/// system keeps the room under a sheet, its content ends with that row, and
+/// what scrolls cuts off everything under its content.
+pub(super) fn sheet_over(frame: &Frame, hangs: f32) -> Column {
     Column::new()
         .width(FILL)
         .padding_top(TOP)
         .padding_horizontal(SPACE)
         // The toolkit keeps every sheet clear of the lower edge itself.
-        .padding_bottom((SPACE - frame.bottom).max(0.0))
+        .padding_bottom((SPACE - frame.bottom).max(hangs))
         .spacing(SPACE)
 }
 

@@ -214,6 +214,8 @@ volume of its own: a finger that is still on the slider when the sheet goes, or 
 more, and the next sheet has its knob at rest. A sheet on its way out hears nothing.
 
 In the drawing "Key" always stands; a party of today's protocol does not tell a member's key, so the row is mostly absent.
+On the own card the head is then the only row. The ring hangs 3 under it, so the sheet keeps at least 3 under this row, also where the
+system's area makes S no padding of the sheet's own, and whether they speak or not.
 
 ### 7. You (A8)
 

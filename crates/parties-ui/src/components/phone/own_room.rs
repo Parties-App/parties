@@ -151,8 +151,10 @@ pub(super) struct Watched<'a> {
     pub(super) view: &'a StreamView,
 }
 
-/// What tells one stream of a room from another.
-pub(super) const fn key_of(stream: &RoomStream) -> (UserId, StreamSource) {
+/// What tells one stream of a room from another: who shares it, and what.
+pub(super) type StreamKey = (UserId, StreamSource);
+
+pub(super) const fn key_of(stream: &RoomStream) -> StreamKey {
     (stream.owner, stream.source)
 }
 

@@ -169,14 +169,14 @@ the owner's voice (`ToggleProfileCard`, "Volume for you") and from their music. 
 
 **Closed**: `phone-stream-volume`, a button 44 x 44, `overlay_chip` with `RADIUS_CONTROL`, `Speaker` 20 `text`; muted `SpeakerOff` 20 `text`.
 
-**Open**: `phone-stream-sound` takes its place, grown to the left; its right edge stays where the button's was. A Row, height 44, `overlay_chip` with
+**Open**: `phone-stream-volume-open` takes its place, grown to the left; its right edge stays where the button's was. A Row, height 44, `overlay_chip` with
 `RADIUS_CONTROL`, padding 0 14 0 0, children centred:
 
 | Part | Size | Look |
 |---|---|---|
 | `phone-stream-mute` | 44 x 44 | `Speaker` 20 `text`; muted `SpeakerOff` 20 `text` |
 | the slider `phone-stream-volume-slider` | flex 1, 44 high, margin 0 12 0 4 | `slides` of `phone/slider.rs`: track 4 `switch_track`, filled part `accent`, knob 22, 26 under a finger. 0 to `StreamView::VOLUME_MAX` (200): 100 % is the middle, 60 % is 0.3 of the way |
-| `phone-stream-volume-value` | 40, right aligned | `common-percent`, `Control` `text`, figures of one width |
+| `phone-stream-volume-value` | 40, more only where larger texts need it; right aligned | `common-percent`, `Control` `text`, figures of one width |
 
 | Where | Width of the open part | At |
 |---|---|---|
@@ -186,8 +186,10 @@ the owner's voice (`ToggleProfileCard`, "Volume for you") and from their music. 
 - **Narrower than 220** (a low window, whose stage can be 199 x 112): the value is left out and the slider's margin is 0 0 0 4 (E34, 131 wide). The
   slider then keeps 69. The value is still told by the slider itself (`called`, `a11y`).
 - **The chip of the owner gives way**: while the slider is open on the stage, the chip and the button that brings the camera back are not drawn. On a
-  filled picture the owner's row keeps what is left of the slider; with less than 96 left (upright, always) it is not drawn. They come back as it
-  folds up.
+  filled picture the owner's row keeps what is left of the slider; with less than 96 left (upright, always) it is not drawn, and 52 more are asked
+  for while the button that brings the camera back stands beside it. They come back as it folds up.
+- **A stage too narrow for a name**: beside the closed button and the button that brings the camera back, the lowest stages leave the chip less than
+  80, which is its sign and two or three letters. It is left out then.
 
 A stream without sound (`has_sound` false: a camera, a screen shared without its sound) has **none** of this: no button, not a dimmed one, unlike the
 desktop's bar (E30). The chip then has its old width and the small camera its 44.
@@ -327,8 +329,8 @@ existing rule of `wanted_stream` and follows from the table of places. It ends w
 the room.
 
 **The volume** (section 5). A tap on the button only opens the slider; it never mutes. Where the
-button was then stands the value, which takes no press, so a second tap in the same place changes nothing. A tap or a drag anywhere on the track sets the
-volume; it is heard at once.
+button was then stands the value, which takes no press, so a second tap in the same place changes nothing. A drag from anywhere on the track sets the
+volume; it is heard at once. A tap alone sets nothing: the toolkit lets a finger take the knob from where it is, and only a mouse brings it under itself.
 
 - **It folds up 3 s after the last touch** (`FULLSCREEN_BAR_LINGER`). A finger on the slider holds it for as long as it rests (`is_held`), and the 3 s
   begin when it is lifted or lost. A press on `phone-stream-mute` begins them anew. It never folds up under a finger, nor while the keyboard is in it.
@@ -338,10 +340,10 @@ volume; it is heard at once.
   their own 3 s. While a finger holds it, neither a swipe down nor two fingers reach the picture under it.
 - **Motion**: it grows out of the button to the left in `duration::BASE` and folds back in the same; the chip goes by `Exit::Fade` and comes by
   `Enter::Fade`. With less motion both are a fade in place. The button comes by `Enter::Fade` when the party tells that a stream has sound.
-- **Keyboard**: Enter or Space on the button opens it, and the focus goes to the slider; the arrows move it as every slider here, Tab goes back to `phone-stream-mute`. Escape,
-  and the phone's way back, fold it up first and give the focus back to the button; the stream stays. (If the toolkit does not ask the open part
-  before the page, back does what it did before; say so instead of building a way round it.)
-- **Names**: the button is `control-stream-volume` and says whether it is open (`expanded`); the slider has the same name and its value; the speaker is a
+- **Keyboard**: Enter or Space on the button opens it, and the focus goes to the slider; the arrows move it as every slider here, Shift+Tab goes back to `phone-stream-mute`,
+  Tab on to the next button. Escape, and the phone's way back, fold it up first and give the focus back to the button; the stream stays. One place
+  decides both, `Navigation::back`.
+- **Names**: the button is `control-stream-volume` and says that it is not open (`expanded`), for it is not there while it is; the slider has the same name and its value; the speaker is a
   switch called `control-mute-stream`, on while muted.
 
 **Whose volume it is.** The open part belongs to the stream on the stage, by its owner and its source: it is mounted under that key, so another stream
@@ -468,7 +470,7 @@ buttons need over each other. The controls never.
 | Close the watched stream | `CloseStream` |
 | Fill, shrink, turn | `SetStreamFullscreen(true)`, `SetStreamFullscreen(false)` |
 | Open or fold up the volume | view only |
-| Move the volume | `stream_volume_signal()`, which the slider edits in place; the engine is told by the existing rule (`route/video.rs`) |
+| Move the volume | `stream_volume_signal()`, which `StageSound` alone writes: each time it is open the slider has a value of its own, so that a finger left on it sets nothing later; the engine is told by the existing rule (`route/video.rs`) |
 | The speaker beside the slider | `SetStreamMuted(!muted)` |
 | Hide, show, move the camera inset | `SetStreamCameraShown(bool)`, `MoveStreamCamera(corner)` |
 | Tap a person's tile, long press on a camera's tile | `ToggleProfileCard(user)` |

@@ -6,7 +6,7 @@ use lurq::{
     app::{
         component::Component,
         ctx::Ctx,
-        events::{SwipeDirection, SwipeEvent},
+        events::{MouseEvent, SwipeDirection, SwipeEvent},
         window::Haptic,
     },
     components::{Button, Column, Row, Stack, ZoomScroll, ZoomScrollProps},
@@ -20,11 +20,14 @@ use super::{
     camera_inset::{CameraInset, CameraInsetProps},
     controls::Switched,
     frame::{Frame, GAP, TARGET},
+    navigation::Navigation,
     over_picture::{CLOSEST, Edges, chip, fitted, over_button, part, sign_of},
     own_room::{OwnRoom, Watched, key_of},
-    parts::Parts,
+    parts::{Parts, Stays},
     speaker::{Speaker, speaker, unheard},
     stage::{SHAPE, watched_picture},
+    stage_sound::StageSound,
+    stream_volume::{StreamVolumeProps, volume_part},
     voice_strip::felt,
 };
 use crate::{
@@ -45,13 +48,17 @@ use crate::{
 const SIGN: f32 = 18.0;
 /// How much of the width the camera of the one who shares takes.
 const CAMERA_SHARE: f32 = 0.22;
+/// The widest the volume opens.
+const VOLUME: f32 = 320.0;
+/// With less room than this the chip of who shares gives way to it.
+const OWNER_LEAST: f32 = 96.0;
 
 /// The watched stream over the whole window. The caller mounts it while there
 /// is one.
 pub(super) struct PhoneStream;
 
 impl Component for PhoneStream {
-    type Props = ShellModel;
+    type Props = Navigation;
 
     fn create(_ctx: &mut Ctx) -> Self {
         Self
@@ -59,19 +66,19 @@ impl Component for PhoneStream {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
-        let model = ctx.props::<ShellModel>().clone();
+        let navigation = ctx.props::<Navigation>().clone();
         let ground = Stack::new()
             .id("phone-stream-ground")
             .size(FILL, FILL)
             .background(tokens.behind_video);
-        let own = OwnRoom::of(&model);
+        let own = OwnRoom::of(navigation.model());
         let Some(watched) = own.as_ref().and_then(OwnRoom::watched) else {
             return ground;
         };
         // Another stream begins anew: as large as it fits, with its parts.
         let (owner, source) = key_of(watched.stream);
         let key = format!("{}-{}", owner.0, source.slug());
-        ground.child(ctx.mount_keyed::<Filled>(&key, model))
+        ground.child(ctx.mount_keyed::<Filled>(&key, navigation))
     }
 }
 
@@ -85,7 +92,7 @@ struct Filled {
 }
 
 impl Component for Filled {
-    type Props = ShellModel;
+    type Props = Navigation;
 
     fn create(ctx: &mut Ctx) -> Self {
         Self {
@@ -98,17 +105,22 @@ impl Component for Filled {
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
         let frame = Frame::of(ctx);
-        let model = ctx.props::<ShellModel>().clone();
+        let navigation = ctx.props::<Navigation>().clone();
+        let model = navigation.model();
         let window = (frame.width, frame.height);
         let edges = Edges::of(&frame);
         let mut all = self
             .parts
             .heard(Stack::new().size(FILL, FILL).keeps_leaving());
-        let own = OwnRoom::of(&model);
+        let own = OwnRoom::of(model);
         let Some(watched) = own.as_ref().and_then(OwnRoom::watched) else {
             return all;
         };
-        all = all.child(self.picture(ctx, &tokens, &model, &watched, window));
+        let sound = own.as_ref().and_then(|own| StageSound::of(model, own));
+        let is_open = (sound.as_ref())
+            .is_some_and(|sound| navigation.volume().of(sound.stream, true).is_some());
+        self.parts.stay(is_open.then_some(Stays::VolumeOpen));
+        all = all.child(self.picture(ctx, &tokens, &navigation, &watched, window));
         let camera = watched.view.camera;
         if let Some(inset) = camera.filter(|inset| !inset.hidden) {
             let beside = TARGET + GAP;
@@ -138,16 +150,35 @@ impl Component for Filled {
                 .id("phone-stream-shrink")
                 .on_click(model.command(Command::SetStreamFullscreen(false)))
                 .named(msg::control_leave_fullscreen());
-            let hidden = camera.is_some_and(|inset| inset.hidden);
-            let owner = owner_line(&tokens, &model, &watched, hidden);
-            let room = (right - edges.side - GAP, TARGET);
-            let at = (edges.side, edges.top);
             let shrink = self
                 .parts
                 .over(&tokens, "shrink", (right, edges.top), target, shrink);
-            all = all
-                .child(shrink.ref_element(self.parts.first()))
-                .child(self.parts.over(&tokens, "owner", at, room, owner));
+            all = all.child(shrink.ref_element(self.parts.first()));
+            let mut ends = right - GAP;
+            let mut has_room = true;
+            if let Some(sound) = sound {
+                let width = VOLUME.min(ends - edges.side);
+                let props = StreamVolumeProps {
+                    navigation: navigation.clone(),
+                    sound,
+                    is_filled: true,
+                    width,
+                };
+                // It is no part of `over`: a press on it opens it, and they
+                // stay then. It goes with them.
+                let at = (ends - width, edges.top);
+                all = all.child(volume_part(&tokens, props, at, Exit::Linger));
+                let closed = ends - TARGET - GAP;
+                let open = ends - width - GAP;
+                has_room = !is_open || open - edges.side >= owner_least(&watched);
+                ends = if is_open && has_room { open } else { closed };
+            }
+            let owner = owner_that_leaves(&tokens, model, &watched, has_room);
+            let room = (ends - edges.side, TARGET);
+            let at = (edges.side, edges.top);
+            let owner = self.parts.over(&tokens, "owner", at, room, owner);
+            // On its way out it is not pressed instead of the volume.
+            all = all.child(owner.inert(!has_room));
         }
         // Heard of also while it is not shown, so that a name from before
         // does not come back with the parts.
@@ -168,11 +199,11 @@ impl Component for Filled {
         }
         // Nobody should talk to a room that does not hear them.
         if shown || !Switched::Mic.is_on(&me) {
-            let button = switch(ctx, &tokens, &model, &me, Switched::Mic);
+            let button = switch(ctx, &tokens, model, &me, Switched::Mic);
             all = all.child(self.parts.over(&tokens, "mic", (mic, low), target, button));
         }
         if shown {
-            let button = switch(ctx, &tokens, &model, &me, Switched::Sound);
+            let button = switch(ctx, &tokens, model, &me, Switched::Sound);
             all = all.child(
                 self.parts
                     .over(&tokens, "sound", (right, low), target, button),
@@ -188,10 +219,11 @@ impl Filled {
         &self,
         ctx: &mut Ctx,
         tokens: &Tokens,
-        model: &ShellModel,
+        navigation: &Navigation,
         watched: &Watched<'_>,
         window: (f32, f32),
     ) -> Stack {
+        let model = navigation.model();
         let live = model.stream_surface(watched.stream.owner, watched.stream.source);
         let size = live.map_or(window, |live| {
             fitted((live.width() as f32, live.height() as f32), window)
@@ -215,10 +247,15 @@ impl Filled {
                 .into()
         };
         let (zoom, shrink) = (self.zoom.clone(), model.clone());
+        let (volume, toggle) = (navigation.volume().clone(), self.parts.toggle());
         watched_picture(tokens, model, watched, closer, before)
             .key("picture")
             .id("phone-stream-picture")
-            .on_click(self.parts.toggle())
+            .on_click(move |event: MouseEvent| {
+                if !volume.fold() {
+                    toggle(event);
+                }
+            })
             .on_swipe(move |event: SwipeEvent| {
                 // A finger moves a picture that is larger.
                 let whole = zoom.get_untracked() <= 1.0;
@@ -229,14 +266,43 @@ impl Filled {
     }
 }
 
-/// Who shares, and beside it the button that brings the camera back once it
-/// was put away.
-fn owner_line(
+/// Whether the camera of who shares was put away.
+fn is_camera_hidden(watched: &Watched<'_>) -> bool {
+    watched.view.camera.is_some_and(|inset| inset.hidden)
+}
+
+/// The least room [`owner_line`] is drawn in.
+fn owner_least(watched: &Watched<'_>) -> f32 {
+    OWNER_LEAST
+        + if is_camera_hidden(watched) {
+            GAP + TARGET
+        } else {
+            0.0
+        }
+}
+
+/// [`owner_line`] while it `has_room`. With the other parts it goes slowly;
+/// alone it goes, and is back, as fast as the volume opens over it.
+fn owner_that_leaves(
     tokens: &Tokens,
     model: &ShellModel,
     watched: &Watched<'_>,
-    camera_hidden: bool,
+    has_room: bool,
 ) -> Row {
+    let place = Row::new().flex_shrink(1.0).height(FILL).keeps_leaving();
+    if !has_room {
+        return place;
+    }
+    let line = owner_line(tokens, model, watched)
+        .key("line")
+        .entering(tokens.motion, Enter::Fade)
+        .leaving(tokens.motion, Exit::Fade);
+    place.child(line)
+}
+
+/// Who shares, and beside it the button that brings the camera back once it
+/// was put away.
+fn owner_line(tokens: &Tokens, model: &ShellModel, watched: &Watched<'_>) -> Row {
     let owner = chip(tokens, TARGET, 14.0, GAP)
         .id("phone-stream-owner")
         .flex_shrink(1.0)
@@ -247,7 +313,7 @@ fn owner_line(
         .height(FILL)
         .spacing(GAP)
         .child(owner);
-    if !camera_hidden {
+    if !is_camera_hidden(watched) {
         return line;
     }
     let camera = over_button(tokens, tokens.text, Icon::Camera)

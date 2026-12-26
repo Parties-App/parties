@@ -251,10 +251,11 @@ fn a_microphone_that_is_off_stays_on_the_picture() {
 }
 
 #[test]
-fn the_keyboard_goes_through_shrink_microphone_and_sound() {
+fn the_keyboard_goes_through_shrink_volume_microphone_and_sound() {
     let mut phone = fill(watched(), SIZE);
     for id in [
         "phone-stream-shrink",
+        "phone-stream-volume",
         "phone-stream-mic",
         "phone-stream-sound",
     ] {
@@ -266,8 +267,9 @@ fn the_keyboard_goes_through_shrink_microphone_and_sound() {
 #[test]
 fn the_parts_stay_while_the_keyboard_is_in_them() {
     let mut phone = fill(watched(), SIZE);
-    phone.window.key("Tab");
-    phone.window.key("Tab");
+    for _ in 0..3 {
+        phone.window.key("Tab");
+    }
     phone.advance(3000);
     phone.advance(1000);
     assert_eq!(parts(&mut phone), PARTS);

@@ -49,7 +49,14 @@ pub(super) fn slider_that(
     Column::new()
         .width(FILL)
         .child(slider_title(tokens, (id, name), (said, tokens.text_muted)))
-        .child(slides(tokens, (id, name), (value, range), is_held, moved))
+        .child(slides(
+            tokens,
+            (id, name),
+            (value, range),
+            tokens.accent,
+            is_held,
+            moved,
+        ))
 }
 
 /// What stands over the slider `id`: what it sets, and its value.
@@ -70,15 +77,16 @@ pub(super) fn slider_title(
         .child(fixed(TextRole::Control, color, said).id(format!("{id}-value")))
 }
 
-/// The track of a slider with its knob.
+/// The track of a slider with its knob, filled up to it with `fill`.
 pub(super) fn slides(
     tokens: &Tokens,
     (id, name): (&'static str, &str),
     (value, range): (Signal<i32>, (i32, i32)),
+    fill: Color,
     is_held: &Signal<bool>,
     moved: impl Fn(f32) + Send + Sync + 'static,
 ) -> Slider {
-    let (track, fill, knob) = (tokens.switch_track, tokens.accent, tokens.slider_thumb);
+    let (track, knob) = (tokens.switch_track, tokens.slider_thumb);
     let side = if is_held.get() { KNOB_HELD } else { KNOB };
     let (lands, lifts, lost) = (is_held.clone(), is_held.clone(), is_held.clone());
     Slider::new(value)

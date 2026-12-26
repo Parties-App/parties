@@ -25,7 +25,6 @@ use crate::{
     model::{RoomId, RoomMember, StreamSource, UserId},
     msg,
     theme::{Animated, Enter, Exit, TextRole, Tokens, typography::paragraph},
-    view_model::ShellModel,
 };
 
 /// Space above the first block of the page and between two of them.
@@ -97,7 +96,8 @@ impl Component for Room {
         let mut content = blocks().keeps_leaving();
         let mut above = OVER;
         if has_streams {
-            let (streams, height) = page.streams(model, (width, (width * stage::SHAPE).round()));
+            let (streams, height) =
+                page.streams(&navigation, (width, (width * stage::SHAPE).round()));
             content = content.child(streams.key("streams").leaving(tokens.motion, Exit::Fade));
             above += height + BETWEEN;
         }
@@ -175,10 +175,11 @@ impl Page<'_> {
 
     /// The stage, `size` large, with the stills under it, and the height of
     /// both.
-    fn streams(&self, model: &ShellModel, size: (f32, f32)) -> (Column, f32) {
+    fn streams(&self, navigation: &Navigation, size: (f32, f32)) -> (Column, f32) {
+        let model = navigation.model();
         let mut column = Column::new().width(size.0).spacing(BETWEEN).keeps_leaving();
         let mut height = size.1;
-        if let Some(stage) = stage(self.tokens, model, self.own, size) {
+        if let Some(stage) = stage(self.tokens, navigation, self.own, size) {
             column = column.child(self.moving(Arrived::Stage, stage.key("stage")));
         }
         let comes = |stream: &_, still| {
@@ -215,7 +216,7 @@ impl Room {
             let over_controls = way.map_or(0.0, |way| way.over_controls(&model.me(), &frame));
             let size = low_stage(&frame, page.own, over_controls, width);
             start = size.0 + MARGIN;
-            let (streams, _) = page.streams(model, size);
+            let (streams, _) = page.streams(navigation, size);
             let streams = Column::new()
                 .padding_custom(Padding::new().top(OVER).bottom(MARGIN).left(MARGIN))
                 .child(streams);

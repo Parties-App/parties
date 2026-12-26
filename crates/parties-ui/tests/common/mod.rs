@@ -25,6 +25,7 @@ pub mod screens;
 pub mod strip;
 pub mod viewer;
 pub mod voice;
+pub mod volume;
 
 use std::time::{Duration, Instant};
 

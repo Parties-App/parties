@@ -2,6 +2,7 @@
 //! where it stands, and the stills of the others under it.
 
 use lurq::{
+    app::events::MouseEvent,
     components::{Button, Column, Row, ScrollHorizontal, Stack},
     layout::{Alignment, layout_kind::Justify, scrollbar::ScrollBarStyle},
     node::{Element, HitTestBehavior},
@@ -10,8 +11,11 @@ use lurq::{
 use super::{
     camera_inset::{CameraInset, CameraInsetProps},
     frame::{GAP, ICON, TARGET},
+    navigation::Navigation,
     over_picture::{chip, over_button, part, problem, sign_of, starting},
     own_room::{OwnRoom, Watched},
+    stage_sound::StageSound,
+    stream_volume::{StreamVolumeProps, volume_part},
 };
 use crate::{
     commands::Command,
@@ -24,7 +28,7 @@ use crate::{
     model::{InsetMargins, RoomMember, RoomStream},
     msg,
     theme::{
-        Animated, Surface, TextRole, Tokens,
+        Animated, Enter, Exit, Surface, TextRole, Tokens,
         tokens::{RADIUS_BLOCK, RADIUS_CONTROL},
         typography::{fixed, text},
     },
@@ -36,6 +40,8 @@ const EDGE: f32 = 8.0;
 /// Height of the chip of who shares, and the icon in it.
 const OWNER: f32 = 28.0;
 const OWNER_SIGN: f32 = 16.0;
+/// Less than this has no room for a name, and the chip is left out.
+const OWNER_LEAST: f32 = 80.0;
 /// The sign of a stream without a still.
 const NO_STILL: f32 = 28.0;
 /// How much of its width the camera of the one who shares takes.
@@ -58,27 +64,42 @@ pub(super) const LEAST: f32 = 2.0 * TARGET + 3.0 * EDGE;
 /// stream to watch.
 pub(super) fn stage(
     tokens: &Tokens,
-    model: &ShellModel,
+    navigation: &Navigation,
     own: &OwnRoom,
     size: (f32, f32),
 ) -> Option<Stack> {
-    let (stream, owner) = own.on_stage()?;
+    let model = navigation.model();
+    let on_stage = own.on_stage()?;
+    let stream = on_stage.0;
     let stage = surfaced!(
-        Stack::new().id("phone-stage").size(size.0, size.1).clip(),
+        Stack::new()
+            .id("phone-stage")
+            .size(size.0, size.1)
+            .clip()
+            .keeps_leaving(),
         Surface {
             radius: RADIUS_BLOCK,
             ..tokens.well
         }
     );
     Some(match own.watched() {
-        Some(watched) => with_parts(tokens, model, stage, &watched, size),
+        Some(watched) => {
+            let sound = StageSound::of(model, own);
+            with_parts(tokens, navigation, stage, (&watched, sound), size)
+        }
         None => stage
             .child(if own.is_ahead {
                 before_watching(tokens, stream, None).key("offers").into()
             } else {
                 Element::from(offers(tokens, model, stream).key("offers"))
             })
-            .child(owner_line(tokens, model, stream, owner, size, false)),
+            .child(owner_line(
+                tokens,
+                model,
+                on_stage,
+                (beside_buttons(size.0), size.1),
+                false,
+            )),
     })
 }
 
@@ -150,16 +171,19 @@ pub(super) fn watched_picture(
 /// it.
 fn with_parts(
     tokens: &Tokens,
-    model: &ShellModel,
+    navigation: &Navigation,
     stage: Stack,
-    watched: &Watched<'_>,
+    (watched, sound): (&Watched<'_>, Option<StageSound>),
     size: (f32, f32),
 ) -> Stack {
+    let model = navigation.model();
     let Watched {
         stream,
         owner,
         view,
     } = *watched;
+    let volume = navigation.volume();
+    let is_open = (sound.as_ref()).is_some_and(|sound| volume.of(sound.stream, false).is_some());
     let target = (TARGET, TARGET);
     let right = size.0 - EDGE - TARGET;
     let close = over_button(tokens, tokens.text, Icon::Close)
@@ -171,8 +195,16 @@ fn with_parts(
         .on_click(model.command(Command::SetStreamFullscreen(true)))
         .named(msg::control_fullscreen());
     let hidden = view.camera.is_some_and(|inset| inset.hidden);
-    let mut stage = stage
-        .child(watched_picture(tokens, model, watched, |live| live, |still| still).key("picture"));
+    let picture = watched_picture(tokens, model, watched, |live| live, |still| still);
+    let picture = if is_open {
+        let volume = volume.clone();
+        picture.on_click(move |_: MouseEvent| {
+            volume.fold();
+        })
+    } else {
+        picture
+    };
+    let mut stage = stage.child(picture.key("picture"));
     if let Some(inset) = view.camera.filter(|inset| !inset.hidden) {
         let props = CameraInsetProps {
             model: model.clone(),
@@ -180,12 +212,13 @@ fn with_parts(
             corner: inset.corner,
             area: size,
             share: CAMERA_SHARE,
-            // Clear of the two buttons at the right and of the chip.
+            // Clear of the two buttons at the right, and of the chip or of
+            // the volume, which is higher.
             margins: InsetMargins {
                 left: EDGE,
                 top: EDGE,
                 right: 2.0 * EDGE + TARGET,
-                bottom: 2.0 * EDGE + OWNER,
+                bottom: 2.0 * EDGE + if sound.is_some() { TARGET } else { OWNER },
             },
         };
         stage = stage.child(part(
@@ -195,20 +228,42 @@ fn with_parts(
             Element::component::<CameraInset>(props),
         ));
     }
-    stage
-        .child(owner_line(tokens, model, stream, owner, size, hidden))
-        .child(part("close", (right, EDGE), target, close))
-        .child(part("fill", (right, size.1 - EDGE - TARGET), target, fill))
+    let low = size.1 - EDGE - TARGET;
+    let mut room = beside_buttons(size.0);
+    if sound.is_some() {
+        room -= TARGET + EDGE;
+    }
+    if !is_open {
+        let owner = owner_line(tokens, model, (stream, owner), (room, size.1), hidden);
+        stage = stage.child(owner);
+    }
+    stage = stage.child(part("close", (right, EDGE), target, close));
+    if let Some(sound) = sound {
+        let width = beside_buttons(size.0);
+        let props = StreamVolumeProps {
+            navigation: navigation.clone(),
+            sound,
+            is_filled: false,
+            width,
+        };
+        stage = stage.child(volume_part(tokens, props, (EDGE, low), Exit::Fade));
+    }
+    stage.child(part("fill", (right, low), target, fill))
 }
 
-/// Who shares, at the lower edge, and beside it the button that brings the
-/// camera back once it was put away.
+/// The room at the left of the button that fills the phone, on a stage
+/// `width` wide.
+const fn beside_buttons(width: f32) -> f32 {
+    width - 3.0 * EDGE - TARGET
+}
+
+/// Who shares, at the lower edge of a stage `height` high, and beside it the
+/// button that brings the camera back once it was put away. Both have `room`.
 fn owner_line(
     tokens: &Tokens,
     model: &ShellModel,
-    stream: &RoomStream,
-    owner: &RoomMember,
-    (width, height): (f32, f32),
+    (stream, owner): (&RoomStream, &RoomMember),
+    (room, height): (f32, f32),
     camera_hidden: bool,
 ) -> Stack {
     let owner = chip(tokens, OWNER, 10.0, 6.0)
@@ -221,8 +276,11 @@ fn owner_line(
         .size(FILL, FILL)
         .spacing(GAP)
         .align_items(Alignment::End)
-        .hit_test(HitTestBehavior::ContentOnly)
-        .child(owner);
+        .hit_test(HitTestBehavior::ContentOnly);
+    let beside = if camera_hidden { GAP + TARGET } else { 0.0 };
+    if room - beside >= OWNER_LEAST {
+        line = line.child(owner);
+    }
     if camera_hidden {
         let camera = over_button(tokens, tokens.text, Icon::Camera)
             .id("phone-stream-camera")
@@ -230,10 +288,10 @@ fn owner_line(
             .named(msg::control_show_camera());
         line = line.child(camera);
     }
-    // At the right it leaves the place of the button that fills the phone.
-    let room = width - 3.0 * EDGE - TARGET;
     let top = height - EDGE - TARGET;
     part("owner", (EDGE, top), (room, TARGET), line)
+        .entering(tokens.motion, Enter::Fade)
+        .leaving(tokens.motion, Exit::Fade)
 }
 
 /// The stills of the streams beside the one on the stage, in a row that

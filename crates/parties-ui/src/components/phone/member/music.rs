@@ -125,6 +125,7 @@ impl MusicVolume {
             tokens,
             ("phone-member-music-volume", msg::control_music_volume()),
             (value.clone(), (0, MusicHeard::VOLUME_MAX)),
+            tokens.accent,
             is_held,
             move |percent| {
                 if !is_up || is_over.load(Ordering::Relaxed) {

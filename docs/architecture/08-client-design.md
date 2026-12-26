@@ -2668,6 +2668,13 @@ the room of the desktop: the picture of a stream has one home,
 size of its window (`phone/turning.rs`), and changes that state by the
 command the button sends.
 
+How loud the stream on the stage is, and whether it is muted, one place of the
+phone reads and changes: `StageSound` (`phone/stage_sound.rs`), which names its
+stream. The slider (`phone/stream_volume.rs`) is handed it. That the slider is
+open is a matter of the window and no state: `Navigation` has it
+(`phone/open_volume.rs`), folds it up when its stream is not seen any more, and
+lets "back" and Escape do so before the stream goes.
+
 The page is that of the room ahead as soon as there is one: `room_shown`
 (`phone/own_room.rs`) says which room it is about, and `OwnRoom::is_ahead`
 that nothing of it is heard or watched yet. What the strip, the head of a

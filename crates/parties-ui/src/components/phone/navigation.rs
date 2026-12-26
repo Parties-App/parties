@@ -19,9 +19,11 @@ use lurq::{
 
 use super::{
     connection_lost::lost_in_front,
-    own_room::{can_fill, is_filled},
+    open_volume::OpenVolume,
+    own_room::{OwnRoom, can_fill, is_filled},
     places::{self, Place, Shown, Tab},
     shows::{Shows, may_show_words},
+    stage_sound::StageSound,
     whole::Whole,
 };
 use crate::{
@@ -53,6 +55,8 @@ pub(super) struct Navigation {
     /// Whether the party in front was lost then.
     lost: Arc<AtomicBool>,
     joining: Arc<Joining>,
+    /// The volume of the stream on the stage, while it is open.
+    volume: OpenVolume,
 }
 
 /// What of joining a party is the phone's own.
@@ -95,6 +99,7 @@ impl Navigation {
             sheet: Signal::new(None),
             lost: Arc::default(),
             joining: Arc::default(),
+            volume: OpenVolume::new(),
         };
         navigation.show(places::start(&navigation.shown()));
         navigation
@@ -106,6 +111,10 @@ impl Navigation {
 
     pub(super) const fn tabs(&self) -> &Tabs {
         &self.tabs
+    }
+
+    pub(super) const fn volume(&self) -> &OpenVolume {
+        &self.volume
     }
 
     const fn router(&self, tab: Tab) -> &RouterHandle {
@@ -281,10 +290,13 @@ impl Navigation {
         }
         // A sheet is over a page of the whole window, and nothing under that
         // page is seen.
-        if Shows::of(&self.model).is_none()
-            && let Some(whole) = Whole::of(&self.model)
-        {
-            return self.leave_whole(whole);
+        if Shows::of(&self.model).is_none() {
+            if let Some(whole) = Whole::of(&self.model) {
+                return self.leave_whole(whole);
+            }
+            if self.volume.fold_by_back() {
+                return true;
+            }
         }
         self.leave_layer() || self.leave_page()
     }
@@ -461,6 +473,25 @@ impl Navigation {
         self.follow_shown();
         self.follow_join();
         self.follow_sheets();
+        self.follow_volume();
+    }
+
+    /// Folds the volume up when it is not seen any more where it was opened:
+    /// the phone fills or shrinks the stream, shows another page or another
+    /// stream, or the stream has no sound any more.
+    fn follow_volume(&self) {
+        let Some(open) = self.volume.now() else {
+            return;
+        };
+        let model = &self.model;
+        let is_seen = self.place() == Place::Room
+            && Whole::of(model).is_none()
+            && lost_in_front(model).is_none()
+            && is_filled(model) == open.is_filled;
+        let sound = OwnRoom::of(model).and_then(|own| StageSound::of(model, &own));
+        if !is_seen || sound.is_none_or(|sound| sound.stream != open.stream) {
+            self.volume.fold();
+        }
     }
 
     fn follow_shown(&self) {

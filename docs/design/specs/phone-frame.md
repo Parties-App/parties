@@ -90,6 +90,9 @@ and its scroll. Chat shows a badge over its icon when a channel of the party in 
 Drawn while `me.can_leave()`, except over its controls (above): the strip comes the moment a room was tapped, and Leave with it, at the place it
 keeps once the user is in. Picture and words together are one press target (fill x 60): it opens Room.
 
+While the user's own camera is on, the picture is that of the camera, the line says so, and a lit button beside the microphone turns it off:
+`phone-room.md`, section 6.
+
 The second line, the first that holds:
 
 | When | Line | Colour |
@@ -128,6 +131,8 @@ beside it:
 | A new join code, and the list of a choice for it | `prompt` is `JoinCode` that is not made yet; its `open_list` is some | Content, scrolls when higher |
 | A join code that was made | `prompt` is `JoinCode` with its code | Content, scrolls when higher; only its button closes it |
 | The recovery phrase | `key_dialog` is some | Content, at most Large |
+| Turning the camera on (`phone-room.md`, section 6), and why it did not work | `camera_menu` is some | Content |
+| Where a new picture of the user comes from (`phone-people-and-you.md`, section 11) | its menu is open in the state (new) | Content |
 | A question (`Prompt::Confirm`) | `prompt` is some | Content, over any other sheet |
 
 The question replaces the sheet it came from: one sheet stands at a time, and the state of the first is kept until the

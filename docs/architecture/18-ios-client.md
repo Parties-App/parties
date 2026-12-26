@@ -200,7 +200,8 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
 - **The licences of others.** With the argument LICENCES `bundle.sh` puts that file into the bundle as `licences.json`, and `licences.rs` hands
   it to the window, which has it read when the user opens "Licences" under "About" ([08](08-client-design.md) says what is in it). Without the
   argument it says so and makes a bundle whose application offers no licences: right for a trial, not for one that is given to others.
-  Nothing writes the file for iOS yet: `parties-release` knows no product for it. Built, not run on iOS.
+  `cargo run -p parties-release -- licences ios --out FOLDER` writes the file ([11](11-quality-and-release.md), section 5.4), for a phone unless
+  another target is named. It is made by hand before the bundle. Built, not run on iOS.
 - **The signature for a phone.** `sign.sh APP [PROFILE]` signs that bundle with a development profile of whoever runs it: the one it is
   given, or the best of those Xcode keeps on the Mac. The program gets four entitlements, made from the profile: its identifier, the team,
   `get-task-allow` and a keychain group of its own. Then the signature is verified and the entitlements are read back. What does not fit is refused with a
@@ -352,7 +353,8 @@ make a profile for any identifier instead, which `sign.sh` takes too.
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=26.0
 cargo build --release -p parties-ios --target aarch64-apple-ios
-sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-ios target/ios   # and a licences.json, where there is one
+cargo run -p parties-release -- licences ios --out target/ios/licences
+sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-ios target/ios target/ios/licences/licences.json
 sh apps/parties-ios/sign.sh target/ios/Parties.app
 xcrun devicectl list devices                     # the identifier for PHONE below
 xcrun devicectl device install app --device PHONE target/ios/Parties.app

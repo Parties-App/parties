@@ -179,6 +179,7 @@ pub const WITHOUT_TEXT: &[WithoutText] = &[
     without("objc2-metal", Standard::Mit, OBJC2),
     without("objc2-quartz-core", Standard::Mit, OBJC2),
     without("objc2-screen-capture-kit", Standard::Mit, OBJC2),
+    without("objc2-ui-kit", Standard::Mit, OBJC2),
     without("objc2-user-notifications", Standard::Mit, OBJC2),
     without("objc2-video-toolbox", Standard::Mit, OBJC2),
     // The notice in its description; the repository has no licence file.
@@ -418,6 +419,23 @@ pub const WORKS: &[Work] = &[
         licence: "MIT",
         text: WorkText::Standard(Standard::Mit, "Copyright (c) 2023 Phosphor Icons"),
         url: "https://phosphoricons.com",
+        purl: None,
+    },
+    // The README of the crate names a COPYING that its archive lacks. The text
+    // and the first notice are from it, read on 2026-12-26 in the repository of
+    // x11rb at v0.13.2; the other two are of the files xc_misc.xml and ge.xml,
+    // read in the crate xcb 1.7.1. The clipboard of lurq brings it to iOS.
+    Work {
+        inside: "x11rb-protocol",
+        name: "xcb-proto (the descriptions of the X11 protocol, translated to Rust)",
+        version: Some(VersionLine {
+            file: "README.md",
+            before: "The subdirectory xcb-proto-",
+            after: " contains",
+        }),
+        licence: "LicenseRef-xcb-proto",
+        text: WorkText::Own(include_str!("../../licences/xcb-proto.txt")),
+        url: "https://xcb.freedesktop.org/",
         purl: None,
     },
     // Its LICENSE says which folder this is, and that it has this licence alone.

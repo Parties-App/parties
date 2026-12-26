@@ -9,9 +9,13 @@
 #
 #     bundle.sh simulator|device PROGRAM FOLDER [LICENCES]
 #
-# LICENCES is the licences.json that belongs to the program. Without it the
-# application has no page with them, which is right for a trial and for nothing
-# that is given to others.
+# LICENCES is the licences.json that belongs to the program, which this makes in
+# target/ios/licences (for the simulator with --target aarch64-apple-ios-sim):
+#
+#     cargo run -p parties-release -- licences ios --out target/ios/licences
+#
+# Without it the application has no page with them, which is right for a trial
+# and for nothing that is given to others.
 #
 # FOLDER/Parties.app is made anew. For the simulator it is signed ad hoc, which
 # takes no identity; the entitlements are in the program (build.rs). For a

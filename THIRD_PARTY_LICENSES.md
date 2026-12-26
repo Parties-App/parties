@@ -5,11 +5,11 @@ Parties is under the [MIT licence](LICENSE). It contains the work of others, und
 ## The programs
 
 The client, the server and the client for Android each come with `THIRD-PARTY-NOTICES.txt`: every crate and library that
-is linked into the programs of that package or packed beside them, with its licence and copyright texts. The file is
-made from the build itself, for each of the three:
+is linked into the programs of that package or packed beside them, with its licence and copyright texts. The client for
+iOS shows the same on a page, from `licences.json`. The files are made from the build itself, for each of the four:
 
 ```bash
-cargo run -p parties-release -- licences <client|server|android> --out <folder> [--target <triple>]
+cargo run -p parties-release -- licences <client|server|android|ios> --out <folder> [--target <triple>]
 ```
 
 The command also writes a bill of materials (CycloneDX) for every program. For Android it reads what Gradle and the NDK

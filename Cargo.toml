@@ -73,6 +73,17 @@ swash = { path = "vendor/swash" }
 # `hostile_pages.rs` hold it to all that, and the copy goes with the first
 # cosmic-text that passes them. Look at its advisories by hand, as for swash.
 cosmic-text = { path = "vendor/cosmic-text" }
+# quinn-proto 0.11.19 as it is on crates.io, but for one condition in
+# `src/connection/mod.rs`, marked "Changed by Parties". The packet that closes a
+# connection waited for room in the congestion window while there was data to
+# send. No acknowledgement is taken after a close, so there never was room, and
+# the peer was not told: a client whose server closed the connection in the
+# middle of a download learned of it at its next keep-alive, up to 10 s later.
+# `main` of quinn has the same condition already, the releases of 0.11 do not.
+# `crates/parties-transport/tests/close.rs` holds the copy to it, and it goes
+# with the first release that has it. Look at its advisories by hand, as for
+# swash: this one reads what anybody sends to the port.
+quinn-proto = { path = "vendor/quinn-proto" }
 
 # The build the end-to-end runner drives (`apps/parties-e2e`): optimised, so
 # that the window presents frames at the rate a user sees and a recorded

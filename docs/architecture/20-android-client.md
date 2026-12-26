@@ -10,7 +10,8 @@
 > **Step 6, the phone layout, works in the emulator as far as its pages are built** ([spike 014](../spikes/014-android-phone-layout.md)).
 > **Step 7, watching, works in the emulator** with its pictures through memory ([spike 015](../spikes/015-android-hardware-decoding.md));
 > half an hour of it needs a phone. **Step 8, files, clipboard, links and notifications, works in the emulator**
-> except for what section 4, "What the client asks of the system", names as not seen or not tried. "Run" is what was seen in the emulator of
+> except for what section 4, "What the client asks of the system", names as not seen or not tried. **Step 9, a package for people, is
+> begun** (section 6). "Run" is what was seen in the emulator of
 > Android 16, "checked" is the type checker alone,
 > "seen" is from our code or the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "assumed" is neither.
 
@@ -93,8 +94,10 @@ winit.
 apps/parties-android/
   src/        the library: `android_main`, the bridges to Java, the files of the phone
   host/       the Gradle project: manifest, activity, `CallAudio.java`, `CallService.java`, `Clipboard.java`,
-              `Files.java`, `Notices.java`, `Permissions.java`, `VideoDecoders.java`, `Zone.java`
+              `Files.java`, `Notices.java`, `Permissions.java`, `VideoDecoders.java`, `Zone.java`; what R8 keeps and takes out
+              (`app/proguard-rules.pro`); the licences (`app/licences.gradle`); Gradle itself by its version (`gradlew`)
   build.ps1   builds the library and puts it where Gradle packs it; with `-Lint` it lints it
+  check_apk.py   looks into a release package: section 6
 crates/parties-phone/src/                 the client put together, and what follows it for a phone; no Android in it
 crates/parties-audio/src/device/          `aaudio_backend.rs`, the streams; `call.rs`, the rules of a call
 crates/parties-encdec/src/backends/       `media_codec/`, the decoder; how long it waits and where the samples are
@@ -102,21 +105,23 @@ l10n/en/phone.ftl                         the texts of the notifications, and wh
 l10n/en/android.ftl                       what Android alone says of files
 ```
 
-To build it, with `ANDROID_NDK_HOME` naming NDK r30, and Java and the SDK of section 7 for Gradle 8.13. The emulator's library also takes
-`nasm` on the PATH, as the desktop client does:
+To build it, with `ANDROID_NDK_HOME` naming NDK r30, `ANDROID_HOME` the SDK of section 7 and `JAVA_HOME` its Java. `gradlew` fetches Gradle 8.13
+once and compares its digest. The emulator's library also takes `nasm` on the PATH, as the desktop client does:
 
 ```powershell
 pwsh apps/parties-android/build.ps1 -Target x86_64-linux-android   # the emulator; without -Target an arm64 phone
-cd apps/parties-android/host; gradle :app:assembleDebug            # app/build/outputs/apk/debug/app-debug.apk
+cd apps/parties-android/host; ./gradlew :app:assembleDebug         # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease                                     # .../apk/release/app-release-unsigned.apk, section 6
+python ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
 - **It is a workspace of its own.** Until lurq 0.88.0 it was built on our fork of lurq (the owner, 2026-12-23), and a patch counts for a
   whole workspace, so inside the main one Windows and macOS would have been built on the fork too. That reason is gone since
   2026-12-25; whether the crate joins the main workspace is open. The price is a second `Cargo.lock` and a second list of patches
-  (`rav1d`, `swash`, `cosmic-text`), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
+  (`rav1d`, `swash`, `cosmic-text`; `jni-sys` is its own, section 6), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
   Android where `ANDROID_NDK_HOME` is set, also after a change of `parties-audio`, `parties-encdec`, `parties-phone`, `parties-store` or
   `parties-ui`, whose code for Android is compiled nowhere else. `parties-encdec` is linted there too, with the test of its decoder; of the
-  other four it finds what does not compile, and no lint. GitHub's workflows do not know the crate yet.
+  other four it finds what does not compile, and no lint. GitHub has a job for it (section 6).
 - **The start and the end.** `android_main` opens the keystore, makes `client.sqlite` in the application's own directory
   (`internal_data_path`), starts the engine and opens the window; when the window's loop returns, it stops the engine. A start that fails
   is a line in `logcat` (tag `RustStdoutStderr`) and ends the activity.
@@ -475,7 +480,7 @@ Each ends in something to look at, and a step starts when the one before was sho
 | 6 | **Works in the emulator, 2026-12-23, for the pages that are built; not done before members and "You" are there. The phone layout** of the iOS work on Android: back, insets, sizes (section 4) | Pictures at three sizes | — |
 | 7 | **Works in the emulator, through memory and without a copy, 2026-12-24; not done before half an hour on a phone. Watching** with MediaCodec | A stream from a computer, with frame rate and temperature after 30 minutes, and the two ways compared | A phone |
 | 8 | **Works in the emulator, 2026-12-24, but for what section 4 names; not done before a phone. Being a good application**: files and photos, clipboard, links, notifications (section 4) | A checklist gone through on the phone | — |
-| 9 | **A package for people**: signing, the workflow, the way of updates | An APK that a stranger can install | The answers of section 8, the signing key |
+| 9 | **Begun 2026-12-25: what needs no key (section 6). A package for people**: signing, the workflow, the way of updates | An APK that a stranger can install | The answers of section 8, the signing key |
 | 10 | After version one: the camera, then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
 
 ## 6. How it reaches people
@@ -492,8 +497,64 @@ Read on Google's pages on 2026-12-23:
 
 The key that signs an APK can never change without every user installing anew. It is made once, by the owner, and kept like the release
 key. Client and server are one release (D-42): the APK becomes one more file of it once the owner agrees. An APK from our page is not
-updated by Android; whether the client asks Depot, as on Windows, or the user looks for himself is open. **Nothing of the release was
-changed.**
+updated by Android; whether the client asks Depot, as on Windows, or the user looks for himself is open.
+
+### What is there without a key
+
+Written on 2026-12-25. `assembleRelease` makes a package without a signature, which no phone installs before it has one. The workflows of the
+release do not build it. What is said of the package here was read out of it on Windows, for arm64 and x86-64.
+
+**It runs in the emulator** (2026-12-25, Android 16, x86-64, signed with a debug key for the trial). It starts over the data of the debug build. Run in it:
+a message typed with the software keyboard and sent, a voice room, a stream in H.265 through MediaCodec, the call going on behind the launcher, "Leave"
+from the notification, a picture sent through the photo picker and saved to Downloads. The page of the recovery phrase is marked secure, the pages
+around it are not. The icon was looked at in the launcher.
+
+**The arm64 package ended at its first start** (2026-12-25, in the same emulator, which translates ARM), with "Expected an exception after ExceptionCheck"
+from `jni` 0.22.4. A `jboolean` of Java is one byte, and the calling convention of ARM64 (AAPCS64) leaves what is above it in the register undefined.
+`jni-sys` 0.4.1 declares it as a `bool` of Rust, for which the compiler takes the register to be clear, and so 71 calls of `ExceptionCheck` tested the whole of
+it; the translator left something there. With those 71 instructions changed by hand, and nothing else, the application started and showed its first page.
+Whether Android on a real phone clears the register was not looked at. The client builds a copy of the crate (`vendor/jni-sys`, selected in
+`apps/parties-android/Cargo.toml`, which says why) whose functions return the byte, for all 13 that `jni` or its macros can call with a fixed list of
+arguments; the other three, with a variable one, now have the byte for their type. Read in the arm64 library built with it: `jni` 0.22 calls five of
+them, `ExceptionCheck`, `IsSameObject`, `IsInstanceOf`, `IsAssignableFrom` and `CallBooleanMethodA`, and the answer of each is tested as a byte. The crate of the
+keystore calls through `jni` 0.21, whose `jboolean` is a byte already. The fault has not been reported upstream.
+The other direction had the same fault: the `boolean` parameters of `windowSeen` and `keyWithControl` in `activity.rs` come as `u8` now. One place is left, in the
+crate `ndk` 0.9.0: section 9.
+
+**With the copy the arm64 package runs through the translator** (2026-12-26, a debug signature, installed afresh): the first start with a name and the page of
+the phrase, a join link, the system's questions for the microphone and the notifications, a voice room, a stream in H.265 with MediaCodec, the call going on behind the
+launcher, a message, a picture from the photo picker, and a second start that signs in with the key of the first. No text typed and no join code stood in the log.
+The translator runs our code for ARM, but the system and the graphics are those of x86-64, so this says nothing of a phone's drivers or its speed.
+
+**Not tried: a phone, the themed icon and the first screen.** The jobs `android`, `android-tests` and `deny` passed on GitHub on 2026-12-26, before the copy.
+
+- **Nothing that is typed goes to the log.** The text input of `GameActivity` writes it with `Log.d`; R8 takes the calls of `Log.d` and `Log.v`
+  out of the whole package. What it logs above these two levels has no text. The debug build still writes it.
+- **What native code calls by name keeps its name**: the methods our library calls, by rules of ours; the native ones it answers, and what the
+  C++ of `android-activity` looks up, by those of the Android plugin and of AndroidX (`@Keep`).
+- **The library names no folder of the computer it was built on.** `build.ps1` gives them short names, for Rust and for C: `/cargo` for cargo's,
+  `/rust`, `/ndk`, `/target`, and nothing for the repository. The rest of the path stays, and `parties-crash` reads the crate from it
+  (`allowed.rs`). Before, more than two thousand paths began with the folder of the user.
+- **The licences are in it** (document 11, section 5.4): `assets/THIRD-PARTY-NOTICES.txt`, `assets/licences.json` with the same for a page of the
+  application, and `assets/LICENSE.txt`. The release build makes them by itself (`host/app/licences.gradle`), so it wants cargo and `ANDROID_NDK_HOME`,
+  and the network once, for the POMs of the Java libraries: `./gradlew :app:javaLibraries` fetches them. They name 331 crates, 17 works inside of them, 45
+  Java libraries, three works inside of Kotlin's, the NDK in two entries and the standard library of Rust, and make the package 0.25 MB larger. **Nothing in the application reads them yet**: the page comes with
+  the phone layout, and the reading after it. Made with the real POMs on
+  2026-12-26: all 45 name Apache-2.0. The package with them started in the emulator, over the one before.
+- **`check_apk.py` looks for all four in the finished package.** It reads the names from the sources, so a method that is new in Rust and
+  missing in the rules is found there.
+- **The icon** is the mark in one drawing, made by `packaging/icons/make.py`: on the accent, in a circle of 66 of its 108 dp, which every
+  shape of a phone leaves whole. A themed icon has the same shape. The window, and with it the first screen of Android 12 and later, has the ground of the
+  light "Night".
+- **The version** comes from `set_version.py`, as everywhere. The client tells it to the server and shows it on the page of the application, both
+  from `Cargo.toml`. Android takes an update by a number, which the script makes of it: 2.1.0-beta.2 is 201003002. A name of a test version has the place
+  that semantic versioning gives it, before its release. **There is no number beyond 20.99.99**, nor beyond the 999th test version, nor for a test
+  version without a count behind a dot (`2.1.0-video-3`). The script writes 0 then. The other systems are released as always; the plugin of
+  Gradle refuses to pack it. Two features (names of our own, `2.1.0-video.3`) may get the same number: nobody goes from one to the other by an update.
+- **On GitHub** the job `android` of `rust.yml` lints, builds and packs for arm64 and runs the script; it names the NDK it takes and fails when the image has
+  another. It keeps nothing. The tests of the crate have a job of their own on Windows, `android-tests`, and `cargo deny` reads the second lock file. Gradle looks for grave
+  faults in a release build by itself (`lintVital`). That takes about 100 MB of libraries of Google's, was left out here, and runs on GitHub for the first
+  time.
 
 ## 7. Tools
 
@@ -521,6 +582,7 @@ Later, before step 9: an image of the oldest Android we promise; the one of Andr
 | 5 | What version one can do with pictures | Watch only, as on the iPhone |
 | 6 | May lurq's author be asked about Android, and may our shell be offered to him? | **Answered 2026-12-23: yes, as pull requests** |
 | 7 | What do we build on until lurq and winit have released it? | **Answered 2026-12-23: our fork of lurq, by commit, until lurq has the support itself.** It has since 0.88.0. The patch of winit is not taken: with the Back key given to the application the activity does not end that way, and where Android ends it the window is closed from our side |
+| 8 | Who reads the notices of the package once before the first release? | A person, for two things: the authors of `ndk`, `ndk-sys` and `ndk-context`, taken from the crates; and whether the 472 KB about the C library of Android are wanted (document 11, section 5.4) |
 
 ## 9. Risks
 
@@ -530,5 +592,7 @@ Later, before step 9: an image of the oldest Android we promise; the one of Andr
 | We alone keep Android alive in lurq | Offered upstream early; until then each new lurq is tried on the emulator before we take it |
 | Makers of phones end applications in the background, a service or not | Step 5 on a real phone; more than one maker before a release |
 | The system's echo cancellation differs from phone to phone | Our own canceller is there and can be turned on; judged by ear in step 4 |
-| `GameActivity` writes the text of every input to the log of the system (run: a join code stood there), so recovery phrases too. Only the application itself and a computer on the USB cable can read it there | Before step 9: the shrinker of the Android build takes those calls out, and a trial shows that the log is clean |
+| `GameActivity` writes the text of every input to the log of the system (run: a join code stood there), so recovery phrases too. Only the application itself and a computer on the USB cable can read it there | The shrinker takes those calls out of the release build, and `check_apk.py` finds none left (section 6). Run on 2026-12-25 in the emulator with that build: a message typed with the software keyboard and sent stood in no buffer of the log, neither from the application nor from the system. A join code and a recovery phrase were not typed in it. The debug build writes the text as before |
+| `ndk` 0.9.0 takes the C `bool` of `AMediaFormat_getRect` for one of Rust, and the arm64 library tests its whole register (read, not seen to fail). A "no" taken for a "yes" would give the decoder through memory an empty crop | If a picture has a wrong size on a phone, look there first; a correction of `ndk`, or another way to read the crop |
+| When crash reports come to Android, they are sent over TLS that asks the phone for its certificates: `rustls-platform-verifier` must be initialised with the activity, and its Kotlin class packed and kept by R8, or the client ends in a panic | Today nothing calls it, and the linker drops it from the library. To be done together with the crash reports |
 | `unsafe` and Java bridges spread through the client | They live in `apps/parties-android` and the platform crates, behind safe interfaces |

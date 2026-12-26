@@ -21,7 +21,10 @@ document sets the bar for that.
 | Android | The job `android` of `rust.yml`: clippy for a phone, the release build of the library and of the package, `apps/parties-android/check_apk.py` | A warning; it does not build; the library names a folder of the computer it was built on, a call that logs what is typed is left, or a name that native code looks up is gone. Its tests that need no phone have a job of their own on Windows, `android-tests`. Written 2026-12-25, **not run on GitHub yet** ([20](20-android-client.md), section 6) |
 | Docs | Link check on `docs/` | Broken link |
 
-CI runs the whole suite on every platform it can.
+CI runs the whole suite on every platform it can. On Linux that is all but
+the runner of the end-to-end tests, the installer of Windows and the clients
+of the phones; the desktop client is in it, although it is not released there
+([19](19-linux-client.md)).
 
 On the machine of a developer or an agent the gate is
 `scripts/gate.ps1`: limits, formatting and lints of the packages a change

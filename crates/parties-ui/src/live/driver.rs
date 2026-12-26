@@ -1092,9 +1092,9 @@ impl Shared {
         Some(Duration::from_millis(left.unsigned_abs()))
     }
 
-    /// The sessions of the engine with their state, as they are now, and
-    /// the one that has the microphone and the one the user is on the way
-    /// to. Nothing here waits: the engine hands out what it holds.
+    /// The sessions of the engine as they are now, the one that has the
+    /// microphone and the one the user is on the way to; nothing waits. The
+    /// microphone is read last: a session has it before it shows its room.
     fn read_sessions(&self) -> Option<(Vec<SessionSource>, [Option<SessionKey>; 2])> {
         let engine = self.engine()?;
         let state = engine.state().engine();
@@ -1154,7 +1154,7 @@ impl Shared {
         let sessions = sessions_of(&state, (&pictures, &previews), &uploads, |summary| {
             read.get(&summary.id.get()).map(|(_, read)| read.clone())
         });
-        let voice = [state.microphone, state.on_the_way];
+        let voice = [engine.state().engine().microphone, state.on_the_way];
         Some((sessions, voice.map(|id| Some(SessionKey(id?.get())))))
     }
 

@@ -1259,7 +1259,8 @@ Three things did not, and they decide what comes next for video:
   gives the preview a reader of its device (`parties_video::preview`,
   `source::windows::preview`): while the user's own tile is on show, a
   pixel shader on the capture's device scales the frame into a box of
-  1280 x 720 (aspect kept, never enlarged) and converts it to BT.709
+  1280 x 720 (aspect kept, never enlarged; of 720 x 1280 for a picture
+  that is higher than wide) and converts it to BT.709
   limited-range NV12, at the frame rate of the share; the two planes are
   read back through a ring of four staging pairs mapped without waiting,
   and copied into a bounded pool. (Until 2026-12-20 the preview was held
@@ -1756,7 +1757,8 @@ asks for one picture when the share goes live and then every 60 s
 (`TRACK_PREVIEW_INTERVAL`; a video host can be made with another interval,
 which is how the tests shorten it). What the capture thread pays is what
 one picture of the own preview costs: a copy of a picture in memory, or
-one read-back of a picture on the graphics card (at most 1280 x 720), which
+one read-back of a picture on the graphics card (at most 1280 x 720, or
+720 x 1280 when it is upright), which
 is never waited for. Everything else runs elsewhere: a job of the blocking
 pool scales the picture to fit 640 x 360 in its proportions (never up),
 converts it and encodes the PNG (`parties_video::still`), and makes it
@@ -1959,6 +1961,11 @@ user, and the opening waits for the answer for at most a minute; a refusal
 is told with the place in System Settings. macOS ends a program that opens
 a camera without having said in its `Info.plist` what for, so a bare
 executable is refused before the system sees it.
+
+**On an iPhone** (2026-12-27, written, not run) it is the same module,
+`source::apple`. What a phone has to itself, its two sides, a picture that
+is turned with it and a camera the system takes away, is in
+[18](18-ios-client.md) section 2.
 
 **The encoders.** `VideoControl::encoders` says which encoder a share
 gets on this machine for each codec a user can prefer (AV1, H.265,
@@ -3511,7 +3518,8 @@ has four parts, three of them pure:
   on a busy machine 95 % were there within 9 ms, and single ones took up
   to 43 ([spike 006](../spikes/006-picture-wait.md)).
   The user's own preview of a captured screen or window is a small copy
-  the engine reads back, as NV12 in memory, at most 1280 x 720, at the
+  the engine reads back, as NV12 in memory, at most 1280 x 720 (720 x 1280
+  when it is upright), at the
   frame rate of the share (section 5.2.1); only a preview whose reader
   failed reaches the window as the capture's texture, which is not drawn,
   and the window says so once.
@@ -4573,11 +4581,11 @@ check of a `parties://` link and its wait for the end of the first run
 | Gap today | Plan |
 |---|---|
 | Push-to-talk and hotkeys on macOS | Written (section 7), to be tried with the permission given |
-| Camera on macOS and iOS | Written for macOS with AVFoundation (section 5.8), to be tried in a room; iOS in Phase 6 |
+| Camera on macOS and iOS | Written for both with AVFoundation (section 5.8). On a Mac to be tried in a room; on iOS not run ([18](18-ios-client.md) section 2) |
 | Multi-stream viewing on Apple | Same grid as Windows, Phase 3 |
 | Chat attachments on Apple | Cross-platform file dialogs and the iOS document picker, Phase 4 |
 | In-app share picker on macOS | Done with ScreenCaptureKit (section 5.1) |
-| iOS publishing (screen, camera) | Camera in Phase 6; screen through ReplayKit after launch |
+| iOS publishing (screen, camera) | Camera written, not run ([18](18-ios-client.md) section 2); screen through ReplayKit after launch |
 | CallKit and notifications on iOS | Written, not run: [18](18-ios-client.md) section 2 |
 | Localisation | Done for every platform the window runs on (section 6.3); a macOS or iOS shell takes its own texts from `l10n/` in the same way |
 

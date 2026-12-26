@@ -145,8 +145,8 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         &data,
         keystore,
         sound,
-        // The decoders of the phone first, and nothing to film or share yet.
-        VideoHost::patterns(),
+        // The cameras of the phone, and its encoders and decoders first.
+        VideoHost::system(),
         displays,
         services,
     )?;

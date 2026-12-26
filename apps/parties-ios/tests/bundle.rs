@@ -54,7 +54,7 @@ fn ios_opens_the_client_with_its_links_and_starts_it_through_the_toolkit() {
 }
 
 /// Files shows what the user saved. The picker of photos runs outside of the
-/// application, which so asks for no permission, and there is no camera.
+/// application, which so asks for no permission.
 #[test]
 fn the_user_finds_what_they_saved_and_is_asked_for_no_photos() {
     let info = read(here("res/Info.plist"));
@@ -62,8 +62,22 @@ fn the_user_finds_what_they_saved_and_is_asked_for_no_photos() {
         assert!(value(&info, key).contains("<true/>"), "{key}");
     }
     let script = read(here("bundle.sh"));
-    for asks in ["NSPhotoLibrary", "NSCameraUsageDescription"] {
-        assert!(!info.contains(asks) && !script.contains(asks), "{asks}");
+    let asks = "NSPhotoLibrary";
+    assert!(!info.contains(asks) && !script.contains(asks));
+}
+
+/// iOS ends an application that opens a microphone or a camera without having
+/// said what for. The script refuses to make such a bundle.
+#[test]
+fn no_bundle_is_made_without_the_words_for_the_microphone_and_the_camera() {
+    let script = read(here("bundle.sh"));
+    let (_, checks) = script
+        .split_once("for key in ")
+        .expect("what the bundle is checked for");
+    let (keys, _) = checks.split_once("; do").expect("a list");
+    let keys: Vec<_> = keys.split(' ').collect();
+    for key in ["NSMicrophoneUsageDescription", "NSCameraUsageDescription"] {
+        assert!(keys.contains(&key), "{key} is not among {keys:?}");
     }
 }
 
@@ -102,7 +116,7 @@ fn ios_can_ask_for_each_permission_in_every_language() {
         .into_iter()
         .map(|(name, _)| name)
         .collect();
-    assert_eq!(english, ["microphone", "local-network"]);
+    assert_eq!(english, ["microphone", "camera", "local-network"]);
     let script = read(here("bundle.sh"));
     for name in &english {
         assert!(

@@ -82,7 +82,7 @@ permission() {
 
 # In English in the Info.plist, which counts where a language lacks one, and in
 # every language in the file iOS looks for.
-for pair in NSMicrophoneUsageDescription:microphone NSLocalNetworkUsageDescription:local-network; do
+for pair in NSMicrophoneUsageDescription:microphone NSCameraUsageDescription:camera NSLocalNetworkUsageDescription:local-network; do
     text=$(permission "$root/l10n/en" "${pair#*:}")
     [ -n "$text" ] || fail "there is no English text for ${pair%%:*}"
     plutil -insert "${pair%%:*}" -string "$text" "$info"
@@ -110,7 +110,7 @@ xcrun actool "$here/res/Assets.xcassets" --compile "$app" --platform "$platform"
 
 plutil -convert binary1 "$info"
 plutil -lint "$info" "$app/PrivacyInfo.xcprivacy" "$app"/*.lproj/InfoPlist.strings
-for key in CFBundleIdentifier CFBundleIcons NSMicrophoneUsageDescription; do
+for key in CFBundleIdentifier CFBundleIcons NSMicrophoneUsageDescription NSCameraUsageDescription; do
     plutil -extract "$key" json -o /dev/null "$info" 2> /dev/null ||
         plutil -extract "$key" raw "$info" > /dev/null || fail "the Info.plist lacks $key"
 done

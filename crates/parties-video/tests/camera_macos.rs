@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use parties_encdec::Surface;
 use parties_encdec::backends::video_toolbox::CoreVideoBuffer;
-use parties_video::source::macos::camera::{CameraSource, cameras};
+use parties_video::source::apple::camera::{CameraSource, cameras};
 use parties_video::{CapturedFrame, SourceRequest, VideoSource};
 
 /// How many pictures the pipelines hold at once: the newest, the one that

@@ -560,7 +560,7 @@ frames so that the design shows what is built:
 | Left out | Meaning |
 |---|---|
 | Signed-in devices | No list of the user's sessions in the client and no remote sign-out |
-| The "Global shortcuts" settings | The two toggles are gone. Shortcuts and push-to-talk keep working while the client is in the background, as in 1.x, without a setting (this reading is the assistant's; the owner named the card) |
+| The "Global shortcuts" settings | The two toggles are gone. Shortcuts and push-to-talk keep working while the client is in the background, as in 1.x, without a setting (this reading is the assistant's; the owner named the card). The owner decided on 2026-12-26 that no shortcut is set at first: every action of the Hotkeys page, push to talk too, waits for the keys the user chooses |
 | Direct messages | No "Message" action on a member. [09](09-feature-parity.md) moves it from "Soon" to "Later" |
 | Status text, "Invisible", automatic idle | Presence is Online, Idle or Do not disturb, set by hand; Offline comes from the server |
 

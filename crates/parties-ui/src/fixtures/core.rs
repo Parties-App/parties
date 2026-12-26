@@ -468,7 +468,7 @@ impl FixtureCore {
             }
             Command::CancelHotkeyCapture => state.hotkeys.capturing = None,
             Command::SetHotkey(action, keys) => state.hotkeys.set(action, keys),
-            Command::ResetHotkeys => state.hotkeys.reset(),
+            Command::ClearHotkeys => state.hotkeys.clear(),
             Command::SetHotkeysHeldBack(held_back) => state.hotkeys.held_back = held_back,
             // The user of a fixture allows whatever they are asked.
             Command::AllowHotkeysEverywhere => state.hotkeys.held_back = false,

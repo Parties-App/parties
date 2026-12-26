@@ -41,9 +41,8 @@
 //!
 //! A [`Key::Code`] is the code of the system that captured it
 //! (`parties_store::settings`): a virtual-key code on Windows. The names
-//! in [`key_name`] and the chords of a new installation
-//! ([`default_chord`]) are for those codes; a shell for another system
-//! brings its own table.
+//! in [`key_name`] are for those codes; a shell for another system brings
+//! its own table.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -51,9 +50,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use parties_store::limits::MAX_CHORD_KEYS;
-use parties_store::settings::{
-    Chord, HotkeyAction, HotkeyBinding, HotkeySettings, InputMode, Key, Modifiers,
-};
+use parties_store::settings::{Chord, HotkeyAction, HotkeySettings, InputMode, Key, Modifiers};
 use parties_ui::model::{KeyChord, KeyName};
 
 /// How often the keys are read while a shortcut is registered or a chord is
@@ -79,18 +76,8 @@ pub mod vk {
     /// Enter and Space: press the field that starts a capture.
     pub const ENTER: u32 = 0x0D;
     pub const SPACE: u32 = 0x20;
-    /// `D`.
-    pub const D: u32 = 0x44;
-    /// `E`.
-    pub const E: u32 = 0x45;
-    /// `M`.
-    pub const M: u32 = 0x4D;
-    /// `S`.
-    pub const S: u32 = 0x53;
     /// F1; the function keys follow it.
     pub const F1: u32 = 0x70;
-    /// F3.
-    pub const F3: u32 = 0x72;
 }
 
 /// The keys of the machine, as they are right now.
@@ -120,33 +107,6 @@ pub trait KeySource: Send {
     fn ask_to_read_everywhere(&mut self, _insist: bool) {}
 }
 
-/// The chord an action has in a new installation: the keys the Hotkeys
-/// page of the window shows as its defaults
-/// (`parties_ui::model::HotkeyAction::default_keys`).
-#[must_use]
-pub fn default_chord(action: HotkeyAction) -> Option<Chord> {
-    let ctrl_shift = Modifiers::CTRL.with(Modifiers::SHIFT);
-    match action {
-        HotkeyAction::PushToTalk => Chord::new(Modifiers::NONE, &[Key::Mouse(4)]),
-        HotkeyAction::ToggleMute => Chord::new(ctrl_shift, &[Key::Code(vk::M)]),
-        HotkeyAction::ToggleDeafen => Chord::new(ctrl_shift, &[Key::Code(vk::D)]),
-        HotkeyAction::ToggleScreenShare => Chord::new(ctrl_shift, &[Key::Code(vk::S)]),
-        HotkeyAction::ShareActiveWindow => Chord::new(ctrl_shift, &[Key::Code(vk::E)]),
-        HotkeyAction::DiagnosticsOverlay => Chord::new(ctrl_shift, &[Key::Code(vk::F3)]),
-        HotkeyAction::ToggleCamera | HotkeyAction::PushToMute => None,
-    }
-}
-
-/// The chord an action is bound to: the user's, the default one, or none.
-#[must_use]
-pub fn chord_of(settings: &HotkeySettings, action: HotkeyAction) -> Option<Chord> {
-    match settings.binding(action) {
-        HotkeyBinding::Default => default_chord(action),
-        HotkeyBinding::Unset => None,
-        HotkeyBinding::Chord(chord) => Some(chord.clone()),
-    }
-}
-
 /// Whether a capture that runs must end without a chord: `elapsed` since
 /// it started, whether the window is the one in front, and whether the
 /// window still shows the capture.
@@ -166,7 +126,7 @@ pub fn holder_of(
         .iter()
         .copied()
         .filter(|other| *other != action)
-        .find(|other| chord_of(settings, *other).as_ref() == Some(chord))
+        .find(|other| settings.chord(*other) == Some(chord))
 }
 /// A shortcut that is watched for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,7 +152,10 @@ pub fn registered(settings: &HotkeySettings, input_mode: InputMode) -> Vec<Bindi
             HotkeyAction::PushToMute => input_mode == InputMode::VoiceActivity,
             _ => true,
         })
-        .filter_map(|action| chord_of(settings, action).map(|chord| Binding { action, chord }))
+        .filter_map(|action| {
+            let chord = settings.chord(action)?.clone();
+            Some(Binding { action, chord })
+        })
         .collect()
 }
 
@@ -755,7 +718,7 @@ mod tests {
 
     const V: Key = Key::Code(0x56);
     const G: Key = Key::Code(0x47);
-    const M: Key = Key::Code(vk::M);
+    const M: Key = Key::Code(0x4D);
 
     fn chord(modifiers: Modifiers, keys: &[Key]) -> Chord {
         Chord::new(modifiers, keys).expect("a chord")
@@ -765,29 +728,6 @@ mod tests {
         let mut events = Vec::new();
         matcher.step(held, now, &mut events);
         events
-    }
-
-    #[test]
-    fn the_defaults_are_the_ones_the_page_shows() {
-        use parties_ui::model::HotkeyAction as Shown;
-        let pairs = [
-            (HotkeyAction::PushToTalk, Shown::PushToTalk),
-            (HotkeyAction::ToggleMute, Shown::ToggleMute),
-            (HotkeyAction::ToggleDeafen, Shown::ToggleDeafen),
-            (HotkeyAction::ToggleScreenShare, Shown::ToggleScreenShare),
-            (HotkeyAction::ShareActiveWindow, Shown::ShareActiveWindow),
-            (HotkeyAction::ToggleCamera, Shown::ToggleCamera),
-            (HotkeyAction::DiagnosticsOverlay, Shown::DiagnosticsOverlay),
-            (HotkeyAction::PushToMute, Shown::PushToMute),
-        ];
-        assert_eq!(pairs.len(), HotkeyAction::ALL.len());
-        for (stored, shown) in pairs {
-            assert_eq!(
-                default_chord(stored).as_ref().map(super::shown),
-                shown.default_keys(),
-                "{stored:?}"
-            );
-        }
     }
 
     #[test]
@@ -824,35 +764,18 @@ mod tests {
                 .map(|binding| binding.action)
                 .collect()
         };
-        // A new installation: the defaults, push to talk only in its mode.
+        // A new installation: nothing, in either mode.
+        for mode in [InputMode::VoiceActivity, InputMode::PushToTalk] {
+            assert_eq!(actions(&settings, mode), []);
+        }
+        // With a chord for each, only the held ones go by the mode.
+        for (action, code) in HotkeyAction::ALL.iter().zip(0x41..) {
+            settings.set(*action, Some(chord(Modifiers::ALT, &[Key::Code(code)])));
+        }
         assert_eq!(
             actions(&settings, InputMode::VoiceActivity),
             [
                 HotkeyAction::ToggleMute,
-                HotkeyAction::ToggleDeafen,
-                HotkeyAction::ToggleScreenShare,
-                HotkeyAction::ShareActiveWindow,
-                HotkeyAction::DiagnosticsOverlay,
-            ]
-        );
-        assert_eq!(
-            actions(&settings, InputMode::PushToTalk)[0],
-            HotkeyAction::PushToTalk
-        );
-        // The user removes one, binds one that has no default, and binds
-        // push to mute, which counts only with voice activity.
-        settings.set(HotkeyAction::ToggleMute, HotkeyBinding::Unset);
-        settings.set(
-            HotkeyAction::ToggleCamera,
-            HotkeyBinding::Chord(chord(Modifiers::ALT, &[G])),
-        );
-        settings.set(
-            HotkeyAction::PushToMute,
-            HotkeyBinding::Chord(chord(Modifiers::NONE, &[V])),
-        );
-        assert_eq!(
-            actions(&settings, InputMode::VoiceActivity),
-            [
                 HotkeyAction::ToggleDeafen,
                 HotkeyAction::ToggleScreenShare,
                 HotkeyAction::ShareActiveWindow,
@@ -861,12 +784,31 @@ mod tests {
                 HotkeyAction::PushToMute,
             ]
         );
-        assert!(!actions(&settings, InputMode::PushToTalk).contains(&HotkeyAction::PushToMute));
         assert_eq!(
-            chord_of(&settings, HotkeyAction::ToggleCamera),
-            Some(chord(Modifiers::ALT, &[G]))
+            actions(&settings, InputMode::PushToTalk),
+            [
+                HotkeyAction::PushToTalk,
+                HotkeyAction::ToggleMute,
+                HotkeyAction::ToggleDeafen,
+                HotkeyAction::ToggleScreenShare,
+                HotkeyAction::ShareActiveWindow,
+                HotkeyAction::ToggleCamera,
+                HotkeyAction::DiagnosticsOverlay,
+            ]
         );
-        assert_eq!(chord_of(&settings, HotkeyAction::ToggleMute), None);
+        // The user takes one away and changes another.
+        settings.set(HotkeyAction::ToggleMute, None);
+        settings.set(
+            HotkeyAction::ToggleCamera,
+            Some(chord(Modifiers::ALT, &[G])),
+        );
+        let watched = registered(&settings, InputMode::VoiceActivity);
+        let of = |action| watched.iter().find(|binding| binding.action == action);
+        assert_eq!(of(HotkeyAction::ToggleMute), None);
+        assert_eq!(
+            of(HotkeyAction::ToggleCamera).map(|binding| &binding.chord),
+            Some(&chord(Modifiers::ALT, &[G]))
+        );
     }
 
     #[test]
@@ -1056,26 +998,26 @@ mod tests {
     #[test]
     fn a_chord_has_one_holder_at_most() {
         let mut settings = HotkeySettings::default();
-        let mute = default_chord(HotkeyAction::ToggleMute).expect("a default");
-        // The default of another action is held by it.
+        let mute = chord(Modifiers::CTRL.with(Modifiers::SHIFT), &[M]);
+        settings.set(HotkeyAction::ToggleMute, Some(mute.clone()));
         assert_eq!(
             holder_of(&settings, HotkeyAction::ToggleCamera, &mute),
             Some(HotkeyAction::ToggleMute)
         );
         // An action is not in its own way.
         assert_eq!(holder_of(&settings, HotkeyAction::ToggleMute, &mute), None);
-        // Nobody holds keys nobody has; an unset action holds nothing.
+        // Nobody holds keys nobody has; an action without keys holds nothing.
         let free = chord(Modifiers::ALT, &[G]);
         assert_eq!(
             holder_of(&settings, HotkeyAction::ToggleCamera, &free),
             None
         );
-        settings.set(HotkeyAction::ToggleMute, HotkeyBinding::Unset);
+        settings.set(HotkeyAction::ToggleMute, None);
         assert_eq!(
             holder_of(&settings, HotkeyAction::ToggleCamera, &mute),
             None
         );
-        settings.set(HotkeyAction::PushToMute, HotkeyBinding::Chord(free.clone()));
+        settings.set(HotkeyAction::PushToMute, Some(free.clone()));
         assert_eq!(
             holder_of(&settings, HotkeyAction::ToggleCamera, &free),
             Some(HotkeyAction::PushToMute)

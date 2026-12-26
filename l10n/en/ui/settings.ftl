@@ -139,7 +139,8 @@ app-build = Build
 
 app-build-hint = Include it when you report a problem.
 hotkeys-title = Shortcuts
-hotkeys-reset = Reset to defaults
+# A button: takes every shortcut away.
+hotkeys-clear = Clear all
 
 # In the field of a shortcut that waits for the keys.
 hotkeys-press-keys = Press keys
@@ -299,6 +300,11 @@ voice-activity = Voice activity
 voice-push-to-talk = Push to talk
 voice-activity-hint = Transmits when you speak.
 voice-push-to-talk-hint = Transmits while you hold a key.
+
+# Under the two choices, with the button after it, and in the voice block. The
+# user chose "Push to talk" and set no key for it.
+voice-no-talk-key = Push to talk has no key yet, so nobody hears you.
+voice-choose-key = Choose key
 
 # One of four choices side by side. Tight.
 video-codec-automatic = Automatic

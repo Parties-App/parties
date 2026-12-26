@@ -15,11 +15,13 @@ use lurq::{
 };
 
 use super::{
-    control::{Named, Said, control},
+    control::{Named, Off, Said, control},
     icon::{Icon, icon},
     settings::card,
+    settings_notice::{NOTICE, notice, notice_button},
     settings_voice::icon_text_button,
     surface::{FILL, surfaced},
+    unavailable::UNAVAILABLE,
 };
 use crate::{
     commands::Command,
@@ -39,9 +41,7 @@ const ROW: f32 = 36.0;
 const FIELD_WIDTH: f32 = 200.0;
 /// Space above and below the hairline between two shortcuts.
 const DIVIDER_GAP: (f32, f32) = (9.0, 10.0);
-/// The notice under a shortcut another application has taken, and the space
-/// above it.
-const NOTICE: f32 = 38.0;
+/// The space above the notice under a shortcut.
 const NOTICE_GAP: f32 = 9.0;
 /// Width of the cross that takes a shortcut away.
 const UNSET: f32 = 24.0;
@@ -51,7 +51,8 @@ pub(crate) fn hotkeys_card(tokens: &Tokens, model: &ShellModel) -> Stack {
     let hotkeys = model.hotkeys();
     let mut list = Column::new().width(FILL);
     let mut height = 0.0;
-    if hotkeys.held_back {
+    // Without a shortcut in force there is nothing the system holds back.
+    if hotkeys.held_back && hotkeys.any_in_force(model.voice().input_mode) {
         list = list
             .child(held_back_notice(tokens, model))
             .child(Spacer::new().height(DIVIDER_GAP.1));
@@ -93,15 +94,20 @@ pub(crate) fn hotkeys_card(tokens: &Tokens, model: &ShellModel) -> Stack {
         "settings-shortcuts",
         msg::hotkeys_title(),
         None,
-        Some(
-            icon_text_button(tokens, Icon::Reset, msg::hotkeys_reset())
-                .id("hotkeys-reset")
-                .on_click(model.command(Command::ResetHotkeys))
-                .into(),
-        ),
+        Some(clear_button(tokens, model, hotkeys.any_set()).into()),
         height,
         list,
     )
+}
+
+/// "Clear all", while there is a shortcut to take away.
+fn clear_button(tokens: &Tokens, model: &ShellModel, any_set: bool) -> Button {
+    let button = icon_text_button(tokens, Icon::Trash, msg::hotkeys_clear()).id("hotkeys-clear");
+    if any_set {
+        button.on_click(model.command(Command::ClearHotkeys))
+    } else {
+        button.opacity(UNAVAILABLE).off()
+    }
 }
 
 /// The field of a shortcut, in one of its three states.
@@ -249,41 +255,6 @@ fn held_back_notice(tokens: &Tokens, model: &ShellModel) -> Row {
         notice_button(tokens, "hotkeys-allow", msg::hotkeys_allow())
             .on_click(model.command(Command::AllowHotkeysEverywhere)),
     )
-}
-
-/// A warning in the card with the button that does something about it.
-fn notice(tokens: &Tokens, id: &str, said: &str, button: Button) -> Row {
-    surfaced!(
-        Row::new()
-            .id(id.to_owned())
-            .width(FILL)
-            .min_height(NOTICE)
-            .padding_left(12.0)
-            .padding_right(5.0)
-            .padding_vertical(5.0)
-            .spacing(10.0)
-            .align_items(Alignment::Center),
-        tokens.card
-    )
-    .child(icon(Icon::Warning, 14.0, tokens.idle))
-    .child(paragraph(TextRole::Caption, tokens.text_secondary, said).flex(1.0))
-    .child(button)
-}
-
-fn notice_button(tokens: &Tokens, id: &str, label: &str) -> Button {
-    surfaced!(
-        control(tokens)
-            .id(id.to_owned())
-            .height(28.0)
-            .padding_horizontal(10.0)
-            .align_items(Alignment::Center)
-            .hover_tint(tokens.control_hover.fill),
-        Surface {
-            radius: RADIUS_CHIP,
-            ..tokens.control
-        }
-    )
-    .child(text(TextRole::CaptionStrong, tokens.text, label))
 }
 
 /// Asks which of two actions keeps the keys that were captured for one of

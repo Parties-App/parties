@@ -74,3 +74,13 @@ parties-resources-build = { path = "../../crates/parties-resources-build" }
 parties-resources-build = { path = "../../crates/parties-resources-build" }
 # A directory per test for the folders of the user.
 tempfile = "3"
+
+[target.'cfg(windows)'.dev-dependencies]
+# The desktop of its own the test of a dialog's icon starts the program on,
+# and the pixels of that icon.
+windows = { version = "0.62", default-features = false, features = [
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+] }

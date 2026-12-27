@@ -10,6 +10,7 @@ mod chat;
 mod chat_behind;
 mod core;
 pub mod diagnostics;
+mod hotkeys;
 mod keys;
 mod long_names;
 mod music;
@@ -29,6 +30,7 @@ pub use self::{
     chat::glass_links,
     chat_behind::glass_chat_behind,
     core::{FIXTURE_JOIN_CODE, FixtureCore, REFUSED_JOIN_CODE, WRONG_PIN},
+    hotkeys::{push_to_talk_without_a_key, without_shortcuts},
     keys::{KEY_DIALOGS, glass_key_dialog},
     long_names::with_long_names,
     music::{glass_music, glass_music_menu},
@@ -43,15 +45,14 @@ use crate::msg;
 use crate::{
     model::{
         Access, AppSwitch, Avatar, BackupPhrase, CameraChoice, CameraInset, CameraMenu, CenterView,
-        ChannelId, CodecChoice, Corner, CreateIdentity, Home, HotkeyAction, Hotkeys, IdentityCard,
-        InputMode, JoinDialog, JoinHolds, JoinServer, KeyHome, KeyLinkState, KeyStorage, Member,
-        MemberGroup, MemberList, MemberMoves, MessageId, Onboarding, PHRASE_WORDS, PartyCard,
-        PartyHeader, PartyIcon, PartyId, PartyLink, PartyLinkLine, PartyName, PartyProfile,
-        PartySettingsPage, PartyTab, Picture, Presence, Profile, RestoreIdentity, RoomActivity,
-        RoomId, RoomMember, RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage, ShareKind,
-        SharePicker, ShareSource, ShellState, StorageSettings, StreamSource, StreamStats,
-        StreamView, Switcher, TextChannel, TrustDialog, TrustKind, UserId, VideoSettings, View,
-        VoiceRoom, VoiceSettings,
+        ChannelId, CodecChoice, Corner, CreateIdentity, Home, IdentityCard, InputMode, JoinDialog,
+        JoinHolds, JoinServer, KeyHome, KeyLinkState, KeyStorage, Member, MemberGroup, MemberList,
+        MemberMoves, MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon,
+        PartyId, PartyLink, PartyLinkLine, PartyName, PartyProfile, PartySettingsPage, PartyTab,
+        Picture, Presence, Profile, RestoreIdentity, RoomActivity, RoomId, RoomMember, RoomPreview,
+        RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker, ShareSource,
+        ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher, TextChannel,
+        TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceRoom, VoiceSettings,
     },
     theme::LightId,
 };
@@ -286,7 +287,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
             share_height_limit: None,
             share_audio: true,
         },
-        hotkeys: glass_hotkeys(),
+        hotkeys: hotkeys::glass(),
         app: app::glass(),
         storage: StorageSettings {
             picture_limit: StorageSettings::limit_label(256),
@@ -550,18 +551,6 @@ pub fn glass_home_with(pictures: &Pictures, count: usize) -> ShellState {
         id += 1;
     }
     state
-}
-
-/// The shortcuts as the Hotkeys frame draws them: the defaults, with the
-/// mute shortcut taken by another application and a capture running for the
-/// camera.
-fn glass_hotkeys() -> Hotkeys {
-    let mut hotkeys = Hotkeys::defaults();
-    for shortcut in &mut hotkeys.shortcuts {
-        shortcut.conflict = shortcut.action == HotkeyAction::ToggleMute;
-    }
-    hotkeys.capturing = Some(HotkeyAction::ToggleCamera);
-    hotkeys
 }
 
 /// The streams grid of the Glass design: two screens and two cameras live

@@ -7,10 +7,7 @@
 //!
 //! Settings that are `None` or empty by default are not listed: devices
 //! follow the system, the language follows the system, the display name is
-//! not chosen. Shortcuts default to [`HotkeyBinding::Default`], whose keys
-//! the platform shell supplies.
-//!
-//! [`HotkeyBinding::Default`]: super::HotkeyBinding::Default
+//! not chosen, and no action has a shortcut.
 
 use super::{CameraResolution, CodecChoice, FrameRate, InputMode, Light, ShareScale};
 

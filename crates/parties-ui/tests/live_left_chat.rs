@@ -22,6 +22,25 @@ async fn sent(peer: &mut Peer) -> (u32, v2::SendMessage) {
     .await
 }
 
+/// Waits until the engine has a chat no more: it was left, and its last
+/// message is delivered.
+async fn gone(live: &Live, channel: u64) {
+    let open = || {
+        let engine = live.reader.engine();
+        let mut sessions = engine.sessions.iter();
+        sessions.any(|session| {
+            let session = live.reader.session(session.id);
+            session.is_some_and(|session| session.snapshot().chats.contains(channel))
+        })
+    };
+    soon(async {
+        while open() {
+            tokio::time::sleep(POLL).await;
+        }
+    })
+    .await;
+}
+
 fn texts(state: &ShellState) -> Vec<String> {
     let rows = state.chat.items.iter().filter_map(|item| match item {
         ChatItem::Message(message) => Some(message.text.clone()),
@@ -89,7 +108,10 @@ async fn a_message_that_waits_for_the_budget_goes_after_its_channel_was_left() {
     peer.ok(request, Some(response::Payload::SendMessage(result)))
         .await;
 
-    // The chat went with its last message: it is fetched anew.
+    // The chat goes with its last message, once the client has read the
+    // answer. It is fetched anew then; a user who is back before that finds
+    // the chat still open.
+    gone(&live, GENERAL).await;
     live.dispatch(Command::SelectChannel(ChannelId(GENERAL)));
     peer.any_bulk().await.history(vec![message], true).await;
     let state = live

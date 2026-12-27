@@ -98,7 +98,6 @@ pub enum Icon {
     /// Turns the camera of a phone to its other side.
     CameraRotate,
     Chip,
-    Reset,
     Warning,
     Edit,
     Fingerprint,
@@ -226,7 +225,6 @@ impl Icon {
             Self::CameraOff => regular::VIDEO_CAMERA_SLASH,
             Self::CameraRotate => regular::CAMERA_ROTATE,
             Self::Chip => regular::CPU,
-            Self::Reset => regular::ARROW_COUNTER_CLOCKWISE,
             Self::Warning => regular::WARNING,
             Self::Edit => regular::PENCIL_SIMPLE,
             Self::Fingerprint => regular::FINGERPRINT,

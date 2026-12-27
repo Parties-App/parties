@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use parties_identity::{Host, PublicKey, SigningKey};
 use parties_store::{PartyAddress, Timestamp};
+use rusqlite::Connection;
 
 /// A fixed "now".
 pub const NOW: Timestamp = Timestamp::from_unix_millis(1_760_000_000_000);
@@ -92,3 +93,13 @@ pub fn assert_absent(path: &Path, needles: &[(&str, &[u8])]) {
 /// Its fingerprint, computed outside of the code under test.
 pub const SEED_KEY_FINGERPRINT: &str = "6f:d1:45:bc:c8:f8:07:1a:72:39:61:9b:6a:1a:68:cb:\
                                   8c:8b:2d:ea:2b:48:85:fb:c8:dd:c7:ff:f1:63:f2:c9";
+
+/// How many rows a group of the settings has.
+pub fn rows(conn: &Connection, group: &str) -> i64 {
+    conn.query_row(
+        "SELECT count(*) FROM settings WHERE key LIKE ?1",
+        [format!("{group}.%")],
+        |row| row.get(0),
+    )
+    .expect("a row count")
+}

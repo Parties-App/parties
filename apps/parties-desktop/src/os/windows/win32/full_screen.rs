@@ -15,6 +15,9 @@
 //! does not give a minimised one its frame back. So such a change waits
 //! until the window is on the screen again, which the same procedure sees.
 //! That pull request does not change this.
+//!
+//! What winit reports of a window's place can be the monitor's corner, told
+//! after the window came back from it. [`own_place`] asks the window.
 
 use core::cell::RefCell;
 use core::ptr;
@@ -26,11 +29,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetWindowLongPtrW, NCCALCSIZE_PARAMS, WM_NCCALCSIZE, WM_NCDESTROY,
+    GWL_STYLE, GetWindowLongPtrW, IsIconic, NCCALCSIZE_PARAMS, WM_NCCALCSIZE, WM_NCDESTROY,
     WM_WINDOWPOSCHANGED, WS_CAPTION,
 };
 
-use super::is_on_screen;
+use super::{is_on_screen, window_rect};
 
 /// The number `in_full_screen` is known by among the procedures of a window.
 const FULL_SCREEN_SUBCLASS: usize = 0x5041_524D;
@@ -42,22 +45,47 @@ thread_local! {
     static WAITS: RefCell<Option<AskFullScreen>> = const { RefCell::new(None) };
 }
 
+/// Whether `style` is one with a caption. winit keeps it on every window,
+/// one without decorations too, and takes it off for full screen.
+fn has_caption(style: u32) -> bool {
+    style & WS_CAPTION != 0
+}
+
+/// The styles of `window`; none when it is no window.
+fn style_of(window: HWND) -> u32 {
+    // SAFETY: the call takes a handle by value and answers 0 when it is no
+    // window. The styles are the low 32 bits of what is returned.
+    unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 }
+}
+
+/// Where `window` is on the virtual screen, by its top left corner, the one
+/// winit reports. `None` when that is no place of its own: it is minimised,
+/// fills its monitor, or is no window any more.
+#[must_use]
+pub fn own_place(window: NativeWindow) -> Option<(i32, i32)> {
+    let window = window as HWND;
+    // SAFETY: the call takes a handle by value and answers "no" when it is
+    // no window.
+    let minimised = unsafe { IsIconic(window) != 0 };
+    (!minimised && has_caption(style_of(window))).then(|| {
+        let place = window_rect(window);
+        (place.left, place.top)
+    })
+}
+
 /// What a window with `style` draws in when it is given the place `asked`
 /// on `monitor`: all of the monitor when the window is in full screen, and
 /// `None`, which leaves it to winit, when it is not.
 ///
-/// winit keeps the styles of a caption on every window, one without
-/// decorations too, and takes them off for full screen. On the way in they
-/// are off before the window has the size of the monitor: until then the
-/// answer stays winit's, so that the window changes its size once and not
-/// twice.
+/// On the way in the caption is off before the window has the size of the
+/// monitor: until then the answer stays winit's, so that the window changes
+/// its size once and not twice.
 fn drawn_in(style: u32, asked: RECT, monitor: RECT) -> Option<RECT> {
-    let framed = style & WS_CAPTION != 0;
     let covers = asked.left <= monitor.left
         && asked.top <= monitor.top
         && asked.right >= monitor.right
         && asked.bottom >= monitor.bottom;
-    (!framed && covers).then_some(monitor)
+    (!has_caption(style) && covers).then_some(monitor)
 }
 
 /// The monitor a window at `place` is on, or the most of it; `None` when it
@@ -107,11 +135,8 @@ unsafe extern "system" fn in_full_screen(
             // The first rectangle is the window's new place on the way in,
             // and what it draws in on the way out.
             let asked = params.rgrc[0];
-            // SAFETY: the handle the system gave this procedure. The styles
-            // are the low 32 bits of what is returned.
-            let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
             if let Some(drawn) =
-                monitor_at(&asked).and_then(|monitor| drawn_in(style, asked, monitor))
+                monitor_at(&asked).and_then(|monitor| drawn_in(style_of(window), asked, monitor))
             {
                 params.rgrc[0] = drawn;
                 return 0;

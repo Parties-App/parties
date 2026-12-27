@@ -35,11 +35,13 @@ use parties_server::net::limits::NetLimits;
 use parties_server::net::{NetConfig, Server, server_transport, wall_clock};
 use parties_server::settings::{PublicAddress, WorldConfig};
 use parties_server::{Storage, World};
+use parties_store::Store;
+use parties_store::settings::{Chord, HotkeyAction, Key, Modifiers};
 use parties_transport::handshake::client::{
     Authentication, ClientInfo, JoinCredential, Login, ServerCheck,
 };
 use parties_transport::{ClientConfig, ClientEndpoint, ClientSession, ServerTrust};
-use parties_ui::model::{HotkeyAction, Onboarding, PartyId, ShellState, View};
+use parties_ui::model::{self, Onboarding, PartyId, ShellState, View};
 use parties_ui::{Command, ShellModel};
 
 /// The longest any step of a test may take. Far above what loopback needs,
@@ -94,7 +96,7 @@ pub async fn shows(
 /// look at a running capture could come between the shell's part of the
 /// command and the page's: it would end a capture that the page is about
 /// to show.
-pub fn capture_shortcut(shell: &Shell, action: HotkeyAction) {
+pub fn capture_shortcut(shell: &Shell, action: model::HotkeyAction) {
     shell.window_started(Arc::new(|| {}));
     shell.model().dispatch(Command::CaptureHotkey(action));
     shell.window_closed();
@@ -227,6 +229,31 @@ pub fn setup(data: &Path, may_register: bool) -> Setup {
         updates: None,
         engine: quick_engine(),
     }
+}
+
+/// Ctrl and Shift.
+pub const CTRL_SHIFT: Modifiers = Modifiers::CTRL.with(Modifiers::SHIFT);
+
+/// Shortcuts the user of `data` chose in a run before: a client has none
+/// of its own.
+pub fn choose_shortcuts(data: &Path, chosen: &[(HotkeyAction, Modifiers, Key)]) {
+    let path = DataDir::custom(data.to_owned()).database();
+    let mut store = Store::open(&path).expect("the client database");
+    let mut hotkeys = store.hotkey_settings().expect("readable");
+    for (action, modifiers, key) in chosen {
+        let chord = Chord::new(*modifiers, &[*key]).expect("a chord");
+        hotkeys.set(*action, Some(chord));
+    }
+    store.set_hotkey_settings(&hotkeys).expect("written");
+}
+
+/// The keys the Hotkeys page shows for an action.
+pub fn shown_keys(shell: &Shell, action: model::HotkeyAction) -> Option<String> {
+    shell
+        .model()
+        .hotkeys()
+        .shortcut(action)
+        .and_then(|shortcut| shortcut.keys.as_ref().map(model::KeyChord::label))
 }
 
 /// Starts a shell on fakes, in a zone one hour behind UTC.

@@ -63,6 +63,7 @@ pub use self::history::note_place;
 use self::keys::ask_key;
 pub use self::lookup::{join_upkeep, parties_watched, wanted_lookup, watch_effect};
 pub use self::mentions::{kept_mentions, written};
+pub use self::mute::{Flag, FlagSet};
 use self::names::{ask_own_name, commit_display_name, set_nickname};
 use self::outside::copy;
 pub use self::pages::{capture_upkeep, pages_upkeep};
@@ -278,22 +279,11 @@ pub fn write_through(sources: &mut Sources, effects: &[Effect]) {
                     record.last_channel = Some(*channel);
                 }
             }
-            // The mute and deafen flags are the user's: the session keeps
-            // them whatever the server answers, so they are the user's here
-            // at once too.
-            Effect::SetMuted { session, muted, .. } => {
-                if let Some(source) = sources.sessions.iter_mut().find(|s| s.key == *session) {
-                    source.data.voice.muted = *muted;
+            effect => {
+                if let Some(said) = FlagSet::of(effect) {
+                    said.show(sources);
                 }
             }
-            Effect::SetDeafened {
-                session, deafened, ..
-            } => {
-                if let Some(source) = sources.sessions.iter_mut().find(|s| s.key == *session) {
-                    source.data.voice.deafened = *deafened;
-                }
-            }
-            _ => {}
         }
     }
 }
@@ -1222,8 +1212,8 @@ pub fn route(
             view.hotkeys.set(action, keys);
             Vec::new()
         }
-        Command::ResetHotkeys => {
-            view.hotkeys.reset();
+        Command::ClearHotkeys => {
+            view.hotkeys.clear();
             Vec::new()
         }
         Command::SetHotkeysHeldBack(held_back) => {

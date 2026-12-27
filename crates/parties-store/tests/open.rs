@@ -7,7 +7,7 @@ use std::fs;
 
 use common::{NOW, address, dir};
 use parties_identity::PhraseVersion;
-use parties_store::settings::{HotkeyAction, HotkeyBinding, InputMode, Light};
+use parties_store::settings::{Chord, HotkeyAction, InputMode, Key, Light, Modifiers};
 use parties_store::{
     APPLICATION_ID, Heard, KeyAlgorithm, KeyHome, MemberAudio, NewParty, PartyIcon, PictureType,
     SCHEMA_VERSION, Store, StoreError, Window,
@@ -284,14 +284,11 @@ fn assert_reads_as_the_seed(store: &Store) {
     assert_eq!(settings.voice.output_volume, 80);
     assert!(settings.voice.echo_cancellation);
     assert_eq!(settings.video.share_bitrate_kbps, 9000);
-    assert!(matches!(
-        settings.hotkeys.binding(HotkeyAction::PushToTalk),
-        HotkeyBinding::Chord(_)
-    ));
     assert_eq!(
-        settings.hotkeys.binding(HotkeyAction::ToggleCamera),
-        &HotkeyBinding::Unset
+        settings.hotkeys.chord(HotkeyAction::PushToTalk),
+        Chord::new(Modifiers::NONE, &[Key::Mouse(4)]).as_ref()
     );
+    assert_eq!(settings.hotkeys.chord(HotkeyAction::ToggleCamera), None);
     assert!(!settings.app.close_to_tray);
     assert_eq!(settings.appearance.light, Light::Ember);
 

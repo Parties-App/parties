@@ -38,7 +38,7 @@ mod grid;
 use lurq::{
     app::{
         component::Component,
-        ctx::{Ctx, OutsidePress},
+        ctx::{Ctx, OutsidePress, Placement},
         events::{KeyboardEvent, MouseButton, MouseEvent},
     },
     components::{Button, Column, Popup, Row, Slider, Stack, TextInput},
@@ -467,6 +467,11 @@ pub(crate) trait Named: Sized {
         self.named_if(name, true)
     }
 
+    /// The same for a control among others that come and go: it is known by
+    /// `key` and keeps the keyboard then. Its tooltip is on the side `placement`,
+    /// or on the other where the window has no room there.
+    fn named_among(self, name: &str, key: &'static str, placement: Placement) -> Element;
+
     /// The same for one that shows its name as a text some of the time:
     /// the tooltip is there while `hidden`.
     fn named_if(self, name: &str, hidden: bool) -> Element;
@@ -479,16 +484,19 @@ pub(crate) trait Named: Sized {
 macro_rules! named {
     ($($builder:ty),* $(,)?) => {$(
         impl Named for $builder {
+            fn named_among(self, name: &str, key: &'static str, placement: Placement) -> Element {
+                let control = self.called(name).into();
+                let props = HintedProps::new(control, (name, true), placement);
+                Element::component_keyed::<HintedControl>(key, props)
+            }
+
             fn named_if(self, name: &str, hidden: bool) -> Element {
                 self.called(name).hinted(name, hidden)
             }
 
             fn hinted(self, words: &str, shown: bool) -> Element {
-                Element::component::<HintedControl>(HintedProps {
-                    words: words.to_owned(),
-                    shown,
-                    control: self.into(),
-                })
+                let props = HintedProps::new(self.into(), (words, shown), Placement::Top);
+                Element::component::<HintedControl>(props)
             }
         }
     )*};
@@ -501,7 +509,19 @@ struct HintedProps {
     words: String,
     /// Whether the words are nowhere to be read but in the tooltip.
     shown: bool,
+    placement: Placement,
     control: Element,
+}
+
+impl HintedProps {
+    fn new(control: Element, (words, shown): (&str, bool), placement: Placement) -> Self {
+        Self {
+            words: words.to_owned(),
+            shown,
+            placement,
+            control,
+        }
+    }
 }
 
 /// The control is built anew by every render of what holds it, so it is
@@ -527,10 +547,12 @@ impl Component for HintedControl {
         let HintedProps {
             words,
             shown,
+            placement,
             control,
         } = ctx.props::<HintedProps>().clone();
         tooltip(&tokens, &words)
             .disabled(!shown)
+            .placement(placement)
             .mount(ctx, control)
     }
 }

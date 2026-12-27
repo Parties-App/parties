@@ -25,7 +25,7 @@ use crate::{
 
 /// The most lines it has under its first one.
 pub(crate) const SHORT_CARD_LINES: usize = 4;
-const WIDTH: f32 = 184.0;
+pub(crate) const SHORT_CARD_WIDTH: f32 = 184.0;
 const PADDING: f32 = 8.0;
 const SPACING: f32 = 4.0;
 /// The first line is as high as the close button, which is a square.
@@ -84,7 +84,7 @@ pub(super) fn short_card(
     let card = surfaced!(
         Column::new()
             .id(id)
-            .width(WIDTH)
+            .width(SHORT_CARD_WIDTH)
             .padding(PADDING)
             .spacing(SPACING)
             .backdrop_blur(tokens.menu.backdrop_blur),

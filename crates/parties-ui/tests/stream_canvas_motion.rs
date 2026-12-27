@@ -148,16 +148,17 @@ fn a_picture_that_comes_grows_and_fades_in_and_the_others_stand_at_once() {
 #[test]
 fn the_first_pictures_of_a_canvas_do_not_grow() {
     let mut shell = moving(3);
-    let named = shell.model.canvas();
-    let scales = |shell: &mut Harness| -> Vec<f32> {
-        let quads = drawn(shell);
-        quads.iter().map(|quad| quad.transform.a).collect()
-    };
-    send(&mut shell, Command::SetStreamFullscreen(Some(named[0])));
+    let watched = shell.model.snapshot();
+    let mut tiles = watched.clone();
+    tiles.watching.streams.clear();
+    shell.model.apply(tiles);
     shell.settle();
-    send(&mut shell, Command::SetStreamFullscreen(None));
+    assert!(shell.tree.get_element_by_id("stream-canvas").is_none());
+    shell.model.apply(watched);
     shell.advance(INSIDE);
-    assert!(scales(&mut shell).iter().all(|scale| *scale == 1.0));
+    let quads = drawn(&mut shell);
+    assert_eq!(quads.len(), 3);
+    assert!(quads.iter().all(|quad| quad.transform.a == 1.0));
 }
 
 /// With less motion a cell is there or gone at once.

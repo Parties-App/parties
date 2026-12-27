@@ -207,6 +207,7 @@ camera is watched as a stream of its own. Its size and its corners are those of 
 | From 796 wide and 302 high | two columns, as today |
 | From 545 wide and 302 high | one column, scrolled, as today |
 | From 258 wide, with room for two lines | the short card |
+| The same, where it would lie over the line that says why there is no picture | none: the line goes first. The card comes back when the line goes or there is room beside it |
 | Anything smaller | none; the diagnostics stay on, and the card comes back when there is room for it |
 
 **The short card** (`xxngz0`): 184 wide, padding 8, spacing 4, `RADIUS_CONTROL`, `overlay_panel` with the blur of the card.

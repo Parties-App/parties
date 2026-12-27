@@ -5,7 +5,9 @@
 //! Whatever is on the canvas asks here, so the numbers of
 //! `docs/design/specs/multi-streams.md` stand once.
 
-use crate::components::diagnostics::{CARD_LEAST, CardShape, SHORT_CARD_LINES, short_card_height};
+use crate::components::diagnostics::{
+    CARD_LEAST, CardShape, SHORT_CARD_LINES, SHORT_CARD_WIDTH, short_card_height,
+};
 
 /// The least cell with the large chip and the large bar, beside others.
 const LARGE: (f32, f32) = (350.0, 160.0);
@@ -136,7 +138,11 @@ impl OnPicture {
     /// The diagnostics card, where there is room for one. The room of the bar
     /// is never a part of that: the card would change under the pointer that
     /// brings the bar.
-    pub(super) fn card(self) -> Option<CardShape> {
+    ///
+    /// `line` is the size of the line in the middle that says why there is no
+    /// picture, where there is one. It goes first: a short card that would lie
+    /// over it is not drawn.
+    pub(super) fn card(self, line: Option<(f32, f32)>) -> Option<CardShape> {
         let (width, height) = self.area;
         let Sizes { inset, bar, .. } = self.sizes();
         let full = CardShape::Full {
@@ -156,7 +162,14 @@ impl OnPicture {
         let room = height - 2.0 * inset - bar;
         let mut numbers = (FEWEST_LINES..=SHORT_CARD_LINES).rev();
         let lines = numbers.find(|lines| short_card_height(*lines) <= room)?;
-        Some(CardShape::Short { lines })
+        let covers = |line: (f32, f32)| {
+            let (left, bottom) = (
+                width - inset - SHORT_CARD_WIDTH,
+                inset + short_card_height(lines),
+            );
+            left < (width + line.0) / 2.0 && bottom > (height - line.1) / 2.0
+        };
+        (!line.is_some_and(covers)).then_some(CardShape::Short { lines })
     }
 }
 
@@ -215,14 +228,14 @@ mod tests {
 
     #[test]
     fn the_card_is_full_short_or_none_by_the_room_there_is() {
-        let columns = |width, height| match cell(width, height).card() {
+        let columns = |width, height| match cell(width, height).card(None) {
             Some(CardShape::Full { room }) => Some(if room.0 < CARD_WIDTH { 1 } else { 2 }),
             _ => None,
         };
         assert_eq!(columns(796.0, 302.0), Some(2));
         assert_eq!(columns(795.0, 302.0), Some(1));
         assert_eq!(columns(545.0, 302.0), Some(1));
-        let short = |width, height| match cell(width, height).card() {
+        let short = |width, height| match cell(width, height).card(None) {
             Some(CardShape::Short { lines }) => Some(lines),
             None => Some(0),
             Some(CardShape::Full { .. }) => None,
@@ -250,8 +263,25 @@ mod tests {
     }
 
     #[test]
+    fn the_line_that_says_why_there_is_no_picture_goes_before_the_short_card() {
+        let has = |(width, height), line| cell(width, height).card(Some(line)).is_some();
+        let (one, two) = ((330.0, 18.0), (240.0, 36.0));
+        assert!(!has((412.0, 232.0), one));
+        assert!(!has((272.0, 153.0), two));
+        // Four lines end 128 from the top on a large picture.
+        assert!(has((412.0, 274.0), one));
+        assert!(!has((412.0, 273.0), one));
+        // Beside the card there is room for a line of a few words.
+        assert!(has((412.0, 232.0), (20.0, 18.0)));
+        assert!(!has((412.0, 232.0), (21.0, 18.0)));
+        // The card of the full size stays as it is, and so does a stream alone.
+        assert!(has((545.0, 302.0), (440.0, 200.0)));
+        assert!(OnPicture::alone((412.0, 232.0)).card(Some(one)).is_some());
+    }
+
+    #[test]
     fn a_stream_alone_keeps_the_card_it_had() {
-        let has = |width, height| OnPicture::alone((width, height)).card().is_some();
+        let has = |width, height| OnPicture::alone((width, height)).card(None).is_some();
         assert!(has(305.0, 151.0));
         assert!(!has(304.0, 151.0));
         assert!(!has(305.0, 150.0));

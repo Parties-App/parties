@@ -42,7 +42,8 @@ const SMALL: Look = Look {
     radius: RADIUS_CHIP,
 };
 
-/// The chip on a picture of the size of `on`. `id` is that of the name.
+/// The chip on a picture of the size of `on`. It is called `id`, and the name
+/// in it `name_id`.
 ///
 /// Where it has too little room, beside a diagnostics card or in a narrow
 /// cell, the format goes, then the name ends in an ellipsis. On a small
@@ -51,11 +52,12 @@ pub(super) fn owner_chip(
     tokens: &Tokens,
     stream: &RoomStream,
     owner: Option<&RoomMember>,
-    (on, id): (OnPicture, &str),
+    (on, id, name_id): (OnPicture, &str, &str),
 ) -> Row {
     let look = if on.is_large() { LARGE } else { SMALL };
     let mut chip = surfaced!(
         Row::new()
+            .id(id)
             .height(on.sizes().chip)
             .padding_left(look.padding.0)
             .padding_right(look.padding.1)
@@ -73,7 +75,7 @@ pub(super) fn owner_chip(
                 &owner.avatar,
                 AvatarLook::plain(look.avatar),
             ))
-            .child(text(TextRole::Label, tokens.text, &owner.name).id(id));
+            .child(text(TextRole::Label, tokens.text, &owner.name).id(name_id));
     }
     if on.is_large() {
         chip = chip.child(live(tokens));

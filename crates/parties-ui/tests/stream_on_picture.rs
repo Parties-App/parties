@@ -8,9 +8,11 @@
 
 mod common;
 
+use std::time::{Duration, Instant};
+
 use common::audit::{is_in, nodes};
 use common::canvas::{canvas, cell, exactly, opened_with, resize, send};
-use common::{Harness, all_close, on_cell};
+use common::{Harness, all_close, on_cell, presses::window_moving};
 use parties_ui::Command;
 use parties_ui::fixtures::{self, MIXED, Pictures};
 use parties_ui::model::{CANVAS_GAP, CameraInset, Corner, ShellState, StreamName, StreamSource};
@@ -221,8 +223,11 @@ fn a_card_keeps_its_size_and_its_place_under_the_pointer() {
         assert!(size_of(&mut shell, "stream-bar", stream).is_some());
         assert_eq!(exactly(&mut shell, &card), before, "{size:?}");
         // The chip gives way to it, 6 apart at the least.
-        let owner = exactly(&mut shell, &on_cell("stream-view-owner", stream));
-        assert!(owner.0 + owner.2 + 6.0 <= before.0, "{size:?}");
+        let chip = exactly(&mut shell, &on_cell("stream-chip", stream));
+        assert!(
+            chip.0 + chip.2 + 6.0 <= before.0,
+            "{size:?}: {chip:?} {before:?}"
+        );
     }
 }
 
@@ -248,6 +253,94 @@ fn the_short_card_says_how_often_the_stream_froze_and_closes() {
     shell.click_at((x + width / 2.0, y + height / 2.0));
     let view = shell.model.watched(stream).expect("watched");
     assert!(!view.diagnostics_open);
+}
+
+/// The short card does not lie over the line that says why there is no picture,
+/// with the pointer or without, and is there once the line is gone.
+#[test]
+fn the_line_of_a_problem_goes_before_the_short_card() {
+    for (size, fits) in [
+        ((412, 232), false),
+        ((272, 153), false),
+        ((412, 280), true),
+        ((800, 302), true),
+    ] {
+        let (mut shell, stream) = with_card(size);
+        let card = "stream-diagnostics";
+        assert!(size_of(&mut shell, card, stream).is_some());
+        let says = |shell: &mut Harness, problem: &str| {
+            let mut state = shell.model.snapshot();
+            for view in &mut state.watching.streams {
+                view.problem = problem.to_owned();
+            }
+            shell.model.apply(state);
+            shell.pass();
+            shell.pass();
+            shell.pass();
+        };
+        says(
+            &mut shell,
+            "This stream arrives, but its pictures cannot be shown.",
+        );
+        let there = |shell: &mut Harness| size_of(shell, card, stream).is_some();
+        assert_eq!(there(&mut shell), fits, "{size:?}");
+        point_at(&mut shell, stream);
+        assert_eq!(there(&mut shell), fits, "{size:?} under the pointer");
+        let line = exactly(&mut shell, &on_cell("stream-problem", stream));
+        if fits && size.0 < 545 {
+            let card = exactly(&mut shell, &on_cell(card, stream));
+            assert!(card.1 + card.3 <= line.1, "{size:?}: {card:?} {line:?}");
+        }
+        says(&mut shell, "");
+        assert!(there(&mut shell), "{size:?}: the line is gone");
+    }
+}
+
+/// Where the words `said` are drawn, with where they end below.
+fn words(shell: &Harness, said: &str) -> Option<(f32, f32)> {
+    let nodes = nodes(&shell.tree);
+    let words = nodes.iter().find(|it| it.text.as_deref() == Some(said))?;
+    Some((words.rect.y, words.rect.y + words.rect.h))
+}
+
+/// Over the small bar a tooltip would lie on the card, so there it stands below:
+/// in the lowest row of the least window too, over the strip. The large bar has
+/// it above.
+#[test]
+fn the_tooltips_of_a_small_bar_stand_below_it() {
+    let buttons = [
+        ("stream-mute", "Mute the stream"),
+        ("stream-diagnostics-toggle", "Diagnostics"),
+        ("stream-pop-out", "Show in a window of its own"),
+        ("stream-fullscreen", "Full screen"),
+    ];
+    for (count, size) in [(8, (1440, 900)), (8, (1020, 640)), (2, (1440, 900))] {
+        let all: Vec<usize> = (0..count).collect();
+        let mut shell = window_moving(count, &all, size, true);
+        let named = shell.model.canvas();
+        for stream in [named[count / 2 - 1], named[count - 1]] {
+            for (button, said) in buttons {
+                point_at(&mut shell, stream);
+                let button = on_cell(button, stream);
+                if shell.tree.get_element_by_id(&button).is_none() {
+                    continue;
+                }
+                let (_, top, _, height) = exactly(&mut shell, &on_cell("stream-bar", stream));
+                let (x, y, wide, high) = exactly(&mut shell, &button);
+                shell.move_to((x + wide / 2.0, y + high / 2.0));
+                shell.advance(1000);
+                // A tooltip waits for the pointer to rest.
+                let rested = Instant::now() + Duration::from_secs(1);
+                shell.tree.tick_timers_at(rested);
+                shell.advance(1000);
+                let place = words(&shell, said);
+                let place = place.unwrap_or_else(|| panic!("no {said:?} at {size:?}"));
+                let below = place.0 >= top + height;
+                let above = place.1 <= top;
+                assert_eq!((below, above), (count == 8, count == 2), "{said} {size:?}");
+            }
+        }
+    }
 }
 
 /// Every screen has the camera of its owner.

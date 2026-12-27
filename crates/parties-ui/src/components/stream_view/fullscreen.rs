@@ -241,19 +241,15 @@ impl Component for StreamFullscreen {
                     .members
                     .iter()
                     .find(|member| member.user == stream.owner);
-                picture(
-                    &tokens,
-                    &model,
-                    stream,
-                    owner,
-                    &view,
-                    Drawn {
-                        place: Place::Screen(&parking),
-                        on: OnPicture::alone(window),
-                        overlays: shown,
-                        stops: Stops::All,
-                    },
-                )
+                let on = OnPicture::alone(window);
+                let drawn = Drawn {
+                    place: Place::Screen(&parking),
+                    on,
+                    overlays: shown,
+                    card: on.card(None).filter(|_| view.diagnostics_open),
+                    stops: Stops::All,
+                };
+                picture(&tokens, &model, stream, owner, &view, drawn)
             }
             // Between two updates of the state there is nothing to draw.
             _ => Stack::new().id("stream-view").background(tokens.well.fill),

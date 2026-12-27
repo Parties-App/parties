@@ -59,7 +59,7 @@ use crate::{
 };
 
 pub(crate) use self::share_button::{share_button, share_button_on_picture};
-pub(crate) use self::short_card::{SHORT_CARD_LINES, short_card_height};
+pub(crate) use self::short_card::{SHORT_CARD_LINES, SHORT_CARD_WIDTH, short_card_height};
 use self::short_card::{close_button, short_card};
 
 mod share_button;

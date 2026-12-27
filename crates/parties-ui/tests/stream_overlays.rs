@@ -128,7 +128,7 @@ fn stands(shell: &Harness) -> Vec<Placed> {
     let nodes = audit::nodes(&shell.tree);
     (0..nodes.len())
         .filter(|&index| {
-            let mut comes = COMES.iter().chain(&["stream-bar-stand-ins"]);
+            let mut comes = COMES.iter().chain(&["stream-chip", "stream-bar-stand-ins"]);
             !comes.any(|id| audit::is_in(&nodes, index, &on_cell(id, SCREEN)))
         })
         .filter_map(|index| {

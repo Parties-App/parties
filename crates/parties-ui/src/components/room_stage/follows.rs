@@ -130,6 +130,7 @@ impl Follows {
         if turned {
             self.turned.store(true, Ordering::Relaxed);
         }
+        let had_it = turned && !watched && self.model.goes_on_from_under_the_screen();
         if !watched && let Some(tile) = self.model.takes_the_keyboard() {
             // The user's own tile may have nothing to press: then the
             // keyboard goes on to what follows.
@@ -140,7 +141,7 @@ impl Follows {
         // The strip brings it to a stream that a key put on the canvas.
         let followed = self.model.followed_by_the_keyboard();
         let followed = followed.is_some_and(|stream| self.model.canvas().contains(&stream));
-        if (turned || !watched) && !followed && self.has_the_keyboard() {
+        if (turned || !watched) && !followed && (had_it || self.has_the_keyboard()) {
             *self.leads_to() = Some(place);
         }
     }

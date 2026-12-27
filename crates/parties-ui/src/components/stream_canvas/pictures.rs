@@ -9,7 +9,7 @@ use std::sync::{
 use lurq::core::{ElementRef, Signal};
 
 use crate::{
-    components::stream_view::{End, Enters},
+    components::stream_view::{BarControl, ControlPlaces, End, Enters},
     model::StreamName,
     view_model::{
         ShellModel,
@@ -28,12 +28,20 @@ use crate::{
 /// the last one. A stream alone is no stop: there it goes into the bar.
 /// The button that brings streams back from windows of their own stands for
 /// the pictures while there are none.
+///
+/// A stream on the whole screen takes the keyboard from the canvas under it.
+/// It comes back to where it was once the window is back, unless the mouse
+/// brought that: a press lets the keyboard go.
 pub(super) struct Pictures {
     /// Those that were drawn last, in their order.
     drawn: Mutex<Vec<Picture>>,
     stood: Stood,
     /// A stream had the whole screen when the canvas was drawn last.
     full_screen: AtomicBool,
+    /// Where the keyboard was when that began.
+    under_the_screen: Mutex<Option<Under>>,
+    /// Where it goes once the window is back.
+    goes_back: Mutex<Option<Next>>,
     /// The picture the keyboard is on, or was last: Tab comes to that one.
     pub(super) kept: Signal<Option<StreamName>>,
     /// The canvas was drawn once.
@@ -48,6 +56,8 @@ pub(super) struct Picture {
     /// The stop of the keyboard on it, which there is beside others.
     pub(super) stop: ElementRef,
     pub(super) enters: Enters,
+    /// Where the controls of its bar are.
+    pub(super) controls: ControlPlaces,
     /// It came after the canvas was first drawn.
     pub(super) came: bool,
 }
@@ -59,6 +69,7 @@ impl Picture {
             place: ElementRef::new(),
             stop: ElementRef::new(),
             enters: Signal::new(None),
+            controls: ControlPlaces::new(),
             came,
         }
     }
@@ -77,14 +88,62 @@ fn places(pictures: &[Picture]) -> impl Iterator<Item = (StreamName, &ElementRef
         .map(|picture| (picture.stream, &picture.place))
 }
 
+/// Where the keyboard was on the canvas when a stream took the whole screen.
+#[derive(Clone, Copy)]
+struct Under {
+    /// `None` once there are no pictures.
+    stream: Option<StreamName>,
+    /// The control of its bar; `None` on the picture itself.
+    control: Option<BarControl>,
+}
+
+impl Under {
+    /// The same after the pictures in `now` took the place of those in `before`:
+    /// others may come and go meanwhile.
+    fn among(self, before: &[Picture], now: &[Picture]) -> Self {
+        let [before, now] = [before, now]
+            .map(|all| -> Vec<StreamName> { all.iter().map(|picture| picture.stream).collect() });
+        let stays = |stream: &StreamName| now.contains(stream);
+        if self.stream.as_ref().is_some_and(stays) {
+            return self;
+        }
+        let on = before.iter().position(|it| Some(*it) == self.stream);
+        Self {
+            stream: on.and_then(|on| in_its_place(&before, on, &now)),
+            control: None,
+        }
+    }
+
+    /// The way there among the pictures in `now`.
+    fn leads_to(self, now: &[Picture]) -> Next {
+        onto(self.stream, self.control, now)
+    }
+}
+
 /// Where the keyboard goes from what is not there any more.
 enum Next {
     /// To a picture.
     Picture(ElementRef),
     /// Into the bar of a picture.
-    Bar(Enters),
+    Bar(Enters, End),
     /// To the button on the canvas.
     BringBack,
+}
+
+impl Next {
+    /// Leads the keyboard there: returns the place, where a bar does not bring it
+    /// in itself.
+    fn lead(self, model: &ShellModel) -> Option<ElementRef> {
+        match self {
+            Self::Picture(stop) => Some(stop),
+            Self::Bar(enters, end) => {
+                // The bar may be away, or go with the pointer that keeps it.
+                enters.set(Some(end));
+                None
+            }
+            Self::BringBack => Some(model.canvas_area()),
+        }
+    }
 }
 
 fn has_the_keyboard(place: &ElementRef) -> bool {
@@ -116,12 +175,20 @@ fn leads_to(
         None if before.is_empty() && has_the_keyboard(canvas) => Some(*others.first()?),
         None => return None,
     };
-    let picture = next.and_then(|next| now.iter().find(|picture| picture.stream == next));
-    Some(match picture {
-        Some(picture) if now.len() > 1 => Next::Picture(picture.stop.clone()),
-        Some(picture) => Next::Bar(picture.enters.clone()),
-        None => Next::BringBack,
-    })
+    Some(onto(next, None, now))
+}
+
+/// The way to `control` of the picture of `stream` among `now`, or to that
+/// picture. One that is alone is no stop: there it goes into the bar.
+fn onto(stream: Option<StreamName>, control: Option<BarControl>, now: &[Picture]) -> Next {
+    let Some(picture) = now.iter().find(|picture| Some(picture.stream) == stream) else {
+        return Next::BringBack;
+    };
+    match control {
+        Some(control) => Next::Bar(picture.enters.clone(), End::At(control)),
+        None if now.len() > 1 => Next::Picture(picture.stop.clone()),
+        None => Next::Bar(picture.enters.clone(), End::First),
+    }
 }
 
 impl Pictures {
@@ -130,6 +197,8 @@ impl Pictures {
             drawn: Mutex::default(),
             stood: Stood::default(),
             full_screen: AtomicBool::new(false),
+            under_the_screen: Mutex::default(),
+            goes_back: Mutex::default(),
             kept: Signal::new(None),
             drawn_once: AtomicBool::new(false),
         }
@@ -146,7 +215,8 @@ impl Pictures {
         let mut drawn = self.drawn();
         self.stood.before(model.under_pointer(places(&drawn)));
         let full_screen = model.full_screen().is_some();
-        if self.full_screen.swap(full_screen, Ordering::Relaxed) != full_screen {
+        let turned = self.full_screen.swap(full_screen, Ordering::Relaxed) != full_screen;
+        if turned {
             // The whole screen takes the clock away that would close it.
             model.close_opened(|_| true);
             if !full_screen {
@@ -165,17 +235,60 @@ impl Pictures {
             })
             .collect();
         let followed = model.followed_by_the_keyboard();
-        let next = leads_to(&drawn, &now, (&model.canvas_area(), followed));
-        *drawn = now;
-        match next? {
-            Next::Picture(stop) => Some(stop),
-            Next::Bar(enters) => {
-                // The bar may be away, or go with the pointer that keeps it.
-                enters.set(Some(End::First));
+        let under = self.under(&drawn, &now, full_screen);
+        model.keyboard_is_under_the_screen(full_screen && under.is_some());
+        let next = match under {
+            _ if full_screen => None,
+            // The mouse brought the window back, or the keyboard goes along
+            // the strip, where a key pressed a button of a stream.
+            Some(_) if !model.pressed_by_key() || followed.is_some() => None,
+            Some(under) if turned => {
+                // The toolkit gives the keyboard to nothing on the canvas
+                // before that is laid out again.
+                *self.goes_back() = Some(under.leads_to(&now));
                 None
             }
-            Next::BringBack => Some(model.canvas_area()),
+            _ => leads_to(&drawn, &now, (&model.canvas_area(), followed)),
+        };
+        *drawn = now;
+        next?.lead(model)
+    }
+
+    fn goes_back(&self) -> MutexGuard<'_, Option<Next>> {
+        let next = self.goes_back.lock();
+        next.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A stream is about to take the whole screen: remembers where the keyboard
+    /// is on the canvas. By the next drawing the canvas has lost it.
+    pub(super) fn screen_is_taken(&self) {
+        if self.full_screen.load(Ordering::Relaxed) {
+            return;
         }
+        let drawn = self.drawn();
+        let picture = drawn
+            .iter()
+            .find(|picture| picture.has_the_keyboard(&drawn));
+        *self.under_the_screen() = picture.map(|picture| Under {
+            stream: Some(picture.stream),
+            control: picture.controls.focused(),
+        });
+    }
+
+    fn under_the_screen(&self) -> MutexGuard<'_, Option<Under>> {
+        let under = self.under_the_screen.lock();
+        under.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Where the keyboard was under the stream on the whole screen, once the
+    /// pictures of `before` became those of `now`. It is kept while that is so.
+    fn under(&self, before: &[Picture], now: &[Picture], full_screen: bool) -> Option<Under> {
+        let mut under = self.under_the_screen();
+        let is = under.take()?.among(before, now);
+        if full_screen {
+            *under = Some(is);
+        }
+        Some(is)
     }
 
     /// The picture of `stream`, one of those that are drawn.
@@ -187,8 +300,9 @@ impl Pictures {
             .cloned()
     }
 
-    /// The pictures are laid out as they were drawn last.
-    pub(super) fn laid_out(&self, model: &ShellModel) {
+    /// The pictures are laid out as they were drawn last. Returns where the
+    /// keyboard goes that was here before the whole screen.
+    pub(super) fn laid_out(&self, model: &ShellModel) -> Option<ElementRef> {
         let drawn = self.drawn();
         let under = || model.under_pointer(places(&drawn));
         if self.stood.changed(under) {
@@ -198,5 +312,7 @@ impl Pictures {
                 model.pointer_goes_to(stream);
             }
         }
+        let next = self.goes_back().take();
+        next?.lead(model)
     }
 }

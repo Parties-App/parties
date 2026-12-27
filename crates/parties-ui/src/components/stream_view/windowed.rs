@@ -33,7 +33,11 @@ use lurq::{
 };
 
 use super::{
-    Drawn, Place, Stops, cell_id, control_bar::back_name, holding::Holding, on_picture::OnPicture,
+    BarControl, ControlPlaces, Drawn, Place, Stops, cell_id,
+    control_bar::back_name,
+    controls::{controls, stops_in},
+    holding::Holding,
+    on_picture::OnPicture,
     picture,
 };
 use crate::{
@@ -71,6 +75,8 @@ pub(in crate::components) struct StreamInWindowProps {
     pub stop: ElementRef,
     /// Leads the keyboard into the bar, whether or not that is there.
     pub enters: Enters,
+    /// Where the controls of the bar are.
+    pub controls: ControlPlaces,
     /// The picture the keyboard is on, or was last: Tab goes through the bar
     /// of that one.
     pub kept: Signal<Option<StreamName>>,
@@ -109,24 +115,28 @@ impl StreamInWindowProps {
     }
 }
 
-/// An end of the bar of controls.
+/// Where the keyboard comes into the bar of controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::components) enum End {
     First,
     Last,
+    /// At this one, or where it is not there any more, at the stop on the
+    /// picture; a stream that is alone has none, and is entered at the first.
+    At(BarControl),
 }
 
-/// The end the keyboard comes to while the bar is away or about to go; `None`
+/// Where the keyboard comes to while the bar is away or about to go; `None`
 /// once it is in the bar.
 pub(in crate::components) type Enters = Signal<Option<End>>;
 
 /// What a stream in the window has to do with its bar of controls.
 pub(super) struct InWindow {
     pub(super) holding: Holding,
-    /// The last control in the bar.
-    pub(super) last: ElementRef,
+    pub(super) controls: ControlPlaces,
     /// The diagnostics card.
     pub(super) card: ElementRef,
+    /// The line that says why there is no picture.
+    pub(super) line: ElementRef,
     enters: Enters,
 }
 
@@ -162,6 +172,12 @@ pub(in crate::components) struct StreamInWindow {
     keyboard: Signal<bool>,
     bar: InWindow,
     offered: Mutex<Option<Offers>>,
+    /// The controls the keyboard could be on when it was drawn last.
+    stops: Mutex<Vec<BarControl>>,
+    /// The size of the line that says why there is no picture, as it was laid
+    /// out last. One that gave way to the bar has the size it had: the card
+    /// beside it would come and go with the pointer.
+    line_size: Signal<Option<(f32, f32)>>,
     /// The diagnostics card is there, and it came with the last render.
     has_card: AtomicBool,
     card_came: AtomicBool,
@@ -179,6 +195,7 @@ impl Component for StreamInWindow {
         let props = ctx.props::<StreamInWindowProps>();
         let StreamInWindowProps { model, name, .. } = props;
         let (enters, kept) = (props.enters.clone(), props.kept.clone());
+        let controls = props.controls.clone();
         let (model, name, own) = (model.clone(), *name, Opened::Picture(*name));
         let opened = model.clone();
         let closes =
@@ -214,11 +231,14 @@ impl Component for StreamInWindow {
             keyboard,
             bar: InWindow {
                 holding,
-                last: ElementRef::new(),
+                controls,
                 card: ElementRef::new(),
+                line: ElementRef::new(),
                 enters,
             },
             offered: Mutex::default(),
+            stops: Mutex::default(),
+            line_size: ctx.signal(None),
             has_card: AtomicBool::new(false),
             card_came: AtomicBool::new(false),
             opens: Arc::default(),
@@ -241,21 +261,6 @@ impl Component for StreamInWindow {
         );
         let keyboard = brought && ringed;
         let on_picture = !props.fills_canvas && props.stop.focus_visible();
-        let mut enters = self.bar.enters.get();
-        if enters.is_some() {
-            self.bar.holding.entered();
-        }
-        if enters.is_some() && !on.has_bar() {
-            // There is no bar to come to: on to what follows.
-            self.bar.enters.set(None);
-            ctx.focus_handle().focus_onward();
-            enters = None;
-        }
-        match enters {
-            Some(End::First) => ctx.focus_handle().focus_visible(&self.bar.holding.bar),
-            Some(End::Last) => ctx.focus_handle().focus_visible(&self.bar.last),
-            None => {}
-        }
         let shared = props.room.stream(*name).zip(model.watched(*name));
         let Some((stream, view)) = shared else {
             // Between two updates of the state there is nothing to draw.
@@ -265,6 +270,8 @@ impl Component for StreamInWindow {
             camera: view.camera.filter(|_| props.has_camera_room),
             ..view
         };
+        let enters =
+            self.keyboard_enters(ctx, &props, stops_in(&controls(&view, on, false), &view));
         let own = Opened::Picture(*name);
         if self.others_are_offered(model, Offers::of(model, &view)) {
             if pointer {
@@ -281,9 +288,13 @@ impl Component for StreamInWindow {
         let [entered, moved, tapped, opened] = std::array::from_fn(|_| model.clone());
         let (drawn_at, closes) = (props.place.clone(), self.closes.clone());
         let (taps, opens) = (Arc::clone(&self.opens), Arc::clone(&self.opens));
-        let has_card = view.diagnostics_open
-            && on.card().is_some()
-            && model.diagnostics().card(*name).is_some();
+        let line = (!view.problem.is_empty()).then(|| {
+            // Nothing is beside a line nobody knows the size of yet.
+            let size = self.line_size.get();
+            size.unwrap_or((f32::INFINITY, f32::INFINITY))
+        });
+        let card = on.card(line).filter(|_| view.diagnostics_open);
+        let has_card = card.is_some() && model.diagnostics().card(*name).is_some();
         let had_card = self.has_card.swap(has_card, Ordering::Relaxed);
         if has_card && !had_card {
             self.card_came.store(true, Ordering::Relaxed);
@@ -292,6 +303,7 @@ impl Component for StreamInWindow {
             place: Place::Window(&self.bar, *name),
             on,
             overlays: shown,
+            card,
             stops: props.stops(),
         };
         // Over all that lies on the picture. Its corners are those of the
@@ -333,6 +345,10 @@ impl Component for StreamInWindow {
     }
 
     fn after_layout(&self) {
+        let line = self.bar.line.bounds();
+        if line.width > 0.0 {
+            set_if_changed(&self.line_size, Some((line.width, line.height)));
+        }
         if self.card_came.swap(false, Ordering::Relaxed) {
             let card = [(self.name, &self.bar.card)];
             if self.model.under_pointer(card).is_some() {
@@ -343,6 +359,57 @@ impl Component for StreamInWindow {
 }
 
 impl StreamInWindow {
+    /// The keyboard can be on `stops` of the bar from now on. Leads it there where
+    /// it is about to come into the bar, and returns the place it comes to; and on
+    /// from a control that is not there any more, to the picture, or in a
+    /// stream that is alone to the first there is.
+    fn keyboard_enters(
+        &self,
+        ctx: &mut Ctx,
+        props: &StreamInWindowProps,
+        stops: Vec<BarControl>,
+    ) -> Option<End> {
+        let InWindow {
+            holding,
+            controls,
+            enters: asked,
+            ..
+        } = &self.bar;
+        let mut before = self.stops.lock().unwrap_or_else(PoisonError::into_inner);
+        let was_there = |control: &BarControl| before.contains(control);
+        let ringed = holding.bar.focus_visible_within_signal().get_untracked();
+        let on = controls.focused().filter(|_| ringed).filter(was_there);
+        let enters = asked.get().or(on.map(End::At));
+        let gone = matches!(enters, Some(End::At(control)) if !stops.contains(&control));
+        let has_bar = !stops.is_empty();
+        *before = stops;
+        if gone && !props.fills_canvas {
+            asked.set(None);
+            ctx.focus_handle().focus_visible(&props.stop);
+            return None;
+        }
+        let enters = if gone {
+            Some(End::First)
+        } else {
+            asked.get_untracked()
+        }?;
+        holding.entered();
+        if !has_bar {
+            // There is no bar to come to: on to what follows.
+            asked.set(None);
+            ctx.focus_handle().focus_onward();
+            return None;
+        }
+        set_if_changed(asked, Some(enters));
+        let place = match enters {
+            End::First => &holding.bar,
+            End::Last => controls.of(BarControl::FullScreen),
+            End::At(control) => controls.of(control),
+        };
+        ctx.focus_handle().focus_visible(place);
+        Some(enters)
+    }
+
     /// The bar has `offers` from now on; returns whether it had others, and no
     /// press of the pointer there made them these.
     fn others_are_offered(&self, model: &ShellModel, offers: Offers) -> bool {

@@ -54,6 +54,7 @@ use lurq::{
 };
 
 pub(crate) use self::control_bar::bar_button;
+pub(super) use self::controls::{BarControl, ControlPlaces};
 pub(crate) use self::fullscreen::StreamFullscreen;
 pub use self::fullscreen::{FULLSCREEN_BAR_LINGER, PARKING_REST};
 pub(super) use self::windowed::{End, Enters, StreamInWindow, StreamInWindowProps};
@@ -67,6 +68,7 @@ use self::{
     windowed::{InWindow, stand_ins},
 };
 use super::{
+    diagnostics::CardShape,
     stream_picture::stream_picture,
     surface::{FILL, surfaced},
 };
@@ -83,6 +85,7 @@ use crate::{
 mod camera;
 mod chip;
 mod control_bar;
+mod controls;
 mod fullscreen;
 mod holding;
 mod on_picture;
@@ -158,6 +161,8 @@ struct Drawn<'a> {
     /// Whether the chip of who shares and the bar of controls are there: they
     /// come and go with the pointer, and fade as they do.
     overlays: bool,
+    /// The diagnostics card, where it is open and has the room.
+    card: Option<CardShape>,
     stops: Stops,
 }
 
@@ -178,6 +183,7 @@ fn picture(
         on,
         overlays,
         stops,
+        ..
     } = drawn;
     let on_screen = place.is_screen();
     // The whole picture, as on a tile: a shared screen is not cropped.
@@ -215,7 +221,11 @@ fn picture(
         }
         if !view.problem.is_empty() {
             let id = place.id("stream-problem");
-            stack = stack.child(problem_on(tokens, (&id, &view.problem), (on, overlays)));
+            let mut line = problem_line(tokens, &id, &view.problem);
+            if let Place::Window(window, _) = place {
+                line = line.ref_element(window.line.clone());
+            }
+            stack = stack.child(problem_on(line, (on, overlays)));
         }
     }
     stack = stack.child(double_click_area(model, view.name(), place));
@@ -294,14 +304,16 @@ fn along_the_top(
         on,
         overlays,
         stops,
+        ..
     } = drawn;
     let mut chip_place = Stack::new()
         .hit_test(HitTestBehavior::ContentOnly)
         .keeps_leaving()
         .flex_shrink(1.0);
     if overlays && on.has_chip() {
+        let (chip, name) = (place.id("stream-chip"), place.id("stream-view-owner"));
         chip_place = chip_place.child(
-            owner_chip(tokens, stream, owner, (on, &place.id("stream-view-owner")))
+            owner_chip(tokens, stream, owner, (on, &chip, &name))
                 .key("stream-owner-chip")
                 .entering(tokens.motion, Enter::Fade)
                 .leaving(tokens.motion, Exit::Linger),
@@ -312,10 +324,7 @@ fn along_the_top(
     } else {
         CursorIcon::Pointer
     };
-    // Where a cell is too small for the card there is none; it stays open,
-    // and is there again when the cell has the room.
-    let shape = on.card().filter(|_| view.diagnostics_open);
-    let card = shape.and_then(|shape| {
+    let card = drawn.card.and_then(|shape| {
         super::diagnostics::stream_card(
             tokens,
             model,
@@ -325,7 +334,8 @@ fn along_the_top(
             (pointer, stops.beside_the_bar()),
         )
     });
-    let between = Spacer::new().flex(1.0).pointer_events_none();
+    let space = || Spacer::new().pointer_events_none();
+    let (between, beside) = (space().flex(1.0), space().width(BESIDE_CARD));
     let top = Row::new()
         .width(FILL)
         .align_items(Alignment::Start)
@@ -337,9 +347,10 @@ fn along_the_top(
     match (card, place) {
         (None, _) => top.child(between),
         (Some(card), Place::Window(window, _)) => top
-            .child(between.min_width(BESIDE_CARD))
+            .child(between)
+            .child(beside)
             .child(card.ref_element(window.card.clone())),
-        (Some(card), Place::Screen(_)) => top.child(between.min_width(BESIDE_CARD)).child(card),
+        (Some(card), Place::Screen(_)) => top.child(between).child(beside).child(card),
     }
 }
 
@@ -408,20 +419,14 @@ pub(crate) fn problem(tokens: &Tokens, id: &str, said: &str) -> Column {
 /// between the chip and the bar while they are there, and where it does not
 /// fit it goes. It stays in the middle of the picture, or it would jump as they
 /// come: the higher of the two, the bar, decides for both.
-fn problem_on(
-    tokens: &Tokens,
-    (id, said): (&str, &str),
-    (on, overlays): (OnPicture, bool),
-) -> Column {
+fn problem_on(line: Text, (on, overlays): (OnPicture, bool)) -> Column {
     let sizes = on.sizes();
     let beside = if overlays && on.has_bar() {
         sizes.inset + sizes.bar
     } else {
         sizes.line_inset
     };
-    let line = problem_line(tokens, id, said)
-        .flex_shrink(1.0)
-        .shrink_limit(ShrinkLimit::Drop);
+    let line = line.flex_shrink(1.0).shrink_limit(ShrinkLimit::Drop);
     in_the_middle(line)
         .padding_horizontal(sizes.line_inset)
         .padding_vertical(beside)

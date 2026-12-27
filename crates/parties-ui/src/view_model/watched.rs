@@ -6,7 +6,10 @@
 
 use std::{
     collections::HashMap,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use lurq::core::{ElementRef, Signal};
@@ -69,6 +72,8 @@ pub(super) struct WatchedPlace {
     room_tiles: Mutex<HashMap<StreamName, ElementRef>>,
     /// The last press by a key, until the keyboard went where it leads.
     by_key: Mutex<Option<ByKey>>,
+    /// The keyboard was on the canvas when a stream took the whole screen.
+    under_the_screen: AtomicBool,
     presses: presses::Presses,
     pointer: pointer::Pointer,
     by_tap: opened::ByTap,
@@ -85,6 +90,7 @@ impl WatchedPlace {
             canvas_area: ElementRef::new(),
             room_tiles: Mutex::default(),
             by_key: Mutex::default(),
+            under_the_screen: AtomicBool::new(false),
             presses: presses::Presses::default(),
             pointer: pointer::Pointer::new(),
             by_tap: opened::ByTap::new(),
@@ -231,6 +237,11 @@ impl ShellModel {
         shown.then_some(stream)
     }
 
+    /// What is watched, for what has to act before any of it is drawn.
+    pub(crate) fn watching_signal(&self) -> Signal<Watching> {
+        self.inner.watched.watching.clone()
+    }
+
     /// The volume of a watched stream in percent. The slider edits it in
     /// place.
     pub fn stream_volume_signal(&self, stream: StreamName) -> Signal<i32> {
@@ -283,6 +294,20 @@ impl ShellModel {
     pub(crate) fn followed_by_the_keyboard(&self) -> Option<StreamName> {
         let by_key = self.inner.watched.by_key();
         by_key.as_ref().map(|press| press.stream)
+    }
+
+    /// The canvas, which a stream on the whole screen covers, had the keyboard
+    /// before that, or `is` not the place it goes back to any more.
+    pub(crate) fn keyboard_is_under_the_screen(&self, is: bool) {
+        let place = &self.inner.watched.under_the_screen;
+        place.store(is, Ordering::Relaxed);
+    }
+
+    /// The canvas went with the whole screen: whether the keyboard, which it
+    /// had, goes to what has its place.
+    pub(crate) fn goes_on_from_under_the_screen(&self) -> bool {
+        let place = &self.inner.watched.under_the_screen;
+        place.swap(false, Ordering::Relaxed) && self.pressed_by_key()
     }
 
     /// The tile the keyboard goes to, now that the tiles of the room are

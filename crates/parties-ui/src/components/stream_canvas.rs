@@ -25,12 +25,15 @@
 
 use std::{
     collections::HashMap,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
 use lurq::{
-    app::{component::Component, ctx::Ctx},
+    app::{
+        component::Component,
+        ctx::{Ctx, FocusHandle},
+    },
     components::{Column, Spacer, Stack},
     layout::{Alignment, layout_kind::Justify},
     node::Element,
@@ -115,7 +118,8 @@ struct StreamCanvasProps {
 struct StreamCanvas {
     model: ShellModel,
     laid_out: Mutex<LaidOut>,
-    pictures: Pictures,
+    pictures: Arc<Pictures>,
+    focus: FocusHandle,
     below: Below,
 }
 
@@ -265,10 +269,19 @@ impl Component for StreamCanvas {
     type Props = StreamCanvasProps;
 
     fn create(ctx: &mut Ctx) -> Self {
+        let model = ctx.props::<StreamCanvasProps>().model.clone();
+        let pictures = Arc::new(Pictures::new());
+        let under = Arc::clone(&pictures);
+        ctx.watch(&model.watching_signal(), move |watching| {
+            if watching.full_screen.is_some() {
+                under.screen_is_taken();
+            }
+        });
         Self {
-            model: ctx.props::<StreamCanvasProps>().model.clone(),
+            model,
             laid_out: Mutex::default(),
-            pictures: Pictures::new(),
+            pictures,
+            focus: ctx.focus_handle(),
             below: Below::default(),
         }
     }
@@ -344,6 +357,7 @@ impl Component for StreamCanvas {
                 place: picture.place,
                 stop: picture.stop,
                 enters: picture.enters,
+                controls: picture.controls,
                 kept: self.pictures.kept.clone(),
                 has_stops: kept == Some(name),
             };
@@ -358,7 +372,9 @@ impl Component for StreamCanvas {
     }
 
     fn after_layout(&self) {
-        self.pictures.laid_out(&self.model);
+        if let Some(place) = self.pictures.laid_out(&self.model) {
+            self.focus.focus_visible(&place);
+        }
     }
 }
 

@@ -3386,7 +3386,12 @@ has four parts, three of them pure:
     user, which does not freeze, it says "Diagnostics" instead. The room of the bar is kept
     free also while that is away, so the card never changes under the pointer. In a
     smaller cell there is none; it stays open in the state, and is there again
-    with the room for it. A stream alone has the card it had.
+    with the room for it. A stream alone has the card it had. The line that says why
+    there is no picture goes before the short card, which is not drawn where it would lie
+    over that line (`OnPicture::card`), and is there again once the line went or there is
+    room beside it.
+  - The tooltips of the buttons in the small bar stand below it, where they cover
+    no card. Those of the large bar stand above.
   - A picture has no edge around it. While there is none, the cell has its ground
     and the edge of a block, and the line that says why keeps to the room between
     the chip and the bar. Where it does not fit it goes while they are there.
@@ -3400,8 +3405,9 @@ has four parts, three of them pure:
     at once. The one that goes takes neither the pointer nor the keyboard, and
     its pictures are not taken. It fades *under* the others: the toolkit knows no order
     of depth, draws children in their order and keeps one that leaves at the number it had,
-    so for a second empty places stand before the cells and put
-    them behind that number (`stream_canvas/leaving.rs`).
+    so empty places stand before the cells and put them behind that number
+    (`stream_canvas/leaving.rs`). They go with the first drawing after a second, not
+    by a clock.
   - A stream that ends leaves the canvas by itself; with the last one the
     tiles of the room come back.
 - **A stream is watched as it is sent.** Nothing is transcoded, and a
@@ -3531,6 +3537,13 @@ has four parts, three of them pure:
     on to what follows. So it is with the tile of a stream in the room that ends. Where
     the tiles of the room and the canvas change places by themselves it goes to the
     first stop of what came, and never out of the stage.
+    In the bar of a picture it keeps its control when the bar becomes another by itself,
+    with the size of the cell or with what the stream has: each control is known by a
+    name of its own (`stream_view/controls.rs`). From a control that is not there any
+    more it goes to the picture, and in the bar of a stream that is alone to the first
+    control. After the whole screen it is where it was on the canvas, on the picture or on
+    the control; what is gone by then counts as above. A press of the mouse that leaves
+    the whole screen lets it go, as any press does.
 - **What lies on a stream in the window follows the pointer**
   (`components/stream_view/windowed.rs`). Who shares it, at the top left,
   and the bar of controls are there while the pointer is over the picture;

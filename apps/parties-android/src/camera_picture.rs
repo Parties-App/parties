@@ -3,7 +3,17 @@
 //! be longer than the picture. Nothing here calls the system, so it is tested
 //! without a phone.
 
-use parties_encdec::{FrameError, I420Frame};
+use parties_encdec::{FrameError, GpuFrame, I420Frame};
+use parties_video::CapturedFrame;
+
+/// `picture` as captured at `capture_us`. The codecs count time in units of
+/// 100 ns, and the viewers show it by that time.
+pub fn captured(picture: I420Frame, capture_us: i64) -> CapturedFrame {
+    CapturedFrame {
+        frame: GpuFrame::from_i420(picture, capture_us.saturating_mul(10)),
+        capture_us,
+    }
+}
 
 /// How the memory of a picture is laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +173,14 @@ mod tests {
             assert_eq!(turned.y(), y, "{quarters} quarters");
             assert_eq!((turned.u(), turned.v()), (&u[..], &v[..]));
         }
+    }
+
+    #[test]
+    fn a_picture_has_its_time_in_the_units_of_the_codecs() {
+        let gray = I420Frame::from_planes(2, 2, &[16; 4], 2, &[128], &[128], 1);
+        let frame = captured(gray.expect("a picture"), 1_234_567);
+        assert_eq!(frame.capture_us, 1_234_567);
+        assert_eq!(frame.frame.timestamp, 12_345_670);
     }
 
     #[test]

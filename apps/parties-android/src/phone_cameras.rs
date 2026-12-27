@@ -9,12 +9,12 @@ use jni::objects::{JByteBuffer, JIntArray, JObject};
 use jni::{Env, JValue, jni_sig, jni_str};
 use parties_core::video::{CameraTarget, OpenedSource, SourceError};
 use parties_core::{Camera, ShareSource, ShareTargets, VideoSources};
-use parties_encdec::{FrameError, GpuFrame, I420Frame};
+use parties_encdec::{FrameError, I420Frame};
 use parties_video::clock::now_us;
 use parties_video::{CapturedFrame, SourceKind, SourceRequest, VideoSource};
 
 use crate::camera_list::{PhoneCamera, name, offered};
-use crate::camera_picture::{Layout, Upright};
+use crate::camera_picture::{Layout, Upright, captured};
 use crate::java::{Activity, JavaError, Object, text_lines, with_java};
 use crate::java_numbers::{CameraAnswer, camera_answer};
 
@@ -158,10 +158,7 @@ impl VideoSource for CameraSource {
             tracing::warn!(%error, "a picture of the camera could not be read");
             SourceError::Unavailable("the camera gives pictures that cannot be read")
         })?;
-        Ok(Some(CapturedFrame {
-            frame: GpuFrame::from_i420(frame, capture_us),
-            capture_us,
-        }))
+        Ok(Some(captured(frame, capture_us)))
     }
 
     fn stop(&mut self) {

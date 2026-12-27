@@ -225,7 +225,8 @@ sounds at the ear, any headset, a phone, another version of Android.** The emula
   here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens
   and for their own camera in the room, until the last of them ends. Seen in the emulator (Android 16, 2026-12-27) with an earpiece added to the sound configuration of that emulator, which has none by
   itself: the ear by default, the sheet and its icon, the loudspeaker for a stream and the ear after it, and both choices by hand while a stream is open.
-  The loudspeaker for the camera has not run on Android.
+  With the own camera live it is the loudspeaker as well, and the ear again when the last of stream and camera ends, or when Home ends the camera; not while
+  only the user sees themselves.
   It shows where the system sends the sound and not what is heard. **Not tried: a phone, any headset.**
 - **At the ear the screen goes dark** and hears no finger. **Works in the emulator with a sensor set by hand; not tried on a phone.** The shared part says when
   (`Screen::dark_at_ear` in `parties-phone`: a room that is really heard at the ear, and the user's own camera off); `DarkAtEar.java` holds a

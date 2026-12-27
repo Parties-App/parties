@@ -59,9 +59,10 @@ pub(super) struct Wish {
     order: u64,
     /// The press that led to the room the session is in.
     seat: Press,
-    /// A join or a leave made by this press was not answered in time: the
-    /// server may have carried it out or may still do so, and where it has
-    /// the user is not known until it answers a later one.
+    /// A join or a leave made by this press was sent and not answered in
+    /// time: the server may have carried it out or may still do so, and where
+    /// it has the user is not known until it answers a later one. One that
+    /// was given up before it was sent changes nothing here.
     unsure: Option<Press>,
     /// How often in a row the server did not let the user go.
     failed: u32,
@@ -218,12 +219,14 @@ impl Wish {
         }
     }
 
+    /// The server has a join or a leave, and did not answer it in time.
+    pub(super) const fn unanswered(&mut self, job: &Job) {
+        self.unsure = Some(job.press);
+    }
+
     /// Nothing came of a join.
-    pub(super) fn not_let_in(&mut self, job: &Job, in_time: bool) {
+    pub(super) fn not_let_in(&mut self, job: &Job) {
         self.answered(job.order);
-        if !in_time {
-            self.unsure = Some(job.press);
-        }
         if matches!(job.answer, Answer::Rejoin(_)) && matches!(self.rest, Rest::Returns(_)) {
             self.rest = Rest::Stays;
         }
@@ -243,10 +246,7 @@ impl Wish {
 
     /// A leave came to nothing, and is asked for again a little later.
     /// Returns `false` when it was the last attempt.
-    pub(super) fn not_let_go(&mut self, job: &Job, in_time: bool, now: Instant) -> bool {
-        if !in_time {
-            self.unsure = Some(job.press);
-        }
+    pub(super) fn not_let_go(&mut self, now: Instant) -> bool {
         self.failed += 1;
         let asks_again = self.failed < MAX_LEAVE_ATTEMPTS;
         self.again_at = asks_again.then(|| {
@@ -310,12 +310,17 @@ impl Wish {
 mod tests {
     use super::super::wire::Flags;
     use super::*;
+    use crate::engine::SessionId;
     use crate::error::RequestError;
+    use crate::voice::microphone::Microphone;
     use parties_proto::v2;
     use tokio::sync::oneshot;
 
     fn leave(answer: Answer) -> Job {
-        let body = Body::LeaveVoice(v2::LeaveVoice {});
+        job(Body::LeaveVoice(v2::LeaveVoice {}), answer)
+    }
+
+    fn job(body: Body, answer: Answer) -> Job {
         let flags = Flags {
             muted: false,
             deafened: false,
@@ -336,7 +341,7 @@ mod tests {
             let mut job = leave(Answer::Yield);
             wish.asked(&mut job, Press::default());
             assert!(!wish.is_kept_by(&job), "nobody would hear of it");
-            if !wish.not_let_go(&job, true, now) {
+            if !wish.not_let_go(now) {
                 break;
             }
             let due = wish.due(false).expect("it is asked for again");
@@ -358,5 +363,40 @@ mod tests {
         wish.asked(&mut pressed, Press::default());
         assert!(wish.may_leave_now(now));
         assert!(!wish.is_kept_by(&pressed));
+    }
+
+    /// Of two joins that ran out of time the server has only the first: when
+    /// it moves the user after all, that is the press that led there.
+    #[test]
+    fn a_join_that_was_never_sent_is_not_the_one_carried_out() {
+        let mut wish = Wish::new();
+        let mut microphone = Microphone::default();
+        let mut asked = |room| {
+            let press = microphone.pressed(SessionId(1), true);
+            let (reply, _answer) = oneshot::channel::<Result<Response, RequestError>>();
+            let join = Body::JoinVoice(v2::JoinVoice {
+                channel_id: room,
+                ..v2::JoinVoice::default()
+            });
+            let mut join = job(join, Answer::Caller(reply));
+            wish.asked(&mut join, press);
+            join
+        };
+        let stage = asked(60);
+        let room = asked(1);
+        assert!(stage.press < room.press);
+
+        // Given up while it waited behind the other one: nothing is unsure.
+        wish.not_let_in(&room);
+        assert!(!wish.is_unsure());
+        // In the round both times are over, the one that was sent is first.
+        wish.unanswered(&stage);
+        wish.not_let_in(&stage);
+        wish.not_let_in(&room);
+        assert!(wish.is_unsure(), "what is noted stays noted");
+        assert_eq!(wish.to(), None);
+
+        wish.moved_in(None);
+        assert_eq!(wish.seat(), stage.press);
     }
 }

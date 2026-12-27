@@ -205,7 +205,7 @@ somebody looks. What the documents left open and the crate settles:
   | "Leave" is not answered in the time of a request, or the session leaves by itself for a room elsewhere and is refused | It is asked for again after 0.5 s, then after twice as long each time, five times in all. Nothing is sent to the room meanwhile or afterwards, and the session does not come back to it |
   | "Leave", pressed in the room, is refused | The user is still in the room and heard there, and is told so |
   | "Leave" gave its place to another room, which refuses | The user is in no room |
-  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room |
+  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room. If the server then has them in the room, it is by the press of that join. One given up before it was sent, behind another, is no such join: the server never had it |
 
   In one session one join or leave is under way at a time, and of the
   ones asked for meanwhile only the last is sent. The callers of the others
@@ -3898,8 +3898,10 @@ has four parts, three of them pure:
   its pin signed it), and then the name and the count are shown. An
   answer of another key, or one whose signature does not hold, is shown
   only as "A server answers at this address. Its key is checked when you
-  join." A link the shell put there for a link from outside is not asked
-  about until the user acts.
+  join." A link that was opened outside the window is not asked about until
+  the user acts: its author chose the host, who would learn the user's
+  address. The shell opens the dialog with it by one command, so that no
+  delay between two steps lets the driver take it for typed.
 - **A key that changed.** A reconnect to a party that presents another
   key than its pin is refused; its dialog shows both keys and says that a
   new join code from the party's owner is the way back. A join code pasted

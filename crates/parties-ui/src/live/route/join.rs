@@ -19,7 +19,7 @@ use crate::msg;
 ///
 /// One that was open is over, whatever it waited for: a link may take its
 /// place while a connect is under way or a key is asked about.
-pub(super) fn open(view: &mut ViewState, sources: &Sources) {
+pub(super) fn open(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     view.joining.give_up();
     if let Some(TrustDialog {
         kind: TrustKind::NewKeyInCode { .. },
@@ -30,6 +30,7 @@ pub(super) fn open(view: &mut ViewState, sources: &Sources) {
     }
     view.join = Some(empty(sources));
     ask_anew(view);
+    Vec::new()
 }
 
 /// The join dialog with nothing in its field.

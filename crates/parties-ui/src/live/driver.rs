@@ -298,9 +298,6 @@ pub(super) enum Input {
     Shown(bool),
     /// What the updater of the shell does or found.
     Updates(Told),
-    /// The shell put this text into the address field of the join dialog
-    /// for a link that was opened outside the window.
-    OutsideLink(String),
     /// What the saved parties answered to the server query changed: the
     /// turn reads it, under the lock of the core, as it reads the
     /// sessions.
@@ -547,7 +544,7 @@ pub(super) struct Shared {
     /// names. The latest wish wins.
     lookup_wanted: watch::Sender<Option<Lookup>>,
     /// The address field of the join dialog was written by somebody else
-    /// than the driver: the user, or the shell with a link from outside.
+    /// than the driver: the user.
     address_changed: Notify,
     /// When that last happened, in milliseconds since `started`, plus one;
     /// 0 before the first time.
@@ -819,16 +816,6 @@ impl Shared {
                 Vec::new()
             }
             Input::Updates(told) => updates_told(&mut core.view, &core.sources, told, now_ms),
-            Input::OutsideLink(link) => {
-                // The field holds the link from this turn on, whichever
-                // of the two the shell did first: the word stands for
-                // as long as the field holds that text.
-                if let Some(dialog) = &mut core.view.join {
-                    link.clone_into(&mut dialog.code);
-                    core.view.join_unasked = Some(link.trim().to_owned().into());
-                }
-                Vec::new()
-            }
             Input::Reach => {
                 if let Some(engine) = self.engine() {
                     core.sources.reach = reach_of(&engine.queries().state());
@@ -1055,9 +1042,9 @@ impl Shared {
         Some(Duration::from_millis(left.unsigned_abs()))
     }
 
-    /// The sessions of the engine with their state, as they are now, and
-    /// the one that has the microphone and the one the user is on the way
-    /// to. Nothing here waits: the engine hands out what it holds.
+    /// The sessions of the engine as they are now, the one that has the
+    /// microphone and the one the user is on the way to; nothing waits. The
+    /// microphone is read last: a session has it before it shows its room.
     fn read_sessions(&self) -> Option<(Vec<SessionSource>, [Option<SessionKey>; 2])> {
         let engine = self.engine()?;
         let state = engine.state().engine();
@@ -1117,7 +1104,7 @@ impl Shared {
         let sessions = sessions_of(&state, (&pictures, &previews), &uploads, |summary| {
             read.get(&summary.id.get()).map(|(_, read)| read.clone())
         });
-        let voice = [state.microphone, state.on_the_way];
+        let voice = [engine.state().engine().microphone, state.on_the_way];
         Some((sessions, voice.map(|id| Some(SessionKey(id?.get())))))
     }
 
@@ -1382,12 +1369,6 @@ impl Shared {
         }
         self.typed_at.store(now, Ordering::Release);
         self.typing.notify_one();
-    }
-
-    /// The shell put `link` into the address field of the join dialog for
-    /// a link that was opened outside the window.
-    pub(super) fn outside_link(self: &Arc<Self>, model: &ShellModel, link: &str) {
-        self.background(model, Input::OutsideLink(link.to_owned()));
     }
 
     /// The address field of the join dialog was written. Called by whoever

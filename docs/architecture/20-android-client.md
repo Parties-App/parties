@@ -119,7 +119,7 @@ python ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 - **It is a workspace of its own.** Until lurq 0.88.0 it was built on our fork of lurq (the owner, 2026-12-23), and a patch counts for a
   whole workspace, so inside the main one Windows and macOS would have been built on the fork too. That reason is gone since
   2026-12-25; whether the crate joins the main workspace is open. The price is a second `Cargo.lock` and a second list of patches
-  (`rav1d`, `swash`, `cosmic-text`; `jni-sys` is its own, section 6), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
+  (`rav1d`, `swash`, `cosmic-text`, `quinn-proto`; `jni-sys` is its own, section 6), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
   Android where `ANDROID_NDK_HOME` is set, also after a change of `parties-audio`, `parties-encdec`, `parties-phone`, `parties-store` or
   `parties-ui`, whose code for Android is compiled nowhere else. `parties-encdec` is linted there too, with the test of its decoder; of the
   other four it finds what does not compile, and no lint. GitHub has a job for it (section 6).

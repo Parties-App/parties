@@ -249,3 +249,33 @@ async fn one_press_of_leave_is_one_leave_for_the_server() {
         assert_eq!(alone.site.leaves(), press);
     }
 }
+
+/// Two joins run out of time together: the server had the first one and
+/// never saw the second. What it carries out later is the first, and the
+/// user has gone to another server since.
+#[tokio::test]
+async fn a_join_that_was_never_sent_is_not_the_one_the_server_carries_out() {
+    let _calm = CALM.read().await;
+    let patience = Duration::from_secs(2);
+    let two = Two::with(60, impatient(60, patience)).await;
+    two.sites[0].tell(Told::Nothing);
+    let sent = two.press(Press::Stage(0)).await;
+    two.sites[0].asked_to_join(1).await;
+    let there = soon(two.press(Press::Room(1)).await).await;
+    assert_eq!(there.expect("runs"), Ok(()));
+    let waits = two.press(Press::Room(0)).await;
+    // A machine that stands still: the session finds both times over at once,
+    // before it can send what waits.
+    std::thread::sleep(patience + PACE);
+    for given_up in [sent, waits] {
+        let answer = soon(given_up).await.expect("runs");
+        assert_eq!(answer, Err(RequestError::TimedOut));
+    }
+    assert_eq!(two.sites[0].joins(), [STAGE], "the other was never sent");
+    two.sites[0].tell(Told::Everything);
+    assert!(
+        two.ends_in(Press::Room(1).place()).await,
+        "{}",
+        two.whereabouts()
+    );
+}

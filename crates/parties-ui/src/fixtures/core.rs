@@ -517,7 +517,8 @@ impl FixtureCore {
             Command::PickMention(place) => chat::pick_mention(state, place),
             Command::CloseMentions => chat::close_mentions(state),
             Command::RetryParty(party) => retry_party(state, party),
-            Command::JoinWithCode => open_join(state),
+            Command::JoinWithCode => open_join(state, Secret::default()),
+            Command::JoinWithLink(link) => open_join(state, link),
             Command::CancelJoin => state.join = None,
             Command::ContinueJoin => continue_join(state),
             Command::TrustParty(key) => trust::accept(state, &key),
@@ -1073,13 +1074,12 @@ pub(super) fn holds(text: &str) -> JoinHolds {
     }
 }
 
-/// Opens the join dialog with its field empty: Home has no field of its
-/// own, the code is pasted into the dialog's.
-fn open_join(state: &mut ShellState) {
+/// Opens the join dialog with `code` in its field.
+fn open_join(state: &mut ShellState, code: Secret<String>) {
     state.join = Some(JoinDialog {
-        holds: JoinHolds::Nothing,
+        holds: holds(&code),
         server: JoinServer::Unknown,
-        code: Secret::default(),
+        code,
         name: state.me.name.clone(),
         error: None,
     });

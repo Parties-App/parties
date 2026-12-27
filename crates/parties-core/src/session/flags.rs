@@ -2,12 +2,42 @@
 //! server's: every session has the same, and tells its server.
 
 use parties_proto::v2::{self, client_frame::Body};
+use tokio::sync::oneshot;
 
 use super::task::SessionTask;
 use super::wire::{Answer, Flags, FlagsUndo, Live};
 use super::{Command, Reply, SessionHandle};
 use crate::error::RequestError;
 use crate::state::Change;
+
+/// A press of mute or deafen on its way to the session.
+pub(crate) struct FlagsPress {
+    muted: Option<bool>,
+    deafened: Option<bool>,
+    /// Hears that the engine has the flags.
+    taken: oneshot::Sender<()>,
+    reply: Reply<()>,
+}
+
+/// A press of mute or deafen that a session has taken: the state of the
+/// engine has the flags ([`EngineState::muted`](crate::EngineState::muted)),
+/// and the server may not have answered yet.
+#[derive(Debug)]
+pub struct FlagsTaken {
+    answer: oneshot::Receiver<Result<(), RequestError>>,
+}
+
+impl FlagsTaken {
+    /// Waits until the server has answered.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionHandle::set_muted`].
+    pub async fn answered(self) -> Result<(), RequestError> {
+        // The task dropped the reply: the connection or the session ended.
+        self.answer.await.map_err(|_| RequestError::Disconnected)?
+    }
+}
 
 impl SessionHandle {
     /// Mutes or unmutes the user. The flag is the user's, not that of a
@@ -27,12 +57,7 @@ impl SessionHandle {
     /// that is lost before the answer leaves the flag set; the rejoin
     /// carries it.
     pub async fn set_muted(&self, muted: bool) -> Result<(), RequestError> {
-        self.ask(|reply| Command::VoiceFlags {
-            muted: Some(muted),
-            deafened: None,
-            reply,
-        })
-        .await
+        self.press_flags(Some(muted), None).await?.answered().await
     }
 
     /// Deafens or undeafens the user; see [`SessionHandle::set_muted`]. A
@@ -42,24 +67,53 @@ impl SessionHandle {
     ///
     /// As [`SessionHandle::set_muted`].
     pub async fn set_deafened(&self, deafened: bool) -> Result<(), RequestError> {
-        self.ask(|reply| Command::VoiceFlags {
-            muted: None,
-            deafened: Some(deafened),
+        self.press_flags(None, Some(deafened))
+            .await?
+            .answered()
+            .await
+    }
+
+    /// Changes the flags that are given, as [`SessionHandle::set_muted`] and
+    /// [`SessionHandle::set_deafened`] do, and returns once the session has
+    /// taken the press. Until then the engine has the flags from before it;
+    /// from then on it says itself what they are, whatever the server
+    /// answers.
+    ///
+    /// # Errors
+    ///
+    /// The session ended before it took the press: the flags are as they
+    /// were.
+    pub async fn press_flags(
+        &self,
+        muted: Option<bool>,
+        deafened: Option<bool>,
+    ) -> Result<FlagsTaken, RequestError> {
+        let (taken, heard) = oneshot::channel();
+        let (reply, answer) = oneshot::channel();
+        let press = FlagsPress {
+            muted,
+            deafened,
+            taken,
             reply,
-        })
-        .await
+        };
+        self.commands
+            .send(Command::VoiceFlags(press))
+            .await
+            .map_err(|_| RequestError::NoSuchSession)?;
+        heard.await.map_err(|_| RequestError::Disconnected)?;
+        Ok(FlagsTaken { answer })
     }
 }
 
 impl SessionTask {
     /// The user mutes or deafens themselves, or undoes it.
-    pub(super) fn change_flags(
-        &mut self,
-        live: &mut Live,
-        muted: Option<bool>,
-        deafened: Option<bool>,
-        reply: Reply<()>,
-    ) {
+    pub(super) fn change_flags(&mut self, live: &mut Live, press: FlagsPress) {
+        let FlagsPress {
+            muted,
+            deafened,
+            taken,
+            reply,
+        } = press;
         self.follow_flags(live);
         let voice = &self.state.voice;
         let undo = FlagsUndo {
@@ -69,6 +123,7 @@ impl SessionTask {
         // The user hears the effect at once: the voice follows the flags at
         // the end of this round, and does not wait for the server.
         self.say_flags(muted, deafened);
+        let _ = taken.send(());
         // In a voice channel the server is told. On the way into one it is
         // when the join is answered.
         if self.state.voice.channel_id.is_some() {
@@ -82,6 +137,15 @@ impl SessionTask {
             self.publish();
             let _ = reply.send(Ok(()));
         }
+    }
+
+    /// The same without a connection: the flags are the user's, and are kept
+    /// for the rejoin.
+    pub(super) fn change_flags_offline(&mut self, press: FlagsPress) {
+        self.say_flags(press.muted, press.deafened);
+        self.publish();
+        let _ = press.taken.send(());
+        let _ = press.reply.send(Ok(()));
     }
 
     /// Sets flags of the user, here and in every other session.

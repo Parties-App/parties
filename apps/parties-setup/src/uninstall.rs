@@ -180,6 +180,10 @@ mod tests {
         registry
             .set_text(APP_USER_MODEL_KEY, "DisplayName", "Parties")
             .expect("written");
+        let icon = machine.folders.install.join("parties.ico");
+        registry
+            .set_text(APP_USER_MODEL_KEY, "IconUri", &icon.to_string_lossy())
+            .expect("written");
         registry
             .set_text(RUN_KEY, "Another program", "other.exe")
             .expect("written");

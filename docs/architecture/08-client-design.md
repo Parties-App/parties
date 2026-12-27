@@ -249,6 +249,15 @@ somebody looks. What the documents left open and the crate settles:
   are on the way to. A deafened user does not send, as in 1.x. Server
   mute and server deafen are read from the member's own record and close
   the same two paths, whatever the user set.
+- **The window shows a press of mute or deafen until the engine has it.**
+  `SessionHandle::press_flags` returns when a session has taken the press,
+  and what it returns waits for the server. Until then the engine has the
+  flag from before: a reading of the sessions in between keeps the last press,
+  in every party (`live/driver/presses.rs`), or the next one would be taken for
+  the opposite of what the user means and leave them on the air. When the last
+  one has arrived, or was dropped, the window takes the engine's word
+  (`EngineState::muted`, `deafened`) and does not wait for the server: a flag
+  that is put back is put back in the window too.
 - **The devices are open only in a voice room**, as in 1.x, or while the
   settings page asks for the input meter or one of its two tests (section
   4). Outside of that the audio worker has no thread and no device is
@@ -4428,7 +4437,10 @@ check of a `parties://` link and its wait for the end of the first run
 - **Only the installed client registers with the system.** The autostart
   entry (the per-user `Run` key), the `parties://` handler and the name of
   the notifications are written by a client on the default data directory
-  and by no other. The handler passes the link as the only argument of
+  and by no other. Beside the name the notifications have the icon the
+  installer puts next to the client: the client writes its path at each
+  start, and none where the file is not there, and uninstalling removes the
+  entry. The handler passes the link as the only argument of
   `--open-link`, and a command line with that option and anything else is
   refused: a link is text of a web page.
 - **What macOS does in its own way.**
@@ -4481,6 +4493,14 @@ check of a `parties://` link and its wait for the end of the first run
   - *The codes of the keys* are those of Windows on both systems, so the
     names and the check for a shortcut in the window are the same code;
     one table says which key of a Mac has which.
+- **Every window has the icon of the program.** On Windows the main window
+  and the one of a popped-out stream answer with the icon in the resources
+  of `parties.exe` from before they are first shown, small and big, in the
+  sizes for the scaling of the monitor each is on; when that changes, the
+  icon follows. The toolkit takes the icon off a window as it makes it, and
+  the shell puts this one there instead
+  (`os/windows/win32/window_icon.rs`). At a scaling whose size the `.ico`
+  file has no drawing for, such as 175 %, the system scales the nearest one.
 - **"Start minimised" is for a start by the system.** The autostart entry
   passes `--autostart`; only such a start goes straight to the tray, and
   only when there is a tray icon. The window is then made without being

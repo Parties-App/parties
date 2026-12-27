@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::{
     at_rest::{REST, finger, in_step, short_flick, tap_low, throw},
     phone::{Phone, SIZE},
@@ -81,6 +83,10 @@ fn a_swipe_and_a_pull_that_goes_back_keep_the_elements() {
 fn the_picture_stands_still_once_a_finger_let_it_go() {
     let mut phone = ready(3, SIZE);
     phone.with_motion();
+    // `stopped_short` sets the phone's time back to the wall's, so that all of
+    // its fingers may land within a moment: none is the second tap of a double
+    // tap, or held for the zoom that begins like one.
+    phone.window.tree.set_double_click_interval(Duration::ZERO);
     let whole = picture(&phone);
     let ways = [(false, false), (false, true), (true, false), (true, true)];
     for (zoomed, is_stopped) in ways {

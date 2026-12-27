@@ -2,13 +2,13 @@
 //! on the services of the phone. No window is needed for it, which is how the
 //! tests run it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use parties_core::audio::{AudioHost, AudioHostFactory};
 use parties_core::video::VideoHost;
-use parties_core::{Engine, EngineError, PlatformServices};
+use parties_core::{Engine, EngineConfig, EngineError, PlatformServices};
 use parties_store::{DATABASE_FILE_NAME, Keystore, Store, StoreError};
 use parties_transport::handshake::client::ClientInfo;
 use parties_ui::live::video::CardOpener;
@@ -135,6 +135,10 @@ pub struct Services {
     /// Hands over the file with the licences of what others made, from the
     /// package of the application. Without one the window has no way to them.
     pub licences: Option<ReadLicences>,
+    /// The folder of the pictures that are kept for the next start, which is
+    /// theirs alone. It is made when the first one is kept, and the system may
+    /// delete it. Without one the window says that none are kept.
+    pub pictures: Option<PathBuf>,
 }
 
 /// The settings of the phone.
@@ -232,6 +236,7 @@ impl Client {
             sends_camera,
             card,
             licences,
+            pictures,
         } = services;
         let takes_photos = files.as_ref().is_some_and(|files| files.takes_photos());
         if let Some(zone) = &zone {
@@ -284,7 +289,11 @@ impl Client {
             ..LiveOptions::default()
         };
         let (state, core) = runtime.block_on(async {
-            let engine = Engine::new(Arc::clone(&platform), store)?;
+            let config = EngineConfig {
+                picture_cache: pictures,
+                ..EngineConfig::default()
+            };
+            let engine = Engine::with_config(Arc::clone(&platform), store, config)?;
             let state = engine.state();
             let core = LiveCore::start(engine, platform, options)
                 .await

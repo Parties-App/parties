@@ -146,6 +146,7 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         // Streams are shown from memory.
         card: CardOpener::default(),
         licences: directory::resources().and_then(|folder| licences::of(&folder)),
+        pictures: directory::pictures(),
     };
     let client = Client::start(
         APPLICATION,

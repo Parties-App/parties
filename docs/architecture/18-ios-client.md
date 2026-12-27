@@ -103,6 +103,13 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
 - **The data** is in `Library/Application Support/Parties` and is kept out of the backups of the phone. The keys are in the
   keychain for this device only, so a backup restored on another phone would bring a database that names keys which are
   not there. Android does the same.
+- **The pictures that are kept for the next start** are in `Library/Caches/Parties/pictures` and not beside the database, because they can be
+  fetched again: iOS may delete what is in `Library/Caches` when it needs room, and it goes into no backup (read, Apple's reference of
+  `NSCachesDirectory`). Apple's File System Programming Guide says that this is rare and never happens while the application runs (read, not tried);
+  whether that covers a suspended one is not known. The files are sealed as on a desktop ([08](08-client-design.md), section 2). If iOS names no such directory, a
+  line in the log says so and nothing is kept. If the whole folder goes while the client runs, what was shown stays in memory, and the next
+  picture makes the folder again; until a picture that went is looked for on disk, or the next start, the count in the settings still has it.
+  This was tested on Windows against a real server (`crates/parties-phone/tests/pictures.rs`) and not run on iOS.
 - **Who looks**: the window is seen from "foreground" to "background" and attended only while "active". lurq tells these,
   and `StartOptions::on_app_state` hands them on, for every system that has them.
 - **The end.** `UIApplicationMain` never returns, so nothing can come after the window. If iOS ends the application while it

@@ -138,7 +138,16 @@ pub fn heedless(call: Arc<dyn CallDisplay>) -> Displays {
 
 /// A client on the empty directory `data`, which asks for an identity.
 pub fn new_client(data: &Path, displays: Displays, services: Services) -> Client {
-    let keystore = Arc::new(MemoryKeystore::new());
+    client_on(data, Arc::new(MemoryKeystore::new()), displays, services)
+}
+
+/// A client on `data`, whose keys are in `keystore`.
+pub fn client_on(
+    data: &Path,
+    keystore: Arc<MemoryKeystore>,
+    displays: Displays,
+    services: Services,
+) -> Client {
     let (sound, video) = (Arc::new(AudioHost::silent), VideoHost::synthetic());
     Client::start(
         APPLICATION,

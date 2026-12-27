@@ -141,13 +141,16 @@ python ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 - **Nothing is backed up.** The key that seals the identity stays on the phone, so a copy of the data could not be opened on another one:
   `allowBackup="false"`, and rules that exclude everything for the move to a new phone, which that attribute does not stop on
   the phones of some makers from Android 12 on (read in Android's documentation, not tried).
+- **The pictures that are kept for the next start** are in the folder `pictures` of the application's cache, sealed as on a desktop
+  ([08](08-client-design.md), section 2). Android may delete them when it is low on room (read in its documentation), and the user can with "Clear cache"
+  (assumed); then they are fetched again. The folder of the copies of chosen files, which each start empties, is beside it and not above it. What happens when the folder goes while the
+  client runs is the same as on iOS ([18](18-ios-client.md), section 2). Tested on Windows (`crates/parties-phone/tests/pictures.rs`), not run on Android.
 - **The manifest asks for `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`** and what a call in the background needs (below). The third is
   granted with the installation; without it the mode of the phone and the speakerphone do not change (read in Android's `AudioService`). `BLUETOOTH_CONNECT` is not asked for:
   neither the documentation nor the annotations of the calls we make name it (seen in the sources and the annotations of platform 36), but
   no Bluetooth device was tried. The microphone is not required, so that a device without one can install the client. AndroidX adds one more to the package, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, which the
   application declares for itself and which gives it nothing of the system's.
-- **Not connected yet:** the language of the phone. The window is in English until the user chooses another language. The picture cache on
-  disk is off: pictures are fetched again after each start.
+- **Not connected yet:** the language of the phone. The window is in English until the user chooses another language.
 - **The window lies under the bars of the system on every version.** From Android 15 on the system wants that; for the earlier ones the
   activity asks for it and the bars are transparent, or the safe area of lurq would count them a second time (run on Android 16
   only).

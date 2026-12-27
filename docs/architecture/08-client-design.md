@@ -431,7 +431,10 @@ somebody looks. What the documents left open and the crate settles:
     there: the picture is fetched from the party. Whether the bytes are a
     picture within the bounds of one, or as long as the attachment record
     says, is checked by who asked, as for bytes of a server.
-  - *Where:* the folder `cache/pictures` of the data directory (section 3).
+  - *Where:* the folder `cache/pictures` of the data directory (section 3);
+    on a phone a folder of the cache the system gives the application and
+    may empty ([18](18-ios-client.md), section 2, and
+    [20](20-android-client.md), section 4).
     In it one folder for each party, named by 32 hexadecimal digits that
     are stable and no secret (the first 16 bytes of SHA-256 over the label
     `parties/picture-cache/folder/v1`, a zero byte and the identity key of

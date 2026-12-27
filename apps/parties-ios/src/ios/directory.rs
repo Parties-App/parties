@@ -1,7 +1,7 @@
 //! The directories in the container of the application: that of the client
-//! database, `Library/Application Support/Parties`, `Documents` for what the
-//! user saves, and `tmp`. And that of the application itself, which it can only
-//! read.
+//! database, `Library/Application Support/Parties`, `Library/Caches/Parties` for
+//! the pictures, `Documents` for what the user saves, and `tmp`. And that of the
+//! application itself, which it can only read.
 //!
 //! The first is kept out of the backups of the phone. The keys of the user are
 //! in the keychain for this device only, so a backup that is restored on
@@ -13,6 +13,10 @@
 //! The files have the protection iOS gives by default: readable once the phone
 //! was unlocked after its start, so a voice room goes on behind a locked
 //! screen. The entries in the keychain are the same.
+//!
+//! The pictures were fetched from a server and can be fetched again: iOS may
+//! delete them when it needs room, and they go into no backup (Apple's reference
+//! of `NSCachesDirectory`, not tried).
 //!
 //! `Documents` is the user's: the application Files shows it, and lets them do
 //! with it what they like, because the `Info.plist` says so
@@ -65,6 +69,17 @@ pub(super) fn documents() -> Option<PathBuf> {
         tracing::warn!(%error, "no file of a message can be saved");
     }
     documents.ok()
+}
+
+/// The folder of the pictures that are kept for the next start, which is not
+/// made here. None if iOS names no directory for it: then they are fetched again
+/// after each start, and everything else goes on.
+pub(super) fn pictures() -> Option<PathBuf> {
+    let caches = named(NSSearchPathDirectory::CachesDirectory);
+    if let Err(error) = &caches {
+        tracing::warn!(%error, "no picture is kept for the next start");
+    }
+    caches.ok().map(|caches| crate::data::pictures(&caches))
 }
 
 /// The folder with what `bundle.sh` put beside the program. None if iOS names

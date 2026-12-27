@@ -64,6 +64,10 @@ static ZONE: OnceLock<Arc<Zone>> = OnceLock::new();
 /// The directory of the copies of chosen files, in the cache.
 const COPIES: &str = "chosen";
 
+/// The folder of the pictures that are kept for the next start, in the cache:
+/// Android may delete it when it needs room.
+const PICTURES: &str = "pictures";
+
 /// This application. The thread of the activity waits for the stop of the
 /// client, and Android ends an application whose thread answers nothing for
 /// 5 s.
@@ -284,6 +288,7 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
     let cameras = PhoneCameras::of(activity.clone());
     let services = Services {
         clipboard: Some(clipboard.clone()),
+        pictures: Some(files.cache()?.join(PICTURES)),
         files: Some(Arc::new(Files::new(Access {
             copies: files.cache()?.join(COPIES),
             phone: Arc::new(files),

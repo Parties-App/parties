@@ -11,6 +11,19 @@ use parties_proto::v2::{self, StatusCode, event};
 use parties_transport::ConnectionLost;
 use support::{Client, LOBBY, TestServer, member, next_changes, snapshot, soon, wait_for};
 
+/// A key that was added while a party was away is linked to it as soon as it
+/// is connected, with a proof that names the connection. This runtime has one
+/// thread: when `connect` returns, the task of the session has not run yet.
+#[tokio::test]
+async fn a_session_has_its_channel_binding_as_soon_as_it_is_seen() {
+    let server = TestServer::start(1, snapshot("Night Shift"));
+    let client = Client::new(9);
+    let id = client.join(&server).await;
+    let session = client.engine.session(id).expect("the new session");
+    assert!(session.state().connection.is_connected());
+    assert!(session.channel_binding().is_some());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_sessions_mirror_two_servers() {
     let mut night = TestServer::start(1, snapshot("Night Shift"));

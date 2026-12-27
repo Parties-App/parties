@@ -363,9 +363,16 @@ impl Peer {
     /// The window also says by itself how far the user has read the chat
     /// on show (`AckRead`) and that they type (`Typing`). Neither is a
     /// test's script either: both are dropped, unanswered.
-    pub async fn request(&mut self) -> ClientFrame {
+    #[track_caller]
+    pub fn request(&mut self) -> impl Future<Output = ClientFrame> {
+        soon(self.next_request())
+    }
+
+    async fn next_request(&mut self) -> ClientFrame {
         loop {
-            let frame = soon(self.rx.next())
+            let frame = self
+                .rx
+                .next()
                 .await
                 .expect("the control stream is good")
                 .expect("the client sends a request");
@@ -382,16 +389,20 @@ impl Peer {
     }
 
     /// The next request, which must be the one `read` recognises.
-    pub async fn expect<T>(
+    #[track_caller]
+    pub fn expect<T>(
         &mut self,
         read: impl FnOnce(v2::client_frame::Body) -> Option<T>,
-    ) -> (u32, T) {
-        let frame = self.request().await;
-        let body = frame.body.expect("a request has a body");
-        let read = read(body.clone());
-        match read {
-            Some(request) => (frame.request_id, request),
-            None => panic!("the client sent another request: {body:?}"),
+    ) -> impl Future<Output = (u32, T)> {
+        let request = self.request();
+        async move {
+            let frame = request.await;
+            let body = frame.body.expect("a request has a body");
+            let read = read(body.clone());
+            match read {
+                Some(request) => (frame.request_id, request),
+                None => panic!("the client sent another request: {body:?}"),
+            }
         }
     }
 

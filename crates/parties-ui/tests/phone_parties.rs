@@ -4,14 +4,12 @@
 
 mod common;
 
-use std::time::Duration;
-
 use common::{
     close,
     looks::{self, texts},
     phone::Phone,
 };
-use lurq::{images::wait_for_decoded_images, layout::quad::QuadContent};
+use lurq::layout::quad::QuadContent;
 use parties_ui::{
     Command,
     components::icon::Icon,
@@ -137,9 +135,6 @@ fn the_connected_party_is_lit_and_has_its_picture() {
     phone.change(|state| card(state, NIGHT_SHIFT).picture = None);
     assert_eq!(pictures(&mut phone), []);
     phone.change(|state| card(state, NIGHT_SHIFT).picture = Some(Picture::from_bytes(PICTURE)));
-    // The toolkit decodes on a thread of its own.
-    assert!(wait_for_decoded_images(Duration::from_secs(20)));
-    phone.settle();
     assert_eq!(pictures(&mut phone), [TILE]);
 }
 

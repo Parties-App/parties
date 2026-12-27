@@ -11,7 +11,8 @@
 //! | [`MAX_MOVING_MEMBERS`] | One more member moved to another voice room, while so many are on the way, is not moved: a notice says that too much is going on |
 //! | [`MOVE_SEEN_WITHIN`] | A move the party carried out and the window saw nothing of is over |
 //! | [`MEMBER_PAGE`], [`CODE_PAGE`], [`BAN_PAGE`], [`AUDIT_PAGE`] | One bulk request asks for no more rows than this |
-//! | [`MAX_PAGE_ROWS`] | A list of the party settings keeps its newest rows up to this; "load more" stops adding |
+//! | [`MAX_PAGE_ROWS`] | A list of the party settings keeps its newest rows up to this, and each of the two lists of reports; "load more" stops adding |
+//! | [`MAX_REPORT_PEOPLE`] | Of the members the loaded reports name whom the session does not mirror, no more than this are looked up: those who reported, were reported or settled first, then those mentioned. The rest are "Unknown member" |
 //! | [`ROOM_PREVIEW_AVATARS`] | A room on Home shows this many people and counts the rest |
 //! | [`STOP_POLL`] | How often a stopping core looks again; not a bound of anything that grows |
 //! | [`MAX_SHOWN_PICTURES`] | Members beyond this many different pictures are drawn with their initials |
@@ -110,6 +111,9 @@ pub const AUDIT_PAGE: u32 = 50;
 
 /// How many rows a list of the party settings keeps in memory.
 pub const MAX_PAGE_ROWS: usize = 4096;
+
+/// How many members one loading of reports looks up by their ids.
+pub const MAX_REPORT_PEOPLE: usize = 1000;
 
 /// How many pictures of people a party row on Home previews per room.
 pub const ROOM_PREVIEW_AVATARS: usize = 3;

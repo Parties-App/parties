@@ -321,7 +321,8 @@ Panels, blocks, buttons, fields and rows take the glass of the theme, as the pag
 
 ### Sizes
 
-- Window: 1020 x 640 and up. The dialog is about 540 high, about 570 with the refusal, and fits at 640.
+- Window: 1020 x 640 and up. The dialog is about 540 high and fits at 640, where there is room for 556. With the refusal
+  it is about 570, and more with long names: it scrolls there.
 - Phone: from 320 wide. At 320 x 568 the sheet scrolls and its buttons lie below the edge (`vpxp1d` shows the top).
 - **Text at 200 %:** only the sheet is drawn with it, because the sheets of the phone follow the size of the system
   today. There a reason grows with its text and may take two lines, the buttons grow to 64, and the sheet scrolls. The

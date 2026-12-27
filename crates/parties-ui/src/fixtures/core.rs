@@ -518,12 +518,11 @@ impl FixtureCore {
                 }
             }
             Command::ClosePartySettings => state.party_settings = None,
-            Command::Admin(command) => {
-                self.admin.handle(state, command);
-                self.admin.refresh_card(state);
-            }
+            Command::Admin(command) => self.admin.command(state, command),
+            Command::Reports(command) => reports::handle(state, command),
         }
         self.middle.follow(state);
+        reports::follow(state);
         // The diagnostics follow what is open now: the card of the stream
         // with its button, the overlay with its switch.
         super::diagnostics::sync(state);
@@ -1053,6 +1052,7 @@ pub(super) mod moves;
 mod own_picture;
 mod own_voice;
 mod pictures;
+mod reports;
 mod streams;
 #[cfg(test)]
 mod tests;

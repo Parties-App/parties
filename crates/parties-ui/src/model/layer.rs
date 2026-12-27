@@ -22,8 +22,11 @@
 //! scrim under a dialog asks the same rule
 //! ([`ShellModel::press_beside_dialog`](crate::view_model::ShellModel::press_beside_dialog)).
 
-use super::{CenterView, FeatureList, KeyDialog, Prompt, ShellState, UserId, View, VoiceBlockMenu};
-use crate::commands::Command;
+use super::{
+    CenterView, FeatureList, KeyDialog, PartySettingsPage, Prompt, ShellState, UserId, View,
+    VoiceBlockMenu,
+};
+use crate::commands::{Command, ReportCommand};
 use crate::msg;
 
 /// A menu or a list of the toolkit: a popup that follows a signal, which
@@ -101,6 +104,8 @@ pub enum Layer {
     HotkeyCapture,
     /// The card of a member.
     ProfileCard(UserId),
+    /// A report that is opened on the page of the reports.
+    Report,
     /// The list that hangs from the header of the chat.
     ChatDrawer,
     /// The composer changes a message.
@@ -138,6 +143,7 @@ impl Layer {
             | Self::OwnPictureMenu
             | Self::PictureViewer
             | Self::ProfileCard(_)
+            | Self::Report
             | Self::ChatDrawer
             | Self::Fullscreen => true,
             Self::Rename | Self::HotkeyCapture | Self::Editing | Self::Replying | Self::Stream => {
@@ -171,6 +177,13 @@ impl ShellState {
     /// Whether the middle panel of the party shows its chat.
     pub(crate) fn on_chat(&self) -> bool {
         self.on_party() && self.center == CenterView::Chat
+    }
+
+    /// Whether the window is on the reports of its party.
+    fn on_reports(&self) -> bool {
+        self.onboarding.is_none()
+            && matches!(self.switcher.view, View::Party(_))
+            && self.party_settings == Some(PartySettingsPage::Reports)
     }
 
     /// The dialog of features, while it is open.
@@ -284,6 +297,9 @@ impl ShellState {
         if on_party && let Some(card) = &self.profile_card {
             layers.push(Layer::ProfileCard(card.user));
         }
+        if self.on_reports() && self.party_admin.reports.shown.is_some() {
+            layers.push(Layer::Report);
+        }
         if on_chat {
             if self.chat.drawer.is_some() {
                 layers.push(Layer::ChatDrawer);
@@ -322,6 +338,7 @@ impl ShellState {
             Layer::HotkeyCapture => WayOut::Command(Command::CancelHotkeyCapture),
             // Not the command of its row: sent twice, that opens it again.
             Layer::ProfileCard(_) | Layer::OwnPictureMenu => WayOut::Command(Command::CloseMenus),
+            Layer::Report => WayOut::Command(Command::Reports(ReportCommand::Show(None))),
             Layer::ChatDrawer => WayOut::Command(Command::CloseChatDrawer),
             Layer::Editing => WayOut::Command(Command::CancelEdit),
             Layer::Replying => WayOut::Command(Command::CancelReply),
@@ -347,6 +364,10 @@ impl ShellState {
                 // back: only the button that says so closes it.
                 Some(Prompt::JoinCode(code)) if code.is_made() => {
                     return WayOut::Stays { why: shown_once() };
+                }
+                // It is with the party, which has not answered yet.
+                Some(Prompt::Report(report)) if report.sending => {
+                    return WayOut::Stays { why: "" };
                 }
                 _ => Command::CancelPrompt,
             },
@@ -400,11 +421,21 @@ impl ShellState {
                 }
                 Prompt::JoinCode(code) if !code.is_made() => Some(Command::AcceptPrompt),
                 // A question before something that cannot be taken back,
-                // a list to pick from, a code to read.
-                Prompt::JoinCode(_) | Prompt::Confirm(_) | Prompt::Pick(_) | Prompt::JoinQr(_) => {
-                    None
-                }
+                // a list to pick from, a code to read; and a report, whose
+                // note takes the key ([`Self::enter_is_typed`]).
+                Prompt::JoinCode(_)
+                | Prompt::Confirm(_)
+                | Prompt::Pick(_)
+                | Prompt::JoinQr(_)
+                | Prompt::Report(_) => None,
             },
         }
+    }
+
+    /// Whether Enter makes a new line in the text field of the topmost
+    /// dialog: the note of a report has several.
+    pub fn enter_is_typed(&self) -> bool {
+        self.topmost() == Some(Layer::Dialog(Dialog::Prompt))
+            && matches!(self.prompt, Some(Prompt::Report(_)))
     }
 }

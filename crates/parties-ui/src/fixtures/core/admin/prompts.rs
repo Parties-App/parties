@@ -7,7 +7,7 @@ use super::{
     role_name,
 };
 use crate::{
-    commands::Command,
+    commands::{AdminCommand, Command},
     model::{
         AdminChannel, AuditCategory, ChannelId, Confirm, ConfirmAction, CreateChannel, Nickname,
         NicknameOf, Prompt, RenameChannel, RoleKind, ShellState, UserId, View,
@@ -16,6 +16,17 @@ use crate::{
 };
 
 impl AdminCore {
+    /// Carries out a command of the party settings. The card of a member
+    /// that is open follows what it changed.
+    pub(in crate::fixtures::core) fn command(
+        &mut self,
+        state: &mut ShellState,
+        command: AdminCommand,
+    ) {
+        self.handle(state, command);
+        self.refresh_card(state);
+    }
+
     /// Opens the dialog `command` asks for.
     pub(in crate::fixtures::core) fn ask(&mut self, state: &mut ShellState, command: Command) {
         state.prompt = match command {
@@ -106,6 +117,10 @@ impl AdminCore {
                 set_nickname(state, nickname);
                 None
             }
+            Prompt::Report(dialog) => {
+                super::super::reports::send(state, dialog);
+                None
+            }
             Prompt::Confirm(confirm) => match confirm.action {
                 // The shell restarts the client.
                 ConfirmAction::RestartToUpdate => None,
@@ -142,6 +157,10 @@ impl AdminCore {
                 }
                 ConfirmAction::DeleteMessage(message) => {
                     super::super::chat::delete(state, message);
+                    None
+                }
+                ConfirmAction::DeleteReported(report) => {
+                    super::super::reports::delete_message(state, report);
                     None
                 }
                 ConfirmAction::DeleteRole => {

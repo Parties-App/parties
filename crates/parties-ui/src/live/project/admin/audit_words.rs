@@ -1,15 +1,17 @@
 //! What the audit log says of an action.
 
-use parties_proto::v2::AuditAction;
+use parties_proto::v2::{AuditAction, AuditChange};
 
 use crate::model::AuditCategory;
 use crate::msg;
 
 /// What an audit action reads as after the actor's name, and its category.
-/// `target` is the name the entry recorded, which may be empty.
+/// `target` is the name the entry recorded, which may be empty, and
+/// `changes` what it says of the outcome of a report.
 pub(super) fn audit_words(
     action: Result<AuditAction, ()>,
     target: &str,
+    changes: &[AuditChange],
 ) -> (String, AuditCategory) {
     use AuditAction as A;
     use AuditCategory as C;
@@ -136,7 +138,38 @@ pub(super) fn audit_words(
         Ok(A::JoinCodeRedeemed) => (msg::audit_code_used().to_owned(), C::JoinCodes),
         Ok(A::JoinCodeRevoked) => (msg::audit_code_revoked().to_owned(), C::JoinCodes),
         Ok(A::JoinLockout) => (msg::audit_lockout().to_owned(), C::JoinCodes),
-        Ok(A::ReportSettled) => (msg::audit_report_settled().to_owned(), C::Members),
+        Ok(A::ReportSettled) => (report_settled(changes).to_owned(), C::Members),
         Ok(A::Unspecified) | Err(()) => (msg::audit_unknown().to_owned(), C::Members),
+    }
+}
+
+/// How a report was settled. A server may name an outcome that this version
+/// does not know.
+fn report_settled(changes: &[AuditChange]) -> &'static str {
+    let outcome = changes.iter().find(|change| change.field == "outcome");
+    match outcome.map(|change| change.after.as_str()) {
+        Some("dealt_with") => msg::audit_report_dealt_with(),
+        Some("dismissed") => msg::audit_report_dismissed(),
+        _ => msg::audit_report_settled(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_settled_report_says_what_became_of_it() {
+        let words = |outcome: &str| {
+            let change = AuditChange {
+                field: "outcome".to_owned(),
+                after: outcome.to_owned(),
+                ..AuditChange::default()
+            };
+            audit_words(Ok(AuditAction::ReportSettled), "", &[change]).0
+        };
+        assert_eq!(words("dealt_with"), "settled a report as dealt with");
+        assert_eq!(words("dismissed"), "settled a report: nothing to do");
+        assert_eq!(words("something new"), "settled a report");
     }
 }

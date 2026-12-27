@@ -19,6 +19,7 @@ use super::super::view::{PartyPages, ProfileDraft, ViewState};
 use super::online_count;
 use super::party::{PartyView, count, joined, people_in, presence};
 use super::party_rules::resolve;
+use super::reports::reports;
 use crate::model::{
     AdminChannel, AuditActor, AuditEntry, AuditLog, AuditPart, ChannelId, ChannelOverride,
     ChannelSettings, CodeStatus, EffectiveCheck, JoinCodeRow, JoinCodes, JoinPolicy, MemberKey,
@@ -135,6 +136,7 @@ pub(super) fn party_admin(
             has_older: pages.audit_has_older,
         },
         bans: ban_rows(data, pages),
+        reports: reports(party),
         channels: channel_settings(party, view, now_ms),
         roles: Roles { list, draft },
     }
@@ -469,8 +471,8 @@ fn audit_entry(data: &PartyData, entry: &v2::AuditEntry) -> AuditEntry {
         .as_ref()
         .map(|target| target.name.as_str())
         .unwrap_or_default();
-    let (words, category) =
-        audit_words(AuditAction::try_from(entry.action).map_err(|_| ()), target);
+    let audited = AuditAction::try_from(entry.action).map_err(|_| ());
+    let (words, category) = audit_words(audited, target, &entry.changes);
     let mut action = vec![AuditPart::Text(words)];
     if !entry.reason.is_empty() {
         action.push(AuditPart::Text(msg::audit_reason(&entry.reason)));
@@ -594,12 +596,8 @@ fn channel_settings(party: &PartyView<'_>, view: &ViewState, now_ms: i64) -> Cha
         .admin
         .effective_member
         .and_then(|user| {
-            data.member(user).or_else(|| {
-                view.admin
-                    .pages
-                    .get(&party.party)
-                    .and_then(|pages| pages.members.get(&user))
-            })
+            let listed = || view.admin.listed_member(party.party, user);
+            data.member(user).or_else(listed)
         })
         .unwrap_or_else(|| data.own());
     let name = PartyData::name_of(own).to_owned();

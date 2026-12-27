@@ -3,7 +3,7 @@
 use super::super::effect::Effect;
 use super::super::source::Sources;
 use super::super::view::ViewState;
-use super::{devices_upkeep, profile, updates_upkeep};
+use super::{devices_upkeep, profile, reports, updates_upkeep};
 use crate::model::{SettingsPage, View};
 
 /// Ends a capture of a shortcut when the turn changed the view or the page
@@ -17,10 +17,12 @@ pub fn capture_upkeep(view: &mut ViewState, before: (View, SettingsPage)) {
 
 /// The microphone test and the camera preview end with their page, and the
 /// cameras are asked for when theirs comes into view; so are the updates.
-/// The fields of a party's profile follow the party.
+/// The fields of a party's profile follow the party, and the page of the
+/// reports what there is to read.
 pub fn pages_upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     profile::upkeep(view, sources);
     let mut effects = devices_upkeep(view, sources);
     effects.extend(updates_upkeep(view, sources));
+    effects.extend(reports::upkeep(view, sources));
     effects
 }

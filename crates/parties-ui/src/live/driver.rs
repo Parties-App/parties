@@ -193,6 +193,7 @@ mod outside;
 mod pictures;
 mod presses;
 mod previews;
+mod reports;
 mod requests;
 mod run;
 mod sharing;
@@ -2283,6 +2284,7 @@ impl Shared {
             Effect::Copy { text, said } => self.copy(&text, said),
             Effect::OpenLink { address } => self.open_link(model, address).await,
             Effect::Chat(ask) => self.chat(model, &engine, *ask).await,
+            Effect::Reports(ask) => self.reports(&engine, *ask).await,
             Effect::ChoosePicture => self.choose_picture().await,
             Effect::TakePicture => self.take_picture(&engine).await,
             Effect::SavePicture(crop) => self.save_picture(model, &engine, crop).await,
@@ -2290,12 +2292,7 @@ impl Shared {
                 self.save_party_picture(&engine, session, crop).await
             }
             Effect::RemovePartyPicture { session } => {
-                let handle = Self::handle(&engine, session)?;
-                let removed = handle
-                    .remove_server_picture()
-                    .await
-                    .map_err(|error| text::picture_error_text(&error));
-                Some(Outcome::PartyPictureRemoved(removed))
+                self.remove_party_picture(&engine, session).await
             }
             Effect::RemovePicture => {
                 let removed = engine

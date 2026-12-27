@@ -101,7 +101,7 @@ Each feature gets a tier:
 | Audit log | Yes | Server log | No | Launch | |
 | Protection against throwaway identities | Phone/email verification | Security level | None | Launch | Identity level, join policies, new-member restrictions |
 | Rate limits and anti-spam | AutoMod | Anti-flood | Keyframe requests only | Launch | Rate classes |
-| Member reports to moderators | Yes | Complaints | No | Soon | Server and core have it, no client shows it yet ([07](07-server-management.md) §12) |
+| Member reports to moderators | Yes | Complaints | No | Soon | The server and the desktop client have it, the phones do not show it yet ([07](07-server-management.md) §12) |
 | Word filters, auto-moderation rules | Yes | — | No | Later | |
 | Leaving a server: the membership ends, the messages stay | Yes | Yes | No | Launch | `LeaveServer` ([03](03-protocol-v2.md) §5.4) |
 | Member data export | Yes | — | No | Soon | |

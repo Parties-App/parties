@@ -12,6 +12,8 @@ use parties_ui::{
 
 use crate::usage;
 
+#[path = "open/reports.rs"]
+mod reports;
 #[path = "open/viewer.rs"]
 mod viewer;
 
@@ -168,13 +170,16 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         }
         other if fixtures::app::show_updates(model, other) => {}
         other if viewer::open(model, other) => {}
+        other if reports::open(model, other) => {}
         other => usage(&format!(
             "unknown --open {other}: use party-menu, channel-menu, profile, create-room, create-channel, rename, \
              join-code-ask, join-code, kick, join, crop, phrase, qr, list, pick-holder, pick-roles, nickname, \
              message-menu, picture-menu[-corner], viewer[-<state>], music, music-card, people-<count>, \
              people-<count>-music, strip-<streams>-<people>[-popped], quiet-members, newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
-             share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key or key-<name>"
+             share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, key-<name>, \
+             report[-person|-ready|-sending|-refused[-long]] or \
+             reports-<message|person|settled|deleted|hidden|long|settling|loading|failed|none|none-open|refused>"
         )),
     }
 }

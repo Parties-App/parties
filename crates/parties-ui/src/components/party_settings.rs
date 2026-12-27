@@ -3,32 +3,34 @@
 //!
 //! A page is built like a page of the user's settings: a title on the
 //! backdrop and glass cards that scroll to the bottom edge of the window.
-//! Built so far: Overview. The other pages show their title only.
+//! Each page has a file of its own.
 
 use lurq::{
     app::{component::Component, ctx::Ctx},
     components::{Button, Column, Rect, Row, ScrollVertical, Spacer, Stack},
     core::ElementRef,
-    layout::{Alignment, layout_kind::Justify},
-    node::{Element, color::Color, dimension::Dimension, padding::Padding},
+    layout::{
+        Alignment,
+        layout_kind::{Justify, ScrollState},
+    },
+    node::{Element, color::Color, padding::Padding},
 };
 
 use super::{
     avatar::party_picture,
-    control::{Grouped, Named, Said, control, filled},
+    control::{Grouped, Said, control, filled},
     icon::{Icon, icon},
-    icon_button,
-    list_popup::opens_list,
-    party_audit, party_channels, party_codes, party_members, party_profile, party_roles,
-    settings::card,
-    split,
+    open_reports::open_count,
+    party_audit, party_channels, party_codes, party_members, party_overview, party_profile,
+    party_reports::{PartyReports, ReportsProps},
+    party_roles,
     surface::{FILL, glass, scrollbar, surfaced},
     swapped, tokens,
     voice_block::VoiceBlock,
 };
 use crate::{
-    commands::{AdminCommand, Command},
-    model::{ListField, PartyAdmin, PartyHeader, PartySettingsPage, PartyStats, Role, RoleColor},
+    commands::Command,
+    model::{Access, PartyHeader, PartySettingsPage, Role, RoleColor},
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens,
@@ -43,17 +45,10 @@ use crate::{
 const NAV_ROW: f32 = 36.0;
 /// Height of a button of a page.
 pub(crate) const BUTTON: f32 = 36.0;
-/// Height of a tile of numbers at the top of Overview.
-const STAT_TILE: f32 = 76.0;
 /// Height of a field.
 pub(crate) const FIELD: f32 = 44.0;
-/// Height of a setting on the Access card: two lines of text, or a list.
-const ROW: f32 = 36.0;
-const TALL_ROW: f32 = 44.0;
-/// Width of a list at the end of a setting.
-const LIST_WIDTH: f32 = 220.0;
-/// Space above and below the hairline between two settings.
-const DIVIDER_GAP: (f32, f32) = (15.0, 16.0);
+/// Height of the closed field of a list.
+pub(super) const TALL_ROW: f32 = 44.0;
 
 /// A column that knows how tall it is: a glass card needs its height
 /// given, so its content is stacked with the height of every piece.
@@ -211,6 +206,8 @@ pub(crate) fn primary_button(
 pub(crate) struct PartySettings {
     /// The button the menu of a member hangs from, on the Members page.
     member_menu: ElementRef,
+    /// Where the page of the reports is scrolled.
+    reports_scroll: ScrollState,
 }
 
 impl Component for PartySettings {
@@ -219,6 +216,7 @@ impl Component for PartySettings {
     fn create(_ctx: &mut Ctx) -> Self {
         Self {
             member_menu: ElementRef::new(),
+            reports_scroll: ScrollState::new(),
         }
     }
 
@@ -253,27 +251,16 @@ impl Component for PartySettings {
         let mut bar: Option<Stack> = None;
         match page {
             // A list the party refused says so, in place of the list.
-            PartySettingsPage::Members | PartySettingsPage::JoinCodes | PartySettingsPage::Bans
+            PartySettingsPage::Members
+            | PartySettingsPage::JoinCodes
+            | PartySettingsPage::Reports
+            | PartySettingsPage::Bans
                 if access.refused(page) =>
             {
                 content = content.child(refused(&tokens, page));
             }
             PartySettingsPage::Overview => {
-                content = content
-                    .child(stat_tiles(&tokens, &admin.stats))
-                    .child(split(
-                        &tokens,
-                        PANEL_GAP,
-                        [
-                            Column::new().child(party_profile::card(
-                                &tokens,
-                                &model,
-                                &admin,
-                                OVERVIEW_BODY,
-                            )),
-                            Column::new().child(access_card(&tokens, &model, &admin)),
-                        ],
-                    ));
+                content = party_overview::page(&tokens, &model, &admin, content);
                 bar = Some(party_profile::save_bar(&tokens, &model, &admin));
             }
             PartySettingsPage::Roles => {
@@ -291,6 +278,10 @@ impl Component for PartySettings {
             }
             PartySettingsPage::JoinCodes => {
                 content = content.child(party_codes::page(&tokens, &model, &admin));
+            }
+            PartySettingsPage::Reports => {
+                let props = ReportsProps::new(model.clone(), self.reports_scroll.clone());
+                content = content.child(ctx.mount::<PartyReports>(props));
             }
             PartySettingsPage::Bans => {
                 content = content.child(party_audit::bans_card(&tokens, &model, &admin.bans));
@@ -324,15 +315,19 @@ impl Component for PartySettings {
         // The page scrolls; a bar under it stays in view.
         // A page comes in over the one before it, which fades out; the
         // bar of a page fades as it comes and goes with the page.
+        let mut scroll = ScrollVertical::new(content)
+            .scrollbar(scrollbar(&tokens))
+            .width(FILL)
+            .height(FILL);
+        if page == PartySettingsPage::Reports {
+            scroll = scroll.with_scroll_state(self.reports_scroll.clone());
+        }
         let mut page_column = Column::new().flex(1.0).height(FILL).keeps_leaving().child(
             Stack::new().width(FILL).flex(1.0).child(swapped(
                 tokens.motion,
                 page.slug(),
                 Enter::Page,
-                ScrollVertical::new(content)
-                    .scrollbar(scrollbar(&tokens))
-                    .width(FILL)
-                    .height(FILL),
+                scroll,
             )),
         );
         if let Some(bar) = bar {
@@ -375,6 +370,7 @@ const fn page_icon(page: PartySettingsPage) -> Icon {
         PartySettingsPage::Roles => Icon::PartyShield,
         PartySettingsPage::Members => Icon::Members,
         PartySettingsPage::JoinCodes => Icon::Ticket,
+        PartySettingsPage::Reports => Icon::Report,
         PartySettingsPage::Bans => Icon::Ban,
         PartySettingsPage::AuditLog => Icon::AuditLog,
     }
@@ -452,7 +448,7 @@ fn navigation(
     // Only the pages the permissions open.
     let mut pages = Column::new().width(FILL).spacing(2.0).arrows();
     for page in party.access.pages.iter().copied() {
-        pages = pages.child(nav_row(tokens, model, page, page == current));
+        pages = pages.child(nav_row(tokens, model, &party.access, page, page == current));
     }
     list.child(pages)
 }
@@ -483,7 +479,13 @@ fn refused(tokens: &Tokens, page: PartySettingsPage) -> Stack {
 /// The height of the card of a refused list.
 const REFUSED: f32 = 72.0;
 
-fn nav_row(tokens: &Tokens, model: &ShellModel, page: PartySettingsPage, current: bool) -> Button {
+fn nav_row(
+    tokens: &Tokens,
+    model: &ShellModel,
+    access: &Access,
+    page: PartySettingsPage,
+    current: bool,
+) -> Button {
     let (icon_color, label_color) = if current {
         (tokens.accent, tokens.text)
     } else {
@@ -499,7 +501,14 @@ fn nav_row(tokens: &Tokens, model: &ShellModel, page: PartySettingsPage, current
         .align_items(Alignment::Center)
         .on_click(model.command(Command::ShowPartySettings(page)))
         .child(icon(page_icon(page), 16.0, icon_color))
-        .child(text(TextRole::Label, label_color, page.label()));
+        .child(text(TextRole::Label, label_color, page.label()).flex(1.0));
+    let count = (page == PartySettingsPage::Reports)
+        .then(|| open_count(tokens, "party-settings-reports-count", access))
+        .flatten();
+    let row = match count {
+        Some(count) => row.child(count),
+        None => row,
+    };
     let row = row.selectable(current, tokens.row_selected, tokens.row_hover.fill);
     if current { row.class("current") } else { row }
 }
@@ -513,138 +522,6 @@ fn page_header(tokens: &Tokens, page: PartySettingsPage) -> Column {
         .child(text(TextRole::HeadingLarge, tokens.text, page.title()).id("party-settings-title"))
         .child(paragraph(TextRole::Body, tokens.text_secondary, page.summary()).width(FILL))
 }
-
-// --- Overview ---
-
-/// One tile of numbers: what it counts, the number, and a line about it.
-fn stat_tile(
-    tokens: &Tokens,
-    id: &'static str,
-    label: impl Into<Element>,
-    name: &str,
-    value: &str,
-    detail: impl Into<Element>,
-) -> Stack {
-    glass(
-        &tokens.panel_reading,
-        Column::new()
-            .width(FILL)
-            .height(FILL)
-            .padding_custom(Padding::new().top(14.0).right(18.0).bottom(10.0).left(18.0))
-            .spacing(6.0)
-            .child(
-                Row::new()
-                    .height(16.0)
-                    .spacing(8.0)
-                    .align_items(Alignment::Center)
-                    .child(label)
-                    .child(text(TextRole::Control, tokens.text_secondary, name)),
-            )
-            .child(
-                Row::new()
-                    .width(FILL)
-                    .min_height(30.0)
-                    .spacing(10.0)
-                    .align_items(Alignment::Center)
-                    .child(text(TextRole::HeadingLarge, tokens.text, value))
-                    .child(detail),
-            ),
-    )
-    .id(id)
-    .flex(1.0)
-    .min_height(STAT_TILE)
-}
-
-/// The four tiles at the top of Overview: in one row, or two to a row
-/// where the window is narrow.
-fn stat_tiles(tokens: &Tokens, stats: &PartyStats) -> Column {
-    let line =
-        |content: String| paragraph(TextRole::Caption, tokens.text_muted, &content).flex(1.0);
-    let glyph = |glyph: Icon| -> Element { icon(glyph, 14.0, tokens.text_secondary).into() };
-    let storage: Element = Row::new()
-        .flex(1.0)
-        .spacing(10.0)
-        .align_items(Alignment::Center)
-        .child(text(
-            TextRole::Caption,
-            tokens.text_muted,
-            &msg::party_stat_storage_total(&stats.storage_total),
-        ))
-        .child(
-            Row::new()
-                .id("party-storage-bar")
-                .flex(1.0)
-                .height(4.0)
-                .rounded(2.0)
-                .clip()
-                .background(tokens.switch_track)
-                .child(
-                    Rect::new(
-                        Dimension::Pct(stats.storage_fraction.clamp(0.0, 1.0) * 100.0),
-                        4.0,
-                    )
-                    .id("party-storage-used")
-                    .rounded(2.0)
-                    .background(tokens.accent),
-                ),
-        )
-        .into();
-    let tiles = [
-        stat_tile(
-            tokens,
-            "party-stat-members",
-            glyph(Icon::Members),
-            msg::party_stat_members(),
-            &stats.members.to_string(),
-            line(msg::party_stat_members_new(stats.joined_this_month)),
-        ),
-        stat_tile(
-            tokens,
-            "party-stat-online",
-            Rect::new(8.0, 8.0).rounded(4.0).background(tokens.online),
-            msg::party_stat_online(),
-            &stats.online.to_string(),
-            line(msg::party_stat_online_voice(stats.in_voice)),
-        ),
-        stat_tile(
-            tokens,
-            "party-stat-rooms",
-            glyph(Icon::Speaker),
-            msg::channels_voice_rooms(),
-            &stats.voice_rooms.to_string(),
-            line(msg::party_stat_rooms_used(
-                stats.voice_rooms_in_use,
-                stats.text_channels,
-            )),
-        ),
-        stat_tile(
-            tokens,
-            "party-stat-storage",
-            glyph(Icon::Storage),
-            msg::party_stat_storage(),
-            &stats.storage_used,
-            storage,
-        ),
-    ];
-    let per_row = if tokens.fit.narrow { 2 } else { 4 };
-    let mut rows = Column::new().width(FILL).spacing(PANEL_GAP);
-    let mut tiles = tiles.into_iter().peekable();
-    while tiles.peek().is_some() {
-        let row = Row::new().width(FILL).align_items(Alignment::Stretch);
-        let mut row = row.spacing(PANEL_GAP);
-        for tile in tiles.by_ref().take(per_row) {
-            row = row.child(tile);
-        }
-        rows = rows.child(row);
-    }
-    rows
-}
-
-const DIVIDER: f32 = DIVIDER_GAP.0 + 1.0 + DIVIDER_GAP.1;
-const ACCESS_BODY: f32 =
-    ROW + DIVIDER + ROW + 12.0 + FIELD + DIVIDER + TALL_ROW + DIVIDER + TALL_ROW;
-/// The two cards of Overview stand side by side and end together.
-const OVERVIEW_BODY: f32 = party_profile::BODY.max(ACCESS_BODY);
 
 /// A setting of the Access card: its name and a line about it, and what
 /// stands at its end.
@@ -680,23 +557,6 @@ pub(crate) fn divider(tokens: &Tokens, (above, below): (f32, f32)) -> Column {
         .child(Spacer::new().height(below))
 }
 
-/// A square button that copies what stands next to it.
-fn copy_button(tokens: &Tokens, id: &'static str, side: f32) -> Button {
-    surfaced!(
-        icon_button(
-            tokens,
-            Icon::Copy,
-            15.0,
-            tokens.text,
-            (side, side),
-            RADIUS_CONTROL,
-            tokens.control_hover.fill,
-        )
-        .id(id),
-        tokens.control
-    )
-}
-
 /// The value in use, drawn as the closed field of a list.
 pub(crate) fn list_field(
     tokens: &Tokens,
@@ -720,97 +580,4 @@ pub(crate) fn list_field(
         .child(text(TextRole::Body, tokens.text, value))
         .child(Spacer::new().flex(1.0))
         .child(icon(Icon::CaretDown, 13.0, tokens.text_muted))
-}
-
-/// "Access": where the party is, its key, and who may join.
-fn access_card(tokens: &Tokens, model: &ShellModel, admin: &PartyAdmin) -> Stack {
-    let address = Row::new()
-        .spacing(12.0)
-        .align_items(Alignment::Center)
-        .child(text(TextRole::CodeBody, tokens.text, &admin.address).id("party-address"))
-        .child(
-            copy_button(tokens, "party-copy-address", 32.0)
-                .on_click(model.admin(AdminCommand::CopyPartyAddress))
-                .named(msg::party_menu_copy_address()),
-        );
-    let fingerprint = Row::new()
-        .width(FILL)
-        .spacing(8.0)
-        .child(
-            surfaced!(
-                Row::new()
-                    .flex(1.0)
-                    .height(FIELD)
-                    .padding_horizontal(13.0)
-                    .align_items(Alignment::Center),
-                tokens.field
-            )
-            .child(
-                text(TextRole::CodeLarge, tokens.text, &admin.fingerprint).id("party-fingerprint"),
-            ),
-        )
-        .child(
-            copy_button(tokens, "party-copy-key", FIELD)
-                .on_click(model.admin(AdminCommand::CopyPartyKey))
-                .named(msg::control_copy_fingerprint()),
-        );
-    let join_policy = opens_list(
-        model,
-        ListField::JoinPolicy,
-        list_field(tokens, "party-join-policy", None, admin.join_policy.label()),
-    )
-    .called(msg::party_join_policy())
-    .min_width(LIST_WIDTH);
-    let default_channel = opens_list(
-        model,
-        ListField::DefaultChannel,
-        list_field(
-            tokens,
-            "party-default-channel",
-            Some(Icon::Hash),
-            &admin.default_channel,
-        ),
-    )
-    .called(msg::party_join_channel())
-    .width(LIST_WIDTH);
-
-    card(
-        tokens,
-        "party-access",
-        msg::party_access(),
-        None,
-        None,
-        OVERVIEW_BODY,
-        Column::new()
-            .width(FILL)
-            .child(setting(
-                tokens,
-                (msg::party_address(), msg::party_address_hint()),
-                address,
-                ROW,
-            ))
-            .child(divider(tokens, DIVIDER_GAP))
-            .child(setting(
-                tokens,
-                (msg::party_key(), msg::party_key_hint()),
-                Spacer::new(),
-                ROW,
-            ))
-            .child(Spacer::new().height(12.0))
-            .child(fingerprint)
-            .child(divider(tokens, DIVIDER_GAP))
-            .child(setting(
-                tokens,
-                (msg::party_join_policy(), admin.join_policy.hint()),
-                join_policy,
-                TALL_ROW,
-            ))
-            .child(divider(tokens, DIVIDER_GAP))
-            .child(setting(
-                tokens,
-                (msg::party_join_channel(), msg::party_join_channel_hint()),
-                default_channel,
-                TALL_ROW,
-            )),
-    )
 }

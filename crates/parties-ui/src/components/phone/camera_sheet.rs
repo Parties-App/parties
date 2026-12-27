@@ -24,7 +24,6 @@ use super::{
     own_camera::as_seen,
     sheet_parts::{SPACE, sheet, sheet_room},
     voice_strip::felt,
-    waits::turning_ring,
 };
 use crate::{
     commands::Command,
@@ -33,6 +32,7 @@ use crate::{
         icon::{Icon, icon},
         surface::{FILL, surfaced},
         tokens,
+        waits::turning_ring,
     },
     model::{OwnCamera, OwnPicture},
     msg,

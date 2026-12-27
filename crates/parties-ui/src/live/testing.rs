@@ -6,8 +6,9 @@ use std::sync::Arc;
 use parties_core::video::Codec;
 use parties_core::{
     AppliedSettings, CallDeviceKind, ChatMessage, ConnectionState, Delivery, DeviceId, DeviceInfo,
-    FormerNames, MessageKey, Share, ShareKind as VideoKind, SharePhase, ShareSettings, ShareSource,
-    SyntheticPattern, Table, TransferKind, TransferStatus, VideoStream, VoiceIntent, WatchState,
+    FormerNames, MessageKey, Reports, Share, ShareKind as VideoKind, SharePhase, ShareSettings,
+    ShareSource, SyntheticPattern, Table, TransferKind, TransferStatus, VideoStream, VoiceIntent,
+    WatchState,
 };
 use parties_identity::{Host, JoinLink, PublicKey, SigningKey};
 use parties_perm::Permissions;
@@ -290,6 +291,7 @@ pub fn party_data(name: &str) -> PartyData {
         members_partial: false,
         member_count: 2,
         former: FormerNames::default(),
+        reports: Reports::default(),
         voice_states: Table::default(),
         tracks: Table::default(),
         streams: Table::default(),

@@ -35,8 +35,8 @@ use super::{
     tokens,
 };
 use crate::{
-    commands::{AdminCommand, Command},
-    model::{MemberKey, Presence, ProfileCard, Role, UserId},
+    commands::{AdminCommand, Command, ReportCommand},
+    model::{MemberKey, Presence, ProfileCard, ReportSubject, Role, UserId},
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens,
@@ -80,7 +80,13 @@ fn fact(tokens: &Tokens, name: &str, value: impl Into<Element>) -> Row {
 }
 
 /// A button of the card with a glyph and a word.
-fn action(tokens: &Tokens, id: &'static str, glyph: Icon, label: &str, danger: bool) -> Button {
+pub(super) fn action(
+    tokens: &Tokens,
+    id: &'static str,
+    glyph: Icon,
+    label: &str,
+    danger: bool,
+) -> Button {
     let hover = tokens.control_hover.fill;
     let (surface, color) = if danger {
         (tokens.control_danger, tokens.danger_label)
@@ -221,6 +227,28 @@ fn moderation(tokens: &Tokens, model: &ShellModel, card: &ProfileCard) -> (Colum
         buttons = buttons.child(line);
     }
     (buttons, height)
+}
+
+/// What the user does about `user` for themselves: not hear them, and, where
+/// the party takes reports, report them.
+fn for_me(tokens: &Tokens, model: &ShellModel, user: UserId, mute: Button) -> Row {
+    let line = Row::new().width(FILL).height(BUTTON).spacing(BUTTON_GAP);
+    let line = line.child(mute);
+    if !model.party().access.reports_member(false) {
+        return line;
+    }
+    let ask = ReportCommand::Ask(ReportSubject::Member(user));
+    line.arrows().child(
+        action(
+            tokens,
+            "profile-card-report",
+            Icon::Report,
+            msg::member_report(),
+            false,
+        )
+        .flex(1.0)
+        .on_click(model.command(Command::Reports(ask))),
+    )
 }
 
 /// How the card on show was opened.
@@ -447,7 +475,7 @@ fn card(
             control(tokens)
                 .switched(muted)
                 .id("profile-card-mute")
-                .width(FILL)
+                .flex(1.0)
                 .height(BUTTON)
                 .spacing(8.0)
                 .align_items(Alignment::Center)
@@ -473,6 +501,7 @@ fn card(
                 msg::member_mute_for_me()
             },
         ));
+        let mute = if muted { mute.class("on") } else { mute };
         content = rule(content, tokens, 9.0, 14.0)
             .push(
                 volume_line(
@@ -498,7 +527,7 @@ fn card(
                 18.0,
             )
             .gap(15.0)
-            .push(if muted { mute.class("on") } else { mute }, BUTTON);
+            .push(for_me(tokens, model, card.user, mute), BUTTON);
         if model.hears_music_of(user) {
             content = music(content, tokens, model, user);
         }

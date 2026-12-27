@@ -3181,6 +3181,38 @@ has four parts, three of them pure:
   a key that stands beside a menu entry never reaches the window. The entry
   therefore has no key beside it (`window/menu.rs`), and Cmd+V comes to the
   window as a key. Not tried on a Mac.
+- **Reporting, and the page of the reports** ([07](07-server-management.md)
+  section 12; drawn in
+  [the specification](../design/specs/reports.md)). "Report" is in the menu of
+  a message, on the card of a member and in the menu of a member, where
+  `Access::reports_message` and `Access::reports_member` say so: the server has
+  the feature, and it is a sent message of somebody else, or somebody else.
+  The page is one of the settings of the party. Everything about it is a
+  `ReportCommand`, but for the dialog itself, which is a `Prompt` and is sent
+  and closed like the others (`AcceptPrompt`, `CancelPrompt`).
+  The core keeps reports only while the page is in front (`ReportsPage`).
+  Leaving it, another party, a lost connection and the loss of the right to
+  read them drop them all. The lists are asked for when the page opens and
+  when the number of open reports is another than it was when they were last
+  asked for: nothing polls, and there is one such call at a time. A list that
+  is loaded again keeps as many rows as it had, up to the bound of every page
+  (`MAX_PAGE_ROWS`); a list that is full offers no older ones. When the number
+  changed while the lists were on their way they are asked for once more. Of a
+  party the session mirrors in part, the people the reports and the kept texts
+  name are looked up with the lists, up to `MAX_REPORT_PEOPLE`.
+  Every dialog and every opened page has a number, which its calls carry
+  (`ReportsView::next_number`). An answer for one that was closed changes
+  nothing in the one that is there now; what the user has to know of it, that
+  a report was sent or a message was not deleted, comes as a notice.
+  "Go to message" and "Delete message" need nothing that is loaded: a report
+  holds the ids of the message and of its channel. The window leaves the page
+  only when the chat is at the message. If it is not there any more, the page
+  stays and a notice says so. If the user left the page first, the chat that was
+  opened for it is closed again. When somebody else settled a report first, the
+  core reads that report again and says who it was and as what.
+  The window for the desktop has all of this (2026-12-27); the phone has none
+  of it yet. Tried in the window of the example on made-up reports and, without a
+  window, against a real server (`tests/live_reports.rs`).
 - **Files and dialogs.** The paths of files to attach, of the picture to
   choose and of where to save a download come from a hook the shell gives,
   called on a thread that may block; without it those commands do nothing.

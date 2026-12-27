@@ -207,6 +207,20 @@ impl Shared {
         Some(Outcome::PartyPictureSaved(saved))
     }
 
+    /// Takes the picture of the party of `session` away.
+    pub(super) async fn remove_party_picture(
+        &self,
+        engine: &Engine,
+        session: SessionKey,
+    ) -> Option<Outcome> {
+        let handle = Self::handle(engine, session)?;
+        let removed = handle
+            .remove_server_picture()
+            .await
+            .map_err(|error| text::picture_error_text(&error));
+        Some(Outcome::PartyPictureRemoved(removed))
+    }
+
     /// Saves a file of a message where the shell says. `again` is the
     /// transfer of an earlier try, whose row goes.
     pub(super) async fn save_attachment(

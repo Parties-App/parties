@@ -5,6 +5,8 @@
 //! [`size`] and [`content`] give the dialog layer what it needs; the layer
 //! draws the scrim and the glass around it.
 
+mod join_qr;
+
 use lurq::{
     components::{Button, Column, Rect, Row, ScrollVertical, Spacer},
     layout::{Alignment, layout_kind::Justify},
@@ -18,7 +20,7 @@ use super::{
     icon_button,
     list_popup::opens_list,
     party_settings::{BUTTON, list_field, plain_button, primary_button, role_color},
-    qr::qr_code,
+    report_dialog,
     settings::{check_mark, switch},
     settings_voice::field_label,
     surface::{FILL, scrollbar, sentence, surfaced},
@@ -26,8 +28,8 @@ use super::{
 use crate::{
     commands::{AdminCommand, Command},
     model::{
-        AdminChannel, Confirm, CreateChannel, JoinQr, ListField, NewJoinCode, Nickname, PickMark,
-        PickRow, Picker, Prompt, RenameChannel, Role, shown_once,
+        AdminChannel, Confirm, CreateChannel, ListField, NewJoinCode, Nickname, PickMark, PickRow,
+        Picker, Prompt, RenameChannel, Role, shown_once,
     },
     msg,
     theme::{
@@ -38,8 +40,9 @@ use crate::{
     view_model::ShellModel,
 };
 
-const WIDTH: f32 = 440.0;
-const PADDING: f32 = 24.0;
+/// The width of a dialog, and the space around what is in it.
+pub(super) const WIDTH: f32 = 440.0;
+pub(super) const PADDING: f32 = 24.0;
 const TITLE: f32 = 24.0;
 const FIELD: f32 = 40.0;
 /// A label, the space under it and a field.
@@ -56,8 +59,6 @@ const VALIDITY_LINE: f32 = 17.0;
 const QUESTION: f32 = 40.0;
 /// A person or a role to pick.
 const PICK_ROW: f32 = 40.0;
-/// The side of the QR code of a join link.
-const QR: f32 = 232.0;
 /// The line under the title of a list to pick from.
 const EXPLANATION: f32 = 20.0;
 
@@ -97,7 +98,8 @@ pub(crate) fn size(prompt: &Prompt) -> (f32, f32) {
                 + VALIDITY_LINE
         }
         Prompt::Confirm(_) => frame + 10.0 + QUESTION + 20.0 + BUTTON,
-        Prompt::JoinQr(_) => frame + 6.0 + EXPLANATION + 16.0 + QR + 12.0 + 32.0 + 20.0 + BUTTON,
+        Prompt::Report(report) => frame + report_dialog::height(report),
+        Prompt::JoinQr(_) => frame + join_qr::HEIGHT,
         Prompt::Pick(picker) => {
             let search = if picker.searchable() {
                 FIELD + 10.0
@@ -123,14 +125,21 @@ pub(crate) fn name(prompt: &Prompt) -> &'static str {
         Prompt::Pick(_) => "pick",
         Prompt::Nickname(_) => "nickname",
         Prompt::JoinQr(_) => "join-qr",
+        Prompt::Report(_) => "report",
     }
 }
 
-/// Whether the dialog of this [`name`] has a text field.
+/// Whether the dialog of this [`name`] is one to fill in: it has a text
+/// field, and takes the keyboard as it opens.
 pub(crate) fn has_field(name: &str) -> bool {
     matches!(
         name,
-        "create-channel" | "rename-channel" | "join-code-draft" | "pick-search" | "nickname"
+        "create-channel"
+            | "rename-channel"
+            | "join-code-draft"
+            | "pick-search"
+            | "nickname"
+            | "report"
     )
 }
 
@@ -151,7 +160,13 @@ pub(crate) fn content(
         Prompt::Confirm(confirm) => question(tokens, model, column, confirm),
         Prompt::Pick(picker) => pick(tokens, model, column, picker),
         Prompt::Nickname(nickname) => name_in_party(tokens, model, column, nickname),
-        Prompt::JoinQr(qr) => join_qr(tokens, model, column, qr),
+        Prompt::JoinQr(qr) => join_qr::content(tokens, model, column, qr),
+        Prompt::Report(report) => report_dialog::content(
+            tokens,
+            model,
+            column.child(title(tokens, &report.title())),
+            report,
+        ),
     }
 }
 
@@ -719,60 +734,4 @@ fn name_in_party(
             model,
             accept_button(tokens, model, msg::common_save()),
         ))
-}
-
-/// A join code as a QR code: the picture holds the code in its other
-/// spelling, the `parties://` link, and a phone that scans it joins with
-/// the address, the party's key and the secret.
-fn join_qr(tokens: &Tokens, model: &ShellModel, column: Column, qr: &JoinQr) -> Column {
-    column
-        .child(title(tokens, msg::prompt_qr_title()))
-        .child(Spacer::new().height(6.0))
-        .child(sentence(
-            EXPLANATION,
-            paragraph(
-                TextRole::Detail,
-                tokens.text_secondary,
-                &msg::prompt_qr_point(&qr.party),
-            )
-            .id("prompt-body"),
-        ))
-        .child(Spacer::new().height(16.0))
-        .child(
-            Row::new()
-                .width(FILL)
-                .height(QR)
-                .justify(Justify::Center)
-                .child(qr_code(tokens, &qr.link, QR)),
-        )
-        .child(Spacer::new().height(12.0))
-        .child(
-            sentence(
-                32.0,
-                paragraph(
-                    TextRole::Caption,
-                    tokens.text_muted,
-                    &msg::prompt_qr_warning(&qr.validity),
-                )
-                .id("qr-warning"),
-            )
-            .justify(Justify::Center),
-        )
-        .child(Spacer::new().height(20.0))
-        .child(
-            Row::new()
-                .width(FILL)
-                .height(BUTTON)
-                .spacing(8.0)
-                .justify(Justify::End)
-                .child(
-                    plain_button(tokens, "qr-copy-link", msg::prompt_qr_copy_link())
-                        .on_click(model.admin(AdminCommand::CopyJoinLink)),
-                )
-                .child(
-                    primary_button(tokens, "prompt-cancel", None, msg::common_done())
-                        .autofocus(true)
-                        .on_click(model.command(Command::CancelPrompt)),
-                ),
-        )
 }

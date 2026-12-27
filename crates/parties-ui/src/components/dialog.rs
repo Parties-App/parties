@@ -36,6 +36,7 @@ use super::{
     tokens, trust_dialog,
 };
 use crate::{
+    model::Prompt,
     theme::{
         Animated, Enter, Exit, Glass, Tokens,
         metrics::{DIALOG_MARGIN, TITLE_BAR_HEIGHT},
@@ -234,11 +235,15 @@ impl Component for DialogLayer {
             )
         } else if let Some(prompt) = prompt {
             let roles = model.party_admin().roles.list;
+            let high = match prompt {
+                Prompt::Report(_) => Height::About,
+                _ => Height::AtLeast,
+            };
             layer(
                 &tokens,
                 &model,
                 window,
-                ("prompt", prompts::size(&prompt), Height::AtLeast),
+                ("prompt", prompts::size(&prompt), high),
                 prompts::content(&tokens, &model, &prompt, &roles),
             )
         } else {
@@ -279,6 +284,11 @@ enum Height {
     /// The height of the content in English, and more where a sentence of
     /// another language takes another line.
     AtLeast,
+    /// About the height of the content, by which the dialog is placed. How
+    /// many lines the names and sentences in it take is known only once they
+    /// are laid out: the dialog is as high as they are, and scrolls where
+    /// the window ends.
+    About,
 }
 
 /// Whether the dialog of this name opens with the caret in a text field.
@@ -314,7 +324,9 @@ fn room(window: (f32, f32)) -> (f32, f32) {
 ///
 /// The others are as high as they are when each of their sentences takes
 /// the lines it takes in English. Where a sentence takes one more, the
-/// dialog grows at its lower edge ([`Height::AtLeast`]).
+/// dialog grows at its lower edge ([`Height::AtLeast`]). The one about a
+/// report quotes others, and is as high as that makes it
+/// ([`Height::About`]).
 fn layer(
     tokens: &Tokens,
     model: &ShellModel,
@@ -325,8 +337,22 @@ fn layer(
     let (beside, inside, scrim) = (model.clone(), model.clone(), model.clone());
     let room = room(window);
     let (width, height) = (size.0.min(room.0), size.1.min(room.1));
+    let x = ((window.0 - width) / 2.0).max(0.0);
+    // On whole pixels: a dialog as high as its content may be odd. Never
+    // nearer the title bar than the margin.
+    let y = ((window.1 - height) / 2.0 - LIFT)
+        .round()
+        .max(TITLE_BAR_HEIGHT + DIALOG_MARGIN.min((window.1 - TITLE_BAR_HEIGHT - height) / 2.0))
+        .max(TITLE_BAR_HEIGHT);
+    let below = (window.1 - y - DIALOG_MARGIN).max(0.0);
     let scrolls = height < size.1 || width < size.0;
-    let content: Element = if scrolls {
+    let content: Element = if matches!(high, Height::About) {
+        ScrollVertical::new(content)
+            .scrollbar(scrollbar(tokens))
+            .width(FILL)
+            .max_height(below)
+            .into()
+    } else if scrolls {
         ScrollVertical::new(
             Column::new()
                 .width(size.0.min(room.0))
@@ -340,18 +366,15 @@ fn layer(
     } else {
         content.into()
     };
-    let x = ((window.0 - width) / 2.0).max(0.0);
-    // On whole pixels: a dialog as high as its content may be odd. Never
-    // nearer the title bar than the margin.
-    let y = ((window.1 - height) / 2.0 - LIFT)
-        .round()
-        .max(TITLE_BAR_HEIGHT + DIALOG_MARGIN.min((window.1 - TITLE_BAR_HEIGHT - height) / 2.0))
-        .max(TITLE_BAR_HEIGHT);
     let surface = Glass {
         radius: RADIUS_PANEL,
         ..tokens.menu
     };
     let panel = match high {
+        Height::About => glass_fitted(&surface, content)
+            .absolute_position(x, y)
+            .width(width)
+            .max_height(below),
         Height::AtLeast if !scrolls => glass_fitted(&surface, content)
             .absolute_position(x, y)
             .width(width)

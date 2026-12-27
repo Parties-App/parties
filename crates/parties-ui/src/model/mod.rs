@@ -36,6 +36,7 @@ mod notice;
 mod onboarding;
 mod own_camera;
 mod party_admin;
+mod party_pages;
 mod party_profile;
 mod paste;
 pub mod permission_copy;
@@ -46,6 +47,7 @@ mod picture_viewer;
 mod pop_out;
 mod profile_card;
 mod prompt;
+mod reports;
 mod room;
 mod secret;
 mod settings;
@@ -106,12 +108,13 @@ pub use self::{
     },
     own_camera::{CameraSide, OwnCamera, OwnPicture},
     party_admin::{
-        Access, AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog,
-        AuditPart, Ban, ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus,
-        EffectiveCheck, JoinCodeRow, JoinCodes, JoinPolicy, MemberFilter, MemberKey, MemberRow,
-        NewJoinCode, OverrideState, PartyAdmin, PartyMembers, PartySettingsPage, PartyStats, Role,
-        RoleColor, RoleHolder, RoleId, RoleKind, Roles,
+        AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog, AuditPart, Ban,
+        ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus, EffectiveCheck,
+        JoinCodeRow, JoinCodes, JoinPolicy, MemberFilter, MemberKey, MemberRow, NewJoinCode,
+        OverrideState, PartyAdmin, PartyMembers, PartyStats, Role, RoleColor, RoleHolder, RoleId,
+        RoleKind, Roles,
     },
+    party_pages::{Access, PartySettingsPage},
     party_profile::{PartyProfile, ProfileChange, ProfileProblem},
     paste::{MAX_PASTED_PICTURE_BYTES, MAX_PASTED_PICTURE_SIDE, Pasted, PastedPicture},
     picker::{PickMark, PickPurpose, PickRow, Picker},
@@ -122,6 +125,11 @@ pub use self::{
     profile_card::ProfileCard,
     prompt::{
         Confirm, ConfirmAction, CreateChannel, JoinQr, Nickname, NicknameOf, Prompt, RenameChannel,
+    },
+    reports::{
+        KeptMessage, MessageNow, OpenedReport, ReportActions, ReportDialog, ReportList,
+        ReportOutcome, ReportReason, ReportRow, ReportSubject, Reports, ReportsState,
+        SettledReport, count_of_note, fitting_note,
     },
     secret::{Secret, SecretOnShow},
     settings::{
@@ -166,6 +174,10 @@ id_type!(
 id_type!(
     /// A chat message.
     MessageId
+);
+id_type!(
+    /// A report of a message or of a person, in the party in view.
+    ReportId
 );
 
 /// Everything the main window shows.

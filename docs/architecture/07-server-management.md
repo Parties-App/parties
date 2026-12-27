@@ -465,5 +465,7 @@ what a member is told of their privacy.
   was made, for as long as the host keeps the backup.
 
 **State:** the protocol, the server and the core of the client have it
-(2026-12-27). No client shows it yet, and `partiesctl` has no command for it;
-it names the entries of the audit log.
+(2026-12-27), and so has the desktop client: members report there, and whoever
+may read reports has the page "Reports" in the settings of the party
+([08](08-client-design.md) section 6.4). The phones do not show it yet, and
+`partiesctl` has no command for it; it names the entries of the audit log.

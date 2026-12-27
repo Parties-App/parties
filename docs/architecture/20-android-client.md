@@ -95,7 +95,7 @@ winit.
 apps/parties-android/
   src/        the library: `android_main`, the bridges to Java, the files of the phone
   host/       the Gradle project: manifest, activity, `CallAudio.java`, `CallService.java`, `Camera.java`, `Clipboard.java`,
-              `Files.java`, `Notices.java`, `Permissions.java`, `Photo.java`, `VideoCodecs.java`, `Zone.java`; what R8 keeps
+              `DarkAtEar.java`, `Files.java`, `Notices.java`, `Permissions.java`, `Photo.java`, `VideoCodecs.java`, `Zone.java`; what R8 keeps
               and takes out (`app/proguard-rules.pro`); the licences (`app/licences.gradle`); Gradle itself by its version (`gradlew`)
   build.ps1   builds the library and puts it where Gradle packs it; with `-Lint` it lints it
   check_apk.py   looks into a release package: section 6
@@ -202,8 +202,8 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
 ### Voice
 
 Built for x86-64 and arm64. Run in the emulator of Android 16 ([spike 011](../spikes/011-android-voice.md)): the dialog of the permission, a
-refusal, sound both ways, the mode of the phone, leaving and joining again. **Not tried: whether people understand each other, the echo, the
-earpiece and any headset, a change between them, a phone, another version of Android.** The emulator showed no echo cancellation at work.
+refusal, sound both ways, the mode of the phone, leaving and joining again. **Not tried: whether people understand each other, the echo, how it
+sounds at the ear, any headset, a phone, another version of Android.** The emulator showed no echo cancellation at work.
 
 | Part | Where | What |
 |---|---|---|
@@ -223,14 +223,31 @@ earpiece and any headset, a change between them, a phone, another version of And
 - **What the user chooses under "Sound", and what a stream or their own camera does to it,** is the rule of every phone, in
   [18](18-ios-client.md), "Where the room is heard". It is shared, so Android has with it: the sheet behind a long press on "Sound", with the devices listed
   here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens
-  and for their own camera in the room, until the last of them ends. None of it has run on Android.
-- **Not there yet:** turning the screen off while the phone is at the ear. The shared part says when (`Screen::dark_at_ear` in `parties-phone`), and
-  `PhoneScreen` of `parties-android` passes over it. Until it follows, a cheek can press what is on the screen, and the earpiece is the default already.
+  and for their own camera in the room, until the last of them ends. Seen in the emulator (Android 16, 2026-12-27) with an earpiece added to the sound configuration of that emulator, which has none by
+  itself: the ear by default, the sheet and its icon, the loudspeaker for a stream and the ear after it, and both choices by hand while a stream is open.
+  With the own camera live it is the loudspeaker as well, and the ear again when the last of stream and camera ends, or when Home ends the camera; not while
+  only the user sees themselves.
+  It shows where the system sends the sound and not what is heard. **Not tried: a phone, any headset.**
+- **At the ear the screen goes dark** and hears no finger. **Works in the emulator with a sensor set by hand; not tried on a phone.** The shared part says when
+  (`Screen::dark_at_ear` in `parties-phone`: a room that is really heard at the ear, and the user's own camera off); `DarkAtEar.java` holds a
+  `PROXIMITY_SCREEN_OFF_WAKE_LOCK` for it, and the system does the rest. A device without the sensor stays as it is, with a line in `logcat`.
+  - *Seen there* (2026-12-27): dark while the sensor is covered, and a touch does nothing then; light again after it, and the window draws and answers. The
+    phone does not fall asleep at the ear past its time for the screen. Nothing goes dark on the loudspeaker, with the own camera on, behind another
+    application or after the room was left. Another application that comes in front, or the client that is swiped away, leaves the screen dark until the
+    sensor is free, and no lock behind.
+  - *It does not count as leaving* (read in Android's `DisplayPowerController` of versions 10 and 14, and in `PowerManager`): the window manager is told
+    of a screen that went off unless it was the sensor, so the activity is not stopped, nothing locks, and the device counts as awake. The window therefore
+    stays on the screen and keeps the focus for us: pictures of a watched stream are decoded, and a message that comes into the open chat is marked as read.
+  - *It is held only while the window is on the screen*, from `onStart` to `onStop`. In another application a finger over the sensor would take the picture
+    away. The price: behind another application
+    and on a locked phone a cheek can press what is there. `onStop` comes before every `onDestroy` (read in `ActivityThread`), so nothing is held after the activity.
+  - *It is let go with `RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY`*: when a stream opens or the room ends, the screen stays dark until the phone leaves the ear,
+    and does not light up at the cheek. The first press of the power button lights it all the same (read in `PowerManagerService`, version 14).
 - **A device is told from others by its kind and its name, and saved by its name alone**, as on the desktop: after a new start the first
   device of that name is taken. The address of a Bluetooth headset would tell two of the same name apart; it is left out because
   identifiers go to the log. Two such headsets are one entry.
-- **Android 10 and 11 have no Bluetooth in a call.** There the only switch is the speakerphone: the loudspeaker, or else the wired or USB
-  headset, or else the earpiece. From Android 12 on the application chooses the device, Bluetooth among them.
+- **Android 10 and 11 have no Bluetooth in a call.** There the only switch is the speakerphone: the loudspeaker, or else a hearing aid, or else
+  what is plugged into the socket or USB, or else the earpiece, in the order in which the system takes them (read in the `Engine` of its audio policy, versions 10 and 11). From Android 12 on the application chooses the device, Bluetooth among them.
 - **The microphone is asked for with the first room**, by the dialog of the system, once in a run of the program. Playback works
   meanwhile and after a refusal. The client looks again every second, so a permission given later in the settings of the system works
   without a new start.
@@ -266,7 +283,7 @@ again. **Not tried: a phone, an hour, the battery, another version of Android, a
   for the microphone. Android 14 gives the first only while the application is in front (read): the type is asked for again when
   the user has answered the question and when the window comes back. If the system refuses the service, that is a line in `logcat`, and the call
   goes on for as long as Android lets it.
-- **A partial wake lock** keeps the processor awake while the service runs.
+- **A partial wake lock** keeps the processor awake while the service runs. The other lock of the client is the one that turns the screen off at the ear ("Voice").
 - **The notification** is silent, names the room and the party, each at most `MAX_NAME_CHARS` characters, and opens the window. A locked screen
   that hides private content shows "In a voice room" without the names. A user whom a moderator muted gets no "Unmute", which would do nothing.
   From Android 13 on it needs a permission, asked for with the first room; without it all but the notification works (read).
@@ -641,8 +658,9 @@ The translator runs our code for ARM, but the system and the graphics are those 
 - **The licences are in it** (document 11, section 5.4): `assets/THIRD-PARTY-NOTICES.txt`, `assets/licences.json` with the same for a page of the
   application, and `assets/LICENSE.txt`. The release build makes them by itself (`host/app/licences.gradle`), so it wants cargo and `ANDROID_NDK_HOME`,
   and the network once, for the POMs of the Java libraries: `./gradlew :app:javaLibraries` fetches them. They name 331 crates, 17 works inside of them, 45
-  Java libraries, three works inside of Kotlin's, the NDK in two entries and the standard library of Rust, and make the package 0.25 MB larger. **Nothing in the application reads them yet**: the page comes with
-  the phone layout, and the reading after it. Made with the real POMs on
+  Java libraries, three works inside of Kotlin's, the NDK in two entries and the standard library of Rust, and make the package 0.25 MB larger. `licences.json` is read when the
+  user opens "Licences" under "About" (`src/phone_licences.rs`, through the asset manager of the library; [08](08-client-design.md) says what is in it). A debug
+  build has no such asset, and its window no row for them. Seen in the emulator on 2026-12-27: the page lists all 399 and opens them; not on a phone. Made with the real POMs on
   2026-12-26: all 45 name Apache-2.0. The package with them started in the emulator, over the one before.
 - **`check_apk.py` looks for all four in the finished package.** It reads the names from the sources, so a method that is new in Rust and
   missing in the rules is found there.

@@ -22,7 +22,7 @@
 //! | [`video`] | The pictures of a stream on their way to the screen ([`video::Surface`]), and how often a stream froze lately. Nothing in it waits |
 //! | [`diagnostics`] | What the diagnostics are projected from: a sample of everything the engine says, taken once a second while they are on show, and the values of the last minute ([`diagnostics::DiagnosticsBook`]). Pure |
 //! | `driver` | [`LiveCore`]: the part that waits. It runs effects and follows the engine |
-//! | [`licences`] | The file with the licences of what others made: how the host hands it over, and what is in it. Pure but for [`licences::read_file`] |
+//! | [`licences`] | The file with the licences of what others made: how the host hands it over, and what is in it. Pure but for [`licences::read_file`] and [`licences::read_from`] |
 //! | [`limits`] | Every bound |
 //!
 //! ```no_run

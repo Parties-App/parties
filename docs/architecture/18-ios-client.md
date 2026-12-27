@@ -397,7 +397,7 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
     ends. How a file is chosen is each application's own. Both use `choices` (the question that is open), `file_names`, and `downloads`
     (the place of a file that is saved);
   - `clipboard`, `links`, `zone`: texts, `parties://` links on their way into the window, the time zone;
-  - `Services::licences`: how the file with the licences of others is read from the package. `parties-android` hands in none yet;
+  - `Services::licences`: how the file with the licences of others is read from the package: a file of the bundle, or an asset;
   - the texts of the notifications and of files, `l10n/en/phone.ftl` ([16](16-translation.md)).
 
   Of these `parties-ios` has all, the licences where its bundle has the file. Its display for the call is CallKit. A display

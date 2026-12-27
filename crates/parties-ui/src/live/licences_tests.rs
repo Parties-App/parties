@@ -1,6 +1,6 @@
 //! Whatever the file holds, it is read or it failed, and never more.
 
-use std::io;
+use std::io::{self, Read};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ use super::super::limits::{
     MAX_LICENCE_LINE_BYTES, MAX_LICENCE_PARTS, MAX_LICENCE_TEXT_BYTES, MAX_LICENCE_TEXTS,
     MAX_TEXTS_OF_A_PART,
 };
-use super::{LicencesError, ReadLicences, parse, read, read_file};
+use super::{LicencesError, ReadLicences, parse, read, read_file, read_from};
 use crate::model::{LicenceBook, LicenceText};
 
 /// A file with one entry of which everything is known.
@@ -239,4 +239,20 @@ fn a_file_is_read_whole_and_no_further_than_shows_that_it_is_too_long() {
     assert_eq!(long.len(), MAX_LICENCE_FILE_BYTES + 1);
     assert_eq!(parse(&long), Err(LicencesError::TooLong));
     assert!(read_file(&path).is_err(), "it is gone");
+}
+
+#[test]
+fn what_never_ends_is_read_no_further_and_what_breaks_off_is_an_error() {
+    let endless = read_from(io::repeat(b' ')).unwrap();
+    assert_eq!(parse(&endless), Err(LicencesError::TooLong));
+
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::InvalidData.into())
+        }
+    }
+    let begins_well = file().to_string();
+    let broken = read_from(begins_well.as_bytes().chain(Broken));
+    assert_eq!(broken.unwrap_err().kind(), io::ErrorKind::InvalidData);
 }

@@ -48,9 +48,19 @@ pub(super) fn sheet_over(frame: &Frame, hangs: f32) -> Column {
         .width(FILL)
         .padding_top(TOP)
         .padding_horizontal(SPACE)
-        // The toolkit keeps every sheet clear of the lower edge itself.
-        .padding_bottom((SPACE - frame.bottom).max(hangs))
+        .padding_bottom(under(frame).max(hangs))
         .spacing(SPACE)
+}
+
+/// The space under the content: the toolkit keeps every sheet clear of the
+/// lower edge itself.
+fn under(frame: &Frame) -> f32 {
+    (SPACE - frame.bottom).max(0.0)
+}
+
+/// How high the content of a sheet gets before it scrolls.
+pub(super) fn sheet_room(frame: &Frame) -> f32 {
+    frame.sheet() - TOP - under(frame)
 }
 
 /// The party a sheet is about.

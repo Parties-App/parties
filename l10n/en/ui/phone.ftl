@@ -171,3 +171,18 @@ phone-picture-when = { $day }, { $time }
 phone-picture-saved = Saved
 # In the same button when saving broke off. A press tries again.
 phone-picture-not-saved = Not saved
+
+# The user's own camera, before it is sent and while it is. On the picture of
+# themselves they see before anybody else does.
+phone-camera-only-you = Only you see this
+# The button that goes from the camera at the front to the one at the back, and
+# back again.
+phone-turn-camera = Turn the camera around
+# In place of the picture, a title and what can be done, over the button that
+# does it.
+phone-camera-refused = Parties may not use the camera
+phone-camera-refused-hint = Allow the camera in the settings of your phone. Until then everything else goes on as before.
+phone-open-settings = Open settings
+# The same when the camera does not open, over a button that tries again.
+phone-camera-failed = The camera could not be opened
+phone-camera-failed-hint = Another app may be using it. Close that app, then try again.

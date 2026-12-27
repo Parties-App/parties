@@ -31,7 +31,7 @@
 
 mod support;
 
-use core::f64::consts::TAU;
+use core::future::Future;
 use core::time::Duration;
 use std::sync::Arc;
 
@@ -50,6 +50,7 @@ use parties_video::stream_audio::{
     StreamAudioError, StreamAudioScope, SyntheticStreamAudio, SyntheticTone, TonePulse,
 };
 use support::real::RealServer;
+use support::sound::{self, level, presence, steady};
 use support::{Client, soon, wait_for};
 
 /// The tone of the left channel of the shared sound.
@@ -61,72 +62,6 @@ const TONE: f32 = 0.25;
 /// An amplitude at a tone's frequency above which the tone is played: a
 /// good third of what was captured, so that gaps of a lossy path fit.
 const HEARD: f64 = 0.09;
-/// An amplitude below which there is nothing at a frequency.
-const SILENT: f64 = 0.01;
-
-/// The amplitude of the component of `hz` on one channel (0 left, 1
-/// right) of what was played: interleaved stereo at 48 kHz.
-fn level(stereo: &[f32], channel: usize, hz: f64) -> f64 {
-    let frames = stereo.len() / 2;
-    if frames == 0 {
-        return 0.0;
-    }
-    let (mut sine, mut cosine) = (0.0_f64, 0.0_f64);
-    for (n, frame) in stereo.chunks_exact(2).enumerate() {
-        let phase = TAU * hz * n as f64 / 48_000.0;
-        let sample = f64::from(frame[channel]);
-        sine += sample * phase.sin();
-        cosine += sample * phase.cos();
-    }
-    2.0 * sine.hypot(cosine) / frames as f64
-}
-
-/// The amplitude of the component of `hz` on one channel, as the mean
-/// over pieces of 50 ms: unlike [`level`] it does not mind a tone whose
-/// phase moved between two pieces (a frame was concealed or left out),
-/// and it falls with every piece that does not hold the tone.
-fn presence(stereo: &[f32], channel: usize, hz: f64) -> f64 {
-    let pieces: Vec<f64> = stereo
-        .chunks_exact(2 * 2_400)
-        .map(|piece| level(piece, channel, hz))
-        .collect();
-    if pieces.is_empty() {
-        return 0.0;
-    }
-    pieces.iter().sum::<f64>() / pieces.len() as f64
-}
-
-/// The amplitude of the component of `hz` on one channel, as the middle
-/// of the pieces of 50 ms: a piece that a late thread left silent, or
-/// whose tone a concealed frame moved, does not change it while most
-/// pieces hold the tone.
-fn steady(stereo: &[f32], channel: usize, hz: f64) -> f64 {
-    let mut pieces: Vec<f64> = stereo
-        .chunks_exact(2 * 2_400)
-        .map(|piece| level(piece, channel, hz))
-        .collect();
-    if pieces.is_empty() {
-        return 0.0;
-    }
-    pieces.sort_by(f64::total_cmp);
-    pieces[pieces.len() / 2]
-}
-
-/// Whether nothing of the shared sound is in what was played.
-fn silent(stereo: &[f32]) -> bool {
-    !stereo.is_empty()
-        && [(0, LEFT_HZ), (1, RIGHT_HZ), (0, RIGHT_HZ), (1, LEFT_HZ)]
-            .iter()
-            .all(|&(channel, hz)| level(stereo, channel, hz) < SILENT)
-        && peak(stereo) < 0.02
-}
-
-/// The largest sample of what was played.
-fn peak(stereo: &[f32]) -> f32 {
-    stereo
-        .iter()
-        .fold(0.0, |peak, sample| peak.max(sample.abs()))
-}
 
 fn pattern() -> ShareSource {
     ShareSource::Synthetic(SyntheticPattern {
@@ -276,53 +211,33 @@ impl Seat {
 
     /// What the virtual speakers are handed during `time`, from now.
     async fn listen(&self, time: Duration) -> Vec<f32> {
-        let _ = self.devices.take_played();
-        tokio::time::sleep(time).await;
-        self.devices.take_played()
+        sound::listen(&self.devices, time).await
     }
 
     /// Waits until the speakers play both tones of the shared sound.
-    async fn hears(&self) {
-        soon(async {
-            loop {
-                let played = self.listen(Duration::from_millis(300)).await;
-                if level(&played, 0, LEFT_HZ) > HEARD && level(&played, 1, RIGHT_HZ) > HEARD {
-                    return;
-                }
-            }
-        })
-        .await;
+    #[track_caller]
+    fn hears(&self) -> impl Future<Output = ()> {
+        sound::hears(&self.devices, [LEFT_HZ, RIGHT_HZ], HEARD)
     }
 
     /// Waits for a second of what the speakers play that satisfies
     /// `wanted`, and returns it.
-    async fn hears_a_second(&self, wanted: impl Fn(&[f32]) -> bool) -> Vec<f32> {
-        soon(async {
-            loop {
-                let played = self.listen(Duration::from_secs(1)).await;
-                if wanted(&played) {
-                    return played;
-                }
-            }
-        })
-        .await
+    #[track_caller]
+    fn hears_a_second(&self, wanted: impl Fn(&[f32]) -> bool) -> impl Future<Output = Vec<f32>> {
+        sound::hears_a_second(&self.devices, wanted)
     }
 
     /// Waits until the speakers play nothing of the shared sound for
     /// `time`: what was on its way has run out.
-    async fn falls_silent(&self, time: Duration) {
-        soon(async { while !silent(&self.listen(time).await) {} }).await;
+    #[track_caller]
+    fn falls_silent(&self, time: Duration) -> impl Future<Output = ()> {
+        sound::falls_silent(&self.devices, [LEFT_HZ, RIGHT_HZ], time)
     }
 
     /// Checks that nothing of the shared sound is played for `time`.
-    async fn hears_nothing(&self, time: Duration) {
-        let played = self.listen(time).await;
-        assert!(!played.is_empty(), "the speakers run");
-        for (channel, hz) in [(0, LEFT_HZ), (1, RIGHT_HZ), (0, RIGHT_HZ), (1, LEFT_HZ)] {
-            let level = level(&played, channel, hz);
-            assert!(level < SILENT, "{hz} Hz on channel {channel}: {level:.4}");
-        }
-        assert!(peak(&played) < 0.02, "a peak of {}", peak(&played));
+    #[track_caller]
+    fn hears_nothing(&self, time: Duration) -> impl Future<Output = ()> {
+        sound::hears_nothing(&self.devices, [LEFT_HZ, RIGHT_HZ], time)
     }
 
     fn voice(&self) -> VoiceDiagnostics {

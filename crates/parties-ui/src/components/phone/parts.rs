@@ -34,6 +34,8 @@ pub(super) enum Stays {
     Saving,
     /// Saving broke off.
     NotSaved,
+    /// The volume of the stream is open: it folds up first.
+    VolumeOpen,
 }
 
 pub(super) struct Parts {

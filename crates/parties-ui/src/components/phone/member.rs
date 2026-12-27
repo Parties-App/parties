@@ -4,7 +4,7 @@
 mod music;
 
 use lurq::{
-    app::window::{Haptic, WindowHandle},
+    app::window::WindowHandle,
     components::{Button, Column, Row},
     core::Signal,
     layout::Alignment,
@@ -18,7 +18,7 @@ use super::{
     frame::{Frame, ICON},
     setting_rows::{grows, ruled, switch_row, words},
     sheet_parts::{SPACE, sheet_over},
-    slider::{deaf_slider, slider_that},
+    slider::{deaf_slider, slider_that, tick_unchanged},
 };
 use crate::{
     commands::{AdminCommand, Command},
@@ -43,8 +43,6 @@ const PICTURE: f32 = 72.0;
 const RING: f32 = 3.0;
 /// Height of what a moderator may do.
 const ACT: f32 = 56.0;
-/// As loud as they come.
-const UNCHANGED: f32 = 100.0;
 
 /// What of a member is seen from here, besides their card.
 #[derive(Clone, Debug, PartialEq)]
@@ -220,9 +218,7 @@ fn volume(
                 return;
             }
             sets.set(set.get_untracked());
-            if volume == UNCHANGED {
-                window.haptic(Haptic::Selection);
-            }
+            tick_unchanged(&window, volume);
         },
     );
     if card.muted_for_me {

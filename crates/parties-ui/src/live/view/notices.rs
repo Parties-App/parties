@@ -98,7 +98,8 @@ impl ViewState {
     }
 
     /// When time next changes what is on show: a notice leaves or comes, a
-    /// move takes so long that it is said, or no key is seen.
+    /// move takes so long that it is said, no key is seen, or a camera that is
+    /// to be off is not.
     pub fn next_expiry(&self) -> Option<i64> {
         let due = match self.microphone_away {
             MicrophoneAway::Due(at) => Some(at),
@@ -111,6 +112,7 @@ impl ViewState {
             .chain(due)
             .chain(self.moving.next_due())
             .chain(self.keys.next_due())
+            .chain(self.own_camera.again_at)
             .min()
     }
 }

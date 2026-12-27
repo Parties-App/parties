@@ -20,6 +20,7 @@ use lurq::{
 use super::{
     connection_lost::lost_in_front,
     licences::OpenLicence,
+    open_volume::OpenVolume,
     own_room::{can_fill, is_filled},
     places::{self, Place, Shown, Tab},
     shows::{Shows, may_show_words},
@@ -54,6 +55,8 @@ pub(super) struct Navigation {
     /// Whether the party in front was lost then.
     lost: Arc<AtomicBool>,
     joining: Arc<Joining>,
+    /// The volume of the stream on the stage, while it is open.
+    volume: OpenVolume,
     /// The licence that was opened last.
     licence: Arc<Mutex<OpenLicence>>,
 }
@@ -98,6 +101,7 @@ impl Navigation {
             sheet: Signal::new(None),
             lost: Arc::default(),
             joining: Arc::default(),
+            volume: OpenVolume::new(),
             licence: Arc::default(),
         };
         navigation.show(places::start(&navigation.shown()));
@@ -110,6 +114,10 @@ impl Navigation {
 
     pub(super) const fn tabs(&self) -> &Tabs {
         &self.tabs
+    }
+
+    pub(super) const fn volume(&self) -> &OpenVolume {
+        &self.volume
     }
 
     const fn router(&self, tab: Tab) -> &RouterHandle {
@@ -307,10 +315,13 @@ impl Navigation {
         }
         // A sheet is over a page of the whole window, and nothing under that
         // page is seen.
-        if Shows::of(&self.model).is_none()
-            && let Some(whole) = Whole::of(&self.model)
-        {
-            return self.leave_whole(whole);
+        if Shows::of(&self.model).is_none() {
+            if let Some(whole) = Whole::of(&self.model) {
+                return self.leave_whole(whole);
+            }
+            if self.volume.fold_by_back() {
+                return true;
+            }
         }
         self.leave_layer() || self.leave_page()
     }
@@ -487,6 +498,7 @@ impl Navigation {
         self.follow_shown();
         self.follow_join();
         self.follow_sheets();
+        self.volume.follow(&self.model, self.place());
     }
 
     fn follow_shown(&self) {

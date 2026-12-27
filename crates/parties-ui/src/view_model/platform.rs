@@ -15,6 +15,8 @@ pub struct Abilities {
     pub picks_files: bool,
     /// What happens in a party can be shown as a notification of the system.
     pub notifies: bool,
+    /// The device has a camera that can be shared into a room.
+    pub sends_camera: bool,
 }
 
 impl Abilities {
@@ -23,6 +25,7 @@ impl Abilities {
         copies_texts: true,
         picks_files: true,
         notifies: true,
+        sends_camera: true,
     };
 }
 
@@ -46,6 +49,12 @@ impl ShellModel {
     /// it cannot, a view asks nothing about them.
     pub fn notifies(&self) -> bool {
         self.inner.platform.with(|platform| platform.notifies)
+    }
+
+    /// Whether the user can turn a camera on. Where they cannot, a view of a
+    /// phone has no button for it.
+    pub fn sends_camera(&self) -> bool {
+        self.inner.platform.with(|platform| platform.sends_camera)
     }
 
     /// Says what the platform can do.

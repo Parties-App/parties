@@ -132,8 +132,8 @@ use std::time::{Duration, Instant};
 use parties_core::{
     CameraPreviewState, Change, ChatError, Connect, ConnectError, DeviceChoice, DeviceId,
     EncoderSurvey, Engine, MessageKey, NewMessage, PictureHash, PictureLookup, PlatformServices,
-    RequestError, SearchQuery, SessionHandle, SessionId, SessionState, ShareKind as VideoKind,
-    Update, VideoDiagnostics, VideoError, VideoFrames,
+    RequestError, SearchQuery, SessionHandle, SessionId, SessionState, Update, VideoDiagnostics,
+    VideoError, VideoFrames,
 };
 use parties_identity::PhraseV2;
 use parties_proto::bytes::Bytes;
@@ -156,9 +156,9 @@ use super::picture;
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
 use super::route::{
-    DiagnosticsWish, StreamWish, audio_changed, camera_preview_changed, camera_wish,
-    capture_upkeep, chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen,
-    join_upkeep, kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, route,
+    DiagnosticsWish, StreamWish, audio_changed, camera_preview_said, camera_wish, capture_upkeep,
+    chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen, join_upkeep,
+    kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, phone_camera_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_upkeep,
     stream_wish, updates_told, wanted_chat, wanted_full, wanted_lookup, wanted_previews,
     wanted_stills, watch_effect, watch_steps, write_through,
@@ -179,6 +179,7 @@ use crate::view_model::{FullPixels, ShareThumbnail, ShellModel, StreamSurface};
 use crate::{l10n, msg};
 use lurq::images::ImageData;
 
+mod asking;
 mod attach;
 mod attention;
 mod files;
@@ -193,6 +194,7 @@ mod pictures;
 mod previews;
 mod requests;
 mod run;
+mod sharing;
 mod surfaces;
 mod tasks;
 mod thumbnails;
@@ -296,9 +298,6 @@ pub(super) enum Input {
     Shown(bool),
     /// What the updater of the shell does or found.
     Updates(Told),
-    /// The shell put this text into the address field of the join dialog
-    /// for a link that was opened outside the window.
-    OutsideLink(String),
     /// What the saved parties answered to the server query changed: the
     /// turn reads it, under the lock of the core, as it reads the
     /// sessions.
@@ -545,7 +544,7 @@ pub(super) struct Shared {
     /// names. The latest wish wins.
     lookup_wanted: watch::Sender<Option<Lookup>>,
     /// The address field of the join dialog was written by somebody else
-    /// than the driver: the user, or the shell with a link from outside.
+    /// than the driver: the user.
     address_changed: Notify,
     /// When that last happened, in milliseconds since `started`, plus one;
     /// 0 before the first time.
@@ -817,16 +816,6 @@ impl Shared {
                 Vec::new()
             }
             Input::Updates(told) => updates_told(&mut core.view, &core.sources, told, now_ms),
-            Input::OutsideLink(link) => {
-                // The field holds the link from this turn on, whichever
-                // of the two the shell did first: the word stands for
-                // as long as the field holds that text.
-                if let Some(dialog) = &mut core.view.join {
-                    link.clone_into(&mut dialog.code);
-                    core.view.join_unasked = Some(link.trim().to_owned().into());
-                }
-                Vec::new()
-            }
             Input::Reach => {
                 if let Some(engine) = self.engine() {
                     core.sources.reach = reach_of(&engine.queries().state());
@@ -841,12 +830,7 @@ impl Shared {
             }
             Input::CameraPreview(state) => {
                 let before = core::mem::replace(&mut core.sources.camera_preview, state);
-                camera_preview_changed(
-                    &mut core.view,
-                    &before,
-                    &core.sources.camera_preview,
-                    now_ms,
-                )
+                camera_preview_said(&mut core.view, &core.sources, &before, now_ms)
             }
             Input::FullPicture(news) => {
                 full_news(&mut core.view, news);
@@ -912,6 +896,7 @@ impl Shared {
         // received and copied only while the room is in view. Its sound
         // goes on meanwhile.
         stream_upkeep(&mut core.view, &core.sources);
+        effects.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
         moves_upkeep(&mut core.view, &core.sources, now_ms);
         let wanted = stream_wish(&core.view, &core.sources);
         self.stream_wanted.send_if_modified(|watched| {
@@ -995,39 +980,7 @@ impl Shared {
         // A whole projection carries the level its own path last brought,
         // so that the two agree.
         core.sources.audio.level = f32::from_bits(self.level.load(Ordering::Acquire));
-        // What the user says to a key does not wait in the queue.
-        let mut effects = self.keys.hear(effects).into_iter();
-        while let Some(effect) = effects.next() {
-            let sets_audio = effect.sets_audio();
-            if sets_audio {
-                // Counted before it is queued: the effect may run at once.
-                self.audio_asked.fetch_add(1, Ordering::AcqRel);
-            }
-            // Owed from before it is queued: the runner may take it at
-            // once.
-            self.effects_owed.fetch_add(1, Ordering::AcqRel);
-            if let Err(refused) = self.effects.try_send(effect) {
-                self.effects_owed.fetch_sub(1, Ordering::AcqRel);
-                if sets_audio {
-                    self.audio_asked.fetch_sub(1, Ordering::AcqRel);
-                }
-                // The engine was not told whether somebody looks at the
-                // saved parties: the next turn tells it. It must not go on
-                // asking them because a queue was full.
-                let unsent = core::iter::once(*refused).chain(effects);
-                let unsent: Vec<Effect> = unsent.collect();
-                if (unsent.iter()).any(|effect| matches!(effect, Effect::WatchParties(_))) {
-                    core.watching = !core.watching;
-                }
-                core.view.not_asked(&unsent);
-                // The queue is full, or the driver has stopped: the rest of
-                // what the turn asked for is not done, and the window says
-                // so.
-                let more = settle(&mut core.view, &core.sources, Outcome::Busy, now_ms);
-                debug_assert!(more.is_empty());
-                break;
-            }
-        }
+        self.ask(core, effects, now_ms);
 
         if apply == Apply::Later {
             self.unapplied.store(true, Ordering::Release);
@@ -1089,9 +1042,9 @@ impl Shared {
         Some(Duration::from_millis(left.unsigned_abs()))
     }
 
-    /// The sessions of the engine with their state, as they are now, and
-    /// the one that has the microphone and the one the user is on the way
-    /// to. Nothing here waits: the engine hands out what it holds.
+    /// The sessions of the engine as they are now, the one that has the
+    /// microphone and the one the user is on the way to; nothing waits. The
+    /// microphone is read last: a session has it before it shows its room.
     fn read_sessions(&self) -> Option<(Vec<SessionSource>, [Option<SessionKey>; 2])> {
         let engine = self.engine()?;
         let state = engine.state().engine();
@@ -1151,7 +1104,7 @@ impl Shared {
         let sessions = sessions_of(&state, (&pictures, &previews), &uploads, |summary| {
             read.get(&summary.id.get()).map(|(_, read)| read.clone())
         });
-        let voice = [state.microphone, state.on_the_way];
+        let voice = [engine.state().engine().microphone, state.on_the_way];
         Some((sessions, voice.map(|id| Some(SessionKey(id?.get())))))
     }
 
@@ -1416,12 +1369,6 @@ impl Shared {
         }
         self.typed_at.store(now, Ordering::Release);
         self.typing.notify_one();
-    }
-
-    /// The shell put `link` into the address field of the join dialog for
-    /// a link that was opened outside the window.
-    pub(super) fn outside_link(self: &Arc<Self>, model: &ShellModel, link: &str) {
-        self.background(model, Input::OutsideLink(link.to_owned()));
     }
 
     /// The address field of the join dialog was written. Called by whoever
@@ -2395,19 +2342,9 @@ impl Shared {
                 session,
                 source,
                 settings,
-            } => {
-                let failed = match source.kind() {
-                    VideoKind::Screen => msg::failed_share_screen(),
-                    VideoKind::Camera => msg::failed_turn_on_camera(),
-                };
-                let id = Self::session_id(&engine, session)?;
-                // Returns once the source is open, which may take seconds,
-                // or with the reason nothing is shared.
-                let shared = engine.video().share(id, source, settings).await;
-                shared.err().map(|error| Outcome::VideoRefused {
-                    failed: failed.to_owned(),
-                    error,
-                })
+            } => Self::share(&engine, session, source, settings).await,
+            Effect::TurnCamera { session, source } => {
+                Some(Self::turn_camera(&engine, session, source).await)
             }
             Effect::ShareActiveWindow { session, settings } => {
                 let id = Self::session_id(&engine, session)?;
@@ -2457,18 +2394,7 @@ impl Shared {
                     error,
                 })
             }
-            Effect::StopShare { session, kind } => {
-                let id = Self::session_id(&engine, session)?;
-                let stopped = engine.video().stop_share(id, kind).await;
-                stopped.err().map(|error| Outcome::VideoRefused {
-                    failed: match kind {
-                        VideoKind::Screen => msg::failed_stop_screen(),
-                        VideoKind::Camera => msg::failed_turn_off_camera(),
-                    }
-                    .to_owned(),
-                    error,
-                })
-            }
+            Effect::StopShare { session, kind } => Self::stop_share(&engine, session, kind).await,
         }
     }
 

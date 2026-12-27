@@ -3,7 +3,8 @@
 Source: `design/parties-phone.mazok`, section "A · Tabs" — frames: A4 Join a party (`ko8500`), A5 Check the key (`bau5t4`),
 A13 The key changed (`2fpejl`), A16 First start (`jhx01p`), A6 Members (`z0nuuj`), A7 A member (`8rspo3`), A8 You (`vlrbr8`),
 A14 Keys (`qls6kq`), A15 Voice and audio (`jvrdmd`); section "D · Full pictures and voice states" — frames: D8 A member who
-shares music (`0eedaf`), D13 Voice and audio, with noise (`na7dg2`). Sets: Member row, Setting row, Slider, Switch, Wide button.
+shares music (`0eedaf`), D13 Voice and audio, with noise (`na7dg2`); section "F · Stream volume, camera, own picture", page "Own picture from the
+camera" — frames: F22 the sheet (`2th6hm`), F23 on the first start (`sd16qy`), F35 on the smallest phone (`bm1ubr`). Sets: Member row, Setting row, Slider, Switch, Wide button.
 
 Brief: how somebody gets into the application and into a party, whom they meet there, and their own page with the
 settings a phone has.
@@ -132,7 +133,7 @@ where it can be done.
 **Create** — title `phone-name-title`, padding 72 20 0 20 (24 in a window lower than 700), hint `phone-name-hint`. Panel, spacing 14:
 picture 64 round, `control`, `Plus` 20, or the chosen picture; the field "Your name", 52. Foot: `phone-key-made-here`, "Continue"
 accent; under it `onboarding-have-key` as a plain button (**not drawn**). The key is kept on the device (`KeyHome::Device`, the state's own
-start); the other places are not offered in version one. **As built**: where the state starts with another place the phone sends
+start); the other places are not offered in version one. A tap on the picture asks where a new one comes from (section 11, F23). **As built**: where the state starts with another place the phone sends
 `SetKeyHome(Device)` before it makes the key. While the key is made both buttons are deaf (`CreateIdentity::making`). That it could
 not be made is a notice, as on the desktop: the state has no sentence for the page.
 
@@ -286,7 +287,7 @@ a setting. The switches for echo and gain are not on the phone: the phone does b
 
 | Page | What is on it | `settings_page` |
 |---|---|---|
-| Name and picture | picture 96 with "Change picture" and "Remove"; field "Display name"; `profile-picture-hint` | `Profile` |
+| Name and picture | picture 96 with "Change picture" (section 11) and "Remove"; field "Display name"; `profile-picture-hint` | `Profile` |
 | Notifications | switch rows Mentions, Someone joins your room, A stream started, all three off in a new client; under them `phone-notify-hint`; while Do not disturb is on, `app-notifications-do-not-disturb` over them | `AppAndNotifications` |
 | Appearance | the eight lights as circles of 44, four in a row, the chosen one ringed, its name under them; switch rows "Reduce transparency", "Reduce motion", "Show images in chat" | `Appearance` |
 | Storage | "In use" with its value, button "Clear" plain | `Storage` |
@@ -303,7 +304,7 @@ sounds, so there is no switch of a sound, no list of sounds and no "Sound volume
 The names of the three are those of the desktop: `app-event-mentions`, `app-notice-room`, `app-event-streams`; a screen reader says
 `app-switch-of-notification`.
 
-Not on the phone: Hotkeys, Video and sharing (until the phone sends its camera), start with the system, minimised, tray, the overlay,
+Not on the phone: Hotkeys, Video and sharing (the phone's camera is chosen where it is turned on: `phone-room.md`, section 6), start with the system, minimised, tray, the overlay,
 the logs folder, and everything about updates: an application store does that.
 
 **Adjusting a picture** (`crop`): a page of the whole window: the picture in a square of the width less 24, round mask, moved by one finger
@@ -453,6 +454,33 @@ Texts that exist: `phone-version`, `common-try-again`, `common-back`.
 before its paragraphs are built, or moves the scroll bar in jumps while guessed heights are replaced; whether 14 is large enough to read such a text in the
 hand; which font of the system draws a name in a script that Inter lacks; what a screen reader makes of it (lurq hands it nothing yet).
 
+### 11. Where a new picture comes from (F22, F23, F35)
+
+A sheet, detent Content (`phone-frame.md`), made of `phone/sheet_parts.rs`. It stands **only where the platform can take a photo**
+(`ShellModel::takes_photos`, **new**, asked for once at the start as `picks_files` is). Everywhere else a tap opens the photos at once, as before, and
+nothing on the pages differs.
+
+```text
+sheet                        padding 24 16 S 16, spacing 16
++- phone-picture-title       phone-your-picture, HeadingLarge, text
++- grouped                   control, RADIUS_BLOCK, a hairline between the rows
+   +- phone-picture-take     group_row 52: Photo 20 text_secondary, phone-take-photo Label text
+   +- phone-picture-choose   group_row 52: Image 20 text_secondary, phone-choose-photo Label text
+```
+
+| Opened from | What a tap on a row does after that |
+|---|---|
+| "Change picture" on Name and picture | the photo or the photos of the phone, then "Adjusting a picture" |
+| the round picture of First start, empty or chosen | the same; "Continue" is not needed for it, and the name that was typed stays |
+| "Choose another" while a picture is adjusted | the same; the new one takes the place of the old one, and giving up leaves the old one there |
+
+- **Take a photo** opens the phone's own camera application, or the system's own camera page. Parties draws nothing of it: which camera, light, and
+  "use this one or again" are the system's.
+- **Choose from photos** opens the photos of the phone. On an iPhone that is the photo library itself: the system's list "Photo Library, Files, Cancel"
+  would ask the same thing a second time, so it is left out for the user's own picture where this sheet was shown. It stays for attaching files.
+- **"Remove" is not a row here**: it stands beside "Change picture", where it was.
+- **Nothing chosen**, or no photo taken: the page is as it was, without a word.
+
 ## Tokens
 
 From `phone-frame.md`, and `field` (FFFFFF0F / 1A), `card`, `switch_track` (FFFFFF29), `switch_knob`, `slider_thumb`, `presence_ring`
@@ -475,6 +503,7 @@ From `phone-frame.md`, and `field` (FFFFFF0F / 1A), `card`, `switch_track` (FFFF
 | Keys | only this phone | a key is being removed: its row stays, its `Trash` is 0.4 and deaf | the notice of the existing error; the `Trash` works again |
 | Voice and audio | no microphone: `voice-no-microphone`; not allowed: `voice-microphone-not-allowed` in `danger_label` over the slider, which is deaf | — | — |
 | First start | no name: "Continue" is 0.4 and deaf | making the key: "Continue" deaf | the sentence of the state in `danger_label` over the button |
+| Where a new picture comes from | — | the sheet goes down at the tap; until the system answers the page under it can be used, and a second question is not asked | camera not allowed: the sheet `phone-camera-refused` of `phone-room.md`, section 6; no camera application: `phone-photo-failed` as a notice; a photo that cannot be read: the notice of the existing error |
 
 One member, many: a party of 5000 members scrolls in a virtualized list with its group titles. Long names end in an ellipsis; a key
 never does, it wraps. A sheet higher than the window scrolls in itself.
@@ -501,6 +530,19 @@ never does, it wraps. A sheet higher than the window scrolls in itself.
 - **The sheet of a member** follows the state: when the member leaves the party it goes down. Its slider acts at once, each
   step of 1 %, with `Haptic::Selection` at 100 %. Dragging the slider does not drag the sheet.
 - **Kick** asks first: the question of the state is a sheet in its place.
+- **Where a new picture comes from** (section 11): the sheet goes down as a row is tapped, and the system's page comes. A tap beside, a finger that drags it
+  down, and back leave everything as it was. It hears no tap for the first 400 ms, as every sheet.
+  - **The right to the camera** is asked by the system at the first "Take a photo", not at the start. An application that may send the camera has to hold
+    that right on Android also for the camera application to take a photo for it (known of Android, not tried here), so it is asked there too. Refused just
+    now: nothing more happens. Refused before, and the system does not ask again: the sheet that says why (`phone-room.md`, section 6, F19). "Choose from
+    photos" needs no such right and goes on working.
+  - **While the user's own camera is on in a room** it stops first, by the rule for another application in front (`phone-room.md`, section 6), and the
+    voice goes on. It does not start again by itself.
+  - **The photo is not kept**: it is not put into the photos of the phone, and the file is deleted once the picture was saved or given up. Place and date
+    in it do not go out: what is sent is made anew by "Save picture", as today.
+  - **The system ends the application while its camera is in front** (Android may, when memory is short): the photo is lost and the next start is an
+    ordinary one. Nothing is said about it.
+  - Focus: "Take a photo", "Choose from photos"; back to the button it came from.
 - **Presence** acts at once.
 - **A swipe on a member's row** does nothing; a long press does what a tap does.
 - **The second tap of two** does nothing, on a page that opened over the one with its row and on a sheet as on a page of the whole window:
@@ -545,6 +587,9 @@ never does, it wraps. A sheet higher than the window scrolls in itself.
 | Presence | `SetPresence(presence)` |
 | A row of You | `ShowSettingsPage(page)`, before `ShowView(Settings)` where the view changes too; the page itself is view state |
 | Name, picture | `CommitDisplayName`, `ChangePicture`, `RemovePicture`; `SaveCrop`, `CancelCrop`, `ChooseAnotherPicture` |
+| "Change picture", the round picture, "Choose another", where a photo can be taken | **new**: a command that opens the sheet of section 11 as a menu of the state, left by `CloseMenus` like the others. The state says what it is for: a new picture, or another one for the page that adjusts it |
+| Take a photo | **new**: `TakePicture`. It asks the shell for a photo as `ChangePicture` asks for a file: one more `FileRequest` beside `Picture`. "Not allowed" has to come back apart from "nothing chosen": it opens the sheet that says why, which here is not bound to `camera_menu` but to the menu of section 11 |
+| Choose from photos | `ChangePicture`, or `ChooseAnotherPicture` while a picture is adjusted |
 | Keys | `ShowRecoveryPhrase`, `KeyDialogCancel`, `RemoveKey(id)` (asks first) |
 | Voice | `sensitivity_signal()`, `output_volume_signal()`, `SetNoiseSuppression(bool)`, `TestMicrophone` |
 | Notifications | `SetAppSwitch(switch, bool)` with `NoticeMentions`, `NoticeRoom`, `NoticeStreams` |
@@ -586,17 +631,20 @@ Texts with "computer", "Windows Hello" or "Esc" in them are not used on the phon
 | `phone-this-phone`, `phone-used-now` | This phone; Used now |
 | `phone-notify-hint` | Notices come while you are in a voice room. |
 | `phone-version` | Version |
+| `phone-your-picture` | Your picture |
+| `phone-take-photo`, `phone-choose-photo` | Take a photo; Choose from photos |
+| `phone-photo-failed` | The camera of your phone could not be opened. Try again, or choose a photo. |
 | `phone-pictures-not-kept`, `phone-clear-search` | Pictures are not kept on this phone.; Clear the search (as built) |
 
 ## Assets
 
 Icons that exist: `Ticket`, `CheckCircle`, `Warning`, `Search`, `Close`, `SpeakerOff`, `MicOff`, `Kick`, `Edit`, `DoNotDisturb`, `Mic`, `Key`, `Bell`, `Palette`, `Storage`, `Info`,
-`Fingerprint`, `Trash`, `Play`, `Plus`, `Check`. `Speaker`. `Next` and `Previous` from `phone-frame.md`. To add from the same
+`Fingerprint`, `Trash`, `Play`, `Plus`, `Check`, `Photo`, `Image`. `Speaker`. `Next` and `Previous` from `phone-frame.md`. To add from the same
 family (Phosphor, regular): `Noise` = `WAVEFORM_SLASH`. No pictures.
 
 ## Needs new lurq component
 
-None. The system's own choice of a photo is in lurq 0.85.0 (read, not tried). A reader of QR codes would need the camera and is not part of this.
+None. The system's own choice of a photo is in lurq 0.85.0 (read, not tried). Taking a photo is asked of the shell, not of lurq. A reader of QR codes would need the camera and is not part of this.
 
 ## Open questions
 

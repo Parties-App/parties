@@ -103,10 +103,10 @@ fn address(port: u16) -> String {
     format!("http://{KEY}@127.0.0.1:{port}/{PROJECT}")
 }
 
-/// The address of a receiver that is not there.
+/// The address of a receiver that is not there: a port below all those a
+/// system hands out, so that no [`Receiver`] of a test beside gets it.
 pub fn nobody() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-    address(listener.local_addr().expect("its number").port())
+    address(1)
 }
 
 fn take(stream: TcpStream, status: u16) -> Option<Arrived> {

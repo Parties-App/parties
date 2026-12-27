@@ -13,7 +13,7 @@ use crate::{
         AdminChannel, AppSwitch, AuditFilter, ChannelId, CodeFilter, CodecChoice, Corner,
         HotkeyAction, InputMode, KeyChord, KeyHome, ListField, MemberFilter, MentionQuery,
         MessageId, OverrideState, PartyId, PartySettingsPage, Pasted, PictureStep, Presence,
-        RestoreMethod, RoleColor, RoleId, RoomId, SettingsPage, ShareKind, StreamSource,
+        RestoreMethod, RoleColor, RoleId, RoomId, Secret, SettingsPage, ShareKind, StreamSource,
         UpdateChannel, UserId, View,
     },
     theme::LightId,
@@ -306,6 +306,11 @@ pub enum Command {
     /// code is pasted into. A join code names the party's address and key:
     /// there is no other way to add a party, and none is needed.
     JoinWithCode,
+    /// Open the join dialog with this link in its field: one that was opened
+    /// outside the window (in a browser, in a chat of another program, on the
+    /// command line). Its author chose the host it names, so that host is
+    /// asked nothing until the user presses "Join" or writes another text.
+    JoinWithLink(Secret<String>),
     /// Close the join dialog without joining.
     CancelJoin,
     /// Join with what the dialog holds.
@@ -390,6 +395,13 @@ pub enum Command {
     StartCamera,
     /// Close the camera menu without turning a camera on.
     CloseCameraMenu,
+    /// Go on with the camera of the other side of the phone, in the stream
+    /// that runs. In the camera menu that is
+    /// [`SelectCamera`](Self::SelectCamera).
+    TurnCamera,
+    /// Close the camera menu, and show what the application may do in the
+    /// settings of the phone. That is the shell's to carry out.
+    OpenPhoneSettings,
     /// Choose what to share as music in the music menu, by its id.
     SelectMusicSource(u32),
     /// Look again for what can be shared as music.

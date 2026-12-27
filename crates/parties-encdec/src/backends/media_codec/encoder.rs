@@ -199,12 +199,15 @@ impl MediaCodecEncoder {
                 return Err(Failure::misbehaved("a unit larger than there are"));
             }
             unit_to_send(codec, bytes, &self.description, keyframe)
-                .ok_or_else(|| Failure::misbehaved("a keyframe without its parameter sets"))
+                .map_err(|_| Failure::misbehaved("a keyframe without its parameter sets"))
         })?;
         let timestamp = self
             .inside
             .came_out(buffer.time_us)
             .ok_or_else(|| Failure::misbehaved("a unit of no picture"))?;
+        let Some(data) = data else {
+            return Ok(());
+        };
         self.guard.sent(data.len());
         if keyframe {
             self.wish.came();

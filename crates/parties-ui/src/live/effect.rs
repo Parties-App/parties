@@ -238,6 +238,11 @@ pub enum Effect {
         source: ShareSource,
         settings: ShareSettings,
     },
+    /// Go on with another camera in the stream of the camera that is on.
+    TurnCamera {
+        session: SessionKey,
+        source: ShareSource,
+    },
     /// Share the window the user works in into the voice room the session
     /// is in.
     ShareActiveWindow {
@@ -491,6 +496,11 @@ pub enum Outcome {
     Cameras(Vec<Camera>),
     /// The engine did not start the camera preview: nothing was opened.
     CameraPreviewRefused(SourceError),
+    /// The camera that is on goes on with `source`, or stays as it was.
+    CameraTurned {
+        source: ShareSource,
+        result: Result<(), VideoError>,
+    },
     /// The window in front is none that can be shared: the desktop, or a
     /// window of the client.
     NoActiveWindow,

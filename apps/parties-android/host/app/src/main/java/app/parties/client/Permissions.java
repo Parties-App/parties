@@ -2,17 +2,22 @@ package app.parties.client;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The questions for permissions. Each is asked once in a run of the program, and never two dialogs at once: the system
- * answers a second request by itself, with nothing, while the first is on the screen.
+ * The questions for permissions. Each is asked once in a run of the program, but for the camera, which is asked for each
+ * time the user turns it on; and never two dialogs at once: the system answers a second request by itself, with nothing,
+ * while the first is on the screen.
  */
 final class Permissions {
   private static final int REQUEST = 1;
@@ -21,14 +26,18 @@ final class Permissions {
   private static final String[] QUESTIONS = {
     Manifest.permission.RECORD_AUDIO,
     Manifest.permission.POST_NOTIFICATIONS,
+    Manifest.permission.CAMERA,
   };
 
-  private enum Question { WANTED, ON_THE_SCREEN, ANSWERED }
+  private enum Question { WANTED, ON_THE_SCREEN, ANSWERED, REFUSED_FOR_GOOD }
 
   private final Activity activity;
 
-  /** What was wanted in this run, and what came of it. Only the main thread writes it. */
+  /** What was wanted in this run, and what came of it. Only the main thread goes on from {@code WANTED}. */
   private final Map<String, Question> questions = new ConcurrentHashMap<>();
+
+  /** The questions of the last request that Android had a reason to explain: those it does put on the screen. */
+  private final Set<String> explainable = new HashSet<>();
 
   private boolean inFront;
 
@@ -42,7 +51,13 @@ final class Permissions {
 
   /** Whether the user was asked in this run and has answered. */
   boolean isAnswered(String permission) {
-    return questions.get(permission) == Question.ANSWERED;
+    Question question = questions.get(permission);
+    return question == Question.ANSWERED || question == Question.REFUSED_FOR_GOOD;
+  }
+
+  /** Whether the user has refused, and the system puts the question on the screen no more: only its settings help. */
+  boolean isRefusedForGood(String permission) {
+    return questions.get(permission) == Question.REFUSED_FOR_GOOD;
   }
 
   /** Asks as soon as the window is in front and no other question is. On any thread, and as often as one likes. */
@@ -55,6 +70,17 @@ final class Permissions {
     });
   }
 
+  /** As {@link #want}, also when the question was answered. What was answered before does not count any more. */
+  void wantAgain(String permission) {
+    questions.compute(permission, (key, before) -> before == Question.ON_THE_SCREEN ? before : Question.WANTED);
+    activity.runOnUiThread(this::ask);
+  }
+
+  /** Nobody waits for the answer any more. On any thread. A question that is on the screen stays there. */
+  void forget(String permission) {
+    questions.remove(permission, Question.WANTED);
+  }
+
   /** On the main thread, from the activity. */
   void setInFront(boolean inFront) {
     this.inFront = inFront;
@@ -64,9 +90,31 @@ final class Permissions {
   /** On the main thread, from the activity. No result at all means that the question was taken away unanswered. */
   void onAnswer(int request, int[] results) {
     if (request == REQUEST) {
-      Question now = results.length == 0 ? Question.WANTED : Question.ANSWERED;
-      questions.replaceAll((permission, before) -> before == Question.ON_THE_SCREEN ? now : before);
+      questions.replaceAll((permission, before) -> {
+        if (before != Question.ON_THE_SCREEN) {
+          return before;
+        }
+        return results.length == 0 ? Question.WANTED : answered(permission);
+      });
     }
+  }
+
+  /**
+   * What the answer means. Android does not say that it did not ask. It has a reason for an explanation between the first
+   * refusal and the last one, and before the first as little as after the last. The two are told apart by whether there
+   * was one, or a permission, before, in whatever run of the program. So a user who closes the first question unanswered
+   * is asked again, and the last refusal is one like the first: only the question after it is not asked any more.
+   */
+  private Question answered(String permission) {
+    SharedPreferences decided = activity.getPreferences(Context.MODE_PRIVATE);
+    if (activity.shouldShowRequestPermissionRationale(permission) || isGranted(permission)) {
+      decided.edit().putBoolean(permission, true).apply();
+      return Question.ANSWERED;
+    }
+    if (explainable.contains(permission)) {
+      return Question.ANSWERED;
+    }
+    return decided.getBoolean(permission, false) ? Question.REFUSED_FOR_GOOD : Question.ANSWERED;
   }
 
   private void ask() {
@@ -74,10 +122,14 @@ final class Permissions {
       return;
     }
     List<String> open = new ArrayList<>();
+    explainable.clear();
     for (String permission : QUESTIONS) {
       if (questions.get(permission) == Question.WANTED && isAsked(permission) && !isGranted(permission)) {
         questions.put(permission, Question.ON_THE_SCREEN);
         open.add(permission);
+        if (activity.shouldShowRequestPermissionRationale(permission)) {
+          explainable.add(permission);
+        }
       }
     }
     if (!open.isEmpty()) {

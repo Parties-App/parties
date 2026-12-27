@@ -205,7 +205,7 @@ somebody looks. What the documents left open and the crate settles:
   | "Leave" is not answered in the time of a request, or the session leaves by itself for a room elsewhere and is refused | It is asked for again after 0.5 s, then after twice as long each time, five times in all. Nothing is sent to the room meanwhile or afterwards, and the session does not come back to it |
   | "Leave", pressed in the room, is refused | The user is still in the room and heard there, and is told so |
   | "Leave" gave its place to another room, which refuses | The user is in no room |
-  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room |
+  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room. If the server then has them in the room, it is by the press of that join. One given up before it was sent, behind another, is no such join: the server never had it |
 
   In one session one join or leave is under way at a time, and of the
   ones asked for meanwhile only the last is sent. The callers of the others
@@ -840,6 +840,9 @@ the delay, and lets echo through in some seconds while it does.
 ## 5. Video
 
 ### 5.1 Sending
+
+Android has a camera and an encoder of its own and no capture of a screen yet
+([20](20-android-client.md) section 4, "Sending the camera"); the others:
 
 | Stage | Windows | macOS | iOS |
 |---|---|---|---|
@@ -1681,7 +1684,7 @@ is ported on top of them.
 |---|---|
 | `parties-nvcodec` | Bindings generated from the NVIDIA Video Codec SDK headers (`nvEncodeAPI.h`, `nvcuvid.h`, `cuviddec.h`) and checked in, the CUDA driver subset written by hand; run-time loading of the NVIDIA libraries; safe types for encoder sessions, registered input resources, bitstream locks, the decoder and its parser, and CUDA contexts; decoding to system memory and into Direct3D 12 textures, with the sequence policy (`nvdec_sequence_policy.h`) they both apply |
 | `parties-amf` | Bindings for AMF core and the encoder and decoder components; run-time loading of the AMF runtime; safe types for the factory, contexts (DX11 and DX12), components, surfaces, buffers and property access, with AMF's reference counting mapped to `Clone` and `Drop`; low-latency encoder and decoder sessions, with the decoder's reading of AMF result codes (`amf_decode_state.h`) |
-| `parties-encdec` | The port of `encdec/`: the encoder and decoder traits below, backend selection and fallback order (`factory.cpp`), rate control (`rate_control.h`), what is left of the decoder state machines (`nvdec_surface_wait.h`, if the decoder still needs it), Media Foundation and VideoToolbox backends, the MediaCodec decoder of Android, and software AV1 decoding |
+| `parties-encdec` | The port of `encdec/`: the encoder and decoder traits below, backend selection and fallback order (`factory.cpp`), rate control (`rate_control.h`), what is left of the decoder state machines (`nvdec_surface_wait.h`, if the decoder still needs it), Media Foundation and VideoToolbox backends, the MediaCodec decoder and encoder of Android, and software AV1 decoding |
 
 ```rust
 pub trait VideoEncoder: Send {
@@ -1949,9 +1952,25 @@ camera, since both may be the same device. The state says where it
 stands (`Off`, `Starting`, `Running`, `Failed` with the reason); `Off` is
 said only after the source is stopped and dropped, so it means that the
 camera is released. A camera that is shared into a room is taken from the
-preview first: `VideoControl::share` of a camera waits for that. A
-dropped engine ends its preview. Opening, the first picture with its
+preview first: `VideoControl::share` takes it over running where it is the
+one the preview has and is asked for the same size and rate, so that it is
+not closed and opened again; else it waits until that preview has let go.
+Meanwhile no other preview starts (`SourceError::InUse`): the room gets the
+camera, and a phone does not run two. A share that is refused, also for want
+of a connection, releases it. A dropped engine ends its preview. Opening, the first picture with its
 size, and the release are logged at INFO.
+
+**Another camera while one is shared.** `VideoControl::turn_camera` puts
+another source under the share that runs: the track stays, nobody watching
+opens anything anew, and the first picture of the other camera is a
+keyframe (`FrameDetail::new_scene`), also when a viewer got one less than a
+second before. One camera is open at a time. One that does not open, or gives no
+picture for 4 s (`CAMERA_TURN_WAIT`), is given up for the one before; when
+that does not open again either, the share ends with its reason. A camera a
+phone carries says on which side of it it is (`CameraSide`). Pictures of a
+camera that are higher than wide keep the height the user chose as their
+width, because a phone is turned while it films; what the roles allow
+bounds the longer side. It is offered on a phone only.
 
 **On a Mac** (2026-12-22) the system hands out NV12 in the mode that covers
 the box best, and VideoToolbox scales it as it scales a screen. The encoder
@@ -2675,6 +2694,26 @@ the room of the desktop: the picture of a stream has one home,
 size of its window (`phone/turning.rs`), and changes that state by the
 command the button sends.
 
+How loud the stream on the stage is, and whether it is muted, one place of the
+phone reads and changes: `StageSound` (`phone/stage_sound.rs`), which names its
+stream. The slider (`phone/stream_volume.rs`) is handed it. That the slider is
+open is a matter of the window and no state: `Navigation` has it
+(`phone/open_volume.rs`), folds it up when its stream is not seen any more, and
+lets "back" and Escape do so before the stream goes.
+
+The user's own camera has a button on a phone only where
+`ShellModel::sends_camera` says that one can be sent. The sheet it is turned on
+from is that of `ShellState::camera_menu` (`phone/camera_sheet.rs`), and what
+that shows is `SelfState::own_camera`: the picture, that it is on the way, or why
+there is none. While it is sent, the own tile, the voice strip and a stream that
+fills the phone show it, all from one place (`phone/own_camera.rs`). The live
+picture there is that of `SelfState::voice_user`: the voice may be in another
+party than the one in front, which knows the user by another number. It is a
+mirror for the user alone, by a transform of the element that draws it
+(`Transform2D::scale(-1.0, 1.0)`): what is sent is not touched. lurq 0.88.0 draws
+a live picture turned over and cuts it at the corners of what it lies in (read in
+its source, and seen in the quads of the tests; not looked at on a phone).
+
 The page is that of the room ahead as soon as there is one: `room_shown`
 (`phone/own_room.rs`) says which room it is about, and `OwnRoom::is_ahead`
 that nothing of it is heard or watched yet. What the strip, the head of a
@@ -2796,9 +2835,10 @@ sets it once, from whether the shell gave it one (`LiveOptions::clipboard`),
 and a view asks nothing else before it offers what is of use only once
 copied. `ShellModel::picks_files` says the same of a way to choose a file
 (`LiveOptions::files`), and `ShellModel::notifies` of notifications of the
-system (`LiveOptions::notifies`). The three are the `Abilities` of
-`view_model/platform.rs`. Only the phone asks for the last two: every
-desktop has both.
+system (`LiveOptions::notifies`), and `ShellModel::sends_camera` of a camera
+that can be shared (`LiveOptions::sends_camera`). The four are the `Abilities`
+of `view_model/platform.rs`. Only the phone asks for the last three: every
+desktop has them.
 
 Cut, copy and paste in a field are lurq's, on the clipboard of the
 system; where lurq has none, as on Android, the shell hands the window one
@@ -3677,6 +3717,26 @@ has four parts, three of them pure:
   run at once (section 2: one screen and one camera per session). The
   engine lists everything that can be shared in one call, so the menu
   asks for all of it and keeps the cameras.
+- **The camera of a phone** (`LiveOptions::phone_camera`, `route/phone_camera.rs`;
+  its pages are in section 6 of `docs/design/specs/phone-room.md`). The user sees
+  themselves before anybody else does: the preview of the engine begins once the camera menu has its cameras,
+  "Start camera" works when there is a picture and hands that camera on, and
+  whatever else closes the menu releases it. That does not hang on the moment it
+  closes: each turn compares what the engine says is on (a preview, a shared
+  camera) with what may be on now, turns off what may not, and asks again after
+  half a second (`CAMERA_OFF_AGAIN`) while it is still on, so an effect that found
+  the queue full leaves no camera running. `SelfState::own_camera` says where
+  the picture stands (`OwnPicture`), whose side it is of, whether it is a mirror,
+  and which camera is the other one: `SelectCamera` turns to it in the menu,
+  `TurnCamera` in the stream once it is live. The picture of the one before stays until
+  there is one of the other, and a camera that does not open gives the one
+  before back, with a notice. A user who has just said no is told nothing and the
+  menu closes; one whom the system does not ask any more is shown the way
+  to the settings of the phone (`OpenPhoneSettings`, which the shell carries
+  out). The user's own picture is drawn on every page. When the window is not
+  shown any more the camera goes off, the voice goes on, and "Your camera was
+  turned off." is said once when the user is back. The preview of the Video and
+  sharing page ends with the window as well; no page of a phone leads there yet.
 - **The camera of the Video and sharing page.** The page lists the
   cameras through the engine (section 5.8) when it comes into view and
   again when its list of cameras opens, so a camera that was plugged in
@@ -3846,8 +3906,10 @@ has four parts, three of them pure:
   its pin signed it), and then the name and the count are shown. An
   answer of another key, or one whose signature does not hold, is shown
   only as "A server answers at this address. Its key is checked when you
-  join." A link the shell put there for a link from outside is not asked
-  about until the user acts.
+  join." A link that was opened outside the window is not asked about until
+  the user acts: its author chose the host, who would learn the user's
+  address. The shell opens the dialog with it by one command, so that no
+  delay between two steps lets the driver take it for typed.
 - **A key that changed.** A reconnect to a party that presents another
   key than its pin is refused; its dialog shows both keys and says that a
   new join code from the party's owner is the way back. A join code pasted

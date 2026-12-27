@@ -664,11 +664,8 @@ impl ScreenSource {
                 .context
                 .CopySubresourceRegion(&target, 0, 0, 0, 0, &source, 0, Some(&region));
         }
-        session.detail = FrameDetail {
-            composed_us,
-            changed: changed_share(&frame, width, height),
-            merged,
-        };
+        let changed = changed_share(&frame, width, height);
+        session.detail = FrameDetail::delivered(composed_us, changed, merged);
         // The pool's buffer goes back now; the copy is ordered before any
         // later use of it on the same immediate context.
         let _ = frame.Close();

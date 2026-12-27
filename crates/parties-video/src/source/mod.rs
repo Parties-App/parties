@@ -91,6 +91,27 @@ pub struct FrameDetail {
     /// source was asked for a frame: the capture thread came late for
     /// them, and only the newest is handed out.
     pub merged: u32,
+    /// It is the first of another device than the frames before it were of:
+    /// the share goes on with a keyframe.
+    pub new_scene: bool,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl FrameDetail {
+    /// What a system says of a picture it delivered, of a source that never
+    /// goes over to another device.
+    pub(crate) const fn delivered(
+        composed_us: Option<i64>,
+        changed: Option<f32>,
+        merged: u32,
+    ) -> Self {
+        Self {
+            composed_us,
+            changed,
+            merged,
+            new_scene: false,
+        }
+    }
 }
 
 /// Why a source cannot go on.

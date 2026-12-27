@@ -41,7 +41,7 @@ use parties_desktop::shell::{PHRASE_FILE_NAME, Shell};
 use parties_proto::v2::{self, client_frame::Body};
 use parties_store::settings::{Chord, HotkeyAction, HotkeyBinding, InputMode, Key, Modifiers};
 use parties_ui::Command;
-use parties_ui::model::{self, AppSwitch, Onboarding, View};
+use parties_ui::model::{self, AppSwitch, JoinServer, Onboarding, View};
 use support::{QUERY_PERIOD, TestServer, Wire, settled, setup, shows, soon, start, until};
 
 /// What must never be in a log.
@@ -335,12 +335,10 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
             instance::Delivery::Taken
         );
     }
+    // With the link in it, and nobody at its host was asked.
     shows(&model, "the join dialog of the handover", |state| {
-        state.join.is_some()
-    })
-    .await;
-    until("the link in the dialog", || {
-        model.join_code_dialog_signal().get_untracked() == link
+        let dialog = state.join.as_ref();
+        dialog.is_some_and(|join| join.code == link && join.server == JoinServer::NotAsked)
     })
     .await;
     assert_eq!(fakes.window.shown(), 2);
@@ -377,7 +375,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
 
     // Push to mute: the Hotkeys page captures a key for it, and with
     // voice activity as the input mode the key mutes while it is down.
-    model.dispatch(Command::CaptureHotkey(model::HotkeyAction::PushToMute));
+    support::capture_shortcut(&shell, model::HotkeyAction::PushToMute);
     capturing(&fakes).await;
     fakes.keys.hold(Modifiers::NONE, &[Key::Code(0x56)]);
     seen(&fakes).await;
@@ -442,7 +440,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
         shown_keys(&shell, model::HotkeyAction::ToggleDeafen).as_deref(),
         Some("Ctrl + Shift + D")
     );
-    model.dispatch(Command::CaptureHotkey(model::HotkeyAction::ToggleDeafen));
+    support::capture_shortcut(&shell, model::HotkeyAction::ToggleDeafen);
     assert_eq!(
         model.hotkeys().capturing,
         Some(model::HotkeyAction::ToggleDeafen)

@@ -13,6 +13,7 @@ use super::{
     buttons::deaf,
     frame::{BAR_HEIGHT, GAP, ICON},
     navigation::Navigation,
+    own_camera::switches,
     voice_notice::VoiceNotice,
     voice_strip::{felt, is_lost},
 };
@@ -128,6 +129,19 @@ impl Component for Controls {
                 let act = felt(&model, &window, what.command(), Haptic::Selection);
                 button.on_click(act)
             });
+        }
+        if model.sends_camera() {
+            let look = if me.streams.camera {
+                (tokens.control_lit, tokens.accent)
+            } else {
+                plain
+            };
+            let camera = talk_button(&tokens, look, Icon::Camera, msg::stream_camera())
+                .id("phone-camera")
+                .called(msg::room_your_camera());
+            // On the way into a room there is nobody to send it to yet.
+            let is_able = !lost && me.going_into.is_none();
+            row = row.child(switches(camera, &model, &window, &me, is_able));
         }
         let leave = talk_button(&tokens, off, Icon::Leave, msg::voice_leave()).id("phone-leave");
         // As on the strip.

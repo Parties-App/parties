@@ -49,8 +49,6 @@ impl SessionTask {
             return;
         };
         if result.is_ok() {
-            // The next picture is of something else altogether.
-            let _ = running.pipeline.request_keyframe();
             if let Some((shared, _)) = &mut slot.wanted {
                 *shared = source;
             }

@@ -63,7 +63,7 @@ use parties_shell::follow;
 use parties_shell::links::OutsideLink;
 use parties_store::settings::{Chord, HotkeyAction, HotkeyBinding, HotkeySettings, InputMode};
 use parties_store::{KeystoreError, Store, StoreError, Window, WindowState};
-use parties_ui::live::{FileRequest, LiveCore, LiveError, LiveOptions};
+use parties_ui::live::{LiveCore, LiveError, LiveOptions};
 use parties_ui::model::{self, AppSwitch, KeyDialog, Onboarding, RestoreMethod, StreamSource};
 use parties_ui::{Command, ShellModel};
 use tokio::runtime::Handle;
@@ -939,6 +939,7 @@ impl Shell {
             // Its dialogs belong to the main window.
             authenticator,
             notifies: true,
+            sends_camera: true,
             clipboard: Some(outside::copies(Arc::clone(&inner.clipboard))),
             open_link: Some(outside::opens(browser)),
             observe: Some({
@@ -959,15 +960,7 @@ impl Shell {
                     }
                 })
             }),
-            files: Some({
-                // Called on the blocking pool: a dialog may stay open.
-                let dialogs = Arc::clone(&inner.dialogs);
-                Arc::new(move |request: &FileRequest, _: &dyn Fn()| match request {
-                    FileRequest::Attach { .. } => dialogs.open_attachments(),
-                    FileRequest::Picture => dialogs.open_picture().into_iter().collect(),
-                    FileRequest::Save { name, .. } => Vec::from_iter(dialogs.save_download(name)),
-                })
-            }),
+            files: Some(outside::chooses(Arc::clone(&inner.dialogs))),
             full_screen: Some({
                 let inner = Arc::downgrade(&inner);
                 Arc::new(move |on: bool| {

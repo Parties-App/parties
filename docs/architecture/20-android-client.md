@@ -11,7 +11,7 @@
 > **Step 7, watching, works in the emulator** with its pictures through memory ([spike 015](../spikes/015-android-hardware-decoding.md));
 > half an hour of it needs a phone. **Step 8, files, clipboard, links and notifications, works in the emulator**
 > except for what section 4, "What the client asks of the system", names as not seen or not tried. **Step 9, a package for people, is
-> begun** (section 6). "Run" is what was seen in the emulator of
+> begun** (section 6). **Of step 10 the camera and its page are written and were never run**: section 4, "Sending the camera". "Run" is what was seen in the emulator of
 > Android 16, "checked" is the type checker alone,
 > "seen" is from our code or the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "assumed" is neither.
 
@@ -24,7 +24,8 @@
 - Our window opens, draws, turns, comes back from the background and takes text and emoji from a software keyboard in the emulator, on a
   patched lurq and winit.
 - The phone layout is one for both phones and belongs to the iOS work ([18](18-ios-client.md)).
-- Version one: voice, chat and watching streams. The camera comes after it, one's own screen after that.
+- Version one: voice, chat and watching streams. The camera comes after it, one's own screen after that. The camera and its page
+  are written (2026-12-27); no phone and no emulator ran them.
 
 ## 2. What the workspace has for Android
 
@@ -34,9 +35,9 @@
 | `parties-transport` | Checked. `ring` has assembly for this target (builds with the NDK); connections, media and trust run | Nothing seen so far. Wi-Fi to mobile data during a call: run, without a reconnect ([spike 012](../spikes/012-android-voice-in-the-background.md)) |
 | `parties-store` | Checked; SQLite is bundled. `OsKeystore` puts the identity key into a file sealed with a key of Android's Keystore, through `android-native-keyring-store`, a crate of the project we use on Windows and macOS; it reaches Java by itself. Run: a second start signs in with the identity of the first | The crate does not say when the system could not write the file (seen), so a full disk may lose a new identity key without a word. If its very first write fails, the next run finds a key without the file's configuration, and the keystore does not open until the application's data is cleared (read in its source) |
 | `parties-audio` | A backend of our own on AAudio, through the crate `ndk` (`device/aaudio_backend.rs`). Run: a room is heard and the microphone reaches it. The one of `cpal` asks for neither the voice preset nor the voice usage (seen), so the system's echo cancellation would stay off; `cpal` is not built for Android. Section 4. A telephone call interrupts a room and it comes back: run | AAudio's own count of underruns is not read; what our ring lacked is counted, as everywhere |
-| `parties-encdec` | `Platform::Android`: MediaCodec decodes H.264, H.265 and AV1 as far as the phone has them in hardware, then H.264 and AV1 on the processor. Its pictures are in hardware buffers where the window draws those, in memory otherwise. Run: they are those of the software decoders. Section 4, "Watching" | A phone. Encoding with MediaCodec, which only the camera and the screen need |
-| `parties-video` | Checked; pipelines and test patterns | The camera, and the screen through MediaProjection |
-| `parties-core` | Checked. `PlatformServices` has a seam for the keystore, the devices and the video (seen) | In `apps/parties-android` the keystore, the sound and the decoders of the phone are connected; what is shared is the test pattern of the engine, and the layout offers no share. The interface sounds (`cues`) are not played |
+| `parties-encdec` | `Platform::Android`: MediaCodec decodes H.264, H.265 and AV1 as far as the phone has them in hardware, then H.264 and AV1 on the processor. Its pictures are in hardware buffers where the window draws those, in memory otherwise. Run: they are those of the software decoders. Section 4, "Watching". MediaCodec encodes H.264 and H.265 for the camera: written, not run | A phone |
+| `parties-video` | Checked; pipelines and test patterns. The camera is not here but in `apps/parties-android`, because Java opens it: section 4, "Sending the camera" | The screen through MediaProjection |
+| `parties-core` | Checked. `PlatformServices` has a seam for the keystore, the devices and the video (seen) | In `apps/parties-android` the keystore, the sound, the codecs and the cameras of the phone are connected. The interface sounds (`cues`) are not played |
 | `parties-ui` | Builds with its window; `window::run_in` opens it in an activity, with `StartOptions::form` a phone's | The pages of the phone layout that are still empty |
 | `parties-desktop` | Not for a phone. The composition of engine, store and window lives in it (seen) | Nothing. The part both phones need is in `parties-phone` ([18](18-ios-client.md) section 2), and what every client needs, the rules for notifications, links and names of files, in `parties-shell` |
 | `parties-update` | `PLATFORM` is not one a package exists for | Section 6 |
@@ -93,16 +94,16 @@ winit.
 ```text
 apps/parties-android/
   src/        the library: `android_main`, the bridges to Java, the files of the phone
-  host/       the Gradle project: manifest, activity, `CallAudio.java`, `CallService.java`, `Clipboard.java`,
-              `Files.java`, `Notices.java`, `Permissions.java`, `VideoDecoders.java`, `Zone.java`; what R8 keeps and takes out
+  host/       the Gradle project: manifest, activity, `CallAudio.java`, `CallService.java`, `Camera.java`, `Clipboard.java`,
+              `Files.java`, `Notices.java`, `Permissions.java`, `VideoCodecs.java`, `Zone.java`; what R8 keeps and takes out
               (`app/proguard-rules.pro`); the licences (`app/licences.gradle`); Gradle itself by its version (`gradlew`)
   build.ps1   builds the library and puts it where Gradle packs it; with `-Lint` it lints it
   check_apk.py   looks into a release package: section 6
 crates/parties-phone/src/                 the client put together, and what follows it for a phone; no Android in it
 crates/parties-audio/src/device/          `aaudio_backend.rs`, the streams; `call.rs`, the rules of a call
-crates/parties-encdec/src/backends/       `media_codec/`, the decoder; how long it waits and where the samples are
+crates/parties-encdec/src/backends/       `media_codec/`, the decoder and the encoder; how long they wait and where the samples are
 l10n/en/phone.ftl                         the texts of the notifications, and what both phones say of files
-l10n/en/android.ftl                       what Android alone says of files
+l10n/en/android.ftl                       what Android alone says of files, and the names of its cameras
 ```
 
 To build it, with `ANDROID_NDK_HOME` naming NDK r30, `ANDROID_HOME` the SDK of section 7 and `JAVA_HOME` its Java. `gradlew` fetches Gradle 8.13
@@ -118,7 +119,7 @@ python ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 - **It is a workspace of its own.** Until lurq 0.88.0 it was built on our fork of lurq (the owner, 2026-12-23), and a patch counts for a
   whole workspace, so inside the main one Windows and macOS would have been built on the fork too. That reason is gone since
   2026-12-25; whether the crate joins the main workspace is open. The price is a second `Cargo.lock` and a second list of patches
-  (`rav1d`, `swash`, `cosmic-text`; `jni-sys` is its own, section 6), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
+  (`rav1d`, `swash`, `cosmic-text`, `quinn-proto`; `jni-sys` is its own, section 6), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
   Android where `ANDROID_NDK_HOME` is set, also after a change of `parties-audio`, `parties-encdec`, `parties-phone`, `parties-store` or
   `parties-ui`, whose code for Android is compiled nowhere else. `parties-encdec` is linted there too, with the test of its decoder; of the
   other four it finds what does not compile, and no lint. GitHub has a job for it (section 6).
@@ -184,7 +185,8 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
   at it* is the focus and not `onResume`: beside another application both are resumed, and the window stays so under the
   notifications pulled down over it; a question for a permission takes the focus too. Without the focus no message is marked as read.
 - **The size of text chosen in the system is not followed yet** (run): the shared layout has one size for each role.
-- **What the phone cannot do is not offered.** The layout has no control for the camera or for sharing the screen. It
+- **What the phone cannot do is not offered.** The layout has no control for sharing the screen, and one for the
+  camera only where the application says that it can send one (`Services::sends_camera`). It
   shows what is only of use once copied, a join code, the address of a party and "Copy text" of a message, where `copies_texts` says so, and
   since the clipboard is connected it says yes.
 - **The chat with the software keyboard** (run in the emulator of Android 16, 2026-12-24): the field stands above the keyboard, with tabs and
@@ -294,7 +296,7 @@ decoders hardware; they are the computer's. Its AV1 decoder is one on the proces
 
 | Part | Where | What |
 |---|---|---|
-| Which decoders the phone has | `host/`, `VideoDecoders.java`, called through `src/video_codecs.rs`, read by `src/video_decoders.rs` | Those the system calls hardware, no encoder, no alias, none for protected video; the first of each codec. Asked once, by a thread of the engine soon after the start: the answer took 29 to 219 ms in the emulator, so the window does not wait for it |
+| Which decoders the phone has | `host/`, `VideoCodecs.java`, called through `src/video_codecs.rs`, read by `src/video_lists.rs` | Those the system calls hardware, no encoder, no alias, none for protected video; the first of each codec. Asked once, by a thread of the engine soon after the start: the answer took 29 to 219 ms in the emulator, so the window does not wait for it |
 | What the client decodes with | `src/phone_video.rs` | MediaCodec, then the processor. A room is told of H.265 after a decoder of it was made |
 | One codec | `media_codec/codec.rs` | In byte buffer mode, or with a surface it renders into. It tells by itself what is ready, on its own thread |
 | The decoder | `media_codec/decoder.rs` | A keyframe with other parameter sets, and any failure, get a new codec |
@@ -357,6 +359,48 @@ The decoder renders into an image reader when the window says that lurq draws ha
   passes every call of Vulkan to the computer, so only a phone can say what the copy costs. The same comparison belongs to the first trial on one.
 - **Not tried:** a phone, a fence of a real driver, and the way back to memory with a decoder of Android. The window's part of that way is
   tested with a stand-in for both (`tests/live_hardware_buffers.rs` of `parties-ui`).
+
+### Sending the camera
+
+Written on 2026-12-26. **Nothing of it was run on Android: no camera was opened and no encoder of a phone made a picture.** What is said here of
+Android is read in its reference and in the source of Android 16. The rules are in Rust and have tests that need no phone: the choice of camera,
+size and rate, the planes of a picture and its turning (`cargo test` in `apps/parties-android`), the encoder's (`parties-encdec`), the turn of a
+running share (`tests/camera_turning.rs` of `parties-core`) and the window's (`live/route/phone_camera.rs` and `tests/live_phone_camera.rs` of
+`parties-ui`), on test patterns in place of cameras. The page is of both phones: section 6 of `docs/design/specs/phone-room.md`.
+
+| Part | Where | What |
+|---|---|---|
+| The cameras | `Camera.java`, `src/camera_list.rs` | One at the front, then one at the back, by the system's order; an external one only where there is neither. Each has a side (`CameraSide`), which the page turns and mirrors by. Their names are texts of ours ("Front camera"); the one used last is remembered by its name, as everywhere |
+| One run of a camera | `Camera.java`, `src/phone_cameras.rs` | Camera2 into an `ImageReader` of three pictures, `YUV_420_888`. The newest one replaces one that was not fetched. 1280 x 720 at 30 a second, or what the settings of the camera say, or the nearest the camera has; only sizes of 16:9 where it has any. In the dark it may slow down to half its rate |
+| Upright | `src/camera_picture.rs` | Each picture is copied to I420 in memory and turned on the way, by the sensor, the side and the rotation of the *display*, read for each picture. Who has locked the rotation of the phone sends what they hold it as. What is sent is never mirrored |
+| Turned while it runs | `parties-core` | The picture gets the other shape and keeps its size: `SendConfig::upright_height`. The encoder starts anew with a keyframe |
+| The permission | `Permissions.java` | `CAMERA` is asked for when a camera is started, each time the user starts one. A camera that waits for the answer gives no picture and holds nothing up |
+| The encoder | `VideoCodecs.java`, `media_codec/encoder.rs` | What the system calls hardware, H.264 and H.265 by the rules every client has ([08](08-client-design.md) section 5). A constant bitrate where the encoder says it can, else its own mode with our guard; low latency, no B-frames, a keyframe when asked and at the long interval, each with its parameter sets. Without one: OpenH264 on the processor |
+
+**Why there is no picture** reaches the page typed: not allowed just now (`NotAllowed`), not allowed and the system does not ask again
+(`NotAskedAgain`), held by another application or too many open (`InUse`), turned off by whoever manages the phone (`Disabled`), taken away
+(`Closed`). Android does not say that it did not ask. It has a reason to explain itself only after a first refusal and before the last, so `Permissions`
+remembers whether it ever had one: a question closed without an answer does not count as the last word.
+
+**From one's own picture to the stream** the camera is not closed. The page shows the camera preview of the engine, and "Start camera" hands that
+camera to the share, with its pictures, as long as both ask for the same size and rate, which the window sees to. Otherwise it is let go of first.
+
+**Turned to the other side** while it is on, the stream stays the same for everyone: the one camera is closed, the other opened, and its first picture
+is a keyframe. A phone need not allow two at once, so for that moment the last picture stands. A camera that gives nothing within 4 s
+(`CAMERA_TURN_WAIT`) is given up for the one before.
+
+**When the window is not shown any more** (`onStop`) the camera goes off, before Android takes it away: an application off the screen may not film. The voice
+goes on. It does not come back by itself, and the user is told once. A question of the system over the window and the notifications pulled down are
+no `onStop`. The rule is the window's, for both phones, and is looked at in each of its turns, so a camera nobody sees is turned off again until it is
+off ([08](08-client-design.md), "The camera of a phone").
+
+**The manifest** has `CAMERA`, and says that no camera is required, so that a device without one may install the client. With that
+permission in the manifest, **`ACTION_IMAGE_CAPTURE` needs it granted too**, or it throws a `SecurityException` (read in the reference of
+`MediaStore`): a picture taken with the camera application of the phone has to ask for it first.
+
+**Not tried:** all of it on a device; in the emulator, whose camera is drawn, there is no encoder in hardware, so OpenH264 encodes there. The test of the encoder on a phone
+is `tests/media_codec_encoder.rs` of `parties-encdec`, which runs only when asked for. Not measured: what turning and copying a picture costs, the
+time a camera takes to open, heat.
 
 ### What the client asks of the system
 
@@ -468,7 +512,6 @@ What it is to become:
 - **Outside a voice room the system stops the application** some time after it left the screen, as on an iPhone. Messages then wait
   until it is opened. Push notifications take a relay run by the project (question Q4) and are not in version one.
 - **The host stays thin**: Java only where the system wants Java. The rules are in Rust.
-- **The camera** asks for a permission when first used, as the microphone does, not at the start.
 
 ## 5. Steps
 
@@ -485,7 +528,7 @@ Each ends in something to look at, and a step starts when the one before was sho
 | 7 | **Works in the emulator, through memory and without a copy, 2026-12-24; not done before half an hour on a phone. Watching** with MediaCodec | A stream from a computer, with frame rate and temperature after 30 minutes, and the two ways compared | A phone |
 | 8 | **Works in the emulator, 2026-12-24, but for what section 4 names; not done before a phone. Being a good application**: files and photos, clipboard, links, notifications (section 4) | A checklist gone through on the phone | — |
 | 9 | **Begun 2026-12-25: what needs no key (section 6). A package for people**: signing, the workflow, the way of updates | An APK that a stranger can install | The answers of section 8, the signing key |
-| 10 | After version one: the camera, then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
+| 10 | After version one: the camera (**written with its page, 2026-12-27, and not run**), then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
 
 ## 6. How it reaches people
 
@@ -599,4 +642,5 @@ Later, before step 9: an image of the oldest Android we promise; the one of Andr
 | `GameActivity` writes the text of every input to the log of the system (run: a join code stood there), so recovery phrases too. Only the application itself and a computer on the USB cable can read it there | The shrinker takes those calls out of the release build, and `check_apk.py` finds none left (section 6). Run on 2026-12-25 in the emulator with that build: a message typed with the software keyboard and sent stood in no buffer of the log, neither from the application nor from the system. A join code and a recovery phrase were not typed in it. The debug build writes the text as before |
 | `ndk` 0.9.0 takes the C `bool` of `AMediaFormat_getRect` for one of Rust, and the arm64 library tests its whole register (read, not seen to fail). A "no" taken for a "yes" would give the decoder through memory an empty crop | If a picture has a wrong size on a phone, look there first; a correction of `ndk`, or another way to read the crop |
 | When crash reports come to Android, they are sent over TLS that asks the phone for its certificates: `rustls-platform-verifier` must be initialised with the activity, and its Kotlin class packed and kept by R8, or the client ends in a panic | Today nothing calls it, and the linker drops it from the library. To be done together with the crash reports |
+| A maker's camera or encoder does not do what it lists: a layout it does not take, a rate it does not hold, pictures turned the wrong way | The encoder is given up for the one on the processor, the camera ends with its reason. The first trial on a phone looks at each side in all four positions |
 | `unsafe` and Java bridges spread through the client | They live in `apps/parties-android` and the platform crates, behind safe interfaces |

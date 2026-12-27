@@ -31,6 +31,7 @@ use crate::limits::{MAX_BULK_STREAMS, MAX_UNANSWERED_PER_CLASS};
 use crate::state::VoiceIntent;
 use crate::transfer::TransferId;
 use crate::video::ShareKind;
+use crate::voice::flags::PressNumber;
 use crate::voice::microphone::Press;
 
 /// The longest a timer of the session runs. A configured duration beyond
@@ -48,12 +49,7 @@ pub(super) enum Effect {
     None,
     Joined {
         channel_id: u64,
-        muted: bool,
-        deafened: bool,
         codecs: Vec<i32>,
-        /// The flags of the user when the request was made. They may have
-        /// changed while it was under way.
-        users: Flags,
     },
     Left,
     /// The room was told again which video codecs this client decodes: a
@@ -62,10 +58,8 @@ pub(super) enum Effect {
     Announced {
         codecs: Vec<i32>,
     },
-    Flags {
-        muted: Option<bool>,
-        deafened: Option<bool>,
-    },
+    /// A caller set the flags of the user with a request of its own.
+    Flags,
     /// A message of an open chat changed.
     Chat(ChatEffect),
 }
@@ -81,29 +75,25 @@ impl Effect {
             },
             Body::JoinVoice(join) => Self::Joined {
                 channel_id: join.channel_id,
-                muted: join.self_muted,
-                deafened: join.self_deafened,
                 codecs: join.decode_codecs.clone(),
-                users: job.flags,
             },
             Body::LeaveVoice(_) => Self::Left,
             // The flags the session tells are the user's already.
-            Body::SetVoiceState(flags) if matches!(job.answer, Answer::Caller(_)) => Self::Flags {
-                muted: flags.self_muted,
-                deafened: flags.self_deafened,
-            },
+            Body::SetVoiceState(_) if matches!(job.answer, Answer::Caller(_)) => Self::Flags,
             body => ChatEffect::of(body).map_or(Self::None, Self::Chat),
         }
     }
 }
 
-/// What a change of the mute and deafen flags replaced, to put it back
-/// when the server refuses: for each flag that was set, the value before
-/// and the value asked for.
-#[derive(Clone, Copy, Default)]
-pub(super) struct FlagsUndo {
-    pub(super) muted: Option<(bool, bool)>,
-    pub(super) deafened: Option<(bool, bool)>,
+/// A press of mute or deafen as the server is told of it.
+pub(super) struct ToldPress {
+    pub(super) number: PressNumber,
+    /// The room the user was in.
+    pub(super) room: u64,
+    /// What the server is told of each flag. A request that waited says what
+    /// the flags are when it goes, which may be by a later press.
+    pub(super) muted: Option<bool>,
+    pub(super) deafened: Option<bool>,
 }
 
 /// Who waits for a response.
@@ -111,7 +101,7 @@ pub(super) enum Answer {
     /// A caller of `request` or of `fetch`.
     Caller(Reply<Response>),
     /// A caller of `set_muted` or `set_deafened`.
-    Flags { reply: Reply<()>, undo: FlagsUndo },
+    Flags { reply: Reply<()>, press: ToldPress },
     /// The session itself: the rejoin of a voice channel after a
     /// reconnect.
     Rejoin(u64),
@@ -191,6 +181,16 @@ pub(super) struct Flags {
     pub(super) deafened: bool,
 }
 
+impl Flags {
+    /// The same but for the flags that are given.
+    pub(super) fn with(self, muted: Option<bool>, deafened: Option<bool>) -> Self {
+        Self {
+            muted: muted.unwrap_or(self.muted),
+            deafened: deafened.unwrap_or(self.deafened),
+        }
+    }
+}
+
 impl From<&VoiceIntent> for Flags {
     fn from(voice: &VoiceIntent) -> Self {
         Self {
@@ -221,6 +221,9 @@ pub(super) struct Job {
     pub(super) replaced: Vec<Replaced>,
     /// The flags of the user the request was made with.
     pub(super) flags: Flags,
+    /// Of a request of a caller, which may set the flags: when it was made
+    /// among the presses of mute and deafen. Of no other: it sets none.
+    pub(super) flags_press: PressNumber,
     /// Of a join and a leave: the place among those of the session, and the
     /// press it is for ([`super::wish`]).
     pub(super) order: u64,
@@ -246,6 +249,7 @@ impl Job {
             answer,
             replaced: Vec::new(),
             flags,
+            flags_press: PressNumber::default(),
             order: 0,
             press: Press::default(),
         }
@@ -253,6 +257,15 @@ impl Job {
 
     pub(super) const fn body(&self) -> Option<&Body> {
         self.frame.body.as_ref()
+    }
+
+    /// What it tells the server of the user's mute and deafen.
+    pub(super) const fn told_flags(&self) -> (Option<bool>, Option<bool>) {
+        match self.body() {
+            Some(Body::JoinVoice(join)) => (Some(join.self_muted), Some(join.self_deafened)),
+            Some(Body::SetVoiceState(told)) => (told.self_muted, told.self_deafened),
+            _ => (None, None),
+        }
     }
 
     pub(super) fn class(&self) -> RateClass {

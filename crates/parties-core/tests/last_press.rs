@@ -3,6 +3,8 @@
 //! (`docs/architecture/08-client-design.md` section 2, "From room to room").
 //! There is one microphone, one room it is in, and the last press says which.
 
+#[path = "last_press/flags.rs"]
+mod flags;
 #[path = "last_press/lost.rs"]
 mod lost;
 #[path = "last_press/seeded.rs"]

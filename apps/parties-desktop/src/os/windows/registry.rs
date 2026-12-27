@@ -5,7 +5,7 @@
 //! |---|---|
 //! | Start at sign-in | `Software\Microsoft\Windows\CurrentVersion\Run`, value `Parties` |
 //! | Open `parties://` links | `Software\Classes\parties` |
-//! | The name notifications are shown under | `Software\Classes\AppUserModelId\Parties.Client` |
+//! | The name and the icon notifications are shown with | `Software\Classes\AppUserModelId\Parties.Client` |
 //!
 //! Only a client on the default data directory writes any of it
 //! ([`crate::policy::may_register`]).
@@ -27,7 +27,7 @@ use std::path::Path;
 
 use parties_update::desktop::{
     APP_USER_MODEL_KEY, RUN_KEY, RUN_VALUE, SCHEME_COMMAND_KEY, SCHEME_KEY, autostart_command,
-    link_command,
+    link_command, notification_entry,
 };
 use windows_registry::CURRENT_USER;
 
@@ -111,15 +111,24 @@ impl LinkHandler for SchemeHandler {
     }
 }
 
-/// Gives notifications of this client a name: without it Windows shows a
-/// toast of a program that was not installed under no name, or not at all.
+/// Gives notifications of the client that runs as `executable` a name and
+/// an icon: without the name Windows shows a toast of a program that was not
+/// installed under no name, or not at all.
 ///
 /// # Errors
 ///
 /// What the registry reports.
-pub fn register_notification_name() -> Result<(), ServiceError> {
-    CURRENT_USER
+pub fn register_notifications(executable: Option<&Path>) -> Result<(), ServiceError> {
+    let key = CURRENT_USER
         .create(APP_USER_MODEL_KEY)
-        .and_then(|key| key.set_string("DisplayName", "Parties"))
-        .map_err(ServiceError::failed)
+        .map_err(ServiceError::failed)?;
+    for (name, value) in notification_entry(executable) {
+        match value {
+            Some(value) => key.set_string(name, value).map_err(ServiceError::failed)?,
+            // Removing a value that is not there fails; it is gone either
+            // way.
+            None => drop(key.remove_value(name)),
+        }
+    }
+    Ok(())
 }

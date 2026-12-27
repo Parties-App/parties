@@ -367,7 +367,8 @@ impl Component for StreamStrip {
             self.moved_by_itself();
         }
         let brought = self.model.brings_the_keyboard(&drawn.watched);
-        if self.left_the_keyboard.swap(false, Ordering::Relaxed) || brought.is_some() {
+        let left = self.left_the_keyboard.swap(false, Ordering::Relaxed);
+        if (left || brought.is_some()) && self.model.may_lead_the_keyboard() {
             let mut names = brought.iter().chain(&drawn.watched);
             // The last tiles went: the streams themselves are what is there.
             match names.find_map(|name| drawn.tile(&stream_id(*name))) {

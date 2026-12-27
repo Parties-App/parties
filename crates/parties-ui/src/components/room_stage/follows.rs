@@ -76,7 +76,7 @@ impl Follows {
         Self {
             model: ctx.props::<ShellModel>().clone(),
             focus: ctx.focus_handle(),
-            stage: ElementRef::new(),
+            stage: ctx.props::<ShellModel>().stage_area(),
             shown: Mutex::default(),
             stood: Stood::default(),
             turned: AtomicBool::new(false),
@@ -132,10 +132,7 @@ impl Follows {
         }
         let had_it = turned && !watched && self.model.goes_on_from_under_the_screen();
         if !watched && let Some(tile) = self.model.takes_the_keyboard() {
-            // The user's own tile may have nothing to press: then the
-            // keyboard goes on to what follows.
-            self.focus.focus_onward();
-            self.focus.focus_visible(&tile);
+            *self.leads_to() = Some(LeadsTo::Into(tile));
             return;
         }
         // The strip brings it to a stream that a key put on the canvas.
@@ -187,7 +184,8 @@ impl Follows {
         stage.on_wheel(move |_: ScrollEvent| model.turned_by_hand())
     }
 
-    /// The stage is laid out as it was drawn last.
+    /// The stage is laid out as it was drawn last. Only now the toolkit gives the
+    /// keyboard to a tile that was behind the whole screen.
     pub(super) fn laid_out(&self) {
         let under = || self.model.room_tile_under_pointer();
         let changed = self.stood.changed(under);
@@ -202,10 +200,12 @@ impl Follows {
             self.model.wait_for_a_move();
         }
         let leads_to = self.leads_to().take();
-        match leads_to.filter(|_| !self.has_the_keyboard()) {
+        let leads_to = leads_to.filter(|_| !self.has_the_keyboard());
+        match leads_to.filter(|_| self.model.may_lead_the_keyboard()) {
             Some(LeadsTo::Onward) => self.focus.focus_onward(),
             Some(LeadsTo::Into(place)) => {
-                // As with the user's own tile above.
+                // The user's own tile may have nothing to press: then the
+                // keyboard goes on to what follows.
                 self.focus.focus_onward();
                 self.focus.focus_visible(&place);
             }

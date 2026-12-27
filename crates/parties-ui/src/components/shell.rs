@@ -88,6 +88,7 @@ impl Component for Shell {
         let (let_go, left) = (model.clone(), model.clone());
         let (back, forward) = (model.clone(), model.clone());
         let backdrop = backdrop
+            .ref_element(model.window_area())
             .on_key_down(move |event: KeyboardEvent| {
                 if keys.has_pressed(&event) {
                     event.prevent_default();

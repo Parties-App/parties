@@ -1028,7 +1028,7 @@ on one screen. The screens are drawn in Mazok, in `design/parties-phone.mazok`.
   On the page of the room its place is taken by the four controls.
 - A stream fills the phone when it is turned sideways.
 
-The other questions of [18](18-ios-client.md) section 6 are open.
+Of the other questions of [18](18-ios-client.md) section 6 the identifier is answered by D-53.
 
 ### D-44 — A Linux desktop client
 **Decided by the owner (2026-12-23):** there will be a client for Linux, beside the ones for iOS and Android. This changes
@@ -1199,6 +1199,21 @@ on "Sound" brings the choice between the ways there are; and opening a stream sw
 **Before:** the loudspeaker was the default, and the ear had to be chosen in the settings. That is gone.
 **Where:** `CallDevices::default_device` in `parties-audio`, `Stay` in `parties-core`; [18](18-ios-client.md), "Where the room is heard".
 
+### D-53 — 2.0 for iPhone takes over the App Store entry of 1.x
+**Decided by the owner (2026-12-27):** in the App Store 2.0 for iPhone is an update of the application that is there, and no new one. The App
+Store has the iPhone alone: the client for macOS stays on the website and updates itself from there.
+
+**What follows:**
+
+- The identifier on iOS is `com.parties.ios`, the one of 1.x. Android keeps `app.parties.client` and macOS `org.parties.client`.
+- 2.0 starts as new on a phone that had 1.x, as everywhere (D-37): nothing is taken over but the entry.
+- The declaration about encryption of 1.x is not taken over. It is the owner's to make.
+- A build is sent by the owner, with a command of its own for each.
+
+**Before:** `app.parties.client` was proposed for iOS too, and the trials up to that day had it.
+**Not confirmed:** what App Store Connect holds. The identifier is read from the sources of 1.x.
+**Where:** `apps/parties-ios/res/Info.plist`, `apps/parties-ios/archive.sh`; [18](18-ios-client.md), "To TestFlight".
+
 ## 2. Questions for the project owner
 
 | # | Question | Why it matters |
@@ -1211,7 +1226,7 @@ on "Sound" brings the choice between the ways there are; and opening a stream sw
 | Q6 | Is end-to-end media encryption required at launch? | D-11; a large scope change |
 | Q7 | Should the launch client stay connected to several servers at once? | D-14; affects the main navigation design |
 | Q8 | Should the interim hardening of the 1.4 server be done now? | Answered 2026-11-10: yes for the two critical findings (F1, F2), done as protocol 1.5. The rest of [04](04-connection-security.md) section 13 is still open |
-| Q9 | What is the final product name and domain? | Answered 2026-12-23 for hardware keys and passkeys: their relying-party id is `parties.app`, for good (D-50). On Apple platforms passkeys also need a file served from that domain. Not settled here: deep-link scheme, landing page and bundle identifiers |
+| Q9 | What is the final product name and domain? | Answered 2026-12-23 for hardware keys and passkeys: their relying-party id is `parties.app`, for good (D-50). On Apple platforms passkeys also need a file served from that domain. Not settled here: deep-link scheme, landing page and bundle identifiers; the one for iOS is settled by D-53 |
 | Q10 | Hardware keys: is FIDO2 acceptable as the mechanism, or must the YubiKey's PIV applet be used? Which platforms must support it at launch? | D-26; the two need different code on every platform |
 | Q11 | Should a hardware key replace the software key, or be required in addition to it? | D-26; decides the recovery story |
 | Q12 | Passkeys: is deriving the key from the passkey acceptable (the key is in the client's memory while unlocked), or must every sign-in be signed inside the passkey, with a system prompt per connection? | Answered 2026-11-11: deriving the key is acceptable (D-28) |

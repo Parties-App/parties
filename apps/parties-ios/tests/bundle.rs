@@ -1,6 +1,6 @@
-//! What `bundle.sh` puts around the program and `sign.sh` lets it do, as far
-//! as it can be read without a Mac: the rest is checked by the scripts
-//! themselves.
+//! What `bundle.sh` puts around the program, `sign.sh` lets it do and
+//! `archive.sh` hands to Apple, as far as it can be read without a Mac: the
+//! rest is checked by the scripts themselves.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,8 @@ fn read(path: impl AsRef<Path>) -> String {
     let path = path.as_ref();
     fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
+
+const SCRIPTS: [&str; 4] = ["build.sh", "bundle.sh", "sign.sh", "archive.sh"];
 
 /// What stands between a key of a property list and the next one.
 fn value(list: &str, key: &str) -> String {
@@ -40,6 +42,153 @@ fn messages(file: &str) -> Vec<(String, String)> {
             (name.to_owned(), text.to_owned())
         })
         .collect()
+}
+
+/// The files below `folder` that are text of ours.
+fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).expect("a directory") {
+        let path = entry.expect("an entry").path();
+        let ending = path.extension().and_then(|it| it.to_str());
+        if path.is_dir() {
+            sources(&path, found);
+        } else if matches!(ending, Some("rs" | "sh" | "plist" | "xcprivacy")) {
+            found.push(path);
+        }
+    }
+}
+
+/// App Store Connect takes a build for the entry of version 1 only under the
+/// identifier of that one. Everything else reads it from the `Info.plist`.
+#[test]
+fn the_client_is_an_update_of_version_1_and_one_place_says_so() {
+    let info = here("res/Info.plist");
+    let identifier = value(&read(&info), "CFBundleIdentifier");
+    assert_eq!(strings(&identifier), ["com.parties.ios"]);
+    let mut files = vec![here("build.rs")];
+    sources(&here("src"), &mut files);
+    sources(&here("res"), &mut files);
+    files.extend(SCRIPTS.map(here));
+    for file in files.iter().filter(|file| **file != info) {
+        let text = read(file);
+        for name in ["com.parties.ios", "app.parties.client"] {
+            assert!(!text.contains(name), "{name} is in {}", file.display());
+        }
+    }
+}
+
+/// The App Store tells two builds of one version apart by the number.
+#[test]
+fn the_version_and_the_number_of_the_build_are_filled_in_apart() {
+    let (info, script) = (read(here("res/Info.plist")), read(here("bundle.sh")));
+    for (key, place, filled) in [
+        ("CFBundleShortVersionString", "@VERSION@", "version"),
+        ("CFBundleVersion", "@BUILD@", "number"),
+    ] {
+        assert_eq!(strings(&value(&info, key)), [place]);
+        assert_eq!(info.matches(place).count(), 1, "{place}");
+        assert!(script.contains(&format!("s/{place}/${filled}/")), "{place}");
+        assert!(script.contains(&format!("is_numbers \"${filled}\" || fail")));
+    }
+    assert_eq!(info.matches('@').count(), 4, "nothing else is filled in");
+}
+
+/// The owner alone sends a build, with a word of its own.
+#[test]
+fn only_the_word_upload_sends_a_build() {
+    let script = read(here("archive.sh"));
+    assert!(script.contains("\ncheck) destination=export ;;\nupload) destination=upload ;;\n"));
+    assert_eq!(script.matches("destination=").count(), 2);
+    assert!(script.contains("-insert destination -string \"$destination\""));
+    assert_eq!(script.matches("xcodebuild -exportArchive").count(), 1);
+    for file in SCRIPTS {
+        let script = read(here(file));
+        assert!(
+            file == "archive.sh" || !script.contains("exportArchive"),
+            "{file}"
+        );
+        for sends in ["altool", "notarytool", "iTMSTransporter"] {
+            assert!(!script.contains(sends), "{sends} is in {file}");
+        }
+    }
+}
+
+/// What must not reach the App Store is refused before a key is used.
+#[test]
+fn an_archive_is_judged_before_it_is_signed() {
+    let script = read(here("archive.sh"));
+    let (judged, _) = script
+        .split_once("\nsh \"$here/sign.sh\"")
+        .expect("it signs");
+    for refusal in [
+        "|| fail \"$app has no licences of others",
+        "|| fail \"$paths texts in the program name a folder of a user",
+        "|| fail \"the program is no release build",
+        "\n    ! lies_in \"$given\" \"$archive\" || fail ",
+        "\n    ! lies_in \"$folder\" \"$given\" || fail ",
+    ] {
+        assert!(judged.contains(refusal), "{refusal}");
+    }
+    for refusal in [
+        "fail \"the version is $version",
+        "fail \"the program does not say its version",
+        "fail \"the bundle says $version, and the program $compiled",
+        "fail \"the program calls statfs or its like",
+        "fail \"the debug information at $3 is not the one of this program",
+    ] {
+        assert!(judged.contains(&format!("||\n    {refusal}")), "{refusal}");
+    }
+    // In a pipe only the last command counts: a tool that failed would find nothing wrong.
+    for tool in ["strings -", "nm -", "dwarfdump -"] {
+        let runs: Vec<_> = script.lines().filter(|line| line.contains(tool)).collect();
+        assert!(!runs.is_empty(), "{tool}");
+        for run in runs {
+            assert!(
+                run.trim_start().starts_with(&format!("look {tool}")),
+                "{run}"
+            );
+            assert!(!run.contains('|'), "{run}");
+        }
+    }
+}
+
+/// A file of an earlier run would pass for the one of a run that was refused.
+#[test]
+fn what_an_earlier_run_left_goes_before_anything_is_judged() {
+    let script = read(here("archive.sh"));
+    let gone = "\nrm -rf \"$archive\"\nrm -f \"$folder/Parties.ipa\" \"$log\"\n";
+    let (before, after) = script.split_once(gone).expect("it goes");
+    // But not when what was given is a part of it.
+    assert!(before.contains("! lies_in \"$given\" \"$archive\" || fail"));
+    assert!(after.contains("of_the_app CFBundleIdentifier"));
+}
+
+/// Xcode names people, teams and accounts in more ways than can be listed.
+#[test]
+fn nothing_xcode_said_is_printed() {
+    let script = read(here("archive.sh"));
+    let (_, after) = script
+        .split_once("xcodebuild -exportArchive")
+        .expect("Xcode exports");
+    let reads: Vec<_> = script
+        .lines()
+        .filter(|line| line.contains("\"$log\""))
+        .collect();
+    let expected = [
+        "rm -f \"$folder/Parties.ipa\" \"$log\"",
+        "    ! grep -Eq \"$1\" \"$log\" || echo \"archive.sh: Xcode's log speaks of this: $2\" >&2",
+        "    -exportOptionsPlist \"$options\" -allowProvisioningUpdates > \"$log\" 2>&1; then",
+    ];
+    assert_eq!(reads, expected);
+    assert_eq!(after.matches("\n    known '").count(), 5);
+}
+
+/// What the client shows as its version is what `archive.sh` holds against the bundle.
+#[test]
+fn the_program_says_its_version_in_a_place_of_its_own() {
+    let own = "env!(\"CARGO_PKG_VERSION\")";
+    assert!(read(here("build.rs")).contains(&format!("(\"__version\", {own})")));
+    assert!(read(here("src/ios/mod.rs")).contains(&format!("version: {own}")));
+    assert!(read(here("archive.sh")).contains("-extract __TEXT __version "));
 }
 
 #[test]
@@ -184,19 +333,32 @@ fn a_phone_is_asked_for_four_entitlements() {
 /// Who signs is found on their Mac. A team is ten capitals and digits, a
 /// certificate forty hexadecimal digits, and the file of a profile a UUID.
 #[test]
-fn the_script_that_signs_knows_nobody() {
+fn the_scripts_know_nobody() {
+    for file in SCRIPTS {
+        let script = read(here(file));
+        for word in script.split(|c: char| !c.is_ascii_alphanumeric() && c != '-') {
+            // Of IPHONEOS_DEPLOYMENT_TARGET.
+            let team = word != "DEPLOYMENT"
+                && word.len() == 10
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+            let hexadecimal = word.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+            assert!(
+                !team && !(hexadecimal && word.len() >= 36),
+                "{word} in {file}"
+            );
+        }
+        for name in ["Apple Development:", "iPhone Developer:"] {
+            assert!(!script.contains(name), "{name} in {file}");
+        }
+        let mut folders = script.split("/Users/").skip(1);
+        assert!(
+            folders.all(|rest| !rest.starts_with(char::is_alphanumeric)),
+            "{file}"
+        );
+    }
     let script = read(here("sign.sh"));
-    for word in script.split(|c: char| !c.is_ascii_alphanumeric() && c != '-') {
-        let team = word.len() == 10
-            && word
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
-        let hexadecimal = word.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
-        assert!(!team && !(hexadecimal && word.len() >= 36), "{word}");
-    }
-    for name in ["Apple Development:", "iPhone Developer:", "/Users/"] {
-        assert!(!script.contains(name), "{name}");
-    }
     let signs: Vec<_> = script.split("--sign ").skip(1).collect();
     assert_eq!(signs.len(), 1);
     assert!(signs[0].starts_with("\"$identity\" "));

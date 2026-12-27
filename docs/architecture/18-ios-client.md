@@ -24,10 +24,10 @@ does is a `Command`.
 | `parties-core` | Builds the system's video for Windows and macOS only; elsewhere a host with test patterns and the machine's codecs remains, which is enough to watch (seen). Builds for the simulator and for the device (tried) |
 | `parties-video` | No camera on iOS. The one of macOS is AVFoundation too, but its module sits beside ScreenCaptureKit and AppKit (seen) |
 | `parties-audio` | A backend of our own on the voice-processing unit, with the audio session (`device::ios`, since 2026-12-24; section 2). `cpal` is not used: its iOS host is on the RemoteIO unit, without echo cancellation, and leaves the audio session to the application (seen). The question for the microphone and the real-time priority of the worker are those of macOS. Builds for the simulator and for the device; its rules are tested on computers with a unit and a session that are not real. **Nothing of it has run on iOS** |
-| `parties-store` | SQLite is bundled. The keystore is the Keychain, through the store `protected` of the crate we use on macOS: the only one for iOS, and it needs a signed application (read, its documentation). An entry is written with the access "after first unlock, this device only" (seen), because with the default a reconnect behind a locked screen may not sign in (assumed). The keystore of `parties-store` kept the identity in the simulator over a second start (tried) |
+| `parties-store` | SQLite is that of iOS since 2026-12-27 (section 2). The keystore is the Keychain, through the store `protected` of the crate we use on macOS: the only one for iOS, and it needs a signed application (read, its documentation). An entry is written with the access "after first unlock, this device only" (seen), because with the default a reconnect behind a locked screen may not sign in (assumed). The keystore of `parties-store` kept the identity in the simulator over a second start (tried) |
 | `parties-ui` | Everything is laid out for a window of at least 1020 x 640; the stream view already takes `CVPixelBuffer`s on Apple (seen). The layout for a phone is in `components/phone` since then (section 2). The text family falls back to the generic `sans-serif` (seen). Builds for the simulator, and its text is drawn (tried) |
 | `parties-desktop` | The composition (engine, database, feed of the window) is in the desktop application and cannot be used by a phone (seen). The rules for cues, notifications and links from outside are in `parties-shell` since 2026-12-24, for every client, and the composition of a phone is in `parties-phone` (section 2), which `parties-ios` uses. Both ran in the simulator; cues were not heard and notifications not shown there |
-| C code | libopus through CMake, SQLite, OpenH264, `ring`. All of it builds with Xcode's SDK (tried) |
+| C code | libopus through CMake, OpenH264, `ring`, and SQLite until 2026-12-27. All of it builds with Xcode's SDK (tried) |
 
 ### lurq
 
@@ -56,8 +56,25 @@ Xcode 27.2, the iOS 27.2 SDK, a simulator with iOS 27.0 and, since 2026-12-23, R
 ### Version 1.x
 
 It was an iPhone application for iOS 16.3 and later with the background mode `audio`, a choice of audio routes, no
-CallKit and no camera. Its `Info.plist` and its script for the archive are in the branch `legacy`; the script is worth
-reading for the check of the debug symbols, nothing else is taken over.
+CallKit and no camera. Its sources are in the branch `legacy`. Of its script for the archive the check of the debug
+symbols is taken over, and since 2026-12-27 its identifier and its entry in App Store Connect (D-53 in [12](12-decisions.md)).
+
+**What it leaves on a phone.** An update keeps the container and the keychain of the application (read). Read in the sources of 1.x, not seen on a phone:
+
+| 1.x has | 2.0 has | Do they meet |
+|---|---|---|
+| Its database `Documents/parties.db`, with `-wal` and `-shm` beside it | `Library/Application Support/Parties/client.sqlite` | No: 2.0 looks for nothing in `Documents`, and starts as new |
+| Nothing else in `Documents` | What the user saves, under a name that is free there | A file of that name that somebody sends becomes "parties (1).db"; nothing is written over |
+| Nothing in the keychain | Entries of the service "Parties" | No |
+| No setting of its own (`NSUserDefaults`) and nothing in `tmp`. Crash reports would keep a cache, but its script for the archive does not build them in | Two folders in `tmp`, found by their names | No |
+| The answer to the question for the microphone | The same question | iOS keeps the answer (assumed), so whoever gave it to 1.x is not asked again |
+
+**Known:** 1.x did not show `Documents` to anybody, and 2.0 does. After an update the application Files shows
+`parties.db` under "On My iPhone / Parties", and so does a computer the phone trusts. It has the recovery phrase and the key of the identity of 1.x and the passwords of its
+servers in the clear. For 2.0 these are worth nothing, because it makes another key of the same phrase. The client does nothing about it: there is to be no code for an earlier version.
+
+**What testers are told:** whoever has 1.x on the phone deletes it before they install 2.0. That takes its folder with it, and the file. Who
+that is besides the owner is question 9 of section 6.
 
 ## 2. How it is put together
 
@@ -66,8 +83,10 @@ apps/parties-ios/
   src/            the program: its rules, which every system builds and tests
   src/ios/        what calls the system, and the start and the end; for iOS alone
   res/            Info.plist, the privacy manifest, the icon and the colour of the launch screen
+  build.sh        builds the program as the App Store gets it: no folders of the Mac in it, its debug information beside it
   bundle.sh       puts a built program and these together into Parties.app
   sign.sh         signs a Parties.app for a phone, with the profile and the key of whoever runs it
+  archive.sh      makes an Xcode archive of it, and has Xcode write the .ipa or send it
 crates/parties-audio/src/device/ios/    a backend on the voice-processing unit, with the audio session
 crates/parties-ui/src/components/phone/    the phone layout, for both phones
 ```
@@ -193,15 +212,26 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
     With a switch that is on since an earlier run it asks again at the start. iOS keeps the answer and asks nobody twice, so only a user who has
     not answered yet sees the question there, and the client writes nothing down. A refusal changes nothing else. **Known gap:** after a refusal the page of
     the settings is still there, its switches are on, and it does not say that nothing will come.
-- **The bundle.** `bundle.sh simulator|device PROGRAM FOLDER [LICENCES]` checks for what the program was built, writes the version of
-  the workspace into the `Info.plist`, puts the texts of the permissions beside it for each language
+- **The bundle.** `bundle.sh simulator|device PROGRAM FOLDER [LICENCES]` checks for what the program was built, writes the version
+  into the `Info.plist` (the one of the workspace, or `PARTIES_VERSION` and `PARTIES_BUILD`), for a phone also which Xcode it was made with, as Xcode does itself, puts the texts of the permissions beside it for each language
   (`l10n/<language>/ios-permissions.ftl`, [16](16-translation.md)), compiles the icon and the colour of the launch screen,
   and checks what came out. It signs with no identity. The simulator reads the entitlements from a section of the program
   ([spike 008](../spikes/008-ios-connection.md)), which the build puts there for the simulator alone. The identifier is
-  `app.parties.client`, as Android's, and stands in `res/Info.plist` and nowhere else. The privacy manifest gives
-  Apple's reasons for two kinds of calls the program links: times of files, and the clock that runs since the start of
-  the phone. SQLite also asks for the kind of a file system, which Apple counts as a question about free space; none of
-  its reasons for that is true for us, so none is given, and App Store Connect may object (step 10).
+  `com.parties.ios`, the one of 1.x (D-53), and stands in `res/Info.plist` and nowhere else; Android has another.
+- **The privacy manifest** gives Apple's reasons for two kinds of calls the program links: times of files (C617.1), and the clock that
+  runs since the start of the phone (35F9.1). Looked up again on 2026-12-27 with `nm -u` in the release build: nothing of the settings
+  (`NSUserDefaults`) and of the active keyboards is in it.
+  No call for free space is in it either.
+- **The database is the SQLite of iOS**, on iOS alone (`crates/parties-store/Cargo.toml`); every other client and the server carry their own. A SQLite of ours calls
+  `statfs` and `fstatfs` to learn what kind of file system the database is on (seen in the program until 2026-12-27). Apple counts both as questions about free
+  space, and none of its four reasons for those is true of us. An engineer of Apple says so of just this case
+  ([forum, thread 861564](https://developer.apple.com/forums/thread/861564), read through a summary). `archive.sh` refuses a program that calls them.
+  - **The version** goes with the system: 3.51.0 in iOS 26.5, in the simulator and in the files of an iPhone with 26.5.2 (read in both libraries, made from sources of 2025-06-12); 3.54.0 in the SDK
+    of iOS 27.2. `rusqlite` without its own SQLite wants 3.45.3, and what our tables and statements need most is `STRICT`, of 3.37. All 36 functions of SQLite the program calls are in the library of 26.5 (compared).
+  - **What Apple builds in another way** and we could have relied on, by the options in the library of 26.5: foreign keys are not on by themselves, and the store turns
+    them on for each connection; there is no lock around a connection used by several threads at once, and the store asks for none and has one owner.
+  - **Tried on the Mac**: the tests of `parties-store` against the SQLite of macOS 26.7, which is made from the same sources as that of iOS 26.5, all but the one of the keychain:
+    `LIBSQLITE3_SYS_USE_PKG_CONFIG=1 cargo test -p parties-store`. The variable takes the library of the system in spite of `bundled`; no manifest changes for it.
 - **The licences of others.** With the argument LICENCES `bundle.sh` puts that file into the bundle as `licences.json`, and `licences.rs` hands
   it to the window, which has it read when the user opens "Licences" under "About" ([08](08-client-design.md) says what is in it). Without the
   argument it says so and makes a bundle whose application offers no licences: right for a trial, not for one that is given to others.
@@ -376,7 +406,7 @@ Each ends in something to look at. A step starts when the one before was shown.
 | 7 | **Watching**: decoding with VideoToolbox, one stream filling the screen, turned sideways, several at once. One stream was watched in the simulator, upright and turned, on 2026-12-25 | A stream from a computer on the phone, with frame rate and temperature after 30 minutes | — |
 | 8 | **Being a good application**: CallKit, files and photos in the chat, notifications in a voice room, links, copying a text. Written since 2026-12-24, CallKit since 2026-12-25. Files, photos, links and copying work in the simulator. On an iPhone the owner tried the locked screen in a room and says that it works; notifications have not been seen | A checklist gone through on the phone, with the call on the locked screen, in the island, on a headset and in a car | An answer about CallKit in China: whether the client is offered there, and whether the region of the phone is the right thing to go by |
 | 9 | **The camera** | A picture on another client | Leave for the camera |
-| 10 | **TestFlight**: signing, archive, privacy manifest, the workflow on GitHub | A build in TestFlight | The entry in App Store Connect, the profile, the word for each upload |
+| 10 | **TestFlight**: signing, archive, privacy manifest, the workflow on GitHub. The scripts are written since 2026-12-27 ("To TestFlight" below); nothing was signed for the App Store or sent, and there is no workflow | A build in TestFlight | The entry of 1.x in App Store Connect (D-53), the profile, the word for each upload |
 
 Step 5 depends on no other and can start as soon as it is known where to draw. Steps 7 to 9 can change places.
 
@@ -389,8 +419,8 @@ Done for the first time on 2026-12-26 with Xcode 27.2; what was tried and what i
 
 **The profile.** Where applications were put on the phone from this Mac before, a profile that fits may be there already
 (seen): run `sign.sh` first, it says if there is none. Then, once (not tried): connect the phone and turn its developer mode on. In Xcode make an empty iOS App project with the
-identifier `app.parties.client`, choose your team, and press "Run" once. Xcode then registers the phone and the identifier, and makes the
-certificate and the profile (assumed). **This takes the identifier for that team**: question 8 of section 6 is to be answered before. Xcode may
+identifier `com.parties.ios`, choose your team, and press "Run" once. Xcode then registers the phone and the identifier, and makes the
+certificate and the profile (assumed). It has to be the team 1.x belongs to, for the identifier is taken by that one. Xcode may
 make a profile for any identifier instead, which `sign.sh` takes too.
 
 **Build, sign, start**, in a terminal on the Mac itself: signing takes the unlocked login keychain, and over SSH it fails
@@ -404,13 +434,16 @@ sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-io
 sh apps/parties-ios/sign.sh target/ios/Parties.app
 xcrun devicectl list devices                     # the identifier for PHONE below
 xcrun devicectl device install app --device PHONE target/ios/Parties.app
-xcrun devicectl device process launch --console --terminate-existing --device PHONE app.parties.client 2>&1 | tee -i target/ios/parties.log
+xcrun devicectl device process launch --console --terminate-existing --device PHONE com.parties.ios 2>&1 | tee -i target/ios/parties.log
 ```
 
 Parties takes the place of the empty application (assumed). **The log** is the standard error of the program, so it is in that terminal and the
 file beside the bundle, and nowhere else: started with a finger, the application leaves none. Ctrl+C there goes to the application and is
 expected to end it. Whether iOS suspends an application that a Mac started like any other is not known, so row 8 is done once more with a
 start by finger.
+
+The trials up to 2026-12-27 had the identifier `app.parties.client`. That application stays on the phone beside this one, with its own identity
+and parties, until it is deleted by hand; while both are there, which of them opens a `parties://` link is not known.
 
 **What to try**, in this order: rows 1 to 4 in one go at the Mac, then those that take a second person or time. What is only assumed about each is in section 7.
 
@@ -428,6 +461,45 @@ start by finger.
 | 10 | Turn "Mentions" on in the settings, on the page "Notifications". Then, in a room, with another application in front, let somebody mention you | iOS asks for notifications as the switch goes on, once, and not at the next start; one notification with sound; a tap opens Parties |
 | 11 | Half an hour in a voice room with the phone locked: once on the cable for the log, once without it for the battery | "noise suppression works" in the log and no warning after it; how much the battery lost and how warm the phone is |
 
+### To TestFlight
+
+Written on 2026-12-27. The first four commands need no key and no account; the last is the owner's, **in a terminal on the Mac itself**: it takes the unlocked login
+keychain and the account that is signed in to Xcode.
+
+```sh
+python3 .github/scripts/set_version.py 2.0.0      # what the program says of itself; "git restore Cargo.toml Cargo.lock apps/parties-android" takes it back
+sh apps/parties-ios/build.sh
+cargo run -p parties-release -- licences ios --out target/ios/licences
+PARTIES_VERSION=2.0.0 PARTIES_BUILD=1 sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-ios target/ios target/ios/licences/licences.json
+sh apps/parties-ios/archive.sh check target/ios/Parties.app target/aarch64-apple-ios/release/parties-ios.dSYM target/ios
+```
+
+- **`check` writes `target/ios/Parties.ipa` and sends no build. `upload` in its place sends it, and nothing else does.** With both Xcode asks
+  Apple for the certificate and the profile of the App Store and makes in the account what is missing (`-allowProvisioningUpdates`).
+- **`set_version.py` comes first.** The version the program shows is compiled in, and `PARTIES_VERSION` changes the bundle alone. `build.rs` writes it into a section of the program,
+  and `archive.sh` refuses one that says another version than its bundle. Without `PARTIES_VERSION`, as for a trial, both have the version of the workspace.
+- **The number of the build** is a higher one for each upload of a version. App Store Connect refuses another: "must be greater than the previously uploaded version" (a text in Xcode 27.2, read). The version is higher than the one App Store Connect has; 1.x was 0.1 with build 1 in its sources.
+- **What is refused**, before anything is signed: the version 0.0.0, a bundle without `licences.json`, a program with folders of a user
+  of the Mac in it or one that calls `statfs`, one that was not optimized (the compiler says so in the debug information), and debug information of another program or without our own code.
+  The same goes for a check whose tool fails, and for an application or debug information that lies in the archive of an earlier run, because that one goes first, with `Parties.ipa` and the log.
+- **When Xcode fails**, no line of it is printed: it names people, teams and accounts in many ways. The script says where the log is, and which of five known causes it speaks of: no account in Xcode, no
+  permission, no profile, a number of the build that is not higher, an identifier of another team. The patterns are texts of Xcode 27.2 (read in its files); none was seen in a real failure.
+- **The folders.** A usual release build has 2,424 texts with a path below `/Users/`, nearly all of them source files in cargo's folder, some of C code, a few of our own
+  repository or the toolchain. `build.sh` gives these folders short names, for Rust and C, and none is left (tried).
+- **The debug information.** `build.sh` sets in its environment what the release of the client for macOS sets ([11](11-quality-and-release.md) section 5.8): line tables,
+  packed into `parties-ios.dSYM`, and taken out of the program. The profile in `Cargo.toml` stays as it is, so no other program changes. The one for the iPhone has
+  95.30 MB with it, and the folder 340 MB. Before, both measured with a SQLite of ours, it had 97.09 MB with it and 97.15 MB without. `dsymutil` leaves out units without a folder, so the repository is called `/parties` in it and not nothing (tried).
+- **The archive** has the program signed for development, as one of Xcode's own; Xcode signs it anew for the App Store. It names the team and who signed, as Xcode's does,
+  so it is not handed on, and neither is `target/ios/xcodebuild.log`.
+
+| | State on 2026-12-27, Xcode 27.2 |
+|---|---|
+| `build.sh`; the bundle with 2.0.0 and 1 and without both; wrong versions refused | Run on the Mac |
+| `set_version.py` with 2.0.0 before a build for the iPhone; the section of the program says 2.0.0 | Run on the Mac. The program was not started |
+| `archive.sh`: each refusal, a tool that fails, both words, a signing and an export that fail, each known cause and an unknown one; the archive with its `Info.plist` and the UUID of its debug information | Run on the Mac with stand-ins for `sign.sh`, `codesign` and `xcodebuild` |
+| Signing under `com.parties.ios`, the real export, the upload, and what App Store Connect says of the build | **Not run** |
+| What App Store Connect has under `com.parties.ios`, and of which team | **Not known.** Read in the sources of 1.x alone |
+
 ## 5. What the App Store asks for
 
 From the review guidelines, read on 2026-12-23:
@@ -438,7 +510,19 @@ From the review guidelines, read on 2026-12-23:
 | 2.1, completeness | The reviewer needs a party they can enter: a public test server with a join code |
 | 2.5.4, background | Background work only for what it is meant for; voice is named there |
 | 5.1.1, accounts | An application that makes accounts must be able to delete them (seen in a summary only). Whether an identity on the device counts is open; [07](07-server-management.md) section 11 plans deletion on a server |
-| Encryption | We bring our own TLS and QUIC, so the declaration of 1.x ("no non-exempt encryption") cannot be taken over unread. Apple's page did not load; to be settled before step 10 |
+| Encryption | We bring our own TLS and QUIC, so the declaration of 1.x ("no non-exempt encryption") is not taken over. See below |
+
+**Encryption**, from Apple's pages, read on 2026-12-27, the second through a summary:
+
+- The key `ITSAppUsesNonExemptEncryption` in the `Info.plist` answers a question. Without it App Store Connect asks it at every new version, and a build may
+  stand as "Missing Compliance" until it is answered.
+- Encryption of the system alone is exempt. "An industry standard algorithm, not provided within the Apple operating system" is our case (rustls and ring,
+  in QUIC). For it Apple asks for the French declaration of encryption, and only if the application is distributed in France. The American
+  classification (CCATS) is asked for with proprietary algorithms only.
+- Apple does not say whether our case is YES or NO, nor anything of open source or of a difference between internal and external testers.
+
+**It is a declaration of the owner, so the key is not there**, and they answer in App Store Connect. Once they have, it may go into `apps/parties-ios/res/Info.plist`,
+which is its only place. To leave France out at first is their choice too.
 
 ## 6. Questions for the owner
 
@@ -451,9 +535,10 @@ From the review guidelines, read on 2026-12-23:
 | 5 | Messages while the application is closed | Not in version one: it takes a relay run by the project, for Android too |
 | 6 | Reporting and blocking | Start early, for all clients at once |
 | 7 | Where the phone screens are drawn, and which direction | Answered on 2026-12-23: in Mazok; tabs |
-| 8 | The identifier of the application. 1.x had another one on iOS (`com.parties.ios`), so for iOS and the App Store 2.0 is a new application and no update of it. To be settled before the first trial on an iPhone, whose profile takes the identifier for a team | `app.parties.client`, as on Android: 2.0 starts anew |
+| 8 | The identifier of the application | Answered on 2026-12-27 (D-53): `com.parties.ios`, the one of 1.x, whose entry in App Store Connect 2.0 takes over |
+| 9 | Who has 1.x from the App Store or TestFlight, besides the owner. The update leaves them a file with the old recovery phrase in Files (section 1, "Version 1.x") | Look into App Store Connect before 2.0 goes to anybody else, and tell them to delete 1.x first |
 
-Answers are in [12](12-decisions.md) as D-43.
+Answers are in [12](12-decisions.md) as D-43 and D-53.
 
 ## 7. Risks
 
@@ -467,8 +552,9 @@ Answers are in [12](12-decisions.md) as D-43.
 | CallKit was written from Apple's headers and reference (iOS 27.2). Read: the delegate is held weakly and called on the queue it was given; the answer to a request comes on the queue of the controller; a request iOS agrees to comes back as an action to perform; an action whose time is over is not to be answered; no date is "now". Assumed, and to be tried on a phone: an action comes back with the identifier it was asked with; the category is set by the time iOS activates the session, or may be set after; the unit starts in a session iOS activated, with the rate and period that were wished before; iOS says that the session is not active for every hold and every end; an interruption that comes with a hold is over when iOS activates the session again; five seconds are enough; "end" in iOS leaves the room before anything is heard again; a call that is asked for and ended at once leaves nothing on the screen; iOS shows a name of two names whole; asking for the hold to end when no other call is left disturbs nobody; an application that ends with a call leaves none behind; `CXCall.UUID` of our call is the identifier it was asked with, by which the client tells the calls of others from its own; no interruption is told after "end" in iOS, of which the window would say that the sound is paused; the question for the microphone and the one for notifications come while the first call starts | The same list as for the sound: a room entered, left and changed from the window and from the locked screen, mute from each side, a moderator's mute, a telephone call ended by either side and one of more than 30 seconds, a phone set to China. Also a room entered right after another was left: the client allows one group of calls (`maximumCallGroups`) and asks for the second call in the callback that carries out the end of the first, so iOS may answer `MaximumCallGroupsReached`, and that room goes without a call. And a room entered while the session the backend activated itself is still active: whether iOS says then that it activated the session for the new call |
 | Known gaps of the sound in rare states of the device, found in review and left open. A unit that calls nobody only while its input is on keeps the speakers silent too, though they alone would play. After a third unit that hangs, a microphone may stay off until the user joins again or chooses a device, if the media services start anew within a second. An input that falls silent while the output runs is not noticed, and the window says nothing. No test covers that a unit that worked for a while clears the count of those that stood still. That a refused microphone comes back at once after unlocking is tested without a phone only | Step 3 shows whether iOS ever does this, before anything is built for it |
 | The application was written from headers, Apple's reference and the source of lurq and winit. The views over a secret are in the picture iOS takes (tried in the simulator). Assumed: every window of the application is found through its scenes; the replaced answers of winit's controller are asked for again when the application says so; iOS reads the clipboard for us without holding the main thread; the notification of another time zone comes after a journey; Apple's rule about backups holds for all that is in the folder; the assembly of the AV1 decoder runs on every iPhone with iOS 26; 1 MB of stack is enough for the window on the main thread | An iPhone, with a list of these |
-| Files and photos were written from the same. Seen in the simulator: a picker can be shown from the block of a button of the menu; the menu of an iPhone looks right; a swipe is told by one of the two delegates; the picker of files goes by itself after a choice; iOS frees a menu that was left and a picker that was swiped down or closed; a sent photo has no place. Assumed: iOS frees what goes with its window and what UIKit refused to show; the menu hangs right on a wide screen; iOS puts copies from Files into `tmp/app.parties.client-Inbox`; the library hands over a type that is asked for by the name of its family ("public.image"); ImageIO says of real photos of an iPhone what its headers say, and the copy without a place has none; a JPEG of 12.5 million pixels is below 8 MB for nearly all photos; a photo of 100 million pixels can be decoded in the memory iOS gives | The same list, with photos of the phone itself, a live photo, a video and a photo that is in iCloud alone |
+| Files and photos were written from the same. Seen in the simulator: a picker can be shown from the block of a button of the menu; the menu of an iPhone looks right; a swipe is told by one of the two delegates; the picker of files goes by itself after a choice; iOS frees a menu that was left and a picker that was swiped down or closed; a sent photo has no place. Assumed: iOS frees what goes with its window and what UIKit refused to show; the menu hangs right on a wide screen; iOS puts copies from Files into `tmp/com.parties.ios-Inbox`; the library hands over a type that is asked for by the name of its family ("public.image"); ImageIO says of real photos of an iPhone what its headers say, and the copy without a place has none; a JPEG of 12.5 million pixels is below 8 MB for nearly all photos; a photo of 100 million pixels can be decoded in the memory iOS gives | The same list, with photos of the phone itself, a live photo, a video and a photo that is in iCloud alone |
 | Notifications were written from the same. Assumed, and to be tried in the simulator first: the delegate may be set, and the notifications of an earlier process taken away, before `UIApplicationMain`; iOS shows the question over the page of the settings, and after an answer gives it back in a later run without a question; a notification that arrives as the user comes to the window goes to the delegate or is taken away with the others; one that is shown right after the others were taken away stays, though by its reference iOS takes them away on another thread; the categories are there when the first notification needs them; the sound of a mention is heard while the voice-processing unit runs, and does not disturb the call; a passive notification leaves a locked screen dark; a "%" in a title is shown as it is | The same list, with two parties, each kind, a locked screen with previews and without, the control centre over the window, a tap with the application open and closed, and each answer to the question |
+| The SQLite of iOS is another one than we test with everywhere else, and changes with the system. Assumed: iOS 26.0 to 26.4 have 3.51.0 too, whose sources are older than iOS 26.0; it gives the files of the database the protection every file gets; App Store Connect asks for no reason for calls inside of a library of iOS. No database was opened with it on iOS | The first start in the simulator and on an iPhone, with a second start that finds the identity; the tests of `parties-store` on a Mac against each new version |
 | lurq links the camera of iOS, and App Store Connect may ask for a permission text for it although the client offers none (assumed) | Step 10 |
 | iOS kills an application that uses too much memory or processor time in the background | The window is to draw nothing while it is not seen; whether it does on iOS is measured in step 4. So is the load of a voice room itself, of which a debug build in the simulator took about 30 % of a core |
 | A screen reader cannot use the application | Known gap of lurq on iOS. Put upstream; it is not promised for version one |

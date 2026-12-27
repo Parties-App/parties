@@ -1186,15 +1186,19 @@ hardware key is `parties.app`. This answers Q9 for the keys.
 none included; passkeys through Apple later.
 **Where:** `parties_identity::passkey::RELYING_PARTY_ID`, the only place the id is written.
 
-### D-52 — A phone is heard at the ear, and a stream on the loudspeaker
+### D-52 — A phone is heard at the ear, and with a stream or one's own camera on the loudspeaker
 **Decided by the owner (2026-12-27):** without a headset a phone plays a voice room at the ear, as in a telephone call; a finger that rests
 on "Sound" brings the choice between the ways there are; and opening a stream switches from the ear to the loudspeaker by itself. On every phone.
+**Decided by the owner on the same day:** the user's own camera does what a stream does. Turned on in a voice room that is heard at the ear, it
+switches to the loudspeaker, for the phone is held in front of the face then; when it is off again, the sound goes back.
 
 **Proposed with it, and told to the owner:**
 
 - The choice is for the stay in the room and is not saved. A headset that is connected takes the sound; when it goes, the ear has it, never the
   loudspeaker by itself.
 - After the stream the sound goes back to the ear, unless the user chose since. A stream that breaks off and comes back is no opening.
+- The camera counts from the moment it is live in the room, not in the preview. With a stream and the camera the loudspeaker stays until the last
+  of them ends; a choice of the user ends both. The camera goes off with a lost connection and does not come on by itself: that is its end.
 
 **Before:** the loudspeaker was the default, and the ear had to be chosen in the settings. That is gone.
 **Where:** `CallDevices::default_device` in `parties-audio`, `Stay` in `parties-core`; [18](18-ios-client.md), "Where the room is heard".

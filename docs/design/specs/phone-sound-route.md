@@ -46,7 +46,7 @@ ones of the sound system.
 
 **The icon of the button "Sound"** says where the sound goes now (S9): `Ear`, `Speaker`, or `Headphones` for everything that is connected. Label, place, size and
 colours stay, so it is the same button; `SpeakerOff` on `control_danger` stays for "off", whatever the way. So nobody has to open the sheet to know whether the room
-is heard by everybody around, also after a stream switched the sound to the loudspeaker by itself. It follows what is used, not what was asked for: with a headset that takes two seconds to answer it
+is heard by everybody around, also after a stream or the user's own camera switched the sound to the loudspeaker by itself. It follows what is used, not what was asked for: with a headset that takes two seconds to answer it
 changes after two seconds. While the sound system has not said it yet, the icon is `Headphones`, as today. `phone-stream-sound` has the same icons.
 
 ## Where the list comes from
@@ -109,12 +109,12 @@ There is no hint of the long press on the page and no second button.
 
 **What holds** (decided):
 
-- The choice holds for this stay in the voice room, but for what a stream does to it (below). The next room begins with the default again, as each telephone call does. Nothing is stored. **Added**: going back into the
+- The choice holds for this stay in the voice room, but for what a stream or the user's own camera does to it (below). The next room begins with the default again, as each telephone call does. Nothing is stored. **Added**: going back into the
   room after a lost connection is the same stay; changing from one room to another is a new one; a choice made on the way into a room is for that room.
 - A phone has no stored output device: the choice under "Sound" is the only one.
 - The default is a headset that is connected, else at the ear. **Added**: a phone that has no way to hear at the ear begins with the loudspeaker.
 - A headset that is connected takes the sound, whatever was chosen. **Added**: after that "Phone" or "Speaker" can be chosen beside it and holds until something is connected anew
-  or, for "Phone", until a stream is opened.
+  or, for "Phone", until a stream is opened or the user's own camera is turned on.
 - When the headset in use goes, the sound goes to the ear, never loud by itself. **Added**: also when the loudspeaker was chosen before the headset came. Nobody is told by a
   notice: `speakers-fell-back` is not shown for it; the icon of the button says it. A headset that goes while another way is in use changes nothing.
 - At the ear the screen goes dark while the phone is held to it. The system does that, and only for the way that is really used; nothing is drawn.
@@ -131,7 +131,10 @@ There is no hint of the long press on the page and no second button.
   6. A stream that comes back by itself, after a lost connection or a hiccup, is not an opening. **Added**: nor was the break its end, so the sound stays where it was: the
      loudspeaker stays.
   7. The icon on "Sound", the check mark in the sheet and the sensor at the ear follow the way really used.
-  8. The rule is one for every phone. It lives in the shared part, beside the choice for the stay, as a pure type with a test for each line above. A desktop knows nothing of it.
+  8. **The user's own camera does what a stream does**, by the owner's word of 2026-12-27: from the moment it is live in the room (not in the preview) until it is off, for whatever
+     reason. Lines 2, 4 and 5 hold for it as for a stream. **Added**: turning to the other camera is neither an end nor a beginning. With a stream and the camera the loudspeaker stays
+     until the last of them ends, in either order, and a choice by hand ends both. After a lost connection the camera stays off, so the loss is its end, and the sound goes to the ear.
+  9. The rule is one for every phone. It lives in the shared part, beside the choice for the stay, as a pure type with a test for each line above. A desktop knows nothing of it.
 
 **When a way cannot be taken** (a headset that does not answer), the sound stays where it is or goes to the ear, the button shows that, and the existing notices of the sound
 system say what they say today.

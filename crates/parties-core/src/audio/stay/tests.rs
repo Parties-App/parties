@@ -87,11 +87,17 @@ impl User {
     }
 
     fn opens_a_stream(&mut self) {
-        self.stay.opened_a_stream();
+        self.stay.begins(LoudFor::Stream);
     }
 
     fn closes_the_stream(&mut self) {
-        self.stay.closed_the_stream();
+        self.stay.ends(LoudFor::Stream);
+    }
+
+    /// Their camera goes live in the room they are in, or is turned off.
+    fn films(&mut self, is_on: bool) {
+        let (session, room) = self.stay.room.expect("in a room");
+        self.stay.own_camera(session, is_on.then_some(room));
     }
 
     /// The system has the sound at `id`, wherever it was sent.
@@ -408,7 +414,160 @@ fn a_stream_takes_the_loudspeaker_into_no_other_stay() {
     assert_eq!(user.stay.wish(), None, "in no room there is none to open");
 }
 
-/// Line 8: a computer says of no device what it is.
+/// Line 8.
+#[test]
+fn the_own_camera_has_the_loudspeaker_until_it_is_off() {
+    let mut user = User::in_the_lobby();
+    user.films(true);
+    assert_eq!(user.hears_on(), SPEAKER);
+    user.films(false);
+    assert_eq!(user.hears_on(), EAR);
+
+    for headset in [CABLE, HEADSET] {
+        user.has_connected(&[headset]);
+        user.films(true);
+        assert_eq!(user.hears_on(), headset, "in use, and stays so");
+        user.has_connected(&[]);
+        assert_eq!(user.hears_on(), EAR, "not loud by itself");
+        user.films(false);
+        assert_eq!(user.hears_on(), EAR);
+    }
+}
+
+/// Line 8.
+#[test]
+fn a_stream_and_the_camera_are_loud_until_the_last_of_them_ends() {
+    for camera_begins in [true, false] {
+        for camera_ends in [true, false] {
+            let mut user = User::in_the_lobby();
+            if camera_begins {
+                user.films(true);
+                user.opens_a_stream();
+            } else {
+                user.opens_a_stream();
+                user.films(true);
+            }
+            assert_eq!(user.hears_on(), SPEAKER);
+            if camera_ends {
+                user.films(false);
+            } else {
+                user.closes_the_stream();
+            }
+            let order = format!("camera first: {camera_begins}, ends first: {camera_ends}");
+            assert_eq!(user.hears_on(), SPEAKER, "{order}");
+            if camera_ends {
+                user.closes_the_stream();
+            } else {
+                user.films(false);
+            }
+            assert_eq!(user.hears_on(), EAR, "{order}");
+        }
+    }
+}
+
+/// Line 8.
+#[test]
+fn a_choice_by_hand_ends_both_reasons_and_no_later_one() {
+    for chosen in [EAR, SPEAKER] {
+        let mut user = User::in_the_lobby();
+        user.films(true);
+        user.opens_a_stream();
+        user.chooses(chosen);
+        assert_eq!(user.hears_on(), chosen);
+        user.films(false);
+        user.closes_the_stream();
+        assert_eq!(user.hears_on(), chosen, "neither has anything to end");
+    }
+
+    // The ear was chosen while the camera is on, and a stream is opened: it
+    // alone is loud, though the camera is on still.
+    let mut user = User::in_the_lobby();
+    user.films(true);
+    user.chooses(EAR);
+    user.opens_a_stream();
+    assert_eq!(user.hears_on(), SPEAKER);
+    user.closes_the_stream();
+    assert_eq!(user.hears_on(), EAR);
+    // The camera turned on anew is a new reason.
+    user.films(false);
+    user.films(true);
+    assert_eq!(user.hears_on(), SPEAKER);
+}
+
+/// Line 8.
+#[test]
+fn a_headset_connected_while_both_are_on_takes_the_sound_for_good() {
+    let mut user = User::in_the_lobby();
+    user.films(true);
+    user.opens_a_stream();
+    user.has_connected(&[HEADSET]);
+    assert_eq!(user.hears_on(), HEADSET);
+    user.has_connected(&[]);
+    assert_eq!(user.hears_on(), EAR);
+}
+
+/// The room of one party lets the user in before the one of another is left.
+#[test]
+fn the_camera_of_a_room_that_is_left_says_nothing_of_the_next() {
+    let mut user = User::in_the_lobby();
+    user.films(true);
+    let press = user.presses(DAY);
+    user.is_let_into((DAY, 10), press);
+    assert_eq!(user.hears_on(), EAR);
+    user.stay.own_camera(NIGHT, Some(10));
+    assert_eq!(user.hears_on(), EAR);
+
+    user.films(true);
+    user.stay.own_camera(NIGHT, None);
+    assert_eq!(user.hears_on(), SPEAKER);
+    user.stay.left(DAY);
+    user.stay.own_camera(DAY, Some(10));
+    assert_eq!(user.stay.wish(), None, "in no room");
+}
+
+/// The user goes to a room of another party and comes back before the leave
+/// reached the server of the first: their camera is on there all the while.
+#[test]
+fn a_camera_that_is_on_still_is_loud_when_the_user_comes_back_to_its_room() {
+    for chosen_on_the_way in [None, Some(EAR)] {
+        let mut user = User::in_the_lobby();
+        user.films(true);
+        let press = user.presses(DAY);
+        user.is_let_into((DAY, 10), press);
+        assert_eq!(user.hears_on(), EAR);
+
+        let press = user.presses(NIGHT);
+        chosen_on_the_way
+            .into_iter()
+            .for_each(|id| user.chooses(id));
+        user.is_let_into(LOBBY, press);
+        assert_eq!(user.hears_on(), chosen_on_the_way.unwrap_or(SPEAKER));
+        // It is one room, however often it is said: a choice holds in it.
+        user.chooses(EAR);
+        user.stay.entered(LOBBY, press);
+        assert_eq!(user.hears_on(), EAR);
+        user.films(false);
+        assert_eq!(user.hears_on(), EAR);
+    }
+}
+
+/// The session says that it is in the next room before it says that the camera
+/// of the one before is off.
+#[test]
+fn from_room_to_room_of_a_party_the_camera_is_loud_in_its_own_alone() {
+    let mut user = User::in_the_lobby();
+    user.films(true);
+    let press = user.presses(NIGHT);
+    user.is_let_into(WORKSHOP, press);
+    assert_eq!(user.hears_on(), EAR, "not for a moment");
+    user.stay.own_camera(NIGHT, None);
+    assert_eq!(user.hears_on(), EAR);
+    let press = user.presses(NIGHT);
+    user.is_let_into(LOBBY, press);
+    assert_eq!(user.hears_on(), EAR, "it is off since");
+}
+
+/// Line 9: a computer says of no device what it is.
 #[test]
 fn a_computer_hears_everything_where_its_settings_say() {
     let speakers = DeviceInfo::new(SPEAKER, "Speakers");
@@ -425,5 +584,7 @@ fn a_computer_hears_everything_where_its_settings_say() {
     user.stay.listed(&list);
     assert_eq!(user.stay.wish(), None);
     user.closes_the_stream();
+    assert_eq!(user.stay.wish(), None);
+    user.films(true);
     assert_eq!(user.stay.wish(), None);
 }

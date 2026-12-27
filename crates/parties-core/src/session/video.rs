@@ -125,6 +125,7 @@ mod falling_behind;
 mod log;
 mod music;
 mod previews;
+mod share_rows;
 mod start;
 mod turning;
 mod waiting;
@@ -190,9 +191,9 @@ use crate::video::watch::{
     Added, Carried, RouteTable, Routed, WatchRefusal, WatchSet, Watching, carried,
 };
 use crate::video::{
-    AppliedSettings, SentStream, Share, ShareCeiling, ShareEnd, ShareKind, SharePhase,
-    SharePreview, ShareSettings, ShareSound, ShareSource, SoundProblem, VideoCounters,
-    VideoDiagnostics, VideoError, VideoFrames, VideoHost, VideoStream, WatchState, WatchedStream,
+    AppliedSettings, SentStream, ShareCeiling, ShareEnd, ShareKind, SharePreview, ShareSettings,
+    ShareSound, ShareSource, SoundProblem, VideoCounters, VideoDiagnostics, VideoError,
+    VideoFrames, VideoHost, VideoStream, WatchState, WatchedStream,
 };
 use crate::voice::departure::Settled;
 
@@ -2582,8 +2583,8 @@ impl SessionTask {
         self.video_carry();
     }
 
-    /// Builds the rows of the streams and of the shares, and names the
-    /// ones that changed.
+    /// Builds the rows of the streams, of the shares and of the music, and
+    /// names the ones that changed.
     fn video_rows(&mut self, channel: Option<u64>) {
         let own_session = self.state.server_session_id;
         let mut wanted: BTreeMap<u32, VideoStream> = BTreeMap::new();
@@ -2680,37 +2681,7 @@ impl SessionTask {
                 .set_track(sound.and_then(|stream| stream.audio_track));
         }
 
-        for kind in ShareKind::ALL {
-            let slot = &self.video.slots[kind.index()];
-            let share = match (&slot.wanted, slot.machine.is_active()) {
-                (Some((source, settings)), true) => Some(Share {
-                    kind,
-                    source: source.clone(),
-                    settings: *settings,
-                    applied: slot.applied,
-                    phase: match slot.machine.phase() {
-                        Phase::Live { .. } => SharePhase::Live,
-                        _ => SharePhase::Starting,
-                    },
-                    track_id: slot.machine.track(),
-                    sound: slot.sound_state(),
-                    keeping_up: slot.lag.state(),
-                }),
-                _ => None,
-            };
-            match share {
-                Some(share) => {
-                    if let Ok(Some(row)) = self.state.shares.upsert(kind, share) {
-                        self.batch.push(Change::Share(Row::Upserted(kind, row)));
-                    }
-                }
-                None => {
-                    if self.state.shares.remove(kind) {
-                        self.batch.push(Change::Share(Row::Removed(kind)));
-                    }
-                }
-            }
-        }
+        self.video_share_rows();
         self.music_row();
     }
 

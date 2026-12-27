@@ -1,25 +1,26 @@
 # Parties for iPhone in the App Store
 
 What the release of the iPhone client needs outside of the code: the texts of its page, the answers App Store Connect asks for and what is
-still missing. How a build gets there is in [18](architecture/18-ios-client.md), "To TestFlight". Everything here is a **draft**: the owner
+still missing. How a build gets there is in [18](../architecture/18-ios-client.md), "To TestFlight". Everything here is a **draft**: the owner
 enters it, answers the declarations and presses the button.
 
-## 1. What is missing before a review
+## 1. What Apple asks for, and what we do
 
-| What | Why | State |
+Decided by the owner on 2026-12-27 (D-54): Parties is for small communities on servers of their own, like TeamSpeak. There is no blocking and no filter of ours; whoever
+runs a server decides there. Members can report to them.
+
+| What | Rule | State |
 |---|---|---|
-| Reporting content and people, with an answer in good time | Guideline 1.2 | Not in any client or in the server |
-| Blocking a person | Guideline 1.2 | Not there. A ban by a moderator is something else: it is not a member's to give |
-| A way to filter objectionable material | Guideline 1.2 | Not there. What counts as one on servers others run is to be decided |
-| A published contact | Guideline 1.2, and the support URL is required | An address or a page is to be named |
-| Deleting an account in the application | Guideline 5.1.1(v), if a member of a party counts as an account. Apple says that accounts made automatically count; it says nothing of a key on the device | Planned in [07](architecture/07-server-management.md) section 11, not built |
-| A privacy policy at a public address | Required | None is known in this repository |
-| A public party the reviewer can enter, with a join code that does not run out | Guideline 2.1 | Not there |
-| The declaration about encryption, and France yes or no | [18](architecture/18-ios-client.md) section 5 | The owner's |
+| Reporting a message or a person | Guideline 1.2 | To be built: a report goes to the administrators of the server |
+| Blocking a person, and a filter | Guideline 1.2 | Not done, by the decision above. What stands in their place: a server is entered by invitation alone, its administrators remove and ban, and everybody can turn a person's voice off for themself. **Apple may still insist**: the rule names both, and an answer to the reviewer is in section 3 |
+| A published contact | Guideline 1.2, and the support URL is required | `support@parties.app`, named by the owner on 2026-12-27. Mail to it has to be switched on, and it has to stand on parties.app |
+| Deleting an account in the application | Guideline 5.1.1(v) | There is no account (D-54). "Leave party" already has a server delete the membership with key, picture and roles, and deleting the application deletes the rest. Apple's page counts accounts that are made automatically and says nothing of a key on the device, so the reviewer is told |
+| A privacy policy at a public address | Required | [Written](privacy-policy.md). It goes to parties.app; the plain text for App Store Connect is [privacy-policy.txt](privacy-policy.txt). It does not say how long and in which country Sentry and Cloudflare keep what they see, nor the legal basis, which the law of the European Union may ask for: somebody who knows the law should read it |
+| A server the reviewer can enter | Guideline 2.1 | To be set up on a server of the owner, on a port of its own and with a version that has the reports. Two invitations: a member's and an administrator's, each for more than one use and valid for as long as a review may take |
+| The declaration about encryption, and France yes or no | [18](../architecture/18-ios-client.md) section 5 | The owner's |
 | Pictures for the page | At least one of an iPhone | Section 4 |
 
-The first three touch the protocol, the server and every client. None of this holds up TestFlight with testers of our own. For the first build that goes to
-testers from outside Apple may ask for a review.
+None of this holds up TestFlight with testers of our own. For the first build that goes to testers from outside Apple may ask for a review.
 
 ## 2. The page, in English
 
@@ -61,11 +62,19 @@ testers from outside Apple may ask for a review.
 | Tracking | No |
 | Age | Users write to each other without a filter, so the lowest age is not to be expected. The questions are the owner's to answer |
 
-**For the reviewer**, once there is a public party:
+**For the reviewer**, once the server is there:
 
-> Parties has no accounts of its own. Tap "Join a party", enter the code below and choose any name. You are then a member of our test party.
-> Tap a room to talk: iOS asks for the microphone. Voice goes on behind a locked screen while you are in a room, and ends when you leave it.
-> Code: (to be filled in)
+> Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service, and there is no directory of servers and no way to find strangers.
+>
+> We have set up a server for you. Tap "Join a party" and enter a code. Use both on two devices to see both sides:
+> Member: (code)
+> Administrator: (code)
+>
+> Voice: tap a room; iOS asks for the microphone. Voice goes on behind a locked screen while you are in a room and ends when you leave it.
+> Content of users (1.2): hold a message or tap a person and choose "Report". The administrator of the server sees the report under "Reports", and can delete the message, remove the person or ban them. A member can turn the voice of any person off for themself. A server can be entered by invitation only.
+> Accounts (5.1.1): Parties has none. A key is made on the device and is never registered with us. "Leave party" deletes the membership from a server, with key, picture and roles; deleting the application deletes the rest.
+
+What it says of reports is true only once they are built.
 
 ## 4. The pictures
 

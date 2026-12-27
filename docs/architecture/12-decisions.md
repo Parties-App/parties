@@ -1218,6 +1218,16 @@ Store has the iPhone alone: the client for macOS stays on the website and update
 **State:** 2.0.0 (1) was sent to that entry on 2026-12-27 and taken. Its earlier versions and testers are not known.
 **Where:** `apps/parties-ios/res/Info.plist`, `apps/parties-ios/archive.sh`; [18](18-ios-client.md), "To TestFlight".
 
+### D-54 — Reports go to the administrators of a server; no blocking, no account to delete
+**Decided by the owner (2026-12-27):** Parties is for small communities, like TeamSpeak. Members can report, and the administrator of the server deals with it. There
+is no blocking. There is no account to delete, because there is none: deleting the application is enough. Apple's reviewer gets a server of
+ours with two invitations, one of them an administrator's.
+
+**What follows:** the project sees no report and answers none. The reviewer is told why the two things Apple's guideline 1.2 names, a filter and
+blocking, are not there; Apple may still insist.
+**Not built yet:** the reports.
+**Where:** [app-store](../app-store/README.md), [18](18-ios-client.md) section 5.
+
 ## 2. Questions for the project owner
 
 | # | Question | Why it matters |

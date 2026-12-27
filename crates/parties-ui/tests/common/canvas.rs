@@ -23,15 +23,34 @@ fn with_pictures(state: ShellState, sizes: &[(u32, u32)]) -> ShellModel {
 /// `streams` streams on the canvas, with pictures of the sizes `sizes`, in a
 /// window that was opened in its usual size and is of the size `window` now.
 pub fn canvas(streams: usize, sizes: &[(u32, u32)], window: (u32, u32)) -> Harness {
+    canvas_in(false, streams, sizes, window)
+}
+
+/// The same, where what goes fades first if the window is `moving`.
+pub fn canvas_in(
+    moving: bool,
+    streams: usize,
+    sizes: &[(u32, u32)],
+    window: (u32, u32),
+) -> Harness {
     let state = fixtures::glass_canvas(&Pictures::none(), streams);
-    let mut shell = Harness::on_model(with_pictures(state, sizes), false);
+    let mut shell = Harness::on_model(with_pictures(state, sizes), moving);
     resize(&mut shell, window);
     shell
 }
 
 /// The canvas of `state` in a window that was opened in the size `window`.
 pub fn opened_with(state: ShellState, sizes: &[(u32, u32)], window: (u32, u32)) -> Harness {
-    let mut shell = Harness::on_model_in(with_pictures(state, sizes), false, window);
+    opened_in(false, state, sizes, window)
+}
+
+pub fn opened_in(
+    moving: bool,
+    state: ShellState,
+    sizes: &[(u32, u32)],
+    window: (u32, u32),
+) -> Harness {
+    let mut shell = Harness::on_model_in(with_pictures(state, sizes), moving, window);
     shell.pass();
     shell
 }

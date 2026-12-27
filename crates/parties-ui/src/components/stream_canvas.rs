@@ -35,6 +35,7 @@ use lurq::{
         ctx::{Ctx, FocusHandle},
     },
     components::{Column, Spacer, Stack},
+    core::ElementRef,
     layout::{Alignment, layout_kind::Justify},
     node::Element,
 };
@@ -270,6 +271,7 @@ impl Component for StreamCanvas {
 
     fn create(ctx: &mut Ctx) -> Self {
         let model = ctx.props::<StreamCanvasProps>().model.clone();
+        model.forget_the_passed_keyboard();
         let pictures = Arc::new(Pictures::new());
         let under = Arc::clone(&pictures);
         ctx.watch(&model.watching_signal(), move |watching| {
@@ -323,8 +325,7 @@ impl Component for StreamCanvas {
             .flex(1.0)
             .role(Role::Group)
             .called(msg::control_canvas())
-            .keeps_leaving()
-            .ref_element(model.canvas_area());
+            .keeps_leaving();
         if !alone && !cells.is_empty() {
             let all = cells.iter().map(|(stream, cell, picture)| Stop {
                 stream: *stream,
@@ -366,7 +367,7 @@ impl Component for StreamCanvas {
                 canvas.child(place.child(Element::component_keyed::<StreamInWindow>(key, props)));
         }
         if streams.is_empty() {
-            canvas = canvas.child(in_own_window(&tokens, &model));
+            canvas = canvas.child(in_own_window(&tokens, &model, &self.pictures.bring_back));
         }
         canvas
     }
@@ -414,7 +415,7 @@ fn cell_place(
 
 /// What stands on the canvas while the streams that are watched are in
 /// windows of their own: that they are, and the way back.
-fn in_own_window(tokens: &Tokens, model: &ShellModel) -> Column {
+fn in_own_window(tokens: &Tokens, model: &ShellModel, button: &ElementRef) -> Column {
     let apart = model.popped_out().len();
     let (line, hint, bring_back) = if apart > 1 {
         (
@@ -449,6 +450,7 @@ fn in_own_window(tokens: &Tokens, model: &ShellModel) -> Column {
     .child(Spacer::new().height(0.0))
     .child(
         primary_button(tokens, "stream-return", Some(Icon::PopIn), bring_back)
+            .ref_element(button.clone())
             .on_click(model.changes_watching(Command::ReturnStreams)),
     )
 }

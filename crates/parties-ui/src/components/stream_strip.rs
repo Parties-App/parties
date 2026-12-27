@@ -64,7 +64,10 @@ use crate::{
         Animated, Enter, Exit, Surface, Tokens,
         tokens::{RADIUS_CHIP, RADIUS_MENU},
     },
-    view_model::{CardSide, ShellModel, watched::SECOND_PRESS},
+    view_model::{
+        CardSide, ShellModel,
+        watched::{SECOND_PRESS, keyboard::PassedTo},
+    },
 };
 
 mod drawn;
@@ -248,6 +251,7 @@ impl Component for StreamStrip {
         let mut names = streams.iter().map(|(stream, _)| name(stream));
         let entry = names.find(|name| watched.contains(name));
         drawn.watched = watched;
+        drawn.passed = model.keyboard_is_for_the_strip().or(drawn.passed);
         let before = core::mem::replace(&mut drawn.on_canvas, props.on_canvas.clone());
         let beside_others = !props.on_canvas.is_empty();
         // The buttons under the pointer are others: its own press there meant
@@ -368,12 +372,15 @@ impl Component for StreamStrip {
         }
         let brought = self.model.brings_the_keyboard(&drawn.watched);
         let left = self.left_the_keyboard.swap(false, Ordering::Relaxed);
-        if (left || brought.is_some()) && self.model.may_lead_the_keyboard() {
-            let mut names = brought.iter().chain(&drawn.watched);
-            // The last tiles went: the streams themselves are what is there.
+        let passed = drawn.passed.take();
+        let is_due = left || brought.is_some() || passed.is_some();
+        if is_due && self.model.may_lead_the_keyboard() {
+            let mut names = brought.iter().chain(&passed).chain(&drawn.watched);
             match names.find_map(|name| drawn.tile(&stream_id(*name))) {
                 Some(tile) => self.focus.focus_visible(&tile.kept.button),
-                None => self.focus.focus_visible(&self.model.canvas_area()),
+                None if passed.is_some() => self.focus.focus_onward(),
+                // The last tiles went: the streams themselves are what is there.
+                None => self.model.passes_the_keyboard(PassedTo::Canvas),
             }
         }
     }

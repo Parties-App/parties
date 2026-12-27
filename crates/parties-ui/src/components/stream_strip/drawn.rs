@@ -14,6 +14,8 @@ pub(super) struct Drawn {
     pub(super) tiles: Vec<Placed>,
     /// The tile the keyboard was on when the strip was laid out last.
     pub(super) keyboard_on: Option<String>,
+    /// The stream to whose tile the canvas passed the keyboard.
+    pub(super) passed: Option<StreamName>,
 }
 
 /// A tile that is in the strip.

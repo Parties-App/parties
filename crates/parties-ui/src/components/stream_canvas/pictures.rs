@@ -46,6 +46,9 @@ pub(super) struct Pictures {
     pub(super) kept: Signal<Option<StreamName>>,
     /// The canvas was drawn once.
     drawn_once: AtomicBool,
+    /// The button that brings streams back. The keyboard is led to it and not
+    /// into the canvas, where the picture that went still fades.
+    pub(super) bring_back: ElementRef,
 }
 
 /// What the canvas knows of one picture for as long as its cell lives.
@@ -114,9 +117,9 @@ impl Under {
         }
     }
 
-    /// The way there among the pictures in `now`.
-    fn leads_to(self, now: &[Picture]) -> Next {
-        onto(self.stream, self.control, now)
+    /// The way there among the pictures in `now`, or to `bring_back`.
+    fn leads_to(self, now: &[Picture], bring_back: &ElementRef) -> Next {
+        onto(self.stream, self.control, (now, bring_back))
     }
 }
 
@@ -126,8 +129,8 @@ enum Next {
     Picture(ElementRef),
     /// Into the bar of a picture.
     Bar(Enters, End),
-    /// To the button on the canvas.
-    BringBack,
+    /// To the button that brings streams back.
+    BringBack(ElementRef),
 }
 
 impl Next {
@@ -144,7 +147,7 @@ impl Next {
                 enters.set(Some(end));
                 None
             }
-            Self::BringBack => Some(model.canvas_area()),
+            Self::BringBack(button) => Some(button),
         }
     }
 }
@@ -154,12 +157,12 @@ fn has_the_keyboard(place: &ElementRef) -> bool {
 }
 
 /// Where the keyboard goes from the pictures in `before`, or from the button
-/// on `canvas` where there were none, when those in `now` take their place.
+/// `bring_back` where there were none, when those in `now` take their place.
 /// `None` where it stays, was elsewhere, or goes to the tile of `followed`.
 fn leads_to(
     before: &[Picture],
     now: &[Picture],
-    (canvas, followed): (&ElementRef, Option<StreamName>),
+    (bring_back, followed): (&ElementRef, Option<StreamName>),
 ) -> Option<Next> {
     let names =
         |all: &[Picture]| -> Vec<StreamName> { all.iter().map(|picture| picture.stream).collect() };
@@ -175,17 +178,22 @@ fn leads_to(
         }
         Some(on) if followed == Some(streams[on]) => return None,
         Some(on) => in_its_place(&streams, on, &others),
-        None if before.is_empty() && has_the_keyboard(canvas) => Some(*others.first()?),
+        None if before.is_empty() && has_the_keyboard(bring_back) => Some(*others.first()?),
         None => return None,
     };
-    Some(onto(next, None, now))
+    Some(onto(next, None, (now, bring_back)))
 }
 
 /// The way to `control` of the picture of `stream` among `now`, or to that
-/// picture. One that is alone is no stop: there it goes into the bar.
-fn onto(stream: Option<StreamName>, control: Option<BarControl>, now: &[Picture]) -> Next {
+/// picture. One that is alone is no stop: there it goes into the bar. Without that
+/// picture it goes to the button `bring_back`.
+fn onto(
+    stream: Option<StreamName>,
+    control: Option<BarControl>,
+    (now, bring_back): (&[Picture], &ElementRef),
+) -> Next {
     let Some(picture) = now.iter().find(|picture| Some(picture.stream) == stream) else {
-        return Next::BringBack;
+        return Next::BringBack(bring_back.clone());
     };
     match control {
         Some(control) => Next::Bar(picture.enters.clone(), End::At(control)),
@@ -204,6 +212,7 @@ impl Pictures {
             goes_back: Mutex::default(),
             kept: Signal::new(None),
             drawn_once: AtomicBool::new(false),
+            bring_back: ElementRef::new(),
         }
     }
 
@@ -238,6 +247,7 @@ impl Pictures {
             })
             .collect();
         let followed = model.followed_by_the_keyboard();
+        let passed = model.keyboard_is_for_the_canvas();
         let under = self.under(&drawn, &now, full_screen);
         model.keyboard_is_under_the_screen(full_screen && under.is_some());
         let next = match under {
@@ -248,10 +258,16 @@ impl Pictures {
             Some(under) if turned => {
                 // The toolkit gives the keyboard to nothing on the canvas
                 // before that is laid out again.
-                *self.goes_back() = Some(under.leads_to(&now));
+                *self.goes_back() = Some(under.leads_to(&now, &self.bring_back));
                 None
             }
-            _ => leads_to(&drawn, &now, (&model.canvas_area(), followed)),
+            _ if passed => {
+                let kept = self.kept.get_untracked();
+                let kept = kept.filter(|kept| streams.contains(kept));
+                let stream = kept.or(streams.first().copied());
+                Some(onto(stream, None, (&now, &self.bring_back)))
+            }
+            _ => leads_to(&drawn, &now, (&self.bring_back, followed)),
         };
         *drawn = now;
         next?.lead(model)

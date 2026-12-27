@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::canvas::{canvas, cell, exactly, opened_with, pictures, send};
+use common::canvas::{canvas, canvas_in, cell, exactly, opened_with, pictures, send};
 use common::{Harness, all_close, on_cell, presses::*, strip};
 use lurq::node::color::Color;
 use parties_ui::fixtures::{self, MIXED, Pictures};
@@ -222,36 +222,38 @@ fn a_picture_with_the_keyboard_has_the_ring_and_its_bar() {
 /// Where the keyboard goes when its picture goes, taken off or ended.
 #[test]
 fn the_picture_in_its_place_has_the_keyboard_next() {
-    let takes = |shell: &mut Harness, stream| send(shell, Command::LeaveStream(stream));
-    for goes in [takes, end] {
-        for in_bar in [false, true] {
-            let mut shell = wide(4);
+    for moving in [false, true] {
+        let takes = |shell: &mut Harness, stream| send(shell, Command::LeaveStream(stream));
+        for goes in [takes, end] {
+            for in_bar in [false, true] {
+                let mut shell = canvas_in(moving, 4, &MIXED[..1], SIZES[0]);
+                let named = shell.model.canvas();
+                tab_to_the_canvas(&mut shell);
+                press(&mut shell, "ArrowRight");
+                if in_bar {
+                    press(&mut shell, "Tab");
+                    assert_eq!(keyboard_on(&shell), Some(on_cell("stream-back", named[1])));
+                }
+                goes(&mut shell, named[1]);
+                settle(&mut shell);
+                assert_eq!(keyboard_on(&shell), Some(stop(named[2])));
+                press(&mut shell, "End");
+                goes(&mut shell, named[3]);
+                settle(&mut shell);
+                assert_eq!(keyboard_on(&shell), Some(stop(named[2])), "the last one");
+                // One that is alone has no stop: the keyboard is in its bar.
+                goes(&mut shell, named[2]);
+                settle(&mut shell);
+                assert_eq!(keyboard_on(&shell), Some(on_cell("stream-back", named[0])));
+            }
+            // It stays, and is alone now.
+            let mut shell = canvas_in(moving, 2, &MIXED[..1], SIZES[0]);
             let named = shell.model.canvas();
             tab_to_the_canvas(&mut shell);
-            press(&mut shell, "ArrowRight");
-            if in_bar {
-                press(&mut shell, "Tab");
-                assert_eq!(keyboard_on(&shell), Some(on_cell("stream-back", named[1])));
-            }
             goes(&mut shell, named[1]);
-            settle(&mut shell);
-            assert_eq!(keyboard_on(&shell), Some(stop(named[2])));
-            press(&mut shell, "End");
-            goes(&mut shell, named[3]);
-            settle(&mut shell);
-            assert_eq!(keyboard_on(&shell), Some(stop(named[2])), "the last one");
-            // One that is alone has no stop: the keyboard is in its bar.
-            goes(&mut shell, named[2]);
             settle(&mut shell);
             assert_eq!(keyboard_on(&shell), Some(on_cell("stream-back", named[0])));
         }
-        // It stays, and is alone now.
-        let mut shell = wide(2);
-        let named = shell.model.canvas();
-        tab_to_the_canvas(&mut shell);
-        goes(&mut shell, named[1]);
-        settle(&mut shell);
-        assert_eq!(keyboard_on(&shell), Some(on_cell("stream-back", named[0])));
     }
 }
 

@@ -172,6 +172,12 @@ pub enum Command {
     /// be of a moment ago: said twice it is the same, and a toggle is not.
     SetMuted(bool),
     ToggleDeafen,
+    /// Open the menu of the ways a phone is heard by.
+    OpenSoundMenu,
+    /// Hear the voice room on this device
+    /// ([`SoundWay::device`](crate::model::SoundWay)) for as long as the user
+    /// stays in it. Nothing is saved: the device of the settings is another.
+    HearRoomOn(String),
     /// Open the Stream menu, or close it when it is open.
     ToggleStreamMenu,
     /// Open the presence menu, or close it when it is open.

@@ -34,6 +34,8 @@ pub(super) enum Stays {
     Saving,
     /// Saving broke off.
     NotSaved,
+    /// A sheet that one of them opened is up.
+    Choosing,
 }
 
 pub(super) struct Parts {

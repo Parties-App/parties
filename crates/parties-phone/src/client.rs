@@ -99,7 +99,8 @@ pub struct Displays {
     /// The voice room the user is in. Never absent: the task that tells it
     /// carries out the [`Order`]s too.
     pub call: Arc<dyn CallDisplay>,
-    /// The screen of the phone, while a stream is watched.
+    /// The screen of the phone, while a stream is watched or a room is
+    /// heard at the ear.
     pub screen: Option<Arc<dyn ScreenDisplay>>,
     /// What happens while the user is not at the window. Without it the window
     /// offers no settings for notifications.

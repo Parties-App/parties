@@ -1186,6 +1186,19 @@ hardware key is `parties.app`. This answers Q9 for the keys.
 none included; passkeys through Apple later.
 **Where:** `parties_identity::passkey::RELYING_PARTY_ID`, the only place the id is written.
 
+### D-52 — A phone is heard at the ear, and a stream on the loudspeaker
+**Decided by the owner (2026-12-27):** without a headset a phone plays a voice room at the ear, as in a telephone call; a finger that rests
+on "Sound" brings the choice between the ways there are; and opening a stream switches from the ear to the loudspeaker by itself. On every phone.
+
+**Proposed with it, and told to the owner:**
+
+- The choice is for the stay in the room and is not saved. A headset that is connected takes the sound; when it goes, the ear has it, never the
+  loudspeaker by itself.
+- After the stream the sound goes back to the ear, unless the user chose since. A stream that breaks off and comes back is no opening.
+
+**Before:** the loudspeaker was the default, and the ear had to be chosen in the settings. That is gone.
+**Where:** `CallDevices::default_device` in `parties-audio`, `Stay` in `parties-core`; [18](18-ios-client.md), "Where the room is heard".
+
 ## 2. Questions for the project owner
 
 | # | Question | Why it matters |

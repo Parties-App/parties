@@ -39,6 +39,7 @@ mod rooms;
 mod settle;
 mod share_behind;
 mod signed_in;
+mod sound;
 mod stills;
 mod trust;
 mod updates;
@@ -66,13 +67,14 @@ pub use self::pages::{capture_upkeep, pages_upkeep};
 pub use self::pictures::{full_news, wanted_full, wanted_previews};
 pub use self::reading::{chat_on_show, chat_upkeep, in_view};
 pub use self::settle::{sessions_changed, settle};
+pub use self::sound::watching_upkeep;
 pub use self::stills::wanted_stills;
 pub use self::updates::{updates_told, updates_upkeep};
 pub use self::video::{
     DiagnosticsWish, StreamWish, camera_wish, diagnostics_in_view, full_screen, shown_streams,
     stats_in_view, stream_on_show, stream_upkeep, stream_wish, wanted_stream, watch_steps,
 };
-pub(super) use self::video::{camera_on_show, heard};
+pub(super) use self::video::{camera_on_show, heard, shown};
 use super::effect::{Ask, Effect, Page, PartyRequest, Then};
 use super::lists;
 use super::project::{
@@ -899,14 +901,9 @@ pub fn route(
         }
         Command::ToggleMute => mute::toggle(view, sources),
         Command::SetMuted(muted) => mute::set(view, sources, muted),
-        Command::ToggleDeafen => match voice(view, sources) {
-            Some((party, session)) if !session.data.own().server_deafened => vec![Effect::SetDeafened {
-                session: session.key,
-                party,
-                deafened: !session.data.voice.deafened,
-            }],
-            _ => Vec::new(),
-        },
+        Command::ToggleDeafen => mute::toggle_sound(view, sources),
+        Command::OpenSoundMenu => sound::open_menu(view, sources),
+        Command::HearRoomOn(device) => sound::hear_on(view, sources, device),
         Command::ToggleStreamMenu => {
             toggle_menu(view, VoiceBlockMenu::Stream);
             Vec::new()

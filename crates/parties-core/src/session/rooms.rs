@@ -30,7 +30,7 @@ use super::wish::Rest;
 use super::{Command, Reply, SessionHandle};
 use crate::engine::{SessionId, Shared};
 use crate::error::RequestError;
-use crate::state::{Change, ConnectionState};
+use crate::state::{Change, ConnectionState, DisconnectReason};
 use crate::voice::departure::LeaveCause;
 use crate::voice::microphone::{Over, Press};
 
@@ -310,6 +310,13 @@ impl SessionTask {
         // The state says so before the callers hear.
         self.publish();
         self.wish.take_leavers();
+    }
+
+    /// The session does not come back by itself. The room it was in is one to go
+    /// into anew: the user's stay there is over.
+    pub(super) fn is_lost_for_good(&mut self, reason: DisconnectReason) {
+        self.shared.audio.left(self.id);
+        self.set_connection(ConnectionState::Disconnected(reason));
     }
 
     /// Whether the user is on the way into a voice room or out of theirs.

@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use parties_audio::device::{DeviceChoice, DeviceId, DeviceList, Direction};
+use parties_audio::device::Direction;
 use parties_audio::diagnostics::AudioDiagnostics;
 use parties_audio::ring::{AudioPacket, QueueConsumer};
 use parties_audio::stream_clock::StreamClocks;
@@ -39,71 +39,22 @@ use tokio::sync::watch;
 use super::host::AudioHostFactory;
 use super::io::{Destination, Io};
 use super::keep::Pending;
+use super::stay::Stay;
 use super::{AudioFault, AudioLevels, AudioSettings, AudioState, DeviceState, InputMode};
 use crate::engine::SessionId;
 
 mod members;
 pub(crate) mod route;
+mod wish;
 
 use self::members::Volumes;
 use self::route::Route;
+pub(crate) use self::wish::Wish;
 
 /// Takes a lock that only guards plain data. A panic while it was held
 /// left that data whole, so the lock is taken regardless.
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Which device a direction should run on.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Wish {
-    /// Whatever the system uses by default.
-    #[default]
-    Default,
-    /// This device.
-    Device(DeviceId),
-    /// The device of this name: what the client database kept.
-    Named(String),
-}
-
-impl Wish {
-    /// The device to open for this wish among the devices there are, and
-    /// the name of the wished device when it is not among them.
-    pub(super) fn resolve(&self, list: &DeviceList) -> (DeviceChoice, Option<String>) {
-        match self {
-            Self::Default => (DeviceChoice::Default, None),
-            Self::Device(id) if list.contains(id) => (DeviceChoice::Specific(id.clone()), None),
-            Self::Device(id) => (DeviceChoice::Default, Some(id.0.clone())),
-            Self::Named(name) => match list.devices.iter().find(|device| device.name == *name) {
-                Some(device) => (DeviceChoice::Specific(device.id.clone()), None),
-                None => (DeviceChoice::Default, Some(name.clone())),
-            },
-        }
-    }
-
-    /// The name the client database keeps for this wish.
-    pub(super) fn saved_name(&self, known: &DeviceState) -> Option<String> {
-        match self {
-            Self::Default => None,
-            Self::Device(id) => Some(
-                known
-                    .devices
-                    .iter()
-                    .find(|device| device.id == *id)
-                    .map_or_else(|| id.0.clone(), |device| device.name.clone()),
-            ),
-            Self::Named(name) => Some(name.clone()),
-        }
-    }
-
-    /// The wish as the state shows it, before the devices are known.
-    pub(super) fn shown(&self) -> (DeviceChoice, Option<String>) {
-        match self {
-            Self::Default => (DeviceChoice::Default, None),
-            Self::Device(id) => (DeviceChoice::Specific(id.clone()), None),
-            Self::Named(name) => (DeviceChoice::Default, Some(name.clone())),
-        }
-    }
 }
 
 /// What is wanted of the audio. See the module documentation.
@@ -112,6 +63,8 @@ pub(super) struct Wanted {
     pub settings: AudioSettings,
     pub input: Wish,
     pub output: Wish,
+    /// Where a phone hears the room the user is in, in place of `output`.
+    pub stay: Stay,
     pub talking: bool,
     pub monitoring: bool,
     /// The microphone test: the user hears their own microphone.
@@ -558,43 +511,9 @@ impl AudioService {
 
 #[cfg(test)]
 mod tests {
-    use parties_audio::device::DeviceInfo;
+    use parties_audio::device::DeviceChoice;
 
     use super::*;
-
-    fn list() -> DeviceList {
-        DeviceList {
-            devices: vec![
-                DeviceInfo::new("a", "Desk microphone"),
-                DeviceInfo::new("b", "Headset"),
-            ],
-            default: Some(DeviceId::new("a")),
-        }
-    }
-
-    #[test]
-    fn a_wish_resolves_against_the_devices_there_are() {
-        let list = list();
-        assert_eq!(Wish::Default.resolve(&list), (DeviceChoice::Default, None));
-        let headset = DeviceChoice::Specific(DeviceId::new("b"));
-        assert_eq!(
-            Wish::Device(DeviceId::new("b")).resolve(&list),
-            (headset.clone(), None)
-        );
-        assert_eq!(
-            Wish::Named("Headset".into()).resolve(&list),
-            (headset, None)
-        );
-        // A device that is not there: the default, and its name.
-        assert_eq!(
-            Wish::Device(DeviceId::new("z")).resolve(&list),
-            (DeviceChoice::Default, Some("z".into()))
-        );
-        assert_eq!(
-            Wish::Named("Studio".into()).resolve(&list),
-            (DeviceChoice::Default, Some("Studio".into()))
-        );
-    }
 
     #[test]
     fn the_input_gate_follows_the_mode_and_the_key() {

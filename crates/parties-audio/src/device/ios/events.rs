@@ -47,6 +47,7 @@ use std::time::Instant;
 
 use super::activation::{Activation, Follower, Heard, Right};
 use super::route::Route;
+use crate::device::News;
 use crate::device::call::{CallState, SoundFocus};
 
 /// How often an interrupted call asks for its sound by itself: soon enough
@@ -63,6 +64,12 @@ pub(super) enum Event {
     RouteMoved,
     /// The same, because a device went away.
     DeviceGone,
+    /// Somebody put the loudspeaker in place of what is connected, or took
+    /// that back: this client, or the user in a view of the system.
+    RouteOverridden,
+    /// The session is set up differently, and the sound may go elsewhere for
+    /// it. This client does that itself.
+    RouteSetUp,
     ServicesLost,
     ServicesReset,
 }
@@ -79,16 +86,24 @@ impl Event {
     }
 
     /// A notification of a changed route, by its
-    /// `AVAudioSessionRouteChangeReason`. Nothing for what this client does
-    /// itself: another category (3), the loudspeaker in place of what is
+    /// `AVAudioSessionRouteChangeReason`. What this client does itself is
+    /// told apart: another category (3), the loudspeaker in place of what is
     /// connected (4), the same ports set up differently (8). An order must
     /// not look like the reason for the next one.
-    pub(super) const fn of_route(reason: usize) -> Option<Self> {
+    pub(super) const fn of_route(reason: usize) -> Self {
         match reason {
-            2 => Some(Self::DeviceGone),
-            3 | 4 | 8 => None,
-            _ => Some(Self::RouteMoved),
+            2 => Self::DeviceGone,
+            4 => Self::RouteOverridden,
+            3 | 8 => Self::RouteSetUp,
+            _ => Self::RouteMoved,
         }
+    }
+
+    const fn is_of_the_route(self) -> bool {
+        matches!(
+            self,
+            Self::RouteMoved | Self::DeviceGone | Self::RouteOverridden | Self::RouteSetUp
+        )
     }
 }
 
@@ -113,6 +128,27 @@ impl Front {
     }
 }
 
+/// How often something was said that is not to wait for the next poll.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Said {
+    /// Of the activation, by the application.
+    activation: u64,
+    /// Of the route, also what this client moved itself.
+    route: u64,
+}
+
+impl Said {
+    /// What is new since `before`. The activation comes first: whatever waits
+    /// for it opens then, and the route is looked at as well.
+    pub(super) fn since(self, before: Self) -> Option<News> {
+        if self.activation != before.activation {
+            Some(News::OfTheSound)
+        } else {
+            (self.route != before.route).then_some(News::OfTheRoute)
+        }
+    }
+}
+
 /// What is known of the session.
 #[derive(Debug, Default)]
 pub(super) struct SessionLog {
@@ -130,6 +166,8 @@ pub(super) struct SessionLog {
     ends: u64,
     /// See [`SessionLog::resets`].
     resets: u64,
+    /// How often the route changed, whoever did it.
+    routes: u64,
     /// See [`SessionLog::changes`].
     front: Front,
     /// Who activates the session.
@@ -187,6 +225,7 @@ impl SessionLog {
 
     /// Writes down what a notification says.
     pub(super) fn note(&mut self, event: Event, now: Instant) {
+        self.routes += u64::from(event.is_of_the_route());
         match event {
             Event::InterruptionBegan => {
                 self.losses += 1;
@@ -200,6 +239,8 @@ impl SessionLog {
             }
             Event::RouteMoved => self.route.moved(),
             Event::DeviceGone => self.route.device_gone(),
+            Event::RouteOverridden => self.route.overridden(),
+            Event::RouteSetUp => {}
             Event::ServicesLost => {
                 self.forget_the_services();
                 self.interrupt(now);
@@ -248,8 +289,16 @@ impl SessionLog {
     }
 
     /// How often the application said something of the activation.
-    pub(super) fn words(&self) -> u64 {
+    fn words(&self) -> u64 {
         self.follower.words()
+    }
+
+    /// What was said that is not to wait for the next poll.
+    pub(super) fn said(&self) -> Said {
+        Said {
+            activation: self.words(),
+            route: self.routes,
+        }
     }
 
     /// What the call is told. The system does not say here whether the
@@ -370,15 +419,30 @@ mod tests {
         assert_eq!(Event::of_interruption(1), Some(Event::InterruptionBegan));
         assert_eq!(Event::of_interruption(0), Some(Event::InterruptionEnded));
         assert_eq!(Event::of_interruption(2), None);
-        assert_eq!(Event::of_route(2), Some(Event::DeviceGone));
+        assert_eq!(Event::of_route(2), Event::DeviceGone);
         // Unknown, a new device, the end of a sleep, no route at all, and
         // what a later system may say.
         for reason in [0, 1, 6, 7, 99] {
-            assert_eq!(Event::of_route(reason), Some(Event::RouteMoved));
+            assert_eq!(Event::of_route(reason), Event::RouteMoved);
         }
-        for ours in [3, 4, 8] {
-            assert_eq!(Event::of_route(ours), None);
+        assert_eq!(Event::of_route(4), Event::RouteOverridden);
+        for ours in [3, 8] {
+            assert_eq!(Event::of_route(ours), Event::RouteSetUp);
         }
+    }
+
+    #[test]
+    fn each_change_of_the_route_is_news_and_nothing_a_refusal_waits_for() {
+        let mut log = in_a_call();
+        let changes = log.changes();
+        for reason in [1, 2, 3, 4, 8] {
+            let before = log.said();
+            log.note(Event::of_route(reason), Instant::now());
+            let news = log.said().since(before);
+            assert_eq!(news, Some(News::OfTheRoute), "reason {reason}");
+            assert_eq!(log.said().since(log.said()), None);
+        }
+        assert_eq!(log.changes(), changes);
     }
 
     #[test]

@@ -13,6 +13,7 @@ use super::{
     buttons::deaf,
     frame::{BAR_HEIGHT, GAP, ICON},
     navigation::Navigation,
+    sound_ways,
     voice_notice::VoiceNotice,
     voice_strip::{felt, is_lost},
 };
@@ -60,11 +61,11 @@ impl Switched {
         }
     }
 
-    pub(super) const fn icon(self, on: bool) -> Icon {
-        match (self, on) {
+    pub(super) fn icon(self, me: &SelfState) -> Icon {
+        match (self, self.is_on(me)) {
             (Self::Mic, true) => Icon::Mic,
             (Self::Mic, false) => Icon::MicOff,
-            (Self::Sound, true) => Icon::Headphones,
+            (Self::Sound, true) => sound_ways::icon_now(me),
             (Self::Sound, false) => Icon::SpeakerOff,
         }
     }
@@ -116,17 +117,25 @@ impl Component for Controls {
                 (Switched::Mic, true) if is_heard => (tokens.control_lit, tokens.accent),
                 (Switched::Mic | Switched::Sound, true) => plain,
             };
-            let button = talk_button(&tokens, look, what.icon(on), what.label())
+            let button = talk_button(&tokens, look, what.icon(&me), what.label())
                 .id(match what {
                     Switched::Mic => "phone-mic",
                     Switched::Sound => "phone-sound",
                 })
                 .switched(on);
+            let button = match what {
+                Switched::Mic => button,
+                Switched::Sound => button.called(&sound_ways::name_now(&me)),
+            };
             row = row.child(if lost || what.is_held(&me) {
                 deaf(button)
             } else {
                 let act = felt(&model, &window, what.command(), Haptic::Selection);
-                button.on_click(act)
+                let button = button.on_click(act);
+                match what {
+                    Switched::Mic => button,
+                    Switched::Sound => sound_ways::opens_ways(button, &model, &window, &me),
+                }
             });
         }
         let leave = talk_button(&tokens, off, Icon::Leave, msg::voice_leave()).id("phone-leave");

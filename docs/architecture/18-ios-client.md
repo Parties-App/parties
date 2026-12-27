@@ -281,7 +281,8 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   backend makes no other and lists no devices, which the window says, until the media services start anew.
 - **The route**: a car (CarPlay) counts as a headset, so a call stays there. When iOS takes the sound from the device
   that was chosen, the client brings it back three times in a call, and then leaves it where iOS put it until the
-  user chooses another device or the connected devices change.
+  user chooses another device or the connected devices change. Where the sound goes, and what the user has to say in it,
+  is the next part.
 - **The software canceller and gain** are to be off on a phone, where the unit does the same. The settings are those of a
   computer, where both are off unless the user turns them on.
 - **Noise suppression is that of the desktop**: the client carries the network of DeepFilterNet3 (D-47 in
@@ -309,6 +310,43 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   Of these `parties-ios` has all, the licences where its bundle has the file. Its display for the call is CallKit. A display
   may ask to be told that a call is coming (`CallDisplay::expect`), which only CallKit needs, and whether the settings want any notification
   (`NoticeDisplay::wanted`), which only iOS needs.
+
+### Where the room is heard
+
+The rule is one for every phone (D-52 in [12](12-decisions.md)); a computer knows nothing of it.
+
+- **The default is a headset that is connected, and without one the ear.** The loudspeaker is taken by itself only by a phone that has no earpiece
+  (`CallDevices::default_device`). On iOS the category is set without `DefaultToSpeaker` then, so that the sound of a voice chat ends at the
+  receiver, and with it only while the loudspeaker is the device of the call. A headset that goes leaves the sound at the ear, also between the two looks of the client.
+- **What the user chooses under "Sound" is for the stay in the room**, and is written nowhere. It ends with the room: when the user leaves it or goes to another,
+  is put out, or the connection is lost for good. A session that comes back into the same room by itself goes on with the same stay. What is chosen on the way into a room is for
+  that room. A headset that is connected takes the sound, whatever was chosen; when the device in use goes, the default takes it.
+- **A phone has no saved output device**, and its settings have no row for one: the default and the choice for the stay decide. One that is in the
+  database all the same is not asked for where the devices are those of a call (`Wanted::heard_on`). A computer goes by the saved one as before.
+- **A stream the user opens is heard on the loudspeaker** when the room was heard at the ear, with sound of its own or without. When it is left or ends, the
+  sound goes back to the ear, unless the user chose since: "Speaker" stays, "Phone" holds for that stream, and the next opening switches again. Another stream in its
+  place is an opening. A headset is left alone; one that goes meanwhile leaves the sound at the ear. Another page, or the stream filling the phone or not, changes nothing.
+  A stream that breaks off with the connection, or stands still, is neither an end nor an opening: the loudspeaker stays. The client does not watch by itself again
+  after a lost connection, so once the session is back the watching is over, and the sound goes to the ear until the user presses "Watch".
+- **Where the rule lives**: `Stay` in `parties_core::audio`, a pure type. Not in the backend of the call: that one knows streams and devices, and a stream that is closed for a moment is no
+  room that was left. The window tells it of a stream (`live/view/sound.rs`), because only the window knows what the user is watching.
+- **What the window shows** is the device the sound really goes to (`DeviceState::used`), and not the one that was asked for. The backend says of each change of the
+  route that there is news, and the thread of the devices looks at once, not with the next second. It only looks: the client's own orders are such news too, so a
+  device that did not open is tried again once a second as before, and at once only when the application said something of the activation (`News`).
+- **"At the ear" is where the sound is**, not where it was sent: a headset that did not open, or from which the system took the sound for good, leaves it at the ear, and a stream that is
+  opened then is loud. A device that was just chosen has three seconds to take the sound before the system counts as one that keeps it elsewhere (chosen, not measured).
+- **What the user changes in the view iOS has of the call** counts as a choice made in the window, where it can be told from a move of the system: iOS gives the reason
+  "override" for it (`AVAudioSessionRouteChangeReason`, 4) after the sound had arrived where the client sent it, and no other reason with it. **Known gap:**
+  which reason that view gives was not seen on a phone. A change that comes with another one looks like a move of the system, and the client undoes it up to three times, as it
+  does those. It cannot tell these two apart and does not guess. Assumed too: "Speaker" is chosen in the window, the category then has `DefaultToSpeaker`, and turning the
+  loudspeaker off in the view of iOS may do nothing.
+- **At the ear the screen goes dark**, as in a telephone call: the sensor is on (`UIDevice.proximityMonitoringEnabled`) while the user is in a voice room and the
+  sound really goes to the ear, and off else, also while no sound is played at all. The rule is `Screen::dark_at_ear` in `parties-phone`, beside the light for a watched stream; what UIKit is told is `ios/screen.rs`.
+- **CallKit** knows nothing of the route. By default iOS sends the sound of a call without video to the receiver, and now the client wants the same, so nothing moves as the
+  call begins (assumed; before, the client had to move it to the loudspeaker).
+- **The sound of a watched stream** goes through the same unit as the voices, so it is heard where the room is heard and cannot be sent elsewhere. That is why opening a stream moves the whole room.
+
+**None of this has run on iOS.** The rules are tested on every system.
 
 ## 3. What a phone cannot do as a computer does
 
@@ -381,9 +419,9 @@ start by finger.
 | 1 | Start, make an identity, end the application and start it again | The window with its text and safe area; the second start knows the identity (Keychain) |
 | 2 | Join a party with a join code | Its rooms and its chat |
 | 3 | Enter a voice room, answer the question for the microphone, talk with a second client | One question, for the microphone, and none for notifications; both hear each other. The log has "whether iOS is told of the voice room" with `tells=true` |
-| 4 | Loudspeaker, earpiece, then a headset in and out | The sound follows; over the loudspeaker the other side hears no echo of itself |
+| 4 | Without a headset, hold the phone to the ear. Then rest a finger on "Sound": the loudspeaker, back to the phone, a headset in and out. The same change in the view iOS has of the call. Open a stream and leave it | First at the ear, and the screen goes dark there and only there; the sound and the icon of "Sound" follow each time; the headset takes the sound and leaves it at the ear; what was changed in the view of iOS stays; the stream is loud and the ear has the room after it. Over the loudspeaker the other side hears no echo of itself |
 | 5 | Lock the phone in the room; mute, unmute and end there | The call with room and party on the locked screen; mute is seen by the other client; "end" leaves the room |
-| 6 | Take a telephone call in the room twice: one you end, one the other side ends | The room is on hold and comes back by itself, both times |
+| 6 | Take a telephone call in the room twice: one you end, one the other side ends. Once more with a Bluetooth headset, after "Phone" or "Speaker" was chosen beside it | The room is on hold and comes back by itself, both times. A headset that drops out for a moment during the telephone call counts as newly connected afterwards and takes the sound again; whether it drops out at all is to be seen |
 | 7 | Watch a stream for 30 minutes, upright and turned | "watched stream" in the log: a `decoder` that begins with VideoToolbox and not OpenH264, `fps_decoded` near `fps_received`; the phone does not get hot |
 | 8 | Ten minutes in the background: in a room, then outside of one | In the room the talk goes on. Outside the server ends the session, and the application connects again when it is opened |
 | 9 | Send a photo and a file, save one that came | The other client shows them, the photo upright; the saved file is in Files under Parties |
@@ -423,7 +461,7 @@ Answers are in [12](12-decisions.md) as D-43.
 |---|---|
 | lurq on a phone: it draws and takes touch and text there ([spike 019](../spikes/019-ios-first-iphone.md)). It warned of rows that leave a hole while a chat is scrolled; whether that is seen, and the battery, are not known | A fast scroll through a long chat, and row 11 of the first trial |
 | The voice-processing unit changes the volume of other sound, and gives its own sample rate | Step 3, on a real phone, before the layout is built |
-| The backend for the sound was written from Apple's headers and guides. Assumed, and to be tried in step 3: the unit plays with its input off and does not make iOS ask; the order of the loudspeaker, the preferred microphone and the category moves the sound between loudspeaker, earpiece and headset; the notification of an interruption, deprecated in iOS 27, still comes; asking for the sound during a telephone call is refused and disturbs nothing; the list of the inputs stays the same when only the route changes, and a device that goes is missing there by the poll after its notification; a car lists its microphone among the inputs; three seconds are enough for a unit to call for the first time; a new unit works beside one that hangs (`kAudioUnitErr_MultipleVoiceProcessors` says that some platforms refuse it); how long the gap is when a microphone opens | Step 3 with a list of these, on a real phone |
+| The backend for the sound was written from Apple's headers and guides. Assumed, and to be tried in step 3: the unit plays with its input off and does not make iOS ask; the order of the loudspeaker, the preferred microphone and the category moves the sound between loudspeaker, earpiece and headset; without `DefaultToSpeaker` the sound of the unit ends at the receiver; a change in the view iOS has of the call comes with the reason "override" alone; `UIDevice` takes the order for the sensor at any time and gives the screen back when it is taken back at the ear; the notification of an interruption, deprecated in iOS 27, still comes; asking for the sound during a telephone call is refused and disturbs nothing; the list of the inputs stays the same when only the route changes, and a device that goes is missing there by the poll after its notification; a car lists its microphone among the inputs; three seconds are enough for a unit to call for the first time; a new unit works beside one that hangs (`kAudioUnitErr_MultipleVoiceProcessors` says that some platforms refuse it); how long the gap is when a microphone opens | Step 3 with a list of these, on a real phone |
 | When both directions keep failing and no interruption is told, the call is given up a second after the last try and begun again by the next (`CALL_LINGER` in `call/live.rs`). Each begin and end may stop and start the music of another application (assumed) | Step 3: music plays in another application while the sound of the client is refused, for example behind a locked screen; judged by ear and from the log |
 | By the header a program may activate its session in the background only as the one that is now playing (`AVAudioSessionErrorCodeCannotInterruptOthers`). So after a telephone call behind a locked screen the sound may not come back until the user opens the application: the client tries once a second and is refused (assumed, from the header) | Since 2026-12-25 iOS activates the session for a call of CallKit, which is written and has not run. Without CallKit the gap stays: in China, in a room whose call iOS refused, and when iOS does not say that it activated the session. Step 4, with a telephone call behind a locked screen |
 | CallKit was written from Apple's headers and reference (iOS 27.2). Read: the delegate is held weakly and called on the queue it was given; the answer to a request comes on the queue of the controller; a request iOS agrees to comes back as an action to perform; an action whose time is over is not to be answered; no date is "now". Assumed, and to be tried on a phone: an action comes back with the identifier it was asked with; the category is set by the time iOS activates the session, or may be set after; the unit starts in a session iOS activated, with the rate and period that were wished before; iOS says that the session is not active for every hold and every end; an interruption that comes with a hold is over when iOS activates the session again; five seconds are enough; "end" in iOS leaves the room before anything is heard again; a call that is asked for and ended at once leaves nothing on the screen; iOS shows a name of two names whole; asking for the hold to end when no other call is left disturbs nobody; an application that ends with a call leaves none behind; `CXCall.UUID` of our call is the identifier it was asked with, by which the client tells the calls of others from its own; no interruption is told after "end" in iOS, of which the window would say that the sound is paused; the question for the microphone and the one for notifications come while the first call starts | The same list as for the sound: a room entered, left and changed from the window and from the locked screen, mute from each side, a moderator's mute, a telephone call ended by either side and one of more than 30 seconds, a phone set to China. Also a room entered right after another was left: the client allows one group of calls (`maximumCallGroups`) and asks for the second call in the callback that carries out the end of the first, so iOS may answer `MaximumCallGroupsReached`, and that room goes without a call. And a room entered while the session the backend activated itself is still active: whether iOS says then that it activated the session for the new call |

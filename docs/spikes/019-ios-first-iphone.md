@@ -51,6 +51,17 @@ xcrun devicectl device process launch --console --terminate-existing --device PH
    with the end of the application. No panic is in it.
 8. **Reported** by the owner, asked about the voice, the locked screen and the chat: "everything works".
 
+### The second run, the same day
+
+The release build of `e940c2d2`, installed and started the same way.
+
+9. **Observed.** The log has 21 lines after three minutes and none of winit.
+10. **Observed.** iOS answered about the notifications ("allowed") two minutes after the start, not at the start: the question is put when the first
+    switch is turned on. The user had allowed them in the first run, so iOS had nothing to ask.
+11. **Observed.** The same warnings of lurq in the chat; the largest hole had 269 of 563 points.
+12. **Reported** by the owner, asked about the switch and a mention with the application in the background: "everything works". The log, read three
+    minutes after the start, has no voice room in it.
+
 ## Measurements
 
 None beyond the times above, each seen once.
@@ -70,7 +81,7 @@ The rows of the table in document 18.
 | 7 A stream for 30 minutes | not checked | |
 | 8 Ten minutes in the background | not checked | |
 | 9 A photo and a file | not checked | |
-| 10 A mention with another application in front | not checked | |
+| 10 A mention with another application in front | pass, reported | In the second run; the log does not show it |
 | 11 Half an hour locked, battery | not checked | |
 
 No pictures.
@@ -86,4 +97,4 @@ No pictures.
   iPhone", and section 7.
 - Does the result contradict a document? No. It confirms that signing over SSH fails. An empty project in Xcode is not needed when the Mac has a
   profile that fits.
-- Next step: rows 4 and 6 to 11, with the build of `913b051e` or later.
+- Next step: rows 4, 6 to 9 and 11.

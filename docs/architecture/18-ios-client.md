@@ -587,14 +587,14 @@ sh apps/parties-ios/archive.sh check target/ios/Parties.app target/aarch64-apple
 
 ## 5. What the App Store asks for
 
-What is missing, drafts of the page and of the answers are in [app-store-ios.md](../app-store-ios.md). From the review guidelines, read on 2026-12-23:
+What is missing, drafts of the page and of the answers are in [app-store](../app-store/README.md). From the review guidelines, read on 2026-12-23:
 
 | Rule | For us |
 |---|---|
-| 1.2, content of users | A way to filter, a way to report with an answer in good time, a way to block a person, and a published contact. **We have neither reporting nor blocking**: no command and no document names them. Without them a refusal is to be expected. They belong to every client and touch protocol and server, so they are a task of their own, and they do not hold up TestFlight with testers of our own |
-| 2.1, completeness | The reviewer needs a party they can enter: a public test server with a join code |
+| 1.2, content of users | A way to filter, a way to report with an answer in good time, a way to block a person, and a published contact. Decided on 2026-12-27 (D-54): members report to the administrators of their server, and there is no blocking and no filter. Apple may still insist on both |
+| 2.1, completeness | The reviewer needs a party they can enter: a server of ours with two join codes, a member's and an administrator's |
 | 2.5.4, background | Background work only for what it is meant for; voice is named there |
-| 5.1.1, accounts | An application that makes accounts must be able to delete them (seen in a summary only). Whether an identity on the device counts is open; [07](07-server-management.md) section 11 plans deletion on a server |
+| 5.1.1, accounts | An application that makes accounts must be able to delete them (seen in a summary only). We make none (D-54). Leaving a party has its server delete the membership |
 | Encryption | We bring our own TLS and QUIC, so the declaration of 1.x ("no non-exempt encryption") is not taken over. See below |
 
 **Encryption**, from Apple's pages, read on 2026-12-27, the second through a summary:
@@ -618,7 +618,7 @@ which is its only place. To leave France out at first is their choice too.
 | 3 | What version one can do with pictures | Watch streams and cameras. Its own camera right after the first TestFlight build, its own screen after launch |
 | 4 | Which iPhone the trials run on | — |
 | 5 | Messages while the application is closed | Not in version one: it takes a relay run by the project, for Android too |
-| 6 | Reporting and blocking | Start early, for all clients at once |
+| 6 | Reporting and blocking | Answered on 2026-12-27 (D-54): reports to the administrators of a server, no blocking |
 | 7 | Where the phone screens are drawn, and which direction | Answered on 2026-12-23: in Mazok; tabs |
 | 8 | The identifier of the application | Answered on 2026-12-27 (D-53): `com.parties.ios`, the one of 1.x, whose entry in App Store Connect 2.0 takes over |
 | 9 | Who has 1.x from the App Store or TestFlight, besides the owner. The update leaves them a file with the old recovery phrase in Files (section 1, "Version 1.x") | Look into App Store Connect before 2.0 goes to anybody else, and tell them to delete 1.x first |

@@ -30,6 +30,7 @@
 //! checked against the rules of the protocol before anything is sent, the
 //! state follows at once, and the error is a [`ChatError`].
 
+mod binding;
 pub(crate) mod chat;
 mod flags;
 pub(crate) mod inline;
@@ -53,6 +54,7 @@ use parties_proto::text;
 use parties_proto::v2::{self, Response, client_frame::Body};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
+pub(crate) use self::binding::ChannelBinding;
 use self::chat::{ChatCommand, ChatReply};
 use self::flags::FlagsPress;
 pub use self::flags::FlagsTaken;
@@ -127,31 +129,6 @@ pub(crate) enum Command {
         picture: Option<OwnPicture>,
         reply: PictureReply,
     },
-}
-
-/// The channel binding of the connection a session is on, for as long as
-/// it is on one: the session task writes it when a connection signed in
-/// and takes it away when the connection ended.
-#[derive(Clone, Default)]
-pub(crate) struct ChannelBinding(Arc<std::sync::Mutex<Option<Exporter>>>);
-
-impl ChannelBinding {
-    /// The session is on a connection with this binding, or on none.
-    pub(crate) fn set(&self, binding: Option<Exporter>) {
-        *self.lock() = binding;
-    }
-
-    fn get(&self) -> Option<Exporter> {
-        *self.lock()
-    }
-
-    /// The value is replaced whole: a panic while the lock was held left
-    /// it as it was.
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Exporter>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
 }
 
 /// A handle to one session: requests in, state out. Cloning it is cheap.

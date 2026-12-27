@@ -188,6 +188,7 @@ fn nothing_that_goes_out_or_comes_back_prints_them() {
     ];
     assert_hides(&sent);
     assert_hides(&came);
+    assert_hides(&Command::JoinWithLink(code().into()));
     assert_hides(&Answer::JoinCode(made.into()));
     // It says who is asked, by the hash of their key, which a code ends
     // with: that is no secret, and the rest of the code is.

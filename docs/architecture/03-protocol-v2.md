@@ -909,7 +909,8 @@ A server that ends a session ends the control stream first, so that the
 last events it queued arrive, and then closes the connection with one of
 these codes. The end of the control stream is therefore not an error for
 a client: it waits for the close and acts on its code. A server that ends
-the stream and keeps the connection open is at fault.
+the stream and keeps the connection open is at fault. A close is sent at
+once, also when the congestion window is full of other data (`vendor/quinn-proto`).
 
 | Code | Meaning | Client reaction |
 |---|---|---|

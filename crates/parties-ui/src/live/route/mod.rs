@@ -1354,10 +1354,8 @@ pub fn route(
             view.members_panel_open = !view.members_panel_open;
             Vec::new()
         }
-        Command::JoinWithCode => {
-            join::open(view, sources);
-            Vec::new()
-        }
+        Command::JoinWithCode => join::open(view, sources),
+        Command::JoinWithLink(link) => lookup::join_with_link(view, sources, link),
         Command::CancelJoin => {
             // The connect that may be under way is not waited for any more.
             view.joining.give_up();

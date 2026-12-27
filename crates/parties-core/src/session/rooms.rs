@@ -32,7 +32,7 @@ use crate::engine::{SessionId, Shared};
 use crate::error::RequestError;
 use crate::state::{Change, ConnectionState};
 use crate::voice::departure::LeaveCause;
-use crate::voice::microphone::Press;
+use crate::voice::microphone::{Over, Press};
 
 /// Where the user wants to be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -330,15 +330,17 @@ impl SessionTask {
     }
 
     /// Whether the room of the session is over: the user is in one of another
-    /// server since, or pressed "Leave" on any session.
-    fn is_over(&self) -> bool {
-        let over = self.engine.borrow().over;
+    /// server since, or pressed "Leave" on any session. `over` is what the
+    /// engine says of that: who asks more of it asks the same reading, for a
+    /// press may come between two.
+    fn is_over(&self, over: Over) -> bool {
         self.state.voice.channel_id.is_some() && over.holds_for(self.id, self.wish.seat())
     }
 
     /// Without a connection there is nobody to tell that the room is over.
     pub(super) fn follow_destination_offline(&mut self) {
-        if self.is_over() {
+        let over = self.engine.borrow().over;
+        if self.is_over(over) {
             self.leave_offline();
         }
     }
@@ -363,7 +365,7 @@ impl SessionTask {
         self.wish.seen();
         self.follow_flags(live);
         let over = self.engine.borrow().over;
-        let is_over = self.is_over();
+        let is_over = self.is_over(over);
         if is_over && !over.is_awaited_by(self.id) {
             self.wish.leave_after(over.press());
         }
@@ -443,9 +445,8 @@ impl SessionTask {
             return;
         }
         self.wish.came_to_nothing();
-        let in_time = *error != RequestError::TimedOut;
         if job.kind == RequestKind::JoinVoice {
-            self.wish.not_let_in(job, in_time);
+            self.wish.not_let_in(job);
             self.wish.keep_leavers(job);
             return;
         }
@@ -453,10 +454,11 @@ impl SessionTask {
         if matches!(error, RequestError::RateLimited { .. }) {
             return;
         }
-        if in_time && self.wish.is_kept_by(job) {
+        let is_answered = *error != RequestError::TimedOut;
+        if is_answered && self.wish.is_kept_by(job) {
             self.wish.stay(self.press);
             self.set_voice_channel(self.own_channel());
-        } else if !self.wish.not_let_go(job, in_time, Instant::now()) {
+        } else if !self.wish.not_let_go(Instant::now()) {
             tracing::warn!(
                 session = self.id.get(),
                 %error,

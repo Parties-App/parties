@@ -180,6 +180,7 @@ pub const WITHOUT_TEXT: &[WithoutText] = &[
     without("objc2-quartz-core", Standard::Mit, OBJC2),
     without("objc2-screen-capture-kit", Standard::Mit, OBJC2),
     without("objc2-ui-kit", Standard::Mit, OBJC2),
+    without("objc2-uniform-type-identifiers", Standard::Mit, OBJC2),
     without("objc2-user-notifications", Standard::Mit, OBJC2),
     without("objc2-video-toolbox", Standard::Mit, OBJC2),
     // The notice in its description; the repository has no licence file.

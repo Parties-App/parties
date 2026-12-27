@@ -196,10 +196,15 @@ fn the_stage_and_its_parts_stand_where_they_are_drawn() {
 
 #[test]
 fn a_long_name_leaves_the_buttons_of_the_stage_alone() {
-    let mut phone = open(fixtures::with_long_names(watched()));
-    let (_, _, stage, _) = phone.bounds("phone-stage");
-    let (_, _, owner, _) = phone.bounds("phone-stream-owner");
-    assert!(owner <= stage - 68.0 && owner > stage - 80.0, "{owner}");
+    for (has_sound, taken) in [(false, 68.0), (true, 120.0)] {
+        let mut state = fixtures::with_long_names(watched());
+        state.stream_view.as_mut().unwrap().has_sound = has_sound;
+        let mut phone = open(state);
+        let (_, _, stage, _) = phone.bounds("phone-stage");
+        let (_, _, owner, _) = phone.bounds("phone-stream-owner");
+        let most = stage - taken;
+        assert!(owner <= most && owner > most - 12.0, "{owner} of {most}");
+    }
 }
 
 #[test]
@@ -360,18 +365,20 @@ fn the_keyboard_goes_from_the_head_down_to_the_tabs() {
     // The tab that was pressed is where it starts, and the last stop.
     phone.window.key("Tab");
     let mut stops = Vec::new();
-    for _ in 0..9 {
+    for _ in 0..11 {
         phone.window.key("Tab");
         stops.extend(phone.window.focused());
     }
     let expected = [
         "phone-open-members",
         "phone-stream-close",
+        "phone-stream-volume",
         "phone-stream-fill",
         "phone-still-3-screen",
         "phone-tile-2",
         "phone-mic",
         "phone-sound",
+        "phone-camera",
         "phone-leave",
         "phone-tab-room",
     ];
@@ -507,7 +514,7 @@ fn fits(is_meant: impl Fn(&(u32, u32)) -> bool) {
                 } else {
                     assert!(close(controls.1, tabs.1), "{what}");
                 }
-                for id in ["phone-mic", "phone-sound", "phone-leave"] {
+                for id in ["phone-mic", "phone-sound", "phone-camera", "phone-leave"] {
                     assert!(phone.is_whole(id), "{what}: {id}");
                 }
                 if name == "everything" {

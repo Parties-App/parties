@@ -22,15 +22,29 @@
   *** callAudio();
   *** clipboard();
   *** files();
+  *** photo();
   *** zone();
   *** videoDecoders();
+  *** videoEncoders();
+  *** cameras();
+  *** camera();
+  *** openSettings();
   *** showCall(...);
   *** endCall();
   *** showNotice(...);
   *** clearNotices();
   *** toBackground();
   *** setScreen(...);
+  *** setDarkAtEar(...);
   *** setSecrecy(...);
+}
+-keep class app.parties.client.Camera {
+  *** open(...);
+  *** next(...);
+  *** shape();
+  *** plane(...);
+  *** done();
+  *** close();
 }
 -keep class app.parties.client.CallAudio {
   *** microphone();
@@ -52,6 +66,13 @@
   *** copy(...);
   *** choose(...);
   *** downloads();
+}
+-keep class app.parties.client.Photo {
+  *** canBeTaken();
+  *** mayUseCamera();
+  *** askForCamera();
+  *** forgetQuestion();
+  *** take(...);
 }
 -keep class app.parties.client.Zone {
   *** offset(...);

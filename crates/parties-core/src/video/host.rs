@@ -10,7 +10,8 @@
 //! |---|---|---|---|
 //! | [`VideoHost::synthetic`] | Test patterns | Software | The default: what a headless client and every test run on. It opens no device and no GPU |
 //! | [`VideoHost::system`] (Windows) | Windows Graphics Capture, Media Foundation cameras, test patterns | Hardware first; H.265 decoded while a hardware decoder of it can be made | Shared a real monitor and decoded it with NVDEC (2026-11-15); windows and cameras have not run. Its tests need the screen, a camera and the GPU; its H.265 probe ran in `parties-encdec`'s hardware tests |
-//! | [`VideoHost::system`] (macOS) | ScreenCaptureKit, test patterns; no cameras yet | As on Windows | Its tests need the screen |
+//! | [`VideoHost::system`] (macOS) | ScreenCaptureKit, AVFoundation cameras, test patterns | As on Windows | Its tests need the screen and a camera |
+//! | [`VideoHost::system`] (iOS) | AVFoundation cameras | As on Windows | Written, not run |
 //! | [`VideoHost::patterns`] | Test patterns | As `system` | A trial that watches as a user does and shows nothing of the machine |
 //!
 //! Making a host touches nothing: no device is listed, opened or asked for
@@ -41,6 +42,12 @@ use super::camera::{Camera, cameras_of};
 use super::capability::{HardwareCodecs, adjusted};
 use super::thumbnail::{Thumbnail, ThumbnailError};
 use super::{ShareKind, ShareSource, ShareTargets, SyntheticPattern, SyntheticTarget};
+
+#[cfg(target_vendor = "apple")]
+mod apple;
+#[cfg(target_os = "ios")]
+#[path = "host/ios.rs"]
+mod system;
 
 /// A source that was opened for a share.
 pub struct OpenedSource {
@@ -796,16 +803,13 @@ mod system {
     //! The video of a Mac. No test runs it: everything here looks at the
     //! screen or opens a camera, and only where its user allowed that.
 
-    use parties_video::source::macos::camera::{self, CameraSource};
+    use parties_video::source::SourceKind;
     use parties_video::source::macos::screen::ScreenSource;
     use parties_video::source::macos::{CaptureTarget, enumerate, thumbnail as pictures};
 
-    use parties_video::source::targets::{CameraDevice, CameraTarget};
-    use parties_video::source::{SourceKind, VideoSource};
-
     use super::{
-        Camera, Codec, CodecSet, Codecs, OpenedSource, ShareSource, ShareTargets, SourceError,
-        SyntheticSources, Thumbnail, ThumbnailError, VideoHost, VideoSources,
+        Camera, OpenedSource, ShareSource, ShareTargets, SourceError, SyntheticSources, Thumbnail,
+        ThumbnailError, VideoSources, apple,
     };
 
     /// The screens and windows of macOS through ScreenCaptureKit, and its
@@ -814,42 +818,10 @@ mod system {
     #[derive(Clone, Copy, Debug, Default)]
     pub struct SystemSources;
 
-    impl SystemSources {
-        /// `source`, whose pictures are in CoreVideo buffers, as those of
-        /// every source of a Mac are.
-        fn opened(source: impl VideoSource + 'static) -> OpenedSource {
-            OpenedSource {
-                source: Box::new(source),
-                // The encoder needs no device to read the pictures.
-                device: None,
-                scaler: Some(ScreenSource::scaler_factory()),
-                preview: Some(ScreenSource::preview_reader_factory()),
-            }
-        }
-
-        /// The cameras with their modes. None is opened, and the user is
-        /// not asked.
-        fn devices() -> Vec<CameraDevice> {
-            camera::cameras().unwrap_or_else(|error| {
-                // A machine whose cameras cannot be listed has none to
-                // offer.
-                tracing::warn!(%error, "the cameras could not be listed");
-                Vec::new()
-            })
-        }
-    }
-
     impl VideoSources for SystemSources {
         fn targets(&self) -> ShareTargets {
-            let cameras = Self::devices()
-                .into_iter()
-                .map(|device| CameraTarget {
-                    id: device.id,
-                    name: device.name,
-                })
-                .collect();
             let targets = ShareTargets {
-                cameras,
+                cameras: apple::camera_targets(),
                 ..ShareTargets::default()
             };
             match enumerate::targets() {
@@ -876,25 +848,20 @@ mod system {
         }
 
         fn cameras(&self) -> Vec<Camera> {
-            Self::devices()
-                .into_iter()
-                .map(|device| Camera {
-                    name: device.name,
-                    source: ShareSource::Camera { id: device.id },
-                    modes: device.modes,
-                })
-                .collect()
+            apple::cameras()
         }
 
         fn open(&self, source: &ShareSource) -> Result<OpenedSource, SourceError> {
             match source {
                 ShareSource::Screen { id } => {
-                    Ok(Self::opened(ScreenSource::new(CaptureTarget::Display(*id))))
+                    let screen = ScreenSource::new(CaptureTarget::Display(*id));
+                    Ok(apple::opened(screen))
                 }
                 ShareSource::Window { id, .. } => {
-                    Ok(Self::opened(ScreenSource::new(CaptureTarget::Window(*id))))
+                    let window = ScreenSource::new(CaptureTarget::Window(*id));
+                    Ok(apple::opened(window))
                 }
-                ShareSource::Camera { id } => Ok(Self::opened(CameraSource::new(id.clone()))),
+                ShareSource::Camera { id } => Ok(apple::opened_camera(id)),
                 ShareSource::Synthetic(_) => SyntheticSources::open_pattern(source),
             }
         }
@@ -921,21 +888,9 @@ mod system {
             pictures::BACKEND
         }
     }
-
-    impl VideoHost {
-        /// The video of a Mac: screens and windows through
-        /// ScreenCaptureKit, cameras through AVFoundation, and the
-        /// built-in codecs, hardware first. It
-        /// tells a room what it decodes as [`VideoHost::patterns`] does.
-        #[must_use]
-        pub fn system() -> Self {
-            Self::new(Codecs::builtin(), Self::software_decode(), SystemSources)
-                .with_hardware_decode(CodecSet::of(Codec::H265))
-        }
-    }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_vendor = "apple"))]
 pub use self::system::SystemSources;
 
 #[cfg(test)]

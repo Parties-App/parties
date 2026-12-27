@@ -17,25 +17,28 @@ use lurq::{
         ctx::{Ctx, Timeout},
         window::WindowHandle,
     },
-    components::{ScrollVertical, Sheet, SheetDetent, SheetNode, SheetProps, SheetStyle},
+    components::{Column, ScrollVertical, Sheet, SheetDetent, SheetNode, SheetProps, SheetStyle},
     core::Signal,
     node::Element,
 };
 
 use super::{
+    camera_sheet::{CameraSheet, CameraSheetProps},
     chat::{emoji_sheet, message_sheet},
     frame::Frame,
     join_code::{self, Targets},
     long_list::{LongList, no_bar},
     member::{Volumes, member_sheet},
     navigation::Navigation,
+    own_picture_sheet::own_picture_sheet,
     party_menu::{listed_party, party_menu},
     question::asks,
     shows::{Shows, close_empty_menus},
+    sound_ways::{Landed, sound_ways},
     you::phrase_sheet,
 };
 use crate::{
-    components::tokens,
+    components::{surface::FILL, tokens},
     model::ListField,
     theme::{Animated, Enter, Exit, Motion, Tokens, tokens::RADIUS_SHEET},
 };
@@ -60,6 +63,8 @@ pub(super) struct Sheets {
     list: LongList,
     /// What of a new join code gets the focus.
     targets: Targets,
+    /// Where the finger is that chooses how the room is heard.
+    landed: Landed,
 }
 
 /// The sheet that is drawn. One that is no longer `up` is on its way out,
@@ -68,6 +73,8 @@ pub(super) struct Sheets {
 struct Stage {
     shows: Option<Shows>,
     up: bool,
+    /// It came with this very render.
+    comes: bool,
     /// The number of sheets gone when this one was sent away.
     going_since: u32,
     /// Whether it came by a key.
@@ -94,6 +101,7 @@ impl Component for Sheets {
             gone,
             list: LongList::new(ctx),
             targets: Targets::default(),
+            landed: Landed::default(),
         }
     }
 
@@ -113,6 +121,10 @@ impl Component for Sheets {
         };
         if is_up && model.pressed_by_key() {
             self.focus_follows(ctx, choice, shows.choice());
+        }
+        // More ways than a low window shows: the one in use is seen first.
+        if stage.comes && matches!(shows, Shows::SoundWays(_)) {
+            ctx.scroll_into_view(&self.targets.chosen);
         }
         // The keyboard came up over the field, or the window was turned.
         if framed != Some(frame) && self.targets.note.focused() {
@@ -177,6 +189,7 @@ impl Sheets {
     fn follow(&self, wanted: Option<Shows>, by_key: bool, motion: Motion) -> Stage {
         let mut stage = self.stage.lock().unwrap_or_else(PoisonError::into_inner);
         let gone = self.gone.get();
+        stage.comes = false;
         let is_wanted = |on: &Shows| wanted.as_ref().is_some_and(|new| new.key() == on.key());
         if stage.up && !stage.shows.as_ref().is_some_and(is_wanted) {
             self.open.set(false);
@@ -198,7 +211,7 @@ impl Sheets {
             if !stage.up {
                 self.going.cancel();
                 self.open.set(true);
-                (stage.up, stage.by_key) = (true, by_key);
+                (stage.up, stage.comes, stage.by_key) = (true, true, by_key);
                 stage.volumes = Volumes::default();
             }
             if shows.starts_anew(stage.shows.as_ref()) {
@@ -240,10 +253,25 @@ impl Sheets {
             Shows::Code(code) => join_code::made(tokens, frame, model, code),
             Shows::PartyMenu(party) => party_menu(tokens, frame, model, party),
             Shows::ListedParty(party) => listed_party(tokens, frame, model, party),
+            Shows::SoundWays(shown) => {
+                let rows = (&self.targets.chosen, &self.landed);
+                sound_ways(tokens, frame, (model, window), shown, rows)
+            }
             Shows::Member(shown) => {
                 let volumes = (&stage.volumes, stage.up);
                 member_sheet(tokens, frame, model, window, shown, volumes)
             }
+            Shows::Camera(room, own) => {
+                Column::new()
+                    .width(FILL)
+                    .child(Element::component::<CameraSheet>(CameraSheetProps {
+                        model: model.clone(),
+                        frame: *frame,
+                        room: room.clone(),
+                        own: *own,
+                    }))
+            }
+            Shows::OwnPicture(menu) => own_picture_sheet(tokens, frame, model, *menu),
             Shows::Phrase(words) => phrase_sheet(tokens, frame, model, words),
         };
         let content = hides_bar(self.list.scrolls(tokens, content));

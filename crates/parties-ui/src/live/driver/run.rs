@@ -18,7 +18,8 @@ use super::super::effect::Effect;
 use super::super::limits::{
     EFFECT_QUEUE_CAPACITY, MAX_EFFECTS_IN_FLIGHT, MAX_VOICE_EFFECTS_IN_FLIGHT,
 };
-use super::{Input, Shared};
+use super::super::route::FlagSet;
+use super::{Input, Shared, lock};
 use crate::view_model::ShellModel;
 
 /// Whether an effect is a word of the user about their own voice, or ends
@@ -42,7 +43,7 @@ pub(in crate::live) struct EffectQueues {
 
 /// Where [`run_effects`] takes them from.
 pub(in crate::live) struct QueueEnds {
-    usual: mpsc::Receiver<Effect>,
+    pub(super) usual: mpsc::Receiver<Effect>,
     of_the_voice: mpsc::Receiver<Effect>,
 }
 
@@ -73,6 +74,37 @@ impl EffectQueues {
         queue
             .try_send(effect)
             .map_err(|refused| Box::new(refused.into_inner()))
+    }
+}
+
+impl Shared {
+    /// Queues an effect a turn asks for and counts it, or gives it back:
+    /// the engine will not hear of it then.
+    pub(super) fn queue(&self, effect: Effect) -> Result<(), Box<Effect>> {
+        let sets_audio = effect.sets_audio();
+        // Counted before it is queued: the runner may take it, and the
+        // effect may run, at once.
+        if sets_audio {
+            self.audio_asked.fetch_add(1, Ordering::AcqRel);
+        }
+        self.effects_owed.fetch_add(1, Ordering::AcqRel);
+        let press = FlagSet::of(&effect);
+        let queued = {
+            // Held meanwhile: a press does not arrive before it is counted.
+            let mut presses = lock(&self.presses);
+            let queued = self.effects.try_send(effect);
+            if let (Ok(()), Some(press)) = (&queued, press) {
+                presses.queued(press);
+            }
+            queued
+        };
+        if queued.is_err() {
+            self.effects_owed.fetch_sub(1, Ordering::AcqRel);
+            if sets_audio {
+                self.audio_asked.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        queued
     }
 }
 

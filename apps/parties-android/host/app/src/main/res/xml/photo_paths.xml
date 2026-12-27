@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What of our files the camera application can be shown: the photos in the cache, `PHOTOS` of src/activity.rs. -->
+<paths>
+  <cache-path name="photo" path="photo/"/>
+</paths>

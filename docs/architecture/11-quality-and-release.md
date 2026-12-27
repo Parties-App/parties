@@ -478,7 +478,7 @@ that made it is over, its image included. Taking back does not wait. The image n
 Every package carries `LICENSE` (the `.deb` as its `copyright` file) and
 `THIRD-PARTY-NOTICES.txt`; the bills of materials are among the results, in
 the checksums too. Until 2026-12-27 the container image had ALSA's library of Debian (LGPL 2.1) beside the programs
-on arm64. Nothing of ours is linked to it any more ([spike 020](../spikes/020-voice-on-linux.md)); an image without it
+on arm64. Nothing of ours is linked to it any more ([spike 021](../spikes/021-voice-on-linux.md)); an image without it
 was not built yet.
 
 Still missing from the table above: a signature of the packages for Linux and of the image. The actions are named
@@ -535,6 +535,8 @@ texts, the privacy manifest and the icon, which is made from the mark of Phospho
 program. The crates are those of the client for macOS without its own, and five more: `objc2-ui-kit`, which winit brings; `x11rb`, `x11rb-protocol`
 and `gethostname`, because the clipboard of lurq (`arboard`) takes iOS for a Unix with X11; and `fontconfig-parser`, because `fontdb` does the same.
 
+- **Known:** it names SQLite, with the version inside of `libsqlite3-sys`, and since 2026-12-27 the client for iOS uses that of the system. The table `WORKS` cannot tell a crate
+  that compiles its C code from one that does not. The code is in the public domain, so nothing is owed; the bill of materials names a SQLite that is not there.
 - What the toolchain of Apple may put into the program, compiler-rt of clang and what the headers of libc++ expand to, is under the Apache licence 2.0
   with the LLVM exception, which asks for no notice in object form: our reading, not legal advice.
 - Nothing calls the command: whoever makes a bundle hands `licences.json` to `bundle.sh` ([18](18-ios-client.md), section 4). Of our own licence
@@ -917,6 +919,7 @@ nothing of the code. The tables are kept apart and never shipped: whoever reads 
 |---|---|---|
 | Windows | `parties.pdb`, `parties_server.pdb`: the linker writes them beside the program | The GUID in both |
 | macOS | `parties.dSYM` (`split-debuginfo=packed`); the client is stripped of them (`strip=debuginfo`) | The UUID in both |
+| iPhone | `parties-ios.dSYM`, by the same two settings, which `apps/parties-ios/build.sh` sets. It goes into the archive ([18](18-ios-client.md), "To TestFlight") and not to Sentry: no workflow builds it | The UUID in both |
 | Linux, packages and image | Taken out of the program by `packaging/server/linux/debug-files.sh`, which ends the build when the program still has any. That there are none to keep is a warning | The build ID, asked of the linker with `--build-id=sha1` |
 
 The jobs that build hand them over as artifacts `handover-symbols-*`, apart from everything that is packed. The job

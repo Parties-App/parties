@@ -1,11 +1,10 @@
-//! Android in the selection: MediaCodec before the software decoders, and
-//! no encoder but OpenH264.
+//! Android in the selection: MediaCodec before the software.
 
 use parties_encdec::selection::{decoder_order, encoder_order, handled_codecs};
 use parties_encdec::{
     Backend, BackendKind, Candidate, Codec, CodecSet, CreateError, DecodeError, DecoderConfig,
     DecoderFactory, DecoderInfo, Direction, EncodedFrame, GpuFrame, HardwareDecode, Machine,
-    Platform, Registry, RegistryError, SelectionError, VideoDecoder, decoder_plan,
+    Platform, Registry, RegistryError, SelectionError, VideoDecoder, decoder_plan, encoder_plan,
 };
 
 /// The decoders of a phone as the registry sees them. It has those of
@@ -62,15 +61,18 @@ fn phone(listed: CodecSet, made: CodecSet) -> Registry {
 }
 
 #[test]
-fn android_decodes_with_the_phone_first_and_encodes_in_software() {
+fn android_asks_the_phone_first() {
     assert_eq!(
         decoder_order(Platform::Android),
         [Backend::MediaCodec, Backend::OpenH264, Backend::SoftwareAv1]
     );
-    assert_eq!(encoder_order(Platform::Android), [Backend::OpenH264]);
+    assert_eq!(
+        encoder_order(Platform::Android),
+        [Backend::MediaCodec, Backend::OpenH264]
+    );
     let codecs = |direction| handled_codecs(Backend::MediaCodec, direction);
     assert_eq!(codecs(Direction::Decode), CodecSet::ALL);
-    assert_eq!(codecs(Direction::Encode), CodecSet::EMPTY);
+    assert_eq!(codecs(Direction::Encode), H26X);
     assert_eq!(Backend::MediaCodec.name(), "MediaCodec");
     assert_eq!(Backend::MediaCodec.kind(), BackendKind::OsFramework);
     assert!(Backend::ALL.contains(&Backend::MediaCodec));
@@ -99,6 +101,30 @@ fn a_codec_the_phone_lacks_goes_to_the_software() {
         assert_eq!(backends(Codec::H265, hardware), [Backend::MediaCodec]);
         assert_eq!(backends(Codec::Av1, hardware), [Backend::SoftwareAv1]);
     }
+}
+
+/// A camera prefers AV1, which no phone encodes here: it goes out as H.265
+/// where the phone has an encoder and the room decodes it, as H.264 of the
+/// phone else, and in software only without one.
+#[test]
+fn a_share_takes_the_best_the_phone_encodes_and_the_room_decodes() {
+    let first = |phone: CodecSet, room: CodecSet| {
+        let machine = Machine::new(Platform::Android)
+            .with_encoder(Backend::MediaCodec, phone)
+            .with_encoder(Backend::OpenH264, CodecSet::of(Codec::H264));
+        let preferred = room.iter().next().expect("a room decodes something");
+        let plan = encoder_plan(&machine, preferred, room);
+        plan.candidates
+            .first()
+            .map(|candidate| (candidate.backend, candidate.codec))
+    };
+    let h264 = CodecSet::of(Codec::H264);
+    let phone = |codec| Some((Backend::MediaCodec, codec));
+    assert_eq!(first(H26X, CodecSet::ALL), phone(Codec::H265));
+    assert_eq!(first(H26X, h264), phone(Codec::H264));
+    assert_eq!(first(h264, CodecSet::ALL), phone(Codec::H264));
+    let software = Some((Backend::OpenH264, Codec::H264));
+    assert_eq!(first(CodecSet::EMPTY, CodecSet::ALL), software);
 }
 
 /// H.265 is told to a room only when the look at the phone made a decoder.

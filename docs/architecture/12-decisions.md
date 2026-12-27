@@ -565,7 +565,7 @@ frames so that the design shows what is built:
 | Left out | Meaning |
 |---|---|
 | Signed-in devices | No list of the user's sessions in the client and no remote sign-out |
-| The "Global shortcuts" settings | The two toggles are gone. Shortcuts and push-to-talk keep working while the client is in the background, as in 1.x, without a setting (this reading is the assistant's; the owner named the card) |
+| The "Global shortcuts" settings | The two toggles are gone. Shortcuts and push-to-talk keep working while the client is in the background, as in 1.x, without a setting (this reading is the assistant's; the owner named the card). The owner decided on 2026-12-26 that no shortcut is set at first: every action of the Hotkeys page, push to talk too, waits for the keys the user chooses |
 | Direct messages | No "Message" action on a member. [09](09-feature-parity.md) moves it from "Soon" to "Later" |
 | Status text, "Invisible", automatic idle | Presence is Online, Idle or Do not disturb, set by hand; Offline comes from the server |
 
@@ -1027,7 +1027,7 @@ on one screen. The screens are drawn in Mazok, in `design/parties-phone.mazok`.
   On the page of the room its place is taken by the four controls.
 - A stream fills the phone when it is turned sideways.
 
-The other questions of [18](18-ios-client.md) section 6 are open.
+Of the other questions of [18](18-ios-client.md) section 6 the identifier is answered by D-53.
 
 ### D-44 — A Linux desktop client
 **Decided by the owner (2026-12-23):** there will be a client for Linux, beside the ones for iOS and Android. This changes
@@ -1191,6 +1191,48 @@ hardware key is `parties.app`. This answers Q9 for the keys.
 none included; passkeys through Apple later.
 **Where:** `parties_identity::passkey::RELYING_PARTY_ID`, the only place the id is written.
 
+### D-52 — A phone is heard at the ear, and with a stream or one's own camera on the loudspeaker
+**Decided by the owner (2026-12-27):** without a headset a phone plays a voice room at the ear, as in a telephone call; a finger that rests
+on "Sound" brings the choice between the ways there are; and opening a stream switches from the ear to the loudspeaker by itself. On every phone.
+**Decided by the owner on the same day:** the user's own camera does what a stream does. Turned on in a voice room that is heard at the ear, it
+switches to the loudspeaker, for the phone is held in front of the face then; when it is off again, the sound goes back.
+
+**Proposed with it, and told to the owner:**
+
+- The choice is for the stay in the room and is not saved. A headset that is connected takes the sound; when it goes, the ear has it, never the
+  loudspeaker by itself.
+- After the stream the sound goes back to the ear, unless the user chose since. A stream that breaks off and comes back is no opening.
+- The camera counts from the moment it is live in the room, not in the preview. With a stream and the camera the loudspeaker stays until the last
+  of them ends; a choice of the user ends both. The camera goes off with a lost connection and does not come on by itself: that is its end.
+
+**Before:** the loudspeaker was the default, and the ear had to be chosen in the settings. That is gone.
+**Where:** `CallDevices::default_device` in `parties-audio`, `Stay` in `parties-core`; [18](18-ios-client.md), "Where the room is heard".
+
+### D-53 — 2.0 for iPhone takes over the App Store entry of 1.x
+**Decided by the owner (2026-12-27):** in the App Store 2.0 for iPhone is an update of the application that is there, and no new one. The App
+Store has the iPhone alone: the client for macOS stays on the website and updates itself from there.
+
+**What follows:**
+
+- The identifier on iOS is `com.parties.ios`, the one of 1.x. Android keeps `app.parties.client` and macOS `org.parties.client`.
+- 2.0 starts as new on a phone that had 1.x, as everywhere (D-37): nothing is taken over but the entry.
+- The declaration about encryption of 1.x is not taken over. It is the owner's to make.
+- A build is sent by the owner, with a command of its own for each.
+
+**Before:** `app.parties.client` was proposed for iOS too, and the trials up to that day had it.
+**State:** 2.0.0 (1) was sent to that entry on 2026-12-27 and taken. Its earlier versions and testers are not known.
+**Where:** `apps/parties-ios/res/Info.plist`, `apps/parties-ios/archive.sh`; [18](18-ios-client.md), "To TestFlight".
+
+### D-54 — Reports go to the administrators of a server; no blocking, no account to delete
+**Decided by the owner (2026-12-27):** Parties is for small communities, like TeamSpeak. Members can report, and the administrator of the server deals with it. There
+is no blocking. There is no account to delete, because there is none: deleting the application is enough. Apple's reviewer gets a server of
+ours with two invitations, one of them an administrator's.
+
+**What follows:** the project sees no report and answers none. The reviewer is told why the two things Apple's guideline 1.2 names, a filter and
+blocking, are not there; Apple may still insist.
+**Not built yet:** the reports.
+**Where:** [app-store](../app-store/README.md), [18](18-ios-client.md) section 5.
+
 ## 2. Questions for the project owner
 
 | # | Question | Why it matters |
@@ -1203,7 +1245,7 @@ none included; passkeys through Apple later.
 | Q6 | Is end-to-end media encryption required at launch? | D-11; a large scope change |
 | Q7 | Should the launch client stay connected to several servers at once? | D-14; affects the main navigation design |
 | Q8 | Should the interim hardening of the 1.4 server be done now? | Answered 2026-11-10: yes for the two critical findings (F1, F2), done as protocol 1.5. The rest of [04](04-connection-security.md) section 13 is still open |
-| Q9 | What is the final product name and domain? | Answered 2026-12-23 for hardware keys and passkeys: their relying-party id is `parties.app`, for good (D-50). On Apple platforms passkeys also need a file served from that domain. Not settled here: deep-link scheme, landing page and bundle identifiers |
+| Q9 | What is the final product name and domain? | Answered 2026-12-23 for hardware keys and passkeys: their relying-party id is `parties.app`, for good (D-50). On Apple platforms passkeys also need a file served from that domain. Not settled here: deep-link scheme, landing page and bundle identifiers; the one for iOS is settled by D-53 |
 | Q10 | Hardware keys: is FIDO2 acceptable as the mechanism, or must the YubiKey's PIV applet be used? Which platforms must support it at launch? | D-26; the two need different code on every platform |
 | Q11 | Should a hardware key replace the software key, or be required in addition to it? | D-26; decides the recovery story |
 | Q12 | Passkeys: is deriving the key from the passkey acceptable (the key is in the client's memory while unlocked), or must every sign-in be signed inside the passkey, with a system prompt per connection? | Answered 2026-11-11: deriving the key is acceptable (D-28) |

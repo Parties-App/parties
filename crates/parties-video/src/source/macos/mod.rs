@@ -1,13 +1,11 @@
 //! Screens and windows of macOS through ScreenCaptureKit, which the system
-//! has had since macOS 12.3, and its cameras through AVFoundation.
+//! has had since macOS 12.3. Its cameras, the scaler and the preview reader
+//! are those of iOS too: [`apple`](super::apple).
 //!
 //! | Module | What it does |
 //! |---|---|
 //! | [`enumerate`] | The lists of the picker |
 //! | [`screen`] | The capture of a display or a window |
-//! | [`camera`] | The cameras: their list and their capture |
-//! | `inbox` | Where the system leaves a picture for the capture thread |
-//! | [`transfer`] | The scaler and the preview reader of its pictures |
 //! | [`thumbnail`] | The small pictures and the icons of the picker |
 //!
 //! # The permission
@@ -24,12 +22,9 @@
 //! for the answer, at most [`ANSWER_WITHIN`], and so must not be the main
 //! thread or a task of the engine.
 
-pub mod camera;
 pub mod enumerate;
-mod inbox;
 pub mod screen;
 pub mod thumbnail;
-pub mod transfer;
 
 use core::time::Duration;
 use std::sync::atomic::{AtomicBool, Ordering};

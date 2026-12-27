@@ -15,6 +15,7 @@
 
 mod admin;
 mod attaching;
+mod camera;
 mod chat;
 mod chat_seen;
 mod handles;
@@ -24,21 +25,24 @@ mod middle;
 mod moving;
 mod music;
 mod notices;
+mod own_camera;
 mod owned;
 mod profile_draft;
 mod rooms;
 mod saving;
+mod sound;
 mod start;
 mod stream;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use parties_core::{Camera, ChatMessage, PictureHash, ShareKind as VideoKind, ShareSource};
+use parties_core::{ChatMessage, PictureHash, ShareKind as VideoKind, ShareSource};
 use parties_proto::v2;
 use parties_store::settings as stored;
 
 pub use self::admin::AdminView;
 pub use self::attaching::{Attaching, AttachingRows};
+pub use self::camera::{CameraList, CameraPick, CameraTarget};
 pub use self::chat::{Drawer, KeptDraft};
 pub use self::chat_seen::{ChatSeen, Fetching};
 pub use self::handles::Handles;
@@ -46,10 +50,12 @@ pub use self::join::{JoinAttempts, JoinLine};
 pub use self::key_request::{KeyRequests, UnderWay};
 pub use self::moving::{MoveNumber, MovingMembers, NotBegun};
 pub use self::notices::{MicrophoneAway, TimedToast};
+pub use self::own_camera::OwnCameraView;
 pub use self::owned::Owned;
 pub use self::profile_draft::ProfileDraft;
 pub use self::rooms::{RoomPress, RoomPresses};
 pub use self::saving::Saves;
+pub use self::sound::{SoundView, Watched, WatchedStream};
 pub use self::stream::StreamOnShow;
 use super::effect::ChatKey;
 use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};
@@ -57,8 +63,8 @@ use super::pictures::PicturesView;
 use super::updates::UpdatesView;
 use crate::model::{
     AdminChannel, CenterView, Corner, History, Hotkeys, JoinDialog, KeyDialog, Licences, ListField,
-    MentionQuery, MentionTarget, Onboarding, PartySettingsPage, PictureCrop, Prompt, ReplyDraft,
-    Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
+    MentionQuery, MentionTarget, Onboarding, OwnPictureMenu, PartySettingsPage, PictureCrop,
+    Prompt, ReplyDraft, Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
 };
 
 pub use self::music::{MusicPick, MusicTarget};
@@ -154,71 +160,6 @@ impl SharePick {
     }
 }
 
-/// One camera the camera menu lists: a camera of the machine, or the test
-/// pattern a client without capture devices has in its place. Its name is
-/// what the system calls the device: shown, never interpreted.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CameraTarget {
-    /// The number the window knows it by. A camera that is listed again
-    /// while the menu is open keeps its number, so that the choice stays
-    /// on it.
-    pub id: u32,
-    pub name: String,
-    /// What the engine is asked to share.
-    pub source: ShareSource,
-}
-
-/// The camera menu while it is open: the cameras the engine listed, and
-/// the one that will be turned on. The format of the camera is not here:
-/// the menu shows, and changes, the two settings of the Video and sharing
-/// page.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CameraPick {
-    /// The engine has answered. Until then the menu says that it is
-    /// looking; after that an empty list means that there is no camera.
-    pub listed: bool,
-    /// The cameras, as the engine last listed them: at most
-    /// [`MAX_SHARE_TARGETS`](super::limits::MAX_SHARE_TARGETS).
-    pub targets: Vec<CameraTarget>,
-    /// The number of the last camera that was given one.
-    pub last_id: u32,
-    /// The camera that will be turned on.
-    pub selected: Option<u32>,
-}
-
-impl CameraPick {
-    /// The camera that will be turned on, when it is one the menu lists.
-    pub fn chosen(&self) -> Option<&CameraTarget> {
-        let id = self.selected?;
-        self.targets.iter().find(|target| target.id == id)
-    }
-}
-
-/// The cameras the Video and sharing page chooses from, while the page is
-/// in view: the engine lists them when the page comes into view and when
-/// its list of cameras opens, and keeps no list.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CameraList {
-    /// The engine has answered. Until then the page says that it is
-    /// looking; after that an empty list means that there is no camera.
-    pub listed: bool,
-    /// The cameras, as the engine last listed them, each with the modes
-    /// it offers.
-    pub cameras: Vec<Camera>,
-}
-
-impl CameraList {
-    /// The camera the page is about: the one that was chosen last
-    /// (`remembered`, the name the client database keeps), while it is
-    /// there, else the first. `None` without a camera.
-    pub fn chosen(&self, remembered: Option<&str>) -> Option<&Camera> {
-        self.cameras
-            .iter()
-            .find(|camera| Some(camera.name.as_str()) == remembered)
-            .or_else(|| self.cameras.first())
-    }
-}
-
 /// What only the window knows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewState {
@@ -257,6 +198,8 @@ pub struct ViewState {
     pub joining: JoinAttempts,
     /// What the user last pressed about their voice room.
     pub room_presses: RoomPresses,
+    /// How a phone is heard: its menu, and what the engine was told.
+    pub sound: SoundView,
     /// What the line of the party in the join dialog is about: `None`
     /// while it says nothing.
     pub join_line: Option<JoinLine>,
@@ -381,8 +324,13 @@ pub struct ViewState {
     pub share_diagnostics: Option<VideoKind>,
     /// The share dialog, while it is open.
     pub share: Option<SharePick>,
+    /// The sheet that takes the user's picture or chooses one, while it is
+    /// open.
+    pub own_picture_menu: Option<OwnPictureMenu>,
     /// The camera menu, while it is open.
     pub camera: Option<CameraPick>,
+    /// What there is besides to the camera of a phone.
+    pub own_camera: OwnCameraView,
     /// The music menu, while it is open.
     pub music: Option<MusicPick>,
     /// The corner the small picture of a camera rests in, on whichever
@@ -494,6 +442,7 @@ impl ViewState {
             join: None,
             joining: JoinAttempts::default(),
             room_presses: RoomPresses::default(),
+            sound: SoundView::default(),
             join_line: None,
             join_asks: 0,
             join_unasked: None,
@@ -511,7 +460,7 @@ impl ViewState {
             moving: MovingMembers::default(),
             last_toast: 0,
             microphone_away: MicrophoneAway::default(),
-            hotkeys: Hotkeys::defaults(),
+            hotkeys: Hotkeys::none(),
             camera_preview: false,
             cameras: None,
             crop: None,
@@ -541,7 +490,9 @@ impl ViewState {
             stream: None,
             share_diagnostics: None,
             share: None,
+            own_picture_menu: None,
             camera: None,
+            own_camera: OwnCameraView::default(),
             music: None,
             camera_corner: Corner::default(),
             admin: AdminView::default(),
@@ -558,6 +509,7 @@ impl ViewState {
         self.profile_card = None;
         self.message_menu = None;
         self.pictures.menu = None;
+        self.own_picture_menu = None;
     }
 
     /// The pages of the party in front.

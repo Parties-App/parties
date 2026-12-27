@@ -208,7 +208,7 @@ pub enum Backend {
     MediaFoundation,
     /// Apple VideoToolbox, encode and decode.
     VideoToolbox,
-    /// Android MediaCodec, decode.
+    /// Android MediaCodec, encode and decode.
     MediaCodec,
     /// Cisco OpenH264: software H.264, encode and decode.
     OpenH264,

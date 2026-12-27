@@ -70,8 +70,9 @@
 //!   for nothing else.
 //! - **A captured texture is not drawn.** The user's own preview of a
 //!   captured screen is a small copy the capture's device reads back for it
-//!   (`parties_core::video::preview`, at most 1280 x 720, at the frame
-//!   rate of the share, only while this surface reads it). The capture's
+//!   (`parties_core::video::preview`, at most 1280 x 720 or, upright,
+//!   720 x 1280, at the frame rate of the share, only while this surface
+//!   reads it). The camera of a Mac or an iPhone goes the same way. The capture's
 //!   own texture reaches this surface only when that preview was given up:
 //!   it belongs to the capture and is shared with no other device. It is counted
 //!   ([`Look::Undrawable`], [`PictureCounters::undrawable`]) and the

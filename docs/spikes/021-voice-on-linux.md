@@ -1,4 +1,4 @@
-# Spike 020: voice through the sound server of a Linux desktop
+# Spike 021: voice through the sound server of a Linux desktop
 
 **Date:** 2026-12-27  
 **Question:** which way to the microphone and the speakers of a Linux desktop gives a user device names they know, a default that

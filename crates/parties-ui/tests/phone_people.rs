@@ -370,25 +370,25 @@ fn music_has_a_row_that_turns_it_off_for_the_user() {
 
 // --- The controls ---
 
-const CONTROLS: [&str; 3] = ["phone-mic", "phone-sound", "phone-leave"];
+const CONTROLS: [&str; 4] = ["phone-mic", "phone-sound", "phone-camera", "phone-leave"];
 
 #[test]
-fn the_controls_share_their_row_in_three() {
+fn the_controls_share_their_row() {
     for size in SIZES {
         let mut phone = at_size(quiet(), size);
         let (x, y, width, height) = phone.bounds("phone-controls");
         assert!(close(height, 60.0));
-        let third = (width - 16.0) / 3.0;
+        let share = (width - 24.0) / 4.0;
         for (number, id) in CONTROLS.into_iter().enumerate() {
             let place = phone.bounds(id);
             assert!(
-                close(place.0, x + number as f32 * (third + 8.0)),
+                close(place.0, x + number as f32 * (share + 8.0)),
                 "{size:?}"
             );
-            assert!(close(place.1, y) && close(place.2, third) && close(place.3, 60.0));
+            assert!(close(place.1, y) && close(place.2, share) && close(place.3, 60.0));
         }
-        // What the phone cannot send has no button.
-        assert_eq!(texts(&phone, "phone-controls"), ["Mic", "Sound", "Leave"]);
+        let said = ["Mic", "Sound", "Camera", "Leave"];
+        assert_eq!(texts(&phone, "phone-controls"), said);
     }
 }
 

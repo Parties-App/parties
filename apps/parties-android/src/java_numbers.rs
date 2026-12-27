@@ -1,11 +1,17 @@
 //! The numbers the library and its own Java agree on: the buttons of the
-//! notification of a call (`CallService.java`), and the kinds and the channels
-//! of the others (`Notices.java`). A number that changes here changes there.
+//! notification of a call (`CallService.java`), the kinds and the channels of
+//! the others (`Notices.java`), the answers of a camera (`Camera.java`), and
+//! whether it may be used for a photo (`Photo.java`). A number that changes here
+//! changes there.
 //!
 //! Nothing here calls Java, so it is tested without a phone.
 
+use parties_core::video::SourceError;
 use parties_phone::notices::{Channel, Kind};
 use parties_phone::orders::Order;
+use parties_video::SourceKind;
+
+use crate::photos::MayUseCamera;
 
 /// What Java reads as no button.
 pub const NO_BUTTON: i32 = 0;
@@ -51,9 +57,79 @@ pub const fn of_channel(channel: Channel) -> i32 {
     }
 }
 
+/// What a camera answers when it is asked for the next picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CameraAnswer {
+    /// There was none in time: the user is being asked whether the camera may
+    /// be used, or it is on its way.
+    Nothing,
+    Picture,
+    /// There will be none any more.
+    Ended(SourceError),
+}
+
+/// The answer of `Camera.next`.
+#[must_use]
+pub const fn camera_answer(number: i32) -> CameraAnswer {
+    let camera = SourceKind::Camera;
+    CameraAnswer::Ended(match number {
+        0 => return CameraAnswer::Nothing,
+        1 => return CameraAnswer::Picture,
+        2 => SourceError::NotAllowed(camera),
+        3 => SourceError::NotAskedAgain(camera),
+        4 => SourceError::InUse(camera),
+        5 => SourceError::Disabled(camera),
+        6 => SourceError::Closed(camera),
+        _ => SourceError::Unavailable("the camera failed"),
+    })
+}
+
+/// The answer of `Photo.mayUseCamera`.
+#[must_use]
+pub const fn may_use_camera(number: i32) -> Option<MayUseCamera> {
+    match number {
+        0 => Some(MayUseCamera::Yes),
+        1 => Some(MayUseCamera::Asked),
+        2 => Some(MayUseCamera::No),
+        3 => Some(MayUseCamera::NotAskedAgain),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_numbers_of_java_say_whether_the_camera_may_be_used() {
+        let answers = [
+            MayUseCamera::Yes,
+            MayUseCamera::Asked,
+            MayUseCamera::No,
+            MayUseCamera::NotAskedAgain,
+        ];
+        assert_eq!([0, 1, 2, 3].map(may_use_camera), answers.map(Some));
+        assert_eq!([-1, 4].map(may_use_camera), [None, None]);
+    }
+
+    #[test]
+    fn the_numbers_of_java_are_the_answers_of_a_camera() {
+        let camera = SourceKind::Camera;
+        let answers = [
+            CameraAnswer::Nothing,
+            CameraAnswer::Picture,
+            CameraAnswer::Ended(SourceError::NotAllowed(camera)),
+            CameraAnswer::Ended(SourceError::NotAskedAgain(camera)),
+            CameraAnswer::Ended(SourceError::InUse(camera)),
+            CameraAnswer::Ended(SourceError::Disabled(camera)),
+            CameraAnswer::Ended(SourceError::Closed(camera)),
+        ];
+        assert_eq!([0, 1, 2, 3, 4, 5, 6].map(camera_answer), answers);
+        for number in [7, 8, -1] {
+            let failed = CameraAnswer::Ended(SourceError::Unavailable("the camera failed"));
+            assert_eq!(camera_answer(number), failed);
+        }
+    }
 
     #[test]
     fn the_numbers_of_java_are_the_buttons() {

@@ -30,12 +30,16 @@ use crate::call_notification::CallNotification;
 use crate::files::{Access, Files};
 use crate::java::{Activity, JavaError, with_java};
 use crate::keys::Keys;
+use crate::phone_cameras::PhoneCameras;
 use crate::phone_clipboard::PhoneClipboard;
 use crate::phone_files::PhoneFiles;
 use crate::phone_notices::PhoneNotices;
+use crate::phone_photos::PhonePhotos;
 use crate::phone_screen::PhoneScreen;
+use crate::phone_settings::SettingsPage;
 use crate::phone_zone::PhoneZone;
-use crate::{drawn_buffers, java_numbers, logging, phone_video, video_codecs};
+use crate::photos::{CameraApplication, Photos};
+use crate::{drawn_buffers, java_numbers, logging, phone_licences, phone_video, video_codecs};
 
 /// Whether this process had its window. winit makes one event loop in a
 /// process, and lurq panics on its refusal of a second. The process ends
@@ -61,6 +65,14 @@ static ZONE: OnceLock<Arc<Zone>> = OnceLock::new();
 
 /// The directory of the copies of chosen files, in the cache.
 const COPIES: &str = "chosen";
+
+/// The folder of the pictures that are kept for the next start, in the cache:
+/// Android may delete it when it needs room.
+const PICTURES: &str = "pictures";
+
+/// The directory of the photos the user takes, in the cache. The camera
+/// application is let into it by this name (`res/xml/photo_paths.xml`).
+const PHOTOS: &str = "photo";
 
 /// This application. The thread of the activity waits for the stop of the
 /// client, and Android ends an application whose thread answers nothing for
@@ -194,8 +206,8 @@ extern "system" fn Java_app_parties_client_Zone_changed(_env: EnvUnowned<'_>, _c
     }
 }
 
-/// `Files.chosen`: what the user chose under this number, or null where the
-/// system could not ask them. On the main thread of Java.
+/// `Files.chosen`: what the user chose under this number, or took a photo of, or
+/// null where the system could not ask them. On the main thread of Java.
 #[expect(
     unsafe_code,
     reason = "Java finds it by this name, which no other library of the package exports"
@@ -278,27 +290,33 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
     };
     let clipboard = Arc::new(PhoneClipboard::of(&activity)?);
     let files = PhoneFiles::of(&activity)?;
+    let cache = files.cache()?;
+    let camera =
+        PhonePhotos::of(&activity).map(|photos| Arc::new(photos) as Arc<dyn CameraApplication>);
     let zone = Arc::new(Zone::new(Arc::new(PhoneZone::of(&activity)?)));
+    let cameras = PhoneCameras::of(activity.clone());
     let services = Services {
         clipboard: Some(clipboard.clone()),
+        pictures: Some(cache.join(PICTURES)),
         files: Some(Arc::new(Files::new(Access {
-            copies: files.cache()?.join(COPIES),
+            copies: cache.join(COPIES),
             phone: Arc::new(files),
             choices: Arc::clone(&CHOICES),
+            photos: Photos::empty(camera, cache.join(PHOTOS)),
         }))),
         links: Arc::clone(&LINKS),
         zone: Some(Arc::clone(ZONE.get_or_init(|| zone))),
+        settings: Some(Arc::new(SettingsPage(activity.clone()))),
+        sends_camera: cameras.any(),
         card: drawn_buffers::opener(),
-        // The package has no file with them yet.
-        licences: None,
+        licences: phone_licences::of(&app),
     };
-    let decoders = {
-        let activity = activity.clone();
-        move || video_codecs::of_phone(&activity)
-    };
+    let (decodes, encodes) = (activity.clone(), activity.clone());
     let video = phone_video::host(
         Registry::with_builtin(),
-        decoders,
+        move || video_codecs::decoders(&decodes),
+        move || video_codecs::encoders(&encodes),
+        cameras,
         drawn_buffers::drawing_card,
     )?;
     let client = Client::start(

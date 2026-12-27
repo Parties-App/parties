@@ -7,22 +7,21 @@
 use std::collections::HashMap;
 
 pub use self::keys::WRONG_PIN;
-use self::own_voice::{own_activity, set_muted, sync_own_activity};
-use self::{admin::AdminCore, middle::Middle};
-use super::{
-    FIXTURE_FINGERPRINT, FIXTURE_PHRASE, Pictures, app, camera_menu, chat::other_chat, crop_of,
-    music::music_menu, sample_picture, share_picker,
+use self::own_picture::set_own_avatar;
+use self::own_voice::{
+    close_menus_of_the_room, hear_on, open_sound_menu, own_activity, set_muted, toggle_sound,
 };
+use self::{admin::AdminCore, middle::Middle};
+use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat};
 use crate::{
     commands::{AdminCommand, Command},
     model::{
         AdminChannel, Avatar, BackupPhrase, CenterView, ChannelId, Chat, CheckedPhrase, Confirm,
         Corner, CreateIdentity, HardwareKeyName, History, HotkeyClash, JoinDialog, JoinHolds,
         JoinServer, KeyDialog, KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname,
-        NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, PictureCrop,
-        Presence, Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShareKind,
-        ShellState, StorageSettings, StreamSource, Streams, Toast, ToastKind, UserId, View,
-        VoiceBlockMenu,
+        NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, Presence,
+        Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShellState, StorageSettings,
+        StreamSource, Streams, Toast, ToastKind, UserId, View, VoiceBlockMenu,
     },
     msg,
 };
@@ -153,10 +152,9 @@ impl FixtureCore {
             }
             Command::ToggleMute => set_muted(state, !state.me.muted),
             Command::SetMuted(muted) => set_muted(state, muted),
-            Command::ToggleDeafen => {
-                state.me.deafened = !state.me.deafened;
-                sync_own_activity(state);
-            }
+            Command::ToggleDeafen => toggle_sound(state),
+            Command::OpenSoundMenu => open_sound_menu(state),
+            Command::HearRoomOn(device) => hear_on(state, &device),
             Command::ToggleStreamMenu => toggle_menu(state, VoiceBlockMenu::Stream),
             Command::TogglePresenceMenu => toggle_menu(state, VoiceBlockMenu::Presence),
             Command::CloseMenus => close_menus(state),
@@ -244,7 +242,7 @@ impl FixtureCore {
             }
             // The file dialogs belong to the shell.
             Command::ChooseKeyFile | Command::SaveRecoveryPhrase => {}
-            Command::ChooseShare(source) => choose_share(state, source),
+            Command::ChooseShare(source) => streams::choose(state, source),
             // A fixture has no other window.
             Command::ShareActiveWindow => {}
             Command::SetShareKind(kind) => {
@@ -278,9 +276,12 @@ impl FixtureCore {
                 }
             }
             // A fixture has nothing new to find.
-            Command::RefreshCameras => {}
+            Command::RefreshCameras | Command::TurnCamera => {}
             Command::StartCamera => start_camera(state),
-            Command::CloseCameraMenu => state.camera_menu = None,
+            Command::CloseCameraMenu | Command::OpenPhoneSettings => {
+                state.camera_menu = None;
+                state.profile.picture_menu = None;
+            }
             Command::SelectMusicSource(id) => {
                 if let Some(menu) = &mut state.music_menu
                     && menu.sources.iter().any(|source| source.id == id)
@@ -334,49 +335,23 @@ impl FixtureCore {
                     self.select_channel(state, channel);
                 }
             }
-            Command::ToggleStream(source) => {
-                // Streams go to a voice room; outside one there is nothing to start.
-                if state.me.room.is_some() {
-                    let live = state.me.streams.is_live(source);
-                    state.me.streams.set(source, !live);
-                }
-            }
+            Command::ToggleStream(source) => streams::toggle(state, source),
             Command::SetPresence(presence) => {
                 set_presence(state, presence);
                 state.open_menu = None;
             }
-            // A fixture has no files to choose from: the picture the user
-            // has is the one to adjust, or the sample when they have none.
-            Command::ChangePicture => {
-                state.open_menu = None;
-                let source = state
-                    .me
-                    .avatar
-                    .picture
-                    .clone()
-                    .unwrap_or_else(sample_picture);
-                state.crop = Some(crop_of(source));
-            }
-            Command::ChooseAnotherPicture => choose_another_picture(state),
+            Command::OpenOwnPictureMenu
+            | Command::TakePicture
+            | Command::ChangePicture
+            | Command::ChooseAnotherPicture
+            | Command::RemovePicture
+            | Command::NudgeCropZoom(_)
+            | Command::ResetCrop
+            | Command::SaveCrop
+            | Command::CancelCrop => own_picture::apply(state, &command),
             Command::OpenList(ListField::MoveTo) => moves::open_rooms(state),
             Command::OpenList(field) => lists::open(state, field),
             Command::ChooseListOption(index) => lists::choose(state, index),
-            Command::NudgeCropZoom(by) => {
-                if let Some(crop) = state.crop.take() {
-                    let (zoom, center) = (crop.zoom.saturating_add(by), crop.center);
-                    state.crop = Some(crop.at(zoom, center));
-                }
-            }
-            Command::ResetCrop => {
-                if let Some(crop) = state.crop.take() {
-                    state.crop = Some(
-                        PictureCrop::new(crop.source, (crop.width, crop.height))
-                            .for_party(crop.for_party),
-                    );
-                }
-            }
-            Command::CancelCrop => state.crop = None,
-            Command::SaveCrop => save_crop(state),
             Command::SetLight(light) => state.light = light,
             Command::SetBackdropBlur(blur) => state.backdrop_blur = blur,
             Command::SetReduceMotion(on) => state.reduce_motion = on,
@@ -384,10 +359,6 @@ impl FixtureCore {
             Command::ClearPictureCache => {
                 StorageSettings::nothing_kept().clone_into(&mut state.storage.pictures_kept);
                 state.storage.can_clear = false;
-            }
-            Command::RemovePicture => {
-                state.profile.picture = None;
-                set_own_avatar(state, Avatar::monogram(&state.me.name));
             }
             Command::CommitDisplayName => commit_display_name(state),
             Command::RemoveKey(key) => {
@@ -456,7 +427,7 @@ impl FixtureCore {
             }
             Command::CancelHotkeyCapture => state.hotkeys.capturing = None,
             Command::SetHotkey(action, keys) => state.hotkeys.set(action, keys),
-            Command::ResetHotkeys => state.hotkeys.reset(),
+            Command::ClearHotkeys => state.hotkeys.clear(),
             Command::SetHotkeysHeldBack(held_back) => state.hotkeys.held_back = held_back,
             // The user of a fixture allows whatever they are asked.
             Command::AllowHotkeysEverywhere => state.hotkeys.held_back = false,
@@ -657,38 +628,6 @@ pub(super) fn first_step() -> Onboarding {
     Onboarding::Create(CreateIdentity::new(String::new(), KeyHome::Passkey))
 }
 
-/// The row of the Stream menu for `source`: stop it when it is live; else
-/// ask what to share (a screen in the share dialog, a camera in the camera
-/// menu, music in the music menu).
-fn choose_share(state: &mut ShellState, source: StreamSource) {
-    // Streams go to a voice room; outside one there is nothing to start.
-    let Some(room) = state.me.room.as_ref().map(|room| room.name.clone()) else {
-        return;
-    };
-    if state.me.streams.is_live(source) {
-        state.me.streams.set(source, false);
-        return;
-    }
-    match source {
-        StreamSource::Screen => {
-            close_menus(state);
-            // The fixture's pictures are loaded when the window starts; the
-            // dialog opened from a click has none.
-            state.share = Some(share_picker(&Pictures::none(), &room, ShareKind::Screen));
-        }
-        // A camera is a stream of its own, with a menu of its own.
-        StreamSource::Camera => {
-            close_menus(state);
-            state.camera_menu = Some(camera_menu(&room, &state.video));
-        }
-        // Music has a menu of its own too: what plays it is chosen there.
-        StreamSource::Music => {
-            close_menus(state);
-            state.music_menu = Some(music_menu(&room));
-        }
-    }
-}
-
 /// Changes how the user hears the music `owner` shares into the room the
 /// user is in. Nothing changes for music nobody shares there, and for the
 /// user's own.
@@ -780,6 +719,7 @@ fn close_menus(state: &mut ShellState) {
     state.channel_menu = None;
     state.home_menu = None;
     state.profile_card = None;
+    state.profile.picture_menu = None;
 }
 
 /// Adds a short notice; the oldest one gives way when there are too many.
@@ -872,79 +812,8 @@ fn leave_room(state: &mut ShellState) {
     // Leaving a room ends whatever was being shared into it.
     state.me.streams = Streams::default();
     state.camera_menu = None;
-    if state.open_menu == Some(VoiceBlockMenu::Stream) {
-        state.open_menu = None;
-    }
+    close_menus_of_the_room(state);
     set_own_status(state);
-}
-
-/// Shows `avatar` wherever the user appears.
-/// The other picture of the two a fixture has: the sample, or back to
-/// the user's own.
-fn choose_another_picture(state: &mut ShellState) {
-    let Some(crop) = &state.crop else {
-        return;
-    };
-    let sample = sample_picture();
-    let has = if crop.for_party {
-        state.party.picture.clone()
-    } else {
-        state.me.avatar.picture.clone()
-    };
-    let other = if crop.source == sample {
-        has.unwrap_or(sample)
-    } else {
-        sample
-    };
-    state.crop = Some(crop_of(other).for_party(crop.for_party));
-}
-
-/// The picture in the frame becomes the user's picture everywhere. A
-/// fixture cuts no pixels: the avatar gets the whole file, which an
-/// avatar draws from its middle.
-fn save_crop(state: &mut ShellState) {
-    let Some(crop) = state.crop.take() else {
-        return;
-    };
-    if crop.for_party {
-        admin::set_party_picture(state, Some(crop.source));
-        toast(state, ToastKind::Done, msg::party_picture_saved());
-        return;
-    }
-    let avatar = Avatar {
-        initials: state.me.avatar.initials.clone(),
-        picture: Some(crop.source),
-    };
-    set_own_avatar(state, avatar);
-    state.profile.picture = Some(format!(
-        "{side} \u{d7} {side}, PNG",
-        side = PictureCrop::SAVED_SIDE
-    ));
-    toast(state, ToastKind::Done, msg::picture_saved());
-}
-
-fn set_own_avatar(state: &mut ShellState, avatar: Avatar) {
-    let user = state.me.user;
-    for member in state
-        .voice_rooms
-        .iter_mut()
-        .flat_map(|room| &mut room.members)
-    {
-        if member.user == user {
-            member.avatar = avatar.clone();
-        }
-    }
-    for member in state
-        .members
-        .groups
-        .iter_mut()
-        .flat_map(|group| &mut group.members)
-    {
-        if member.user == user {
-            member.avatar = avatar.clone();
-        }
-    }
-    state.me.avatar = avatar;
 }
 
 /// The display name field becomes the user's name everywhere. An empty
@@ -1181,6 +1050,7 @@ mod keys;
 mod lists;
 mod middle;
 pub(super) mod moves;
+mod own_picture;
 mod own_voice;
 mod pictures;
 mod streams;

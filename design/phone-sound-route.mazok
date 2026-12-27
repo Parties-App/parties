@@ -1,0 +1,497 @@
+{"mazok":1}
+{"t":"file","name":"phone-sound-route","widths":[640,390,360],"phase":"review"}
+{"t":"brief","idea":"On the phone, a long press on \"Sound\" in a voice room brings a choice of where the sound goes: the phone at the ear, its loudspeaker, or a headset that is there. At the ear is the default.","references":["design/parties-phone.mazok: A2 Room, A10 Watching turned, A17 Party menu","docs/design/specs/phone-room.md, phone-frame.md, phone-party-menu.md"],"preferences":"Quick design, one page. No hint text on the page of the room, no second button. The same sheet on every phone.","direction":"The phone client as it is: dark glass over the Night light, one accent, Inter alone. A small sheet from the lower edge made of the rows that the menu of a party has. Nothing new to look at: the same group, the same check mark. Avoid subtitles, badges and a second button.","platform":"phone","inputs":["touch","keyboard"],"screens":["Voice room with the sheet","Filled stream with the sheet"],"inventory":["Icon","Route row","Talk button"]}
+{"t":"token","id":"color/accent","kind":"color","value":"#8FDCFF","description":"accent: the check mark, a lit microphone."}
+{"t":"token","id":"color/accent-line","kind":"color","value":"#8FDCFF66","description":"The border of control_lit."}
+{"t":"token","id":"color/accent-soft","kind":"color","value":"#8FDCFF26","description":"control_lit."}
+{"t":"token","id":"color/base","kind":"color","value":"#090B0F","description":"Behind everything."}
+{"t":"token","id":"color/behind-video","kind":"color","value":"#000000","description":"behind_video: under a filled stream."}
+{"t":"token","id":"color/control","kind":"color","value":"#FFFFFF14","description":"control: buttons, the ground of a group."}
+{"t":"token","id":"color/control-line","kind":"color","value":"#FFFFFF1F","description":"The border of control."}
+{"t":"token","id":"color/danger","kind":"color","value":"#FF938D","description":"danger_label."}
+{"t":"token","id":"color/danger-line","kind":"color","value":"#FF5A524D","description":"The border of control_danger."}
+{"t":"token","id":"color/danger-soft","kind":"color","value":"#FF5A5224","description":"control_danger."}
+{"t":"token","id":"color/divider","kind":"color","value":"#FFFFFF24","description":"divider: the border of a sheet and of the tabs."}
+{"t":"token","id":"color/focus-ring","kind":"color","value":"#A9E4FF","description":"focus_ring: what the keyboard is on."}
+{"t":"token","id":"color/hairline","kind":"color","value":"#FFFFFF14","description":"hairline: between two rows."}
+{"t":"token","id":"color/night-bottom","kind":"color","value":"#0F4A46","description":"The lower wash of the Night light."}
+{"t":"token","id":"color/night-top","kind":"color","value":"#17607F","description":"The upper wash of the Night light."}
+{"t":"token","id":"color/over-video","kind":"color","value":"#0B0E13CC","description":"overlay_chip: over a picture."}
+{"t":"token","id":"color/panel","kind":"color","value":"#0B0E13D9","description":"panel_reading: tabs and panels."}
+{"t":"token","id":"color/row-hover","kind":"color","value":"#FFFFFF0D","description":"row_hover: a row under the finger."}
+{"t":"token","id":"color/scrim","kind":"color","value":"#05070A99","description":"scrim: behind a sheet."}
+{"t":"token","id":"color/sheet","kind":"color","value":"#12171F","description":"menu opaque: a sheet."}
+{"t":"token","id":"color/text","kind":"color","value":"#F4F4F6","description":"text."}
+{"t":"token","id":"color/text-muted","kind":"color","value":"#A8A8AD","description":"text_muted: tabs, the grabber."}
+{"t":"token","id":"color/text-secondary","kind":"color","value":"#CDCDD0","description":"text_secondary: icons of rows, hints."}
+{"t":"token","id":"font/text","kind":"font","value":"Inter","description":"The one font of the client."}
+{"t":"token","id":"radius/block","kind":"number","value":14,"description":"RADIUS_BLOCK","role":"radius"}
+{"t":"token","id":"radius/chip","kind":"number","value":8,"description":"RADIUS_CHIP","role":"radius"}
+{"t":"token","id":"radius/control","kind":"number","value":12,"description":"RADIUS_CONTROL","role":"radius"}
+{"t":"token","id":"radius/panel","kind":"number","value":20,"description":"RADIUS_PANEL","role":"radius"}
+{"t":"token","id":"radius/round","kind":"number","value":999,"description":"A circle.","role":"radius"}
+{"t":"token","id":"radius/sheet","kind":"number","value":28,"description":"RADIUS_SHEET","role":"radius"}
+{"t":"token","id":"radius/tab","kind":"number","value":16,"description":"RADIUS_MENU","role":"radius"}
+{"t":"section","id":"shared-components","name":"Shared components","order":"a2","role":"shared"}
+{"t":"section","id":"ui-kit","name":"UI kit","order":"a0","role":"kit"}
+{"t":"section","id":"where-the-sound-goes","name":"Where the sound goes","order":"a1"}
+{"t":"set","id":"Icon","description":"The Phosphor icons of this sheet and of what is behind it, 20 px, in the colour of what holds them. Use the first three beside a way of listening.","kind":"display","axes":[{"key":"name","role":"other","values":["ear","speaker","speaker-off","headphones","check","mic","leave","camera","parties","chat","you","members","shrink","sharing"]}],"group":"display"}
+{"t":"set","id":"Light","description":"The Night light behind every screen, as large as the window. Place it first in a screen.","kind":"display","group":"display","specimen":390}
+{"t":"set","id":"Person tile","description":"Somebody in the room, with the first letter where a picture is missing. Here only as what lies behind the sheet.","kind":"display","group":"display","specimen":114}
+{"t":"set","id":"Room behind","description":"The page of the voice room as it is built, without its controls. Here only as what lies behind the sheet.","kind":"display","group":"display","specimen":390}
+{"t":"set","id":"Route row","description":"One way to hear the room: at the ear, the loudspeaker, or a headset by its name. Use it only in the sheet of the sound; a press chooses and closes the sheet.","kind":"row","axes":[{"key":"value","role":"value","values":["unselected","selected"]},{"key":"state","role":"state","values":["default","focus","pressed"]}],"notes":["The one in use has the check mark at its end. A name that is too long ends in an ellipsis before the check mark.","52 high, as every row of a group. The fill of a press covers the whole row."],"without":[{"key":"state","value":"disabled","reason":"What cannot be used is not in the list."}],"motion":[{"from":"default","to":"pressed","props":["fill"],"duration":120,"easing":"linear"}],"group":"selection","specimen":358}
+{"t":"set","id":"Tab bar","description":"The four places of the application with Room chosen, as built. Here only as what lies behind the sheet.","kind":"display","group":"navigation","specimen":366}
+{"t":"set","id":"Talk button","description":"A labelled button of the voice controls, as built in the client. Here its icon says where the sound goes now; the label and the place never change.","kind":"button","axes":[{"key":"tone","role":"other","values":["plain","lit","danger"]},{"key":"state","role":"state","values":["default","focus","pressed","disabled"]}],"notes":["A tap on Sound turns the own hearing off and on. A long press opens the sheet."],"group":"actions"}
+{"t":"node","id":"02cjpg","section":"shared-components","parent":"yqak4i","order":"a1","kind":"instance","name":"NightOwl","component":"8zr8go","overrides":{"4eb4l2":{"text":"NightOwl"},"mcioci":{"text":"N"}}}
+{"t":"node","id":"1u0uz9","section":"shared-components","parent":"rglz8b","order":"a0","kind":"instance","name":"Icon","component":"va4blp"}
+{"t":"node","id":"atdltj","section":"shared-components","parent":"er6ovf","order":"a0","kind":"text","name":"Room","style":{"color":"$color/text","font-family":"$font/text","font-size":20,"font-weight":600,"line-height":"24px"},"text":"General","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"dehjxh","section":"shared-components","parent":"yqak4i","order":"a0","kind":"instance","name":"You","component":"8zr8go"}
+{"t":"node","id":"er6ovf","section":"shared-components","parent":"jdejxr","order":"a0","kind":"frame","name":"Titles","style":{"display":"flex","flex-direction":"column","flex-grow":1}}
+{"t":"node","id":"jdejxr","section":"shared-components","parent":"kmkvwf","order":"a0","kind":"frame","name":"Head","style":{"align-items":"center","display":"flex","flex-shrink":0,"gap":12,"height":60,"padding":[0,12,0,20]}}
+{"t":"node","id":"kmkvwf","section":"shared-components","order":"a0","kind":"component","name":"Room behind","style":{"display":"flex","flex-direction":"column","height":"fill","min-height":200,"overflow":"hidden","position":"relative","width":"fill"}}
+{"t":"node","id":"mhwb0w","section":"shared-components","parent":"er6ovf","order":"a1","kind":"text","name":"Line","style":{"color":"$color/text-secondary","font-family":"$font/text","font-size":13,"font-weight":500,"line-height":"16px"},"text":"Night Shift, 4 people","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"phkgfx","section":"shared-components","parent":"yqak4i","order":"a3","kind":"instance","name":"Comet","component":"8zr8go","overrides":{"4eb4l2":{"text":"Comet"},"mcioci":{"text":"C"}}}
+{"t":"node","id":"rglz8b","section":"shared-components","parent":"jdejxr","order":"a1","kind":"frame","name":"Members","style":{"align-items":"center","background":[{"color":"$color/control"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","height":44,"justify-content":"center","stroke":{"color":"$color/control-line","width":1},"width":44}}
+{"t":"node","id":"tr1eau","section":"shared-components","parent":"yqak4i","order":"a2","kind":"instance","name":"Pixel","component":"8zr8go","overrides":{"4eb4l2":{"text":"Pixel"},"mcioci":{"text":"P"}}}
+{"t":"node","id":"yqak4i","section":"shared-components","parent":"kmkvwf","order":"a1","kind":"frame","name":"People","style":{"align-items":"start","display":"grid","flex-grow":0,"gap":12,"grid-template-columns":"1fr 1fr 1fr","padding":[4,12,12,12]}}
+{"t":"node","id":"0qzb0n","section":"ui-kit","order":"a9","kind":"component","name":"Icon / chat","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"chat"},"set":"Icon"}
+{"t":"node","id":"0sciom","section":"ui-kit","parent":"h169fv","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"992d04ff6759f1f12d40259298a92589c18556bf5b2ea6f82bc23e74d9c48185","alt":"Headset"}
+{"t":"node","id":"0v8plc","section":"ui-kit","parent":"aadp8h","order":"a2","kind":"frame","name":"Chat","style":{"align-items":"center","color":"$color/text-muted","display":"flex","flex-basis":0,"flex-direction":"column","flex-grow":1,"gap":2,"justify-content":"center"}}
+{"t":"node","id":"0viwam","section":"ui-kit","parent":"tw1zgy","order":"a0","kind":"instance","name":"Icon","component":"h589pr"}
+{"t":"node","id":"1rbgs0","section":"ui-kit","order":"aK","kind":"component","name":"Talk button / plain, focus","style":{"align-items":"center","background":[{"color":"$color/control"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","flex-direction":"column","gap":4,"height":60,"justify-content":"center","stroke":{"color":"$color/focus-ring","width":2},"width":80},"variant":{"state":"focus","tone":"plain"},"set":"Talk button"}
+{"t":"node","id":"1x3rrs","section":"ui-kit","parent":"94x645","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"2bf702e6d6c8e5329e518cbdeb8abcf2a347fd5761350075cb07e6bdb64b276f","alt":"Leave"}
+{"t":"node","id":"2b6mwm","section":"ui-kit","parent":"ev1bjs","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"2lvwf3","section":"ui-kit","order":"a7","kind":"component","name":"Icon / camera","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"camera"},"set":"Icon"}
+{"t":"node","id":"305ani","section":"ui-kit","parent":"ev1bjs","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Sound","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"40ya1v","section":"ui-kit","parent":"aadp8h","order":"a1","kind":"frame","name":"Room","style":{"align-items":"center","background":[{"color":"$color/accent-soft"}],"border-radius":"$radius/tab","color":"$color/accent","display":"flex","flex-basis":0,"flex-direction":"column","flex-grow":1,"gap":2,"justify-content":"center","stroke":{"color":"$color/accent-line","width":1}}}
+{"t":"node","id":"4dhswd","section":"ui-kit","parent":"aadp8h","order":"a3","kind":"frame","name":"You","style":{"align-items":"center","color":"$color/text-muted","display":"flex","flex-basis":0,"flex-direction":"column","flex-grow":1,"gap":2,"justify-content":"center"}}
+{"t":"node","id":"4eb4l2","section":"ui-kit","parent":"8zr8go","order":"a1","kind":"text","name":"Name","style":{"color":"$color/text","font-family":"$font/text","font-size":14,"font-weight":500,"line-height":"20px"},"text":"You","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"4u9na7","section":"ui-kit","order":"a4","kind":"component","name":"Icon / check","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"check"},"set":"Icon"}
+{"t":"node","id":"4wo97z","section":"ui-kit","order":"aJ","kind":"component","name":"Talk button / plain","style":{"align-items":"center","background":[{"color":"$color/control"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","flex-direction":"column","gap":4,"height":60,"justify-content":"center","stroke":{"color":"$color/control-line","width":1},"width":80},"variant":{"state":"default","tone":"plain"},"set":"Talk button"}
+{"t":"node","id":"6qiwb4","section":"ui-kit","order":"aE","kind":"component","name":"Route row","style":{"align-items":"center","border-radius":"$radius/block","color":"$color/text-secondary","display":"flex","gap":12,"height":52,"padding":[0,16],"width":"fill"},"variant":{"state":"default","value":"unselected"},"set":"Route row"}
+{"t":"node","id":"71c79j","section":"ui-kit","parent":"4wo97z","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Sound","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"77qjhv","section":"ui-kit","parent":"yhy0my","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"83gst1","section":"ui-kit","order":"a2","kind":"component","name":"Icon / speaker-off","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"speaker-off"},"set":"Icon"}
+{"t":"node","id":"86vazd","section":"ui-kit","order":"aD","kind":"component","name":"Icon / sharing","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"sharing"},"set":"Icon"}
+{"t":"node","id":"8brxra","section":"ui-kit","order":"aG","kind":"component","name":"Route row / Focus","style":{"align-items":"center","border-radius":"$radius/block","color":"$color/text-secondary","display":"flex","gap":12,"height":52,"padding":[0,16],"stroke":{"color":"$color/focus-ring","width":2},"width":"fill"},"variant":{"state":"focus","value":"unselected"},"set":"Route row"}
+{"t":"node","id":"8ia9z0","section":"ui-kit","parent":"u2sg79","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"8nea6l","section":"ui-kit","parent":"6qiwb4","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"8zr8go","section":"ui-kit","order":"aR","kind":"component","name":"Person tile","style":{"align-items":"center","background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","gap":8,"height":112,"justify-content":"center","stroke":{"color":"$color/control-line","width":1},"width":"fill"},"set":"Person tile"}
+{"t":"node","id":"94x645","section":"ui-kit","order":"a6","kind":"component","name":"Icon / leave","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"leave"},"set":"Icon"}
+{"t":"node","id":"9fuvcf","section":"ui-kit","parent":"gibpqi","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"9n1jc4","section":"ui-kit","order":"a5","kind":"component","name":"Icon / mic","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"mic"},"set":"Icon"}
+{"t":"node","id":"9z6qjs","section":"ui-kit","parent":"1rbgs0","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Sound","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"a1o0xh","section":"ui-kit","parent":"h589pr","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"f70d6b20e08e028ab5b1714077681910a2431092cf7a23b82366ddaec554ab87","alt":"Parties"}
+{"t":"node","id":"aadp8h","section":"ui-kit","order":"aQ","kind":"component","name":"Tab bar","style":{"background":[{"color":"$color/panel"}],"border-radius":"$radius/panel","display":"flex","height":60,"padding":4,"stroke":{"color":"$color/divider","width":1},"width":"fill"},"set":"Tab bar"}
+{"t":"node","id":"b1xs5x","section":"ui-kit","order":"aO","kind":"component","name":"Talk button / danger","style":{"align-items":"center","background":[{"color":"$color/danger-soft"}],"border-radius":"$radius/control","color":"$color/danger","display":"flex","flex-direction":"column","gap":4,"height":60,"justify-content":"center","stroke":{"color":"$color/danger-line","width":1},"width":80},"variant":{"state":"default","tone":"danger"},"set":"Talk button"}
+{"t":"node","id":"bvqiid","section":"ui-kit","parent":"ukx7ai","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"b24f627dc1ae21b8ac991e6921f1ea85fff81052caa68c591ca75f3f4eb44a7b","alt":"At the ear"}
+{"t":"node","id":"c9yo59","section":"ui-kit","parent":"86vazd","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"2245e0a4a14f671f0b5c0338702b4b7edd70deb7dad5b51fa43e7f47dcae4458","alt":"Shares a screen"}
+{"t":"node","id":"cbo3z7","section":"ui-kit","parent":"pqkifu","order":"a1","kind":"frame","name":"Wash bottom","style":{"background":[{"color":"$color/night-bottom"}],"blur":80,"border-radius":"$radius/round","bottom":-150,"height":330,"position":"absolute","right":-140,"width":340}}
+{"t":"node","id":"cfwxgf","section":"ui-kit","parent":"f5wgs7","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Mic","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"e3kf1u","section":"ui-kit","parent":"gibpqi","order":"a1","kind":"text","name":"Name","style":{"color":"$color/text","flex-basis":0,"flex-grow":1,"font-family":"$font/text","font-size":16,"font-weight":500,"line-height":"22px","white-space":"nowrap"},"text":"Phone","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark sheet."}}
+{"t":"node","id":"ev1bjs","section":"ui-kit","order":"aL","kind":"component","name":"Talk button / plain, pressed","style":{"align-items":"center","background":[{"color":"$color/control"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","flex-direction":"column","gap":4,"height":60,"justify-content":"center","opacity":0.72,"stroke":{"color":"$color/control-line","width":1},"width":80},"variant":{"state":"pressed","tone":"plain"},"set":"Talk button"}
+{"t":"node","id":"f5wgs7","section":"ui-kit","order":"aN","kind":"component","name":"Talk button / lit","style":{"align-items":"center","background":[{"color":"$color/accent-soft"}],"border-radius":"$radius/control","color":"$color/accent","display":"flex","flex-direction":"column","gap":4,"height":60,"justify-content":"center","stroke":{"color":"$color/accent-line","width":1},"width":80},"variant":{"state":"default","tone":"lit"},"set":"Talk button"}
+{"t":"node","id":"fn3ni1","section":"ui-kit","parent":"wivtj3","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"31e9060aafdd6e24f4b8aef7742a89e7e616e6e2da07160691d020cb5ab07dee","alt":"Leave full screen"}
+{"t":"node","id":"fv04kr","section":"ui-kit","parent":"pqkifu","order":"a0","kind":"frame","name":"Wash top","style":{"background":[{"color":"$color/night-top"}],"blur":80,"border-radius":"$radius/round","height":400,"left":-90,"position":"absolute","top":-190,"width":420}}
+{"t":"node","id":"g2waf1","section":"ui-kit","parent":"tw1zgy","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Parties"}
+{"t":"node","id":"gibpqi","section":"ui-kit","order":"aI","kind":"component","name":"Route row / Pressed","style":{"align-items":"center","background":[{"color":"$color/row-hover"}],"border-radius":"$radius/block","color":"$color/text-secondary","display":"flex","gap":12,"height":52,"padding":[0,16],"width":"fill"},"variant":{"state":"pressed","value":"unselected"},"set":"Route row"}
+{"t":"node","id":"gn94pe","section":"ui-kit","parent":"9n1jc4","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"b49dabfaf603e82594cef0c5e5784c747f4c098b7723d2973c92965745ca93a9","alt":"Microphone"}
+{"t":"node","id":"h169fv","section":"ui-kit","order":"a3","kind":"component","name":"Icon / headphones","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"headphones"},"set":"Icon"}
+{"t":"node","id":"h589pr","section":"ui-kit","order":"a8","kind":"component","name":"Icon / parties","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"parties"},"set":"Icon"}
+{"t":"node","id":"hne2mz","section":"ui-kit","parent":"b1xs5x","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Leave","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"i4n0el","section":"ui-kit","parent":"n9s4t0","order":"a1","kind":"text","name":"Name","style":{"color":"$color/text","flex-basis":0,"flex-grow":1,"font-family":"$font/text","font-size":16,"font-weight":500,"line-height":"22px","white-space":"nowrap"},"text":"Phone","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark sheet."}}
+{"t":"node","id":"i86ebr","section":"ui-kit","parent":"8brxra","order":"a1","kind":"text","name":"Name","style":{"color":"$color/text","flex-basis":0,"flex-grow":1,"font-family":"$font/text","font-size":16,"font-weight":500,"line-height":"22px","white-space":"nowrap"},"text":"Phone","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark sheet."}}
+{"t":"node","id":"i8a929","section":"ui-kit","parent":"u2sg79","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Sound"}
+{"t":"node","id":"iql5wb","section":"ui-kit","parent":"ucxd6c","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"5aee25838c1915058940900df322afc36b76f4ea7e48499c33603cf121258b2a","alt":"You"}
+{"t":"node","id":"kwiabb","section":"ui-kit","parent":"1rbgs0","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"l1kh98","section":"ui-kit","parent":"b1xs5x","order":"a0","kind":"instance","name":"Icon","component":"94x645"}
+{"t":"node","id":"ljoktl","section":"ui-kit","parent":"4wo97z","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"lzfj07","section":"ui-kit","parent":"4u9na7","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"cbb89a8c42f283d4f846eb935e05d88c1be04462f16480e068c0f82b9ce40b12","alt":"In use"}
+{"t":"node","id":"mcioci","section":"ui-kit","parent":"x52g4d","order":"a0","kind":"text","name":"Letter","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Y","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark room."}}
+{"t":"node","id":"mfjk7n","section":"ui-kit","parent":"va4blp","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"b3385e4c6aa03f7e16d1b03887c2cdff9900f5a7edbd5ea5176055938ccfb908","alt":"Members"}
+{"t":"node","id":"n9s4t0","section":"ui-kit","order":"aH","kind":"component","name":"Route row / Selected, focus","style":{"align-items":"center","border-radius":"$radius/block","color":"$color/text-secondary","display":"flex","gap":12,"height":52,"padding":[0,16],"stroke":{"color":"$color/focus-ring","width":2},"width":"fill"},"variant":{"state":"focus","value":"selected"},"set":"Route row"}
+{"t":"node","id":"nmohf6","section":"ui-kit","parent":"0qzb0n","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"09e36aa820a39bbc8cffe705ad84c836d1e5733f83dc1d2212a965fdacdf4a67","alt":"Chat"}
+{"t":"node","id":"nsluyt","section":"ui-kit","parent":"0v8plc","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Chat"}
+{"t":"node","id":"obj14x","section":"ui-kit","parent":"n9s4t0","order":"a2","kind":"instance","name":"In use","style":{"color":"$color/accent"},"component":"4u9na7"}
+{"t":"node","id":"pleg6v","section":"ui-kit","parent":"2lvwf3","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"3c9eaa197d77d45496d35be0a750095b643cf7a3685e3b067049b587368acce2","alt":"Camera"}
+{"t":"node","id":"pqkifu","section":"ui-kit","order":"aP","kind":"component","name":"Light","style":{"background":[{"color":"$color/base"}],"height":"fill","min-height":200,"overflow":"hidden","position":"relative","width":"fill"},"set":"Light"}
+{"t":"node","id":"px13nc","section":"ui-kit","parent":"yhy0my","order":"a1","kind":"text","name":"Name","style":{"color":"$color/text","flex-basis":0,"flex-grow":1,"font-family":"$font/text","font-size":16,"font-weight":500,"line-height":"22px","white-space":"nowrap"},"text":"Phone","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark sheet."}}
+{"t":"node","id":"ruu5fz","section":"ui-kit","parent":"yhy0my","order":"a2","kind":"instance","name":"In use","style":{"color":"$color/accent"},"component":"4u9na7"}
+{"t":"node","id":"s7vu9d","section":"ui-kit","parent":"unldhu","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"caca5fc1ee8489ac19232301d2c96f6d4048802491d75d761bbb89d5c98e459d","alt":"Loudspeaker"}
+{"t":"node","id":"tiopx2","section":"ui-kit","parent":"0v8plc","order":"a0","kind":"instance","name":"Icon","component":"0qzb0n"}
+{"t":"node","id":"tunwzp","section":"ui-kit","parent":"6qiwb4","order":"a1","kind":"text","name":"Name","style":{"color":"$color/text","flex-basis":0,"flex-grow":1,"font-family":"$font/text","font-size":16,"font-weight":500,"line-height":"22px","white-space":"nowrap"},"text":"Phone","waive":{"contrast":"The Kit shows it on white; in the product it lies on the dark sheet."}}
+{"t":"node","id":"tw1zgy","section":"ui-kit","parent":"aadp8h","order":"a0","kind":"frame","name":"Parties","style":{"align-items":"center","color":"$color/text-muted","display":"flex","flex-basis":0,"flex-direction":"column","flex-grow":1,"gap":2,"justify-content":"center"}}
+{"t":"node","id":"u2sg79","section":"ui-kit","order":"aM","kind":"component","name":"Talk button / plain, disabled","style":{"align-items":"center","background":[{"color":"$color/control"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","flex-direction":"column","gap":4,"height":60,"justify-content":"center","opacity":0.4,"stroke":{"color":"$color/control-line","width":1},"width":80},"variant":{"state":"disabled","tone":"plain"},"set":"Talk button"}
+{"t":"node","id":"ucxd6c","section":"ui-kit","order":"aA","kind":"component","name":"Icon / you","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"you"},"set":"Icon"}
+{"t":"node","id":"ug7lyo","section":"ui-kit","parent":"83gst1","order":"a0","kind":"image","name":"Glyph","style":{"height":"fill","width":"fill"},"asset":"66b75267ea8ba8759a70e4c8312bfe06b834fc8fcf0dd1710d9819877f0c8013","alt":"Sound off"}
+{"t":"node","id":"uiro8i","section":"ui-kit","parent":"40ya1v","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"Room"}
+{"t":"node","id":"ukx7ai","section":"ui-kit","order":"a0","kind":"component","name":"Icon / ear","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"ear"},"set":"Icon"}
+{"t":"node","id":"unldhu","section":"ui-kit","order":"a1","kind":"component","name":"Icon / speaker","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"speaker"},"set":"Icon"}
+{"t":"node","id":"va4blp","section":"ui-kit","order":"aB","kind":"component","name":"Icon / members","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"members"},"set":"Icon"}
+{"t":"node","id":"vsmgln","section":"ui-kit","parent":"8brxra","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"wivtj3","section":"ui-kit","order":"aC","kind":"component","name":"Icon / shrink","style":{"flex-shrink":0,"height":20,"width":20},"variant":{"name":"shrink"},"set":"Icon"}
+{"t":"node","id":"ws3ytd","section":"ui-kit","parent":"4dhswd","order":"a1","kind":"text","name":"Label","style":{"font-family":"$font/text","font-size":12,"font-weight":500,"line-height":"16px"},"text":"You"}
+{"t":"node","id":"x52g4d","section":"ui-kit","parent":"8zr8go","order":"a0","kind":"frame","name":"Picture","style":{"align-items":"center","background":[{"color":"$color/accent-soft"}],"border-radius":"$radius/round","display":"flex","height":56,"justify-content":"center","width":56}}
+{"t":"node","id":"y9udpp","section":"ui-kit","parent":"f5wgs7","order":"a0","kind":"instance","name":"Icon","component":"9n1jc4"}
+{"t":"node","id":"yhy0my","section":"ui-kit","order":"aF","kind":"component","name":"Route row / Selected","style":{"align-items":"center","border-radius":"$radius/block","color":"$color/text-secondary","display":"flex","gap":12,"height":52,"padding":[0,16],"width":"fill"},"variant":{"state":"default","value":"selected"},"set":"Route row"}
+{"t":"node","id":"yogu0l","section":"ui-kit","parent":"40ya1v","order":"a0","kind":"instance","name":"Icon","component":"unldhu"}
+{"t":"node","id":"zfxwo3","section":"ui-kit","parent":"4dhswd","order":"a0","kind":"instance","name":"Icon","component":"ucxd6c"}
+{"t":"node","id":"zlaafv","section":"ui-kit","parent":"n9s4t0","order":"a0","kind":"instance","name":"Icon","component":"ukx7ai"}
+{"t":"node","id":"049yq0","section":"where-the-sound-goes","parent":"ka6q58","order":"a1","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"0bqq5d","section":"where-the-sound-goes","parent":"q6c9bc","order":"a1","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"0iio4e","section":"where-the-sound-goes","parent":"63ij9l","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"0lfrsu","section":"where-the-sound-goes","parent":"45hjqa","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"0riuxu","section":"where-the-sound-goes","parent":"hxwphs","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"0uxj13","section":"where-the-sound-goes","parent":"t8ww1c","order":"a2","kind":"frame","name":"Shrink","style":{"align-items":"center","background":[{"color":"$color/over-video"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","height":44,"justify-content":"center","position":"absolute","right":12,"stroke":{"color":"$color/control-line","width":1},"top":16,"width":44}}
+{"t":"node","id":"1020wq","section":"where-the-sound-goes","parent":"61r38c","order":"a0","kind":"instance","name":"Light","component":"pqkifu"}
+{"t":"node","id":"1f3c23","section":"where-the-sound-goes","parent":"0iio4e","order":"a4","kind":"instance","name":"Long, in use","component":"yhy0my","overrides":{"77qjhv":{"component":"h169fv"},"px13nc":{"text":"Headset with a very long n…"}}}
+{"t":"node","id":"1ik7b1","section":"where-the-sound-goes","parent":"2etvl5","order":"a3","kind":"frame","name":"Off","style":{"display":"flex","flex-direction":"column","gap":8}}
+{"t":"node","id":"1jxiy8","section":"where-the-sound-goes","parent":"45hjqa","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z","overrides":{"ljoktl":{"component":"h169fv"}}}
+{"t":"node","id":"1nsrwu","section":"where-the-sound-goes","order":"a2","kind":"frame","name":"S3 · Sound turned off","style":{"background":[{"color":"$color/base"}],"height":844,"overflow":"hidden","position":"relative","width":390}}
+{"t":"node","id":"29dedw","section":"where-the-sound-goes","parent":"yg9bvq","order":"a3","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"left":0,"padding":[24,16,16,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":360}}
+{"t":"node","id":"2etvl5","section":"where-the-sound-goes","order":"a8","kind":"frame","name":"S9 · What the button says","style":{"background":[{"color":"$color/base"}],"display":"flex","flex-direction":"column","gap":24,"height":472,"overflow":"hidden","padding":[24,12],"position":"relative","width":390}}
+{"t":"node","id":"2n68ml","section":"where-the-sound-goes","parent":"t8ww1c","order":"a0","kind":"frame","name":"Picture","style":{"background":[{"linear":{"angle":160,"stops":[["$color/night-top",0],["$color/night-bottom",1]]}}],"height":360,"left":0,"position":"absolute","top":0,"width":640}}
+{"t":"node","id":"2pap14","section":"where-the-sound-goes","parent":"0iio4e","order":"a3","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"2rlme5","section":"where-the-sound-goes","parent":"l2up0l","order":"a0","kind":"frame","name":"Page","style":{"height":360,"left":0,"position":"absolute","top":0,"width":640}}
+{"t":"node","id":"39c34y","section":"where-the-sound-goes","parent":"o30c25","order":"a0","kind":"instance","name":"Room","style":{"flex-basis":0,"flex-grow":1},"component":"kmkvwf"}
+{"t":"node","id":"3q0g3o","section":"where-the-sound-goes","parent":"g62k3q","order":"a0","kind":"frame","name":"Controls","style":{"display":"flex","flex-basis":0,"flex-grow":1,"gap":8}}
+{"t":"node","id":"3q3f7m","section":"where-the-sound-goes","parent":"9oiezi","order":"a0","kind":"instance","name":"Icon","style":{"height":18,"width":18},"component":"86vazd"}
+{"t":"node","id":"3q5dle","section":"where-the-sound-goes","parent":"2etvl5","order":"a1","kind":"frame","name":"Loudspeaker","style":{"display":"flex","flex-direction":"column","gap":8}}
+{"t":"node","id":"3umdzs","section":"where-the-sound-goes","parent":"yt3pva","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"45ey7m","section":"where-the-sound-goes","parent":"1nsrwu","order":"a0","kind":"frame","name":"Page","style":{"height":844,"left":0,"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"45hjqa","section":"where-the-sound-goes","parent":"6upbc0","order":"a0","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"4ls5hn","section":"where-the-sound-goes","parent":"dk6kh6","order":"a0","kind":"text","name":"Says","style":{"color":"$color/text-secondary","font-family":"$font/text","font-size":14,"font-weight":500,"line-height":"20px"},"text":"Anything that is connected"}
+{"t":"node","id":"4tu804","section":"where-the-sound-goes","parent":"ka6q58","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","flex-shrink":0,"stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"4unkhp","section":"where-the-sound-goes","parent":"3q0g3o","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"4vj42a","section":"where-the-sound-goes","parent":"g62k3q","order":"a1","kind":"frame","name":"Places","style":{"flex-basis":0,"flex-grow":1}}
+{"t":"node","id":"4vpd59","section":"where-the-sound-goes","parent":"qg0kgp","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"4zn68m","section":"where-the-sound-goes","parent":"0iio4e","order":"a7","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"5bn9gv","section":"where-the-sound-goes","parent":"hfvw6d","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"5by153","section":"where-the-sound-goes","parent":"tllz1u","order":"a1","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"5hqne1","section":"where-the-sound-goes","parent":"xhvbbk","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"5la0yt","section":"where-the-sound-goes","parent":"29dedw","order":"a1","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"5lfkvn","section":"where-the-sound-goes","parent":"1ik7b1","order":"a0","kind":"text","name":"Says","style":{"color":"$color/text-secondary","font-family":"$font/text","font-size":14,"font-weight":500,"line-height":"20px"},"text":"Sound turned off, wherever it would go"}
+{"t":"node","id":"5mqaoz","section":"where-the-sound-goes","parent":"0iio4e","order":"a9","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"5qyf5l","section":"where-the-sound-goes","parent":"ktz6bz","order":"a4","kind":"instance","name":"Buds","component":"6qiwb4","overrides":{"8nea6l":{"component":"h169fv"},"tunwzp":{"text":"Wireless Buds"}}}
+{"t":"node","id":"5rcg5u","section":"where-the-sound-goes","parent":"xxtg2j","order":"a3","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"616olr","section":"where-the-sound-goes","parent":"0uxj13","order":"a0","kind":"instance","name":"Icon","component":"wivtj3"}
+{"t":"node","id":"61r38c","section":"where-the-sound-goes","parent":"dil2kn","order":"a0","kind":"frame","name":"Page","style":{"height":844,"left":0,"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"63ij9l","section":"where-the-sound-goes","parent":"jx6ev0","order":"a3","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"left":0,"padding":[24,16,16,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":360}}
+{"t":"node","id":"6l00d6","section":"where-the-sound-goes","parent":"wkvdc6","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"6q06cn","section":"where-the-sound-goes","parent":"29dedw","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"6upbc0","section":"where-the-sound-goes","parent":"c0fctu","order":"a1","kind":"frame","name":"Bottom","style":{"display":"flex","flex-direction":"column","gap":8,"padding":[0,12,12,12]}}
+{"t":"node","id":"6z3w2k","section":"where-the-sound-goes","parent":"x1tf6y","order":"a1","kind":"instance","name":"Tabs","component":"aadp8h"}
+{"t":"node","id":"7cejp1","section":"where-the-sound-goes","parent":"sk01m7","order":"a0","kind":"instance","name":"Phone","component":"yhy0my"}
+{"t":"node","id":"7czb89","section":"where-the-sound-goes","parent":"gog87w","order":"a2","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":844,"left":0,"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"7g0djo","section":"where-the-sound-goes","parent":"dil2kn","order":"a1","kind":"frame","name":"Behind","style":{"display":"flex","flex-direction":"column","height":844,"left":0,"padding":[47,0,0,0],"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"88fs6s","section":"where-the-sound-goes","parent":"6q06cn","order":"a0","kind":"instance","name":"Speaker","component":"6qiwb4","overrides":{"8nea6l":{"component":"unldhu"},"tunwzp":{"text":"Speaker"}}}
+{"t":"node","id":"8cmb4u","section":"where-the-sound-goes","parent":"yg9bvq","order":"a2","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":640,"left":0,"position":"absolute","top":0,"width":360}}
+{"t":"node","id":"8k2s6a","section":"where-the-sound-goes","parent":"vwjgs3","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":175,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"8qd9p4","section":"where-the-sound-goes","parent":"c0fctu","order":"a0","kind":"instance","name":"Room","style":{"flex-basis":0,"flex-grow":1},"component":"kmkvwf"}
+{"t":"node","id":"8t1huv","section":"where-the-sound-goes","parent":"k1jx9d","order":"a3","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"left":40,"padding":[24,16,16,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":560}}
+{"t":"node","id":"90edj4","section":"where-the-sound-goes","parent":"sk01m7","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"91k306","section":"where-the-sound-goes","parent":"0iio4e","order":"a6","kind":"instance","name":"Buds, pressed","component":"gibpqi","overrides":{"9fuvcf":{"component":"h169fv"},"e3kf1u":{"text":"Wireless Buds"}}}
+{"t":"node","id":"91t1yw","section":"where-the-sound-goes","parent":"tllz1u","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":175,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"93nabs","section":"where-the-sound-goes","parent":"iwunsm","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"94ucwa","section":"where-the-sound-goes","parent":"4vj42a","order":"a0","kind":"instance","name":"Tabs","component":"aadp8h"}
+{"t":"node","id":"9o0s1r","section":"where-the-sound-goes","parent":"txdeb8","order":"a1","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"9oiezi","section":"where-the-sound-goes","parent":"t8ww1c","order":"a1","kind":"frame","name":"Whose","style":{"align-items":"center","background":[{"color":"$color/over-video"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","gap":8,"height":44,"left":12,"padding":[0,14],"position":"absolute","stroke":{"color":"$color/control-line","width":1},"top":16}}
+{"t":"node","id":"9sevuo","section":"where-the-sound-goes","parent":"8t1huv","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":260,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"9t4emt","section":"where-the-sound-goes","parent":"jx6ev0","order":"a0","kind":"frame","name":"Page","style":{"height":640,"left":0,"position":"absolute","top":0,"width":360}}
+{"t":"node","id":"9tbwq7","section":"where-the-sound-goes","parent":"63ij9l","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":160,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"9xkpse","section":"where-the-sound-goes","parent":"4tu804","order":"a5","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"9xyd4m","section":"where-the-sound-goes","parent":"4tu804","order":"aA","kind":"instance","name":"Hearing aid","component":"6qiwb4","overrides":{"8nea6l":{"component":"h169fv"},"tunwzp":{"text":"Hearing aid"}},"waive":{"tunwzp:text-clipped":"The sheet scrolls: the last row is cut to show that there is more."}}
+{"t":"node","id":"9zk1jz","section":"where-the-sound-goes","parent":"0iio4e","order":"a8","kind":"instance","name":"Long, not in use","component":"6qiwb4","overrides":{"8nea6l":{"component":"h169fv"},"tunwzp":{"text":"Hands-free set in the grey car, …"}}}
+{"t":"node","id":"a5j7g3","section":"where-the-sound-goes","parent":"4tu804","order":"a3","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"a76fsz","section":"where-the-sound-goes","parent":"r8zsqt","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"ag97lj","section":"where-the-sound-goes","parent":"wkvdc6","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"aiesfb","section":"where-the-sound-goes","parent":"xxtg2j","order":"a0","kind":"instance","name":"Phone","component":"6qiwb4"}
+{"t":"node","id":"b4zluu","section":"where-the-sound-goes","parent":"t8ww1c","order":"a3","kind":"frame","name":"Actions","style":{"bottom":24,"display":"flex","gap":8,"position":"absolute","right":12}}
+{"t":"node","id":"b8hz1d","section":"where-the-sound-goes","parent":"wkvdc6","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z"}
+{"t":"node","id":"b8jymx","section":"where-the-sound-goes","parent":"t5nora","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"b9aie9","section":"where-the-sound-goes","parent":"3q0g3o","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"boqxvw","section":"where-the-sound-goes","parent":"j6ylke","order":"a0","kind":"instance","name":"Room","style":{"flex-basis":0,"flex-grow":1},"component":"kmkvwf"}
+{"t":"node","id":"bqqof1","section":"where-the-sound-goes","parent":"r8zsqt","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"buwfhe","section":"where-the-sound-goes","parent":"k1jx9d","order":"a2","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":360,"left":0,"position":"absolute","top":0,"width":640}}
+{"t":"node","id":"bx7d5n","section":"where-the-sound-goes","parent":"hxwphs","order":"a0","kind":"instance","name":"Phone","component":"yhy0my"}
+{"t":"node","id":"bxv961","section":"where-the-sound-goes","parent":"qg0kgp","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"c0fctu","section":"where-the-sound-goes","parent":"jx6ev0","order":"a1","kind":"frame","name":"Behind","style":{"display":"flex","flex-direction":"column","height":640,"left":0,"padding":[8,0,0,0],"position":"absolute","top":0,"width":360}}
+{"t":"node","id":"ce2e3j","section":"where-the-sound-goes","parent":"ktz6bz","order":"a3","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"ckxm1v","section":"where-the-sound-goes","parent":"jx6ev0","order":"a2","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":640,"left":0,"position":"absolute","top":0,"width":360}}
+{"t":"node","id":"d20bec","section":"where-the-sound-goes","parent":"0iio4e","order":"aA","kind":"instance","name":"No name","component":"6qiwb4","overrides":{"8nea6l":{"component":"h169fv"},"tunwzp":{"text":"Hearing aid"}}}
+{"t":"node","id":"dbbf8x","section":"where-the-sound-goes","parent":"0iio4e","order":"a2","kind":"instance","name":"Speaker","component":"6qiwb4","overrides":{"8nea6l":{"component":"unldhu"},"tunwzp":{"text":"Speaker"}}}
+{"t":"node","id":"dg2mpk","section":"where-the-sound-goes","parent":"90edj4","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"dhhv0y","section":"where-the-sound-goes","parent":"ka6q58","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":260,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"dil2kn","section":"where-the-sound-goes","order":"a1","kind":"frame","name":"S2 · A headset in use","style":{"background":[{"color":"$color/base"}],"height":844,"overflow":"hidden","position":"relative","width":390}}
+{"t":"node","id":"dk6kh6","section":"where-the-sound-goes","parent":"2etvl5","order":"a2","kind":"frame","name":"Headset","style":{"display":"flex","flex-direction":"column","gap":8}}
+{"t":"node","id":"do39za","section":"where-the-sound-goes","parent":"txdeb8","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":260,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"dsetwk","section":"where-the-sound-goes","parent":"0riuxu","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"e0h8ly","section":"where-the-sound-goes","parent":"xhvbbk","order":"a3","kind":"instance","name":"Speaker","component":"yhy0my","overrides":{"77qjhv":{"component":"unldhu"},"px13nc":{"text":"Speaker"}}}
+{"t":"node","id":"eep881","section":"where-the-sound-goes","parent":"uq7cdw","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"ehfnb0","section":"where-the-sound-goes","parent":"j6ylke","order":"a1","kind":"frame","name":"Bottom","style":{"display":"flex","flex-direction":"column","gap":8,"padding":[0,12,30,12]}}
+{"t":"node","id":"ehkbhf","section":"where-the-sound-goes","parent":"pehjhv","order":"a0","kind":"instance","name":"Icon","component":"9n1jc4"}
+{"t":"node","id":"ej0pmu","section":"where-the-sound-goes","parent":"t8ww1c","order":"a4","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":360,"left":0,"position":"absolute","top":0,"width":640}}
+{"t":"node","id":"elr9ey","section":"where-the-sound-goes","parent":"kw3aq5","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"emd6xl","section":"where-the-sound-goes","parent":"j0e7aq","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z","overrides":{"ljoktl":{"component":"unldhu"}}}
+{"t":"node","id":"emqnyq","section":"where-the-sound-goes","parent":"4zn68m","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"ermpgv","section":"where-the-sound-goes","parent":"j0e7aq","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"eynql5","section":"where-the-sound-goes","parent":"8t1huv","order":"a1","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"ezw9hk","section":"where-the-sound-goes","parent":"7g0djo","order":"a1","kind":"frame","name":"Bottom","style":{"display":"flex","flex-direction":"column","gap":8,"padding":[0,12,30,12]}}
+{"t":"node","id":"f0f4wd","section":"where-the-sound-goes","parent":"hm0ldk","order":"a1","kind":"frame","name":"Bottom","style":{"display":"flex","flex-direction":"column","gap":8,"padding":[0,12,12,12]}}
+{"t":"node","id":"fm2fo7","section":"where-the-sound-goes","parent":"4tu804","order":"a0","kind":"instance","name":"Phone","component":"6qiwb4"}
+{"t":"node","id":"fmk3ps","section":"where-the-sound-goes","parent":"45ey7m","order":"a0","kind":"instance","name":"Light","component":"pqkifu"}
+{"t":"node","id":"fx871v","section":"where-the-sound-goes","parent":"ris61i","order":"a0","kind":"instance","name":"Light","component":"pqkifu"}
+{"t":"node","id":"g62k3q","section":"where-the-sound-goes","parent":"t19xmc","order":"a1","kind":"frame","name":"Bottom","style":{"display":"flex","gap":8,"padding":[0,12,12,12]}}
+{"t":"node","id":"giap8s","section":"where-the-sound-goes","parent":"xxtg2j","order":"a4","kind":"instance","name":"Buds","component":"yhy0my","overrides":{"77qjhv":{"component":"h169fv"},"px13nc":{"text":"Wireless Buds"}}}
+{"t":"node","id":"gog87w","section":"where-the-sound-goes","order":"a0","kind":"frame","name":"S1 · Nothing connected","style":{"background":[{"color":"$color/base"}],"height":844,"overflow":"hidden","position":"relative","width":390}}
+{"t":"node","id":"gp8xvu","section":"where-the-sound-goes","parent":"pur2bc","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"gs82jr","section":"where-the-sound-goes","parent":"4tu804","order":"a6","kind":"instance","name":"Car","component":"6qiwb4","overrides":{"8nea6l":{"component":"h169fv"},"tunwzp":{"text":"Hands-free set in the grey car"}}}
+{"t":"node","id":"gxnxda","section":"where-the-sound-goes","parent":"qdy169","order":"a0","kind":"text","name":"Says","style":{"color":"$color/text-secondary","font-family":"$font/text","font-size":14,"font-weight":500,"line-height":"20px"},"text":"At the ear (the default)"}
+{"t":"node","id":"h26d7l","section":"where-the-sound-goes","parent":"pur2bc","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"h8f849","section":"where-the-sound-goes","parent":"9oiezi","order":"a1","kind":"text","name":"Name","style":{"font-family":"$font/text","font-size":14,"font-weight":500,"line-height":"20px"},"text":"NightOwl"}
+{"t":"node","id":"hfvw6d","section":"where-the-sound-goes","parent":"ehfnb0","order":"a0","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"hm0ldk","section":"where-the-sound-goes","parent":"yg9bvq","order":"a1","kind":"frame","name":"Behind","style":{"display":"flex","flex-direction":"column","height":640,"left":0,"padding":[8,0,0,0],"position":"absolute","top":0,"width":360}}
+{"t":"node","id":"hqj697","section":"where-the-sound-goes","parent":"9t4emt","order":"a0","kind":"instance","name":"Light","component":"pqkifu"}
+{"t":"node","id":"htjfps","section":"where-the-sound-goes","parent":"ofpymb","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"hv31e8","section":"where-the-sound-goes","parent":"uq7cdw","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"hxwphs","section":"where-the-sound-goes","parent":"vwjgs3","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"i2omqs","section":"where-the-sound-goes","parent":"wkvdc6","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"i8ad6h","section":"where-the-sound-goes","parent":"xxtg2j","order":"a2","kind":"instance","name":"Speaker","component":"6qiwb4","overrides":{"8nea6l":{"component":"unldhu"},"tunwzp":{"text":"Speaker"}}}
+{"t":"node","id":"ihp8uq","section":"where-the-sound-goes","parent":"1nsrwu","order":"a2","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":844,"left":0,"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"iljk7f","section":"where-the-sound-goes","parent":"x8b91q","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"ilojq7","section":"where-the-sound-goes","parent":"ktz6bz","order":"a0","kind":"instance","name":"Phone","component":"6qiwb4"}
+{"t":"node","id":"iov24c","section":"where-the-sound-goes","parent":"r8zsqt","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"ip7kiv","section":"where-the-sound-goes","parent":"7g0djo","order":"a0","kind":"instance","name":"Room","style":{"flex-basis":0,"flex-grow":1},"component":"kmkvwf"}
+{"t":"node","id":"iriqtr","section":"where-the-sound-goes","parent":"j0e7aq","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"iwunsm","section":"where-the-sound-goes","parent":"0iio4e","order":"a5","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"j0e7aq","section":"where-the-sound-goes","parent":"3q5dle","order":"a1","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"j6ylke","section":"where-the-sound-goes","parent":"gog87w","order":"a1","kind":"frame","name":"Behind","style":{"display":"flex","flex-direction":"column","height":844,"left":0,"padding":[47,0,0,0],"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"j9wweu","section":"where-the-sound-goes","parent":"4tu804","order":"a8","kind":"instance","name":"Headset","component":"6qiwb4","overrides":{"8nea6l":{"component":"h169fv"},"tunwzp":{"text":"Bluetooth headset"}}}
+{"t":"node","id":"jdo2bh","section":"where-the-sound-goes","parent":"r8zsqt","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"b1xs5x","overrides":{"hne2mz":{"text":"Sound"},"l1kh98":{"component":"83gst1"}}}
+{"t":"node","id":"jx6ev0","section":"where-the-sound-goes","order":"a3","kind":"frame","name":"S4 · Many, long names, smallest phone","style":{"background":[{"color":"$color/base"}],"height":640,"overflow":"hidden","position":"relative","width":360}}
+{"t":"node","id":"k1jx9d","section":"where-the-sound-goes","order":"a5","kind":"frame","name":"S6 · Turned","style":{"background":[{"color":"$color/base"}],"height":360,"overflow":"hidden","position":"relative","width":640}}
+{"t":"node","id":"ka6q58","section":"where-the-sound-goes","parent":"l2up0l","order":"a2","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"height":352,"left":40,"overflow":"hidden","padding":[24,16,0,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":560}}
+{"t":"node","id":"kaalqy","section":"where-the-sound-goes","parent":"45hjqa","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"ktz6bz","section":"where-the-sound-goes","parent":"8t1huv","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"kw3aq5","section":"where-the-sound-goes","parent":"x1tf6y","order":"a0","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"l2etdj","section":"where-the-sound-goes","parent":"ktz6bz","order":"a2","kind":"instance","name":"Speaker","component":"yhy0my","overrides":{"77qjhv":{"component":"unldhu"},"px13nc":{"text":"Speaker"}}}
+{"t":"node","id":"l2up0l","section":"where-the-sound-goes","order":"a6","kind":"frame","name":"S7 · Turned, more than fit","style":{"background":[{"color":"$color/base"}],"height":360,"overflow":"hidden","position":"relative","width":640}}
+{"t":"node","id":"liod43","section":"where-the-sound-goes","parent":"sk01m7","order":"a2","kind":"instance","name":"Speaker","component":"6qiwb4","overrides":{"8nea6l":{"component":"unldhu"},"tunwzp":{"text":"Speaker"}}}
+{"t":"node","id":"ljjkks","section":"where-the-sound-goes","parent":"hm0ldk","order":"a0","kind":"instance","name":"Room","style":{"flex-basis":0,"flex-grow":1},"component":"kmkvwf"}
+{"t":"node","id":"lqorzj","section":"where-the-sound-goes","parent":"t19xmc","order":"a0","kind":"instance","name":"Room","style":{"flex-basis":0,"flex-grow":1},"component":"kmkvwf","overrides":{"mhwb0w":{"text":"Night Shift, 3 people"},"phkgfx":{"style":{"display":"none"}}}}
+{"t":"node","id":"lt2d21","section":"where-the-sound-goes","parent":"qg0kgp","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z","overrides":{"ljoktl":{"component":"h169fv"}}}
+{"t":"node","id":"lv41ul","section":"where-the-sound-goes","parent":"63ij9l","order":"a1","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"m6vac7","section":"where-the-sound-goes","parent":"qg0kgp","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"m7bl6p","section":"where-the-sound-goes","parent":"ehfnb0","order":"a1","kind":"instance","name":"Tabs","component":"aadp8h"}
+{"t":"node","id":"mg2xpo","section":"where-the-sound-goes","parent":"5hqne1","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"n0bpoo","section":"where-the-sound-goes","parent":"f0f4wd","order":"a1","kind":"instance","name":"Tabs","component":"aadp8h"}
+{"t":"node","id":"n855ii","section":"where-the-sound-goes","parent":"q7ukm1","order":"a1","kind":"text","name":"Off","style":{"color":"$color/text-secondary","font-family":"$font/text","font-size":14,"font-weight":400,"line-height":"20px"},"text":"Your sound is off. Choosing here does not turn it on."}
+{"t":"node","id":"ngstzj","section":"where-the-sound-goes","parent":"2pap14","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"nt7yi2","section":"where-the-sound-goes","parent":"4tu804","order":"a2","kind":"instance","name":"Speaker","component":"6qiwb4","overrides":{"8nea6l":{"component":"unldhu"},"tunwzp":{"text":"Speaker"}}}
+{"t":"node","id":"o12phe","section":"where-the-sound-goes","parent":"4tu804","order":"a4","kind":"instance","name":"Buds","component":"yhy0my","overrides":{"77qjhv":{"component":"h169fv"},"px13nc":{"text":"Wireless Buds"}}}
+{"t":"node","id":"o30c25","section":"where-the-sound-goes","parent":"1nsrwu","order":"a1","kind":"frame","name":"Behind","style":{"display":"flex","flex-direction":"column","height":844,"left":0,"padding":[47,0,0,0],"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"ofpymb","section":"where-the-sound-goes","parent":"6q06cn","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"p2ucg7","section":"where-the-sound-goes","parent":"kw3aq5","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"b1xs5x","overrides":{"hne2mz":{"text":"Sound"},"l1kh98":{"component":"83gst1"}}}
+{"t":"node","id":"pehjhv","section":"where-the-sound-goes","parent":"b4zluu","order":"a0","kind":"frame","name":"Mic","style":{"align-items":"center","background":[{"color":"$color/over-video"}],"border-radius":"$radius/control","color":"$color/accent","display":"flex","height":44,"justify-content":"center","stroke":{"color":"$color/control-line","width":1},"width":44}}
+{"t":"node","id":"pur2bc","section":"where-the-sound-goes","parent":"f0f4wd","order":"a0","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"q6c9bc","section":"where-the-sound-goes","parent":"dil2kn","order":"a3","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"left":0,"padding":[24,16,34,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":390}}
+{"t":"node","id":"q7ukm1","section":"where-the-sound-goes","parent":"vwjgs3","order":"a1","kind":"frame","name":"Words","style":{"display":"flex","flex-direction":"column","gap":6}}
+{"t":"node","id":"qdy169","section":"where-the-sound-goes","parent":"2etvl5","order":"a0","kind":"frame","name":"At the ear","style":{"display":"flex","flex-direction":"column","gap":8}}
+{"t":"node","id":"qg0kgp","section":"where-the-sound-goes","parent":"ezw9hk","order":"a0","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"qrqxgz","section":"where-the-sound-goes","parent":"hfvw6d","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"qrr0ek","section":"where-the-sound-goes","parent":"3q5dle","order":"a0","kind":"text","name":"Says","style":{"color":"$color/text-secondary","font-family":"$font/text","font-size":14,"font-weight":500,"line-height":"20px"},"text":"Loudspeaker"}
+{"t":"node","id":"qvt438","section":"where-the-sound-goes","parent":"5rcg5u","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"r2zrpu","section":"where-the-sound-goes","parent":"tojl5q","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"r3thqw","section":"where-the-sound-goes","parent":"0iio4e","order":"a0","kind":"instance","name":"Phone","component":"6qiwb4"}
+{"t":"node","id":"r8zsqt","section":"where-the-sound-goes","parent":"1ik7b1","order":"a1","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"rcddf6","section":"where-the-sound-goes","parent":"q6c9bc","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":175,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"ris61i","section":"where-the-sound-goes","parent":"gog87w","order":"a0","kind":"frame","name":"Page","style":{"height":844,"left":0,"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"rk0yn0","section":"where-the-sound-goes","parent":"z425g2","order":"a1","kind":"instance","name":"Icon","component":"unldhu"}
+{"t":"node","id":"rytuug","section":"where-the-sound-goes","parent":"6q06cn","order":"a2","kind":"instance","name":"Headphones","component":"n9s4t0","overrides":{"i4n0el":{"text":"Headphones"},"zlaafv":{"component":"h169fv"}}}
+{"t":"node","id":"sh3j6c","section":"where-the-sound-goes","parent":"45hjqa","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"sk01m7","section":"where-the-sound-goes","parent":"tllz1u","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"sk5e4u","section":"where-the-sound-goes","parent":"upx4jb","order":"a0","kind":"instance","name":"Light","component":"pqkifu"}
+{"t":"node","id":"smkkes","section":"where-the-sound-goes","parent":"uq7cdw","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"sypg2w","section":"where-the-sound-goes","parent":"hfvw6d","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"t19xmc","section":"where-the-sound-goes","parent":"k1jx9d","order":"a1","kind":"frame","name":"Behind","style":{"display":"flex","flex-direction":"column","height":360,"left":0,"padding":[8,0,0,0],"position":"absolute","top":0,"width":640}}
+{"t":"node","id":"t3go56","section":"where-the-sound-goes","parent":"dil2kn","order":"a2","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":844,"left":0,"position":"absolute","top":0,"width":390}}
+{"t":"node","id":"t4enht","section":"where-the-sound-goes","parent":"xhzp88","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"t5nora","section":"where-the-sound-goes","parent":"xxtg2j","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"t8ww1c","section":"where-the-sound-goes","order":"a7","kind":"frame","name":"S8 · Over a filled stream","style":{"background":[{"color":"$color/behind-video"}],"height":360,"overflow":"hidden","position":"relative","width":640}}
+{"t":"node","id":"tbhm8o","section":"where-the-sound-goes","parent":"6upbc0","order":"a1","kind":"instance","name":"Tabs","component":"aadp8h"}
+{"t":"node","id":"tjnte6","section":"where-the-sound-goes","parent":"uq7cdw","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z","overrides":{"ljoktl":{"component":"h169fv"}}}
+{"t":"node","id":"tllz1u","section":"where-the-sound-goes","parent":"gog87w","order":"a3","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"left":0,"padding":[24,16,34,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":390}}
+{"t":"node","id":"tojl5q","section":"where-the-sound-goes","parent":"0iio4e","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"txdeb8","section":"where-the-sound-goes","parent":"t8ww1c","order":"a5","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"left":40,"padding":[24,16,16,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":560}}
+{"t":"node","id":"tyd2ef","section":"where-the-sound-goes","parent":"kw3aq5","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"u3167y","section":"where-the-sound-goes","parent":"ce2e3j","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"u53da9","section":"where-the-sound-goes","parent":"kw3aq5","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"u7pdyq","section":"where-the-sound-goes","parent":"yg9bvq","order":"a0","kind":"frame","name":"Page","style":{"height":640,"left":0,"position":"absolute","top":0,"width":360}}
+{"t":"node","id":"upx4jb","section":"where-the-sound-goes","parent":"k1jx9d","order":"a0","kind":"frame","name":"Page","style":{"height":360,"left":0,"position":"absolute","top":0,"width":640}}
+{"t":"node","id":"uq7cdw","section":"where-the-sound-goes","parent":"dk6kh6","order":"a1","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"uuwndo","section":"where-the-sound-goes","parent":"3q0g3o","order":"a3","kind":"instance","name":"Leave","style":{"width":"fill"},"component":"b1xs5x"}
+{"t":"node","id":"uybfvl","section":"where-the-sound-goes","parent":"pur2bc","order":"a0","kind":"instance","name":"Mic","style":{"width":"fill"},"component":"f5wgs7"}
+{"t":"node","id":"uyhh0d","section":"where-the-sound-goes","parent":"pur2bc","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z","overrides":{"ljoktl":{"component":"h169fv"}}}
+{"t":"node","id":"v5x0ie","section":"where-the-sound-goes","parent":"a5j7g3","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"vthgcw","section":"where-the-sound-goes","parent":"j0e7aq","order":"a2","kind":"instance","name":"Camera","style":{"width":"fill"},"component":"4wo97z","overrides":{"71c79j":{"text":"Camera"},"ljoktl":{"component":"2lvwf3"}}}
+{"t":"node","id":"vw41ku","section":"where-the-sound-goes","parent":"l2up0l","order":"a1","kind":"frame","name":"Scrim","style":{"background":[{"color":"$color/scrim"}],"height":360,"left":0,"position":"absolute","top":0,"width":640}}
+{"t":"node","id":"vwjgs3","section":"where-the-sound-goes","parent":"1nsrwu","order":"a3","kind":"frame","name":"Sheet","style":{"background":[{"color":"$color/sheet"}],"border-radius":["$radius/sheet","$radius/sheet",0,0],"bottom":0,"display":"flex","flex-direction":"column","gap":16,"left":0,"padding":[24,16,34,16],"position":"absolute","stroke":{"color":"$color/divider","width":1},"width":390}}
+{"t":"node","id":"w2xeaa","section":"where-the-sound-goes","parent":"hfvw6d","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z"}
+{"t":"node","id":"wkvdc6","section":"where-the-sound-goes","parent":"qdy169","order":"a1","kind":"frame","name":"Controls","style":{"display":"flex","gap":8}}
+{"t":"node","id":"wrylbj","section":"where-the-sound-goes","parent":"xhvbbk","order":"Zz","kind":"instance","name":"Phone","component":"6qiwb4"}
+{"t":"node","id":"x1tf6y","section":"where-the-sound-goes","parent":"o30c25","order":"a1","kind":"frame","name":"Bottom","style":{"display":"flex","flex-direction":"column","gap":8,"padding":[0,12,30,12]}}
+{"t":"node","id":"x36lbm","section":"where-the-sound-goes","parent":"3q0g3o","order":"a1","kind":"instance","name":"Sound","style":{"width":"fill"},"component":"4wo97z","overrides":{"ljoktl":{"component":"unldhu"}}}
+{"t":"node","id":"x8b91q","section":"where-the-sound-goes","parent":"ktz6bz","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"xdm9ll","section":"where-the-sound-goes","parent":"q7ukm1","order":"a0","kind":"text","name":"Title","style":{"color":"$color/text","font-family":"$font/text","font-size":22,"font-weight":600,"line-height":"28px"},"text":"Sound"}
+{"t":"node","id":"xhvbbk","section":"where-the-sound-goes","parent":"txdeb8","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"xhzp88","section":"where-the-sound-goes","parent":"4tu804","order":"a9","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"xp60dw","section":"where-the-sound-goes","parent":"2rlme5","order":"a0","kind":"instance","name":"Light","component":"pqkifu"}
+{"t":"node","id":"xwg5hz","section":"where-the-sound-goes","parent":"ezw9hk","order":"a1","kind":"instance","name":"Tabs","component":"aadp8h"}
+{"t":"node","id":"xwqnmd","section":"where-the-sound-goes","parent":"29dedw","order":"a0","kind":"frame","name":"Grabber","style":{"background":[{"color":"$color/text-muted"}],"border-radius":"$radius/round","height":4,"left":160,"position":"absolute","top":8,"width":40}}
+{"t":"node","id":"xxtg2j","section":"where-the-sound-goes","parent":"q6c9bc","order":"a2","kind":"frame","name":"Ways","style":{"background":[{"color":"$color/control"}],"border-radius":"$radius/block","display":"flex","flex-direction":"column","stroke":{"color":"$color/control-line","width":1}}}
+{"t":"node","id":"y2iwup","section":"where-the-sound-goes","parent":"hxwphs","order":"a2","kind":"instance","name":"Speaker","component":"6qiwb4","overrides":{"8nea6l":{"component":"unldhu"},"tunwzp":{"text":"Speaker"}}}
+{"t":"node","id":"yg9bvq","section":"where-the-sound-goes","order":"a4","kind":"frame","name":"S5 · Headphones in the socket, by keyboard","style":{"background":[{"color":"$color/base"}],"height":640,"overflow":"hidden","position":"relative","width":360}}
+{"t":"node","id":"yl56w2","section":"where-the-sound-goes","parent":"u7pdyq","order":"a0","kind":"instance","name":"Light","component":"pqkifu"}
+{"t":"node","id":"ysif8v","section":"where-the-sound-goes","parent":"4tu804","order":"a1","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"yt3pva","section":"where-the-sound-goes","parent":"4tu804","order":"a7","kind":"frame","name":"Line","style":{"padding":[0,16]}}
+{"t":"node","id":"ywlm0u","section":"where-the-sound-goes","parent":"9xkpse","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"z425g2","section":"where-the-sound-goes","parent":"b4zluu","order":"a1","kind":"frame","name":"Sound","style":{"align-items":"center","background":[{"color":"$color/over-video"}],"border-radius":"$radius/control","color":"$color/text","display":"flex","height":44,"justify-content":"center","stroke":{"color":"$color/control-line","width":1},"width":44}}
+{"t":"node","id":"zonj2m","section":"where-the-sound-goes","parent":"ysif8v","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+{"t":"node","id":"zwokk6","section":"where-the-sound-goes","parent":"5mqaoz","order":"a0","kind":"frame","name":"Rule","style":{"background":[{"color":"$color/hairline"}],"height":1}}
+#assets
+#asset 09e36aa820a39bbc8cffe705ad84c836d1e5733f83dc1d2212a965fdacdf4a67 image/svg+xml 319
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0xMjgsMjRBMTA0LDEwNCwwLDAsMCwz
+Ni4xOCwxNzYuODhMMjQuODMsMjEwLjkzYTE2LDE2LDAsMCwwLDIwLjI0LDIwLjI0bDM0LjA1LTEx
+LjM1QTEwNCwxMDQsMCwxLDAsMTI4LDI0Wm0wLDE5MmE4Ny44Nyw4Ny44NywwLDAsMS00NC4wNi0x
+MS44MSw4LDgsMCwwLDAtNi41NC0uNjdMNDAsMjE2LDUyLjQ3LDE3OC42YTgsOCwwLDAsMC0uNjYt
+Ni41NEE4OCw4OCwwLDEsMSwxMjgsMjE2WiIvPjwvc3ZnPg==
+#asset 2245e0a4a14f671f0b5c0338702b4b7edd70deb7dad5b51fa43e7f47dcae4458 image/svg+xml 453
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0yMzIsNTZWMjAwYTE2LDE2LDAsMCwx
+LTE2LDE2SDE0NGE4LDgsMCwwLDEsMC0xNmg3MlY1Nkg0MFY5NmE4LDgsMCwwLDEtMTYsMFY1NkEx
+NiwxNiwwLDAsMSw0MCw0MEgyMTZBMTYsMTYsMCwwLDEsMjMyLDU2Wk0zMiwxODRhOCw4LDAsMCww
+LDAsMTYsOCw4LDAsMCwxLDgsOCw4LDgsMCwwLDAsMTYsMEEyNCwyNCwwLDAsMCwzMiwxODRabTAt
+MzJhOCw4LDAsMCwwLDAsMTYsNDAsNDAsMCwwLDEsNDAsNDAsOCw4LDAsMCwwLDE2LDBBNTYuMDYs
+NTYuMDYsMCwwLDAsMzIsMTUyWm0wLTMyYTgsOCwwLDAsMCwwLDE2LDcyLjA4LDcyLjA4LDAsMCwx
+LDcyLDcyLDgsOCwwLDAsMCwxNiwwQTg4LjEsODguMSwwLDAsMCwzMiwxMjBaIi8+PC9zdmc+
+#asset 2bf702e6d6c8e5329e518cbdeb8abcf2a347fd5761350075cb07e6bdb64b276f image/svg+xml 755
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0yMzEuNTksOTAuMTNoMEMxNzUuNDQs
+MzQsODAuNTYsMzQsMjQuNDEsOTAuMTNjLTIwLDIwLTIxLjkyLDQ5LjQ5LTQuNjksNzEuNzFBMTYs
+MTYsMCwwLDAsMzIuMzUsMTY4YTE1LjgsMTUuOCwwLDAsMCw1Ljc1LTEuMDhsNDktMTcuMzcuMjkt
+LjExYTE2LDE2LDAsMCwwLDkuNzUtMTEuNzNsNS45LTI5LjUyYTc2LjUyLDc2LjUyLDAsMCwxLDQ5
+LjY4LS4xMWgwbDYuMjEsMjkuNzVhMTYsMTYsMCwwLDAsOS43MiwxMS41OWwuMjkuMTEsNDksMTcu
+MzlhMTYsMTYsMCwwLDAsMTguMzgtNS4wNkMyNTMuNTEsMTM5LjYyLDI1MS41OCwxMTAuMTMsMjMx
+LjU5LDkwLjEzWk0yMjMuNjcsMTUybC0uMy0uMTItNDguODItMTcuMzMtNi4yMS0yOS43NEExNiwx
+NiwwLDAsMCwxNTgsOTNhOTIuNTYsOTIuNTYsMCwwLDAtNjAuMzQuMTMsMTYsMTYsMCwwLDAtMTAu
+MzIsMTJsLTUuOSwyOS41MUwzMi42MywxNTEuODZjLS4xLDAtLjE3LjEzLS4yNy4xNy0xMi4zMy0x
+NS45MS0xMS0zNi4yMywzLjM2LTUwLjU4LDI1LTI1LDU4LjY1LTM3LjUzLDkyLjI4LTM3LjUzczY3
+LjI3LDEyLjUxLDkyLjI4LDM3LjUzQzIzNC42MSwxMTUuOCwyMzYsMTM2LjEyLDIyMy42NywxNTJa
+bS4zMiw0OGE4LDgsMCwwLDEtOCw4SDQwYTgsOCwwLDAsMSwwLTE2SDIxNkE4LDgsMCwwLDEsMjI0
+LDIwMFoiLz48L3N2Zz4=
+#asset 31e9060aafdd6e24f4b8aef7742a89e7e616e6e2da07160691d020cb5ab07dee image/svg+xml 379
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0xNTIsOTZWNDhhOCw4LDAsMCwxLDE2
+LDBWODhoNDBhOCw4LDAsMCwxLDAsMTZIMTYwQTgsOCwwLDAsMSwxNTIsOTZaTTk2LDE1Mkg0OGE4
+LDgsMCwwLDAsMCwxNkg4OHY0MGE4LDgsMCwwLDAsMTYsMFYxNjBBOCw4LDAsMCwwLDk2LDE1Mlpt
+MTEyLDBIMTYwYTgsOCwwLDAsMC04LDh2NDhhOCw4LDAsMCwwLDE2LDBWMTY4aDQwYTgsOCwwLDAs
+MCwwLTE2Wk05Niw0MGE4LDgsMCwwLDAtOCw4Vjg4SDQ4YTgsOCwwLDAsMCwwLDE2SDk2YTgsOCww
+LDAsMCw4LThWNDhBOCw4LDAsMCwwLDk2LDQwWiIvPjwvc3ZnPg==
+#asset 3c9eaa197d77d45496d35be0a750095b643cf7a3685e3b067049b587368acce2 image/svg+xml 352
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0yNTEuNzcsNzNhOCw4LDAsMCwwLTgu
+MjEuMzlMMjA4LDk3LjA1VjcyYTE2LDE2LDAsMCwwLTE2LTE2SDMyQTE2LDE2LDAsMCwwLDE2LDcy
+VjE4NGExNiwxNiwwLDAsMCwxNiwxNkgxOTJhMTYsMTYsMCwwLDAsMTYtMTZWMTU5bDM1LjU2LDIz
+LjcxQTgsOCwwLDAsMCwyNDgsMTg0YTgsOCwwLDAsMCw4LThWODBBOCw4LDAsMCwwLDI1MS43Nyw3
+M1pNMTkyLDE4NEgzMlY3MkgxOTJWMTg0Wm00OC0yMi45NS0zMi0yMS4zM1YxMTYuMjhMMjQwLDk1
+WiIvPjwvc3ZnPg==
+#asset 5aee25838c1915058940900df322afc36b76f4ea7e48499c33603cf121258b2a image/svg+xml 376
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0xMjgsMjRBMTA0LDEwNCwwLDEsMCwy
+MzIsMTI4LDEwNC4xMSwxMDQuMTEsMCwwLDAsMTI4LDI0Wk03NC4wOCwxOTcuNWE2NCw2NCwwLDAs
+MSwxMDcuODQsMCw4Ny44Myw4Ny44MywwLDAsMS0xMDcuODQsMFpNOTYsMTIwYTMyLDMyLDAsMSwx
+LDMyLDMyQTMyLDMyLDAsMCwxLDk2LDEyMFptOTcuNzYsNjYuNDFhNzkuNjYsNzkuNjYsMCwwLDAt
+MzYuMDYtMjguNzUsNDgsNDgsMCwxLDAtNTkuNCwwLDc5LjY2LDc5LjY2LDAsMCwwLTM2LjA2LDI4
+Ljc1LDg4LDg4LDAsMSwxLDEzMS41MiwwWiIvPjwvc3ZnPg==
+#asset 66b75267ea8ba8759a70e4c8312bfe06b834fc8fcf0dd1710d9819877f0c8013 image/svg+xml 647
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik01My45MiwzNC42MkE4LDgsMCwxLDAs
+NDIuMDgsNDUuMzhMNzMuNTUsODBIMzJBMTYsMTYsMCwwLDAsMTYsOTZ2NjRhMTYsMTYsMCwwLDAs
+MTYsMTZINzcuMjVsNjkuODQsNTQuMzFBOCw4LDAsMCwwLDE2MCwyMjRWMTc1LjA5bDQyLjA4LDQ2
+LjI5YTgsOCwwLDEsMCwxMS44NC0xMC43NlpNMzIsOTZINzJ2NjRIMzJaTTE0NCwyMDcuNjQsODgs
+MTY0LjA5Vjk1Ljg5bDU2LDYxLjZabTQyLTYzLjc3YTI0LDI0LDAsMCwwLDAtMzEuNzIsOCw4LDAs
+MSwxLDEyLTEwLjU3LDQwLDQwLDAsMCwxLDAsNTIuODgsOCw4LDAsMCwxLTEyLTEwLjU5Wm0tODAu
+MTYtNzZhOCw4LDAsMCwxLDEuNC0xMS4yM2wzOS44NS0zMUE4LDgsMCwwLDEsMTYwLDMydjc0Ljgz
+YTgsOCwwLDAsMS0xNiwwVjQ4LjM2bC0yNi45NCwyMUE4LDgsMCwwLDEsMTA1Ljg0LDY3LjkxWk0y
+NDgsMTI4YTc5LjksNzkuOSwwLDAsMS0yMC4zNyw1My4zNCw4LDgsMCwwLDEtMTEuOTItMTAuNjcs
+NjQsNjQsMCwwLDAsMC04NS4zMyw4LDgsMCwxLDEsMTEuOTItMTAuNjdBNzkuODMsNzkuODMsMCww
+LDEsMjQ4LDEyOFoiLz48L3N2Zz4=
+#asset 992d04ff6759f1f12d40259298a92589c18556bf5b2ea6f82bc23e74d9c48185 image/svg+xml 508
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0yMDEuODksNTQuNjZBMTAzLjQzLDEw
+My40MywwLDAsMCwxMjguNzksMjRIMTI4QTEwNCwxMDQsMCwwLDAsMjQsMTI4djU2YTI0LDI0LDAs
+MCwwLDI0LDI0SDY0YTI0LDI0LDAsMCwwLDI0LTI0VjE0NGEyNCwyNCwwLDAsMC0yNC0yNEg0MC4z
+NkE4OCw4OCwwLDAsMSwxMjgsNDBoLjY3YTg3LjcxLDg3LjcxLDAsMCwxLDg3LDgwSDE5MmEyNCwy
+NCwwLDAsMC0yNCwyNHY0MGEyNCwyNCwwLDAsMCwyNCwyNGgxNmEyNCwyNCwwLDAsMCwyNC0yNFYx
+MjhBMTAzLjQxLDEwMy40MSwwLDAsMCwyMDEuODksNTQuNjZaTTY0LDEzNmE4LDgsMCwwLDEsOCw4
+djQwYTgsOCwwLDAsMS04LDhINDhhOCw4LDAsMCwxLTgtOFYxMzZabTE1Miw0OGE4LDgsMCwwLDEt
+OCw4SDE5MmE4LDgsMCwwLDEtOC04VjE0NGE4LDgsMCwwLDEsOC04aDI0WiIvPjwvc3ZnPg==
+#asset b24f627dc1ae21b8ac991e6921f1ea85fff81052caa68c591ca75f3f4eb44a7b image/svg+xml 664
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0yMTYsMTA0YTgsOCwwLDAsMS0xNiww
+LDcyLDcyLDAsMCwwLTE0NCwwYzAsMjYuNyw4LjUzLDM0LjkyLDE3LjU3LDQzLjY0QzgyLjIxLDE1
+Niw5MiwxNjUuNDEsOTIsMTg4YTM2LDM2LDAsMCwwLDM2LDM2YzEwLjI0LDAsMTguNDUtNC4xNiwy
+NS44My0xMy4wOWE4LDgsMCwxLDEsMTIuMzQsMTAuMThDMTU1LjgxLDIzMy42NCwxNDMsMjQwLDEy
+OCwyNDBhNTIuMDYsNTIuMDYsMCwwLDEtNTItNTJjMC0xNS43OS01LjY4LTIxLjI3LTEzLjU0LTI4
+Ljg0QzUyLjQ2LDE0OS41LDQwLDEzNy41LDQwLDEwNGE4OCw4OCwwLDAsMSwxNzYsMFptLTM4LjEz
+LDU3LjA4QTgsOCwwLDAsMCwxNjYuOTMsMTY0LDgsOCwwLDAsMSwxNTIsMTYwYzAtOS4zMyw0Ljgy
+LTE1Ljc2LDEwLjQtMjMuMiw2LjM3LTguNSwxMy42LTE4LjEzLDEzLjYtMzIuOGE0OCw0OCwwLDAs
+MC05NiwwLDgsOCwwLDAsMCwxNiwwLDMyLDMyLDAsMCwxLDY0LDBjMCw5LjMzLTQuODIsMTUuNzYt
+MTAuNCwyMy4yLTYuMzcsOC41LTEzLjYsMTguMTMtMTMuNiwzMi44YTI0LDI0LDAsMCwwLDQ0Ljc4
+LDEyQTgsOCwwLDAsMCwxNzcuODcsMTYxLjA4WiIvPjwvc3ZnPg==
+#asset b3385e4c6aa03f7e16d1b03887c2cdff9900f5a7edbd5ea5176055938ccfb908 image/svg+xml 506
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0xMTcuMjUsMTU3LjkyYTYwLDYwLDAs
+MSwwLTY2LjUsMEE5NS44Myw5NS44MywwLDAsMCwzLjUzLDE5NS42M2E4LDgsMCwxLDAsMTMuNCw4
+Ljc0LDgwLDgwLDAsMCwxLDEzNC4xNCwwLDgsOCwwLDAsMCwxMy40LTguNzRBOTUuODMsOTUuODMs
+MCwwLDAsMTE3LjI1LDE1Ny45MlpNNDAsMTA4YTQ0LDQ0LDAsMSwxLDQ0LDQ0QTQ0LjA1LDQ0LjA1
+LDAsMCwxLDQwLDEwOFptMjEwLjE0LDk4LjdhOCw4LDAsMCwxLTExLjA3LTIuMzNBNzkuODMsNzku
+ODMsMCwwLDAsMTcyLDE2OGE4LDgsMCwwLDEsMC0xNiw0NCw0NCwwLDEsMC0xNi4zNC04NC44Nyw4
+LDgsMCwxLDEtNS45NC0xNC44NSw2MCw2MCwwLDAsMSw1NS41MywxMDUuNjQsOTUuODMsOTUuODMs
+MCwwLDEsNDcuMjIsMzcuNzFBOCw4LDAsMCwxLDI1MC4xNCwyMDYuN1oiLz48L3N2Zz4=
+#asset b49dabfaf603e82594cef0c5e5784c747f4c098b7723d2973c92965745ca93a9 image/svg+xml 362
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0xMjgsMTc2YTQ4LjA1LDQ4LjA1LDAs
+MCwwLDQ4LTQ4VjY0YTQ4LDQ4LDAsMCwwLTk2LDB2NjRBNDguMDUsNDguMDUsMCwwLDAsMTI4LDE3
+NlpNOTYsNjRhMzIsMzIsMCwwLDEsNjQsMHY2NGEzMiwzMiwwLDAsMS02NCwwWm00MCwxNDMuNlYy
+NDBhOCw4LDAsMCwxLTE2LDBWMjA3LjZBODAuMTEsODAuMTEsMCwwLDEsNDgsMTI4YTgsOCwwLDAs
+MSwxNiwwLDY0LDY0LDAsMCwwLDEyOCwwLDgsOCwwLDAsMSwxNiwwQTgwLjExLDgwLjExLDAsMCwx
+LDEzNiwyMDcuNloiLz48L3N2Zz4=
+#asset caca5fc1ee8489ac19232301d2c96f6d4048802491d75d761bbb89d5c98e459d image/svg+xml 514
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0xNTUuNTEsMjQuODFhOCw4LDAsMCww
+LTguNDIuODhMNzcuMjUsODBIMzJBMTYsMTYsMCwwLDAsMTYsOTZ2NjRhMTYsMTYsMCwwLDAsMTYs
+MTZINzcuMjVsNjkuODQsNTQuMzFBOCw4LDAsMCwwLDE2MCwyMjRWMzJBOCw4LDAsMCwwLDE1NS41
+MSwyNC44MVpNMzIsOTZINzJ2NjRIMzJaTTE0NCwyMDcuNjQsODgsMTY0LjA5VjkxLjkxbDU2LTQz
+LjU1Wm01NC0xMDYuMDhhNDAsNDAsMCwwLDEsMCw1Mi44OCw4LDgsMCwwLDEtMTItMTAuNTgsMjQs
+MjQsMCwwLDAsMC0zMS43Miw4LDgsMCwwLDEsMTItMTAuNThaTTI0OCwxMjhhNzkuOSw3OS45LDAs
+MCwxLTIwLjM3LDUzLjM0LDgsOCwwLDAsMS0xMS45Mi0xMC42Nyw2NCw2NCwwLDAsMCwwLTg1LjMz
+LDgsOCwwLDEsMSwxMS45Mi0xMC42N0E3OS44Myw3OS44MywwLDAsMSwyNDgsMTI4WiIvPjwvc3Zn
+Pg==
+#asset cbb89a8c42f283d4f846eb935e05d88c1be04462f16480e068c0f82b9ce40b12 image/svg+xml 215
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0yMjkuNjYsNzcuNjZsLTEyOCwxMjhh
+OCw4LDAsMCwxLTExLjMyLDBsLTU2LTU2YTgsOCwwLDAsMSwxMS4zMi0xMS4zMkw5NiwxODguNjks
+MjE4LjM0LDY2LjM0YTgsOCwwLDAsMSwxMS4zMiwxMS4zMloiLz48L3N2Zz4=
+#asset f70d6b20e08e028ab5b1714077681910a2431092cf7a23b82366ddaec554ab87 image/svg+xml 552
+PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYg
+MjU2IiBmaWxsPSJjdXJyZW50Q29sb3IiPjxwYXRoIGQ9Ik0xMDQsNDBINTZBMTYsMTYsMCwwLDAs
+NDAsNTZ2NDhhMTYsMTYsMCwwLDAsMTYsMTZoNDhhMTYsMTYsMCwwLDAsMTYtMTZWNTZBMTYsMTYs
+MCwwLDAsMTA0LDQwWm0wLDY0SDU2VjU2aDQ4djQ4Wm05Ni02NEgxNTJhMTYsMTYsMCwwLDAtMTYs
+MTZ2NDhhMTYsMTYsMCwwLDAsMTYsMTZoNDhhMTYsMTYsMCwwLDAsMTYtMTZWNTZBMTYsMTYsMCww
+LDAsMjAwLDQwWm0wLDY0SDE1MlY1Nmg0OHY0OFptLTk2LDMySDU2YTE2LDE2LDAsMCwwLTE2LDE2
+djQ4YTE2LDE2LDAsMCwwLDE2LDE2aDQ4YTE2LDE2LDAsMCwwLDE2LTE2VjE1MkExNiwxNiwwLDAs
+MCwxMDQsMTM2Wm0wLDY0SDU2VjE1Mmg0OHY0OFptOTYtNjRIMTUyYTE2LDE2LDAsMCwwLTE2LDE2
+djQ4YTE2LDE2LDAsMCwwLDE2LDE2aDQ4YTE2LDE2LDAsMCwwLDE2LTE2VjE1MkExNiwxNiwwLDAs
+MCwyMDAsMTM2Wm0wLDY0SDE1MlYxNTJoNDh2NDhaIi8+PC9zdmc+

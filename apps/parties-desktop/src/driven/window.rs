@@ -41,6 +41,10 @@ impl WindowControl for QuietWindow {
         self.window.is_hidden()
     }
 
+    fn own_place(&self, reported: (i32, i32)) -> Option<(i32, i32)> {
+        self.window.own_place(reported)
+    }
+
     fn on_screen(&self, x: i32, y: i32) -> bool {
         self.window.on_screen(x, y)
     }

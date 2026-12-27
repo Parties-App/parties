@@ -90,10 +90,9 @@ use super::super::source::SessionKey;
 use super::super::source::{PartyData, Sources};
 use super::super::text::video_refused;
 use super::super::view::{
-    CameraPick, CameraTarget, MusicPick, MusicTarget, SharePick, ShareTarget, StreamOnShow,
-    ViewState,
+    CameraPick, MusicPick, MusicTarget, SharePick, ShareTarget, StreamOnShow, ViewState,
 };
-use super::{front, save, voice};
+use super::{camera, front, phone_camera, save, voice};
 use crate::commands::Command;
 use crate::model::{
     CenterView, MusicHeard, PartyId, SettingsPage, ShareKind, StreamSource, UserId, View,
@@ -168,7 +167,7 @@ pub(super) fn camera_settings(video: &stored::VideoSettings) -> ShareSettings {
 /// A text of the system, or of another program, as the share dialog keeps
 /// it: without control characters, and no longer than a line of the
 /// dialog shows.
-pub(super) fn shown(text: &str) -> String {
+pub(in crate::live) fn shown(text: &str) -> String {
     text.chars()
         .filter(|character| !character.is_control())
         .take(MAX_TARGET_TEXT_CHARS)
@@ -286,63 +285,6 @@ fn list_targets(pick: &mut SharePick, targets: ShareTargets) {
     }
 }
 
-/// Puts the cameras the engine listed into the camera menu: the cameras of
-/// the machine, or the test pattern a client without capture devices has
-/// in their place. A camera that was listed before keeps its number, and
-/// the choice stays on it while it is still there; else the choice goes to
-/// the camera that was used last (`remembered`, the name the Video and
-/// sharing page keeps), and without one to the first.
-fn list_cameras(pick: &mut CameraPick, targets: &ShareTargets, remembered: Option<&str>) {
-    let before = core::mem::take(&mut pick.targets);
-    let mut last_id = pick.last_id;
-    let mut listed: Vec<CameraTarget> = Vec::new();
-    let mut add = |name: &str, source: ShareSource| {
-        if listed.len() >= MAX_SHARE_TARGETS {
-            return;
-        }
-        let id = before
-            .iter()
-            .find(|target| target.source == source)
-            .map_or_else(
-                || {
-                    last_id = last_id.wrapping_add(1);
-                    last_id
-                },
-                |target| target.id,
-            );
-        listed.push(CameraTarget {
-            id,
-            name: shown(name),
-            source,
-        });
-    };
-    for camera in &targets.cameras {
-        add(
-            &camera.name,
-            ShareSource::Camera {
-                id: camera.id.clone(),
-            },
-        );
-    }
-    for target in &targets.synthetic {
-        if target.pattern.kind == VideoKind::Camera {
-            add(&target.name, ShareSource::Synthetic(target.pattern));
-        }
-    }
-    pick.targets = listed;
-    pick.last_id = last_id;
-    pick.listed = true;
-    if pick.chosen().is_none() {
-        let remembered = remembered.map(shown);
-        pick.selected = pick
-            .targets
-            .iter()
-            .find(|target| Some(&target.name) == remembered.as_ref())
-            .or_else(|| pick.targets.first())
-            .map(|target| target.id);
-    }
-}
-
 /// Puts what the engine listed into the music menu: everything the
 /// computer plays first, then the applications that have a window
 /// ([`music_targets`]). A source that was listed before keeps its number,
@@ -383,20 +325,19 @@ fn list_music(pick: &mut MusicPick, targets: &ShareTargets) {
 /// The engine listed what can be shared: the share dialog takes its
 /// screens and windows, the camera menu its cameras, the music menu the
 /// applications, whichever is open.
-pub(super) fn listed(view: &mut ViewState, sources: &Sources, targets: ShareTargets) {
+pub(super) fn listed(
+    view: &mut ViewState,
+    sources: &Sources,
+    targets: ShareTargets,
+) -> Vec<Effect> {
     if let Some(pick) = &mut view.music {
         list_music(pick, &targets);
     }
-    if let Some(pick) = &mut view.camera {
-        list_cameras(
-            pick,
-            &targets,
-            sources.client.settings.video.camera_device.as_deref(),
-        );
-    }
+    let effects = camera::listed(view, sources, &targets);
     if let Some(pick) = &mut view.share {
         list_targets(pick, targets);
     }
+    effects
 }
 
 /// The row of the Stream menu for `source`: stop it when it is shared,
@@ -526,48 +467,6 @@ fn music_heard(sources: &Sources, view: &ViewState, user: u64) -> Option<Session
     .then_some(session.key)
 }
 
-/// "Start camera": the chosen camera becomes a stream of the room, in the
-/// formats of the Video and sharing page, and is remembered as the camera
-/// of that page.
-fn start_camera(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
-    let Some(pick) = &view.camera else {
-        return Vec::new();
-    };
-    let Some((_, session)) = voice(view, sources) else {
-        return Vec::new();
-    };
-    // No camera is chosen: the menu stays, and says that there is none.
-    let Some(target) = pick.chosen() else {
-        return Vec::new();
-    };
-    // The row of the Stream menu stops a camera that is on; the menu was
-    // open while one started some other way.
-    if session.data.shares.contains(VideoKind::Camera) {
-        view.camera = None;
-        view.failed(msg::already_camera_on(), now_ms);
-        return Vec::new();
-    }
-    let source = target.source.clone();
-    // A camera of the machine is remembered by its name, as the page
-    // keeps it; a test pattern is no device to remember.
-    let mut effects = match &source {
-        ShareSource::Camera { .. } => {
-            let name = target.name.clone();
-            save(sources, |settings| {
-                settings.video.camera_device = Some(name);
-            })
-        }
-        _ => Vec::new(),
-    };
-    view.camera = None;
-    effects.push(Effect::Share {
-        session: session.key,
-        source,
-        settings: camera_settings(&sources.client.settings.video),
-    });
-    effects
-}
-
 /// "Share": the chosen source goes into the room, as the dialog says, and
 /// the formats of the dialog are remembered as those of the Video and
 /// sharing page.
@@ -653,26 +552,16 @@ pub(super) fn route(
             view.share = None;
             Vec::new()
         }
-        Command::SelectCamera(id) => {
-            if let Some(pick) = &mut view.camera
-                && pick.targets.iter().any(|target| target.id == id)
-            {
-                pick.selected = Some(id);
-            }
+        Command::SelectCamera(id) => camera::select(view, sources, id),
+        Command::RefreshCameras => camera::refresh(view),
+        Command::StartCamera => camera::start(view, sources, now_ms),
+        // What this has for the phone itself is the shell's
+        // ([`LiveOptions::observe`](super::super::LiveOptions::observe)).
+        Command::CloseCameraMenu | Command::OpenPhoneSettings => {
+            (view.camera, view.own_picture_menu) = (None, None);
             Vec::new()
         }
-        Command::RefreshCameras => {
-            if view.camera.is_some() {
-                vec![Effect::ListShareTargets]
-            } else {
-                Vec::new()
-            }
-        }
-        Command::StartCamera => start_camera(view, sources, now_ms),
-        Command::CloseCameraMenu => {
-            view.camera = None;
-            Vec::new()
-        }
+        Command::TurnCamera => phone_camera::turn(view, sources),
         Command::SelectMusicSource(id) => {
             if let Some(pick) = &mut view.music
                 && pick.targets.iter().any(|target| target.id == id)
@@ -1081,8 +970,19 @@ pub fn full_screen(view: &ViewState, sources: &Sources) -> bool {
 /// [`MAX_SHOWN_STREAMS`]: the stream on show, with the camera of its owner
 /// while that is a small picture in its corner; or without a stream on
 /// show the user's own shares on their tiles. None while nobody can see
-/// them: a picture nobody sees is not copied.
+/// them: a picture nobody sees is not copied. And on a phone the user's own
+/// camera, wherever they are.
 pub fn shown_streams(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
+    let mut shown = streams_in_room(view, sources);
+    if let Some(own) = phone_camera::shown(view, sources)
+        && !shown.contains(&own)
+    {
+        shown.push(own);
+    }
+    shown
+}
+
+fn streams_in_room(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
     let Some((party, session)) = front(view, sources) else {
         return Vec::new();
     };
@@ -1229,10 +1129,10 @@ mod tests {
                     process_id: 401,
                 },
             ],
-            cameras: vec![CameraTarget {
-                id: "usb#cam".to_owned(),
-                name: "Integrated camera".to_owned(),
-            }],
+            cameras: vec![CameraTarget::new(
+                "usb#cam".to_owned(),
+                "Integrated camera".to_owned(),
+            )],
             ..ShareTargets::default()
         }
     }
@@ -1373,140 +1273,6 @@ mod tests {
         list_targets(&mut chosen, patterns());
         assert_eq!(chosen.tab, ShareKind::Window);
         assert_eq!(chosen.chosen(), None);
-    }
-
-    #[test]
-    fn the_camera_menu_lists_the_cameras_and_chooses_the_one_used_last() {
-        let two = || ShareTargets {
-            cameras: vec![
-                CameraTarget {
-                    id: "usb#cam".to_owned(),
-                    name: "Integrated camera".to_owned(),
-                },
-                CameraTarget {
-                    id: "usb#other".to_owned(),
-                    name: "USB\u{7} camera".to_owned(),
-                },
-            ],
-            ..desktop()
-        };
-        let names = |pick: &CameraPick| -> Vec<String> {
-            pick.targets
-                .iter()
-                .map(|target| target.name.clone())
-                .collect()
-        };
-        // Nothing remembered: the first camera. The screens and the
-        // windows of the desk are not cameras.
-        let mut pick = CameraPick::default();
-        assert!(!pick.listed);
-        list_cameras(&mut pick, &two(), None);
-        assert!(pick.listed);
-        assert_eq!(names(&pick), ["Integrated camera", "USB camera"]);
-        assert_eq!(
-            pick.chosen().map(|target| &target.source),
-            Some(&ShareSource::Camera {
-                id: "usb#cam".to_owned()
-            })
-        );
-        // The camera that was used last is the one chosen, by the name
-        // the page keeps.
-        let mut pick = CameraPick::default();
-        list_cameras(&mut pick, &two(), Some("USB camera"));
-        assert_eq!(
-            pick.chosen().map(|target| target.name.as_str()),
-            Some("USB camera")
-        );
-        // One that is not there any more chooses the first.
-        let mut pick = CameraPick::default();
-        list_cameras(&mut pick, &two(), Some("Gone camera"));
-        assert_eq!(
-            pick.chosen().map(|target| target.name.as_str()),
-            Some("Integrated camera")
-        );
-
-        // Listed again, a camera keeps its number and the choice stays;
-        // the remembered one does not take it back.
-        let second = pick.targets[1].id;
-        pick.selected = Some(second);
-        let mut again = two();
-        again.cameras.insert(
-            0,
-            CameraTarget {
-                id: "usb#new".to_owned(),
-                name: "New camera".to_owned(),
-            },
-        );
-        list_cameras(&mut pick, &again, Some("Integrated camera"));
-        assert_eq!(pick.selected, Some(second));
-        assert_eq!(
-            pick.chosen().map(|target| target.name.as_str()),
-            Some("USB camera")
-        );
-        // The chosen camera was unplugged: the choice goes on.
-        again.cameras.truncate(1);
-        list_cameras(&mut pick, &again, None);
-        assert_eq!(
-            pick.chosen().map(|target| target.name.as_str()),
-            Some("New camera")
-        );
-
-        // A machine without a camera: listed, and empty.
-        let mut none = CameraPick::default();
-        list_cameras(
-            &mut none,
-            &ShareTargets {
-                cameras: Vec::new(),
-                ..desktop()
-            },
-            Some("Integrated camera"),
-        );
-        assert!(none.listed && none.targets.is_empty() && none.chosen().is_none());
-
-        // A client without capture devices has a test pattern in place of
-        // a camera, and only the one that stands for a camera.
-        let mut patterns = CameraPick::default();
-        let pattern = |kind| SyntheticTarget {
-            name: "Pattern".to_owned(),
-            pattern: SyntheticPattern {
-                kind,
-                width: 640,
-                height: 360,
-                fps: 30,
-                detail: 0,
-            },
-        };
-        list_cameras(
-            &mut patterns,
-            &ShareTargets {
-                synthetic: vec![pattern(VideoKind::Screen), pattern(VideoKind::Camera)],
-                ..ShareTargets::default()
-            },
-            None,
-        );
-        assert_eq!(patterns.targets.len(), 1);
-        assert!(matches!(
-            patterns.chosen().map(|target| &target.source),
-            Some(ShareSource::Synthetic(pattern)) if pattern.kind == VideoKind::Camera
-        ));
-
-        // The list is bounded like the share dialog's.
-        let mut many = CameraPick::default();
-        list_cameras(
-            &mut many,
-            &ShareTargets {
-                cameras: (0..1000)
-                    .map(|id| CameraTarget {
-                        id: format!("cam#{id}"),
-                        name: "c".repeat(500),
-                    })
-                    .collect(),
-                ..ShareTargets::default()
-            },
-            None,
-        );
-        assert_eq!(many.targets.len(), MAX_SHARE_TARGETS);
-        assert_eq!(many.targets[0].name.chars().count(), MAX_TARGET_TEXT_CHARS);
     }
 
     #[test]

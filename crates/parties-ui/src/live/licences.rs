@@ -49,15 +49,25 @@ pub enum LicencesError {
 }
 
 /// The bytes of the file at `path`, for a host whose package has it as a
-/// file: of one that is too long only as much as shows that it is.
+/// file: as many as [`read_from`] takes.
 ///
 /// # Errors
 ///
 /// What the system says of a file that cannot be read.
 pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    read_from(File::open(path)?)
+}
+
+/// The bytes of the open file `file`: of one that is too long only as much as
+/// shows that it is.
+///
+/// # Errors
+///
+/// What the system says of a file that cannot be read.
+pub fn read_from(file: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let most = MAX_LICENCE_FILE_BYTES as u64 + 1;
-    File::open(path)?.take(most).read_to_end(&mut bytes)?;
+    file.take(most).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 

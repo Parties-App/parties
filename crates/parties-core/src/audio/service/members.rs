@@ -165,6 +165,7 @@ impl AudioService {
     /// what the client database keeps or is still to be told.
     pub(crate) fn forget_session(&self, session: SessionId) {
         self.clear_route(session);
+        self.left(session);
         self.note(
             |wanted| {
                 wanted.parties.remove(&session);

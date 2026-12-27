@@ -20,7 +20,7 @@
 //! | [`MAX_PICTURE_FILE_BYTES`], [`MAX_PICTURE_FILE_SIDE`], [`MAX_DECODE_BYTES`] | A file beyond these is refused as the user's picture before it is read or decoded |
 //! | [`MAX_SHARE_TARGETS`] | The share dialog lists no more screens and windows than this, and the camera menu no more cameras; the rest are left out |
 //! | [`MAX_TARGET_TEXT_CHARS`] | A title or a detail of the share dialog is cut there |
-//! | [`MAX_SHOWN_STREAMS`] | The window draws the pictures of no more streams than this at once: the stream it watches with the camera of its owner in a corner, or the user's own shares |
+//! | [`MAX_SHOWN_STREAMS`] | The window draws the pictures of no more streams than this at once: the stream it watches with the camera of its owner in a corner, or the user's own shares. On a phone the user's own camera comes on top |
 //! | [`MAX_ROOM_MUSIC`] | The window keeps how the user hears the music of no more members of the room than this; the tile of the music of a member beyond it shows it as it was sent, whatever was set |
 //! | [`MAX_SHOWN_STILLS`] | The tiles of the room, or the strip under a stream, show the preview pictures of no more streams than this at once; a stream beyond it has a tile without a picture |
 //! | [`SURFACE_CHECK`], [`SLOT_POLL`] | How often the streams on show are looked at when no picture comes, and how often the engine is asked for the pictures of one that has none yet; not bounds of anything that grows |
@@ -146,6 +146,17 @@ pub const MAX_DECODE_BYTES: u64 = 384 * 1024 * 1024;
 /// beyond this is left out.
 pub const MAX_SHARE_TARGETS: usize = 256;
 
+/// After how long a camera of a phone that is to be off and is not is turned
+/// off again: the queue of the driver was full, or the engine did not do it.
+pub const CAMERA_OFF_AGAIN: Duration = Duration::from_millis(500);
+
+/// How long a photo of the user waits for the client's own camera to be
+/// released, before the camera application is asked for all the same. A capture
+/// looks up every tenth of a second whether it is to end; the rest is for the
+/// system to stop the camera, and for some tries after [`CAMERA_OFF_AGAIN`].
+/// Less than a phone gives the client to stop (2.5 s on Android).
+pub const CAMERA_RELEASE_WAIT: Duration = Duration::from_secs(2);
+
 /// How many characters of a title or a detail the share dialog keeps. A
 /// window's title is text of another program, and as long as that program
 /// made it.
@@ -153,7 +164,8 @@ pub const MAX_TARGET_TEXT_CHARS: usize = 120;
 
 /// How many streams the window draws pictures of at once: the one stream
 /// it watches and, on a screen, the camera of the same member in a corner
-/// of it; or else the user's own screen and camera.
+/// of it; or else the user's own screen and camera. The user's own camera on
+/// a phone comes on top.
 pub const MAX_SHOWN_STREAMS: usize = 2;
 
 /// How many streams the tiles of a room, or the strip under the one on show,

@@ -222,6 +222,54 @@ async fn a_party_that_was_lost_before_it_answered_is_told_as_well() {
     told_and_removed(&live, &mut peer, &key).await;
 }
 
+/// A key a party did not take is offered to it again by itself: at the next
+/// connection, and in the next run when its secret is kept on the device.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_that_was_not_linked_is_linked_at_a_later_connection() {
+    let mut server = TestServer::start(1, snapshot(PARTY));
+    let files = TempDir::new("key-later");
+    let keystore = Arc::new(MemoryKeystore::new());
+    let device = (files.file("client.db"), Arc::clone(&keystore));
+    let live = client(Setup {
+        device: Some(device.clone()),
+        ..Setup::default()
+    })
+    .await;
+    live.join(&server).await;
+    let mut peer = server.peer().await;
+    live.dispatch(Command::AddPasskey);
+    live.dispatch(Command::KeyDialogAccept);
+    let (link, key) = peer.expect(linking).await;
+    peer.refuse(link, StatusCode::LimitExceeded).await;
+    live.settled().await;
+    assert!(!is_linked(&live).await);
+
+    peer.close(CloseCode::ServerShutdown);
+    let mut peer = server.peer().await;
+    let (link, again) = peer.expect(linking).await;
+    assert_eq!(again, key);
+    peer.refuse(link, StatusCode::LimitExceeded).await;
+    live.settled().await;
+    live.core.stop().await;
+    keystore.forget_held();
+
+    let live = client(Setup {
+        identity: None,
+        device: Some(device),
+        ..Setup::default()
+    })
+    .await;
+    let party = live.state().home.parties[0].id;
+    live.dispatch(Command::ShowView(View::Party(party)));
+    let mut peer = server.peer().await;
+    let (link, again) = peer.expect(linking).await;
+    assert_eq!(again, key);
+    peer.ok(link, None).await;
+    live.settled().await;
+    assert!(is_linked(&live).await);
+    live.core.stop().await;
+}
+
 /// The files of the database as they are now: what is left on the disk
 /// when the client ends in this moment.
 fn copy_database(from: &Path, to: &Path) {

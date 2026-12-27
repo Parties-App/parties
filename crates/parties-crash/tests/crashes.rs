@@ -140,7 +140,10 @@ fn child() {
         }
         "send" => {
             let folder = begin(true);
-            wait_until(|| files(&folder, "report") == 0 && files(&folder, "run") == 1);
+            // The record of the crash first: it goes once its report is there.
+            // Looked for before that, no report may only mean that it is not
+            // made yet.
+            wait_until(|| files(&folder, "run") == 1 && files(&folder, "report") == 0);
         }
         "nothing" => {
             begin(true);

@@ -31,6 +31,7 @@
 #![allow(dead_code)]
 
 pub mod client;
+mod patience;
 pub mod query;
 pub mod real;
 pub mod room;
@@ -38,12 +39,9 @@ pub mod sound;
 mod streams;
 pub mod video;
 
-use core::future::Future;
 use core::net::SocketAddr;
-use core::time::Duration;
 use std::sync::{Arc, Mutex};
 
-use parties_core::{EngineConfig, ReconnectPolicy};
 use parties_identity::handshake::PasswordKey;
 use parties_identity::{Host, JoinLink, PhraseV2, PublicKey, SigningKey};
 use parties_proto::codes::CloseCode;
@@ -57,30 +55,14 @@ use parties_proto::v2::{
 use parties_store::PartyAddress;
 use parties_transport::handshake::server::{Admission, AdmissionRequest, ServerInfo};
 use parties_transport::{
-    ClientConfig, Connection, FrameReader, FrameWriter, ReadyFrames, Refusal, ServerConfig,
-    ServerEndpoint, ServerIdentity,
+    Connection, FrameReader, FrameWriter, ReadyFrames, Refusal, ServerConfig, ServerEndpoint,
+    ServerIdentity,
 };
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 pub use client::{Live, Setup};
-
-/// The longest any step of a test may take. Far above what loopback needs,
-/// so that a slow machine does not fail a test, and far below forever.
-///
-/// A minute: the tests of a file run side by side, each with a server, an
-/// engine and a runtime of four threads, and a build may run next to
-/// them. A step that takes 50 ms alone was seen to take more than ten
-/// seconds then, and nothing a test asserts is about how long a step
-/// took: this only bounds a wait for something that has to happen.
-pub const STEP: Duration = Duration::from_secs(60);
-
-/// Awaits `future`, and fails the test when it does not finish in time.
-pub async fn soon<T>(future: impl Future<Output = T>) -> T {
-    tokio::time::timeout(STEP, future)
-        .await
-        .expect("the step finishes in time")
-}
+pub use patience::{POLL, STEP, config, patient_server, soon};
 
 /// A signing key that depends only on `seed`.
 pub fn key(seed: u8) -> SigningKey {
@@ -178,7 +160,7 @@ impl TestServer {
     /// Starts a server with the identity key of `seed` that admits every
     /// sign-in with `ready`.
     pub fn start(seed: u8, ready: Ready) -> Self {
-        Self::start_with(seed, ready, ServerConfig::default())
+        Self::start_with(seed, ready, patient_server())
     }
 
     pub fn start_with(seed: u8, ready: Ready, config: ServerConfig) -> Self {
@@ -381,9 +363,16 @@ impl Peer {
     /// The window also says by itself how far the user has read the chat
     /// on show (`AckRead`) and that they type (`Typing`). Neither is a
     /// test's script either: both are dropped, unanswered.
-    pub async fn request(&mut self) -> ClientFrame {
+    #[track_caller]
+    pub fn request(&mut self) -> impl Future<Output = ClientFrame> {
+        soon(self.next_request())
+    }
+
+    async fn next_request(&mut self) -> ClientFrame {
         loop {
-            let frame = soon(self.rx.next())
+            let frame = self
+                .rx
+                .next()
                 .await
                 .expect("the control stream is good")
                 .expect("the client sends a request");
@@ -400,16 +389,20 @@ impl Peer {
     }
 
     /// The next request, which must be the one `read` recognises.
-    pub async fn expect<T>(
+    #[track_caller]
+    pub fn expect<T>(
         &mut self,
         read: impl FnOnce(v2::client_frame::Body) -> Option<T>,
-    ) -> (u32, T) {
-        let frame = self.request().await;
-        let body = frame.body.expect("a request has a body");
-        let read = read(body.clone());
-        match read {
-            Some(request) => (frame.request_id, request),
-            None => panic!("the client sent another request: {body:?}"),
+    ) -> impl Future<Output = (u32, T)> {
+        let request = self.request();
+        async move {
+            let frame = request.await;
+            let body = frame.body.expect("a request has a body");
+            let read = read(body.clone());
+            match read {
+                Some(request) => (frame.request_id, request),
+                None => panic!("the client sent another request: {body:?}"),
+            }
         }
     }
 
@@ -570,30 +563,6 @@ impl BulkStream {
     }
 }
 
-/// A reconnect policy with waits short enough for a test and no flap
-/// guard in the way.
-pub fn quick_reconnect() -> ReconnectPolicy {
-    ReconnectPolicy {
-        first_delay: Duration::from_millis(20),
-        backoff_base: Duration::from_millis(20),
-        max_delay: Duration::from_millis(200),
-        flap_window: Duration::ZERO,
-        max_flaps: 4,
-        rate_limited_delay: Duration::from_millis(100),
-    }
-}
-
-pub fn config() -> EngineConfig {
-    EngineConfig {
-        transport: ClientConfig {
-            handshake_timeout: Duration::from_secs(5),
-            ..ClientConfig::default()
-        },
-        reconnect: quick_reconnect(),
-        ..EngineConfig::default()
-    }
-}
-
 /// The words of the recovery phrase of the identity that depends on `seed`.
 pub fn phrase_of(seed: u8) -> String {
     PhraseV2::from_entropy(&[seed; 16])
@@ -602,6 +571,3 @@ pub fn phrase_of(seed: u8) -> String {
         .as_str()
         .to_owned()
 }
-
-/// How often a test looks at the window again while it waits.
-pub const POLL: Duration = Duration::from_millis(5);

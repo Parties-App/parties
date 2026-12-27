@@ -10,6 +10,8 @@
 //! These run in real time, in debug builds and next to each other: the
 //! pictures are small and the bounds generous.
 
+#[path = "video/refusal_pause.rs"]
+mod refusal_pause;
 mod support;
 
 use core::time::Duration;
@@ -22,9 +24,9 @@ use parties_core::video::{
 };
 use parties_core::{
     AppliedSettings, Change, ChangeStream, Connect, LeaveCause, RequestError, ServerRef,
-    SessionHandle, SessionId, SessionReader, SessionState, ShareEnd, ShareKind, SharePhase,
-    ShareSettings, ShareSource, ShareTargets, SyntheticPattern, Update, VideoControl, VideoError,
-    VideoFrames, VideoHost, VideoSources, VideoStream, WatchState,
+    SessionHandle, SessionId, SessionReader, SessionState, ShareCeiling, ShareEnd, ShareKind,
+    SharePhase, ShareSettings, ShareSource, ShareTargets, SyntheticPattern, Update, VideoControl,
+    VideoError, VideoFrames, VideoHost, VideoSources, VideoStream, WatchState,
 };
 use parties_encdec::{CodecSet, I420Frame};
 use parties_identity::JoinLink;
@@ -33,6 +35,7 @@ use parties_proto::v2::{self, ChannelKind};
 use parties_testkit::relay::{ImpairedRelay, LinkImpairment, Outage};
 use parties_video::source::synthetic::{read_index, render};
 use parties_video::{CapturedFrame, Codecs, SendDrop, SourceKind, SourceRequest, VideoSource};
+use refusal_pause::Shown;
 use support::greedy::{Appetite, Told, greedy_host};
 use support::real::RealServer;
 use support::{Client, soon, wait_for};
@@ -1305,26 +1308,6 @@ async fn told_of_refusal(changes: &mut ChangeStream, track: u32) -> v2::FramesRe
     .await
 }
 
-/// The first picture a slot shows that was captured at or after `at_us`
-/// ([`parties_video::clock::now_us`]).
-async fn picture_captured_since(frames: &VideoFrames, at_us: i64) -> Arc<DisplayFrame> {
-    let slot = Arc::clone(frames.received().expect("a watched stream"));
-    let at_ms = parties_video::clock::wire_ms(at_us);
-    soon(async move {
-        let mut seen = slot.generation();
-        loop {
-            if let Some((generation, frame)) = slot.newer_than(seen) {
-                if frame.capture_ts_ms.wrapping_sub(at_ms).cast_signed() >= 0 {
-                    return frame;
-                }
-                seen = generation;
-            }
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-    })
-    .await
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_share_whose_frames_the_server_refuses_holds_lowers_its_rate_and_goes_on() {
     a_refused_share_lowers_its_rate(Path::Loopback, [216, 45, 46]).await;
@@ -1393,6 +1376,7 @@ async fn a_refused_share_lowers_its_rate(path: Path, [server, owner, member]: [u
 
     // 1500 kbit/s leave, and after about two seconds the server's budget
     // is spent: it refuses a frame.
+    let shown = Shown::watch(&frames);
     let limited = || party.server.server.probe().video_limited[LIMITED_BITRATE];
     soon(async {
         while limited() == 0 {
@@ -1401,7 +1385,6 @@ async fn a_refused_share_lowers_its_rate(path: Path, [server, owner, member]: [u
     })
     .await;
     let refused_at = std::time::Instant::now();
-    let refused_us = parties_video::clock::now_us();
     let before = sent(&jonas);
 
     // The share is told, whatever the path: the first refusal of a track
@@ -1409,6 +1392,7 @@ async fn a_refused_share_lowers_its_rate(path: Path, [server, owner, member]: [u
     // server coalesces over, its tick of 100 ms and a round trip.
     let first = told_of_refusal(&mut changes, track).await;
     let told_after = refused_at.elapsed();
+    let told_ms = parties_video::clock::wire_ms(parties_video::clock::now_us());
     assert_eq!(
         (first.reason, first.count >= 1),
         (v2::FrameRefusalReason::Bitrate as i32, true),
@@ -1419,21 +1403,36 @@ async fn a_refused_share_lowers_its_rate(path: Path, [server, owner, member]: [u
         "told {told_after:?} after the refusal"
     );
 
-    // The viewer has pictures again within three seconds. What was on its
-    // way when the frame was refused arrives first, however late a busy
-    // machine lets it, and so may frames captured right after it that the
-    // server read before the refused one; then the share holds for a
-    // second, and goes on from a keyframe. Nothing captured in the half
-    // second after the refusal is sent.
-    let resumed = picture_captured_since(&frames, refused_us + 500_000).await;
-    let frozen = refused_at.elapsed();
-    check_picture(&resumed, SIZE);
+    // The share holds for a second from when it is told, and goes on from a
+    // keyframe: the viewer has pictures again within three seconds. That is
+    // measured between the capture times of two pictures, because a busy
+    // machine tells the share, and this test, of the refusal late. A frame
+    // that waited for the encoder was captured before the hold was over.
+    let pause = soon(shown.pause_after(&first, told_ms, Duration::from_millis(800)))
+        .await
+        .unwrap_or_else(|longest| panic!("no pause after the refusal, {longest:?} at most"));
+    let frozen = pause.length;
+    check_picture(&pause.resumed, SIZE);
     assert!(
-        Duration::from_millis(900) < frozen && frozen < Duration::from_secs(3),
-        "pictures again {frozen:?} after the refusal"
+        frozen < Duration::from_secs(3),
+        "pictures again after {frozen:?}"
     );
 
-    // The share says that it is held back, and by how much.
+    // The share says that it is held back, and by how much. It samples what
+    // it says, and a machine that stopped at the refusal gives a pause that
+    // ends before the share has lowered anything.
+    let held_back = || {
+        let sample = jonas.handle.video_diagnostics();
+        sample
+            .ceiling(ShareKind::Screen)
+            .is_some_and(ShareCeiling::held_back)
+            && sample.counters.refusal_events >= 1
+            && (path == Path::Loopback || sample.counters.frames_refused >= 1)
+    };
+    let said_by = std::time::Instant::now() + support::STEP;
+    while !held_back() && std::time::Instant::now() < said_by {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     let sample = jonas.handle.video_diagnostics();
     let ceiling = *sample.ceiling(ShareKind::Screen).expect("the ceiling");
     assert!(ceiling.held_back() && ceiling.refusals >= 1, "{ceiling:?}");

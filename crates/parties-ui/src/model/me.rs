@@ -1,12 +1,15 @@
 //! The user as the window shows them: their name and picture, the voice
 //! room they are in, and what holds their microphone or their sound off.
 
-use super::{Avatar, PartyId, Presence, RoomId, Streams, UserId};
+use super::{Avatar, OwnCamera, PartyId, Presence, RoomId, SoundWay, Streams, UserId};
 use crate::msg;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelfState {
     pub user: UserId,
+    /// Who they are in the party of their voice, which is not always the one in
+    /// front: that party knows their streams by it.
+    pub voice_user: UserId,
     pub name: String,
     pub avatar: Avatar,
     pub presence: Presence,
@@ -28,6 +31,11 @@ pub struct SelfState {
     /// A moderator deafened the user: they cannot undeafen themselves.
     pub server_deafened: bool,
     pub streams: Streams,
+    /// The camera of a phone, before it is sent and while it is.
+    pub own_camera: OwnCamera,
+    /// The ways the user can be reached by the sound of a voice room, where
+    /// the system says what they are: on a phone. The phone's own come first.
+    pub sound_ways: Vec<SoundWay>,
 }
 
 impl SelfState {
@@ -35,6 +43,7 @@ impl SelfState {
     pub fn new(user: UserId, name: impl Into<String>, avatar: Avatar) -> Self {
         Self {
             user,
+            voice_user: user,
             name: name.into(),
             avatar,
             presence: Presence::Online,
@@ -46,6 +55,8 @@ impl SelfState {
             server_muted: false,
             server_deafened: false,
             streams: Streams::default(),
+            own_camera: OwnCamera::default(),
+            sound_ways: Vec::new(),
         }
     }
 
@@ -66,11 +77,28 @@ impl SelfState {
         self.room.as_ref().filter(|room| room.party.is_none())
     }
 
+    /// The way the sound goes now, where that is known.
+    pub fn sound_way_used(&self) -> Option<&SoundWay> {
+        self.sound_ways.iter().find(|way| way.used)
+    }
+
+    /// Whether there is a way to choose for the sound of the voice room the
+    /// user is in, or on the way into.
+    pub const fn can_choose_sound_way(&self) -> bool {
+        self.can_leave() && self.sound_ways.len() > 1
+    }
+
     /// Whether nobody hears the user in the room they are in, and they did not
     /// choose that, nor a moderator.
     pub fn is_unheard(&self) -> bool {
+        self.means_to_be_heard() && self.room.as_ref().is_some_and(|room| room.unheard)
+    }
+
+    /// Whether the user is in a room and neither they nor a moderator turned
+    /// their microphone off.
+    pub fn means_to_be_heard(&self) -> bool {
         let silent = self.muted || self.deafened || self.held_by_moderator().is_some();
-        !silent && self.room.as_ref().is_some_and(|room| room.unheard)
+        !silent && self.room.is_some()
     }
 
     /// What the voice block says under the user's name: the room they
@@ -146,11 +174,14 @@ impl GoingInto {
     }
 }
 
-/// The menus that open upwards from the voice block.
+/// The menus of the user's own controls, of which one is open at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VoiceBlockMenu {
+    /// It opens upwards from the voice block, and so does the next.
     Stream,
     Presence,
+    /// Where a phone is heard ([`SelfState::sound_ways`]).
+    Sound,
 }
 
 #[cfg(test)]

@@ -468,7 +468,7 @@ impl SessionTask {
                 if ends_membership(&reason) {
                     self.membership_ended().await;
                 }
-                self.set_connection(ConnectionState::Disconnected(reason));
+                self.is_lost_for_good(reason);
                 self.publish();
                 return None;
             }
@@ -482,7 +482,7 @@ impl SessionTask {
                             // over: when they look, the files are gone.
                             self.membership_ended().await;
                         }
-                        self.set_connection(ConnectionState::Disconnected(reason));
+                        self.is_lost_for_good(reason);
                         self.publish();
                         match self.idle(None).await {
                             Idle::Shutdown(done) => return done,
@@ -685,15 +685,8 @@ impl SessionTask {
                 self.server_picture(None, picture, reply);
                 None
             }
-            Command::VoiceFlags {
-                muted,
-                deafened,
-                reply,
-            } => {
-                // The flags are the user's: they are kept for the rejoin.
-                self.say_flags(muted, deafened);
-                self.publish();
-                let _ = reply.send(Ok(()));
+            Command::VoiceFlags(press) => {
+                self.change_flags_offline(press);
                 None
             }
             Command::Reconnect => Some(Idle::Reconnect),
@@ -840,9 +833,7 @@ impl SessionTask {
                     Some(Command::Bulk { body, reply }) => {
                         self.send(&mut live, body, String::new(), Answer::Caller(reply));
                     }
-                    Some(Command::VoiceFlags { muted, deafened, reply }) => {
-                        self.change_flags(&mut live, muted, deafened, reply);
-                    }
+                    Some(Command::VoiceFlags(press)) => self.change_flags(&mut live, press),
                     Some(Command::ChangeRoom { to, pressed, decode_codecs, reply }) => {
                         self.change_room(&mut live, to, pressed, decode_codecs, reply);
                     }
@@ -927,7 +918,7 @@ impl SessionTask {
                 }
                 // The encoder of a share makes frames of a new format.
                 () = self.video.wake.notified() => {
-                    self.video_announce(&mut live);
+                    self.video_woken(&mut live);
                 }
                 // The sound of a share: packets its encoder handed over.
                 // The task holds a sender itself, so the queue never ends.
@@ -1339,7 +1330,7 @@ impl SessionTask {
     // State
     // -----------------------------------------------------------------
 
-    fn set_connection(&mut self, connection: ConnectionState) {
+    pub(super) fn set_connection(&mut self, connection: ConnectionState) {
         if self.state.connection != connection {
             self.state.connection = connection;
             self.batch.push(Change::Connection);
@@ -1357,8 +1348,8 @@ impl SessionTask {
             // The user left after the join that was answered now: it takes
             // nothing, and the leave behind it undoes it.
             Some(_) if self.wish.leaves() => {}
-            Some(_) => {
-                if !self.shared.voice_joined(self.id, self.wish.seat()) {
+            Some(room) => {
+                if !self.shared.voice_joined(self.id, room, self.wish.seat()) {
                     let by = self.engine.borrow().over.press();
                     self.wish.leave_after(by);
                 }

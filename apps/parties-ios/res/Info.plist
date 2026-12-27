@@ -10,9 +10,10 @@
     <string>Parties</string>
     <key>CFBundleExecutable</key>
     <string>Parties</string>
-    <!-- The one place that says it: the entitlements for the simulator are made from it (`build.rs`). -->
+    <!-- The one place that says it: the entitlements for the simulator are made from it (`build.rs`).
+         It is the one of version 1, whose entry in App Store Connect 2.0 takes over. -->
     <key>CFBundleIdentifier</key>
-    <string>app.parties.client</string>
+    <string>com.parties.ios</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -35,7 +36,7 @@
         </dict>
     </array>
     <key>CFBundleVersion</key>
-    <string>@VERSION@</string>
+    <string>@BUILD@</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
     <!-- With the key further down: Files shows what the user saves, which is in Documents, and nothing else of ours is there. -->

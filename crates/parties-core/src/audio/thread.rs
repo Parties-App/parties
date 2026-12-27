@@ -29,9 +29,9 @@ use std::time::Instant;
 
 use parties_audio::codec::ChannelLayout;
 use parties_audio::constants::volume_position_to_gain;
-use parties_audio::device::manager::{DeviceManager, DeviceNotice};
+use parties_audio::device::manager::DeviceManager;
 use parties_audio::device::{
-    AudioBackend, DEVICE_POLL_INTERVAL_MS, DeviceChoice, DeviceInfo, DeviceList, Direction,
+    AudioBackend, DEVICE_POLL_INTERVAL_MS, DeviceChoice, DeviceInfo, DeviceList, Direction, News,
 };
 use parties_audio::playback::MixKind;
 use parties_audio::ring::{QueueConsumer, QueueProducer};
@@ -50,9 +50,11 @@ use crate::limits::{
     AUDIO_TICK, LEVEL_INTERVAL, MAX_LISTED_DEVICES, SYNTHETIC_AUDIO_TICK, TEST_SOUND,
     TEST_SOUND_TAIL,
 };
-use opening::{direction_of, open_with};
+use opening::open_with;
 
 mod opening;
+mod poll;
+mod stay;
 
 /// The audio worker: not made yet, made and without a thread, or running.
 #[derive(Default)]
@@ -164,9 +166,6 @@ struct Control {
     paced_at: Instant,
     levels_at: Instant,
     polled_at: Instant,
-    /// The worker's step count at the last poll: a worker that stops
-    /// stepping is gone.
-    steps: u64,
     /// How many test sounds were served: played, or given up because no
     /// output opens.
     sounds_served: u64,
@@ -176,6 +175,9 @@ struct Control {
     /// is on, or the microphone is tested. The test sound alone opens the
     /// output only.
     microphone: bool,
+    /// Until when the sound of a phone may still be on its way to the device
+    /// that was opened (`thread::stay`).
+    arrives_by: Option<Instant>,
     losses: LossLog,
 }
 
@@ -210,10 +212,10 @@ impl Control {
             paced_at: now,
             levels_at: now,
             polled_at: now,
-            steps: 0,
             sounds_served: 0,
             sound_until: None,
             microphone: false,
+            arrives_by: None,
             losses: LossLog::new(),
         }
     }
@@ -259,8 +261,8 @@ impl Control {
         if wanted.input != self.input {
             self.input = wanted.input.clone();
         }
-        if wanted.output != self.output {
-            self.output = wanted.output.clone();
+        if *wanted.heard_on() != self.output {
+            self.output = wanted.heard_on().clone();
         }
         if self.seen_users != Some(users) || self.seen_route != wanted.route {
             self.seen_users = Some(users);
@@ -327,7 +329,9 @@ impl Control {
         for direction in [Direction::Capture, Direction::Playback] {
             if direction == Direction::Capture && !self.microphone {
                 self.rest_microphone();
-            } else if self.dir(direction).applied.as_ref() != Some(self.wish(direction)) {
+            } else if self.dir(direction).applied.as_ref() != Some(self.wish(direction))
+                && !self.is_heard_there(direction)
+            {
                 self.open(direction);
             }
         }
@@ -628,7 +632,6 @@ impl Control {
         self.paced_at = now;
         self.levels_at = now;
         self.polled_at = now;
-        self.steps = self.meter.as_ref().map_or(0, |meter| meter.steps());
         self.running = true;
         self.inner.update_state(|state| {
             state.running = true;
@@ -683,6 +686,7 @@ impl Control {
             state.output_test = false;
             state.input.active = None;
             state.output.active = None;
+            state.output.used = None;
             if lost {
                 state.fault = Some(AudioFault::WorkerLost);
             }
@@ -725,6 +729,9 @@ impl Control {
                     tracing::info!(?direction, devices = ?names, ?default, "the audio devices");
                 }
                 dir.list = list;
+                if direction == Direction::Playback {
+                    self.tell_the_stay();
+                }
             }
             Err(error) => {
                 self.dir_mut(direction).problem = Some(DeviceProblem::ListFailed(error));
@@ -735,28 +742,32 @@ impl Control {
     /// Says in the state where a direction stands.
     fn publish(&self, direction: Direction) {
         let dir = self.dir(direction);
-        let wish = self.wish(direction);
+        let active = self.manager.device(direction).cloned();
+        let used = self.used(direction);
+        let listed = &dir.list.devices;
+        let wanted = lock(&self.inner.wanted);
+        // What the user set, also while this round ran. The stay is no part
+        // of it.
+        let wish = match direction {
+            Direction::Capture => &wanted.input,
+            Direction::Playback => &wanted.output,
+        };
         let (choice, wanted_name) = match wish {
             Wish::Default | Wish::Device(_) => wish.shown(),
             // A name stands for the device that has it, once there is one.
             Wish::Named(_) => wish.resolve(&dir.list),
         };
-        let active = self.manager.device(direction).cloned();
-        let listed = &dir.list.devices;
-        let wanted = lock(&self.inner.wanted);
         self.inner.update_state(|state| {
-            let (shown, wished) = match direction {
-                Direction::Capture => (&mut state.input, &wanted.input),
-                Direction::Playback => (&mut state.output, &wanted.output),
+            let shown = match direction {
+                Direction::Capture => &mut state.input,
+                Direction::Playback => &mut state.output,
             };
             shown.devices = listed.iter().take(MAX_LISTED_DEVICES).cloned().collect();
             shown.default.clone_from(&dir.list.default);
-            // Chosen while this round ran: that choice is on show already.
-            if wished == wish {
-                shown.choice = choice;
-                shown.wanted_name = wanted_name;
-            }
+            shown.choice = choice;
+            shown.wanted_name = wanted_name;
             shown.active = active;
+            shown.used = used;
             shown.problem.clone_from(&dir.problem);
         });
     }
@@ -818,62 +829,11 @@ impl Control {
         if !(dir.waits() && dir.problem == before) {
             self.log_opened(direction, &wish, sample_rate);
         }
-        self.publish(direction);
-    }
-
-    /// Says in the log what runs now for a direction, and why it is not
-    /// the device that was chosen when it is not: for whoever reads the
-    /// log of a user's machine.
-    fn log_opened(&self, direction: Direction, wish: &Wish, sample_rate: Option<u32>) {
-        let problem = &self.dir(direction).problem;
-        let (Some(device), Some(sample_rate)) = (self.manager.device(direction), sample_rate)
-        else {
-            tracing::warn!(
-                ?direction,
-                chosen = ?wish,
-                ?problem,
-                "no audio device was opened"
-            );
-            return;
-        };
-        match problem {
-            None => tracing::info!(
-                ?direction,
-                device = %device.name,
-                sample_rate,
-                chosen = ?wish,
-                "an audio device was opened"
-            ),
-            Some(DeviceProblem::FellBack {
-                wanted,
-                error: None,
-            }) => tracing::warn!(
-                ?direction,
-                device = %device.name,
-                sample_rate,
-                %wanted,
-                "the chosen audio device is missing: the default device was opened"
-            ),
-            Some(DeviceProblem::FellBack {
-                wanted,
-                error: Some(error),
-            }) => tracing::warn!(
-                ?direction,
-                device = %device.name,
-                sample_rate,
-                %wanted,
-                %error,
-                "the chosen audio device did not open: the default device was opened"
-            ),
-            Some(problem) => tracing::info!(
-                ?direction,
-                device = %device.name,
-                sample_rate,
-                chosen = ?wish,
-                ?problem,
-                "an audio device was opened"
-            ),
+        if direction == Direction::Playback {
+            self.arrives_by = None;
+            self.tell_the_stay_where_it_is_heard();
         }
+        self.publish(direction);
     }
 
     /// Looks at a direction again after the system said something about
@@ -899,33 +859,6 @@ impl Control {
             self.publish(direction);
         } else {
             self.open(direction);
-        }
-    }
-
-    /// Asks the system what changed: devices that came and went, the
-    /// default device, a stream that broke.
-    fn poll(&mut self) {
-        let mut notices = Vec::new();
-        self.manager.poll(&mut notices);
-        let mut touched = [false; 2];
-        for notice in notices {
-            match notice {
-                DeviceNotice::Devices(event) => touched[direction_of(&event) as usize] = true,
-                DeviceNotice::StreamBroken { direction, .. } => {
-                    self.dir_mut(direction).applied = None;
-                    touched[direction as usize] = true;
-                }
-                DeviceNotice::ListFailed { direction, error } => {
-                    self.dir_mut(direction).problem = Some(DeviceProblem::ListFailed(error));
-                    self.publish(direction);
-                }
-            }
-        }
-        for direction in [Direction::Capture, Direction::Playback] {
-            // What the device waited for may have come since.
-            if touched[direction as usize] || self.dir(direction).waits() {
-                self.revisit(direction);
-            }
         }
     }
 
@@ -1002,10 +935,12 @@ impl Control {
 
         let due = now.saturating_duration_since(self.polled_at)
             >= Duration::from_millis(DEVICE_POLL_INTERVAL_MS);
-        if due || self.manager.has_news() {
-            self.poll();
+        let news = self.manager.news();
+        if due || news.is_some() {
+            self.poll(due || news == Some(News::OfTheSound));
         }
-        // Only after a whole second: a worker needs time for its steps.
+        // Once a second and not every round: a worker that breaks each time
+        // it runs would have the devices opened anew without a pause.
         if due {
             self.polled_at = now;
             self.check_worker();
@@ -1040,18 +975,14 @@ impl Control {
         });
     }
 
-    /// A worker that made no step in a second has ended: its thread
-    /// panicked. Everything is taken down, and the next round starts a new
-    /// one.
+    /// A worker whose thread has ended panicked. Everything is taken down,
+    /// and the next round starts a new one. One that is only late is left
+    /// alone, however late: on a busy machine the next would be as late.
     fn check_worker(&mut self) {
-        let Some(steps) = self.meter.as_ref().map(|meter| meter.steps()) else {
-            return;
-        };
-        if steps == self.steps {
-            tracing::error!("the audio worker stopped; it is started again");
+        if matches!(&self.worker, WorkerSlot::Running(worker) if worker.has_ended()) {
+            tracing::error!("the audio worker panicked; a new one is started");
             self.stop();
         }
-        self.steps = steps;
     }
 }
 

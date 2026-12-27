@@ -108,6 +108,16 @@ pub struct WindowTarget {
     pub process_id: u32,
 }
 
+/// Which side of a phone or a tablet a camera is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CameraSide {
+    /// The side of the display: it films who holds it, who sees themselves
+    /// mirrored. What is sent is never mirrored.
+    Front,
+    /// The other side.
+    Back,
+}
+
 /// A camera that can be shared.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CameraTarget {
@@ -116,6 +126,21 @@ pub struct CameraTarget {
     pub id: String,
     /// The device's friendly name.
     pub name: String,
+    /// Which side it is on. `None`: the system does not say, or it is no
+    /// part of the device, like the cameras of a computer.
+    pub side: Option<CameraSide>,
+}
+
+impl CameraTarget {
+    /// A camera that is on no side.
+    #[must_use]
+    pub const fn new(id: String, name: String) -> Self {
+        Self {
+            id,
+            name,
+            side: None,
+        }
+    }
 }
 
 /// A camera with the modes it offers: what a settings page lists the
@@ -472,10 +497,10 @@ mod tests {
 
     #[test]
     fn a_camera_of_the_picker_is_a_device_without_modes() {
-        let device = CameraDevice::from(CameraTarget {
-            id: "usb#vid_046d".to_owned(),
-            name: "HD Pro Webcam".to_owned(),
-        });
+        let device = CameraDevice::from(CameraTarget::new(
+            "usb#vid_046d".to_owned(),
+            "HD Pro Webcam".to_owned(),
+        ));
         assert_eq!(
             device,
             CameraDevice {

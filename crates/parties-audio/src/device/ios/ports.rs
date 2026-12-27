@@ -95,7 +95,9 @@ pub(super) struct Ports {
 pub(super) struct RouteOrder {
     /// The loudspeaker in place of whatever is connected.
     pub(super) override_to_speaker: bool,
-    /// The loudspeaker and not the earpiece while nothing is connected.
+    /// The loudspeaker and not the earpiece while nothing is connected. Only
+    /// for the loudspeaker itself: a headset that goes away leaves the sound
+    /// at the ear, and nobody around hears the room.
     pub(super) default_to_speaker: bool,
     /// The microphone to prefer. None: the system chooses.
     pub(super) input: Option<NamedPort>,
@@ -176,7 +178,7 @@ impl Ports {
             },
             _ => RouteOrder {
                 override_to_speaker: false,
-                default_to_speaker: true,
+                default_to_speaker: false,
                 input: self.inputs.iter().find(its_own).cloned(),
             },
         })
@@ -268,12 +270,12 @@ mod tests {
         for (route, current) in [(SPEAKER, "speaker"), (RECEIVER, "earpiece")] {
             let phone = ports(&[MIC], &[route]);
             assert_eq!(ids(&phone), ["speaker", "earpiece"]);
-            assert_eq!(used(&phone), (said(current), said("speaker")));
+            assert_eq!(used(&phone), (said(current), said("earpiece")));
         }
         // Before the session was ever set up it lists nothing.
         let nothing = Ports::default();
         assert_eq!(ids(&nothing), ["speaker", "earpiece"]);
-        assert_eq!(used(&nothing), (None, said("speaker")));
+        assert_eq!(used(&nothing), (None, said("earpiece")));
     }
 
     #[test]
@@ -312,7 +314,7 @@ mod tests {
         // A box that only plays is of no use for a call.
         let phone = ports(&[MIC], &[(Port::BluetoothA2dp, "Box")]);
         assert_eq!(ids(&phone), ["speaker", "earpiece"]);
-        assert_eq!(used(&phone), (None, said("speaker")));
+        assert_eq!(used(&phone), (None, said("earpiece")));
     }
 
     #[test]
@@ -350,10 +352,13 @@ mod tests {
         assert_eq!(order(&phone, "speaker"), of(true, true, Some(MIC)));
         // With the loudspeaker as the default the earpiece is out of reach.
         assert_eq!(order(&phone, "earpiece"), of(false, false, Some(MIC)));
-        assert_eq!(order(&phone, "bluetooth:Buds"), of(false, true, Some(BUDS)));
+        assert_eq!(
+            order(&phone, "bluetooth:Buds"),
+            of(false, false, Some(BUDS))
+        );
         // Headphones have no microphone to ask for.
         let phone = ports(&[MIC], &[(Port::Headphones, "Headphones")]);
-        assert_eq!(order(&phone, "wired"), of(false, true, None));
+        assert_eq!(order(&phone, "wired"), of(false, false, None));
     }
 
     #[test]
@@ -367,7 +372,7 @@ mod tests {
         );
         // Neither the loudspeaker nor the phone's own microphone.
         let order = order(&phone, "bluetooth:CarPlay").expect("the car is there");
-        assert!(!order.override_to_speaker);
+        assert!(!order.override_to_speaker && !order.default_to_speaker);
         assert_eq!(order.input, Some(named(CAR.0, CAR.1)));
     }
 

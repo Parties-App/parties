@@ -351,6 +351,8 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
             #[cfg(all(feature = "mcp", windows))]
             let driven = driven.clone();
             move |host: Host| {
+                #[cfg(windows)]
+                os::windows::win32::window_icon::give_to_windows();
                 // The windows of a driven client that was told not to
                 // take the focus never take it, whatever is done to them.
                 #[cfg(all(feature = "mcp", windows))]

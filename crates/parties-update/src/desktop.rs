@@ -19,7 +19,8 @@ pub const APP_DIR_NAME: &str = "Parties";
 pub const CLIENT_EXE: &str = "parties.exe";
 /// The executable that removes the client: the installer without a package.
 pub const UNINSTALL_EXE: &str = "uninstall.exe";
-/// The icon of the shortcut and of the "Installed apps" entry.
+/// The icon of the shortcut, of the "Installed apps" entry and of the
+/// notifications.
 pub const ICON_FILE: &str = "parties.ico";
 /// The shortcut in the start menu.
 pub const SHORTCUT_FILE: &str = "Parties.lnk";
@@ -67,6 +68,23 @@ pub fn autostart_command(executable: &Path) -> String {
 #[must_use]
 pub fn link_command(executable: &Path) -> String {
     format!("\"{}\" --open-link \"%1\"", executable.display())
+}
+
+/// What [`APP_USER_MODEL_KEY`] says about the notifications of the client
+/// that runs as `executable`: the name beside them, and the file of their
+/// icon, which is the one the installer puts beside the client. A value that
+/// is `None` is not to be there: a client without that file would leave the
+/// path of another one, which may be gone.
+#[must_use]
+pub fn notification_entry(executable: Option<&Path>) -> [(&'static str, Option<String>); 2] {
+    let icon = executable
+        .map(|executable| executable.with_file_name(ICON_FILE))
+        .filter(|icon| icon.is_file())
+        .and_then(|icon| icon.into_os_string().into_string().ok());
+    [
+        ("DisplayName", Some("Parties".to_owned())),
+        ("IconUri", icon),
+    ]
 }
 
 /// The name of the pipe of the client whose data directory is `root`:
@@ -262,6 +280,24 @@ mod tests {
         assert_eq!(
             link_command(executable),
             r#""C:\Program Files\Parties\parties.exe" --open-link "%1""#
+        );
+    }
+
+    #[test]
+    fn notifications_have_the_icon_beside_the_client_and_no_dead_path() {
+        let temp = tempfile::tempdir().expect("a directory");
+        let client = temp.path().join(CLIENT_EXE);
+        let name = ("DisplayName", Some("Parties".to_owned()));
+        let without = [name.clone(), ("IconUri", None)];
+        assert_eq!(notification_entry(Some(&client)), without);
+        assert_eq!(notification_entry(None), without);
+
+        let icon = temp.path().join(ICON_FILE);
+        std::fs::write(&icon, b"icon").expect("written");
+        let path = icon.to_str().expect("a plain path").to_owned();
+        assert_eq!(
+            notification_entry(Some(&client)),
+            [name, ("IconUri", Some(path))]
         );
     }
 

@@ -53,7 +53,8 @@ pub trait PlatformServices: Send + Sync + 'static {
     /// share and watch with. The engine asks once, when it is made; making
     /// a host opens nothing. A Windows shell returns
     /// [`VideoHost::system`]: Windows Graphics Capture, the cameras of
-    /// Media Foundation and the hardware codecs.
+    /// Media Foundation and the hardware codecs. On an iPhone it is the
+    /// cameras of AVFoundation, and those codecs.
     ///
     /// The default is a client without capture devices and without a GPU:
     /// test patterns and the software codecs ([`VideoHost::synthetic`]).

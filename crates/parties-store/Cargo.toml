@@ -18,11 +18,6 @@ fuzzing = []
 # Keys, fingerprints, recovery phrases and hosts. Nothing here generates a
 # key, so the random-number generator is left out.
 parties-identity = { path = "../parties-identity", default-features = false }
-# The client database (MIT). `bundled` compiles SQLite from source (public
-# domain), so the client runs on the version it was tested with instead of
-# whatever a system ships. No statement cache: the store prepares a statement
-# where it runs it, a few times per user action.
-rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 # SHA-512 of the profile picture
 # (docs/architecture/13-profiles-access-and-hardware-keys.md section 3.1).
 sha2 = { version = "0.11", default-features = false }
@@ -30,6 +25,13 @@ sha2 = { version = "0.11", default-features = false }
 zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 # Typed errors (docs/architecture/02-target-architecture.md section 7).
 thiserror = { version = "2", default-features = false, features = ["std"] }
+
+# The client database (MIT). `bundled` compiles SQLite from source (public
+# domain), so the client runs on the version it was tested with instead of
+# whatever a system ships. No statement cache: the store prepares a statement
+# where it runs it, a few times per user action.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 
 # The operating system's credential store, through the keyring project
 # (MIT OR Apache-2.0). `keyring-core` is its interface and
@@ -54,16 +56,23 @@ apple-native-keyring-store = { version = "1", default-features = false, features
 keyring-core = "1"
 android-native-keyring-store = "2"
 
-# The same for iOS, where `protected` is the only store there is.
+# On iOS the client database is the SQLite of the system. One of our own calls
+# `statfs` and `fstatfs`, which Apple counts as questions about free space and
+# has no reason for that is true of us (docs/architecture/18-ios-client.md
+# section 2). Without `bundled` rusqlite wants SQLite 3.45.3. iOS 26.5 has 3.51.0;
+# an older iOS 26 was not looked at (the same document, section 7).
+#
+# The credential store is the same as above; `protected` is the only one there is.
 [target.'cfg(target_os = "ios")'.dependencies]
+rusqlite = { version = "0.42", default-features = false }
 keyring-core = "1"
 apple-native-keyring-store = { version = "1", default-features = false, features = ["protected"] }
 
 # On Linux the store is the Secret Service of the desktop, reached over D-Bus
 # (all MIT OR Apache-2.0, `zbus` and `tokio` MIT). Not through the keyring
 # project: its crate for this service waits for a password without a way to
-# give up. `rt-tokio` is what the file dialogs of the client have `zbus` run
-# on already, and `crypto-rust` is for the encrypted session.
+# give up. `rt-tokio` is the runtime of this workspace, and `crypto-rust` is
+# for the encrypted session.
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "5.2", default-features = false, features = ["rt-tokio-crypto-rust"] }
 # The connection under it: it is closed when a call is given up, and says

@@ -18,7 +18,8 @@ use core::time::Duration;
 use parties_audio::constants::SAMPLE_RATE;
 use parties_audio::device::virtual_device::VirtualBackend;
 use parties_audio::device::{
-    AudioBackend, CaptureStream, DeviceChoice, DeviceError, DeviceList, Direction, PlaybackStream,
+    AudioBackend, CaptureStream, DeviceChoice, DeviceError, DeviceId, DeviceList, Direction, News,
+    PlaybackStream,
 };
 
 /// The most frames a synthetic device moves in one go: 100 ms, the length
@@ -112,8 +113,16 @@ impl AudioBackend for HostBackend {
         self.0.open_playback(choice)
     }
 
-    fn has_news(&self) -> bool {
-        self.0.has_news()
+    fn used(&self) -> Option<DeviceId> {
+        self.0.used()
+    }
+
+    fn chosen_elsewhere(&self) -> Option<DeviceId> {
+        self.0.chosen_elsewhere()
+    }
+
+    fn news(&self) -> Option<News> {
+        self.0.news()
     }
 }
 

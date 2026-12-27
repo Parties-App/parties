@@ -10,10 +10,12 @@ mod chat;
 mod chat_behind;
 mod core;
 pub mod diagnostics;
+mod hotkeys;
 mod keys;
 mod long_names;
 mod music;
 mod notices;
+mod own_picture;
 mod party_admin;
 mod people;
 mod strip;
@@ -22,14 +24,18 @@ mod voice;
 use std::path::{Path, PathBuf};
 
 use self::chat::clips_chat;
+pub(crate) use self::own_picture::crop_of;
+use self::own_picture::picture_size;
 pub use self::{
     chat::glass_links,
     chat_behind::glass_chat_behind,
     core::{FIXTURE_JOIN_CODE, FixtureCore, REFUSED_JOIN_CODE, WRONG_PIN},
+    hotkeys::{push_to_talk_without_a_key, without_shortcuts},
     keys::{KEY_DIALOGS, glass_key_dialog},
     long_names::with_long_names,
     music::{glass_music, glass_music_menu},
     notices::glass_notices,
+    own_picture::sample_picture,
     party_admin::{ROLE_ADMIN, ROLE_EVERYONE, ROLE_MEMBER, ROLE_MODERATOR, ROLE_OWNER},
     people::{glass_people, glass_quiet_members},
     strip::glass_strip,
@@ -39,15 +45,14 @@ use crate::msg;
 use crate::{
     model::{
         Access, AppSwitch, Avatar, BackupPhrase, CameraChoice, CameraInset, CameraMenu, CenterView,
-        ChannelId, CodecChoice, Corner, CreateIdentity, Home, HotkeyAction, Hotkeys, IdentityCard,
-        InputMode, JoinDialog, JoinHolds, JoinServer, KeyHome, KeyLinkState, KeyStorage, Member,
-        MemberGroup, MemberList, MemberMoves, MessageId, Onboarding, PHRASE_WORDS, PartyCard,
-        PartyHeader, PartyIcon, PartyId, PartyLink, PartyLinkLine, PartyName, PartyProfile,
-        PartySettingsPage, PartyTab, Picture, PictureCrop, Presence, Profile, RestoreIdentity,
-        RoomActivity, RoomId, RoomMember, RoomPreview, RoomRef, RoomStream, SelfState,
-        SettingsPage, ShareKind, SharePicker, ShareSource, ShellState, StorageSettings,
-        StreamSource, StreamStats, StreamView, Switcher, TextChannel, TrustDialog, TrustKind,
-        UserId, VideoSettings, View, VoiceRoom, VoiceSettings,
+        ChannelId, CodecChoice, Corner, CreateIdentity, Home, IdentityCard, InputMode, JoinDialog,
+        JoinHolds, JoinServer, KeyHome, KeyLinkState, KeyStorage, Member, MemberGroup, MemberList,
+        MemberMoves, MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon,
+        PartyId, PartyLink, PartyLinkLine, PartyName, PartyProfile, PartySettingsPage, PartyTab,
+        Picture, Presence, Profile, RestoreIdentity, RoomActivity, RoomId, RoomMember, RoomPreview,
+        RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker, ShareSource,
+        ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher, TextChannel,
+        TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceRoom, VoiceSettings,
     },
     theme::LightId,
 };
@@ -232,6 +237,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
                 .is_some()
                 .then(|| "256 \u{d7} 256, JPEG, 41 KB".to_owned()),
             display_name: "tuxick".to_owned(),
+            picture_menu: None,
             party_names: vec![
                 PartyName {
                     party: NIGHT_SHIFT,
@@ -281,7 +287,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
             share_height_limit: None,
             share_audio: true,
         },
-        hotkeys: glass_hotkeys(),
+        hotkeys: hotkeys::glass(),
         app: app::glass(),
         storage: StorageSettings {
             picture_limit: StorageSettings::limit_label(256),
@@ -545,18 +551,6 @@ pub fn glass_home_with(pictures: &Pictures, count: usize) -> ShellState {
         id += 1;
     }
     state
-}
-
-/// The shortcuts as the Hotkeys frame draws them: the defaults, with the
-/// mute shortcut taken by another application and a capture running for the
-/// camera.
-fn glass_hotkeys() -> Hotkeys {
-    let mut hotkeys = Hotkeys::defaults();
-    for shortcut in &mut hotkeys.shortcuts {
-        shortcut.conflict = shortcut.action == HotkeyAction::ToggleMute;
-    }
-    hotkeys.capturing = Some(HotkeyAction::ToggleCamera);
-    hotkeys
 }
 
 /// The streams grid of the Glass design: two screens and two cameras live
@@ -870,41 +864,6 @@ pub(crate) fn passkey_links() -> Vec<PartyLinkLine> {
         state,
     })
     .collect()
-}
-
-/// A picture that is always there, pictures folder or not: a low sun in
-/// a night sky, wider than tall, so that a crop of it has something to
-/// leave out.
-pub fn sample_picture() -> Picture {
-    Picture::from_bytes(include_bytes!("sample-picture.png").as_slice())
-}
-
-/// The size a PNG file says it has; a square for anything else, which a
-/// fixture has no decoder for.
-fn picture_size(picture: &Picture) -> (u32, u32) {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    let bytes = &picture.bytes;
-    let field = |at: usize| {
-        bytes
-            .get(at..at + 4)
-            .and_then(|field| field.try_into().ok())
-            .map(u32::from_be_bytes)
-    };
-    // The header chunk is the first one: its length and name, then the
-    // width and the height.
-    if bytes.starts_with(SIGNATURE)
-        && bytes.get(12..16) == Some(b"IHDR".as_slice())
-        && let (Some(width), Some(height)) = (field(16), field(20))
-    {
-        return (width, height);
-    }
-    (PictureCrop::SAVED_SIDE, PictureCrop::SAVED_SIDE)
-}
-
-/// The dialog that adjusts `source`, on the whole picture.
-pub(crate) fn crop_of(source: Picture) -> PictureCrop {
-    let size = picture_size(&source);
-    PictureCrop::new(source, size)
 }
 
 /// The "Adjust your picture" dialog of the Glass design over the Profile

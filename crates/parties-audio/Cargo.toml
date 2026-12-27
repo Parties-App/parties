@@ -88,7 +88,7 @@ cpal = "0.18"
 # The protocol of PulseAudio, which PipeWire speaks too, for the devices of a
 # Linux desktop (`src/device/pulse_backend`). Rust only: no library of the
 # system. `cpal` has it as a feature, with buffers PulseAudio cannot keep full
-# (docs/spikes/020-voice-on-linux.md). (MIT)
+# (docs/spikes/021-voice-on-linux.md). (MIT)
 [target.'cfg(target_os = "linux")'.dependencies]
 pulseaudio = "0.3"
 # Connecting to its socket without waiting for a server that hangs, which the

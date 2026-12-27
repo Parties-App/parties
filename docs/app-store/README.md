@@ -1,0 +1,89 @@
+# Parties for iPhone in the App Store
+
+What the release of the iPhone client needs outside of the code: the texts of its page, the answers App Store Connect asks for and what is
+still missing. How a build gets there is in [18](../architecture/18-ios-client.md), "To TestFlight". Everything here is a **draft**: the owner
+enters it, answers the declarations and presses the button.
+
+## 1. What Apple asks for, and what we do
+
+Decided by the owner on 2026-12-27 (D-54): Parties is for small communities on servers of their own, like TeamSpeak. There is no blocking and no filter of ours; whoever
+runs a server decides there. Members can report to them.
+
+| What | Rule | State |
+|---|---|---|
+| Reporting a message or a person | Guideline 1.2 | To be built: a report goes to the administrators of the server |
+| Blocking a person, and a filter | Guideline 1.2 | Not done, by the decision above. What stands in their place: a server is entered by invitation alone, its administrators remove and ban, and everybody can turn a person's voice off for themself. **Apple may still insist**: the rule names both, and an answer to the reviewer is in section 3 |
+| A published contact | Guideline 1.2, and the support URL is required | `support@parties.app`, named by the owner on 2026-12-27. Mail to it has to be switched on, and it has to stand on parties.app |
+| Deleting an account in the application | Guideline 5.1.1(v) | There is no account (D-54). "Leave party" already has a server delete the membership with key, picture and roles, and deleting the application deletes the rest. Apple's page counts accounts that are made automatically and says nothing of a key on the device, so the reviewer is told |
+| A privacy policy at a public address | Required | [Written](privacy-policy.md). It goes to parties.app; the plain text for App Store Connect is [privacy-policy.txt](privacy-policy.txt). It does not say how long and in which country Sentry and Cloudflare keep what they see, nor the legal basis, which the law of the European Union may ask for: somebody who knows the law should read it |
+| A server the reviewer can enter | Guideline 2.1 | To be set up on a server of the owner, on a port of its own and with a version that has the reports. Two invitations: a member's and an administrator's, each for more than one use and valid for as long as a review may take |
+| The declaration about encryption, and France yes or no | [18](../architecture/18-ios-client.md) section 5 | The owner's |
+| Pictures for the page | At least one of an iPhone | Section 4 |
+
+None of this holds up TestFlight with testers of our own. For the first build that goes to testers from outside Apple may ask for a review.
+
+## 2. The page, in English
+
+| Field | Limit | Text |
+|---|---|---|
+| Name | 30 characters | Parties |
+| Subtitle | 30 characters | Voice rooms for your friends |
+| Promotional text | 170 characters | Walk into a voice room, watch a friend's screen and chat, on a server that belongs to one of you. |
+| Keywords | 100 bytes | voice,chat,rooms,friends,talk,group,call,screen,stream,watch,gaming,server,private,self-hosted |
+
+**Description** (limit 4000 characters):
+
+> Parties is a place for you and your friends. You see who sits in which room, and you walk in.
+>
+> There is no account with us, no e-mail address and no phone number. Somebody you know runs the server, and you join with a code.
+>
+> VOICE ROOMS
+> Talk while the phone is locked or while you use another application. Hold it to your ear like a call, or put it on the table and use the loudspeaker.
+>
+> WATCH TOGETHER
+> See the screen or the game a friend shares, with its sound. Turn the phone and it fills the display. Turn your own camera on when you want to be seen.
+>
+> CHAT
+> Messages, pictures and files, replies and reactions.
+>
+> YOUR KEY IS YOUR ACCOUNT
+> It is made on your phone and comes back with a recovery phrase. Keep the phrase: nobody else can give it back to you.
+>
+> You need a join code from somebody who runs a Parties server, or a server of your own. The server is free and open for everybody to run. Sharing the screen of the phone is not possible yet, and messages do not arrive while Parties is closed.
+
+## 3. The answers
+
+| Question | Draft |
+|---|---|
+| Category | Social Networking |
+| Privacy: does the developer collect data? | By Apple's definition data is collected when the developer or a partner whose code is in the application can reach it for longer than a request takes. Voice, messages and names go to the server the user chose, which is not ours. Apple's page does not name this case, so the answer "Data Not Collected" is the owner's to give |
+| The same, with crash reports | The iPhone client sends none today. Once it does, "Crash Data" has to be declared, and `PrivacyInfo.xcprivacy` changed with it |
+| The same, with a public party of ours | Then we do keep what is said there in writing. It has to be in the privacy policy, and it may change the answer above |
+| Tracking | No |
+| Age | Users write to each other without a filter, so the lowest age is not to be expected. The questions are the owner's to answer |
+
+**For the reviewer**, once the server is there:
+
+> Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service, and there is no directory of servers and no way to find strangers.
+>
+> We have set up a server for you. Tap "Join a party" and enter a code. Use both on two devices to see both sides:
+> Member: (code)
+> Administrator: (code)
+>
+> Voice: tap a room; iOS asks for the microphone. Voice goes on behind a locked screen while you are in a room and ends when you leave it.
+> Content of users (1.2): hold a message or tap a person and choose "Report". The administrator of the server sees the report under "Reports", and can delete the message, remove the person or ban them. A member can turn the voice of any person off for themself. A server can be entered by invitation only.
+> Accounts (5.1.1): Parties has none. A key is made on the device and is never registered with us. "Leave party" deletes the membership from a server, with key, picture and roles; deleting the application deletes the rest.
+
+What it says of reports is true only once they are built.
+
+## 4. The pictures
+
+Apple lists 1206 × 2622 and 1179 × 2556 for the usual iPhone and 1284 × 2778 for the large one: PNG or JPEG without transparency, one to ten for a size. Which
+of the sizes suffice is to be read in App Store Connect. Made from the client with the members and texts of a demonstration, never from a real party:
+
+1. a room with people in it; 2. a stream that fills the screen; 3. a chat with a picture; 4. the list of the parties; 5. the choice between ear and loudspeaker.
+
+## 5. What this rests on
+
+Apple's pages, read on 2026-12-27 through a summary, so each limit is to be checked where it is entered: the review guidelines, "Offering account deletion in your app", "App privacy details", and the reference of App Store
+Connect for the page, the pictures and TestFlight. Nothing of this was entered anywhere.

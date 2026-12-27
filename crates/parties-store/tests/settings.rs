@@ -3,10 +3,10 @@
 
 mod common;
 
-use common::dir;
+use common::{dir, rows};
 use parties_store::settings::{
     AccountSettings, AppSettings, AppearanceSettings, CameraResolution, Chord, CodecChoice,
-    FrameRate, HotkeyAction, HotkeyBinding, HotkeySettings, InputMode, Key, Light, Modifiers,
+    FrameRate, HotkeyAction, HotkeySettings, InputMode, Key, Light, Modifiers,
     PICTURE_CACHE_RANGE_MIB, PUSH_TO_TALK_RELEASE_RANGE, SENSITIVITY_RANGE, SHARE_BITRATE_RANGE,
     ShareScale, StorageSettings, UpdateChannel, UpdateSettings, VOLUME_RANGE, VideoSettings,
     VoiceSettings, defaults,
@@ -20,9 +20,7 @@ fn store() -> Store {
 
 /// Settings in which every value differs from its default.
 fn changed() -> Settings {
-    let chord = |modifiers, keys: &[Key]| {
-        HotkeyBinding::Chord(Chord::new(modifiers, keys).expect("a valid chord"))
-    };
+    let chord = |modifiers, keys: &[Key]| Some(Chord::new(modifiers, keys).expect("a valid chord"));
     let mut hotkeys = HotkeySettings::default();
     hotkeys.set(
         HotkeyAction::PushToTalk,
@@ -32,7 +30,10 @@ fn changed() -> Settings {
         HotkeyAction::ToggleMute,
         chord(Modifiers::CTRL.with(Modifiers::SHIFT), &[Key::Code(77)]),
     );
-    hotkeys.set(HotkeyAction::ToggleDeafen, HotkeyBinding::Unset);
+    hotkeys.set(
+        HotkeyAction::ToggleDeafen,
+        chord(Modifiers::CTRL, &[Key::Code(68)]),
+    );
     hotkeys.set(
         HotkeyAction::ToggleScreenShare,
         chord(Modifiers::ALT, &[Key::Code(71), Key::Code(68)]),
@@ -45,7 +46,10 @@ fn changed() -> Settings {
         HotkeyAction::ToggleCamera,
         chord(Modifiers::META, &[Key::Code(67)]),
     );
-    hotkeys.set(HotkeyAction::DiagnosticsOverlay, HotkeyBinding::Unset);
+    hotkeys.set(
+        HotkeyAction::DiagnosticsOverlay,
+        chord(Modifiers::NONE, &[Key::Code(114)]),
+    );
     hotkeys.set(
         HotkeyAction::PushToMute,
         chord(Modifiers::NONE, &[Key::Mouse(5)]),
@@ -129,15 +133,6 @@ const ROWS: [(&str, i64); 8] = [
     ("storage", 1),
 ];
 
-fn rows(conn: &Connection, group: &str) -> i64 {
-    conn.query_row(
-        "SELECT count(*) FROM settings WHERE key LIKE ?1",
-        [format!("{group}.%")],
-        |row| row.get(0),
-    )
-    .expect("a row count")
-}
-
 #[test]
 fn the_defaults_are_the_documented_ones() {
     let settings = store().settings().expect("the settings of a new database");
@@ -171,7 +166,7 @@ fn the_defaults_are_the_documented_ones() {
     assert!(video.share_audio);
 
     for action in HotkeyAction::ALL {
-        assert_eq!(settings.hotkeys.binding(*action), &HotkeyBinding::Default);
+        assert_eq!(settings.hotkeys.chord(*action), None, "{action:?}");
     }
 
     let app = &settings.app;
@@ -359,50 +354,6 @@ fn every_named_value_reads_back() {
     assert_eq!(FrameRate::Fps120.fps(), 120);
     assert_eq!(CameraResolution::P1080.height(), 1080);
     assert_eq!(Light::from_name("no-such-light"), None);
-}
-
-#[test]
-fn every_action_takes_every_kind_of_binding() {
-    let mut store = store();
-    let chord = Chord::new(
-        Modifiers::CTRL.with(Modifiers::ALT).with(Modifiers::META),
-        &[
-            Key::Code(0),
-            Key::Code(u32::MAX),
-            Key::Mouse(1),
-            Key::Mouse(16),
-        ],
-    )
-    .unwrap();
-    assert_eq!(chord.keys().len(), 4);
-    assert!(chord.modifiers().contains(Modifiers::META));
-
-    for &action in HotkeyAction::ALL {
-        for binding in [
-            HotkeyBinding::Chord(chord.clone()),
-            HotkeyBinding::Unset,
-            HotkeyBinding::Default,
-        ] {
-            let mut hotkeys = HotkeySettings::default();
-            hotkeys.set(action, binding.clone());
-            store.set_hotkey_settings(&hotkeys).unwrap();
-            let read = store.hotkey_settings().unwrap();
-            assert_eq!(read.binding(action), &binding, "{action:?}");
-            // The other actions are untouched.
-            for &other in HotkeyAction::ALL {
-                if other != action {
-                    assert_eq!(read.binding(other), &HotkeyBinding::Default);
-                }
-            }
-        }
-    }
-
-    let mut hotkeys = changed().hotkeys;
-    store.set_hotkey_settings(&hotkeys).unwrap();
-    hotkeys.reset();
-    assert_eq!(hotkeys, HotkeySettings::default());
-    store.set_hotkey_settings(&hotkeys).unwrap();
-    assert_eq!(store.hotkey_settings().unwrap(), HotkeySettings::default());
 }
 
 #[test]

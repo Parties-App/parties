@@ -47,7 +47,7 @@ const TOLD_PERIOD_FRAMES: u32 = 640;
 /// How much sound a playback stream may have between the callback and the
 /// speakers, that of the device included. Of the lengths that were tried this
 /// was the shortest that kept a tone whole on both servers
-/// (`docs/spikes/020-voice-on-linux.md`).
+/// (`docs/spikes/021-voice-on-linux.md`).
 const PLAYBACK_PERIODS: u32 = 4;
 
 /// How much of what the server asks for may wait for sound to come. Its

@@ -40,7 +40,8 @@
 //! | AMF | `average_bitrate` (also the peak), `vbv_buffer_size`, `max_frame_bits` |
 //! | Media Foundation | `average_bitrate`, `vbv_buffer_size` in bytes ([`crate::backends::media_foundation::vbv_bytes`]) |
 //! | OpenH264 | `average_bitrate` (also the maximum bitrate); it has no VBV, frame skipping bounds it |
-//! | VideoToolbox | None: the bitrate as its average. Its hard limits cost half the rate and bounded nothing (`backends::video_toolbox`), a guard leaves out frames instead ([`crate::backends::video_toolbox::RateGuard`]) |
+//! | VideoToolbox | None: the bitrate as its average. Its hard limits cost half the rate and bounded nothing (`backends::video_toolbox`), a guard leaves out frames instead ([`RateGuard`]) |
+//! | MediaCodec | None: the bitrate as its constant rate, for the system names no VBV, and the same guard |
 
 /// The rate control of one stream. All values are in bits, per second for
 /// the bitrates (`StreamRateControl`).
@@ -99,5 +100,61 @@ pub const fn make_stream_cbr_rate_control(bitrate: u32, fps: u32) -> StreamRateC
         vbv_buffer_size: vbv,
         vbv_initial_delay: vbv,
         max_frame_bits: vbv,
+    }
+}
+
+/// How long a stream may run ahead of its bitrate, in seconds. A keyframe
+/// of a full page of text fits.
+const MOST_AHEAD_SECONDS: f64 = 1.0;
+
+/// The rate the guard counts with, as a multiple of the bitrate: an encoder
+/// that is a little above its target for a while is no reason to leave out
+/// frames.
+const TOLERANCE: f64 = 1.25;
+
+/// Leaves out frames when a stream has run a second ahead of its bitrate.
+///
+/// VideoToolbox aims at an average and keeps it on what people share, but
+/// on pictures it cannot make small enough (snow, confetti) it goes on at
+/// ten times the rate. How well the encoder of a phone keeps a constant rate
+/// is its maker's matter. This is the bound the other encoders keep by
+/// themselves, and what OpenH264 does too: fewer pictures, not more bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RateGuard {
+    /// The bitrate in bits per second.
+    bitrate: f64,
+    /// The bits that were sent and that the rate has not paid for yet.
+    ahead: f64,
+    /// When that was counted, in microseconds.
+    counted_at: i64,
+}
+
+impl RateGuard {
+    /// A guard of a stream of `bitrate` bits per second that begins at 0.
+    #[must_use]
+    pub fn new(bitrate: u32) -> Self {
+        Self {
+            bitrate: f64::from(bitrate),
+            ahead: 0.0,
+            counted_at: 0,
+        }
+    }
+
+    /// The stream goes on with another bitrate.
+    pub fn set_bitrate(&mut self, bitrate: u32) {
+        self.bitrate = f64::from(bitrate);
+    }
+
+    /// Whether the frame at `now`, in microseconds, is encoded.
+    pub fn admits(&mut self, now: i64) -> bool {
+        let passed = now.saturating_sub(self.counted_at).max(0) as f64 / 1e6;
+        self.counted_at = self.counted_at.max(now);
+        self.ahead = (self.ahead - passed * self.bitrate * TOLERANCE).max(0.0);
+        self.ahead <= self.bitrate * MOST_AHEAD_SECONDS
+    }
+
+    /// An access unit of `bytes` came out.
+    pub fn sent(&mut self, bytes: usize) {
+        self.ahead += bytes as f64 * 8.0;
     }
 }

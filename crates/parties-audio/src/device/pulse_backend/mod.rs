@@ -4,7 +4,7 @@
 //! desktop this client is for runs one of them. So there is one backend, on
 //! the crate `pulseaudio`, which speaks that protocol itself: no library of
 //! the system is linked or loaded. Why not ALSA or PipeWire's own library is
-//! in `docs/spikes/020-voice-on-linux.md`.
+//! in `docs/spikes/021-voice-on-linux.md`.
 //!
 //! | Module | What it holds |
 //! |---|---|

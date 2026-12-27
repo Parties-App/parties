@@ -11,7 +11,7 @@
 //! On Linux the highest priority is a nice value of -20, and an ordinary user
 //! may not take it: every thread of ours runs like any other there, unless the
 //! system was set up to allow it (`RLIMIT_NICE`). What that costs, and what
-//! was not measured, is in `docs/spikes/020-voice-on-linux.md`.
+//! was not measured, is in `docs/spikes/021-voice-on-linux.md`.
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub(crate) fn raise_worker() {

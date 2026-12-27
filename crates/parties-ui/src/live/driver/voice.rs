@@ -5,8 +5,9 @@ use std::sync::Arc;
 use parties_core::{Engine, RequestError, SessionHandle};
 
 use super::super::effect::{JoinEnd, Outcome, RoomJoin};
-use super::super::source::SessionKey;
-use super::Shared;
+use super::super::route::{Flag, FlagSet};
+use super::super::source::{SessionKey, Sources};
+use super::{Shared, lock};
 use crate::{msg, view_model::ShellModel};
 
 impl Shared {
@@ -40,32 +41,56 @@ impl Shared {
         refused(msg::failed_leave_room(), result)
     }
 
-    pub(super) async fn set_muted(
+    /// Tells the engine of a press of mute or deafen. The press is on its way
+    /// until the session has taken it, or never will, and not until the
+    /// server has answered: the engine puts a flag back that a server
+    /// refuses, and the window must not show a mute meanwhile that is none.
+    pub(super) async fn set_flag(
+        self: &Arc<Self>,
+        model: &ShellModel,
         engine: &Engine,
         session: SessionKey,
-        muted: bool,
+        press: FlagSet,
     ) -> Option<Outcome> {
-        let result = Self::session(engine, session)?.set_muted(muted).await;
-        let failed = if muted {
-            msg::failed_mute_you()
-        } else {
-            msg::failed_unmute_you()
+        let (muted, deafened) = match press.flag {
+            Flag::Mute => (Some(press.on), None),
+            Flag::Deafen => (None, Some(press.on)),
+        };
+        let taken = match Self::session(engine, session) {
+            Some(session) => Some(session.press_flags(muted, deafened).await),
+            None => None,
+        };
+        let was_last = lock(&self.presses).arrived(press.flag);
+        if was_last {
+            // The window takes the engine's word for the flag again.
+            self.refresh_sessions(model);
+        }
+        let result = match taken? {
+            Ok(taken) => taken.answered().await,
+            Err(error) => Err(error),
+        };
+        let failed = match (press.flag, press.on) {
+            (Flag::Mute, true) => msg::failed_mute_you(),
+            (Flag::Mute, false) => msg::failed_unmute_you(),
+            (Flag::Deafen, true) => msg::failed_deafen_you(),
+            (Flag::Deafen, false) => msg::failed_undeafen_you(),
         };
         refused(failed, result)
     }
 
-    pub(super) async fn set_deafened(
-        engine: &Engine,
-        session: SessionKey,
-        deafened: bool,
-    ) -> Option<Outcome> {
-        let result = Self::session(engine, session)?.set_deafened(deafened).await;
-        let failed = if deafened {
-            msg::failed_deafen_you()
-        } else {
-            msg::failed_undeafen_you()
+    /// Shows the user's flags as they are in every party: as the engine has
+    /// them, but for one whose press is still on its way.
+    pub(super) fn show_flags(&self, sources: &mut Sources) {
+        // Read before the engine: a press that arrives in between still
+        // counts, and what it set is what the engine has by then.
+        let presses = *lock(&self.presses);
+        let Some(engine) = self.engine() else {
+            return;
         };
-        refused(failed, result)
+        let engine = engine.state().engine();
+        for (flag, on) in [(Flag::Mute, engine.muted), (Flag::Deafen, engine.deafened)] {
+            presses.over(FlagSet { flag, on }).show(sources);
+        }
     }
 
     fn session(engine: &Engine, key: SessionKey) -> Option<SessionHandle> {

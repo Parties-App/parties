@@ -5,8 +5,7 @@ use parties_encdec::backends::amf::{
     MIN_QUERY_TIMEOUT_MS, hevc_vbv_outside_reinit_ratio, query_timeout_ms_for_fps,
 };
 use parties_encdec::backends::media_foundation::vbv_bytes;
-use parties_encdec::backends::video_toolbox::RateGuard;
-use parties_encdec::rate_control::{STREAM_VBV_MIN_BITS, make_stream_cbr_rate_control};
+use parties_encdec::rate_control::{RateGuard, STREAM_VBV_MIN_BITS, make_stream_cbr_rate_control};
 
 // ── AMF ──────────────────────────────────────────────────────────────────
 
@@ -99,12 +98,12 @@ fn media_foundation_vbv_is_in_bytes() {
     );
 }
 
-// ── VideoToolbox ─────────────────────────────────────────────────────────
+// ── The guard of VideoToolbox and MediaCodec ─────────────────────────────
 
 /// A stream at its rate, and a quarter above it, loses no frame; neither
 /// does one that begins with a keyframe of most of a second.
 #[test]
-fn video_toolbox_guard_leaves_a_stream_near_its_rate_alone() {
+fn the_guard_leaves_a_stream_near_its_rate_alone() {
     for share in [1.0, 1.2] {
         let mut guard = RateGuard::new(6_000_000);
         guard.sent(600_000);
@@ -118,7 +117,7 @@ fn video_toolbox_guard_leaves_a_stream_near_its_rate_alone() {
 /// What takes ten times the rate comes out at the rate, with a second of it
 /// in advance at the most and one frame.
 #[test]
-fn video_toolbox_guard_bounds_what_cannot_be_made_small() {
+fn the_guard_bounds_what_cannot_be_made_small() {
     let mut guard = RateGuard::new(6_000_000);
     let mut bytes = 0_usize;
     let mut longest = 0;
@@ -142,7 +141,7 @@ fn video_toolbox_guard_bounds_what_cannot_be_made_small() {
 /// A lower rate counts from the moment it is set, and time that goes
 /// backwards counts for nothing.
 #[test]
-fn video_toolbox_guard_follows_the_rate_and_the_clock() {
+fn the_guard_follows_the_rate_and_the_clock() {
     let mut guard = RateGuard::new(8_000_000);
     guard.sent(900_000);
     assert!(guard.admits(0));

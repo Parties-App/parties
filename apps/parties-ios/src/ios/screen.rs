@@ -1,7 +1,10 @@
-//! The screen of the phone while a stream is watched: the light that stays on,
-//! and the bars of the system that go away.
+//! The screen of the phone while a stream is watched, the light that stays on
+//! and the bars of the system that go away, and while a room is heard at the
+//! ear, where it goes dark.
 //!
-//! The light is a property of the application. The bars are a question UIKit
+//! The light is a property of the application, and the sensor that finds the
+//! ear one of the device: while it is on, iOS turns the screen off and hears no
+//! finger as long as something is close to it. The bars are a question UIKit
 //! asks the view controller of the window, which is winit's. winit answers it
 //! from two settings that lurq hands on to nobody; lurq itself takes only the
 //! status bar away, and only while the phone lies on its side. So the two
@@ -18,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-use objc2::{MainThreadMarker, ffi, msg_send, sel};
+use objc2::{MainThreadMarker, class, ffi, msg_send, sel};
 use parties_phone::screen::{Screen, ScreenDisplay};
 
 use super::uikit::{CONTROLLER, application, on_main, windows};
@@ -46,6 +49,7 @@ impl ScreenDisplay for PhoneScreen {
         on_main(move |main| {
             stay_lit(screen.stays_lit, main);
             hide_bars(screen.hides_bars, main);
+            feel_the_ear(screen.dark_at_ear, main);
         });
     }
 }
@@ -55,6 +59,18 @@ fn stay_lit(lit: bool, main: MainThreadMarker) {
         // SAFETY: a property of `UIApplication` that is yes or no; the main
         // thread, as the marker says.
         let () = unsafe { msg_send![&application, setIdleTimerDisabled: lit] };
+    }
+}
+
+fn feel_the_ear(feels: bool, _main: MainThreadMarker) {
+    // SAFETY: by `UIDevice.h` `currentDevice` answers the one device there
+    // is, and the property is yes or no; the main thread, as the marker says.
+    // A device without the sensor leaves the property at no.
+    unsafe {
+        let device: Option<Retained<AnyObject>> = msg_send![class!(UIDevice), currentDevice];
+        if let Some(device) = device {
+            let () = msg_send![&device, setProximityMonitoringEnabled: feels];
+        }
     }
 }
 

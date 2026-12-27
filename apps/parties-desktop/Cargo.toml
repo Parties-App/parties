@@ -14,10 +14,8 @@ publish.workspace = true
 # process's own, and keeping the window of a popped-out stream above the
 # others, without the focus and in proportion. They are a handful of
 # Win32 calls in
-# `src/os/windows/win32.rs`, the only module that allows `unsafe` there (with
-# `win32/webauthn.rs` below it, the calls into the system's passkeys, and
-# `win32/authenticode.rs`, who signed an executable; and `win32/full_screen.rs`,
-# the window that fills its monitor). On macOS it is
+# `src/os/windows/win32.rs`, the only module that allows `unsafe` there, with
+# those below it in the folder `win32/`. On macOS it is
 # `src/os/macos/native.rs`, with a handful too, and on Linux one block in
 # `src/os/linux/display.rs`, which changes the environment. So the
 # crate cannot take the workspace table, which forbids it. Its own table
@@ -50,6 +48,10 @@ harness = false
 # Nor does the toolkit run its window anywhere else.
 [[test]]
 name = "full_screen"
+harness = false
+
+[[test]]
+name = "window_icon"
 harness = false
 
 [features]
@@ -125,7 +127,7 @@ arboard = { version = "3.6", default-features = false }
 # The system's file dialogs (MIT), as
 # docs/architecture/02-target-architecture.md section 4 names them. No
 # default features: they choose a Linux back end, which is chosen below.
-rfd = { version = "0.15", default-features = false }
+rfd = { version = "0.18", default-features = false }
 # `mcp`: what the tools of a driven client answer with (MIT OR
 # Apache-2.0). The toolkit's MCP server brings the crate already.
 serde_json = { version = "1", default-features = false, features = ["std"], optional = true }
@@ -142,15 +144,15 @@ tray-icon = { version = "0.21", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The dialogs of the desktop, asked for over D-Bus at its portal, or of
-# `zenity` where there is none. On the runtime of this client: the other
-# choice, `async-std`, is discontinued.
-rfd = { version = "0.15", default-features = false, features = ["tokio", "xdg-portal"] }
+# `zenity` where there is none. It opens the D-Bus library of the system
+# (`libdbus-1.so.3`) when a dialog is first asked for: a system without it
+# still starts the client. The other choices link GTK.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 # The monitors of the X server, and whether there is one (MIT OR
 # Apache-2.0). The version is one the workspace already resolves to.
 x11rb = { version = "0.13", default-features = false, features = ["randr"] }
-# The notifications of the desktop, over D-Bus (MIT), on the runtime the
-# dialogs have it run on already. The version is one the workspace already
-# resolves to.
+# The notifications of the desktop, over D-Bus (MIT), on the runtime of this
+# client: the other choice brings an executor of its own.
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 # The icon in the tray and its menu, over the same D-Bus and on the same
 # runtime (Unlicense, which `deny.toml` allows for this crate alone).
@@ -173,7 +175,8 @@ ksni = { version = "0.3.9", default-features = false, features = ["tokio"] }
 # The languages of the user, to show the window in one of them:
 # `Win32_Globalization`. An apartment of COM for the call that opens a link:
 # `Win32_System_Com`. The size of an icon in the tray at the scaling of
-# the taskbar: `Win32_UI_HiDpi`.
+# the taskbar: `Win32_UI_HiDpi`, which also says how large the icons of a
+# window are.
 # For the updater, `src/os/windows/win32/authenticode.rs`: who signed an
 # executable (`Win32_Security_WinTrust`, with the two features its
 # structures need).
@@ -232,7 +235,8 @@ tokio = { version = "1.44", default-features = false, features = ["io-util", "ma
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]
-# The desktop of its own the test of full screen puts its window on.
+# The desktops of their own the tests of full screen and of the windows' icon
+# put their windows on, and the client the second of them starts.
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

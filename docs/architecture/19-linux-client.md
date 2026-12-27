@@ -303,9 +303,12 @@ seconds.
 Three dependencies, and nothing in our own code. What was done:
 
 - `ab_glyph` is 0.2.33 in our lock file: 0.2.32 does not compile beside `owned_ttf_parser` 0.25.3. Only Linux builds them.
-- `rfd` (file dialogs) has the features `xdg-portal` and `tokio`, for Linux alone. Without them it compiles its portal code
-  without the crate that code needs. The other runtime it offers, `async-std`, is discontinued. The shell opens dialogs from
-  the blocking threads of its own runtime, so the one `rfd` needs is there.
+- `rfd` (file dialogs) has the feature `xdg-portal`, for Linux alone, where it wants one back end named; the others are GTK.
+  It speaks to the portal through the D-Bus library of the system, `libdbus-1.so.3`, which it opens at the first dialog.
+  Without that library, a session bus or a portal it starts `zenity`; without that too nothing is chosen. A call waits as
+  long as the dialog is open, so the shell opens dialogs from the blocking threads of its runtime. A portal that takes the
+  question and never answers it is given up after 25 seconds, and `zenity` started; one that goes away with its dialog open is
+  waited for until the client ends (run in Ubuntu 24.04, 2026-12-27, against a played portal and a played `zenity`).
 - `tray-icon` is not built for Linux. It brings GTK 3 and `libappindicator` and needs a GTK event loop on the thread of the
   window, where winit runs its own. With it two crates of D-18 left what is built
   (`option-ext`, `target-lexicon`); `cargo deny` still asks for their exceptions.
@@ -391,7 +394,7 @@ Another interface framework is not a choice (AGENTS.md).
 
 ### 5.1 Voice
 
-**Written, and run on virtual devices alone** ([spike 020](../spikes/020-voice-on-linux.md)). `parties_audio::device::pulse_backend`
+**Written, and run on virtual devices alone** ([spike 021](../spikes/021-voice-on-linux.md)). `parties_audio::device::pulse_backend`
 talks to the sound server of the desktop in the protocol of PulseAudio, through the crate `pulseaudio`, which speaks it without a
 library of the system. PipeWire answers the same protocol through `pipewire-pulse`, so one backend serves both. `cpal` is not
 in the Linux build, and neither is ALSA.
@@ -470,6 +473,11 @@ be shown: the client tells the room what it decodes ([08](08-client-design.md) s
 **Decided (D-44):** the three forms and their order. **Proposed:** x86-64 only. AppImage first, since it alone has updates from Depot (D-41) at once; `.deb` and `.rpm` with it,
 as they cost little, telling of a new version without installing it; Flatpak later. Built on Debian 12 like the server.
 
+**The file dialogs need `libdbus-1-3`, with the portal of the desktop, or `zenity`** (section 3). No tool finds that by itself,
+as `rfd` opens the library while the client runs: the packages have to name it, the `.deb` as `libdbus-1-3 | zenity`.
+With the library alone, and neither a portal nor `zenity`, every dialog chooses nothing: it also recommends
+`xdg-desktop-portal | zenity`.
+
 What L4 has to take care of:
 
 - `org.parties.client.desktop` needs `StartupWMClass=parties`, so that a desktop finds it by the class of the windows, and the icon it
@@ -496,7 +504,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 | L2 | The client compiles: **done** and tried in a virtual display. The run on GitHub with the built-in font is still to be read; `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
 | L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them on a real Linux desktop |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
-| L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 020](../spikes/020-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
+| L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 021](../spikes/021-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |
 | L7 | Hardware encoders and decoders: the spike, then the backend | The same share with figures beside those of Windows |
@@ -511,6 +519,7 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 | lurq breaks on Linux with any release, and nobody but us notices | The Ubuntu job compiles the client, lints it and runs its tests, which lay the window out and draw nothing. Whether it still draws is tried by hand in a virtual display with every new lurq: no job does that yet |
 | Push to talk does not work in games on some Wayland desktops | Said on the page of the shortcuts, which then points to voice activation |
 | No keystore on a bare window manager | The client ends, says so in a notification too and does not write the key in the clear on its own (section 2.1) |
+| The D-Bus session ends while a file dialog of the portal is open: the client ends at once with it, exit code 1 (run). The D-Bus library does that, and `rfd` 0.18.0 does not switch it off | Proposed: live with it, as such a session seldom ends before the desktop does. The setting belongs into `rfd` |
 | Drivers differ more than on Windows | The software codecs stay the fallback; a backend that fails is left out, as on Windows |
 
 ## 9. Questions for the owner

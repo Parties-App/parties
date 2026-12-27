@@ -18,22 +18,23 @@
 //! bring themselves; three of macOS: what it starts at sign-in and how it installs an update,
 //! which work on files, and their tests give them files of their own; and
 //! the window of a popped-out stream, whose test (`tests/stream_window.rs`)
-//! puts windows of its own on the desktop, wholly transparent. And one of
-//! Windows: the client's window in full screen, whose test
-//! (`tests/full_screen.rs`) has a desktop of its own for it. The tests of
-//! Linux ask for a clipboard and for dialogs where there is no desktop.
+//! puts windows of its own on the desktop, wholly transparent. And two of
+//! Windows: the client's window in full screen and the icon of its windows,
+//! whose tests (`tests/full_screen.rs`, `tests/window_icon.rs`) have a
+//! desktop of their own for it. The tests of Linux ask for a clipboard and
+//! for dialogs where there is no desktop.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+#[cfg(any(windows, target_os = "macos"))]
+use std::sync::{Mutex, PoisonError};
 
 use parties_audio::device::SystemBackend;
 use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
-#[cfg(any(windows, target_os = "linux"))]
-use parties_ui::window::NativeWindow;
+use parties_ui::window::HoldShape;
 #[cfg(not(target_os = "linux"))]
 use parties_ui::window::open_url;
-use parties_ui::window::{ChangeFullScreen, HoldShape, Host};
 
 use crate::cues::{CueDevices, CueOutput};
 use crate::l10n::msg;
@@ -52,6 +53,7 @@ mod absent;
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+mod main_window;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod tray;
 #[cfg(target_os = "linux")]
@@ -61,6 +63,7 @@ mod tray_face;
 pub mod windows;
 
 pub use self::absent::{NoCues, NoNotifications, Unsupported};
+pub use self::main_window::{SystemWindow, change_full_screen};
 
 /// The clipboard of the system, through `arboard`. Linux has its own
 /// (`linux::clipboard`): there a text would be gone with the clipboard.
@@ -204,138 +207,6 @@ impl TimeZone for SystemZone {
     }
 }
 
-/// The main window: lurq's, plus what only the system can do to it.
-#[derive(Default)]
-pub struct SystemWindow {
-    /// The window, once its event loop is about to run.
-    host: Mutex<Option<Host>>,
-    #[cfg(target_os = "linux")]
-    front: Arc<linux::front::Front>,
-}
-
-impl core::fmt::Debug for SystemWindow {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SystemWindow").finish_non_exhaustive()
-    }
-}
-
-impl SystemWindow {
-    /// The window is about to open.
-    pub fn attach(&self, host: Host) {
-        *self.host.lock().unwrap_or_else(PoisonError::into_inner) = Some(host);
-    }
-
-    /// The system's handle of the window, while it is open.
-    #[cfg(any(windows, target_os = "linux"))]
-    fn native(&self) -> Option<NativeWindow> {
-        self.host()?.native()
-    }
-
-    /// The window, once it is about to open.
-    fn host(&self) -> Option<Host> {
-        self.host
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-impl WindowControl for SystemWindow {
-    fn show(&self, activate: bool) {
-        let Some(host) = self.host() else { return };
-        #[cfg(target_os = "linux")]
-        if let Some(window) = self.native().filter(|_| !activate && host.is_hidden()) {
-            self.front.leave(window);
-        }
-        host.show(activate);
-        // The toolkit has no command that brings a window to the front:
-        // the system is asked once the window is on the screen.
-        #[cfg(windows)]
-        if activate {
-            host.when_drawn(windows::win32::bring_to_front);
-        }
-        #[cfg(target_os = "linux")]
-        if activate {
-            let front = Arc::clone(&self.front);
-            host.when_drawn(move |window| {
-                front.bring(window);
-                true
-            });
-        }
-        #[cfg(target_os = "macos")]
-        if activate {
-            macos::app::bring_to_front();
-        }
-    }
-
-    fn hide(&self) {
-        if let Some(host) = self.host() {
-            host.hide();
-        }
-    }
-
-    fn is_in_front(&self) -> bool {
-        #[cfg(windows)]
-        {
-            self.native().is_some_and(windows::win32::is_in_front)
-        }
-        #[cfg(not(windows))]
-        {
-            self.host().is_some_and(|host| {
-                #[cfg(target_os = "linux")]
-                if let Some(window) = host.native() {
-                    return !host.is_hidden() && self.front.is(window);
-                }
-                host.is_focused()
-            })
-        }
-    }
-
-    fn is_visible(&self) -> bool {
-        #[cfg(windows)]
-        {
-            self.native().is_some_and(windows::win32::is_on_screen)
-        }
-        #[cfg(not(windows))]
-        {
-            self.host().is_some_and(|host| host.is_shown())
-        }
-    }
-
-    fn set_full_screen(&self, full_screen: bool, carried_out: Box<dyn Fn() + Send>) {
-        // lurq's borderless full screen on the monitor the window is on;
-        // leaving it puts the window back where the system remembers it.
-        if let Some(host) = self.host() {
-            host.set_full_screen_and(full_screen, move |_| carried_out());
-        }
-    }
-
-    fn is_hidden(&self) -> bool {
-        self.host().is_some_and(|host| host.is_hidden())
-    }
-
-    fn on_screen(&self, x: i32, y: i32) -> bool {
-        #[cfg(windows)]
-        {
-            windows::win32::point_on_monitor(x, y)
-        }
-        #[cfg(target_os = "macos")]
-        {
-            macos::app::point_on_screen(x, y)
-        }
-        #[cfg(target_os = "linux")]
-        {
-            linux::monitors::point_on_monitor(x, y)
-        }
-    }
-
-    fn quit(&self) {
-        if let Some(host) = self.host() {
-            host.close();
-        }
-    }
-}
-
 /// Keeps the window of a popped-out stream in the proportions of its
 /// picture while one of its edges is dragged, which the toolkit cannot.
 /// `None` on a system that has no such thing yet.
@@ -363,25 +234,6 @@ pub fn hold_shape() -> Option<HoldShape> {
         }))
     }
     #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        None
-    }
-}
-
-/// When the main window changes its full screen, and what has to be done to
-/// it so that it fills its monitor, where the toolkit falls short: on
-/// Windows.
-#[must_use]
-pub fn change_full_screen() -> Option<ChangeFullScreen> {
-    #[cfg(windows)]
-    {
-        Some(Arc::new(|window, ask| {
-            if !windows::win32::full_screen::change(window, ask) {
-                tracing::warn!("a maximised window may end at the taskbar in full screen");
-            }
-        }))
-    }
-    #[cfg(not(windows))]
     {
         None
     }
@@ -460,7 +312,10 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
                 None => (Arc::new(Unsupported), Arc::new(Unsupported)),
             };
         let notifier: Arc<dyn Notifier> = if options.notifications {
-            Arc::new(windows::toast::ToastNotifier::new(options.may_register))
+            Arc::new(windows::toast::ToastNotifier::new(
+                options.may_register,
+                options.executable.as_deref(),
+            ))
         } else {
             Arc::new(NoNotifications)
         };
@@ -570,17 +425,5 @@ mod tests {
         for awake in [Awake::System, Awake::Screen, Awake::System, Awake::No] {
             assert_eq!(system.stay(awake), Ok(()), "{awake:?}");
         }
-    }
-
-    #[test]
-    fn a_window_that_never_opened_takes_every_call() {
-        // There is no window to show, hide or close.
-        let window = SystemWindow::default();
-        window.show(true);
-        window.hide();
-        window.quit();
-        // A window that is not there is not in front and not on the screen.
-        assert!(!window.is_in_front());
-        assert!(!window.is_visible());
     }
 }

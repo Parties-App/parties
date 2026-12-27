@@ -16,10 +16,10 @@ use parties_desktop::platform::KeystoreChoice;
 use parties_desktop::policy::Start;
 use parties_desktop::services::{Services, TrayEvent, WindowControl, fake::Fakes};
 use parties_desktop::shell::{Shell, StartError};
-use parties_store::settings::{Key, Modifiers};
+use parties_store::settings::{HotkeyAction, Key, Modifiers};
 use parties_ui::Command;
 use parties_ui::model::{self, AppSwitch, Onboarding, RestoreMethod, ShellState};
-use support::{settled, setup, shows, soon, start, until};
+use support::{CTRL_SHIFT, choose_shortcuts, settled, setup, shows, soon, start, until};
 
 /// Whether a notice with this text is on the window.
 fn says(state: &ShellState, text: &str) -> bool {
@@ -80,6 +80,13 @@ async fn a_trial_leaves_the_system_as_it_is() {
 async fn without_shortcuts_nothing_reads_the_keys() {
     support::log_dir();
     let data = tempfile::tempdir().expect("a directory");
+    choose_shortcuts(
+        data.path(),
+        &[
+            (HotkeyAction::ToggleMute, CTRL_SHIFT, Key::Code(0x4D)),
+            (HotkeyAction::PushToTalk, Modifiers::NONE, Key::Mouse(4)),
+        ],
+    );
     let fakes = Fakes::new();
     // `--no-hotkeys`: the services come without a keyboard.
     let services = Services {

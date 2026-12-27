@@ -35,12 +35,17 @@ pub fn soon<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
 /// A client with the first text channel of the party of `link` in front.
 pub fn in_a_chat(data: &Path, services: Services, link: &str) -> Client {
     let client = signed_in(data, Arc::new(AnyCall), services, link);
+    open_the_chat(&client);
+    client
+}
+
+/// Brings the first text channel of the party in front of `client` to the front.
+pub fn open_the_chat(client: &Client) {
     let channel = client.model().snapshot().text_channels[0].id;
     client.model().dispatch(Command::SelectChannel(channel));
-    shows(&client, "the chat", |state| {
+    shows(client, "the chat", |state| {
         state.chat.channel == channel && !state.chat.loading
     });
-    client
 }
 
 pub fn messages(chat: &Chat) -> impl Iterator<Item = &Message> {

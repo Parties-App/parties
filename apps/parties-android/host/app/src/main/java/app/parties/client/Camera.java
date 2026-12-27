@@ -92,13 +92,20 @@ final class Camera {
   /**
    * Five lines for each camera that gives pictures in colour: its id, which side of the phone it is on ({@code
    * CameraMetadata.LENS_FACING_*}), how far its sensor is turned in degrees, its sizes, each with the shortest time from
-   * one picture to the next in nanoseconds ("1280x720x33333333", with commas between them), and its rates ("15-30").
+   * one picture to the next in nanoseconds ("1280x720x33333333", with commas between them), and its rates ("15-30"). One
+   * that cannot be read is left out.
    */
   static String[] list(Context context) throws CameraAccessException {
     CameraManager manager = context.getSystemService(CameraManager.class);
     List<String> lines = new ArrayList<>();
     for (String id : manager.getCameraIdList()) {
-      CameraCharacteristics about = manager.getCameraCharacteristics(id);
+      CameraCharacteristics about;
+      try {
+        about = manager.getCameraCharacteristics(id);
+      } catch (CameraAccessException | IllegalArgumentException error) {
+        // Unplugged since it was listed, or its maker lists what it does not describe.
+        continue;
+      }
       StreamConfigurationMap map = about.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
       Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.YUV_420_888);
       Range<Integer>[] rates = about.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
@@ -238,8 +245,17 @@ final class Camera {
     }
   }
 
-  /** On the thread of the camera. */
-  private synchronized void arrived(ImageReader from) {
+  /** On the thread of the camera, where an exception nobody catches would end the whole application. */
+  private void arrived(ImageReader from) {
+    try {
+      take(from);
+    } catch (IllegalStateException | UnsupportedOperationException error) {
+      // More pictures are out than there may be, or they are not of the format that was asked for.
+      end(FAILED);
+    }
+  }
+
+  private synchronized void take(ImageReader from) {
     if (ended != NOTHING) {
       return;
     }
@@ -289,6 +305,12 @@ final class Camera {
     }
   }
 
+  /** What a camera throws besides, whose text says nothing to a user. */
+  private static int reasonOf(RuntimeException error) {
+    // The user took the permission back this very moment.
+    return error instanceof SecurityException ? REFUSED : FAILED;
+  }
+
   private static int reasonOf(int error) {
     switch (error) {
       case CameraDevice.StateCallback.ERROR_CAMERA_IN_USE:
@@ -330,9 +352,9 @@ final class Camera {
         film(camera);
       } catch (CameraAccessException error) {
         end(reasonOf(error));
-      } catch (IllegalStateException | IllegalArgumentException error) {
+      } catch (IllegalStateException | IllegalArgumentException | SecurityException error) {
         // It was closed meanwhile, which has its reason already, or it does not take what it listed itself.
-        end(FAILED);
+        end(reasonOf(error));
       }
     }
 
@@ -374,8 +396,8 @@ final class Camera {
         session.setRepeatingRequest(request, null, null);
       } catch (CameraAccessException error) {
         end(reasonOf(error));
-      } catch (IllegalStateException error) {
-        end(FAILED);
+      } catch (IllegalStateException | IllegalArgumentException | SecurityException error) {
+        end(reasonOf(error));
       }
     }
 

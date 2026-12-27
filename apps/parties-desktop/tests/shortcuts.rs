@@ -21,8 +21,7 @@ async fn let_go(fakes: &Fakes) {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 }
 
-/// Gives the thread that reads the keys the time to begin a capture: it
-/// begins once a reading has seen no key.
+/// Gives the thread that reads the keys the time to do what it must not.
 async fn pause() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 }
@@ -46,7 +45,25 @@ async fn stored(shell: &Shell, action: HotkeyAction, wanted: Option<&Chord>) {
     }
 }
 
-/// Presses and lets go of keys, which a capture that runs takes.
+/// Waits until a capture has seen the keys as they are now: the first of
+/// two more readings may have begun before them.
+async fn captured(fakes: &Fakes) {
+    let before = fakes.keys.capture_readings();
+    until("the capture reads the keys", || {
+        fakes.keys.capture_readings() >= before + 2
+    })
+    .await;
+}
+
+/// Presses and lets go of the keys a capture that runs is to take.
+async fn answer(fakes: &Fakes, modifiers: Modifiers, key: Key) {
+    captured(fakes).await;
+    fakes.keys.hold(modifiers, &[key]);
+    captured(fakes).await;
+    let_go(fakes).await;
+}
+
+/// Presses and lets go of keys nobody waits for.
 async fn press(fakes: &Fakes, modifiers: Modifiers, key: Key) {
     pause().await;
     fakes.keys.hold(modifiers, &[key]);
@@ -114,7 +131,7 @@ async fn clearing_takes_every_shortcut_and_ends_what_was_being_chosen() {
     // The question about a clash goes, and its answer with it: what comes
     // too late gives nobody the keys.
     capture_shortcut(&shell, camera);
-    press(&fakes, CTRL_SHIFT, Key::Code(0x4D)).await;
+    answer(&fakes, CTRL_SHIFT, Key::Code(0x4D)).await;
     shows(&model, "the question", |_| model.hotkeys().clash.is_some()).await;
     model.dispatch(Command::ClearHotkeys);
     assert_eq!(model.hotkeys().clash, None);
@@ -188,10 +205,7 @@ async fn a_capture_ends_with_its_page_and_its_focus_and_asks_about_a_clash() {
     // The keys of "Toggle mute", captured for the camera: the page asks,
     // and the camera keeps them.
     capture_shortcut(&shell, camera);
-    pause().await;
-    fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x4D)]);
-    pause().await;
-    let_go(&fakes).await;
+    answer(&fakes, CTRL_SHIFT, Key::Code(0x4D)).await;
     shows(&model, "the question", |_| model.hotkeys().clash.is_some()).await;
     let clash = model.hotkeys().clash.expect("a clash");
     assert_eq!(
@@ -249,7 +263,7 @@ async fn the_user_is_asked_for_the_keys_when_they_use_shortcuts() {
     model.dispatch(Command::ShowView(View::Settings));
     model.dispatch(Command::ShowSettingsPage(SettingsPage::Hotkeys));
     capture_shortcut(&shell, talk);
-    press(&fakes, Modifiers::ALT, Key::Code(0x47)).await;
+    answer(&fakes, Modifiers::ALT, Key::Code(0x47)).await;
     until("asked once", || fakes.keys.asked() == [false]).await;
     shows(&model, "the shortcuts are held back", |_| {
         model.hotkeys().held_back

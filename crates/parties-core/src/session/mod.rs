@@ -54,6 +54,8 @@ use parties_proto::v2::{self, Response, client_frame::Body};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use self::chat::{ChatCommand, ChatReply};
+use self::flags::FlagsPress;
+pub use self::flags::FlagsTaken;
 use self::pictures::{OwnPicture, PictureReply};
 use self::rooms::{Destination, Pressed};
 use self::transfers::TransferCommand;
@@ -95,11 +97,7 @@ pub(crate) enum Command {
     },
     /// Change the user's mute and deafen flags, and tell the server when
     /// the session is in a voice channel.
-    VoiceFlags {
-        muted: Option<bool>,
-        deafened: Option<bool>,
-        reply: Reply<()>,
-    },
+    VoiceFlags(FlagsPress),
     /// Connect again now: skip the wait of a reconnect, or leave
     /// `Disconnected`.
     Reconnect,

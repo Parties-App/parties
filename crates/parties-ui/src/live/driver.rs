@@ -156,7 +156,7 @@ use super::picture;
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
 use super::route::{
-    DiagnosticsWish, StreamWish, audio_changed, camera_preview_changed, camera_wish,
+    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_changed, camera_wish,
     capture_upkeep, chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen,
     join_upkeep, kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_upkeep,
@@ -191,6 +191,7 @@ mod licences;
 mod lookup;
 mod outside;
 mod pictures;
+mod presses;
 mod previews;
 mod requests;
 mod run;
@@ -204,6 +205,7 @@ mod voice;
 use self::full_picture::keep_viewer;
 use self::lookup::keep_lookup;
 use self::pictures::{keep_camera_preview, keep_pictures};
+use self::presses::Presses;
 use self::previews::{PreviewBook, keep_previews};
 pub(super) use self::run::{EffectQueues, Places, effect_queues};
 pub(super) use self::tasks::start_tasks;
@@ -422,6 +424,8 @@ pub(super) struct Shared {
     /// queued and have not run: while there is one, the engine has not
     /// been told everything the window shows as set.
     audio_asked: AtomicU32,
+    /// The presses of mute and deafen the engine has not heard of.
+    presses: Mutex<Presses>,
     /// How many effects were queued and have not run to their end: the
     /// ones in the queue, the one the runner holds while it waits for a
     /// place, and the ones that run. Counted here because neither the
@@ -595,6 +599,7 @@ impl Shared {
             meter_shown: AtomicBool::new(false),
             level: AtomicU32::new(0.0_f32.to_bits()),
             audio_asked: AtomicU32::new(0),
+            presses: Mutex::default(),
             effects_owed: AtomicUsize::new(0),
             chat_wanted: watch::Sender::new(None),
             typing: Notify::new(),
@@ -990,19 +995,7 @@ impl Shared {
         // What the user says to a key does not wait in the queue.
         let mut effects = self.keys.hear(effects).into_iter();
         while let Some(effect) = effects.next() {
-            let sets_audio = effect.sets_audio();
-            if sets_audio {
-                // Counted before it is queued: the effect may run at once.
-                self.audio_asked.fetch_add(1, Ordering::AcqRel);
-            }
-            // Owed from before it is queued: the runner may take it at
-            // once.
-            self.effects_owed.fetch_add(1, Ordering::AcqRel);
-            if let Err(refused) = self.effects.try_send(effect) {
-                self.effects_owed.fetch_sub(1, Ordering::AcqRel);
-                if sets_audio {
-                    self.audio_asked.fetch_sub(1, Ordering::AcqRel);
-                }
+            if let Err(refused) = self.queue(effect) {
                 // The engine was not told whether somebody looks at the
                 // saved parties: the next turn tells it. It must not go on
                 // asking them because a queue was full.
@@ -1012,6 +1005,8 @@ impl Shared {
                     core.watching = !core.watching;
                 }
                 core.view.not_asked(&unsent);
+                // Nor does the engine hear of a mute among them.
+                self.show_flags(&mut core.sources);
                 // The queue is full, or the driver has stopped: the rest of
                 // what the turn asked for is not done, and the window says
                 // so.
@@ -1069,6 +1064,7 @@ impl Shared {
         };
         [core.sources.microphone, core.sources.on_the_way] = voice;
         let before = core::mem::replace(&mut core.sources.sessions, sessions);
+        self.show_flags(&mut core.sources);
         let effects = sessions_changed(&mut core.view, &before, &core.sources, now_ms);
         chat_changed(&mut core.view, &before, &core.sources, now_ms);
         effects
@@ -2050,12 +2046,10 @@ impl Shared {
             }),
             Effect::JoinVoice(join) => Some(self.join_room(model, &engine, join).await),
             Effect::LeaveVoice { session, .. } => Self::leave_room(&engine, session).await,
-            Effect::SetMuted { session, muted, .. } => {
-                Self::set_muted(&engine, session, muted).await
+            Effect::SetMuted { session, .. } | Effect::SetDeafened { session, .. } => {
+                self.set_flag(model, &engine, session, FlagSet::of(&effect)?)
+                    .await
             }
-            Effect::SetDeafened {
-                session, deafened, ..
-            } => Self::set_deafened(&engine, session, deafened).await,
             Effect::SaveSettings(settings) => {
                 let saved = engine
                     .with_store(move |store| -> Result<(), StoreError> {

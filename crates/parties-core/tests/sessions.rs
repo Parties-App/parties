@@ -7,9 +7,9 @@ use parties_core::limits::MAX_SESSIONS;
 use parties_core::{Change, ConnectError, ConnectionState, RequestError, Row, ServerRef};
 use parties_proto::codes::CloseCode;
 use parties_proto::v2::client_frame::Body;
-use parties_proto::v2::{self, event};
+use parties_proto::v2::{self, StatusCode, event};
 use parties_transport::ConnectionLost;
-use support::{Client, TestServer, member, next_changes, snapshot, soon, wait_for};
+use support::{Client, LOBBY, TestServer, member, next_changes, snapshot, soon, wait_for};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_sessions_mirror_two_servers() {
@@ -205,4 +205,55 @@ async fn the_engine_holds_no_more_sessions_than_its_bound() {
     assert!(client.engine.disconnect(first).await);
     client.join(&one_more).await;
     one_more.peer().await;
+}
+
+/// Who presses mute knows when the engine has it, which is before the server
+/// has answered, and hears of the answer apart from it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_press_is_taken_before_the_server_answers_it() {
+    let mut server = TestServer::start(1, snapshot("Night Shift"));
+    let client = Client::new(9);
+    let session = client.join(&server).await;
+    let mut peer = server.peer().await;
+    let handle = client.engine.session(session).expect("the session");
+    let flags = || {
+        let engine = client.engine.state().engine();
+        (engine.muted, engine.deafened)
+    };
+
+    // In no voice room no server is asked.
+    let taken = soon(handle.press_flags(Some(true), Some(true))).await;
+    assert_eq!(flags(), (true, true));
+    assert_eq!(soon(taken.expect("taken").answered()).await, Ok(()));
+    let taken = soon(handle.press_flags(Some(false), Some(false))).await;
+    assert_eq!(soon(taken.expect("taken").answered()).await, Ok(()));
+
+    let (joined, ()) = tokio::join!(handle.join_voice(LOBBY, &[]), async {
+        let frame = peer.request().await;
+        peer.ok(frame.request_id, None).await;
+    });
+    assert_eq!(joined, Ok(()));
+
+    // In a room the server has not answered when the press is taken.
+    let taken = soon(handle.press_flags(Some(true), None)).await;
+    assert_eq!(flags(), (true, false), "the engine has it");
+    let frame = peer.request().await;
+    assert!(matches!(frame.body, Some(Body::SetVoiceState(_))));
+    peer.refuse(frame.request_id, StatusCode::PermissionDenied)
+        .await;
+    let refused = soon(taken.expect("taken").answered()).await;
+    assert!(matches!(
+        refused,
+        Err(RequestError::PermissionDenied { .. })
+    ));
+    assert_eq!(flags(), (false, false), "put back");
+
+    // A session that is gone takes none: it is over, or on its way there.
+    assert!(soon(client.engine.disconnect(session)).await);
+    let gone = soon(handle.press_flags(Some(true), None)).await;
+    assert!(matches!(
+        gone.map(drop),
+        Err(RequestError::NoSuchSession | RequestError::Disconnected)
+    ));
+    assert_eq!(flags(), (false, false));
 }

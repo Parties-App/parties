@@ -1025,7 +1025,7 @@ impl VideoControl {
         // The room gets the camera: a preview hands it on or lets go of it
         // first, and is over.
         let camera = match source.kind() {
-            ShareKind::Camera => self.engine.video.cameras.hand_over(&source).await,
+            ShareKind::Camera => Some(self.engine.video.cameras.hand_over(&source).await),
             ShareKind::Screen => None,
         };
         self.ask(session, |reply| VideoCommand::Share {

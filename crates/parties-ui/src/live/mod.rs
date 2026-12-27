@@ -22,7 +22,7 @@
 //! | [`video`] | The pictures of a stream on their way to the screen ([`video::Surface`]), and how often a stream froze lately. Nothing in it waits |
 //! | [`diagnostics`] | What the diagnostics are projected from: a sample of everything the engine says, taken once a second while they are on show, and the values of the last minute ([`diagnostics::DiagnosticsBook`]). Pure |
 //! | `driver` | [`LiveCore`]: the part that waits. It runs effects and follows the engine |
-//! | [`licences`] | The file with the licences of what others made: how the host hands it over, and what is in it. Pure but for [`licences::read_file`] |
+//! | [`licences`] | The file with the licences of what others made: how the host hands it over, and what is in it. Pure but for [`licences::read_file`] and [`licences::read_from`] |
 //! | [`limits`] | Every bound |
 //!
 //! ```no_run
@@ -703,13 +703,13 @@
 //! | A mention of a member the session does not mirror (a party that sends only a part of its directory) | Not offered by the list; in a message it reads as the party wrote its place, `<@id>` | A request that finds members by name (`ListMembers` with a query) behind the list |
 //! | Who mentioned the user, in the notification of the shell | The shell names the channel: the unread marker says how many, not who | The author of the newest mention beside the count, in the engine |
 //! | `AttachFile`, `DownloadAttachment`, `ChangePicture`, `ChooseAnotherPicture` without [`LiveOptions::files`] | Nothing (`ChangePicture` closes the menu) | File dialogs in `PlatformServices`; until then the host gives the hook |
+//! | `TakePicture` without [`LiveOptions::takes_photos`] | Nothing | Nothing in the window: whether a photo can be taken is the shell's to say |
 //! | Slow mode, before the party says so | The composer shows nothing; a message sent too soon comes back to the composer, with a notice that says how long to wait | The slow mode of the channel in the model |
 //! | `chat.highlighted` and where the list is scrolled | The message is lit; the panel does not scroll to it | A place to scroll to between the core and the panel |
 //! | The list of the pins while it is open | As the party listed it when it opened, and again after the user's own pin; a pin somebody else sets meanwhile is not in it | The pins as state in the engine |
 //! | The search of a chat beyond its first page; a search across channels | The newest 25 messages that match, in the channel on show | A "more" in the list of the header |
 //! | `PartyCard::picture`, `PartyTab::picture` of a party the client is not signed in to | `None`: the built-in icon of the record. The picture a party chose is known through a session and fetched by it, like the pictures of its members | Nothing: nothing of a party is read from disk without the key its server hands out at sign-in (`parties_core::cache`) |
 //! | The pictures of members the session does not mirror (rows of the Members page a bulk request brought), and beyond [`limits::MAX_SHOWN_PICTURES`] different ones | Initials | Nothing: the engine fetches pictures for the directory it mirrors |
-//! | A file chosen as the user's own picture that says how it is to be turned (EXIF) | Stored as its pixels lie. The picture of an image in a message is turned ([`preview`]) | Reading the orientation where the dialog draws the picture |
 //! | `MemberRow::key`, `MemberRow::fingerprint`, `ProfileCard::key`, `ProfileCard::fingerprint`, `ProfileCard::joined_with`, "how" of `MemberRow::joined`, `Ban::fingerprint`; `CopyMemberFingerprint` | `Software`, empty; nothing. The window draws none of them while they are empty: the card of a member has no "Key", "Fingerprint" (with its copy button) and "Joined with" rows, the Members page has no "Key" column and its search says "Search by name" | A member's key on the wire, and a decision on which key of an account with several the others see (document 13) |
 //! | `JoinCodeRow::prefix` | Empty | The server keeps a code hashed and sends no part of it |
 //! | `ProfileCard::volume`, `ProfileCard::muted_for_me` in the next run | Set of the engine and heard at once; a new session starts from the default | A row in the client database |
@@ -765,7 +765,7 @@ pub use self::driver::ThumbnailCounters;
 use self::driver::{Places, Shared};
 pub use self::effect::{Effect, Outcome};
 pub use self::error::LiveError;
-pub use self::files::{ChooseFiles, FileRequest, files_left_out};
+pub use self::files::{ChooseFiles, FileRequest, NoPhoto, files_left_out};
 pub use self::licences::ReadLicences;
 use self::limits::STOP_POLL;
 pub use self::options::{ApplyOn, Clipboard, FullScreen, LiveOptions, Observer, OpenLink, Wake};

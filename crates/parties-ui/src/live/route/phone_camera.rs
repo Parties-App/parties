@@ -12,13 +12,16 @@
 //!   goes on. It does not come back by itself; the user is told once, when they
 //!   are back. What only covers the window does not count: the shell says which
 //!   it is ([`LiveCore::set_shown`](crate::live::LiveCore::set_shown)).
+//! - **When the user takes a photo of themselves** another application needs the
+//!   camera. It goes off in the same way, and before that one is asked for.
 //!
 //! None of it happens where the host is no phone
 //! ([`LiveOptions::phone_camera`](crate::live::LiveOptions::phone_camera)).
 
 use parties_core::video::{CameraSide, SourceError, SourceKind};
 use parties_core::{
-    Camera, CameraPreviewState, ShareKind as VideoKind, SharePhase, ShareSource, VideoError,
+    Camera, CameraPreviewState, ShareEnd, ShareKind as VideoKind, SharePhase, ShareSource,
+    VideoError,
 };
 
 use super::devices::{camera_preview_changed, video_page_in_view};
@@ -26,7 +29,7 @@ use super::{save, voice};
 use crate::live::cameras;
 use crate::live::effect::{Effect, ShownStream, StreamKey};
 use crate::live::limits::CAMERA_OFF_AGAIN;
-use crate::live::source::{SessionSource, Sources};
+use crate::live::source::{SessionKey, SessionSource, Sources};
 use crate::live::view::{CameraPick, CameraTarget, ViewState};
 use crate::model::{self, OwnCamera, OwnPicture};
 use crate::msg;
@@ -235,6 +238,31 @@ pub(super) fn handed_on(view: &mut ViewState) {
     view.own_camera.picture_ends();
 }
 
+/// The camera application is about to be opened: no camera of ours stays on, as
+/// when the window is not shown any more.
+pub(super) fn makes_way(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
+    if !view.own_camera.phone {
+        return Vec::new();
+    }
+    close_pictures(view);
+    view.own_camera.went_off |= sending(sources).next().is_some();
+    phone_camera_upkeep(view, sources, now_ms)
+}
+
+/// Nobody looks at a picture of the user's camera before it is sent.
+fn close_pictures(view: &mut ViewState) {
+    view.camera = None;
+    view.camera_preview = false;
+}
+
+/// The sessions the user's camera is sent in, or is about to be.
+fn sending(sources: &Sources) -> impl Iterator<Item = SessionKey> {
+    let sessions = sources.sessions.iter();
+    sessions
+        .filter(|session| session.data.shares.contains(VideoKind::Camera))
+        .map(|session| session.key)
+}
+
 /// What every turn keeps true, after everything else that may close the menu: no
 /// camera is on that the user does not see. A picture ends with its menu, or the
 /// page it is on, and the camera goes off with the window.
@@ -247,8 +275,7 @@ pub fn phone_camera_upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64)
         return Vec::new();
     }
     if !view.shown {
-        view.camera = None;
-        view.camera_preview = false;
+        close_pictures(view);
     }
     let mut off = Vec::new();
     if preview_is_stray(view, sources) {
@@ -292,15 +319,10 @@ fn preview_is_stray(view: &mut ViewState, sources: &Sources) -> bool {
     asked || (runs && !seen)
 }
 
-/// The cameras that are sent and are to go off with the window. The user hears of
-/// it when they are off and the window is back.
+/// The cameras that are sent and are to go off with the window, or for a photo.
+/// The user hears of it when they are off and the window is there.
 fn unseen_shares(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
-    let sending: Vec<_> = sources
-        .sessions
-        .iter()
-        .filter(|session| session.data.shares.contains(VideoKind::Camera))
-        .map(|session| session.key)
-        .collect();
+    let sending: Vec<_> = sending(sources).collect();
     if sending.is_empty() {
         view.own_camera.turning = false;
         if view.shown && core::mem::take(&mut view.own_camera.went_off) {
@@ -319,13 +341,17 @@ fn unseen_shares(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
         .collect()
 }
 
-/// A camera that ended by itself while nobody sees the window: the system may be
-/// quicker than the window to take it away. The user is told when they are back,
-/// and once.
-pub(super) fn ended_unseen(view: &mut ViewState, kind: VideoKind) -> bool {
-    let unseen = view.own_camera.phone && !view.shown && kind == VideoKind::Camera;
-    view.own_camera.went_off |= unseen;
-    unseen
+/// A camera of a phone that ended without the user. Whether it is one that is
+/// told of once and without a reason, as if this client had turned it off: the
+/// system takes the camera away for another application, and may be quicker with
+/// it than the window that is hidden, or than the photo that makes way.
+pub(super) fn ended_by_itself(view: &mut ViewState, kind: VideoKind, reason: &ShareEnd) -> bool {
+    if !view.own_camera.phone || kind != VideoKind::Camera {
+        return false;
+    }
+    let taken = matches!(reason, ShareEnd::Source(SourceError::Closed(_)));
+    view.own_camera.went_off |= taken || !view.shown;
+    view.own_camera.went_off
 }
 
 /// The user's own camera as a stream the window draws, on a phone: it is on

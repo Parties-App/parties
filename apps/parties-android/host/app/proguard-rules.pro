@@ -22,6 +22,7 @@
   *** callAudio();
   *** clipboard();
   *** files();
+  *** photo();
   *** zone();
   *** videoDecoders();
   *** videoEncoders();
@@ -34,6 +35,7 @@
   *** clearNotices();
   *** toBackground();
   *** setScreen(...);
+  *** setDarkAtEar(...);
   *** setSecrecy(...);
 }
 -keep class app.parties.client.Camera {
@@ -64,6 +66,13 @@
   *** copy(...);
   *** choose(...);
   *** downloads();
+}
+-keep class app.parties.client.Photo {
+  *** canBeTaken();
+  *** mayUseCamera();
+  *** askForCamera();
+  *** forgetQuestion();
+  *** take(...);
 }
 -keep class app.parties.client.Zone {
   *** offset(...);

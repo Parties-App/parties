@@ -57,7 +57,7 @@ mod updates;
 
 pub(crate) use self::text_channel::counted;
 pub use self::{
-    account::{KeyEntry, KeyKind, Keys, PartyName, Profile},
+    account::{KeyEntry, KeyKind, Keys, OwnPictureMenu, PartyName, Profile},
     camera::{CameraChoice, CameraMenu},
     chat::{
         Attachment, Chat, ChatItem, Delivery, FilesComing, Message, Reaction, ReplyDraft,

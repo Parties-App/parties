@@ -19,8 +19,8 @@ use super::super::view::{PartyPages, ViewState};
 use super::share_behind::tell_shares_behind;
 use super::signed_in::signed_in;
 use super::{
-    card, chat, devices, join, licences, lookup, phone_camera, show_party, stream_on_show, trust,
-    video,
+    card, chat, devices, join, licences, lookup, own_picture, phone_camera, show_party,
+    stream_on_show, trust, video,
 };
 use crate::l10n::sentences;
 use crate::model::{
@@ -354,20 +354,8 @@ pub fn settle(
             Vec::new()
         }
         Outcome::Chat { chat, done } => chat::settle(view, sources, chat, done, now_ms),
-        Outcome::PictureChosen(chosen) => {
-            match chosen {
-                Ok(Some((picture, size))) => {
-                    view.crop = Some(
-                        crate::model::PictureCrop::new(picture, size)
-                            .for_party(view.picture_for_party),
-                    );
-                }
-                // The user chose nothing: what was open stays as it was.
-                Ok(None) => {}
-                Err(text) => view.failed(text, now_ms),
-            }
-            Vec::new()
-        }
+        Outcome::PictureChosen(chosen) => own_picture::chosen(view, chosen, now_ms),
+        Outcome::NoPhoto(why) => own_picture::no_photo(view, why, now_ms),
         Outcome::PictureSaved(saved) => {
             match saved {
                 Ok(0) => view.done(msg::picture_saved(), now_ms),
@@ -448,7 +436,7 @@ pub fn settle(
         }
         Outcome::ShareEnded { kind, reason } => {
             if let Some(said) = text::share_ended_text(kind, &reason)
-                && !phone_camera::ended_unseen(view, kind)
+                && !phone_camera::ended_by_itself(view, kind, &reason)
             {
                 view.failed(said, now_ms);
             }

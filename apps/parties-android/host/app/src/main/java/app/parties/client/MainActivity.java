@@ -36,7 +36,9 @@ public class MainActivity extends GameActivity {
   private CallAudio callAudio;
   private Clipboard clipboard;
   private Files files;
+  private Photo photo;
   private Zone zone;
+  private DarkAtEar darkAtEar;
 
   private boolean shown;
   private boolean focused;
@@ -63,8 +65,10 @@ public class MainActivity extends GameActivity {
     callAudio = new CallAudio(this, permissions);
     clipboard = new Clipboard(this);
     files = new Files(this);
+    photo = new Photo(this, permissions);
     zone = new Zone();
     zone.follow(this);
+    darkAtEar = new DarkAtEar(this);
     if (libraryStarted) {
       // A second activity before the first was destroyed. `super.onCreate` waits for the library to be done with the
       // first, and that one is told to end only by its `onDestroy`, which comes later.
@@ -105,12 +109,14 @@ public class MainActivity extends GameActivity {
     super.onStart();
     shown = true;
     windowSeen(shown, focused);
+    darkAtEar.show(shown);
   }
 
   @Override
   protected void onStop() {
     shown = false;
     windowSeen(shown, focused);
+    darkAtEar.show(shown);
     super.onStop();
   }
 
@@ -162,6 +168,11 @@ public class MainActivity extends GameActivity {
   /** Called by the library, by its name. */
   Files files() {
     return files;
+  }
+
+  /** Called by the library, by its name. */
+  Photo photo() {
+    return photo;
   }
 
   /** Called by the library, by its name. */
@@ -255,6 +266,11 @@ public class MainActivity extends GameActivity {
     });
   }
 
+  /** Called by the library, by its name, on a thread of its own: a voice room is heard at the ear, or not any more. */
+  void setDarkAtEar(boolean dark) {
+    runOnUiThread(() -> darkAtEar.want(dark));
+  }
+
   /**
    * Called by the library, by its name, on a thread of its own: a secret comes on the screen, or none is on it any more.
    * The first is for a recovery phrase: nothing is to take a picture of the window. Android 10 and 11 may not hold to it
@@ -279,6 +295,8 @@ public class MainActivity extends GameActivity {
     super.onActivityResult(request, result, data);
     if (request == Files.REQUEST) {
       files.onAnswer(result, data);
+    } else if (request == Photo.REQUEST) {
+      photo.onAnswer(result);
     }
   }
 

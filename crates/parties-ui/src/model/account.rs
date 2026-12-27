@@ -14,6 +14,20 @@ pub struct Profile {
     pub display_name: String,
     /// The name the user goes by in each party.
     pub party_names: Vec<PartyName>,
+    /// The sheet of a phone that takes a photo, while it is open. It opens
+    /// from the first start and from the picture being adjusted as well.
+    pub picture_menu: Option<OwnPictureMenu>,
+}
+
+/// What the sheet of the user's own picture shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnPictureMenu {
+    /// "Take a photo" or "Choose from photos", for a new picture.
+    New,
+    /// The same, for one that takes the place of the picture being adjusted.
+    Another,
+    /// Parties may not use the camera, and the system asks the user no more.
+    CameraRefused,
 }
 
 /// The name the user goes by in one party.

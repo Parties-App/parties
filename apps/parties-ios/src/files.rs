@@ -165,10 +165,18 @@ impl FileService for Files {
                 self.chosen(Wanted::Files { most: *room }, words, chosen)
             }
             FileRequest::Picture => self.chosen(Wanted::Picture, words, chosen),
+            // `photo` is asked, once there is one.
+            FileRequest::Photo => Vec::new(),
             FileRequest::Save { name, earlier } => {
                 Vec::from_iter(self.saved_as(name, earlier.as_deref(), words))
             }
         }
+    }
+
+    /// The camera is not asked for a photo yet: this and `photo` are what the
+    /// window waits for.
+    fn takes_photos(&self) -> bool {
+        false
     }
 
     fn end(&self) {

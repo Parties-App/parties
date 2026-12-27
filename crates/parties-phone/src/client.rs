@@ -238,6 +238,7 @@ impl Client {
             licences,
             pictures,
         } = services;
+        let takes_photos = files.as_ref().is_some_and(|files| files.takes_photos());
         if let Some(zone) = &zone {
             zone.install();
         }
@@ -261,9 +262,12 @@ impl Client {
                 }) as parties_ui::live::Clipboard
             }),
             files: files.clone().map(|files| {
-                Arc::new(move |request: &FileRequest, chosen: &dyn Fn()| {
-                    files.paths(request, &says, chosen)
-                }) as ChooseFiles
+                Arc::new(
+                    move |request: &FileRequest, chosen: &dyn Fn()| match request {
+                        FileRequest::Photo => files.photo().map(Vec::from_iter),
+                        _ => Ok(files.paths(request, &says, chosen)),
+                    },
+                ) as ChooseFiles
             }),
             full_screen: Some(Arc::new({
                 let screen = Arc::clone(&screen);
@@ -271,6 +275,7 @@ impl Client {
             })),
             notifies: displays.notices.is_some(),
             sends_camera,
+            takes_photos,
             phone_camera: true,
             observe: settings.map(|settings| {
                 Arc::new(move |command: &Command| {

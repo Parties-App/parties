@@ -75,6 +75,12 @@ pub struct LiveOptions {
     /// it at the start. The core only tells the view of it
     /// ([`ShellModel::sends_camera`]).
     pub sends_camera: bool,
+    /// Whether [`Self::files`] answers
+    /// [`FileRequest::Photo`](super::FileRequest::Photo), as the host found it
+    /// at the start: the device has a camera, and something that takes a photo
+    /// with it. Without `files` it means nothing
+    /// ([`ShellModel::takes_photos`]).
+    pub takes_photos: bool,
     /// Whether the host is a phone, whose user turns their camera on in
     /// another way than at a desk: they see their own picture in the camera
     /// menu first, can turn the camera around while it is on, and it goes off
@@ -121,6 +127,7 @@ impl LiveOptions {
             picks_files: self.files.is_some(),
             notifies: self.notifies,
             sends_camera: self.sends_camera,
+            takes_photos: self.takes_photos && self.files.is_some(),
         }
     }
 }
@@ -136,6 +143,7 @@ impl core::fmt::Debug for LiveOptions {
             .field("files", &self.files.is_some())
             .field("notifies", &self.notifies)
             .field("sends_camera", &self.sends_camera)
+            .field("takes_photos", &self.takes_photos)
             .field("phone_camera", &self.phone_camera)
             .field("full_screen", &self.full_screen.is_some())
             .field("updater", &self.updater.is_some())

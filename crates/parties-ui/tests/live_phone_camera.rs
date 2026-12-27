@@ -1,7 +1,8 @@
 //! The camera of a phone behind the window, end to end: the user's own picture
 //! before it is sent, the stream it goes on into, the turn to the other side,
 //! and what becomes of it when the window is not shown any more. With it the
-//! notices, which wait for the window.
+//! notices, which wait for the window. And that the camera is free before a photo
+//! of the user is asked for.
 //!
 //! Nothing here opens a camera. The two of the phone are test patterns that
 //! count how often they are opened: one at the front, and one at the back whose
@@ -12,8 +13,9 @@
 mod live_support;
 
 use core::time::Duration;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use live_support::real::RealServer;
 use live_support::video::{claim, stream_of};
@@ -22,8 +24,8 @@ use parties_core::video::{CameraSide, CameraTarget, OpenedSource, SourceError, V
 use parties_core::{ShareSource, ShareTargets, VideoHost};
 use parties_encdec::{Codec, CodecSet};
 use parties_ui::Command;
-use parties_ui::live::LiveOptions;
-use parties_ui::live::limits::TOAST_LIFETIME;
+use parties_ui::live::limits::{CAMERA_RELEASE_WAIT, TOAST_LIFETIME};
+use parties_ui::live::{ChooseFiles, FileRequest, LiveOptions};
 use parties_ui::model::{self, OwnPicture, StreamSource};
 use parties_video::source::synthetic::SyntheticSource;
 use parties_video::{CapturedFrame, Codecs, SourceKind, SourceRequest, VideoSource};
@@ -36,6 +38,8 @@ struct Cameras {
     /// The names of those that were opened, in order.
     opened: Mutex<Vec<String>>,
     open_now: AtomicUsize,
+    /// How long the system takes to stop one, in milliseconds.
+    takes_to_stop: AtomicU64,
 }
 
 impl Cameras {
@@ -105,6 +109,8 @@ impl VideoSource for OpenCamera {
 
 impl Drop for OpenCamera {
     fn drop(&mut self) {
+        let takes = self.cameras.takes_to_stop.load(Ordering::Acquire);
+        std::thread::sleep(Duration::from_millis(takes));
         self.cameras.open_now.fetch_sub(1, Ordering::AcqRel);
     }
 }
@@ -112,10 +118,20 @@ impl Drop for OpenCamera {
 /// A phone in the voice room of a new server, of which its user is the owner.
 async fn in_a_room(seed: u8) -> (RealServer, Live, Arc<Cameras>) {
     let cameras = Arc::new(Cameras::default());
+    let (server, live) = in_a_room_with(seed, &cameras, None).await;
+    (server, live, cameras)
+}
+
+/// The same with a shell that takes `photos`.
+async fn in_a_room_with(
+    seed: u8,
+    cameras: &Arc<Cameras>,
+    photos: Option<ChooseFiles>,
+) -> (RealServer, Live) {
     let host = VideoHost::new(
         Codecs::software(),
         CodecSet::of(Codec::Av1).with(Codec::H264),
-        TwoCameras(Arc::clone(&cameras)),
+        TwoCameras(Arc::clone(cameras)),
     );
     let live = Live::with(Setup {
         identity: Some(seed),
@@ -123,6 +139,8 @@ async fn in_a_room(seed: u8) -> (RealServer, Live, Arc<Cameras>) {
         options: LiveOptions {
             phone_camera: true,
             sends_camera: true,
+            takes_photos: photos.is_some(),
+            files: photos,
             ..LiveOptions::default()
         },
         ..Setup::default()
@@ -136,7 +154,21 @@ async fn in_a_room(seed: u8) -> (RealServer, Live, Arc<Cameras>) {
     live.dispatch(Command::JoinRoom(state.voice_rooms[0].id));
     live.until("the room", |state| state.me.room.is_some())
         .await;
-    (server, live, cameras)
+    (server, live)
+}
+
+/// The user sees themselves, and sends that picture into the room.
+async fn turns_the_camera_on(live: &Live) {
+    live.dispatch(Command::ToggleStream(StreamSource::Camera));
+    live.until("their own picture", |state| {
+        state.me.own_camera.picture == OwnPicture::Running
+    })
+    .await;
+    live.dispatch(Command::StartCamera);
+    live.until("the camera, on", |state| {
+        stream_of(state, state.me.user, StreamSource::Camera).is_some()
+    })
+    .await;
 }
 
 async fn eventually(what: &str, wanted: impl Fn() -> bool) {
@@ -308,4 +340,67 @@ async fn a_notice_waits_until_the_window_of_a_phone_is_shown_again() {
     assert!(is_there(), "the user is back a moment ago");
     eventually("it leaves by itself", || !is_there()).await;
     live.core.stop().await;
+}
+
+/// A shell that writes down how many cameras of the client are open when it is
+/// asked for a photo. The user takes none.
+fn photos(cameras: &Arc<Cameras>) -> (ChooseFiles, Arc<Mutex<Vec<usize>>>) {
+    let open = Arc::new(Mutex::new(Vec::new()));
+    let (cameras, written) = (Arc::clone(cameras), Arc::clone(&open));
+    let ask: ChooseFiles = Arc::new(move |request: &FileRequest, _: &dyn Fn()| {
+        assert_eq!(*request, FileRequest::Photo);
+        let open_now = cameras.open_now.load(Ordering::Acquire);
+        written.lock().expect("the numbers").push(open_now);
+        Ok(Vec::new())
+    });
+    (ask, open)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_photo_is_asked_for_once_the_camera_of_the_room_is_released() {
+    let cameras = Arc::new(Cameras::default());
+    let (ask, open) = photos(&cameras);
+    let (server, live) = in_a_room_with(164, &cameras, Some(ask)).await;
+    turns_the_camera_on(&live).await;
+    // Much longer than the way of the command through the client.
+    cameras.takes_to_stop.store(800, Ordering::Release);
+
+    live.dispatch(Command::TakePicture);
+    let asked = || open.lock().expect("the numbers").clone();
+    eventually("the shell is asked", || !asked().is_empty()).await;
+    assert_eq!(asked(), [0]);
+    let state = live
+        .until("a word of it", |state| !state.toasts.is_empty())
+        .await;
+    assert_eq!(state.toasts.len(), 1);
+    assert_eq!(state.toasts[0].text, "Your camera was turned off.");
+    assert!(state.me.room.is_some(), "the voice goes on");
+    // It does not come back by itself.
+    live.settled().await;
+    assert!(!live.state().me.streams.camera);
+    assert_eq!(cameras.opened().len(), 1);
+
+    live.core.stop().await;
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_camera_that_is_not_released_holds_the_photo_up_for_a_moment_only() {
+    let cameras = Arc::new(Cameras::default());
+    let (ask, open) = photos(&cameras);
+    let (server, live) = in_a_room_with(165, &cameras, Some(ask)).await;
+    turns_the_camera_on(&live).await;
+    let stuck = CAMERA_RELEASE_WAIT + Duration::from_secs(3);
+    let stuck = u64::try_from(stuck.as_millis()).expect("it is short");
+    cameras.takes_to_stop.store(stuck, Ordering::Release);
+
+    let pressed = Instant::now();
+    live.dispatch(Command::TakePicture);
+    let asked = || open.lock().expect("the numbers").clone();
+    eventually("the shell is asked", || !asked().is_empty()).await;
+    assert_eq!(asked(), [1], "it is still open");
+    assert!(pressed.elapsed() >= CAMERA_RELEASE_WAIT);
+
+    live.core.stop().await;
+    server.shutdown().await;
 }

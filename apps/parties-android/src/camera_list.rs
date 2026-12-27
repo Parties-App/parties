@@ -3,7 +3,9 @@
 //! is tested without a phone.
 
 use parties_video::SourceRequest;
-use parties_video::source::camera_format::{CameraMode, CameraPixelFormat, choose_camera_mode};
+use parties_video::source::camera_format::{
+    CameraMode, CameraPixelFormat, choose_camera_mode, wide_modes,
+};
 use parties_video::source::targets::{CameraSide, MAX_CAMERA_MODES};
 
 use crate::l10n::msg;
@@ -70,21 +72,6 @@ pub fn offered(lines: &[String]) -> Vec<PhoneCamera> {
     }
 }
 
-/// The modes whose pictures are 16:9, to 2 %, or all where there is none: of
-/// 960 x 720 and 1280 x 720 the smaller one would be chosen else, and a sensor
-/// of 4:3 lists both.
-fn wide(modes: Vec<CameraMode>) -> Vec<CameraMode> {
-    let is_wide = |mode: &CameraMode| {
-        let (width, height) = (u64::from(mode.width) * 9, u64::from(mode.height) * 16);
-        width.abs_diff(height) * 50 <= height
-    };
-    if modes.iter().any(is_wide) {
-        modes.into_iter().filter(is_wide).collect()
-    } else {
-        modes
-    }
-}
-
 /// What a camera on this side is called.
 #[must_use]
 pub fn name(side: Option<CameraSide>) -> &'static str {
@@ -113,7 +100,7 @@ fn read(lines: &[String]) -> Option<PhoneCamera> {
         .take(MAX_CAMERA_MODES)
         .filter_map(|size| mode(size, fastest))
         .collect();
-    let modes = wide(modes);
+    let modes = wide_modes(modes, |mode| (mode.width, mode.height));
     let sensor: u32 = sensor.parse().ok()?;
     (!modes.is_empty()).then_some(PhoneCamera {
         id: id.clone(),

@@ -359,6 +359,7 @@ fn profile(sources: &Sources, view: &ViewState) -> Profile {
             )
         }),
         display_name: view.display_name.clone(),
+        picture_menu: view.own_picture_menu,
         party_names: sources
             .client
             .parties

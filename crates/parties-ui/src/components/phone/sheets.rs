@@ -30,6 +30,7 @@ use super::{
     long_list::{LongList, no_bar},
     member::{Volumes, member_sheet},
     navigation::Navigation,
+    own_picture_sheet::own_picture_sheet,
     party_menu::{listed_party, party_menu},
     question::asks,
     shows::{Shows, close_empty_menus},
@@ -270,6 +271,7 @@ impl Sheets {
                         own: *own,
                     }))
             }
+            Shows::OwnPicture(menu) => own_picture_sheet(tokens, frame, model, *menu),
             Shows::Phrase(words) => phrase_sheet(tokens, frame, model, words),
         };
         let content = hides_bar(self.list.scrolls(tokens, content));

@@ -15,6 +15,7 @@ mod keys;
 mod long_names;
 mod music;
 mod notices;
+mod own_picture;
 mod party_admin;
 mod people;
 mod strip;
@@ -23,6 +24,8 @@ mod voice;
 use std::path::{Path, PathBuf};
 
 use self::chat::clips_chat;
+pub(crate) use self::own_picture::crop_of;
+use self::own_picture::picture_size;
 pub use self::{
     chat::glass_links,
     chat_behind::glass_chat_behind,
@@ -32,6 +35,7 @@ pub use self::{
     long_names::with_long_names,
     music::{glass_music, glass_music_menu},
     notices::glass_notices,
+    own_picture::sample_picture,
     party_admin::{ROLE_ADMIN, ROLE_EVERYONE, ROLE_MEMBER, ROLE_MODERATOR, ROLE_OWNER},
     people::{glass_people, glass_quiet_members},
     strip::glass_strip,
@@ -45,10 +49,10 @@ use crate::{
         JoinHolds, JoinServer, KeyHome, KeyLinkState, KeyStorage, Member, MemberGroup, MemberList,
         MemberMoves, MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon,
         PartyId, PartyLink, PartyLinkLine, PartyName, PartyProfile, PartySettingsPage, PartyTab,
-        Picture, PictureCrop, Presence, Profile, RestoreIdentity, RoomActivity, RoomId, RoomMember,
-        RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker,
-        ShareSource, ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher,
-        TextChannel, TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceRoom, VoiceSettings,
+        Picture, Presence, Profile, RestoreIdentity, RoomActivity, RoomId, RoomMember, RoomPreview,
+        RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker, ShareSource,
+        ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher, TextChannel,
+        TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceRoom, VoiceSettings,
     },
     theme::LightId,
 };
@@ -233,6 +237,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
                 .is_some()
                 .then(|| "256 \u{d7} 256, JPEG, 41 KB".to_owned()),
             display_name: "tuxick".to_owned(),
+            picture_menu: None,
             party_names: vec![
                 PartyName {
                     party: NIGHT_SHIFT,
@@ -859,41 +864,6 @@ pub(crate) fn passkey_links() -> Vec<PartyLinkLine> {
         state,
     })
     .collect()
-}
-
-/// A picture that is always there, pictures folder or not: a low sun in
-/// a night sky, wider than tall, so that a crop of it has something to
-/// leave out.
-pub fn sample_picture() -> Picture {
-    Picture::from_bytes(include_bytes!("sample-picture.png").as_slice())
-}
-
-/// The size a PNG file says it has; a square for anything else, which a
-/// fixture has no decoder for.
-fn picture_size(picture: &Picture) -> (u32, u32) {
-    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-    let bytes = &picture.bytes;
-    let field = |at: usize| {
-        bytes
-            .get(at..at + 4)
-            .and_then(|field| field.try_into().ok())
-            .map(u32::from_be_bytes)
-    };
-    // The header chunk is the first one: its length and name, then the
-    // width and the height.
-    if bytes.starts_with(SIGNATURE)
-        && bytes.get(12..16) == Some(b"IHDR".as_slice())
-        && let (Some(width), Some(height)) = (field(16), field(20))
-    {
-        return (width, height);
-    }
-    (PictureCrop::SAVED_SIDE, PictureCrop::SAVED_SIDE)
-}
-
-/// The dialog that adjusts `source`, on the whole picture.
-pub(crate) fn crop_of(source: Picture) -> PictureCrop {
-    let size = picture_size(&source);
-    PictureCrop::new(source, size)
 }
 
 /// The "Adjust your picture" dialog of the Glass design over the Profile

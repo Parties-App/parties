@@ -13,6 +13,8 @@ use super::super::testing::{NOW, data, in_lobby, one_party};
 use super::*;
 use crate::model::{self, OwnPicture, StreamSource};
 
+mod another_application;
+
 const FRONT: &str = "1";
 const BACK: &str = "0";
 
@@ -482,24 +484,6 @@ fn the_camera_goes_off_with_the_window_and_the_user_is_told_once() {
     assert_eq!(phone.notices(), [msg::share_ended_camera()]);
 }
 
-#[test]
-fn a_camera_the_system_took_away_behind_the_window_is_told_of_once_too() {
-    let mut phone = Phone::new();
-    phone.sends();
-    phone.view.shown = false;
-    phone.is_off();
-    let gone = SourceError::Closed(SourceKind::Camera);
-    phone.outcome(Outcome::ShareEnded {
-        kind: VideoKind::Camera,
-        reason: parties_core::ShareEnd::Source(gone),
-    });
-    assert!(phone.notices().is_empty());
-    phone.view.shown = true;
-    phone.kept(Vec::new());
-    phone.kept(Vec::new());
-    assert_eq!(phone.notices(), [msg::share_ended_camera()]);
-}
-
 /// A minute away, with a notice that waited already.
 #[test]
 fn the_notice_of_the_camera_has_its_whole_time_when_the_user_is_back() {
@@ -569,6 +553,7 @@ fn at_a_desk_nothing_of_it_happens() {
     );
     desk.is_live(FRONT);
     assert_eq!(desk.turn(Command::TurnCamera), []);
+    assert_eq!(desk.turn(Command::TakePicture), [Effect::TakePicture]);
     desk.view.shown = false;
     assert_eq!(desk.kept(Vec::new()), []);
     desk.view.view = View::Home;

@@ -1,5 +1,5 @@
-//! The bridge to the window of the activity: `MainActivity.setScreen` and
-//! `MainActivity.setSecrecy`.
+//! The bridge to the window of the activity: `MainActivity.setScreen`,
+//! `MainActivity.setDarkAtEar` and `MainActivity.setSecrecy`.
 
 use jni::{JValue, jni_sig, jni_str};
 use parties_phone::screen::{Screen, ScreenDisplay};
@@ -22,9 +22,16 @@ impl ScreenDisplay for PhoneScreen {
                     JValue::Bool(screen.stays_lit),
                 ],
             )?
+            .v()?;
+            env.call_method(
+                self.0.object(),
+                jni_str!("setDarkAtEar"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(screen.dark_at_ear)],
+            )?
             .v()
         });
-        // The stream plays all the same, under the bars.
+        // The stream plays all the same, under the bars, and the room is heard.
         if let Err(error) = told {
             tracing::warn!(%error, ?screen, "the screen of the phone stays as it was");
         }

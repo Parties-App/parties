@@ -5,7 +5,8 @@ use super::{member, party_menu::has_rows, sound_ways, whole::Whole};
 use crate::{
     model::{
         Confirm, Dialog, EmojiTarget, KeyDialog, Layer, ListField, Message, MessageId, NewJoinCode,
-        OpenList, OwnCamera, PartyCard, PartyHeader, Popup, Prompt, Secret, SettingsPage, View,
+        OpenList, OwnCamera, OwnPictureMenu, PartyCard, PartyHeader, Popup, Prompt, Secret,
+        SettingsPage, View,
     },
     view_model::ShellModel,
 };
@@ -35,6 +36,8 @@ pub(super) enum Shows {
     /// will: one sheet from the first press until it is sent, whatever comes
     /// between.
     Camera(String, OwnCamera),
+    /// Where the user's picture comes from, or why the camera takes none.
+    OwnPicture(OwnPictureMenu),
     /// The words that bring the key of the user back.
     Phrase(Secret<Vec<String>>),
 }
@@ -49,6 +52,9 @@ impl Shows {
                 return Some(Self::NewCode(code, open_choice(model)));
             }
             _ => {}
+        }
+        if let Some(menu) = model.profile().picture_menu {
+            return Some(Self::OwnPicture(menu));
         }
         if let Some(menu) = model.camera_menu() {
             return Some(Self::Camera(menu.room, model.me().own_camera));
@@ -104,6 +110,8 @@ impl Shows {
             // must not find somebody else under it.
             Self::Member(shown) => return format!("member-{}", shown.card.user.0),
             Self::Camera(..) => "camera",
+            Self::OwnPicture(OwnPictureMenu::CameraRefused) => "own-picture-refused",
+            Self::OwnPicture(_) => "own-picture",
             Self::Phrase(_) => "phrase",
         };
         name.to_owned()
@@ -120,6 +128,7 @@ impl Shows {
             Self::SoundWays(_) => Layer::Popup(Popup::SoundMenu),
             Self::Member(shown) => Layer::ProfileCard(shown.card.user),
             Self::Camera(..) => Layer::Dialog(Dialog::CameraMenu),
+            Self::OwnPicture(_) => Layer::OwnPictureMenu,
             Self::Phrase(_) => Layer::Dialog(Dialog::Key),
             Self::Emoji(_) => return None,
         })

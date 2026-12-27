@@ -63,6 +63,14 @@ impl VideoControl {
         self.engine.video.cameras.subscribe()
     }
 
+    /// Returns once the engine holds no camera: the preview and every share of
+    /// one have ended, and their threads have let go of it. Whoever needs the
+    /// camera for something else waits for this, and bounds the wait: it ends
+    /// nothing by itself, and a driver may take its time.
+    pub async fn cameras_released(&self) {
+        self.engine.video.cameras.released().await;
+    }
+
     /// Where the pictures of the camera preview are read, as they were
     /// captured. `None` without a preview. The slot is there as soon as
     /// the preview was started, and has pictures once the camera runs and

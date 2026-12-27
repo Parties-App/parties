@@ -78,10 +78,12 @@ What it says of reports is true only once they are built.
 
 ## 4. The pictures
 
-Apple lists 1206 × 2622 and 1179 × 2556 for the usual iPhone and 1284 × 2778 for the large one: PNG or JPEG without transparency, one to ten for a size. Which
-of the sizes suffice is to be read in App Store Connect. Made from the client with the members and texts of a demonstration, never from a real party:
+Five, designed in `design/store-pictures.mazok` in the pixels of the store: "Hang out on your own server.", "Otto is live. You see every scratch.", "Nobody has to call anybody.",
+"The chat keeps the evidence." and "One code, and you are in." The screens in them are the client's own, drawn by the example `phone_shell` at three pixels to one; people, texts and the game are those
+of the website and made up. The phone, its clock and its battery are drawn.
 
-1. a room with people in it; 2. a stream that fills the screen; 3. a chat with a picture; 4. the list of the parties; 5. the choice between ear and loudspeaker.
+Apple asks for 1206 × 2622 or 1179 × 2556 (the usual iPhone) and for one of the large sizes, 1320 × 2868 among them: PNG or JPEG without transparency, one to ten for a size. The design is
+1320 × 2868; the other size is the same picture made smaller. The files themselves are not in the repository. The design has to be drawn anew when these screens change.
 
 ## 5. What this rests on
 

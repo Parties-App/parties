@@ -154,7 +154,9 @@ fn a_picture_that_pops_out_and_comes_back_takes_the_keyboard_along() {
                 assert_eq!(shell.model.popped_out(), [gone], "{place}");
                 let canvas = shell.model.canvas();
                 let next = canvas.get(popped).or(canvas.last());
-                let next = next.map_or("stream-return".to_owned(), |next| way_back(*next));
+                let next = next.map_or("stream-return".to_owned(), |next| {
+                    canvas_stop(&shell, *next)
+                });
                 for _ in 0..3 {
                     assert_eq!(keyboard_on(&shell), Some(next.clone()), "{place}");
                     key_down(&mut shell, "Enter");
@@ -173,25 +175,25 @@ fn a_picture_that_pops_out_and_comes_back_takes_the_keyboard_along() {
     }
 }
 
-/// A picture that is too narrow for a bar has nothing to come to: the keyboard
-/// goes on to what follows it.
+/// A stream alone in a window that is too low for a bar has nothing to come to:
+/// the keyboard goes on to what follows it.
 #[test]
 fn a_picture_without_room_for_a_bar_passes_the_keyboard_on() {
-    let mut shell = window(5, &[0, 1, 2], (1020, 520));
+    let mut shell = window(5, &[0, 1], (1020, 340));
     let named = shared(&shell);
-    let (wide, narrow) = ((1280, 720), (90, 900));
-    let pictures = fixtures::canvas_pictures(&shell.model.snapshot(), &[wide, narrow, wide]);
+    let pictures = fixtures::canvas_pictures(&shell.model.snapshot(), &[(320, 100)]);
     shell.model.set_stream_surfaces(pictures);
     settle(&mut shell);
     assert!(tab_to(&mut shell, "stream-pop-out", named[0]));
     shell.key("Enter");
     at_rest(&mut shell);
-    assert_eq!(shell.model.canvas(), [named[1], named[2]]);
+    assert_eq!(shell.model.canvas(), [named[1]]);
     let picture = strip::point(&mut shell, &on_cell("stream-view", named[1]), MIDDLE);
     shell.move_to(picture);
     settle(&mut shell);
     assert!(!shell.exists(&way_back(named[1])), "it has room for a bar");
-    assert_eq!(keyboard_on(&shell), Some(way_back(named[2])));
+    let on = keyboard_on(&shell).unwrap_or_default();
+    assert!(on.starts_with("strip-stream-"), "{on} is in the strip");
 }
 
 /// The pointer rests on the bar of the picture that the keyboard goes to. That
@@ -311,7 +313,8 @@ fn the_keyboard_is_somewhere_when_what_it_was_on_ends() {
             let place = format!("{place}, {ended} ends");
             assert_eq!(keyboard_on(&shell), Some(way_back(named[ended])), "{place}");
             end(&mut shell, named[ended]);
-            assert_eq!(keyboard_on(&shell), Some(way_back(named[next])), "{place}");
+            let on = canvas_stop(&shell, named[next]);
+            assert_eq!(keyboard_on(&shell), Some(on), "{place}");
         }
         // The last one of the canvas: the tiles of the room come.
         for from in [way_back(named[0]), button(named[0]), add(named[1])] {

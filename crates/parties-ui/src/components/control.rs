@@ -139,6 +139,8 @@ pub(crate) enum Role {
     Field,
     /// Lies over the window until it is closed.
     Dialog,
+    /// Holds things that belong together.
+    Group,
     Image,
     /// Says how far something is.
     Status,
@@ -159,6 +161,7 @@ impl Role {
             Self::Choice => "option",
             Self::Field => "combobox",
             Self::Dialog => "dialog",
+            Self::Group => "group",
             Self::Image => "img",
             Self::Status => "status",
             Self::Alert => "alert",

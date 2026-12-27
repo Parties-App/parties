@@ -3,13 +3,14 @@
 //!
 //! What lies on the picture counts as the picture. They also stay while the
 //! slider of the volume is held, wherever the pointer went with it, and
-//! while the keyboard is in the bar. Everything it takes to know that is of
-//! this one stream.
+//! while the keyboard is in the bar or on the picture, which has the ring then.
+//! Everything it takes to know that is of this one stream.
 //!
 //! What comes under a pointer that rests is nothing it went to
 //! ([`ShellModel::waits_for_a_move`]): the bar is away until the pointer moves,
 //! when the canvas laid its cells out anew and when a button of the bar begins
-//! by itself to do something else.
+//! by itself to do something else. The diagnostics card is where it was then, and
+//! can be closed; one that comes under the pointer waits like anything else.
 //!
 //! While the bar is away, two stops of Tab stand in for it
 //! ([`stand_ins`]): the keyboard finds it where it would be, from both
@@ -31,7 +32,10 @@ use lurq::{
     node::Element,
 };
 
-use super::{Place, control_bar::back_name, holding::Holding, holds_bar, picture};
+use super::{
+    Drawn, Place, Stops, cell_id, control_bar::back_name, holding::Holding, on_picture::OnPicture,
+    picture,
+};
 use crate::{
     components::{
         control::{Said, stop_around},
@@ -40,11 +44,15 @@ use crate::{
     },
     model::{Cell, StreamName, StreamView, VoiceRoom},
     msg,
+    theme::{Animated, tokens::RADIUS_BLOCK},
     view_model::{
         ShellModel, set_if_changed,
         watched::{Opened, STAYS_OPEN},
     },
 };
+
+/// How far the ring of the keyboard is from the edge of the picture.
+const RING_INSET: f32 = 2.0;
 
 #[derive(Clone)]
 pub(in crate::components) struct StreamInWindowProps {
@@ -59,17 +67,45 @@ pub(in crate::components) struct StreamInWindowProps {
     pub has_camera_room: bool,
     /// Where the picture is, for whoever follows it on the canvas.
     pub place: ElementRef,
+    /// The stop of the keyboard on the picture, which there is beside others.
+    pub stop: ElementRef,
     /// Leads the keyboard into the bar, whether or not that is there.
     pub enters: Enters,
+    /// The picture the keyboard is on, or was last: Tab goes through the bar
+    /// of that one.
+    pub kept: Signal<Option<StreamName>>,
+    /// That is this one.
+    pub has_stops: bool,
 }
 
 impl PartialEq for StreamInWindowProps {
     fn eq(&self, other: &Self) -> bool {
-        // The last two stay the same for as long as the cell lives.
+        // The others stay the same for as long as the cell lives.
         (&self.model, self.name, &self.room, self.cell)
             == (&other.model, other.name, &other.room, other.cell)
             && self.fills_canvas == other.fills_canvas
             && self.has_camera_room == other.has_camera_room
+            && self.has_stops == other.has_stops
+    }
+}
+
+impl StreamInWindowProps {
+    /// What the cell has room for.
+    fn on_picture(&self) -> OnPicture {
+        let area = (self.cell.width, self.cell.height);
+        if self.fills_canvas {
+            OnPicture::alone(area)
+        } else {
+            OnPicture::beside_others(area)
+        }
+    }
+
+    fn stops(&self) -> Stops {
+        match (self.fills_canvas, self.has_stops) {
+            (true, _) => Stops::All,
+            (false, true) => Stops::Bar,
+            (false, false) => Stops::Nothing,
+        }
     }
 }
 
@@ -89,6 +125,8 @@ pub(super) struct InWindow {
     pub(super) holding: Holding,
     /// The last control in the bar.
     pub(super) last: ElementRef,
+    /// The diagnostics card.
+    pub(super) card: ElementRef,
     enters: Enters,
 }
 
@@ -114,6 +152,8 @@ impl Offers {
 }
 
 pub(in crate::components) struct StreamInWindow {
+    model: ShellModel,
+    name: StreamName,
     /// The pointer is over the picture.
     pointer: Signal<bool>,
     /// The slider of the volume is held.
@@ -122,6 +162,9 @@ pub(in crate::components) struct StreamInWindow {
     keyboard: Signal<bool>,
     bar: InWindow,
     offered: Mutex<Option<Offers>>,
+    /// The diagnostics card is there, and it came with the last render.
+    has_card: AtomicBool,
+    card_came: AtomicBool,
     /// A finger that is about to lift brings the bar.
     opens: Arc<AtomicBool>,
     /// Closes the picture that a tap opened.
@@ -135,32 +178,49 @@ impl Component for StreamInWindow {
         let (slider, keyboard) = (ctx.signal(false), ctx.signal(false));
         let props = ctx.props::<StreamInWindowProps>();
         let StreamInWindowProps { model, name, .. } = props;
-        let enters = props.enters.clone();
-        let (model, own) = (model.clone(), Opened::Picture(*name));
-        let closes = ctx.create_timeout(STAYS_OPEN, move || model.close_opened(|open| open == own));
+        let (enters, kept) = (props.enters.clone(), props.kept.clone());
+        let (model, name, own) = (model.clone(), *name, Opened::Picture(*name));
+        let opened = model.clone();
+        let closes =
+            ctx.create_timeout(STAYS_OPEN, move || opened.close_opened(|open| open == own));
         let holding = Holding::new(
             Arc::new({
                 let (keyboard, enters) = (keyboard.clone(), enters.clone());
+                let kept = kept.clone();
                 move |here| {
                     set_if_changed(&keyboard, here);
                     set_if_changed(&enters, None);
+                    if here {
+                        set_if_changed(&kept, Some(name));
+                    }
                 }
             }),
             Arc::new({
                 let slider = slider.clone();
-                move |held| set_if_changed(&slider, held)
+                move |held| {
+                    set_if_changed(&slider, held);
+                    if held {
+                        // The press leaves the keyboard there.
+                        set_if_changed(&kept, Some(name));
+                    }
+                }
             }),
         );
         Self {
+            model,
+            name,
             pointer: ctx.signal(false),
             slider,
             keyboard,
             bar: InWindow {
                 holding,
                 last: ElementRef::new(),
+                card: ElementRef::new(),
                 enters,
             },
             offered: Mutex::default(),
+            has_card: AtomicBool::new(false),
+            card_came: AtomicBool::new(false),
             opens: Arc::default(),
             closes,
         }
@@ -170,12 +230,7 @@ impl Component for StreamInWindow {
         let tokens = tokens(ctx);
         let props = ctx.props::<StreamInWindowProps>().clone();
         let StreamInWindowProps { model, name, .. } = &props;
-        let Cell {
-            x,
-            y,
-            width,
-            height,
-        } = props.cell;
+        let on = props.on_picture();
         // Each is read whatever the others say, for each to bring a render.
         let (pointer, slider) = (self.pointer.get(), self.slider.get());
         // A press beside the bar may leave the focus where it is and puts
@@ -185,11 +240,12 @@ impl Component for StreamInWindow {
             self.bar.holding.bar.focus_visible_within(),
         );
         let keyboard = brought && ringed;
+        let on_picture = !props.fills_canvas && props.stop.focus_visible();
         let mut enters = self.bar.enters.get();
         if enters.is_some() {
             self.bar.holding.entered();
         }
-        if enters.is_some() && !holds_bar((width, height)) {
+        if enters.is_some() && !on.has_bar() {
             // There is no bar to come to: on to what follows.
             self.bar.enters.set(None);
             ctx.focus_handle().focus_onward();
@@ -212,40 +268,57 @@ impl Component for StreamInWindow {
         let own = Opened::Picture(*name);
         if self.others_are_offered(model, Offers::of(model, &view)) {
             if pointer {
-                model.wait_for_a_move();
+                model.bar_waits_for_a_move();
             }
             model.close_opened(|open| open == own);
         }
         let (pointed_at, opened) = (!model.waits_for_a_move() && pointer, model.opened());
-        let shown = pointed_at || opened == Some(own) || slider || keyboard || enters.is_some();
+        let by_keys = keyboard || on_picture || enters.is_some();
+        let shown = pointed_at || opened == Some(own) || slider || by_keys;
         let mut members = props.room.members.iter();
         let owner = members.find(|member| member.user == name.0);
-        let [over, moves, off, on] = std::array::from_fn(|_| self.pointer.clone());
+        let [over, moves, off, rests] = std::array::from_fn(|_| self.pointer.clone());
         let [entered, moved, tapped, opened] = std::array::from_fn(|_| model.clone());
         let (drawn_at, closes) = (props.place.clone(), self.closes.clone());
         let (taps, opens) = (Arc::clone(&self.opens), Arc::clone(&self.opens));
-        let place = Place::Window(&self.bar, *name);
-        let picture = picture(
-            &tokens,
-            model,
-            stream,
-            owner,
-            &view,
-            (shown, place, (width, height)),
-        );
-        let picture = if props.fills_canvas {
-            picture.absolute(0.0, 0.0, FILL, FILL)
-        } else {
-            picture.absolute(x, y, width, height)
+        let has_card = view.diagnostics_open
+            && on.card().is_some()
+            && model.diagnostics().card(*name).is_some();
+        let had_card = self.has_card.swap(has_card, Ordering::Relaxed);
+        if has_card && !had_card {
+            self.card_came.store(true, Ordering::Relaxed);
+        }
+        let drawn = Drawn {
+            place: Place::Window(&self.bar, *name),
+            on,
+            overlays: shown,
+            stops: props.stops(),
         };
-        picture
+        // Over all that lies on the picture. Its corners are those of the
+        // cell, less the distance to them.
+        let ring = Stack::new()
+            .key("stream-ring")
+            .id(cell_id("stream-ring", *name))
+            .absolute(
+                RING_INSET,
+                RING_INSET,
+                props.cell.width - 2.0 * RING_INSET,
+                props.cell.height - 2.0 * RING_INSET,
+            )
+            .rounded(RADIUS_BLOCK)
+            .pointer_events_none()
+            .ringed_while(on_picture, tokens.focus_ring);
+        picture(&tokens, model, stream, owner, &view, drawn)
+            .width(FILL)
+            .height(FILL)
+            .child(ring)
             .ref_element(props.place.clone())
             .on_mouse_enter(move || set_if_changed(&over, entered.pointer_hovers()))
             .on_mouse_move(move |event: MouseEvent| {
                 set_if_changed(&moves, moved.pointer_moved(&event));
             })
             .on_mouse_up(move |event: MouseEvent| {
-                let by_tap = tapped.tap_opens(&event, on.get_untracked());
+                let by_tap = tapped.tap_opens(&event, rests.get_untracked());
                 taps.store(by_tap, Ordering::Relaxed);
             })
             .on_mouse_leave(move || {
@@ -257,6 +330,15 @@ impl Component for StreamInWindow {
                     closes.restart();
                 }
             })
+    }
+
+    fn after_layout(&self) {
+        if self.card_came.swap(false, Ordering::Relaxed) {
+            let card = [(self.name, &self.bar.card)];
+            if self.model.under_pointer(card).is_some() {
+                self.model.wait_for_a_move();
+            }
+        }
     }
 }
 
@@ -276,7 +358,16 @@ impl StreamInWindow {
 /// each end of it, called as the control there is. The keyboard is on one
 /// only until the render that follows, which draws the bar and puts the
 /// keyboard into it. Neither shows, and neither takes the pointer.
-pub(super) fn stand_ins(model: &ShellModel, window: &InWindow, place: Place<'_>) -> Row {
+pub(super) fn stand_ins(
+    model: &ShellModel,
+    window: &InWindow,
+    (place, on): (Place<'_>, OnPicture),
+) -> Row {
+    let first = if on.controls().back {
+        back_name(model)
+    } else {
+        msg::control_mute_stream()
+    };
     let stop = |end: End, id: &str, name: &str| {
         let enters = window.enters.clone();
         stop_around()
@@ -291,7 +382,7 @@ pub(super) fn stand_ins(model: &ShellModel, window: &InWindow, place: Place<'_>)
         .width(FILL)
         .height(FILL)
         .pointer_events_none()
-        .child(stop(End::First, "stream-stand-in-first", back_name(model)))
+        .child(stop(End::First, "stream-stand-in-first", first))
         .child(stop(
             End::Last,
             "stream-stand-in-last",

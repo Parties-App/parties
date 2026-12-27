@@ -112,19 +112,30 @@ fn what_lies_on_a_picture_stays_in_its_cell() {
                     let outside = outside(&shell, &cell);
                     let at = format!("{cell} of {count} at {window:?}, card: {card}");
                     assert!(outside.is_empty(), "{at}: {outside:#?}");
-                    // The two ends of the bar are there wherever it is, and
-                    // it is wherever they fit.
-                    let (.., width, height) = exactly(&mut shell, &cell);
+                    // The two ends of the bar are as far from its edges
+                    // wherever it is. What a small cell has of it is in
+                    // `stream_on_picture`.
                     let has_bar = has(&mut shell, &on_cell("stream-bar", stream));
-                    assert_eq!(has_bar, width >= 148.0 && height >= 70.0, "{at}");
-                    if has_bar {
-                        let bar = exactly(&mut shell, &on_cell("stream-bar", stream));
-                        let back = exactly(&mut shell, &on_cell("stream-back", stream));
-                        let last = exactly(&mut shell, &on_cell("stream-fullscreen", stream));
-                        assert_eq!((back.2, last.2), (34.0, 34.0), "{at}");
-                        let edges = [back.0 - bar.0, bar.0 + bar.2 - last.0 - last.2];
-                        assert!(all_close(&edges, &[14.0, 6.0]), "{at}: {edges:?}");
+                    let (.., width, height) = exactly(&mut shell, &cell);
+                    assert_eq!(has_bar, width >= 80.0 && height >= 48.0, "{at}");
+                    if !has_bar {
+                        continue;
                     }
+                    let bar = exactly(&mut shell, &on_cell("stream-bar", stream));
+                    // The narrowest have no way back.
+                    let first = ["stream-back", "stream-mute"].map(|id| on_cell(id, stream));
+                    let first = first.iter().find(|id| has(&mut shell, id));
+                    let first = exactly(&mut shell, first.expect("a control"));
+                    let last = exactly(&mut shell, &on_cell("stream-fullscreen", stream));
+                    let is_large = count == 1 || width >= 350.0 && height >= 160.0;
+                    let (side, expected) = if is_large {
+                        (34.0, [14.0, 6.0])
+                    } else {
+                        (28.0, [4.0, 4.0])
+                    };
+                    assert_eq!((first.2, last.2), (side, side), "{at}");
+                    let edges = [first.0 - bar.0, bar.0 + bar.2 - last.0 - last.2];
+                    assert!(all_close(&edges, &expected), "{at}: {edges:?}");
                 }
             }
         }

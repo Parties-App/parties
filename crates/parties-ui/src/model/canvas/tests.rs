@@ -234,6 +234,34 @@ fn a_camera_has_room_from_the_cell_of_the_design_on() {
     assert!(!cell(900.0, 209.0).holds_camera());
 }
 
+/// Rows of 2, 3 and 3, as eight screens lie.
+#[test]
+fn an_arrow_goes_to_the_nearest_on_its_side_and_not_round() {
+    let layout = arrange(&[WIDE; 8], (832.0, 624.0), None);
+    let next = |from, way| nearest(&layout.cells, from, way);
+    let (left, right) = ((-1.0, 0.0), (1.0, 0.0));
+    let (up, down) = ((0.0, -1.0), (0.0, 1.0));
+    for (from, way, to) in [
+        (0, right, Some(1)),
+        (0, left, None),
+        (1, right, None),
+        (0, up, None),
+        // Under it lie the first and the half of the second.
+        (0, down, Some(2)),
+        (1, down, Some(4)),
+        (3, down, Some(6)),
+        (3, up, Some(0)),
+        (4, up, Some(1)),
+        (7, up, Some(4)),
+        (7, right, None),
+        (7, down, None),
+        (5, right, Some(6)),
+    ] {
+        assert_eq!(next(from, way), to, "from {from} by {way:?}");
+    }
+    assert_eq!(nearest(&layout.cells, 8, right), None);
+}
+
 /// Shapes in every mixture the tests below go through: a sequence that only
 /// looks like chance, so that a failure comes again.
 struct Shapes(u64);

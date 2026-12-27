@@ -451,11 +451,27 @@ pub fn keyboard_on(shell: &Harness) -> Option<String> {
     Some(audit::name(&nodes, index))
 }
 
+/// The stop of the keyboard on the picture of `stream`, beside others.
+pub fn picture_stop(stream: StreamName) -> String {
+    on_cell("stream-stop", stream)
+}
+
+/// Where the keyboard comes to on the canvas when it comes to `stream`: to the
+/// picture, or to the first button of the bar where the stream is alone.
+pub fn canvas_stop(shell: &Harness, stream: StreamName) -> String {
+    if shell.model.canvas().len() > 1 {
+        picture_stop(stream)
+    } else {
+        on_cell("stream-back", stream)
+    }
+}
+
 /// Brings the keyboard to the button `what` in the bar of `stream` with Tab.
 /// Returns whether there is room for it.
 pub fn tab_to(shell: &mut Harness, what: &str, stream: StreamName) -> bool {
-    let [first, back] = ["stream-stand-in-first", "stream-back"].map(|id| on_cell(id, stream));
-    let Some(start) = [first, back].into_iter().find(|id| shell.exists(id)) else {
+    let starts = ["stream-stop", "stream-stand-in-first", "stream-back"];
+    let mut starts = starts.map(|id| on_cell(id, stream)).into_iter();
+    let Some(start) = starts.find(|id| shell.exists(id)) else {
         return false;
     };
     focus(shell, &start);
@@ -465,7 +481,8 @@ pub fn tab_to(shell: &mut Harness, what: &str, stream: StreamName) -> bool {
     shell.keys("Tab", true);
     at_rest(shell);
     let on = |shell: &Harness| keyboard_on(shell) == Some(on_cell(what, stream));
-    for _ in 0..BAR.len() {
+    // The picture itself, the buttons and the slider.
+    for _ in 0..BAR.len() + 2 {
         if on(shell) {
             break;
         }
@@ -497,6 +514,8 @@ pub fn said_by_the_keyboard(shell: &Harness) -> Option<Does> {
             Some(does_with_the_share(shell, stream))
         } else if on == room_tile(stream) {
             (stream.0 != me).then_some(Does::Watch(stream))
+        } else if on == picture_stop(stream) {
+            Some(Does::Fill(stream))
         } else {
             let mut bar = BAR.into_iter();
             let what = bar.find(|what| on == on_cell(what, stream))?;

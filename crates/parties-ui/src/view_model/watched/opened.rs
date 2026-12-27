@@ -49,7 +49,7 @@ impl ShellModel {
     /// `hovered`, opens that: it is of a finger, or of a pen that shows nothing
     /// there.
     pub(crate) fn tap_opens(&self, event: &MouseEvent, hovered: bool) -> bool {
-        let has_buttons = hovered && !self.inner.watched.pointer.waits();
+        let has_buttons = hovered && !self.inner.watched.pointer.waits(false);
         let by_finger = event.pointer_kind != PointerKind::Mouse;
         by_finger && !has_buttons && !self.follows_a_press(event)
     }

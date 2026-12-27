@@ -3359,9 +3359,35 @@ has four parts, three of them pure:
     canvas.
   - After the cells moved, the one under a resting pointer shows its controls
     only once the pointer moves, the same one in another place too (`Pictures`).
-  - A cell that is too small for the chip, the card of the diagnostics or the
-    bar is drawn without them. The card stays open in the state, and is there
-    again with the room for it.
+  - What lies on a picture has two sizes, and gives way by the size of the cell.
+    One place says how (`stream_view/on_picture.rs`, by the tables of the spec):
+    the large size from 350 by 160, with a stream alone always; under that a chip
+    of 26 and a bar of 36, whose controls go one after the other as the cell
+    gets narrower (the slider, the diagnostics, the window of its own, the way
+    back). A cell lower than 78 has no chip, and one under 80 by 48 no bar. What
+    went is in the bar of the whole screen and in the strip.
+  - The diagnostics card has two columns, one, or is the short card
+    (`diagnostics/short_card.rs`): how often the stream froze in the last minute
+    and as many of the graphs' readings as fit, two to four. For a share of the
+    user, which does not freeze, it says "Diagnostics" instead. The room of the bar is kept
+    free also while that is away, so the card never changes under the pointer. In a
+    smaller cell there is none; it stays open in the state, and is there again
+    with the room for it. A stream alone has the card it had.
+  - A picture has no edge around it. While there is none, the cell has its ground
+    and the edge of a block, and the line that says why keeps to the room between
+    the chip and the bar. Where it does not fit it goes while they are there.
+  - The keyboard has one stop on the canvas with two streams or more, on a picture
+    (`stream_canvas/stops.rs`, section 6.7). The stops lie apart from the cells and
+    before them: the toolkit lets Tab out of a group with one stop at once, so the bars
+    must not be in it, and Tab goes on into the bar of that picture and of no
+    other. The nearest picture on the side of an arrow is found by `model::nearest`.
+  - A cell that comes beside others grows from 94% and fades in, one that goes
+    fades where it was in 140 ms, and those that stay stand in their new places
+    at once. The one that goes takes neither the pointer nor the keyboard, and
+    its pictures are not taken. It fades *under* the others: the toolkit knows no order
+    of depth, draws children in their order and keeps one that leaves at the number it had,
+    so for a second empty places stand before the cells and put
+    them behind that number (`stream_canvas/leaving.rs`).
   - A stream that ends leaves the canvas by itself; with the last one the
     tiles of the room come back.
 - **A stream is watched as it is sent.** Nothing is transcoded, and a
@@ -3459,8 +3485,11 @@ has four parts, three of them pure:
     the tiles of the room came or moved, or the card of the user's own share was
     closed by a key (`room_stage/follows.rs`), the canvas when
     another picture is under the pointer or the window is back from the whole
-    screen (`stream_canvas/pictures.rs`), and a bar when its buttons are others:
-    the way back has another name, or a stream was muted by a key. What a key
+    screen (`stream_canvas/pictures.rs`), a card of diagnostics that came
+    there, and a bar when its buttons are others:
+    the way back has another name, or a stream was muted by a key. That last one
+    holds the bar only: the button that closes the card on the same picture is
+    what it was and where it was, and goes on (`command_beside_bar`). What a key
     brings is no press of the pointer. On the canvas a press of the pointer
     makes no difference: the bar has a slider that no guard holds, so after a
     press that brings the canvas or moves it the bar comes with the next move.
@@ -3480,11 +3509,12 @@ has four parts, three of them pure:
   - The keyboard is always somewhere. A key that takes away the button it pressed
     takes the keyboard to where the stream is then: to its tile in the strip or in
     the room, and with one stream in the room to the canvas. From a picture that
-    goes into a window of its own, or ends, it goes to the picture that has its
-    place in the order now, else to the last one, and from the last of all to
-    "Bring it back", which gives it to the picture that came back. It brings the
-    bar there, wherever the pointer is; a picture too small for a bar passes it on
-    to what follows. So it is with the tile of a stream in the room that ends. Where
+    goes into a window of its own, is taken off or ends, or from its bar, it goes to
+    the picture that has its place in the order now, else to the last one, and from
+    the last of all to "Bring it back", which gives it to the picture that came back.
+    A stream that is alone then has no stop on its picture: the keyboard goes into its
+    bar and brings that, wherever the pointer is; a window too low for a bar passes it
+    on to what follows. So it is with the tile of a stream in the room that ends. Where
     the tiles of the room and the canvas change places by themselves it goes to the
     first stop of what came, and never out of the stage.
 - **What lies on a stream in the window follows the pointer**
@@ -3494,7 +3524,7 @@ has four parts, three of them pure:
   as on the whole screen, and go when the pointer leaves the picture or the
   window. For a finger, which rests nowhere, a tap brings them (see above). They
   stay while the slider of the volume is held, wherever the pointer went with
-  it, and while the keyboard is in the bar (section 6.7).
+  it, and while the keyboard is on the picture or in its bar (section 6.7).
   A press of the mouse keeps nothing, there and on the whole screen: the
   toolkit leaves the focus on a slider that was pressed, and shows its ring
   with the next key, a push-to-talk key too. So only a focus counts that Tab
@@ -4237,6 +4267,7 @@ Where each applies:
 | The bar under the Roles page and under Overview (`components/unsaved_bar.rs`) | It is there whether or not something is changed. What it says ("No unsaved changes" with its two buttons at rest, or what is changed with "Reset" and "Save changes") changes through a fade. It was a bar that came with the first change: it took the last 72 px of the page from under the pointer, the switch just pressed among them, and put "Save changes" where that switch had been |
 | The picture of the Profile page and the initials that stand for it; its "Remove" button | Change places through a fade; the button fades as it comes and goes, and stands before "Change picture", which keeps its place |
 | A message that arrives; somebody joining the room; a stream that starts | The row rises 6 px, the tile grows from 94%. Only what comes after its list was first drawn: the rows a view opens with stand still |
+| A stream that comes on the canvas beside others, or goes from it | It grows from 94% and fades in, 220 ms; it fades out in 140 ms where it was, under the others. Those stand in their new places at once: eight live pictures that all change their size for a quarter of a second are restless. The pictures a canvas opens with stand still |
 | A tile of the strip under a stream that comes or goes; the buttons on it and what it says at rest; the arrows of the strip | A tile grows from 94% and fades out; the rest fades. When a press changes what a button does, its words change at once. The other tiles stand in their places at once: none glides, and the one that fades pushes nobody |
 | The button down to the newest message, and the count or the dot over it | Fades in and out where it is. The number changes at once, and the list jumps. A chat that opens far back has it from the first frame |
 | A message on its way and then delivered | Dimmed, and it brightens |
@@ -4252,7 +4283,7 @@ what the system says. Then nothing slides, grows or scales. What lies over
 the window (a dialog, a menu, the controls of a stream) and a view or a
 page fade in 140 ms; the wheel of a mouse scrolls in one step (the toolkit
 glides otherwise, and is told of the switch too); what is part of the layout (a side panel, a notice, a
-row, a tile, the thumb of a switch) is there or gone at once. Colours
+row, a tile, a stream on the canvas, the thumb of a switch) is there or gone at once. Colours
 still blend: a blend is no motion. The headless tests of every other file
 run in this mode, so what they find after a pass is where it stays.
 
@@ -4515,9 +4546,13 @@ stop without a name.
 | A picture that is being adjusted | Arrows | Move it; the slider under it zooms |
 | The description of a party in its settings | Enter, Ctrl+Enter (Cmd+Enter) | A new line; saves |
 | The buttons in the strip under a stream | Left, Right, Home, End | Through the buttons of every tile, to the first and the last: one stop, which Tab enters at the first stream that is watched. Enter and Space press the button, the menu key opens the card of who shares |
-| A stream in the window | Tab, Shift+Tab | Bring its bar when they come to it, from before or after it, and go through it; it stays while the keyboard is in it |
+| A stream alone in the window | Tab, Shift+Tab | Bring its bar when they come to it, from before or after it, and go through it; it stays while the keyboard is in it |
+| Several streams in the window | Tab | Enters at the picture the keyboard was on last, else at the first; then through the bar of that picture, control by control, and on to the strip. Eight streams are nine stops at most, so the button that closes a card of diagnostics and the camera in a corner are none here: the bar has a button for the first, and the whole screen the second |
+| | Arrows | To the nearest picture on that side, not round |
+| | Home, End | To the first and the last picture |
+| | Enter, Space | The picture on the whole screen |
 | A stream on the whole screen | Tab | Shows its bar and goes to the first control |
-| The camera over a stream | Arrows | To another corner |
+| The camera over a stream that is alone or on the whole screen | Arrows | To another corner |
 | A popped-out stream | Tab | Shows its controls |
 | | Arrows, Shift+arrows | Move the window; change its size |
 | Channels and roles in the party's settings | Move up, Move down | In the menu of a channel, and beside the name of a role: what dragging does |

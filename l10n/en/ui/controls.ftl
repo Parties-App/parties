@@ -90,6 +90,8 @@ control-show-camera = Show the camera
 control-pop-out = Show in a window of its own
 control-fullscreen = Full screen
 control-leave-fullscreen = Leave full screen
+# All the streams the user watches in the middle of the window, as one thing.
+control-canvas = Streams you watch
 
 # The small pictures under the streams that are watched, one for each stream
 # of the room.

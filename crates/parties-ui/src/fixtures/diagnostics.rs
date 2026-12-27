@@ -156,6 +156,7 @@ pub fn stream_card() -> StreamCard {
         ],
         health: Health::Fair,
         summary: msg::freezes_last_minute(1, "840 ms"),
+        recent_freezes: Some(1),
         freezes: vec![FreezeLine {
             text: [
                 msg::freeze_ago(12),
@@ -279,6 +280,7 @@ pub fn share_card() -> StreamCard {
         ],
         health: Health::Good,
         summary: msg::share_limit_none().to_owned(),
+        recent_freezes: None,
         freezes: Vec::new(),
     }
 }

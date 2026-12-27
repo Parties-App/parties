@@ -15,6 +15,10 @@
 //! A minimised window may be told that it has no size at all. Then nothing is
 //! laid out: what was is there again with the window.
 //!
+//! A stream that comes beside others grows into its cell, and one that goes
+//! fades where it was, under the others, which are in their new places at once
+//! ([`leaving::Below`]).
+//!
 //! A stream that was moved to a window of its own
 //! ([`PopOut`](super::pop_out::PopOut)) has no cell. When none but such are
 //! watched, the canvas says where they are and brings them back.
@@ -33,6 +37,7 @@ use lurq::{
 };
 
 use super::{
+    control::{Role, Said},
     icon::{Icon, icon},
     party_settings::primary_button,
     stream_strip::{GAP, STRIP, StreamStrip, StreamStripProps},
@@ -47,13 +52,19 @@ use crate::{
         picture_ratio,
     },
     msg,
-    theme::{Surface, TextRole, Tokens, tokens::RADIUS_MENU, typography::text},
+    theme::{
+        Animated, Enter, Exit, Surface, TextRole, Tokens, tokens::RADIUS_MENU, typography::text,
+    },
     view_model::{ShellModel, set_if_changed},
 };
 
+mod leaving;
 mod pictures;
+mod stops;
 
-use pictures::Pictures;
+use leaving::Below;
+use pictures::{Picture, Pictures};
+use stops::{Stop, stops};
 
 /// The room the words of a canvas without a picture keep to its edges.
 const WORDS_INSET: f32 = 24.0;
@@ -105,6 +116,7 @@ struct StreamCanvas {
     model: ShellModel,
     laid_out: Mutex<LaidOut>,
     pictures: Pictures,
+    below: Below,
 }
 
 /// The layout that is drawn, and what it was made of.
@@ -256,7 +268,8 @@ impl Component for StreamCanvas {
         Self {
             model: ctx.props::<StreamCanvasProps>().model.clone(),
             laid_out: Mutex::default(),
-            pictures: Pictures::default(),
+            pictures: Pictures::new(),
+            below: Below::default(),
         }
     }
 
@@ -265,11 +278,12 @@ impl Component for StreamCanvas {
         let StreamCanvasProps { model, room, size } = ctx.props::<StreamCanvasProps>().clone();
         let mut streams = model.canvas();
         streams.retain(|name| room.stream(*name).is_some());
-        if self.pictures.draws(&model, &streams) {
-            ctx.focus_visible(&model.canvas_area());
+        let now = Instant::now();
+        if let Some(place) = self.pictures.draws(&model, &streams) {
+            ctx.focus_visible(&place);
         }
         let mut laid_out = self.laid_out();
-        laid_out.follow(&model, &streams, size, Instant::now());
+        laid_out.follow(&model, &streams, size, now);
         // By name: a window of no size has the cells of before, whatever is
         // watched by now.
         let cells = streams
@@ -283,29 +297,59 @@ impl Component for StreamCanvas {
         let camera_cells = camera_cells.map(|(stream, _)| *stream).collect();
         set_if_changed(&model.camera_cells_signal(), camera_cells);
 
+        // Tab comes to one of them: where the keyboard was, or the first.
+        let kept = self.pictures.kept.get();
+        let kept = kept.filter(|name| streams.contains(name));
+        let kept = kept.or(streams.first().copied());
+        let cells: Vec<_> = cells
+            .filter_map(|(name, cell)| Some((*name, *cell, self.pictures.of(*name)?)))
+            .collect();
         let mut canvas = Stack::new()
             .id("stream-canvas")
             .width(FILL)
             .flex(1.0)
+            .role(Role::Group)
+            .called(msg::control_canvas())
+            .keeps_leaving()
             .ref_element(model.canvas_area());
-        for (name, cell) in cells {
-            let Some(picture) = self.pictures.of(*name) else {
-                continue;
-            };
-            let cell = StreamInWindowProps {
-                model: model.clone(),
-                name: *name,
-                room: room.clone(),
+        if !alone && !cells.is_empty() {
+            let all = cells.iter().map(|(stream, cell, picture)| Stop {
+                stream: *stream,
                 cell: *cell,
-                fills_canvas: alone,
-                has_camera_room: has_camera_room(cell),
-                place: picture.place,
-                enters: picture.enters,
-            };
-            canvas = canvas.child(Element::component_keyed::<StreamInWindow>(
-                cell_id("stream-in-window", *name),
-                cell,
+                place: picture.stop.clone(),
+            });
+            let all: Vec<_> = all.collect();
+            let who = (&room, model.me().user);
+            canvas = canvas.child(stops(
+                (&model, who),
+                &all,
+                (&self.pictures.kept, kept),
+                &ctx.focus_handle(),
             ));
+        }
+        if !tokens.motion.is_reduced() {
+            for place in self.below.places(&streams, now) {
+                canvas = canvas.child(place);
+            }
+        }
+        for (name, cell, picture) in cells {
+            let place = cell_place(&tokens, name, (cell, alone), &picture);
+            let props = StreamInWindowProps {
+                model: model.clone(),
+                name,
+                room: room.clone(),
+                cell,
+                fills_canvas: alone,
+                has_camera_room: has_camera_room(&cell),
+                place: picture.place,
+                stop: picture.stop,
+                enters: picture.enters,
+                kept: self.pictures.kept.clone(),
+                has_stops: kept == Some(name),
+            };
+            let key = cell_id("stream-in-window", name);
+            canvas =
+                canvas.child(place.child(Element::component_keyed::<StreamInWindow>(key, props)));
         }
         if streams.is_empty() {
             canvas = canvas.child(in_own_window(&tokens, &model));
@@ -321,6 +365,34 @@ impl Component for StreamCanvas {
 impl StreamCanvas {
     fn laid_out(&self) -> MutexGuard<'_, LaidOut> {
         self.laid_out.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The place of a cell, which comes and goes with its stream. `alone` it is
+/// the whole canvas, however large that is laid out.
+fn cell_place(
+    tokens: &Tokens,
+    stream: StreamName,
+    (cell, alone): (Cell, bool),
+    picture: &Picture,
+) -> Stack {
+    let place = Stack::new().key(cell_id("stream-cell", stream));
+    let place = if alone {
+        place.absolute(0.0, 0.0, FILL, FILL)
+    } else {
+        place.absolute(cell.x, cell.y, cell.width, cell.height)
+    };
+    let motion = tokens.motion;
+    // With less motion a picture is there at once, and gone at once.
+    let place = if motion.is_reduced() {
+        place
+    } else {
+        place.leaving(motion, Exit::Fade)
+    };
+    if picture.came {
+        place.entering(motion, Enter::Tile)
+    } else {
+        place
     }
 }
 

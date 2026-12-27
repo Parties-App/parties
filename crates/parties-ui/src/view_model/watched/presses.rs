@@ -189,7 +189,7 @@ impl ShellModel {
         let model = self.clone();
         let stream = outcome(&command);
         move |event: MouseEvent| {
-            if !model.is_meant(&event) {
+            if !model.is_meant(&event, false) {
                 event.stop_propagation();
                 return;
             }
@@ -215,9 +215,26 @@ impl ShellModel {
         &self,
         command: Command,
     ) -> impl Fn(MouseEvent) + Send + Sync + use<> {
+        self.guarded_command(command, false)
+    }
+
+    /// The same for a button that lies on a picture and not in its bar: that
+    /// the buttons of the bar became others is nothing to it.
+    pub(crate) fn command_beside_bar(
+        &self,
+        command: Command,
+    ) -> impl Fn(MouseEvent) + Send + Sync + use<> {
+        self.guarded_command(command, true)
+    }
+
+    fn guarded_command(
+        &self,
+        command: Command,
+        beside_bar: bool,
+    ) -> impl Fn(MouseEvent) + Send + Sync + use<> {
         let model = self.clone();
         move |event: MouseEvent| {
-            if model.is_meant(&event) {
+            if model.is_meant(&event, beside_bar) {
                 let pointer = &model.inner.watched.pointer;
                 pointer.pressed(!event.from_keyboard);
                 model.command(command.clone())(event);
@@ -238,7 +255,7 @@ impl ShellModel {
         let model = self.clone();
         move |event: MouseEvent| {
             let went_to = model.inner.watched.pointer.went_to(stream);
-            if model.is_meant(&event) || went_to && !model.follows_a_press(&event) {
+            if model.is_meant(&event, false) || went_to && !model.follows_a_press(&event) {
                 model.pointer_goes_to(stream);
                 model.command(command.clone())(event);
             }
@@ -246,11 +263,11 @@ impl ShellModel {
     }
 
     /// Whether `event` is a press of what the pointer went to, and no second
-    /// half of another.
-    fn is_meant(&self, event: &MouseEvent) -> bool {
+    /// half of another; `beside_bar` for one on a picture and not on its bar.
+    fn is_meant(&self, event: &MouseEvent, beside_bar: bool) -> bool {
         // A finger that lifted rests nowhere.
         let points = !event.from_keyboard && event.pointer_kind != PointerKind::Touch;
-        let waits = points && self.inner.watched.pointer.waits();
+        let waits = points && self.inner.watched.pointer.waits(beside_bar);
         !waits && !self.follows_a_press(event)
     }
 

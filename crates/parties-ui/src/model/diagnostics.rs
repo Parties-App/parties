@@ -182,6 +182,9 @@ pub struct StreamCard {
     /// One line under the readings: "No freezes in the last minute", or
     /// for a share what holds it back.
     pub summary: String,
+    /// How often the stream froze in the last minute: `None` for a share of
+    /// the user, and until the first numbers are there.
+    pub recent_freezes: Option<usize>,
     /// The freezes of the last minute, newest first: at most
     /// [`StreamCard::MAX_FREEZES`]. Empty for a share of the user.
     pub freezes: Vec<FreezeLine>,

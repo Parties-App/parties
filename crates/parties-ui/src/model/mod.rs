@@ -60,7 +60,8 @@ pub use self::{
     account::{KeyEntry, KeyKind, Keys, PartyName, Profile},
     camera::{CameraChoice, CameraMenu},
     canvas::{
-        Arrangement, CANVAS_GAP, CanvasLayout, Cell, Lines, UNKNOWN_RATIO, arrange, picture_ratio,
+        Arrangement, CANVAS_GAP, CanvasLayout, Cell, Lines, UNKNOWN_RATIO, arrange, nearest,
+        picture_ratio,
     },
     chat::{
         Attachment, Chat, ChatItem, Delivery, FilesComing, Message, Reaction, ReplyDraft,

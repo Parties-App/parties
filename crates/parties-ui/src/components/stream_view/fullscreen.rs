@@ -22,7 +22,12 @@ use lurq::{
     },
 };
 
-use super::{BAR, INSET, Place, holding::Holding, picture};
+use super::{
+    Drawn, Place, Stops,
+    holding::Holding,
+    on_picture::{LARGE_SIZES, OnPicture},
+    picture,
+};
 use crate::{
     components::{surface::FILL, tokens},
     msg,
@@ -242,7 +247,12 @@ impl Component for StreamFullscreen {
                     stream,
                     owner,
                     &view,
-                    (shown, Place::Screen(&parking), window),
+                    Drawn {
+                        place: Place::Screen(&parking),
+                        on: OnPicture::alone(window),
+                        overlays: shown,
+                        stops: Stops::All,
+                    },
                 )
             }
             // Between two updates of the state there is nothing to draw.
@@ -293,7 +303,7 @@ pub(super) fn parking_slot(tokens: &Tokens, parking: &Parking, marked: bool) -> 
     let (enter, leave) = (Arc::clone(&parking.enter), Arc::clone(&parking.leave));
     let slot = Stack::new()
         .id("cursor-parking-slot")
-        .size(SLOT_WIDTH, BAR + INSET)
+        .size(SLOT_WIDTH, LARGE_SIZES.bar + LARGE_SIZES.inset)
         .keeps_leaving()
         .on_mouse_enter(move || enter())
         .on_mouse_leave(move || leave());
@@ -303,7 +313,7 @@ pub(super) fn parking_slot(tokens: &Tokens, parking: &Parking, marked: bool) -> 
     slot.child(
         Row::new()
             .id("cursor-parking-mark")
-            .absolute(0.0, 0.0, SLOT_WIDTH, BAR)
+            .absolute(0.0, 0.0, SLOT_WIDTH, LARGE_SIZES.bar)
             .align_items(Alignment::Center)
             .justify(Justify::Center)
             .background(tokens.parking)

@@ -22,7 +22,9 @@
 //! Who shares the stream and the bar of controls come and go. In the window
 //! (`windowed`) they are there while the pointer is over the picture, or
 //! the keyboard in the bar. The diagnostics card, the small picture of the
-//! camera and the line that says why there is no picture stay.
+//! camera and the line that says why there is no picture stay. How large all
+//! of it is, and what of it there is on a small picture, is said in one place
+//! ([`on_picture`]).
 //!
 //! On the whole screen ([`StreamFullscreen`]) the stream is all the window
 //! draws: no title bar, no lists, no strip. What lies on the
@@ -43,7 +45,7 @@
 
 use lurq::{
     app::events::MouseEvent,
-    components::{Column, Rect, Row, Spacer, Stack},
+    components::{Column, Row, Spacer, Stack, Text},
     layout::{
         Alignment,
         layout_kind::{Justify, ShrinkLimit},
@@ -57,49 +59,39 @@ pub use self::fullscreen::{FULLSCREEN_BAR_LINGER, PARKING_REST};
 pub(super) use self::windowed::{End, Enters, StreamInWindow, StreamInWindowProps};
 use self::{
     camera::camera_layer,
+    chip::owner_chip,
     control_bar::control_bar,
     fullscreen::{Parking, SLOT_WIDTH, parking_slot},
     holding::Holding,
+    on_picture::{LARGE_SIZES, OnPicture},
     windowed::{InWindow, stand_ins},
 };
 use super::{
-    avatar::{AvatarLook, avatar},
-    diagnostics::CARD_LEAST,
     stream_picture::stream_picture,
     surface::{FILL, surfaced},
 };
 use crate::{
     commands::Command,
     model::{RoomMember, RoomStream, StreamName, StreamView},
-    msg,
     theme::{
-        Animated, Enter, Exit, Surface, TextRole, Tokens,
-        tokens::{RADIUS_CHIP, RADIUS_CONTROL, RADIUS_MENU},
-        typography::{fixed, paragraph, text},
+        Animated, Enter, Exit, Surface, TextRole, Tokens, tokens::RADIUS_MENU,
+        typography::paragraph,
     },
     view_model::ShellModel,
 };
 
 mod camera;
+mod chip;
 mod control_bar;
 mod fullscreen;
 mod holding;
+mod on_picture;
 mod windowed;
 
-/// Distance of the overlays from the edge of the picture.
-const INSET: f32 = 12.0;
-/// Height of the chip at the top left and of the bar along the bottom.
-const CHIP: f32 = 34.0;
-/// The width the chip of who shares keeps beside a diagnostics card of
-/// two columns: where the picture has less, the card has one column.
-const CHIP_ROOM: f32 = 240.0;
-const BAR: f32 = 46.0;
-/// The least picture the bar lies on: with its first and its last button.
-const BAR_LEAST: (f32, f32) = (2.0 * INSET + 124.0, 2.0 * INSET + BAR);
-/// The widest the line gets that says why a stream has no picture, and
-/// the room it keeps to the edges of the picture.
+/// The widest the line gets that says why a stream has no picture.
 const PROBLEM_WIDTH: f32 = 440.0;
-const PROBLEM_INSET: f32 = 24.0;
+/// How far the chip of who shares and the diagnostics card are apart.
+const BESIDE_CARD: f32 = 6.0;
 
 /// Where a stream is drawn: what follows the pointer and the keyboard there.
 #[derive(Clone, Copy)]
@@ -135,130 +127,113 @@ pub(super) fn cell_id(what: &str, (owner, source): StreamName) -> String {
     format!("{what}-{}-{}", owner.0, source.slug())
 }
 
-/// The stream itself with everything that lies on it. Without `overlays`
-/// the chip of who shares it and the bar of controls are left out: they
-/// come and go with the pointer, and fade as they do.
+/// Which of the controls on a picture are stops of Tab.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stops {
+    /// All of them: the stream is alone.
+    All,
+    /// Those in the bar, after the picture itself. What the others do has a
+    /// button there, or is done on the whole screen.
+    Bar,
+    /// None: the keyboard is on another picture, or was last.
+    Nothing,
+}
+
+impl Stops {
+    fn at_the_bar(self) -> bool {
+        self != Self::Nothing
+    }
+
+    fn beside_the_bar(self) -> bool {
+        self == Self::All
+    }
+}
+
+/// How a stream is drawn where it is.
+#[derive(Clone, Copy)]
+struct Drawn<'a> {
+    place: Place<'a>,
+    /// What there is room for.
+    on: OnPicture,
+    /// Whether the chip of who shares and the bar of controls are there: they
+    /// come and go with the pointer, and fade as they do.
+    overlays: bool,
+    stops: Stops,
+}
+
+/// The stream itself with everything that lies on it.
+///
 /// The diagnostics card stays while it is open: it was asked for. On the
-/// whole screen the bar has the cursor parking slot in its middle. `size` is the size
-/// of the picture: what lies on it fits itself in.
+/// whole screen the bar has the cursor parking slot in its middle.
 fn picture(
     tokens: &Tokens,
     model: &ShellModel,
     stream: &RoomStream,
     owner: Option<&RoomMember>,
     view: &StreamView,
-    (overlays, place, size): (bool, Place<'_>, (f32, f32)),
+    drawn: Drawn<'_>,
 ) -> Stack {
-    let motion = tokens.motion;
+    let Drawn {
+        place,
+        on,
+        overlays,
+        stops,
+    } = drawn;
     let on_screen = place.is_screen();
-    let mut stack = surfaced!(
-        Stack::new().id(place.id("stream-view")).clip(),
-        Surface {
-            // On the whole screen the picture reaches the corners.
-            radius: if on_screen { 0.0 } else { RADIUS_MENU },
-            ..tokens.well
-        }
-    );
+    // The whole picture, as on a tile: a shared screen is not cropped.
+    let begins = if on_screen { "full" } else { "stream" };
+    // While no picture can be made, what the surface holds is the last one
+    // from before, and is not shown as if it were live.
+    let shown = (view.problem.is_empty())
+        .then(|| stream_picture(model, begins, stream))
+        .flatten();
+    let mut stack = Stack::new().id(place.id("stream-view")).clip();
+    stack = if on_screen {
+        // There the picture reaches the corners.
+        let radius = 0.0;
+        surfaced!(
+            stack,
+            Surface {
+                radius,
+                ..tokens.well
+            }
+        )
+    } else {
+        stack.background(tokens.well.fill).rounded(RADIUS_MENU)
+    };
     // On the whole screen the pointer is hidden with the bar. What stays on
     // the picture and has a pointer of its own hides it too.
     let hidden = on_screen && !overlays;
     if hidden {
         stack = stack.cursor(CursorIcon::None);
     }
-    if view.problem.is_empty() {
-        // The whole picture, as on a tile: a shared screen is not cropped.
-        let begins = if on_screen { "full" } else { "stream" };
-        if let Some(picture) = stream_picture(model, begins, stream) {
-            stack = stack.child(picture);
-        }
+    if let Some(shown) = shown {
+        stack = stack.child(shown);
     } else {
-        // No picture can be made right now: what the surface holds is the
-        // last one from before, and is not shown as if it were live.
-        stack = stack.child(problem(tokens, &place.id("stream-problem"), &view.problem));
+        if !on_screen {
+            stack = stack.child(edge(tokens));
+        }
+        if !view.problem.is_empty() {
+            let id = place.id("stream-problem");
+            stack = stack.child(problem_on(tokens, (&id, &view.problem), (on, overlays)));
+        }
     }
     stack = stack.child(double_click_area(model, view.name(), place));
+    let top = along_the_top(tokens, model, (stream, owner, view), drawn);
+    let bottom = along_the_bottom(tokens, model, (stream, view), drawn);
     // One layer over the picture holds everything that lies on it, so that
     // no overlay covers another's buttons: the chip and the diagnostics card
     // along the top, the bar along the bottom. Where nothing lies the
     // pointer is on the picture: only what holds something takes it.
-    //
-    // What comes and goes has a place of its own that stays (a stack as
-    // large as what it holds): the one that fades out and the one that
-    // fades in lie in it over each other, and nothing beside them moves.
-    let mut chip_place = Stack::new()
-        .hit_test(HitTestBehavior::ContentOnly)
-        .keeps_leaving()
-        .flex_shrink(1.0);
-    if overlays {
-        chip_place = chip_place.child(
-            owner_chip(tokens, stream, owner, &place.id("stream-view-owner"))
-                .key("stream-owner-chip")
-                .entering(motion, Enter::Fade)
-                .leaving(motion, Exit::Linger),
-        );
-    }
-    let mut top = Row::new()
-        .width(FILL)
-        .align_items(Alignment::Start)
-        .hit_test(HitTestBehavior::ContentOnly)
-        .child(chip_place)
-        .child(Spacer::new().flex(1.0).pointer_events_none())
-        // A cell too low for the two of them has the bar alone.
-        .flex_shrink(1.0)
-        .shrink_limit(ShrinkLimit::Drop);
-    // Between the edges of the picture, above the bar.
-    let card_room = (size.0 - 2.0 * INSET, size.1 - 3.0 * INSET - BAR);
-    // Where a cell is too small for the card there is none; it stays open,
-    // and is there again when the cell has the room.
-    let holds_card = card_room.0 >= CARD_LEAST.0 && card_room.1 >= CARD_LEAST.1;
-    if view.diagnostics_open
-        && holds_card
-        && let Some(card) = super::diagnostics::stream_card(
-            tokens,
-            model,
-            (&place.id("stream-diagnostics"), view.name()),
-            &stream.note,
-            // Beside the chip of who shares.
-            (card_room.0 - CHIP_ROOM, card_room.1),
-            if hidden {
-                CursorIcon::None
-            } else {
-                CursorIcon::Pointer
-            },
-        )
-    {
-        top = top.child(card);
-    }
     let layer = Column::new()
         .width(FILL)
         .height(FILL)
-        .padding(INSET)
+        .padding(on.sizes().inset)
         .hit_test(HitTestBehavior::ContentOnly)
         .child(top)
-        .child(Spacer::new().flex(1.0).pointer_events_none());
-    let mut bar_place = Stack::new()
-        .hit_test(HitTestBehavior::ContentOnly)
-        .flex(1.0)
-        .height(BAR)
-        .keeps_leaving();
-    if !holds_bar(size) {
-        // A double click still leads onto the whole screen, which has it.
-    } else if overlays {
-        let bar = control_bar(tokens, model, stream, view, (place, size.0 - 2.0 * INSET));
-        let bar = place.holding().follow(bar);
-        bar_place = bar_place.child(
-            bar.entering(motion, Enter::Fade)
-                .leaving(motion, Exit::Linger),
-        );
-    } else if let Place::Window(window, _) = place {
-        bar_place = bar_place.child(stand_ins(model, window, place));
-    }
-    let bottom = Row::new()
-        .width(FILL)
-        .height(BAR)
-        .hit_test(HitTestBehavior::ContentOnly)
-        .child(bar_place);
-    let stack = stack.child(layer.child(bottom));
+        .child(Spacer::new().flex(1.0).pointer_events_none())
+        .child(bottom);
+    let stack = stack.child(layer);
     let stack = match place {
         Place::Screen(parking) => stack.child(
             Column::new()
@@ -284,16 +259,123 @@ fn picture(
                 model,
                 view.name(),
                 (inset, place),
-                (size, pointer),
+                (on.area, pointer, stops.beside_the_bar()),
             ))
         }
         _ => stack,
     }
 }
 
-/// Whether the bar has room on a picture of `size`.
-fn holds_bar(size: (f32, f32)) -> bool {
-    size.0 >= BAR_LEAST.0 && size.1 >= BAR_LEAST.1
+/// The edge of a stream in the window that has no picture. A picture has none.
+/// It lies over the ground and takes no room there, or everything on the
+/// picture would move with the first one.
+fn edge(tokens: &Tokens) -> Stack {
+    Stack::new()
+        .key("stream-edge")
+        .absolute(0.0, 0.0, FILL, FILL)
+        .border_inside(1.0, tokens.block.border)
+        .rounded(RADIUS_MENU)
+        .pointer_events_none()
+}
+
+/// The chip of who shares, and the diagnostics card at the right.
+///
+/// What comes and goes has a place of its own that stays (a stack as large as
+/// what it holds): the one that fades out and the one that fades in lie in it
+/// over each other, and nothing beside them moves.
+fn along_the_top(
+    tokens: &Tokens,
+    model: &ShellModel,
+    (stream, owner, view): (&RoomStream, Option<&RoomMember>, &StreamView),
+    drawn: Drawn<'_>,
+) -> Row {
+    let Drawn {
+        place,
+        on,
+        overlays,
+        stops,
+    } = drawn;
+    let mut chip_place = Stack::new()
+        .hit_test(HitTestBehavior::ContentOnly)
+        .keeps_leaving()
+        .flex_shrink(1.0);
+    if overlays && on.has_chip() {
+        chip_place = chip_place.child(
+            owner_chip(tokens, stream, owner, (on, &place.id("stream-view-owner")))
+                .key("stream-owner-chip")
+                .entering(tokens.motion, Enter::Fade)
+                .leaving(tokens.motion, Exit::Linger),
+        );
+    }
+    let pointer = if place.is_screen() && !overlays {
+        CursorIcon::None
+    } else {
+        CursorIcon::Pointer
+    };
+    // Where a cell is too small for the card there is none; it stays open,
+    // and is there again when the cell has the room.
+    let shape = on.card().filter(|_| view.diagnostics_open);
+    let card = shape.and_then(|shape| {
+        super::diagnostics::stream_card(
+            tokens,
+            model,
+            (&place.id("stream-diagnostics"), view.name()),
+            &stream.note,
+            shape,
+            (pointer, stops.beside_the_bar()),
+        )
+    });
+    let between = Spacer::new().flex(1.0).pointer_events_none();
+    let top = Row::new()
+        .width(FILL)
+        .align_items(Alignment::Start)
+        .hit_test(HitTestBehavior::ContentOnly)
+        // A window too low for it and the bar has the bar alone.
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::Drop)
+        .child(chip_place);
+    match (card, place) {
+        (None, _) => top.child(between),
+        (Some(card), Place::Window(window, _)) => top
+            .child(between.min_width(BESIDE_CARD))
+            .child(card.ref_element(window.card.clone())),
+        (Some(card), Place::Screen(_)) => top.child(between.min_width(BESIDE_CARD)).child(card),
+    }
+}
+
+/// The bar of controls, or what stands in for it while it is away.
+fn along_the_bottom(
+    tokens: &Tokens,
+    model: &ShellModel,
+    (stream, view): (&RoomStream, &StreamView),
+    drawn: Drawn<'_>,
+) -> Row {
+    let (motion, place) = (tokens.motion, drawn.place);
+    let height = drawn.on.sizes().bar;
+    let mut bar_place = Stack::new()
+        .hit_test(HitTestBehavior::ContentOnly)
+        .flex(1.0)
+        .height(height)
+        .keeps_leaving();
+    if !drawn.on.has_bar() {
+        // A double click still leads onto the whole screen, which has it.
+    } else if drawn.overlays {
+        let bar = control_bar(tokens, model, stream, view, drawn);
+        let bar = place.holding().follow(bar);
+        bar_place = bar_place.child(
+            bar.entering(motion, Enter::Fade)
+                .leaving(motion, Exit::Linger),
+        );
+    } else if let Place::Window(window, _) = place
+        && drawn.stops.at_the_bar()
+    {
+        bar_place = bar_place.child(stand_ins(model, window, (place, drawn.on)));
+    }
+    Row::new()
+        .width(FILL)
+        .height(height)
+        .hit_test(HitTestBehavior::ContentOnly)
+        .child(bar_place)
 }
 
 /// What takes a double click on the picture, which leads onto the whole
@@ -319,71 +401,44 @@ fn toggle_full_screen(stream: StreamName, place: Place<'_>) -> Command {
 /// Why the stream has no picture right now, in the middle of where the
 /// picture would be: one quiet line, wrapped where the picture is narrow.
 pub(crate) fn problem(tokens: &Tokens, id: &str, said: &str) -> Column {
+    in_the_middle(problem_line(tokens, id, said)).padding(LARGE_SIZES.line_inset)
+}
+
+/// The same with what may lie on the picture. The line keeps to the room
+/// between the chip and the bar while they are there, and where it does not
+/// fit it goes. It stays in the middle of the picture, or it would jump as they
+/// come: the higher of the two, the bar, decides for both.
+fn problem_on(
+    tokens: &Tokens,
+    (id, said): (&str, &str),
+    (on, overlays): (OnPicture, bool),
+) -> Column {
+    let sizes = on.sizes();
+    let beside = if overlays && on.has_bar() {
+        sizes.inset + sizes.bar
+    } else {
+        sizes.line_inset
+    };
+    let line = problem_line(tokens, id, said)
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::Drop);
+    in_the_middle(line)
+        .padding_horizontal(sizes.line_inset)
+        .padding_vertical(beside)
+}
+
+fn problem_line(tokens: &Tokens, id: &str, said: &str) -> Text {
+    paragraph(TextRole::Detail, tokens.text_muted, said)
+        .id(id)
+        .max_width(PROBLEM_WIDTH)
+}
+
+fn in_the_middle(line: Text) -> Column {
     Column::new()
         .width(FILL)
         .height(FILL)
-        .padding(PROBLEM_INSET)
         .align_items(Alignment::Center)
         .justify(Justify::Center)
         .pointer_events_none()
-        .child(
-            paragraph(TextRole::Detail, tokens.text_muted, said)
-                .id(id)
-                .max_width(PROBLEM_WIDTH),
-        )
-}
-
-/// Who shares the stream, that it is live, and its format. `id` is that of
-/// the name.
-fn owner_chip(tokens: &Tokens, stream: &RoomStream, owner: Option<&RoomMember>, id: &str) -> Row {
-    let mut chip = surfaced!(
-        Row::new()
-            .height(CHIP)
-            .padding_left(6.0)
-            .padding_right(10.0)
-            .spacing(8.0)
-            .align_items(Alignment::Center),
-        Surface {
-            radius: RADIUS_CONTROL,
-            ..tokens.overlay_chip
-        }
-    );
-    // Beside a diagnostics card on a narrow picture the chip gives way:
-    // the format of the stream goes, then the name ends in an ellipsis. In
-    // the smallest cells "Live" goes after them.
-    if let Some(owner) = owner {
-        chip = chip
-            .child(avatar(tokens, &owner.avatar, AvatarLook::plain(22.0)))
-            .child(text(TextRole::Label, tokens.text, &owner.name).id(id));
-    }
-    chip.child(
-        Row::new()
-            .height(20.0)
-            .padding_horizontal(7.0)
-            .spacing(5.0)
-            .align_items(Alignment::Center)
-            .rounded(RADIUS_CHIP)
-            .background(tokens.accent)
-            .flex_shrink(1.0)
-            .shrink_order(1)
-            .shrink_limit(ShrinkLimit::Drop)
-            .child(
-                Rect::new(6.0, 6.0)
-                    .rounded(3.0)
-                    .background(tokens.on_accent),
-            )
-            .child(fixed(
-                TextRole::CaptionStrong,
-                tokens.on_accent,
-                msg::common_live(),
-            )),
-    )
-    .child(
-        fixed(TextRole::Code, tokens.text_secondary, &stream.quality)
-            .flex_shrink(1.0)
-            .shrink_order(-1)
-            .shrink_limit(ShrinkLimit::Drop),
-    )
-    .flex_shrink(1.0)
-    .shrink_limit(ShrinkLimit::Content)
+        .child(line)
 }

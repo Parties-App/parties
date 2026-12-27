@@ -10,10 +10,11 @@
 //! first sample every reading of a card is one.
 
 mod cards;
+mod freezes;
 mod microphone;
 
 use parties_core::audio::Dropouts;
-use parties_core::video::{FreezeCause, ReceiveDrop, ReceiveStats, SendDrop};
+use parties_core::video::{ReceiveDrop, SendDrop};
 use parties_core::{ConnectionState, SentStream, ShareKind as VideoKind, ShareSound, VideoStream};
 
 use super::super::diagnostics::{DiagnosticsData, Scope, Series, SessionSample};
@@ -26,14 +27,12 @@ use super::share_limit::{self, ASKED_WINDOW, Facts};
 use super::video::stream_source;
 use crate::l10n::decimal;
 use crate::model::{
-    Diagnostics, FreezeKind, FreezeLine, GRAPH_FULL, Graph, Health, Overlay, Reading, ReadingGroup,
-    ShareCard, SpeakerRow, StreamCard, StreamLine, UNKNOWN, UserId,
+    Diagnostics, FreezeLine, GRAPH_FULL, Graph, Health, Overlay, Reading, ReadingGroup, ShareCard,
+    SpeakerRow, StreamCard, StreamLine, UNKNOWN, UserId,
 };
 use crate::msg;
 
-/// How far back the freezes of a card and of the overlay go: a minute, as
-/// the graphs do.
-const FREEZE_WINDOW_US: i64 = 60_000_000;
+use freezes::{freeze_summary, recent_freezes};
 
 /// The least the full height of each kind of graph stands for.
 const MIN_FPS: f32 = 30.0;
@@ -244,15 +243,6 @@ fn graph(
     }
 }
 
-const fn freeze_kind(cause: FreezeCause) -> FreezeKind {
-    match cause {
-        FreezeCause::Sender => FreezeKind::Sender,
-        FreezeCause::Network => FreezeKind::Network,
-        FreezeCause::Lost => FreezeKind::Lost,
-        FreezeCause::Decode => FreezeKind::Decode,
-    }
-}
-
 /// Why the receive pipeline dropped a frame or a picture, in the window's
 /// words, with the key of its reading.
 fn receive_drop(reason: ReceiveDrop) -> (&'static str, &'static str) {
@@ -293,32 +283,6 @@ fn send_drop(reason: SendDrop) -> (&'static str, &'static str) {
         SendDrop::Refused => ("drop-refused", msg::drop_refused()),
         SendDrop::LimitHold => ("drop-limit-hold", msg::drop_limit_hold()),
     }
-}
-
-/// "12 s ago · 840 ms · network", with `whose` between the two when it is
-/// said, and how many frames were missing for a freeze of lost frames.
-fn freeze_text(
-    age_us: i64,
-    whose: Option<&str>,
-    duration_us: i64,
-    cause: FreezeCause,
-    lost: u32,
-) -> String {
-    let mut line = msg::freeze_ago(age_us.max(0) / 1_000_000);
-    if let Some(whose) = whose {
-        line.push_str(" \u{b7} ");
-        line.push_str(whose);
-    }
-    let what = if cause == FreezeCause::Lost && lost > 0 {
-        msg::freeze_lost_frames(lost)
-    } else {
-        freeze_kind(cause).label().to_owned()
-    };
-    line.push_str(&format!(
-        " \u{b7} {} \u{b7} {what}",
-        text::whole_millis(duration_us)
-    ));
-    line
 }
 
 /// The session's sample, when there is one.
@@ -369,65 +333,6 @@ fn sound_group(data: &DiagnosticsData, session: &SessionSource, track: u32) -> R
         .with(known("buffer", msg::reading_buffer(), played, |stats| {
             msg::common_milliseconds(stats.buffered_ms())
         }))
-}
-
-/// The freezes of the last minute of a stream: how many, the longest, and
-/// the lines of the newest of them.
-fn recent_freezes(
-    stats: &ReceiveStats,
-    whose: Option<&str>,
-) -> (usize, i64, Vec<(i64, FreezeLine)>) {
-    let recent: Vec<_> = stats
-        .freeze_log
-        .within(stats.at_us, FREEZE_WINDOW_US)
-        .collect();
-    let longest = recent
-        .iter()
-        .map(|freeze| freeze.duration_us)
-        .max()
-        .unwrap_or(0);
-    let lines = recent
-        .iter()
-        .rev()
-        .map(|freeze| {
-            let age = stats.at_us.saturating_sub(freeze.at_us);
-            (
-                age,
-                FreezeLine {
-                    text: freeze_text(
-                        age,
-                        whose,
-                        freeze.duration_us,
-                        freeze.cause,
-                        freeze.frames_lost,
-                    ),
-                    kind: freeze_kind(freeze.cause),
-                },
-            )
-        })
-        .collect();
-    (recent.len(), longest, lines)
-}
-
-/// "No freezes in the last minute", or how many and the longest, and how
-/// long the stream has been frozen when it is.
-fn freeze_summary(stats: &ReceiveStats, recent: usize, longest_us: i64) -> (Health, String) {
-    let mut summary = msg::freezes_last_minute(recent, &text::whole_millis(longest_us));
-    if stats.frozen_for_us > 0 {
-        summary.push_str(&format!(
-            " \u{b7} {}",
-            msg::freeze_now(decimal(stats.frozen_for_us as f64 / 1e6, 1))
-        ));
-        return (Health::Bad, summary);
-    }
-    (
-        if recent == 0 {
-            Health::Good
-        } else {
-            Health::Fair
-        },
-        summary,
-    )
 }
 
 /// The card of a stream the user watches.
@@ -579,22 +484,14 @@ fn watched_card(
     groups.push(network);
 
     let scope = Scope::Watched(session.key.0, stream.track_id);
-    let (health, summary, freezes) = match &stats {
-        Some(stats) => {
-            let (recent, longest, lines) = recent_freezes(stats, None);
-            let (health, summary) = freeze_summary(stats, recent, longest);
-            (
-                health,
-                summary,
-                lines
-                    .into_iter()
-                    .take(StreamCard::MAX_FREEZES)
-                    .map(|(_, line)| line)
-                    .collect(),
-            )
-        }
-        None => (Health::Good, msg::reading_none_yet().to_owned(), Vec::new()),
+    let recent = stats.as_ref().map(|stats| recent_freezes(stats, None));
+    let (health, summary) = match (&stats, &recent) {
+        (Some(stats), Some(recent)) => freeze_summary(stats, recent),
+        _ => (Health::Good, msg::reading_none_yet().to_owned()),
     };
+    let recent_count = recent.as_ref().map(|recent| recent.count);
+    let lines = recent.into_iter().flat_map(|recent| recent.lines);
+    let lines = lines.take(StreamCard::MAX_FREEZES).map(|(_, line)| line);
     StreamCard {
         own: false,
         graphs: vec![
@@ -634,7 +531,8 @@ fn watched_card(
         groups,
         health,
         summary,
-        freezes,
+        recent_freezes: recent_count,
+        freezes: lines.collect(),
     }
 }
 
@@ -999,6 +897,7 @@ fn share_card(data: &DiagnosticsData, session: &SessionSource, kind: VideoKind) 
         groups,
         health,
         summary,
+        recent_freezes: None,
         freezes: Vec::new(),
     }
 }
@@ -1289,7 +1188,7 @@ fn overlay(data: &DiagnosticsData, sources: &Sources, view: &ViewState) -> Overl
             let stats = &watched.stats;
             let name = stream_name(party, watched.user_id, watched.kind, false);
             let whose = party.member_name(watched.user_id);
-            let (recent, _, lines) = recent_freezes(
+            let recent = recent_freezes(
                 stats,
                 Some(if whose.is_empty() {
                     msg::diagnostics_somebody()
@@ -1297,7 +1196,7 @@ fn overlay(data: &DiagnosticsData, sources: &Sources, view: &ViewState) -> Overl
                     whose
                 }),
             );
-            freezes.extend(lines);
+            freezes.extend(recent.lines);
             let backend = stats
                 .decoder
                 .map(|decoder| backend_word(decoder.backend.name()));
@@ -1311,7 +1210,7 @@ fn overlay(data: &DiagnosticsData, sources: &Sources, view: &ViewState) -> Overl
                     text::bitrate(stats.bitrate_received_bps),
                     msg::stream_line_delay(&text::whole_millis(stats.router.playout_delay_us)),
                     msg::stream_line_lost(stats.frames_lost),
-                    msg::stream_line_freezes(recent),
+                    msg::stream_line_freezes(recent.count),
                 ),
                 frozen: stats.frozen,
             });
@@ -1406,22 +1305,6 @@ mod tests {
         assert_eq!(empty.top, "5 %");
         assert!(empty.samples.is_empty());
         assert!(empty.marks.is_empty());
-    }
-
-    #[test]
-    fn a_freeze_is_a_line_with_what_it_was() {
-        assert_eq!(
-            freeze_text(12_400_000, None, 840_200, FreezeCause::Network, 0),
-            "12 s ago \u{b7} 840 ms \u{b7} network"
-        );
-        assert_eq!(
-            freeze_text(3_000_000, Some("ivan"), 250_000, FreezeCause::Lost, 12),
-            "3 s ago \u{b7} ivan \u{b7} 250 ms \u{b7} lost frames (12)"
-        );
-        assert_eq!(
-            freeze_text(0, None, 400_000, FreezeCause::Sender, 0),
-            "0 s ago \u{b7} 400 ms \u{b7} sender"
-        );
     }
 
     #[test]

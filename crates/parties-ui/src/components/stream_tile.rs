@@ -193,7 +193,11 @@ impl Component for StreamTile {
             .background(tokens.well.fill);
         let mut tile = follow_the_pointer(tile, &props)
             .opens_card_as(model, stream.owner, CardSide::Tile, kept.tile.clone())
-            .called(&name(&props));
+            .called(&stream_words(
+                &props.owner.name,
+                props.stream.source,
+                props.is_self,
+            ));
         if on_show {
             tile = tile.class("on-show");
         }
@@ -364,13 +368,10 @@ fn middle(key: String) -> Row {
         .justify(Justify::Center)
 }
 
-/// What a screen reader calls the tile.
-fn name(props: &StreamTileProps) -> String {
-    let (owner, camera) = (
-        &props.owner.name,
-        props.stream.source == StreamSource::Camera,
-    );
-    match (props.is_self, camera) {
+/// What a screen reader calls the tile of `stream` or its picture on the
+/// canvas. `is_self` for one of the user.
+pub(super) fn stream_words(owner: &str, source: StreamSource, is_self: bool) -> String {
+    match (is_self, source == StreamSource::Camera) {
         (true, true) => msg::room_your_camera().to_owned(),
         (true, false) => msg::control_strip_your_screen().to_owned(),
         (false, true) => msg::control_strip_camera(owner),

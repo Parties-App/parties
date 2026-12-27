@@ -9,7 +9,8 @@
 //! - **The card of a stream** lies on the picture of the stream view, at
 //!   its top right ([`stream_card`]): two columns, the graphs on the left.
 //!   A share of the user has the same card with what is sent in place of
-//!   what arrives.
+//!   what arrives. A picture that is too small for it has a short one
+//!   ([`short_card`]).
 //! - **The card of a share** also opens over the tiles of the room, from
 //!   the button on the tile of the share ([`share_button`],
 //!   [`over_stage`]): the one who shares does not have to open their own
@@ -37,7 +38,7 @@ use lurq::{
 use super::{
     control::Named,
     icon::{Icon, icon},
-    icon_button, layer_host,
+    layer_host,
     surface::{FILL, glass, scrollbar, surfaced},
     tokens,
 };
@@ -51,15 +52,18 @@ use crate::{
     theme::{
         Animated, Enter, Exit, Glass, Surface, TextRole, Tokens,
         metrics::{PANEL_GAP, TITLE_BAR_HEIGHT},
-        tokens::{RADIUS_BLOCK, RADIUS_CHIP, RADIUS_MENU},
+        tokens::{RADIUS_BLOCK, RADIUS_MENU},
         typography::{paragraph, text},
     },
     view_model::ShellModel,
 };
 
 pub(crate) use self::share_button::{share_button, share_button_on_picture};
+pub(crate) use self::short_card::{SHORT_CARD_LINES, short_card_height};
+use self::short_card::{close_button, short_card};
 
 mod share_button;
+mod short_card;
 
 /// Width of a bar of a graph and the gap to the next one.
 const BAR: f32 = 3.0;
@@ -231,15 +235,8 @@ fn freeze_line(tokens: &Tokens, id: &str, index: usize, line: &FreezeLine) -> Ro
         )
 }
 
-/// The header of a card: its name and the button that closes it, over which
-/// the pointer is `pointer`.
-fn header(
-    tokens: &Tokens,
-    model: &ShellModel,
-    id: &str,
-    title: &str,
-    (close, pointer): (Command, CursorIcon),
-) -> Row {
+/// The header of a card: its name and `close`, the button that closes it.
+fn header(tokens: &Tokens, id: &str, title: &str, close: Element) -> Row {
     Row::new()
         .width(FILL)
         .height(HEADER)
@@ -248,21 +245,7 @@ fn header(
         .child(icon(Icon::Speaking, 14.0, tokens.accent))
         .child(text(TextRole::LabelStrong, tokens.text, title).id(format!("{id}-title")))
         .child(Spacer::new().flex(1.0))
-        .child(
-            icon_button(
-                tokens,
-                Icon::Close,
-                12.0,
-                tokens.text_muted,
-                (20.0, 20.0),
-                RADIUS_CHIP,
-                tokens.row_hover.fill,
-            )
-            .id(format!("{id}-close"))
-            .cursor(pointer)
-            .on_click(model.command_if_meant(close))
-            .named(msg::common_close()),
-        )
+        .child(close)
 }
 
 /// The dot in front of the summary of a card.
@@ -337,11 +320,10 @@ fn columns(tokens: &Tokens, id: &str, card: &StreamCard, one: bool) -> Element {
 /// its header and what is under it scrolls.
 fn card(
     tokens: &Tokens,
-    model: &ShellModel,
     id: &str,
     shown: &StreamCard,
     note: &str,
-    (close, pointer, room): (Command, CursorIcon, (f32, f32)),
+    (close, room): (Element, (f32, f32)),
 ) -> Column {
     let one = room.0 < CARD_WIDTH;
     let width = CARD_WIDTH - if one { COLUMN + COLUMN_GAP } else { 0.0 };
@@ -395,13 +377,7 @@ fn card(
             ..tokens.overlay_panel
         }
     )
-    .child(header(
-        tokens,
-        model,
-        id,
-        msg::diagnostics_title(),
-        (close, pointer),
-    ))
+    .child(header(tokens, id, msg::diagnostics_title(), close))
     .child(Spacer::new().height(8.0))
     .child(
         ScrollVertical::new(column)
@@ -412,30 +388,42 @@ fn card(
     )
 }
 
+/// How much of the card of a watched stream the picture has room for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum CardShape {
+    /// All of it, in this room: see [`card`].
+    Full { room: (f32, f32) },
+    /// The short card with so many of its lines.
+    Short { lines: usize },
+}
+
 /// The diagnostics card of a watched stream, while it is open: `None` until
 /// the first numbers of it are there. `id` is its name. `note` is what
-/// holds a share of the user back ([`RoomStream::note`](crate::model::RoomStream::note)), and `pointer` the
-/// pointer over its button: none while a stream on the whole screen hides
-/// it.
+/// holds a share of the user back ([`RoomStream::note`](crate::model::RoomStream::note)).
 ///
-/// `room` is what the picture leaves the card: see [`card`].
+/// `pointer` is the pointer over its close button: none while a stream on the
+/// whole screen hides it. Tab `stops` at that button where nothing else does
+/// what it does.
 pub(crate) fn stream_card(
     tokens: &Tokens,
     model: &ShellModel,
     (id, stream): (&str, StreamName),
     note: &str,
-    room: (f32, f32),
-    pointer: CursorIcon,
+    shape: CardShape,
+    (pointer, stops): (CursorIcon, bool),
 ) -> Option<Column> {
     let diagnostics = model.diagnostics();
-    Some(card(
-        tokens,
-        model,
-        id,
-        diagnostics.card(stream)?,
-        note,
-        (Command::SetStreamDiagnostics(stream, false), pointer, room),
-    ))
+    let shown = diagnostics.card(stream)?;
+    let closes = model.command_beside_bar(Command::SetStreamDiagnostics(stream, false));
+    let close = close_button(tokens, id)
+        .cursor(pointer)
+        .tab_stop(stops)
+        .on_click(closes)
+        .named(msg::common_close());
+    Some(match shape {
+        CardShape::Full { room } => card(tokens, id, shown, note, (close, room)),
+        CardShape::Short { lines } => short_card(tokens, id, shown, lines, close),
+    })
 }
 
 /// The stage of the room with the card of a share of the user over it,
@@ -454,6 +442,9 @@ pub(crate) fn over_stage(
     let Some(share) = model.diagnostics().share else {
         return stack;
     };
+    let close = close_button(tokens, "share-diagnostics")
+        .on_click(model.command_if_meant(Command::SetShareDiagnostics(None)))
+        .named(msg::common_close());
     let note = model
         .me()
         .room
@@ -482,15 +473,10 @@ pub(crate) fn over_stage(
             .hit_test(HitTestBehavior::ContentOnly)
             .child(card(
                 tokens,
-                model,
                 "share-diagnostics",
                 &share.card,
                 &note,
-                (
-                    Command::SetShareDiagnostics(None),
-                    CursorIcon::Pointer,
-                    room,
-                ),
+                (close, room),
             )),
     )
 }
@@ -775,14 +761,11 @@ impl Component for DiagnosticsOverlay {
         // Only the close button takes a press: the header lets presses
         // through to its children, the rest of the overlay lets them
         // through to what is under it.
-        let header = header(
-            &tokens,
-            &model,
-            ID,
-            msg::diagnostics_title(),
-            (close, CursorIcon::Pointer),
-        )
-        .hit_test(HitTestBehavior::ContentOnly);
+        let close = close_button(&tokens, ID)
+            .on_click(model.command_if_meant(close))
+            .named(msg::common_close());
+        let header = header(&tokens, ID, msg::diagnostics_title(), close)
+            .hit_test(HitTestBehavior::ContentOnly);
         let content = Column::new()
             .width(FILL)
             .height(FILL)

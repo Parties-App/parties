@@ -36,10 +36,22 @@ pub(super) fn lies_on(place: &ElementRef, at: (f32, f32)) -> bool {
         && (bounds.y..bounds.y + bounds.height).contains(&at.1)
 }
 
+/// What a pointer that rests did not go to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Waits {
+    /// It went to what is under it.
+    No,
+    /// The buttons in the bar of the stream under it, which begin to do
+    /// something else. What else lies on that picture is what it was, and
+    /// where it was.
+    ForTheBar,
+    /// Anything under it.
+    ForAll,
+}
+
 /// The pointer of a window.
 pub(super) struct Pointer {
-    /// What is under it is nothing it went to.
-    waits: Signal<bool>,
+    waits: Signal<Waits>,
     /// Where it last was. The toolkit reports a move also when nothing but
     /// what is under the pointer changed.
     last: Mutex<Option<(f32, f32)>>,
@@ -58,7 +70,7 @@ pub(super) struct Pointer {
 impl Pointer {
     pub(super) fn new() -> Self {
         Self {
-            waits: Signal::new(false),
+            waits: Signal::new(Waits::No),
             last: Mutex::default(),
             hovers: AtomicBool::new(false),
             pen: Mutex::default(),
@@ -67,8 +79,14 @@ impl Pointer {
         }
     }
 
-    pub(super) fn waits(&self) -> bool {
-        self.waits.get_untracked()
+    /// Whether a button under it that may be another one by now waits for it to
+    /// move; `beside_bar` for one on a picture that is not in its bar.
+    pub(super) fn waits(&self, beside_bar: bool) -> bool {
+        match self.waits.get_untracked() {
+            Waits::No => false,
+            Waits::ForTheBar => !beside_bar,
+            Waits::ForAll => true,
+        }
     }
 
     fn hovers(&self) -> bool {
@@ -88,7 +106,7 @@ impl Pointer {
         };
         self.hovers.store(hovers, Ordering::Relaxed);
         if lock(&self.last).replace(at) != Some(at) {
-            set_if_changed(&self.waits, false);
+            set_if_changed(&self.waits, Waits::No);
             self.pressed(false);
             *lock(&self.picture) = None;
         }
@@ -155,18 +173,27 @@ impl ShellModel {
     /// Whether what is under the pointer is nothing it went to. Whoever draws
     /// what shows with the pointer reads it.
     pub(crate) fn waits_for_a_move(&self) -> bool {
-        self.inner.watched.pointer.waits.get()
+        self.inner.watched.pointer.waits.get() != Waits::No
     }
 
     pub(crate) fn wait_for_a_move(&self) {
-        set_if_changed(&self.inner.watched.pointer.waits, true);
+        set_if_changed(&self.inner.watched.pointer.waits, Waits::ForAll);
+    }
+
+    /// The pointer is over a picture whose bar has other buttons now, and
+    /// nothing else on it changed.
+    pub(crate) fn bar_waits_for_a_move(&self) {
+        let waits = &self.inner.watched.pointer.waits;
+        if waits.get_untracked() == Waits::No {
+            waits.set(Waits::ForTheBar);
+        }
     }
 
     /// [`Self::pointer_moved`] over the picture of `stream`, where nothing lies
     /// on it.
     pub(crate) fn pointer_moved_over(&self, event: &MouseEvent, stream: StreamName) {
         self.pointer_moved(event);
-        if !self.inner.watched.pointer.waits() {
+        if !self.inner.watched.pointer.waits(false) {
             self.pointer_goes_to(stream);
         }
     }
@@ -187,7 +214,7 @@ impl ShellModel {
     /// The hand on the pointer turned what is under it: what comes there is
     /// what it went to.
     pub(crate) fn turned_by_hand(&self) {
-        set_if_changed(&self.inner.watched.pointer.waits, false);
+        set_if_changed(&self.inner.watched.pointer.waits, Waits::No);
     }
 
     /// Which of the streams that are drawn at `places` is under a pointer that
@@ -213,12 +240,25 @@ mod tests {
     fn a_pointer_that_waits_points_again_once_it_is_in_another_place() {
         let pointer = Pointer::new();
         pointer.moved_to(PointerKind::Mouse, (1.0, 1.0));
-        assert!(!pointer.waits());
-        pointer.waits.set(true);
+        assert!(!pointer.waits(false));
+        pointer.waits.set(Waits::ForAll);
         pointer.moved_to(PointerKind::Mouse, (1.0, 1.0));
-        assert!(pointer.waits());
+        assert!(pointer.waits(false));
         pointer.moved_to(PointerKind::Mouse, (1.0, 1.5));
-        assert!(!pointer.waits());
+        assert!(!pointer.waits(false));
+    }
+
+    #[test]
+    fn what_lies_beside_the_bar_waits_for_what_came_and_not_for_the_bar() {
+        let pointer = Pointer::new();
+        for (waits, bar, beside) in [
+            (Waits::No, false, false),
+            (Waits::ForTheBar, true, false),
+            (Waits::ForAll, true, true),
+        ] {
+            pointer.waits.set(waits);
+            assert_eq!([pointer.waits(false), pointer.waits(true)], [bar, beside]);
+        }
     }
 
     #[test]

@@ -66,6 +66,16 @@ impl Cell {
     pub fn holds_camera(&self) -> bool {
         self.width >= CAMERA_CELL.0 && self.height >= CAMERA_CELL.1
     }
+
+    /// Its left and its right edge.
+    fn across(&self) -> (f32, f32) {
+        (self.x, self.x + self.width)
+    }
+
+    /// Its upper and its lower edge.
+    fn upright(&self) -> (f32, f32) {
+        (self.y, self.y + self.height)
+    }
 }
 
 /// What [`arrange`] makes of the canvas.
@@ -124,6 +134,54 @@ pub fn arrange(ratios: &[f32], canvas: (f32, f32), previous: Option<&Arrangement
         arrangement: Some(cut.arrangement(ratios.len())),
         cells: cut.cells(ratios, canvas),
     }
+}
+
+/// The picture the arrows go to from the one in `cells[from]`: the nearest to
+/// that side, one step `right` or `down` being 1. `None` where there is none:
+/// they do not go round.
+///
+/// The arrow goes straight on if it can: a picture that lies across from this
+/// one is nearer than any that does not. Of those with one distance the one
+/// whose middle is the least off comes first, then the order.
+pub fn nearest(cells: &[Cell], from: usize, (right, down): (f32, f32)) -> Option<usize> {
+    let here = cells.get(from)?;
+    let sideways = right != 0.0;
+    // From edge to edge, as the arrow goes and across it.
+    let along = |cell: &Cell| {
+        if sideways {
+            cell.across()
+        } else {
+            cell.upright()
+        }
+    };
+    let beside = |cell: &Cell| {
+        if sideways {
+            cell.upright()
+        } else {
+            cell.across()
+        }
+    };
+    let ahead = if sideways { right > 0.0 } else { down > 0.0 };
+    let (start, side) = (along(here), beside(here));
+    let mut best: Option<(usize, [f32; 3])> = None;
+    for (index, cell) in cells.iter().enumerate() {
+        let (edges, across) = (along(cell), beside(cell));
+        let distance = if ahead {
+            edges.0 - start.1
+        } else {
+            start.0 - edges.1
+        };
+        if index == from || distance < 0.0 {
+            continue;
+        }
+        let apart = (across.0 - side.1).max(side.0 - across.1).max(0.0);
+        let off = (across.0 + across.1 - side.0 - side.1).abs();
+        let far = [apart, distance, off];
+        if best.is_none_or(|(_, least)| far < least) {
+            best = Some((index, far));
+        }
+    }
+    best.map(|(index, _)| index)
 }
 
 /// The cut that is shown: the best one, unless `previous` is as good as.

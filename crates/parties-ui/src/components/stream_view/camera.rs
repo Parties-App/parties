@@ -8,7 +8,7 @@ use lurq::{
     node::{CursorIcon, Element, HitTestBehavior},
 };
 
-use super::{BAR, CHIP, INSET, Place};
+use super::{Place, on_picture::LARGE_SIZES};
 use crate::{
     commands::Command,
     components::{
@@ -26,12 +26,12 @@ use crate::{
 /// and the bottom of the stream while it rests in a corner.
 const CAMERA_CLEARANCE: f32 = 8.0;
 /// Where that picture rests: beside the edges of the stream, under who
-/// shares it and over the bar of controls.
+/// shares it and over the bar of controls. No small cell has one.
 const CAMERA_MARGINS: InsetMargins = InsetMargins {
-    left: INSET,
-    top: INSET + CHIP + CAMERA_CLEARANCE,
-    right: INSET,
-    bottom: INSET + BAR + CAMERA_CLEARANCE,
+    left: LARGE_SIZES.inset,
+    top: LARGE_SIZES.inset + LARGE_SIZES.chip + CAMERA_CLEARANCE,
+    right: LARGE_SIZES.inset,
+    bottom: LARGE_SIZES.inset + LARGE_SIZES.bar + CAMERA_CLEARANCE,
 };
 
 /// The camera of the member whose screen `stream` is: a small picture in a
@@ -45,14 +45,14 @@ const CAMERA_MARGINS: InsetMargins = InsetMargins {
 /// ([`InsetFrame`]); where the picture is during a drag is the toolkit's
 /// ([`ShellModel::camera_drag_signal`]).
 ///
-/// `area` is the size of the stream's place, and `pointer` the pointer over
-/// the small picture.
+/// `area` is the size of the stream's place, `pointer` the pointer over
+/// the small picture, and `stops` whether Tab stops at it.
 pub(super) fn camera_layer(
     tokens: &Tokens,
     model: &ShellModel,
     stream: StreamName,
     (inset, place): (CameraInset, Place<'_>),
-    (area, pointer): ((f32, f32), CursorIcon),
+    (area, pointer, stops): ((f32, f32), CursorIcon, bool),
 ) -> Stack {
     let live = model.stream_surface(stream.0, StreamSource::Camera);
     let size = InsetFrame::size_in(
@@ -95,6 +95,7 @@ pub(super) fn camera_layer(
     })
     .id(place.id("stream-camera"))
     .class(inset.corner.slug())
+    .tab_stop(stops)
     .size(size.0, size.1)
     .rounded(RADIUS_BLOCK)
     .clip()

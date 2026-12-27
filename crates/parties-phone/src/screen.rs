@@ -1,6 +1,6 @@
 //! What the screen of the phone does for a stream: the bars of the system leave
 //! one that fills the phone, and the light stays on while the user looks at one,
-//! or is on one with their own camera. And what it does for a voice room heard at
+//! or while their own camera is on. And what it does for a voice room heard at
 //! the ear: it goes dark while the phone is held there, as in a telephone call,
 //! unless the user films themselves with it.
 //!
@@ -35,17 +35,18 @@ impl Screen {
     /// For what `model` shows, where a stream fills the phone or not. A
     /// stream is watched on behind a chat too, for its sound: the light is
     /// only for the page of the room, which has its picture. The user's own camera
-    /// ends with a phone that locks itself, so it keeps the light on every page.
+    /// ends with a phone that locks itself, so it keeps the light on every page,
+    /// and while only they see themselves.
     fn of(fills: bool, model: &ShellModel) -> Self {
         let me = model.me();
-        let films = me.streams.camera;
+        let films = camera_is_on(&me);
         let in_its_room = matches!(model.switcher().view, View::Party(_))
             && model.center() == CenterView::Room
             && me.room_here().is_some();
         Self {
             hides_bars: fills,
             stays_lit: fills || films || in_its_room && model.stream_view().is_some(),
-            dark_at_ear: is_heard_at_the_ear(&me) && !camera_is_on(&me),
+            dark_at_ear: is_heard_at_the_ear(&me) && !films,
         }
     }
 }
@@ -177,6 +178,21 @@ mod tests {
             watch.look();
             assert_eq!(told(&phone).await, [expected], "{films}");
         }
+        // And while only they see themselves, before they send it. The sheet that
+        // says why there is no picture has no camera on.
+        for (picture, expected) in [
+            (OwnPicture::Starting, vec![LIT]),
+            (OwnPicture::Running, vec![]),
+            (OwnPicture::Refused, vec![Screen::default()]),
+            (OwnPicture::Running, vec![LIT]),
+            (OwnPicture::Failed, vec![Screen::default()]),
+        ] {
+            let mut state = model.snapshot();
+            state.me.own_camera.picture = picture;
+            model.apply(state);
+            watch.look();
+            assert_eq!(told(&phone).await, expected, "{picture:?}");
+        }
         // Another turn that changes nothing of it.
         watch.look();
         assert_eq!(told(&phone).await, []);
@@ -257,9 +273,9 @@ mod tests {
         assert_eq!(told(&phone).await, [at_ear]);
         // From the sheet, where only they see themselves, into the room and off.
         for (picture, sends, expected) in [
-            (OwnPicture::Starting, false, vec![Screen::default()]),
+            (OwnPicture::Starting, false, vec![LIT]),
             (OwnPicture::Running, false, vec![]),
-            (OwnPicture::Off, true, vec![LIT]),
+            (OwnPicture::Off, true, vec![]),
             (OwnPicture::Off, false, vec![at_ear]),
         ] {
             state.me.own_camera.picture = picture;

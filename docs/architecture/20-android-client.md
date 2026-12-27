@@ -179,7 +179,7 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
   status bar reaches beside the hole only when it asks for it, so the theme does (`windowLayoutInDisplayCutoutMode`, `shortEdges`; not tried).
 - **The screen stays lit while the page of the room has a watched stream**, filled or not (run: the flag of the window; that a screen does not go
   dark was not waited for). There is no signal for it: it is read from what the window shows (`ShellModel::stream_view`, the page and
-  the room), after each turn. The computer stays awake for a watched stream behind a chat too; a phone does not, for there is no picture.
+  the room), after each turn. It stays lit on every page while the user's own camera is on, also before they send it (tested without a phone). The computer stays awake for a watched stream behind a chat too; a phone does not, for there is no picture.
 - **The window says whether somebody sees it** (`MainActivity.windowSeen`, `Attention` in `orders.rs` of `parties-phone`), and only the last word counts, also
   one from before the client was there. *On the screen* is `onStart` to `onStop`: off it no pictures are decoded and no saved party is asked. *The user is
   at it* is the focus and not `onResume`: beside another application both are resumed, and the window stays so under the

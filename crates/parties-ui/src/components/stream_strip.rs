@@ -50,7 +50,7 @@ use super::{
     control::{Grouped, Said, control},
     icon::{Icon, icon},
     person_tile::strip_tile,
-    stream_tile::{Kept, Shown, StreamTile, StreamTileProps, stream_id},
+    stream_tile::{Shown, StreamTile, StreamTileProps, stream_id},
     surface::{FILL, surfaced},
     tokens,
 };
@@ -64,8 +64,12 @@ use crate::{
         Animated, Enter, Exit, Surface, Tokens,
         tokens::{RADIUS_CHIP, RADIUS_MENU},
     },
-    view_model::{CardSide, ShellModel, set_if_changed, watched::SECOND_PRESS},
+    view_model::{CardSide, ShellModel, watched::SECOND_PRESS},
 };
+
+mod drawn;
+
+use drawn::{Drawn, Placed};
 
 /// The gap between the stream and the strip, and between its tiles.
 pub(super) const GAP: f32 = 12.0;
@@ -117,66 +121,17 @@ pub(super) struct StreamStrip {
     scrolled: Mutex<f32>,
 }
 
-/// What the strip was drawn with last.
-#[derive(Default)]
-struct Drawn {
-    /// The streams that are watched; none before the first time.
-    watched: Vec<StreamName>,
-    /// Those of them that are on the canvas.
-    on_canvas: Vec<StreamName>,
-    tiles: Vec<Placed>,
-    /// The tile the keyboard was on when the strip was laid out last.
-    keyboard_on: Option<String>,
-}
-
-/// A tile that is in the strip.
-#[derive(Clone)]
-struct Placed {
-    id: String,
-    /// The tile of a stream and its buttons.
-    kept: Kept,
-    /// It came after the strip was first drawn.
-    came: bool,
-}
-
-impl Drawn {
-    /// Takes the tiles that are drawn now.
-    fn follow(&mut self, ids: impl Iterator<Item = String>) -> Moved {
-        let first = self.watched.is_empty();
-        let mut before = core::mem::take(&mut self.tiles);
-        let stood: Vec<String> = before.iter().map(|tile| tile.id.clone()).collect();
-        let pointed = before.iter().position(|it| it.kept.hovered.get_untracked());
-        self.tiles = ids
-            .map(|id| match before.iter().position(|tile| tile.id == id) {
-                Some(known) => before.swap_remove(known),
-                None => Placed {
-                    id,
-                    kept: Kept::new(),
-                    came: !first,
-                },
-            })
-            .collect();
-        let stands = |at: usize| self.tiles.get(at).is_some_and(|tile| tile.id == stood[at]);
-        let any = !first && (stood.len() != self.tiles.len() || !(0..stood.len()).all(stands));
-        Moved {
-            any,
-            pointed: any && !pointed.is_some_and(stands),
-            left_the_keyboard: before.iter().any(|gone| gone.kept.has_focus()),
+impl StreamStripProps {
+    /// Whether the stream `name` is watched, and where.
+    fn shown(&self, name: StreamName) -> Shown {
+        if self.on_canvas.contains(&name) {
+            Shown::Here
+        } else if self.apart.contains(&name) {
+            Shown::InItsOwnWindow
+        } else {
+            Shown::No
         }
     }
-
-    fn tile(&self, id: &str) -> Option<&Placed> {
-        self.tiles.iter().find(|tile| tile.id == id)
-    }
-}
-
-/// What became of the tiles when others came or went.
-struct Moved {
-    any: bool,
-    /// The one under the pointer is not where it was, or there was none.
-    pointed: bool,
-    /// The keyboard was on one that is gone.
-    left_the_keyboard: bool,
 }
 
 /// The streams of the room that have a tile, each with who shares it.
@@ -292,15 +247,19 @@ impl Component for StreamStrip {
         let has_room_on_canvas = has_room_beside(props.apart.len());
         let mut names = streams.iter().map(|(stream, _)| name(stream));
         let entry = names.find(|name| watched.contains(name));
-        let first = drawn.watched.is_empty();
         drawn.watched = watched;
         let before = core::mem::replace(&mut drawn.on_canvas, props.on_canvas.clone());
-        // With the first stream on the canvas and the last one off it, the
-        // buttons are others: a press here meant that, and nothing else did.
-        let has_canvas = !props.on_canvas.is_empty();
-        let turned = !first && before.is_empty() == has_canvas;
-        if moved.pointed || turned && !model.just_pressed(has_canvas) {
-            self.moved_by_itself(&drawn);
+        let beside_others = !props.on_canvas.is_empty();
+        // The buttons under the pointer are others: its own press there meant
+        // that, and nothing else did.
+        let mut others = false;
+        for name in streams.iter().map(|(stream, _)| name(stream)) {
+            let shown = props.shown(name);
+            let changed = drawn.offers(name, (shown, beside_others));
+            others |= changed && !model.just_pointed_at(name, shown != Shown::No);
+        }
+        if moved.pointed || others {
+            self.moved_by_itself();
         }
         let came = props.on_canvas.iter().rfind(|name| !before.contains(name));
         // What is under the pointer stays there.
@@ -328,14 +287,8 @@ impl Component for StreamStrip {
                     stream: (*stream).clone(),
                     owner: (*owner).clone(),
                     is_self: owner.user == props.me,
-                    shown: if props.on_canvas.contains(&name(stream)) {
-                        Shown::Here
-                    } else if props.apart.contains(&name(stream)) {
-                        Shown::InItsOwnWindow
-                    } else {
-                        Shown::No
-                    },
-                    beside_others: !props.on_canvas.is_empty(),
+                    shown: props.shown(name(stream)),
+                    beside_others,
                     has_room,
                     has_room_on_canvas,
                     is_entry: entry == Some(name(stream)),
@@ -358,12 +311,11 @@ impl Component for StreamStrip {
         drop(drawn);
 
         let [entered, left] = std::array::from_fn(|_| Arc::clone(&self.pointed_at));
-        let by_itself = Arc::clone(&self.by_itself);
         let mut strip = Stack::new()
             .id("stream-strip")
             .on_mouse_enter(move || entered.store(true, Ordering::Relaxed))
             .on_mouse_leave(move || left.store(false, Ordering::Relaxed))
-            .on_wheel(move |_: ScrollEvent| by_itself.store(false, Ordering::Relaxed))
+            .on_wheel(self.wheel())
             .width(FILL)
             .height(STRIP)
             .rounded(RADIUS_MENU)
@@ -412,7 +364,7 @@ impl Component for StreamStrip {
         let mut scrolled = self.scrolled.lock().unwrap_or_else(PoisonError::into_inner);
         let slid = (core::mem::replace(&mut *scrolled, left) - left).abs() > SAME;
         if slid && self.by_itself.load(Ordering::Relaxed) {
-            self.moved_by_itself(&drawn);
+            self.moved_by_itself();
         }
         let brought = self.model.brings_the_keyboard(&drawn.watched);
         if self.left_the_keyboard.swap(false, Ordering::Relaxed) || brought.is_some() {
@@ -455,22 +407,28 @@ enum Side {
 impl StreamStrip {
     /// Tiles moved with nobody's hand on them. The pointer pointed at none of
     /// those under it now, and one that a tap opened is elsewhere.
-    fn moved_by_itself(&self, drawn: &Drawn) {
-        self.model.close_tile(|_| true);
+    fn moved_by_itself(&self) {
+        self.model.close_opened(|_| true);
         if self.pointed_at.load(Ordering::Relaxed) {
             self.model.wait_for_a_move();
-            for tile in &drawn.tiles {
-                set_if_changed(&tile.kept.hovered, false);
-            }
+        }
+    }
+
+    /// The wheel over the strip: the hand on it turns the strip, and what comes
+    /// under the pointer is what it went to.
+    fn wheel(&self) -> impl Fn(ScrollEvent) + Send + Sync + 'static {
+        let (model, by_itself) = (self.model.clone(), Arc::clone(&self.by_itself));
+        move |_: ScrollEvent| {
+            by_itself.store(false, Ordering::Relaxed);
+            model.turned_by_hand();
         }
     }
 
     /// The wheel turns the strip over an arrow too.
     fn turned(&self) -> impl Fn(ScrollEvent) + Send + Sync + 'static {
-        let (scroll, by_itself) = (self.scroll.clone(), Arc::clone(&self.by_itself));
+        let scroll = self.scroll.clone();
         move |event: ScrollEvent| {
             event.prevent_default();
-            by_itself.store(false, Ordering::Relaxed);
             let turned = if event.delta_x == 0.0 {
                 event.delta_y
             } else {

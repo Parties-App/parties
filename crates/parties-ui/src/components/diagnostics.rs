@@ -260,7 +260,7 @@ fn header(
             )
             .id(format!("{id}-close"))
             .cursor(pointer)
-            .on_click(model.command(close))
+            .on_click(model.command_if_meant(close))
             .named(msg::common_close()),
         )
 }

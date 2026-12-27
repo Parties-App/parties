@@ -21,7 +21,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -48,8 +48,12 @@ use crate::{
     },
     msg,
     theme::{Surface, TextRole, Tokens, tokens::RADIUS_MENU, typography::text},
-    view_model::{ShellModel, set_if_changed, watched::Resting},
+    view_model::{ShellModel, set_if_changed},
 };
+
+mod pictures;
+
+use pictures::Pictures;
 
 /// The room the words of a canvas without a picture keep to its edges.
 const WORDS_INSET: f32 = 24.0;
@@ -98,8 +102,9 @@ struct StreamCanvasProps {
 }
 
 struct StreamCanvas {
+    model: ShellModel,
     laid_out: Mutex<LaidOut>,
-    resting: Arc<Resting>,
+    pictures: Pictures,
 }
 
 /// The layout that is drawn, and what it was made of.
@@ -156,25 +161,24 @@ impl InWindow {
 }
 
 impl LaidOut {
-    /// Lays `streams` out in a canvas of `size` at `now`; returns whether
-    /// another cell may have come where there was one before. A canvas of no
-    /// size changes nothing.
+    /// Lays `streams` out in a canvas of `size` at `now`. A canvas of no size
+    /// changes nothing.
     fn follow(
         &mut self,
         model: &ShellModel,
         streams: &[StreamName],
         size: (f32, f32),
         now: Instant,
-    ) -> bool {
+    ) {
         if size.0 <= 0.0 || size.1 <= 0.0 {
-            return false;
+            return;
         }
         let ratios = self.ratios_of(model, streams);
         let same_streams = self.streams == streams;
         let full_screen = model.full_screen().is_some();
         let (size, previous) = self.place(size, same_streams, full_screen, now);
         if same_streams && self.ratios == ratios && self.size == Some(size) {
-            return false;
+            return;
         }
         let layout = arrange(&ratios, size, previous.as_ref());
         if let Some(in_window) = &mut self.in_window
@@ -183,14 +187,10 @@ impl LaidOut {
         {
             in_window.arrangement.clone_from(&layout.arrangement);
         }
-        let had_cells = !self.streams.is_empty() && !streams.is_empty();
-        // One stream in the place of another has the very same cell.
-        let moved = had_cells && (!same_streams || layout.cells != self.layout.cells);
         self.layout = layout;
         self.streams = streams.to_vec();
         self.ratios = ratios;
         self.size = Some(size);
-        moved
     }
 
     /// Where `stream` lies, unless it came while nothing was laid out.
@@ -252,10 +252,11 @@ impl LaidOut {
 impl Component for StreamCanvas {
     type Props = StreamCanvasProps;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
         Self {
+            model: ctx.props::<StreamCanvasProps>().model.clone(),
             laid_out: Mutex::default(),
-            resting: Arc::default(),
+            pictures: Pictures::default(),
         }
     }
 
@@ -264,10 +265,11 @@ impl Component for StreamCanvas {
         let StreamCanvasProps { model, room, size } = ctx.props::<StreamCanvasProps>().clone();
         let mut streams = model.canvas();
         streams.retain(|name| room.stream(*name).is_some());
-        let mut laid_out = self.laid_out();
-        if laid_out.follow(&model, &streams, size, Instant::now()) {
-            self.resting.wait_for_a_move();
+        if self.pictures.draws(&model, &streams) {
+            ctx.focus_visible(&model.canvas_area());
         }
+        let mut laid_out = self.laid_out();
+        laid_out.follow(&model, &streams, size, Instant::now());
         // By name: a window of no size has the cells of before, whatever is
         // watched by now.
         let cells = streams
@@ -287,6 +289,9 @@ impl Component for StreamCanvas {
             .flex(1.0)
             .ref_element(model.canvas_area());
         for (name, cell) in cells {
+            let Some(picture) = self.pictures.of(*name) else {
+                continue;
+            };
             let cell = StreamInWindowProps {
                 model: model.clone(),
                 name: *name,
@@ -294,7 +299,8 @@ impl Component for StreamCanvas {
                 cell: *cell,
                 fills_canvas: alone,
                 has_camera_room: has_camera_room(cell),
-                resting: Arc::clone(&self.resting),
+                place: picture.place,
+                enters: picture.enters,
             };
             canvas = canvas.child(Element::component_keyed::<StreamInWindow>(
                 cell_id("stream-in-window", *name),
@@ -305,6 +311,10 @@ impl Component for StreamCanvas {
             canvas = canvas.child(in_own_window(&tokens, &model));
         }
         canvas
+    }
+
+    fn after_layout(&self) {
+        self.pictures.laid_out(&self.model);
     }
 }
 
@@ -351,7 +361,7 @@ fn in_own_window(tokens: &Tokens, model: &ShellModel) -> Column {
     .child(Spacer::new().height(0.0))
     .child(
         primary_button(tokens, "stream-return", Some(Icon::PopIn), bring_back)
-            .on_click(model.command(Command::ReturnStreams)),
+            .on_click(model.changes_watching(Command::ReturnStreams)),
     )
 }
 

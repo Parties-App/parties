@@ -157,6 +157,14 @@ fn it_leads_onto_the_whole_screen_and_back() {
             assert!(!window.on_whole_screen(), "{size:?}: {whose}, back");
             assert_eq!(window.asked(), [Command::SetStreamFullscreen(None)]);
             assert_eq!(window.shell.bounds("stream-view"), before);
+            // Again, with a pointer that did not move at all.
+            for on in [true, false] {
+                window.double_click(at);
+                assert_eq!(window.on_whole_screen(), on, "{size:?}: {whose}");
+            }
+            // The bar comes with the next move, for the canvas is new there.
+            assert!(!window.shell.exists("stream-bar"), "{size:?}: {whose}");
+            window.shell.move_to((at.0 + 1.0, at.1));
             assert!(window.shell.exists("stream-bar"), "{size:?}: {whose}");
         }
     }

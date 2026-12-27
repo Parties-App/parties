@@ -253,6 +253,7 @@ fn a_surface_is_the_picture_of_its_tile_and_of_the_stream_view() {
     assert!(common::close(live.0, view.0) && common::close(live.1, view.1));
     assert!(common::close(live.2, view.2) && common::close(live.3, view.3));
     // What lies on the picture still does.
+    shell.over_stream();
     assert!(shell.exists("stream-bar"));
 
     // A surface of another size is another picture: the view is drawn

@@ -42,6 +42,7 @@
 //! in it.
 
 use lurq::{
+    app::events::MouseEvent,
     components::{Column, Rect, Row, Spacer, Stack},
     layout::{
         Alignment,
@@ -53,7 +54,7 @@ use lurq::{
 pub(crate) use self::control_bar::bar_button;
 pub(crate) use self::fullscreen::StreamFullscreen;
 pub use self::fullscreen::{FULLSCREEN_BAR_LINGER, PARKING_REST};
-pub(super) use self::windowed::{StreamInWindow, StreamInWindowProps};
+pub(super) use self::windowed::{End, Enters, StreamInWindow, StreamInWindowProps};
 use self::{
     camera::camera_layer,
     control_bar::control_bar,
@@ -235,13 +236,12 @@ fn picture(
         .hit_test(HitTestBehavior::ContentOnly)
         .child(top)
         .child(Spacer::new().flex(1.0).pointer_events_none());
-    let holds_bar = size.0 >= BAR_LEAST.0 && size.1 >= BAR_LEAST.1;
     let mut bar_place = Stack::new()
         .hit_test(HitTestBehavior::ContentOnly)
         .flex(1.0)
         .height(BAR)
         .keeps_leaving();
-    if !holds_bar {
+    if !holds_bar(size) {
         // A double click still leads onto the whole screen, which has it.
     } else if overlays {
         let bar = control_bar(tokens, model, stream, view, (place, size.0 - 2.0 * INSET));
@@ -291,6 +291,11 @@ fn picture(
     }
 }
 
+/// Whether the bar has room on a picture of `size`.
+fn holds_bar(size: (f32, f32)) -> bool {
+    size.0 >= BAR_LEAST.0 && size.1 >= BAR_LEAST.1
+}
+
 /// What takes a double click on the picture, which leads onto the whole
 /// screen and back: over the picture, and under all that lies on it.
 ///
@@ -298,10 +303,12 @@ fn picture(
 /// element with a double click back for as long as it may become one: a
 /// button in it would answer half a second late.
 fn double_click_area(model: &ShellModel, stream: StreamName, place: Place<'_>) -> Stack {
+    let moved = model.clone();
     Stack::new()
         .id(place.id("stream-double-click"))
         .absolute(0.0, 0.0, FILL, FILL)
-        .on_dblclick(model.command(toggle_full_screen(stream, place)))
+        .on_mouse_move(move |event: MouseEvent| moved.pointer_moved_over(&event, stream))
+        .on_dblclick(model.double_click_if_meant(stream, toggle_full_screen(stream, place)))
 }
 
 /// Onto the whole screen from the window, and back.

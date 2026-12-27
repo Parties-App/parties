@@ -178,7 +178,11 @@ fn the_button_of_the_bar_moves_the_stream_to_a_window_of_its_own() {
     // The way back.
     shell.click("stream-return");
     assert!(!popped_out(&shell));
-    assert!(shell.exists("stream-bar") && shell.exists("stream-live-4-screen"));
+    assert!(shell.exists("stream-live-4-screen"));
+    // The pointer went to that button, and to nothing in the bar.
+    assert!(!shell.exists("stream-bar"));
+    shell.over_stream();
+    assert!(shell.exists("stream-bar"));
     assert_eq!(pictures(&shell.tree), 1);
     // Its window has nothing left to draw: it closes.
     window.pass();

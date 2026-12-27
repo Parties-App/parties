@@ -1,7 +1,9 @@
 //! Headless tests of which presses on the buttons that change what is watched
 //! count: a press does what its button said when it was last seen at rest, or
-//! nothing. By the mouse and the keyboard, with 3 to 8 streams in a large and in
-//! a small window; `stream_presses_finger` has the finger and the pen.
+//! nothing. By the mouse, with 3 to 8 streams in a large and in a small window;
+//! `stream_presses_resting` has what changes by itself under it on the canvas and
+//! in the strip, `stream_presses_keys` the keyboard, and `stream_presses_finger`
+//! the finger and the pen.
 
 mod common;
 
@@ -365,135 +367,24 @@ fn a_press_in_another_place_counts_at_once() {
     }
 }
 
-/// A press that did nothing does not put off the next one that counts.
+/// A press that did nothing does not put off the next one that counts. All of
+/// them are in the very same place: elsewhere a press counts at once.
 #[test]
 fn a_press_that_does_not_count_starts_no_time_anew() {
     let mut shell = window(5, &[0, 1], SIZES[0]);
     let named = shared(&shell);
-    let at = point_at(&mut shell, &button(named[1]));
+    let on_button = point_at(&mut shell, &button(named[1]));
+    // Where "Watch" is, once "Add" stands beside it.
+    let (_, _, width, _) = shell.bounds(&button(named[1]));
+    let at = (on_button.0 - 0.2 * width, on_button.1);
+    shell.move_to(at);
     press_here(&mut shell, at);
+    assert_eq!(watched(&shell), [named[0]]);
     let pressed = Instant::now();
     press_here(&mut shell, at);
     assert_eq!(watched(&shell), [named[0]]);
+    // Nothing is drawn in between, which takes time of its own.
     shell.tree.tick_timers_at(pressed + SECOND_PRESS);
-    at_rest(&mut shell);
-    let at = strip::point(&mut shell, &button(named[1]), MIDDLE);
     press_here(&mut shell, at);
     assert_eq!(watched(&shell), [named[1]]);
-}
-
-/// Holds `key` on `id`, and lets it go. The system's first repeat comes when
-/// it likes.
-fn hold(shell: &mut Harness, id: &str, key: &str, place: &str) -> Vec<StreamName> {
-    let (before, name) = (watched(shell), shell.name(id));
-    strip::focus(shell, &name);
-    key_down(shell, key);
-    let after = watched(shell);
-    assert_ne!(after, before, "{place}: {id}");
-    for repeat in 0..4 {
-        if repeat != 1 {
-            strip::later(shell);
-        }
-        key_down(shell, key);
-        assert_eq!(watched(shell), after, "{place}: {id}, repeat {repeat}");
-        assert!(shell.focused().is_some(), "{place}: {id}");
-    }
-    key_up(shell, key);
-    after
-}
-
-/// Presses the button the keyboard came to: with the key let go it counts.
-fn press_on(shell: &mut Harness, key: &str, place: &str) {
-    let before = watched(shell);
-    let said = said_by_the_keyboard(shell).unwrap_or_else(|| panic!("{place}: no button"));
-    shell.key(key);
-    at_rest(shell);
-    assert_eq!(watched(shell), said.to(&before), "{place}: {said:?}");
-    assert!(shell.focused().is_some(), "{place}: {said:?}");
-}
-
-#[test]
-fn a_key_that_is_held_is_one_press_until_it_is_let_go() {
-    for (streams, size, place) in windows() {
-        let mut shell = window(streams, &[0], size);
-        for key in ["Enter", " "] {
-            // "Stop watching" on the last stream: the tiles of the room.
-            anew(&mut shell, streams, &[0]);
-            let named = shared(&shell);
-            assert_eq!(hold(&mut shell, &button(named[0]), key, &place), []);
-            assert_eq!(shell.focused(), Some(room_tile(named[0])), "{place}");
-            press_on(&mut shell, key, &place);
-            assert_eq!(watched(&shell), [named[0]], "{place}");
-            assert_eq!(shell.focused(), Some(button(named[0])), "{place}");
-
-            // "Add" and "Watch".
-            anew(&mut shell, streams, &[0]);
-            hold(&mut shell, &add(named[1]), key, &place);
-            assert_eq!(watched(&shell), [named[0], named[1]], "{place}");
-            press_on(&mut shell, key, &place);
-            hold(&mut shell, &button(named[2]), key, &place);
-            assert_eq!(watched(&shell), [named[2]], "{place}");
-            press_on(&mut shell, key, &place);
-
-            // A tile of the room.
-            let last = room_tile(named[streams - 1]);
-            anew(&mut shell, streams, &[]);
-            hold(&mut shell, &last, key, &place);
-            assert_eq!(watched(&shell), [named[streams - 1]], "{place}");
-            press_on(&mut shell, key, &place);
-        }
-    }
-}
-
-/// The bar goes with its stream, and the keyboard goes on where the stream is
-/// to be had.
-#[test]
-fn a_key_that_is_held_on_the_way_back_is_one_press() {
-    for (streams, size, place) in windows() {
-        let mut shell = window(streams, &[], size);
-        for on_canvas in [1, 2, 3] {
-            let at: Vec<usize> = (0..on_canvas).collect();
-            anew(&mut shell, streams, &at);
-            let named = shared(&shell);
-            shell.over_stream();
-            if !shell.exists("stream-back") {
-                continue;
-            }
-            let after = hold(&mut shell, "stream-back", "Enter", &place);
-            assert_eq!(after, named[1..on_canvas], "{place}");
-            press_on(&mut shell, "Enter", &place);
-        }
-    }
-}
-
-/// The key comes up over another window, or the window hears of none: the
-/// tile is not locked for good.
-#[test]
-fn a_key_whose_release_is_not_heard_does_not_lock_the_tile() {
-    let mut shell = window(3, &[0], SIZES[0]);
-    let named = shared(&shell);
-    strip::focus(&mut shell, &add(named[1]));
-    key_down(&mut shell, "Enter");
-    shell.model.window_has_keyboard(false);
-    shell.model.window_has_keyboard(true);
-    key_down(&mut shell, "Enter");
-    assert_eq!(watched(&shell), [named[0]]);
-    // The mouse has nothing to do with a key that is held.
-    let at = point_at(&mut shell, &button(named[2]));
-    press_here(&mut shell, at);
-    assert_eq!(watched(&shell), [named[2]]);
-}
-
-/// With one stream the strip has none to choose from: the keyboard goes to
-/// the canvas, and back to what the room has of the stream.
-#[test]
-fn with_one_stream_the_keyboard_goes_to_the_canvas_and_back() {
-    let mut shell = window(1, &[], SIZES[0]);
-    let named = shared(&shell);
-    let watch = format!("{}-watch", room_tile(named[0]));
-    assert_eq!(hold(&mut shell, &watch, "Enter", "room"), named);
-    assert_eq!(shell.focused().as_deref(), Some("stream-back"));
-    assert_eq!(hold(&mut shell, "stream-back", "Enter", "bar"), []);
-    let on = shell.focused().unwrap_or_default();
-    assert!(on.starts_with(&room_tile(named[0])), "{on}");
 }

@@ -62,8 +62,10 @@ use crate::{
     view_model::{CardSide, ShellModel},
 };
 
+mod follows;
 mod live_line;
 
+use follows::Follows;
 use live_line::live_line;
 
 /// Height of the room header, as the chat header.
@@ -159,14 +161,16 @@ pub(crate) struct RoomStage {
     /// The tiles the room was first drawn with: the ones that come later
     /// (somebody joins, somebody starts to share) come in with a motion.
     arrivals: Arrivals<RoomId, String>,
+    follows: Follows,
 }
 
 impl Component for RoomStage {
     type Props = ShellModel;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
         Self {
             arrivals: Arrivals::new(),
+            follows: Follows::new(ctx),
         }
     }
 
@@ -204,7 +208,7 @@ impl Component for RoomStage {
         // Streams that are watched take the place of the tiles.
         let watched = [model.canvas(), model.popped_out()].concat();
         let watched = watched.into_iter().any(|name| room.stream(name).is_some());
-        model.room_shows(watched, &room.streams);
+        self.follows.draws(room, watched);
         let body: Element = match watched {
             true => canvas_and_strip(&model, room, (me.user, size)).into(),
             false if room.streams.len() >= GRID_FROM => {
@@ -271,24 +275,18 @@ impl Component for RoomStage {
                 in_the_middle(&tokens, grid, heights, size.1)
             }
         };
-        if !watched && let Some(tile) = model.takes_the_keyboard() {
-            // The user's own tile may have nothing to press: then the
-            // keyboard goes on to what follows.
-            ctx.focus_handle().focus_onward();
-            ctx.focus_visible(&tile);
-        }
         // The diagnostics card of a share of the user lies over the stage
         // while it is open.
         stage.child(super::diagnostics::over_stage(
             &tokens,
             &model,
-            Column::new()
-                .width(FILL)
-                .height(FILL)
-                .padding(PADDING)
-                .child(body),
+            self.follows.around(watched).padding(PADDING).child(body),
             stage_size,
         ))
+    }
+
+    fn after_layout(&self) {
+        self.follows.laid_out();
     }
 }
 

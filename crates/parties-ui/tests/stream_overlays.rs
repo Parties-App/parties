@@ -367,11 +367,13 @@ fn the_bar_stays_while_the_keyboard_is_in_it_whatever_the_pointer_does() {
         shell.key("Enter");
         shell.pass();
         assert!(shell.exists("stream-popped-out"), "{size:?}");
-        // The stream comes back without the pointer: nothing is left of it.
+        assert_eq!(shell.focused().as_deref(), Some("stream-return"));
+        // The keyboard stood for the stream there, and goes back with it.
         shell.model.dispatch(Command::ReturnStream(SCREEN));
         shell.pass();
         shell.pass();
-        assert!(!shown(&mut shell), "{size:?}: {:?}", shell.focused());
+        assert!(shown(&mut shell), "{size:?}");
+        assert_eq!(shell.focused().as_deref(), Some("stream-back"));
     }
 }
 

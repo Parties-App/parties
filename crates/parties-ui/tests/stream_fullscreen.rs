@@ -160,6 +160,7 @@ fn escape_and_the_button_of_the_bar_go_back_into_the_window() {
     // The stream is still on show, where it was before, with the window
     // around it.
     assert_eq!(shell.bounds("stream-view"), windowed);
+    shell.over_stream();
     for id in WINDOWED {
         assert!(shell.exists(id), "{id} is back");
     }

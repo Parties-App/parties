@@ -43,7 +43,7 @@ impl Holding {
         }
     }
 
-    /// Tab is about to bring the keyboard into the bar, which is away.
+    /// The keyboard is about to come into the bar, by no press there.
     pub(super) fn entered(&self) {
         self.pressed.store(false, Ordering::Release);
     }

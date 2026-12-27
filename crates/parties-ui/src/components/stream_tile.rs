@@ -10,7 +10,7 @@
 //! and the whole tile is "Watch".
 //!
 //! A finger brings the buttons with a tap on the tile, which presses none of
-//! them, and presses with the next ([`ShellModel::open_tile`]). Which presses
+//! them, and presses with the next ([`ShellModel::open`]). Which presses
 //! count is said in [`crate::view_model::watched`].
 
 use std::sync::{Mutex, PoisonError};
@@ -19,7 +19,7 @@ use lurq::{
     app::{
         component::Component,
         ctx::{Ctx, Timeout},
-        events::{MouseEvent, PointerKind},
+        events::MouseEvent,
     },
     components::{Row, Stack},
     core::{ElementRef, Signal},
@@ -47,7 +47,10 @@ use crate::{
         tokens::{RADIUS_CHIP, RADIUS_MENU},
         typography::{fixed, text},
     },
-    view_model::{CardSide, ShellModel, set_if_changed, watched::STAYS_OPEN},
+    view_model::{
+        CardSide, ShellModel, set_if_changed,
+        watched::{Opened, STAYS_OPEN},
+    },
 };
 
 mod buttons;
@@ -83,7 +86,7 @@ pub(super) struct Kept {
     /// "Watch", "Stop watching" and "Bring it back" are one button.
     pub(super) button: ElementRef,
     pub(super) add: ElementRef,
-    /// The pointer is on the tile, and moved to it.
+    /// The pointer is on the tile, whether or not it went there.
     pub(super) hovered: Signal<bool>,
 }
 
@@ -142,7 +145,9 @@ impl Component for StreamTile {
         let StreamTileProps { model, stream, .. } = ctx.props::<StreamTileProps>();
         let (model, own) = (model.clone(), (stream.owner, stream.source));
         Self {
-            closes: ctx.create_timeout(STAYS_OPEN, move || model.close_tile(|open| open == own)),
+            closes: ctx.create_timeout(STAYS_OPEN, move || {
+                model.close_opened(|open| open == Opened::Tile(own));
+            }),
             ringed: Mutex::default(),
         }
     }
@@ -168,8 +173,12 @@ impl Component for StreamTile {
         let can_add = !on_show && props.beside_others;
         let ringed = self.follow_the_keyboard(ctx, kept, act, can_add);
         // Each is read whatever the others say, for each to bring a render.
-        let (hovered, opened) = (kept.hovered.get(), model.opened_tile() == Some(own));
-        let offered = hovered || opened || ringed.is_some();
+        let (hovered, opened) = (
+            kept.hovered.get(),
+            model.opened() == Some(Opened::Tile(own)),
+        );
+        let pointed_at = !model.waits_for_a_move() && hovered;
+        let offered = pointed_at || opened || ringed.is_some();
         let full = msg::strip_full(MAX_WATCHED);
         let refused = (act == Act::Watch && !props.has_room_on_canvas).then_some(&*full);
         // Nothing would be put away: the whole tile is "Watch".
@@ -275,13 +284,11 @@ impl StreamTile {
     /// already.
     fn opens(&self, props: &StreamTileProps) -> impl Fn(MouseEvent) + Send + Sync + use<> {
         let StreamTileProps { model, kept, .. } = props.clone();
-        let own = (props.stream.owner, props.stream.source);
+        let own = Opened::Tile((props.stream.owner, props.stream.source));
         let closes = self.closes.clone();
         move |event: MouseEvent| {
-            let has_buttons = kept.hovered.get_untracked();
-            let by_finger = event.pointer_kind != PointerKind::Mouse;
-            if by_finger && !has_buttons && !model.follows_a_press(&event) {
-                model.open_tile(own, &kept.tile);
+            if model.tap_opens(&event, kept.hovered.get_untracked()) {
+                model.open(own, &kept.tile);
                 closes.restart();
             }
         }
@@ -334,7 +341,7 @@ impl StreamTile {
 fn follow_the_pointer(tile: Row, props: &StreamTileProps) -> Row {
     let [over, moves, off] = std::array::from_fn(|_| props.kept.hovered.clone());
     let [entered, moved] = std::array::from_fn(|_| props.model.clone());
-    tile.on_mouse_enter(move || set_if_changed(&over, entered.points()))
+    tile.on_mouse_enter(move || set_if_changed(&over, entered.pointer_hovers()))
         .on_mouse_move(move |event: MouseEvent| {
             set_if_changed(&moves, moved.pointer_moved(&event));
         })

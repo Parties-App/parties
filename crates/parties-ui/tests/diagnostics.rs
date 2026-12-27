@@ -308,6 +308,8 @@ fn the_card_of_a_share_lies_over_the_tiles_and_lets_presses_through_beside_it() 
     shell.model.dispatch(Command::SetShareDiagnostics(None));
     shell.pass();
     assert!(!shell.exists("share-diagnostics"));
+    // The pointer that rests on the button did not close it: it moves first.
+    shell.move_to((1.0, 1.0));
     shell.click(&button);
     assert!(shell.exists("share-diagnostics"));
 

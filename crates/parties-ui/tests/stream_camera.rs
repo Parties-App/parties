@@ -441,11 +441,15 @@ fn the_picture_leaves_when_the_camera_ends() {
     shell.model.apply(state);
     shell.pass();
     assert!(!shell.exists("stream-camera"));
-    assert!(!shell.exists("stream-camera-toggle"));
-    // The screen is still on show, and the drag is forgotten with the
-    // picture it held.
-    assert!(shell.exists("stream-bar"));
+    // The drag is forgotten with the picture it held.
     assert_eq!(shell.model.camera_drag_signal(SCREEN).get_untracked(), None);
+    // The buttons are others now: the bar is there once the hand let go and
+    // moved.
+    shell.tree.mouse_up(2.0, 2.0, MouseButton::Left);
+    shell.over_stream();
+    assert!(!shell.exists("stream-camera-toggle"));
+    // The screen is still on show.
+    assert!(shell.exists("stream-bar"));
 }
 
 #[test]

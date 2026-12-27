@@ -89,12 +89,16 @@ impl Component for Shell {
         let (back, forward) = (model.clone(), model.clone());
         let backdrop = backdrop
             .on_key_down(move |event: KeyboardEvent| {
-                keys.follow_held_key(&event, true);
+                if keys.has_pressed(&event) {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    return;
+                }
                 layer_key(&keys, &event);
                 paste_key(&keys, &pastes_in, &event);
             })
             .on_key_up(move |event: KeyboardEvent| {
-                released.follow_held_key(&event, false);
+                released.key_let_go(&event);
                 released.follow_features_key(&event, false);
             })
             .on_mouse_move(move |event: MouseEvent| {
@@ -112,7 +116,7 @@ impl Component for Shell {
                 left.end_hold();
             })
             .on_mouse_down(move |event: MouseEvent| {
-                press.pressed_beside_tile(&event);
+                press.pressed_beside_opened(&event);
                 press.press_on_view(&event);
             })
             // The side buttons of the mouse and the keys of the system for

@@ -85,7 +85,7 @@ fn sound_controls(tokens: &Tokens, model: &ShellModel, view: &StreamView, place:
     let mute = if view.has_sound {
         let mute = mute
             .switched(view.muted)
-            .on_click(model.command(Command::SetStreamMuted(view.name(), !view.muted)));
+            .on_click(model.command_if_meant(Command::SetStreamMuted(view.name(), !view.muted)));
         if view.muted { mute.class("on") } else { mute }
     } else {
         mute.off()
@@ -154,7 +154,9 @@ pub(super) fn control_bar(
     let watching = room_stage::watching_label(stream);
     let diagnostics = bar_button(tokens, Icon::Speaking, view.diagnostics_open)
         .id(place.id("stream-diagnostics-toggle"))
-        .on_click(model.command(Command::SetStreamDiagnostics(name, !view.diagnostics_open)));
+        .on_click(
+            model.command_if_meant(Command::SetStreamDiagnostics(name, !view.diagnostics_open)),
+        );
     let diagnostics = if view.diagnostics_open {
         diagnostics.class("on")
     } else {
@@ -192,7 +194,7 @@ pub(super) fn control_bar(
         let glyph = if shown { Icon::Camera } else { Icon::CameraOff };
         let toggle = bar_button(tokens, glyph, shown)
             .id(place.id("stream-camera-toggle"))
-            .on_click(model.command(Command::SetStreamCameraShown(name, inset.hidden)));
+            .on_click(model.command_if_meant(Command::SetStreamCameraShown(name, inset.hidden)));
         buttons.push(
             if shown { toggle.class("on") } else { toggle }
                 .switched(shown)
@@ -217,7 +219,7 @@ pub(super) fn control_bar(
     };
     let mut fullscreen = bar_button(tokens, glyph, false)
         .id(place.id("stream-fullscreen"))
-        .on_click(model.command(toggle_full_screen(name, place)));
+        .on_click(model.command_if_meant(toggle_full_screen(name, place)));
     if let Place::Window(window, _) = place {
         fullscreen = fullscreen.ref_element(window.last.clone());
     }

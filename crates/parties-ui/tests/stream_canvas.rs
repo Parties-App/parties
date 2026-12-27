@@ -106,6 +106,7 @@ fn what_lies_on_a_picture_stays_in_its_cell() {
             for stream in names(&shell) {
                 for card in [false, true] {
                     send(&mut shell, Command::SetStreamDiagnostics(stream, card));
+                    shell.move_to((2.0, 2.0));
                     point_at(&mut shell, stream);
                     let cell = on_cell("stream-view", stream);
                     let outside = outside(&shell, &cell);
@@ -373,11 +374,18 @@ fn the_way_back_says_where_it_leads() {
     let back = on_cell("stream-back", streams[0]);
     assert_eq!(called(&mut shell, &stand_in), "Stop watching");
     let (x, y, width, height) = cell(&mut shell, streams[0]);
-    shell.move_to((x + width / 2.0, y + height / 2.0));
+    let mut at = (x + width / 2.0, y + height / 2.0);
+    let mut moves = |shell: &mut Harness| {
+        at.0 += 1.0;
+        shell.move_to(at);
+    };
+    moves(&mut shell);
     assert_eq!(called(&mut shell, &back), "Stop watching");
     send(&mut shell, Command::PopOutStream(streams[1]));
+    moves(&mut shell);
     assert_eq!(called(&mut shell, &back), "Stop watching");
     send(&mut shell, Command::LeaveStream(streams[1]));
+    moves(&mut shell);
     assert_eq!(called(&mut shell, &back), "Back to the room");
     shell.move_to((2.0, 2.0));
     assert_eq!(called(&mut shell, &stand_in), "Back to the room");

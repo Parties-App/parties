@@ -3348,8 +3348,8 @@ has four parts, three of them pure:
     is the same node on the same surface when another one comes, goes or ends
     and when one fills the screen. With one stream its cell is the whole
     canvas.
-  - After the cells moved, the one that came under a resting pointer shows
-    its controls only once the pointer moves (`Resting`).
+  - After the cells moved, the one under a resting pointer shows its controls
+    only once the pointer moves, the same one in another place too (`Pictures`).
   - A cell that is too small for the chip, the card of the diagnostics or the
     bar is drawn without them. The card stays open in the state, and is there
     again with the room for it.
@@ -3423,41 +3423,69 @@ has four parts, three of them pure:
   (`view_model/watched/presses.rs`). A press that changes what is watched
   changes the buttons, and with the first and the last stream the strip and the
   tiles of the room take each other's place. So the tiles of the strip, those of
-  the room and, in the bar of a stream, the way back and the one into a window
-  of its own press through one guard (`ShellModel::changes_watching`), which is
-  the window's and no part of the state.
+  the room, the way back and the one into a window of its own in the bar of a
+  stream, and "Bring it back" on the canvas press through one guard
+  (`ShellModel::changes_watching`), which is the window's and no part of the
+  state. The other buttons of the bar, the diagnostics button on the tile of
+  the user's own share and the one that closes a card of diagnostics stand among
+  them, and drop what they would drop (`command_if_meant`).
   - After a press that counted, one of the same pointer in the same place counts
     for nothing for 500 ms (`SECOND_PRESS`): within 4 px (`SAME_PLACE`), for a
-    finger within 40 (`SAME_PLACE_OF_A_FINGER`). One that counts for nothing does
-    not start the time anew, a pointer that went further ends it, and a press
-    elsewhere counts at once. So "Add" on one tile and on the next both count.
+    finger and a pen within 40 (`SAME_PLACE_OF_A_FINGER`). One that counts for
+    nothing does not start the time anew, a pointer that went further ends it, and
+    a press elsewhere counts at once. So "Add" on one tile and on the next both count.
   - A key is one press until it is let go, for the system repeats it as long as
-    it is held and begins with that when it likes. A window that loses the
+    it is held and begins with that when it likes. The keyboard may be on any
+    button by then, so this is a rule of the window and not of these buttons: the
+    root hears every key first, and drops one that has had its press
+    (`ShellModel::has_pressed`). Another key presses. A window that loses the
     keyboard does not hear a key come up and counts it as let go.
-  - Where tiles move by themselves, for a stream or a person before them came or
-    went or the strip scrolled, the pointer that rests there pointed at none of
-    them: they have no buttons and take no press until it moves, however little.
-    That is the rule of the cells of the canvas (`Resting`), where it also holds
-    for one stream in the place of another. The tiles of the room keep it too,
-    when the last stream that is watched ends or their order changes. So does
-    whatever a key brings under such a pointer: the tiles of the room, the strip
-    and the canvas, which has no bar until then. A tile that stayed in its
-    place, and a strip that is turned with the wheel or an arrow, go on.
+  - A pointer that rests went to nothing that comes under it, moves there or
+    begins to do something else, unless its own press did that: it waits for a
+    move, however little (`view_model/watched/pointer.rs`). Until then no tile
+    and no picture under it shows its buttons, and it presses none that the guard
+    has. There is one such wait for the window, and whoever lays things out
+    begins it: the strip when its tiles moved or the buttons under the pointer
+    are others (a stream left the canvas and is shared still), the stage when
+    the tiles of the room came or moved, or the card of the user's own share was
+    closed by a key (`room_stage/follows.rs`), the canvas when
+    another picture is under the pointer or the window is back from the whole
+    screen (`stream_canvas/pictures.rs`), and a bar when its buttons are others:
+    the way back has another name, or a stream was muted by a key. What a key
+    brings is no press of the pointer. On the canvas a press of the pointer
+    makes no difference: the bar has a slider that no guard holds, so after a
+    press that brings the canvas or moves it the bar comes with the next move.
+    A double click on a picture is held to the same as a button, but only the
+    picture counts: the one the pointer went to, or that its own press brought,
+    takes it whatever became of the bar (`double_click_if_meant`).
+    A tile and a picture that stayed in their place go on, and so does what is
+    turned with the wheel, which ends the wait, or with an arrow. The words on a
+    tile at rest are the new ones at once.
   - A finger points at nothing before it presses. A tap on a tile of the strip
-    opens it: the buttons are there, and the next tap presses. It closes with that
-    press, with one elsewhere, when it moves by itself, and after 4 s
+    or on a picture of the canvas opens it (`view_model/watched/opened.rs`): the
+    buttons are there, and the next tap presses. It closes with a press that
+    changes what is watched, with one elsewhere, when it moves by itself or its
+    buttons are others, when a stream takes the whole screen, and after 4 s
     (`STAYS_OPEN`). Where the whole tile is "Watch", and in the room, the first tap
-    counts. A pen that hovers is as a mouse.
-  - A key that takes away the button it pressed takes the keyboard to where the
-    stream is then: to its tile in the strip or in the room, and with one stream
-    in the room to the canvas.
+    counts. A pen that hovers has the buttons as a mouse does.
+  - The keyboard is always somewhere. A key that takes away the button it pressed
+    takes the keyboard to where the stream is then: to its tile in the strip or in
+    the room, and with one stream in the room to the canvas. From a picture that
+    goes into a window of its own, or ends, it goes to the picture that has its
+    place in the order now, else to the last one, and from the last of all to
+    "Bring it back", which gives it to the picture that came back. It brings the
+    bar there, wherever the pointer is; a picture too small for a bar passes it on
+    to what follows. So it is with the tile of a stream in the room that ends. Where
+    the tiles of the room and the canvas change places by themselves it goes to the
+    first stop of what came, and never out of the stage.
 - **What lies on a stream in the window follows the pointer**
   (`components/stream_view/windowed.rs`). Who shares it, at the top left,
   and the bar of controls are there while the pointer is over the picture;
   whatever lies on the picture counts as the picture. They fade in and out
   as on the whole screen, and go when the pointer leaves the picture or the
-  window. They stay while the slider of the volume is held, wherever the
-  pointer went with it, and while the keyboard is in the bar (section 6.7).
+  window. For a finger, which rests nowhere, a tap brings them (see above). They
+  stay while the slider of the volume is held, wherever the pointer went with
+  it, and while the keyboard is in the bar (section 6.7).
   A press of the mouse keeps nothing, there and on the whole screen: the
   toolkit leaves the focus on a slider that was pressed, and shows its ring
   with the next key, a push-to-talk key too. So only a focus counts that Tab

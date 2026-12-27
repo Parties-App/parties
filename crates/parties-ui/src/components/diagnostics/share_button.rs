@@ -54,7 +54,7 @@ pub(crate) fn share_button(
             tokens.control_hover.fill,
         )
         .id(format!("{id}-diagnostics"))
-        .on_click(model.command(Command::SetShareDiagnostics(
+        .on_click(model.command_if_meant(Command::SetShareDiagnostics(
             (!open).then_some(stream.source)
         ))),
         Surface {

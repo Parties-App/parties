@@ -176,7 +176,7 @@ use crate::limits::{
 use crate::state::{Change, Row, Table};
 use crate::transfer::worker::StreamFailure;
 use crate::video::backoff::{Evidence, LimitBackoff, ServerReason, Step, StoppedFrame, classify};
-use crate::video::camera::{RunningCamera, upright_height};
+use crate::video::camera::{CameraOfShare, upright_height};
 use crate::video::falling_behind::LagWatch;
 use crate::video::music::MusicSource;
 use crate::video::share::{
@@ -205,8 +205,8 @@ pub(crate) enum VideoCommand {
     Share {
         source: ShareSource,
         settings: ShareSettings,
-        /// The camera of its preview, still running.
-        camera: Option<RunningCamera>,
+        /// None for a screen.
+        camera: Option<CameraOfShare>,
         reply: VideoReply,
     },
     /// Go over to another camera while one is shared.
@@ -756,7 +756,7 @@ struct ShareSlot {
     /// What is shared, with what settings, while a share is under way.
     wanted: Option<(ShareSource, ShareSettings)>,
     /// The camera of the preview before the share, until the start job has it.
-    camera: Option<RunningCamera>,
+    camera: Option<CameraOfShare>,
     /// What the limits of the member's roles leave of the settings: the
     /// clamp, and the configured ceiling of the share.
     applied: AppliedSettings,
@@ -1260,7 +1260,7 @@ impl SessionTask {
         &mut self,
         live: &mut Live,
         (source, settings): (ShareSource, ShareSettings),
-        camera: Option<RunningCamera>,
+        camera: Option<CameraOfShare>,
         reply: VideoReply,
     ) {
         let kind = source.kind();

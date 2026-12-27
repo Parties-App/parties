@@ -436,7 +436,7 @@ pub fn settle(
         }
         Outcome::ShareEnded { kind, reason } => {
             if let Some(said) = text::share_ended_text(kind, &reason)
-                && !phone_camera::ended_unseen(view, kind)
+                && !phone_camera::ended_by_itself(view, kind, &reason)
             {
                 view.failed(said, now_ms);
             }

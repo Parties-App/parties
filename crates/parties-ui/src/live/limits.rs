@@ -150,6 +150,12 @@ pub const MAX_SHARE_TARGETS: usize = 256;
 /// off again: the queue of the driver was full, or the engine did not do it.
 pub const CAMERA_OFF_AGAIN: Duration = Duration::from_millis(500);
 
+/// How long a photo of the user waits for the client's own camera to be
+/// released, before the camera application is asked for all the same. A capture
+/// looks up every tenth of a second whether it is to end; the rest is for the
+/// system to stop the camera, and for some tries after [`CAMERA_OFF_AGAIN`].
+pub const CAMERA_RELEASE_WAIT: Duration = Duration::from_secs(3);
+
 /// How many characters of a title or a detail the share dialog keeps. A
 /// window's title is text of another program, and as long as that program
 /// made it.

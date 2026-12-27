@@ -5,12 +5,17 @@ use super::super::effect::{ChosenPicture, Effect};
 use super::super::files::NoPhoto;
 use super::super::source::Sources;
 use super::super::view::ViewState;
-use super::front;
+use super::{front, phone_camera};
 use crate::commands::Command;
 use crate::model::{OwnPictureMenu, PictureCrop};
 use crate::msg;
 
-pub(super) fn route(view: &mut ViewState, sources: &Sources, command: &Command) -> Vec<Effect> {
+pub(super) fn route(
+    view: &mut ViewState,
+    sources: &Sources,
+    command: &Command,
+    now_ms: i64,
+) -> Vec<Effect> {
     match command {
         Command::OpenOwnPictureMenu => {
             view.close_menus();
@@ -28,7 +33,9 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: &Command) 
             if view.crop.is_none() {
                 view.picture_for_party = false;
             }
-            vec![Effect::TakePicture]
+            let mut effects = phone_camera::makes_way(view, sources, now_ms);
+            effects.push(Effect::TakePicture);
+            effects
         }
         // The same with a file the user chooses.
         Command::ChangePicture => {

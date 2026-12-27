@@ -38,7 +38,7 @@ use crate::phone_photos::PhonePhotos;
 use crate::phone_screen::PhoneScreen;
 use crate::phone_settings::SettingsPage;
 use crate::phone_zone::PhoneZone;
-use crate::photos::Photos;
+use crate::photos::{CameraApplication, Photos};
 use crate::{drawn_buffers, java_numbers, logging, phone_video, video_codecs};
 
 /// Whether this process had its window. winit makes one event loop in a
@@ -287,8 +287,8 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
     let clipboard = Arc::new(PhoneClipboard::of(&activity)?);
     let files = PhoneFiles::of(&activity)?;
     let cache = files.cache()?;
-    let photos = PhonePhotos::of(&activity)
-        .map(|photos| Photos::empty(Arc::new(photos), cache.join(PHOTOS)));
+    let camera =
+        PhonePhotos::of(&activity).map(|photos| Arc::new(photos) as Arc<dyn CameraApplication>);
     let zone = Arc::new(Zone::new(Arc::new(PhoneZone::of(&activity)?)));
     let cameras = PhoneCameras::of(activity.clone());
     let services = Services {
@@ -297,7 +297,7 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
             copies: cache.join(COPIES),
             phone: Arc::new(files),
             choices: Arc::clone(&CHOICES),
-            photos,
+            photos: Photos::empty(camera, cache.join(PHOTOS)),
         }))),
         links: Arc::clone(&LINKS),
         zone: Some(Arc::clone(ZONE.get_or_init(|| zone))),

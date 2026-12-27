@@ -57,11 +57,18 @@ final class Photo {
         && new Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(packages) != null;
   }
 
+  /**
+   * A permission counts once the window is in front: the user may give it in the settings of the phone, and an
+   * application starts no other from behind. A question that is not open any more is a no: a camera that waited for the
+   * answer too may have closed and taken it with it.
+   */
   int mayUseCamera() {
+    // Read first: the permission is there before its question is answered.
+    boolean isOpen = permissions.isOpen(Manifest.permission.CAMERA);
     if (permissions.isGranted(Manifest.permission.CAMERA)) {
-      return YES;
+      return permissions.isInFront() ? YES : ASKED;
     }
-    if (!permissions.isAnswered(Manifest.permission.CAMERA)) {
+    if (isOpen) {
       return ASKED;
     }
     return permissions.isRefusedForGood(Manifest.permission.CAMERA) ? NOT_ASKED_AGAIN : NO;

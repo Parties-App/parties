@@ -32,6 +32,7 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, RgbImage, RgbaImage};
 use parties_proto::limits::MAX_PICTURE_LEN;
 
+use super::effect::ChosenPicture;
 use super::limits::{MAX_DECODE_BYTES, MAX_PICTURE_FILE_BYTES, MAX_PICTURE_FILE_SIDE};
 use crate::model::{Picture, PictureCrop};
 use crate::msg;
@@ -44,10 +45,11 @@ fn not_a_picture() -> String {
 /// The qualities a JPEG is tried at, best first, until it fits.
 const JPEG_QUALITIES: [u8; 5] = [90, 80, 70, 55, 40];
 
-/// The longest side of a picture that was turned, and its quality as a JPEG. At
-/// the closest zoom the short side of a photo still has more pixels than a
-/// profile picture.
-const TURNED_SIDE: u32 = 2048;
+/// The short side of a picture that was turned, at most, and its quality as a
+/// JPEG. At the closest zoom what is seen of that side still has more pixels than
+/// a profile picture, whatever shape the picture has. One that has less was
+/// smaller in its file.
+const TURNED_SIDE: u32 = 1536;
 const TURNED_QUALITY: u8 = 92;
 
 fn limits() -> Limits {
@@ -104,8 +106,15 @@ fn upright(bytes: Vec<u8>) -> Result<(Vec<u8>, (u32, u32)), String> {
     }
     let mut picture = reader(&bytes)?.decode().map_err(|_| not_a_picture())?;
     // Smaller first: turning takes a second picture of the same size.
-    if picture.width().max(picture.height()) > TURNED_SIDE {
-        picture = picture.thumbnail(TURNED_SIDE, TURNED_SIDE);
+    let (width, height) = (picture.width(), picture.height());
+    if width.min(height) > TURNED_SIDE {
+        // The box is as long as the picture: its short side alone bounds it.
+        let long = width.max(height);
+        picture = if width < height {
+            picture.thumbnail(TURNED_SIDE, long)
+        } else {
+            picture.thumbnail(long, TURNED_SIDE)
+        };
     }
     picture.apply_orientation(orientation);
     let mut turned = Vec::new();
@@ -125,7 +134,30 @@ fn upright(bytes: Vec<u8>) -> Result<(Vec<u8>, (u32, u32)), String> {
 ///
 /// The sentence the window shows for a file that cannot be read, is too
 /// long, or is no picture.
-pub fn read(path: &Path) -> Result<(Picture, (u32, u32)), String> {
+pub fn read(path: &Path) -> Result<ChosenPicture, String> {
+    bytes_of(path).and_then(picture_of)
+}
+
+/// As [`read`], of a file that is there for this alone. It is deleted before
+/// anything looks at what was in it: whatever a decoder does with a broken photo,
+/// none is left behind.
+///
+/// # Errors
+///
+/// As [`read`].
+pub fn read_once(path: &Path) -> Result<ChosenPicture, String> {
+    let bytes = bytes_of(path);
+    // One that stays goes when the shell clears its directory at a start.
+    let _ = std::fs::remove_file(path);
+    bytes.and_then(picture_of)
+}
+
+fn picture_of(bytes: Vec<u8>) -> Result<ChosenPicture, String> {
+    let (bytes, size) = upright(bytes)?;
+    Ok((Picture::from_bytes(bytes), size))
+}
+
+fn bytes_of(path: &Path) -> Result<Vec<u8>, String> {
     let unreadable = || msg::picture_file_unreadable().to_owned();
     let length = std::fs::metadata(path).map_err(|_| unreadable())?.len();
     if length > MAX_PICTURE_FILE_BYTES {
@@ -136,8 +168,7 @@ pub fn read(path: &Path) -> Result<(Picture, (u32, u32)), String> {
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_PICTURE_FILE_BYTES {
         return Err(msg::picture_file_too_large().to_owned());
     }
-    let (bytes, size) = upright(bytes)?;
-    Ok((Picture::from_bytes(bytes), size))
+    Ok(bytes)
 }
 
 /// The square of a picture that is kept, in whole pixels: its left edge,
@@ -501,12 +532,22 @@ mod tests {
 
     #[test]
     fn a_large_photo_that_is_turned_is_kept_no_larger_than_it_is_of_use() {
-        let (picture, size) = chosen(&photo(3000, 1000, camera_notes(8)));
-        assert_eq!(size, (683, TURNED_SIDE));
-        assert_eq!(size_of(&picture.bytes), Ok(size));
-        // The closest the user may look at it.
-        let closest = PictureCrop::new(picture, (TURNED_SIDE * 3 / 4, TURNED_SIDE))
-            .at(PictureCrop::ZOOM_MAX, (0.5, 0.5));
-        assert!(kept_square(&closest).2 >= PictureCrop::SAVED_SIDE);
+        for ((width, height), orientation, turned) in [
+            // The shape of most photos, one that is longer than two to one, and
+            // one that stood in its file and lies now.
+            ((3200, 2400), 8, (TURNED_SIDE, 2048)),
+            ((4000, 1800), 6, (TURNED_SIDE, 3413)),
+            ((1800, 4000), 6, (3413, TURNED_SIDE)),
+            // Long and of no more pixels than are of use: none is lost.
+            ((3000, 1100), 8, (1100, 3000)),
+        ] {
+            let (picture, size) = chosen(&photo(width, height, camera_notes(orientation)));
+            assert_eq!(size, turned);
+            assert_eq!(size_of(&picture.bytes), Ok(size));
+            // The closest the user may look at it.
+            let closest = PictureCrop::new(picture, size).at(PictureCrop::ZOOM_MAX, (0.5, 0.5));
+            let seen = kept_square(&closest).2;
+            assert!(seen >= PictureCrop::SAVED_SIDE, "{seen} of {size:?}");
+        }
     }
 }

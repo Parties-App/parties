@@ -1065,7 +1065,7 @@ pub fn route(
         | Command::NudgeCropZoom(_)
         | Command::ResetCrop
         | Command::SaveCrop
-        | Command::CancelCrop => own_picture::route(view, sources, &command),
+        | Command::CancelCrop => own_picture::route(view, sources, &command, now_ms),
         Command::OpenList(field) => open_lists::open(view, sources, field, now_ms),
         Command::ChooseListOption(index) => open_lists::choose(view, sources, index, now_ms),
         Command::Pick(id) => match front(view, sources) {

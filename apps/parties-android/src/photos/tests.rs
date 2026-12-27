@@ -94,7 +94,8 @@ impl Bench {
         let application = Arc::clone(&phone) as Arc<dyn CameraApplication>;
         Self {
             phone,
-            photos: Photos::empty(application, place.path().join("photo")),
+            photos: Photos::empty(Some(application), place.path().join("photo"))
+                .expect("there is an application"),
             place,
         }
     }
@@ -210,11 +211,18 @@ fn the_end_of_the_client_does_not_wait_for_the_question() {
 #[test]
 fn what_an_earlier_run_left_is_deleted_at_the_start() {
     let bench = Bench::new(&[Yes], Does::Takes(b"a photo"));
-    bench.take().expect("it opened").expect("a photo");
-    assert_eq!(bench.left(), 1);
+    let directory = bench.place.path().join("photo");
     let application = Arc::clone(&bench.phone) as Arc<dyn CameraApplication>;
-    let photos = Photos::empty(application, bench.place.path().join("photo"));
-    assert_eq!(bench.left(), 0);
+    let start = |application| {
+        bench.take().expect("it opened").expect("a photo");
+        assert_eq!(bench.left(), 1);
+        let photos = Photos::empty(application, directory.clone());
+        assert_eq!(bench.left(), 0);
+        photos
+    };
+    // The camera application may be gone since.
+    assert!(start(None).is_none());
+    let photos = start(Some(application)).expect("there is one again");
     // And the first of this run is a new file all the same.
     assert!(
         photos

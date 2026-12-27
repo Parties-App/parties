@@ -7,7 +7,7 @@ use parties_video::{SendConfig, SendPipeline, StartError, VideoSource};
 use tokio::sync::Notify;
 
 use super::Egress;
-use crate::video::camera::RunningCamera;
+use crate::video::camera::CameraOfShare;
 use crate::video::preview::PreviewTee;
 use crate::video::turning::{Turn, TurningCamera};
 use crate::video::{PreviewSlot, ShareKind, ShareSource, VideoError, VideoHost};
@@ -24,8 +24,8 @@ pub(crate) struct Running {
 pub(super) struct StartJob {
     pub(super) host: Arc<VideoHost>,
     pub(super) source: ShareSource,
-    /// The camera of the preview before the share, if there was one.
-    pub(super) camera: Option<RunningCamera>,
+    /// None for a screen.
+    pub(super) camera: Option<CameraOfShare>,
     pub(super) config: SendConfig,
     pub(super) egress: Egress,
     /// Told when the camera has turned, or could not.
@@ -38,10 +38,11 @@ impl StartJob {
     pub(super) fn run(self) -> Result<Running, VideoError> {
         let request = self.config.source_request();
         // One that runs otherwise is let go of before it is opened again.
-        let runs = self
+        let (runs, held) = self
             .camera
-            .filter(|camera| camera.runs_as(&self.source, &request))
-            .and_then(RunningCamera::take);
+            .map(|camera| camera.take(&self.source, &request))
+            .unzip();
+        let runs = runs.flatten();
         let running = runs.is_some();
         let opened = match runs {
             Some(opened) => opened,
@@ -54,7 +55,7 @@ impl StartJob {
                 let camera = TurningCamera::new(
                     Arc::clone(&self.host),
                     self.source.clone(),
-                    opened.source,
+                    (opened.source, held),
                     running.then_some(request),
                     Arc::clone(&turn),
                 );

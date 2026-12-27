@@ -12,6 +12,7 @@ use parties_proto::v2;
 
 use super::super::effect::{ChatDone, ChatKey, ChosenPicture, Outcome};
 use super::super::files::FileRequest;
+use super::super::limits::CAMERA_RELEASE_WAIT;
 use super::super::source::SessionKey;
 use super::super::{picture, text};
 use super::{Input, Shared};
@@ -119,20 +120,21 @@ impl Shared {
         self.own_picture(FileRequest::Picture, picture::read).await
     }
 
-    /// Has the user take a photo, for the same. Its file goes once it was read,
-    /// also when it is no picture: from then on the photo is in the memory of
-    /// the window alone, until it is saved or given up.
-    pub(super) async fn take_picture(&self) -> Option<Outcome> {
+    /// Has the user take a photo, for the same. From then on it is in the memory
+    /// of the window alone, until it is saved or given up.
+    ///
+    /// The camera application may need the camera that this client has, which the
+    /// core has turned off with the same command: it is waited for, and no longer
+    /// than [`CAMERA_RELEASE_WAIT`].
+    pub(super) async fn take_picture(&self, engine: &Engine) -> Option<Outcome> {
         if !self.options.takes_photos {
             return None;
         }
-        let read = |path: &Path| {
-            let read = picture::read(path);
-            // One that stays goes when the shell clears its directory at a start.
-            let _ = std::fs::remove_file(path);
-            read
-        };
-        self.own_picture(FileRequest::Photo, read).await
+        let video = engine.video();
+        // One that is held on is for the camera application to say.
+        let _ = tokio::time::timeout(CAMERA_RELEASE_WAIT, video.cameras_released()).await;
+        self.own_picture(FileRequest::Photo, picture::read_once)
+            .await
     }
 
     /// Asks the shell for the one file `request` is about, and has it `read`.

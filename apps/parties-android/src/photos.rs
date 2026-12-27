@@ -32,9 +32,9 @@ const LOOK: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MayUseCamera {
     Yes,
-    /// The user has not answered yet.
+    /// The user has not answered yet, or is not back at the window since.
     Asked,
-    /// The user has just said no.
+    /// The user has just said no, or nobody asks them any more.
     No,
     /// The user has said no before, and the system does not ask them again.
     NotAskedAgain,
@@ -68,16 +68,20 @@ pub struct Photos {
 }
 
 impl Photos {
-    /// The photos in `directory`, which is theirs alone. What an earlier run
-    /// left in it is deleted.
+    /// The photos in `directory`, which is theirs alone; none on a phone that
+    /// can take no photo. What an earlier run left there is deleted on every
+    /// phone: the user may have removed the camera application since.
     #[must_use]
-    pub fn empty(application: Arc<dyn CameraApplication>, directory: PathBuf) -> Self {
+    pub fn empty(
+        application: Option<Arc<dyn CameraApplication>>,
+        directory: PathBuf,
+    ) -> Option<Self> {
         remove(&directory);
-        Self {
-            application,
+        Some(Self {
+            application: application?,
             directory,
             next: AtomicU32::new(0),
-        }
+        })
     }
 
     /// Has the user take a photo, and waits until they are back. Another

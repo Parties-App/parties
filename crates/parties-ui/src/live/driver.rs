@@ -2277,7 +2277,7 @@ impl Shared {
             Effect::OpenLink { address } => self.open_link(model, address).await,
             Effect::Chat(ask) => self.chat(model, &engine, *ask).await,
             Effect::ChoosePicture => self.choose_picture().await,
-            Effect::TakePicture => self.take_picture().await,
+            Effect::TakePicture => self.take_picture(&engine).await,
             Effect::SavePicture(crop) => self.save_picture(model, &engine, crop).await,
             Effect::SavePartyPicture { session, crop } => {
                 self.save_party_picture(&engine, session, crop).await

@@ -1955,7 +1955,9 @@ one the preview has and is asked for the same size and rate, so that it is
 not closed and opened again; else it waits until that preview has let go.
 Meanwhile no other preview starts (`SourceError::InUse`): the room gets the
 camera, and a phone does not run two. A share that is refused, also for want
-of a connection, releases it. A dropped engine ends its preview. Opening, the first picture with its
+of a connection, releases it. `VideoControl::cameras_released` waits until
+neither the preview nor a share holds a camera, for whoever needs it outside
+the engine. A dropped engine ends its preview. Opening, the first picture with its
 size, and the release are logged at INFO.
 
 **Another camera while one is shared.** `VideoControl::turn_camera` puts
@@ -3143,7 +3145,13 @@ has four parts, three of them pure:
   user took none, or says why none could be taken (`NoPhoto`): the camera is not
   allowed, and the same menu says so with a way to the settings of the phone; or
   it could not be opened, which is a notice. The file is the window's own: it is
-  deleted once it was read (`driver/files.rs`). Which commands a page sends is one
+  deleted once it was read (`driver/files.rs`). The camera application needs the
+  camera, so on a phone `TakePicture` first turns off the user's own, in a room
+  and in the camera menu, by the rule for a window that is not shown any more
+  (`makes_way` in `route/phone_camera.rs`): the voice goes on, the user is told
+  once, and it does not come back by itself. The hook is asked when the engine
+  holds no camera any more (`VideoControl::cameras_released`), or after 3 s
+  (`CAMERA_RELEASE_WAIT`). Which commands a page sends is one
   function (`changes` in `phone/own_picture_sheet.rs`): where no photo can be
   taken they are those of a desktop.
 - **The join dialog has one field** (owner's decision of 2026-12-16,
@@ -3754,6 +3762,9 @@ has four parts, three of them pure:
   shown any more the camera goes off, the voice goes on, and "Your camera was
   turned off." is said once when the user is back (section 6.4, "Notices"). The preview of the Video and
   sharing page ends with the window as well; no page of a phone leads there yet.
+  A camera the system gave to another application is told of in the same way,
+  once and without a reason. On a desktop one that was pulled out "is not there
+  any more".
 - **The camera of the Video and sharing page.** The page lists the
   cameras through the engine (section 5.8) when it comes into view and
   again when its list of cameras opens, so a camera that was plugged in

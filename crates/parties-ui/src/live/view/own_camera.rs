@@ -26,8 +26,8 @@ pub struct OwnCameraView {
     pub before: Option<u32>,
     /// The camera that is on is being turned.
     pub turning: bool,
-    /// The camera goes off because the window was not shown any more, and the
-    /// user was not told yet. It stays until no camera is sent, also when the
+    /// The camera goes off because the window was not shown any more, or for a
+    /// photo of the user, and they were not told yet. It stays until no camera is sent, also when the
     /// window is back sooner.
     pub went_off: bool,
     /// The camera of the menu was given to a share that has not taken it over

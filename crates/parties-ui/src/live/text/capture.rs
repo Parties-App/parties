@@ -8,6 +8,7 @@ use crate::msg;
 /// status code, the name of a call) is for a log, not for the user.
 pub(super) fn source_error_text(error: &SourceError) -> &'static str {
     match error {
+        SourceError::Closed(SourceKind::Camera) => msg::error_gone(),
         SourceError::Closed(_) => msg::capture_closed(),
         SourceError::DeviceLost => msg::capture_device_lost(),
         SourceError::Unavailable(_) => msg::capture_unavailable(),
@@ -73,5 +74,13 @@ mod tests {
         let off = SourceError::Disabled(SourceKind::Camera);
         assert_eq!(source_error_text(&off), msg::camera_disabled());
         assert_eq!(camera_preview_failed(&off), msg::camera_disabled());
+    }
+
+    #[test]
+    fn a_camera_that_was_pulled_out_is_no_window_that_was_closed() {
+        let camera = SourceError::Closed(SourceKind::Camera);
+        assert_eq!(source_error_text(&camera), "It is not there any more.");
+        let window = SourceError::Closed(SourceKind::Window);
+        assert_eq!(source_error_text(&window), msg::capture_closed());
     }
 }

@@ -11,7 +11,7 @@
 > **Step 7, watching, works in the emulator** with its pictures through memory ([spike 015](../spikes/015-android-hardware-decoding.md));
 > half an hour of it needs a phone. **Step 8, files, clipboard, links and notifications, works in the emulator**
 > except for what section 4, "What the client asks of the system", names as not seen or not tried. **Step 9, a package for people, is
-> begun** (section 6). **Of step 10 the camera works in the emulator with its page, 2026-12-27; no phone ran it yet**: section 4, "Sending the camera". A photo of oneself was never taken there yet. "Run" is what was seen in the emulator of
+> begun** (section 6). **Of step 10 the camera works in the emulator with its page, 2026-12-27; no phone ran it yet**: section 4, "Sending the camera"; so does a photo of oneself. "Run" is what was seen in the emulator of
 > Android 16, "checked" is the type checker alone,
 > "seen" is from our code or the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "assumed" is neither.
 
@@ -483,8 +483,17 @@ Ctrl with an arrow still reach nobody as such: that takes a change in `GameActiv
 - The copies are deleted at the next start, all of them. Not earlier: the engine does not say which copy an upload that ended had read.
 - A question that is open when the client stops, or whose activity is gone, is answered with nothing, so no thread of the engine waits on.
 
-**A photo of oneself**, for one's own picture. Written on 2026-12-27. **Nothing of it was run on Android**: the rules in Rust have tests that need no phone
-(`src/photos/tests.rs`, and `tests/live_own_photo.rs` of `parties-ui`), the Java was compiled. What is said of Android is read in the sources of platform 36.
+**A photo of oneself**, for one's own picture. Written on 2026-12-27. **It ran once, on that day, in the emulator of Android 16, a release build with the emulator's own camera
+application and its drawn cameras. No phone ran it yet.** The rules in Rust have tests that need no phone (`src/photos/tests.rs`, and `tests/live_own_photo.rs` of
+`parties-ui`). What else is said of Android is read in the sources of platform 36.
+
+**Seen there:** the sheet; the question of the system when "Take a photo" is pressed and not before; nothing said after two refusals, and "Parties may not use the camera" at the
+third press; the camera application, its shutter and "Done"; the photo upright in the circle, "Picture saved", and the picture in the room; no copy in the gallery; nothing said
+after going back without a photo. With the client ended while the camera was in front, "Done" started a new Parties, and `photo` was gone from the cache.
+
+**Seen there too, and changed since:** with one's own camera on in a room, the room saw the user for about 3 s after the press. The camera application came to the front after 1.6 s, Android
+took the camera from us, and `onStop` came 4.5 s after the window had lost the front. The notice gave a reason that is one for a window. What is said below of one's
+own camera, of the question that two wait for and of the settings of the phone was written after that and **was not run on Android**.
 
 - **Whether there is one** is asked once at the start: the phone has a camera, on whichever side, and an application answers `ACTION_IMAGE_CAPTURE`
   (`Photo.canBeTaken`). Since Android 11 a client is told of such an application only if its manifest says that it looks for one (`<queries>`). Without either
@@ -494,13 +503,21 @@ Ctrl with an arrow still reach nobody as such: that takes a change in `GameActiv
   ask any more, the window says where it is allowed.
 - **The camera application writes into a file of ours**: a new one in `photo` of the cache, which it is shown as an address (`FileProvider`, `res/xml/photo_paths.xml`). The
   provider is open to nobody. The one application that was started may read and write the one address, which is taken back when it answers. No permission for the
-  storage is needed, and the gallery does not hear of the photo from us. Whether a maker's application keeps a copy of its own is its own affair and was not looked at.
-- **The file goes as soon as the window has read it**, also when it is no picture; without a photo it goes at once, and what a killed client left goes at the next start. The
+  storage is needed, and the gallery does not hear of the photo from us. Whether a maker's application keeps a copy of its own is its own affair and is **open**: only the emulator's was looked at.
+- **The file goes as soon as the window has read it**, also when it is no picture; without a photo it goes at once, and what a killed client left goes at the next start, also where
+  no photo can be taken any more. A file is deleted before its bytes are decoded, so a decoder that fails leaves none. The
   bounds are those of every chosen picture: 32 MiB, 8192 pixels a side. A camera that takes more, as one of 108 megapixels may, is answered with the existing notice.
-- **It is turned upright by its EXIF** when it is read, in `live/picture.rs` and so for a chosen picture too, and no larger than 2048 pixels then. Place, date and notes of
+- **It is turned upright by its EXIF** when it is read, in `live/picture.rs` and so for a chosen picture too, and its short side is no larger than 1536 pixels then. Place, date and notes of
   the camera are not in what is uploaded: "Save picture" makes a new file out of pixels alone (a test looks for them).
 - **An activity made anew while the camera is in front** answers nobody, and a client that was ended starts as always. The photo is lost then, without a word.
-- **One's own camera in a room** goes off by the rule of `onStop` before the camera application needs it. That the two never want it at the same moment is assumed.
+- **One's own camera in a room**, and its picture before it is sent, go off with "Take a photo", by the core and not by `onStop`, which came seconds later in the emulator
+  ([08](08-client-design.md), "A photo of oneself"). The user is asked, or the camera application opened, when the engine has let go of the camera: what the capture takes to
+  look up (100 ms) and Java to close it, and no longer than 3 s (`CAMERA_RELEASE_WAIT`); after that the camera application is opened all the same and may be refused the camera.
+  Where Android takes the camera away first, for whichever application, the notice is the same one, once and without a reason (`ended_by_itself` in `route/phone_camera.rs`).
+- **The camera application is opened from in front only.** A user who goes to the settings of the phone with the question open and allows the camera there finds it opened when
+  they are back at the window: until then the permission does not count (`Photo.mayUseCamera`). What Android does with an application that is started from behind was not tried.
+- **Two may wait for one question**: the photo, and a camera that is to be sent. When that camera is given up before the question was drawn, the question goes with it, and
+  the photo takes it for a no and ends, without a word. It never waits for a question that nobody asks.
 
 **Files that are saved** go to the phone's Downloads without a question, under a name that is free there ("report (1).pdf"). From Android 11 on an
 application may write its own files there by their path, without a permission. The engine writes a file `.part` there and

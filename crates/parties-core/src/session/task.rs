@@ -685,15 +685,8 @@ impl SessionTask {
                 self.server_picture(None, picture, reply);
                 None
             }
-            Command::VoiceFlags {
-                muted,
-                deafened,
-                reply,
-            } => {
-                // The flags are the user's: they are kept for the rejoin.
-                self.say_flags(muted, deafened);
-                self.publish();
-                let _ = reply.send(Ok(()));
+            Command::VoiceFlags(press) => {
+                self.change_flags_offline(press);
                 None
             }
             Command::Reconnect => Some(Idle::Reconnect),
@@ -840,9 +833,7 @@ impl SessionTask {
                     Some(Command::Bulk { body, reply }) => {
                         self.send(&mut live, body, String::new(), Answer::Caller(reply));
                     }
-                    Some(Command::VoiceFlags { muted, deafened, reply }) => {
-                        self.change_flags(&mut live, muted, deafened, reply);
-                    }
+                    Some(Command::VoiceFlags(press)) => self.change_flags(&mut live, press),
                     Some(Command::ChangeRoom { to, pressed, decode_codecs, reply }) => {
                         self.change_room(&mut live, to, pressed, decode_codecs, reply);
                     }

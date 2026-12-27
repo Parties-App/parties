@@ -1,11 +1,11 @@
 # lines over-long-lines file: what was over the limits when they came. Written by check-limits.ps1 -Tighten.
-1550 0 apps/parties-desktop/src/driven.rs
-1318 0 apps/parties-desktop/src/hotkeys.rs
+1509 0 apps/parties-desktop/src/driven.rs
+1286 0 apps/parties-desktop/src/hotkeys.rs
 854 0 apps/parties-desktop/src/instance.rs
-1286 0 apps/parties-desktop/src/os/windows/win32.rs
+1240 0 apps/parties-desktop/src/os/windows/win32.rs
 755 0 apps/parties-desktop/src/os/windows/win32/webauthn.rs
 1263 0 apps/parties-desktop/src/shell.rs
-861 0 apps/parties-desktop/tests/wiring.rs
+856 0 apps/parties-desktop/tests/wiring.rs
 700 1 apps/parties-e2e/src/audit.rs
 1337 0 apps/parties-e2e/src/client.rs
 0 1 apps/parties-e2e/src/motion.rs
@@ -13,7 +13,7 @@
 1031 0 apps/parties-e2e/src/scenarios/keys.rs
 692 2 apps/parties-e2e/src/scenarios/mod.rs
 914 0 apps/parties-e2e/src/scenarios/party_settings.rs
-896 0 apps/parties-e2e/src/scenarios/settings.rs
+894 0 apps/parties-e2e/src/scenarios/settings.rs
 1397 0 apps/parties-e2e/src/scenarios/share.rs
 1727 0 apps/parties-e2e/src/screen.rs
 682 0 apps/parties-load/src/client.rs
@@ -54,12 +54,12 @@
 929 0 crates/parties-audio/src/mixer.rs
 901 0 crates/parties-audio/src/playback.rs
 708 0 crates/parties-audio/src/system_capture/windows.rs
-692 0 crates/parties-audio/src/worker.rs
+636 0 crates/parties-audio/src/worker.rs
 665 0 crates/parties-audio/tests/system_capture.rs
 1446 0 crates/parties-audio/tests/worker.rs
 761 0 crates/parties-core/src/audio/mod.rs
 650 0 crates/parties-core/src/audio/service.rs
-1024 0 crates/parties-core/src/audio/thread.rs
+1016 0 crates/parties-core/src/audio/thread.rs
 767 0 crates/parties-core/src/cache/index.rs
 652 0 crates/parties-core/src/cache/mod.rs
 614 0 crates/parties-core/src/cache/seal.rs
@@ -72,8 +72,8 @@
 672 0 crates/parties-core/src/reconnect.rs
 1386 0 crates/parties-core/src/session/chat.rs
 1313 0 crates/parties-core/src/session/media.rs
-1045 0 crates/parties-core/src/session/mod.rs
-1534 0 crates/parties-core/src/session/task.rs
+1043 0 crates/parties-core/src/session/mod.rs
+1525 0 crates/parties-core/src/session/task.rs
 883 0 crates/parties-core/src/session/transfers.rs
 3206 0 crates/parties-core/src/session/video.rs
 1040 0 crates/parties-core/src/state/apply.rs
@@ -204,8 +204,8 @@
 760 0 crates/parties-ui/src/components/stream_view.rs
 1189 0 crates/parties-ui/src/fixtures/core.rs
 843 0 crates/parties-ui/src/fixtures/core/admin.rs
-1094 0 crates/parties-ui/src/fixtures/mod.rs
-3126 0 crates/parties-ui/src/live/driver.rs
+1083 0 crates/parties-ui/src/fixtures/mod.rs
+2955 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
 968 0 crates/parties-ui/src/live/mod.rs
 834 0 crates/parties-ui/src/live/project/admin.rs
@@ -220,7 +220,7 @@
 832 0 crates/parties-ui/src/live/route/devices_tests.rs
 708 0 crates/parties-ui/src/live/route/key_tests.rs
 629 0 crates/parties-ui/src/live/route/lookup_tests.rs
-1469 0 crates/parties-ui/src/live/route/mod.rs
+1459 0 crates/parties-ui/src/live/route/mod.rs
 4044 0 crates/parties-ui/src/live/route/tests.rs
 3172 0 crates/parties-ui/src/live/route/video_tests.rs
 1590 0 crates/parties-ui/src/live/route/video.rs
@@ -239,7 +239,6 @@
 1061 0 crates/parties-ui/tests/live_keys.rs
 879 0 crates/parties-ui/tests/live_query.rs
 635 0 crates/parties-ui/tests/live_streams.rs
-607 0 crates/parties-ui/tests/live_support/mod.rs
 671 0 crates/parties-ui/tests/live_support/room.rs
 1325 0 crates/parties-ui/tests/live_video.rs
 626 0 crates/parties-ui/tests/motion.rs

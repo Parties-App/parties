@@ -140,6 +140,14 @@ pub fn screens() -> Vec<Screen> {
             "do not disturb",
             fixtures::app::with_do_not_disturb(settings(SettingsPage::AppAndNotifications)),
         ),
+        screen(
+            "no shortcut set",
+            fixtures::without_shortcuts(settings(SettingsPage::Hotkeys)),
+        ),
+        screen(
+            "push to talk without a key",
+            fixtures::push_to_talk_without_a_key(settings(SettingsPage::VoiceAndAudio)),
+        ),
         updates("none"),
         updates("feature"),
         updates("removed"),

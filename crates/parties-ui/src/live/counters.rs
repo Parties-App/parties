@@ -33,4 +33,12 @@ impl LiveCore {
     pub fn diagnostics_samples(&self) -> u64 {
         self.shared.diagnostics_samples()
     }
+
+    /// How often the core has read the rows of the client database since it
+    /// started: after what it wrote there itself, and after the engine
+    /// changed. For a test.
+    #[must_use]
+    pub fn database_reads(&self) -> u64 {
+        self.shared.database_reads()
+    }
 }

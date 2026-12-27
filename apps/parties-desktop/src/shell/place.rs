@@ -7,13 +7,21 @@ use parties_store::WindowState;
 use super::{UiQueue, lock};
 use crate::services::WindowControl;
 
-/// The place of the window, as the window last reported it.
+/// The place of the window: where it was itself when it last reported a
+/// move, and the size it last reported.
 ///
 /// While the window fills the screen for a stream, where it is and how
 /// large is the screen's, not its own place: what it reports then is not
 /// kept. It fills it from the moment that is asked for until its end was
 /// carried out ([`WindowControl::set_full_screen`]), which a window that is
 /// minimised or hidden puts off.
+///
+/// The end of it and the reports of the window come in no fixed order: the
+/// toolkit can tell of the screen's corner when the window is already back,
+/// and need not tell where it is then. So a report says that the window
+/// moved, and where it is now is asked of the window
+/// ([`WindowControl::own_place`]). Its size needs no such question: the
+/// toolkit measures the window as it reports it.
 #[derive(Debug, Default)]
 pub struct WindowPlace(Mutex<Place>);
 
@@ -39,11 +47,13 @@ impl WindowPlace {
         }))
     }
 
-    /// The window moved.
-    pub fn moved(&self, x: i32, y: i32) {
+    /// `window` reported that it moved to `reported`. One that is at no
+    /// place of its own keeps the last it had.
+    pub fn moved(&self, window: &dyn WindowControl, reported: (i32, i32)) {
+        let own = window.own_place(reported);
         let mut place = lock(&self.0);
-        if !place.may_fill {
-            place.position = Some((x, y));
+        if !place.may_fill && own.is_some() {
+            place.position = own;
         }
     }
 
@@ -107,12 +117,20 @@ mod tests {
 
     /// A window that is told of full screen when the test says so.
     #[derive(Default)]
-    struct LateWindow(Mutex<Option<Box<dyn Fn() + Send>>>);
+    struct LateWindow {
+        told: Mutex<Option<Box<dyn Fn() + Send>>>,
+        /// Where it is, if that is a place of its own.
+        own: Mutex<Option<(i32, i32)>>,
+    }
 
     impl LateWindow {
         fn back_on_the_screen(&self) {
-            let told = lock(&self.0).take().expect("a change waits");
+            let told = lock(&self.told).take().expect("a change waits");
             told();
+        }
+
+        fn is_at(&self, own: Option<(i32, i32)>) {
+            *lock(&self.own) = own;
         }
     }
 
@@ -125,11 +143,14 @@ mod tests {
         fn is_visible(&self) -> bool {
             false
         }
+        fn own_place(&self, _reported: (i32, i32)) -> Option<(i32, i32)> {
+            *lock(&self.own)
+        }
         fn on_screen(&self, _x: i32, _y: i32) -> bool {
             true
         }
         fn set_full_screen(&self, _full_screen: bool, carried_out: Box<dyn Fn() + Send>) {
-            *lock(&self.0) = Some(carried_out);
+            *lock(&self.told) = Some(carried_out);
         }
         fn quit(&self) {}
     }
@@ -138,9 +159,10 @@ mod tests {
     /// job where it is posted.
     fn stand() -> (Arc<WindowPlace>, Arc<LateWindow>, impl Fn(bool)) {
         let place = Arc::new(WindowPlace::default());
-        place.moved(300, 200);
-        place.resized(1440, 900);
         let window = Arc::new(LateWindow::default());
+        window.is_at(Some((300, 200)));
+        place.moved(&*window, (300, 200));
+        place.resized(1440, 900);
         let ui = Arc::new(UiQueue::default());
         let fill = {
             let place = Arc::clone(&place);
@@ -163,12 +185,14 @@ mod tests {
         fill(true);
         window.back_on_the_screen();
         fill(false);
-        place.moved(0, 0);
+        window.is_at(Some((0, 0)));
+        place.moved(&*window, (0, 0));
         place.resized(1920, 1080);
         assert_eq!(place.to_store(), before);
 
         window.back_on_the_screen();
-        place.moved(10, 20);
+        window.is_at(Some((10, 20)));
+        place.moved(&*window, (10, 20));
         assert_eq!(position(&place), Some((10, 20)), "its own place again");
     }
 
@@ -179,10 +203,39 @@ mod tests {
         let (place, window, fill) = stand();
         fill(true);
         fill(false);
-        let end_of_the_first = lock(&window.0).take().expect("a change waits");
+        let end_of_the_first = lock(&window.told).take().expect("a change waits");
         fill(true);
         end_of_the_first();
-        place.moved(0, 0);
+        window.is_at(Some((0, 0)));
+        place.moved(&*window, (0, 0));
+        assert_eq!(position(&place), Some((300, 200)));
+    }
+
+    /// Seen of a maximised window that was minimised and hidden when its
+    /// stream ended: the report of the screen's corner comes last, and none
+    /// corrects it. Nor is it the place should the window still fill the
+    /// screen.
+    #[test]
+    fn a_report_that_is_older_than_the_end_of_full_screen_is_not_the_place() {
+        for own in [Some((300, 200)), None] {
+            let (place, window, fill) = stand();
+            let before = place.to_store();
+            fill(true);
+            window.back_on_the_screen();
+            fill(false);
+            window.back_on_the_screen();
+            window.is_at(own);
+            place.moved(&*window, (-3840, 0));
+            assert_eq!(place.to_store(), before, "the window is at {own:?}");
+        }
+    }
+
+    /// Windows puts a minimised window far off every monitor, and says so.
+    #[test]
+    fn a_minimised_window_keeps_the_place_it_had() {
+        let (place, window, _) = stand();
+        window.is_at(None);
+        place.moved(&*window, (-32000, -32000));
         assert_eq!(position(&place), Some((300, 200)));
     }
 }

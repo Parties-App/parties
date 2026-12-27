@@ -17,10 +17,11 @@
 //! three of macOS: what it starts at sign-in and how it installs an update,
 //! which work on files, and their tests give them files of their own; and
 //! the window of a popped-out stream, whose test (`tests/stream_window.rs`)
-//! puts windows of its own on the desktop, wholly transparent. And one of
-//! Windows: the client's window in full screen, whose test
-//! (`tests/full_screen.rs`) has a desktop of its own for it. The tests of
-//! Linux ask for a clipboard and for dialogs where there is no desktop.
+//! puts windows of its own on the desktop, wholly transparent. And two of
+//! Windows: the client's window in full screen and the icon of its windows,
+//! whose tests (`tests/full_screen.rs`, `tests/window_icon.rs`) have a
+//! desktop of their own for it. The tests of Linux ask for a clipboard and
+//! for dialogs where there is no desktop.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -284,6 +285,18 @@ impl WindowControl for SystemWindow {
         }
     }
 
+    fn own_place(&self, reported: (i32, i32)) -> Option<(i32, i32)> {
+        #[cfg(windows)]
+        {
+            self.native()
+                .map_or(Some(reported), windows::win32::full_screen::own_place)
+        }
+        #[cfg(not(windows))]
+        {
+            Some(reported)
+        }
+    }
+
     fn on_screen(&self, x: i32, y: i32) -> bool {
         #[cfg(windows)]
         {
@@ -430,7 +443,10 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
                 None => (Arc::new(Unsupported), Arc::new(Unsupported)),
             };
         let notifier: Arc<dyn Notifier> = if options.notifications {
-            Arc::new(windows::toast::ToastNotifier::new(options.may_register))
+            Arc::new(windows::toast::ToastNotifier::new(
+                options.may_register,
+                options.executable.as_deref(),
+            ))
         } else {
             Arc::new(NoNotifications)
         };
@@ -544,5 +560,6 @@ mod tests {
         // A window that is not there is not in front and not on the screen.
         assert!(!window.is_in_front());
         assert!(!window.is_visible());
+        assert_eq!(window.own_place((3, 4)), Some((3, 4)));
     }
 }

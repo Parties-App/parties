@@ -50,7 +50,11 @@ impl SessionTask {
     pub(super) fn send(&mut self, live: &mut Live, body: Body, reason: String, answer: Answer) {
         self.note_press(&body, &answer);
         let flags = Flags::from(&self.state.voice);
-        self.enqueue(live, Job::new(body, reason, answer, flags));
+        let mut job = Job::new(body, reason, answer, flags);
+        if matches!(job.answer, Answer::Caller(_)) {
+            job.flags_press = self.shared.flags_pressed();
+        }
+        self.enqueue(live, job);
     }
 
     /// See [`SessionTask::send`].

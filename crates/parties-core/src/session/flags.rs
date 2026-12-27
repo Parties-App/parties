@@ -5,23 +5,25 @@ use parties_proto::v2::{self, client_frame::Body};
 use tokio::sync::oneshot;
 
 use super::task::SessionTask;
-use super::wire::{Answer, Flags, FlagsUndo, Live};
+use super::wire::{Answer, Flags, Live};
 use super::{Command, Reply, SessionHandle};
 use crate::error::RequestError;
 use crate::state::Change;
+use crate::voice::flags::{FlagsUndo, PressNumber};
 
 /// A press of mute or deafen on its way to the session.
 pub(crate) struct FlagsPress {
+    number: PressNumber,
     muted: Option<bool>,
     deafened: Option<bool>,
-    /// Hears that the engine has the flags.
+    /// Hears that the engine has the flags, or those of a later press.
     taken: oneshot::Sender<()>,
     reply: Reply<()>,
 }
 
 /// A press of mute or deafen that a session has taken: the state of the
 /// engine has the flags ([`EngineState::muted`](crate::EngineState::muted)),
-/// and the server may not have answered yet.
+/// or those of a later press, and the server may not have answered yet.
 #[derive(Debug)]
 pub struct FlagsTaken {
     answer: oneshot::Receiver<Result<(), RequestError>>,
@@ -47,15 +49,17 @@ impl SessionHandle {
     /// its session is in one.
     ///
     /// The flag takes effect at once: the microphone stops, or starts,
-    /// before the server has answered.
+    /// before the server has answered. The last press counts, on whichever
+    /// session it was made: one that a later press on another session has
+    /// overtaken changes nothing, and is no failure.
     ///
     /// # Errors
     ///
     /// As [`SessionHandle::request`], when the server was told. When it
     /// refused, or the request could not be sent, the flag is back to
-    /// what it was: the user and the server agree again. A connection
-    /// that is lost before the answer leaves the flag set; the rejoin
-    /// carries it.
+    /// what it was: the user and the server agree again. What was pressed
+    /// on another session since stays. A connection that is lost before the
+    /// answer leaves the flag set; the rejoin carries it.
     pub async fn set_muted(&self, muted: bool) -> Result<(), RequestError> {
         self.press_flags(Some(muted), None).await?.answered().await
     }
@@ -75,9 +79,9 @@ impl SessionHandle {
 
     /// Changes the flags that are given, as [`SessionHandle::set_muted`] and
     /// [`SessionHandle::set_deafened`] do, and returns once the session has
-    /// taken the press. Until then the engine has the flags from before it;
-    /// from then on it says itself what they are, whatever the server
-    /// answers.
+    /// taken the press. Until then the engine has the flags from before it,
+    /// or those of a later press on another session; from then on it says
+    /// itself what they are, whatever the server answers.
     ///
     /// # Errors
     ///
@@ -88,9 +92,13 @@ impl SessionHandle {
         muted: Option<bool>,
         deafened: Option<bool>,
     ) -> Result<FlagsTaken, RequestError> {
+        // The press counts from here on, before the session hears of it.
+        let engine = self.shared.upgrade();
+        let number = engine.ok_or(RequestError::NoSuchSession)?.flags_pressed();
         let (taken, heard) = oneshot::channel();
         let (reply, answer) = oneshot::channel();
         let press = FlagsPress {
+            number,
             muted,
             deafened,
             taken,
@@ -109,30 +117,33 @@ impl SessionTask {
     /// The user mutes or deafens themselves, or undoes it.
     pub(super) fn change_flags(&mut self, live: &mut Live, press: FlagsPress) {
         let FlagsPress {
+            number,
             muted,
             deafened,
             taken,
             reply,
         } = press;
         self.follow_flags(live);
-        let voice = &self.state.voice;
-        let undo = FlagsUndo {
-            muted: muted.map(|wanted| (voice.muted, wanted)),
-            deafened: deafened.map(|wanted| (voice.deafened, wanted)),
-        };
         // The user hears the effect at once: the voice follows the flags at
         // the end of this round, and does not wait for the server.
-        self.say_flags(muted, deafened);
+        let undo = self.shared.set_flags(self.id, number, muted, deafened);
         let _ = taken.send(());
+        // Without a flag that a later press on another session has set.
+        let set = |change: Option<(bool, bool)>| change.map(|(_, wanted)| wanted);
+        let (muted, deafened) = (set(undo.muted), set(undo.deafened));
+        self.set_flags(muted, deafened);
+        let is_overtaken = muted.is_none() && deafened.is_none();
         // In a voice channel the server is told. On the way into one it is
         // when the join is answered.
-        if self.state.voice.channel_id.is_some() {
+        if self.state.voice.channel_id.is_some() && !is_overtaken {
             let flags = Body::SetVoiceState(v2::SetVoiceState {
                 self_muted: muted,
                 self_deafened: deafened,
             });
             self.send(live, flags, String::new(), Answer::Flags { reply, undo });
         } else {
+            // A later press may have come since the engine was read above.
+            self.follow_flags(live);
             // The state says so before the caller hears.
             self.publish();
             let _ = reply.send(Ok(()));
@@ -142,27 +153,44 @@ impl SessionTask {
     /// The same without a connection: the flags are the user's, and are kept
     /// for the rejoin.
     pub(super) fn change_flags_offline(&mut self, press: FlagsPress) {
-        self.say_flags(press.muted, press.deafened);
+        self.shared
+            .set_flags(self.id, press.number, press.muted, press.deafened);
+        self.take_flags_over();
         self.publish();
         let _ = press.taken.send(());
         let _ = press.reply.send(Ok(()));
     }
 
-    /// Sets flags of the user, here and in every other session.
-    pub(super) fn say_flags(&mut self, muted: Option<bool>, deafened: Option<bool>) {
-        self.shared.set_flags(muted, deafened);
+    /// The server carried out a request of a caller that sets flags of the
+    /// user: a press too, made when the session was asked. The session has
+    /// what its server was told; where the user pressed something else since,
+    /// it follows at the end of this round and tells the server.
+    pub(super) fn say_flags(
+        &mut self,
+        press: PressNumber,
+        muted: Option<bool>,
+        deafened: Option<bool>,
+    ) {
+        self.shared.set_flags(self.id, press, muted, deafened);
         self.set_flags(muted, deafened);
+    }
+
+    /// Takes the flags from the engine, and tells nobody.
+    pub(super) fn take_flags_over(&mut self) {
+        let flags = Flags::from(&**self.engine.borrow());
+        self.set_flags(Some(flags.muted), Some(flags.deafened));
     }
 
     /// Takes the mute and deafen flags from the engine: the user may have
     /// pressed them on another session. The server of the room the user is
     /// in is told; one they are on the way to hears it with the join.
     pub(super) fn follow_flags(&mut self, live: &mut Live) {
-        let flags = Flags::from(&**self.engine.borrow());
-        if flags == Flags::from(&self.state.voice) {
+        let before = Flags::from(&self.state.voice);
+        self.take_flags_over();
+        let flags = Flags::from(&self.state.voice);
+        if flags == before {
             return;
         }
-        self.set_flags(Some(flags.muted), Some(flags.deafened));
         if self.state.voice.channel_id.is_some() {
             let told = Body::SetVoiceState(v2::SetVoiceState {
                 self_muted: Some(flags.muted),
@@ -172,17 +200,12 @@ impl SessionTask {
         }
     }
 
-    /// Puts the flags back that a refused request had changed. A flag
-    /// that was changed again meanwhile is left alone.
+    /// Puts the flags back that a refused request had changed. A flag that
+    /// was changed again meanwhile, or pressed on another session, is left
+    /// alone.
     pub(super) fn undo_flags(&mut self, undo: FlagsUndo) {
-        let voice = &self.state.voice;
-        let restore = |current: bool, change: Option<(bool, bool)>| match change {
-            Some((before, wanted)) if current == wanted => Some(before),
-            _ => None,
-        };
-        let muted = restore(voice.muted, undo.muted);
-        let deafened = restore(voice.deafened, undo.deafened);
-        self.say_flags(muted, deafened);
+        let (muted, deafened) = self.shared.put_flags_back(self.id, undo);
+        self.set_flags(muted, deafened);
     }
 
     pub(super) fn set_flags(&mut self, muted: Option<bool>, deafened: Option<bool>) {

@@ -1312,7 +1312,7 @@ impl SessionTask {
                     }));
                 }
                 if current != told {
-                    self.say_flags(Some(muted), Some(deafened));
+                    self.say_flags(job.flags_press, Some(muted), Some(deafened));
                 }
             }
             Effect::Announced { codecs } => self.codecs_told = Some(codec_set(&codecs)),
@@ -1320,7 +1320,7 @@ impl SessionTask {
                 self.wish.let_go(job.order);
                 self.set_voice_channel(None);
             }
-            Effect::Flags { muted, deafened } => self.say_flags(muted, deafened),
+            Effect::Flags { muted, deafened } => self.say_flags(job.flags_press, muted, deafened),
             Effect::Chat(effect) => self.chat_effect(effect),
         }
         None

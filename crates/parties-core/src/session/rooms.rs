@@ -503,8 +503,7 @@ impl SessionTask {
             return;
         };
         // The user may have pressed them on another session meanwhile.
-        let flags = Flags::from(&**self.engine.borrow());
-        self.set_flags(Some(flags.muted), Some(flags.deafened));
+        self.take_flags_over();
         let join = Body::JoinVoice(v2::JoinVoice {
             channel_id,
             decode_codecs: self.video_decode_codecs(),

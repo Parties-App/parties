@@ -31,6 +31,7 @@ use crate::limits::{MAX_BULK_STREAMS, MAX_UNANSWERED_PER_CLASS};
 use crate::state::VoiceIntent;
 use crate::transfer::TransferId;
 use crate::video::ShareKind;
+use crate::voice::flags::{FlagsUndo, PressNumber};
 use crate::voice::microphone::Press;
 
 /// The longest a timer of the session runs. A configured duration beyond
@@ -95,15 +96,6 @@ impl Effect {
             body => ChatEffect::of(body).map_or(Self::None, Self::Chat),
         }
     }
-}
-
-/// What a change of the mute and deafen flags replaced, to put it back
-/// when the server refuses: for each flag that was set, the value before
-/// and the value asked for.
-#[derive(Clone, Copy, Default)]
-pub(super) struct FlagsUndo {
-    pub(super) muted: Option<(bool, bool)>,
-    pub(super) deafened: Option<(bool, bool)>,
 }
 
 /// Who waits for a response.
@@ -221,6 +213,9 @@ pub(super) struct Job {
     pub(super) replaced: Vec<Replaced>,
     /// The flags of the user the request was made with.
     pub(super) flags: Flags,
+    /// Of a request of a caller, which may set the flags: when it was made
+    /// among the presses of mute and deafen.
+    pub(super) flags_press: PressNumber,
     /// Of a join and a leave: the place among those of the session, and the
     /// press it is for ([`super::wish`]).
     pub(super) order: u64,
@@ -246,6 +241,7 @@ impl Job {
             answer,
             replaced: Vec::new(),
             flags,
+            flags_press: PressNumber::default(),
             order: 0,
             press: Press::default(),
         }

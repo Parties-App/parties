@@ -249,13 +249,25 @@ somebody looks. What the documents left open and the crate settles:
   are on the way to. A deafened user does not send, as in 1.x. Server
   mute and server deafen are read from the member's own record and close
   the same two paths, whatever the user set.
+- **The last press of mute or deafen counts, whichever session it was made
+  on.** Two sessions come to their presses in any order, so a press is
+  numbered like one of a room, where all sessions meet and before its session
+  hears of it (`voice/flags.rs`). A session that comes to a press after a later
+  one of the same flag was taken sets nothing. It takes over what the engine
+  has, and tells its server when the user is in a room there. To the caller
+  that is no failure. The two flags are apart: a later deafen overtakes no mute.
+  A flag a caller sets with a request of its own (`SetVoiceState`, `JoinVoice`)
+  is numbered when the session gets the request. A refusal puts back only what
+  was pressed on the session whose server refused: a press made on another
+  session since stays, also one of the same value. The same pressed again on
+  the refusing session goes back too, as its server would refuse it again.
 - **The window shows a press of mute or deafen until the engine has it.**
-  `SessionHandle::press_flags` returns when a session has taken the press,
-  and what it returns waits for the server. Until then the engine has the
-  flag from before: a reading of the sessions in between keeps the last press,
-  in every party (`live/driver/presses.rs`), or the next one would be taken for
-  the opposite of what the user means and leave them on the air. When the last
-  one has arrived, or was dropped, the window takes the engine's word
+  `SessionHandle::press_flags` returns when the engine has the press or a
+  later one, and what it returns waits for the server. Until then the engine
+  has the flag from before: a reading of the sessions in between keeps the last
+  press, in every party (`live/driver/presses.rs`), or the next one would be
+  taken for the opposite of what the user means and leave them on the air. When
+  the last one has arrived, or was dropped, the window takes the engine's word
   (`EngineState::muted`, `deafened`) and does not wait for the server: a flag
   that is put back is put back in the window too.
 - **The devices are open only in a voice room**, as in 1.x, or while the

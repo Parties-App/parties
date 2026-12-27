@@ -395,7 +395,7 @@ watches several. The phone goes on showing one, `OwnRoom::on_stage`, and hands o
   `phone-turn-camera`. The preview is a picture called `phone-camera-only-you`; the own picture on the tile belongs to the tile and has no name.
 
 **A party that is lost** has nothing to watch: the stage is not drawn, "back" does not close it, and a stream that filled the phone goes
-back to the room (`SetStreamFullscreen(false)`). It does not fill the phone again by itself when the party is back. Nor does "back" close a
+back to the room (`SetStreamFullscreen(None)`). It does not fill the phone again by itself when the party is back. Nor does "back" close a
 stream whose owner has left the room, in the moment before the state lets go of it.
 
 **Turning.** The window is told of it (`AppEvent::Rotated`, and its size). One rule: *when the window becomes wider than high
@@ -500,7 +500,7 @@ buttons need over each other. The controls never.
 | Members | view only |
 | Parts over the picture, zoom | view only |
 
-`SetStreamFullscreen(true)` also asks the shell for the whole screen (`LiveOptions::full_screen`); on a phone the shell
+`SetStreamFullscreen(Some(stream))` also asks the shell for the whole screen (`LiveOptions::full_screen`); on a phone the shell
 hides the system's bars for it, if it can.
 
 **State shown**: `voice_rooms` (the one of `me.room`), `stream_of_phone()` (with `volume`, `muted`, `has_sound`), `stream_surface(owner, source)`, `me` (`muted`, `deafened`,

@@ -72,9 +72,9 @@
 //!
 //! A slider has no command: what it holds is kept by the next turn,
 //! whatever starts it, and by [`LiveCore::stop`]. The sensitivity, the
-//! output volume, the volume of a member and the volume of the stream on
-//! show go to the engine; the bitrate of a share goes to the client
-//! database, for the next share.
+//! output volume and the volume of a member go to the engine; the bitrate
+//! of a share goes to the client database, for the next share. That of the
+//! volume of a stream has one, to name it ([`Command::SetStreamVolume`]).
 //!
 //! A host that wants every write of a signal on the window's thread starts
 //! the core with [`ApplyOn::Pump`] and calls [`LiveCore::pump`] there

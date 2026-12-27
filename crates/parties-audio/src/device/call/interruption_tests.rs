@@ -51,7 +51,7 @@ fn assert_interrupted(router: &mut CallRouter) {
 fn in_a_room(linger: Duration) -> (CallRouter, Handle, [CallHold; 2]) {
     let (mut router, phone) = lingering(phone_with(&[], None), linger);
     let streams = open(&mut router);
-    assert_eq!(phone.done(), ["begin", "speaker", "speaker"]);
+    assert_eq!(phone.done(), ["begin", "earpiece", "earpiece"]);
     (router, phone, streams)
 }
 
@@ -93,7 +93,7 @@ fn an_interruption_closes_both_streams_and_they_come_back_after_it() {
 
         phone.interrupt(QUIET);
         let streams = open(&mut router);
-        assert_eq!(phone.done(), ["speaker"], "the call is still the same one");
+        assert_eq!(phone.done(), ["earpiece"], "the call is still the same one");
         for hold in &streams {
             assert_eq!(status_after_a_poll(&router, hold), StreamStatus::Ok);
         }
@@ -137,7 +137,7 @@ fn a_room_entered_during_a_telephone_call_begins_when_that_is_over() {
     assert!(phone.done().is_empty(), "the phone is left alone");
     phone.interrupt(QUIET);
     open(&mut router);
-    assert_eq!(phone.done(), ["begin", "speaker", "speaker"]);
+    assert_eq!(phone.done(), ["begin", "earpiece", "earpiece"]);
 }
 
 #[test]

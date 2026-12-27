@@ -20,6 +20,7 @@ mod party;
 mod party_rules;
 mod share_limit;
 mod share_note;
+mod sound;
 mod updates;
 mod video;
 
@@ -39,6 +40,7 @@ pub(in crate::live) use self::chat::{
 pub(in crate::live) use self::moves::{rooms_of, rooms_to_choose, take_into};
 use self::party::PartyView;
 pub(in crate::live) use self::share_note::{NoteBasis, note_basis};
+pub(in crate::live) use self::sound::{sensitivity_db, sound_ways, volume_percent};
 pub(in crate::live) use self::video::{codec_choice, picker_resolution, stream_source};
 use super::cameras;
 use super::limits::ROOM_PREVIEW_AVATARS;
@@ -451,19 +453,6 @@ pub fn light_id(light: stored::Light) -> LightId {
 /// The light as the database names it.
 pub fn stored_light(light: LightId) -> stored::Light {
     stored::Light::from_name(&light.name().to_ascii_lowercase()).unwrap_or(stored::defaults::LIGHT)
-}
-
-/// The sensitivity of the input gate in dB, as its slider holds it: the
-/// engine has it as a position on the meter, whose floor is -60 dB.
-pub fn sensitivity_db(position: f32) -> i32 {
-    let floor = VoiceSettings::METER_FLOOR_DB as f32;
-    (position.clamp(0.0, 1.0) * -floor + floor).round() as i32
-}
-
-/// A volume in percent, as its slider holds it: the engine has 1 for the
-/// sound as it is.
-pub fn volume_percent(volume: f32) -> i32 {
-    (volume.max(0.0) * 100.0).round() as i32
 }
 
 /// Whether the input meter is in view: the Voice and audio page is, on the

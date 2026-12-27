@@ -766,7 +766,7 @@ graph LR
 | Nothing from before | Between the microphone and a packet some 200 ms of sound wait: in the ring of the device, the network, the pre-roll and the encoder. All of it is forgotten, and the gate is shut, whenever the microphone is another one or whom it is sent to changes: another session or track, muted, deafened, the key of push-to-talk (`CaptureChain::forget_sound`). The audio service numbers these changes (`parties_audio::worker::Outlet`), a packet carries the number it was made for, and the session sends none of another. The echo canceller goes on with what it knows of the room, so the first 10 ms it gives back are silenced; without noise suppression the next 50 ms are faded in, or its high-pass filter would be heard as a thump after a low voice that has just stopped |
 | Volume sliders | One curve for every slider (`parties_audio::constants::volume_position_to_gain`): of a member, of a stream, of music, of the output, of the microphone and of the sounds. Below 100 % it follows loudness: each halving of the slider takes 10 dB off, which is heard as half as loud, so the gain is the position to the power of 1.66 and runs into mute without a step. 0 % is mute, 25 % is -20 dB (0.100 of the amplitude), 50 % is -10 dB (0.316), 75 % is -4.2 dB (0.620), 100 % is 0 dB. Above it the slider is linear in decibels up to +6 dB at 200 %. Until 2026-12-20 the curve was linear in decibels over 40 dB: half the slider left a tenth of the amplitude (-20 dB, a quarter of the loudness; music at 0.250 came out at 0.025), and the last step before mute was a jump from -40 dB |
 | Jitter buffer and mixers | Port of `VoiceMixer`: priming, FEC recovery, concealment, resync, per-user gain and compression; separate auxiliary bus without make-up gain. A third mix plays the sound of watched streams: stereo, no make-up gain, no normalisation, a jitter buffer of its own depth that follows the path in both directions because a film has no pauses to start over in (`parties_audio::jitter`, `JitterDepth::STREAM`). After every block it renders, the worker says which capture moment of each watched stream is handed to the device, and when: the pictures of the stream are shown by that (`parties_audio::stream_clock`, section 5.2) |
-| Devices | Hot-plug, follow-default, per-device sample-rate handling, clear errors when a device disappears |
+| Devices | Hot-plug, follow-default, per-device sample-rate handling, clear errors when a device disappears. On a phone the user chooses beside that where a voice room is heard, for as long as they stay in it ([18](18-ios-client.md), "Where the room is heard") |
 | Level byte | The encoder path computes the per-frame level sent in the audio header |
 
 Platform specifics:
@@ -1262,7 +1262,8 @@ Three things did not, and they decide what comes next for video:
   gives the preview a reader of its device (`parties_video::preview`,
   `source::windows::preview`): while the user's own tile is on show, a
   pixel shader on the capture's device scales the frame into a box of
-  1280 x 720 (aspect kept, never enlarged) and converts it to BT.709
+  1280 x 720 (aspect kept, never enlarged; of 720 x 1280 for a picture
+  that is higher than wide) and converts it to BT.709
   limited-range NV12, at the frame rate of the share; the two planes are
   read back through a ring of four staging pairs mapped without waiting,
   and copied into a bounded pool. (Until 2026-12-20 the preview was held
@@ -1759,7 +1760,8 @@ asks for one picture when the share goes live and then every 60 s
 (`TRACK_PREVIEW_INTERVAL`; a video host can be made with another interval,
 which is how the tests shorten it). What the capture thread pays is what
 one picture of the own preview costs: a copy of a picture in memory, or
-one read-back of a picture on the graphics card (at most 1280 x 720), which
+one read-back of a picture on the graphics card (at most 1280 x 720, or
+720 x 1280 when it is upright), which
 is never waited for. Everything else runs elsewhere: a job of the blocking
 pool scales the picture to fit 640 x 360 in its proportions (never up),
 converts it and encodes the PNG (`parties_video::still`), and makes it
@@ -1980,6 +1982,11 @@ user, and the opening waits for the answer for at most a minute; a refusal
 is told with the place in System Settings. macOS ends a program that opens
 a camera without having said in its `Info.plist` what for, so a bare
 executable is refused before the system sees it.
+
+**On an iPhone** (2026-12-27, built, not run) it is the same module,
+`source::apple`, and the page is that of both phones (section 6). What a phone has to itself, its two sides, a picture that
+is turned with it and a camera the system takes away, is in
+[18](18-ios-client.md) section 2.
 
 **The encoders.** `VideoControl::encoders` says which encoder a share
 gets on this machine for each codec a user can prefer (AV1, H.265,
@@ -3584,7 +3591,8 @@ has four parts, three of them pure:
   on a busy machine 95 % were there within 9 ms, and single ones took up
   to 43 ([spike 006](../spikes/006-picture-wait.md)).
   The user's own preview of a captured screen or window is a small copy
-  the engine reads back, as NV12 in memory, at most 1280 x 720, at the
+  the engine reads back, as NV12 in memory, at most 1280 x 720 (720 x 1280
+  when it is upright), at the
   frame rate of the share (section 5.2.1); only a preview whose reader
   failed reaches the window as the capture's texture, which is not drawn,
   and the window says so once.
@@ -3756,9 +3764,9 @@ has four parts, three of them pure:
   `TurnCamera` in the stream once it is live. The picture of the one before stays until
   there is one of the other, and a camera that does not open gives the one
   before back, with a notice. A user who has just said no is told nothing and the
-  menu closes; one whom the system does not ask any more is shown the way
-  to the settings of the phone (`OpenPhoneSettings`, which the shell carries
-  out). The user's own picture is drawn on every page. When the window is not
+  menu closes; one whom the system does not ask any more, or whose phone
+  allows no camera, is shown the way to the settings of the phone
+  (`OpenPhoneSettings`, which the shell carries out). The user's own picture is drawn on every page. When the window is not
   shown any more the camera goes off, the voice goes on, and "Your camera was
   turned off." is said once when the user is back (section 6.4, "Notices"). The preview of the Video and
   sharing page ends with the window as well; no page of a phone leads there yet.
@@ -4671,11 +4679,11 @@ check of a `parties://` link and its wait for the end of the first run
 | Gap today | Plan |
 |---|---|
 | Push-to-talk and hotkeys on macOS | Written (section 7), to be tried with the permission given |
-| Camera on macOS and iOS | Written for macOS with AVFoundation (section 5.8), to be tried in a room; iOS in Phase 6, with the page and the rules of Android's (section 6) |
+| Camera on macOS and iOS | Written for both with AVFoundation (section 5.8). On a Mac to be tried in a room; on iOS with its page, built and not run ([18](18-ios-client.md) section 2) |
 | Multi-stream viewing on Apple | Same grid as Windows, Phase 3 |
 | Chat attachments on Apple | Cross-platform file dialogs and the iOS document picker, Phase 4 |
 | In-app share picker on macOS | Done with ScreenCaptureKit (section 5.1) |
-| iOS publishing (screen, camera) | Camera in Phase 6; screen through ReplayKit after launch |
+| iOS publishing (screen, camera) | Camera built, with its page, not run ([18](18-ios-client.md) section 2); screen through ReplayKit after launch |
 | CallKit and notifications on iOS | Written, not run: [18](18-ios-client.md) section 2 |
 | Localisation | Done for every platform the window runs on (section 6.3); a macOS or iOS shell takes its own texts from `l10n/` in the same way |
 

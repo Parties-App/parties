@@ -207,6 +207,53 @@ fn the_picture_begins_with_the_menu_and_goes_on_into_the_stream() {
     assert_eq!(phone.preview_says(CameraPreviewState::Off), []);
 }
 
+/// The camera is on between its two pictures too, and what is said of that ends
+/// with the preview, whatever became of the share.
+#[test]
+fn a_camera_on_its_way_into_the_stream_is_on_until_the_preview_has_ended() {
+    let mut phone = Phone::new();
+    for ends in [
+        "taken over",
+        "refused",
+        "left the room",
+        "behind the window",
+    ] {
+        phone.sees_themselves();
+        assert!(!phone.own().handed_on, "{ends}");
+        phone.turn(Command::StartCamera);
+        assert!(phone.own().handed_on, "{ends}");
+        match ends {
+            "taken over" => phone.is_live(FRONT),
+            "left the room" => {
+                phone.turn(Command::LeaveRoom);
+            }
+            "behind the window" => {
+                phone.view.shown = false;
+                assert_eq!(phone.kept(Vec::new()), [Effect::StopCameraPreview]);
+            }
+            _ => {}
+        }
+        phone.preview_says(CameraPreviewState::Off);
+        assert!(!phone.own().handed_on, "{ends}");
+        if ends == "refused" {
+            phone.outcome(Outcome::VideoRefused {
+                failed: msg::failed_turn_on_camera().to_owned(),
+                error: VideoError::NotInRoom,
+            });
+            assert!(!phone.own().handed_on);
+        }
+        phone.view.shown = true;
+        phone.is_off();
+        phone.kept(Vec::new());
+    }
+    // Nobody takes it over: the driver had no room for the share.
+    phone.sees_themselves();
+    let share = phone.turn(Command::StartCamera);
+    phone.no_room_for(&share);
+    phone.kept(Vec::new());
+    assert!(!phone.own().handed_on);
+}
+
 /// Whatever became of what was asked for: a camera nobody sees goes off.
 #[test]
 fn what_found_no_place_in_the_queue_leaves_no_camera_on() {
@@ -349,6 +396,10 @@ fn the_menu_tells_the_refusals_apart() {
     for (error, expected) in [
         (
             SourceError::NotAskedAgain(SourceKind::Camera),
+            OwnPicture::Refused,
+        ),
+        (
+            SourceError::Disabled(SourceKind::Camera),
             OwnPicture::Refused,
         ),
         (SourceError::InUse(SourceKind::Camera), OwnPicture::Failed),

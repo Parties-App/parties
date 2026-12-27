@@ -17,6 +17,18 @@
 //! wins when it does not follow, and also when it follows and undoes that
 //! each time: after [`MOST_RETURNS`] the client stays where the system put the
 //! sound, until another device is chosen or the devices are others.
+//!
+//! # A route the user chose elsewhere
+//!
+//! The system shows a call too, and lets the user send the sound elsewhere
+//! there. That is a choice as any other, and is not undone. It is told from a
+//! route that was taken by what the session gives as the reason
+//! ([`Event::of_route`](super::events::Event::of_route)): the route was
+//! overridden, after the sound had arrived where the client sent it, and no
+//! other reason came with it. The orders of the client are overrides as well,
+//! but the sound is where they say afterwards. A view of the system that gives
+//! another reason is not recognized
+//! (`docs/architecture/18-ios-client.md`, section 2).
 
 use super::ports::{NamedPort, Port, Ports};
 use crate::device::DeviceId;
@@ -50,13 +62,32 @@ struct PluggedIn {
 #[derive(Debug, Default)]
 struct Target {
     device: Option<DeviceId>,
+    /// The sound was seen on the device since it was chosen.
+    arrived: bool,
     /// The route moved since the device was chosen.
     moved: bool,
+    /// The route was overridden since the sound was last seen on the device.
+    overridden: bool,
     /// The device was already told to be taken, and the sound was not seen
     /// on it since. The system insists, and wins.
     told: bool,
     /// How often it was told. See [`MOST_RETURNS`].
     returns: u32,
+}
+
+/// Where the sound of a call is, beside the device the call was sent to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Whereabouts {
+    /// There, on the way there, or where nothing is to be done about it.
+    AsChosen,
+    /// The system took it from there, although the device is there still: a
+    /// headset was connected, or the loudspeaker in its place ended with a
+    /// change of the route. Told once, until the sound was seen on the device
+    /// again, and no more than [`MOST_RETURNS`] times.
+    Taken,
+    /// The user sent it to this device in a view of the system. Told once: the
+    /// call is sent there from now on.
+    ChosenElsewhere(DeviceId),
 }
 
 /// See the module documentation.
@@ -76,6 +107,11 @@ impl Route {
     pub(super) const fn device_gone(&mut self) {
         self.target.moved = true;
         self.plugged_in.gone += 1;
+    }
+
+    /// The loudspeaker was put in place of something, or that was taken back.
+    pub(super) const fn overridden(&mut self) {
+        self.target.overridden = true;
     }
 
     /// The ports are read now.
@@ -121,7 +157,9 @@ impl Route {
     pub(super) fn chose(&mut self, device: &CallDevice) {
         let id = Some(device.info().id);
         if self.target.device == id {
+            self.target.arrived = false;
             self.target.moved = false;
+            self.target.overridden = false;
         } else {
             self.target = Target {
                 device: id,
@@ -135,34 +173,43 @@ impl Route {
         self.target = Target::default();
     }
 
-    /// Whether the system took the sound from the device the call was sent
-    /// to, although that is still there: a headset was connected, or the
-    /// loudspeaker in its place ended with a change of the route. Told once,
-    /// until the sound was seen on the device again, and no more than
-    /// [`MOST_RETURNS`] times.
-    pub(super) fn was_taken(&mut self, ports: &Ports) -> bool {
+    /// Where the sound is, by the ports that were read.
+    pub(super) fn look(&mut self, ports: &Ports) -> Whereabouts {
         let target = &mut self.target;
-        let Some(device) = &target.device else {
-            return false;
+        let (Some(device), Some(used)) = (&target.device, ports.used()) else {
+            return Whereabouts::AsChosen;
         };
-        let used = ports.used();
-        if used.as_ref() == Some(device) {
+        if used == *device {
+            target.arrived = true;
             target.moved = false;
+            target.overridden = false;
             target.told = false;
-            return false;
+            return Whereabouts::AsChosen;
         }
-        // Without a route, or with a device that went away, the lists say
-        // what happens.
+        // With a device that went away the lists say what happens.
         let there = ports.devices().devices;
         let still_there = there.iter().any(|listed| listed.info().id == *device);
-        let insists = target.told || target.returns >= MOST_RETURNS;
-        let taken = target.moved && !insists && used.is_some() && still_there;
-        if taken {
+        if !still_there {
+            return Whereabouts::AsChosen;
+        }
+        if target.moved {
+            if target.told || target.returns >= MOST_RETURNS {
+                return Whereabouts::AsChosen;
+            }
             target.moved = false;
             target.told = true;
             target.returns += 1;
+            return Whereabouts::Taken;
         }
-        taken
+        if target.arrived && target.overridden {
+            *target = Target {
+                device: Some(used.clone()),
+                arrived: true,
+                ..Target::default()
+            };
+            return Whereabouts::ChosenElsewhere(used);
+        }
+        Whereabouts::AsChosen
     }
 }
 
@@ -227,27 +274,68 @@ mod tests {
         route.chose(device.expect("the device is listed"));
     }
 
+    /// Whether the sound was taken, by a look at the ports.
+    fn taken(route: &mut Route, ports: &Ports) -> bool {
+        route.look(ports) == Whereabouts::Taken
+    }
+
+    #[test]
+    fn what_the_user_chooses_in_a_view_of_the_system_is_a_choice() {
+        let on_receiver = heard_from(named(Port::BuiltInReceiver, "Receiver"), &[buds()]);
+        let on_speaker = heard_from(speaker(), &[buds()]);
+        let mut route = Route::default();
+        choose(&mut route, &on_receiver, "earpiece");
+        assert_eq!(route.look(&on_receiver), Whereabouts::AsChosen);
+        // On, and off again.
+        for (ports, id) in [(&on_speaker, "speaker"), (&on_receiver, "earpiece")] {
+            route.overridden();
+            let chosen = Whereabouts::ChosenElsewhere(DeviceId::new(id));
+            assert_eq!(route.look(ports), chosen);
+            assert_eq!(route.look(ports), Whereabouts::AsChosen, "told once");
+        }
+    }
+
+    #[test]
+    fn an_order_of_the_client_is_no_choice_of_the_user() {
+        let on_receiver = heard_from(named(Port::BuiltInReceiver, "Receiver"), &[buds()]);
+        let on_speaker = heard_from(speaker(), &[buds()]);
+        let mut route = Route::default();
+        choose(&mut route, &on_receiver, "speaker");
+        // The notification is here before the sound is.
+        route.overridden();
+        assert_eq!(route.look(&on_receiver), Whereabouts::AsChosen);
+        assert_eq!(route.look(&on_speaker), Whereabouts::AsChosen);
+        // Or after it.
+        route.overridden();
+        assert_eq!(route.look(&on_speaker), Whereabouts::AsChosen);
+        // A headset takes the sound, and the loudspeaker ends with that.
+        route.moved();
+        route.overridden();
+        let on_buds = heard_from(buds(), &[buds()]);
+        assert_eq!(route.look(&on_buds), Whereabouts::Taken);
+    }
+
     #[test]
     fn a_headset_that_takes_the_sound_from_the_chosen_loudspeaker_is_told_once() {
         let mut route = Route::default();
         let on_speaker = heard_from(speaker(), &[buds()]);
         let on_buds = heard_from(buds(), &[buds()]);
         choose(&mut route, &on_speaker, "speaker");
-        assert!(!route.was_taken(&on_speaker));
+        assert!(!taken(&mut route, &on_speaker));
         route.moved();
-        assert!(route.was_taken(&on_buds));
-        assert!(!route.was_taken(&on_buds));
+        assert!(taken(&mut route, &on_buds));
+        assert!(!taken(&mut route, &on_buds));
         // The owner opens the stream again and sends it there once more. The
         // system does not follow: no loop.
         for _ in 0..3 {
             choose(&mut route, &on_buds, "speaker");
             route.moved();
-            assert!(!route.was_taken(&on_buds));
+            assert!(!taken(&mut route, &on_buds));
         }
         // It did follow, and the next headset is another matter.
-        assert!(!route.was_taken(&on_speaker));
+        assert!(!taken(&mut route, &on_speaker));
         route.moved();
-        assert!(route.was_taken(&on_buds));
+        assert!(taken(&mut route, &on_buds));
     }
 
     /// How often the sound is brought back to the loudspeaker by a system
@@ -259,10 +347,10 @@ mod tests {
         for _ in 0..10 {
             choose(route, &on_buds, "speaker");
             assert!(!read(route, on_speaker.clone()));
-            assert!(!route.was_taken(&on_speaker));
+            assert!(!taken(route, &on_speaker));
             route.moved();
             assert!(!read(route, on_buds.clone()));
-            returns += u32::from(route.was_taken(&on_buds));
+            returns += u32::from(taken(route, &on_buds));
         }
         returns
     }
@@ -296,7 +384,7 @@ mod tests {
         let on_speaker = heard_from(speaker(), &[buds()]);
         // A headset takes a second to connect. Nothing was told meanwhile.
         choose(&mut route, &on_speaker, "bluetooth:Buds");
-        assert!(!route.was_taken(&on_speaker));
+        assert!(!taken(&mut route, &on_speaker));
     }
 
     #[test]
@@ -304,11 +392,11 @@ mod tests {
         let mut route = Route::default();
         choose(&mut route, &heard_from(buds(), &[buds()]), "bluetooth:Buds");
         route.device_gone();
-        assert!(!route.was_taken(&heard_from(speaker(), &[])));
+        assert!(!taken(&mut route, &heard_from(speaker(), &[])));
         // Neither is a moment without any route.
         let mut nowhere = heard_from(speaker(), &[buds()]);
         nowhere.outputs.clear();
-        assert!(!route.was_taken(&nowhere));
+        assert!(!taken(&mut route, &nowhere));
     }
 
     #[test]

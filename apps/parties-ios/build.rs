@@ -1,5 +1,6 @@
-//! Makes the functions of the module `l10n` from the Fluent files, and gives
-//! a program for the simulator what the keychain there asks of it.
+//! Makes the functions of the module `l10n` from the Fluent files, writes the
+//! version where `archive.sh` can read it, and gives a program for the
+//! simulator what the keychain there asks of it.
 
 use std::path::PathBuf;
 use std::{env, fs};
@@ -27,9 +28,26 @@ const INFO: &str = "res/Info.plist";
 fn main() {
     parties_l10n_build::generate("ios");
     let is = |name: &str, value: &str| env::var(name).as_deref() == Ok(value);
-    if is("CARGO_CFG_TARGET_OS", "ios") && is("CARGO_CFG_TARGET_ABI", "sim") {
+    if !is("CARGO_CFG_TARGET_OS", "ios") {
+        return;
+    }
+    // The version the program says of itself, in a place of its own: among the
+    // other texts of a program nothing marks where one ends.
+    put_into_the_program("__version", env!("CARGO_PKG_VERSION"));
+    if is("CARGO_CFG_TARGET_ABI", "sim") {
         entitle_for_the_simulator();
     }
+}
+
+/// Makes `content` a section of the program.
+fn put_into_the_program(section: &str, content: &str) {
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo names the directory"));
+    let file = out.join(section);
+    fs::write(&file, content).expect("the directory is ours to write");
+    println!(
+        "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,{section},{}",
+        file.display()
+    );
 }
 
 /// Puts the entitlements into the section of the program that the simulator
@@ -44,11 +62,5 @@ fn entitle_for_the_simulator() {
         .and_then(|(_, rest)| rest.split_once("</string>"))
         .map(|(id, _)| id)
         .expect("the Info.plist names the identifier of the application");
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo names the directory"));
-    let file = out.join("simulator.entitlements");
-    fs::write(&file, ENTITLEMENTS.replace("@ID@", id)).expect("the directory is ours to write");
-    println!(
-        "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__entitlements,{}",
-        file.display()
-    );
+    put_into_the_program("__entitlements", &ENTITLEMENTS.replace("@ID@", id));
 }

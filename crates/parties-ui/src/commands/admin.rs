@@ -1,4 +1,4 @@
-//! What the settings of a party ask for.
+//! What the settings of a party ask for, for who may change them.
 
 use parties_perm::Permissions;
 

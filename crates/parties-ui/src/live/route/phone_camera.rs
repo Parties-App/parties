@@ -153,7 +153,10 @@ fn failed(
     match error {
         // The user has only just said no: there is nothing to tell them.
         SourceError::NotAllowed(SourceKind::Camera) => view.camera = None,
-        SourceError::NotAskedAgain(SourceKind::Camera) => own.picture = OwnPicture::Refused,
+        // Whoever looks after the phone may have said it: the settings are the
+        // place for that too, and no other application has the camera.
+        SourceError::NotAskedAgain(SourceKind::Camera)
+        | SourceError::Disabled(SourceKind::Camera) => own.picture = OwnPicture::Refused,
         _ => own.picture = OwnPicture::Failed,
     }
     Vec::new()
@@ -402,6 +405,7 @@ pub fn own_camera(view: &ViewState, sources: &Sources) -> OwnCamera {
             .and_then(|camera| other_side(among, camera))
             .map(|camera| camera.id),
         turning: own.turning || own.before.is_some(),
+        handed_on: own.handed_on,
     }
 }
 

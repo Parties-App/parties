@@ -41,8 +41,8 @@
 //!   and to who is not heard.
 //! - [`sheets`], [`notices`]: what lies over the pages. [`shows`] says what
 //!   a sheet shows.
-//! - [`question`], [`party_menu`], [`join_code`]: what the sheets show, made
-//!   from [`sheet_parts`] and [`field`].
+//! - [`question`], [`party_menu`], [`join_code`], [`sound_ways`]: what the
+//!   sheets show, made from [`sheet_parts`] and [`field`].
 //! - [`buttons`]: the shapes of button they all have. [`waits`]: how a page
 //!   says that something lasts.
 //!
@@ -96,6 +96,7 @@ mod sheet_parts;
 mod sheets;
 mod shows;
 mod slider;
+mod sound_ways;
 mod speaker;
 mod stage;
 mod stage_sound;

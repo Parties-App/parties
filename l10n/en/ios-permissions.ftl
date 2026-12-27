@@ -7,5 +7,8 @@
 
 # Asked when the user first turns the microphone on.
 microphone = Parties sends your voice to the voice room you are in.
+# Asked when the user first opens a camera. They see its picture themselves
+# before they send it.
+camera = Parties sends the picture of your camera to the voice room you are in, once you start it.
 # Asked when the client first connects to a server at home or at work.
 local-network = Parties connects to servers in your own network.

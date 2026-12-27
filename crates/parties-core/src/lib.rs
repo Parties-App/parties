@@ -196,7 +196,8 @@
 //!   ([`VideoControl::frames`]), without waiting. The user's own share is
 //!   shown as it was captured, without the encoder and the network; a
 //!   capture on the GPU as a small copy read back to memory, at most
-//!   1280 x 720, at the frame rate of the share (`parties_video::preview`).
+//!   1280 x 720 (720 x 1280 when it is upright), at the frame rate of the
+//!   share (`parties_video::preview`).
 //! - **A screen is shared with its sound, and watching is hearing.** The
 //!   sound of a shared screen or window is a track of its own, linked to
 //!   the share's: captured by the platform
@@ -449,8 +450,8 @@ static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisable
 
 pub use audio::{
     AudioControl, AudioError, AudioFault, AudioHost, AudioHostFactory, AudioLevels, AudioSettings,
-    AudioState, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceProblem, DeviceState,
-    InputMode, PlayedSource, Playout, UserAudio,
+    AudioState, CallDeviceKind, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceProblem,
+    DeviceState, InputMode, PlayedSource, Playout, UserAudio,
 };
 pub use cache::{CacheControl, CacheCounters, CacheUsage};
 pub use chat::{

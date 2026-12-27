@@ -62,6 +62,31 @@ impl CameraMode {
     }
 }
 
+/// Those of `listed` that are of 16:9 if there is one, else all, by the `size`
+/// of each. In the order they are listed: what the camera of a phone offers to
+/// [`choose_camera_mode`].
+///
+/// A camera of a phone has modes of 4:3 too, and the smallest is chosen that
+/// covers the height of a share, which bounds no width: 1024 x 768 before
+/// 1280 x 720. The user would be seen in a picture of another shape than from
+/// any other camera, scaled from another size.
+#[must_use]
+pub fn wide_modes<T>(listed: Vec<T>, size: impl Fn(&T) -> (u32, u32)) -> Vec<T> {
+    let of_shape = |mode: &T| is_wide(size(mode));
+    if listed.iter().any(of_shape) {
+        listed.into_iter().filter(of_shape).collect()
+    } else {
+        listed
+    }
+}
+
+/// Whether a size is of 16:9, to a fiftieth: cameras call 1366 x 768 and
+/// 848 x 480 that too. 16:10 and the 17:9 of cinemas are not near it.
+fn is_wide((width, height): (u32, u32)) -> bool {
+    let (across, down) = (u64::from(width) * 9, u64::from(height) * 16);
+    across > 0 && across.abs_diff(down) * 50 <= down
+}
+
 /// The index of the mode to open for a capture box of `max_w` x `max_h` at
 /// `fps`, or `None` when no mode is usable. In order of importance: a mode
 /// that reaches the frame rate; one that covers the box (pictures are only
@@ -189,6 +214,64 @@ mod tests {
     fn nothing_covers_then_the_largest() {
         let modes = [mode(320, 240, 30, Nv12), mode(640, 480, 30, Yuy2)];
         assert_eq!(choose_camera_mode(&modes, 1920, 1080, 30), Some(1));
+    }
+
+    fn wide(listed: &[CameraMode]) -> Vec<CameraMode> {
+        wide_modes(listed.to_vec(), |mode| (mode.width, mode.height))
+    }
+
+    #[test]
+    fn a_phone_is_opened_in_16_to_9_and_not_in_a_smaller_4_to_3() {
+        let listed = [
+            mode(640, 480, 30, Nv12),
+            mode(960, 540, 30, Nv12),
+            mode(1024, 768, 30, Nv12),
+            mode(1280, 720, 30, Nv12),
+            mode(1280, 720, 60, Nv12),
+            mode(1920, 1080, 30, Nv12),
+            mode(1920, 1440, 30, Nv12),
+        ];
+        // As the engine asks: the height of the share, and no width.
+        let opened = |modes: &[CameraMode], lines| {
+            let chosen = choose_camera_mode(modes, 65_534, lines, 30).expect("a mode");
+            (modes[chosen].width, modes[chosen].height)
+        };
+        assert_eq!(opened(&listed, 720), (1024, 768), "the reason for the rule");
+
+        let modes = wide(&listed);
+        assert_eq!(opened(&modes, 720), (1280, 720));
+        assert_eq!(opened(&modes, 1080), (1920, 1080));
+        assert_eq!(opened(&modes, 480), (960, 540));
+        // In the order they came, for the first of equal ones is taken.
+        let kept = [listed[1], listed[3], listed[4], listed[5]];
+        assert_eq!(modes, kept);
+    }
+
+    #[test]
+    fn a_camera_without_16_to_9_keeps_all_it_has() {
+        let listed = [
+            mode(640, 480, 30, Nv12),
+            mode(1280, 800, 30, Nv12),
+            mode(4096, 2160, 30, Nv12),
+        ];
+        assert_eq!(wide(&listed), listed);
+        assert_eq!(wide(&[]), []);
+    }
+
+    #[test]
+    fn the_shape_is_told_from_any_size() {
+        for size in [(1366, 768), (848, 480), (1920, 1088), (3840, 2160)] {
+            assert!(is_wide(size), "{size:?}");
+        }
+        for size in [
+            (720, 1280),
+            (0, 0),
+            (0, 720),
+            (1280, 0),
+            (u32::MAX, u32::MAX),
+        ] {
+            assert!(!is_wide(size), "{size:?}");
+        }
     }
 
     #[test]

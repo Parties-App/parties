@@ -1,7 +1,7 @@
 //! The user as the window shows them: their name and picture, the voice
 //! room they are in, and what holds their microphone or their sound off.
 
-use super::{Avatar, OwnCamera, PartyId, Presence, RoomId, Streams, UserId};
+use super::{Avatar, OwnCamera, PartyId, Presence, RoomId, SoundWay, Streams, UserId};
 use crate::msg;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +33,9 @@ pub struct SelfState {
     pub streams: Streams,
     /// The camera of a phone, before it is sent and while it is.
     pub own_camera: OwnCamera,
+    /// The ways the user can be reached by the sound of a voice room, where
+    /// the system says what they are: on a phone. The phone's own come first.
+    pub sound_ways: Vec<SoundWay>,
 }
 
 impl SelfState {
@@ -53,6 +56,7 @@ impl SelfState {
             server_deafened: false,
             streams: Streams::default(),
             own_camera: OwnCamera::default(),
+            sound_ways: Vec::new(),
         }
     }
 
@@ -71,6 +75,17 @@ impl SelfState {
     /// front: the one its room list marks and its middle shows.
     pub fn room_here(&self) -> Option<&RoomRef> {
         self.room.as_ref().filter(|room| room.party.is_none())
+    }
+
+    /// The way the sound goes now, where that is known.
+    pub fn sound_way_used(&self) -> Option<&SoundWay> {
+        self.sound_ways.iter().find(|way| way.used)
+    }
+
+    /// Whether there is a way to choose for the sound of the voice room the
+    /// user is in, or on the way into.
+    pub const fn can_choose_sound_way(&self) -> bool {
+        self.can_leave() && self.sound_ways.len() > 1
     }
 
     /// Whether nobody hears the user in the room they are in, and they did not
@@ -153,11 +168,14 @@ impl GoingInto {
     }
 }
 
-/// The menus that open upwards from the voice block.
+/// The menus of the user's own controls, of which one is open at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VoiceBlockMenu {
+    /// It opens upwards from the voice block, and so does the next.
     Stream,
     Presence,
+    /// Where a phone is heard ([`SelfState::sound_ways`]).
+    Sound,
 }
 
 #[cfg(test)]

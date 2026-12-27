@@ -22,7 +22,8 @@ pub enum OwnPicture {
     /// It is on show: "Start camera" works from here on.
     Running,
     /// The user does not let the program use the camera, and the system does not
-    /// ask again: only its settings help.
+    /// ask again, or whoever looks after the phone allows none: only its settings
+    /// help.
     Refused,
     /// The camera could not be opened: another program has it, there is none, or
     /// whatever else.
@@ -47,6 +48,10 @@ pub struct OwnCamera {
     /// It is being turned, in the menu or while it is on: the last picture of the
     /// one before stays until there is one of the other.
     pub turning: bool,
+    /// "Start camera" was pressed, and the camera runs on for the stream that takes
+    /// it over: the picture of the menu is gone, and the stream is not there yet.
+    /// It ends with the preview, a moment before the stream is there.
+    pub handed_on: bool,
 }
 
 impl OwnCamera {

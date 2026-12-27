@@ -94,6 +94,13 @@ impl Microphone {
         self.over
     }
 
+    /// The press of a user who is on the way into a voice room.
+    pub(crate) fn way(&self) -> Option<Press> {
+        self.last
+            .filter(|last| last.on_the_way)
+            .map(|last| last.press)
+    }
+
     /// The session the user is on the way into a voice room of.
     pub(crate) fn on_the_way_to(&self) -> Option<SessionId> {
         self.last

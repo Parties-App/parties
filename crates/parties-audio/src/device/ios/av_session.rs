@@ -246,7 +246,7 @@ fn route(notification: &NSNotification) -> Option<Event> {
     // SAFETY: a constant of the framework.
     let key = unsafe { AVAudioSessionRouteChangeReasonKey };
     // Without a reason it is one that is not known.
-    Event::of_route(number(notification, key).unwrap_or(0))
+    Some(Event::of_route(number(notification, key).unwrap_or(0)))
 }
 
 /// What listens to the notifications of the session, as long as this lives.

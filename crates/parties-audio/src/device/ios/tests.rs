@@ -12,6 +12,7 @@ use crate::device::manager::{DeviceManager, DeviceNotice, Switch};
 use crate::device::{AudioBackend, DeviceEvent, DeviceId};
 
 mod activation;
+mod route_tests;
 
 impl AudioBackend for PhoneBackend<Phone, Phone> {
     fn devices(&self, direction: Direction) -> Result<DeviceList, DeviceError> {
@@ -26,8 +27,12 @@ impl AudioBackend for PhoneBackend<Phone, Phone> {
         Self::open_playback(self, choice)
     }
 
-    fn has_news(&self) -> bool {
-        Self::has_news(self)
+    fn chosen_elsewhere(&self) -> Option<DeviceId> {
+        self.chosen_elsewhere.take()
+    }
+
+    fn news(&self) -> Option<News> {
+        Self::news(self)
     }
 }
 
@@ -106,6 +111,13 @@ impl Client {
 
     fn runs(&self) -> bool {
         self.phone.world().runs
+    }
+
+    /// Where the sound goes now, as the owner of the devices reads it.
+    fn heard_on(&self) -> Option<String> {
+        let backend = self.devices.backend();
+        backend.devices(Direction::Playback).expect("listed");
+        backend.router.used().map(|id| id.0)
     }
 }
 
@@ -335,53 +347,6 @@ fn a_microphone_that_finds_the_session_asleep_wakes_it() {
 }
 
 #[test]
-fn a_headset_that_is_connected_takes_the_call_and_nothing_loops() {
-    let mut client = Client::in_a_room();
-    assert_eq!(client.listen(&specific("speaker")), Ok(()));
-    // The system sends the sound to a headset that comes.
-    {
-        let mut world = client.phone.world();
-        world.headset = Some(buds());
-        world.on_speaker = false;
-        world.preferred = None;
-    }
-    client.told(Event::RouteMoved);
-    client.phone.done();
-    // The user chose the loudspeaker, so only the speakers open again.
-    assert_eq!(client.poll(), [Direction::Playback]);
-    assert_eq!(client.listen(&specific("speaker")), Ok(()));
-    assert!(client.phone.world().on_speaker);
-    for _ in 0..3 {
-        client.told(Event::RouteMoved);
-        assert_eq!(client.poll(), []);
-    }
-    assert!(client.runs());
-    // Asked for, the headset is used with its microphone.
-    assert_eq!(client.listen(&specific("bluetooth:Buds")), Ok(()));
-    assert!(!client.phone.world().on_speaker);
-    assert_eq!(client.phone.world().preferred, Some(buds()));
-    assert_eq!(client.poll(), []);
-}
-
-#[test]
-fn the_earpiece_needs_another_category() {
-    let mut client = Client::in_a_room();
-    assert_eq!(client.listen(&specific("earpiece")), Ok(()));
-    assert!(client.phone.done().contains(&"category"));
-    let session = Arc::clone(&client.devices.backend().session);
-    let current = |session: &Arc<PhoneSession<Phone>>| {
-        let devices = super::super::call::CallAudio::devices(session).expect("listed");
-        let used = devices.current;
-        let mut all = devices.devices.into_iter();
-        all.find(|device| Some(device.handle) == used)
-            .map(|device| device.info().id.0)
-    };
-    assert_eq!(current(&session).as_deref(), Some("earpiece"));
-    assert_eq!(client.listen(&specific("speaker")), Ok(()));
-    assert_eq!(current(&session).as_deref(), Some("speaker"));
-}
-
-#[test]
 fn a_device_that_is_not_there_changes_nothing() {
     let mut client = Client::new();
     let gone = specific("bluetooth:Buds");
@@ -433,59 +398,6 @@ fn a_callback_that_hangs_costs_the_client_one_unit_and_no_call() {
     assert_eq!(client.listen(&DeviceChoice::Default), Ok(()));
     assert_eq!(client.poll(), []);
     assert!(client.runs());
-}
-
-#[test]
-fn a_system_that_undoes_the_route_each_time_does_not_reopen_the_speakers_for_ever() {
-    for talks in [true, false] {
-        let mut client = Client::new();
-        client.phone.world().headset = Some(buds());
-        if talks {
-            assert_eq!(client.talk(), Ok(()));
-        }
-        assert_eq!(client.listen(&specific("speaker")), Ok(()));
-        let undone = |client: &mut Client, rounds: u32| {
-            let mut opened = 0;
-            for _ in 0..rounds {
-                // It followed.
-                assert_eq!(client.poll(), []);
-                {
-                    let mut world = client.phone.world();
-                    world.on_speaker = false;
-                    world.preferred = None;
-                }
-                client.told(Event::RouteMoved);
-                if client.poll() == [Direction::Playback] {
-                    opened += 1;
-                    assert_eq!(client.listen(&specific("speaker")), Ok(()));
-                }
-            }
-            opened
-        };
-        assert_eq!(undone(&mut client, 10), route::MOST_RETURNS);
-        assert!(client.runs());
-        // The user chooses, and it is tried anew.
-        assert_eq!(client.listen(&specific("bluetooth:Buds")), Ok(()));
-        assert_eq!(client.listen(&specific("speaker")), Ok(()));
-        assert_eq!(undone(&mut client, 10), route::MOST_RETURNS);
-    }
-}
-
-#[test]
-fn headphones_unplugged_while_the_ports_are_read_are_not_listed() {
-    let client = Client::new();
-    client.phone.world().headset = Some(NamedPort {
-        port: Port::Headphones,
-        name: "Headphones".to_owned(),
-    });
-    let default = || {
-        let list = client.devices.backend().devices(Direction::Playback);
-        list.expect("listed").default.map(|id| id.0)
-    };
-    assert_eq!(default().as_deref(), Some("wired"));
-    client.phone.world().unplugs_while_read = true;
-    assert_eq!(default().as_deref(), Some("speaker"));
-    assert_eq!(default().as_deref(), Some("speaker"));
 }
 
 /// What was done to the unit and the session, but for asking whether the

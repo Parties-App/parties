@@ -26,7 +26,9 @@
 //!   `room-stream` is the room with streams nobody watches, `room-watching`
 //!   with one that is watched, `watching-filled` that one over the whole
 //!   phone, and `watching-turned` the same after the window was turned on its
-//!   side. `going-in` is the room somebody is on the way into, with the line
+//!   side. `sound` is the sheet of the ways to hear a room, with a headset in
+//!   use, and `sound-filled` the one over a stream that fills the phone and
+//!   took the loudspeaker. `going-in` is the room somebody is on the way into, with the line
 //!   that says so, `going-in-strip` a party with the same on the strip,
 //!   `going-in-elsewhere` with a room of another party, and
 //!   `going-in-writing` a channel where a message is begun meanwhile;

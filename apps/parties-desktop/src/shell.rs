@@ -61,7 +61,7 @@ use parties_core::{AudioControl, Engine, EngineConfig, EngineError, PlatformServ
 use parties_l10n::Language;
 use parties_shell::follow;
 use parties_shell::links::OutsideLink;
-use parties_store::settings::{Chord, HotkeyAction, HotkeyBinding, HotkeySettings, InputMode};
+use parties_store::settings::{Chord, HotkeyAction, HotkeySettings, InputMode};
 use parties_store::{KeystoreError, Store, StoreError, Window, WindowState};
 use parties_ui::live::{LiveCore, LiveError, LiveOptions};
 use parties_ui::model::{self, AppSwitch, KeyDialog, Onboarding, RestoreMethod, StreamSource};
@@ -298,10 +298,13 @@ impl Inner {
             Command::KeepHotkeyFor(keep) => self.keep_hotkey_for(stored(*keep)),
             Command::CancelHotkeyCapture => self.capture(None),
             Command::SetHotkey(action, None) if !self.showing_hotkeys.load(Ordering::Acquire) => {
-                self.bind(stored(*action), HotkeyBinding::Unset);
+                lock(&self.shortcuts).settings.set(stored(*action), None);
+                self.shortcuts_changed();
             }
-            Command::ResetHotkeys => {
-                lock(&self.shortcuts).settings.reset();
+            Command::ClearHotkeys => {
+                *lock(&self.clash) = None;
+                self.capture(None);
+                lock(&self.shortcuts).settings.clear();
                 self.shortcuts_changed();
             }
             Command::SetInputMode(mode) => {
@@ -310,7 +313,9 @@ impl Inner {
                     model::InputMode::PushToTalk => InputMode::PushToTalk,
                 };
                 self.register();
-                if *mode == model::InputMode::PushToTalk {
+                if *mode == model::InputMode::PushToTalk
+                    && self.chord(HotkeyAction::PushToTalk).is_some()
+                {
                     self.ask_for_keys(false);
                 }
             }
@@ -452,9 +457,8 @@ impl Inner {
         });
     }
 
-    fn bind(self: &Arc<Self>, action: HotkeyAction, binding: HotkeyBinding) {
-        lock(&self.shortcuts).settings.set(action, binding);
-        self.shortcuts_changed();
+    fn chord(&self, action: HotkeyAction) -> Option<Chord> {
+        lock(&self.shortcuts).settings.chord(action).cloned()
     }
 
     fn capture(self: &Arc<Self>, action: Option<HotkeyAction>) {
@@ -478,9 +482,7 @@ impl Inner {
     /// On the window's thread.
     fn show_hotkey(&self, action: HotkeyAction) {
         let Some(model) = self.model() else { return };
-        let keys = hotkeys::chord_of(&lock(&self.shortcuts).settings, action)
-            .as_ref()
-            .map(hotkeys::shown);
+        let keys = self.chord(action).as_ref().map(hotkeys::shown);
         let on_page = model
             .hotkeys()
             .shortcut(shown(action))
@@ -550,9 +552,7 @@ impl Inner {
         let holder = hotkeys::holder_of(&lock(&self.shortcuts).settings, action, &chord);
         match holder {
             None => {
-                lock(&self.shortcuts)
-                    .settings
-                    .set(action, HotkeyBinding::Chord(chord));
+                lock(&self.shortcuts).settings.set(action, Some(chord));
                 self.shortcuts_changed();
                 self.show_hotkey(action);
                 self.ask_for_keys(false);
@@ -578,8 +578,8 @@ impl Inner {
         if keep == action {
             {
                 let mut shortcuts = lock(&self.shortcuts);
-                shortcuts.settings.set(holder, HotkeyBinding::Unset);
-                shortcuts.settings.set(action, HotkeyBinding::Chord(chord));
+                shortcuts.settings.set(holder, None);
+                shortcuts.settings.set(action, Some(chord));
             }
             self.shortcuts_changed();
             self.ask_for_keys(false);
@@ -1105,7 +1105,7 @@ impl Shell {
 
     /// The window moved ([`WindowPlace::moved`]).
     pub fn window_moved(&self, x: i32, y: i32) {
-        self.inner.place.moved(x, y);
+        self.inner.place.moved(&*self.inner.window, (x, y));
     }
 
     /// The window changed its size ([`WindowPlace::resized`]).

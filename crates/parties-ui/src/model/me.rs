@@ -91,8 +91,14 @@ impl SelfState {
     /// Whether nobody hears the user in the room they are in, and they did not
     /// choose that, nor a moderator.
     pub fn is_unheard(&self) -> bool {
+        self.means_to_be_heard() && self.room.as_ref().is_some_and(|room| room.unheard)
+    }
+
+    /// Whether the user is in a room and neither they nor a moderator turned
+    /// their microphone off.
+    pub fn means_to_be_heard(&self) -> bool {
         let silent = self.muted || self.deafened || self.held_by_moderator().is_some();
-        !silent && self.room.as_ref().is_some_and(|room| room.unheard)
+        !silent && self.room.is_some()
     }
 
     /// What the voice block says under the user's name: the room they

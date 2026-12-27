@@ -3,18 +3,17 @@
 //! its own.
 //!
 //! A [`Key::Code`] is the same number on both systems, a virtual-key code
-//! of Windows: the names of the keys, the chords of a new installation and
-//! the check whether a key of the window is a shortcut all go by it
-//! ([`crate::hotkeys`]). [`KEYS`] says which key of a Mac has which. The
-//! codes of a Mac are places on the keyboard and not letters, as those are;
-//! for a keyboard that is laid out in another way than the American one
-//! the names are of the American one.
+//! of Windows: the names of the keys and the check whether a key of the
+//! window is a shortcut both go by it ([`crate::hotkeys`]). [`KEYS`] says
+//! which key of a Mac has which. The codes of a Mac are places on the
+//! keyboard and not letters, as those are; for a keyboard that is laid out
+//! in another way than the American one the names are of the American one.
 //!
 //! macOS lets a program read the keys of others only when the user allowed
 //! it (System Settings, Privacy & Security, Input Monitoring). They are
-//! asked when they choose push to talk or a shortcut of their own, not at
-//! the start of a client whose shortcuts they may never use; until then the
-//! shortcuts work while the client is in front, which their page says.
+//! asked when they choose the keys of a shortcut, or push to talk while it
+//! has some, and not at the start of a client; until then the shortcuts
+//! work while the client is in front, which their page says.
 
 use objc2_core_graphics::{CGEventFlags, CGEventSource, CGEventSourceStateID, CGMouseButton};
 use parties_store::settings::{Key, Modifiers};
@@ -229,8 +228,7 @@ mod tests {
     use parties_ui::model::KeyName;
 
     use super::*;
-    use crate::hotkeys::{default_chord, key_name};
-    use parties_store::settings::HotkeyAction;
+    use crate::hotkeys::key_name;
 
     #[test]
     fn every_key_is_listed_once_and_nearly_all_have_a_name() {
@@ -240,24 +238,6 @@ mod tests {
             // Only the extra key of an ISO keyboard has no name of its own.
             let named = !matches!(key_name(Key::Code(*key)), KeyName::Code(_));
             assert!(named || *key == 0xE2, "{key:#x} has no name");
-        }
-    }
-
-    #[test]
-    fn the_shortcuts_of_a_new_installation_can_be_pressed() {
-        for action in HotkeyAction::ALL {
-            let Some(chord) = default_chord(*action) else {
-                continue;
-            };
-            for key in chord.keys() {
-                match key {
-                    Key::Mouse(button) => assert!(*button <= LAST_BUTTON),
-                    Key::Code(wanted) => assert!(
-                        KEYS.iter().any(|(_, key)| key == wanted),
-                        "{action:?}: {wanted:#x} is on no key"
-                    ),
-                }
-            }
         }
     }
 

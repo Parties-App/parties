@@ -74,7 +74,6 @@ fn pin_field(tokens: &Tokens, model: &ShellModel, column: Column, of: &Field<'_>
     // Emptied, it is another field: what the toolkit kept to undo is gone
     // with the one before.
     .key(format!("{}-{round}", of.id))
-    .ref_element(node)
     .called(of.label)
     .autofocus(of.field == PinField::First)
     .disabled(of.checking)
@@ -88,6 +87,14 @@ fn pin_field(tokens: &Tokens, model: &ShellModel, column: Column, of: &Field<'_>
     .on_blur(move || left.leave(round))
     .flex(1.0);
     let input = if of.shown { input } else { input.mask() };
+    // A field that is off has no handle, so that no caret is sent to it: the
+    // toolkit looks in the tree of the pass before first, and a request that
+    // meets a field that is off there is used up.
+    let input = if of.checking {
+        input
+    } else {
+        input.ref_element(node)
+    };
     let eye = icon_button(
         tokens,
         if of.shown {

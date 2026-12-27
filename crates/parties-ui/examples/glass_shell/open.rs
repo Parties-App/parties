@@ -150,6 +150,10 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         // be disturbed.
         "sound-off" => model.apply(fixtures::app::with_sound_off(model.snapshot())),
         "do-not-disturb" => model.apply(fixtures::app::with_do_not_disturb(model.snapshot())),
+        // A page of Settings of a user who set no shortcut, and of one who
+        // chose push to talk without a key.
+        "no-shortcuts" => model.apply(fixtures::without_shortcuts(model.snapshot())),
+        "no-talk-key" => model.apply(fixtures::push_to_talk_without_a_key(model.snapshot())),
         // "key-unlock", "key-pin" and the others: a dialog about a key.
         key if key.starts_with("key-") => {
             let name = &key["key-".len()..];
@@ -170,7 +174,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              message-menu, picture-menu[-corner], viewer[-<state>], music, music-card, people-<count>, \
              people-<count>-music, strip-<streams>-<people>[-popped], quiet-members, newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
-             share-diagnostics, overlay, sound-off, do-not-disturb or key-<name>"
+             share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key or key-<name>"
         )),
     }
 }

@@ -6,7 +6,8 @@
 //! voice, which may be in another party than the one in front: the line
 //! under the name then says which ("In Lounge \u{b7} Night Shift"). A
 //! button a moderator holds off is drawn off and does nothing, and a line
-//! under the controls says so.
+//! under the controls says so. The same line says that push to talk has no
+//! key, to a user in a room who did not silence themselves.
 //!
 //! Two menus open upwards from it and are never open together: the
 //! presence menu (from the profile line) and the Stream menu (from the
@@ -15,7 +16,7 @@
 use lurq::{
     app::{component::Component, ctx::Ctx},
     components::{Button, Column, Placement, Row},
-    core::ElementRef,
+    core::{ElementRef, Memo},
     layout::{Alignment, layout_kind::Justify},
     node::{Element, color::Color},
 };
@@ -36,7 +37,7 @@ use crate::{
     theme::{
         Animated, Surface, TextRole, Tokens,
         tokens::RADIUS_CHIP,
-        typography::{figures, fixed, text},
+        typography::{figures, fixed, paragraph, text},
     },
     view_model::ShellModel,
 };
@@ -67,15 +68,20 @@ pub(crate) struct VoiceBlock {
     profile: ElementRef,
     /// The Stream button: trigger and anchor of the Stream menu.
     stream: ElementRef,
+    /// Push to talk has no key. A value of its own, because the settings it
+    /// comes from hold the level of the microphone too.
+    no_talk_key: Memo<bool>,
 }
 
 impl Component for VoiceBlock {
     type Props = ShellModel;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
+        let model = ctx.props::<ShellModel>().clone();
         Self {
             profile: ElementRef::new(),
             stream: ElementRef::new(),
+            no_talk_key: ctx.memo(move || model.hotkeys().never_talks(model.voice().input_mode)),
         }
     }
 
@@ -94,10 +100,18 @@ impl Component for VoiceBlock {
         )
         .child(self.profile_line(&tokens, &model, &me))
         .child(call_controls(&tokens, &model, &me));
-        // Why a button is off that the user cannot turn on.
+        // Why a button is off that the user cannot turn on, or why nobody
+        // hears them although it is on.
         if let Some(held) = me.held_by_moderator() {
             block = block
                 .child(text(TextRole::Caption, tokens.text_muted, held).id("held-by-moderator"));
+        } else if me.means_to_be_heard() && self.no_talk_key.get() {
+            let said = msg::voice_no_talk_key();
+            block = block.child(
+                paragraph(TextRole::Caption, tokens.text_muted, said)
+                    .id("no-talk-key")
+                    .width(FILL),
+            );
         }
         block
             .child(self.stream_button(&tokens, &model, &me))

@@ -11,10 +11,12 @@ mod support;
 use parties_desktop::services::TrayEvent;
 use parties_desktop::services::fake::Fakes;
 use parties_proto::v2::{self, TrackKind, event::Body as Event};
-use parties_store::settings::{Key, Modifiers};
+use parties_store::settings::{HotkeyAction, Key};
 use parties_ui::Command;
 use parties_ui::model::{self, Onboarding, RoomId, View};
-use support::{STEP, TestServer, Wire, join_party, setup, shows, start};
+use support::{
+    CTRL_SHIFT, STEP, TestServer, Wire, choose_shortcuts, join_party, setup, shows, start,
+};
 
 /// The voice state the owner sees of somebody else.
 fn others_voice(event: &Event, owner: u64) -> Option<v2::VoiceState> {
@@ -46,6 +48,10 @@ async fn the_voice_controls_follow_the_room_when_another_party_is_in_front() {
     let code_b = owner_b.create_code().await;
 
     let data = tempfile::tempdir().expect("a directory");
+    choose_shortcuts(
+        data.path(),
+        &[(HotkeyAction::ToggleMute, CTRL_SHIFT, Key::Code(0x4D))],
+    );
     let fakes = Fakes::new();
     let shell = start(setup(data.path(), false), &fakes).await;
     let model = shell.model();
@@ -97,9 +103,7 @@ async fn the_voice_controls_follow_the_room_when_another_party_is_in_front() {
     model.dispatch(Command::ToggleMute);
     owner_a.event("muted by command", muted(true)).await;
     shows(&model, "muted", |state| state.me.muted).await;
-    fakes
-        .keys
-        .hold(Modifiers::CTRL.with(Modifiers::SHIFT), &[Key::Code(0x4D)]);
+    fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x4D)]);
     owner_a.event("unmuted by the shortcut", muted(false)).await;
     let_go(&fakes).await;
     shows(&model, "unmuted", |state| !state.me.muted).await;

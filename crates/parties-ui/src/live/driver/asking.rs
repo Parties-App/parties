@@ -1,7 +1,5 @@
 //! What a turn asks for goes into the queues of the runner.
 
-use std::sync::atomic::Ordering;
-
 use super::super::effect::{Effect, Outcome};
 use super::super::route::settle;
 use super::{Core, Shared};
@@ -13,19 +11,7 @@ impl Shared {
         // What the user says to a key does not wait in the queue.
         let mut effects = self.keys.hear(effects).into_iter();
         while let Some(effect) = effects.next() {
-            let sets_audio = effect.sets_audio();
-            if sets_audio {
-                // Counted before it is queued: the effect may run at once.
-                self.audio_asked.fetch_add(1, Ordering::AcqRel);
-            }
-            // Owed from before it is queued: the runner may take it at
-            // once.
-            self.effects_owed.fetch_add(1, Ordering::AcqRel);
-            if let Err(refused) = self.effects.try_send(effect) {
-                self.effects_owed.fetch_sub(1, Ordering::AcqRel);
-                if sets_audio {
-                    self.audio_asked.fetch_sub(1, Ordering::AcqRel);
-                }
+            if let Err(refused) = self.queue(effect) {
                 // The engine was not told whether somebody looks at the
                 // saved parties: the next turn tells it. It must not go on
                 // asking them because a queue was full.
@@ -35,6 +21,8 @@ impl Shared {
                     core.watching = !core.watching;
                 }
                 core.view.not_asked(&unsent);
+                // Nor does the engine hear of a mute among them.
+                self.show_flags(&mut core.sources);
                 // The queue is full, or the driver has stopped: the rest of
                 // what the turn asked for is not done, and the window says
                 // so.

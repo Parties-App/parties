@@ -249,6 +249,15 @@ somebody looks. What the documents left open and the crate settles:
   are on the way to. A deafened user does not send, as in 1.x. Server
   mute and server deafen are read from the member's own record and close
   the same two paths, whatever the user set.
+- **The window shows a press of mute or deafen until the engine has it.**
+  `SessionHandle::press_flags` returns when a session has taken the press,
+  and what it returns waits for the server. Until then the engine has the
+  flag from before: a reading of the sessions in between keeps the last press,
+  in every party (`live/driver/presses.rs`), or the next one would be taken for
+  the opposite of what the user means and leave them on the air. When the last
+  one has arrived, or was dropped, the window takes the engine's word
+  (`EngineState::muted`, `deafened`) and does not wait for the server: a flag
+  that is put back is put back in the window too.
 - **The devices are open only in a voice room**, as in 1.x, or while the
   settings page asks for the input meter or one of its two tests (section
   4). Outside of that the audio worker has no thread and no device is
@@ -754,7 +763,7 @@ graph LR
 
 | Topic | Design |
 |---|---|
-| Real-time discipline | Device callbacks only copy samples to and from lock-free rings. DSP, encode, decode and mixing run on one real-time-priority worker. Today all of that runs inside the capture callback |
+| Real-time discipline | Device callbacks only copy samples to and from lock-free rings. DSP, encode, decode and mixing run on one real-time-priority worker. Today all of that runs inside the capture callback. A worker whose thread ended by a panic is replaced within about a second, and the devices are opened anew. One that is only late is never replaced: on a machine that is full a new thread begins as late |
 | Format | 48 kHz, 10 ms blocks, mono voice; resampling only at the device edge |
 | Opus | Unchanged defaults: 40 kbit/s VOIP profile with in-band FEC; music profile for auxiliary audio. DTX becomes an option now that packets carry timestamps |
 | Order of the capture stages | Input volume, echo cancellation, noise suppression, automatic gain, gate. The canceller needs the microphone before anything changes it by its content; the gain and the gate are steered by the suppressor's verdict on each block and must not level echo or noise; the gate and the meter see what is sent (`parties_audio::capture`) |
@@ -2227,7 +2236,12 @@ The authenticator tells the steps over the seam of
 "Plug in your security key" comes when no key was seen for 300 ms, and after
 15 seconds its note says to take the key out and put it in again. The PIN is in the
 fields and in no state (`view_model/key_fields.rs`), and a one-time code that
-a key types itself is taken back and never sent as a PIN. **The part that talks to a
+a key types itself is taken back and never sent as a PIN. The caret is in the
+field each time a PIN is asked for. The core writes the state one signal after
+the other and the window may render in between, so the dialog layer sends the
+caret once a field that takes something is on show, and not when it was asked
+to; a field that is off cannot be sent it (`components/dialog.rs`).
+**The part that talks to a
 key over USB is not there yet:** on a Mac the core has no authenticator, the
 client offers no hardware keys, and these steps open in tests and in the
 fixtures only.
@@ -2935,6 +2949,15 @@ has four parts, three of them pure:
   turn under one lock, without waiting for anything, so turns are one after
   the other whichever thread they come from. Several changes of the engine
   that arrive before a turn ran are one turn, which reads the latest state.
+- **The database holds up no news.** The task that follows the sessions
+  (`driver/follow.rs`) never waits for the client database: a reading waits
+  for whatever holds it, for seconds on a busy machine, and what a press does
+  depends on what the window shows by then ("Screen" ends a share the window
+  knows of, and opens the dialog otherwise). The rows are read again after
+  every change of the engine by a task of their own, one reading at a time and
+  one more for all the changes that came during it. So a session may be there
+  before the record of its party: Home has no card for it until the rows are
+  read, and the party is not entered before.
 - **Snapshots, not row changes.** The driver follows each session's snapshot
   (latest wins) and projects whole lists; the view model compares each slice
   with what it holds and notifies only what changed. The row-level change
@@ -3690,7 +3713,12 @@ has four parts, three of them pure:
   moves and leave three seconds after it stopped. Escape and the button
   of the bar go back into the window; so does the end of the stream, a
   move to another room and leaving the room. What the window reports of
-  itself while it fills the screen is not kept as its place. Seen in
+  itself while it fills the screen is not kept as its place. Such a
+  report can also come when the window is back already, and none corrects
+  it. So on Windows a report only says that the window moved, and where it
+  is now is asked of the window (`WindowControl::own_place`); one that is
+  minimised or still fills the screen keeps the place it had. Elsewhere the
+  report is taken at its word. Seen in
   the window on 2026-11-16: the button, the end of the share and Escape
   each brought the window back to its place and size. The pointer is
   hidden with the controls, and soon after it rests in the cursor parking
@@ -3724,9 +3752,9 @@ has four parts, three of them pure:
   share that ended without the user is said once, with its reason, from
   the session's changes; a refusal of the party or of a role limit is one
   notice in the window's words.
-- **Sharing the active window.** A shortcut (Ctrl + Shift + E in a new
-  installation) shares the window the user works in, a game for example,
-  at once and without the dialog, with the formats used last. The engine
+- **Sharing the active window.** A shortcut, once the user has set one,
+  shares the window the user works in, a game for example, at once and
+  without the dialog, with the formats used last. The engine
   asks the system which window is in front
   (`VideoSources::active_window`) and takes only what the dialog would
   list: not the desktop, and no window of the client, which the window
@@ -3886,8 +3914,8 @@ has four parts, three of them pure:
   rate, queueing delay, bytes in flight, loss, round trip, decreases, how
   many watch) and its sound, with graphs of frame rate, bitrate, queue
   and loss. *The overlay* ("Show overlay" of the App page, and the hotkey
-  "Show diagnostics overlay", which turns the same switch; its close
-  button turns it off) lies over the window on every view and shows the
+  "Show diagnostics overlay", once it has keys, which turns the same
+  switch; its close button turns it off) lies over the window on every view and shows the
   session as a whole: the connection (address family, round trip,
   traffic, loss each way, congestion window, the controller's estimate,
   datagrams queued, datagram size), the server's view of it
@@ -4446,7 +4474,8 @@ in force in a room and in their own mode only. Somebody who talks with
 Space presses buttons with Enter during a call. A side button of the mouse
 that is a shortcut does not lead back: any chord with it, push to talk or
 push to mute while it is the chosen mode, whether in a room or not, and
-every button while a shortcut is being chosen. The keys lead back always.
+every button while a shortcut is being chosen. In a new installation no
+button is one, and both side buttons lead. The keys lead back always.
 
 **Names.** A control that shows no text is called by a message of
 `l10n/en/ui/controls.ftl`, which its tooltip shows after a rest of the
@@ -4484,7 +4513,7 @@ at 200%.
 |---|---|---|---|
 | Host | Rust executable on lurq's desktop shell | Rust executable in an app bundle, same shell | Rust executable in an app bundle, same shell ([18](18-ios-client.md) section 2) |
 | Tray / status item, menus | Yes. The icon is the mark on its square, in the size the taskbar draws at its scaling when the client starts | Yes. The icon is the mark alone, as a template picture: the system gives it the colour of the menu bar | — |
-| Global hotkeys and push-to-talk | The state of the keys, polled every 8 ms as the C++ client does (`GetAsyncKeyState`): it gives key-up and bare keys, and works while a full-screen game has the focus | The state of the keys, polled in the same way (`CGEventSource`); while another application is in front it needs the Input Monitoring permission, asked for when the user chooses push to talk or a shortcut of their own | — |
+| Global hotkeys and push-to-talk | The state of the keys, polled every 8 ms as the C++ client does (`GetAsyncKeyState`): it gives key-up and bare keys, and works while a full-screen game has the focus | The state of the keys, polled in the same way (`CGEventSource`); while another application is in front it needs the Input Monitoring permission, asked for when the user chooses the keys of a shortcut, or push to talk while it has keys | — |
 | Deep links (`parties://`) | Registry registration | Bundle URL scheme | URL scheme and universal links |
 | Single instance | Yes; second launch forwards its link | Yes: a socket and the lock of a file | — |
 | Sleep inhibit during voice | Yes | Yes | Idle timer disabled |
@@ -4531,7 +4560,10 @@ check of a `parties://` link and its wait for the end of the first run
 - **Only the installed client registers with the system.** The autostart
   entry (the per-user `Run` key), the `parties://` handler and the name of
   the notifications are written by a client on the default data directory
-  and by no other. The handler passes the link as the only argument of
+  and by no other. Beside the name the notifications have the icon the
+  installer puts next to the client: the client writes its path at each
+  start, and none where the file is not there, and uninstalling removes the
+  entry. The handler passes the link as the only argument of
   `--open-link`, and a command line with that option and anything else is
   refused: a link is text of a web page.
 - **What macOS does in its own way.**
@@ -4582,8 +4614,16 @@ check of a `parties://` link and its wait for the end of the first run
     the Mac, whose name ends in `-mac` (the menu bar for the tray, Option
     and Cmd for Alt and Win, iCloud Keychain for Windows Hello).
   - *The codes of the keys* are those of Windows on both systems, so the
-    names, the first chords and the check for a shortcut in the window
-    are the same code; one table says which key of a Mac has which.
+    names and the check for a shortcut in the window are the same code;
+    one table says which key of a Mac has which.
+- **Every window has the icon of the program.** On Windows the main window
+  and the one of a popped-out stream answer with the icon in the resources
+  of `parties.exe` from before they are first shown, small and big, in the
+  sizes for the scaling of the monitor each is on; when that changes, the
+  icon follows. The toolkit takes the icon off a window as it makes it, and
+  the shell puts this one there instead
+  (`os/windows/win32/window_icon.rs`). At a scaling whose size the `.ico`
+  file has no drawing for, such as 175 %, the system scales the nearest one.
 - **"Start minimised" is for a start by the system.** The autostart entry
   passes `--autostart`; only such a start goes straight to the tray, and
   only when there is a tray icon. The window is then made without being
@@ -4591,16 +4631,28 @@ check of a `parties://` link and its wait for the end of the first run
   opened from the tray. A close goes to the tray under the same
   condition; without an icon it quits, as the C++ client does.
 - **Shortcuts.** Held actions and toggles follow the rules of the C++
-  client (`hotkey_combo.h`), with up to four keys. The chords of a new
-  installation are the ones the Hotkeys page shows. Push to talk and push
-  to mute are watched only in their input mode. A capture for the page
+  client (`hotkey_combo.h`), with up to four keys. No action has a shortcut
+  until the user sets one, in a new installation and in one whose user never
+  chose any; a shortcut that was taken away is the same as one never set, and
+  neither has a row in the database. Push to talk and push to mute are
+  watched only in their input mode. A capture for the page
   ends when the page or the view changes, when the window loses the focus
   and after ten seconds; keys another action has are not taken from it:
-  the page asks which of the two keeps them. A shortcut can be unset from
-  the page. On a Mac whose user has not allowed Input Monitoring the page
-  says above the shortcuts that they work only while the client is in
-  front; its button makes the system ask, or opens the page of System
-  Settings for a user who refused before.
+  the page asks which of the two keeps them. A shortcut can be taken away on
+  the page, and "Clear all" takes every one, with a capture or a question
+  that is open; it is dimmed while none is set. While no shortcut is in
+  force the thread that reads the keys sleeps: it reads none and asks the
+  system for nothing. On a Mac whose user has not allowed Input Monitoring
+  the page says above the shortcuts, while one is in force, that they work
+  only while the client is in front; its button makes the system ask, or
+  opens the page of System Settings for a user who refused before.
+- **Push to talk without a key.** It would be a microphone that silently
+  never opens, so the page "Voice and audio" says so under the choice of the
+  mode ("Push to talk has no key yet, so nobody hears you."), with a button
+  that opens the Hotkeys page and starts the choice of the key. The voice
+  block has the same sentence under its buttons, where it says that a
+  moderator muted the user, while they are in a room and not muted. Both go
+  when the key is set or the mode changes (`Hotkeys::never_talks`).
 - **Links from outside.** Wherever a link comes from (an argument, a second
   start, an event of the system), it is checked as a join link, at most
   `MAX_LINK_LEN` bytes long, and put into the join dialog. While the first

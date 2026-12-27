@@ -66,9 +66,10 @@
 //! below it, the passkeys and security keys of the system
 //! ([`os::windows::win32::webauthn`]), who signed an executable
 //! ([`os::windows::win32::authenticode`]) and the window that fills its
-//! monitor in full screen ([`os::windows::win32::full_screen`]). Every
-//! other module is checked to hold none (`unsafe_code = "deny"` in the
-//! crate's lint table).
+//! monitor in full screen ([`os::windows::win32::full_screen`]). On Linux
+//! one block of `os::linux::display` takes two variables out of the
+//! environment. Every other module is checked to hold none
+//! (`unsafe_code = "deny"` in the crate's lint table).
 
 pub mod cli;
 pub mod crash_reports;

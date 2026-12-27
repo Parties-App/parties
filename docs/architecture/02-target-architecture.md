@@ -101,7 +101,7 @@ xtask/                     packaging of the other products, iOS archive, schema 
 | `parties-amf`, `parties-nvcodec` | Vendor headers, loaded at run time | Allowed | Thin, complete, reusable outside Parties; each owns its handles through RAII types. Decision D-12 |
 | `parties-encdec` | `parties-proto`, the two wrappers, windows, objc2-*, on Android ndk, software decoders | Allowed | Port of `encdec/`: same factory order, fallbacks and rate control |
 | `parties-video` | `parties-encdec`, wgpu, windows, objc2-* | Allowed | Capture and pipelines; see [08](08-client-design.md) |
-| `parties-store` | rusqlite, keyring | Forbidden | |
+| `parties-store` | rusqlite, the store crates of the keyring project, `secret-service` on Linux | Forbidden | |
 | `parties-core` | all client crates except UI | Forbidden | Headless-capable |
 | `parties-ui` | `parties-core`, lurq; beside the core, what the core's own interface names: `parties-store`, `parties-identity`, `parties-proto`, `parties-perm`, `parties-transport` (the reasons of a refusal only), tokio, `image` (the codecs lurq draws pictures with, to cut and encode the user's own picture) | Forbidden | Decision D-04. Everything but lurq and `parties-perm` is behind the feature `live`: without it the crate is the window on fixture data |
 | `parties-shell` | `parties-ui` (`live`, without its window), `parties-core`; `parties-audio`, `parties-store`, `parties-identity`, `parties-proto`, `parties-l10n`, tokio | Forbidden | The rules every shell needs and no system: which cue and which notification a change in a party is, the check of a link from outside and its wait for the end of the first run, the name a file is saved under. Calls into a system stay in the applications. `parties-desktop` and `parties-phone` use it |
@@ -109,7 +109,7 @@ xtask/                     packaging of the other products, iOS archive, schema 
 | `parties-l10n` | fluent-bundle, unic-langid | Forbidden | Shared by the window, the shells and the installer. Decision D-40 |
 | `parties-l10n-build` | fluent-syntax | Forbidden | A build dependency only; reads `l10n/` |
 | `parties-resources-build` | None | Forbidden | A build dependency; a test of each program reads the executable back with it. [11](11-quality-and-release.md) section 5.5 |
-| `parties-update` | ed25519-dalek, sha2, flate2, semver; `ureq` behind the feature `https` | Forbidden | What a release is, shared by the client, its installer, the release command and Depot, the service the updates come from, which has a repository of its own ([17](17-depot.md)). Depends on no workspace crate. Decision D-17 |
+| `parties-update` | ed25519-dalek, sha2, flate2, semver; `ureq` behind the feature `https`; rustix on Linux | Forbidden | What a release is, shared by the client, its installer, the release command and Depot, the service the updates come from, which has a repository of its own ([17](17-depot.md)). Depends on no workspace crate. Decision D-17 |
 | `parties-crash` | crash-handler, ureq, rustls, serde_json, windows-sys, libc, mach2 | Allowed (the handler of a crash, the walk over the stack, what the system says of its modules) | What went wrong and what of it is sent. Used by `parties-video`, `parties-ui`, `parties-desktop` and `parties-serverd`; depends on no workspace crate and knows no window. Decision D-48, [11](11-quality-and-release.md) section 8 |
 | `parties-server` | transport, proto, perm, identity, media, rusqlite | Forbidden | |
 | `parties-testkit` | core, server, transport, media; quinn and rustls for the transport spike | Forbidden | Names the QUIC library next to `parties-transport` to choose the congestion controller and read the connection's statistics, until that crate exposes both (decision D-02) |
@@ -181,7 +181,7 @@ policy (see [11](11-quality-and-release.md)).
 | UI | RmlUi (RML/RCSS) | lurq | D-04 |
 | Tray, menus, hotkeys | Win32, AppKit | `tray-icon` with `muda`, not on Linux ([19](19-linux-client.md)); shortcuts by polling the state of the keys | A registered hotkey (`global-hotkey`) gives neither a bare key nor its release; see [08](08-client-design.md) section 7 |
 | File dialogs | `GetOpenFileNameA` | `rfd`; on Linux through the desktop portal | Fixes the Apple attachment gap |
-| Secret storage | Plain SQLite | `keyring` (DPAPI / Keychain) | |
+| Secret storage | Plain SQLite | `keyring-core` with a store crate per system (DPAPI, Keychain, Android's Keystore); `secret-service` for the keyring of a Linux desktop | |
 | Updates | Custom WinHTTP, Sparkle | `parties-update` with `ureq` on rustls on Windows; the same is proposed for macOS and built. See [11](11-quality-and-release.md) | D-17 |
 | Tests | Hand-rolled programs | `cargo nextest`, `proptest`, `cargo-fuzz`, `insta` | |
 

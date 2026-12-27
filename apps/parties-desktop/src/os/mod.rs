@@ -30,7 +30,9 @@ use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
 #[cfg(windows)]
 use parties_ui::window::NativeWindow;
-use parties_ui::window::{ChangeFullScreen, HoldShape, Host, open_url};
+#[cfg(not(target_os = "linux"))]
+use parties_ui::window::open_url;
+use parties_ui::window::{ChangeFullScreen, HoldShape, Host};
 
 use crate::cues::{CueDevices, CueOutput};
 use crate::l10n::msg;
@@ -125,19 +127,19 @@ pub struct SystemFiles;
 
 impl FileManager for SystemFiles {
     fn open_folder(&self, path: &Path) -> Result<(), ServiceError> {
-        let program = if cfg!(windows) {
-            "explorer.exe"
-        } else if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
+        #[cfg(target_os = "linux")]
+        return linux::opener::open(path.as_os_str());
         // Started and left alone: the file manager is its own program.
-        std::process::Command::new(program)
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(ServiceError::failed)
+        #[cfg(not(target_os = "linux"))]
+        std::process::Command::new(if cfg!(windows) {
+            "explorer.exe"
+        } else {
+            "open"
+        })
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(ServiceError::failed)
     }
 }
 
@@ -149,6 +151,9 @@ impl Browser for SystemBrowser {
     fn open(&self, address: &str) -> Result<(), ServiceError> {
         #[cfg(windows)]
         let _apartment = native::apartment::Apartment::enter();
+        #[cfg(target_os = "linux")]
+        return linux::opener::open(address.as_ref());
+        #[cfg(not(target_os = "linux"))]
         open_url(address).map_err(ServiceError::failed)
     }
 }
@@ -293,10 +298,9 @@ impl WindowControl for SystemWindow {
         {
             macos::app::point_on_screen(x, y)
         }
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(target_os = "linux")]
         {
-            let _ = (x, y);
-            false
+            linux::monitors::point_on_monitor(x, y)
         }
     }
 

@@ -73,8 +73,10 @@ pub fn link_command(executable: &Path) -> String {
 /// `\\.\pipe\parties-` and sixteen hexadecimal digits made of the
 /// directory's path. Off Windows it is the path of a socket with such a
 /// name in the user's temporary directory: the path of a socket has room
-/// for about a hundred bytes, which a data directory may exceed. The same directory gives the same name in every
-/// process and every version of the client and its installer.
+/// for about a hundred bytes, which a data directory may exceed. On Linux,
+/// where all users share that one, it is in a directory of the user's alone
+/// (`linux.rs`). The same directory gives the same name in every process of a
+/// session and every version of the client and its installer.
 #[must_use]
 pub fn pipe_name(root: &Path) -> String {
     // The path as the file system resolves it, so that two spellings of
@@ -87,13 +89,14 @@ pub fn pipe_name(root: &Path) -> String {
     }
     let name = format!("parties-{:016x}", fnv1a(text.as_bytes()));
     if cfg!(windows) {
-        format!(r"\\.\pipe\{name}")
-    } else {
-        std::env::temp_dir()
-            .join(name + ".sock")
-            .to_string_lossy()
-            .into_owned()
+        return format!(r"\\.\pipe\{name}");
     }
+    let name = name + ".sock";
+    #[cfg(target_os = "linux")]
+    let socket = crate::linux::socket_path(&path, &name);
+    #[cfg(not(target_os = "linux"))]
+    let socket = std::env::temp_dir().join(name);
+    socket.to_string_lossy().into_owned()
 }
 
 /// FNV-1a, 64 bits: a hash that is the same in every build, which the one

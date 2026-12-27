@@ -9,11 +9,11 @@
 
 - The engine and everything below it already build for Linux, because `partiesctl` stands on them: the packages of the
   server were built and tried on x86-64 and arm64 ([11](11-quality-and-release.md) section 5.3).
-- `parties-desktop` compiles for Linux since 2026-12-23 (section 3), without the services Linux has no code for. Without a
-  keystore only a trial starts (section 2).
+- `parties-desktop` compiles for Linux since 2026-12-23 (section 3), without the services Linux has no code for. Since
+  2026-12-27 it keeps its key in the keyring of the desktop, so that a build for users starts too (section 2.1).
 - lurq says "Linux is not supported", and yet our window opens, draws and takes input there (run). On Wayland it cannot be
   hidden or placed, and freezes while nobody sees it. Under X11, XWayland included, it works, apart from copying text.
-- So the window runs under X11 first, with two small mends of our own and no patch of lurq (section 4).
+- So the window runs under X11, with small mends of our own and no patch of lurq (section 4).
 - The long part is video: capture, hardware encoders and decoders have no Linux code at all.
 
 ## 2. What each crate lacks
@@ -24,7 +24,7 @@ Read, unless it says otherwise.
 |---|---|---|
 | `parties-proto`, `-perm`, `-identity`, `-transport`, `-media`, `-l10n` | In the Ubuntu job of `rust.yml` | Nothing |
 | `parties-core` | In that job too | `VideoHost::system()` with Linux sources; `patterns()` is what there is |
-| `parties-store` | The database works. `OsKeystore` answers `Unsupported` | The Secret Service of the desktop, through a store crate of the keyring project we already use |
+| `parties-store` | The database works. `OsKeystore` keeps the key in the keyring of the desktop: section 2.1 | A trial with KDE Wallet and on a real desktop |
 | `parties-audio` | Devices through `cpal` on ALSA. Opus, noise suppression and echo cancellation are the same code everywhere | A trial on PipeWire; the speed of DeepFilterNet3 (D-47), which came after the trials; the sound of a shared screen (`system_capture/unsupported.rs`); a real-time priority for the worker |
 | `parties-video` | Pipelines and test patterns | Screens, windows, cameras, small pictures, the preview of one's own share |
 | `parties-encdec` | OpenH264 both ways, `rav1d` for AV1. No H.265 at all, no AV1 encoder | A hardware backend; an own entry in `Platform` instead of `Other` |
@@ -36,12 +36,10 @@ Read, unless it says otherwise.
 | `parties-update` | `PLATFORM` is "other", so no update is ever offered | A platform name and an installer: section 6 |
 | `parties-setup` | Windows only, stays so | — |
 
-What `parties-desktop` has for Linux is in `src/os/linux`: the clipboard (section 4.1), and a tray that answers `Unsupported`,
-so that a close of the window quits. The file dialogs are those of the portal, or of `zenity` where there is none. The
-other services answer `Unsupported` or nothing in `src/os/mod.rs`, and the client goes on.
-
-**The keystore is the exception.** Without one `Shell::start` fails, and the client ends with "there is no keystore for this
-platform" (run). Until step L3 brings one it starts only for a trial, with `--keystore file`, which a debug build alone allows.
+What `parties-desktop` has for Linux is in `src/os/linux`: the clipboard (section 4.1), the choice of the display server
+(section 4.2), the monitors, what opens links and folders, and a tray that answers `Unsupported`, so that a close of the
+window quits. The file dialogs are those of the portal, or of `zenity` where there is none. The other services answer
+`Unsupported` or nothing in `src/os/mod.rs`, and the client goes on.
 
 | Service | Proposed on Linux |
 |---|---|
@@ -52,12 +50,66 @@ platform" (run). Until step L3 brings one it starts only for a trial, with `--ke
 | `parties://` | `x-scheme-handler/parties` in the `.desktop` file |
 | Staying awake | The portal `Inhibit`, else `logind` |
 | Memory, languages, fonts | `/proc/self/smaps_rollup`; `LANGUAGE`, `LC_MESSAGES`, `LANG`; the font is built in (D-46) |
-| One client per data directory | Works as on macOS, but the socket lies in the temporary directory, which on Linux all users share. It moves to `$XDG_RUNTIME_DIR` |
+| One client per data directory | **Done.** As on macOS, but not in the temporary directory, which on Linux all users share. The socket and its lock lie in `$XDG_RUNTIME_DIR`, else in `/run/user/<uid>`, which is the same place for a program started without the variable, else in the data directory. A directory others can enter is passed over |
 | Passkeys, hardware keys | None at first: the client has nobody to ask for one on Linux, and what a system has not is not offered ([13](13-profiles-access-and-hardware-keys.md) section 7.5) |
-| The place of the window | Saved, and not used at the next start: nobody can say on Linux yet whether it is on a screen (`SystemWindow::on_screen`) |
+| The place of the window | **Done.** Used at the next start if RandR has a monitor there. Without an X server it is not used. Run on Xvfb under openbox and xfwm4: the window comes back to the same pixel. Weston draws a frame around it all the same, and it moves by that frame at each start |
 | Full screen | lurq's, on the monitor the window is on. What the client adds for a maximised window is for Windows alone. Not tried on Linux |
-| Opening a link | `xdg-open`, through lurq. Not tried |
+| Opening a link or a folder | **Done.** `xdg-open`, started by us and not by lurq, with the `WAYLAND_DISPLAY` the client itself does without (section 4.2). Run with a program in its place; not tried with a browser |
 | Light and dark | lurq cannot tell on Linux. The portal `Settings` can |
+
+### 2.1 The keystore
+
+The Secret Service over D-Bus, which GNOME Keyring and KDE Wallet offer (`crates/parties-store/src/keystore/linux.rs`), through the
+crate `secret-service`. The keyring project we use elsewhere has a store crate on top of it, `zbus-secret-service-keyring-store`. We
+do not take it: it keeps its connection to itself, so a call that waits for the user cannot be given up.
+
+- A thread of the keystore makes all calls, in a runtime of its own: the client calls from threads of another runtime, where one
+  cannot wait for D-Bus.
+- The session with the keyring is always the encrypted one (read). An item names our service and the entry, the public key in it,
+  as readable attributes; nothing else of it is readable while the keyring is locked.
+- An entry is stored as hexadecimal digits: the store crate says that KDE Wallet keeps text only.
+- A keyring may end and start again while the client runs. A call that finds its session gone opens a new one and is made once more.
+- A locked keyring asks for its password in its own window. The call waits without a limit, since the user may be typing, but no
+  longer than there is somebody to answer: it fails at once when the keyring ends, when the user dismisses the question, and when
+  the client quits. It is not asked again by itself. While it waits the client database waits too, and at a start the window.
+- The calls that may ask (`Unlock`, `Delete`, `CreateCollection`) we make ourselves (`linux/question.rs`): the interface hands out
+  a question before it shows it, which the crate does not pass on.
+- When the client quits, it leaves an open question and shows no new one. We do not take the open one back: GNOME Keyring 46
+  ends with a failed assertion when asked to (run), and every program of the user loses it. Every other call still goes on, but
+  has only 2 seconds. After one that took longer the keystore answers nothing, so a stuck keyring holds a quit up once.
+- A call that was given up sends nothing more, but a request the keyring already has it may still carry out. At a quit the error tells
+  the two apart: `NoAccess` says that nothing was done, `Platform` that nobody knows. The store keeps its key records after either, so
+  an identity whose removal was cut short can be removed again; after a key that could not be added a secret without a record may
+  stay.
+- A user who signs in without a password may have no keyring at all: then the first key makes one, and the keyring asks for its new
+  password.
+- Once it is unlocked, every program of the user can read the keyring (run: a second process read an entry, and nobody was asked).
+- Without a keyring or a session bus the client ends and says which programs would help, on its error output and in its log. It
+  never writes the key in the clear on its own. A window that says so is still to be designed. The bus gets 30 seconds to start the
+  keyring.
+
+**Run (2026-12-27, Ubuntu 24.04 in WSL 2, GNOME Keyring 46, virtual displays):**
+
+- Stored, read, replaced, removed, read by a second process, from every kind of thread of a runtime. Unlocked by a typed password,
+  dismissed, made anew. With a blank password GNOME Keyring warns, and then keeps the secret in the clear in its file.
+- The keyring killed and started again between two calls: the next call works.
+- The client with the question of GNOME Keyring open: the keyring killed, the window says that the keystore refused, and a second
+  try asks again and works. The window closed, the client ends in 0.3 to 1.6 s; without the call in `main` that gives the question up it
+  still ran after 20 s. The question stays on the screen: a password typed then unlocks the keyring and stores nothing of ours,
+  Cancel closes it, and the keyring lives on after both.
+- Read, stored anew, replaced and removed while the client ends: with an unlocked keyring all are done, with a locked one all are
+  refused and nothing changes, without one all fail at once. A keyring that was stopped in the middle of a call is waited for 2 s.
+- Without a bus or a keyring the answer comes in less than 0.1 s; a bus that never answers is given up after 30 s.
+
+**Not tried:** KDE Wallet, KeePassXC, and a real desktop. So it is not known:
+
+- whether they confirm `CreateItem` or `Delete` with a question of their own. One that is open at a quit stays on the screen, and a
+  later yes would carry it out. The error then says that nobody knows;
+- what happens to entries of one name in several locked keyrings. The crate asks only if `Unlock` unlocked nothing at all (read in
+  5.2.0), so one could stay locked. Our own call asks whenever the keyring wants to, which was not tried with several.
+
+**Open:** whether KDE Wallet and KeePassXC list an item of a locked store as locked, as the interface asks, or find nothing. Then
+the client would take the key for lost and not ask for the password.
 
 ## 3. What kept the client from compiling
 
@@ -120,11 +172,18 @@ keeps one open of its own on Linux for as long as it runs (`src/os/linux/clipboa
 
 ### 4.2 What this suggests
 
-**Decided (D-44): the window of the first version runs under X11, which is XWayland in a Wayland session**, by leaving `WAYLAND_DISPLAY` out of what winit
-sees. Desktops that dropped their X11 session keep XWayland (reported for GNOME 50). Capture, shortcuts and notifications go
-over D-Bus and do not care. The price is a slightly blurred window at scales such as 125%
-([picture](../spikes/assets/004/scale-125.png)). `Mailbox` is set on Linux all the same, so that a Wayland window can be offered
-as an experiment. It becomes the default when lurq or winit can hide one.
+**Decided (D-44): the window of the first version runs under X11, which is XWayland in a Wayland session.** Desktops that
+dropped their X11 session keep XWayland (reported for GNOME 50). Capture, shortcuts and notifications go over D-Bus and do
+not care. The price is a slightly blurred window at scales such as 125% ([picture](../spikes/assets/004/scale-125.png)).
+
+**How (run in a headless Weston):** the first thing `main` does on Linux is to ask the X server of `DISPLAY` for a
+connection. If it gets one, it takes `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` out of the environment of the process, while
+there is one thread (`src/os/linux/display.rs`). Programs the client starts for a link or a folder get `WAYLAND_DISPLAY`
+back, so that a browser opens under Wayland. `zenity`, where it stands in for the portal, does not. With Wayland alone, or
+with a `DISPLAY` nobody answers on, the window is made under Wayland. The log says which it is and why. Under X11 winit
+loads `libxkbcommon-x11` and panics where it is not installed (run), so the packages of L4 have to ask for it.
+
+`Mailbox` is set on Linux all the same, so that a Wayland window can be offered as an experiment. It becomes the default when lurq or winit can hide one.
 
 ### 4.3 What the trial could not answer
 
@@ -191,7 +250,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 |---|---|---|
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. The run on GitHub with the built-in font is still to be read; `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
-| L3 | Shell and voice: tray, keystore, notifications, links, start at sign-in, one client, shortcuts, sound | Two clients talk, one of them on a real Linux desktop |
+| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: tray, notifications, `parties://`, start at sign-in, staying awake, languages, memory. C: shortcuts. D: sound | Two clients talk, one of them on a real Linux desktop |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |
@@ -206,7 +265,7 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 |---|---|
 | lurq breaks on Linux with any release, and nobody but us notices | The Ubuntu job compiles the client, lints it and runs its tests, which lay the window out and draw nothing. Whether it still draws is tried by hand in a virtual display with every new lurq: no job does that yet |
 | Push to talk does not work in games on some Wayland desktops | Said on the page of the shortcuts, which then points to voice activation |
-| No keystore on a bare window manager | The client says so and does not write the key in the clear on its own |
+| No keystore on a bare window manager | The client ends, says so and does not write the key in the clear on its own (section 2.1) |
 | Drivers differ more than on Windows | The software codecs stay the fallback; a backend that fails is left out, as on Windows |
 
 ## 9. Questions for the owner

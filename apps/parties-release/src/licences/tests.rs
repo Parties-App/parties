@@ -72,12 +72,19 @@ fn every_package_has_notices_of_what_is_in_it() {
             assert!(has(papers, name), "{name}");
         }
         // Only a test, a build script or a macro needs these.
-        for name in ["tempfile ", "cc ", "syn ", "serde_derive "] {
+        for name in ["tempfile ", "cc ", "serde_derive "] {
             assert!(!has(papers, name), "{name}");
         }
         // Nothing of the choice that is not taken.
         assert!(!papers.notices.contains("GNU GENERAL PUBLIC LICENSE"));
         assert!(!papers.notices.contains('\r'));
+    }
+    // `zvariant_utils` links it, through the Secret Service of `partiesctl` on Linux.
+    for papers in [linux, arm] {
+        assert!(has(papers, "syn "));
+    }
+    for papers in [client, windows, mac, android, ios] {
+        assert!(!has(papers, "syn "));
     }
     for name in ["Phosphor Icons", "lurq 0.", "NVIDIA Video Codec SDK"] {
         assert!(has(client, name), "{name}");

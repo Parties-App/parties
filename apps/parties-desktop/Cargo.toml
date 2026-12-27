@@ -18,7 +18,8 @@ publish.workspace = true
 # `win32/webauthn.rs` below it, the calls into the system's passkeys, and
 # `win32/authenticode.rs`, who signed an executable; and `win32/full_screen.rs`,
 # the window that fills its monitor). On macOS it is
-# `src/os/macos/native.rs`, with a handful too. So the
+# `src/os/macos/native.rs`, with a handful too, and on Linux one block in
+# `src/os/linux/display.rs`, which changes the environment. So the
 # crate cannot take the workspace table, which forbids it. Its own table
 # denies `unsafe` everywhere else, keeps the rest of the workspace rules, and
 # adds the ones that keep `unsafe` honest.
@@ -144,6 +145,9 @@ tray-icon = { version = "0.21", default-features = false }
 # `zenity` where there is none. On the runtime of this client: the other
 # choice, `async-std`, is discontinued.
 rfd = { version = "0.15", default-features = false, features = ["tokio", "xdg-portal"] }
+# The monitors of the X server, and whether there is one (MIT OR
+# Apache-2.0). The version is one the workspace already resolves to.
+x11rb = { version = "0.13", default-features = false, features = ["randr"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Win32 calls of `src/os/windows/win32.rs` (MIT OR Apache-2.0): the

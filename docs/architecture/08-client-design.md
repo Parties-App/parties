@@ -4423,7 +4423,8 @@ check of a `parties://` link and its wait for the end of the first run
   with a second account: the tests run as one user. On macOS the pipe is a
   socket in the user's temporary directory, and the first client is the one
   that holds the lock of a file beside it, so a crash leaves nothing in the
-  way of the next start.
+  way of the next start. Linux does the same in another directory
+  ([19](19-linux-client.md) section 2).
 - **Only the installed client registers with the system.** The autostart
   entry (the per-user `Run` key), the `parties://` handler and the name of
   the notifications are written by a client on the default data directory

@@ -80,6 +80,10 @@ fn log_memory(memory: &parties_ui::window::GpuMemory) {
 }
 
 fn main() -> ExitCode {
+    // Before anything else: it changes the environment, which nothing may
+    // read meanwhile.
+    #[cfg(target_os = "linux")]
+    os::linux::display::prefer_x11();
     match cli::parse(std::env::args().skip(1)) {
         Ok(Invocation::Help) => {
             print!("{}", cli::HELP);
@@ -193,6 +197,8 @@ fn run(options: Options) -> Result<(), String> {
         // A client without a log is better than no client.
         eprintln!("parties: {error}");
     }
+    #[cfg(target_os = "linux")]
+    os::linux::display::log_choice();
     if let Some(error) = claim_error {
         tracing::warn!(%error, "running without the single-instance check");
     }
@@ -400,6 +406,10 @@ fn run(options: Options) -> Result<(), String> {
         serving.abort();
     }
     os::tray::remove();
+    // What the client still writes waits for the database, which a call has
+    // for as long as the keyring asks the user for a password.
+    #[cfg(target_os = "linux")]
+    parties_store::stop_asking_the_user();
     runtime.block_on(shell.stop());
     runtime.shutdown_timeout(RUNTIME_SHUTDOWN);
     Ok(())

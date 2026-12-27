@@ -202,8 +202,8 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
 ### Voice
 
 Built for x86-64 and arm64. Run in the emulator of Android 16 ([spike 011](../spikes/011-android-voice.md)): the dialog of the permission, a
-refusal, sound both ways, the mode of the phone, leaving and joining again. **Not tried: whether people understand each other, the echo, the
-earpiece and any headset, a change between them, a phone, another version of Android.** The emulator showed no echo cancellation at work.
+refusal, sound both ways, the mode of the phone, leaving and joining again. **Not tried: whether people understand each other, the echo, how it
+sounds at the ear, any headset, a phone, another version of Android.** The emulator showed no echo cancellation at work.
 
 | Part | Where | What |
 |---|---|---|
@@ -658,7 +658,7 @@ The translator runs our code for ARM, but the system and the graphics are those 
   and the network once, for the POMs of the Java libraries: `./gradlew :app:javaLibraries` fetches them. They name 331 crates, 17 works inside of them, 45
   Java libraries, three works inside of Kotlin's, the NDK in two entries and the standard library of Rust, and make the package 0.25 MB larger. `licences.json` is read when the
   user opens "Licences" under "About" (`src/phone_licences.rs`, through the asset manager of the library; [08](08-client-design.md) says what is in it). A debug
-  build has no such asset, and its window no row for them. **The reading is written and checked, and not run.** Made with the real POMs on
+  build has no such asset, and its window no row for them. Seen in the emulator on 2026-12-27: the page lists all 399 and opens them; not on a phone. Made with the real POMs on
   2026-12-26: all 45 name Apache-2.0. The package with them started in the emulator, over the one before.
 - **`check_apk.py` looks for all four in the finished package.** It reads the names from the sources, so a method that is new in Rust and
   missing in the rules is found there.

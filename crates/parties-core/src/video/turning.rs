@@ -5,7 +5,8 @@
 //! runs, or that it does not ([`Turn::turned`]). Everything else happens on
 //! the capture thread of the pipeline, in [`VideoSource::next_frame`]: the
 //! camera that runs is stopped, the other is opened and asked for the same
-//! size and rate, and its first picture ends the turn. Nothing waits
+//! size and rate, and its first picture ends the turn and is a keyframe
+//! ([`FrameDetail::new_scene`]). Nothing waits
 //! meanwhile, so that a share is stopped as quickly as ever. A camera that
 //! fails before its first picture is given up for the one before it; when
 //! that one does not open again either, the share ends with its error.
@@ -127,6 +128,10 @@ pub(crate) struct TurningCamera {
     request: Option<SourceRequest>,
     turn: Arc<Turn>,
     under_way: Option<UnderWay>,
+    /// Another camera was put in place, and gave no picture yet.
+    replaced: bool,
+    /// The last picture was the first of another camera.
+    new_scene: bool,
 }
 
 impl TurningCamera {
@@ -145,12 +150,15 @@ impl TurningCamera {
             request: running,
             turn,
             under_way: None,
+            replaced: false,
+            new_scene: false,
         }
     }
 
     /// Lets go of the camera and opens `source` in its place.
     fn replace(&mut self, source: &ShareSource) -> Result<(), SourceError> {
         self.stop();
+        self.replaced = true;
         self.source = source.clone();
         let opened = self.host.sources.open(source)?;
         if opened.device.is_some() {
@@ -243,6 +251,7 @@ impl VideoSource for TurningCamera {
         match camera.next_frame(timeout) {
             Ok(Some(frame)) => {
                 self.arrived();
+                self.new_scene = core::mem::take(&mut self.replaced);
                 Ok(Some(frame))
             }
             Ok(None) => {
@@ -275,10 +284,13 @@ impl VideoSource for TurningCamera {
     }
 
     fn last_frame_detail(&self) -> FrameDetail {
-        self.camera
-            .as_ref()
-            .map(|camera| camera.last_frame_detail())
-            .unwrap_or_default()
+        let camera = self.camera.as_ref();
+        FrameDetail {
+            new_scene: self.new_scene,
+            ..camera
+                .map(|camera| camera.last_frame_detail())
+                .unwrap_or_default()
+        }
     }
 
     fn stop(&mut self) {

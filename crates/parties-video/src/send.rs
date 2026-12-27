@@ -109,7 +109,7 @@ use crate::codecs::Codecs;
 use crate::delivery::DeliveryMeter;
 use crate::given_up;
 use crate::handover::HandoverMeter;
-use crate::keyframe::{KeyframeDecision, KeyframeRequestGate};
+use crate::keyframe::{KeyframeDecision, KeyframeRequestGate, NewScene};
 use crate::limits::{
     ENCODE_TICK, ENCODER_REINIT_MIN_INTERVAL_US, ENCODER_RETRY_INTERVAL_US,
     MAX_CONSECUTIVE_ENCODE_FAILURES, MAX_FPS, MAX_SOURCE_WAIT, MIN_ENCODE_DIMENSION, MIN_FPS,
@@ -127,10 +127,12 @@ use crate::transport::{CompletionCounters, FrameTransport, NewestSeq};
 
 mod config;
 mod finished;
+mod repeat;
 mod statistics;
 
 pub use config::SendConfig;
 use config::Settings;
+use repeat::{can_repeat, picture_of};
 
 /// The floor of a camera's adapted bitrate: a webcam stays watchable far below
 /// the screen-share floor (no text to read), so congestion may push it lower
@@ -165,6 +167,8 @@ struct SendShared {
 
     keyframe_gate: Mutex<KeyframeRequestGate>,
     keyframe_wanted: AtomicBool,
+    /// The source gives pictures of another device from here on.
+    new_scene: NewScene,
     keyframe_requests: AtomicU64,
     keyframe_requests_coalesced: AtomicU64,
     /// The encode thread owes a keyframe and has no frame to make it of:
@@ -375,6 +379,7 @@ impl SendPipeline {
             connection_stats: Mutex::new(None),
             keyframe_gate: Mutex::new(KeyframeRequestGate::new()),
             keyframe_wanted: AtomicBool::new(false),
+            new_scene: NewScene::default(),
             keyframe_requests: AtomicU64::new(0),
             keyframe_requests_coalesced: AtomicU64::new(0),
             repeat_wanted: AtomicBool::new(false),
@@ -485,7 +490,11 @@ fn capture_loop(shared: &SendShared, mut source: Box<dyn VideoSource>) {
         match source.next_frame(timeout) {
             Ok(Some(frame)) => {
                 shared.frames_delivered.fetch_add(1, Ordering::AcqRel);
-                lock(&shared.delivery).on_delivery(frame.capture_us, &source.last_frame_detail());
+                let detail = source.last_frame_detail();
+                lock(&shared.delivery).on_delivery(frame.capture_us, &detail);
+                if detail.new_scene {
+                    shared.new_scene.begins(frame.capture_us);
+                }
                 last_delivery_us = Some(frame.capture_us);
                 // A newer frame takes the place of the held one, which the
                 // source may have written this one over.
@@ -565,27 +574,6 @@ fn capture_loop(shared: &SendShared, mut source: Box<dyn VideoSource>) {
         }
     }
     source.stop();
-}
-
-/// `frame` as a picture of `now_us`: the source gave nothing newer since
-/// it was captured, so it is what the source shows now. Its times move on
-/// by as long as it waited, in the units of each (the timestamp of a frame
-/// counts 100 ns).
-fn picture_of(mut frame: CapturedFrame, now_us: i64) -> CapturedFrame {
-    let waited = now_us.saturating_sub(frame.capture_us).max(0);
-    frame.capture_us = frame.capture_us.saturating_add(waited);
-    frame.frame.timestamp = frame
-        .frame
-        .timestamp
-        .saturating_add(waited.saturating_mul(10));
-    frame
-}
-
-/// Whether a captured frame can be kept to be sent again: one on the
-/// graphics card is a counted handle, one in memory would be copied whole
-/// for every frame captured.
-const fn can_repeat(frame: &CapturedFrame) -> bool {
-    !matches!(frame.frame.surface, Surface::I420(_) | Surface::Nv12(_))
 }
 
 // ---------------------------------------------------------------------------
@@ -861,6 +849,8 @@ impl SendCore {
 
     /// One captured frame, from admission to the transport.
     fn process(&mut self, shared: &SendShared, captured: CapturedFrame, now: i64) {
+        // Also when this frame does not reach the encoder: the next does.
+        self.force_keyframe |= shared.new_scene.has_begun(captured.capture_us);
         // After a refusal nothing is encoded until the hold is over: the
         // server would refuse it, and the first frame after the hold is a
         // keyframe anyway.

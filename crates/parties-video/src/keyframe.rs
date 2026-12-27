@@ -11,13 +11,17 @@
 //! The send controller's own request after a failed send
 //! ([`parties_media::VideoSendController::take_keyframe_request`]) and the
 //! first frame of a new encoder are not gated: a reference was lost on the
-//! sender's side, and every viewer needs the keyframe.
+//! sender's side, and every viewer needs the keyframe. Neither is the first
+//! picture of another camera ([`NewScene`]): nothing in it is like the picture
+//! before.
 //!
 //! A frame the server refused for a limit of the publisher's roles is
 //! neither: the pipeline holds and then forces one keyframe
 //! ([`crate::refusal`]), and that keyframe starts the cooldown here
 //! ([`KeyframeRequestGate::note_forced`]), so that the viewers who ask
 //! because of the same refusal do not get a second one.
+
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use parties_media::VIDEO_KEYFRAME_REQUEST_COOLDOWN_MS;
 
@@ -75,6 +79,45 @@ impl KeyframeRequestGate {
     }
 }
 
+/// From which picture on a source shows something else altogether
+/// ([`FrameDetail::new_scene`](crate::FrameDetail::new_scene)): the capture
+/// thread says it, and the encode thread makes that picture a keyframe, or the
+/// first one after it that it gets.
+#[derive(Debug)]
+pub(crate) struct NewScene {
+    /// The capture time of that picture; [`NewScene::NONE`] without one.
+    from_us: AtomicI64,
+}
+
+impl NewScene {
+    const NONE: i64 = i64::MAX;
+
+    /// The picture captured at `capture_us` is the first.
+    pub(crate) fn begins(&self, capture_us: i64) {
+        self.from_us.store(capture_us, Ordering::Release);
+    }
+
+    /// Whether the picture captured at `capture_us` is the first of it that is
+    /// asked about. One from before, which still waited, is not.
+    pub(crate) fn has_begun(&self, capture_us: i64) -> bool {
+        let from_us = self.from_us.load(Ordering::Acquire);
+        capture_us >= from_us
+            && from_us != Self::NONE
+            && self
+                .from_us
+                .compare_exchange(from_us, Self::NONE, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+    }
+}
+
+impl Default for NewScene {
+    fn default() -> Self {
+        Self {
+            from_us: AtomicI64::new(Self::NONE),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +167,19 @@ mod tests {
             gate.offer(5_000_000 + KEYFRAME_COOLDOWN_US),
             KeyframeDecision::Accepted
         );
+    }
+
+    #[test]
+    fn a_new_scene_begins_with_its_own_first_picture_and_once() {
+        let scene = NewScene::default();
+        assert!(!scene.has_begun(5));
+        scene.begins(100);
+        assert!(!scene.has_begun(99), "a picture of the scene before");
+        // The first was replaced by a newer one on its way.
+        assert!(scene.has_begun(133));
+        assert!(!scene.has_begun(166));
+        scene.begins(200);
+        assert!(scene.has_begun(200));
     }
 
     #[test]

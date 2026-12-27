@@ -149,8 +149,9 @@ final class Permissions {
     List<String> open = new ArrayList<>();
     explainable.clear();
     for (String permission : QUESTIONS) {
-      if (questions.get(permission) == Question.WANTED && isAsked(permission) && !isGranted(permission)) {
-        questions.put(permission, Question.ON_THE_SCREEN);
+      // In one step: another thread may forget it meanwhile.
+      if (isAsked(permission) && !isGranted(permission)
+          && questions.replace(permission, Question.WANTED, Question.ON_THE_SCREEN)) {
         open.add(permission);
         if (activity.shouldShowRequestPermissionRationale(permission)) {
           explainable.add(permission);

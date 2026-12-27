@@ -27,6 +27,7 @@
 //! | Effects from a turn to the driver | [`EFFECT_QUEUE_CAPACITY`](super::limits::EFFECT_QUEUE_CAPACITY), and as many of the user's voice ([`run`]); a turn that cannot queue says "Too much is going on" |
 //! | Effects running at once | [`MAX_EFFECTS_IN_FLIGHT`](super::limits::MAX_EFFECTS_IN_FLIGHT), and [`MAX_VOICE_EFFECTS_IN_FLIGHT`](super::limits::MAX_VOICE_EFFECTS_IN_FLIGHT) of the voice; the next waits in its queue |
 //! | Watchers of sessions | One per session of the engine, which holds at most `parties_core::limits::MAX_SESSIONS` |
+//! | Readings of the client database after the engine changed | One, and one more that waits for it ([`follow`]) |
 //! | Commands sent from inside a turn | [`MAX_DEFERRED_COMMANDS`] |
 //! | The chat that is open | One: the newest wish wins, an older one is never queued |
 //! | Pictures held for the window | [`MAX_SHOWN_PICTURES`] |
@@ -130,10 +131,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use parties_core::{
-    CameraPreviewState, Change, ChatError, Connect, ConnectError, EncoderSurvey, Engine,
-    MessageKey, NewMessage, PictureHash, PictureLookup, PlatformServices, RequestError,
-    SearchQuery, SessionHandle, SessionId, SessionState, ShareKind as VideoKind, Update,
-    VideoDiagnostics, VideoError, VideoFrames,
+    CameraPreviewState, ChatError, Connect, ConnectError, EncoderSurvey, Engine, MessageKey,
+    NewMessage, PictureHash, PictureLookup, PlatformServices, RequestError, SearchQuery,
+    SessionHandle, SessionId, SessionState, ShareKind as VideoKind, VideoDiagnostics, VideoError,
+    VideoFrames,
 };
 use parties_identity::PhraseV2;
 use parties_proto::bytes::Bytes;
@@ -141,7 +142,6 @@ use parties_proto::v2;
 use parties_store::{IdentitySecret, NewKey, Store, StoreError};
 use parties_transport::Refusal;
 use tokio::sync::{Notify, watch};
-use tokio::task::JoinHandle;
 
 use super::diagnostics::{DiagnosticsBook, DiagnosticsData, Sample, SessionSample, ShownPictures};
 use super::effect::{
@@ -156,7 +156,7 @@ use super::picture;
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
 use super::route::{
-    DiagnosticsWish, StreamWish, audio_changed, camera_preview_changed, camera_wish,
+    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_changed, camera_wish,
     capture_upkeep, chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen,
     join_upkeep, kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_upkeep,
@@ -182,6 +182,7 @@ use lurq::images::ImageData;
 mod attach;
 mod attention;
 mod files;
+mod follow;
 mod full_picture;
 mod key_links;
 mod key_tasks;
@@ -190,6 +191,7 @@ mod licences;
 mod lookup;
 mod outside;
 mod pictures;
+mod presses;
 mod previews;
 mod requests;
 mod run;
@@ -204,6 +206,7 @@ mod voice;
 use self::full_picture::keep_viewer;
 use self::lookup::keep_lookup;
 use self::pictures::{keep_camera_preview, keep_pictures};
+use self::presses::Presses;
 use self::previews::{PreviewBook, keep_previews};
 pub(super) use self::run::{EffectQueues, Places, effect_queues};
 pub(super) use self::tasks::start_tasks;
@@ -397,6 +400,9 @@ pub(super) struct Shared {
     effects: EffectQueues,
     /// The engine or a session has a new state.
     changed: Notify,
+    /// The engine changed, and may have written to the client database: its
+    /// rows are read again (`follow`).
+    rows_written: Notify,
     /// The notices changed: the timer looks again at when the next leaves.
     timer: Notify,
     /// A turn changed what the window shows and did not apply it: the
@@ -419,6 +425,8 @@ pub(super) struct Shared {
     /// queued and have not run: while there is one, the engine has not
     /// been told everything the window shows as set.
     audio_asked: AtomicU32,
+    /// The presses of mute and deafen the engine has not heard of.
+    presses: Mutex<Presses>,
     /// How many effects were queued and have not run to their end: the
     /// ones in the queue, the one the runner holds while it waits for a
     /// place, and the ones that run. Counted here because neither the
@@ -583,6 +591,7 @@ impl Shared {
             }),
             effects,
             changed: Notify::new(),
+            rows_written: Notify::new(),
             timer: Notify::new(),
             unapplied: AtomicBool::new(false),
             trust: TrustSlot::default(),
@@ -591,6 +600,7 @@ impl Shared {
             meter_shown: AtomicBool::new(false),
             level: AtomicU32::new(0.0_f32.to_bits()),
             audio_asked: AtomicU32::new(0),
+            presses: Mutex::default(),
             effects_owed: AtomicUsize::new(0),
             chat_wanted: watch::Sender::new(None),
             typing: Notify::new(),
@@ -987,19 +997,7 @@ impl Shared {
         // What the user says to a key does not wait in the queue.
         let mut effects = self.keys.hear(effects).into_iter();
         while let Some(effect) = effects.next() {
-            let sets_audio = effect.sets_audio();
-            if sets_audio {
-                // Counted before it is queued: the effect may run at once.
-                self.audio_asked.fetch_add(1, Ordering::AcqRel);
-            }
-            // Owed from before it is queued: the runner may take it at
-            // once.
-            self.effects_owed.fetch_add(1, Ordering::AcqRel);
-            if let Err(refused) = self.effects.try_send(effect) {
-                self.effects_owed.fetch_sub(1, Ordering::AcqRel);
-                if sets_audio {
-                    self.audio_asked.fetch_sub(1, Ordering::AcqRel);
-                }
+            if let Err(refused) = self.queue(effect) {
                 // The engine was not told whether somebody looks at the
                 // saved parties: the next turn tells it. It must not go on
                 // asking them because a queue was full.
@@ -1009,6 +1007,8 @@ impl Shared {
                     core.watching = !core.watching;
                 }
                 core.view.not_asked(&unsent);
+                // Nor does the engine hear of a mute among them.
+                self.show_flags(&mut core.sources);
                 // The queue is full, or the driver has stopped: the rest of
                 // what the turn asked for is not done, and the window says
                 // so.
@@ -1066,6 +1066,7 @@ impl Shared {
         };
         [core.sources.microphone, core.sources.on_the_way] = voice;
         let before = core::mem::replace(&mut core.sources.sessions, sessions);
+        self.show_flags(&mut core.sources);
         let effects = sessions_changed(&mut core.view, &before, &core.sources, now_ms);
         chat_changed(&mut core.view, &before, &core.sources, now_ms);
         effects
@@ -2047,12 +2048,10 @@ impl Shared {
             }),
             Effect::JoinVoice(join) => Some(self.join_room(model, &engine, join).await),
             Effect::LeaveVoice { session, .. } => Self::leave_room(&engine, session).await,
-            Effect::SetMuted { session, muted, .. } => {
-                Self::set_muted(&engine, session, muted).await
+            Effect::SetMuted { session, .. } | Effect::SetDeafened { session, .. } => {
+                self.set_flag(model, &engine, session, FlagSet::of(&effect)?)
+                    .await
             }
-            Effect::SetDeafened {
-                session, deafened, ..
-            } => Self::set_deafened(&engine, session, deafened).await,
             Effect::SaveSettings(settings) => {
                 let saved = engine
                     .with_store(move |store| -> Result<(), StoreError> {
@@ -2464,6 +2463,11 @@ impl Shared {
 
     pub(super) fn stopped(&self) -> watch::Receiver<bool> {
         self.stop.subscribe()
+    }
+
+    /// How often the rows of the client database were read.
+    pub(super) fn database_reads(&self) -> u64 {
+        self.row_reads.load(Ordering::Acquire)
     }
 
     /// Whether every effect that was queued has been run to its end.
@@ -2947,180 +2951,5 @@ async fn follow_audio(shared: Arc<Shared>, model: ShellModel) {
             _ = state.changed() => shared.background(&model, Input::Audio),
             levels = meter.levels_changed() => shared.level(&model, levels.input),
         }
-    }
-}
-
-/// Follows the engine and its sessions, and the clock of the notices.
-async fn follow(shared: Arc<Shared>, model: ShellModel) {
-    let Some(engine) = shared.engine() else {
-        return;
-    };
-    let mut reader = engine.state();
-    drop(engine);
-    let mut stopped = shared.stopped();
-    // One watcher per session: it wakes the driver when the session has a
-    // new state, and ends with the session.
-    let mut watchers: BTreeMap<u32, JoinHandle<()>> = BTreeMap::new();
-    let sync_watchers = |watchers: &mut BTreeMap<u32, JoinHandle<()>>| {
-        let Some(engine) = shared.engine() else {
-            return;
-        };
-        let reader = engine.state();
-        let sessions = engine.sessions();
-        watchers.retain(|key, watcher| {
-            let alive = sessions.iter().any(|id| id.get() == *key) && !watcher.is_finished();
-            if !alive {
-                watcher.abort();
-            }
-            alive
-        });
-        for id in sessions {
-            if watchers.contains_key(&id.get()) {
-                continue;
-            }
-            let Some(mut session) = reader.session(id) else {
-                continue;
-            };
-            let shared = Arc::clone(&shared);
-            let model = model.clone();
-            let key = id.get();
-            watchers.insert(
-                key,
-                tokio::spawn(async move {
-                    // The round-trip time is not part of the state: it
-                    // has its own, slower, news.
-                    let mut diagnostics = session.clone();
-                    // So have the statistics of the video.
-                    let mut video = session.clone();
-                    // A picture that arrived is not part of the state
-                    // either, and neither is why a share ended: the
-                    // changes name both.
-                    let mut changes = session.changes();
-                    loop {
-                        tokio::select! {
-                            state = session.changed() => {
-                                if state.is_none() {
-                                    break;
-                                }
-                            }
-                            measured = diagnostics.voice_diagnostics_changed() => {
-                                if measured.is_none() {
-                                    break;
-                                }
-                            }
-                            sample = video.video_diagnostics_changed() => match sample {
-                                // A turn only while somebody reads them.
-                                Some(sample) => {
-                                    if !shared.video_sampled(&model, key, &sample) {
-                                        continue;
-                                    }
-                                }
-                                None => break,
-                            },
-                            update = changes.next() => match update {
-                                Some(Update::Batch(batch)) => {
-                                    let mut arrived = false;
-                                    for change in batch.changes.iter() {
-                                        match change {
-                                            Change::Picture(hash) => {
-                                                shared.picture_arrived(hash);
-                                                arrived = true;
-                                            }
-                                            // The task that makes the
-                                            // pictures of images asks for
-                                            // the file again.
-                                            Change::Inline(_) => {
-                                                shared.preview_arrived.notify_one();
-                                            }
-                                            // Said once, here: the state
-                                            // only says that it is gone.
-                                            Change::ShareEnded { kind, reason } => {
-                                                shared.background(
-                                                    &model,
-                                                    Input::Outcome(Outcome::ShareEnded {
-                                                        kind: *kind,
-                                                        reason: reason.clone(),
-                                                    }),
-                                                );
-                                            }
-                                            Change::MusicEnded { reason } => {
-                                                shared.background(
-                                                    &model,
-                                                    Input::Outcome(Outcome::MusicEnded {
-                                                        reason: reason.clone(),
-                                                    }),
-                                                );
-                                            }
-                                            // So is who took the user out
-                                            // of their room.
-                                            Change::LeftRoom {
-                                                name,
-                                                to,
-                                                cause,
-                                                shares,
-                                                ..
-                                            } => {
-                                                shared.background(
-                                                    &model,
-                                                    Input::Outcome(Outcome::LeftRoom {
-                                                        session: SessionKey(key),
-                                                        room: name.clone(),
-                                                        to: *to,
-                                                        cause: *cause,
-                                                        shares: shares.clone(),
-                                                    }),
-                                                );
-                                            }
-                                            _ => {}
-                                        }
-                                    }
-                                    // Everything else of a batch is in the
-                                    // state, which has its own news.
-                                    if !arrived {
-                                        continue;
-                                    }
-                                }
-                                Some(Update::Resync) => {
-                                    shared.pictures_missed();
-                                    // A file may have arrived unheard.
-                                    shared.preview_arrived.notify_one();
-                                }
-                                None => break,
-                            },
-                        }
-                        shared.changed.notify_one();
-                    }
-                    // The last state of a session that ended is news too.
-                    shared.changed.notify_one();
-                }),
-            );
-        }
-    };
-
-    sync_watchers(&mut watchers);
-    shared.refresh_sessions(&model);
-    loop {
-        if *stopped.borrow() {
-            break;
-        }
-        let expiry = shared.next_expiry();
-        tokio::select! {
-            _ = stopped.changed() => break,
-            _ = reader.engine_changed() => {
-                sync_watchers(&mut watchers);
-                // The engine writes a party's record when a session signs
-                // in, and its name when the server changes it.
-                shared.reload_rows(&model, false).await;
-                shared.refresh_sessions(&model);
-            }
-            () = shared.changed.notified() => shared.refresh_sessions(&model),
-            () = shared.timer.notified() => {}
-            () = tokio::time::sleep(expiry.unwrap_or(Duration::MAX)), if expiry.is_some() => {
-                shared.background(&model, Input::Outcome(Outcome::Tick));
-            }
-        }
-    }
-    for watcher in watchers.into_values() {
-        watcher.abort();
     }
 }

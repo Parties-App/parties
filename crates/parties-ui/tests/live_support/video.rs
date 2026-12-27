@@ -239,6 +239,15 @@ pub async fn share(live: &Live, source: StreamSource) -> ShellState {
     state
 }
 
+/// Ends the user's share of a screen with the button that began it, once
+/// their own window shows the share: before that the same press opens the
+/// share dialog.
+pub async fn stop_screen(live: &Live) {
+    live.until("their own screen, shared", |state| state.me.streams.screen)
+        .await;
+    live.dispatch(Command::ChooseShare(StreamSource::Screen));
+}
+
 /// Turns the camera on through its own menu: opens it, waits for the
 /// cameras the engine lists, and starts the one the menu chose.
 pub async fn start_camera(live: &Live) -> ShellState {

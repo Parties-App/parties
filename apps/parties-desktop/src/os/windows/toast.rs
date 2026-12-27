@@ -2,7 +2,7 @@
 //!
 //! A toast is shown under an application identifier. A client on the
 //! default data directory registers its own
-//! ([`super::registry::register_notification_name`]); any other client
+//! ([`super::registry::register_notifications`]); any other client
 //! (a trial with `--data-dir`) writes nothing into the registry and shows
 //! its toasts under the identifier of PowerShell, which every Windows has.
 //! Such a toast says "Windows PowerShell" above the text: wrong, but only
@@ -12,9 +12,11 @@
 
 use tauri_winrt_notification::{Duration, Toast};
 
+use std::path::Path;
+
 use parties_update::desktop::APP_USER_MODEL_ID;
 
-use super::registry::register_notification_name;
+use super::registry::register_notifications;
 use crate::services::{Notification, Notifier, ServiceError};
 
 /// The toasts of the current user.
@@ -24,13 +26,14 @@ pub struct ToastNotifier {
 }
 
 impl ToastNotifier {
-    /// The notifier of a client. With `may_register` the client gives its
-    /// notifications their name; without, or when the registry refuses, it
-    /// borrows PowerShell's.
+    /// The notifier of the client that runs as `executable`. With
+    /// `may_register` the client gives its notifications their name and
+    /// their icon; without, or when the registry refuses, it borrows
+    /// PowerShell's.
     #[must_use]
-    pub fn new(may_register: bool) -> Self {
+    pub fn new(may_register: bool, executable: Option<&Path>) -> Self {
         let registered = may_register
-            && match register_notification_name() {
+            && match register_notifications(executable) {
                 Ok(()) => true,
                 Err(error) => {
                     tracing::warn!(%error, "the name of the notifications could not be registered");

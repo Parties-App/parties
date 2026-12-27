@@ -194,30 +194,38 @@ impl KeyframeWish {
     }
 }
 
+/// A keyframe came without its parameter sets, and the encoder did not
+/// describe its stream either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoParameterSets;
+
 /// The access unit that leaves: `unit` without the filler an encoder with a
 /// constant bitrate may pad it with, and, when it is a keyframe that has them
 /// not, with the parameter sets of `description` in front. `None` when
-/// nothing is left of it, and for a keyframe nobody could start with.
+/// nothing is left of it: the encoder left its picture out.
 ///
 /// Whether the sets are in the keyframes already differs from phone to phone.
 /// Asking for it (`KEY_PREPEND_HEADER_TO_SYNC_FRAMES`) is no way out: an
 /// encoder that cannot is not started then.
-#[must_use]
+///
+/// # Errors
+///
+/// [`NoParameterSets`] for a keyframe nobody could start with.
 pub fn unit_to_send(
     codec: Codec,
     unit: &[u8],
     description: &[u8],
     keyframe: bool,
-) -> Option<Vec<u8>> {
+) -> Result<Option<Vec<u8>>, NoParameterSets> {
     let mut stripped = Vec::new();
     let has_filler = strip_filler_nal_units(codec, unit, &mut stripped);
     let unit = if has_filler { &stripped } else { unit };
     if unit.is_empty() {
-        return None;
+        return Ok(None);
     }
     if !keyframe || parameter_sets(codec, unit).is_some() {
-        return Some(unit.to_vec());
+        return Ok(Some(unit.to_vec()));
     }
-    parameter_sets(codec, description)?;
-    Some([description, unit].concat())
+    parameter_sets(codec, description).ok_or(NoParameterSets)?;
+    Ok(Some([description, unit].concat()))
 }

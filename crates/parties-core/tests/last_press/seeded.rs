@@ -2,7 +2,10 @@
 //! keep silent or forget, connections that end and requests that are given
 //! up, in an order that follows from the number of the run.
 
-use parties_audio::device::virtual_device::VirtualBackend;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use parties_audio::device::virtual_device::{MAX_FED_SAMPLES, VirtualBackend};
+use parties_audio::device::{AudioBackend, DeviceChoice};
 
 use super::*;
 
@@ -64,8 +67,44 @@ fn run_number(number: u64) -> Run {
     (start, silent, steps)
 }
 
-/// The user talks all the time, and gives up on a request soon.
-pub fn talks(seed: u8) -> Client {
+/// What the user says: one tone, for as long as the test runs.
+pub struct Voice {
+    devices: VirtualBackend,
+    /// A second of the tone. It holds whole periods, so that the next one
+    /// goes on where it ends.
+    second: Vec<f32>,
+    /// How much of the second was said last.
+    said: AtomicUsize,
+}
+
+impl Voice {
+    fn new(devices: VirtualBackend) -> Self {
+        Self {
+            devices,
+            second: support::sound::tone(440.0, 1.0),
+            said: AtomicUsize::new(0),
+        }
+    }
+
+    /// Goes on with the tone where it was left off. The microphone keeps no
+    /// more than a minute of what is still to be said, so this is called
+    /// again and again.
+    pub fn goes_on(&self) {
+        loop {
+            let said = self.said.load(Ordering::Relaxed);
+            let rest = &self.second[said..];
+            let taken = self.devices.feed_capture(rest);
+            let said = (said + taken) % self.second.len();
+            self.said.store(said, Ordering::Relaxed);
+            if taken < rest.len() {
+                return;
+            }
+        }
+    }
+}
+
+/// A user who gives up on a request soon, and who talks.
+pub fn talks(seed: u8) -> (Client, Voice) {
     let mut config = support::config();
     config.request_timeout = Duration::from_millis(200);
     let devices = VirtualBackend::null();
@@ -73,8 +112,9 @@ pub fn talks(seed: u8) -> Client {
     let audio = client.engine.audio();
     // A sine is noise to the suppressor: it would be taken out.
     audio.update_settings(|settings| settings.noise_suppression = false);
-    devices.feed_capture(&support::sound::tone(440.0, 120.0));
-    client
+    let voice = Voice::new(devices);
+    voice.goes_on();
+    (client, voice)
 }
 
 /// Wherever a run ends, the user is there for everybody, is heard there, and
@@ -82,4 +122,34 @@ pub fn talks(seed: u8) -> Client {
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn the_user_is_in_one_room_and_heard_in_no_other_whatever_happens() {
     all_end_well((0..RUNS).map(run_number).collect(), true).await;
+}
+
+/// The microphone keeps a minute of what it is fed: whoever talks for longer
+/// is heard all the same, and the tone has no break in it.
+#[test]
+fn a_voice_goes_on_for_longer_than_the_microphone_keeps() {
+    let mut devices = VirtualBackend::null();
+    let capture = devices.open_capture(&DeviceChoice::Default);
+    let mut capture = capture.expect("the microphone");
+    capture.stream.start().expect("starts");
+    let voice = Voice::new(devices.clone());
+    // Not a whole number of seconds, nor of periods.
+    let mut block = [0.0; 4_703];
+    let blocks = 50;
+    // The first minute ends with a whole second. The first seam within one is
+    // where the second refill begins, so that has to be heard as well.
+    let refills = 2 * blocks * block.len();
+    let mut heard = Vec::new();
+    while heard.len() <= MAX_FED_SAMPLES + refills {
+        voice.goes_on();
+        for _ in 0..blocks {
+            devices.advance(block.len());
+            assert_eq!(capture.samples.read(&mut block), block.len());
+            heard.extend(block);
+        }
+    }
+    let tone = support::sound::tone(440.0, 1.0);
+    let whole = tone.iter().cycle();
+    let breaks = whole.zip(&heard).position(|(said, heard)| said != heard);
+    assert_eq!(breaks, None);
 }

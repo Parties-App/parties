@@ -7,8 +7,12 @@
 mod flags;
 #[path = "last_press/lost.rs"]
 mod lost;
+#[path = "last_press/pauses.rs"]
+mod pauses;
 #[path = "last_press/seeded.rs"]
 mod seeded;
+#[path = "last_press/settled.rs"]
+mod settled;
 #[path = "last_press/site.rs"]
 mod site;
 mod support;
@@ -22,6 +26,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 use parties_core::{RequestError, SessionId};
+use seeded::Voice;
 use site::{STAGE, Site, Told};
 use support::{Client, LOBBY, soon};
 use tokio::sync::RwLock;
@@ -46,8 +51,8 @@ type Answer = Result<(), RequestError>;
 /// Two servers, and the user on both.
 struct Two {
     client: Client,
-    /// The user talks all the time ([`seeded::talks`]).
-    talks: bool,
+    /// Of a user who talks all the time.
+    voice: Option<Voice>,
     sites: [Site; 2],
 }
 
@@ -117,14 +122,15 @@ impl Two {
         let second = Site::start(seed + 2, &client).await;
         Self {
             client,
-            talks: false,
+            voice: None,
             sites: [first, second],
         }
     }
 
     async fn with_a_talker(seed: u8) -> Self {
-        let mut two = Self::with(seed, seeded::talks(seed)).await;
-        two.talks = true;
+        let (client, voice) = seeded::talks(seed);
+        let mut two = Self::with(seed, client).await;
+        two.voice = Some(voice);
         two
     }
 
@@ -154,78 +160,12 @@ impl Two {
         answer
     }
 
-    /// Whether the user is in `place` and nowhere else, for the servers, for
-    /// the sessions and for the microphone.
-    fn is_in(&self, place: Place) -> bool {
-        let owner = self.client.engine.microphone_owner();
-        let of_the_microphone = owner == place.map(|(site, _)| self.session(site));
-        of_the_microphone
-            && self.sites.iter().enumerate().all(|(index, one)| {
-                let room = place
-                    .filter(|(site, _)| *site == index)
-                    .map(|(_, room)| room);
-                let voice = &self.client.state(one.session).voice;
-                one.seat() == room.unwrap_or(0) && voice.channel_id == room
-            })
-    }
-
-    /// Waits until the user is in `place`, and stays there.
-    async fn ends_in(&self, place: Place) -> bool {
-        self.ends_in_one_of(&[place]).await.is_some()
-    }
-
-    /// Waits until the user is in one of the `places`, and stays there.
-    async fn ends_in_one_of(&self, places: &[Place]) -> Option<Place> {
-        let deadline = tokio::time::Instant::now() + ENDS_WITHIN;
-        let mut since: Option<(Place, tokio::time::Instant)> = None;
-        while tokio::time::Instant::now() < deadline {
-            let now = tokio::time::Instant::now();
-            // Who came back and was told that the room did not take them.
-            let mut sites = places.iter().flatten().map(|(site, _)| &self.sites[*site]);
-            let out = sites.any(Site::is_kept_out).then_some(None);
-            let mut places = places.iter().copied().chain(out);
-            let there = places.find(|place| self.is_in(*place));
-            match (there, since) {
-                (Some(place), Some((before, at))) if place == before => {
-                    if now - at >= LASTS {
-                        if self.is_heard_only_in(place, at) {
-                            return Some(place);
-                        }
-                        since = None;
-                    }
-                }
-                (there, _) => since = there.map(|place| (place, now)),
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        None
-    }
-
-    /// Whether since `from` the voice of a user who talks came to the server
-    /// of `place`, and to no other. Of one who does not talk nothing comes
-    /// anywhere.
-    fn is_heard_only_in(&self, place: Place, from: tokio::time::Instant) -> bool {
-        let there = place.map(|(site, _)| site).filter(|_| self.talks);
-        self.sites.iter().enumerate().all(|(index, site)| {
-            let is_heard = site.sound_at().is_some_and(|at| at > from);
-            is_heard == (there == Some(index))
-        })
-    }
-
     /// Waits until both sessions are connected.
     async fn are_connected(&self) {
         for site in &self.sites {
             let mut reader = self.client.reader(site.session);
             support::wait_for(&mut reader, |state| state.connection.is_connected()).await;
         }
-    }
-
-    /// Where everybody has the user, for a message.
-    fn whereabouts(&self) -> String {
-        let seats = [0, 1].map(|site| self.sites[site].seat());
-        let rooms = [0, 1].map(|site| self.client.state(self.session(site)).voice.channel_id);
-        let owner = self.client.engine.microphone_owner();
-        format!("servers {seats:?}, sessions {rooms:?}, microphone {owner:?}")
     }
 
     /// Goes to `place` with both servers answering, whatever a run before
@@ -239,16 +179,22 @@ impl Two {
         while answer.is_err() && tokio::time::Instant::now() < deadline {
             answer = soon(self.press(press).await).await.expect("runs");
         }
-        if answer != Ok(()) || !self.ends_in(press.place()).await {
+        if answer != Ok(()) {
             let there = self.whereabouts();
             return Err(format!("the start was not reached: {answer:?}, {there}"));
         }
-        Ok(())
+        let ended = self.ends_in_one_of(&[press.place()]).await;
+        ended
+            .map(|_| ())
+            .map_err(|why| format!("the start was not reached: {why}"))
     }
 
     /// One run: from the room of `start`, or from none, with both servers as
     /// `silent` says until a step says otherwise.
     async fn run(&self, start: Option<usize>, silent: Told, steps: &[Step]) -> Result<(), String> {
+        if let Some(voice) = &self.voice {
+            voice.goes_on();
+        }
         let first = start.map_or(Press::Leave(0), Press::Room);
         self.begins_in(first).await?;
         for site in &self.sites {
@@ -302,17 +248,16 @@ impl Two {
         // the user, and a patient client gives nothing up here.
         let lets_all_in = |told| matches!(told, Told::Everything | Told::Nothing | Told::ToWait);
         let smooth = |step: &Step| matches!(step, Step::Press(_) | Step::Tell(_, Told::Everything));
-        let is_smooth = !self.talks && lets_all_in(silent) && steps.iter().all(smooth);
+        let is_smooth = self.voice.is_none() && lets_all_in(silent) && steps.iter().all(smooth);
         if is_smooth && heard.iter().any(|(_, answer, _)| answer.is_err()) {
             return Err(format!("a press failed: {heard:?}"));
         }
         self.are_connected().await;
         let places = places_after(first.place(), &heard);
         let ended = self.ends_in_one_of(&places).await;
-        ended.map(|_| ()).ok_or_else(|| {
-            let there = self.whereabouts();
-            format!("not in one of {places:?}: {there}, {heard:?}")
-        })
+        ended
+            .map(|_| ())
+            .map_err(|why| format!("after {heard:?} {why}"))
     }
 }
 
@@ -408,39 +353,41 @@ fn every_run() -> VecDeque<Run> {
 /// requests by the clock waits until they are over, and the other way round.
 static CALM: RwLock<()> = RwLock::const_new(());
 
+/// How many users carry out runs side by side, each on servers of their own.
+const USERS: u8 = 32;
+
 /// Carries out runs, many at a time, and fails with the ones that did not end
-/// where they should.
+/// where they should. A user whose run failed makes no more of them.
 async fn all_end_well(runs: VecDeque<Run>, talks: bool) {
     let _alone = CALM.write().await;
-    let arrive = async move |seed| {
-        if talks {
+    // Everybody is there before the first run begins, so that the time of no
+    // run covers an arrival.
+    let mut arrived = Vec::new();
+    for user in 0..USERS {
+        let seed = 1 + user * 4;
+        arrived.push(if talks {
             Two::with_a_talker(seed).await
         } else {
             Two::start(seed).await
-        }
-    };
+        });
+    }
 
     let runs = Arc::new(Mutex::new(runs));
-    let mut workers = tokio::task::JoinSet::new();
-    for worker in 0..32_u8 {
+    let mut users = tokio::task::JoinSet::new();
+    for two in arrived {
         let runs = Arc::clone(&runs);
-        workers.spawn(async move {
-            let mut two = arrive(1 + worker * 4).await;
-            let mut failed = Vec::new();
+        users.spawn(async move {
             loop {
-                let run = runs.lock().expect("the runs").pop_front();
-                let Some((start, silent, steps)) = run else {
-                    return failed;
-                };
+                let (start, silent, steps) = runs.lock().expect("the runs").pop_front()?;
                 if let Err(why) = two.run(start, silent, &steps).await {
-                    failed.push(format!("{start:?} {silent:?} {steps:?}: {why}"));
-                    two = arrive(1 + worker * 4).await;
+                    return Some(format!("{start:?} {silent:?} {steps:?}: {why}"));
                 }
             }
         });
     }
-    let failed = workers.join_all().await.concat();
-    let some = failed.iter().take(12).cloned().collect::<Vec<_>>();
+    let failed = users.join_all().await;
+    let failed: Vec<String> = failed.into_iter().flatten().collect();
+    let some = failed.iter().take(12).collect::<Vec<_>>();
     assert!(failed.is_empty(), "{} runs: {some:#?}", failed.len());
 }
 

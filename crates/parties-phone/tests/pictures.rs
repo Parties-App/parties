@@ -168,8 +168,8 @@ fn a_picture_is_on_the_phone_at_the_next_start() {
     runtime.block_on(server.shutdown()).expect("it stops");
 }
 
-/// A phone that needs room deletes the whole folder, whatever the client does
-/// at the time.
+/// The whole folder goes while the client runs, for example by "Clear cache" on
+/// Android. Nothing is being written at that moment here.
 #[test]
 fn a_folder_the_phone_deletes_under_the_client_is_filled_again() {
     let runtime = Runtime::new().expect("a runtime");

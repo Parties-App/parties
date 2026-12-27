@@ -106,7 +106,8 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
 - **The pictures that are kept for the next start** are in `Library/Caches/Parties/pictures` and not beside the database, because they can be
   fetched again: iOS may delete what is in `Library/Caches` when it needs room, and it goes into no backup (read, Apple's reference of
   `NSCachesDirectory`). Apple's File System Programming Guide says that this is rare and never happens while the application runs (read, not tried);
-  whether that covers a suspended one is not known. The files are sealed as on a desktop ([08](08-client-design.md), section 2). If iOS names no such directory, a
+  whether that covers a suspended one is not known. The files are sealed as on a desktop ([08](08-client-design.md), section 2). They have the protection
+  every file of the application gets, as the database has: readable once the phone was unlocked after its start, also behind a locked screen (read, not tried). If iOS names no such directory, a
   line in the log says so and nothing is kept. If the whole folder goes while the client runs, what was shown stays in memory, and the next
   picture makes the folder again; until a picture that went is looked for on disk, or the next start, the count in the settings still has it.
   This was tested on Windows against a real server (`crates/parties-phone/tests/pictures.rs`) and not run on iOS.

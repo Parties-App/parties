@@ -421,7 +421,10 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
                 None => (Arc::new(Unsupported), Arc::new(Unsupported)),
             };
         let notifier: Arc<dyn Notifier> = if options.notifications {
-            Arc::new(windows::toast::ToastNotifier::new(options.may_register))
+            Arc::new(windows::toast::ToastNotifier::new(
+                options.may_register,
+                options.executable.as_deref(),
+            ))
         } else {
             Arc::new(NoNotifications)
         };

@@ -4425,7 +4425,10 @@ check of a `parties://` link and its wait for the end of the first run
 - **Only the installed client registers with the system.** The autostart
   entry (the per-user `Run` key), the `parties://` handler and the name of
   the notifications are written by a client on the default data directory
-  and by no other. The handler passes the link as the only argument of
+  and by no other. Beside the name the notifications have the icon the
+  installer puts next to the client: the client writes its path at each
+  start, and none where the file is not there, and uninstalling removes the
+  entry. The handler passes the link as the only argument of
   `--open-link`, and a command line with that option and anything else is
   refused: a link is text of a web page.
 - **What macOS does in its own way.**

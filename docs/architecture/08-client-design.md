@@ -2656,7 +2656,10 @@ buttons stand where others stood: what took the place of another hears no
 tap for the first 400 ms (`phone/just_came.rs`). The same holds of a page
 that opened over the one with the row that leads to it, of a sheet from the
 moment it is brought up, and of the page a sheet was put away from. A page
-is scrolled in that time as at any other, where the toolkit lets it.
+is scrolled in that time as at any other, where the toolkit lets it. A button
+that means something else from one moment to the next asks `Lately` in the same
+file: "Start camera" where "Try again" stood, and the switch of the camera that
+has just gone off.
 
 Three rules around them hold for every window, and are kept in the core
 (`live/route/trust.rs`, `live/route/join.rs`), not by the pages:

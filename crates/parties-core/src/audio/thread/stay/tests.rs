@@ -14,7 +14,7 @@ use parties_store::settings::VoiceSettings;
 
 use super::super::super::host::AudioHost;
 use super::super::super::service::{AudioService, Wish, lock};
-use super::super::super::stay::Stay;
+use super::super::super::stay::LoudFor;
 use super::super::super::{AudioState, DeviceProblem};
 use super::super::tests::until;
 use super::TO_ARRIVE;
@@ -342,7 +342,7 @@ fn a_stream_is_loud_when_the_headset_that_was_chosen_did_not_open() {
     until(&service, |state| state.output.devices.len() == 3);
     choose(&service, "headset");
     until(&service, |state| state.output.problem.is_some());
-    service.tell_the_stay(Stay::opened_a_stream);
+    service.tell_the_stay(|stay| stay.begins(LoudFor::Stream));
     until(&service, uses("speaker"));
 }
 
@@ -356,7 +356,7 @@ fn a_headset_has_its_time_to_take_the_sound_before_a_stream_is_loud() {
     phone.sends_the_sound_to("ear", false);
     until(&service, uses("ear"));
     let heard_at = |service: &AudioService| {
-        service.tell_the_stay(Stay::opened_a_stream);
+        service.tell_the_stay(|stay| stay.begins(LoudFor::Stream));
         let wanted = lock(&service.inner.wanted);
         wanted.stay.wish().cloned()
     };

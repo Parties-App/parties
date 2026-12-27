@@ -220,11 +220,12 @@ sounds at the ear, any headset, a phone, another version of Android.** The emula
   has one entry, "Microphone": the system takes the one that goes with the route.
 - **The default** is a headset, the one in use before any other, then Bluetooth, wired, USB, hearing aid; without one the earpiece, and the
   loudspeaker only on a device that has none (decided by the owner on 2026-12-27, D-52 in [12](12-decisions.md)).
-- **What the user chooses under "Sound", and what a stream does to it,** is the rule of every phone, in
+- **What the user chooses under "Sound", and what a stream or their own camera does to it,** is the rule of every phone, in
   [18](18-ios-client.md), "Where the room is heard". It is shared, so Android has with it: the sheet behind a long press on "Sound", with the devices listed
-  here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens,
-  until it is left. Seen in the emulator (Android 16, 2026-12-27) with an earpiece added to the sound configuration of that emulator, which has none by
+  here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens
+  and for their own camera in the room, until the last of them ends. Seen in the emulator (Android 16, 2026-12-27) with an earpiece added to the sound configuration of that emulator, which has none by
   itself: the ear by default, the sheet and its icon, the loudspeaker for a stream and the ear after it, and both choices by hand while a stream is open.
+  The loudspeaker for the camera has not run on Android.
   It shows where the system sends the sound and not what is heard. **Not tried: a phone, any headset.**
 - **At the ear the screen goes dark** and hears no finger. **Works in the emulator with a sensor set by hand; not tried on a phone.** The shared part says when
   (`Screen::dark_at_ear` in `parties-phone`: a room that is really heard at the ear, and the user's own camera off); `DarkAtEar.java` holds a

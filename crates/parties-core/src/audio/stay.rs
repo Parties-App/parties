@@ -1,5 +1,5 @@
 //! Where a phone hears the voice room the user is in: what the user chose for
-//! this stay, and what a stream they opened does to it.
+//! this stay, and what a stream they opened or their own camera does to it.
 //!
 //! The rule has its home here and not at the call of the phone
 //! (`parties_audio::device::call`), which knows streams and devices: a stream
@@ -13,13 +13,17 @@
 //! | The connection is lost, and the session is in the same room again | The same stay |
 //! | A headset is connected that was not there | It takes the sound, whatever was chosen |
 //! | The device in use goes | The default takes the sound: at the ear, unless another headset is there |
-//! | The user opens a stream, and the sound is at the ear | The loudspeaker, until the stream is closed or the user chooses |
+//! | The user opens a stream, or their camera goes live in the room, and the sound is at the ear | The loudspeaker, until that ends or the user chooses |
+//! | They come back to a room their camera is live in still, before their leave reached its server | As if it went live now, unless they chose on the way |
+//! | A stream and the camera both hold, whichever came first | The loudspeaker, until the last of them ends or the user chooses |
 //!
 //! Without a stay, and for whoever chose nothing in it, the default holds. A
 //! phone has no saved output device, and one that is saved is not asked for
 //! there ([`Stay::is_on_a_phone`]). A computer says of no device what it is for
 //! a call, so there nothing of this ever happens by itself, and the saved
 //! device of the settings holds.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use parties_audio::device::call::CallDeviceKind;
 use parties_audio::device::{DeviceId, DeviceInfo, DeviceList};
@@ -40,6 +44,24 @@ struct Chosen {
     on_the_way: Option<Press>,
 }
 
+/// Why a room is loud that was heard at the ear: the phone is held in front of
+/// the face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum LoudFor {
+    /// A stream the user opened.
+    Stream,
+    /// Their own camera, live in the room.
+    Camera,
+}
+
+/// The loudspeaker in place of the ear.
+#[derive(Clone, Debug)]
+struct Loud {
+    speaker: Wish,
+    /// Never empty: it ends with the last of them.
+    reasons: BTreeSet<LoudFor>,
+}
+
 /// See the module documentation.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Stay {
@@ -48,9 +70,12 @@ pub(crate) struct Stay {
     /// The press of a user who is on the way into a room.
     way: Option<Press>,
     chosen: Option<Chosen>,
-    /// The loudspeaker, while a stream the user opened has it in place of the
+    /// The loudspeaker, while something has the sound there in place of the
     /// ear.
-    for_a_stream: Option<Wish>,
+    loud: Option<Loud>,
+    /// The rooms the camera of the user is live in: at most one of a session,
+    /// and of more than one only while the leave of a room is under way.
+    cameras: BTreeMap<SessionId, u64>,
     /// The devices, as they were last listed.
     list: DeviceList,
     /// The system says of its devices what they are for a call.
@@ -64,7 +89,8 @@ impl Stay {
     /// The device this stay is heard on, when it is not the saved one.
     pub(super) fn wish(&self) -> Option<&Wish> {
         let chosen = self.chosen.as_ref().map(|chosen| &chosen.wish);
-        self.for_a_stream.as_ref().or(chosen)
+        let speaker = self.loud.as_ref().map(|loud| &loud.speaker);
+        speaker.or(chosen)
     }
 
     /// Whether the devices are those of a phone.
@@ -84,9 +110,14 @@ impl Stay {
     fn entered(&mut self, room: Room, press: Press) {
         if self.room != Some(room) {
             self.room = Some(room);
-            self.for_a_stream = None;
+            self.loud = None;
             let is_for_it = |chosen: &mut Chosen| chosen.on_the_way == Some(press);
             self.chosen = self.chosen.take_if(is_for_it);
+            // The camera of the room before is live still on the way from one
+            // room of a session to the next, and says nothing of this one.
+            if self.chosen.is_none() && self.films_in(room) {
+                self.begins(LoudFor::Camera);
+            }
         }
         self.settle_the_choice(Some(press));
     }
@@ -108,7 +139,7 @@ impl Stay {
     fn left(&mut self, session: SessionId) {
         if self.room.is_some_and(|(of, _)| of == session) {
             self.room = None;
-            self.for_a_stream = None;
+            self.loud = None;
             self.chosen.take_if(|chosen| chosen.on_the_way.is_none());
         }
     }
@@ -120,15 +151,19 @@ impl Stay {
         if !has_a_room || !self.list.contains(&device) {
             return;
         }
-        self.for_a_stream = None;
+        self.loud = None;
         self.chosen = Some(Chosen {
             wish: Wish::Device(device),
             on_the_way: self.way,
         });
     }
 
-    /// The user opened a stream, or another one.
-    pub(super) fn opened_a_stream(&mut self) {
+    /// Something began that the phone is held in front of the face for.
+    pub(super) fn begins(&mut self, reason: LoudFor) {
+        if let Some(loud) = &mut self.loud {
+            loud.reasons.insert(reason);
+            return;
+        }
         let of_kind = |kind| {
             self.list
                 .devices
@@ -139,13 +174,41 @@ impl Stay {
             && self.is_at_the_ear()
             && let Some(speaker) = of_kind(CallDeviceKind::Speaker)
         {
-            self.for_a_stream = Some(Wish::Device(speaker.id.clone()));
+            self.loud = Some(Loud {
+                speaker: Wish::Device(speaker.id.clone()),
+                reasons: BTreeSet::from([reason]),
+            });
         }
     }
 
-    /// The stream was left, or ended.
-    fn closed_the_stream(&mut self) {
-        self.for_a_stream = None;
+    /// It is over.
+    fn ends(&mut self, reason: LoudFor) {
+        self.loud.take_if(|loud| {
+            loud.reasons.remove(&reason);
+            loud.reasons.is_empty()
+        });
+    }
+
+    /// The camera of the user went live in this room of a session, or is live
+    /// in none of it any more. One in a room they are leaving says nothing of
+    /// the room they are in.
+    fn own_camera(&mut self, session: SessionId, room: Option<u64>) {
+        let before = self.cameras.remove(&session);
+        self.cameras.extend(room.map(|room| (session, room)));
+        let is_here = |room: Option<u64>| {
+            let room = room.map(|room| (session, room));
+            room.is_some() && room == self.room
+        };
+        if is_here(room) {
+            self.begins(LoudFor::Camera);
+        } else if is_here(before) {
+            self.ends(LoudFor::Camera);
+        }
+    }
+
+    /// Whether the camera of the user is live in this room.
+    fn films_in(&self, (session, room): Room) -> bool {
+        self.cameras.get(&session) == Some(&room)
     }
 
     /// The sound that was sent where `wish` says goes to this device.
@@ -183,8 +246,8 @@ impl Stay {
         let is_gone = |wish: &Wish| matches!(wish, Wish::Device(id) if !list.contains(id));
         self.chosen
             .take_if(|chosen| a_headset_came || is_gone(&chosen.wish));
-        self.for_a_stream
-            .take_if(|speaker| a_headset_came || is_gone(speaker));
+        self.loud
+            .take_if(|loud| a_headset_came || is_gone(&loud.speaker));
         self.list.clone_from(list);
     }
 }
@@ -218,6 +281,13 @@ impl AudioService {
     pub(crate) fn left(&self, session: SessionId) {
         self.tell_the_stay(|stay| stay.left(session));
     }
+
+    /// The camera of the user is live in this room of a session, or in none of
+    /// it any more. Said when it changes; another camera in its place is no
+    /// change.
+    pub(crate) fn own_camera(&self, session: SessionId, room: Option<u64>) {
+        self.tell_the_stay(|stay| stay.own_camera(session, room));
+    }
 }
 
 impl AudioControl {
@@ -236,14 +306,19 @@ impl AudioControl {
     /// The user opened a stream to watch it, or went from one to another. With
     /// the sound at the ear of a phone the room is heard on the loudspeaker
     /// until [`AudioControl::closed_the_stream`]: the phone is looked at now. A
-    /// stream that came back by itself was not opened.
+    /// stream that came back by itself was not opened. The user's own camera
+    /// does the same, and the engine knows of it without being told.
     pub fn opened_a_stream(&self) {
-        self.engine.audio.tell_the_stay(Stay::opened_a_stream);
+        self.engine
+            .audio
+            .tell_the_stay(|stay| stay.begins(LoudFor::Stream));
     }
 
     /// The user left the stream, or it ended, and no other took its place.
     pub fn closed_the_stream(&self) {
-        self.engine.audio.tell_the_stay(Stay::closed_the_stream);
+        self.engine
+            .audio
+            .tell_the_stay(|stay| stay.ends(LoudFor::Stream));
     }
 }
 

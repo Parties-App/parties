@@ -304,7 +304,7 @@ async fn a_notice_waits_until_the_window_of_a_phone_is_shown_again() {
     tokio::time::sleep(TOAST_LIFETIME + Duration::from_secs(1)).await;
     assert!(is_there(), "nobody has read it");
     live.core.set_shown(true);
-    tokio::time::sleep(TOAST_LIFETIME / 2).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(is_there(), "the user is back a moment ago");
     eventually("it leaves by itself", || !is_there()).await;
     live.core.stop().await;

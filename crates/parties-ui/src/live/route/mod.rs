@@ -1320,8 +1320,8 @@ pub fn route(
             view.hotkeys.set(action, keys);
             Vec::new()
         }
-        Command::ResetHotkeys => {
-            view.hotkeys.reset();
+        Command::ClearHotkeys => {
+            view.hotkeys.clear();
             Vec::new()
         }
         Command::SetHotkeysHeldBack(held_back) => {

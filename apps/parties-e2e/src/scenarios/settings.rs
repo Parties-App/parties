@@ -80,14 +80,14 @@ fn slider(world: &World, a: &Client, page: &str, id: &str, value: &str) -> Res<(
     Ok(())
 }
 
-/// "Reset to defaults", after the audit of the page took shortcuts away:
-/// with every shortcut at its default the button rightly changes nothing.
+/// "Clear all", which can be pressed only while a shortcut is set: a new
+/// client has none, and one without global shortcuts takes no keys.
 fn hotkeys_page(world: &World, a: &Client) -> Res<()> {
     open_page(a, "hotkeys")?;
-    if !a.layout()?.has("hotkeys-reset") {
+    if !a.layout()?.has("hotkeys-clear") {
         world.report.fail(
-            "the hotkeys page has \"Reset to defaults\"",
-            "there is no #hotkeys-reset",
+            "the hotkeys page has \"Clear all\"",
+            "there is no #hotkeys-clear",
         );
         return Ok(());
     }
@@ -126,32 +126,30 @@ fn hotkeys_page(world: &World, a: &Client) -> Res<()> {
         }
     }
 
-    // One shortcut less than the defaults, whatever the audit left.
-    let unset = a
-        .layout()?
-        .with_prefix("hotkey-")
-        .into_iter()
-        .filter_map(|node| node.id.clone())
-        .find(|id| id.ends_with("-unset"));
-    if let Some(unset) = unset {
-        a.click(&unset)?;
-        a.settle();
-    }
-    let reset = press::press(a, "hotkeys-reset", "hotkeys-reset", &Area::Window)?;
-    world.report.add(
-        "\"Reset to defaults\" brings the shortcuts back",
-        if reset
-            .changed
+    let set = |client: &Client| -> Res<bool> {
+        let layout = client.layout()?;
+        let shortcuts = layout.with_prefix("hotkey-");
+        Ok(shortcuts
             .iter()
-            .any(|field| field.starts_with("hotkeys"))
-        {
-            Outcome::Pass
-        } else {
-            Outcome::Fail
-        },
-        reset.effect(),
-        None,
-        std::slice::from_ref(&reset.motion.sheet),
+            .filter_map(|node| node.id.as_deref())
+            .any(|id| id.ends_with("-unset")))
+    };
+    if set(a)? {
+        let clear = press::press(a, "hotkeys-clear", "hotkeys-clear", &Area::Window)?;
+        world.report.check_known(
+            "\"Clear all\" takes every shortcut away",
+            !set(a)?,
+            clear.effect(),
+            None,
+            std::slice::from_ref(&clear.motion.sheet),
+        );
+    }
+    world.report.check(
+        "\"Clear all\" cannot be pressed while no shortcut is set",
+        a.layout()?
+            .by_id("hotkeys-clear")
+            .is_some_and(|button| button.has_class("inert")),
+        "the button is inert while no action has keys",
     );
     Ok(())
 }
@@ -199,12 +197,12 @@ pub fn settings(world: &mut World) -> Res<()> {
             &Screen {
                 name: &name,
                 root: Some("settings-page"),
-                // Pressed below, once there is something to reset.
+                // Pressed below, where there is something to clear,
                 // and the tests of the audio and video pages, which
                 // have steps of their own below: a preview or a test
                 // left running would be in every recording after it.
                 skip: &[
-                    "hotkeys-reset",
+                    "hotkeys-clear",
                     "video-preview-toggle",
                     "voice-test-microphone",
                     "voice-test-output",

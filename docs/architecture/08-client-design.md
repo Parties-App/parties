@@ -3688,9 +3688,9 @@ has four parts, three of them pure:
   share that ended without the user is said once, with its reason, from
   the session's changes; a refusal of the party or of a role limit is one
   notice in the window's words.
-- **Sharing the active window.** A shortcut (Ctrl + Shift + E in a new
-  installation) shares the window the user works in, a game for example,
-  at once and without the dialog, with the formats used last. The engine
+- **Sharing the active window.** A shortcut, once the user has set one,
+  shares the window the user works in, a game for example, at once and
+  without the dialog, with the formats used last. The engine
   asks the system which window is in front
   (`VideoSources::active_window`) and takes only what the dialog would
   list: not the desktop, and no window of the client, which the window
@@ -3827,8 +3827,8 @@ has four parts, three of them pure:
   rate, queueing delay, bytes in flight, loss, round trip, decreases, how
   many watch) and its sound, with graphs of frame rate, bitrate, queue
   and loss. *The overlay* ("Show overlay" of the App page, and the hotkey
-  "Show diagnostics overlay", which turns the same switch; its close
-  button turns it off) lies over the window on every view and shows the
+  "Show diagnostics overlay", once it has keys, which turns the same
+  switch; its close button turns it off) lies over the window on every view and shows the
   session as a whole: the connection (address family, round trip,
   traffic, loss each way, congestion window, the controller's estimate,
   datagrams queued, datagram size), the server's view of it
@@ -4387,7 +4387,8 @@ in force in a room and in their own mode only. Somebody who talks with
 Space presses buttons with Enter during a call. A side button of the mouse
 that is a shortcut does not lead back: any chord with it, push to talk or
 push to mute while it is the chosen mode, whether in a room or not, and
-every button while a shortcut is being chosen. The keys lead back always.
+every button while a shortcut is being chosen. In a new installation no
+button is one, and both side buttons lead. The keys lead back always.
 
 **Names.** A control that shows no text is called by a message of
 `l10n/en/ui/controls.ftl`, which its tooltip shows after a rest of the
@@ -4425,7 +4426,7 @@ at 200%.
 |---|---|---|---|
 | Host | Rust executable on lurq's desktop shell | Rust executable in an app bundle, same shell | Rust executable in an app bundle, same shell ([18](18-ios-client.md) section 2) |
 | Tray / status item, menus | Yes. The icon is the mark on its square, in the size the taskbar draws at its scaling when the client starts | Yes. The icon is the mark alone, as a template picture: the system gives it the colour of the menu bar | — |
-| Global hotkeys and push-to-talk | The state of the keys, polled every 8 ms as the C++ client does (`GetAsyncKeyState`): it gives key-up and bare keys, and works while a full-screen game has the focus | The state of the keys, polled in the same way (`CGEventSource`); while another application is in front it needs the Input Monitoring permission, asked for when the user chooses push to talk or a shortcut of their own | — |
+| Global hotkeys and push-to-talk | The state of the keys, polled every 8 ms as the C++ client does (`GetAsyncKeyState`): it gives key-up and bare keys, and works while a full-screen game has the focus | The state of the keys, polled in the same way (`CGEventSource`); while another application is in front it needs the Input Monitoring permission, asked for when the user chooses the keys of a shortcut, or push to talk while it has keys | — |
 | Deep links (`parties://`) | Registry registration | Bundle URL scheme | URL scheme and universal links |
 | Single instance | Yes; second launch forwards its link | Yes: a socket and the lock of a file | — |
 | Sleep inhibit during voice | Yes | Yes | Idle timer disabled |
@@ -4526,8 +4527,8 @@ check of a `parties://` link and its wait for the end of the first run
     the Mac, whose name ends in `-mac` (the menu bar for the tray, Option
     and Cmd for Alt and Win, iCloud Keychain for Windows Hello).
   - *The codes of the keys* are those of Windows on both systems, so the
-    names, the first chords and the check for a shortcut in the window
-    are the same code; one table says which key of a Mac has which.
+    names and the check for a shortcut in the window are the same code;
+    one table says which key of a Mac has which.
 - **Every window has the icon of the program.** On Windows the main window
   and the one of a popped-out stream answer with the icon in the resources
   of `parties.exe` from before they are first shown, small and big, in the
@@ -4543,16 +4544,28 @@ check of a `parties://` link and its wait for the end of the first run
   opened from the tray. A close goes to the tray under the same
   condition; without an icon it quits, as the C++ client does.
 - **Shortcuts.** Held actions and toggles follow the rules of the C++
-  client (`hotkey_combo.h`), with up to four keys. The chords of a new
-  installation are the ones the Hotkeys page shows. Push to talk and push
-  to mute are watched only in their input mode. A capture for the page
+  client (`hotkey_combo.h`), with up to four keys. No action has a shortcut
+  until the user sets one, in a new installation and in one whose user never
+  chose any; a shortcut that was taken away is the same as one never set, and
+  neither has a row in the database. Push to talk and push to mute are
+  watched only in their input mode. A capture for the page
   ends when the page or the view changes, when the window loses the focus
   and after ten seconds; keys another action has are not taken from it:
-  the page asks which of the two keeps them. A shortcut can be unset from
-  the page. On a Mac whose user has not allowed Input Monitoring the page
-  says above the shortcuts that they work only while the client is in
-  front; its button makes the system ask, or opens the page of System
-  Settings for a user who refused before.
+  the page asks which of the two keeps them. A shortcut can be taken away on
+  the page, and "Clear all" takes every one, with a capture or a question
+  that is open; it is dimmed while none is set. While no shortcut is in
+  force the thread that reads the keys sleeps: it reads none and asks the
+  system for nothing. On a Mac whose user has not allowed Input Monitoring
+  the page says above the shortcuts, while one is in force, that they work
+  only while the client is in front; its button makes the system ask, or
+  opens the page of System Settings for a user who refused before.
+- **Push to talk without a key.** It would be a microphone that silently
+  never opens, so the page "Voice and audio" says so under the choice of the
+  mode ("Push to talk has no key yet, so nobody hears you."), with a button
+  that opens the Hotkeys page and starts the choice of the key. The voice
+  block has the same sentence under its buttons, where it says that a
+  moderator muted the user, while they are in a room and not muted. Both go
+  when the key is set or the mode changes (`Hotkeys::never_talks`).
 - **Links from outside.** Wherever a link comes from (an argument, a second
   start, an event of the system), it is checked as a join link, at most
   `MAX_LINK_LEN` bytes long, and put into the join dialog. While the first

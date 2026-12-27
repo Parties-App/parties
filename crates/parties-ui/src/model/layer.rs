@@ -125,7 +125,7 @@ impl Layer {
     /// Whether the layer lies over the place the window is on, so that
     /// going back closes it and stays. The others are states of the place
     /// itself: they are left with it.
-    const fn covers_place(self) -> bool {
+    pub(crate) const fn covers_place(self) -> bool {
         match self {
             Self::Popup(_)
             | Self::Mentions

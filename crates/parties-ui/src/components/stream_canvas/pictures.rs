@@ -131,9 +131,12 @@ enum Next {
 }
 
 impl Next {
-    /// Leads the keyboard there: returns the place, where a bar does not bring it
-    /// in itself.
+    /// Leads the keyboard there, where it may be led: returns the place, where a
+    /// bar does not bring it in itself.
     fn lead(self, model: &ShellModel) -> Option<ElementRef> {
+        if !model.may_lead_the_keyboard() {
+            return None;
+        }
         match self {
             Self::Picture(stop) => Some(stop),
             Self::Bar(enters, end) => {

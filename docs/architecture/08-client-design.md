@@ -3391,7 +3391,9 @@ has four parts, three of them pure:
     over that line (`OnPicture::card`), and is there again once the line went or there is
     room beside it.
   - The tooltips of the buttons in the small bar stand below it, where they cover
-    no card. Those of the large bar stand above.
+    no card of their picture. Those of the large bar stand above. Where two small
+    pictures stand above each other, the words of the upper one reach a few px over the
+    top edge of the card of the lower one, for as long as they show: that is accepted.
   - A picture has no edge around it. While there is none, the cell has its ground
     and the edge of a block, and the line that says why keeps to the room between
     the chip and the bar. Where it does not fit it goes while they are there.
@@ -3544,6 +3546,11 @@ has four parts, three of them pure:
     control. After the whole screen it is where it was on the canvas, on the picture or on
     the control; what is gone by then counts as above. A press of the mouse that leaves
     the whole screen lets it go, as any press does.
+    It is taken from nobody (`view_model/watched/keyboard.rs`). While a dialog, a menu
+    or anything else but the whole screen lies over the place, none of this moves it, and
+    neither while it is outside the streams, as in a text field. That is asked in the
+    moment it would be moved, and the way there is forgotten then: once the dialog is
+    closed, the streams do not take the keyboard after all.
 - **What lies on a stream in the window follows the pointer**
   (`components/stream_view/windowed.rs`). Who shares it, at the top left,
   and the bar of controls are there while the pointer is over the picture;

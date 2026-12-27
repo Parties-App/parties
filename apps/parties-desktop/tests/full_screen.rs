@@ -373,8 +373,9 @@ mod on_windows {
                 self.assert_away(away, &when);
                 self.open(opened);
                 if wishes[1] {
-                    let full = self.seen_once(|seen| !seen.framed && !seen.minimised);
-                    assert_eq!(full.client, monitor.whole, "{when}");
+                    // A window in the tray can be without its frame already.
+                    let full = self.seen_once(|seen| seen.shown && !seen.framed && !seen.minimised);
+                    assert_eq!((full.shown, full.client), (true, monitor.whole), "{when}");
                     assert_eq!(self.settled(), full, "{when}, and stays so");
                     assert_eq!(self.full_screen(false), before, "{when}, and back");
                 } else {
@@ -409,8 +410,22 @@ mod on_windows {
             assert_eq!(self.place.to_store(), kept, "{what}, before it {before:?}");
         }
 
+        /// The client that ends while the window is away opens it where it
+        /// was, not where Windows keeps a minimised one.
+        fn keeps_its_place_while_away(&self, (away, opened): (Away, Opened)) {
+            let before = self.settled();
+            let kept = self.place.to_store();
+            self.send_away(away);
+            assert_eq!(self.place.to_store(), kept, "{away:?}, from {before:?}");
+            self.open(opened);
+            self.assert_becomes(before, "opened again");
+        }
+
         /// Everything, for a window that is as it is now.
         fn every_way(&self, monitor: Monitor) {
+            for ways in [AWAY_AND_BACK[0], AWAY_AND_BACK[6], AWAY_AND_BACK[7]] {
+                self.keeps_its_place_while_away(ways);
+            }
             self.keeps_its_place("there and back", |stand| stand.there_and_back(monitor));
             self.keeps_its_place("opened by others", |stand| stand.opened_by_others(monitor));
             self.keeps_its_place("hidden", Self::hidden_as_the_stream_ends);
@@ -484,6 +499,8 @@ mod on_windows {
         let started_ui = Arc::clone(&ui);
         let place = Arc::new(WindowPlace::default());
         let (moved, resized) = (Arc::clone(&place), Arc::clone(&place));
+        let window = Arc::new(SystemWindow::default());
+        let opened = Arc::clone(&window);
         let model = ShellModel::new(fixtures::glass_stream(&Pictures::none()));
         // Opened as the client opens it. Told to start without the focus,
         // winit would show it at each change with a command that also
@@ -492,27 +509,28 @@ mod on_windows {
             model,
             StartOptions {
                 on_start: Some(Box::new(move |host: Host| {
-                    let window = Arc::new(SystemWindow::default());
-                    window.attach(host.clone());
+                    opened.attach(host.clone());
                     let waker = host.clone();
                     started_ui.attach(Arc::new(move || waker.wake()));
                     let stand = Stand {
                         host,
-                        window,
+                        window: opened,
                         jobs,
                         place,
                         ui: started_ui,
                     };
                     std::thread::spawn(move || tell.send(check_and_close(&stand)));
                 })),
-                on_moved: Some(Box::new(move |x, y| moved.moved(x, y))),
+                on_moved: Some(Box::new(move |x, y| moved.moved(&*window, (x, y)))),
                 on_resized: Some(Box::new(move |width, height| {
                     resized.resized(width, height)
                 })),
                 on_wake: Some(Arc::new(move || {
                     ui.run();
                     let jobs = waiting.lock().unwrap_or_else(PoisonError::into_inner);
-                    while let Ok(job) = jobs.try_recv() {
+                    // One job a turn: what it asks of the window is carried
+                    // out at the end of the turn, before the next one.
+                    if let Ok(job) = jobs.try_recv() {
                         job();
                     }
                 })),

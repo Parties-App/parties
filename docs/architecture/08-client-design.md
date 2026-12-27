@@ -3609,7 +3609,12 @@ has four parts, three of them pure:
   moves and leave three seconds after it stopped. Escape and the button
   of the bar go back into the window; so does the end of the stream, a
   move to another room and leaving the room. What the window reports of
-  itself while it fills the screen is not kept as its place. Seen in
+  itself while it fills the screen is not kept as its place. Such a
+  report can also come when the window is back already, and none corrects
+  it. So on Windows a report only says that the window moved, and where it
+  is now is asked of the window (`WindowControl::own_place`); one that is
+  minimised or still fills the screen keeps the place it had. Elsewhere the
+  report is taken at its word. Seen in
   the window on 2026-11-16: the button, the end of the share and Escape
   each brought the window back to its place and size. The pointer is
   hidden with the controls, and soon after it rests in the cursor parking

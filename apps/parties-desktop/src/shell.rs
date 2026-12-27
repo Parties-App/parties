@@ -1112,7 +1112,7 @@ impl Shell {
 
     /// The window moved ([`WindowPlace::moved`]).
     pub fn window_moved(&self, x: i32, y: i32) {
-        self.inner.place.moved(x, y);
+        self.inner.place.moved(&*self.inner.window, (x, y));
     }
 
     /// The window changed its size ([`WindowPlace::resized`]).

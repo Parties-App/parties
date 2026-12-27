@@ -379,6 +379,7 @@ pub fn own_camera(view: &ViewState, sources: &Sources) -> OwnCamera {
             .and_then(|camera| other_side(among, camera))
             .map(|camera| camera.id),
         turning: own.turning || own.before.is_some(),
+        handed_on: own.handed_on,
     }
 }
 

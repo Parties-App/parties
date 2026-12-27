@@ -282,7 +282,7 @@ All from `phone-frame.md`, and:
 | being turned | the last picture at 0.5 until the first one of the other camera, in the sheet, on the tile and on the strip; the button 0.4. In the room the others keep the last picture meanwhile |
 | starting | the sheet goes; `phone-camera` is lit from the tap on "Start camera" (`me.streams.camera`); the tile takes the picture as soon as it has one, else "no picture yet" |
 | on (F11) | section 6 |
-| not allowed, and the system would not ask again (F19) | "Sheet that says why" in place of the sheet: `CameraOff` 28 `idle`, `phone-camera-refused`, `phone-camera-refused-hint`, "Open settings" accent, Cancel |
+| not allowed, and the system would not ask again, or the phone allows no camera (F19) | "Sheet that says why" in place of the sheet: `CameraOff` 28 `idle`, `phone-camera-refused`, `phone-camera-refused-hint`, "Open settings" accent, Cancel |
 | could not be opened: held by another application, or any other failure (F20) | the same sheet: `phone-camera-failed`, `phone-camera-failed-hint`, "Try again" accent, Cancel |
 | no camera any more, before the start | as F20 |
 | gone while it was on, or ended by the party (F47) | the stream ends; a notice with the sentence of the existing error, which begins with `share-ended-camera`; button and tile as when off |

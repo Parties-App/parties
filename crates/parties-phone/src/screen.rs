@@ -59,14 +59,14 @@ fn is_heard_at_the_ear(me: &SelfState) -> bool {
     me.room.is_some() && used == Some(SoundWayKind::Ear)
 }
 
-/// Whether the user's own camera is on, for the room or for themselves alone, or
-/// about to be.
+/// Whether the user's own camera is on, for the room, for themselves alone or on
+/// its way from the one to the other, or about to be.
 fn camera_is_on(me: &SelfState) -> bool {
     let shows_them = matches!(
         me.own_camera.picture,
         OwnPicture::Starting | OwnPicture::Running
     );
-    me.streams.camera || shows_them
+    me.streams.camera || me.own_camera.handed_on || shows_them
 }
 
 /// The screen of the phone.
@@ -272,17 +272,23 @@ mod tests {
         };
         assert_eq!(told(&phone).await, [at_ear]);
         // From the sheet, where only they see themselves, into the room and off.
-        for (picture, sends, expected) in [
-            (OwnPicture::Starting, false, vec![LIT]),
-            (OwnPicture::Running, false, vec![]),
-            (OwnPicture::Off, true, vec![]),
-            (OwnPicture::Off, false, vec![at_ear]),
+        for (picture, handed_on, sends, expected) in [
+            (OwnPicture::Starting, false, false, vec![LIT]),
+            (OwnPicture::Running, false, false, vec![]),
+            (OwnPicture::Off, true, false, vec![]),
+            (OwnPicture::Off, false, true, vec![]),
+            (OwnPicture::Off, false, false, vec![at_ear]),
         ] {
             state.me.own_camera.picture = picture;
+            state.me.own_camera.handed_on = handed_on;
             state.me.streams.camera = sends;
             model.apply(state.clone());
             watch.look();
-            assert_eq!(told(&phone).await, expected, "{picture:?}, {sends}");
+            assert_eq!(
+                told(&phone).await,
+                expected,
+                "{picture:?}, {handed_on}, {sends}"
+            );
         }
         // The sheet that says why there is no picture has no camera on.
         for picture in [OwnPicture::Refused, OwnPicture::Failed] {

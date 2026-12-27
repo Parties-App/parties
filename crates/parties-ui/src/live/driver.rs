@@ -812,7 +812,7 @@ impl Shared {
                 Vec::new()
             }
             Input::Shown(shown) => {
-                core.view.shown = shown;
+                core.view.window_shown(shown, now_ms);
                 Vec::new()
             }
             Input::Updates(told) => updates_told(&mut core.view, &core.sources, told, now_ms),

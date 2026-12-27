@@ -7,7 +7,7 @@ use parties_core::{
 };
 
 use super::super::effect::Outcome;
-use super::super::limits::CAMERA_OFF_AGAIN;
+use super::super::limits::{CAMERA_OFF_AGAIN, TOAST_LIFETIME};
 use super::super::source::SessionKey;
 use super::super::testing::{NOW, data, in_lobby, one_party};
 use super::*;
@@ -447,6 +447,34 @@ fn a_camera_the_system_took_away_behind_the_window_is_told_of_once_too() {
     phone.kept(Vec::new());
     phone.kept(Vec::new());
     assert_eq!(phone.notices(), [msg::share_ended_camera()]);
+}
+
+/// A minute away, with a notice that waited already.
+#[test]
+fn the_notice_of_the_camera_has_its_whole_time_when_the_user_is_back() {
+    let mut phone = Phone::new();
+    phone.sends();
+    phone.view.window_shown(false, phone.now);
+    phone.kept(Vec::new());
+    phone.view.failed("before it", phone.now);
+    phone.is_off();
+    phone.outcome(Outcome::Tick);
+    assert_eq!(phone.view.next_expiry(), None, "nothing wakes the loop");
+
+    phone.now += 60_000;
+    phone.outcome(Outcome::Tick);
+    phone.view.window_shown(true, phone.now);
+    let told = ["before it", msg::share_ended_camera()];
+    let leaves = phone.now + i64::try_from(TOAST_LIFETIME.as_millis()).expect("it is short");
+    for now in [phone.now, leaves - 1] {
+        phone.now = now;
+        phone.outcome(Outcome::Tick);
+        assert_eq!(phone.notices(), told);
+        assert_eq!(phone.view.next_expiry(), Some(leaves));
+    }
+    phone.now = leaves;
+    phone.outcome(Outcome::Tick);
+    assert!(phone.notices().is_empty(), "it is not said again");
 }
 
 /// The user pressed "Start camera" and left before it was on.

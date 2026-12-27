@@ -1,6 +1,7 @@
 //! The camera of a phone behind the window, end to end: the user's own picture
 //! before it is sent, the stream it goes on into, the turn to the other side,
-//! and what becomes of it when the window is not shown any more.
+//! and what becomes of it when the window is not shown any more. With it the
+//! notices, which wait for the window.
 //!
 //! Nothing here opens a camera. The two of the phone are test patterns that
 //! count how often they are opened: one at the front, and one at the back whose
@@ -22,6 +23,7 @@ use parties_core::{ShareSource, ShareTargets, VideoHost};
 use parties_encdec::{Codec, CodecSet};
 use parties_ui::Command;
 use parties_ui::live::LiveOptions;
+use parties_ui::live::limits::TOAST_LIFETIME;
 use parties_ui::model::{self, OwnPicture, StreamSource};
 use parties_video::source::synthetic::SyntheticSource;
 use parties_video::{CapturedFrame, Codecs, SourceKind, SourceRequest, VideoSource};
@@ -282,4 +284,28 @@ async fn the_camera_goes_off_with_the_window_and_the_voice_goes_on() {
 
     live.core.stop().await;
     server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_notice_waits_until_the_window_of_a_phone_is_shown_again() {
+    let live = Live::with(Setup {
+        identity: Some(163),
+        options: LiveOptions {
+            phone_camera: true,
+            ..LiveOptions::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    let is_there = || live.state().toasts.iter().any(|it| it.text == "Saved.");
+    live.core.notice(false, "Saved.");
+    live.core.set_shown(false);
+    // Longer than it stays before somebody who looks.
+    tokio::time::sleep(TOAST_LIFETIME + Duration::from_secs(1)).await;
+    assert!(is_there(), "nobody has read it");
+    live.core.set_shown(true);
+    tokio::time::sleep(TOAST_LIFETIME / 2).await;
+    assert!(is_there(), "the user is back a moment ago");
+    eventually("it leaves by itself", || !is_there()).await;
+    live.core.stop().await;
 }

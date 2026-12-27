@@ -118,7 +118,8 @@ A control that does nothing is not drawn, so:
 - the button "Stream your screen" (48 high, over the controls in A2) is not built: the phone cannot send its screen;
 - the button Camera is there **only where the platform can send a camera**: four buttons of a quarter each, Camera the third. Elsewhere three, Mic,
   Sound, Leave, of a third each. The platform is asked for it once at the start; it is not a condition on its name. Everything of section 6 hangs on
-  the same answer.
+  the same answer. With four of them "Camera" is whole in every window with texts a quarter larger; with still larger ones it ends in an
+  ellipsis where the row is narrow (640 x 360, 360 x 640).
 
 **The line over the controls** (D9, D11). `phone-voice-notice`: Row, fill x 44, 8 over the controls, `panel_reading` with `RADIUS_CONTROL`, padding
 0 14, spacing 10, its content in the middle: an icon of 18 and one line `Control` `text`, which ends in an ellipsis. It is no press target. One
@@ -220,7 +221,10 @@ sheet
 - **P** is what the sheet leaves (`Frame::sheet`), at most 380 and at least 160: 380 at 390 x 844, 334 at 360 x 640 (F43). Buttons and words never give
   way; below 160 the sheet scrolls.
 - **In a low window** (F44) the sheet is a Row, spacing 16, padding 24 16 S 16, two halves: the preview on the left, as high as the right half; the words, a space that grows, and the
-  buttons on the right. It is 244 high inside and fits 640 x 360.
+  buttons on the right. It is 244 high inside, more where the words need it (268 at 640 x 360 with 47 at the
+  sides, where they take more lines), and fits.
+- **One sheet for all of its states**: when the camera cannot be used, or is tried again, what is in the sheet changes in its place, and no second sheet comes.
+  While it goes down it keeps its last picture.
 - There is no list of cameras, no size and no frame rate: the phone takes those of its settings as they are.
 
 **The user's own tile** while the camera is on (F11, F39): as the tile of a camera in section 2, with these differences:
@@ -239,7 +243,7 @@ The tile itself stays no press target. The own camera is never on the stage and 
 
 | Part of the strip | With the camera on |
 |---|---|
-| picture | 44 x 44, `RADIUS_CONTROL`, the live picture, cut; border `accent` while the user speaks; padding of the strip 0 8. Not in a low window, as the round one |
+| picture | 44 x 44, `RADIUS_CONTROL`, the live picture, cut; border `accent`, 2 wide as the ring it stands for, while the user speaks. Until there is one, the round picture; padding of the strip 0 8. Not in a low window, as the round one |
 | second line | `room-camera-on` "Camera is on" `accent`, in place of "In General". The lines about a lost connection, a join and "Nobody hears you yet" come before it |
 | `phone-strip-camera` | 44 x 44, `control_lit`, `Camera` 20 `accent`, before `phone-strip-mic`. A tap turns the camera off at once |
 
@@ -363,6 +367,7 @@ desktop will watch several. The phone goes on showing one, `OwnRoom::on_stage`, 
   user has only then said no. At the next tap the system asks again if it still does; if not, F19 comes at once. "Open settings" opens the page of Parties
   in the phone's settings and closes the sheet. Coming back changes nothing by itself: the next tap tries.
 - **Off**: a tap on the lit button, in the room, on the strip or over a filled picture. At once, without a question, without a notice.
+- **Nothing is offered that would do nothing yet**: until what is sent has begun, there is no camera to turn to, and `phone-tile-turn` comes with it.
 - **Turning** goes from front to back and back again, in the sheet and while it is on. A phone with several cameras at the back takes the first the system
   names. A camera that cannot be turned to keeps the one that runs; the notice is `failed-turn-camera`.
 - **Watching goes on.** The camera and a watched stream have nothing to do with each other: the stage, a filled picture, its volume and its sound stay as
@@ -538,9 +543,10 @@ None. The volume is lurq's `Slider` as `phone/slider.rs` has it; `slides` takes 
 is the one the window was given, with a transform. Not tried: the same with a picture of a real decoder on a phone. A turned phone is
 noticed by the size of the window, so `AppEvent::Rotated` is not needed.
 
-The mirrored own picture is `Transform2D::scale(-1.0, 1.0)` on the picture alone (lurq 0.88.0 has the call; **not tried** with a live picture, where a
-renderer may drop what is turned over). If it does not draw, that is the one thing needed of lurq: a live picture drawn mirrored. The user's copy must not be
-mirrored by turning over what is sent.
+The mirrored own picture is `Transform2D::scale(-1.0, 1.0)` on the picture alone of lurq 0.88.0. Read in its source: a live picture follows the
+transform, the renderer drops nothing that is turned over, and the clip with round corners around it stays where it is. The tests find it so among what is
+painted; **not looked at** on a phone. It lies on the element of the picture and not on one around it: an animation (`Enter::Fade`) takes the place of the
+transform of its element. What is sent is never turned over.
 
 lurq has no call that turns the window by itself (`with_orientations` is set before it runs), so the button upright gives an
 upright filled picture, as described.

@@ -2692,6 +2692,19 @@ open is a matter of the window and no state: `Navigation` has it
 (`phone/open_volume.rs`), folds it up when its stream is not seen any more, and
 lets "back" and Escape do so before the stream goes.
 
+The user's own camera has a button on a phone only where
+`ShellModel::sends_camera` says that one can be sent. The sheet it is turned on
+from is that of `ShellState::camera_menu` (`phone/camera_sheet.rs`), and what
+that shows is `SelfState::own_camera`: the picture, that it is on the way, or why
+there is none. While it is sent, the own tile, the voice strip and a stream that
+fills the phone show it, all from one place (`phone/own_camera.rs`). The live
+picture there is that of `SelfState::voice_user`: the voice may be in another
+party than the one in front, which knows the user by another number. It is a
+mirror for the user alone, by a transform of the element that draws it
+(`Transform2D::scale(-1.0, 1.0)`): what is sent is not touched. lurq 0.88.0 draws
+a live picture turned over and cuts it at the corners of what it lies in (read in
+its source, and seen in the quads of the tests; not looked at on a phone).
+
 The page is that of the room ahead as soon as there is one: `room_shown`
 (`phone/own_room.rs`) says which room it is about, and `OwnRoom::is_ahead`
 that nothing of it is heard or watched yet. What the strip, the head of a
@@ -3695,8 +3708,8 @@ has four parts, three of them pure:
   engine lists everything that can be shared in one call, so the menu
   asks for all of it and keeps the cameras.
 - **The camera of a phone** (`LiveOptions::phone_camera`, `route/phone_camera.rs`;
-  the page itself is not built). The user sees themselves before anybody else
-  does: the preview of the engine begins once the camera menu has its cameras,
+  its pages are in section 6 of `docs/design/specs/phone-room.md`). The user sees
+  themselves before anybody else does: the preview of the engine begins once the camera menu has its cameras,
   "Start camera" works when there is a picture and hands that camera on, and
   whatever else closes the menu releases it. `SelfState::own_camera` says where
   the picture stands (`OwnPicture`), whose side it is of, whether it is a mirror,

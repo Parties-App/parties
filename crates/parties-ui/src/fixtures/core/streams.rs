@@ -1,6 +1,12 @@
-//! Watching a stream of the user's room, and sharing music into it.
+//! Watching a stream of the user's room, and sharing into it.
 
-use crate::model::{CameraInset, CenterView, Corner, ShellState, StreamSource, StreamView, UserId};
+use super::{
+    super::{Pictures, camera_menu, music::music_menu, share_picker},
+    close_menus,
+};
+use crate::model::{
+    CameraInset, CenterView, Corner, ShareKind, ShellState, StreamSource, StreamView, UserId,
+};
 
 /// Whether `owner` shares `source` into the room the user is in: a stream
 /// stays there.
@@ -13,6 +19,49 @@ pub(super) fn is_shared(state: &ShellState, owner: UserId, source: StreamSource)
             .flat_map(|room| &room.streams)
             .any(|stream| stream.owner == owner && stream.source == source)
     })
+}
+
+/// The row of the Stream menu for `source`: stop it when it is live; else
+/// ask what to share (a screen in the share dialog, a camera in the camera
+/// menu, music in the music menu).
+pub(super) fn choose(state: &mut ShellState, source: StreamSource) {
+    // Streams go to a voice room; outside one there is nothing to start.
+    let Some(room) = state.me.room.as_ref().map(|room| room.name.clone()) else {
+        return;
+    };
+    if state.me.streams.is_live(source) {
+        state.me.streams.set(source, false);
+        return;
+    }
+    match source {
+        StreamSource::Screen => {
+            close_menus(state);
+            // The fixture's pictures are loaded when the window starts; the
+            // dialog opened from a click has none.
+            state.share = Some(share_picker(&Pictures::none(), &room, ShareKind::Screen));
+        }
+        // A camera is a stream of its own, with a menu of its own.
+        StreamSource::Camera => {
+            close_menus(state);
+            state.camera_menu = Some(camera_menu(&room, &state.video));
+        }
+        // Music has a menu of its own too: what plays it is chosen there.
+        StreamSource::Music => {
+            close_menus(state);
+            state.music_menu = Some(music_menu(&room));
+        }
+    }
+}
+
+/// Turns a stream of the user on or off. A camera is chosen first, and seen on
+/// a phone.
+pub(super) fn toggle(state: &mut ShellState, source: StreamSource) {
+    if source == StreamSource::Camera {
+        choose(state, source);
+    } else if state.me.room.is_some() {
+        let live = state.me.streams.is_live(source);
+        state.me.streams.set(source, !live);
+    }
 }
 
 /// Shares what is chosen in the music menu. Where nothing is, the menu stays.

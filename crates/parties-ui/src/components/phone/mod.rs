@@ -23,6 +23,8 @@
 //!   viewer. [`stream_volume`]: how loud the stream is, on both, which
 //!   [`stage_sound`] alone reads and changes, and [`open_volume`] says
 //!   whether it is open.
+//! - [`own_camera`]: the camera of the user where they see it while it is on,
+//!   and [`camera_sheet`], which it is turned on from.
 //! - [`members`]: the people of the party, which [`held_rows`] keeps in
 //!   place while others come and go, and [`member`], the sheet of one.
 //! - [`you`]: the user, and their pages, which [`own_pages`] lists.
@@ -49,6 +51,7 @@
 
 mod buttons;
 mod camera_inset;
+mod camera_sheet;
 mod chat;
 mod connection_lost;
 mod controls;
@@ -70,6 +73,7 @@ mod no_room;
 mod notices;
 mod open_volume;
 mod over_picture;
+mod own_camera;
 mod own_pages;
 mod own_room;
 mod pages;

@@ -94,6 +94,8 @@ pub enum Icon {
     Folder,
     Refresh,
     CameraOff,
+    /// Turns the camera of a phone to its other side.
+    CameraRotate,
     Chip,
     Reset,
     Warning,
@@ -220,6 +222,7 @@ impl Icon {
             Self::Folder => regular::FOLDER_OPEN,
             Self::Refresh => regular::ARROWS_CLOCKWISE,
             Self::CameraOff => regular::VIDEO_CAMERA_SLASH,
+            Self::CameraRotate => regular::CAMERA_ROTATE,
             Self::Chip => regular::CPU,
             Self::Reset => regular::ARROW_COUNTER_CLOCKWISE,
             Self::Warning => regular::WARNING,

@@ -22,6 +22,7 @@ use super::{
     frame::{Frame, GAP, TARGET},
     navigation::Navigation,
     over_picture::{CLOSEST, Edges, chip, fitted, over_button, part, sign_of},
+    own_camera::switches,
     own_room::{OwnRoom, Watched, key_of},
     parts::{Parts, Stays},
     speaker::{Speaker, speaker, unheard},
@@ -143,6 +144,10 @@ impl Component for Filled {
         let right = frame.width - edges.side - TARGET;
         let low = frame.height - edges.bottom - TARGET;
         let mic = right - GAP - TARGET;
+        let me = model.me();
+        let own_camera = mic - GAP - TARGET;
+        // Where the row of the buttons begins.
+        let buttons = if me.streams.camera { own_camera } else { mic };
         let target = (TARGET, TARGET);
         if shown {
             let row = UpperRow {
@@ -155,9 +160,8 @@ impl Component for Filled {
         // Heard of also while it is not shown, so that a name from before
         // does not come back with the parts.
         let speaks = own.as_ref().and_then(|own| self.speaker.follow(own));
-        let me = model.me();
         let at = (edges.side, low);
-        let room = (mic - GAP - edges.side, TARGET);
+        let room = (buttons - GAP - edges.side, TARGET);
         if me.is_unheard() {
             // It stays when the other parts go: nothing else says so here.
             let said = part("unheard", at, room, unheard(&tokens))
@@ -168,6 +172,14 @@ impl Component for Filled {
         } else if let Some(person) = speaks.filter(|_| shown) {
             let name = speaker(&tokens, person);
             all = all.child(self.parts.over(&tokens, "speaker", at, room, name));
+        }
+        if shown && me.streams.camera {
+            let button =
+                over_button(&tokens, tokens.accent, Icon::Camera).id("phone-stream-own-camera");
+            let button =
+                switches(button, model, &ctx.window(), &me, true).named(msg::room_your_camera());
+            let at = (own_camera, low);
+            all = all.child(self.parts.over(&tokens, "own-camera", at, target, button));
         }
         // Nobody should talk to a room that does not hear them.
         if shown || !Switched::Mic.is_on(&me) {

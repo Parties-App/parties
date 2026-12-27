@@ -184,7 +184,8 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
   at it* is the focus and not `onResume`: beside another application both are resumed, and the window stays so under the
   notifications pulled down over it; a question for a permission takes the focus too. Without the focus no message is marked as read.
 - **The size of text chosen in the system is not followed yet** (run): the shared layout has one size for each role.
-- **What the phone cannot do is not offered.** The layout has no control for the camera or for sharing the screen. It
+- **What the phone cannot do is not offered.** The layout has no control for sharing the screen, and one for the
+  camera only where the application says that it can send one (`Services::sends_camera`). It
   shows what is only of use once copied, a join code, the address of a party and "Copy text" of a message, where `copies_texts` says so, and
   since the clipboard is connected it says yes.
 - **The chat with the software keyboard** (run in the emulator of Android 16, 2026-12-24): the field stands above the keyboard, with tabs and

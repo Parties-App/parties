@@ -17,6 +17,7 @@ pub mod key;
 pub mod links;
 pub mod looks;
 pub mod own;
+pub mod own_camera;
 pub mod people;
 pub mod phone;
 pub mod phone_chat;

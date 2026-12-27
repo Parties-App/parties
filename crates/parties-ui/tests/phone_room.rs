@@ -365,7 +365,7 @@ fn the_keyboard_goes_from_the_head_down_to_the_tabs() {
     // The tab that was pressed is where it starts, and the last stop.
     phone.window.key("Tab");
     let mut stops = Vec::new();
-    for _ in 0..10 {
+    for _ in 0..11 {
         phone.window.key("Tab");
         stops.extend(phone.window.focused());
     }
@@ -378,6 +378,7 @@ fn the_keyboard_goes_from_the_head_down_to_the_tabs() {
         "phone-tile-2",
         "phone-mic",
         "phone-sound",
+        "phone-camera",
         "phone-leave",
         "phone-tab-room",
     ];
@@ -513,7 +514,7 @@ fn fits(is_meant: impl Fn(&(u32, u32)) -> bool) {
                 } else {
                     assert!(close(controls.1, tabs.1), "{what}");
                 }
-                for id in ["phone-mic", "phone-sound", "phone-leave"] {
+                for id in ["phone-mic", "phone-sound", "phone-camera", "phone-leave"] {
                     assert!(phone.is_whole(id), "{what}: {id}");
                 }
                 if name == "everything" {

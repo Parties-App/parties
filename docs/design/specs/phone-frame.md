@@ -100,6 +100,7 @@ The second line, the first that holds:
 | the connection is lost | `phone-trying-again` | `idle` |
 | `me.going_into` (D10) | `phone-going-in`: "Going into General"; for a room of another party `phone-going-in-party`; `phone-going-in-room` when the state cannot say which | `text_muted` |
 | nobody hears the user, and they did not choose that (D12) | `voice-unheard` "Nobody hears you yet" | `idle` |
+| the user's own camera is on | `room-camera-on` "Camera is on" | `accent` |
 | in a room | "In General" or, for a room of another party, "In General · Night Shift" | `text_muted` |
 
 `me.place()` has the last two. It says nothing of a join yet, and somebody who changes rooms would read the old one: `going_into` comes before it.

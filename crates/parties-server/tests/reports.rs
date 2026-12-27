@@ -5,6 +5,8 @@
 #[path = "reports/bounds.rs"]
 mod bounds;
 mod common;
+#[path = "reports/readers.rs"]
+mod readers;
 
 use common::{Client, Harness, Login, SECOND};
 use parties_perm::{ChannelId, Permissions, RoleId, UserId};
@@ -43,6 +45,26 @@ fn delete(message: &v2::Message) -> Body {
     Body::DeleteMessage(v2::DeleteMessage {
         message_id: message.id,
     })
+}
+
+fn audit_page(h: &mut Harness, client: Client, request: v2::FetchAuditLog) -> v2::AuditPage {
+    match h.page(client, Body::FetchAuditLog(request)) {
+        Payload::FetchAuditLog(page) => page,
+        other => panic!("not a page of the audit log: {other:?}"),
+    }
+}
+
+/// The reports whose settling the audit log tells `client` of, newest first.
+fn settled_in_log(h: &mut Harness, client: Client) -> Vec<u64> {
+    let request = v2::FetchAuditLog {
+        action: v2::AuditAction::ReportSettled.into(),
+        ..Default::default()
+    };
+    let entries = audit_page(h, client, request).entries;
+    entries
+        .into_iter()
+        .map(|entry| entry.target.expect("a target").id)
+        .collect()
 }
 
 /// A party with somebody who reads reports, somebody who makes them, and
@@ -356,18 +378,8 @@ fn whom_a_report_is_about_does_not_learn_of_it() {
     p.h.check();
 
     // Nor from the audit log, which others read in full.
-    let mut settled = |client| {
-        let request = Body::FetchAuditLog(v2::FetchAuditLog {
-            action: v2::AuditAction::ReportSettled.into(),
-            ..Default::default()
-        });
-        match p.h.page(client, request) {
-            Payload::FetchAuditLog(page) => page.entries.len(),
-            other => panic!("not a page of the audit log: {other:?}"),
-        }
-    };
-    assert_eq!(settled(p.max), 0);
-    assert_eq!(settled(p.owner), 1);
+    assert_eq!(settled_in_log(&mut p.h, p.max), [0; 0]);
+    assert_eq!(settled_in_log(&mut p.h, p.owner), [id]);
 
     // Somebody who joins with the number in their snapshot: neither.
     p.h.disconnect(p.max);
@@ -555,6 +567,9 @@ fn a_client_that_does_not_name_the_feature_is_told_nothing_of_it() {
         ..Login::named("Mia")
     };
     let old = p.h.login(2, &login).expect("a member");
+    // There is one she may read, and neither the snapshot nor an event says so.
+    assert_eq!(p.h.reports(old, false).reports.len(), 1);
+    assert_eq!(p.open(old), 0);
     p.h.ok(p.max, about_member(p.ada.user));
     let told =
         p.h.mirror(old)

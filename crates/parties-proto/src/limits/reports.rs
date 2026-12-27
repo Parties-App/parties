@@ -24,6 +24,13 @@ pub const REPORT_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// How many reports of one member may be open at once (07 section 12).
 pub const MAX_OPEN_REPORTS_PER_MEMBER: usize = 20;
 
+/// How many open reports a server keeps of people who are no longer members,
+/// of all of them together (07 section 12). When a membership ends and there
+/// would be more, the oldest go. Whoever leaves and joins again is another
+/// member, with bounds of their own: without this one a single person could
+/// fill the server's [`MAX_REPORTS`].
+pub const MAX_OPEN_REPORTS_OF_FORMER_MEMBERS: usize = 200;
+
 /// How many reports a server keeps, open and settled (07 section 12). When
 /// there are as many, a new one takes the place of the one settled the
 /// longest ago; when all are open, it is refused.

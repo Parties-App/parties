@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use parties_perm::{Timestamp, UserId};
 use parties_proto::ids::{MessageId, TimeSortableId};
 use parties_proto::limits::{
-    MAX_OPEN_REPORTS_PER_MEMBER, MAX_REPORTS, MAX_REPORTS_PER_WINDOW, REPORT_RETENTION,
-    REPORT_WINDOW,
+    MAX_OPEN_REPORTS_OF_FORMER_MEMBERS, MAX_OPEN_REPORTS_PER_MEMBER, MAX_REPORTS,
+    MAX_REPORTS_PER_WINDOW, REPORT_RETENTION, REPORT_WINDOW,
 };
 
 use crate::ids::ReportId;
@@ -43,7 +43,10 @@ pub enum Reader {
     /// The owner of the server, or a member who stands where the owner
     /// stands: every report.
     Owner,
-    /// Anybody else: the reports about themselves do not exist for them.
+    /// Anybody else: the reports about themselves do not exist for them. That
+    /// is about this membership: whoever left and joined again has another
+    /// identifier, and the reports about their former one are like those about
+    /// anybody.
     Member(UserId),
 }
 
@@ -182,12 +185,37 @@ impl ReportBook {
             .count()
     }
 
-    /// The reports that do not exist for `reader`.
-    pub fn hidden_from(&self, reader: Reader) -> impl Iterator<Item = ReportId> {
-        self.0
+    /// The settled reports whose audit entries `reader` may be sent; `None`
+    /// is every entry, also about reports that are gone. Of a report that is
+    /// gone nobody knows any more whom it was about, so only the owner is
+    /// sent its entry.
+    #[must_use]
+    pub fn audited_for(&self, reader: Reader) -> Option<Vec<ReportId>> {
+        if reader == Reader::Owner {
+            return None;
+        }
+        let seen = self
+            .0
             .iter()
-            .filter(move |(_, entry)| !reader.sees(entry))
+            .filter(|(_, entry)| entry.settled_at.is_some() && reader.sees(entry))
+            .map(|(id, _)| *id);
+        Some(seen.collect())
+    }
+
+    /// The open reports that are too many of people who are no longer
+    /// members, by [`MAX_OPEN_REPORTS_OF_FORMER_MEMBERS`]: the oldest.
+    pub fn too_many_of_former(&self, is_member: impl Fn(UserId) -> bool) -> Vec<ReportId> {
+        let mut of_former: Vec<ReportId> = self
+            .0
+            .iter()
+            .filter(|(_, entry)| entry.settled_at.is_none() && !is_member(entry.reporter))
             .map(|(id, _)| *id)
+            .collect();
+        let excess = of_former
+            .len()
+            .saturating_sub(MAX_OPEN_REPORTS_OF_FORMER_MEMBERS);
+        of_former.truncate(excess);
+        of_former
     }
 
     /// A page of the open or of the settled reports `reader` may read, newest
@@ -360,10 +388,31 @@ mod tests {
         assert_eq!(book.page(max, false, None, 10), (vec![second], true));
         assert_eq!(book.get(first, max), None);
         assert!(book.get(first, Reader::Owner).is_some());
-        assert_eq!(book.hidden_from(max).collect::<Vec<_>>(), [first]);
-        assert_eq!(book.hidden_from(Reader::Owner).count(), 0);
+        assert_eq!(book.audited_for(max), Some(Vec::new()), "none is settled");
         book.settle(first, Timestamp(T0));
-        assert_eq!(book.page(max, true, None, 10), (Vec::new(), true));
+        book.settle(second, Timestamp(T0));
+        assert_eq!(book.page(max, true, None, 10), (vec![second], true));
+        assert_eq!(book.audited_for(max), Some(vec![second]));
+        assert_eq!(book.audited_for(Reader::Owner), None);
+    }
+
+    #[test]
+    fn the_oldest_open_reports_of_former_members_are_too_many() {
+        let id = |index| id_at(T0, u32::try_from(index).expect("fits"));
+        let mut book: ReportBook = (0..MAX_OPEN_REPORTS_OF_FORMER_MEMBERS + 3)
+            .map(|index| (id(index), open(EVE, about(MAX, index as u64 + 1))))
+            .collect();
+        // One of a member, older than the rest, does not count and stays.
+        book.insert(id_at(T0 - 1000, 0), open(ADA, about(MAX, 0)));
+        let is_member = |user| user != EVE;
+        assert_eq!(book.too_many_of_former(|_| true), []);
+        assert_eq!(book.too_many_of_former(is_member), [id(0), id(1), id(2)]);
+        // Nor does a settled one.
+        book.settle(id(1), Timestamp(T0));
+        assert_eq!(book.too_many_of_former(is_member), [id(0), id(2)]);
+        book.remove(id(0));
+        book.remove(id(2));
+        assert_eq!(book.too_many_of_former(is_member), []);
     }
 
     #[test]

@@ -172,8 +172,10 @@ The tables of `partiesctl` show it too; its JSON has ids only.
 
 That a report was settled is an entry too: who settled it, and as what. Its
 target is the number of the report, and neither who made it nor whom or what
-it is about is in the entry. The entry about a report on a member is left out
-of what that member is sent, unless they are the owner.
+it is about is in the entry. The owner is sent all of these entries. Everybody
+else who may read the log is sent them only for as long as the report is kept,
+and never the one about a report on themselves: once a report is gone, nobody
+knows any more whom it was about (section 12).
 
 ## 7. `partiesctl`
 
@@ -415,17 +417,30 @@ server it was made on.
 | What a report holds | Who made it, whom it is about, a reason (spam; insults or threats; sexual or violent content; something else), a note of at most 500 characters, the time; of a message its channel and what it said |
 | The same thing again | A member who reports the same message, or the same person, again while their report is open changes nothing and gets no error |
 | Who reads and settles | Members with `ManageReports` ([05](05-permissions-and-roles.md) section 3), and with it the administrators and the owner |
-| A report about a reader | Does not exist for them: it is in no list, in no number, cannot be settled by them, and is left out of the audit log they are sent. The owner of the server is the exception and sees all. A local session (section 7.1) stands where the owner stands |
+| A report about a reader | Does not exist for them: it is in no list, in no number, cannot be settled by them, and is left out of the audit log they are sent. The owner of the server is the exception and sees all. A local session (section 7.1) stands where the owner stands. This holds for the member, not for the person: whoever left and joined again is another member with another id, so with `ManageReports` they read the reports about who they were before. The server does not tie the two together |
 | A channel the reader may not see | They get what the message said, without the message's id, its channel, or whether it was deleted. The same goes for a channel that is gone |
 | Settling | As "dealt with" or as "nothing to do", once: a second time is `CONFLICT`. It is an entry in the audit log (section 6). Deleting the message, removing or banning the person are the requests they always were, and nothing of the kind happens by itself |
-| The number of open reports | In the snapshot, and as an event whenever it changes for a reader: a report was made or settled, or the member was given or lost the permission ([03](03-protocol-v2.md) sections 5.3 and 5.5) |
+| The number of open reports | In the snapshot, and as an event whenever it changes for a reader: a report was made, was settled or went, or the member was given or lost the permission ([03](03-protocol-v2.md) sections 5.3 and 5.5) |
 | Names of people who left | Stay readable, as everywhere ([03](03-protocol-v2.md) section 5.6) |
 
 **Bounds** (`parties_proto::limits`). A member makes at most 10 reports within
 10 minutes and has at most 20 open. A server holds at most 2000. When it is
 full, a new report takes the place of the one that was settled the longest ago;
 when all of them are open, it is refused. A settled report goes 30 days after
-it was settled; an open one stays until somebody settles it.
+it was settled; an open one stays until somebody settles it, but for the next
+rule.
+
+Of people who are no longer members, a server keeps at most 200 open reports,
+of all of them together. When somebody leaves, is kicked or is banned and there
+would be more, the oldest of those go, without an entry in the audit log. The
+two bounds above are of a member, and whoever leaves and joins again is a new
+one: without this rule a single person with a join code could fill the server
+with reports, so that nobody else could report and nobody could find the honest
+ones. The price is that such a person can push out the open reports of others
+who left; those of members stay. Many keys that are members at the same time
+are not covered: a hundred of them with 20 open reports each fill the server.
+Against them there are the join codes and the other rules of who gets in, and
+settling makes room again.
 
 **What is kept, who sees it, and for how long.** This is for whoever writes
 what a member is told of their privacy.
@@ -434,20 +449,20 @@ what a member is told of their privacy.
   the names of its files and who it mentions. It keeps no file. Editing or
   deleting the message afterwards changes nothing in the report, so a deleted
   message stays readable there for as long as the report exists. That is
-  meant: otherwise deleting would undo a report.
+  meant: otherwise deleting would undo a report. It is the same when the
+  retention of the server removed the message, or its channel was deleted: an
+  open report keeps the text for as long as it is open, however long that is.
 - *Who sees it.* The members with `ManageReports`, the administrators and the
   owner of that server, with the name of who reported and the note. The
-  person a report is about is not told that there is one, and does not learn
+  member a report is about is not told that there is one, and does not learn
   who made it, unless they own the server. Whoever runs the server can read
   its database, as they can read every message in it.
 - *How long.* Until the report goes: 30 days after it was settled, or earlier
-  when the server is full. There is no time limit on an open report. The
-  entry in the audit log stays as long as the log does and holds none of the
-  above. A backup holds the reports of the day it was made, for as long as the
-  host keeps the backup.
-- *One limit.* Once a settled report is gone, the server no longer knows whom
-  it was about, so its entry, which names nobody, is no longer left out of
-  the audit log for that person.
+  when the server is full. There is no time limit on an open report, and no
+  retention setting reaches it; only one of somebody who left can go before it
+  is settled (Bounds). The entry in the audit log stays as long as the log
+  does and holds none of the above. A backup holds the reports of the day it
+  was made, for as long as the host keeps the backup.
 
 **State:** the protocol, the server and the core of the client have it
 (2026-12-27). No client shows it yet, and `partiesctl` has no command for it;

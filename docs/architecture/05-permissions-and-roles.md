@@ -387,7 +387,7 @@ the code, which also knows the voice channel of a session),
 | `ServerMute` | Target's voice channel | `MuteMembers` | H5 |
 | `MoveMember` | Source and destination channel | `MoveMembers` in the source; `ViewChannel` and `Connect` in the destination, for whoever moves and for who is moved. The user limit of the destination is not counted (`parties_perm::check_move_into`) | H5 |
 | `UpdateServerSettings` | Server | `ManageServer` | |
-| `FetchAuditLog` | Server | `ViewAuditLog` | Settled reports about the member who asks are left out ([07](07-server-management.md) section 12) |
+| `FetchAuditLog` | Server | `ViewAuditLog` | That a report was settled is shown to others than the owner only while the report is kept, and never when it is about the member who asks ([07](07-server-management.md) section 12) |
 | `SubmitReport` | Channel of message; server for a member | `ViewChannel`, `ReadMessageHistory` for a message; none for a member | Not oneself, not what the server wrote |
 | `ListReports`, `SettleReport` | Server | `ManageReports` | A report about the member who asks does not exist for them, whatever they hold, unless they are the owner |
 

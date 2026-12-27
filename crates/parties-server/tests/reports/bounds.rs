@@ -3,18 +3,18 @@
 
 use parties_proto::ids::TimeSortableId;
 use parties_proto::limits::{
-    MAX_OPEN_REPORTS_PER_MEMBER, MAX_REPORTS, MAX_REPORTS_PER_WINDOW, REPORT_RETENTION,
-    REPORT_WINDOW,
+    MAX_OPEN_REPORTS_OF_FORMER_MEMBERS, MAX_OPEN_REPORTS_PER_MEMBER, MAX_REPORTS,
+    MAX_REPORTS_PER_WINDOW, REPORT_RETENTION, REPORT_WINDOW,
 };
 use parties_proto::v2::{self, ReportState, StatusCode, client_frame::Body, response::Payload};
 use parties_server::Storage;
 use parties_server::storage::{MIGRATIONS, SCHEMA_VERSION};
 
 use super::common::temp::TempDatabase;
-use super::common::{Harness, Login, OWNER_SEED, SECOND, config};
+use super::common::{Client, Harness, Login, OWNER_SEED, SECOND, config};
 use super::{about_member, about_message, party, settle};
 
-fn millis(time: core::time::Duration) -> u64 {
+pub fn millis(time: core::time::Duration) -> u64 {
     u64::try_from(time.as_millis()).expect("a short time")
 }
 
@@ -48,13 +48,16 @@ fn a_member_makes_a_bounded_number_of_reports() {
     p.h.check();
 }
 
-/// Fills the empty table of reports behind the world's back: with this many
+/// Fills the table of reports up to the bound behind the world's back: with this many
 /// requests the test would take minutes.
-fn fill(file: &TempDatabase, now: u64) {
+pub fn fill(file: &TempDatabase, now: u64) {
     let connection = rusqlite::Connection::open(&file.0).expect("the file");
+    let held: i64 = connection
+        .query_row("SELECT COUNT(*) FROM reports", [], |row| row.get(0))
+        .expect("a count");
     connection.execute_batch("BEGIN").expect("a transaction");
     let first = TimeSortableId::from_unix_ms(now - 1000, 0).expect("an id");
-    for index in 0..i64::try_from(MAX_REPORTS).expect("a small number") {
+    for index in held..i64::try_from(MAX_REPORTS).expect("a small number") {
         let id = i64::try_from(first.get()).expect("an id") + index;
         connection
             .execute(
@@ -98,6 +101,73 @@ fn a_full_server_gives_up_settled_reports_and_refuses_when_all_are_open() {
 }
 
 #[test]
+fn whoever_leaves_and_joins_again_does_not_fill_the_server_with_reports() {
+    let mut p = party();
+    let mut messages = Vec::new();
+    for index in 0..MAX_REPORTS_PER_WINDOW {
+        p.h.advance(2 * SECOND);
+        messages.push(p.h.send(p.max, p.general, &format!("Number {index}")).id);
+    }
+    // An honest report of a member, and one of somebody who left, both older
+    // than all the others.
+    p.h.ok(p.ada, about_message(messages[0]));
+    let of_member = p.only(p.owner).id;
+    let noa = p.h.join(5, "Noa");
+    p.h.ok(noa, about_member(p.max.user));
+    let of_former = p.h.reports(p.owner, false).reports[0].id;
+    p.h.ok(noa, Body::LeaveServer(v2::LeaveServer {}));
+
+    let bound = MAX_OPEN_REPORTS_OF_FORMER_MEMBERS;
+    let all = u32::try_from(bound + 1).expect("a small number");
+    let round = |h: &mut Harness| {
+        let again = h.join(6, "Sock");
+        for message in &messages {
+            h.ok(again, about_message(*message));
+        }
+        again
+    };
+    for _ in 0..bound / messages.len() + 3 {
+        let again = round(&mut p.h);
+        p.h.ok(again, Body::LeaveServer(v2::LeaveServer {}));
+        assert!(p.open(p.owner) <= all);
+    }
+    assert_eq!(p.open(p.owner), all, "the owner was told");
+    let kept = |h: &mut Harness, owner| {
+        let ids = open_reports(h, owner, 50);
+        assert_eq!(ids.len(), bound + 1);
+        (ids.contains(&of_member), ids.contains(&of_former))
+    };
+    let after = kept(&mut p.h, p.owner);
+    assert_eq!(after, (true, false), "of the former ones the oldest go");
+    p.h.check();
+
+    // After a restart it is still known whose membership ended. A kick and a
+    // ban end one like leaving does.
+    let mut h = p.h.restart();
+    let owner = h.join(OWNER_SEED, "Owner");
+    assert_eq!(h.mirror(owner).open_reports, all);
+    let kicked = round(&mut h);
+    let user_id = kicked.user.0;
+    h.ok(owner, Body::KickMember(v2::KickMember { user_id }));
+    assert_eq!(h.mirror(owner).open_reports, all);
+    let banned = round(&mut h);
+    let user_id = banned.user.0;
+    h.ok(
+        owner,
+        Body::BanMember(v2::BanMember {
+            user_id,
+            ..Default::default()
+        }),
+    );
+    assert_eq!(h.mirror(owner).open_reports, all);
+    assert_eq!(kept(&mut h, owner), (true, false));
+    h.check();
+    // And others go on reporting.
+    let ada = h.join(3, "Ada");
+    h.ok(ada, about_member(owner.user));
+}
+
+#[test]
 fn settled_reports_go_after_their_time_and_open_ones_stay() {
     let mut p = party();
     p.h.ok(p.ada, about_member(p.max.user));
@@ -122,6 +192,28 @@ fn settled_reports_go_after_their_time_and_open_ones_stay() {
     assert!(connection.is_consistent().expect("checks run"));
 }
 
+/// The open reports a client may read, all of them, by pages of `limit`.
+fn open_reports(h: &mut Harness, client: Client, limit: u32) -> Vec<u64> {
+    let mut read = Vec::new();
+    let mut before = 0;
+    loop {
+        let request = Body::ListReports(v2::ListReports {
+            before_id: before,
+            limit,
+            settled: false,
+        });
+        let Payload::ListReports(page) = h.page(client, request) else {
+            panic!("not a page of reports");
+        };
+        assert!(page.reports.len() <= limit as usize);
+        read.extend(page.reports.iter().map(|report| report.id));
+        before = *read.last().expect("a report");
+        if page.reached_end {
+            return read;
+        }
+    }
+}
+
 #[test]
 fn pages_of_reports_go_on_where_the_last_one_ended() {
     let mut p = party();
@@ -132,25 +224,7 @@ fn pages_of_reports_go_on_where_the_last_one_ended() {
         p.h.ok(p.ada, about_message(message.id));
         ids.insert(0, p.h.reports(p.owner, false).reports[0].id);
     }
-    let mut read = Vec::new();
-    let mut before = 0;
-    loop {
-        let request = Body::ListReports(v2::ListReports {
-            before_id: before,
-            limit: 2,
-            settled: false,
-        });
-        let Payload::ListReports(page) = p.h.page(p.mia, request) else {
-            panic!("not a page of reports");
-        };
-        assert!(page.reports.len() <= 2);
-        read.extend(page.reports.iter().map(|report| report.id));
-        before = *read.last().expect("a report");
-        if page.reached_end {
-            break;
-        }
-    }
-    assert_eq!(read, ids);
+    assert_eq!(open_reports(&mut p.h, p.mia, 2), ids);
 }
 
 #[test]

@@ -5,6 +5,8 @@
 //! that name it. What the member wrote stays, and so does the name they went
 //! by, under the id everything they left behind goes on naming
 //! (`docs/architecture/13-profiles-access-and-hardware-keys.md` section 2).
+//! The reports they made stay too, up to a bound for all former members
+//! together (`docs/architecture/07-server-management.md` section 12).
 
 use parties_perm::{ChannelId, Timestamp};
 use parties_proto::codes::CloseCode;
@@ -12,6 +14,7 @@ use parties_proto::ids::AttachmentId;
 use parties_proto::v2;
 
 use super::World;
+use crate::ids::ReportId;
 use crate::model::{ChannelState, MemberState, PictureHash};
 use crate::storage::{StorageError, Tx};
 
@@ -26,6 +29,8 @@ pub(super) struct Removal {
     picture: Option<PictureHash>,
     /// The member's uploads that no message names.
     uploads: Vec<AttachmentId>,
+    /// The open reports of former members that are too many with theirs.
+    reports: Vec<ReportId>,
 }
 
 impl World {
@@ -63,6 +68,7 @@ impl World {
             channels,
             picture,
             uploads,
+            reports: self.reports_lost_with(user),
         }
     }
 
@@ -76,6 +82,9 @@ impl World {
         }
         if let Some(picture) = &removal.picture {
             tx.delete_picture(picture)?;
+        }
+        for report in &removal.reports {
+            tx.delete_report(*report)?;
         }
         Ok(())
     }
@@ -93,6 +102,7 @@ impl World {
         let user = removal.member.id;
         self.emit_removed(user, kind, reason, ban_expires_at);
         self.d.members.remove(&user);
+        self.forget_reports(removal.reports);
         for key in &removal.member.keys {
             self.keys.remove(&key.key);
         }

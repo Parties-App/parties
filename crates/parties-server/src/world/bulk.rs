@@ -253,7 +253,7 @@ impl World {
             target_id: target.and_then(|target| named(target.id, |id| id)),
             since: named(request.since_ms, Timestamp),
             until: named(request.until_ms, Timestamp),
-            hidden_reports: self.reports_hidden_from(auth),
+            shown_reports: self.audited_reports(auth),
             limit: page_len(AUDIT_PAGE, request.limit),
         };
         let (entries, reached_end) = self.read(|storage| storage.audit_page(&query))?;

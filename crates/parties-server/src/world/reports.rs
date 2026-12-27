@@ -8,9 +8,10 @@
 //! | `SettleReport` | Records what became of a report, with an audit entry |
 //!
 //! Who may see which report and how many there may be is decided by
-//! [`crate::reports`]. The person a report is about is told nothing: no
+//! [`crate::reports`]. The member a report is about is told nothing: no
 //! event, no number and no audit entry they can read says that it exists,
-//! unless they own the server.
+//! unless they own the server. Somebody who left and joined again is another
+//! member, and what is said here of their former self does not hold for them.
 
 use std::collections::BTreeMap;
 
@@ -296,11 +297,25 @@ impl World {
         self.former_members(named.chain(mentioned), MAX_FORMER_MEMBERS_PER_PAGE)
     }
 
-    /// The reports whose audit entries the member who asks does not get:
-    /// next to a list that lacks the report, the entry would say that there
-    /// is one about them.
-    pub(super) fn reports_hidden_from(&self, auth: &Authorized) -> Vec<ReportId> {
-        self.reports.hidden_from(self.report_reader(auth)).collect()
+    /// The reports whose audit entries the member who asks is sent; `None` is
+    /// all. Next to a list that lacks the report, an entry would say that
+    /// there is one about them.
+    pub(super) fn audited_reports(&self, auth: &Authorized) -> Option<Vec<ReportId>> {
+        self.reports.audited_for(self.report_reader(auth))
+    }
+
+    /// The open reports that go when `leaving` is no longer a member.
+    pub(super) fn reports_lost_with(&self, leaving: UserId) -> Vec<ReportId> {
+        self.reports
+            .too_many_of_former(|user| user != leaving && self.d.members.contains_key(&user))
+    }
+
+    /// Forgets reports the database holds no more.
+    pub(super) fn forget_reports(&mut self, gone: Vec<ReportId>) {
+        for id in gone {
+            self.reports.remove(id);
+            self.reports_changed = true;
+        }
     }
 
     /// Lets the settled reports go whose time is over.

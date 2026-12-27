@@ -810,7 +810,7 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Uploads per member | 10 under way or finished and not yet sent |
 | Timeout of a member | At most 28 days |
 | Uses of one join code | At most 1000 |
-| Reports | Of one member 10 within 10 minutes and 20 open ones; 2000 on a server; a settled one is kept for 30 days (`parties_proto::limits`; [07](07-server-management.md) section 12) |
+| Reports | Of one member 10 within 10 minutes and 20 open ones; 200 open ones of all who are no longer members; 2000 on a server; a settled one is kept for 30 days (`parties_proto::limits`; [07](07-server-management.md) section 12) |
 | Join code, as text | At most 292 characters; 1024 characters as pasted, with white space and line breaks |
 | Local token | 32 bytes |
 

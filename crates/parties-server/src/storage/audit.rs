@@ -32,8 +32,8 @@ pub struct AuditQuery {
     pub since: Option<Timestamp>,
     /// Only entries written before this instant.
     pub until: Option<Timestamp>,
-    /// Entries about these reports are left out.
-    pub hidden_reports: Vec<ReportId>,
+    /// Of the entries about reports only those about these; `None` is all.
+    pub shown_reports: Option<Vec<ReportId>>,
     /// How many entries at most.
     pub limit: usize,
 }
@@ -93,12 +93,10 @@ impl Storage {
         if let Some(until) = query.until {
             condition("id < ?", Value::Integer(stored(first_id_at(until))));
         }
-        if !query.hidden_reports.is_empty() {
+        if let Some(shown) = &query.shown_reports {
             let kind = AuditTargetKind::Report as i32;
-            let ids = id_list(query.hidden_reports.iter().map(|id| id.0));
-            conditions.push(format!(
-                "NOT (target_kind = {kind} AND target_id IN ({ids}))"
-            ));
+            let ids = id_list(shown.iter().map(|id| id.0));
+            conditions.push(format!("(target_kind <> {kind} OR target_id IN ({ids}))"));
         }
         let filter = if conditions.is_empty() {
             String::new()

@@ -1227,7 +1227,8 @@ ours with two invitations, one of them an administrator's.
 blocking, are not there; Apple may still insist.
 **State:** the protocol, the server and the core of the client know reports (2026-12-27, the feature `reports`). The pages of the
 desktop client and of the phones that make and show them are not built.
-**Proposed, not yet the owner's word:** the four reasons, the note of 500 characters, the 30 days a settled report is kept, a permission of its own
+**Proposed, not yet the owner's word:** the four reasons, the note of 500 characters, the 30 days a settled report is kept, the 200 open
+reports a server keeps of people who are no longer members, a permission of its own
 (`ManageReports`) that no role but Admin has on a new server, and that a report about somebody is shown to that person only when they own the server.
 **Where:** [07](07-server-management.md) section 12, [03](03-protocol-v2.md) sections 5.4 and 11; [app-store](../app-store/README.md),
 [18](18-ios-client.md) section 5.

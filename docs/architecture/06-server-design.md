@@ -409,7 +409,8 @@ in it: it is looked up when a page is read. The world holds of every report
 who made it, whom and what it is about and when it was settled
 (`parties_server::reports`), at most 2000 of them; what a report says is read
 from the database for a page. The times of settled reports are among the
-deadlines the world wakes up for.
+deadlines the world wakes up for. The end of a membership removes, in the same
+transaction, the open reports that are too many of former members.
 
 **The cache key.** When a server first opens its database it takes 32
 random bytes from the operating system's generator and keeps them in

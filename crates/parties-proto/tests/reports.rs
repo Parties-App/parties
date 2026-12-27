@@ -13,8 +13,9 @@ use parties_proto::bulk::{self, BulkCollector};
 use parties_proto::frame::FrameCodec;
 use parties_proto::limits::{
     MAX_ATTACHMENTS_PER_MESSAGE, MAX_BULK_FRAME_LEN, MAX_FILE_NAME_CHARS, MAX_MENTIONS_PER_MESSAGE,
-    MAX_MESSAGE_CHARS_CEILING, MAX_OPEN_REPORTS_PER_MEMBER, MAX_REPORT_NOTE_CHARS, MAX_REPORTS,
-    MAX_REPORTS_PER_WINDOW, REPORT_PAGE, REPORT_RETENTION, REPORT_WINDOW,
+    MAX_MESSAGE_CHARS_CEILING, MAX_OPEN_REPORTS_OF_FORMER_MEMBERS, MAX_OPEN_REPORTS_PER_MEMBER,
+    MAX_REPORT_NOTE_CHARS, MAX_REPORTS, MAX_REPORTS_PER_WINDOW, REPORT_PAGE, REPORT_RETENTION,
+    REPORT_WINDOW,
 };
 use parties_proto::prost::Message as _;
 use parties_proto::snapshot::{ReadyAssembler, ReadyFrames};
@@ -73,10 +74,14 @@ fn the_bounds_are_pinned() {
     assert_eq!(MAX_REPORTS_PER_WINDOW, 10);
     assert_eq!(REPORT_WINDOW, Duration::from_secs(600));
     assert_eq!(MAX_OPEN_REPORTS_PER_MEMBER, 20);
+    assert_eq!(MAX_OPEN_REPORTS_OF_FORMER_MEMBERS, 200);
     assert_eq!(MAX_REPORTS, 2000);
     assert_eq!(REPORT_RETENTION, Duration::from_secs(30 * 86_400));
-    // One member alone never fills the store.
-    const { assert!(MAX_OPEN_REPORTS_PER_MEMBER * 10 < MAX_REPORTS) };
+    // One person who leaves and joins again and again never fills the store.
+    // Many keys that are members at the same time can.
+    const {
+        assert!(MAX_OPEN_REPORTS_OF_FORMER_MEMBERS + MAX_OPEN_REPORTS_PER_MEMBER < MAX_REPORTS / 5);
+    }
 }
 
 /// A report with as much in it as anybody can put there: a message of the

@@ -131,10 +131,16 @@ impl Component for DialogLayer {
         });
         let took_focus = last.is_some_and(|shown| shown.took_focus);
         drop(last);
-        let to_field = key.is_some() && before.is_some_and(|before| before.carets != carets);
-        if to_field && now.is_some_and(has_field) {
+        let to_pin = now.filter(|name| takes_pin(name)).zip(before);
+        if to_pin.is_some_and(|(name, before)| before.name != name || before.carets != carets) {
             // A PIN is asked for in the layer that is open already, or anew,
-            // or Enter went on from the first field to the second.
+            // or Enter went on from the first field to the second. The
+            // caret may have been sent while the dialog of before was still
+            // on show: the core writes the one after the other, and the
+            // window renders when it likes. The name tells that the field
+            // has come. It is asked for by its own handle and not by the
+            // layer's: the toolkit looks in the tree as it was as well, and
+            // the layer that was there has the field that is off.
             ctx.focus(&model.pin_place(pin_field).node());
         } else if let Some(name) =
             now.filter(|name| before.is_none_or(|before| before.name != *name))
@@ -277,7 +283,12 @@ enum Height {
 
 /// Whether the dialog of this name opens with the caret in a text field.
 fn has_field(name: &str) -> bool {
-    matches!(name, "join" | "key-name" | "key-pin" | "key-set-pin") || prompts::has_field(name)
+    matches!(name, "join" | "key-name") || takes_pin(name) || prompts::has_field(name)
+}
+
+/// Whether a PIN can be typed into the dialog of this name.
+fn takes_pin(name: &str) -> bool {
+    matches!(name, "key-pin" | "key-set-pin")
 }
 
 /// The room a window of `window` logical pixels has for a dialog: the

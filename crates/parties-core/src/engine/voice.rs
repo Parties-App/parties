@@ -4,7 +4,8 @@
 
 use std::sync::MutexGuard;
 
-use super::{Arc, EngineState, SessionId, Shared, lock};
+use super::{Arc, Engine, EngineState, SessionId, Shared, lock};
+use crate::voice::flags::{PressNumber, UserFlags};
 use crate::voice::microphone::{Microphone, Press};
 
 impl Shared {
@@ -37,6 +38,11 @@ impl Shared {
         let done = work(&mut microphone);
         self.publish_microphone(&microphone);
         done
+    }
+
+    /// The session that has the microphone.
+    pub(crate) fn microphone_owner(&self) -> Option<SessionId> {
+        self.state.borrow().microphone
     }
 
     /// The user asks a session for a voice room, or, not `into_room`, to be
@@ -82,11 +88,85 @@ impl Shared {
         });
     }
 
-    /// The user muted or deafened themselves, or undid it: for every session.
-    pub(crate) fn set_flags(&self, muted: Option<bool>, deafened: Option<bool>) {
+    fn with_flags<T>(&self, work: impl FnOnce(&mut UserFlags) -> T) -> T {
+        let mut flags = lock(&self.flags);
+        let done = work(&mut flags);
         self.update_state(|state| {
-            state.muted = muted.unwrap_or(state.muted);
-            state.deafened = deafened.unwrap_or(state.deafened);
+            state.muted = flags.muted();
+            state.deafened = flags.deafened();
         });
+        done
+    }
+
+    /// The user presses mute or deafen: the number says which press is the
+    /// later one, whenever the sessions come to them.
+    pub(crate) fn flags_pressed(&self) -> PressNumber {
+        lock(&self.flags).pressed()
+    }
+
+    /// A session comes to a press of mute or deafen, which is for every
+    /// session. Returns what of it no later press has overtaken: mute and
+    /// deafen. Whoever has a part left says what became of the press.
+    pub(crate) fn take_flags_press(
+        &self,
+        id: SessionId,
+        number: PressNumber,
+        muted: Option<bool>,
+        deafened: Option<bool>,
+    ) -> (Option<bool>, Option<bool>) {
+        self.with_flags(|flags| flags.press(id, number, muted, deafened))
+    }
+
+    /// A press stands: the server carried it out, is not asked, or did not
+    /// answer.
+    pub(crate) fn settle_flags(&self, number: PressNumber) {
+        self.with_flags(|flags| flags.settle(number));
+    }
+
+    /// The presses of a session stand: its connection is over.
+    pub(crate) fn settle_flags_of(&self, id: SessionId) {
+        self.with_flags(|flags| flags.settle_all_of(id));
+    }
+
+    /// A press was not sent in time: the flags are what is left without it.
+    pub(crate) fn give_flags_up(&self, number: PressNumber) {
+        self.with_flags(|flags| flags.give_up(number));
+    }
+
+    /// The server refused a press: the flags are what is left without it.
+    pub(crate) fn refuse_flags(&self, number: PressNumber) {
+        self.with_flags(|flags| flags.refuse(number));
+    }
+}
+
+impl Engine {
+    /// Gives the microphone to one session, or to none. Returns whether
+    /// the session exists; the owner stays as it was when it does not.
+    ///
+    /// A session gets the microphone by itself when it joins a voice
+    /// room, so most callers never call this. What it is for:
+    ///
+    /// - `None` puts the voice on hold: the session that had the
+    ///   microphone stays in its room, sends nothing and plays nothing,
+    ///   until the microphone is given back to it.
+    /// - `Some` gives it to a session that is in no room yet, or back to
+    ///   one on hold. The user is in one voice room at a time: any other
+    ///   session that is in a room leaves it.
+    pub fn set_microphone_owner(&self, owner: Option<SessionId>) -> bool {
+        // The registry lock keeps a session from ending in between.
+        let registry = lock(&self.shared.registry);
+        if owner.is_some_and(|id| !registry.sessions.contains_key(&id)) {
+            return false;
+        }
+        let mut microphone = lock(&self.shared.microphone);
+        microphone.claim(owner);
+        self.shared.publish_microphone(&microphone);
+        true
+    }
+
+    /// The session that has the microphone.
+    #[must_use]
+    pub fn microphone_owner(&self) -> Option<SessionId> {
+        self.shared.microphone_owner()
     }
 }

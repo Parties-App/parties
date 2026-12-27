@@ -5,7 +5,7 @@ use super::lost::Alone;
 use super::*;
 
 /// A client that does not wait long for an answer.
-fn impatient(seed: u8, patience: Duration) -> Client {
+pub fn impatient(seed: u8, patience: Duration) -> Client {
     let mut config = support::config();
     config.request_timeout = patience;
     Client::with_config(seed, config)

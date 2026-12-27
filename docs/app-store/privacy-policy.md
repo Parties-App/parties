@@ -1,7 +1,7 @@
 # Privacy policy of Parties
 
 This policy is for the Parties applications for iPhone, Android, Windows, macOS and Linux and for the website parties.app.
-"We" is the developer named on the page of Parties in the App Store. Write to support@parties.app with any question about it.
+"We" is [NAME], the publisher of Parties. Write to support@parties.app with any question about it.
 
 Last changed: 27 December 2026
 

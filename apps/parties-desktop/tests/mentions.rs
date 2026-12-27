@@ -73,14 +73,16 @@ fn mentions_played(fakes: &Fakes) -> usize {
 /// the window shows the shell may not have heard of yet. The user mutes and
 /// unmutes: with the sound of the first the shell is at the mute, and with
 /// that of the second it is done with all that came along with the first.
+/// Each press says what it wants: when the sound plays the window may hold what
+/// it read before the mute, and would take a toggle for one more mute.
 async fn heard(model: &ShellModel, fakes: &Fakes) -> usize {
-    for own in [Cue::Mute, Cue::Unmute] {
+    for (muted, own, what) in [
+        (true, Cue::Mute, "the sound of the user's own mute"),
+        (false, Cue::Unmute, "the sound of the end of that mute"),
+    ] {
         let played = fakes.cues.cues().len();
-        model.dispatch(Command::ToggleMute);
-        until("the sound of the user's own mute", || {
-            fakes.cues.cues()[played..].contains(&own)
-        })
-        .await;
+        model.dispatch(Command::SetMuted(muted));
+        until(what, || fakes.cues.cues()[played..].contains(&own)).await;
     }
     mentions_played(fakes)
 }

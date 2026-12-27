@@ -8,7 +8,10 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::{
+    ops::RangeInclusive,
+    time::{Duration, Instant},
+};
 
 use common::Harness;
 use lurq::app::App;
@@ -20,10 +23,17 @@ use parties_ui::{
 };
 
 /// How many times as long as a page of ordinary words another page may take.
-/// Without the corrections it was more than a hundred and fifty times. What
-/// is left is the build of the tests: there a page of joined emoji takes
-/// twelve times as long, and optimised none takes four.
+/// Without the corrections it was more than a hundred and fifty times. The
+/// tests build optimised what lays a text out: there the slowest page, one of
+/// rare ideographs, takes between three and four times as long, and on a
+/// machine with every core busy none took eight.
 const SLOWER_AT_MOST: u32 = 30;
+
+/// How often the time of a page and that of a word is taken. A disturbance only
+/// adds to a time, so the fastest is the honest one. What is compared takes
+/// turns: a disturbance that lasts meets both.
+const PAGE_TURNS: usize = 3;
+const WORD_TURNS: usize = 8;
 
 /// What a message repeats: characters that no font has, one cluster without
 /// end, and clusters that join.
@@ -113,7 +123,7 @@ fn repeated(piece: &str) -> Duration {
     })
 }
 
-fn in_turn(first: u32, count: u32) -> Duration {
+fn in_turn((first, count): (u32, u32)) -> Duration {
     time(|place| {
         let begin = place * DEFAULT_MAX_MESSAGE_CHARS;
         let codes = (begin..begin + DEFAULT_MAX_MESSAGE_CHARS).map(|step| first + step % count);
@@ -125,19 +135,23 @@ fn in_turn(first: u32, count: u32) -> Duration {
 fn a_page_of_hostile_messages_opens_about_as_fast_as_one_of_ordinary_words() {
     // The fonts are read once.
     time(|place| format!("words {place} \u{1}"));
-    let words = time(ordinary).max(time(ordinary));
-    for piece in REPEATED {
-        let hostile = repeated(piece);
-        assert!(
-            hostile < words * SLOWER_AT_MOST,
-            "{piece:?}: {hostile:?}, words: {words:?}"
-        );
+    let mut words = Duration::MAX;
+    let mut hostile = [Duration::MAX; REPEATED.len() + IN_TURN.len()];
+    for _ in 0..PAGE_TURNS {
+        words = words.min(time(ordinary));
+        let in_turn = IN_TURN.into_iter().map(in_turn);
+        let times = REPEATED.into_iter().map(repeated).chain(in_turn);
+        for (fastest, took) in hostile.iter_mut().zip(times) {
+            *fastest = took.min(*fastest);
+        }
     }
-    for (first, count) in IN_TURN {
-        let hostile = in_turn(first, count);
+    let in_turn = IN_TURN.map(|(first, _)| format!("from U+{first:X}"));
+    let pages = REPEATED.map(|piece| format!("{piece:?}")).into_iter();
+    for (page, hostile) in pages.chain(in_turn).zip(hostile) {
+        println!("{page}: {hostile:?}, words: {words:?}");
         assert!(
             hostile < words * SLOWER_AT_MOST,
-            "from U+{first:X}: {hostile:?}, words: {words:?}"
+            "{page}: {hostile:?}, words: {words:?}"
         );
     }
 }
@@ -145,6 +159,9 @@ fn a_page_of_hostile_messages_opens_about_as_fast_as_one_of_ordinary_words() {
 /// The time for a word grows with its length and not with the square of it:
 /// eight times the letters take about eight times as long. It was sixty times
 /// and more when the glyphs of a fallback font were looked for one by one.
+///
+/// A short word is over before a busy machine takes the core away, a long one
+/// is not: against one long word stand as many short ones as have its letters.
 #[test]
 fn a_word_of_another_font_takes_as_long_as_it_is() {
     let mut app = App::new();
@@ -153,18 +170,23 @@ fn a_word_of_another_font_takes_as_long_as_it_is() {
     // The fonts are read once.
     app.measure_text(&OTHER_FONTS.concat(), &style);
     for letters in OTHER_FONTS {
-        // Each another length: what was laid out before is not laid out again.
-        let time = |characters: usize| {
-            let tries = (0..3).map(|shorter| {
-                let word = letters.chars().cycle().take(characters - shorter);
-                let word: String = word.collect();
-                let begun = Instant::now();
-                app.measure_text(&word, &style);
-                begun.elapsed()
-            });
-            tries.min().expect("a time")
+        let time = |lengths: RangeInclusive<usize>| {
+            let word = |length| letters.chars().cycle().take(length).collect();
+            let words: Vec<String> = lengths.map(word).collect();
+            let begun = Instant::now();
+            for word in &words {
+                app.measure_text(word, &style);
+            }
+            begun.elapsed()
         };
-        let (short, long) = (time(4000), time(32_000));
+        let (mut short, mut long) = (Duration::MAX, Duration::MAX);
+        // Each another length: what was laid out before is not laid out again.
+        for turn in 0..WORD_TURNS {
+            let length = 4000 - 8 * turn;
+            short = short.min(time(length - 7..=length) / 8);
+            long = long.min(time(8 * length..=8 * length));
+        }
+        println!("{letters:?}: {short:?}, then {long:?}");
         assert!(long < short * 20, "{letters:?}: {short:?}, then {long:?}");
     }
 }

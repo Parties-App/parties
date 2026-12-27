@@ -5,7 +5,7 @@
 1286 0 apps/parties-desktop/src/os/windows/win32.rs
 755 0 apps/parties-desktop/src/os/windows/win32/webauthn.rs
 1263 0 apps/parties-desktop/src/shell.rs
-863 0 apps/parties-desktop/tests/wiring.rs
+861 0 apps/parties-desktop/tests/wiring.rs
 700 1 apps/parties-e2e/src/audit.rs
 1337 0 apps/parties-e2e/src/client.rs
 0 1 apps/parties-e2e/src/motion.rs
@@ -87,11 +87,11 @@
 1292 0 crates/parties-core/tests/cache.rs
 634 0 crates/parties-core/tests/chat_wire.rs
 838 0 crates/parties-core/tests/chat.rs
-809 0 crates/parties-core/tests/music.rs
+781 0 crates/parties-core/tests/music.rs
 670 0 crates/parties-core/tests/names.rs
 879 0 crates/parties-core/tests/query.rs
 709 0 crates/parties-core/tests/stream_preview.rs
-1584 0 crates/parties-core/tests/stream_sound.rs
+1499 0 crates/parties-core/tests/stream_sound.rs
 1594 0 crates/parties-core/tests/support/chat.rs
 688 0 crates/parties-core/tests/support/mod.rs
 1135 0 crates/parties-core/tests/support/room.rs
@@ -205,9 +205,9 @@
 1190 0 crates/parties-ui/src/fixtures/core.rs
 843 0 crates/parties-ui/src/fixtures/core/admin.rs
 1094 0 crates/parties-ui/src/fixtures/mod.rs
-3147 0 crates/parties-ui/src/live/driver.rs
+3128 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
-982 0 crates/parties-ui/src/live/mod.rs
+968 0 crates/parties-ui/src/live/mod.rs
 834 0 crates/parties-ui/src/live/project/admin.rs
 1059 0 crates/parties-ui/src/live/project/diagnostics_tests.rs
 1456 0 crates/parties-ui/src/live/project/diagnostics.rs
@@ -220,7 +220,7 @@
 832 0 crates/parties-ui/src/live/route/devices_tests.rs
 708 0 crates/parties-ui/src/live/route/key_tests.rs
 629 0 crates/parties-ui/src/live/route/lookup_tests.rs
-1474 0 crates/parties-ui/src/live/route/mod.rs
+1472 0 crates/parties-ui/src/live/route/mod.rs
 4044 0 crates/parties-ui/src/live/route/tests.rs
 3172 0 crates/parties-ui/src/live/route/video_tests.rs
 1590 0 crates/parties-ui/src/live/route/video.rs
@@ -237,7 +237,7 @@
 888 0 crates/parties-ui/tests/live_diagnostics.rs
 1645 0 crates/parties-ui/tests/live_engine.rs
 1061 0 crates/parties-ui/tests/live_keys.rs
-881 0 crates/parties-ui/tests/live_query.rs
+879 0 crates/parties-ui/tests/live_query.rs
 635 0 crates/parties-ui/tests/live_streams.rs
 607 0 crates/parties-ui/tests/live_support/mod.rs
 671 0 crates/parties-ui/tests/live_support/room.rs

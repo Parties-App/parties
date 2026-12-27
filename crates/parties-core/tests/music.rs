@@ -21,10 +21,11 @@
 
 mod support;
 
-use core::f64::consts::TAU;
+use core::future::Future;
 use core::time::Duration;
 use std::sync::Arc;
 
+use parties_audio::constants::volume_position_to_gain;
 use parties_audio::device::virtual_device::VirtualBackend;
 use parties_core::{
     AudioControl, Change, ChangeStream, Connect, ConnectionState, Music, MusicEnd, MusicPhase,
@@ -37,6 +38,7 @@ use parties_proto::v2::{self, ChannelKind, TrackKind};
 use parties_video::stream_audio::{StreamAudioError, StreamAudioScope, SyntheticStreamAudio};
 use support::real::RealServer;
 use support::room::RoomServer;
+use support::sound::{self, peak, steady};
 use support::{Client, LOBBY, soon, wait_for};
 
 /// The tone of the left channel of the music.
@@ -48,50 +50,10 @@ const TONE: f32 = 0.25;
 /// An amplitude at a tone's frequency above which the tone is played: a
 /// good third of what was captured, so that gaps of a lossy path fit.
 const HEARD: f64 = 0.09;
-/// An amplitude below which there is nothing at a frequency.
-const SILENT: f64 = 0.01;
-/// How soon after music ends the speakers of the room are silent: the
-/// rounds of the session's task and of the audio thread, the way of the
-/// event, and what the worker had rendered ahead of the device.
+/// How long music that was muted by mistake gets to run out of the speakers
+/// before they are listened to: the rounds of the session's task and of the
+/// audio thread, and what the worker had rendered ahead of the device.
 const ENDS_WITHIN: Duration = Duration::from_millis(800);
-
-/// The amplitude of the component of `hz` on one channel (0 left, 1
-/// right) of what was played: interleaved stereo at 48 kHz.
-fn level(stereo: &[f32], channel: usize, hz: f64) -> f64 {
-    let frames = stereo.len() / 2;
-    if frames == 0 {
-        return 0.0;
-    }
-    let (mut sine, mut cosine) = (0.0_f64, 0.0_f64);
-    for (n, frame) in stereo.chunks_exact(2).enumerate() {
-        let phase = TAU * hz * n as f64 / 48_000.0;
-        let sample = f64::from(frame[channel]);
-        sine += sample * phase.sin();
-        cosine += sample * phase.cos();
-    }
-    2.0 * sine.hypot(cosine) / frames as f64
-}
-
-/// The amplitude of the component of `hz` on one channel, as the mean
-/// over pieces of 50 ms: unlike [`level`] it does not mind a tone whose
-/// phase moved between two pieces (a frame was concealed or left out).
-fn presence(stereo: &[f32], channel: usize, hz: f64) -> f64 {
-    let pieces: Vec<f64> = stereo
-        .chunks_exact(2 * 2_400)
-        .map(|piece| level(piece, channel, hz))
-        .collect();
-    if pieces.is_empty() {
-        return 0.0;
-    }
-    pieces.iter().sum::<f64>() / pieces.len() as f64
-}
-
-/// The largest sample of what was played.
-fn peak(stereo: &[f32]) -> f32 {
-    stereo
-        .iter()
-        .fold(0.0, |peak, sample| peak.max(sample.abs()))
-}
 
 /// A member with virtual speakers, and a capture of what it shares as
 /// music when it has one.
@@ -205,42 +167,57 @@ impl Seat {
         self.wait(|state| music_of(state).is_empty()).await;
     }
 
-    /// What the virtual speakers are handed during `time`, from now.
-    async fn listen(&self, time: Duration) -> Vec<f32> {
-        let _ = self.devices.take_played();
-        tokio::time::sleep(time).await;
-        self.devices.take_played()
+    /// Waits until the speakers play both tones of the music.
+    #[track_caller]
+    fn hears(&self) -> impl Future<Output = ()> {
+        sound::hears(&self.devices, [LEFT_HZ, RIGHT_HZ], HEARD)
     }
 
-    /// Waits until the speakers play both tones of the music.
-    async fn hears(&self) {
-        soon(async {
-            loop {
-                let played = self.listen(Duration::from_millis(300)).await;
-                if level(&played, 0, LEFT_HZ) > HEARD && level(&played, 1, RIGHT_HZ) > HEARD {
-                    return;
-                }
-            }
+    /// Waits for a second in which most pieces hold both tones whole, as loud
+    /// as they were captured, and returns it.
+    #[track_caller]
+    fn hears_a_second(&self) -> impl Future<Output = Vec<f32>> {
+        sound::hears_a_second(&self.devices, |played| {
+            let left = steady(played, 0, LEFT_HZ);
+            let right = steady(played, 1, RIGHT_HZ);
+            println!("{left:.3} left, {right:.3} right, captured at {TONE}");
+            [left, right]
+                .iter()
+                .all(|heard| (heard / f64::from(TONE) - 1.0).abs() < 0.1)
         })
-        .await;
     }
 
     /// Checks that nothing of the music is played for `time`.
-    async fn hears_nothing(&self, time: Duration) {
-        let played = self.listen(time).await;
-        assert!(!played.is_empty(), "the speakers run");
-        for (channel, hz) in [(0, LEFT_HZ), (1, RIGHT_HZ), (0, RIGHT_HZ), (1, LEFT_HZ)] {
-            let level = level(&played, channel, hz);
-            assert!(level < SILENT, "{hz} Hz on channel {channel}: {level:.4}");
-        }
-        assert!(peak(&played) < 0.02, "a peak of {}", peak(&played));
+    #[track_caller]
+    fn hears_nothing(&self, time: Duration) -> impl Future<Output = ()> {
+        sound::hears_nothing(&self.devices, [LEFT_HZ, RIGHT_HZ], time)
     }
 
-    /// Lets what is on its way run out, then checks that the speakers
-    /// stay silent.
-    async fn goes_silent(&self) {
-        tokio::time::sleep(ENDS_WITHIN).await;
-        self.hears_nothing(Duration::from_millis(500)).await;
+    /// Waits until the speakers are silent for a whole second.
+    #[track_caller]
+    fn goes_silent(&self) -> impl Future<Output = ()> {
+        let tones = [LEFT_HZ, RIGHT_HZ];
+        sound::falls_silent(&self.devices, tones, Duration::from_secs(1))
+    }
+
+    /// Waits until `packets` packets of the music were sent in a row, none held
+    /// back between them. A sender that falls behind on a busy machine leaves
+    /// some out on purpose (`limits::STREAM_AUDIO_SEND_QUEUE`, the backlog gate
+    /// of the datagrams), so the count of all that were held back says nothing.
+    async fn sends_in_a_row(&self, packets: u64) {
+        let mut begun = self.handle.video_diagnostics().counters;
+        soon(async {
+            loop {
+                let now = self.handle.video_diagnostics().counters;
+                if now.sound_packets_unsent != begun.sound_packets_unsent {
+                    begun = now;
+                } else if now.sound_packets_sent >= begun.sound_packets_sent + packets {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
     }
 
     /// Waits for counters of the video that satisfy `wanted`.
@@ -471,16 +448,11 @@ async fn music_reaches_the_room_each_side_on_its_own_and_stops_when_asked() {
 
     // Jonas hears each tone on its own side, about as loud as it was
     // captured: no make-up gain and no gain control.
-    jonas.hears().await;
-    let played = jonas.listen(Duration::from_secs(1)).await;
-    let (left, right) = (level(&played, 0, LEFT_HZ), level(&played, 1, RIGHT_HZ));
-    for heard in [left, right] {
-        assert!(
-            (heard / f64::from(TONE) - 1.0).abs() < 0.3,
-            "{left:.3} left, {right:.3} right, captured at {TONE}"
-        );
-    }
-    let (left_leak, right_leak) = (level(&played, 0, RIGHT_HZ), level(&played, 1, LEFT_HZ));
+    let played = jonas.hears_a_second().await;
+    // Not a part of the wait: sides that are mixed are so in every second. A
+    // piece with a hole in its tone has something of every other tone, so it
+    // is the piece in the middle that counts.
+    let (left_leak, right_leak) = (steady(&played, 0, RIGHT_HZ), steady(&played, 1, LEFT_HZ));
     assert!(
         left_leak < 0.02 && right_leak < 0.02,
         "{left_leak:.4} of the right tone on the left, {right_leak:.4} of the left on the right"
@@ -491,10 +463,7 @@ async fn music_reaches_the_room_each_side_on_its_own_and_stops_when_asked() {
     // room does not hear it at all.
     mila.hears_nothing(Duration::from_millis(500)).await;
     ada.hears_nothing(Duration::from_millis(500)).await;
-    let sent = mila
-        .counters(|counters| counters.sound_packets_sent > 50)
-        .await;
-    assert_eq!(sent.sound_packets_unsent, 0);
+    mila.sends_in_a_row(25).await;
 
     // Stopped: the capture ends, the track goes back, the room is silent,
     // and nothing says that it ended by itself.
@@ -532,8 +501,7 @@ async fn a_listener_sets_the_music_of_a_member_apart_from_the_voice() {
     mila.join(party.room).await;
     jonas.join(party.room).await;
     mila.share(MusicSource::System).await;
-    jonas.hears().await;
-    let full = presence(&jonas.listen(Duration::from_secs(1)).await, 0, LEFT_HZ);
+    let full = steady(&jonas.hears_a_second().await, 0, LEFT_HZ);
     let audio = jonas.audio();
 
     // Muting what Mila says leaves her music.
@@ -541,8 +509,7 @@ async fn a_listener_sets_the_music_of_a_member_apart_from_the_voice() {
         .set_user_muted(jonas.session, mila.user_id, true)
         .expect("muted");
     tokio::time::sleep(ENDS_WITHIN).await;
-    let played = jonas.listen(Duration::from_millis(600)).await;
-    assert!(presence(&played, 0, LEFT_HZ) > HEARD, "the music goes on");
+    jonas.hears().await;
     audio
         .set_user_muted(jonas.session, mila.user_id, false)
         .expect("unmuted");
@@ -560,18 +527,23 @@ async fn a_listener_sets_the_music_of_a_member_apart_from_the_voice() {
         .expect("unmuted");
     jonas.hears().await;
 
-    // And turned down by itself: the slider at a half is well under half
-    // as loud, and not silent.
+    // And turned down by itself: half the slider is the curve of the volume,
+    // which follows loudness. Gaps can bring the piece in the middle down as
+    // well, but not the largest sample: a slider that does nothing keeps it.
     audio
         .set_music_volume(jonas.session, mila.user_id, 0.5)
         .expect("set");
     assert_eq!(audio.state().music(jonas.session, mila.user_id).volume, 0.5);
-    tokio::time::sleep(ENDS_WITHIN).await;
-    let quiet = presence(&jonas.listen(Duration::from_secs(1)).await, 0, LEFT_HZ);
-    assert!(
-        quiet > SILENT && quiet < full * 0.6,
-        "{quiet:.4} at a half, {full:.4} at full volume"
-    );
+    let gain = f64::from(volume_position_to_gain(0.5));
+    sound::hears_a_second(&jonas.devices, |played| {
+        let half = steady(played, 0, LEFT_HZ);
+        let largest = f64::from(peak(played));
+        println!(
+            "{half:.4} at a half, {full:.4} at full volume, a gain of {gain:.3}, a peak of {largest:.4}"
+        );
+        (half / (full * gain) - 1.0).abs() < 0.2 && largest < full * 0.8
+    })
+    .await;
     // Not a number is refused.
     assert!(
         audio

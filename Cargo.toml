@@ -74,6 +74,17 @@ swash = { path = "vendor/swash" }
 # `hostile_pages.rs` hold it to all that, and the copy goes with the first
 # cosmic-text that passes them. Look at its advisories by hand, as for swash.
 cosmic-text = { path = "vendor/cosmic-text" }
+# quinn-proto 0.11.19 as it is on crates.io, but for one condition in
+# `src/connection/mod.rs`, marked "Changed by Parties". The packet that closes a
+# connection waited for room in the congestion window while there was data to
+# send. No acknowledgement is taken after a close, so there never was room, and
+# the peer was not told: a client whose server closed the connection in the
+# middle of a download learned of it at its next keep-alive, up to 10 s later.
+# `main` of quinn has the same condition already, the releases of 0.11 do not.
+# `crates/parties-transport/tests/close.rs` holds the copy to it, and it goes
+# with the first release that has it. Look at its advisories by hand, as for
+# swash: this one reads what anybody sends to the port.
+quinn-proto = { path = "vendor/quinn-proto" }
 
 # The build the end-to-end runner drives (`apps/parties-e2e`): optimised, so
 # that the window presents frames at the rate a user sees and a recorded
@@ -137,4 +148,24 @@ opt-level = 2
 [profile.dev.package.opus]
 opt-level = 2
 [profile.dev.package.opusic-sys]
+opt-level = 2
+
+# The window library, and what shapes a text and reads its font: the tests of
+# the window lay out thousands of pages. In processor time `hostile_pages.rs`
+# of `parties-ui` took 60 to 110 s unoptimized and takes 11 s, `keyboard.rs`
+# about 1,000 s and 530 s. The crates take 15 minutes of it to build in place
+# of 3, most of them lurq, once for each version.
+[profile.dev.package.lurq]
+opt-level = 2
+[profile.dev.package.cosmic-text]
+opt-level = 2
+[profile.dev.package.swash]
+opt-level = 2
+[profile.dev.package.harfrust]
+opt-level = 2
+[profile.dev.package.skrifa]
+opt-level = 2
+[profile.dev.package.read-fonts]
+opt-level = 2
+[profile.dev.package.font-types]
 opt-level = 2

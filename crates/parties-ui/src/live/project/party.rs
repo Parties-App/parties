@@ -395,6 +395,7 @@ impl<'a> PartyView<'a> {
         let name = PartyData::name_of(own).to_owned();
         SelfState {
             user: UserId(data.user_id),
+            voice_user: UserId(data.user_id),
             avatar: self.own_avatar(&name),
             name,
             presence: self.presence_of(own),

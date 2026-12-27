@@ -11,7 +11,7 @@
 > **Step 7, watching, works in the emulator** with its pictures through memory ([spike 015](../spikes/015-android-hardware-decoding.md));
 > half an hour of it needs a phone. **Step 8, files, clipboard, links and notifications, works in the emulator**
 > except for what section 4, "What the client asks of the system", names as not seen or not tried. **Step 9, a package for people, is
-> begun** (section 6). **Of step 10 the camera is written and was never run**: section 4, "Sending the camera"; its page is to be drawn. "Run" is what was seen in the emulator of
+> begun** (section 6). **Of step 10 the camera and its page are written and were never run**: section 4, "Sending the camera". "Run" is what was seen in the emulator of
 > Android 16, "checked" is the type checker alone,
 > "seen" is from our code or the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "assumed" is neither.
 
@@ -24,8 +24,8 @@
 - Our window opens, draws, turns, comes back from the background and takes text and emoji from a software keyboard in the emulator, on a
   patched lurq and winit.
 - The phone layout is one for both phones and belongs to the iOS work ([18](18-ios-client.md)).
-- Version one: voice, chat and watching streams. The camera comes after it, one's own screen after that. What is under the page of the camera
-  is written (2026-12-26); no phone and no emulator ran it.
+- Version one: voice, chat and watching streams. The camera comes after it, one's own screen after that. The camera and its page
+  are written (2026-12-27); no phone and no emulator ran them.
 
 ## 2. What the workspace has for Android
 
@@ -37,7 +37,7 @@
 | `parties-audio` | A backend of our own on AAudio, through the crate `ndk` (`device/aaudio_backend.rs`). Run: a room is heard and the microphone reaches it. The one of `cpal` asks for neither the voice preset nor the voice usage (seen), so the system's echo cancellation would stay off; `cpal` is not built for Android. Section 4. A telephone call interrupts a room and it comes back: run | AAudio's own count of underruns is not read; what our ring lacked is counted, as everywhere |
 | `parties-encdec` | `Platform::Android`: MediaCodec decodes H.264, H.265 and AV1 as far as the phone has them in hardware, then H.264 and AV1 on the processor. Its pictures are in hardware buffers where the window draws those, in memory otherwise. Run: they are those of the software decoders. Section 4, "Watching". MediaCodec encodes H.264 and H.265 for the camera: written, not run | A phone |
 | `parties-video` | Checked; pipelines and test patterns. The camera is not here but in `apps/parties-android`, because Java opens it: section 4, "Sending the camera" | The screen through MediaProjection |
-| `parties-core` | Checked. `PlatformServices` has a seam for the keystore, the devices and the video (seen) | In `apps/parties-android` the keystore, the sound, the codecs and the cameras of the phone are connected; the layout has no page for the camera yet. The interface sounds (`cues`) are not played |
+| `parties-core` | Checked. `PlatformServices` has a seam for the keystore, the devices and the video (seen) | In `apps/parties-android` the keystore, the sound, the codecs and the cameras of the phone are connected. The interface sounds (`cues`) are not played |
 | `parties-ui` | Builds with its window; `window::run_in` opens it in an activity, with `StartOptions::form` a phone's | The pages of the phone layout that are still empty |
 | `parties-desktop` | Not for a phone. The composition of engine, store and window lives in it (seen) | Nothing. The part both phones need is in `parties-phone` ([18](18-ios-client.md) section 2), and what every client needs, the rules for notifications, links and names of files, in `parties-shell` |
 | `parties-update` | `PLATFORM` is not one a package exists for | Section 6 |
@@ -119,7 +119,7 @@ python ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 - **It is a workspace of its own.** Until lurq 0.88.0 it was built on our fork of lurq (the owner, 2026-12-23), and a patch counts for a
   whole workspace, so inside the main one Windows and macOS would have been built on the fork too. That reason is gone since
   2026-12-25; whether the crate joins the main workspace is open. The price is a second `Cargo.lock` and a second list of patches
-  (`rav1d`, `swash`, `cosmic-text`; `jni-sys` is its own, section 6), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
+  (`rav1d`, `swash`, `cosmic-text`, `quinn-proto`; `jni-sys` is its own, section 6), which have to follow the first, and that the commands for the workspace do not reach the crate: the gate lints it for
   Android where `ANDROID_NDK_HOME` is set, also after a change of `parties-audio`, `parties-encdec`, `parties-phone`, `parties-store` or
   `parties-ui`, whose code for Android is compiled nowhere else. `parties-encdec` is linted there too, with the test of its decoder; of the
   other four it finds what does not compile, and no lint. GitHub has a job for it (section 6).
@@ -185,8 +185,8 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
   at it* is the focus and not `onResume`: beside another application both are resumed, and the window stays so under the
   notifications pulled down over it; a question for a permission takes the focus too. Without the focus no message is marked as read.
 - **The size of text chosen in the system is not followed yet** (run): the shared layout has one size for each role.
-- **What the phone cannot do is not offered.** The layout has no control for sharing the screen, and none for the camera until its page
-  is built; `sends_camera` says whether the phone has one. It
+- **What the phone cannot do is not offered.** The layout has no control for sharing the screen, and one for the
+  camera only where the application says that it can send one (`Services::sends_camera`). It
   shows what is only of use once copied, a join code, the address of a party and "Copy text" of a message, where `copies_texts` says so, and
   since the clipboard is connected it says yes.
 - **The chat with the software keyboard** (run in the emulator of Android 16, 2026-12-24): the field stands above the keyboard, with tabs and
@@ -366,7 +366,7 @@ Written on 2026-12-26. **Nothing of it was run on Android: no camera was opened 
 Android is read in its reference and in the source of Android 16. The rules are in Rust and have tests that need no phone: the choice of camera,
 size and rate, the planes of a picture and its turning (`cargo test` in `apps/parties-android`), the encoder's (`parties-encdec`), the turn of a
 running share (`tests/camera_turning.rs` of `parties-core`) and the window's (`live/route/phone_camera.rs` and `tests/live_phone_camera.rs` of
-`parties-ui`), on test patterns in place of cameras. The page is not built.
+`parties-ui`), on test patterns in place of cameras. The page is of both phones: section 6 of `docs/design/specs/phone-room.md`.
 
 | Part | Where | What |
 |---|---|---|
@@ -528,7 +528,7 @@ Each ends in something to look at, and a step starts when the one before was sho
 | 7 | **Works in the emulator, through memory and without a copy, 2026-12-24; not done before half an hour on a phone. Watching** with MediaCodec | A stream from a computer, with frame rate and temperature after 30 minutes, and the two ways compared | A phone |
 | 8 | **Works in the emulator, 2026-12-24, but for what section 4 names; not done before a phone. Being a good application**: files and photos, clipboard, links, notifications (section 4) | A checklist gone through on the phone | — |
 | 9 | **Begun 2026-12-25: what needs no key (section 6). A package for people**: signing, the workflow, the way of updates | An APK that a stranger can install | The answers of section 8, the signing key |
-| 10 | After version one: the camera (**what is under its page is written, 2026-12-26, and not run**), then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
+| 10 | After version one: the camera (**written with its page, 2026-12-27, and not run**), then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
 
 ## 6. How it reaches people
 

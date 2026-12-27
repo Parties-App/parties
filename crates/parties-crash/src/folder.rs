@@ -20,7 +20,7 @@ const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Files of the folder looked at. It holds a dozen.
 const MAX_FILES: usize = 1000;
 /// The longest file with the counts read.
-const MAX_COUNTS_LEN: u64 = 4096;
+pub(crate) const MAX_COUNTS_LEN: u64 = 4096;
 
 const COUNTS: &str = "counts";
 /// The ending of a report.
@@ -198,10 +198,13 @@ fn is_our_name(name: &OsStr) -> bool {
     if stem == COUNTS {
         return matches!(ending, None | Some(UNFINISHED));
     }
+    is_name(stem) && matches!(ending, Some(REPORT | UNFINISHED | RECORD))
+}
+
+/// Whether a text is a name of a report or a record, without its ending.
+pub(crate) fn is_name(text: &str) -> bool {
     let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
-    stem.len() == NAME_LEN
-        && stem.bytes().all(is_digit)
-        && matches!(ending, Some(REPORT | UNFINISHED | RECORD))
+    text.len() == NAME_LEN && text.bytes().all(is_digit)
 }
 
 /// When a file was written last; 1970 if nobody knows. Of a link its own time.
@@ -210,9 +213,9 @@ pub(crate) fn modified(path: &Path) -> SystemTime {
     written.unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
-/// Removes a file of the folder. One that stays is found again.
-pub(crate) fn remove(path: &Path) {
-    let _ = fs::remove_file(path);
+/// Removes a file of the folder. One that stays (`false`) is found again.
+pub(crate) fn remove(path: &Path) -> bool {
+    fs::remove_file(path).is_ok()
 }
 
 /// A whole file of at most `limit` bytes. `None` for a longer one, and for a

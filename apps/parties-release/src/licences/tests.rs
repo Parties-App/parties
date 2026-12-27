@@ -10,20 +10,23 @@ use super::*;
 use crate::windows::TARGET;
 
 /// Every product for every target it is shipped for.
-const SHIPPED: [(Product, &str); 6] = [
+const SHIPPED: [(Product, &str); 7] = [
     (Product::Client, TARGET),
     (Product::Server, TARGET),
     (Product::Server, "x86_64-unknown-linux-gnu"),
     (Product::Server, "aarch64-unknown-linux-gnu"),
     (Product::Client, "aarch64-apple-darwin"),
     (Product::Android, "aarch64-linux-android"),
+    (Product::Ios, "aarch64-apple-ios"),
 ];
 
 /// The papers of a product. What comes from Gradle and from the NDK is made up:
 /// the computers these tests run on have neither.
 fn papers_here(product: Product, target: &str) -> Papers {
     let beside = match product {
-        Product::Client | Product::Server => return papers(product, target).expect("every text"),
+        Product::Client | Product::Server | Product::Ios => {
+            return papers(product, target).expect("every text");
+        }
         Product::Android => {
             let ndk = ndk::tests::an_ndk("The libc++ library is dual licensed");
             let list = java::tests::a_list(java::tests::APACHE, r#"["a notice"]"#, "1.7.10");
@@ -55,8 +58,8 @@ fn bills() -> impl Iterator<Item = (&'static str, Value)> {
 #[test]
 fn every_package_has_notices_of_what_is_in_it() {
     let has = |papers: &Papers, name: &str| papers.notices.contains(&format!("\n{name}"));
-    let [client, windows, linux, arm, mac, android] = PAPERS.as_slice() else {
-        panic!("six");
+    let [client, windows, linux, arm, mac, android, ios] = PAPERS.as_slice() else {
+        panic!("seven");
     };
     for papers in &*PAPERS {
         for name in [
@@ -108,17 +111,60 @@ fn every_package_has_notices_of_what_is_in_it() {
         assert!(!has(android, name), "{name}");
     }
     assert!(android.notices.contains("\na notice\n"));
+    for name in [
+        "objc2-ui-kit 0.",
+        "lurq 0.",
+        "Phosphor Icons\n",
+        "Inter 4.",
+        "xcb-proto (the descriptions of the X11 protocol, translated to Rust) 1.",
+    ] {
+        assert!(has(ios, name), "{name}");
+    }
+    assert!(ios.notices.contains("in the Parties client for iOS\n"));
+    for name in [
+        "parties-",
+        "windows",
+        "objc2-app-kit",
+        "android",
+        "ndk",
+        "jni",
+        "GameActivity",
+        "rustls-platform-verifier-android",
+    ] {
+        assert!(!has(ios, name), "{name}");
+    }
+}
+
+/// For the machine this runs on, a phone's file would lack what only a phone gets.
+#[test]
+fn what_runs_on_phones_is_never_made_for_this_machine_unasked() {
+    let usual = |product: Product| product.target(None).expect("a target");
+    assert_eq!(usual(Product::Android), "aarch64-linux-android");
+    assert_eq!(usual(Product::Ios), "aarch64-apple-ios");
+    let this_machine = host().expect("rustc runs");
+    assert_eq!(usual(Product::Client), this_machine);
+    assert_eq!(usual(Product::Server), this_machine);
+    for product in Product::ALL {
+        let named = product.target(Some("a-b-c")).expect("a target");
+        assert_eq!(named, "a-b-c", "{product:?}");
+    }
 }
 
 /// The two files are written from the same parts, and a reader of one finds
 /// what a reader of the other does.
 #[test]
 fn the_page_says_what_the_notices_say() {
-    let [others @ .., android] = PAPERS.as_slice() else {
+    let [others @ .., android, ios] = PAPERS.as_slice() else {
         panic!("some");
     };
     assert!(others.iter().all(|papers| papers.page.is_none()));
-    let page: Value = serde_json::from_str(android.page.as_deref().expect("a page")).expect("JSON");
+    for papers in [android, ios] {
+        the_page_and_the_notices_agree(papers);
+    }
+}
+
+fn the_page_and_the_notices_agree(papers: &Papers) {
+    let page: Value = serde_json::from_str(papers.page.as_deref().expect("a page")).expect("JSON");
     let keys = |value: &Value| -> Vec<_> {
         let object = value.as_object().expect("an object");
         object.keys().cloned().collect()
@@ -133,8 +179,8 @@ fn the_page_says_what_the_notices_say() {
 
     let texts = page["texts"].as_array().expect("a list");
     let line = "=".repeat(78);
-    let texts_start = android.notices.find(&line).expect("the first text");
-    let list = android.notices[..texts_start].trim_end();
+    let texts_start = papers.notices.find(&line).expect("the first text");
+    let list = papers.notices[..texts_start].trim_end();
     let mut entries = list
         .split("\n\n")
         .skip_while(|entry| !entry.contains("\n    Licence:"));
@@ -173,7 +219,7 @@ fn the_page_says_what_the_notices_say() {
     }
     assert_eq!(entries.next(), None);
     assert_eq!(used.len(), texts.len(), "every text belongs to a part");
-    let mut rest = android.notices.as_str();
+    let mut rest = papers.notices.as_str();
     for (at, text) in texts.iter().enumerate() {
         let start = format!("\n{line}\nText {}. Used by: ", at + 1);
         let (_, from) = rest.split_once(&start).expect("the text of this number");
@@ -268,7 +314,11 @@ fn a_bill_of_materials_is_well_formed() {
     }
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(names[0], format!("parties-{version}-{TARGET}.cdx.json"));
-    assert_eq!(names.len(), 10);
+    assert_eq!(
+        names[10],
+        format!("parties-ios-{version}-aarch64-apple-ios.cdx.json")
+    );
+    assert_eq!(names.len(), 11);
 }
 
 #[test]
@@ -323,7 +373,10 @@ fn the_bill_for_android_has_what_is_no_crate() {
         .filter(corrected)
         .map(|one| &one["name"])
         .collect();
-    assert_eq!(corrected, ["cosmic-text", "jni-sys", "swash"]);
+    assert_eq!(
+        corrected,
+        ["cosmic-text", "jni-sys", "quinn-proto", "swash"]
+    );
 }
 
 #[test]
@@ -336,8 +389,10 @@ fn the_files_are_written_with_the_notices_first() {
     let text = fs::read_to_string(&written[0]).expect("read");
     assert_eq!(text, PAPERS[1].notices);
 
-    let written = write(&PAPERS[5], &temp.path().join("phone")).expect("written");
-    let names: Vec<_> = written.iter().filter_map(|path| path.file_name()).collect();
-    assert_eq!(names.len(), 3);
-    assert_eq!(names[..2], [NOTICES_FILE, PAGE_FILE]);
+    for phone in [&PAPERS[5], &PAPERS[6]] {
+        let written = write(phone, &temp.path().join("phone")).expect("written");
+        let names: Vec<_> = written.iter().filter_map(|path| path.file_name()).collect();
+        assert_eq!(names.len(), 3);
+        assert_eq!(names[..2], [NOTICES_FILE, PAGE_FILE]);
+    }
 }

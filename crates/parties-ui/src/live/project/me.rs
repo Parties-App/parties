@@ -36,6 +36,7 @@ fn in_their_room(
         return me;
     };
     let theirs = voice.me();
+    me.voice_user = theirs.user;
     me.room = theirs.room.map(|room| RoomRef {
         party: Some(sources.party_name(voice.party)),
         ..room
@@ -62,5 +63,35 @@ fn nobody(sources: &Sources) -> SelfState {
             Presence::Online
         },
         ..SelfState::new(UserId(0), name, avatar)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use parties_core::ShareKind;
+
+    use super::super::super::SessionKey;
+    use super::super::super::testing::{self, ME, NOW, in_lobby, party_data};
+    use super::super::project;
+    use super::*;
+
+    #[test]
+    fn the_camera_is_that_of_the_user_as_the_party_of_their_voice_knows_them() {
+        let mut night = party_data("Night Shift");
+        in_lobby(&mut night, vec![(ShareKind::Camera, 7)], Vec::new());
+        let mut day = party_data("Day Shift");
+        day.user_id = ME + 40;
+        let mut sources = testing::sources(vec![
+            (1, "Night Shift", Some(night)),
+            (2, "Day Shift", Some(day)),
+        ]);
+        sources.microphone = Some(SessionKey(1));
+        let mut view = ViewState::new(true, "Mila");
+        for (front, user) in [(1, ME), (2, ME + 40)] {
+            view.front = Some(front);
+            let me = project(&sources, &view, NOW).me;
+            assert!(me.streams.camera);
+            assert_eq!((me.user, me.voice_user), (UserId(user), UserId(ME)));
+        }
     }
 }

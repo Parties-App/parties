@@ -133,6 +133,35 @@ phone-clear-search = Clear the search
 # Beside the number of the version.
 phone-version = Version
 
+# The licences of what others made and the application brings along: the row
+# that leads to them, and the title of their page.
+phone-licences = Licences
+# Under the name of the application: the row leads to the text of its licence.
+phone-licences-own = The licence of this application
+# Over everything that others made.
+phone-licences-others = Made by others
+# Under the name of something others made.
+# $version (String) - its version: "0.9.5"
+# $licence (String) - its licence, as it names it itself: "MIT OR Apache-2.0"
+phone-licences-line = { $version } · { $licence }
+phone-licences-loading = The licences are on their way.
+# In place of the licences when their file cannot be read, a title and what
+# can be done, over a button that tries again.
+phone-licences-failed = The licences could not be opened
+phone-licences-failed-hint = Try again. If it does not help, install Parties again: a part of it is missing or damaged.
+# Before the name, the licence, the authors of something others made, before
+# what it came with, and before the address it is from.
+phone-licence-name = Name
+phone-licence-terms = Licence
+phone-licence-authors = Authors
+phone-licence-part-of = Part of
+phone-licence-source = Source
+# Over each text of something that has several.
+# $number (Number) - which one it is, from 1
+# $count (Number) - how many there are
+phone-licence-text = Text { $number } of { $count }
+phone-licence-no-text = Its text is missing in this copy of Parties.
+
 # A picture of a message at its full size.
 # Under the name of who sent it.
 # $day (String) - the day it was sent, as the chat names it: "Today"
@@ -142,3 +171,18 @@ phone-picture-when = { $day }, { $time }
 phone-picture-saved = Saved
 # In the same button when saving broke off. A press tries again.
 phone-picture-not-saved = Not saved
+
+# The user's own camera, before it is sent and while it is. On the picture of
+# themselves they see before anybody else does.
+phone-camera-only-you = Only you see this
+# The button that goes from the camera at the front to the one at the back, and
+# back again.
+phone-turn-camera = Turn the camera around
+# In place of the picture, a title and what can be done, over the button that
+# does it.
+phone-camera-refused = Parties may not use the camera
+phone-camera-refused-hint = Allow the camera in the settings of your phone. Until then everything else goes on as before.
+phone-open-settings = Open settings
+# The same when the camera does not open, over a button that tries again.
+phone-camera-failed = The camera could not be opened
+phone-camera-failed-hint = Another app may be using it. Close that app, then try again.

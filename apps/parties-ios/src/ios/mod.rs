@@ -26,8 +26,6 @@ use std::time::Duration;
 use parties_audio::device::ios::{Activation, Front, IosBackend};
 use parties_core::audio::AudioHost;
 use parties_core::video::VideoHost;
-use parties_phone::call::CallNotice;
-use parties_phone::call_watch::CallDisplay;
 use parties_phone::client::{Application, Client, Displays, Services, StartError};
 use parties_phone::links::Links;
 use parties_phone::zone::Zone;
@@ -39,7 +37,6 @@ use parties_ui::window::{self, Form, StartOptions};
 use self::call_kit::PhoneCall;
 use self::curtain::Curtain;
 use self::directory::DirectoryError;
-use self::first_room::FirstRoom;
 use self::image_io::ImageIo;
 use self::notice_center::PhoneNotices;
 use self::notifications::{Notice, on_notice};
@@ -50,15 +47,16 @@ use self::zone::PhoneZone;
 use crate::files::{Access, Files};
 use crate::hosting::{Hearing, options};
 use crate::l10n::start_failed;
+use crate::licences;
 
 mod call_kit;
 mod call_objects;
 mod curtain;
 mod directory;
-mod first_room;
 mod image_io;
 mod logging;
 mod notice_center;
+mod notice_permission;
 mod notifications;
 mod pasteboard;
 mod pickers;
@@ -76,23 +74,6 @@ const APPLICATION: Application = Application {
 
 /// The client that runs, until [`end`] takes it.
 static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
-
-/// Everything that hears of the voice room.
-struct VoiceRoom {
-    first: Arc<FirstRoom>,
-    call: Arc<PhoneCall>,
-}
-
-impl CallDisplay for VoiceRoom {
-    fn show(&self, notice: Option<&CallNotice>) {
-        self.call.show(notice);
-        self.first.show(notice);
-    }
-
-    fn expect(&self, coming: bool) {
-        self.call.expect(coming);
-    }
-}
 
 /// Why there is no client.
 #[derive(Debug, thiserror::Error)]
@@ -125,24 +106,16 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
     let data = directory::open()?;
     let keystore = Arc::new(OsKeystore::open(KEYSTORE_SERVICE)?);
     let front = Front::default();
-    let first_room = FirstRoom::awaited();
     let activation = Activation::default();
     let call = Arc::new(PhoneCall::new(activation.clone()));
     let sound = {
-        let (front, first_room) = (front.clone(), Arc::clone(&first_room));
-        Arc::new(move || {
-            let first_room = Arc::clone(&first_room);
-            let answered = Arc::new(move || first_room.microphone_answered());
-            AudioHost::devices(IosBackend::new(front.clone(), activation.clone(), answered))
-        })
+        let front = front.clone();
+        Arc::new(move || AudioHost::devices(IosBackend::new(front.clone(), activation.clone())))
     };
     let displays = Displays {
-        call: Arc::new(VoiceRoom {
-            first: first_room,
-            call: Arc::clone(&call),
-        }),
+        call: call.clone(),
         screen: Some(Arc::new(PhoneScreen)),
-        notices: Some(Arc::new(PhoneNotices::default())),
+        notices: Some(Arc::new(PhoneNotices::new())),
         secrets: Some(Curtain::hung()),
     };
     let links = Arc::new(Links::default());
@@ -168,6 +141,7 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         sends_camera: false,
         // Streams are shown from memory.
         card: CardOpener::default(),
+        licences: directory::resources().and_then(|folder| licences::of(&folder)),
     };
     let client = Client::start(
         APPLICATION,

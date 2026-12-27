@@ -22,6 +22,7 @@
 //! | [`video`] | The pictures of a stream on their way to the screen ([`video::Surface`]), and how often a stream froze lately. Nothing in it waits |
 //! | [`diagnostics`] | What the diagnostics are projected from: a sample of everything the engine says, taken once a second while they are on show, and the values of the last minute ([`diagnostics::DiagnosticsBook`]). Pure |
 //! | `driver` | [`LiveCore`]: the part that waits. It runs effects and follows the engine |
+//! | [`licences`] | The file with the licences of what others made: how the host hands it over, and what is in it. Pure but for [`licences::read_file`] |
 //! | [`limits`] | Every bound |
 //!
 //! ```no_run
@@ -630,7 +631,9 @@
 //!   a join code, said in the handshake) is not asked about again; it was
 //!   said by a party whose key was checked.
 //! - **A link opened from outside the window** fills the field, and
-//!   nothing is sent to the host it names before the user acts
+//!   nothing is sent to the host it names before the user acts: one command
+//!   opens the dialog with it (`Command::JoinWithLink`), so that no turn
+//!   sees it in the field and takes it for typed
 //!   ([`route::join_upkeep`], `JoinServer::NotAsked`).
 //! - **A party whose key changed.** A reconnect to a party that presents
 //!   another key than its pin is refused, and its dialog says that a new
@@ -732,6 +735,7 @@ mod driver;
 pub mod effect;
 mod error;
 mod files;
+pub mod licences;
 pub mod limits;
 pub mod lists;
 mod options;
@@ -762,6 +766,7 @@ use self::driver::{Places, Shared};
 pub use self::effect::{Effect, Outcome};
 pub use self::error::LiveError;
 pub use self::files::{ChooseFiles, FileRequest, files_left_out};
+pub use self::licences::ReadLicences;
 use self::limits::STOP_POLL;
 pub use self::options::{ApplyOn, Clipboard, FullScreen, LiveOptions, Observer, OpenLink, Wake};
 pub use self::project::project;
@@ -825,38 +830,8 @@ impl LiveCore {
             client.settings.app.language.as_deref(),
             &options.languages,
         ));
-        let name = &client.settings.account.display_name;
-        let mut view = ViewState::new(client.identity.is_some(), name);
-        view.own_camera.phone = options.phone_camera;
-        view.keys = view::KeyRequests::of(options.authenticator.as_deref());
-        // A key that is on record and not in the keystore is brought back
-        // before anything else: by its phrase, its passkey or its hardware
-        // key.
-        if let Some(step) = client
-            .identity
-            .as_ref()
-            .and_then(source::IdentityData::locked_step)
-        {
-            view.onboarding = Some(step);
-        }
-        // The first use of the engine's audio lists the devices; none is
-        // opened for it.
-        let audio = AudioData::of(&engine.audio().state(), 0.0);
-        let sources = Sources {
-            client,
-            sessions: Vec::new(),
-            microphone: None,
-            on_the_way: None,
-            audio,
-            // Nothing was asked yet: the first turn does, for Home.
-            reach: std::collections::BTreeMap::new(),
-            kept: engine.picture_cache().usage(),
-            diagnostics: Arc::default(),
-            camera_preview: engine.video().camera_preview().borrow().clone(),
-            // The engine is asked for its encoders when the driver
-            // starts; what it finds comes as a turn of its own.
-            encoders: None,
-        };
+        let view = ViewState::at_start(&client, &options);
+        let sources = Sources::at_start(client, &engine);
         let first = project(&sources, &view, platform.now().unix_millis());
         let (effects, queues) = driver::effect_queues();
         let abilities = options.abilities();
@@ -885,8 +860,7 @@ impl LiveCore {
             Watch::new(move || shared.typed(draft.with(String::is_empty)))
         };
         // So is the field of the join dialog, which the user types or
-        // pastes a join code into and the shell puts a link from outside
-        // into. lurq runs this
+        // pastes a join code into. lurq runs this
         // whenever the field was written, on the thread that wrote it; it
         // compares two texts and wakes the task that asks about the
         // address.
@@ -930,21 +904,6 @@ impl LiveCore {
     /// not open). From any thread.
     pub fn notice(&self, failed: bool, text: &str) {
         self.shared.notice(&self.model, failed, text);
-    }
-
-    /// Says that the text the shell is putting into the address field of
-    /// the join dialog is a link that was opened outside the window: in a
-    /// browser, in a chat of another program, on the command line. The
-    /// shell calls it with the join dialog open, right after it wrote the
-    /// field.
-    ///
-    /// Such a link names a host its author chose. The window does not ask
-    /// that host how it is, as it does for an address the user typed: no
-    /// name is resolved and nothing is sent until the user presses
-    /// "Continue" or writes something else into the field. Opening a link
-    /// therefore tells nobody that this client exists or where it is.
-    pub fn link_from_outside(&self, link: &str) {
-        self.shared.outside_link(&self.model, link);
     }
 
     /// Runs `work` on the client database the engine owns, as

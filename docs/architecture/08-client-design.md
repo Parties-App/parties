@@ -205,7 +205,7 @@ somebody looks. What the documents left open and the crate settles:
   | "Leave" is not answered in the time of a request, or the session leaves by itself for a room elsewhere and is refused | It is asked for again after 0.5 s, then after twice as long each time, five times in all. Nothing is sent to the room meanwhile or afterwards, and the session does not come back to it |
   | "Leave", pressed in the room, is refused | The user is still in the room and heard there, and is told so |
   | "Leave" gave its place to another room, which refuses | The user is in no room |
-  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room |
+  | A join was not answered in time | They are where they were. The server may still carry it out, so a "Leave" pressed next is sent although the session is in no room. If the server then has them in the room, it is by the press of that join. One given up before it was sent, behind another, is no such join: the server never had it |
 
   In one session one join or leave is under way at a time, and of the
   ones asked for meanwhile only the last is sent. The callers of the others
@@ -2687,6 +2687,26 @@ the room of the desktop: the picture of a stream has one home,
 size of its window (`phone/turning.rs`), and changes that state by the
 command the button sends.
 
+How loud the stream on the stage is, and whether it is muted, one place of the
+phone reads and changes: `StageSound` (`phone/stage_sound.rs`), which names its
+stream. The slider (`phone/stream_volume.rs`) is handed it. That the slider is
+open is a matter of the window and no state: `Navigation` has it
+(`phone/open_volume.rs`), folds it up when its stream is not seen any more, and
+lets "back" and Escape do so before the stream goes.
+
+The user's own camera has a button on a phone only where
+`ShellModel::sends_camera` says that one can be sent. The sheet it is turned on
+from is that of `ShellState::camera_menu` (`phone/camera_sheet.rs`), and what
+that shows is `SelfState::own_camera`: the picture, that it is on the way, or why
+there is none. While it is sent, the own tile, the voice strip and a stream that
+fills the phone show it, all from one place (`phone/own_camera.rs`). The live
+picture there is that of `SelfState::voice_user`: the voice may be in another
+party than the one in front, which knows the user by another number. It is a
+mirror for the user alone, by a transform of the element that draws it
+(`Transform2D::scale(-1.0, 1.0)`): what is sent is not touched. lurq 0.88.0 draws
+a live picture turned over and cuts it at the corners of what it lies in (read in
+its source, and seen in the quads of the tests; not looked at on a phone).
+
 The page is that of the room ahead as soon as there is one: `room_shown`
 (`phone/own_room.rs`) says which room it is about, and `OwnRoom::is_ahead`
 that nothing of it is heard or watched yet. What the strip, the head of a
@@ -2750,6 +2770,23 @@ as leaving it. The state is told the page before the view, or it would have
 the page of last time for a moment. The host of the window says whether it is
 seen: a phone application calls `LiveCore::set_shown(false)` when it goes to
 the background and `set_shown(true)` when it comes back.
+
+The licences of what others made (`phone/licences/`, section 10a of that
+document) come from one file that the host hands over
+(`LiveOptions::licences`). Without it `AppSettings::licences` is `None`, "About"
+has no row for them, and `ReadLicences` does nothing. With it that command has
+the file read on a thread that may wait: once for as long as it succeeded, and
+again after a failure. `live/licences.rs` describes the file and parses it,
+within the bounds of `live/limits.rs`; anything that is not as described fails
+as a whole. Left out of an entry are only the number of a text that is not
+there, one that is named again, and a text without a word. The texts of one
+entry have a bound together, because the thread of the window makes a row for
+each of their blocks when the entry is opened.
+The texts, one of which may have half a megabyte, are set to paragraphs in the
+same place (`model/licences/setting.rs`, a function of the text alone that
+loses no letter), so that the window only builds the rows near the view: of
+the list with known heights, of a text with guessed ones. Which of the pages
+is open is state of the view. The desktop does not offer them.
 
 Every layer the state can have is one "back" goes through, so the phone must
 draw it or give it up. It draws the card of a member only over the party and
@@ -3673,8 +3710,8 @@ has four parts, three of them pure:
   engine lists everything that can be shared in one call, so the menu
   asks for all of it and keeps the cameras.
 - **The camera of a phone** (`LiveOptions::phone_camera`, `route/phone_camera.rs`;
-  the page itself is not built). The user sees themselves before anybody else
-  does: the preview of the engine begins once the camera menu has its cameras,
+  its pages are in section 6 of `docs/design/specs/phone-room.md`). The user sees
+  themselves before anybody else does: the preview of the engine begins once the camera menu has its cameras,
   "Start camera" works when there is a picture and hands that camera on, and
   whatever else closes the menu releases it. That does not hang on the moment it
   closes: each turn compares what the engine says is on (a preview, a shared
@@ -3861,8 +3898,10 @@ has four parts, three of them pure:
   its pin signed it), and then the name and the count are shown. An
   answer of another key, or one whose signature does not hold, is shown
   only as "A server answers at this address. Its key is checked when you
-  join." A link the shell put there for a link from outside is not asked
-  about until the user acts.
+  join." A link that was opened outside the window is not asked about until
+  the user acts: its author chose the host, who would learn the user's
+  address. The shell opens the dialog with it by one command, so that no
+  delay between two steps lets the driver take it for typed.
 - **A key that changed.** A reconnect to a party that presents another
   key than its pin is refused; its dialog shows both keys and says that a
   new join code from the party's owner is the way back. A join code pasted

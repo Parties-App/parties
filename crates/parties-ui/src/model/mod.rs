@@ -23,6 +23,7 @@ mod key_pin;
 mod key_problem;
 mod key_steps;
 mod layer;
+mod licences;
 mod list;
 mod me;
 mod member_actions;
@@ -88,6 +89,7 @@ pub use self::{
     key_problem::{KEY_INTERFACE_NEEDED, KeyAsker, KeyFault, KeyProblem},
     key_steps::{KeyReplug, KeyStep, PinAsked, SHOWN_ATTEMPTS, SHOWN_KEYS},
     layer::{Dialog, Layer, Popup, WayOut, shown_once},
+    licences::{Inset, LicenceBlock, LicenceBook, LicencePart, LicenceText, Licences, SetWords},
     list::{ListField, ListOption, OpenList},
     me::{GoingInto, RoomRef, SelfState, VoiceBlockMenu},
     member_actions::MemberActions,

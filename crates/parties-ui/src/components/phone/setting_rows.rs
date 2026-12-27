@@ -46,30 +46,33 @@ pub(super) fn ruled(tokens: &Tokens, rows: impl IntoIterator<Item = Element>) ->
     let mut column = Column::new().width(FILL);
     for (index, row) in rows.into_iter().enumerate() {
         if index > 0 {
-            let line = Rect::new(FILL, RULE).background(tokens.hairline);
-            column = column.child(
-                Row::new()
-                    .width(FILL)
-                    .padding_horizontal(MARGIN)
-                    .child(line),
-            );
+            column = column.child(rule(tokens, MARGIN));
         }
         column = column.child(row);
     }
     column
 }
 
-/// A row that leads to a page called `name`, before which `value` gives way.
+/// A line that ends `clear` of the edges.
+pub(super) fn rule(tokens: &Tokens, clear: f32) -> Row {
+    let line = Rect::new(FILL, RULE).background(tokens.hairline);
+    Row::new().width(FILL).padding_horizontal(clear).child(line)
+}
+
+/// A row that leads to a page called `name`, after `sign` if it has one.
+/// `value` gives way to the name.
 pub(super) fn leads_to(
     tokens: &Tokens,
-    sign: Icon,
+    sign: Option<Icon>,
     name: &str,
     value: Option<&str>,
     id: &str,
 ) -> Button {
-    let mut row = row(tokens, SETTING)
-        .id(id)
-        .child(icon(sign, ICON, tokens.text_secondary))
+    let mut row = row(tokens, SETTING).id(id);
+    if let Some(sign) = sign {
+        row = row.child(icon(sign, ICON, tokens.text_secondary));
+    }
+    row = row
         .child(text(TextRole::Label, tokens.text, name).flex_shrink(0.0))
         .child(Spacer::new().flex(1.0));
     if let Some(value) = value {

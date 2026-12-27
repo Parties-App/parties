@@ -59,7 +59,7 @@ parties-video = { path = "../../crates/parties-video" }
 parties-ui = { path = "../../crates/parties-ui" }
 # Logs, which end in the log of the system (MIT).
 tracing = { version = "0.1", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # Typed errors (docs/architecture/02-target-architecture.md section 7).
 thiserror = { version = "2", default-features = false, features = ["std"] }
 
@@ -99,6 +99,7 @@ rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51a
 # As in the workspace, where Cargo.toml says why.
 swash = { path = "../../vendor/swash" }
 cosmic-text = { path = "../../vendor/cosmic-text" }
+quinn-proto = { path = "../../vendor/quinn-proto" }
 # jni-sys 0.4.1 as it is on crates.io, but for the functions of JNI that answer
 # with a `jboolean` (`src/answers.rs`). It takes that for a `bool` of Rust, and
 # Rust takes the register of such an answer to be clear above its byte. The

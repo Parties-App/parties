@@ -156,14 +156,11 @@ mod tests {
 
     #[test]
     fn a_server_says_once_that_nothing_arrives() {
-        // A port nobody listens on.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-        let port = listener.local_addr().expect("its number").port();
-        drop(listener);
-        let address = format!("http://0a1b@127.0.0.1:{port}/1");
+        // Nobody listens on port 1, and no other test is given it.
+        let address = "http://0a1b@127.0.0.1:1/1";
         for (program, expected) in [(Program::Server, 1), (Program::Client, 0)] {
             let counted = Arc::new(AtomicU32::new(0));
-            let sender = Sender::new(Dsn::parse(&address).expect("an address"), program);
+            let sender = Sender::new(Dsn::parse(address).expect("an address"), program);
             tracing::subscriber::with_default(Warnings(Arc::clone(&counted)), || {
                 for _ in 0..2 {
                     assert_eq!(sender.deliver(b"x"), Delivery::Later);

@@ -13,7 +13,7 @@ use crate::{
         AdminChannel, AppSwitch, AuditFilter, ChannelId, CodeFilter, CodecChoice, Corner,
         HotkeyAction, InputMode, KeyChord, KeyHome, ListField, MemberFilter, MentionQuery,
         MessageId, OverrideState, PartyId, PartySettingsPage, Pasted, PictureStep, Presence,
-        RestoreMethod, RoleColor, RoleId, RoomId, SettingsPage, ShareKind, StreamSource,
+        RestoreMethod, RoleColor, RoleId, RoomId, Secret, SettingsPage, ShareKind, StreamSource,
         UpdateChannel, UserId, View,
     },
     theme::LightId,
@@ -306,6 +306,11 @@ pub enum Command {
     /// code is pasted into. A join code names the party's address and key:
     /// there is no other way to add a party, and none is needed.
     JoinWithCode,
+    /// Open the join dialog with this link in its field: one that was opened
+    /// outside the window (in a browser, in a chat of another program, on the
+    /// command line). Its author chose the host it names, so that host is
+    /// asked nothing until the user presses "Join" or writes another text.
+    JoinWithLink(Secret<String>),
     /// Close the join dialog without joining.
     CancelJoin,
     /// Join with what the dialog holds.
@@ -465,6 +470,8 @@ pub enum Command {
     /// number of the row's id: the pick itself, or a tick where several
     /// rows are chosen.
     Pick(u64),
+    /// Read the licences of what others made, unless they were read.
+    ReadLicences,
     /// Something the settings of the party ask for.
     Admin(AdminCommand),
 }

@@ -17,12 +17,13 @@ use lurq::{
         ctx::{Ctx, Timeout},
         window::WindowHandle,
     },
-    components::{ScrollVertical, Sheet, SheetDetent, SheetNode, SheetProps, SheetStyle},
+    components::{Column, ScrollVertical, Sheet, SheetDetent, SheetNode, SheetProps, SheetStyle},
     core::Signal,
     node::Element,
 };
 
 use super::{
+    camera_sheet::{CameraSheet, CameraSheetProps},
     chat::{emoji_sheet, message_sheet},
     frame::Frame,
     join_code::{self, Targets},
@@ -35,7 +36,7 @@ use super::{
     you::phrase_sheet,
 };
 use crate::{
-    components::tokens,
+    components::{surface::FILL, tokens},
     model::ListField,
     theme::{Animated, Enter, Exit, Motion, Tokens, tokens::RADIUS_SHEET},
 };
@@ -243,6 +244,16 @@ impl Sheets {
             Shows::Member(shown) => {
                 let volumes = (&stage.volumes, stage.up);
                 member_sheet(tokens, frame, model, window, shown, volumes)
+            }
+            Shows::Camera(room, own) => {
+                Column::new()
+                    .width(FILL)
+                    .child(Element::component::<CameraSheet>(CameraSheetProps {
+                        model: model.clone(),
+                        frame: *frame,
+                        room: room.clone(),
+                        own: *own,
+                    }))
             }
             Shows::Phrase(words) => phrase_sheet(tokens, frame, model, words),
         };

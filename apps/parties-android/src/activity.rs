@@ -294,6 +294,8 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
         settings: Some(Arc::new(SettingsPage(activity.clone()))),
         sends_camera: cameras.any(),
         card: drawn_buffers::opener(),
+        // The package has no file with them yet.
+        licences: None,
     };
     let (decodes, encodes) = (activity.clone(), activity.clone());
     let video = phone_video::host(

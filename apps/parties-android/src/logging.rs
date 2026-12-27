@@ -9,42 +9,28 @@
 //! writes the names of entries at debug level, through the crate `log`;
 //! nothing here takes events from that crate.
 //!
-//! Nothing of winit is logged, at any level. Its version for Android does not
-//! know the event the software keyboard sends its text with, and warns of
-//! each with the whole text of the input in it: a join code, a message, a
-//! recovery phrase. The rest is mostly tasks of its own still to be done; a
-//! few real failures of its input and its window are lost with them.
+//! Nothing of winit is logged, at any level (`parties_phone::log_rule`). Its
+//! version for Android does not know the event the software keyboard sends its
+//! text with, and warns of each with the whole text of the input in it: a join
+//! code, a message, a recovery phrase. The rest is mostly tasks of its own
+//! still to be done; a few real failures of its input and its window are lost
+//! with them.
 
-use tracing::{Level, Subscriber};
-use tracing_subscriber::Layer as _;
-use tracing_subscriber::filter::{FilterExt as _, LevelFilter, filter_fn};
+use parties_phone::log_rule;
+use tracing::Subscriber;
 use tracing_subscriber::fmt::MakeWriter;
-use tracing_subscriber::layer::SubscriberExt as _;
 
-/// The most that is logged, of the client, the window toolkit and every
-/// other crate. There is no switch for more, unlike on the desktop: below
-/// this level the toolkit writes a line for every pass.
-pub const LEVEL: Level = Level::INFO;
-
-/// Whether an event is one of winit's, whose warnings have what is typed.
-fn is_of_winit(target: &str) -> bool {
-    target == "winit" || target.starts_with("winit::")
-}
-
-/// A subscriber that writes every event at [`LEVEL`] or above to `writer`,
-/// but for those of winit: one line each, without colour codes and without
-/// the time, which the system adds.
+/// A subscriber that writes the events the log takes to `writer`: one line
+/// each, without colour codes and without the time, which the system adds.
 pub fn subscriber<W>(writer: W) -> impl Subscriber + Send + Sync
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
-    let not_of_winit = filter_fn(|event| !is_of_winit(event.target())).with_max_level_hint(LEVEL);
     let lines = tracing_subscriber::fmt::layer()
         .with_ansi(false)
         .without_time()
-        .with_writer(writer)
-        .with_filter(LevelFilter::from_level(LEVEL).and(not_of_winit));
-    tracing_subscriber::registry().with(lines)
+        .with_writer(writer);
+    log_rule::subscriber(lines)
 }
 
 /// Sends the events of the process to the log of the system. A second
@@ -100,6 +86,7 @@ mod tests {
         assert!(!text.contains("a pass settled"), "{text}");
         assert_eq!(text.lines().count(), 2, "one line each: {text}");
         assert!(!text.contains('\u{1b}'), "no colour codes: {text}");
+        assert!(text.trim_start().starts_with("INFO"), "no time: {text}");
     }
 
     #[test]

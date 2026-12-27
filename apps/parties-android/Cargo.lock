@@ -2970,6 +2970,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -3065,6 +3066,7 @@ dependencies = [
  "parties-update",
  "phosphor-svgs",
  "qrcode",
+ "serde_json",
  "tokio",
  "tracing",
  "unicode-segmentation",
@@ -3403,8 +3405,6 @@ dependencies = [
 [[package]]
 name = "quinn-proto"
 version = "0.11.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",

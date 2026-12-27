@@ -9,10 +9,7 @@ use std::collections::HashMap;
 pub use self::keys::WRONG_PIN;
 use self::own_voice::{own_activity, set_muted, sync_own_activity};
 use self::{admin::AdminCore, middle::Middle};
-use super::{
-    FIXTURE_FINGERPRINT, FIXTURE_PHRASE, Pictures, camera_menu, chat::other_chat, crop_of,
-    music::music_menu, sample_picture, share_picker,
-};
+use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat, crop_of, sample_picture};
 use crate::{
     commands::{AdminCommand, Command},
     model::{
@@ -20,9 +17,8 @@ use crate::{
         Corner, CreateIdentity, HardwareKeyName, History, HotkeyClash, JoinDialog, JoinHolds,
         JoinServer, KeyDialog, KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname,
         NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, PictureCrop,
-        Presence, Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShareKind,
-        ShellState, StorageSettings, StreamSource, Streams, Toast, ToastKind, UserId, View,
-        VoiceBlockMenu,
+        Presence, Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShellState,
+        StorageSettings, StreamSource, Streams, Toast, ToastKind, UserId, View, VoiceBlockMenu,
     },
     msg,
 };
@@ -244,7 +240,7 @@ impl FixtureCore {
             }
             // The file dialogs belong to the shell.
             Command::ChooseKeyFile | Command::SaveRecoveryPhrase => {}
-            Command::ChooseShare(source) => choose_share(state, source),
+            Command::ChooseShare(source) => streams::choose(state, source),
             // A fixture has no other window.
             Command::ShareActiveWindow => {}
             Command::SetShareKind(kind) => {
@@ -290,19 +286,7 @@ impl FixtureCore {
             }
             // A fixture has nothing new to find.
             Command::RefreshMusicSources => {}
-            Command::StartMusic => {
-                // Nothing is chosen: the menu stays.
-                if state
-                    .music_menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.chosen().is_some())
-                {
-                    state.music_menu = None;
-                    if state.me.room.is_some() {
-                        state.me.streams.set(StreamSource::Music, true);
-                    }
-                }
-            }
+            Command::StartMusic => streams::start_music(state),
             Command::CloseMusicMenu => state.music_menu = None,
             Command::SetMusicMuted(owner, muted) => {
                 music_heard(state, owner, |heard| heard.muted = muted);
@@ -346,13 +330,7 @@ impl FixtureCore {
                     self.select_channel(state, channel);
                 }
             }
-            Command::ToggleStream(source) => {
-                // Streams go to a voice room; outside one there is nothing to start.
-                if state.me.room.is_some() {
-                    let live = state.me.streams.is_live(source);
-                    state.me.streams.set(source, !live);
-                }
-            }
+            Command::ToggleStream(source) => streams::toggle(state, source),
             Command::SetPresence(presence) => {
                 set_presence(state, presence);
                 state.open_menu = None;
@@ -479,6 +457,7 @@ impl FixtureCore {
             Command::CloseFeatures => updates::close_features(state),
             Command::FollowFeature(feature) => updates::follow_feature(state, feature),
             Command::RestartToUpdate => updates::restart(state),
+            Command::ReadLicences => app::licences::read(state),
             Command::OpenLogsFolder | Command::TestOutput => {}
             Command::CycleLight => state.light = state.light.next(),
             Command::ToggleReaction { message, index } => toggle_reaction(state, message, index),
@@ -538,7 +517,8 @@ impl FixtureCore {
             Command::PickMention(place) => chat::pick_mention(state, place),
             Command::CloseMentions => chat::close_mentions(state),
             Command::RetryParty(party) => retry_party(state, party),
-            Command::JoinWithCode => open_join(state),
+            Command::JoinWithCode => open_join(state, Secret::default()),
+            Command::JoinWithLink(link) => open_join(state, link),
             Command::CancelJoin => state.join = None,
             Command::ContinueJoin => continue_join(state),
             Command::TrustParty(key) => trust::accept(state, &key),
@@ -665,38 +645,6 @@ fn restore_identity(state: &mut ShellState) {
 /// The step that makes an identity: what the first run opens with.
 pub(super) fn first_step() -> Onboarding {
     Onboarding::Create(CreateIdentity::new(String::new(), KeyHome::Passkey))
-}
-
-/// The row of the Stream menu for `source`: stop it when it is live; else
-/// ask what to share (a screen in the share dialog, a camera in the camera
-/// menu, music in the music menu).
-fn choose_share(state: &mut ShellState, source: StreamSource) {
-    // Streams go to a voice room; outside one there is nothing to start.
-    let Some(room) = state.me.room.as_ref().map(|room| room.name.clone()) else {
-        return;
-    };
-    if state.me.streams.is_live(source) {
-        state.me.streams.set(source, false);
-        return;
-    }
-    match source {
-        StreamSource::Screen => {
-            close_menus(state);
-            // The fixture's pictures are loaded when the window starts; the
-            // dialog opened from a click has none.
-            state.share = Some(share_picker(&Pictures::none(), &room, ShareKind::Screen));
-        }
-        // A camera is a stream of its own, with a menu of its own.
-        StreamSource::Camera => {
-            close_menus(state);
-            state.camera_menu = Some(camera_menu(&room, &state.video));
-        }
-        // Music has a menu of its own too: what plays it is chosen there.
-        StreamSource::Music => {
-            close_menus(state);
-            state.music_menu = Some(music_menu(&room));
-        }
-    }
 }
 
 /// Changes how the user hears the music `owner` shares into the room the
@@ -1126,13 +1074,12 @@ pub(super) fn holds(text: &str) -> JoinHolds {
     }
 }
 
-/// Opens the join dialog with its field empty: Home has no field of its
-/// own, the code is pasted into the dialog's.
-fn open_join(state: &mut ShellState) {
+/// Opens the join dialog with `code` in its field.
+fn open_join(state: &mut ShellState, code: Secret<String>) {
     state.join = Some(JoinDialog {
-        holds: JoinHolds::Nothing,
+        holds: holds(&code),
         server: JoinServer::Unknown,
-        code: Secret::default(),
+        code,
         name: state.me.name.clone(),
         error: None,
     });

@@ -5,7 +5,8 @@ Written on 2026-12-23 from the code and from documentation. Later that day the e
 window ran in the simulator ([spike 016](../spikes/016-ios-first-window.md)), and then the engine with a connection to
 a server ([spike 008](../spikes/008-ios-connection.md)). The application itself, `apps/parties-ios`, is written since
 2026-12-24. Since 2026-12-25 it runs in the simulator with silent sound
-([spike 013](../spikes/013-ios-client-in-the-simulator.md)); **nothing ran on an iPhone yet**. "Seen" is
+([spike 013](../spikes/013-ios-client-in-the-simulator.md)); on 2026-12-26 it ran on an iPhone
+for the first time ([spike 019](../spikes/019-ios-first-iphone.md)). "Seen" is
 from our code or from the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "tried" is
 from the spikes, "assumed" is none of them.
 
@@ -66,6 +67,7 @@ apps/parties-ios/
   src/ios/        what calls the system, and the start and the end; for iOS alone
   res/            Info.plist, the privacy manifest, the icon and the colour of the launch screen
   bundle.sh       puts a built program and these together into Parties.app
+  sign.sh         signs a Parties.app for a phone, with the profile and the key of whoever runs it
 crates/parties-audio/src/device/ios/    a backend on the voice-processing unit, with the audio session
 crates/parties-ui/src/components/phone/    the phone layout, for both phones
 ```
@@ -108,6 +110,8 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   way lurq replaces its answer about the ways the phone may be turned.
 - **The log** goes to the standard error of the program. iOS keeps that for nobody: it is read from a Mac that started the
   application (`xcrun simctl launch --console`, `xcrun devicectl device process launch --console`).
+  It takes nothing of winit, as on Android (`log_rule.rs` of `parties-phone`): winit prints whole events, at 100 to 270 lines a
+  second on an iPhone while something moved (seen 2026-12-26), and the event of a key has the text that was typed (read in its source).
 - **Files that are sent.** The rules are `files.rs`, `question.rs`, `photos.rs` and `temporary.rs`, and are tested on every system; the
   calls are `ios/pickers.rs` and `ios/image_io.rs`. Photos and files were sent from the simulator ([spike 013](../spikes/013-ios-client-in-the-simulator.md))
   and not from an iPhone.
@@ -184,13 +188,12 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   - While the user is at the window nothing is shown, and all that lie there go when they come back. An application in front of which the control
     centre lies is in the foreground for iOS, which then asks a delegate; it shows what the shared rule gives. The delegate is set before
     `UIApplicationMain`, because by the header it has to be there before the launch is over. A tap opens the application and does nothing else.
-  - **iOS asks for the permission with the first voice room**, never at the start, and after the question for the microphone (`permission.rs`):
-    the user is in a room, has answered for the microphone, and the application is in front. The end of that question is known from the block iOS calls when
-    it is gone (read, `AVAudioApplication.h`), which `parties-audio` hands on; whether it was answered long ago is looked up when a room is
-    entered. So whoever never opens their microphone is not asked. iOS keeps the answer and asks nobody twice, and a refusal changes
-    nothing else. The question comes whether or not one of the three switches is on, so in a new client it comes before there is anything to
-    show. **Known gap:** after a refusal the page of the settings is still there, and does not say that nothing will come.
-- **The bundle.** `bundle.sh simulator|device PROGRAM FOLDER` checks for what the program was built, writes the version of
+  - **iOS asks for the permission when the user turns the first of the three on**, at once, and never for a room (`permission.rs`): one of them is on, and the application is in front. While all are off nobody is asked. `parties-phone` says whether one is on
+    (`NoticeDisplay::wanted`), after the turn of the window that changed it; "Do not disturb" changes nothing of it. The client asks once in a run.
+    With a switch that is on since an earlier run it asks again at the start. iOS keeps the answer and asks nobody twice, so only a user who has
+    not answered yet sees the question there, and the client writes nothing down. A refusal changes nothing else. **Known gap:** after a refusal the page of
+    the settings is still there, its switches are on, and it does not say that nothing will come.
+- **The bundle.** `bundle.sh simulator|device PROGRAM FOLDER [LICENCES]` checks for what the program was built, writes the version of
   the workspace into the `Info.plist`, puts the texts of the permissions beside it for each language
   (`l10n/<language>/ios-permissions.ftl`, [16](16-translation.md)), compiles the icon and the colour of the launch screen,
   and checks what came out. It signs with no identity. The simulator reads the entitlements from a section of the program
@@ -199,6 +202,17 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   Apple's reasons for two kinds of calls the program links: times of files, and the clock that runs since the start of
   the phone. SQLite also asks for the kind of a file system, which Apple counts as a question about free space; none of
   its reasons for that is true for us, so none is given, and App Store Connect may object (step 10).
+- **The licences of others.** With the argument LICENCES `bundle.sh` puts that file into the bundle as `licences.json`, and `licences.rs` hands
+  it to the window, which has it read when the user opens "Licences" under "About" ([08](08-client-design.md) says what is in it). Without the
+  argument it says so and makes a bundle whose application offers no licences: right for a trial, not for one that is given to others.
+  `cargo run -p parties-release -- licences ios --out FOLDER` writes the file ([11](11-quality-and-release.md), section 5.4), for a phone unless
+  another target is named. It is made by hand before the bundle. Built, not run on iOS.
+- **The signature for a phone.** `sign.sh APP [PROFILE]` signs that bundle with a development profile of whoever runs it: the one it is
+  given, or the best of those Xcode keeps on the Mac. The program gets four entitlements, made from the profile: its identifier, the team,
+  `get-task-allow` and a keychain group of its own. Then the signature is verified and the entitlements are read back. What does not fit is refused with a
+  sentence. A signing that fails takes off all of the signature, an earlier one too; where it cannot, as in a folder that may not be written, it
+  says that the bundle is not to be used. The script knows no team, and names none. Tried on a Mac with a made-up profile and a
+  signature without an identity; **with a real profile and key, and on a phone, it has not run.**
 - **The audio session belongs to `parties-audio`**, behind the seam `CallAudio` that Android has too: category, mode,
   routes, interruptions, a restart of the media services. The application makes an `IosBackend` and is told nothing;
   it says when it comes to the front (`Front`), so that a microphone which was refused behind a locked screen is
@@ -289,10 +303,12 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
     ends. How a file is chosen is each application's own. Both use `choices` (the question that is open), `file_names`, and `downloads`
     (the place of a file that is saved);
   - `clipboard`, `links`, `zone`: texts, `parties://` links on their way into the window, the time zone;
+  - `Services::licences`: how the file with the licences of others is read from the package. `parties-android` hands in none yet;
   - the texts of the notifications and of files, `l10n/en/phone.ftl` ([16](16-translation.md)).
 
-  Of these `parties-ios` has all. Its display for the call is CallKit, and the question for the notifications hears of the first room beside it. A display
-  may ask to be told that a call is coming (`CallDisplay::expect`), which only CallKit needs.
+  Of these `parties-ios` has all, the licences where its bundle has the file. Its display for the call is CallKit. A display
+  may ask to be told that a call is coming (`CallDisplay::expect`), which only CallKit needs, and whether the settings want any notification
+  (`NoticeDisplay::wanted`), which only iOS needs.
 
 ## 3. What a phone cannot do as a computer does
 
@@ -315,18 +331,64 @@ Each ends in something to look at. A step starts when the one before was shown.
 |---|---|---|---|
 | 1 | **First window.** The program and its bundle, a lurq window with our theme and fixtures | A picture from the simulator, taken without its window; a report in `docs/spikes/` | Rust's iOS targets on the Mac, and leave to start a simulator. **Shown on 2026-12-23 with a probe, and on 2026-12-25 with the program and its bundle ([spike 013](../spikes/013-ios-client-in-the-simulator.md))** |
 | 2 | **A connection.** Keychain, data directory, engine; joins a party on a test server and lists its rooms | A picture, and the log of the server | Leave for a simulator and a test server. **Shown on 2026-12-23 with a probe, and on 2026-12-25 with the program and the Keychain** |
-| 3 | **Voice.** The voice-processing unit; first in the simulator with silent devices, then on an iPhone. The backend is written since 2026-12-24 and has not run; with silent devices a room was entered and left on 2026-12-25 | Two people hear each other; echo over the loudspeaker is judged by ear | An iPhone, the identifier and the profile; leave for the microphone |
+| 3 | **Voice.** The voice-processing unit; first in the simulator with silent devices, then on an iPhone. **On an iPhone since 2026-12-26 ([spike 019](../spikes/019-ios-first-iphone.md))**: microphone and speaker open in a room. Echo, headsets and the change between them are still to be tried | Two people hear each other; echo over the loudspeaker is judged by ear | An iPhone, the identifier and the profile; leave for the microphone |
 | 4 | **Voice in the background.** Locked screen, a phone call in between, headphones in and out, Wi-Fi to mobile data | An hour without a drop, from the log | Time with the phone. With and without CallKit: a telephone call that the user ends and one that the other side ends, both behind a locked screen |
 | 5 | **The phone layout**, drawn in Mazok in `design/parties-phone.mazok`: three directions for the main screens (tabs as in November; one party with voice as a sheet; room and chat together), then every screen of the chosen one. **The owner chose the tabs; their screens are drawn** | The drawings | A look at the screens |
 | 6 | **The layout built**: parties, rooms, chat, voice, settings; built and tested on Windows as an emulated phone first | Pictures at three sizes, then the simulator. Gone through in the simulator on 2026-12-25 | — |
 | 7 | **Watching**: decoding with VideoToolbox, one stream filling the screen, turned sideways, several at once. One stream was watched in the simulator, upright and turned, on 2026-12-25 | A stream from a computer on the phone, with frame rate and temperature after 30 minutes | — |
-| 8 | **Being a good application**: CallKit, files and photos in the chat, notifications in a voice room, links, copying a text. Written since 2026-12-24, CallKit since 2026-12-25. Files, photos, links and copying work in the simulator; notifications and CallKit have not run | A checklist gone through on the phone, with the call on the locked screen, in the island, on a headset and in a car | An answer about CallKit in China: whether the client is offered there, and whether the region of the phone is the right thing to go by |
+| 8 | **Being a good application**: CallKit, files and photos in the chat, notifications in a voice room, links, copying a text. Written since 2026-12-24, CallKit since 2026-12-25. Files, photos, links and copying work in the simulator. On an iPhone the owner tried the locked screen in a room and says that it works; notifications have not been seen | A checklist gone through on the phone, with the call on the locked screen, in the island, on a headset and in a car | An answer about CallKit in China: whether the client is offered there, and whether the region of the phone is the right thing to go by |
 | 9 | **The camera** | A picture on another client | Leave for the camera |
 | 10 | **TestFlight**: signing, archive, privacy manifest, the workflow on GitHub | A build in TestFlight | The entry in App Store Connect, the profile, the word for each upload |
 
 Step 5 depends on no other and can start as soon as it is known where to draw. Steps 7 to 9 can change places.
 
 After the first version: sending the screen (ReplayKit), push notifications, iPad, passkeys and hardware keys.
+
+### The first trial on an iPhone
+
+Done for the first time on 2026-12-26 with Xcode 27.2; what was tried and what is still open is in
+[spike 019](../spikes/019-ios-first-iphone.md).
+
+**The profile.** Where applications were put on the phone from this Mac before, a profile that fits may be there already
+(seen): run `sign.sh` first, it says if there is none. Then, once (not tried): connect the phone and turn its developer mode on. In Xcode make an empty iOS App project with the
+identifier `app.parties.client`, choose your team, and press "Run" once. Xcode then registers the phone and the identifier, and makes the
+certificate and the profile (assumed). **This takes the identifier for that team**: question 8 of section 6 is to be answered before. Xcode may
+make a profile for any identifier instead, which `sign.sh` takes too.
+
+**Build, sign, start**, in a terminal on the Mac itself: signing takes the unlocked login keychain, and over SSH it fails
+(seen). In release, because the load and the battery of a debug build say nothing.
+
+```sh
+export IPHONEOS_DEPLOYMENT_TARGET=26.0
+cargo build --release -p parties-ios --target aarch64-apple-ios
+cargo run -p parties-release -- licences ios --out target/ios/licences
+sh apps/parties-ios/bundle.sh device target/aarch64-apple-ios/release/parties-ios target/ios target/ios/licences/licences.json
+sh apps/parties-ios/sign.sh target/ios/Parties.app
+xcrun devicectl list devices                     # the identifier for PHONE below
+xcrun devicectl device install app --device PHONE target/ios/Parties.app
+xcrun devicectl device process launch --console --terminate-existing --device PHONE app.parties.client 2>&1 | tee -i target/ios/parties.log
+```
+
+Parties takes the place of the empty application (assumed). **The log** is the standard error of the program, so it is in that terminal and the
+file beside the bundle, and nowhere else: started with a finger, the application leaves none. Ctrl+C there goes to the application and is
+expected to end it. Whether iOS suspends an application that a Mac started like any other is not known, so row 8 is done once more with a
+start by finger.
+
+**What to try**, in this order: rows 1 to 4 in one go at the Mac, then those that take a second person or time. What is only assumed about each is in section 7.
+
+| # | Do | Should be seen |
+|---|---|---|
+| 1 | Start, make an identity, end the application and start it again | The window with its text and safe area; the second start knows the identity (Keychain) |
+| 2 | Join a party with a join code | Its rooms and its chat |
+| 3 | Enter a voice room, answer the question for the microphone, talk with a second client | One question, for the microphone, and none for notifications; both hear each other. The log has "whether iOS is told of the voice room" with `tells=true` |
+| 4 | Loudspeaker, earpiece, then a headset in and out | The sound follows; over the loudspeaker the other side hears no echo of itself |
+| 5 | Lock the phone in the room; mute, unmute and end there | The call with room and party on the locked screen; mute is seen by the other client; "end" leaves the room |
+| 6 | Take a telephone call in the room twice: one you end, one the other side ends | The room is on hold and comes back by itself, both times |
+| 7 | Watch a stream for 30 minutes, upright and turned | "watched stream" in the log: a `decoder` that begins with VideoToolbox and not OpenH264, `fps_decoded` near `fps_received`; the phone does not get hot |
+| 8 | Ten minutes in the background: in a room, then outside of one | In the room the talk goes on. Outside the server ends the session, and the application connects again when it is opened |
+| 9 | Send a photo and a file, save one that came | The other client shows them, the photo upright; the saved file is in Files under Parties |
+| 10 | Turn "Mentions" on in the settings, on the page "Notifications". Then, in a room, with another application in front, let somebody mention you | iOS asks for notifications as the switch goes on, once, and not at the next start; one notification with sound; a tap opens Parties |
+| 11 | Half an hour in a voice room with the phone locked: once on the cable for the log, once without it for the battery | "noise suppression works" in the log and no warning after it; how much the battery lost and how warm the phone is |
 
 ## 5. What the App Store asks for
 
@@ -351,7 +413,7 @@ From the review guidelines, read on 2026-12-23:
 | 5 | Messages while the application is closed | Not in version one: it takes a relay run by the project, for Android too |
 | 6 | Reporting and blocking | Start early, for all clients at once |
 | 7 | Where the phone screens are drawn, and which direction | Answered on 2026-12-23: in Mazok; tabs |
-| 8 | The identifier of the application. 1.x had another one on iOS (`com.parties.ios`), so for iOS and the App Store 2.0 is a new application and no update of it. To be settled before step 10 | `app.parties.client`, as on Android: 2.0 starts anew |
+| 8 | The identifier of the application. 1.x had another one on iOS (`com.parties.ios`), so for iOS and the App Store 2.0 is a new application and no update of it. To be settled before the first trial on an iPhone, whose profile takes the identifier for a team | `app.parties.client`, as on Android: 2.0 starts anew |
 
 Answers are in [12](12-decisions.md) as D-43.
 
@@ -359,7 +421,7 @@ Answers are in [12](12-decisions.md) as D-43.
 
 | Risk | Answer |
 |---|---|
-| lurq was tried on no phone here: text input and scrolling work in the simulator, battery is not known | The first trial on an iPhone; what is broken is reported upstream |
+| lurq on a phone: it draws and takes touch and text there ([spike 019](../spikes/019-ios-first-iphone.md)). It warned of rows that leave a hole while a chat is scrolled; whether that is seen, and the battery, are not known | A fast scroll through a long chat, and row 11 of the first trial |
 | The voice-processing unit changes the volume of other sound, and gives its own sample rate | Step 3, on a real phone, before the layout is built |
 | The backend for the sound was written from Apple's headers and guides. Assumed, and to be tried in step 3: the unit plays with its input off and does not make iOS ask; the order of the loudspeaker, the preferred microphone and the category moves the sound between loudspeaker, earpiece and headset; the notification of an interruption, deprecated in iOS 27, still comes; asking for the sound during a telephone call is refused and disturbs nothing; the list of the inputs stays the same when only the route changes, and a device that goes is missing there by the poll after its notification; a car lists its microphone among the inputs; three seconds are enough for a unit to call for the first time; a new unit works beside one that hangs (`kAudioUnitErr_MultipleVoiceProcessors` says that some platforms refuse it); how long the gap is when a microphone opens | Step 3 with a list of these, on a real phone |
 | When both directions keep failing and no interruption is told, the call is given up a second after the last try and begun again by the next (`CALL_LINGER` in `call/live.rs`). Each begin and end may stop and start the music of another application (assumed) | Step 3: music plays in another application while the sound of the client is refused, for example behind a locked screen; judged by ear and from the log |
@@ -368,7 +430,7 @@ Answers are in [12](12-decisions.md) as D-43.
 | Known gaps of the sound in rare states of the device, found in review and left open. A unit that calls nobody only while its input is on keeps the speakers silent too, though they alone would play. After a third unit that hangs, a microphone may stay off until the user joins again or chooses a device, if the media services start anew within a second. An input that falls silent while the output runs is not noticed, and the window says nothing. No test covers that a unit that worked for a while clears the count of those that stood still. That a refused microphone comes back at once after unlocking is tested without a phone only | Step 3 shows whether iOS ever does this, before anything is built for it |
 | The application was written from headers, Apple's reference and the source of lurq and winit. The views over a secret are in the picture iOS takes (tried in the simulator). Assumed: every window of the application is found through its scenes; the replaced answers of winit's controller are asked for again when the application says so; iOS reads the clipboard for us without holding the main thread; the notification of another time zone comes after a journey; Apple's rule about backups holds for all that is in the folder; the assembly of the AV1 decoder runs on every iPhone with iOS 26; 1 MB of stack is enough for the window on the main thread | An iPhone, with a list of these |
 | Files and photos were written from the same. Seen in the simulator: a picker can be shown from the block of a button of the menu; the menu of an iPhone looks right; a swipe is told by one of the two delegates; the picker of files goes by itself after a choice; iOS frees a menu that was left and a picker that was swiped down or closed; a sent photo has no place. Assumed: iOS frees what goes with its window and what UIKit refused to show; the menu hangs right on a wide screen; iOS puts copies from Files into `tmp/app.parties.client-Inbox`; the library hands over a type that is asked for by the name of its family ("public.image"); ImageIO says of real photos of an iPhone what its headers say, and the copy without a place has none; a JPEG of 12.5 million pixels is below 8 MB for nearly all photos; a photo of 100 million pixels can be decoded in the memory iOS gives | The same list, with photos of the phone itself, a live photo, a video and a photo that is in iCloud alone |
-| Notifications were written from the same. Assumed, and to be tried in the simulator first: the delegate may be set, and the notifications of an earlier process taken away, before `UIApplicationMain`; iOS calls the block of the question for the microphone also when the application is in the background by then; a question of iOS takes the input from the application and gives it back; a notification that arrives as the user comes to the window goes to the delegate or is taken away with the others; one that is shown right after the others were taken away stays, though by its reference iOS takes them away on another thread; the categories are there when the first notification needs them; the sound of a mention is heard while the voice-processing unit runs, and does not disturb the call; a passive notification leaves a locked screen dark; a "%" in a title is shown as it is | The same list, with two parties, each kind, a locked screen with previews and without, the control centre over the window, a tap with the application open and closed, and each answer to both questions |
+| Notifications were written from the same. Assumed, and to be tried in the simulator first: the delegate may be set, and the notifications of an earlier process taken away, before `UIApplicationMain`; iOS shows the question over the page of the settings, and after an answer gives it back in a later run without a question; a notification that arrives as the user comes to the window goes to the delegate or is taken away with the others; one that is shown right after the others were taken away stays, though by its reference iOS takes them away on another thread; the categories are there when the first notification needs them; the sound of a mention is heard while the voice-processing unit runs, and does not disturb the call; a passive notification leaves a locked screen dark; a "%" in a title is shown as it is | The same list, with two parties, each kind, a locked screen with previews and without, the control centre over the window, a tap with the application open and closed, and each answer to the question |
 | lurq links the camera of iOS, and App Store Connect may ask for a permission text for it although the client offers none (assumed) | Step 10 |
 | iOS kills an application that uses too much memory or processor time in the background | The window is to draw nothing while it is not seen; whether it does on iOS is measured in step 4. So is the load of a voice room itself, of which a debug build in the simulator took about 30 % of a core |
 | A screen reader cannot use the application | Known gap of lurq on iOS. Put upstream; it is not promised for version one |

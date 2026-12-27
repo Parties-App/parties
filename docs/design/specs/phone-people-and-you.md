@@ -3,7 +3,8 @@
 Source: `design/parties-phone.mazok`, section "A · Tabs" — frames: A4 Join a party (`ko8500`), A5 Check the key (`bau5t4`),
 A13 The key changed (`2fpejl`), A16 First start (`jhx01p`), A6 Members (`z0nuuj`), A7 A member (`8rspo3`), A8 You (`vlrbr8`),
 A14 Keys (`qls6kq`), A15 Voice and audio (`jvrdmd`); section "D · Full pictures and voice states" — frames: D8 A member who
-shares music (`0eedaf`), D13 Voice and audio, with noise (`na7dg2`). Sets: Member row, Setting row, Slider, Switch, Wide button.
+shares music (`0eedaf`), D13 Voice and audio, with noise (`na7dg2`); section "F · Stream volume, camera, own picture", page "Own picture from the
+camera" — frames: F22 the sheet (`2th6hm`), F23 on the first start (`sd16qy`), F35 on the smallest phone (`bm1ubr`). Sets: Member row, Setting row, Slider, Switch, Wide button.
 
 Brief: how somebody gets into the application and into a party, whom they meet there, and their own page with the
 settings a phone has.
@@ -132,7 +133,7 @@ where it can be done.
 **Create** — title `phone-name-title`, padding 72 20 0 20 (24 in a window lower than 700), hint `phone-name-hint`. Panel, spacing 14:
 picture 64 round, `control`, `Plus` 20, or the chosen picture; the field "Your name", 52. Foot: `phone-key-made-here`, "Continue"
 accent; under it `onboarding-have-key` as a plain button (**not drawn**). The key is kept on the device (`KeyHome::Device`, the state's own
-start); the other places are not offered in version one. **As built**: where the state starts with another place the phone sends
+start); the other places are not offered in version one. A tap on the picture asks where a new one comes from (section 11, F23). **As built**: where the state starts with another place the phone sends
 `SetKeyHome(Device)` before it makes the key. While the key is made both buttons are deaf (`CreateIdentity::making`). That it could
 not be made is a notice, as on the desktop: the state has no sentence for the page.
 
@@ -286,11 +287,11 @@ a setting. The switches for echo and gain are not on the phone: the phone does b
 
 | Page | What is on it | `settings_page` |
 |---|---|---|
-| Name and picture | picture 96 with "Change picture" and "Remove"; field "Display name"; `profile-picture-hint` | `Profile` |
+| Name and picture | picture 96 with "Change picture" (section 11) and "Remove"; field "Display name"; `profile-picture-hint` | `Profile` |
 | Notifications | switch rows Mentions, Someone joins your room, A stream started, all three off in a new client; under them `phone-notify-hint`; while Do not disturb is on, `app-notifications-do-not-disturb` over them | `AppAndNotifications` |
 | Appearance | the eight lights as circles of 44, four in a row, the chosen one ringed, its name under them; switch rows "Reduce transparency", "Reduce motion", "Show images in chat" | `Appearance` |
 | Storage | "In use" with its value, button "Clear" plain | `Storage` |
-| About | "Version", "Build", and the language once there is more than one | none: view state |
+| About | "Version", "Build", the language once there is more than one, and "Licences" (section 10a) | none: view state |
 
 **As built**: Appearance and Storage are over two panels each, the lights and what is in use in the first. About and the first page of the tab
 are told to the state as `Profile`: neither needs anything of it. What needs a file from the device ("Change picture", "Choose another", the
@@ -303,12 +304,182 @@ sounds, so there is no switch of a sound, no list of sounds and no "Sound volume
 The names of the three are those of the desktop: `app-event-mentions`, `app-notice-room`, `app-event-streams`; a screen reader says
 `app-switch-of-notification`.
 
-Not on the phone: Hotkeys, Video and sharing (until the phone sends its camera), start with the system, minimised, tray, the overlay,
+Not on the phone: Hotkeys, Video and sharing (the phone's camera is chosen where it is turned on: `phone-room.md`, section 6), start with the system, minimised, tray, the overlay,
 the logs folder, and everything about updates: an application store does that.
 
 **Adjusting a picture** (`crop`): a page of the whole window: the picture in a square of the width less 24, round mask, moved by one finger
 and made larger by two; slider "Zoom"; foot "Save picture" accent, "Choose another" plain. **As built**: in a low window the square is
 smaller, down to 200, so that the slider is in the window with it: a finger on the picture moves the picture and scrolls nothing.
+
+### 10a. Licences
+
+Frames, section "E · Licences": E1 About (`dbwwt7`), E2 Licences (`02g4ma`), E3 A licence (`cgtx1t`), E4 A licence, further down (`jxqzrd`),
+E5 A licence, smallest phone (`v4087i`), E6 Licences, not read (`oo1gxb`). Set: Licence row. The waiting page is **not drawn**.
+
+What other people made and the application brings along, with the texts they ask to go with it. No new tokens, icons or roles of text.
+
+**About** (E1) gets a last row "Licences" with `Next` 16 `text_muted` at its end, 52 high, id `phone-about-licences`. It has no sign before its
+name, as the rows over it have none: `leads_to` takes its sign as something it may have. Without licences from the host there is no row.
+
+**The list** (E2), a page over About. Head: back, "Licences". One panel to the end of the page (`flex` 1), padding 8, that scrolls in itself, as
+that of Members. All of it is one list of `long_list.rs`, gap 0, without lines between its rows, as no long list of the phone has them:
+
+| Line | Height | What |
+|---|---|---|
+| Own licence | 56 | "Parties", under it `phone-licences-own` |
+| Title | 32 | `phone-licences-others` and the number of entries, `Control` `text_muted`, spacing 8; not there without entries |
+| Each entry, in the order of the file | 56 | name, under it version and licence |
+
+A **licence row**: Row, padding 0 8, spacing 12, align Center: Column flex 1 (name `Label` `text`; line `Caption` `text_muted`), `Next` 16 `text_muted`. Name
+and line are one line each and end in an ellipsis. The line is `phone-licences-line`, "0.9.5 · MIT OR Apache-2.0"; without a version the licence
+alone. The words of a licence are shown as the file has them. Two entries of one name differ by their version. "Parties" is the name of
+the application and is not translated.
+
+Every height is known: an entry n, from 0, stands 8 + 56 + 32 + 56 n under the start of what scrolls, and 600 of them are 33 696 high. At 390 x 844 fewer
+than 30 rows are built, wherever the view is.
+
+**An entry** (E3 to E5), a page over the list. Head: back, the name (one line, ellipsis). One panel to the end of the page, that scrolls in
+itself; in it, under each other and all in the one scroll:
+
+| Part | How | When |
+|---|---|---|
+| Name | name over value | the name has more than 24 characters: the head may not show all of it (E5) |
+| Version | name and value beside each other | there is one |
+| Licence | beside each other | it is not empty |
+| Authors | name over value, joined by ", " | there are any |
+| Part of | beside each other | there is one |
+| Source | name over value: the address as text, not pressable | there is one |
+| Each text | below | in the order of the entry |
+
+*Beside each other* is the row of About (`says_that`): least height 52, padding 8 16, name `Label` `text`, value `Control` `text_muted` at the right, whole: it wraps.
+*Name over value* is `words` in a row with padding 8 16: name `Label` `text`, 2 under it the value `Detail` `text_muted`, whole: it wraps, an address also inside a
+word. A hairline between two parts, and between the last of them and the first text, 16 clear of the edges. Space over the first part: 4.
+
+*A text*: padding 12 16, 12 between its paragraphs. With more than one text each begins with `phone-licence-text`, "Text 1 of 2", `Control` `text_muted`, and there
+is a hairline between two of them. An entry without a text that can be shown has `phone-licence-no-text` `Detail` `text_muted` in their place.
+**The own licence** is a page of the same kind, called "Parties", with its text alone: no parts, no hairline.
+
+**How a text is set.** `Detail` in `text_body`, a `paragraph`, in the font of the interface: `Code` is for codes, and would take 670 for 80 columns. A line of 334
+holds about 50 letters, or 39 capitals. The lines of the file are joined to paragraphs, or every second line would be a short one. Nothing scrolls sideways. The
+rules, a function of the text alone, in this order:
+
+1. Ends of lines are LF, a tab goes to the next column of eight, a form feed is an empty line, spaces at the end of a line are dropped.
+2. A line of nothing but three or more of `- = * _ # ~ + /` and spaces is drawn as a hairline.
+3. An empty line ends a block. A block whose lines all begin with 16 spaces or more is a title: its lines stay as they are, each
+   centred, without space between them (E4: "Apache License").
+4. In any other block a line goes on after the one before it with a space, or without one after a letter and "-". It begins a paragraph of its own when
+   - it is the first; or
+   - it begins with a mark: "Copyright", "©", "All rights reserved", or, with a space after it, "-", "*", "•", a number or a letter with "." or ")" ("1.", "2.1.",
+     "a)"), up to four characters in brackets ("(c)", "(iii)"); or
+   - the line before it is shorter than two thirds of the longest of the block, both without their indents: it was ended on purpose; or
+   - it or the line before it has three or more spaces between words: a table keeps its lines.
+5. A paragraph is moved in by the least indent of its lines, less the least of the whole text (titles do not count): nothing at 0, 12 for 1 to
+   4 columns, 24 for more. The lines after its first are moved in as much as the first.
+6. Several spaces are one. A paragraph of more than 4000 characters is cut at a space, so that no row of the list is too large to build.
+
+A rule that guesses wrong breaks a line where none was, or joins two; no word or sign is lost, added or moved but for the drawn lines, so the frame of a comment of a program stays in the text. That is what a test
+has to hold for every text of a real file: without spaces and without the drawn lines of 2 the letters are the same before and after.
+The texts are in the language they are in, and are not translated.
+
+**A long text** is not built whole. The heights of its paragraphs are not known beforehand, so this page is lurq's `VirtualizedList`, as
+the messages of a channel: one row for each part, title of a text, block in the middle, hairline and paragraph. Not measured yet, a paragraph
+counts as its letters times 6.6 (8.6 where most are capitals), over the width, rounded up, times 20, and 12. The first file written for a phone has 1.5 MB:
+399 entries and 287 texts, the longest of 472 KB, the next of 130 KB. A licence of the usual length becomes 5 to 100 rows; half a megabyte of licences becomes
+about 1700. At 390 x 844 fewer than 40 rows are built, whatever the entry.
+
+**As built**: a text is set where the file is read, on a thread that may wait, and not when its page is opened: 500 KB take 6 to 10 ms on a desktop processor with
+optimisation and 40 to 75 ms in a test build, which on the thread of the window would be seen. The whole of that first file is read and set in about 250 ms in a test
+build. Opening the page of its longest text (2405 rows) took 34 to 62 ms there, that of the font Inter (one licence) 26 to 61 ms, and that of a text of two words 13 to
+27 ms, three times each, from the press to the frame with the page. What is laid out is the same few rows; what grows with the text is making the
+list of its rows, so that has a bound. With optimisation and on a phone it was not measured.
+
+The bounds of the file are in `live/limits.rs`: 4 MiB in all, 4096 entries and 4096 texts, 1 MiB for one text, 1024 bytes for a name, a version, a licence, an author or
+an address. For one entry: 64 texts, which have 16 384 blocks together, and 256 authors, which are 4096 bytes in their one row. A file beyond one of them is Failed as a whole,
+as one that is no such file, and so is one whose own licence has no word. A text that an entry names twice is there once, and one without a word (empty, or drawn
+lines alone) counts as missing. A line of a title counts as 50 characters at least towards the 4000 of rule 6, so that short lines make no endless row.
+
+| State | What is shown |
+|---|---|
+| Read, one entry or many | the list as above; it stays read for as long as the application runs |
+| Read, no entry | the row of the own licence alone |
+| Waiting | the panel, empty; after 600 ms `phone-licences-loading` in the middle of it, `Body` `text_muted`, as in a channel (`Wait`) |
+| Failed (E6) | no panel: `phone-licences-failed` `HeadingLarge` `text`, under it `phone-licences-failed-hint` `Body` `text_secondary`, wrapping (`says`); in `panels()` a wide button plain, `Retry` 20, `common-try-again` |
+
+A licence row has no fill, pressed `row_hover`, focused `focus_ring`; it is never disabled. "Try again" is as every wide button, and a press on it leads to Waiting.
+A text of an entry whose place is not in the file is left out, and the others are numbered without it. It does not make the page fail.
+
+**Behaviour**
+
+- *Places*: About, the list and an entry lie over each other in that order, on the tab You. All three are told to the state as `Profile`. Back goes one of them
+  back, and the list is where it was. An entry begins at its top, each time. The second tap of two does nothing, as on every page.
+- *Motion*: pages as in `phone-frame.md`. The line of Waiting and the page of Failed come by `Enter::Fade`; so does the list when the line was there before it, else it is
+  there at once. With less motion the same, with the times that has. A list has no motion of its own.
+- *Focus order*: list: back, then the rows as one stop, with the arrows from row to row. An entry: back, then nothing in the page that is pressed.
+- *What a screen reader is told*: a row is one button, called by its name and its line; name and value of a part are read as one.
+- *Narrow and wide*: at 360 the texts wrap sooner, no size changes. In a window lower than 480 the head is 48, the panel is at most 640 wide in the middle
+  (`middle`), and the parts of an entry scroll away with its texts. When the window is turned the paragraph at the top of the view stays there.
+  **As built**: it comes back with its first line at the top, not with the line that was there: the list of lurq brings a row into view, not a place in one.
+
+**Commands**
+
+| What the user does | Sent |
+|---|---|
+| "Licences" in About | `ReadLicences` (**new**): the file is read unless it was; the page itself is view state |
+| Try again | `ReadLicences` |
+| An entry, the own licence, back | view state: which one is open |
+
+**Ids**: `phone-about-licences`; `phone-licences` (the panel), `phone-licence-own`, `phone-licence-{n}` with n the place in the file from 0, `phone-licences-loading`,
+`phone-licences-failed`, `phone-licences-again`; on an entry `phone-licence` (the panel), `phone-licence-name`, `-version`, `-terms`, `-authors`, `-part-of`, `-source`, each with
+its value in `…-value`, `phone-licence-text-{n}` for the title of a text, from 1, `phone-licence-no-text`.
+
+**New texts** in `l10n/en/ui/phone.ftl`:
+
+| Key | Text |
+|---|---|
+| `phone-licences` | Licences (the row and the title of the page) |
+| `phone-licences-own` | The licence of this application |
+| `phone-licences-others` | Made by others |
+| `phone-licences-line` | { $version } · { $licence } |
+| `phone-licences-loading` | The licences are on their way. |
+| `phone-licences-failed` | The licences could not be opened |
+| `phone-licences-failed-hint` | Try again. If it does not help, install Parties again: a part of it is missing or damaged. |
+| `phone-licence-name`, `phone-licence-terms` | Name; Licence |
+| `phone-licence-authors`, `phone-licence-part-of`, `phone-licence-source` | Authors; Part of; Source |
+| `phone-licence-text` | Text { $number } of { $count } |
+| `phone-licence-no-text` | Its text is missing in this copy of Parties. |
+
+Texts that exist: `phone-version`, `common-try-again`, `common-back`.
+
+**Not known without a phone**: how long the file takes to be read, and so whether Waiting is ever seen; whether a fast swipe through a long text shows empty places
+before its paragraphs are built, or moves the scroll bar in jumps while guessed heights are replaced; whether 14 is large enough to read such a text in the
+hand; which font of the system draws a name in a script that Inter lacks; what a screen reader makes of it (lurq hands it nothing yet).
+
+### 11. Where a new picture comes from (F22, F23, F35)
+
+A sheet, detent Content (`phone-frame.md`), made of `phone/sheet_parts.rs`. It stands **only where the platform can take a photo**
+(`ShellModel::takes_photos`, **new**, asked for once at the start as `picks_files` is). Everywhere else a tap opens the photos at once, as before, and
+nothing on the pages differs.
+
+```text
+sheet                        padding 24 16 S 16, spacing 16
++- phone-picture-title       phone-your-picture, HeadingLarge, text
++- grouped                   control, RADIUS_BLOCK, a hairline between the rows
+   +- phone-picture-take     group_row 52: Photo 20 text_secondary, phone-take-photo Label text
+   +- phone-picture-choose   group_row 52: Image 20 text_secondary, phone-choose-photo Label text
+```
+
+| Opened from | What a tap on a row does after that |
+|---|---|
+| "Change picture" on Name and picture | the photo or the photos of the phone, then "Adjusting a picture" |
+| the round picture of First start, empty or chosen | the same; "Continue" is not needed for it, and the name that was typed stays |
+| "Choose another" while a picture is adjusted | the same; the new one takes the place of the old one, and giving up leaves the old one there |
+
+- **Take a photo** opens the phone's own camera application, or the system's own camera page. Parties draws nothing of it: which camera, light, and
+  "use this one or again" are the system's.
+- **Choose from photos** opens the photos of the phone. On an iPhone that is the photo library itself: the system's list "Photo Library, Files, Cancel"
+  would ask the same thing a second time, so it is left out for the user's own picture where this sheet was shown. It stays for attaching files.
+- **"Remove" is not a row here**: it stands beside "Change picture", where it was.
+- **Nothing chosen**, or no photo taken: the page is as it was, without a word.
 
 ## Tokens
 
@@ -329,9 +500,10 @@ From `phone-frame.md`, and `field` (FFFFFF0F / 1A), `card`, `switch_track` (FFFF
 |---|---|---|---|
 | Join | nothing typed | "Looking for the party…" | the sentence of the state; the fields keep their text |
 | Members | the search finds nobody: `prompt-no-such-name` `Body` `text_muted`, centred | the list is there with the party | Connection lost: the list stays, rows open, moderation 0.4 |
-| Keys | only this phone | — | the notice of the existing error |
+| Keys | only this phone | a key is being removed: its row stays, its `Trash` is 0.4 and deaf | the notice of the existing error; the `Trash` works again |
 | Voice and audio | no microphone: `voice-no-microphone`; not allowed: `voice-microphone-not-allowed` in `danger_label` over the slider, which is deaf | — | — |
 | First start | no name: "Continue" is 0.4 and deaf | making the key: "Continue" deaf | the sentence of the state in `danger_label` over the button |
+| Where a new picture comes from | — | the sheet goes down at the tap; until the system answers the page under it can be used, and a second question is not asked | camera not allowed: the sheet `phone-camera-refused` of `phone-room.md`, section 6; no camera application: `phone-photo-failed` as a notice; a photo that cannot be read: the notice of the existing error |
 
 One member, many: a party of 5000 members scrolls in a virtualized list with its group titles. Long names end in an ellipsis; a key
 never does, it wraps. A sheet higher than the window scrolls in itself.
@@ -358,6 +530,19 @@ never does, it wraps. A sheet higher than the window scrolls in itself.
 - **The sheet of a member** follows the state: when the member leaves the party it goes down. Its slider acts at once, each
   step of 1 %, with `Haptic::Selection` at 100 %. Dragging the slider does not drag the sheet.
 - **Kick** asks first: the question of the state is a sheet in its place.
+- **Where a new picture comes from** (section 11): the sheet goes down as a row is tapped, and the system's page comes. A tap beside, a finger that drags it
+  down, and back leave everything as it was. It hears no tap for the first 400 ms, as every sheet.
+  - **The right to the camera** is asked by the system at the first "Take a photo", not at the start. An application that may send the camera has to hold
+    that right on Android also for the camera application to take a photo for it (known of Android, not tried here), so it is asked there too. Refused just
+    now: nothing more happens. Refused before, and the system does not ask again: the sheet that says why (`phone-room.md`, section 6, F19). "Choose from
+    photos" needs no such right and goes on working.
+  - **While the user's own camera is on in a room** it stops first, by the rule for another application in front (`phone-room.md`, section 6), and the
+    voice goes on. It does not start again by itself.
+  - **The photo is not kept**: it is not put into the photos of the phone, and the file is deleted once the picture was saved or given up. Place and date
+    in it do not go out: what is sent is made anew by "Save picture", as today.
+  - **The system ends the application while its camera is in front** (Android may, when memory is short): the photo is lost and the next start is an
+    ordinary one. Nothing is said about it.
+  - Focus: "Take a photo", "Choose from photos"; back to the button it came from.
 - **Presence** acts at once.
 - **A swipe on a member's row** does nothing; a long press does what a tap does.
 - **The second tap of two** does nothing, on a page that opened over the one with its row and on a sheet as on a page of the whole window:
@@ -402,6 +587,9 @@ never does, it wraps. A sheet higher than the window scrolls in itself.
 | Presence | `SetPresence(presence)` |
 | A row of You | `ShowSettingsPage(page)`, before `ShowView(Settings)` where the view changes too; the page itself is view state |
 | Name, picture | `CommitDisplayName`, `ChangePicture`, `RemovePicture`; `SaveCrop`, `CancelCrop`, `ChooseAnotherPicture` |
+| "Change picture", the round picture, "Choose another", where a photo can be taken | **new**: a command that opens the sheet of section 11 as a menu of the state, left by `CloseMenus` like the others. The state says what it is for: a new picture, or another one for the page that adjusts it |
+| Take a photo | **new**: `TakePicture`. It asks the shell for a photo as `ChangePicture` asks for a file: one more `FileRequest` beside `Picture`. "Not allowed" has to come back apart from "nothing chosen": it opens the sheet that says why, which here is not bound to `camera_menu` but to the menu of section 11 |
+| Choose from photos | `ChangePicture`, or `ChooseAnotherPicture` while a picture is adjusted |
 | Keys | `ShowRecoveryPhrase`, `KeyDialogCancel`, `RemoveKey(id)` (asks first) |
 | Voice | `sensitivity_signal()`, `output_volume_signal()`, `SetNoiseSuppression(bool)`, `TestMicrophone` |
 | Notifications | `SetAppSwitch(switch, bool)` with `NoticeMentions`, `NoticeRoom`, `NoticeStreams` |
@@ -443,17 +631,20 @@ Texts with "computer", "Windows Hello" or "Esc" in them are not used on the phon
 | `phone-this-phone`, `phone-used-now` | This phone; Used now |
 | `phone-notify-hint` | Notices come while you are in a voice room. |
 | `phone-version` | Version |
+| `phone-your-picture` | Your picture |
+| `phone-take-photo`, `phone-choose-photo` | Take a photo; Choose from photos |
+| `phone-photo-failed` | The camera of your phone could not be opened. Try again, or choose a photo. |
 | `phone-pictures-not-kept`, `phone-clear-search` | Pictures are not kept on this phone.; Clear the search (as built) |
 
 ## Assets
 
 Icons that exist: `Ticket`, `CheckCircle`, `Warning`, `Search`, `Close`, `SpeakerOff`, `MicOff`, `Kick`, `Edit`, `DoNotDisturb`, `Mic`, `Key`, `Bell`, `Palette`, `Storage`, `Info`,
-`Fingerprint`, `Trash`, `Play`, `Plus`, `Check`. `Speaker`. `Next` and `Previous` from `phone-frame.md`. To add from the same
+`Fingerprint`, `Trash`, `Play`, `Plus`, `Check`, `Photo`, `Image`. `Speaker`. `Next` and `Previous` from `phone-frame.md`. To add from the same
 family (Phosphor, regular): `Noise` = `WAVEFORM_SLASH`. No pictures.
 
 ## Needs new lurq component
 
-None. The system's own choice of a photo is in lurq 0.85.0 (read, not tried). A reader of QR codes would need the camera and is not part of this.
+None. The system's own choice of a photo is in lurq 0.85.0 (read, not tried). Taking a photo is asked of the shell, not of lurq. A reader of QR codes would need the camera and is not part of this.
 
 ## Open questions
 

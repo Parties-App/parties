@@ -3,6 +3,7 @@
 use crate::live::effect::{Effect, SettingsSave, Then};
 use crate::live::source::Sources;
 use crate::live::view::ViewState;
+use crate::model::Licences;
 
 /// The saves under way: at most one of the profile and one of a role in
 /// each party. A second one is not sent meanwhile, for it would name a
@@ -104,6 +105,8 @@ impl ViewState {
                 },
                 // Nobody is on the way into a room for it.
                 Effect::JoinVoice(join) => self.room_presses.ended(join.number),
+                // The page of them offers to try again.
+                Effect::ReadLicences => self.licences = Some(Licences::Failed),
                 Effect::AskKey { request, .. } if self.keys.request() == Some(*request) => {
                     self.end_key_request();
                 }

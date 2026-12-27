@@ -7,6 +7,9 @@ use crate::msg;
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelfState {
     pub user: UserId,
+    /// Who they are in the party of their voice, which is not always the one in
+    /// front: that party knows their streams by it.
+    pub voice_user: UserId,
     pub name: String,
     pub avatar: Avatar,
     pub presence: Presence,
@@ -37,6 +40,7 @@ impl SelfState {
     pub fn new(user: UserId, name: impl Into<String>, avatar: Avatar) -> Self {
         Self {
             user,
+            voice_user: user,
             name: name.into(),
             avatar,
             presence: Presence::Online,

@@ -8,11 +8,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lurq::app::{
-    App,
-    events::{NavigationCommand, ScrollPhase, TouchPhase},
-    theme::TypographyStyle,
-    window::{SafeAreaInsets, SystemSettings},
+use lurq::{
+    app::{
+        App,
+        events::{NavigationCommand, ScrollPhase, TouchPhase},
+        theme::TypographyStyle,
+        window::{SafeAreaInsets, SystemSettings},
+    },
+    images::wait_for_decoded_images,
 };
 use parties_ui::{
     Command, PhoneShell, ShellModel,
@@ -39,6 +42,10 @@ pub const KEYBOARD: SafeAreaInsets = SafeAreaInsets {
     keyboard: 302.0,
     ..SAFE
 };
+
+/// How long the pictures of a test may take: a machine at its limit gives
+/// their threads little time.
+const DECODED: Duration = Duration::from_secs(10);
 
 pub struct Phone {
     pub window: Harness,
@@ -169,8 +176,11 @@ impl Phone {
         self.advance(0);
     }
 
-    /// Draws the window as it is `millis` later.
+    /// Draws the window as it is `millis` later, with every picture that was
+    /// asked for before: the toolkit decodes them on threads of its own, and
+    /// takes up in a pass what is ready by then.
     pub fn advance(&mut self, millis: u64) {
+        assert!(wait_for_decoded_images(DECODED), "pictures are decoded");
         self.clock += Duration::from_millis(millis);
         let tree = &mut self.window.tree;
         tree.set_animation_clock(Some(self.clock));

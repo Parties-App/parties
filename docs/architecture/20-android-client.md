@@ -391,7 +391,8 @@ is a keyframe. A phone need not allow two at once, so for that moment the last p
 
 **When the window is not shown any more** (`onStop`) the camera goes off, before Android takes it away: an application off the screen may not film. The voice
 goes on. It does not come back by itself, and the user is told once. A question of the system over the window and the notifications pulled down are
-no `onStop`. The rule is the window's, for both phones.
+no `onStop`. The rule is the window's, for both phones, and is looked at in each of its turns, so a camera nobody sees is turned off again until it is
+off ([08](08-client-design.md), "The camera of a phone").
 
 **The manifest** has `CAMERA`, and says that no camera is required, so that a device without one may install the client. With that
 permission in the manifest, **`ACTION_IMAGE_CAPTURE` needs it granted too**, or it throws a `SecurityException` (read in the reference of

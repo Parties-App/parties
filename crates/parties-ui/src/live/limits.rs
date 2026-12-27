@@ -145,6 +145,10 @@ pub const MAX_DECODE_BYTES: u64 = 384 * 1024 * 1024;
 /// beyond this is left out.
 pub const MAX_SHARE_TARGETS: usize = 256;
 
+/// After how long a camera of a phone that is to be off and is not is turned
+/// off again: the queue of the driver was full, or the engine did not do it.
+pub const CAMERA_OFF_AGAIN: Duration = Duration::from_millis(500);
+
 /// How many characters of a title or a detail the share dialog keeps. A
 /// window's title is text of another program, and as long as that program
 /// made it.

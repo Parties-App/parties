@@ -179,6 +179,7 @@ use crate::view_model::{FullPixels, ShareThumbnail, ShellModel, StreamSurface};
 use crate::{l10n, msg};
 use lurq::images::ImageData;
 
+mod asking;
 mod attach;
 mod attention;
 mod files;
@@ -858,8 +859,7 @@ impl Shared {
         // A capture of a shortcut ends with the page it was started on.
         capture_upkeep(&mut core.view, place);
         // The other pages of the settings have things to end and to ask too.
-        let mut kept = pages_upkeep(&mut core.view, &core.sources);
-        kept.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
+        let kept = pages_upkeep(&mut core.view, &core.sources);
         write_through(&mut core.sources, &kept);
         effects.extend(kept);
         // What the engine keeps on disk: read by every turn, which costs
@@ -908,6 +908,7 @@ impl Shared {
         // received and copied only while the room is in view. Its sound
         // goes on meanwhile.
         stream_upkeep(&mut core.view, &core.sources);
+        effects.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
         moves_upkeep(&mut core.view, &core.sources, now_ms);
         let wanted = stream_wish(&core.view, &core.sources);
         self.stream_wanted.send_if_modified(|watched| {
@@ -991,39 +992,7 @@ impl Shared {
         // A whole projection carries the level its own path last brought,
         // so that the two agree.
         core.sources.audio.level = f32::from_bits(self.level.load(Ordering::Acquire));
-        // What the user says to a key does not wait in the queue.
-        let mut effects = self.keys.hear(effects).into_iter();
-        while let Some(effect) = effects.next() {
-            let sets_audio = effect.sets_audio();
-            if sets_audio {
-                // Counted before it is queued: the effect may run at once.
-                self.audio_asked.fetch_add(1, Ordering::AcqRel);
-            }
-            // Owed from before it is queued: the runner may take it at
-            // once.
-            self.effects_owed.fetch_add(1, Ordering::AcqRel);
-            if let Err(refused) = self.effects.try_send(effect) {
-                self.effects_owed.fetch_sub(1, Ordering::AcqRel);
-                if sets_audio {
-                    self.audio_asked.fetch_sub(1, Ordering::AcqRel);
-                }
-                // The engine was not told whether somebody looks at the
-                // saved parties: the next turn tells it. It must not go on
-                // asking them because a queue was full.
-                let unsent = core::iter::once(*refused).chain(effects);
-                let unsent: Vec<Effect> = unsent.collect();
-                if (unsent.iter()).any(|effect| matches!(effect, Effect::WatchParties(_))) {
-                    core.watching = !core.watching;
-                }
-                core.view.not_asked(&unsent);
-                // The queue is full, or the driver has stopped: the rest of
-                // what the turn asked for is not done, and the window says
-                // so.
-                let more = settle(&mut core.view, &core.sources, Outcome::Busy, now_ms);
-                debug_assert!(more.is_empty());
-                break;
-            }
-        }
+        self.ask(core, effects, now_ms);
 
         if apply == Apply::Later {
             self.unapplied.store(true, Ordering::Release);

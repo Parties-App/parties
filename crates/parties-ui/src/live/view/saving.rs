@@ -95,6 +95,7 @@ impl ViewState {
     pub fn not_asked(&mut self, effects: &[Effect]) {
         self.attaching.not_asked(effects);
         for effect in effects {
+            self.own_camera.not_asked(self.camera.as_mut(), effect);
             match effect {
                 Effect::Request(ask) => match ask.then {
                     Then::Saved(save) => self.admin.saves.failed(ask.party, save),

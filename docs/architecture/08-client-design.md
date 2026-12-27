@@ -1952,15 +1952,17 @@ said only after the source is stopped and dropped, so it means that the
 camera is released. A camera that is shared into a room is taken from the
 preview first: `VideoControl::share` takes it over running where it is the
 one the preview has and is asked for the same size and rate, so that it is
-not closed and opened again; else it waits until the preview has let go. A
-share that is refused releases it. A
-dropped engine ends its preview. Opening, the first picture with its
+not closed and opened again; else it waits until that preview has let go.
+Meanwhile no other preview starts (`SourceError::InUse`): the room gets the
+camera, and a phone does not run two. A share that is refused, also for want
+of a connection, releases it. A dropped engine ends its preview. Opening, the first picture with its
 size, and the release are logged at INFO.
 
 **Another camera while one is shared.** `VideoControl::turn_camera` puts
 another source under the share that runs: the track stays, nobody watching
 opens anything anew, and the first picture of the other camera is a
-keyframe. One camera is open at a time. One that does not open, or gives no
+keyframe (`FrameDetail::new_scene`), also when a viewer got one less than a
+second before. One camera is open at a time. One that does not open, or gives no
 picture for 4 s (`CAMERA_TURN_WAIT`), is given up for the one before; when
 that does not open again either, the share ends with its reason. A camera a
 phone carries says on which side of it it is (`CameraSide`). Pictures of a
@@ -3674,17 +3676,22 @@ has four parts, three of them pure:
   the page itself is not built). The user sees themselves before anybody else
   does: the preview of the engine begins once the camera menu has its cameras,
   "Start camera" works when there is a picture and hands that camera on, and
-  whatever else closes the menu releases it. `SelfState::own_camera` says where
+  whatever else closes the menu releases it. That does not hang on the moment it
+  closes: each turn compares what the engine says is on (a preview, a shared
+  camera) with what may be on now, turns off what may not, and asks again after
+  half a second (`CAMERA_OFF_AGAIN`) while it is still on, so an effect that found
+  the queue full leaves no camera running. `SelfState::own_camera` says where
   the picture stands (`OwnPicture`), whose side it is of, whether it is a mirror,
   and which camera is the other one: `SelectCamera` turns to it in the menu,
-  `TurnCamera` in the stream that runs. The picture of the one before stays until
+  `TurnCamera` in the stream once it is live. The picture of the one before stays until
   there is one of the other, and a camera that does not open gives the one
   before back, with a notice. A user who has just said no is told nothing and the
   menu closes; one whom the system does not ask any more is shown the way
   to the settings of the phone (`OpenPhoneSettings`, which the shell carries
   out). The user's own picture is drawn on every page. When the window is not
   shown any more the camera goes off, the voice goes on, and "Your camera was
-  turned off." is said once when the user is back.
+  turned off." is said once when the user is back. The preview of the Video and
+  sharing page ends with the window as well; no page of a phone leads there yet.
 - **The camera of the Video and sharing page.** The page lists the
   cameras through the engine (section 5.8) when it comes into view and
   again when its list of cameras opens, so a camera that was plugged in

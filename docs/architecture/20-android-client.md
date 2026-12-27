@@ -218,8 +218,14 @@ earpiece and any headset, a change between them, a phone, another version of And
 - **The devices** are what the system offers for calls. A headset has the name the system knows it by; the phone's own are "Speaker",
   "Earpiece" and "Wired headset" in every language, because the backend does not know the language of the window. The list of microphones
   has one entry, "Microphone": the system takes the one that goes with the route.
-- **The default** is a headset, the one in use before any other, then Bluetooth, wired, USB, hearing aid; without one the loudspeaker. The
-  earpiece is used only when the user chooses it.
+- **The default** is a headset, the one in use before any other, then Bluetooth, wired, USB, hearing aid; without one the earpiece, and the
+  loudspeaker only on a device that has none (decided by the owner on 2026-12-27, D-52 in [12](12-decisions.md)).
+- **What the user chooses under "Sound", and what a stream does to it,** is the rule of every phone, in
+  [18](18-ios-client.md), "Where the room is heard". It is shared, so Android has with it: the sheet behind a long press on "Sound", with the devices listed
+  here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens,
+  until it is left. None of it has run on Android.
+- **Not there yet:** turning the screen off while the phone is at the ear. The shared part says when (`Screen::dark_at_ear` in `parties-phone`), and
+  `PhoneScreen` of `parties-android` passes over it. Until it follows, a cheek can press what is on the screen, and the earpiece is the default already.
 - **A device is told from others by its kind and its name, and saved by its name alone**, as on the desktop: after a new start the first
   device of that name is taken. The address of a Bluetooth headset would tell two of the same name apart; it is left out because
   identifiers go to the log. Two such headsets are one entry.

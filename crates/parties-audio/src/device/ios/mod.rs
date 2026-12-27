@@ -46,11 +46,12 @@ use std::time::Instant;
 
 use super::call::{CallHold, CallRouter};
 use super::{
-    AudioStream, CaptureStream, DeviceChoice, DeviceError, DeviceInfo, DeviceList, Direction,
-    PlaybackStream, StreamHealth,
+    AudioStream, CaptureStream, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceList,
+    Direction, News, PlaybackStream, StreamHealth,
 };
-use events::SharedLog;
+use events::{Said, SharedLog};
 use patience::Surroundings;
+use route::Whereabouts;
 use seam::UnitMaker;
 use session::{PhoneSession, SystemSession};
 use shared::SharedUnit;
@@ -82,8 +83,10 @@ struct PhoneBackend<S, M: UnitMaker> {
     router: CallRouter,
     session: Arc<PhoneSession<S>>,
     unit: Rc<RefCell<SharedUnit<M>>>,
-    /// How much was said of the activation when the devices were last polled.
-    words: Cell<u64>,
+    /// What was said when the owner of the devices last asked for news.
+    heard: Cell<Said>,
+    /// What the user chose in a view of the system, and nobody asked for yet.
+    chosen_elsewhere: Cell<Option<DeviceId>>,
 }
 
 /// An open stream of the call. Dropped, it leaves the unit, and then it lets
@@ -140,27 +143,27 @@ impl<S: SystemSession + 'static, M: UnitMaker + 'static> PhoneBackend<S, M> {
             router: CallRouter::new(Arc::clone(&session)),
             session,
             unit: Rc::new(RefCell::new(SharedUnit::new(maker))),
-            words: Cell::new(0),
+            heard: Cell::default(),
+            chosen_elsewhere: Cell::new(None),
         }
     }
 
-    /// Whether the system gave the sound, or took it, since the devices were
-    /// last polled.
-    fn has_news(&self) -> bool {
-        self.session.words() != self.words.get()
+    /// See [`AudioBackend::news`](super::AudioBackend::news).
+    fn news(&self) -> Option<News> {
+        let said = self.session.said();
+        said.since(self.heard.replace(said))
     }
 
     fn devices(&self, direction: Direction) -> Result<DeviceList, DeviceError> {
-        if direction == Direction::Playback {
-            self.words.set(self.session.words());
-        }
         // First the router: a stream an interruption broke leaves the unit
         // below.
         let list = self.router.devices(direction);
         if direction == Direction::Playback {
             let mut unit = self.unit.borrow_mut();
-            if self.session.route_was_taken() {
-                unit.break_playback();
+            match self.session.look_at_the_route() {
+                Whereabouts::AsChosen => {}
+                Whereabouts::Taken => unit.break_playback(),
+                Whereabouts::ChosenElsewhere(device) => self.chosen_elsewhere.set(Some(device)),
             }
             unit.look(Instant::now(), self.session.changes());
         }
@@ -289,8 +292,16 @@ impl super::AudioBackend for IosBackend {
         self.0.open_playback(choice)
     }
 
-    fn has_news(&self) -> bool {
-        self.0.has_news()
+    fn used(&self) -> Option<DeviceId> {
+        self.0.router.used()
+    }
+
+    fn chosen_elsewhere(&self) -> Option<DeviceId> {
+        self.0.chosen_elsewhere.take()
+    }
+
+    fn news(&self) -> Option<News> {
+        self.0.news()
     }
 }
 

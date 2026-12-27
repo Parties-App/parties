@@ -20,7 +20,7 @@
 
 use super::{
     AudioBackend, AudioStream, DeviceChoice, DeviceError, DeviceEvent, DeviceInfo, DeviceWatcher,
-    Direction, StreamStatus,
+    Direction, News, StreamStatus,
 };
 use crate::ring::{SampleConsumer, SampleProducer};
 
@@ -333,9 +333,10 @@ impl<B: AudioBackend> DeviceManager<B> {
         }
     }
 
-    /// Whether the next [`poll`](Self::poll) is due now.
-    pub fn has_news(&self) -> bool {
-        self.backend.has_news()
+    /// What makes the next [`poll`](Self::poll) due now, since this was last
+    /// asked.
+    pub fn news(&self) -> Option<News> {
+        self.backend.news()
     }
 
     /// Looks for what changed: lists the devices and reads the state of

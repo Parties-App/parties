@@ -139,25 +139,43 @@ fn default_kind(devices: &CallDevices) -> Option<CallDeviceKind> {
 }
 
 #[test]
-fn without_a_headset_a_call_is_on_the_loudspeaker() {
-    // The system would take the earpiece for a call.
-    assert_eq!(
-        default_kind(&phone_with(&[], Some(2))),
-        Some(CallDeviceKind::Speaker)
-    );
+fn without_a_headset_a_call_is_at_the_ear() {
+    // Also when the loudspeaker is in use.
+    for current in [None, Some(1), Some(2)] {
+        assert_eq!(
+            default_kind(&phone_with(&[], current)),
+            Some(CallDeviceKind::Earpiece)
+        );
+    }
     let something = device(5, CallDeviceKind::Other, "Dock");
     assert_eq!(
         default_kind(&phone_with(&[something], Some(5))),
-        Some(CallDeviceKind::Speaker)
+        Some(CallDeviceKind::Earpiece)
     );
 }
 
 #[test]
-fn a_connected_headset_is_taken_before_the_loudspeaker() {
+fn a_connected_headset_is_taken_before_the_phone_itself() {
     for kind in HEADSETS {
-        let devices = phone_with(&[device(7, kind, "Mine")], Some(1));
-        assert_eq!(default_kind(&devices), Some(kind));
+        for current in [None, Some(1), Some(2)] {
+            let devices = phone_with(&[device(7, kind, "Mine")], current);
+            assert_eq!(default_kind(&devices), Some(kind));
+        }
     }
+}
+
+#[test]
+fn what_has_no_earpiece_uses_the_loudspeaker() {
+    let mut devices = phone_with(&[device(5, CallDeviceKind::Other, "Dock")], Some(5));
+    devices
+        .devices
+        .retain(|device| device.kind != CallDeviceKind::Earpiece);
+    assert_eq!(default_kind(&devices), Some(CallDeviceKind::Speaker));
+    devices
+        .devices
+        .retain(|device| device.kind != CallDeviceKind::Speaker);
+    assert_eq!(default_kind(&devices), Some(CallDeviceKind::Other));
+    assert_eq!(default_kind(&CallDevices::default()), None);
 }
 
 #[test]
@@ -177,20 +195,46 @@ fn of_several_headsets_the_one_in_use_is_taken() {
 }
 
 #[test]
-fn the_earpiece_is_never_taken_by_itself() {
-    let earpiece = CallDevices {
-        devices: vec![device(2, CallDeviceKind::Earpiece, "")],
-        current: Some(2),
-    };
-    assert_eq!(earpiece.default_device(), None);
-    let (mut router, phone) = router(earpiece);
+fn a_phone_without_a_device_begins_no_call() {
+    let (mut router, phone) = router(CallDevices::default());
     assert_eq!(
         router.enter_playback(&DeviceChoice::Default).err(),
         Some(DeviceError::NoDevice(Direction::Playback))
     );
     assert!(phone.done().is_empty());
-    // Only by the user.
-    assert!(router.enter_playback(&specific("earpiece")).is_ok());
+}
+
+#[test]
+fn the_list_says_what_each_device_is_and_which_one_is_heard() {
+    let buds = device(3, CallDeviceKind::Bluetooth, "Buds");
+    let (router, phone) = router(phone_with(&[buds], Some(3)));
+    assert_eq!(router.used(), None, "nothing was listed yet");
+    let list = router.devices(Direction::Playback).expect("the devices");
+    let kinds: Vec<_> = list
+        .devices
+        .iter()
+        .filter_map(|device| device.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            CallDeviceKind::Earpiece,
+            CallDeviceKind::Speaker,
+            CallDeviceKind::Bluetooth
+        ]
+    );
+    let id = |id| Some(super::super::DeviceId::new(id));
+    assert_eq!(router.used(), id("bluetooth:Buds"));
+    // The system sends it elsewhere, whatever was chosen, or does not say.
+    phone.phone().devices.current = Some(1);
+    router.devices(Direction::Playback).expect("the devices");
+    assert_eq!(router.used(), id("speaker"));
+    phone.phone().devices.current = Some(99);
+    router.devices(Direction::Playback).expect("the devices");
+    assert_eq!(router.used(), None);
+    // The microphone goes with the way, and is none itself.
+    let microphones = router.devices(Direction::Capture).expect("the devices");
+    assert_eq!(microphones.devices[0].kind, None);
 }
 
 #[test]
@@ -251,21 +295,21 @@ fn the_call_lasts_from_the_first_stream_to_the_last() {
         .expect("the microphone");
     assert_eq!(microphone.name, "Microphone");
     // The microphone opens first, and already where playback will be.
-    assert_eq!(phone.done(), ["begin", "speaker"]);
+    assert_eq!(phone.done(), ["begin", "earpiece"]);
 
     let (device, playback) = router
-        .enter_playback(&specific("earpiece"))
-        .expect("the earpiece");
-    assert_eq!(device.name, "Earpiece");
-    assert_eq!(phone.done(), ["earpiece"]);
+        .enter_playback(&specific("speaker"))
+        .expect("the speaker");
+    assert_eq!(device.name, "Speaker");
+    assert_eq!(phone.done(), ["speaker"]);
 
     drop(playback);
     assert!(phone.done().is_empty(), "the microphone is still open");
     let (_, playback) = router
         .enter_playback(&DeviceChoice::Default)
-        .expect("the speaker");
+        .expect("the earpiece");
     drop(capture);
-    assert_eq!(phone.done(), ["speaker"], "the speaker is still open");
+    assert_eq!(phone.done(), ["earpiece"], "the earpiece is still open");
     drop(playback);
     assert!(phone.done().is_empty(), "a stream may open again");
     drop(router);
@@ -279,7 +323,7 @@ fn the_only_stream_closes_and_opens_again_within_one_call() {
     let (mut router, phone) = lingering(phone_with(&[], None), linger);
     let mut open = || {
         let entered = router.enter_playback(&DeviceChoice::Default);
-        entered.expect("the speaker").1
+        entered.expect("the earpiece").1
     };
     let mut playback = open();
     for _ in 0..5 {
@@ -288,8 +332,8 @@ fn the_only_stream_closes_and_opens_again_within_one_call() {
     }
     // The ends that were called off do not come late.
     std::thread::sleep(linger * 2);
-    let speakers = ["speaker"; 6];
-    assert_eq!(phone.done(), [&["begin"], &speakers[..]].concat());
+    let opened = ["earpiece"; 6];
+    assert_eq!(phone.done(), [&["begin"], &opened[..]].concat());
 
     // Closed for good it ends the call, once.
     drop(playback);
@@ -305,7 +349,7 @@ fn a_stream_that_outlives_the_router_ends_the_call_at_once() {
         .enter_playback(&DeviceChoice::Default)
         .expect("opens");
     drop(router);
-    assert_eq!(phone.done(), ["begin", "speaker"]);
+    assert_eq!(phone.done(), ["begin", "earpiece"]);
     drop(playback);
     assert_eq!(phone.done(), ["end"]);
 }
@@ -313,10 +357,10 @@ fn a_stream_that_outlives_the_router_ends_the_call_at_once() {
 #[test]
 fn a_new_call_opens_its_microphone_where_the_last_one_was() {
     let (mut router, phone) = lingering(phone_with(&[], None), SOON);
-    drop(router.enter_playback(&specific("earpiece")).expect("opens"));
-    assert_eq!(phone.done_with_the_end(), ["begin", "earpiece", "end"]);
+    drop(router.enter_playback(&specific("speaker")).expect("opens"));
+    assert_eq!(phone.done_with_the_end(), ["begin", "speaker", "end"]);
     let hold = router.enter_capture(&DeviceChoice::Default).expect("opens");
-    assert_eq!(phone.done(), ["begin", "earpiece"]);
+    assert_eq!(phone.done(), ["begin", "speaker"]);
     drop(hold);
 }
 
@@ -353,7 +397,7 @@ fn what_is_not_there_is_not_opened() {
         Err(DeviceError::NotFound(_))
     ));
     assert!(router.enter_capture(&specific("microphone")).is_ok());
-    assert_eq!(phone.done(), ["begin", "speaker"]);
+    assert_eq!(phone.done(), ["begin", "earpiece"]);
 }
 
 #[test]

@@ -403,8 +403,9 @@ impl<'a> PartyView<'a> {
                 unheard: data.voice.unheard,
                 ..RoomRef::here(RoomId(room.id), &room.name, PartyId(self.party))
             }),
-            // It is no word of one party ([`going`](super::going)).
+            // Neither is a word of one party ([`going`](super::going)).
             going_into: None,
+            sound_ways: Vec::new(),
             latency_ms: data.latency_ms(),
             muted: data.voice.muted,
             deafened: data.voice.deafened,

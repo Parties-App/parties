@@ -30,6 +30,7 @@ mod owned;
 mod profile_draft;
 mod rooms;
 mod saving;
+mod sound;
 mod start;
 mod stream;
 
@@ -54,6 +55,7 @@ pub use self::owned::Owned;
 pub use self::profile_draft::ProfileDraft;
 pub use self::rooms::{RoomPress, RoomPresses};
 pub use self::saving::Saves;
+pub use self::sound::{SoundView, Watched, WatchedStream};
 pub use self::stream::StreamOnShow;
 use super::effect::ChatKey;
 use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};
@@ -196,6 +198,8 @@ pub struct ViewState {
     pub joining: JoinAttempts,
     /// What the user last pressed about their voice room.
     pub room_presses: RoomPresses,
+    /// How a phone is heard: its menu, and what the engine was told.
+    pub sound: SoundView,
     /// What the line of the party in the join dialog is about: `None`
     /// while it says nothing.
     pub join_line: Option<JoinLine>,
@@ -435,6 +439,7 @@ impl ViewState {
             join: None,
             joining: JoinAttempts::default(),
             room_presses: RoomPresses::default(),
+            sound: SoundView::default(),
             join_line: None,
             join_asks: 0,
             join_unasked: None,

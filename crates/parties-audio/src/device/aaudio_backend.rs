@@ -47,8 +47,8 @@ use ndk::audio::{
 
 use super::call::{CallAudio, CallHold, CallRouter};
 use super::{
-    AudioBackend, AudioStream, CaptureStream, DeviceChoice, DeviceError, DeviceInfo, DeviceList,
-    Direction, PlaybackStream, StreamHealth, StreamStatus, callback, ring_capacity,
+    AudioBackend, AudioStream, CaptureStream, DeviceChoice, DeviceError, DeviceId, DeviceInfo,
+    DeviceList, Direction, PlaybackStream, StreamHealth, StreamStatus, callback, ring_capacity,
 };
 use crate::constants::SAMPLE_RATE;
 use crate::ring::sample_ring;
@@ -250,6 +250,10 @@ impl AudioBackend for AaudioBackend {
             samples,
             sample_rate,
         })
+    }
+
+    fn used(&self) -> Option<DeviceId> {
+        self.router.used()
     }
 
     fn open_playback(&mut self, choice: &DeviceChoice) -> Result<PlaybackStream, DeviceError> {

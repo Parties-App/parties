@@ -5,9 +5,11 @@ use parties_proto::v2::ChannelKind;
 
 use super::super::source::{SessionKey, Sources};
 use super::super::view::ViewState;
+use super::sound::sound_ways;
 use crate::model::{GoingInto, PartyId, RoomId, RoomRef, SelfState};
 
-/// `me`, who is on the way to where the last press led.
+/// `me`, who is on the way to where the last press led, with the ways they can
+/// hear it by.
 pub(super) fn heading_there(me: SelfState, sources: &Sources, view: &ViewState) -> SelfState {
     let is_in = |ahead: &RoomRef| {
         let room = me.room.as_ref();
@@ -16,7 +18,11 @@ pub(super) fn heading_there(me: SelfState, sources: &Sources, view: &ViewState) 
     let going_into = going_into(sources, view)
         // Pressed again, or let in a moment ago.
         .filter(|going| !going.room().is_some_and(is_in));
-    SelfState { going_into, ..me }
+    SelfState {
+        going_into,
+        sound_ways: sound_ways(sources, view),
+        ..me
+    }
 }
 
 /// Nobody but the window asks for a room, so its last press says where to. The

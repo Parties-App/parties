@@ -450,8 +450,8 @@ static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisable
 
 pub use audio::{
     AudioControl, AudioError, AudioFault, AudioHost, AudioHostFactory, AudioLevels, AudioSettings,
-    AudioState, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceProblem, DeviceState,
-    InputMode, PlayedSource, Playout, UserAudio,
+    AudioState, CallDeviceKind, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceProblem,
+    DeviceState, InputMode, PlayedSource, Playout, UserAudio,
 };
 pub use cache::{CacheControl, CacheCounters, CacheUsage};
 pub use chat::{

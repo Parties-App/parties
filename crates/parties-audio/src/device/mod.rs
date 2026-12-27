@@ -46,6 +46,7 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use thiserror::Error;
 
 use crate::ring::{SampleConsumer, SampleProducer};
+use call::CallDeviceKind;
 
 #[cfg(target_os = "android")]
 pub mod aaudio_backend;
@@ -101,6 +102,9 @@ pub struct DeviceInfo {
     pub id: DeviceId,
     /// Its name for the user.
     pub name: String,
+    /// What it is for the call of a phone. Nothing on a computer, whose
+    /// system does not say it.
+    pub kind: Option<CallDeviceKind>,
 }
 
 impl DeviceInfo {
@@ -110,6 +114,16 @@ impl DeviceInfo {
         Self {
             id: DeviceId::new(id),
             name: name.into(),
+            kind: None,
+        }
+    }
+
+    /// The same device, which is this for the call of a phone.
+    #[must_use]
+    pub fn of_kind(self, kind: CallDeviceKind) -> Self {
+        Self {
+            kind: Some(kind),
+            ..self
         }
     }
 }
@@ -349,6 +363,17 @@ pub fn start_lead_frames(period_frames: Option<u32>) -> usize {
     period_frames.map_or(0, |period| period as usize * START_LEAD_PERIODS as usize)
 }
 
+/// What a system says between two polls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum News {
+    /// The sound may go elsewhere now. Each order of the program itself is told
+    /// too, so nothing that failed is tried again for it: the try may be what
+    /// is told next.
+    OfTheRoute,
+    /// The system gave the sound, or took it: what did not open may open now.
+    OfTheSound,
+}
+
 /// The audio system.
 pub trait AudioBackend {
     /// The devices of a direction and the default one, now.
@@ -360,11 +385,23 @@ pub trait AudioBackend {
     /// Opens a playback stream. It is not started.
     fn open_playback(&mut self, choice: &DeviceChoice) -> Result<PlaybackStream, DeviceError>;
 
-    /// Whether the system said something since the devices of playback were last
-    /// listed that is not to wait for the next poll. Asked often, so it only
-    /// looks at what it was told.
-    fn has_news(&self) -> bool {
-        false
+    /// The device the sound went to when the devices of playback were last
+    /// listed, where the system can send it elsewhere than the stream was
+    /// opened: on a phone. Nothing where it cannot, or does not say so.
+    fn used(&self) -> Option<DeviceId> {
+        None
+    }
+
+    /// The device the user sent the sound to since this was last asked, in a
+    /// view of the system and not in the program. It is there already.
+    fn chosen_elsewhere(&self) -> Option<DeviceId> {
+        None
+    }
+
+    /// What the system said since this was last asked that is not to wait for
+    /// the next poll. Asked often, so it only looks at what it was told.
+    fn news(&self) -> Option<News> {
+        None
     }
 }
 

@@ -3,6 +3,7 @@
 use parties_core::{LeaveCause, ShareKind as VideoKind};
 use parties_proto::v2::ChannelKind;
 
+use super::super::sound;
 use crate::live::source::{SessionKey, Sources};
 use crate::live::text;
 use crate::live::view::ViewState;
@@ -20,6 +21,7 @@ pub(super) fn left_room(
     (cause, room, shares): (LeaveCause, &str, &[VideoKind]),
     now_ms: i64,
 ) {
+    sound::close_menu(view);
     let moved = cause == LeaveCause::Moved;
     if moved {
         view.share = None;

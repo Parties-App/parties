@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 
 pub use self::keys::WRONG_PIN;
-use self::own_voice::{own_activity, set_muted, sync_own_activity};
+use self::own_voice::{
+    close_menus_of_the_room, hear_on, open_sound_menu, own_activity, set_muted, toggle_sound,
+};
 use self::{admin::AdminCore, middle::Middle};
 use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat, crop_of, sample_picture};
 use crate::{
@@ -149,10 +151,9 @@ impl FixtureCore {
             }
             Command::ToggleMute => set_muted(state, !state.me.muted),
             Command::SetMuted(muted) => set_muted(state, muted),
-            Command::ToggleDeafen => {
-                state.me.deafened = !state.me.deafened;
-                sync_own_activity(state);
-            }
+            Command::ToggleDeafen => toggle_sound(state),
+            Command::OpenSoundMenu => open_sound_menu(state),
+            Command::HearRoomOn(device) => hear_on(state, &device),
             Command::ToggleStreamMenu => toggle_menu(state, VoiceBlockMenu::Stream),
             Command::TogglePresenceMenu => toggle_menu(state, VoiceBlockMenu::Presence),
             Command::CloseMenus => close_menus(state),
@@ -830,9 +831,7 @@ fn leave_room(state: &mut ShellState) {
     // Leaving a room ends whatever was being shared into it.
     state.me.streams = Streams::default();
     state.camera_menu = None;
-    if state.open_menu == Some(VoiceBlockMenu::Stream) {
-        state.open_menu = None;
-    }
+    close_menus_of_the_room(state);
     set_own_status(state);
 }
 

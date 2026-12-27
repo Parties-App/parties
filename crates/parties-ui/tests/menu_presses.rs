@@ -449,6 +449,7 @@ fn the_room_is_pressed_through_a_card_as_the_chat_is() {
         (CenterView::Chat, CHANNEL_OFF_TOPIC)
     );
     assert!(now.profile_card.is_none());
-    // No menu is forgotten by the rule for all of them.
-    assert_eq!(Popup::ALL.len(), 9);
+    // No menu is forgotten by the rule for all of them. That of the ways to
+    // hear is a sheet of a phone alone (`phone_sound`).
+    assert_eq!(Popup::ALL.len(), 10);
 }

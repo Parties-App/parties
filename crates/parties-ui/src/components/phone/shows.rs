@@ -1,7 +1,7 @@
 //! What a sheet shows: read from the state, by what draws it and by what
 //! leaves it.
 
-use super::{member, party_menu::has_rows, whole::Whole};
+use super::{member, party_menu::has_rows, sound_ways, whole::Whole};
 use crate::{
     model::{
         Confirm, Dialog, EmojiTarget, KeyDialog, Layer, ListField, Message, MessageId, NewJoinCode,
@@ -25,6 +25,8 @@ pub(super) enum Shows {
     /// What can be done with a message, and whether the user may pin it and
     /// delete it whoever wrote it.
     Message(Box<Message>, bool),
+    /// The ways the voice room can be heard by.
+    SoundWays(sound_ways::Shown),
     /// Every emoji, for a reaction to a message.
     Emoji(MessageId),
     /// Somebody of the party in front, and what can be done about them.
@@ -53,6 +55,11 @@ impl Shows {
         }
         if model.party_menu_signal().get() && has_rows(model) {
             return Some(Self::PartyMenu(model.party()));
+        }
+        if model.sound_menu_signal().get()
+            && let Some(shown) = sound_ways::Shown::of(model)
+        {
+            return Some(Self::SoundWays(shown));
         }
         if let Some(EmojiTarget::Reaction(message)) = model.emoji_target() {
             return Some(Self::Emoji(message));
@@ -91,6 +98,7 @@ impl Shows {
             Self::PartyMenu(_) => "party-menu",
             Self::ListedParty(_) => "listed-party",
             Self::Message(..) => "message",
+            Self::SoundWays(_) => "sound-ways",
             Self::Emoji(_) => "emoji",
             // Another member is another sheet: a finger that is on this one
             // must not find somebody else under it.
@@ -109,6 +117,7 @@ impl Shows {
             Self::PartyMenu(_) => Layer::Popup(Popup::PartyMenu),
             Self::ListedParty(_) => Layer::Popup(Popup::HomeMenu),
             Self::Message(..) => Layer::Popup(Popup::MessageMenu),
+            Self::SoundWays(_) => Layer::Popup(Popup::SoundMenu),
             Self::Member(shown) => Layer::ProfileCard(shown.card.user),
             Self::Camera(..) => Layer::Dialog(Dialog::CameraMenu),
             Self::Phrase(_) => Layer::Dialog(Dialog::Key),
@@ -178,6 +187,11 @@ pub(super) fn close_empty_menus(model: &ShellModel) {
         .is_some_and(|id| model.home_parties().iter().all(|party| party.id != id));
     if of_nobody {
         model.home_menu_signal().set(false);
+    }
+    // The room was left or its party is lost, or one way is all there is now.
+    let sound = model.sound_menu_signal();
+    if sound.get() && sound_ways::Shown::of(model).is_none() {
+        sound.set(false);
     }
     // The message was deleted, or another chat is on show.
     let menu = model.message_menu_signal();

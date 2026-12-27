@@ -25,6 +25,7 @@ use super::{
     own_camera::switches,
     own_room::{OwnRoom, Watched, key_of},
     parts::{Parts, Stays},
+    sound_ways,
     speaker::{Speaker, speaker, unheard},
     stage::{SHAPE, watched_picture},
     stage_sound::StageSound,
@@ -119,7 +120,12 @@ impl Component for Filled {
         };
         let sound = own.as_ref().and_then(|own| StageSound::of(model, own));
         let is_open = navigation.volume().is_open_for(sound.as_ref(), true);
-        self.parts.stay(is_open.then_some(Stays::VolumeOpen));
+        let is_chosen = model.sound_menu_signal().get();
+        self.parts.stay(if is_chosen {
+            Some(Stays::Choosing)
+        } else {
+            is_open.then_some(Stays::VolumeOpen)
+        });
         all = all.child(self.picture(ctx, &tokens, &navigation, &watched, window));
         let camera = watched.view.camera;
         if let Some(inset) = camera.filter(|inset| !inset.hidden) {
@@ -376,7 +382,7 @@ fn switch(
         (Switched::Mic, true) if !me.is_unheard() => tokens.accent,
         (Switched::Mic | Switched::Sound, true) => tokens.text,
     };
-    let button: Button = over_button(tokens, color, what.icon(on))
+    let button: Button = over_button(tokens, color, what.icon(me))
         .id(match what {
             Switched::Mic => "phone-stream-mic",
             Switched::Sound => "phone-stream-sound",
@@ -385,12 +391,16 @@ fn switch(
     let button = if what.is_held(me) {
         deaf(button)
     } else {
-        button.on_click(felt(
-            model,
-            &ctx.window(),
-            what.command(),
-            Haptic::Selection,
-        ))
+        let window = ctx.window();
+        let act = felt(model, &window, what.command(), Haptic::Selection);
+        let button = button.on_click(act);
+        match what {
+            Switched::Mic => button,
+            Switched::Sound => sound_ways::opens_ways(button, model, &window, me),
+        }
     };
-    button.named(what.label())
+    match what {
+        Switched::Mic => button.named(what.label()),
+        Switched::Sound => button.named(&sound_ways::name_now(me)),
+    }
 }

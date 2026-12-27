@@ -14,7 +14,7 @@ use super::super::effect::{Effect, JoinEnd, Outcome, RoomJoin};
 use super::super::source::{SessionKey, SessionSource, Sources};
 use super::super::text;
 use super::super::view::ViewState;
-use super::{front, voice};
+use super::{front, sound, voice};
 use crate::{
     model::{CenterView, VoiceBlockMenu},
     msg,
@@ -35,6 +35,7 @@ pub(super) fn join(view: &mut ViewState, sources: &Sources, room: u64) -> Vec<Ef
         view.stream = None;
         view.share = None;
         view.camera = None;
+        sound::close_menu(view);
     }
     vec![Effect::JoinVoice(RoomJoin {
         number: view.room_presses.into_room(session.key, room),
@@ -61,6 +62,7 @@ pub(super) fn leave(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     if view.open_menu == Some(VoiceBlockMenu::Stream) {
         view.open_menu = None;
     }
+    sound::close_menu(view);
     // One session is told, and the engine takes it for all of them: also for
     // a join the sources know nothing of yet.
     voice

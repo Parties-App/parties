@@ -5,7 +5,7 @@ use super::super::events::ASK_AGAIN;
 use super::*;
 
 /// A client whose application speaks through this, and has said that the
-/// system activates the session.
+/// system activates the session. That much is heard already.
 fn known_to_the_system() -> (Client, Activation) {
     let activation = Activation::default();
     let mut client = Client::new();
@@ -18,6 +18,7 @@ fn known_to_the_system() -> (Client, Activation) {
     client.devices.start().expect("nothing is open yet");
     client.phone = phone;
     activation.is_of_the_system();
+    assert_eq!(client.devices.news(), Some(News::OfTheSound));
     (client, activation)
 }
 
@@ -33,7 +34,7 @@ fn deactivates(client: &Client, activation: &Activation) {
     activation.is_not_active();
 }
 
-/// A client in a room, with the sound the system gave.
+/// A client in a room, with the sound the system gave, that heard of it.
 fn in_a_room() -> (Client, Activation) {
     let (mut client, activation) = known_to_the_system();
     activates(&client, &activation);
@@ -41,6 +42,7 @@ fn in_a_room() -> (Client, Activation) {
     assert_eq!(client.talk(), Ok(()));
     assert_eq!(client.poll(), []);
     client.phone.done();
+    assert_eq!(client.devices.news(), Some(News::OfTheSound));
     (client, activation)
 }
 
@@ -71,14 +73,14 @@ fn a_client_that_is_first_waits_and_is_told_at_once() {
     assert_eq!(client.phone.done(), ["ask", "category"]);
     assert!(client.phone.world().wishes > 0);
     assert_eq!(client.poll(), []);
-    assert!(!client.devices.has_news());
+    assert_eq!(client.devices.news(), None);
 
     activates(&client, &activation);
-    assert!(client.devices.has_news());
+    assert_eq!(client.devices.news(), Some(News::OfTheSound));
     both_open(&mut client);
     assert!(!client.phone.done().contains(&"activate"));
     assert_eq!(client.poll(), []);
-    assert!(!client.devices.has_news(), "a poll takes it in");
+    assert_eq!(client.devices.news(), None, "it is told once");
 }
 
 #[test]
@@ -102,7 +104,7 @@ fn a_client_whose_call_the_system_refuses_activates_the_session_at_once() {
     both_wait_for(&mut client, &DeviceError::Awaited);
     client.poll();
     activation.is_of_the_client();
-    assert!(client.devices.has_news());
+    assert_eq!(client.devices.news(), Some(News::OfTheSound));
     both_open(&mut client);
     assert!(client.phone.done().contains(&"activate"));
 }
@@ -111,7 +113,7 @@ fn a_client_whose_call_the_system_refuses_activates_the_session_at_once() {
 fn a_session_the_system_takes_stops_the_sound_until_it_is_given_again() {
     let (mut client, activation) = in_a_room();
     deactivates(&client, &activation);
-    assert!(client.devices.has_news());
+    assert_eq!(client.devices.news(), Some(News::OfTheSound));
     assert_eq!(client.poll(), BOTH);
     both_wait_for(&mut client, &DeviceError::Interrupted);
     assert!(!client.runs());
@@ -194,7 +196,7 @@ fn a_call_the_user_ended_in_the_system_stops_the_sound_and_interrupts_nothing() 
             client.phone.done();
         }
         activation.is_over();
-        assert!(client.devices.has_news());
+        assert_eq!(client.devices.news(), Some(News::OfTheSound));
         assert_eq!(client.poll(), BOTH);
         assert!(!client.runs());
         both_wait_for(&mut client, &DeviceError::Awaited);

@@ -36,6 +36,8 @@ pub(super) enum Stays {
     NotSaved,
     /// The volume of the stream is open: it folds up first.
     VolumeOpen,
+    /// A sheet that one of them opened is up.
+    Choosing,
 }
 
 pub(super) struct Parts {

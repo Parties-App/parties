@@ -1,8 +1,9 @@
 //! What the screen of the phone does for a stream: the bars of the system leave
 //! one that fills the phone, and the light stays on while the user looks at one,
-//! or is on one with their own camera.
+//! or is on one with their own camera. And what it does for a voice room heard at
+//! the ear: it goes dark while the phone is held there, as in a telephone call.
 //!
-//! Both follow what the window shows. The feed of the window says that a
+//! All of it follows what the window shows. The feed of the window says that a
 //! stream is to fill the phone in the middle of a turn, where nothing may
 //! wait, so it is noted there and a task tells the phone. The task looks
 //! after each turn: it polls nothing, and tells only of a change.
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parties_ui::ShellModel;
-use parties_ui::model::{CenterView, View};
+use parties_ui::model::{CenterView, SelfState, SoundWayKind, View};
 use tokio::sync::Notify;
 
 /// What is asked of the screen.
@@ -21,6 +22,10 @@ pub struct Screen {
     pub hides_bars: bool,
     /// It does not go dark by itself.
     pub stays_lit: bool,
+    /// It goes dark, and hears no finger, while the phone is at an ear. Not
+    /// said before that ear can hear anything: a phone that lies under
+    /// something keeps its light otherwise.
+    pub dark_at_ear: bool,
 }
 
 impl Screen {
@@ -36,13 +41,23 @@ impl Screen {
         Self {
             hides_bars: fills,
             stays_lit: fills || films || in_its_room && model.stream_view().is_some(),
+            dark_at_ear: is_heard_at_the_ear(&model.me()),
         }
     }
 }
 
+/// Whether the user is in a voice room whose sound goes to the ear now. It is
+/// the way that is used and not the one that was chosen: a headset that
+/// answers takes the sound, and nobody holds the phone to the ear then.
+fn is_heard_at_the_ear(me: &SelfState) -> bool {
+    let used = me.sound_way_used().map(|way| way.kind);
+    me.room.is_some() && used == Some(SoundWayKind::Ear)
+}
+
 /// The screen of the phone.
 pub trait ScreenDisplay: Send + Sync {
-    /// The screen is like this from now on.
+    /// The screen is like this from now on. A phone without one of them
+    /// passes over it.
     fn set(&self, screen: Screen);
 }
 
@@ -84,17 +99,20 @@ mod tests {
     use std::sync::Mutex;
 
     use parties_ui::Command;
-    use parties_ui::fixtures::{Pictures, glass_stream};
+    use parties_ui::fixtures::{Pictures, glass_room, glass_stream};
+    use parties_ui::model::SoundWay;
 
     use super::*;
 
     const LIT: Screen = Screen {
         hides_bars: false,
         stays_lit: true,
+        dark_at_ear: false,
     };
     const FILLED: Screen = Screen {
         hides_bars: true,
         stays_lit: true,
+        dark_at_ear: false,
     };
 
     #[derive(Default)]
@@ -171,6 +189,72 @@ mod tests {
         watch.fill(false);
         watch.fill(true);
         assert_eq!(told(&phone).await, [FILLED]);
+        task.abort();
+    }
+
+    /// A phone with these ways to hear, the sound on that of `used`.
+    fn ways(used: Option<SoundWayKind>) -> Vec<SoundWay> {
+        let kinds = [
+            SoundWayKind::Ear,
+            SoundWayKind::Speaker,
+            SoundWayKind::Bluetooth,
+        ];
+        let way = |kind| SoundWay {
+            device: format!("{kind:?}"),
+            kind,
+            name: None,
+            used: used == Some(kind),
+        };
+        kinds.into_iter().map(way).collect()
+    }
+
+    #[test]
+    fn it_goes_dark_only_where_the_sound_really_goes_to_the_ear() {
+        let mut me = glass_room(&Pictures::none()).me;
+        assert!(me.room.is_some());
+        for (used, expected) in [
+            (Some(SoundWayKind::Ear), true),
+            (Some(SoundWayKind::Speaker), false),
+            (Some(SoundWayKind::Bluetooth), false),
+            // No sound goes anywhere: a telephone call holds the room.
+            (None, false),
+        ] {
+            me.sound_ways = ways(used);
+            assert_eq!(is_heard_at_the_ear(&me), expected, "{used:?}");
+        }
+        // The ways of a phone are listed outside of a room too.
+        me.sound_ways = ways(Some(SoundWayKind::Ear));
+        me.room = None;
+        assert!(!is_heard_at_the_ear(&me));
+    }
+
+    #[tokio::test]
+    async fn the_phone_hears_when_the_sound_comes_to_the_ear_and_leaves_it() {
+        let mut state = glass_room(&Pictures::none());
+        state.me.sound_ways = ways(Some(SoundWayKind::Ear));
+        let model = ShellModel::new(state.clone());
+        let (watch, phone) = (Arc::new(ScreenWatch::default()), Arc::new(Phone::default()));
+        let display = Arc::clone(&phone) as Arc<dyn ScreenDisplay>;
+        let task = tokio::spawn(follow(Arc::clone(&watch), model.clone(), display));
+        let at_ear = Screen {
+            dark_at_ear: true,
+            ..Screen::default()
+        };
+        assert_eq!(told(&phone).await, [at_ear]);
+        // The system moved the sound, and the user leaves later.
+        for (used, expected) in [
+            (SoundWayKind::Speaker, Screen::default()),
+            (SoundWayKind::Ear, at_ear),
+        ] {
+            state.me.sound_ways = ways(Some(used));
+            model.apply(state.clone());
+            watch.look();
+            assert_eq!(told(&phone).await, [expected], "{used:?}");
+        }
+        state.me.room = None;
+        model.apply(state);
+        watch.look();
+        assert_eq!(told(&phone).await, [Screen::default()]);
         task.abort();
     }
 }

@@ -96,7 +96,7 @@ pub struct FrameDetail {
     pub new_scene: bool,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "ios"))]
 impl FrameDetail {
     /// What a system says of a picture it delivered, of a source that never
     /// goes over to another device.

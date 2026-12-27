@@ -19,6 +19,7 @@ mod join;
 mod key;
 mod lists;
 mod request;
+mod sound;
 mod voice;
 
 pub use self::answer::{Answer, SettingsSave, Then};
@@ -27,6 +28,7 @@ pub use self::join::{JoinTarget, Looked, Lookup};
 pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId};
 pub use self::lists::{Page, PageKind, Rows};
 pub use self::request::PartyRequest;
+pub use self::sound::RoomSound;
 pub use self::voice::{JoinEnd, RoomJoin};
 use super::licences::LicencesError;
 use super::source::SessionKey;
@@ -151,6 +153,8 @@ pub enum Effect {
     /// Choose the microphone (`input`) or the speakers, by the identifier
     /// of the device; `None` follows the system's default.
     SetDevice { input: bool, device: Option<String> },
+    /// How a phone hears the voice room the user is in.
+    RoomSound(RoomSound),
     /// Read the lists of devices again: a list of them is about to open.
     RefreshDevices,
     /// Turn the input meter on outside a voice room, or off: the Voice and
@@ -286,6 +290,7 @@ impl Effect {
                 | Self::SaveLastChannel { .. }
                 | Self::SetAudio(_)
                 | Self::SetDevice { .. }
+                | Self::RoomSound(_)
                 | Self::RefreshDevices
                 | Self::SetMonitoring(_)
                 | Self::SetMicrophoneTest(_)

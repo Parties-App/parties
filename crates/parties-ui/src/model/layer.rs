@@ -42,6 +42,8 @@ pub enum Popup {
     StreamMenu,
     /// The presence menu above the voice block.
     PresenceMenu,
+    /// The ways a phone is heard by.
+    SoundMenu,
     /// The menu of the party, under its header.
     PartyMenu,
     /// The menu of a channel of the channel list.
@@ -51,13 +53,14 @@ pub enum Popup {
 }
 
 impl Popup {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::List,
         Self::MessageMenu,
         Self::PictureMenu,
         Self::MemberMenu,
         Self::StreamMenu,
         Self::PresenceMenu,
+        Self::SoundMenu,
         Self::PartyMenu,
         Self::ChannelMenu,
         Self::HomeMenu,
@@ -225,6 +228,7 @@ impl ShellState {
         match self.open_menu {
             Some(VoiceBlockMenu::Stream) => layers.push(Layer::Popup(Popup::StreamMenu)),
             Some(VoiceBlockMenu::Presence) => layers.push(Layer::Popup(Popup::PresenceMenu)),
+            Some(VoiceBlockMenu::Sound) => layers.push(Layer::Popup(Popup::SoundMenu)),
             None => {}
         }
         if self.party_menu_open {

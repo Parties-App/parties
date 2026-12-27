@@ -50,6 +50,7 @@ mod room;
 mod secret;
 mod settings;
 mod share;
+mod sound_way;
 mod streams;
 mod text_channel;
 mod updates;
@@ -128,6 +129,7 @@ pub use self::{
         StorageSettings, VideoSettings, VoiceSettings,
     },
     share::{ShareKind, SharePicker, ShareSource},
+    sound_way::{SoundWay, SoundWayKind},
     streams::{StreamSource, Streams},
     text_channel::TextChannel,
     updates::{FeatureList, FeatureRow, UpdateChannel, UpdateState, Updates},

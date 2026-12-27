@@ -113,12 +113,13 @@ impl Temporary {
 mod tests {
     use super::*;
 
-    const IDENTIFIER: &str = "app.parties.client";
+    /// Any will do: the real one is in the `Info.plist`, and iOS tells it.
+    const IDENTIFIER: &str = "an.application";
 
     #[test]
     fn a_start_deletes_the_copies_of_earlier_runs_and_nothing_beside_them() {
         let place = tempfile::tempdir().expect("a directory");
-        let ours = ["parties-chosen", "app.parties.client-Inbox"];
+        let ours = ["parties-chosen", "an.application-Inbox"];
         let others = ["lurq-emoji", "another.client-Inbox", "Inbox", "parties"];
         for name in ours.iter().chain(&others) {
             let folder = place.path().join(name).join("0");
@@ -198,7 +199,7 @@ mod tests {
         link(&real, &linked);
         for (ours, theirs) in [(&real, &linked), (&linked, &real)] {
             let temporary = Temporary::cleared(ours.clone(), IDENTIFIER);
-            for folder in ["parties-chosen/0", "app.parties.client-Inbox"] {
+            for folder in ["parties-chosen/0", "an.application-Inbox"] {
                 let copy = write(theirs.join(folder).join("a.pdf"));
                 temporary.forget(&copy);
                 assert!(!copy.exists(), "{copy:?} for {ours:?}");
@@ -216,7 +217,7 @@ mod tests {
         let own = temporary.place("b.jpg").expect("a place");
         let own = own.parent().expect("a folder");
         link(theirs.parent().expect("a folder"), &own.join("link"));
-        let inbox = tmp.join("app.parties.client-Inbox");
+        let inbox = tmp.join("an.application-Inbox");
         link(theirs.parent().expect("a folder"), &inbox);
         for path in [
             theirs.clone(),

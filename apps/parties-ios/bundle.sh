@@ -17,6 +17,17 @@
 # Without it the application has no page with them, which is right for a trial
 # and for nothing that is given to others.
 #
+# The version is the one of the workspace. A build for the App Store is given its
+# own, and a number that is higher for each upload of this version:
+#
+#     PARTIES_VERSION=2.0.0 PARTIES_BUILD=1 sh apps/parties-ios/bundle.sh device ...
+#
+# Each is one to three numbers with dots between them, and either may be left
+# out: the number of the build is the version then. PARTIES_VERSION changes the bundle
+# alone. What the program says of itself was compiled in, so for a release
+# .github/scripts/set_version.py puts the version into the workspace before the
+# build. archive.sh refuses a program that says another version than its bundle.
+#
 # FOLDER/Parties.app is made anew. For the simulator it is signed ad hoc, which
 # takes no identity; the entitlements are in the program (build.rs). For a
 # phone it is not signed: no phone takes it before somebody has signed it with
@@ -55,6 +66,25 @@ oldest=$(plutil -extract MinimumOSVersion raw "$here/res/Info.plist")
 echo "$build" | grep -q "minos $oldest\$" ||
     fail "$program is not built for iOS $oldest: set IPHONEOS_DEPLOYMENT_TARGET=$oldest"
 
+# Whether $1 is one to three numbers with dots between them.
+is_numbers() {
+    case $1 in
+    *[!0-9.]*) return 1 ;;
+    esac
+    echo "$1" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,2}'
+}
+
+compiled=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
+# A version of the App Store is numbers alone; what follows a dash is ours.
+compiled=${compiled%%-*}
+[ -n "$compiled" ] || fail "Cargo.toml names no version"
+version=${PARTIES_VERSION-$compiled}
+number=${PARTIES_BUILD-$version}
+is_numbers "$version" || fail "the version '$version' is not one to three numbers, such as 2.0.0"
+is_numbers "$number" || fail "the build '$number' is not one to three numbers, such as 1"
+[ "$version" = "$compiled" ] ||
+    echo "bundle.sh: the bundle says $version, and the program $compiled if it was built from this workspace" >&2
+
 rm -rf "$app"
 mkdir -p "$app"
 cp "$program" "$app/Parties"
@@ -67,13 +97,32 @@ else
     echo "bundle.sh: no licences.json was given: Parties.app shows no licences of others" >&2
 fi
 
-version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml")
-# A version of the App Store is numbers alone; what follows a dash is ours.
-version=${version%%-*}
-[ -n "$version" ] || fail "Cargo.toml names no version"
-sed "s/@VERSION@/$version/" "$here/res/Info.plist" > "$info"
+sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$number/" "$here/res/Info.plist" > "$info"
 plutil -insert CFBundleSupportedPlatforms -array "$info"
 plutil -insert CFBundleSupportedPlatforms.0 -string "$named" "$info"
+
+# What the App Store wants to know of the Xcode a bundle was made with. Xcode writes it into those it makes itself.
+if [ "$1" = device ]; then
+    xcode=$(xcode-select -p)
+    of_the_sdk() {
+        xcrun --sdk "$platform" "--show-sdk-$1"
+    }
+    made_with() {
+        [ -n "$2" ] || fail "Xcode names no $1"
+        plutil -insert "$1" -string "$2" "$info"
+    }
+    made_with DTPlatformName "$platform"
+    made_with DTPlatformVersion "$(of_the_sdk platform-version)"
+    made_with DTPlatformBuild \
+        "$(plutil -extract ProductBuildVersion raw "$xcode/Platforms/$named.platform/version.plist")"
+    made_with DTSDKName "$platform$(of_the_sdk version)"
+    made_with DTSDKBuild "$(of_the_sdk build-version)"
+    made_with DTXcode "$(plutil -extract DTXcode raw "$xcode/../Info.plist")"
+    made_with DTXcodeBuild "$(xcodebuild -version | sed -n 's/^Build version //p')"
+    made_with DTCompiler \
+        "$(plutil -extract DefaultProperties.DEFAULT_COMPILER raw "$xcode/Platforms/$named.platform/Info.plist")"
+    made_with BuildMachineOSBuild "$(sw_vers -buildVersion)"
+fi
 
 # The text of a message in l10n/<language>/ios-permissions.ftl.
 permission() {
@@ -121,4 +170,4 @@ if [ "$1" = simulator ]; then
     codesign --force --sign - "$app"
     codesign --verify --strict "$app"
 fi
-echo "$app: $version for the $1"
+echo "$app: $version ($number) for the $1"

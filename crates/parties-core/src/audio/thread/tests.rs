@@ -9,7 +9,7 @@ use std::time::Instant;
 use parties_audio::device::virtual_device::VirtualBackend;
 use parties_audio::device::{
     AudioBackend, CaptureStream, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceList,
-    Direction, PlaybackStream, StreamStatus,
+    Direction, News, PlaybackStream, StreamStatus,
 };
 use parties_store::settings::VoiceSettings;
 
@@ -132,8 +132,9 @@ impl AudioBackend for Talkative {
         self.devices.open_playback(choice)
     }
 
-    fn has_news(&self) -> bool {
-        self.talks.load(Ordering::Relaxed)
+    fn news(&self) -> Option<News> {
+        let talks = self.talks.load(Ordering::Relaxed);
+        talks.then_some(News::OfTheSound)
     }
 }
 
@@ -168,7 +169,10 @@ fn news_of_the_system_does_not_wait_for_the_next_poll() {
 }
 
 /// The state of the service once it is as `wanted`.
-fn until(service: &AudioService, wanted: impl Fn(&AudioState) -> bool) -> Arc<AudioState> {
+pub(super) fn until(
+    service: &AudioService,
+    wanted: impl Fn(&AudioState) -> bool,
+) -> Arc<AudioState> {
     let deadline = Instant::now() + STEP;
     loop {
         let state = Arc::clone(&service.state().borrow());

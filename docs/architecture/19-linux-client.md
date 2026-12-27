@@ -64,9 +64,12 @@ platform" (run). Until step L3 brings one it starts only for a trial, with `--ke
 Three dependencies, and nothing in our own code. What was done:
 
 - `ab_glyph` is 0.2.33 in our lock file: 0.2.32 does not compile beside `owned_ttf_parser` 0.25.3. Only Linux builds them.
-- `rfd` (file dialogs) has the features `xdg-portal` and `tokio`, for Linux alone. Without them it compiles its portal code
-  without the crate that code needs. The other runtime it offers, `async-std`, is discontinued. The shell opens dialogs from
-  the blocking threads of its own runtime, so the one `rfd` needs is there.
+- `rfd` (file dialogs) has the feature `xdg-portal`, for Linux alone, where it wants one back end named; the others are GTK.
+  It speaks to the portal through the D-Bus library of the system, `libdbus-1.so.3`, which it opens at the first dialog.
+  Without that library, a session bus or a portal it starts `zenity`; without that too nothing is chosen. A call waits as
+  long as the dialog is open, so the shell opens dialogs from the blocking threads of its runtime. A portal that takes the
+  question and never answers it is given up after 25 seconds, and `zenity` started; one that goes away with its dialog open is
+  waited for until the client ends (run in Ubuntu 24.04, 2026-12-27, against a played portal and a played `zenity`).
 - `tray-icon` is not built for Linux. It brings GTK 3 and `libappindicator` and needs a GTK event loop on the thread of the
   window, where winit runs its own. With it two crates of D-18 left what is built
   (`option-ext`, `target-lexicon`); `cargo deny` still asks for their exceptions.
@@ -181,6 +184,11 @@ be shown: the client tells the room what it decodes ([08](08-client-design.md) s
 **Proposed:** x86-64 only. AppImage first, since it alone has updates from Depot (D-41) at once; `.deb` and `.rpm` with it,
 as they cost little, telling of a new version without installing it; Flatpak later. Built on Debian 12 like the server.
 
+**The file dialogs need `libdbus-1-3`, with the portal of the desktop, or `zenity`** (section 3). No tool finds that by itself,
+as `rfd` opens the library while the client runs: the packages have to name it, the `.deb` as `libdbus-1-3 | zenity`.
+With the library alone, and neither a portal nor `zenity`, every dialog chooses nothing: it also recommends
+`xdg-desktop-portal | zenity`.
+
 Neither the release workflow nor Depot changes before the owner agrees. Depot was not read for how it takes a new platform.
 
 ## 7. Steps
@@ -207,6 +215,7 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 | lurq breaks on Linux with any release, and nobody but us notices | The Ubuntu job compiles the client, lints it and runs its tests, which lay the window out and draw nothing. Whether it still draws is tried by hand in a virtual display with every new lurq: no job does that yet |
 | Push to talk does not work in games on some Wayland desktops | Said on the page of the shortcuts, which then points to voice activation |
 | No keystore on a bare window manager | The client says so and does not write the key in the clear on its own |
+| The D-Bus session ends while a file dialog of the portal is open: the client ends at once with it, exit code 1 (run). The D-Bus library does that, and `rfd` 0.18.0 does not switch it off | Proposed: live with it, as such a session seldom ends before the desktop does. The setting belongs into `rfd` |
 | Drivers differ more than on Windows | The software codecs stay the fallback; a backend that fails is left out, as on Windows |
 
 ## 9. Questions for the owner

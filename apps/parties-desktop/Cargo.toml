@@ -126,7 +126,7 @@ arboard = { version = "3.6", default-features = false }
 # The system's file dialogs (MIT), as
 # docs/architecture/02-target-architecture.md section 4 names them. No
 # default features: they choose a Linux back end, which is chosen below.
-rfd = { version = "0.15", default-features = false }
+rfd = { version = "0.18", default-features = false }
 # `mcp`: what the tools of a driven client answer with (MIT OR
 # Apache-2.0). The toolkit's MCP server brings the crate already.
 serde_json = { version = "1", default-features = false, features = ["std"], optional = true }
@@ -143,9 +143,10 @@ tray-icon = { version = "0.21", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The dialogs of the desktop, asked for over D-Bus at its portal, or of
-# `zenity` where there is none. On the runtime of this client: the other
-# choice, `async-std`, is discontinued.
-rfd = { version = "0.15", default-features = false, features = ["tokio", "xdg-portal"] }
+# `zenity` where there is none. It opens the D-Bus library of the system
+# (`libdbus-1.so.3`) when a dialog is first asked for: a system without it
+# still starts the client. The other choices link GTK.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Win32 calls of `src/os/windows/win32.rs` (MIT OR Apache-2.0): the

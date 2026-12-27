@@ -129,6 +129,7 @@ fn with_less_motion_it_fades_where_it_stands() {
         let chip = tokens(&phone).overlay_chip.fill;
         let whole = phone.bounds(OPEN);
         let quads = phone.window.tree.painted_quads();
+        let mut chips = 0;
         for quad in quads.iter().filter(|quad| quad.y == button.1) {
             if matches!(quad.content, QuadContent::Rect { color, .. } if color == chip) {
                 let place = (quad.x, quad.y, quad.width, quad.height);
@@ -137,8 +138,12 @@ fn with_less_motion_it_fades_where_it_stands() {
                     place == whole || quad.width == 44.0,
                     "{place:?}, ends at {ends}"
                 );
+                if right(place) == right(whole) {
+                    chips += 1;
+                }
             }
         }
+        assert!(chips > 0, "the chip of the volume is painted");
         phone.advance(30);
     }
 }
@@ -237,6 +242,42 @@ fn it_fits_every_window_clear_of_everything() {
             }
         }
     }
+}
+
+/// With a line over the controls of a low window the stage is as low as it
+/// gets.
+#[test]
+fn the_lowest_stage_has_room_for_it_and_none_for_the_name() {
+    let mut held = with_camera();
+    held.me.server_muted = true;
+    let mut away = held.clone();
+    let camera = away.stream_view.as_mut().unwrap().camera.as_mut();
+    camera.unwrap().hidden = true;
+    let states = [
+        ("nobody hears the user", fixtures::unheard(with_camera())),
+        ("held by a moderator", held),
+        ("the camera is away", away),
+    ];
+    for (what, state) in states {
+        let mut phone = on_stage(state, (640, 360));
+        let stage = phone.bounds("phone-stage");
+        assert_eq!((stage.2, stage.3), (199.0, 112.0), "{what}");
+        assert!(phone.exists(BUTTON) && !phone.exists("phone-stream-owner"));
+        stand_apart(&mut phone, stage, what);
+        look(&mut phone, what, false);
+        open(&mut phone);
+        assert_eq!(phone.bounds(OPEN).2, 131.0, "{what}");
+        assert_eq!(phone.bounds(SLIDER).2, 69.0, "{what}");
+        assert!(!phone.exists(VALUE), "{what}");
+        stand_apart(&mut phone, stage, what);
+        look(&mut phone, what, false);
+    }
+    // Without the volume there is room for it.
+    let mut silent = fixtures::unheard(watched());
+    silent.stream_view.as_mut().unwrap().has_sound = false;
+    let mut phone = on_stage(silent, (640, 360));
+    assert_eq!(phone.bounds("phone-stage").2, 199.0);
+    assert!(phone.exists("phone-stream-owner"));
 }
 
 #[test]

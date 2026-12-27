@@ -2,6 +2,7 @@
 //! them a track the finger takes hold of anywhere.
 
 use lurq::{
+    app::window::{Haptic, WindowHandle},
     components::{Column, Row, Slider},
     core::Signal,
     layout::Alignment,
@@ -24,6 +25,8 @@ const TRACK: f32 = 4.0;
 /// The knob, and the same under a finger.
 pub(super) const KNOB: f32 = 22.0;
 const KNOB_HELD: f32 = 26.0;
+/// A volume that changes nothing: as loud as it comes.
+const UNCHANGED: f32 = 100.0;
 
 /// A slider called `name` over `value`, which goes from `range.0` to
 /// `range.1` and is `said` in words. `is_held` is whether a finger is on it.
@@ -104,6 +107,14 @@ pub(super) fn slides(
         .on_touch_start(move |_| lands.set(true))
         .on_touch_end(move |_| lifts.set(false))
         .on_touch_cancel(move |_| lost.set(false))
+}
+
+/// Lets the finger feel that a volume it moved to `percent` is as loud as it
+/// comes.
+pub(super) fn tick_unchanged(window: &WindowHandle, percent: f32) {
+    if percent == UNCHANGED {
+        window.haptic(Haptic::Selection);
+    }
 }
 
 /// `part`, which holds a slider, as it is while that sets nothing.

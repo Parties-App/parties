@@ -117,8 +117,7 @@ impl Component for Filled {
             return all;
         };
         let sound = own.as_ref().and_then(|own| StageSound::of(model, own));
-        let is_open = (sound.as_ref())
-            .is_some_and(|sound| navigation.volume().of(sound.stream, true).is_some());
+        let is_open = navigation.volume().is_open_for(sound.as_ref(), true);
         self.parts.stay(is_open.then_some(Stays::VolumeOpen));
         all = all.child(self.picture(ctx, &tokens, &navigation, &watched, window));
         let camera = watched.view.camera;
@@ -146,39 +145,12 @@ impl Component for Filled {
         let mic = right - GAP - TARGET;
         let target = (TARGET, TARGET);
         if shown {
-            let shrink = over_button(&tokens, tokens.text, Icon::FullscreenExit)
-                .id("phone-stream-shrink")
-                .on_click(model.command(Command::SetStreamFullscreen(false)))
-                .named(msg::control_leave_fullscreen());
-            let shrink = self
-                .parts
-                .over(&tokens, "shrink", (right, edges.top), target, shrink);
-            all = all.child(shrink.ref_element(self.parts.first()));
-            let mut ends = right - GAP;
-            let mut has_room = true;
-            if let Some(sound) = sound {
-                let width = VOLUME.min(ends - edges.side);
-                let props = StreamVolumeProps {
-                    navigation: navigation.clone(),
-                    sound,
-                    is_filled: true,
-                    width,
-                };
-                // It is no part of `over`: a press on it opens it, and they
-                // stay then. It goes with them.
-                let at = (ends - width, edges.top);
-                all = all.child(volume_part(&tokens, props, at, Exit::Linger));
-                let closed = ends - TARGET - GAP;
-                let open = ends - width - GAP;
-                has_room = !is_open || open - edges.side >= owner_least(&watched);
-                ends = if is_open && has_room { open } else { closed };
-            }
-            let owner = owner_that_leaves(&tokens, model, &watched, has_room);
-            let room = (ends - edges.side, TARGET);
-            let at = (edges.side, edges.top);
-            let owner = self.parts.over(&tokens, "owner", at, room, owner);
-            // On its way out it is not pressed instead of the volume.
-            all = all.child(owner.inert(!has_room));
+            let row = UpperRow {
+                left: edges.side,
+                right,
+                top: edges.top,
+            };
+            all = self.with_upper_row(all, &tokens, &navigation, (&watched, sound), row);
         }
         // Heard of also while it is not shown, so that a name from before
         // does not come back with the parts.
@@ -213,7 +185,62 @@ impl Component for Filled {
     }
 }
 
+/// Where the parts at the upper edge stand: the left edge of the first, and
+/// that of the button at the right.
+struct UpperRow {
+    left: f32,
+    right: f32,
+    top: f32,
+}
+
 impl Filled {
+    /// `all` with the parts at the upper edge, while they are shown: the
+    /// button that shrinks the picture, the volume, and who shares in what
+    /// those leave.
+    fn with_upper_row(
+        &self,
+        all: Stack,
+        tokens: &Tokens,
+        navigation: &Navigation,
+        (watched, sound): (&Watched<'_>, Option<StageSound>),
+        UpperRow { left, right, top }: UpperRow,
+    ) -> Stack {
+        let model = navigation.model();
+        let shrink = over_button(tokens, tokens.text, Icon::FullscreenExit)
+            .id("phone-stream-shrink")
+            .on_click(model.command(Command::SetStreamFullscreen(false)))
+            .named(msg::control_leave_fullscreen());
+        let shrink = self
+            .parts
+            .over(tokens, "shrink", (right, top), (TARGET, TARGET), shrink);
+        let mut all = all.child(shrink.ref_element(self.parts.first()));
+        let mut ends = right - GAP;
+        let mut has_room = true;
+        let is_open = navigation.volume().is_open_for(sound.as_ref(), true);
+        if let Some(sound) = sound {
+            let width = VOLUME.min(ends - left);
+            let props = StreamVolumeProps {
+                navigation: navigation.clone(),
+                sound,
+                is_filled: true,
+                width,
+            };
+            // It is no part of `over`: a press on it opens it, and they stay
+            // then. It goes with them.
+            let volume = volume_part(tokens, props, (ends - width, top), Exit::Linger);
+            all = all.child(volume);
+            let closed = ends - TARGET - GAP;
+            let open = ends - width - GAP;
+            has_room = !is_open || open - left >= owner_least(watched);
+            ends = if is_open && has_room { open } else { closed };
+        }
+        let owner = owner_that_leaves(tokens, model, watched, has_room);
+        let room = (ends - left, TARGET);
+        let owner = self.parts.over(tokens, "owner", (left, top), room, owner);
+        // On its way out it is not pressed instead of the volume.
+        all.child(owner.inert(!has_room))
+    }
+
     /// The picture, which a tap clears of what lies over it, or covers again.
     fn picture(
         &self,

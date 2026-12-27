@@ -43,7 +43,7 @@ themselves, which another device of theirs may send, are neither on the stage no
 | Part | Place | Look |
 |---|---|---|
 | picture | fill | not watched: `RoomStream.preview`, fills the box and is cut (`cover`). Watched: the live picture, whole (`contain`) |
-| `phone-stream-owner` | left 8, bottom 8 | chip of height 28, padding 0 10, spacing 6, `overlay_chip` with `RADIUS_CHIP`: `Sharing` 16 (or `Camera` 16) `text`, the owner's name `Caption` `text`; one line, at most the box less 68, or less 120 beside `phone-stream-volume` |
+| `phone-stream-owner` | left 8, bottom 8 | chip of height 28, padding 0 10, spacing 6, `overlay_chip` with `RADIUS_CHIP`: `Sharing` 16 (or `Camera` 16) `text`, the owner's name `Caption` `text`; one line, at most the box less 68, or less 120 beside `phone-stream-volume`; left out where less than 80 remains for it (section 5) |
 | `phone-stream-fill` | right 8, bottom 8, 44 x 44 | `overlay_chip` with `RADIUS_CONTROL`, `Fullscreen` 20; only while the stream is watched |
 | `phone-stream-volume` | right 60, bottom 8, 44 x 44 | section 5; only while the stream is watched and `StreamView::has_sound` |
 | `phone-stream-watch` | centre, 44 high | `overlay_chip` with `RADIUS_CONTROL`, padding 0 16, `Play` 18 and "Watch" `Control`; only while it is not watched (**not drawn**) |
@@ -188,8 +188,9 @@ the owner's voice (`ToggleProfileCard`, "Volume for you") and from their music. 
 - **The chip of the owner gives way**: while the slider is open on the stage, the chip and the button that brings the camera back are not drawn. On a
   filled picture the owner's row keeps what is left of the slider; with less than 96 left (upright, always) it is not drawn, and 52 more are asked
   for while the button that brings the camera back stands beside it. They come back as it folds up.
-- **A stage too narrow for a name**: beside the closed button and the button that brings the camera back, the lowest stages leave the chip less than
-  80, which is its sign and two or three letters. It is left out then.
+- **A stage too narrow for a name**: the chip on the stage is left out where less than 80 remains for it, which is its sign and two or three letters.
+  On the lowest stage of 199 the closed button leaves it 79, so it has none, with the small camera or without; on the next ones it goes while the
+  button that brings the camera back takes 52 more.
 
 A stream without sound (`has_sound` false: a camera, a screen shared without its sound) has **none** of this: no button, not a dimmed one, unlike the
 desktop's bar (F30). The chip then has its old width and the small camera its 44.
@@ -343,6 +344,8 @@ volume; it is heard at once. A tap alone sets nothing: the toolkit lets a finger
 - **Keyboard**: Enter or Space on the button opens it, and the focus goes to the slider; the arrows move it as every slider here, Shift+Tab goes back to `phone-stream-mute`,
   Tab on to the next button. Escape, and the phone's way back, fold it up first and give the focus back to the button; the stream stays. One place
   decides both, `Navigation::back`.
+- **Haptics**: `Haptic::Selection` as the slider comes to 100 %, as on both sliders of a member (`tick_unchanged` of `phone/slider.rs`).
+- `Haptic::Selection` with a tap on `phone-stream-mute`, as on Mic, Sound and the mute of the music.
 - **Names**: the button is `control-stream-volume` and says that it is not open (`expanded`), for it is not there while it is; the slider has the same name and its value; the speaker is a
   switch called `control-mute-stream`, on while muted.
 

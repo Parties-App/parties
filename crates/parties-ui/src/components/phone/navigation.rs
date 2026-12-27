@@ -21,10 +21,9 @@ use super::{
     connection_lost::lost_in_front,
     licences::OpenLicence,
     open_volume::OpenVolume,
-    own_room::{OwnRoom, can_fill, is_filled},
+    own_room::{can_fill, is_filled},
     places::{self, Place, Shown, Tab},
     shows::{Shows, may_show_words},
-    stage_sound::StageSound,
     whole::Whole,
 };
 use crate::{
@@ -499,25 +498,7 @@ impl Navigation {
         self.follow_shown();
         self.follow_join();
         self.follow_sheets();
-        self.follow_volume();
-    }
-
-    /// Folds the volume up when it is not seen any more where it was opened:
-    /// the phone fills or shrinks the stream, shows another page or another
-    /// stream, or the stream has no sound any more.
-    fn follow_volume(&self) {
-        let Some(open) = self.volume.now() else {
-            return;
-        };
-        let model = &self.model;
-        let is_seen = self.place() == Place::Room
-            && Whole::of(model).is_none()
-            && lost_in_front(model).is_none()
-            && is_filled(model) == open.is_filled;
-        let sound = OwnRoom::of(model).and_then(|own| StageSound::of(model, &own));
-        if !is_seen || sound.is_none_or(|sound| sound.stream != open.stream) {
-            self.volume.fold();
-        }
+        self.volume.follow(&self.model, self.place());
     }
 
     fn follow_shown(&self) {

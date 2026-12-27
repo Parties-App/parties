@@ -183,7 +183,7 @@ fn with_parts(
         view,
     } = *watched;
     let volume = navigation.volume();
-    let is_open = (sound.as_ref()).is_some_and(|sound| volume.of(sound.stream, false).is_some());
+    let is_open = volume.is_open_for(sound.as_ref(), false);
     let target = (TARGET, TARGET);
     let right = size.0 - EDGE - TARGET;
     let close = over_button(tokens, tokens.text, Icon::Close)

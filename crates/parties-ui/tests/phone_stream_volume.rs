@@ -4,9 +4,9 @@
 mod common;
 
 use common::{
-    looks::{has_icon, ink},
+    looks::{has_icon, ink, safe_area},
     phone::{Phone, SIZE},
-    room::{PARTS, SARA, fill, parts, tap, watched},
+    room::{PARTS, SARA, crowd, fill, parts, tap, watched},
     volume::{
         BEFORE, BESIDE, BUTTON, MUTE, OPEN, SLIDER, VALUE, both, filled_part, finger, is_folded,
         on_stage, open, slide, tokens, view,
@@ -151,20 +151,20 @@ fn a_tap_beside_it_folds_it_up_and_does_nothing_else() {
 #[test]
 fn it_goes_with_what_it_belongs_to() {
     type Change = fn(&mut ShellState);
-    let changes: [(&str, Change); 4] = [
-        ("the sound is gone", |state| {
+    let changes: [(&str, bool, Change); 4] = [
+        ("the sound is gone", false, |state| {
             state.stream_view.as_mut().unwrap().has_sound = false;
         }),
-        ("another stream", |state| {
+        ("another stream", true, |state| {
             state.stream_view.as_mut().unwrap().owner = SARA;
         }),
-        ("no stream", |state| state.stream_view = None),
-        ("filled or shrunk", |state| {
+        ("no stream", false, |state| state.stream_view = None),
+        ("filled or shrunk", true, |state| {
             let view = state.stream_view.as_mut().unwrap();
             view.fullscreen = !view.fullscreen;
         }),
     ];
-    for (what, change) in changes {
+    for (what, keeps_button, change) in changes {
         for (mut phone, _) in both(&watched(), SIZE) {
             open(&mut phone);
             let at = phone.bounds(SLIDER);
@@ -174,15 +174,18 @@ fn it_goes_with_what_it_belongs_to() {
             assert!(louder > BEFORE + 10, "{louder}");
             phone.begin(change);
             assert!(!phone.exists(OPEN), "{what}");
+            let has_button = phone.exists(BUTTON);
+            assert_eq!(has_button, keeps_button, "{what}");
             // The finger is still on it, and sets nothing any more: not
             // that of the next stream either, nor once it is open again.
             for step in 0..20_u8 {
                 let share = if step % 2 == 0 { 0.9 } else { 0.8 };
                 finger(&mut phone, TouchPhase::Move, at, share);
                 phone.advance(20);
-                if step == 10 && phone.exists(BUTTON) {
+                if step == 10 && has_button {
                     phone.window.click(BUTTON);
                     phone.advance(20);
+                    assert!(phone.exists(OPEN), "{what}: it is open again");
                 }
             }
             finger(&mut phone, TouchPhase::End, at, 0.9);
@@ -213,6 +216,43 @@ fn a_finger_on_it_moves_neither_the_picture_nor_the_page() {
     phone.swipe(from, (from.0, from.1 + 300.0));
     assert!(view(&phone).fullscreen);
     assert_eq!(phone.sent(), []);
+
+    let mut state = watched();
+    crowd(&mut state, 30);
+    let mut phone = on_stage(state, SIZE);
+    let before = phone.bounds("phone-stage");
+    open(&mut phone);
+    let (x, y, width, height) = phone.bounds(SLIDER);
+    let from = (x + width / 2.0, y + height / 2.0);
+    phone.swipe(from, (from.0, from.1 - 100.0));
+    assert_eq!(phone.bounds("phone-stage"), before);
+    // The same finger beside it moves the page.
+    phone.swipe((from.0, 600.0), (from.0, 500.0));
+    assert!(phone.bounds("phone-stage").1 < before.1 - 50.0);
+}
+
+/// Turned sideways, the stream comes over any page of the tab.
+#[test]
+fn it_opens_on_a_stream_that_came_over_the_members() {
+    let mut phone = on_stage(watched(), SIZE);
+    phone.press("phone-open-members");
+    assert!(!phone.exists("phone-stage"));
+    phone.window.tree.resize(844, 390);
+    phone.safe_area(safe_area((844, 390)));
+    assert!(view(&phone).fullscreen);
+    phone.sent();
+    tap(&mut phone, BESIDE);
+    open(&mut phone);
+    slide(&mut phone, 0.4, 0.6);
+    assert!(view(&phone).volume > BEFORE + 10);
+    phone.window.click(MUTE);
+    phone.advance(300);
+    assert_eq!(phone.sent(), [Command::SetStreamMuted(true)]);
+    assert!(phone.exists(OPEN));
+    // "Back" folds it up here too, and the stream stays.
+    phone.window.tree.run_navigation(NavigationCommand::Back);
+    phone.advance(300);
+    assert!(is_folded(&mut phone) && view(&phone).fullscreen);
 }
 
 // --- Where there is none ---

@@ -10,7 +10,14 @@ use std::sync::{
 
 use lurq::core::Signal;
 
-use super::own_room::StreamKey;
+use super::{
+    connection_lost::lost_in_front,
+    own_room::{OwnRoom, StreamKey, is_filled},
+    places::Place,
+    stage_sound::StageSound,
+    whole::Whole,
+};
+use crate::view_model::ShellModel;
 
 /// One time the volume was opened. What a finger does is about that time
 /// alone: the next one may be about the same stream and is another.
@@ -62,9 +69,33 @@ impl OpenVolume {
             .filter(|open| (open.stream, open.is_filled) == (stream, is_filled))
     }
 
+    /// Whether it is open for `sound`, on the stage or over the picture that
+    /// fills the phone. A render that asks follows it.
+    pub(super) fn is_open_for(&self, sound: Option<&StageSound>, is_filled: bool) -> bool {
+        sound.is_some_and(|sound| self.of(sound.stream, is_filled).is_some())
+    }
+
     /// Whether `opening` is what is open, for a handler to ask.
     pub(super) fn is(&self, opening: Opening) -> bool {
         self.now.get_untracked() == Some(opening)
+    }
+
+    /// Folds it up when it is not seen any more where it was opened, with
+    /// `place` in front: the phone fills or shrinks the stream, shows another
+    /// page or another stream, or the stream has no sound any more. One that
+    /// fills the phone may have come over any page of its tab.
+    pub(super) fn follow(&self, model: &ShellModel, place: Place) {
+        let Some(open) = self.now() else {
+            return;
+        };
+        let is_seen = (open.is_filled || place == Place::Room)
+            && Whole::of(model).is_none()
+            && lost_in_front(model).is_none()
+            && is_filled(model) == open.is_filled;
+        let sound = OwnRoom::of(model).and_then(|own| StageSound::of(model, &own));
+        if !is_seen || sound.is_none_or(|sound| sound.stream != open.stream) {
+            self.fold();
+        }
     }
 
     /// Folds it up. Whether it was open.

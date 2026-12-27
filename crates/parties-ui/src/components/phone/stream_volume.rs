@@ -13,6 +13,7 @@ use lurq::{
         component::Component,
         ctx::{Ctx, Timeout},
         events::{KeyboardEvent, MouseEvent, TouchEvent},
+        window::WindowHandle,
     },
     components::{Button, Row, Stack},
     core::{ElementRef, Signal},
@@ -25,7 +26,7 @@ use super::{
     navigation::Navigation,
     open_volume::Opening,
     over_picture::part,
-    slider::slides,
+    slider::{slides, tick_unchanged},
     stage_sound::StageSound,
 };
 use crate::{
@@ -174,7 +175,7 @@ impl Component for StreamVolume {
             navigation,
             sound,
             is_filled,
-            width,
+            ..
         } = &props;
         let volume = navigation.volume();
         let opening = volume.of(sound.stream, *is_filled);
@@ -187,7 +188,7 @@ impl Component for StreamVolume {
             .child(self.ground(&tokens, &props, hand.is_some()));
         match hand {
             Some(hand) => {
-                let open = self.open(&tokens, navigation, sound, &hand, *width);
+                let open = self.open(&tokens, &ctx.window(), &props, &hand);
                 all.child(open.key(format!("open-{}", hand.opening.number)))
             }
             None => all,
@@ -301,11 +302,13 @@ impl StreamVolume {
     fn open(
         &self,
         tokens: &Tokens,
-        navigation: &Navigation,
-        sound: &StageSound,
+        window: &WindowHandle,
+        props: &StreamVolumeProps,
         hand: &Hand,
-        width: f32,
     ) -> Row {
+        let StreamVolumeProps {
+            navigation, sound, ..
+        } = props;
         let (ink, fill) = if sound.is_muted {
             (tokens.text_muted, tokens.text_muted)
         } else {
@@ -314,7 +317,7 @@ impl StreamVolume {
         let mute = speaker(tokens, control(tokens), sound.is_muted)
             .id("phone-stream-mute")
             .switched(sound.is_muted)
-            .on_click(sound.toggles_mute())
+            .on_click(sound.toggles_mute(window))
             .named(msg::control_mute_stream());
         let slider = slides(
             tokens,
@@ -325,15 +328,17 @@ impl StreamVolume {
             {
                 let (volume, sound) = (navigation.volume().clone(), sound.clone());
                 let (hand, waits) = (hand.clone(), self.waits(hand));
-                move |_| {
+                let window = window.clone();
+                move |percent| {
                     if volume.is(hand.opening) {
                         sound.set_volume(hand.value.get_untracked());
                         waits();
+                        tick_unchanged(&window, percent);
                     }
                 }
             },
         );
-        let has_value = width >= WITH_VALUE;
+        let has_value = props.width >= WITH_VALUE;
         let beside = Padding::new().left(BESIDE_SPEAKER);
         let beside = if has_value {
             beside.right(BESIDE_VALUE)

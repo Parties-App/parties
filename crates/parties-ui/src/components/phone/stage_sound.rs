@@ -2,9 +2,15 @@
 //! place on the phone that reads how loud that is and whether it is muted, and
 //! that changes either; all others are handed a [`StageSound`].
 
-use lurq::app::events::MouseEvent;
+use lurq::app::{
+    events::MouseEvent,
+    window::{Haptic, WindowHandle},
+};
 
-use super::own_room::{OwnRoom, StreamKey, key_of};
+use super::{
+    own_room::{OwnRoom, StreamKey, key_of},
+    voice_strip::felt,
+};
 use crate::{commands::Command, view_model::ShellModel};
 
 /// How the watched stream is heard, as it was when it was looked at.
@@ -40,7 +46,11 @@ impl StageSound {
     }
 
     /// The handler of what mutes the stream, or lets it be heard again.
-    pub(super) fn toggles_mute(&self) -> impl Fn(MouseEvent) + Send + Sync + 'static {
-        self.model.command(Command::SetStreamMuted(!self.is_muted))
+    pub(super) fn toggles_mute(
+        &self,
+        window: &WindowHandle,
+    ) -> impl Fn(MouseEvent) + Send + Sync + 'static {
+        let mutes = Command::SetStreamMuted(!self.is_muted);
+        felt(&self.model, window, mutes, Haptic::Selection)
     }
 }

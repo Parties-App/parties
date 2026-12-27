@@ -20,6 +20,7 @@
 //! | `ListBans` | The bans, newest first |
 //! | `ListJoinCodes` | The member's own join codes, or with `ManageJoinCodes` everyone's |
 //! | `FetchAuditLog` | Audit entries, filtered |
+//! | `ListReports` | Reports, open or settled, newest first (in `reports`) |
 //! | `FetchPicture` | Profile pictures by hash, in parts of 32 KiB, read from the database |
 
 use core::ops::Bound;
@@ -220,6 +221,7 @@ impl World {
     /// `FetchAuditLog`.
     pub(super) fn fetch_audit_log(
         &mut self,
+        auth: &Authorized,
         request: &v2::FetchAuditLog,
     ) -> Result<Payload, Reject> {
         let action = match AuditAction::try_from(request.action) {
@@ -251,6 +253,7 @@ impl World {
             target_id: target.and_then(|target| named(target.id, |id| id)),
             since: named(request.since_ms, Timestamp),
             until: named(request.until_ms, Timestamp),
+            hidden_reports: self.reports_hidden_from(auth),
             limit: page_len(AUDIT_PAGE, request.limit),
         };
         let (entries, reached_end) = self.read(|storage| storage.audit_page(&query))?;

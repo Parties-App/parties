@@ -151,6 +151,12 @@ somebody looks. What the documents left open and the crate settles:
   in one place (`PartyData::member_name`): the directory first, then these.
   Where neither has one it says "Former member", or "Unknown member" while
   the session mirrors only a part of a large directory.
+- **Reports.** The mirror holds whether the server takes reports (the feature
+  `reports`) and how many open ones the member may read
+  (`SessionState::reports`); `Change::Reports` says when the number is another.
+  The reports themselves are pages a view fetches with `ListReports`, again
+  when the number changes. The texts and the lists in them are cut like the
+  others.
 - **One voice room at a time.** "One session at a time owning the
   microphone" is taken to its end: the user is in one voice room across all
   servers, and the session whose room that is sends the microphone and plays

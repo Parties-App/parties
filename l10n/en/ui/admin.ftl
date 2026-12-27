@@ -508,6 +508,7 @@ audit-code-created = created a join code
 audit-code-used = joined with a join code
 audit-code-revoked = revoked a join code
 audit-lockout = locked an address out after wrong join codes
+audit-report-settled = settled a report
 audit-unknown = did something this version does not know
 
 # $reason (String) - what a moderator wrote, not translated

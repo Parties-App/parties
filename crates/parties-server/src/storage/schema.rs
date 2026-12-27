@@ -39,6 +39,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "the names of former members",
         sql: MIGRATION_2,
     },
+    Migration {
+        version: 3,
+        name: "reports",
+        sql: MIGRATION_3,
+    },
 ];
 
 /// The schema version this build reads and writes.
@@ -323,6 +328,28 @@ CREATE TABLE former_members (
 );
 
 CREATE INDEX former_members_by_end ON former_members(left_at, id);
+";
+
+/// The reports members make to the administrators (decision D-54). They are
+/// few (`parties_proto::limits::MAX_REPORTS`), so they need no index.
+const MIGRATION_3: &str = r"
+-- What a report quotes is a copy: editing or deleting the message changes
+-- nothing here (docs/architecture/07-server-management.md section 12).
+CREATE TABLE reports (
+    id          INTEGER PRIMARY KEY,
+    reporter_id INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,   -- who is reported
+    reason      INTEGER NOT NULL,
+    note        TEXT    NOT NULL,
+    message_id  INTEGER,            -- NULL, as the four below: a report about the person
+    channel_id  INTEGER,
+    text        TEXT,
+    attachments TEXT,               -- the names of the files, as a JSON list
+    mentions    TEXT,               -- as in messages
+    outcome     INTEGER,            -- NULL, as the two below, while the report is open
+    settled_by  INTEGER,
+    settled_at  INTEGER
+);
 ";
 
 #[cfg(test)]

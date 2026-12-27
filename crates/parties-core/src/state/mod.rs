@@ -17,6 +17,7 @@ mod connection;
 mod former;
 mod leaving;
 mod perms;
+mod reports;
 mod table;
 pub(crate) mod texts;
 mod voice;
@@ -40,6 +41,7 @@ use crate::video::{Music, Share, ShareKind, VideoStream};
 pub use self::change::{Change, ChangeBatch, Row};
 pub use self::connection::{ConnectionState, DisconnectReason, Removal, RemovalKind};
 pub use self::former::{FormerNames, MAX_FORMER_NAMES};
+pub use self::reports::Reports;
 pub use self::table::Table;
 pub use self::voice::VoiceDiagnostics;
 
@@ -131,6 +133,9 @@ pub struct SessionState {
     pub channel_permissions: Arc<BTreeMap<u64, Permissions>>,
     /// The limits the server applies to the member server-wide.
     pub limits: RoleLimits,
+    /// Whether the server takes reports, and how many open ones the member
+    /// may read.
+    pub reports: Reports,
     /// The user's voice intent on this server.
     pub voice: VoiceIntent,
     /// The sessions of the user's voice room that are speaking right now,
@@ -202,6 +207,7 @@ impl SessionState {
             server_permissions: Permissions::EMPTY,
             channel_permissions: Arc::default(),
             limits: RoleLimits::NONE,
+            reports: Reports::default(),
             voice: VoiceIntent::default(),
             speaking: Arc::default(),
             chats: Table::default(),
@@ -230,6 +236,7 @@ impl SessionState {
         self.user_id = accepted.user_id;
         self.server_session_id = accepted.session_id;
         self.seq = ready.seq;
+        self.reports_of(&ready);
         self.settings = Arc::new(ready.settings.unwrap_or_default());
         self.owner_id = ready.owner_id;
         self.everyone_role_id = ready.everyone_role_id;

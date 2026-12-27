@@ -42,6 +42,8 @@
 //! sign-in refused for it), the task removes what the disk holds of the
 //! server and gives the keys up before it says that it is over.
 
+pub(crate) mod snapshot;
+
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
@@ -704,9 +706,9 @@ impl SessionTask {
             connection,
             control_tx,
             mut control_rx,
+            server,
             accepted,
-            mut ready,
-            ..
+            ready,
         } = link;
         // What a proof made for this connection names, until it ends.
         self.binding.set(connection.exporter().ok());
@@ -719,18 +721,7 @@ impl SessionTask {
         self.reconnect.signed_in(self.now());
 
         if fresh_snapshot {
-            // The key is taken out before the snapshot goes anywhere.
-            // The first connection's was, before the task started.
-            let key = CacheSecret::take(&mut ready);
-            self.enter_cache(key);
-            self.state.install(ready, &accepted);
-            self.batch.push(Change::Reset);
-            self.batch.push(Change::Connection);
-            self.record_connected();
-            self.rejoin(&mut live);
-            // The open chats are brought up to date, and the read markers
-            // the server did not confirm are sent again.
-            self.chat_reconnected(&mut live);
+            self.install(&mut live, ready, &accepted, &server.features);
         }
         if accepted.picture_wanted {
             // The server does not hold the picture the session signed in

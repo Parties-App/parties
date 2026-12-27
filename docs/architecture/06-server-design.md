@@ -369,6 +369,7 @@ binary; the server backs up the database file before applying one.
 | `join_requests` | Pending approvals |
 | `bans`, `ban_keys` | The name and the keys of the removed member, reason, actor, expiry; never an address (D-37) |
 | `audit_log` | Actor, action, target, changes, reason, time |
+| `reports` | Who reported whom, the reason and the note, a copy of the message it is about, and how it was settled (below) |
 | `server_settings` | Runtime settings, with a revision counter; and four rows that are no settings: the server's identity key, the owner, the hash of the join code that makes one, and the cache key (below) |
 | `address_events` | Short-lived records for rate limiting, expired on schedule |
 
@@ -399,6 +400,16 @@ held in memory.
   with an id that is in the page. Finding out would mean reading the mentions
   of every message whenever one is deleted. Deleting a name on request is not
   built (D-49).
+
+**Reports.** The third migration (2026-12-27) adds `reports`
+([07](07-server-management.md) section 12) and touches nothing else. The text
+of the message, the names of its attachments and its mentions are copied into
+the row when the report is made. Whether the message was deleted since is not
+in it: it is looked up when a page is read. The world holds of every report
+who made it, whom and what it is about and when it was settled
+(`parties_server::reports`), at most 2000 of them; what a report says is read
+from the database for a page. The times of settled reports are among the
+deadlines the world wakes up for.
 
 **The cache key.** When a server first opens its database it takes 32
 random bytes from the operating system's generator and keeps them in

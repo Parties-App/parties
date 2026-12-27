@@ -105,7 +105,6 @@ mod seeds {
     use parties_identity::{
         Host, JoinCode, JoinLink, PhraseV2, PublicKey, RotationStatement, SigningKey,
     };
-    use parties_proto::bulk;
     use parties_proto::bytes::{Bytes, BytesMut};
     use parties_proto::frame::FrameCodec;
     use parties_proto::ids::TrackId;
@@ -115,13 +114,14 @@ mod seeds {
     };
     use parties_proto::prost::Message as _;
     use parties_proto::query::{QueryFlags, QueryInfo, QueryRequest};
-    use parties_proto::v2::{self, PictureFormat, client_frame, response, server_handshake};
+    use parties_proto::v2::{self, PictureFormat, client_frame, server_handshake};
     use parties_proto::varint::VarInt;
     use proptest::strategy::{Strategy, ValueTree as _};
     use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 
     use super::common::{fixtures, strategies};
 
+    mod bulk_answers;
     mod said;
     mod updates;
 
@@ -135,7 +135,7 @@ mod seeds {
             ("server_frame", server_frames()),
             ("client_handshake", client_handshakes()),
             ("server_handshake", server_handshakes()),
-            ("bulk_answer", bulk_answers()),
+            ("bulk_answer", bulk_answers::all()),
             ("transfer_header", transfer_headers()),
             ("datagram", datagrams()),
             (
@@ -325,87 +325,6 @@ mod seeds {
             }
             .encode_to_vec(),
         ]
-    }
-
-    /// The frames of an answer as the target reads them.
-    fn answer(kind: u8, frames: &[v2::Response]) -> Vec<u8> {
-        let mut input = vec![kind];
-        for frame in frames {
-            let bytes = frame.encode_to_vec();
-            input.extend_from_slice(&u16::try_from(bytes.len()).expect("short").to_be_bytes());
-            input.extend_from_slice(&bytes);
-        }
-        input
-    }
-
-    fn bulk_answers() -> Seeds {
-        let mut history = fixtures::history_page();
-        history.messages.truncate(6);
-        let pages = [
-            (0, response::Payload::FetchHistory(history)),
-            (
-                3,
-                response::Payload::ListMembers(v2::MemberPage {
-                    members: fixtures::member_directory(6),
-                    reached_end: true,
-                }),
-            ),
-        ];
-        let mut inputs: Seeds = pages
-            .into_iter()
-            .map(|(kind, page)| {
-                answer(
-                    kind,
-                    &bulk::split_with(1, page, 700).expect("parts that fit"),
-                )
-            })
-            .collect();
-        // Two pictures were asked for: one of one part, one that is gone.
-        let mut parts = bulk::picture_parts(0, PictureFormat::Png, &Bytes::from(vec![5; 300]));
-        parts.push(bulk::missing_picture(1));
-        inputs.push(answer(
-            16 + 9,
-            &[v2::Response {
-                request_id: 1,
-                status: None,
-                payload: Some(response::Payload::FetchPicture(v2::PicturePage { parts })),
-            }],
-        ));
-        // A picture of two parts.
-        let long = Bytes::from(vec![6; parties_proto::limits::PICTURE_PART_LEN + 40]);
-        let frames: Vec<v2::Response> = bulk::picture_parts(0, PictureFormat::Jpeg, &long)
-            .into_iter()
-            .map(|part| v2::Response {
-                request_id: 1,
-                status: None,
-                payload: Some(response::Payload::FetchPicture(v2::PicturePage {
-                    parts: vec![part],
-                })),
-            })
-            .collect();
-        inputs.push(answer(7, &frames));
-        let still = Bytes::from(png(16, 9));
-        inputs.push(answer(
-            8,
-            &[v2::Response {
-                request_id: 1,
-                status: None,
-                payload: Some(response::Payload::FetchTrackPreview(
-                    bulk::track_preview_page(3, 16, 9, &still),
-                )),
-            }],
-        ));
-        inputs.push(answer(
-            1,
-            &[bulk::failure(
-                1,
-                v2::Status {
-                    code: v2::StatusCode::NotFound.into(),
-                    ..v2::Status::default()
-                },
-            )],
-        ));
-        inputs
     }
 
     fn transfer_headers() -> Seeds {

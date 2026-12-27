@@ -204,7 +204,8 @@ macro_rules! requests {
 // - `Search`: the full-text search.
 // - `Admin`: every change to the server, to a channel, to a role or to a
 //   member, the member's own profile and keys included, and the removal of
-//   messages and pins.
+//   messages and pins. Reports are in it as well: they are as rare, and the
+//   server bounds them per member besides.
 requests! {
     Session {
         UpdateProfile = 16, Admin;
@@ -248,6 +249,8 @@ requests! {
         MoveMember = 103, Admin;
         DisconnectMember = 104, Admin;
         RemovePicture = 105, Admin;
+        SubmitReport = 106, Admin;
+        SettleReport = 107, Admin;
     }
     Structure {
         CreateChannel = 128, Admin;
@@ -282,6 +285,7 @@ requests! {
         FetchAuditLog = 230, Pages;
         FetchPicture = 231, Pages;
         FetchTrackPreview = 232, Pages;
+        ListReports = 233, Pages;
     }
 }
 

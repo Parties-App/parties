@@ -25,6 +25,7 @@ const PINNED: &[(&str, Permissions, u8, u64, PermissionGroup, PermissionScope)] 
     ("ManageNicknames",    Permissions::MANAGE_NICKNAMES,     11, 0x0000_0000_0000_0800, General,    Server),
     ("ManageExpressions",  Permissions::MANAGE_EXPRESSIONS,   12, 0x0000_0000_0000_1000, General,    Server),
     ("ApproveMembers",     Permissions::APPROVE_MEMBERS,      13, 0x0000_0000_0000_2000, General,    Server),
+    ("ManageReports",      Permissions::MANAGE_REPORTS,       14, 0x0000_0000_0000_4000, General,    Server),
     ("SendMessages",       Permissions::SEND_MESSAGES,        16, 0x0000_0000_0001_0000, Text,       Channel),
     ("ReadMessageHistory", Permissions::READ_MESSAGE_HISTORY, 17, 0x0000_0000_0002_0000, Text,       Channel),
     ("AttachFiles",        Permissions::ATTACH_FILES,         18, 0x0000_0000_0004_0000, Text,       Channel),
@@ -52,7 +53,7 @@ const PINNED: &[(&str, Permissions, u8, u64, PermissionGroup, PermissionScope)] 
 
 #[test]
 fn every_bit_value_is_pinned() {
-    assert_eq!(PINNED.len(), 37);
+    assert_eq!(PINNED.len(), 38);
     assert_eq!(
         CATALOGUE.len(),
         PINNED.len(),
@@ -109,11 +110,11 @@ fn catalogue_is_sorted_and_unambiguous() {
 fn derived_masks_are_pinned() {
     assert_eq!(Permissions::EMPTY.bits(), 0);
     assert_eq!(Permissions::ALL.bits(), 0x7FFF_FFFF_FFFF_FFFF);
-    assert_eq!(Permissions::KNOWN.bits(), 0x4000_3FFB_01FF_3FFF);
-    assert_eq!(Permissions::RESERVED.bits(), 0x3FFF_C004_FE00_C000);
-    assert_eq!(Permissions::SERVER_SCOPE.bits(), 0x4000_0000_0000_3FF8);
+    assert_eq!(Permissions::KNOWN.bits(), 0x4000_3FFB_01FF_7FFF);
+    assert_eq!(Permissions::RESERVED.bits(), 0x3FFF_C004_FE00_8000);
+    assert_eq!(Permissions::SERVER_SCOPE.bits(), 0x4000_0000_0000_7FF8);
     assert_eq!(Permissions::CHANNEL_SCOPE.bits(), 0x0000_3FFB_01FF_0007);
-    assert_eq!(Permissions::GENERAL.bits(), 0x0000_0000_0000_3FFF);
+    assert_eq!(Permissions::GENERAL.bits(), 0x0000_0000_0000_7FFF);
     assert_eq!(Permissions::TEXT.bits(), 0x0000_0000_01FF_0000);
     assert_eq!(Permissions::VOICE_VIDEO.bits(), 0x0000_3FFB_0000_0000);
     assert_eq!(
@@ -164,7 +165,7 @@ fn groups_cover_the_catalogue() {
 #[test]
 fn reserved_bits_are_exactly_the_documented_ranges() {
     // Bit 34 was "use voice activity", which nothing enforced.
-    let documented = (14..=15).chain(25..=31).chain(34..=34).chain(46..=61);
+    let documented = (15..=15).chain(25..=31).chain(34..=34).chain(46..=61);
     let reserved = documented.fold(0u64, |mask, bit| mask | 1u64 << bit);
     assert_eq!(Permissions::RESERVED.bits(), reserved);
     for bit in 0..63 {

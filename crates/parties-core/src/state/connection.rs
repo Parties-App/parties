@@ -5,6 +5,7 @@ use core::time::Duration;
 
 use parties_identity::Fingerprint;
 use parties_proto::codes::CloseCode;
+use parties_proto::v2;
 use parties_transport::Refusal;
 
 /// Where a session's connection stands.
@@ -94,4 +95,19 @@ pub struct Removal {
     /// When a ban ends, in milliseconds since the Unix epoch; 0 when it
     /// does not end or for a kick.
     pub ban_expires_at_ms: u64,
+}
+
+impl From<v2::Removed> for Removal {
+    fn from(removed: v2::Removed) -> Self {
+        Self {
+            kind: match v2::RemovalKind::try_from(removed.kind) {
+                Ok(v2::RemovalKind::Kicked) => RemovalKind::Kicked,
+                Ok(v2::RemovalKind::Banned) => RemovalKind::Banned,
+                Ok(v2::RemovalKind::Left) => RemovalKind::Left,
+                Ok(v2::RemovalKind::Unspecified) | Err(_) => RemovalKind::Other,
+            },
+            reason: removed.reason,
+            ban_expires_at_ms: removed.ban_expires_at_ms,
+        }
+    }
 }

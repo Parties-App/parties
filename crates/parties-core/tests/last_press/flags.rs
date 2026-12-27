@@ -60,9 +60,24 @@ impl Two {
         two
     }
 
+    /// The same with a client that waits only so long for any answer. A busy
+    /// machine may need longer for the way into the room, so that is pressed
+    /// until the server has let the user in.
+    async fn in_the_lobby_with(seed: u8, patience: Duration) -> Self {
+        let two = Self::with(seed, super::wishes::impatient(seed, patience)).await;
+        for _ in 0..TRIES {
+            let joined = two.press(Press::Room(0)).await;
+            if soon(joined).await.expect("runs").is_ok() {
+                return two;
+            }
+        }
+        panic!("the server did not let the user in");
+    }
+
     /// Presses `older` on the first session and `later` on the second, which
-    /// comes to its press before the first comes to the other.
-    async fn press_out_of_order(&self, older: (Flag, bool), later: (Flag, bool)) {
+    /// comes to its press, and has the answer of its server, before the first
+    /// comes to the other. Returns that answer.
+    async fn press_out_of_order(&self, older: (Flag, bool), later: (Flag, bool)) -> Answer {
         let (first, second) = (self.handle(0), self.handle(1));
         // The budget of this task is whole again: nothing below is put off.
         tokio::task::yield_now().await;
@@ -74,16 +89,30 @@ impl Two {
         is_begun(&mut overtaken).await;
 
         let taken = soon(later.0.press(&second, later.1)).await;
-        assert_eq!(soon(taken.expect("taken").answered()).await, Ok(()));
+        let answer = soon(taken.expect("taken").answered()).await;
         let taken = soon(overtaken).await.expect("taken");
         assert_eq!(soon(taken.answered()).await, Ok(()));
+        answer
+    }
+
+    /// Presses, and returns once the session has taken it.
+    async fn press_flag(&self, site: usize, flag: Flag, on: bool) -> FlagsTaken {
+        let taken = soon(flag.press(&self.handle(site), on)).await;
+        taken.expect("taken")
     }
 }
 
 /// Makes the first step of a press, and no other.
 async fn is_begun<T>(press: &mut (impl Future<Output = T> + Unpin)) {
-    let step = poll_fn(|context| Poll::Ready(core::pin::Pin::new(&mut *press).poll(context)));
-    assert!(step.await.is_pending());
+    assert!(still_waits(press).await);
+}
+
+async fn still_waits<T>(answer: &mut (impl Future<Output = T> + Unpin)) -> bool {
+    poll_fn(|context| {
+        let step = core::pin::Pin::new(&mut *answer).poll(context);
+        Poll::Ready(step.is_pending())
+    })
+    .await
 }
 
 #[tokio::test]
@@ -92,7 +121,8 @@ async fn the_later_of_two_presses_counts_whichever_session_is_late() {
     for flag in [Flag::Mute, Flag::Deafen] {
         // From the opposite, and from what it is already.
         for on in [true, true, false, false] {
-            two.press_out_of_order((flag, !on), (flag, on)).await;
+            let later = two.press_out_of_order((flag, !on), (flag, on)).await;
+            assert_eq!(later, Ok(()));
             assert_eq!(two.flags(), flag.alone(on), "{flag:?} {on}");
             assert_eq!(two.flags_of(0), flag.alone(on), "{flag:?} {on}");
             // The server of the room the user is in, on the late session.
@@ -106,8 +136,8 @@ async fn the_later_of_two_presses_counts_whichever_session_is_late() {
 async fn a_press_of_the_other_flag_takes_nothing_back() {
     let two = Two::in_the_lobby(184).await;
     for on in [true, false] {
-        two.press_out_of_order((Flag::Mute, on), (Flag::Deafen, on))
-            .await;
+        let later = two.press_out_of_order((Flag::Mute, on), (Flag::Deafen, on));
+        assert_eq!(later.await, Ok(()));
         assert_eq!(two.flags(), (on, on));
         two.sites[0].hears_that(on, on).await;
     }
@@ -122,8 +152,8 @@ async fn the_later_press_counts_on_a_session_without_a_connection_too() {
     let mut reader = two.client.reader(two.session(0));
     support::wait_for(&mut reader, |state| !state.connection.is_connected()).await;
 
-    two.press_out_of_order((Flag::Mute, false), (Flag::Mute, true))
-        .await;
+    let later = two.press_out_of_order((Flag::Mute, false), (Flag::Mute, true));
+    assert_eq!(later.await, Ok(()));
     assert_eq!(two.flags(), (true, false));
     assert_eq!(two.flags_of(0), (true, false));
 
@@ -133,27 +163,219 @@ async fn the_later_press_counts_on_a_session_without_a_connection_too() {
     assert_eq!(two.sites[0].joined_with(), (true, false));
 }
 
-/// The server refuses a mute, and the user pressed mute on the other session
-/// since. The value never changes in between, so the refusal cannot be told
-/// from one of the last press by it.
+/// How often a test begins anew whose case a stalling machine kept away.
+const TRIES: usize = 5;
+
+/// How long a press is waited for that meets the rate of the server. The pauses
+/// of a session double from 100 ms, so it sends at 1500 ms and next at 3100: a
+/// press made at first is given up in between, and one made shortly before that
+/// has time left.
+const OF_THE_RATE: Duration = Duration::from_millis(2_300);
+
+/// How long an answer is waited for that does not come.
+const OF_AN_ANSWER: Duration = Duration::from_secs(1);
+
+fn is_refused(answer: &Answer) -> bool {
+    matches!(answer, Err(RequestError::PermissionDenied { .. }))
+}
+
+/// The server refuses a press, and the user pressed the same on the other
+/// session since. The value never changes in between, so the refusal cannot be
+/// told from one of the last press by it. The server has the flag from before,
+/// and hears of the one that stands.
 #[tokio::test]
 async fn a_refusal_takes_back_no_later_press_of_another_session() {
     for (seed, flag) in [(192, Flag::Mute), (196, Flag::Deafen)] {
         let two = Two::in_the_lobby(seed).await;
-        two.sites[0].tell(Told::Nothing);
-        let refused = soon(flag.press(&two.handle(0), true)).await;
-        let later = soon(flag.press(&two.handle(1), true)).await;
-        assert_eq!(soon(later.expect("taken").answered()).await, Ok(()));
+        for (on, times) in [(true, 2), (false, 4)] {
+            two.sites[0].tell(Told::Nothing);
+            let refused = two.press_flag(0, flag, on).await;
+            two.sites[0].is_told_flags(times - 1).await;
+            let later = two.press_flag(1, flag, on).await;
+            assert_eq!(soon(later.answered()).await, Ok(()));
 
-        two.sites[0].tell(Told::Refuse);
-        let refused = soon(refused.expect("taken").answered()).await;
-        assert!(
-            matches!(refused, Err(RequestError::PermissionDenied { .. })),
-            "{refused:?}"
-        );
-        assert_eq!(two.flags(), flag.alone(true), "{flag:?}");
-        assert_eq!(two.flags_of(0), flag.alone(true), "{flag:?}");
+            two.sites[0].tell(Told::RefuseHeld);
+            assert!(is_refused(&soon(refused.answered()).await));
+            assert_eq!(two.flags(), flag.alone(on), "{flag:?}");
+            assert_eq!(two.flags_of(0), flag.alone(on), "{flag:?}");
+            two.sites[0].is_told_flags(times).await;
+            let (muted, deafened) = flag.alone(on);
+            two.sites[0].hears_that(muted, deafened).await;
+        }
     }
+}
+
+/// A server that goes on refusing is told once more, and not for ever.
+#[tokio::test]
+async fn a_server_that_refuses_twice_is_not_asked_again() {
+    let two = Two::in_the_lobby(204).await;
+    two.sites[0].tell(Told::Nothing);
+    let refused = two.press_flag(0, Flag::Mute, true).await;
+    let later = two.press_flag(1, Flag::Mute, true).await;
+    assert_eq!(soon(later.answered()).await, Ok(()));
+    two.sites[0].tell(Told::Refuse);
+    assert!(is_refused(&soon(refused.answered()).await));
+    two.sites[0].is_told_flags(2).await;
+    tokio::time::sleep(LASTS).await;
+    assert_eq!(two.sites[0].flag_changes(), 2);
+    assert_eq!(two.flags(), (true, false));
+}
+
+/// The same for a press that is given up for the rate of the server, which is
+/// told as soon as it takes one again.
+#[tokio::test]
+async fn a_press_given_up_for_its_rate_is_told_when_it_still_stands() {
+    let two = Two::in_the_lobby_with(208, OF_THE_RATE).await;
+    two.sites[0].tell(Told::FlagsWait);
+    let given_up = two.press_flag(0, Flag::Mute, true).await;
+    let later = two.press_flag(1, Flag::Mute, true).await;
+    assert_eq!(soon(later.answered()).await, Ok(()));
+    let answer = soon(given_up.answered()).await;
+    assert!(
+        matches!(answer, Err(RequestError::RateLimited { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(two.flags(), (true, false));
+    two.sites[0].tell(Told::Everything);
+    two.sites[0].hears_that(true, false).await;
+}
+
+/// Muted, unmuted and muted again, while the server takes no change for its
+/// rate: the first is given up, and the last still waits its turn. On a machine
+/// that stalls their times may be over together, which is another case: only a
+/// try counts in which the last had no answer yet when the flags were read.
+#[tokio::test]
+async fn a_press_given_up_for_its_rate_takes_no_later_mute_with_it() {
+    for _ in 0..TRIES {
+        let two = Two::in_the_lobby_with(248, OF_THE_RATE).await;
+        two.sites[0].tell(Told::FlagsWait);
+        let first = two.press_flag(0, Flag::Mute, true).await;
+        tokio::time::sleep(OF_THE_RATE * 3 / 4).await;
+        two.press_flag(0, Flag::Mute, false).await;
+        let last = two.press_flag(0, Flag::Mute, true).await;
+        let mut last = Box::pin(last.answered());
+        let answer = soon(first.answered()).await;
+        let flags = two.flags();
+        let last_waits = still_waits(&mut last).await;
+        if last_waits && matches!(answer, Err(RequestError::RateLimited { .. })) {
+            assert_eq!(flags, (true, false));
+            return;
+        }
+    }
+    panic!("the first press was never given up before the last");
+}
+
+/// Nobody answers a mute and the press that takes it back, which waits for the
+/// answer and never goes: the server carried out the first, and hears that it
+/// is over.
+#[tokio::test]
+async fn a_press_that_was_never_sent_is_told_when_its_time_is_over() {
+    let two = Two::in_the_lobby_with(212, OF_AN_ANSWER).await;
+    two.sites[0].tell(Told::Nothing);
+    let mute = two.press_flag(0, Flag::Mute, true).await;
+    let unmute = two.press_flag(0, Flag::Mute, false).await;
+    for press in [mute, unmute] {
+        assert_eq!(soon(press.answered()).await, Err(RequestError::TimedOut));
+    }
+    assert_eq!(two.flags(), (false, false));
+    two.sites[0].tell(Told::Everything);
+    two.sites[0].is_told_flags(2).await;
+    two.sites[0].hears_that(false, false).await;
+}
+
+/// The later press is refused before the session of the older comes to that
+/// one: it does not count any more, and the older does.
+#[tokio::test]
+async fn a_refused_press_overtakes_nothing() {
+    let two = Two::in_the_lobby(216).await;
+    let there = two.press(Press::Room(1)).await;
+    assert_eq!(soon(there).await.expect("runs"), Ok(()));
+    assert!(two.ends_in(Press::Room(1).place()).await);
+    two.sites[1].tell(Told::Refuse);
+    for later in [true, false] {
+        let answer = two.press_out_of_order((Flag::Mute, true), (Flag::Mute, later));
+        assert!(is_refused(&answer.await));
+        assert_eq!(two.flags(), (true, false), "refused: {later}");
+    }
+}
+
+/// The first of three equal presses is refused, and the second, of the other
+/// session, stands: so does the third.
+#[tokio::test]
+async fn a_refusal_stops_at_a_press_of_another_session() {
+    let two = Two::in_the_lobby(220).await;
+    two.sites[0].tell(Told::Nothing);
+    let first = two.press_flag(0, Flag::Mute, true).await;
+    two.sites[0].is_told_flags(1).await;
+    let second = two.press_flag(1, Flag::Mute, true).await;
+    let third = two.press_flag(0, Flag::Mute, true).await;
+    two.sites[0].tell(Told::RefuseHeld);
+    assert!(is_refused(&soon(first.answered()).await));
+    assert_eq!(two.flags(), (true, false));
+    for press in [second, third] {
+        assert_eq!(soon(press.answered()).await, Ok(()));
+    }
+    assert_eq!(two.flags(), (true, false));
+    two.sites[0].hears_that(true, false).await;
+}
+
+/// "Unmute" and "Mute" in a room, and then out of it before the first is
+/// answered: the mute comes to a server that has no seat for the user, which
+/// is no reason to put them on the air.
+#[tokio::test]
+async fn a_mute_that_arrives_after_the_user_left_stands() {
+    for (seed, press) in [(224, Press::Leave(0)), (228, Press::Room(1))] {
+        let two = Two::in_the_lobby(seed).await;
+        two.sites[0].tell(Told::Nothing);
+        let unmute = two.press_flag(0, Flag::Mute, false).await;
+        two.sites[0].is_told_flags(1).await;
+        let mute = two.press_flag(0, Flag::Mute, true).await;
+        let left = two.press(press).await;
+        two.sites[0].asked_to_leave(1).await;
+        two.sites[0].tell(Told::Everything);
+        assert_eq!(soon(left).await.expect("runs"), Ok(()));
+        assert_eq!(soon(unmute.answered()).await, Ok(()));
+        assert_eq!(soon(mute.answered()).await, Ok(()), "{press:?}");
+        assert!(two.ends_in(press.place()).await, "{}", two.whereabouts());
+        assert_eq!(two.flags(), (true, false), "{press:?}");
+        assert_eq!(two.flags_of(1), (true, false), "{press:?}");
+        if press.place().is_some() {
+            two.sites[1].hears_that(true, false).await;
+        }
+    }
+}
+
+/// The server put the user out of the room, and its answer to a mute comes
+/// before the session hears of that.
+#[tokio::test]
+async fn a_mute_that_finds_no_seat_stands() {
+    let two = Two::in_the_lobby(244).await;
+    two.sites[0].tell(Told::NoSeat);
+    let mute = two.press_flag(0, Flag::Mute, true).await;
+    assert_eq!(soon(mute.answered()).await, Ok(()));
+    assert_eq!(two.flags(), (true, false));
+}
+
+/// A server refuses a mute of a user who is on the way to a room of the other:
+/// they arrive there muted.
+#[tokio::test]
+async fn a_mute_refused_on_the_way_elsewhere_stands() {
+    let two = Two::in_the_lobby(232).await;
+    two.sites[0].tell(Told::Nothing);
+    let mute = two.press_flag(0, Flag::Mute, true).await;
+    two.sites[0].is_told_flags(1).await;
+    two.sites[1].tell(Told::Nothing);
+    let away = two.press(Press::Room(1)).await;
+    two.sites[0].tell(Told::RefuseHeld);
+    assert_eq!(soon(mute.answered()).await, Ok(()));
+    assert_eq!(two.flags(), (true, false));
+    // Where they still are.
+    two.sites[0].hears_that(true, false).await;
+    two.sites[1].tell(Told::Everything);
+    assert_eq!(soon(away).await.expect("runs"), Ok(()));
+    assert!(two.ends_in(Press::Room(1).place()).await);
+    assert_eq!(two.sites[1].joined_with(), (true, false));
+    assert_eq!(two.flags(), (true, false));
 }
 
 /// A caller may set the flags with a request of its own. It is a press of the
@@ -178,4 +400,42 @@ async fn a_request_that_is_answered_late_takes_back_no_later_press() {
     soon(asked).await.expect("carried out");
     assert_eq!(two.flags(), (true, false));
     two.sites[0].hears_that(true, false).await;
+}
+
+/// Two presses on one session: a request of its own, and "Mute" after it. The
+/// session gets both at once.
+#[tokio::test]
+async fn a_request_counts_from_when_it_is_made() {
+    let two = Two::in_the_lobby(236).await;
+    let handle = two.handle(0);
+    let unmute = v2::SetVoiceState {
+        self_muted: Some(false),
+        self_deafened: None,
+    };
+    let (asked, muted) = tokio::join!(
+        biased;
+        soon(handle.request(unmute)),
+        soon(handle.set_muted(true))
+    );
+    asked.expect("carried out");
+    assert_eq!(muted, Ok(()));
+    assert_eq!(two.flags(), (true, false));
+    two.sites[0].hears_that(true, false).await;
+}
+
+/// The server carried out a request of a caller, and its answer is lost. The
+/// caller hears that it failed, and the user is not muted: the server is told.
+#[tokio::test]
+async fn a_request_whose_answer_is_lost_does_not_leave_the_server_astray() {
+    let two = Two::in_the_lobby_with(240, OF_AN_ANSWER).await;
+    two.sites[0].tell(Told::Unsaid);
+    let mute = v2::SetVoiceState {
+        self_muted: Some(true),
+        self_deafened: None,
+    };
+    let asked = soon(two.handle(0).request(mute)).await;
+    assert_eq!(asked, Err(RequestError::TimedOut));
+    assert_eq!(two.flags(), (false, false));
+    two.sites[0].is_told_flags(2).await;
+    two.sites[0].hears_that(false, false).await;
 }

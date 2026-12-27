@@ -72,8 +72,8 @@
 672 0 crates/parties-core/src/reconnect.rs
 1386 0 crates/parties-core/src/session/chat.rs
 1313 0 crates/parties-core/src/session/media.rs
-1020 0 crates/parties-core/src/session/mod.rs
-1525 0 crates/parties-core/src/session/task.rs
+984 0 crates/parties-core/src/session/mod.rs
+1489 0 crates/parties-core/src/session/task.rs
 883 0 crates/parties-core/src/session/transfers.rs
 3155 0 crates/parties-core/src/session/video.rs
 1040 0 crates/parties-core/src/state/apply.rs

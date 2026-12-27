@@ -301,6 +301,8 @@ impl SessionTask {
         let to = self.wish.to().filter(|_| kept).cloned();
         let leaves = self.wish.leaves();
         self.wish.disconnected();
+        // Nobody answers them any more, and the next join carries them.
+        self.shared.settle_flags_of(self.id);
         if let Some(asked) = to {
             self.comes_back_to(asked.room, asked.codecs);
         } else if leaves {
@@ -342,6 +344,18 @@ impl SessionTask {
     /// press may come between two.
     fn is_over(&self, over: Over) -> bool {
         self.state.voice.channel_id.is_some() && over.holds_for(self.id, self.wish.seat())
+    }
+
+    /// Whether the user stays where this session has them: they are not leaving,
+    /// nor in a room of another session or on the way to any. What the engine
+    /// says of that may be newer than the wish.
+    pub(super) fn stays(&self) -> bool {
+        let (on_the_way, over) = {
+            let engine = self.engine.borrow();
+            (engine.on_the_way, engine.over)
+        };
+        let is_going = self.wish.moves() || on_the_way.is_some_and(|session| session != self.id);
+        !is_going && !self.is_over(over) && !self.is_elsewhere()
     }
 
     /// Without a connection there is nobody to tell that the room is over.

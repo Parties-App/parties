@@ -33,12 +33,62 @@ use super::task::SessionTask;
 use super::wire::{
     Answer, BulkDone, Effect, Flags, Job, Live, Pending, after, bulk_exchange, push,
 };
+use super::{Command, Reply, SessionHandle};
 use crate::error::RequestError;
 use crate::limits::{
     MAX_IN_FLIGHT_REQUESTS, MAX_QUEUED_BULK_REQUESTS, MAX_REQUEST_OUTBOX_BYTES,
     MESSAGE_RATE_WAIT_MAX, VOICE_REQUEST_RESERVE,
 };
+use crate::request::Request;
 use crate::state::texts;
+use crate::voice::flags::PressNumber;
+
+/// A request of a caller, on its way to the session.
+pub(crate) struct Asked {
+    /// The request may set the user's mute and deafen, and is then a press of
+    /// the moment it was made.
+    flags_press: PressNumber,
+    body: Body,
+    reason: String,
+    pub(super) reply: Reply<Response>,
+}
+
+impl SessionHandle {
+    /// Sends a request and waits for its typed result.
+    ///
+    /// # Errors
+    ///
+    /// A [`RequestError`]: what the server answered, or what went wrong on
+    /// the way.
+    pub async fn request<R: Request>(&self, request: R) -> Result<R::Response, RequestError> {
+        self.request_with_reason(request, "").await
+    }
+
+    /// Sends an administrative request with the text the audit log keeps
+    /// for it (`docs/architecture/07-server-management.md` section 5).
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionHandle::request`].
+    pub async fn request_with_reason<R: Request>(
+        &self,
+        request: R,
+        reason: &str,
+    ) -> Result<R::Response, RequestError> {
+        let flags_press = self.number_press()?;
+        let body = request.into_body();
+        let reason = reason.to_owned();
+        let asked = |reply| {
+            Command::Request(Asked {
+                flags_press,
+                body,
+                reason,
+                reply,
+            })
+        };
+        R::result(self.ask(asked).await?.payload)
+    }
+}
 
 impl SessionTask {
     /// Queues a request and sends it when it may go now. Nothing here waits
@@ -48,12 +98,17 @@ impl SessionTask {
     /// `Disconnected` and the connection is marked as broken: the session
     /// loop ends it after this round.
     pub(super) fn send(&mut self, live: &mut Live, body: Body, reason: String, answer: Answer) {
-        self.note_press(&body, &answer);
         let flags = Flags::from(&self.state.voice);
-        let mut job = Job::new(body, reason, answer, flags);
-        if matches!(job.answer, Answer::Caller(_)) {
-            job.flags_press = self.shared.flags_pressed();
-        }
+        self.enqueue(live, Job::new(body, reason, answer, flags));
+    }
+
+    /// Sends what a caller asked for with [`SessionHandle::request`].
+    pub(super) fn send_asked(&mut self, live: &mut Live, asked: Asked) {
+        let answer = Answer::Caller(asked.reply);
+        self.note_press(&asked.body, &answer);
+        let flags = Flags::from(&self.state.voice);
+        let mut job = Job::new(asked.body, asked.reason, answer, flags);
+        job.flags_press = asked.flags_press;
         self.enqueue(live, job);
     }
 
@@ -121,6 +176,9 @@ impl SessionTask {
                 None => RequestError::TimedOut,
             };
             self.finish(entry.job, Err(error));
+            // It may have been a change of the flags, which the server is told
+            // before a join that waits says them.
+            self.follow_flags(live);
         }
     }
 
@@ -212,18 +270,25 @@ impl SessionTask {
 
     /// A request that waited says what the user's flags are now, not what
     /// they were when it was asked for.
-    fn bring_flags_up_to_date(&self, job: &mut Job) {
+    fn bring_flags_up_to_date(&mut self, job: &mut Job) {
         let flags = Flags::from(&self.state.voice);
         let changed = flags != job.flags;
         job.flags = flags;
         match &mut job.frame.body {
-            Some(Body::JoinVoice(join)) if changed => {
-                join.self_muted = flags.muted;
-                join.self_deafened = flags.deafened;
+            Some(Body::JoinVoice(join)) => {
+                if changed {
+                    join.self_muted = flags.muted;
+                    join.self_deafened = flags.deafened;
+                }
+                self.flags_told = flags;
             }
             Some(Body::SetVoiceState(told)) if !matches!(job.answer, Answer::Caller(_)) => {
                 told.self_muted = told.self_muted.map(|_| flags.muted);
                 told.self_deafened = told.self_deafened.map(|_| flags.deafened);
+                self.flags_told = self.flags_told.with(told.self_muted, told.self_deafened);
+                if let Answer::Flags { press, .. } = &mut job.answer {
+                    (press.muted, press.deafened) = (told.self_muted, told.self_deafened);
+                }
             }
             _ => {}
         }
@@ -329,10 +394,7 @@ impl SessionTask {
             None => {
                 texts::of_result(&mut response);
                 self.state.learn_from_response(&response, &mut self.batch);
-                let flags = self.apply_effect(effect, &entry.job);
-                if let Some(flags) = flags {
-                    self.send(live, flags, String::new(), Answer::Quiet);
-                }
+                self.apply_effect(effect, &entry.job);
                 // A request of the chat a caller sent by itself: the
                 // message it returns is the newest version of its row.
                 if matches!(entry.job.answer, Answer::Caller(_)) {
@@ -402,6 +464,8 @@ impl SessionTask {
                     self.media_stale = true;
                     self.wish.unanswered(&entry.job);
                 }
+                // The server may have carried it out.
+                self.note_told_flags(&entry.job);
                 self.finish(entry.job, Err(RequestError::TimedOut));
             }
         }

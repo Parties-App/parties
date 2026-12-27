@@ -5,7 +5,7 @@
 use std::sync::MutexGuard;
 
 use super::{Arc, Engine, EngineState, SessionId, Shared, lock};
-use crate::voice::flags::{FlagsUndo, PressNumber, UserFlags};
+use crate::voice::flags::{PressNumber, UserFlags};
 use crate::voice::microphone::{Microphone, Press};
 
 impl Shared {
@@ -105,26 +105,37 @@ impl Shared {
     }
 
     /// A session comes to a press of mute or deafen, which is for every
-    /// session. Returns what it changed: nothing of a flag that was pressed
-    /// since.
-    pub(crate) fn set_flags(
+    /// session. Returns what of it no later press has overtaken: mute and
+    /// deafen. Whoever has a part left says what became of the press.
+    pub(crate) fn take_flags_press(
         &self,
         id: SessionId,
-        press: PressNumber,
+        number: PressNumber,
         muted: Option<bool>,
         deafened: Option<bool>,
-    ) -> FlagsUndo {
-        self.with_flags(|flags| flags.set(id, press, muted, deafened))
+    ) -> (Option<bool>, Option<bool>) {
+        self.with_flags(|flags| flags.press(id, number, muted, deafened))
     }
 
-    /// The server of a session refused a press. Returns the flags that are
-    /// back to what they were, mute and deafen.
-    pub(crate) fn put_flags_back(
-        &self,
-        id: SessionId,
-        undo: FlagsUndo,
-    ) -> (Option<bool>, Option<bool>) {
-        self.with_flags(|flags| flags.put_back(id, undo))
+    /// A press stands: the server carried it out, is not asked, or did not
+    /// answer.
+    pub(crate) fn settle_flags(&self, number: PressNumber) {
+        self.with_flags(|flags| flags.settle(number));
+    }
+
+    /// The presses of a session stand: its connection is over.
+    pub(crate) fn settle_flags_of(&self, id: SessionId) {
+        self.with_flags(|flags| flags.settle_all_of(id));
+    }
+
+    /// A press was not sent in time: the flags are what is left without it.
+    pub(crate) fn give_flags_up(&self, number: PressNumber) {
+        self.with_flags(|flags| flags.give_up(number));
+    }
+
+    /// The server refused a press: the flags are what is left without it.
+    pub(crate) fn refuse_flags(&self, number: PressNumber) {
+        self.with_flags(|flags| flags.refuse(number));
     }
 }
 

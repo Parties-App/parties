@@ -1,8 +1,8 @@
 # lines over-long-lines file: what was over the limits when they came. Written by check-limits.ps1 -Tighten.
-1550 0 apps/parties-desktop/src/driven.rs
+1509 0 apps/parties-desktop/src/driven.rs
 1318 0 apps/parties-desktop/src/hotkeys.rs
 854 0 apps/parties-desktop/src/instance.rs
-1241 0 apps/parties-desktop/src/os/windows/win32.rs
+1240 0 apps/parties-desktop/src/os/windows/win32.rs
 755 0 apps/parties-desktop/src/os/windows/win32/webauthn.rs
 1263 0 apps/parties-desktop/src/shell.rs
 861 0 apps/parties-desktop/tests/wiring.rs

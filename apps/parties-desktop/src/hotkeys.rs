@@ -1198,6 +1198,32 @@ mod tests {
     }
 
     #[test]
+    fn taking_the_last_shortcut_away_releases_what_is_held() {
+        let (service, keys, received) = service();
+        let talk = Binding {
+            action: HotkeyAction::PushToTalk,
+            chord: chord(Modifiers::NONE, &[V]),
+        };
+        // Far longer than the test, and the key stays down: only the lost
+        // shortcut closes the microphone in time.
+        let release_delay = Duration::from_secs(600);
+        service.set_bindings(vec![talk], release_delay);
+        keys.hold(Modifiers::NONE, &[V]);
+        assert_eq!(
+            received.recv_timeout(STEP),
+            Ok(HotkeySignal::Event(HotkeyEvent::Talking(true)))
+        );
+        service.set_bindings(Vec::new(), release_delay);
+        assert_eq!(
+            received.recv_timeout(STEP),
+            Ok(HotkeySignal::Event(HotkeyEvent::Talking(false)))
+        );
+        wait_until("asleep with the key still down", || service.is_idle());
+        assert!(received.try_recv().is_err());
+        service.stop();
+    }
+
+    #[test]
     fn a_capture_holds_the_shortcuts_back_and_reports_the_chord_or_the_escape() {
         let (service, keys, received) = service();
         service.set_bindings(

@@ -10,7 +10,8 @@ use parties_store::settings::{Chord, HotkeyAction, Key, Modifiers};
 use parties_ui::Command;
 use parties_ui::model::{self, SettingsPage, View};
 use support::{
-    CTRL_SHIFT, POLL, STEP, choose_shortcuts, setup, shown_keys, shows, soon, start, until,
+    CTRL_SHIFT, POLL, STEP, capture_shortcut, choose_shortcuts, setup, shown_keys, shows, soon,
+    start, until,
 };
 
 /// Lets go of every key, and gives the thread that reads the keys the
@@ -112,7 +113,7 @@ async fn clearing_takes_every_shortcut_and_ends_what_was_being_chosen() {
 
     // The question about a clash goes, and its answer with it: what comes
     // too late gives nobody the keys.
-    model.dispatch(Command::CaptureHotkey(camera));
+    capture_shortcut(&shell, camera);
     press(&fakes, CTRL_SHIFT, Key::Code(0x4D)).await;
     shows(&model, "the question", |_| model.hotkeys().clash.is_some()).await;
     model.dispatch(Command::ClearHotkeys);
@@ -126,7 +127,7 @@ async fn clearing_takes_every_shortcut_and_ends_what_was_being_chosen() {
     assert!(!model.hotkeys().any_set());
 
     // A capture ends at once, and the keys are no answer to it.
-    model.dispatch(Command::CaptureHotkey(camera));
+    capture_shortcut(&shell, camera);
     assert!(shell.capturing_shortcut());
     model.dispatch(Command::ClearHotkeys);
     assert!(!shell.capturing_shortcut());
@@ -155,7 +156,7 @@ async fn a_capture_ends_with_its_page_and_its_focus_and_asks_about_a_clash() {
 
     // Another page of Settings ends the capture: in the window at once,
     // and for the keys too.
-    model.dispatch(Command::CaptureHotkey(camera));
+    capture_shortcut(&shell, camera);
     assert!(shell.capturing_shortcut());
     model.dispatch(Command::ShowSettingsPage(SettingsPage::VoiceAndAudio));
     assert_eq!(model.hotkeys().capturing, None);
@@ -171,7 +172,7 @@ async fn a_capture_ends_with_its_page_and_its_focus_and_asks_about_a_clash() {
 
     // The window loses the focus: the capture ends.
     model.dispatch(Command::ShowSettingsPage(SettingsPage::Hotkeys));
-    model.dispatch(Command::CaptureHotkey(camera));
+    capture_shortcut(&shell, camera);
     assert_eq!(model.hotkeys().capturing, Some(camera), "the page was new");
     fakes.window.set_in_front(false);
     shows(&model, "the capture ended with the focus", |_| {
@@ -186,7 +187,7 @@ async fn a_capture_ends_with_its_page_and_its_focus_and_asks_about_a_clash() {
 
     // The keys of "Toggle mute", captured for the camera: the page asks,
     // and the camera keeps them.
-    model.dispatch(Command::CaptureHotkey(camera));
+    capture_shortcut(&shell, camera);
     pause().await;
     fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x4D)]);
     pause().await;
@@ -247,7 +248,7 @@ async fn the_user_is_asked_for_the_keys_when_they_use_shortcuts() {
     // are held back.
     model.dispatch(Command::ShowView(View::Settings));
     model.dispatch(Command::ShowSettingsPage(SettingsPage::Hotkeys));
-    model.dispatch(Command::CaptureHotkey(talk));
+    capture_shortcut(&shell, talk);
     press(&fakes, Modifiers::ALT, Key::Code(0x47)).await;
     until("asked once", || fakes.keys.asked() == [false]).await;
     shows(&model, "the shortcuts are held back", |_| {

@@ -90,6 +90,18 @@ pub async fn shows(
     }
 }
 
+/// Asks for the keys of `action`, as the Hotkeys page does. What the shell
+/// posts to the window's thread waits until the command is through, as it
+/// does behind a window. Without one it runs where it is posted, and the
+/// look at a running capture could come between the shell's part of the
+/// command and the page's: it would end a capture that the page is about
+/// to show.
+pub fn capture_shortcut(shell: &Shell, action: model::HotkeyAction) {
+    shell.window_started(Arc::new(|| {}));
+    shell.model().dispatch(Command::CaptureHotkey(action));
+    shell.window_closed();
+}
+
 /// Goes through the first start: a new identity, whose phrase was written down.
 pub async fn make_identity(shell: &Shell) {
     let model = shell.model();

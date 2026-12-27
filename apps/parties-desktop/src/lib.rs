@@ -16,10 +16,10 @@
 //! | [`platform`] | The engine's platform services: keystore, client information, audio devices, and the video host (what can be captured, and the codecs) |
 //! | [`keystore_file`] | A keystore in a folder, for a trial run only |
 //! | [`services`] | What the shell asks of the system, each behind a small trait; the fakes of the tests |
-//! | [`os`] | Those traits on a real system: Windows today |
+//! | [`os`] | Those traits on a real system: Windows, macOS, and what there is of Linux |
 //! | `l10n` | The texts outside of the window: the tray, the file dialogs |
 //! | [`shell`] | The composition: everything started, wired and stopped. What `main` and the wiring test both run |
-//! | [`hotkeys`] | Global shortcuts: matching, capture, defaults, names of keys, the thread that reads the keys |
+//! | [`hotkeys`] | Global shortcuts: matching, capture, names of keys, the thread that reads the keys |
 //! | [`cues`] | The output the interface sounds play on |
 //! | [`policy`] | Close to tray or quit, start hidden, who may register with the system |
 //! | [`instance`] | One client per data directory; a second start hands its link over |

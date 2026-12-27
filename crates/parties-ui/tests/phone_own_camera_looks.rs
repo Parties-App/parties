@@ -138,6 +138,33 @@ fn the_sheet_shows_what_the_camera_does() {
 }
 
 #[test]
+fn the_last_picture_of_a_camera_that_failed_is_not_shown_again() {
+    let mut phone = at(quiet(), SIZE);
+    opens(&mut phone, OwnPicture::Running, CameraSide::Front);
+    // Its surface stays: only the camera that comes next takes its place.
+    for picture in [OwnPicture::Failed, OwnPicture::Starting] {
+        phone.change(|state| state.me.own_camera.picture = picture);
+        assert!(videos(&phone).is_empty(), "{picture:?}");
+    }
+    assert!(phone.exists("phone-camera-opening") && phone.window.has_class(START, "dim"));
+    phone.change(|state| state.me.own_camera.picture = OwnPicture::Running);
+    assert_eq!(own_picture(&phone).0.opacity, 1.0);
+}
+
+#[test]
+fn the_picture_of_a_camera_that_is_turned_is_fainter_and_still_a_mirror() {
+    let state = || on(quiet(), CameraSide::Front);
+    for mut phone in [at(state(), SIZE), lists(state())] {
+        films(&mut phone);
+        for (turning, opacity) in [(false, 1.0), (true, 0.5), (false, 1.0)] {
+            phone.change(|state| state.me.own_camera.turning = turning);
+            let (quad, _, is_mirror) = own_picture(&phone);
+            assert_eq!((quad.opacity, is_mirror), (opacity, true));
+        }
+    }
+}
+
+#[test]
 fn only_the_front_camera_is_a_mirror_and_it_is_cut_where_it_lies() {
     let state = |side| on(quiet(), side);
     for (side, is_mirror) in [(CameraSide::Front, true), (CameraSide::Back, false)] {

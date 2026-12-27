@@ -23,9 +23,9 @@ use crate::{
         icon::{Icon, icon},
         surface::{FILL, surfaced},
     },
-    model::{SelfState, StreamSource},
+    model::{OwnCamera, SelfState, StreamSource},
     msg,
-    theme::{Surface, Tokens, tokens::RADIUS_CONTROL},
+    theme::{Animated, Surface, Tokens, tokens::RADIUS_CONTROL},
     view_model::ShellModel,
 };
 
@@ -33,25 +33,32 @@ use crate::{
 const DRAWN: f32 = 36.0;
 const DRAWN_EDGE: f32 = 6.0;
 
+/// The last picture of a camera while the other one is opened.
+const TURNING: f32 = 0.5;
+
 /// The live picture of the user's camera, while it is on and there is one.
-pub(super) fn live_picture(model: &ShellModel, me: &SelfState) -> Option<Video> {
+pub(super) fn live_picture(model: &ShellModel, me: &SelfState) -> Option<Stack> {
     if !me.streams.camera {
         return None;
     }
     let live = model.stream_surface(me.voice_user, StreamSource::Camera)?;
-    Some(as_seen(live, me.own_camera.is_mirrored()))
+    Some(as_seen(live, me.own_camera))
 }
 
-/// `live` as the user sees themselves: it fills its place and is cut.
-pub(super) fn as_seen(live: ImageData, is_mirrored: bool) -> Video {
-    let picture = Video::new(live).cover().size(FILL, FILL);
-    if is_mirrored {
+/// `live` as the user sees themselves: it fills its place and is cut, and it is
+/// fainter while the camera is being turned.
+pub(super) fn as_seen(live: ImageData, own: OwnCamera) -> Stack {
+    let mut picture = Video::new(live).cover().size(FILL, FILL);
+    if own.is_mirrored() {
         // On the picture itself and on nothing around it: an animation of an
         // element takes the place of its transform.
-        picture.transform(Transform2D::scale(-1.0, 1.0))
-    } else {
-        picture
+        picture = picture.transform(Transform2D::scale(-1.0, 1.0));
     }
+    Stack::new()
+        .size(FILL, FILL)
+        .opacity(if own.turning { TURNING } else { 1.0 })
+        .follows_state()
+        .child(picture)
 }
 
 /// `button` as a switch of the camera, which is on while it is sent. The caller

@@ -6,7 +6,7 @@ mod common;
 use common::{
     looks::ids,
     own_camera::{
-        CANCEL, OTHER, PREVIEW, SHEET, START, TURN, films, on, opens, own_picture, preview,
+        CANCEL, OTHER, PREVIEW, SHEET, START, TURN, appears, films, on, opens, own_picture, preview,
     },
     phone::{Phone, SIZE},
     room::{IVAN, PARTS, fill, lose, quiet, shared, surface, videos, watched},
@@ -14,7 +14,8 @@ use common::{
 };
 use parties_ui::{
     Command,
-    model::{CameraSide, OwnPicture, StreamSource},
+    fixtures::going_in,
+    model::{CameraSide, OwnPicture, ShellState, StreamSource},
     view_model::Abilities,
 };
 
@@ -157,6 +158,92 @@ fn one_tap_turns_the_camera_off_wherever_it_is_lit() {
         });
         assert_eq!(phone.exists(id), id == "phone-camera", "{id}");
         assert!(!phone.exists(SHEET), "{id}");
+    }
+}
+
+/// The middle of `id`, where a finger lands.
+fn middle((x, y, width, height): (f32, f32, f32, f32)) -> (f32, f32) {
+    (x + width / 2.0, y + height / 2.0)
+}
+
+#[test]
+fn a_camera_that_is_on_goes_off_also_on_the_way_and_while_the_party_is_lost() {
+    type Opens = fn(ShellState) -> Phone;
+    let ways: [(Opens, &str); 2] = [
+        (|state| at(state, SIZE), "phone-camera"),
+        (lists, "phone-strip-camera"),
+    ];
+    for (open, id) in ways {
+        let mut on_the_way = open(going_in(on(quiet(), CameraSide::Front)));
+        assert!(!on_the_way.window.has_class(id, "dim"), "{id}");
+        on_the_way.press(id);
+        assert_eq!(on_the_way.sent(), [TOGGLE], "{id}");
+
+        let mut lost = open(on(quiet(), CameraSide::Front));
+        lose(&mut lost);
+        lost.sent();
+        lost.press(id);
+        assert_eq!(lost.sent(), [TOGGLE], "{id}");
+    }
+}
+
+#[test]
+fn the_second_tap_of_two_does_not_turn_the_camera_on_again() {
+    let mut phone = at(on(quiet(), CameraSide::Front), SIZE);
+    let there = middle(phone.bounds("phone-camera"));
+    let mut tapped = |after: u64| {
+        phone.advance(after);
+        phone.touch(there);
+        phone.window.pass();
+        (phone.sent(), phone.exists(SHEET))
+    };
+    assert_eq!(tapped(0), (vec![TOGGLE], false));
+    // It went off, and the button looks as it always does then.
+    assert_eq!(tapped(150), (vec![], false));
+    assert_eq!(tapped(200), (vec![], false));
+    assert_eq!(tapped(100), (vec![TOGGLE], true));
+}
+
+#[test]
+fn nothing_is_started_by_a_tap_meant_for_what_stood_there_before() {
+    type Comes = fn(&mut Phone);
+    // The camera that did not open, one that takes its time, and one that could
+    // not be turned to.
+    let ways: [(&str, Comes); 3] = [
+        ("failed", |phone| {
+            opens(phone, OwnPicture::Failed, CameraSide::Front);
+            phone.tap_in_sheet("phone-camera-again");
+            assert_eq!(phone.sent(), [Command::RefreshCameras]);
+            phone.begin(|state| state.me.own_camera.picture = OwnPicture::Starting);
+            phone.advance(50);
+        }),
+        ("slow", |phone| {
+            opens(phone, OwnPicture::Starting, CameraSide::Front);
+        }),
+        ("not turned", |phone| {
+            opens(phone, OwnPicture::Running, CameraSide::Front);
+            phone.change(|state| state.me.own_camera.turning = true);
+        }),
+    ];
+    for (way, comes) in ways {
+        let mut phone = page();
+        comes(&mut phone);
+        phone.begin(|state| {
+            state.me.own_camera.picture = OwnPicture::Running;
+            state.me.own_camera.turning = false;
+        });
+        appears(&mut phone);
+        let start = middle(phone.in_sheet(START));
+        for (wait, expected) in [
+            (50, vec![]),
+            (330, vec![]),
+            (40, vec![Command::StartCamera]),
+        ] {
+            phone.advance(wait);
+            phone.touch(start);
+            phone.window.pass();
+            assert_eq!(phone.sent(), expected, "{way}, {wait} ms later");
+        }
     }
 }
 

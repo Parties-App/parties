@@ -11,7 +11,7 @@
 > **Step 7, watching, works in the emulator** with its pictures through memory ([spike 015](../spikes/015-android-hardware-decoding.md));
 > half an hour of it needs a phone. **Step 8, files, clipboard, links and notifications, works in the emulator**
 > except for what section 4, "What the client asks of the system", names as not seen or not tried. **Step 9, a package for people, is
-> begun** (section 6). **Of step 10 the camera and its page are written and were never run**: section 4, "Sending the camera". Nor was a photo of oneself, there too. "Run" is what was seen in the emulator of
+> begun** (section 6). **Of step 10 the camera works in the emulator with its page, 2026-12-27; no phone ran it yet**: section 4, "Sending the camera". A photo of oneself was never taken there yet. "Run" is what was seen in the emulator of
 > Android 16, "checked" is the type checker alone,
 > "seen" is from our code or the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "assumed" is neither.
 
@@ -25,7 +25,7 @@
   patched lurq and winit.
 - The phone layout is one for both phones and belongs to the iOS work ([18](18-ios-client.md)).
 - Version one: voice, chat and watching streams. The camera comes after it, one's own screen after that. The camera and its page
-  are written (2026-12-27); no phone and no emulator ran them.
+  work in the emulator, whose cameras are drawn (2026-12-27); no phone ran them yet.
 
 ## 2. What the workspace has for Android
 
@@ -362,8 +362,20 @@ The decoder renders into an image reader when the window says that lurq draws ha
 
 ### Sending the camera
 
-Written on 2026-12-26. **Nothing of it was run on Android: no camera was opened and no encoder of a phone made a picture.** What is said here of
-Android is read in its reference and in the source of Android 16. The rules are in Rust and have tests that need no phone: the choice of camera,
+Written on 2026-12-26. **It ran once, on 2026-12-27, in the emulator of Android 16, whose cameras are drawn: a release build. No phone ran it yet, and
+no encoder of a phone made a picture.**
+
+**Seen there:** the question of the system when "Camera" is pressed and not before; nothing said after either refusal, and "Parties may not use the
+camera" at the third press; the way to the settings of the phone and back; one's own picture in the sheet, and the turn to the other side in it; the
+start; the own tile, and the turn from it; the strip of the voice on another page. The button Home turned the camera off within 0.6 s after `onStop`,
+twice, and the voice went on. `onStop` itself came 3 s and 12 s after Home there, and until then the camera was on. The package was for arm64 and
+translated, so nothing it did says anything of a frame rate or of time.
+
+A second member who watched got 720 x 1280, upright, the front camera not mirrored while its owner sees themselves mirrored. As the camera was turned,
+the pictures stopped for 0.6 s and the same stream went on. OpenH264 made them: no encoder of a phone is in the emulator. The camera also stayed on as
+the phone was laid on its side and as a stream filled it.
+
+What else is said here of Android is read in its reference and in the source of Android 16. The rules are in Rust and have tests that need no phone: the choice of camera,
 size and rate, the planes of a picture and its turning (`cargo test` in `apps/parties-android`), the encoder's (`parties-encdec`), the turn of a
 running share (`tests/camera_turning.rs` of `parties-core`) and the window's (`live/route/phone_camera.rs` and `tests/live_phone_camera.rs` of
 `parties-ui`), on test patterns in place of cameras. The page is of both phones: section 6 of `docs/design/specs/phone-room.md`.
@@ -390,7 +402,8 @@ is a keyframe. A phone need not allow two at once, so for that moment the last p
 (`CAMERA_TURN_WAIT`) is given up for the one before.
 
 **When the window is not shown any more** (`onStop`) the camera goes off, before Android takes it away: an application off the screen may not film. The voice
-goes on. It does not come back by itself, and the user is told once. A question of the system over the window and the notifications pulled down are
+goes on. It does not come back by itself, and the user is told once, when they are back:
+the time of every notice on a phone counts from there ([08](08-client-design.md) section 6.4). A question of the system over the window and the notifications pulled down are
 no `onStop`. The rule is the window's, for both phones, and is looked at in each of its turns, so a camera nobody sees is turned off again until it is
 off ([08](08-client-design.md), "The camera of a phone").
 
@@ -398,7 +411,7 @@ off ([08](08-client-design.md), "The camera of a phone").
 permission in the manifest, **`ACTION_IMAGE_CAPTURE` needs it granted too**, or it throws a `SecurityException` (read in the reference of
 `MediaStore`): a picture taken with the camera application of the phone asks for it first ("A photo of oneself").
 
-**Not tried:** all of it on a device; in the emulator, whose camera is drawn, there is no encoder in hardware, so OpenH264 encodes there. The test of the encoder on a phone
+**Not tried:** all of it on a phone. In the emulator there is no encoder in hardware, so OpenH264 encoded there. The test of the encoder on a phone
 is `tests/media_codec_encoder.rs` of `parties-encdec`, which runs only when asked for. Not measured: what turning and copying a picture costs, the
 time a camera takes to open, heat.
 
@@ -548,7 +561,7 @@ Each ends in something to look at, and a step starts when the one before was sho
 | 7 | **Works in the emulator, through memory and without a copy, 2026-12-24; not done before half an hour on a phone. Watching** with MediaCodec | A stream from a computer, with frame rate and temperature after 30 minutes, and the two ways compared | A phone |
 | 8 | **Works in the emulator, 2026-12-24, but for what section 4 names; not done before a phone. Being a good application**: files and photos, clipboard, links, notifications (section 4) | A checklist gone through on the phone | — |
 | 9 | **Begun 2026-12-25: what needs no key (section 6). A package for people**: signing, the workflow, the way of updates | An APK that a stranger can install | The answers of section 8, the signing key |
-| 10 | After version one: the camera (**written with its page, 2026-12-27, and not run**), then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
+| 10 | After version one: the camera (**works in the emulator with its page, 2026-12-27; not done before a phone**), then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
 
 ## 6. How it reaches people
 

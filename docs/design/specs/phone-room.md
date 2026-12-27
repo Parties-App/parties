@@ -272,14 +272,14 @@ All from `phone-frame.md`, and:
 | Button over a picture | `overlay_chip` | 72 % | ring | — |
 | Slider of the volume | section 5 | knob 26 | ring around the whole of it (`ringed_apart`) | never: it is not drawn then |
 | Turning the camera, in the sheet and on the tile | `overlay_chip`, `text` | 72 % | ring | 0.4 and deaf while it turns |
-| "Start camera" | accent | 72 % | ring | 0.4 and deaf until the preview has its first picture |
+| "Start camera" | accent | 72 % | ring | 0.4 and deaf until the preview has had a picture for 400 ms: "Try again" may have stood there |
 
 | The camera | What it shows |
 |---|---|
 | off | `phone-camera` in `control`; the own tile with the round picture |
 | being opened (F36) | the sheet at once: the preview black with a `Spinner` of 28 and `video-preview-starting` `Control` `text` under it, spacing 12; no chip, no turning; "Start camera" 0.4; Cancel works. Should the system ask whether Parties may use the camera, it asks over this |
 | the user's own picture (F10, F37, F38) | the sheet, whole |
-| being turned | the last picture at 0.5 until the first one of the other camera; the button 0.4. In the room the others keep the last picture meanwhile |
+| being turned | the last picture at 0.5 until the first one of the other camera, in the sheet, on the tile and on the strip; the button 0.4. In the room the others keep the last picture meanwhile |
 | starting | the sheet goes; `phone-camera` is lit from the tap on "Start camera" (`me.streams.camera`); the tile takes the picture as soon as it has one, else "no picture yet" |
 | on (F11) | section 6 |
 | not allowed, and the system would not ask again (F19) | "Sheet that says why" in place of the sheet: `CameraOff` 28 `idle`, `phone-camera-refused`, `phone-camera-refused-hint`, "Open settings" accent, Cancel |
@@ -287,8 +287,8 @@ All from `phone-frame.md`, and:
 | no camera any more, before the start | as F20 |
 | gone while it was on, or ended by the party (F47) | the stream ends; a notice with the sentence of the existing error, which begins with `share-ended-camera`; button and tile as when off |
 | refused by the party when it starts | the notice of the existing error (`failed-turn-on-camera`) |
-| the connection is lost | the stream has ended, and the party coming back does not bring it (the rule of the engine); the button 0.4 and deaf until then |
-| on the way into a room | the button 0.4 and deaf: there is nobody to send it to yet |
+| the connection is lost | the stream has ended, and the party coming back does not bring it (the rule of the engine); the button 0.4 and deaf until then. As long as it is lit it turns the camera off |
+| on the way into a room | off: the button 0.4 and deaf, there is nobody to send it to yet. Still on in the room before: lit, and one tap turns it off, in the room as on the strip |
 
 | The volume | What it shows |
 |---|---|
@@ -381,9 +381,14 @@ desktop will watch several. The phone goes on showing one, `OwnRoom::on_stage`, 
 - **Turning the phone** keeps the camera on. The picture stays upright for everybody; its shape may change from high to wide. The sheet changes to its low
   form and keeps its picture.
 - **The screen stays on** while the camera is on, as while a stream is watched.
-- **Pressed twice**: the sheet hears no press for the first 400 ms, as every sheet; "Start camera" is deaf after its first press.
+- **Pressed twice**: the sheet hears no press for the first 400 ms, as every sheet; "Start camera" is deaf after its first press,
+  and for the first 400 ms of a picture, also of one that comes back. The lit button in the room turns the camera off, and for 400 ms after that it hears
+  nothing, so that the second tap of two does not open the camera again. It looks as it does when off.
 - **Over a filled picture** `phone-stream-own-camera` leaves with the other parts after 3 s. With it gone nothing says that the camera is on; the phone's own
   sign for a camera in use is there (both systems draw one; not tried here). When the camera goes off, the row closes up in `duration::BASE`.
+- **Where Parties shows no sign of its own**: while the bars are not drawn (the keyboard is up in the chat, the viewer of a picture, a page of the whole
+  window) the camera goes on and nothing of Parties says so. The system's own sign stands then (Android 12 and later, iOS 14 and later; read, not seen).
+  Whether that is enough is to be asked of the owner.
 - **Motion**: the picture on the tile comes by `Enter::Fade` and goes by `Exit::Fade`; so do the parts of the strip, whose words take the new width at once.
 - **Focus**: in the sheet turning, "Start camera", Cancel; back to `phone-camera` after it. On the own tile `phone-tile-turn` stands where the tile would.
 - **Names**: `phone-camera`, `phone-strip-camera` and `phone-stream-own-camera` are switches called `room-your-camera`, on while it is sent. Turning is called

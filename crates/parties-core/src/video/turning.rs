@@ -8,8 +8,9 @@
 //! size and rate, and its first picture ends the turn and is a keyframe
 //! ([`FrameDetail::new_scene`]). Nothing waits
 //! meanwhile, so that a share is stopped as quickly as ever. A camera that
-//! fails before its first picture is given up for the one before it; when
-//! that one does not open again either, the share ends with its error.
+//! fails before its first picture is given up for the one before it, and the
+//! turn has ended when that one was opened again; when it does not open
+//! either, the share ends with its error.
 
 use core::time::Duration;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -213,12 +214,16 @@ impl TurningCamera {
             return Err(error);
         };
         tracing::warn!(%error, "the camera turned to does not run: back to the one before");
+        let source = self.source.clone();
+        let back = self.replace(&under_way.before);
+        // Said once it is settled what the share goes on with, or that it
+        // does not.
         self.turn.say(Turned {
-            source: self.source.clone(),
+            source,
             result: Err(error),
             reply: under_way.reply,
         });
-        self.replace(&under_way.before)
+        back
     }
 }
 

@@ -34,6 +34,13 @@ impl SessionTask {
         self.video_turned();
     }
 
+    /// The share ends, and whoever waits for it hears so: a turn that had
+    /// ended before, how it did.
+    pub(super) fn video_answer_ended(&mut self, kind: ShareKind) {
+        self.video_turned();
+        self.video.answer_share(kind, Err(VideoError::Stopped));
+    }
+
     /// The camera that is shared has turned, or could not.
     fn video_turned(&mut self) {
         let slot = &mut self.video.slots[ShareKind::Camera.index()];

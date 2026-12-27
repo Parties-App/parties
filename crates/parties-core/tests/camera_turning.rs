@@ -339,6 +339,9 @@ async fn another_camera_begins_with_a_keyframe_whoever_asked_just_before() {
         reason: KeyframeReason::LOSS,
     }
     .encode(&mut request);
+    phone
+        .until("the keyframe it began with", || phone.keyframes() > 0)
+        .await;
     let before = phone.keyframes();
     assert!(server.inject(FIRST_USER, request.into()));
     phone

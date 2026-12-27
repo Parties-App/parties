@@ -19,6 +19,7 @@ use lurq::{
 use super::{
     buttons::{WIDE, able, wide_button},
     frame::{Frame, GAP},
+    just_came::Lately,
     over_picture::over_button,
     own_camera::as_seen,
     sheet_parts::{SPACE, sheet, sheet_room},
@@ -36,7 +37,7 @@ use crate::{
     model::{OwnCamera, OwnPicture},
     msg,
     theme::{
-        Animated, Surface, TextRole, Tokens,
+        Surface, TextRole, Tokens,
         tokens::{RADIUS_BLOCK, RADIUS_CHIP},
         typography::{paragraph, text},
     },
@@ -56,8 +57,6 @@ const EDGE: f32 = 8.0;
 const CHIP: f32 = 28.0;
 const RING: f32 = 28.0;
 const SIGN: f32 = 28.0;
-/// The last picture of a camera while the other one is opened.
-const TURNING: f32 = 0.5;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct CameraSheetProps {
@@ -75,6 +74,8 @@ pub(super) struct CameraSheet {
     /// The last picture there was: it stays while the camera is turned, and
     /// while the sheet goes down.
     last: Mutex<Option<ImageData>>,
+    /// There is something to start only just now.
+    can_start: Lately,
 }
 
 impl Component for CameraSheet {
@@ -93,6 +94,7 @@ impl Component for CameraSheet {
             words,
             words_height,
             last: Mutex::default(),
+            can_start: Lately::new(ctx),
         }
     }
 
@@ -101,11 +103,16 @@ impl Component for CameraSheet {
         let window = ctx.window();
         let props = ctx.props::<CameraSheetProps>().clone();
         let live = self.picture(&props);
+        let is_seen = props.own.picture == OwnPicture::Running && live.is_some();
+        let can_start = is_seen && !props.own.turning;
+        // Another button may have stood there, and its second tap would send
+        // what nobody has looked at yet.
+        let can_start = !self.can_start.came_to_be(can_start) && can_start;
         match props.own.picture {
             OwnPicture::Refused => says_why(&tokens, &props, Why::Refused),
             OwnPicture::Failed => says_why(&tokens, &props, Why::Failed),
             OwnPicture::Off | OwnPicture::Starting | OwnPicture::Running => {
-                self.shows_picture(&tokens, &window, &props, live)
+                self.shows_picture(&tokens, &window, &props, (live, can_start))
             }
         }
     }
@@ -115,11 +122,14 @@ impl CameraSheet {
     /// What there is to see of the camera.
     fn picture(&self, props: &CameraSheetProps) -> Option<ImageData> {
         let model = &props.model;
-        let now = model.camera_preview_surface();
+        let surface = model.camera_preview_surface();
         // On its way out the sheet is still what it was when it was open.
         let is_open = model.camera_menu().is_some();
+        // The surface of a camera that failed stays until there is another.
+        let runs = props.own.turning || props.own.picture == OwnPicture::Running;
+        let now = surface.filter(|_| runs);
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        if now.is_some() {
+        if now.is_some() || !runs {
             last.clone_from(&now);
         }
         if is_open && !props.own.turning {
@@ -134,16 +144,15 @@ impl CameraSheet {
         tokens: &Tokens,
         window: &WindowHandle,
         props: &CameraSheetProps,
-        live: Option<ImageData>,
+        (live, can_start): (Option<ImageData>, bool),
     ) -> Column {
         let words = words(tokens, &props.room).ref_element(self.words.clone());
-        let can_start = props.own.picture == OwnPicture::Running && !props.own.turning;
         let buttons = Buttons {
             label: msg::camera_start(),
             glyph: Some(Icon::Camera),
             id: "phone-camera-start",
             command: Command::StartCamera,
-            is_able: can_start && live.is_some(),
+            is_able: can_start,
         }
         .over_cancel(tokens, &props.model);
         let picture = picture(tokens, window, props, live);
@@ -218,14 +227,10 @@ fn picture(
     let Some(live) = live else {
         return place.child(opening(tokens));
     };
-    let seen = Stack::new()
+    let seen = as_seen(live, own)
         .id("phone-camera-picture")
-        .size(FILL, FILL)
-        .opacity(if own.turning { TURNING } else { 1.0 })
-        .follows_state()
         .role(Role::Image)
-        .called(msg::phone_camera_only_you())
-        .child(as_seen(live, own.is_mirrored()));
+        .called(msg::phone_camera_only_you());
     // It grows with a larger text.
     let alone = surfaced!(
         Row::new()

@@ -7,6 +7,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
+import androidx.annotation.Nullable;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -50,7 +52,8 @@ final class Permissions {
   /** The questions of the last request that Android had a reason to explain: those it does put on the screen. */
   private final Set<String> explainable = new HashSet<>();
 
-  private boolean inFront;
+  /** The main thread writes it. */
+  private volatile boolean inFront;
 
   Permissions(Activity activity) {
     this.activity = activity;
@@ -60,9 +63,23 @@ final class Permissions {
     return activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
   }
 
+  /** Whether the window is before the user, and not even a question of the system over it. */
+  boolean isInFront() {
+    return inFront;
+  }
+
+  /** Whether the user is asked, or will be. Not when all who waited have forgotten it before it came to that. */
+  boolean isOpen(String permission) {
+    Question question = questions.get(permission);
+    return question != null && !isAnswered(question);
+  }
+
   /** Whether the user was asked in this run and has answered. */
   boolean isAnswered(String permission) {
-    Question question = questions.get(permission);
+    return isAnswered(questions.get(permission));
+  }
+
+  private static boolean isAnswered(@Nullable Question question) {
     return question == Question.ANSWERED || question == Question.REFUSED_FOR_GOOD;
   }
 

@@ -91,6 +91,8 @@ pub enum Layer {
     /// The list of names of the composer, while a mention is written.
     Mentions,
     Dialog(Dialog),
+    /// The sheet of a phone that takes the user's picture or chooses one.
+    OwnPictureMenu,
     /// A picture of a message at its full size, over the whole view.
     PictureViewer,
     /// The field that renames the user in the party in view.
@@ -133,6 +135,7 @@ impl Layer {
             Self::Popup(_)
             | Self::Mentions
             | Self::Dialog(_)
+            | Self::OwnPictureMenu
             | Self::PictureViewer
             | Self::ProfileCard(_)
             | Self::ChatDrawer
@@ -240,6 +243,10 @@ impl ShellState {
         if self.home_menu.is_some() {
             layers.push(Layer::Popup(Popup::HomeMenu));
         }
+        // Over the picture being adjusted, in whose place it brings another.
+        if self.profile.picture_menu.is_some() {
+            layers.push(Layer::OwnPictureMenu);
+        }
         if let Some(dialog) = self.dialog() {
             layers.push(Layer::Dialog(dialog));
         }
@@ -314,7 +321,7 @@ impl ShellState {
             Layer::Rename => WayOut::Command(Command::CancelRename),
             Layer::HotkeyCapture => WayOut::Command(Command::CancelHotkeyCapture),
             // Not the command of its row: sent twice, that opens it again.
-            Layer::ProfileCard(_) => WayOut::Command(Command::CloseMenus),
+            Layer::ProfileCard(_) | Layer::OwnPictureMenu => WayOut::Command(Command::CloseMenus),
             Layer::ChatDrawer => WayOut::Command(Command::CloseChatDrawer),
             Layer::Editing => WayOut::Command(Command::CancelEdit),
             Layer::Replying => WayOut::Command(Command::CancelReply),

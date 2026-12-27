@@ -1,7 +1,8 @@
 //! The numbers the library and its own Java agree on: the buttons of the
 //! notification of a call (`CallService.java`), the kinds and the channels of
-//! the others (`Notices.java`), and the answers of a camera (`Camera.java`). A
-//! number that changes here changes there.
+//! the others (`Notices.java`), the answers of a camera (`Camera.java`), and
+//! whether it may be used for a photo (`Photo.java`). A number that changes here
+//! changes there.
 //!
 //! Nothing here calls Java, so it is tested without a phone.
 
@@ -9,6 +10,8 @@ use parties_core::video::SourceError;
 use parties_phone::notices::{Channel, Kind};
 use parties_phone::orders::Order;
 use parties_video::SourceKind;
+
+use crate::photos::MayUseCamera;
 
 /// What Java reads as no button.
 pub const NO_BUTTON: i32 = 0;
@@ -81,9 +84,33 @@ pub const fn camera_answer(number: i32) -> CameraAnswer {
     })
 }
 
+/// The answer of `Photo.mayUseCamera`.
+#[must_use]
+pub const fn may_use_camera(number: i32) -> Option<MayUseCamera> {
+    match number {
+        0 => Some(MayUseCamera::Yes),
+        1 => Some(MayUseCamera::Asked),
+        2 => Some(MayUseCamera::No),
+        3 => Some(MayUseCamera::NotAskedAgain),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_numbers_of_java_say_whether_the_camera_may_be_used() {
+        let answers = [
+            MayUseCamera::Yes,
+            MayUseCamera::Asked,
+            MayUseCamera::No,
+            MayUseCamera::NotAskedAgain,
+        ];
+        assert_eq!([0, 1, 2, 3].map(may_use_camera), answers.map(Some));
+        assert_eq!([-1, 4].map(may_use_camera), [None, None]);
+    }
 
     #[test]
     fn the_numbers_of_java_are_the_answers_of_a_camera() {

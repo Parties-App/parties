@@ -19,6 +19,7 @@ use crate::{
             field::{field, input},
             frame::{Frame, GAP},
             navigation::Navigation,
+            own_picture_sheet::changes,
             panel::{panel, panels},
             whole_page::InSight,
         },
@@ -92,7 +93,8 @@ impl Component for NameAndPicture {
 }
 
 /// What can be done about the picture. Another one is a file of the device,
-/// where the platform lets the user choose one; to take one away needs none.
+/// where the platform lets the user choose one, or a photo they take; to take
+/// one away needs none.
 fn picture_buttons(tokens: &Tokens, model: &ShellModel) -> Row {
     let plain = (tokens.control, tokens.text);
     let mut buttons = Row::new().width(FILL).spacing(GAP);
@@ -100,7 +102,7 @@ fn picture_buttons(tokens: &Tokens, model: &ShellModel) -> Row {
         let change = wide_button(tokens, plain, None, msg::profile_change_picture())
             .id("phone-change-picture")
             .flex(1.0)
-            .on_click(model.command(Command::ChangePicture));
+            .on_click(model.command(changes(model, Command::ChangePicture)));
         buttons = buttons.child(change);
     }
     if model.profile().picture.is_some() {

@@ -1966,7 +1966,9 @@ one the preview has and is asked for the same size and rate, so that it is
 not closed and opened again; else it waits until that preview has let go.
 Meanwhile no other preview starts (`SourceError::InUse`): the room gets the
 camera, and a phone does not run two. A share that is refused, also for want
-of a connection, releases it. A dropped engine ends its preview. Opening, the first picture with its
+of a connection, releases it. `VideoControl::cameras_released` waits until
+neither the preview nor a share holds a camera, for whoever needs it outside
+the engine. A dropped engine ends its preview. Opening, the first picture with its
 size, and the release are logged at INFO.
 
 **Another camera while one is shared.** `VideoControl::turn_camera` puts
@@ -2853,9 +2855,11 @@ and a view asks nothing else before it offers what is of use only once
 copied. `ShellModel::picks_files` says the same of a way to choose a file
 (`LiveOptions::files`), and `ShellModel::notifies` of notifications of the
 system (`LiveOptions::notifies`), and `ShellModel::sends_camera` of a camera
-that can be shared (`LiveOptions::sends_camera`). The four are the `Abilities`
-of `view_model/platform.rs`. Only the phone asks for the last three: every
-desktop has them.
+that can be shared (`LiveOptions::sends_camera`), and `ShellModel::takes_photos`
+of a photo the user takes of themselves (`LiveOptions::takes_photos`, which
+takes a way to choose a file too). The five are the `Abilities` of
+`view_model/platform.rs`. Only the phone asks for the last four: every desktop
+has the first three of them, and takes no photos.
 
 Cut, copy and paste in a field are lurq's, on the clipboard of the
 system; where lurq has none, as on Android, the shell hands the window one
@@ -3161,6 +3165,25 @@ has four parts, three of them pure:
   starts a turn. The user's own picture is cut out of the file they chose,
   scaled to 256 by 256 and encoded with the image codecs the window draws
   with already: JPEG, or PNG when the picture has transparency and fits.
+  A file that says how it is to be turned (EXIF) is turned when it is read.
+  Nothing else a camera writes into its file, as the place and the date, is in
+  what is stored and sent, because that is made out of pixels.
+- **A photo of oneself, on a phone.** `OpenOwnPictureMenu` opens the choice
+  between the camera and the photos (`Profile::picture_menu`, a menu that
+  `CloseMenus` puts away), and `TakePicture` asks the same hook for a photo
+  (`FileRequest::Photo`). The hook answers with the file, with nothing when the
+  user took none, or says why none could be taken (`NoPhoto`): the camera is not
+  allowed, and the same menu says so with a way to the settings of the phone; or
+  it could not be opened, which is a notice. The file is the window's own: it is
+  deleted once it was read (`driver/files.rs`). The camera application needs the
+  camera, so on a phone `TakePicture` first turns off the user's own, in a room
+  and in the camera menu, by the rule for a window that is not shown any more
+  (`makes_way` in `route/phone_camera.rs`): the voice goes on, the user is told
+  once, and it does not come back by itself. The hook is asked when the engine
+  holds no camera any more (`VideoControl::cameras_released`), or after 2 s
+  (`CAMERA_RELEASE_WAIT`). Which commands a page sends is one
+  function (`changes` in `phone/own_picture_sheet.rs`): where no photo can be
+  taken they are those of a desktop.
 - **The join dialog has one field** (owner's decision of 2026-12-16,
   [12](12-decisions.md) D-34): a join code, or the link that spells the
   same. It is the only field of the window a code is pasted into: Home's
@@ -3775,6 +3798,9 @@ has four parts, three of them pure:
   shown any more the camera goes off, the voice goes on, and "Your camera was
   turned off." is said once when the user is back (section 6.4, "Notices"). The preview of the Video and
   sharing page ends with the window as well; no page of a phone leads there yet.
+  A camera the system gave to another application is told of in the same way,
+  once and without a reason. On a desktop one that was pulled out "is not there
+  any more".
 - **The camera of the Video and sharing page.** The page lists the
   cameras through the engine (section 5.8) when it comes into view and
   again when its list of cameras opens, so a camera that was plugged in

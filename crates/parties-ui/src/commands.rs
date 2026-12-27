@@ -188,8 +188,16 @@ pub enum Command {
     /// Start or stop sharing one source.
     ToggleStream(StreamSource),
     SetPresence(Presence),
-    /// The "Change picture" row of the presence menu.
+    /// Choose a file as the user's picture: the "Change picture" row of the
+    /// presence menu, and "Choose from photos" of a phone.
     ChangePicture,
+    /// Open the sheet of a phone that takes a photo ("Take a photo", "Choose
+    /// from photos"): for a new picture of the user, or for another one in
+    /// place of the picture being adjusted. `CloseMenus` leaves it.
+    OpenOwnPictureMenu,
+    /// Take the user's picture with the camera of the phone, for what
+    /// `OpenOwnPictureMenu` says.
+    TakePicture,
     SetLight(LightId),
     /// Blur what is behind the glass, or draw solid panels ("Reduce
     /// transparency" on the Appearance page is the opposite of this).

@@ -21,6 +21,7 @@ use parties_video::{
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+use super::camera::HeldCamera;
 use super::{ShareSource, VideoHost};
 use crate::session::video::VideoReply;
 
@@ -133,6 +134,8 @@ pub(crate) struct TurningCamera {
     replaced: bool,
     /// The last picture was the first of another camera.
     new_scene: bool,
+    /// Last: it says that the camera is released.
+    _held: Option<HeldCamera>,
 }
 
 impl TurningCamera {
@@ -140,7 +143,7 @@ impl TurningCamera {
     pub(crate) fn new(
         host: Arc<VideoHost>,
         source: ShareSource,
-        camera: Box<dyn VideoSource>,
+        (camera, held): (Box<dyn VideoSource>, Option<HeldCamera>),
         running: Option<SourceRequest>,
         turn: Arc<Turn>,
     ) -> Self {
@@ -153,6 +156,7 @@ impl TurningCamera {
             under_way: None,
             replaced: false,
             new_scene: false,
+            _held: held,
         }
     }
 

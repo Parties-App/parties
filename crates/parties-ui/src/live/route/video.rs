@@ -558,7 +558,7 @@ pub(super) fn route(
         // What this has for the phone itself is the shell's
         // ([`LiveOptions::observe`](super::super::LiveOptions::observe)).
         Command::CloseCameraMenu | Command::OpenPhoneSettings => {
-            view.camera = None;
+            (view.camera, view.own_picture_menu) = (None, None);
             Vec::new()
         }
         Command::TurnCamera => phone_camera::turn(view, sources),

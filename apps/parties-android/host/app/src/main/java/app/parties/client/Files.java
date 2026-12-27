@@ -58,8 +58,11 @@ final class Files {
     this.activity = activity;
   }
 
-  /** The addresses the user chose under this number, none if none; null if the phone has nothing to choose with. */
-  private static native void chosen(int number, @Nullable String[] addresses);
+  /**
+   * The addresses the user chose under this number, none if none; null if the phone has nothing to choose with. {@link
+   * Photo} answers here too, with any text for a photo that was taken.
+   */
+  static native void chosen(int number, @Nullable String[] addresses);
 
   /** Asks for one picture, or for as many files as {@code most}. The answer goes to {@link #chosen}. */
   void choose(int number, boolean picture, int most) {

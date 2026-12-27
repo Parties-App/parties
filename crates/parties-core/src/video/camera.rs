@@ -28,6 +28,7 @@
 //! What is opened and released is in the log at INFO.
 
 mod end;
+mod held;
 
 use core::time::Duration;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -46,7 +47,9 @@ use super::preview_slot::PreviewSlot;
 use super::share::MAX_ANNOUNCED_SIDE;
 use super::{OpenedSource, ShareKind, ShareSource, ShareTargets, VideoFrames, VideoHost};
 use end::End;
-pub(crate) use end::RunningCamera;
+use end::RunningCamera;
+use held::HeldCameras;
+pub(crate) use held::{CameraOfShare, HeldCamera};
 
 /// How long the preview's thread waits for a picture before it looks
 /// whether it was told to stop: a preview ends within this of being
@@ -184,6 +187,8 @@ struct Inner {
 /// The camera preview of an engine: one at a time.
 pub(crate) struct CameraPreviews {
     state: watch::Sender<CameraPreviewState>,
+    /// The cameras of the shares, which are taken from here.
+    in_shares: HeldCameras,
     inner: Mutex<Inner>,
 }
 
@@ -191,6 +196,7 @@ impl CameraPreviews {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             state: watch::Sender::new(CameraPreviewState::Off),
+            in_shares: HeldCameras::new(),
             inner: Mutex::new(Inner::default()),
         })
     }
@@ -292,10 +298,26 @@ impl CameraPreviews {
         }
     }
 
-    /// Ends the preview for a share of `source` and waits for it. Returns
-    /// the camera when the preview had that one running; any other is
+    /// Returns once no camera is open and none is about to be: not for the
+    /// preview, and not for a share.
+    pub(crate) async fn released(&self) {
+        let mut state = self.subscribe();
+        loop {
+            // The preview first: a share holds the camera before it takes it
+            // from there.
+            let _ = state.wait_for(|state| !state.active()).await;
+            self.in_shares.none().await;
+            if !state.borrow().active() {
+                return;
+            }
+        }
+    }
+
+    /// Ends the preview for a share of `source` and waits for it. The share
+    /// gets the camera when the preview had that one running; any other is
     /// released by then.
-    pub(crate) async fn hand_over(&self, source: &ShareSource) -> Option<RunningCamera> {
+    pub(crate) async fn hand_over(&self, source: &ShareSource) -> CameraOfShare {
+        let held = self.in_shares.hold();
         let mut left = None;
         // Again for one that was started just after the first had ended.
         while let Some(end) = self.end_for(source, left.is_none()) {
@@ -304,7 +326,7 @@ impl CameraPreviews {
         }
         // A preview that failed is put away.
         self.stop();
-        left
+        CameraOfShare::new(left, held)
     }
 
     /// Tells the preview that runs, if one does, to end for a share of

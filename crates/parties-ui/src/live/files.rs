@@ -15,6 +15,11 @@ pub enum FileRequest {
     Attach { room: usize },
     /// One picture, to become the user's profile picture.
     Picture,
+    /// A photo that the user takes now with the camera of the device, for the
+    /// same. Only a shell that said so is asked
+    /// ([`LiveOptions::takes_photos`](super::LiveOptions::takes_photos)). The
+    /// file was made for this question alone: the core reads it and deletes it.
+    Photo,
     /// Where to save a file of a message.
     Save {
         /// The name the file has in the party: text of another member, a
@@ -28,6 +33,16 @@ pub enum FileRequest {
     },
 }
 
+/// Why there is no photo, though the user wanted one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPhoto {
+    /// Parties may not use the camera, and the system asks the user no more. A
+    /// user who has just said no has chosen nothing.
+    NotAllowed,
+    /// Nothing opened that could take one.
+    NotOpened,
+}
+
 /// Asks the user for files, as a file dialog does, and returns the paths
 /// they chose: none when they chose nothing. It is called on a thread that
 /// may block for as long as the dialog is open.
@@ -37,7 +52,11 @@ pub enum FileRequest {
 /// they are asked. For files of a message the window then says that they are
 /// on their way ([`FilesComing`](crate::model::FilesComing)), until this
 /// returns; for anything else the call does nothing.
-pub type ChooseFiles = Arc<dyn Fn(&FileRequest, &dyn Fn()) -> Vec<PathBuf> + Send + Sync>;
+///
+/// Only [`FileRequest::Photo`] fails: a dialog that did not open is a choice of
+/// nothing.
+pub type ChooseFiles =
+    Arc<dyn Fn(&FileRequest, &dyn Fn()) -> Result<Vec<PathBuf>, NoPhoto> + Send + Sync>;
 
 /// What the user is told when they chose more files than the message takes:
 /// only the first `taken` were.

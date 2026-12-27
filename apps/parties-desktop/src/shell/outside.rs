@@ -19,10 +19,14 @@ pub(super) fn copies(clipboard: Arc<dyn Clipboard>) -> live::Clipboard {
 /// Asks for files in `dialogs`. Called on the blocking pool: a dialog may stay
 /// open.
 pub(super) fn chooses(dialogs: Arc<dyn FileDialogs>) -> live::ChooseFiles {
-    Arc::new(move |request: &FileRequest, _: &dyn Fn()| match request {
-        FileRequest::Attach { .. } => dialogs.open_attachments(),
-        FileRequest::Picture => dialogs.open_picture().into_iter().collect(),
-        FileRequest::Save { name, .. } => Vec::from_iter(dialogs.save_download(name)),
+    Arc::new(move |request: &FileRequest, _: &dyn Fn()| {
+        Ok(match request {
+            FileRequest::Attach { .. } => dialogs.open_attachments(),
+            FileRequest::Picture => dialogs.open_picture().into_iter().collect(),
+            // A computer takes no photos, and never said that it does.
+            FileRequest::Photo => Vec::new(),
+            FileRequest::Save { name, .. } => Vec::from_iter(dialogs.save_download(name)),
+        })
     })
 }
 

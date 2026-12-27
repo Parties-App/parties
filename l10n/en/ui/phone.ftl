@@ -172,6 +172,14 @@ phone-picture-saved = Saved
 # In the same button when saving broke off. A press tries again.
 phone-picture-not-saved = Not saved
 
+# The sheet from which the user gives themselves a picture, over its two ways:
+# the camera of the phone, and what the phone has already.
+phone-your-picture = Your picture
+phone-take-photo = Take a photo
+phone-choose-photo = Choose from photos
+# A notice, when nothing opened that could take the photo.
+phone-photo-failed = The camera of your phone could not be opened. Try again, or choose a photo.
+
 # The user's own camera, before it is sent and while it is. On the picture of
 # themselves they see before anybody else does.
 phone-camera-only-you = Only you see this

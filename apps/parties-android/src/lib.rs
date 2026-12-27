@@ -25,11 +25,13 @@
 //! | `phone_cameras` | The bridge to `Camera.java`: the cameras of the phone as something to share; on Android alone |
 //! | `phone_clipboard` | The bridge to `Clipboard.java`; on Android alone |
 //! | `phone_files` | The bridge to `Files.java`; on Android alone |
+//! | `phone_photos` | The bridge to `Photo.java`: the camera application; on Android alone |
 //! | `phone_notices` | The bridge to `Notices.java`; on Android alone |
 //! | `phone_settings` | The way to the page of the application in the settings of the phone; on Android alone |
 //! | `phone_screen` | The bridge to the window of the activity: the bars of the system, the light of the screen, and who may take its picture; on Android alone |
 //! | `phone_zone` | The bridge to `Zone.java`; on Android alone |
 //! | [`phone_video`] | What the engine decodes a watched stream and encodes the camera with |
+//! | [`photos`] | A photo of themselves that the user takes with the camera application |
 //! | `video_codecs` | The bridge to `VideoCodecs.java`; on Android alone |
 //! | [`video_lists`] | The video codecs of the phone as Java tells them |
 //!
@@ -64,12 +66,15 @@ mod phone_files;
 #[cfg(target_os = "android")]
 mod phone_notices;
 #[cfg(target_os = "android")]
+mod phone_photos;
+#[cfg(target_os = "android")]
 mod phone_screen;
 #[cfg(target_os = "android")]
 mod phone_settings;
 pub mod phone_video;
 #[cfg(target_os = "android")]
 mod phone_zone;
+pub mod photos;
 #[cfg(target_os = "android")]
 mod video_codecs;
 pub mod video_lists;

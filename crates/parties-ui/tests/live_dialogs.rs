@@ -81,7 +81,7 @@ async fn the_window_knows_what_its_shell_can_do() {
             options: LiveOptions {
                 clipboard: (only == 0).then(|| -> Clipboard { Arc::new(|_text: &str| {}) }),
                 files: (only == 1)
-                    .then(|| -> ChooseFiles { Arc::new(|_request, _chosen| Vec::new()) }),
+                    .then(|| -> ChooseFiles { Arc::new(|_request, _chosen| Ok(Vec::new())) }),
                 notifies: only == 2,
                 sends_camera: only == 3,
                 ..LiveOptions::default()

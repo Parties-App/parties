@@ -457,7 +457,7 @@ hand; which font of the system draws a name in a script that Inter lacks; what a
 ### 11. Where a new picture comes from (F22, F23, F35)
 
 A sheet, detent Content (`phone-frame.md`), made of `phone/sheet_parts.rs`. It stands **only where the platform can take a photo**
-(`ShellModel::takes_photos`, **new**, asked for once at the start as `picks_files` is). Everywhere else a tap opens the photos at once, as before, and
+(`ShellModel::takes_photos`, asked for once at the start as `picks_files` is). Everywhere else a tap opens the photos at once, as before, and
 nothing on the pages differs.
 
 ```text
@@ -481,6 +481,11 @@ sheet                        padding 24 16 S 16, spacing 16
 - **"Remove" is not a row here**: it stands beside "Change picture", where it was.
 - **Nothing chosen**, or no photo taken: the page is as it was, without a word.
 
+**As built** (`phone/own_picture_sheet.rs`): Android says that it takes photos where the phone has a camera and an application for it; iOS says no for now, so an
+iPhone goes to its photos at once. Nothing of it was looked at in a window or tried on a phone: the sheets were laid out and pressed in tests, at the sizes and with the
+wider texts of the other pages. "Choose another" goes to the photos at once where the picture is that of a party: the sheet is about the user's own. Where the camera is
+not allowed the sheet is one of this page (`phone-picture-refused`), with the texts and the look of the one in a room and "Open settings" and "Cancel" under them.
+
 ## Tokens
 
 From `phone-frame.md`, and `field` (FFFFFF0F / 1A), `card`, `switch_track` (FFFFFF29), `switch_knob`, `slider_thumb`, `presence_ring`
@@ -503,7 +508,7 @@ From `phone-frame.md`, and `field` (FFFFFF0F / 1A), `card`, `switch_track` (FFFF
 | Keys | only this phone | a key is being removed: its row stays, its `Trash` is 0.4 and deaf | the notice of the existing error; the `Trash` works again |
 | Voice and audio | no microphone: `voice-no-microphone`; not allowed: `voice-microphone-not-allowed` in `danger_label` over the slider, which is deaf | — | — |
 | First start | no name: "Continue" is 0.4 and deaf | making the key: "Continue" deaf | the sentence of the state in `danger_label` over the button |
-| Where a new picture comes from | — | the sheet goes down at the tap; until the system answers the page under it can be used, and a second question is not asked | camera not allowed: the sheet `phone-camera-refused` of `phone-room.md`, section 6; no camera application: `phone-photo-failed` as a notice; a photo that cannot be read: the notice of the existing error |
+| Where a new picture comes from | — | the sheet goes down at the tap; until the system answers the page under it can be used, and a second question is not asked | camera not allowed: the sheet `phone-picture-refused`, as `phone-camera-refused` of `phone-room.md`, section 6; no camera application: `phone-photo-failed` as a notice; a photo that cannot be read: the notice of the existing error |
 
 One member, many: a party of 5000 members scrolls in a virtualized list with its group titles. Long names end in an ellipsis; a key
 never does, it wraps. A sheet higher than the window scrolls in itself.
@@ -533,13 +538,14 @@ never does, it wraps. A sheet higher than the window scrolls in itself.
 - **Where a new picture comes from** (section 11): the sheet goes down as a row is tapped, and the system's page comes. A tap beside, a finger that drags it
   down, and back leave everything as it was. It hears no tap for the first 400 ms, as every sheet.
   - **The right to the camera** is asked by the system at the first "Take a photo", not at the start. An application that may send the camera has to hold
-    that right on Android also for the camera application to take a photo for it (known of Android, not tried here), so it is asked there too. Refused just
+    that right on Android also for the camera application to take a photo for it (read in the source of Android, not tried here), so it is asked there too. Refused just
     now: nothing more happens. Refused before, and the system does not ask again: the sheet that says why (`phone-room.md`, section 6, F19). "Choose from
     photos" needs no such right and goes on working.
   - **While the user's own camera is on in a room** it stops first, by the rule for another application in front (`phone-room.md`, section 6), and the
     voice goes on. It does not start again by itself.
   - **The photo is not kept**: it is not put into the photos of the phone, and the file is deleted once the picture was saved or given up. Place and date
-    in it do not go out: what is sent is made anew by "Save picture", as today.
+    in it do not go out: what is sent is made anew by "Save picture", as today. **As built**: the file goes as soon as it was read, before the picture is
+    adjusted. A photo stands upright as the camera says it was held, and so does a picture chosen from the photos.
   - **The system ends the application while its camera is in front** (Android may, when memory is short): the photo is lost and the next start is an
     ordinary one. Nothing is said about it.
   - Focus: "Take a photo", "Choose from photos"; back to the button it came from.
@@ -587,9 +593,10 @@ never does, it wraps. A sheet higher than the window scrolls in itself.
 | Presence | `SetPresence(presence)` |
 | A row of You | `ShowSettingsPage(page)`, before `ShowView(Settings)` where the view changes too; the page itself is view state |
 | Name, picture | `CommitDisplayName`, `ChangePicture`, `RemovePicture`; `SaveCrop`, `CancelCrop`, `ChooseAnotherPicture` |
-| "Change picture", the round picture, "Choose another", where a photo can be taken | **new**: a command that opens the sheet of section 11 as a menu of the state, left by `CloseMenus` like the others. The state says what it is for: a new picture, or another one for the page that adjusts it |
-| Take a photo | **new**: `TakePicture`. It asks the shell for a photo as `ChangePicture` asks for a file: one more `FileRequest` beside `Picture`. "Not allowed" has to come back apart from "nothing chosen": it opens the sheet that says why, which here is not bound to `camera_menu` but to the menu of section 11 |
+| "Change picture", the round picture, "Choose another", where a photo can be taken | `OpenOwnPictureMenu`. It opens the sheet of section 11 as a menu of the state (`Profile::picture_menu`), left by `CloseMenus` like the others. The state says what it is for: a new picture, or another one for the page that adjusts it |
+| Take a photo | `TakePicture`. It asks the shell for a photo as `ChangePicture` asks for a file: `FileRequest::Photo` beside `Picture`. "Not allowed" comes back apart from "nothing chosen" (`NoPhoto`): it opens the sheet that says why, which here is not bound to `camera_menu` but to the menu of section 11 |
 | Choose from photos | `ChangePicture`, or `ChooseAnotherPicture` while a picture is adjusted |
+| Open settings, where the camera is not allowed | `OpenPhoneSettings` |
 | Keys | `ShowRecoveryPhrase`, `KeyDialogCancel`, `RemoveKey(id)` (asks first) |
 | Voice | `sensitivity_signal()`, `output_volume_signal()`, `SetNoiseSuppression(bool)`, `TestMicrophone` |
 | Notifications | `SetAppSwitch(switch, bool)` with `NoticeMentions`, `NoticeRoom`, `NoticeStreams` |
@@ -644,7 +651,7 @@ family (Phosphor, regular): `Noise` = `WAVEFORM_SLASH`. No pictures.
 
 ## Needs new lurq component
 
-None. The system's own choice of a photo is in lurq 0.85.0 (read, not tried). Taking a photo is asked of the shell, not of lurq. A reader of QR codes would need the camera and is not part of this.
+None. The system's own choice of a photo is in lurq 0.85.0 (read, not tried). Taking a photo is asked of the shell and not of lurq, as built (`LiveOptions::takes_photos`). A reader of QR codes would need the camera and is not part of this.
 
 ## Open questions
 

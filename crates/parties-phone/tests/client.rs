@@ -92,6 +92,7 @@ fn a_start_makes_the_database_in_the_directory_it_is_given() {
     // It was given a display for notifications.
     let model = client.model();
     assert!(!model.copies_texts() && !model.picks_files() && !model.sends_camera());
+    assert!(!model.takes_photos());
     assert!(model.notifies());
     client.stop();
 }

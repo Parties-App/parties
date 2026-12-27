@@ -82,8 +82,20 @@ thiserror = { version = "2", default-features = false, features = ["std"] }
 # Android asks for neither the voice preset nor the voice usage, which the
 # echo cancellation of the system needs, and the one for iOS has a unit
 # without voice processing for each stream.
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+[target.'cfg(not(any(target_os = "android", target_os = "ios", target_os = "linux")))'.dependencies]
 cpal = "0.18"
+
+# The protocol of PulseAudio, which PipeWire speaks too, for the devices of a
+# Linux desktop (`src/device/pulse_backend`). Rust only: no library of the
+# system. `cpal` has it as a feature, with buffers PulseAudio cannot keep full
+# (docs/spikes/020-voice-on-linux.md). (MIT)
+[target.'cfg(target_os = "linux")'.dependencies]
+pulseaudio = "0.3"
+# Connecting to its socket without waiting for a server that hangs, which the
+# standard library cannot do. (MIT OR Apache-2.0)
+socket2 = { version = "0.6", default-features = false }
+# A stream that is not where it was asked to be is a line in the log. (MIT)
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 # AAudio, for the devices of Android (`src/device/aaudio_backend.rs`). Presets
 # and usages came with API level 28. (MIT OR Apache-2.0)
@@ -178,3 +190,6 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # region: the check that the per-frame path does not allocate
 # (`tests/no_alloc.rs`). `warn_debug` makes it count instead of aborting.
 assert_no_alloc = { version = "1.1", features = ["warn_debug"] }
+# The socket of the stand-in for a sound server
+# (`src/device/pulse_backend/tests.rs`).
+tempfile = "3"

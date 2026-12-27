@@ -7,7 +7,8 @@
 //! | `watcher` | What changed between two lists of the devices: [`DeviceWatcher`] |
 //! | [`manager`] | Opening and switching streams with a way back when the new device fails |
 //! | [`virtual_device`] | The null device and the loopback device, for tests and for running without hardware |
-//! | [`cpal_backend`] | The real devices of a computer, through `cpal` |
+//! | `cpal_backend` | The real devices of Windows and macOS, through `cpal` |
+//! | `pulse_backend` | The real devices of a Linux desktop, through its sound server |
 //! | `aaudio_backend` | The real devices of an Android phone, through AAudio |
 //! | `ios` | The real devices of an iPhone: the voice-processing unit and the audio session |
 //! | [`call`] | The call of a phone: its devices, its mode, when it begins, ends and is interrupted |
@@ -51,17 +52,26 @@ use crate::ring::{SampleConsumer, SampleProducer};
 pub mod aaudio_backend;
 pub mod call;
 mod callback;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "linux")))]
 pub mod cpal_backend;
 #[cfg(any(target_os = "ios", test))]
 pub mod ios;
 pub mod manager;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "linux")))]
 mod permission;
+#[cfg(target_os = "linux")]
+pub mod pulse_backend;
 pub mod virtual_device;
 mod watcher;
 
 pub use watcher::{DeviceEvent, DeviceWatcher};
+
+/// The backend for the real devices of this computer.
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "linux")))]
+pub type SystemBackend = cpal_backend::CpalBackend;
+/// The backend for the real devices of this computer.
+#[cfg(target_os = "linux")]
+pub type SystemBackend = pulse_backend::PulseBackend;
 
 /// How long a ring between a device and the worker is, in milliseconds of
 /// sound at the rate of the device. It bounds what piles up when the other
@@ -173,20 +183,27 @@ pub enum DeviceError {
     /// The system gives the call its sound by itself, and has not done it yet.
     #[error("the system has not given the call its sound yet")]
     Awaited,
+    /// No sound server runs, or it does not answer (Linux).
+    #[error("there is no sound server that answers")]
+    NoServer,
     /// The device or the system refused.
     #[error("the audio system refused: {0}")]
     Backend(String),
 }
 
 impl DeviceError {
-    /// The device is there, and what is in the way can go at any moment:
-    /// the user allows it, an interruption ends, the system gives the sound. It
-    /// is worth trying again.
+    /// What is in the way can go at any moment, and no list of the devices
+    /// tells: the user allows it, an interruption ends, the system gives the
+    /// sound, a sound server starts. It is worth trying again.
     #[must_use]
     pub const fn may_pass(&self) -> bool {
         matches!(
             self,
-            Self::NotAllowed | Self::NotAnswered | Self::Interrupted | Self::Awaited
+            Self::NotAllowed
+                | Self::NotAnswered
+                | Self::Interrupted
+                | Self::Awaited
+                | Self::NoServer
         )
     }
 }

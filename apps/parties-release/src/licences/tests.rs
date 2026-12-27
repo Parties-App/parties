@@ -102,16 +102,16 @@ fn every_package_has_notices_of_what_is_in_it() {
     }
     assert!(!has(mac, "windows") && !mac.notices.contains("its installer"));
     assert!(!has(client, "objc2"));
-    for name in ["Phosphor Icons", "lurq 0.", "alsa ", "ksni 0."] {
+    for name in ["Phosphor Icons", "lurq 0.", "pulseaudio ", "ksni 0."] {
         assert!(has(desktop, name), "{name}");
     }
     let public_domain = "This is free and unencumbered software released into the public domain";
     assert!(desktop.notices.contains(public_domain));
     assert!(!has(desktop, "windows") && !has(desktop, "objc2"));
     assert!(!has(linux, "lurq "));
-    assert!(has(windows, "windows-service ") && !has(windows, "alsa "));
-    assert!(has(linux, "alsa ") && !has(linux, "windows"));
-    assert!(has(arm, "alsa "));
+    assert!(has(windows, "windows-service ") && !has(windows, "pulseaudio "));
+    assert!(has(linux, "pulseaudio ") && !has(linux, "windows"));
+    assert!(has(arm, "pulseaudio "));
     for name in [
         "lurq 0.",
         "jni-sys 0.",
@@ -123,7 +123,7 @@ fn every_package_has_notices_of_what_is_in_it() {
         assert!(has(android, name), "{name}");
     }
     // It is built from a workspace that our crates are no members of.
-    for name in ["parties-", "windows", "alsa ", "objc2"] {
+    for name in ["parties-", "windows", "pulseaudio ", "objc2"] {
         assert!(!has(android, name), "{name}");
     }
     assert!(android.notices.contains("\na notice\n"));

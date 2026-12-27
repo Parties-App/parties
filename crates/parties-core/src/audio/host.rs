@@ -3,7 +3,7 @@
 //!
 //! The engine talks to devices through [`AudioBackend`], the trait of
 //! `parties-audio`. The shell supplies the backend of the operating system
-//! (`parties_audio::device::cpal_backend::CpalBackend`); a client without
+//! (`parties_audio::device::SystemBackend`); a client without
 //! a shell, and every test, runs on a synthetic one
 //! ([`VirtualBackend`]): a microphone that captures what it is fed and
 //! speakers that keep what they are given, with no hardware behind them.

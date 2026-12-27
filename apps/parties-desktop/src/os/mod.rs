@@ -26,7 +26,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use parties_audio::device::cpal_backend::CpalBackend;
+use parties_audio::device::SystemBackend;
 use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
 #[cfg(any(windows, target_os = "linux"))]
@@ -433,7 +433,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         // The backend is made on the cue thread, which owns it from then
         // on; making it opens no device.
         match CueOutput::start(Box::new(|| CueDevices {
-            backend: Box::new(CpalBackend::new()),
+            backend: Box::new(SystemBackend::new()),
             pace: None,
         })) {
             Ok(output) => Arc::new(output),

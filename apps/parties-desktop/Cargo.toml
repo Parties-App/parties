@@ -79,7 +79,7 @@ parties-core = { path = "../../crates/parties-core", features = ["denoise"] }
 # The client database, the keystore trait and its operating-system
 # implementation.
 parties-store = { path = "../../crates/parties-store" }
-# The audio devices of the machine (cpal), the synthetic ones, the cues, and
+# The audio devices of the machine, the synthetic ones, the cues, and
 # the capture of the system's sound for a share.
 parties-audio = { path = "../../crates/parties-audio" }
 # The seam between a share and its sound, which `share_sound` joins that

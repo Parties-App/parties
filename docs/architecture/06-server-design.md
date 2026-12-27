@@ -618,7 +618,7 @@ before anyone has looked at its configuration.
 | Standard output | Goes nowhere. The first join code is printed there, for a person at a console; in a unit that is the journal, which is a log, and logs do not get the code ([07](07-server-management.md) section 2). The log is on standard error and goes to the journal |
 | Upgrade | Restarts a server that runs. Failures: five within five minutes, then systemd stops trying |
 | Removal | Keeps the data. `apt purge` deletes it, with the configuration; rpm has no such request |
-| Linked against | glibc of Debian 12, not static: `partiesctl` is built on the client engine, which needs ALSA's shared library though it plays nothing. Without that dependency both programs could be static |
+| Linked against | glibc of Debian 12, not static. Nothing else: the client engine `partiesctl` is built on speaks to the sound server of Linux by itself since 2026-12-27 and no longer needs ALSA's library, so both programs could be static |
 
 ### 10.3 Container
 

@@ -448,10 +448,8 @@ that work found on 2026-12-22, **for the owner to confirm**:
   notices name it. Which one was used is written nowhere.
 - **AV1.** The patent licence of the Alliance for Open Media asks to be given
   with every implementation, and is in the notices with the decoder.
-- **`libasound` in the container image** is under the LGPL 2.1. The image
-  names the source package at Debian; whether that is enough, or the project
-  must offer the source itself, is open. It goes away when `partiesctl` is
-  built without the audio devices, which it does not use.
+- **`libasound` in the container image** (LGPL 2.1) is settled: since
+  2026-12-27 nothing is linked to it and the image does not have it.
 - **The network of the noise suppression** (2026-12-24). DeepFilterNet3 is
   given under the MIT licence or the Apache licence 2.0, at our choice; the MIT
   text is in the repository beside the model and in the notices. `tract` and

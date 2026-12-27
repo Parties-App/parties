@@ -8,10 +8,10 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use parties_audio::device::cpal_backend::CpalBackend;
 use parties_audio::device::virtual_device::VirtualBackend;
 use parties_audio::device::{
     AudioBackend, CaptureStream, DeviceChoice, DeviceError, DeviceList, Direction, PlaybackStream,
+    SystemBackend,
 };
 use parties_core::audio::{AudioHost, AudioHostFactory};
 use parties_core::{PlatformServices, VideoHost};
@@ -64,7 +64,7 @@ impl KeystoreChoice {
 /// Which audio devices the engine runs on.
 #[derive(Clone)]
 pub enum AudioChoice {
-    /// The devices of the machine, through cpal.
+    /// The devices of the machine.
     System,
     /// The speakers of the machine and no microphone (`--audio speakers`):
     /// what others say and share is played, and no input device is listed
@@ -89,9 +89,9 @@ impl core::fmt::Debug for AudioChoice {
 }
 
 /// The audio of the machine without its microphones: playback goes to the
-/// devices cpal lists, and there is no capture device to list or to open,
+/// devices the system lists, and there is no capture device to list or to open,
 /// as on a machine that has none.
-struct SpeakersOnly(CpalBackend);
+struct SpeakersOnly(SystemBackend);
 
 impl AudioBackend for SpeakersOnly {
     fn devices(&self, direction: Direction) -> Result<DeviceList, DeviceError> {
@@ -234,9 +234,9 @@ impl PlatformServices for DesktopPlatform {
         match &self.audio {
             // Made on the engine's audio thread, which owns it from then
             // on. Making it opens no device.
-            AudioChoice::System => Box::new(|| AudioHost::devices(CpalBackend::new())),
+            AudioChoice::System => Box::new(|| AudioHost::devices(SystemBackend::new())),
             AudioChoice::Speakers => {
-                Box::new(|| AudioHost::devices(SpeakersOnly(CpalBackend::new())))
+                Box::new(|| AudioHost::devices(SpeakersOnly(SystemBackend::new())))
             }
             AudioChoice::Silent => Box::new(AudioHost::silent),
             AudioChoice::Synthetic(backend) => {

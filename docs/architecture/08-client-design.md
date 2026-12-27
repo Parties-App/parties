@@ -777,6 +777,7 @@ Platform specifics:
 |---|---|---|
 | Windows | WASAPI shared mode | Software chain (decision D-16): AEC3 through a port to Rust (decision D-32), DeepFilterNet3 (decision D-47), the gain above |
 | macOS | CoreAudio | Software chain by default; the system voice-processing unit as an option |
+| Linux | PipeWire or PulseAudio through the protocol of PulseAudio, a backend of our own (`parties_audio::device::pulse_backend`, on Linux alone). Run on virtual devices, not on real ones: [19](19-linux-client.md) section 5.1 | Software chain, as on Windows |
 | iOS | The voice-processing I/O unit and `AVAudioSession` (play-and-record, voice chat mode), a backend of our own (`parties_audio::device::ios`, on iOS alone). Built, not run: [18](18-ios-client.md) section 2 | The system unit, expected to be far better than a software canceller on a phone speaker and cheaper on battery. The software suppressor still runs beside it unless the user turns it off |
 | Android | AAudio for a call, a backend of our own (`parties_audio::device::aaudio_backend`, on Android alone); the mode, the device and the permission through Java (`device::call`). Run in an emulator, not on a phone: [20](20-android-client.md) section 4 | The one of the system, which the voice preset asks for; the software canceller can be turned on |
 

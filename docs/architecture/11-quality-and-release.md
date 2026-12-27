@@ -477,9 +477,9 @@ that made it is over, its image included. Taking back does not wait. The image n
 
 Every package carries `LICENSE` (the `.deb` as its `copyright` file) and
 `THIRD-PARTY-NOTICES.txt`; the bills of materials are among the results, in
-the checksums too. The container image has one library of Debian beside the
-programs where `partiesctl` is linked to it, which is so on arm64 and not on x86-64: `libasound`, under the
-LGPL 2.1. Its notice, the licence and the address of its source package are in `/usr/share/doc/libasound2`.
+the checksums too. Until 2026-12-27 the container image had ALSA's library of Debian (LGPL 2.1) beside the programs
+on arm64. Nothing of ours is linked to it any more ([spike 020](../spikes/020-voice-on-linux.md)); an image without it
+was not built yet.
 
 Still missing from the table above: a signature of the packages for Linux and of the image. The actions are named
 by version as in the other workflows, not pinned by commit as section 4 asks.

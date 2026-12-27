@@ -140,8 +140,7 @@ On both, the package makes a user `parties` that owns `/var/lib/parties` and
 nothing else, and a systemd unit that lets the server write there only. The
 server is not started by the installation, because it cannot give you a join
 code before it knows its address. The log is in the journal:
-`journalctl -u parties-server`. `partiesctl` comes with the package; it needs
-the ALSA library, which is installed with it, and plays no sound.
+`journalctl -u parties-server`. `partiesctl` comes with the package.
 
 ## Run in Docker
 

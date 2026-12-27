@@ -16,16 +16,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use parties_audio::device::cpal_backend::CpalBackend;
 use parties_audio::device::manager::{DeviceManager, Switch};
-use parties_audio::device::{AudioBackend, DeviceChoice, Direction};
+use parties_audio::device::{AudioBackend, DeviceChoice, Direction, SystemBackend};
 use parties_audio::worker::{AudioWorker, Command, WorkerConfig, WorkerCore};
 use parties_proto::ids::TrackId;
 
 #[test]
 #[ignore = "needs a real microphone and real speakers"]
 fn the_default_devices_run_for_a_second() {
-    let backend = CpalBackend::new();
+    let backend = SystemBackend::new();
     for direction in [Direction::Capture, Direction::Playback] {
         let list = backend
             .devices(direction)

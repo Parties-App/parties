@@ -7,6 +7,11 @@
 //! has the same call; how late it is there was not measured. The threads that
 //! `cpal` calls back are CoreAudio's, which made them such threads itself;
 //! a priority would only take that from them.
+//!
+//! On Linux the highest priority is a nice value of -20, and an ordinary user
+//! may not take it: every thread of ours runs like any other there, unless the
+//! system was set up to allow it (`RLIMIT_NICE`). What that costs, and what
+//! was not measured, is in `docs/spikes/020-voice-on-linux.md`.
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub(crate) fn raise_worker() {
@@ -21,11 +26,31 @@ pub(crate) use apple::raise_worker;
 /// on Windows. The callbacks of AAudio and of the unit of an iPhone come on
 /// threads the system made for them.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub(crate) fn raise_device_callback() {
+fn raise_device_callback() {
     #[cfg(not(target_os = "macos"))]
     {
         // A refusal is not worth breaking the stream over.
         let _ = thread_priority::set_current_thread_priority(thread_priority::ThreadPriority::Max);
+    }
+}
+
+/// Raises the priority of the thread it is first called on, once.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) struct RaisePriority {
+    done: bool,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+impl RaisePriority {
+    pub(crate) const fn new() -> Self {
+        Self { done: false }
+    }
+
+    pub(crate) fn once(&mut self) {
+        if !self.done {
+            self.done = true;
+            raise_device_callback();
+        }
     }
 }
 

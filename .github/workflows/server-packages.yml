@@ -141,11 +141,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      # CMake builds Opus; the ALSA headers are for the client engine that
-      # partiesctl is built on.
+      # CMake builds Opus, which partiesctl has from the client engine it is
+      # built on.
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake libasound2-dev pkg-config python3
+          apt-get install -y --no-install-recommends cmake python3
       - run: python3 .github/scripts/set_version.py "$VERSION"
       - name: Test
         run: cargo test --locked -p parties-serverd -p partiesctl
@@ -393,12 +393,7 @@ jobs:
           docker exec server partiesctl --version
           docker exec server parties-server backup
           docker cp server:/usr/share/doc - | tar -t > documents
-          docker cp server:/usr/lib - | tar -t > libraries
           grep -F parties-server/THIRD-PARTY-NOTICES.txt documents
-          # Whoever gets this library gets its licence and the way to its source.
-          if grep -F libasound.so libraries; then
-            for file in copyright LGPL-2.1 source.txt; do grep -F "libasound2/$file" documents; done
-          fi
           docker stop server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
       - id: digest

@@ -25,7 +25,7 @@ Read, unless it says otherwise.
 | `parties-proto`, `-perm`, `-identity`, `-transport`, `-media`, `-l10n` | In the Ubuntu job of `rust.yml` | Nothing |
 | `parties-core` | In that job too | `VideoHost::system()` with Linux sources; `patterns()` is what there is |
 | `parties-store` | The database works. `OsKeystore` keeps the key in the keyring of the desktop: section 2.1 | A trial with KDE Wallet and on a real desktop |
-| `parties-audio` | Devices through `cpal` on ALSA. Opus, noise suppression and echo cancellation are the same code everywhere | A trial on PipeWire; the speed of DeepFilterNet3 (D-47), which came after the trials; the sound of a shared screen (`system_capture/unsupported.rs`); a real-time priority for the worker |
+| `parties-audio` | Devices through the sound server of the desktop, PipeWire or PulseAudio: section 5.1. Opus, noise suppression and echo cancellation are the same code everywhere | A trial with real devices; the speed of DeepFilterNet3 (D-47), which came after the trials; the sound of a shared screen (`system_capture/unsupported.rs`); a real-time priority for the worker |
 | `parties-video` | Pipelines and test patterns | Screens, windows, cameras, small pictures, the preview of one's own share |
 | `parties-encdec` | OpenH264 both ways, `rav1d` for AV1. No H.265 at all, no AV1 encoder | A hardware backend; an own entry in `Platform` instead of `Other` |
 | `parties-nvcodec` | Compiles; `Library::open` answers `UnsupportedPlatform`, and frames come in as Direct3D 11 textures only | The names of the Linux libraries, `dlopen`, frames through CUDA |
@@ -374,7 +374,7 @@ loads `libxkbcommon-x11` and panics where it is not installed (run), so the pack
 
 ### 4.3 What the trial could not answer
 
-It ran on virtual displays with a software driver. A real graphics card, GNOME, KDE, sound, the tray, files dropped into the
+It ran on virtual displays with a software driver. A real graphics card, GNOME, KDE, real sound devices, the tray, files dropped into the
 window and a game in front need a real desktop (L3).
 
 ### 4.4 If a later lurq stops working on Linux
@@ -391,9 +391,52 @@ Another interface framework is not a choice (AGENTS.md).
 
 ### 5.1 Voice
 
-`cpal` uses ALSA by default, which reaches PipeWire through a plugin most desktops install. It has a PipeWire backend too,
-which needs `libpipewire` to build. Start with ALSA, measure delay and devices, and change only for a reason. The sound of a
-shared screen needs PipeWire in any case, and must leave out our own voices.
+**Written, and run on virtual devices alone** ([spike 020](../spikes/020-voice-on-linux.md)). `parties_audio::device::pulse_backend`
+talks to the sound server of the desktop in the protocol of PulseAudio, through the crate `pulseaudio`, which speaks it without a
+library of the system. PipeWire answers the same protocol through `pipewire-pulse`, so one backend serves both. `cpal` is not
+in the Linux build, and neither is ALSA.
+
+| Way that was measured | Why not |
+|---|---|
+| `cpal` on ALSA | It lists a dozen names of plugins and no device a user knows. A change of the default is invisible. On PulseAudio a stream was dead after its first gap |
+| `cpal` on PulseAudio | Real names, but it asks for a buffer PulseAudio cannot keep full: hundreds of gaps a minute with short blocks, long delay with long ones |
+| `cpal` on PipeWire | It links `libpipewire`, so the client would not start without it, lists the streams of other programs as devices, and leaves out systems that run PulseAudio |
+
+- **Devices.** Names and the default are those the desktop shows. What the speakers play (a "monitor") and the stand-in of a
+  computer without speakers are no devices to us. Where the desktop's default is one of those, the first device takes
+  its place. A device that went away and a default that changed are found by the list the core reads anyway, and the stream is opened
+  again. A user's choice comes back when the device does.
+- **A stream stays where the client put it** (`no_move`), so **it cannot be moved in the mixer of the desktop**: the choice of a device is the
+  client's, and its page shows what is used. Left to itself, either server takes the streams of the default device along when the
+  default changes, a device chosen by name too, and tells nobody. A microphone went to the monitor of the speakers that way, and the
+  room would have heard what the computer plays. A stream whose device goes away ends.
+- **Filters.** The server's answer to a new stream says where it is, and that may be another device: WirePlumber 0.5 puts a "smart
+  filter" the user set up in front of the device a program asked for. The client then reads the list again and stays there, as every
+  other program does, and still names the device that was chosen. When the filter or the device goes, the stream is opened again. A stream
+  that ends up on something that is in no list is refused, whatever put it there: for a microphone that is the monitor of the speakers.
+  Programs that pull the streams of others through themselves by moving them do not reach ours (EasyEffects; read, not tried). Their own
+  device can be chosen in our settings where they offer one.
+- **A device that goes while it is opened** is asked for once more, within the same three seconds. When it goes again, the stream counts as
+  lost, and the client opens it anew at its next look, a second later. What stays, on every system: a device that is away just when the
+  list for its opening is read, and back before the next look, counts as missing until something else changes. An interface sound whose device went is given up, and the next one
+  opens the speakers again; so is one whose device took nothing for three seconds, on every system.
+- **No server.** The client starts, joins and says that the microphone and the speakers cannot be used. It asks again every second,
+  and a server that starts later is found. A window manager without a sound server, with ALSA alone, stays without sound.
+- **A server that hangs** is no server. A list, an open stream, a start or a stop has three seconds, the connection and the greeting
+  included, and a server whose queue is full is given up at once. So it holds neither the thread of the devices nor the end of the client.
+- **Trust.** The server is the user's own, and what it says is not held to be hostile: `pulseaudio` has no bound for the length of
+  a message.
+- **Delay.** 10 ms blocks and 40 ms of buffer for the speakers, that of the device included. The worker keeps 27 ms ready before
+  that, 7 more than elsewhere: PipeWire may take 1024 frames at once and does not say so.
+- **Cookie.** PulseAudio lets in who shows its cookie. The backend finds it where `libpulse` would, and tries the next place when one
+  is refused. When none is taken, the client says that the devices cannot be used, and not that the user should allow the microphone. It
+  then tries again when a room is joined or a device is chosen, not every second.
+- **The thread of the callbacks** is the crate's. Our part of it neither allocates nor waits, and the crate's does not keep to the rule of
+  [02](02-target-architecture.md) section 6: it holds a mutex and writes the socket.
+- **Priority.** The callbacks and the worker of the client run as ordinary threads. A desktop gives an ordinary user no right to
+  more, and asking for it fails without harm. What the system's `RealtimeKit` would bring is open: section 2.
+
+The sound of a shared screen (L6) is not settled by this. It must leave out our own voices.
 
 ### 5.2 Capture
 
@@ -433,6 +476,8 @@ What L4 has to take care of:
   names. The class is the file name the client is started by: it stays `parties`, also in the AppImage, whose `AppRun` has to start it
   under that name.
 - With that file there, the notifications may name it (`desktop-entry`).
+- Sound adds no library to what the packages ask for, only a sound server that speaks PulseAudio's protocol: `pipewire-pulse` or
+  `pulseaudio`. The packages may recommend one; the client also runs without.
 - The packages require `libxkbcommon-x11`, and the AppImage carries it or checks for it: without it no window opens, and nobody
   is told (section 2.2).
 - If our `AppRun` sets `APPDIR` by itself, it must set or clear `APPIMAGE` with it. A client run from an unpacked AppImage in a
@@ -449,8 +494,9 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 |---|---|---|
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. The run on GitHub with the built-in font is still to be read; `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
-| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts. D: sound | Two clients talk, one of them on a real Linux desktop |
+| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them on a real Linux desktop |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
+| L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 020](../spikes/020-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |
 | L7 | Hardware encoders and decoders: the spike, then the backend | The same share with figures beside those of Windows |

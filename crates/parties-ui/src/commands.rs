@@ -249,8 +249,9 @@ pub enum Command {
     CancelHotkeyCapture,
     /// Give an action a shortcut, or take it away.
     SetHotkey(HotkeyAction, Option<KeyChord>),
-    /// Put every shortcut back to what a new installation has.
-    ResetHotkeys,
+    /// Take every shortcut away. A capture and the question of a clash end
+    /// with them.
+    ClearHotkeys,
     /// The keys captured for `action` are the shortcut of
     /// `holder`: the page asks which of the two keeps them. The shell sends
     /// it.

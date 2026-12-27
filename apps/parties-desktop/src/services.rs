@@ -20,7 +20,7 @@
 //! | [`Browser`] | Open a web address | `ShellExecute`, through lurq |
 //! | [`TimeZone`] | The user's offset from UTC at an instant | The `time` crate |
 //! | [`crate::updates::Installer`] | Install an update, and say who signed it | `CreateProcess`, `WinVerifyTrust` |
-//! | [`WindowControl`] | Show, hide and end the main window, and make it fill its screen | lurq and three Win32 calls |
+//! | [`WindowControl`] | Show, hide and end the main window, and make it fill its screen | lurq and a few Win32 calls |
 //!
 //! The tray is not here: its icon lives on the window's thread and is made
 //! by `main` ([`crate::os::tray`]); what it reports is a [`TrayEvent`] for
@@ -191,6 +191,12 @@ pub trait WindowControl: Send + Sync {
     /// Whether the window is on the screen: shown and not minimised,
     /// whether or not it is in front. A window in the tray is not.
     fn is_visible(&self) -> bool;
+
+    /// Where the window is, which reported that it moved to `reported`: a
+    /// report can be older than what happened since. `None` when that is no
+    /// place of its own: it is minimised, or fills its monitor. A system
+    /// that is not asked is taken at its word.
+    fn own_place(&self, reported: (i32, i32)) -> Option<(i32, i32)>;
 
     /// Whether a point of the screen is on a monitor that is plugged in.
     fn on_screen(&self, x: i32, y: i32) -> bool;

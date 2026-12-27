@@ -34,7 +34,8 @@ pub(crate) struct PinPlace {
     pub text: Signal<String>,
     /// How often it was emptied, and the field on show since then. Each has
     /// a handle of its own: the caret is sent to the new field, and by the
-    /// handle of the one before it would go to that one, which may be off.
+    /// handle of the one before it would go to that one, which the toolkit
+    /// still finds in the tree of the pass before.
     pub round: Signal<(u32, ElementRef)>,
     /// The user was in it and left it with something in it.
     left: Signal<bool>,
@@ -264,3 +265,7 @@ impl ShellModel {
         moves_on
     }
 }
+
+#[cfg(test)]
+#[path = "key_fields_tests.rs"]
+mod tests;

@@ -46,12 +46,12 @@ use parties_proto::v2::{
 };
 use parties_transport::handshake::server::{Admission, AdmissionRequest, ServerInfo};
 use parties_transport::{
-    Connection, FrameReader, FrameWriter, ReadyFrames, ServerConfig, ServerEndpoint, ServerIdentity,
+    Connection, FrameReader, FrameWriter, ReadyFrames, ServerEndpoint, ServerIdentity,
 };
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::{EVERYONE, GENERAL, LOBBY, channel, key, member};
+use super::{EVERYONE, GENERAL, LOBBY, channel, key, member, patient_server};
 
 /// A second voice room.
 pub const STAGE: u64 = 52;
@@ -404,7 +404,7 @@ impl RoomServer {
             ServerEndpoint::bind(
                 SocketAddr::from(([127, 0, 0, 1], 0)),
                 identity,
-                ServerConfig::default(),
+                patient_server(),
             )
             .expect("a loopback socket"),
         );

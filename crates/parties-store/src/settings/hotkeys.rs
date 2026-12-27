@@ -6,9 +6,8 @@
 //! something only on the kind of system it was captured on; the database is
 //! per device.
 //!
-//! Because the codes belong to the shell, so do the shortcuts of a new
-//! installation: an action nobody has touched is [`HotkeyBinding::Default`],
-//! and the shell supplies the keys. "Reset" puts every action back to that.
+//! No action has a shortcut until the user chooses one, and one that was
+//! taken away is the same as one never chosen: neither has a row.
 
 use core::fmt;
 
@@ -195,40 +194,10 @@ impl Chord {
     }
 }
 
-/// What an action is bound to.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub enum HotkeyBinding {
-    /// The user has not chosen: the shortcut of a new installation, which
-    /// the platform shell supplies.
-    #[default]
-    Default,
-    /// The user removed the shortcut.
-    Unset,
-    /// The user chose these keys.
-    Chord(Chord),
-}
-
-impl HotkeyBinding {
-    fn to_text(&self) -> Option<String> {
-        match self {
-            Self::Default => None,
-            Self::Unset => Some("none".to_owned()),
-            Self::Chord(chord) => Some(chord.to_text()),
-        }
-    }
-
-    fn from_text(text: &str) -> Option<Self> {
-        match text {
-            "none" => Some(Self::Unset),
-            chord => Chord::from_text(chord).map(Self::Chord),
-        }
-    }
-}
-
 /// The shortcut of every action: what the Hotkeys page edits.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HotkeySettings {
-    bindings: [HotkeyBinding; HotkeyAction::ALL.len()],
+    chords: [Option<Chord>; HotkeyAction::ALL.len()],
 }
 
 impl HotkeySettings {
@@ -239,19 +208,19 @@ impl HotkeySettings {
             .unwrap_or_default()
     }
 
-    /// What an action is bound to.
+    /// The shortcut of an action; `None` is not set.
     #[must_use]
-    pub fn binding(&self, action: HotkeyAction) -> &HotkeyBinding {
-        &self.bindings[Self::index(action)]
+    pub fn chord(&self, action: HotkeyAction) -> Option<&Chord> {
+        self.chords[Self::index(action)].as_ref()
     }
 
-    /// Binds an action.
-    pub fn set(&mut self, action: HotkeyAction, binding: HotkeyBinding) {
-        self.bindings[Self::index(action)] = binding;
+    /// Gives an action a shortcut, or takes it away.
+    pub fn set(&mut self, action: HotkeyAction, chord: Option<Chord>) {
+        self.chords[Self::index(action)] = chord;
     }
 
-    /// Puts every action back to the shortcut of a new installation.
-    pub fn reset(&mut self) {
+    /// Takes every shortcut away.
+    pub fn clear(&mut self) {
         *self = Self::default();
     }
 }
@@ -260,12 +229,12 @@ impl Group for HotkeySettings {
     const PREFIX: &'static str = "hotkeys";
 
     fn fields(&mut self, access: &mut Access<'_>) {
-        for (action, binding) in HotkeyAction::ALL.iter().zip(&mut self.bindings) {
+        for (action, chord) in HotkeyAction::ALL.iter().zip(&mut self.chords) {
             access.parsed(
                 action.name(),
-                binding,
-                HotkeyBinding::to_text,
-                HotkeyBinding::from_text,
+                chord,
+                |chord| chord.as_ref().map(Chord::to_text),
+                |text| Chord::from_text(text).map(Some),
             );
         }
     }
@@ -299,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn a_binding_reads_back_from_its_text() {
+    fn a_chord_reads_back_from_its_text() {
         let chords = [
             Chord::new(Modifiers::CTRL.with(Modifiers::SHIFT), &[Key::Code(77)]).unwrap(),
             Chord::new(Modifiers::NONE, &[Key::Mouse(4)]).unwrap(),
@@ -309,17 +278,12 @@ mod tests {
         assert_eq!(chords[1].to_text(), "0:m4");
         assert_eq!(chords[2].to_text(), "8:k4294967295+m16");
         for chord in chords {
-            let binding = HotkeyBinding::Chord(chord);
-            let text = binding.to_text().expect("a chord has a text");
-            assert_eq!(HotkeyBinding::from_text(&text), Some(binding));
+            assert_eq!(Chord::from_text(&chord.to_text()), Some(chord));
         }
-        assert_eq!(HotkeyBinding::Unset.to_text().as_deref(), Some("none"));
-        assert_eq!(HotkeyBinding::from_text("none"), Some(HotkeyBinding::Unset));
-        assert_eq!(HotkeyBinding::Default.to_text(), None);
     }
 
     #[test]
-    fn a_text_that_is_not_a_binding_is_refused() {
+    fn a_text_that_is_not_a_chord_is_refused() {
         for text in [
             "",
             ":",
@@ -340,11 +304,11 @@ mod tests {
             "0:k4294967296",
             "0:k1+k2+k3+k4+k5",
             "3:k77:k78",
-            "none ",
+            "none",
             "default",
             "3:\u{444}77",
         ] {
-            assert_eq!(HotkeyBinding::from_text(text), None, "{text:?}");
+            assert_eq!(Chord::from_text(text), None, "{text:?}");
         }
     }
 

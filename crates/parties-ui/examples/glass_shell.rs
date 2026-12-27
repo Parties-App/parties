@@ -39,7 +39,7 @@
 //!   of the stream the user watches (ivan's screen), the card of the
 //!   user's own screen share over the tiles of the room, or the overlay
 //!   that shows the session as a whole. The overlay goes with any view.
-//! - `--open sound-off|do-not-disturb`: the App page in one of these states.
+//! - `--open sound-off|do-not-disturb|no-shortcuts|no-talk-key`: a page of Settings in one of these states.
 //! - `--open updates-<state>`: a client with an updater, in a state of `fixtures::app::show_updates`.
 //! - `--record <dir>`: record frames of the window into `<dir>` and
 //!   exit: `frame-00.png` and so on, and `sheet.png`, all of them side by

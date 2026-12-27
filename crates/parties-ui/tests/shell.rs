@@ -1405,7 +1405,7 @@ fn a_click_on_a_shortcut_captures_it_and_a_second_click_stops() {
 }
 
 #[test]
-fn a_new_shortcut_and_a_reset_reach_the_page() {
+fn a_new_shortcut_and_clearing_all_reach_the_page() {
     let mut shell = Harness::settings(SettingsPage::Hotkeys);
 
     // The core reports the keys the user pressed.
@@ -1421,9 +1421,9 @@ fn a_new_shortcut_and_a_reset_reach_the_page() {
     assert_eq!(shell.text("hotkey-toggle-camera-keys"), "Ctrl + Shift + C");
     assert!(!shell.has_class("hotkey-toggle-camera", "capturing"));
 
-    shell.click("hotkeys-reset");
+    shell.click("hotkeys-clear");
     assert_eq!(shell.text("hotkey-toggle-camera-keys"), "Add shortcut");
-    // The defaults know of no conflict: the notice is gone.
+    // Without keys there is no conflict: the notice is gone.
     assert!(!shell.exists("hotkey-toggle-mute-conflict"));
 }
 

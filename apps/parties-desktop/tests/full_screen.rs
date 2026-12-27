@@ -27,6 +27,10 @@ fn main() {
 mod asked;
 
 #[cfg(windows)]
+#[path = "support/own_desktop.rs"]
+mod own_desktop;
+
+#[cfg(windows)]
 #[path = "support/window_seen.rs"]
 mod window_seen;
 
@@ -36,10 +40,7 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(windows)]
-#[expect(
-    unsafe_code,
-    reason = "a desktop of its own is asked of the system, and windows are moved"
-)]
+#[expect(unsafe_code, reason = "windows are moved")]
 mod on_windows {
     use core::ptr;
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -54,16 +55,13 @@ mod on_windows {
     use parties_ui::ShellModel;
     use parties_ui::fixtures::{self, Pictures};
     use parties_ui::window::{Host, StartOptions, run_with};
-    use windows_sys::Win32::Foundation::{GENERIC_ALL, HWND, LPARAM, LRESULT, WPARAM};
-    use windows_sys::Win32::System::StationsAndDesktops::{CreateDesktopW, SetThreadDesktop};
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::Foundation::{HWND, WPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, HCBT_ACTIVATE, SC_MINIMIZE, SC_RESTORE, SW_MAXIMIZE, SW_MINIMIZE,
-        SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, SetWindowsHookExW,
-        ShowWindow, WH_CBT, WM_SYSCOMMAND,
+        SC_MINIMIZE, SC_RESTORE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE,
+        SWP_NOZORDER, SendMessageW, SetWindowPos, ShowWindow, WM_SYSCOMMAND,
     };
 
-    use crate::asked::Asked;
+    use crate::own_desktop::{leave_the_users_desktop, run_one};
     use crate::window_seen::{Monitor, Seen, look, monitors};
 
     const NAME: &str = "full_screen_fills_the_monitor_and_gives_back_what_was";
@@ -77,48 +75,6 @@ mod on_windows {
 
     /// The size of the window before it is maximised or fills the screen.
     const SIZE: (i32, i32) = (1000, 700);
-
-    /// Refuses every activation of a window of the hooked thread.
-    unsafe extern "system" fn never_activate(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if code == HCBT_ACTIVATE as i32 {
-            return 1;
-        }
-        // SAFETY: the values are passed on as the system gave them.
-        unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) }
-    }
-
-    /// Puts the calling thread, which has no window yet, on a desktop of
-    /// its own that is not on the screen.
-    fn leave_the_users_desktop() {
-        let name: Vec<u16> = format!("parties-test-{}\0", std::process::id())
-            .encode_utf16()
-            .collect();
-        // SAFETY: the name is zero-terminated and lives through the call, and
-        // the rest is null or a number, as documented. The desktop is never
-        // closed: it goes with the program, whose windows are on it. The hook
-        // is a function of this program, on this thread, and stays as long.
-        let (moved, hook) = unsafe {
-            let desktop = CreateDesktopW(
-                name.as_ptr(),
-                ptr::null(),
-                ptr::null(),
-                0,
-                GENERIC_ALL,
-                ptr::null(),
-            );
-            (
-                !desktop.is_null() && SetThreadDesktop(desktop) != 0,
-                SetWindowsHookExW(
-                    WH_CBT,
-                    Some(never_activate),
-                    ptr::null_mut(),
-                    GetCurrentThreadId(),
-                ),
-            )
-        };
-        let error = std::io::Error::last_os_error();
-        assert!(moved && !hook.is_null(), "no desktop of its own: {error}");
-    }
 
     /// How a window leaves the screen.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,8 +329,9 @@ mod on_windows {
                 self.assert_away(away, &when);
                 self.open(opened);
                 if wishes[1] {
-                    let full = self.seen_once(|seen| !seen.framed && !seen.minimised);
-                    assert_eq!(full.client, monitor.whole, "{when}");
+                    // A window in the tray can be without its frame already.
+                    let full = self.seen_once(|seen| seen.shown && !seen.framed && !seen.minimised);
+                    assert_eq!((full.shown, full.client), (true, monitor.whole), "{when}");
                     assert_eq!(self.settled(), full, "{when}, and stays so");
                     assert_eq!(self.full_screen(false), before, "{when}, and back");
                 } else {
@@ -409,8 +366,22 @@ mod on_windows {
             assert_eq!(self.place.to_store(), kept, "{what}, before it {before:?}");
         }
 
+        /// The client that ends while the window is away opens it where it
+        /// was, not where Windows keeps a minimised one.
+        fn keeps_its_place_while_away(&self, (away, opened): (Away, Opened)) {
+            let before = self.settled();
+            let kept = self.place.to_store();
+            self.send_away(away);
+            assert_eq!(self.place.to_store(), kept, "{away:?}, from {before:?}");
+            self.open(opened);
+            self.assert_becomes(before, "opened again");
+        }
+
         /// Everything, for a window that is as it is now.
         fn every_way(&self, monitor: Monitor) {
+            for ways in [AWAY_AND_BACK[0], AWAY_AND_BACK[6], AWAY_AND_BACK[7]] {
+                self.keeps_its_place_while_away(ways);
+            }
             self.keeps_its_place("there and back", |stand| stand.there_and_back(monitor));
             self.keeps_its_place("opened by others", |stand| stand.opened_by_others(monitor));
             self.keeps_its_place("hidden", Self::hidden_as_the_stream_ends);
@@ -484,6 +455,8 @@ mod on_windows {
         let started_ui = Arc::clone(&ui);
         let place = Arc::new(WindowPlace::default());
         let (moved, resized) = (Arc::clone(&place), Arc::clone(&place));
+        let window = Arc::new(SystemWindow::default());
+        let opened = Arc::clone(&window);
         let model = ShellModel::new(fixtures::glass_stream(&Pictures::none()));
         // Opened as the client opens it. Told to start without the focus,
         // winit would show it at each change with a command that also
@@ -492,27 +465,28 @@ mod on_windows {
             model,
             StartOptions {
                 on_start: Some(Box::new(move |host: Host| {
-                    let window = Arc::new(SystemWindow::default());
-                    window.attach(host.clone());
+                    opened.attach(host.clone());
                     let waker = host.clone();
                     started_ui.attach(Arc::new(move || waker.wake()));
                     let stand = Stand {
                         host,
-                        window,
+                        window: opened,
                         jobs,
                         place,
                         ui: started_ui,
                     };
                     std::thread::spawn(move || tell.send(check_and_close(&stand)));
                 })),
-                on_moved: Some(Box::new(move |x, y| moved.moved(x, y))),
+                on_moved: Some(Box::new(move |x, y| moved.moved(&*window, (x, y)))),
                 on_resized: Some(Box::new(move |width, height| {
                     resized.resized(width, height)
                 })),
                 on_wake: Some(Arc::new(move || {
                     ui.run();
                     let jobs = waiting.lock().unwrap_or_else(PoisonError::into_inner);
-                    while let Ok(job) = jobs.try_recv() {
+                    // One job a turn: what it asks of the window is carried
+                    // out at the end of the turn, before the next one.
+                    if let Ok(job) = jobs.try_recv() {
                         job();
                     }
                 })),
@@ -524,27 +498,6 @@ mod on_windows {
     }
 
     pub fn run() -> ExitCode {
-        let asked = Asked::of(std::env::args().skip(1));
-        let wanted = asked.wants(NAME);
-        if asked.list {
-            if wanted {
-                println!("{NAME}: test");
-            }
-            println!("\n{} tests, 0 benchmarks", u8::from(wanted));
-            return ExitCode::SUCCESS;
-        }
-        if !wanted {
-            println!("test result: ok. 0 passed; 0 failed; 0 ignored; 1 filtered out");
-            return ExitCode::SUCCESS;
-        }
-        let held = window_holds();
-        println!("test {NAME} ... {}", if held { "ok" } else { "FAILED" });
-        if held {
-            println!("test result: ok. 1 passed; 0 failed; 0 ignored; 0 filtered out");
-            ExitCode::SUCCESS
-        } else {
-            println!("test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 filtered out");
-            ExitCode::FAILURE
-        }
+        run_one(NAME, window_holds)
     }
 }

@@ -8,11 +8,13 @@ mod live_support;
 
 use core::time::Duration;
 
-use live_support::{GENERAL, LOBBY, Live, ME, Peer, TestServer, channel, snapshot, soon};
+use live_support::{GENERAL, LOBBY, Live, ME, POLL, Peer, TestServer, channel, snapshot, soon};
 use parties_proto::v2::client_frame::Body;
 use parties_proto::v2::{self, ChannelKind, Status, StatusCode, event};
 use parties_ui::Command;
-use parties_ui::live::limits::MAX_EFFECTS_IN_FLIGHT;
+use parties_ui::live::limits::{
+    EFFECT_QUEUE_CAPACITY, MAX_EFFECTS_IN_FLIGHT, MAX_VOICE_EFFECTS_IN_FLIGHT,
+};
 use parties_ui::model::{MessageId, RoomId};
 
 /// The second voice room.
@@ -191,4 +193,233 @@ async fn a_press_that_found_no_room_in_the_queue_leads_nowhere() {
     });
     assert!(is_turned_away, "the queue never was full");
     assert_eq!(live.state().me.going_into, None);
+}
+
+/// One of the two flags of the user, as they press it.
+#[derive(Clone, Copy, Debug)]
+enum Flag {
+    Mute,
+    Deafen,
+}
+
+impl Flag {
+    const fn toggle(self) -> Command {
+        match self {
+            Self::Mute => Command::ToggleMute,
+            Self::Deafen => Command::ToggleDeafen,
+        }
+    }
+
+    /// As the window shows it.
+    fn shown(self, live: &Live) -> bool {
+        let me = live.state().me;
+        match self {
+            Self::Mute => me.muted,
+            Self::Deafen => me.deafened,
+        }
+    }
+
+    /// As the engine has it, which is what the microphone goes by.
+    fn held(self, live: &Live) -> bool {
+        let engine = live.reader.engine();
+        match self {
+            Self::Mute => engine.muted,
+            Self::Deafen => engine.deafened,
+        }
+    }
+
+    /// Presses it, and waits until the engine has heard and the window shows
+    /// what the engine has.
+    async fn press_and_be_heard(self, live: &Live) {
+        let wanted = !self.held(live);
+        live.dispatch(self.toggle());
+        soon(async {
+            while self.held(live) != wanted || self.shown(live) != wanted {
+                tokio::time::sleep(POLL).await;
+            }
+        })
+        .await;
+    }
+}
+
+/// Asks for the voice rooms in turn, `times` over.
+fn ask_for_rooms(live: &Live, times: usize) {
+    for room in [STAGE, LOBBY].into_iter().cycle().take(times) {
+        live.dispatch(Command::JoinRoom(RoomId(room)));
+    }
+}
+
+/// Takes every place of the presses about the user's voice, with joins the
+/// server does not answer: the engine does not hear of a press after this
+/// one before [`answer_everything`]. Nothing may be owed before. Presses `flag`
+/// on the way, so that the queue is known to be empty by then but for one
+/// join.
+async fn keep_the_runner_busy(live: &Live, flag: Flag) {
+    ask_for_rooms(live, MAX_VOICE_EFFECTS_IN_FLIGHT - 1);
+    flag.press_and_be_heard(live).await;
+    ask_for_rooms(live, 1);
+}
+
+/// Has the window read the sessions: something new of the party is in the
+/// state they are read as, and the window shows it.
+async fn have_the_sessions_read(live: &Live, peer: &mut Peer, id: u64) {
+    let name = format!("news-{id}");
+    peer.event(event::Body::ChannelCreated(v2::ChannelCreated {
+        channel: Some(channel(id, ChannelKind::Text, &name)),
+    }))
+    .await;
+    live.until("the news of the party", |state| {
+        state.text_channels.iter().any(|row| row.name == name)
+    })
+    .await;
+}
+
+/// The server carries out every request from now on, until nothing the user
+/// pressed is owed.
+async fn answer_everything(live: &Live, peer: &mut Peer) {
+    let answering = async {
+        loop {
+            let frame = peer.request().await;
+            if let Some(Body::JoinVoice(join)) = frame.body {
+                moved_to(peer, join.channel_id).await;
+            }
+            peer.ok(frame.request_id, None).await;
+        }
+    };
+    tokio::select! {
+        () = answering => {}
+        () = live.settled() => {}
+    }
+}
+
+/// `flag` is pressed so that it is `on`, the window reads the sessions, and
+/// only then the engine hears of the press.
+async fn a_press_is_not_put_back(flag: Flag, on: bool) {
+    let (_server, live, mut peer) = in_the_lobby().await;
+    if on {
+        // Off by the press on the way, and on by the one that is looked at.
+        flag.press_and_be_heard(&live).await;
+        answer_everything(&live, &mut peer).await;
+    }
+    keep_the_runner_busy(&live, flag).await;
+
+    live.dispatch(flag.toggle());
+    assert_eq!(flag.shown(&live), on, "at once");
+    have_the_sessions_read(&live, &mut peer, 70).await;
+    assert_eq!(flag.held(&live), !on, "the engine has not heard of it");
+    assert_eq!(flag.shown(&live), on, "the press was put back");
+
+    // Pressed again it is taken back, and not made a second time.
+    live.dispatch(flag.toggle());
+    have_the_sessions_read(&live, &mut peer, 71).await;
+    assert_eq!(flag.shown(&live), !on, "the second press was put back");
+
+    answer_everything(&live, &mut peer).await;
+    assert_eq!(flag.held(&live), !on, "what the user pressed last");
+    assert_eq!(flag.shown(&live), !on);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mute_is_not_put_back_by_what_the_engine_had_before_it() {
+    a_press_is_not_put_back(Flag::Mute, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_end_of_a_mute_is_not_put_back_by_what_the_engine_had_before_it() {
+    a_press_is_not_put_back(Flag::Mute, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deafen_is_not_put_back_by_what_the_engine_had_before_it() {
+    a_press_is_not_put_back(Flag::Deafen, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_end_of_a_deafen_is_not_put_back_by_what_the_engine_had_before_it() {
+    a_press_is_not_put_back(Flag::Deafen, false).await;
+}
+
+/// The flags are the user's and the same in every party.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mute_on_its_way_goes_along_to_another_party() {
+    let (_server, live, mut peer) = in_the_party().await;
+    let first = live.state().switcher.view;
+    let mut other = TestServer::start(2, snapshot("Day Shift"));
+    live.join(&other).await;
+    live.until("the other party", |state| state.party.name == "Day Shift")
+        .await;
+    let mut other_peer = other.peer().await;
+    let second = live.state().switcher.view;
+    live.dispatch(Command::ShowView(first));
+
+    Flag::Mute.press_and_be_heard(&live).await;
+    live.settled().await;
+    keep_the_runner_busy(&live, Flag::Mute).await;
+    live.dispatch(Command::ToggleMute);
+    live.dispatch(Command::ShowView(second));
+    assert!(Flag::Mute.shown(&live), "the other party did not know");
+    have_the_sessions_read(&live, &mut other_peer, 70).await;
+    assert!(!Flag::Mute.held(&live), "the engine has not heard of it");
+    assert!(Flag::Mute.shown(&live), "the press was put back");
+
+    live.dispatch(Command::ToggleMute);
+    answer_everything(&live, &mut peer).await;
+    assert!(!Flag::Mute.held(&live), "what the user pressed last");
+    assert!(!Flag::Mute.shown(&live));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mute_that_was_turned_away_is_not_shown() {
+    let (_server, live, mut peer) = in_the_lobby().await;
+    keep_the_runner_busy(&live, Flag::Mute).await;
+    ask_for_rooms(&live, EFFECT_QUEUE_CAPACITY - 4);
+    // Off and on in turn until the queue is full: the one before the press
+    // that is turned away is in it, and wants the opposite.
+    let turned_away = [false, true].into_iter().cycle().take(20).find(|muted| {
+        live.dispatch(Command::SetMuted(*muted));
+        !live.state().toasts.is_empty()
+    });
+    let turned_away = turned_away.expect("the queue never was full");
+    assert_eq!(Flag::Mute.shown(&live), !turned_away, "in the same call");
+    have_the_sessions_read(&live, &mut peer, 70).await;
+    assert_eq!(Flag::Mute.shown(&live), !turned_away);
+
+    answer_everything(&live, &mut peer).await;
+    assert_eq!(Flag::Mute.held(&live), !turned_away);
+    assert_eq!(Flag::Mute.shown(&live), !turned_away);
+}
+
+/// The window goes by the engine again as soon as the session has the last
+/// press, not when the server has answered it. Muted, unmuted and muted again,
+/// none of it answered: the engine sends the changes of the flags one after the
+/// other, and puts the mute back when the first is refused. A window that waited
+/// for the answers would go on showing the last press, a mute that is none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mute_the_server_refuses_is_lifted_in_the_window_too() {
+    let (_server, live, mut peer) = in_the_lobby().await;
+    for _ in 0..3 {
+        Flag::Mute.press_and_be_heard(&live).await;
+    }
+    assert!(Flag::Mute.shown(&live));
+    let first = asked_to_mute(&mut peer).await;
+    peer.refuse(first, StatusCode::PermissionDenied).await;
+    // The engine asks for the next, and hears nothing about it or the last.
+    asked_to_mute(&mut peer).await;
+    live.until("the mute lifted, and why", |state| {
+        !state.me.muted && !state.toasts.is_empty()
+    })
+    .await;
+    assert!(!Flag::Mute.held(&live));
+    assert!(!live.core.is_idle(), "the other presses wait for an answer");
+}
+
+/// The next request, which changes the user's mute.
+async fn asked_to_mute(peer: &mut Peer) -> u32 {
+    let (id, _) = peer
+        .expect(|body| match body {
+            Body::SetVoiceState(flags) => flags.self_muted,
+            _ => None,
+        })
+        .await;
+    id
 }

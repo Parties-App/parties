@@ -225,6 +225,7 @@ async fn a_server_that_refuses_twice_is_not_asked_again() {
 /// told as soon as it takes one again.
 #[tokio::test]
 async fn a_press_given_up_for_its_rate_is_told_when_it_still_stands() {
+    let _calm = CALM.read().await;
     let two = Two::in_the_lobby_with(208, OF_THE_RATE).await;
     two.sites[0].tell(Told::FlagsWait);
     let given_up = two.press_flag(0, Flag::Mute, true).await;
@@ -246,6 +247,7 @@ async fn a_press_given_up_for_its_rate_is_told_when_it_still_stands() {
 /// try counts in which the last had no answer yet when the flags were read.
 #[tokio::test]
 async fn a_press_given_up_for_its_rate_takes_no_later_mute_with_it() {
+    let _calm = CALM.read().await;
     for _ in 0..TRIES {
         let two = Two::in_the_lobby_with(248, OF_THE_RATE).await;
         two.sites[0].tell(Told::FlagsWait);
@@ -270,6 +272,7 @@ async fn a_press_given_up_for_its_rate_takes_no_later_mute_with_it() {
 /// is over.
 #[tokio::test]
 async fn a_press_that_was_never_sent_is_told_when_its_time_is_over() {
+    let _calm = CALM.read().await;
     let two = Two::in_the_lobby_with(212, OF_AN_ANSWER).await;
     two.sites[0].tell(Told::Nothing);
     let mute = two.press_flag(0, Flag::Mute, true).await;
@@ -280,7 +283,10 @@ async fn a_press_that_was_never_sent_is_told_when_its_time_is_over() {
     assert_eq!(two.flags(), (false, false));
     two.sites[0].tell(Told::Everything);
     two.sites[0].is_told_flags(2).await;
-    two.sites[0].hears_that(false, false).await;
+    // The server had these flags before the mute too. It takes one change after
+    // the other, so with the deafen it has carried out all before.
+    two.press_flag(0, Flag::Deafen, true).await;
+    two.sites[0].hears_that(false, true).await;
 }
 
 /// The later press is refused before the session of the older comes to that
@@ -379,7 +385,7 @@ async fn a_mute_refused_on_the_way_elsewhere_stands() {
 }
 
 /// A caller may set the flags with a request of its own. It is a press of the
-/// moment the session got it, whenever the server answers.
+/// moment the caller made it, whenever the server answers.
 #[tokio::test]
 async fn a_request_that_is_answered_late_takes_back_no_later_press() {
     let two = Two::in_the_lobby(200).await;
@@ -427,6 +433,7 @@ async fn a_request_counts_from_when_it_is_made() {
 /// caller hears that it failed, and the user is not muted: the server is told.
 #[tokio::test]
 async fn a_request_whose_answer_is_lost_does_not_leave_the_server_astray() {
+    let _calm = CALM.read().await;
     let two = Two::in_the_lobby_with(240, OF_AN_ANSWER).await;
     two.sites[0].tell(Told::Unsaid);
     let mute = v2::SetVoiceState {

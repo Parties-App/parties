@@ -87,7 +87,7 @@ impl Component for VoiceStrip {
             me.streams.camera.then(|| {
                 let look = (tokens.control_lit, tokens.accent);
                 let button = icon_target(&tokens, look, Icon::Camera).id("phone-strip-camera");
-                switches(button, &model, &window, &me, !lost)
+                switches(button, &model, &window, &me, true)
             }),
         );
 

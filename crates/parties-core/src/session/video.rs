@@ -2170,8 +2170,7 @@ impl SessionTask {
     /// What runs for a share stops and its slot is free. The machine has
     /// moved on already; `track` is the track the share had.
     fn video_end_slot(&mut self, kind: ShareKind, track: Option<u32>, reason: Option<ShareEnd>) {
-        self.video_turned();
-        self.video.answer_share(kind, Err(VideoError::Stopped));
+        self.video_answer_ended(kind);
         let slot = &mut self.video.slots[kind.index()];
         slot.wanted = None;
         let camera = slot.camera.take();

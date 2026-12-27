@@ -73,10 +73,20 @@ pub fn opens(phone: &mut Phone, picture: OwnPicture, side: CameraSide) {
 
 /// Whether the camera of the sheet sees something.
 pub fn preview(phone: &mut Phone, runs: bool) {
-    let user = phone.window.model.me().user;
-    let picture = runs.then(|| surface(user, StreamSource::Camera, UPRIGHT).image);
-    phone.window.model.set_camera_preview_surface(picture);
+    if runs {
+        appears(phone);
+    } else {
+        phone.window.model.set_camera_preview_surface(None);
+    }
     phone.settle();
+}
+
+/// The first picture of the camera of the sheet, drawn once.
+pub fn appears(phone: &mut Phone) {
+    let user = phone.window.model.me().user;
+    let picture = surface(user, StreamSource::Camera, UPRIGHT).image;
+    phone.window.model.set_camera_preview_surface(Some(picture));
+    phone.window.pass();
 }
 
 /// The only live picture there is, where it is seen, and whether it is a

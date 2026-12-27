@@ -12,6 +12,7 @@ use lurq::{
 use super::{
     buttons::deaf,
     frame::{BAR_HEIGHT, GAP, ICON},
+    just_came::Lately,
     navigation::Navigation,
     own_camera::switches,
     voice_notice::VoiceNotice,
@@ -86,13 +87,18 @@ impl Switched {
 }
 
 /// The row of the controls.
-pub(super) struct Controls;
+pub(super) struct Controls {
+    /// The camera went off only just now.
+    camera_off: Lately,
+}
 
 impl Component for Controls {
     type Props = Navigation;
 
-    fn create(_ctx: &mut Ctx) -> Self {
-        Self
+    fn create(ctx: &mut Ctx) -> Self {
+        Self {
+            camera_off: Lately::new(ctx),
+        }
     }
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -139,9 +145,17 @@ impl Component for Controls {
             let camera = talk_button(&tokens, look, Icon::Camera, msg::stream_camera())
                 .id("phone-camera")
                 .called(msg::room_your_camera());
-            // On the way into a room there is nobody to send it to yet.
-            let is_able = !lost && me.going_into.is_none();
-            row = row.child(switches(camera, &model, &window, &me, is_able));
+            // On the way into a room there is nobody to send it to yet. One
+            // that is on goes off all the same: the room before has it.
+            let is_able = me.streams.camera || (!lost && me.going_into.is_none());
+            // The second tap of two that turn it off does not begin anew.
+            row = row.child(
+                if self.camera_off.came_to_be(!me.streams.camera) && is_able {
+                    camera.switched(false)
+                } else {
+                    switches(camera, &model, &window, &me, is_able)
+                },
+            );
         }
         let leave = talk_button(&tokens, off, Icon::Leave, msg::voice_leave()).id("phone-leave");
         // As on the strip.

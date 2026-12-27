@@ -18,7 +18,8 @@ pub struct Hotkeys {
     /// the two keeps them.
     pub clash: Option<HotkeyClash>,
     /// The system lets the shortcuts work only while the window is in
-    /// front, until its user allows more: a Mac.
+    /// front, until its user allows more: a Mac. Known only of a time when a
+    /// shortcut was in force: nothing reads the keys without one.
     pub held_back: bool,
 }
 
@@ -33,6 +34,53 @@ pub struct HotkeyClash {
 }
 
 impl Hotkeys {
+    /// The shortcuts of a new installation: no action has one.
+    pub fn none() -> Self {
+        Self {
+            shortcuts: HotkeyAction::ALL
+                .into_iter()
+                .map(|action| Shortcut {
+                    action,
+                    keys: None,
+                    conflict: false,
+                })
+                .collect(),
+            capturing: None,
+            clash: None,
+            held_back: false,
+        }
+    }
+
+    /// Takes every shortcut away, and ends a capture and the question of a
+    /// clash with them.
+    pub fn clear(&mut self) {
+        *self = Self {
+            held_back: self.held_back,
+            ..Self::none()
+        };
+    }
+
+    /// Whether some action has a shortcut.
+    pub fn any_set(&self) -> bool {
+        self.shortcuts.iter().any(|entry| entry.keys.is_some())
+    }
+
+    /// Whether some action has a shortcut that does something while `mode`
+    /// is the input mode.
+    pub fn any_in_force(&self, mode: InputMode) -> bool {
+        self.shortcuts.iter().any(|entry| {
+            let counts = entry.action.held_in().is_none_or(|own| own == mode);
+            counts && entry.keys.is_some()
+        })
+    }
+
+    /// Whether the microphone never opens: `mode` waits for the key of push
+    /// to talk, and there is none.
+    pub fn never_talks(&self, mode: InputMode) -> bool {
+        let key = self.shortcut(HotkeyAction::PushToTalk);
+        mode == InputMode::PushToTalk && key.is_none_or(|entry| entry.keys.is_none())
+    }
+
     pub fn shortcut(&self, action: HotkeyAction) -> Option<&Shortcut> {
         self.shortcuts.iter().find(|entry| entry.action == action)
     }
@@ -67,11 +115,7 @@ impl Hotkeys {
     /// modifiers `with` are down.
     fn in_force(&self, key: KeyName, with: &[KeyName], talking: Option<InputMode>) -> bool {
         self.shortcuts.iter().any(|shortcut| {
-            let held = match shortcut.action {
-                HotkeyAction::PushToTalk => Some(InputMode::PushToTalk),
-                HotkeyAction::PushToMute => Some(InputMode::VoiceActivity),
-                _ => None,
-            };
+            let held = shortcut.action.held_in();
             let in_force = held.is_none() || held == talking;
             in_force
                 && shortcut.keys.as_ref().is_some_and(|chord| {
@@ -188,18 +232,14 @@ impl HotkeyAction {
         }
     }
 
-    /// The shortcut a new installation starts with.
-    pub fn default_keys(self) -> Option<KeyChord> {
-        let key = match self {
-            Self::PushToTalk => return Some(KeyChord::new([KeyName::Mouse(4)])),
-            Self::ToggleMute => KeyName::Printed('M'),
-            Self::ToggleDeafen => KeyName::Printed('D'),
-            Self::ToggleScreenShare => KeyName::Printed('S'),
-            Self::ShareActiveWindow => KeyName::Printed('E'),
-            Self::DiagnosticsOverlay => KeyName::Function(3),
-            Self::ToggleCamera | Self::PushToMute => return None,
-        };
-        Some(KeyChord::new([KeyName::Ctrl, KeyName::Shift, key]))
+    /// The one input mode an action that is held counts in; a toggle
+    /// counts in both.
+    const fn held_in(self) -> Option<InputMode> {
+        match self {
+            Self::PushToTalk => Some(InputMode::PushToTalk),
+            Self::PushToMute => Some(InputMode::VoiceActivity),
+            _ => None,
+        }
     }
 }
 
@@ -379,54 +419,84 @@ impl KeyChord {
     }
 }
 
-impl Hotkeys {
-    /// The shortcuts of a new installation.
-    pub fn defaults() -> Self {
-        Self {
-            shortcuts: HotkeyAction::ALL
-                .into_iter()
-                .map(|action| Shortcut {
-                    action,
-                    keys: action.default_keys(),
-                    conflict: false,
-                })
-                .collect(),
-            capturing: None,
-            clash: None,
-            held_back: false,
-        }
-    }
-
-    /// Puts every shortcut back to what a new installation has.
-    pub fn reset(&mut self) {
-        *self = Self {
-            held_back: self.held_back,
-            ..Self::defaults()
-        };
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use lurq::core::NodeId;
 
+    /// Ctrl + Shift and `key`.
+    fn ctrl_shift(key: KeyName) -> Option<KeyChord> {
+        Some(KeyChord::new([KeyName::Ctrl, KeyName::Shift, key]))
+    }
+
     #[test]
-    fn the_defaults_have_every_action_once() {
-        let hotkeys = Hotkeys::defaults();
+    fn a_new_installation_has_every_action_once_and_no_shortcut() {
+        let hotkeys = Hotkeys::none();
         assert_eq!(hotkeys.shortcuts.len(), HotkeyAction::ALL.len());
         for action in HotkeyAction::ALL {
             let shortcut = hotkeys.shortcut(action).expect("every action has an entry");
-            assert_eq!(shortcut.keys, action.default_keys());
-            assert!(!shortcut.conflict);
+            assert_eq!((&shortcut.keys, shortcut.conflict), (&None, false));
         }
-        let keys = |action: HotkeyAction| action.default_keys().map(|keys| keys.label());
-        assert_eq!(keys(HotkeyAction::PushToTalk).as_deref(), Some("Mouse 4"));
-        assert_eq!(
-            keys(HotkeyAction::DiagnosticsOverlay).as_deref(),
-            Some("Ctrl + Shift + F3")
-        );
-        assert_eq!(keys(HotkeyAction::PushToMute), None);
+        assert!(!hotkeys.any_set());
+        for mode in InputMode::ALL {
+            assert!(!hotkeys.any_in_force(mode));
+            // The buttons that go back and forward are nobody else's.
+            assert!(!hotkeys.claims_button(4, [false; 4], mode));
+            assert!(!hotkeys.claims_button(5, [false; 4], mode));
+        }
+    }
+
+    #[test]
+    fn clearing_takes_every_shortcut_and_what_was_asked_about_them() {
+        let mut hotkeys = Hotkeys::none();
+        hotkeys.held_back = true;
+        for action in HotkeyAction::ALL {
+            hotkeys.set(action, ctrl_shift(KeyName::Function(3)));
+        }
+        hotkeys.capturing = Some(HotkeyAction::ToggleMute);
+        hotkeys.clash = Some(HotkeyClash {
+            action: HotkeyAction::ToggleCamera,
+            holder: HotkeyAction::ToggleMute,
+            keys: KeyChord::new([KeyName::Space]),
+        });
+        assert!(hotkeys.any_set());
+
+        hotkeys.clear();
+        // What the system allows is not the user's to clear.
+        let cleared = Hotkeys {
+            held_back: true,
+            ..Hotkeys::none()
+        };
+        assert_eq!(hotkeys, cleared);
+    }
+
+    #[test]
+    fn push_to_talk_without_a_key_never_talks() {
+        let (talk, activity) = (InputMode::PushToTalk, InputMode::VoiceActivity);
+        let mut hotkeys = Hotkeys::none();
+        // Another shortcut opens no microphone.
+        hotkeys.set(HotkeyAction::ToggleMute, ctrl_shift(KeyName::Printed('M')));
+        assert!(hotkeys.never_talks(talk));
+        assert!(!hotkeys.never_talks(activity));
+        let space = KeyChord::new([KeyName::Space]);
+        hotkeys.set(HotkeyAction::PushToTalk, Some(space));
+        assert!(!hotkeys.never_talks(talk));
+    }
+
+    #[test]
+    fn a_held_shortcut_is_in_force_only_in_its_own_mode() {
+        let (talk, activity) = (InputMode::PushToTalk, InputMode::VoiceActivity);
+        for (action, in_talk, in_activity) in [
+            (HotkeyAction::PushToTalk, true, false),
+            (HotkeyAction::PushToMute, false, true),
+            (HotkeyAction::ToggleMute, true, true),
+        ] {
+            let mut hotkeys = Hotkeys::none();
+            hotkeys.set(action, ctrl_shift(KeyName::Space));
+            assert!(hotkeys.any_set());
+            assert_eq!(hotkeys.any_in_force(talk), in_talk, "{action:?}");
+            assert_eq!(hotkeys.any_in_force(activity), in_activity, "{action:?}");
+        }
     }
 
     #[test]
@@ -434,8 +504,10 @@ mod tests {
         const NONE: [bool; 4] = [false; 4];
         const CTRL: [bool; 4] = [true, false, false, false];
         let (talk, activity) = (InputMode::PushToTalk, InputMode::VoiceActivity);
-        let mut hotkeys = Hotkeys::defaults();
+        let mut hotkeys = Hotkeys::none();
         // Push to talk, on the button that goes back: whatever else is down.
+        let button = KeyChord::new([KeyName::Mouse(4)]);
+        hotkeys.set(HotkeyAction::PushToTalk, Some(button));
         assert!(hotkeys.claims_button(4, NONE, talk));
         assert!(hotkeys.claims_button(4, CTRL, talk));
         assert!(!hotkeys.claims_button(4, NONE, activity));
@@ -458,7 +530,7 @@ mod tests {
 
     #[test]
     fn setting_a_shortcut_ends_its_capture_and_its_conflict() {
-        let mut hotkeys = Hotkeys::defaults();
+        let mut hotkeys = Hotkeys::none();
         hotkeys.shortcuts[1].conflict = true;
         hotkeys.capturing = Some(HotkeyAction::ToggleMute);
 
@@ -488,7 +560,10 @@ mod tests {
             press(" ", "Space", false, false),
             press("m", "KeyM", false, false),
         );
-        let mut hotkeys = Hotkeys::defaults();
+        let mut hotkeys = Hotkeys::none();
+        hotkeys.set(HotkeyAction::ToggleMute, ctrl_shift(KeyName::Printed('M')));
+        let button = KeyChord::new([KeyName::Mouse(4)]);
+        hotkeys.set(HotkeyAction::PushToTalk, Some(button));
         for talking in [None, Some(InputMode::PushToTalk)] {
             assert!(
                 !hotkeys.claim(&space, talking),

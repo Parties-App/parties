@@ -15,7 +15,7 @@ settings-voice-summary = Choose your devices and how your voice is picked up.
 settings-appearance-summary = Pick the light behind the glass. It sets the backdrop and the accent everywhere in the app.
 settings-app-summary = How Parties behaves on this computer.
 settings-video-summary = Camera and screen share defaults. You can still change them each time you start sharing.
-settings-hotkeys-summary = Shortcuts for the things you do mid-conversation. Click a shortcut to change it.
+settings-hotkeys-summary = Shortcuts for the things you do mid-conversation. Click one to choose its keys.
 settings-profile-summary = Your picture and name. They follow you to every party you join.
 settings-keys-summary = Your identity is a key, not a password. Manage the keys that sign you in.
 settings-storage-summary = What Parties keeps on this computer, and how much room it may take.
@@ -139,7 +139,8 @@ app-build = Build
 
 app-build-hint = Include it when you report a problem.
 hotkeys-title = Shortcuts
-hotkeys-reset = Reset to defaults
+# A button: takes every shortcut away.
+hotkeys-clear = Clear all
 
 # In the field of a shortcut that waits for the keys.
 hotkeys-press-keys = Press keys
@@ -299,6 +300,11 @@ voice-activity = Voice activity
 voice-push-to-talk = Push to talk
 voice-activity-hint = Transmits when you speak.
 voice-push-to-talk-hint = Transmits while you hold a key.
+
+# Under the two choices, with the button after it, and in the voice block. The
+# user chose "Push to talk" and set no key for it.
+voice-no-talk-key = Push to talk has no key yet, so nobody hears you.
+voice-choose-key = Choose key
 
 # One of four choices side by side. Tight.
 video-codec-automatic = Automatic

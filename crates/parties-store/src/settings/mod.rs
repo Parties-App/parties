@@ -90,7 +90,7 @@ mod updates;
 
 use access::{Access, Group};
 pub use app::{AppSettings, MAX_EMOJI_LEN, MAX_RECENT_EMOJI};
-pub use hotkeys::{Chord, HotkeyAction, HotkeyBinding, HotkeySettings, Key, Modifiers};
+pub use hotkeys::{Chord, HotkeyAction, HotkeySettings, Key, Modifiers};
 pub use updates::{UpdateChannel, UpdateSettings};
 
 /// The range of every volume, in percent. 100 is unchanged; above it the

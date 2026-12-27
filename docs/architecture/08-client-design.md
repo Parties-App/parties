@@ -249,6 +249,15 @@ somebody looks. What the documents left open and the crate settles:
   are on the way to. A deafened user does not send, as in 1.x. Server
   mute and server deafen are read from the member's own record and close
   the same two paths, whatever the user set.
+- **The window shows a press of mute or deafen until the engine has it.**
+  `SessionHandle::press_flags` returns when a session has taken the press,
+  and what it returns waits for the server. Until then the engine has the
+  flag from before: a reading of the sessions in between keeps the last press,
+  in every party (`live/driver/presses.rs`), or the next one would be taken for
+  the opposite of what the user means and leave them on the air. When the last
+  one has arrived, or was dropped, the window takes the engine's word
+  (`EngineState::muted`, `deafened`) and does not wait for the server: a flag
+  that is put back is put back in the window too.
 - **The devices are open only in a voice room**, as in 1.x, or while the
   settings page asks for the input meter or one of its two tests (section
   4). Outside of that the audio worker has no thread and no device is

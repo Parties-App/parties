@@ -64,8 +64,7 @@ impl OutsideLink {
 
     /// Opens the join dialog with the link that waits, once the user has
     /// an identity: the dialog cannot open during the first run. On the
-    /// window's thread, and never from inside a command: the dialog must
-    /// be open before the link is put into it.
+    /// window's thread.
     pub fn open(&self, core: &LiveCore) {
         let model = core.model();
         if model.onboarding_shown() {
@@ -74,13 +73,7 @@ impl OutsideLink {
         let Some(link) = self.waiting().take() else {
             return;
         };
-        model.dispatch(Command::JoinWithCode);
-        // The field of the dialog is a text input over this signal: this
-        // is the link pasted into it.
-        model.join_code_dialog_signal().set(link.clone());
-        // The link names a host its author chose: the window is told not
-        // to ask that host anything before the user acts.
-        core.link_from_outside(&link);
+        model.dispatch(Command::JoinWithLink(link.into()));
     }
 }
 

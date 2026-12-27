@@ -28,7 +28,10 @@ use lurq::app::profiler::{LayerProfile, ProfileContext, RenderProfile};
 #[cfg(feature = "capture")]
 use lurq::app::render_engine::{RenderCaptureTarget, RenderFrameCapture};
 use lurq::{
-    app::render_engine::RenderEngine,
+    app::{
+        render_engine::RenderEngine,
+        wgpu_render::{WgpuPresentMode, WgpuRenderEngine},
+    },
     canvas::CanvasHandle,
     layout::render_list::RenderList,
     raw_window_handle::{DisplayHandle, WindowHandle},
@@ -68,6 +71,21 @@ impl FailedFrames {
         let count = before + 1;
         *failures = Some(Failures { count, last: now });
         count
+    }
+}
+
+/// `engine`, which gives its frames to the system without waiting for them to
+/// be taken, on Linux.
+pub(super) fn with_present_mode(engine: WgpuRenderEngine) -> WgpuRenderEngine {
+    // Under Wayland a compositor takes no frame of a window that nobody can
+    // see, and the usual `Fifo` then waits in `present` for as long as that
+    // lasts. `Mailbox` did not wait when it was tried
+    // (docs/spikes/004-lurq-on-linux.md); where a driver lacks it, lurq takes
+    // `Fifo` after all.
+    if cfg!(target_os = "linux") {
+        engine.with_present_mode(WgpuPresentMode::Mailbox)
+    } else {
+        engine
     }
 }
 

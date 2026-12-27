@@ -831,7 +831,7 @@ async fn nothing_of_a_dialog_outlives_it() {
     assert!(stopping.elapsed() < Duration::from_secs(5));
 }
 
-/// A link that was opened outside the window (the shell says so) is not
+/// A link that was opened outside the window is not
 /// asked about: its host is its author's choice, and nothing is sent there
 /// until the user acts. What the link holds is told all the same, since
 /// that is read from its text, and what the user then writes into the
@@ -849,11 +849,9 @@ async fn a_link_from_outside_contacts_nobody_until_the_user_acts() {
         .to_uri()
         .as_str()
         .to_owned();
-    // As the shell does: the dialog, the link in its field, and the word
-    // about where the link came from.
-    live.dispatch(Command::JoinWithCode);
-    type_code(&live, &link);
-    live.core.link_from_outside(&link);
+    // As the shell does. The field holds the link at once.
+    live.dispatch(Command::JoinWithLink(link.clone().into()));
+    assert_eq!(live.model.join_code_dialog_signal().get_untracked(), link);
     live.until("what the link holds", |state| {
         state.join.as_ref().is_some_and(|dialog| {
             dialog.holds

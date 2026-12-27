@@ -56,7 +56,7 @@ impl Reporter {
         let reporter = Self {
             on: AtomicBool::new(false),
             folder: Folder::new(folder),
-            run: name(&stamp(SystemTime::now()).id),
+            run: name(&random()),
             work: Mutex::new(Work {
                 facts,
                 limits: Limits::default(),
@@ -140,7 +140,10 @@ impl Reporter {
         let Some(mut work) = self.lock_soon() else {
             return;
         };
-        let stamp = stamp(SystemTime::now());
+        let stamp = Stamp {
+            id: random(),
+            seconds: seconds(SystemTime::now()),
+        };
         let problem = report::problem_of(evidence, trace);
         // Asked again under the lock: it may have been switched off since.
         if self.is_on() && work.limits.take_now(problem, stamp.seconds) {
@@ -149,13 +152,18 @@ impl Reporter {
         }
     }
 
-    /// Makes reports of the crashes earlier runs ended with.
+    /// Makes reports of the crashes earlier runs ended with. This run may die
+    /// at any moment of it, and the next one finds the record again: the
+    /// report has the name of its record, so that it is counted and kept once.
     pub(crate) fn take_crashes(&self) {
         let this_run = self.folder.record(&self.run);
         for path in self.folder.records() {
             if path == this_run {
                 continue;
             }
+            let Some((run, id)) = run_of(&path) else {
+                continue;
+            };
             let mut work = self.lock();
             if !self.is_on() {
                 return;
@@ -168,14 +176,19 @@ impl Reporter {
                     trace,
                 } = &crash;
                 let problem = report::problem_of(evidence, trace);
-                let stamp = stamp(folder::modified(&path));
                 let today = seconds(SystemTime::now());
-                if work.limits.take_of_earlier(problem, today) {
+                if work.limits.take_of_earlier(problem, run, today) {
+                    let stamp = Stamp {
+                        id,
+                        seconds: seconds(folder::modified(&path)),
+                    };
                     let report = record::report(stamp, facts, evidence, trace);
                     self.keep(&work.limits, stamp, &report);
                 }
             }
-            folder::remove(&path);
+            if !folder::remove(&path) && work.limits.forget_record(run) {
+                let _ = self.folder.set_counts(&work.limits.to_text());
+            }
         }
     }
 
@@ -267,7 +280,7 @@ fn seconds(time: SystemTime) -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-fn stamp(time: SystemTime) -> Stamp {
+fn random() -> [u8; 16] {
     let mut id = [0; 16];
     if getrandom::fill(&mut id).is_err() {
         // Without random numbers the time has to do: two reports of one
@@ -275,14 +288,18 @@ fn stamp(time: SystemTime) -> Stamp {
         let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         id = nanos.map_or(0, |since| since.as_nanos()).to_be_bytes();
     }
-    Stamp {
-        id,
-        seconds: seconds(time),
-    }
+    id
 }
 
 fn name(id: &[u8; 16]) -> String {
     format!("{:032x}", u128::from_be_bytes(*id))
+}
+
+/// The name of the record at `path`, and the number it was made of.
+fn run_of(path: &Path) -> Option<(&str, [u8; 16])> {
+    let name = path.file_stem()?.to_str()?;
+    let id = u128::from_str_radix(name, 16).ok()?;
+    Some((name, id.to_be_bytes()))
 }
 
 #[cfg(test)]
@@ -401,5 +418,126 @@ mod tests {
         assert!(begun.elapsed() < Duration::from_secs(5));
         drop(held);
         assert!(reporter.folder.waiting().is_empty());
+    }
+
+    /// The crashes earlier runs ended with.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    mod found_by_the_next_start {
+        use super::*;
+        use crate::cause::Cause;
+        use crate::limits::MAX_OF_ONE_PER_DAY;
+
+        /// The folder with the record of a run, as the dying program leaves
+        /// it.
+        struct Crashed {
+            _temp: tempfile::TempDir,
+            folder: PathBuf,
+        }
+
+        impl Crashed {
+            fn new() -> Self {
+                let temp = tempfile::tempdir().expect("a directory");
+                let folder = temp.path().join("crash-reports");
+                std::fs::create_dir(&folder).expect("made");
+                let _temp = temp;
+                Self { _temp, folder }
+            }
+
+            /// The same crash every time, in the record of run `number`.
+            fn dies(&self, number: u8) -> PathBuf {
+                let record = self.folder.join(name(&[number; 16]));
+                let record = record.with_extension("run");
+                let mut bytes = Vec::new();
+                let facts = Facts::of_this_machine(Program::Client, "2.0.1", "stable");
+                record::write_facts(&mut bytes, &facts).expect("written");
+                record::write_cause(&mut bytes, Cause { code: 5, detail: 1 });
+                std::fs::write(&record, bytes).expect("written");
+                record
+            }
+
+            /// The next start, up to its first delivery.
+            fn starts(&self) -> Reporter {
+                let facts = Facts::of_this_machine(Program::Client, "2.0.1", "stable");
+                let (reporter, _woken) = Reporter::new(facts, self.folder.clone());
+                reporter.switch_on(None);
+                reporter.take_crashes();
+                reporter
+            }
+        }
+
+        /// How many reports the folder says were made today.
+        fn counted(reporter: &Reporter) -> usize {
+            let counts: serde_json::Value =
+                serde_json::from_str(&reporter.folder.counts()).expect("the counts");
+            counts["today"].as_array().expect("a list").len()
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum DiesAfter {
+            Counting,
+            Keeping,
+            Deleting,
+        }
+
+        /// A program that crashes at every start dies at any moment of the
+        /// next one too. The folder is put back to what each step leaves.
+        #[test]
+        fn a_crash_is_counted_and_kept_once_whenever_that_start_dies() {
+            for moment in [DiesAfter::Counting, DiesAfter::Keeping, DiesAfter::Deleting] {
+                let crashed = Crashed::new();
+                let mut before = Vec::new();
+                for crash in 1..=MAX_OF_ONE_PER_DAY {
+                    let number = u8::try_from(crash).expect("few");
+                    let record = crashed.dies(number);
+                    // More often than the counts of a day would bear.
+                    for _ in 0..=MAX_OF_ONE_PER_DAY {
+                        let reporter = crashed.starts();
+                        assert!(!record.exists(), "{moment:?}");
+                        let reports = reporter.folder.waiting();
+                        assert_eq!(reports.len(), crash, "{moment:?}");
+                        if moment != DiesAfter::Deleting {
+                            crashed.dies(number);
+                        }
+                        if moment == DiesAfter::Counting {
+                            let new = reports.iter().find(|path| !before.contains(*path));
+                            std::fs::remove_file(new.expect("a report")).expect("deleted");
+                        }
+                    }
+                    let reporter = crashed.starts();
+                    before = reporter.folder.waiting();
+                    assert_eq!(before.len(), crash, "{moment:?}");
+                    assert_eq!(counted(&reporter), crash, "{moment:?}");
+                    assert!(reporter.folder.records().is_empty(), "{moment:?}");
+                }
+                // One more is one too many.
+                let record = crashed.dies(0xff);
+                assert_eq!(crashed.starts().folder.waiting(), before, "{moment:?}");
+                assert!(!record.exists(), "{moment:?}");
+            }
+        }
+
+        /// Another program keeps the record open, and it stays: it is found
+        /// with every start, and does not become a report with every one.
+        #[cfg(windows)]
+        #[test]
+        fn a_record_that_cannot_be_deleted_is_not_sent_for_ever() {
+            use std::os::windows::fs::OpenOptionsExt;
+            const SHARED_FOR_READING: u32 = 1;
+            let crashed = Crashed::new();
+            let record = crashed.dies(1);
+            let mut options = File::options();
+            let options = options.read(true).share_mode(SHARED_FOR_READING);
+            let open = options.open(&record).expect("opened");
+            let mut sent = 0;
+            for _ in 0..10 {
+                for report in crashed.starts().folder.waiting() {
+                    assert!(folder::remove(&report));
+                    sent += 1;
+                }
+                assert!(record.exists());
+            }
+            assert_eq!(sent, MAX_OF_ONE_PER_DAY);
+            drop(open);
+        }
     }
 }

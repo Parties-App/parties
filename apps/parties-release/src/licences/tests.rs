@@ -373,7 +373,10 @@ fn the_bill_for_android_has_what_is_no_crate() {
         .filter(corrected)
         .map(|one| &one["name"])
         .collect();
-    assert_eq!(corrected, ["cosmic-text", "jni-sys", "swash"]);
+    assert_eq!(
+        corrected,
+        ["cosmic-text", "jni-sys", "quinn-proto", "swash"]
+    );
 }
 
 #[test]

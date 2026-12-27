@@ -103,7 +103,7 @@ pub fn tree_with(on_gpu_memory: Option<OnGpuMemory>) -> Tree {
     theme::motion::install(&mut tree);
     let failed = FailedFrames::default();
     tree.set_render_engine_factory(move || {
-        let mut engine = WgpuRenderEngine::new();
+        let mut engine = renderer::with_present_mode(WgpuRenderEngine::new());
         engine.add_frame_extension(CardOfReports);
         if let Some(on_report) = &on_gpu_memory {
             engine.add_frame_extension(GpuMemoryProbe::new(Arc::clone(on_report)));

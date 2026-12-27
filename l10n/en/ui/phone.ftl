@@ -171,3 +171,19 @@ phone-picture-when = { $day }, { $time }
 phone-picture-saved = Saved
 # In the same button when saving broke off. A press tries again.
 phone-picture-not-saved = Not saved
+
+# Where a voice room is heard: the sheet that a long press on "Sound" opens.
+# The phone held to the ear, as in a telephone call.
+phone-sound-ear = Phone
+# The loudspeaker of the phone.
+phone-sound-speaker = Speaker
+# Headphones on a cable, a Bluetooth headset and something else that is
+# connected, where the system says no name.
+phone-sound-cable = Headphones
+phone-sound-bluetooth = Bluetooth headset
+phone-sound-other = Another device
+# Under the title, while the user turned their sound off.
+phone-sound-off = Your sound is off. Choosing here does not turn it on.
+# The button "Sound", for who does not see its icon.
+# $way (String) - where the sound goes: "Speaker", or the name of a headset
+phone-sound-with = Sound, { $way }

@@ -1,4 +1,4 @@
-//! The user's own mute.
+//! What the user turns off themselves: their microphone, and their sound.
 
 use super::super::effect::Effect;
 use super::super::source::Sources;
@@ -37,6 +37,20 @@ pub fn set(view: &ViewState, sources: &Sources, muted: bool) -> Vec<Effect> {
         });
     }
     effects
+}
+
+/// Turns the user's sound off, or on again, unless a moderator holds it off.
+pub fn toggle_sound(view: &ViewState, sources: &Sources) -> Vec<Effect> {
+    match voice(view, sources) {
+        Some((party, session)) if !session.data.own().server_deafened => {
+            vec![Effect::SetDeafened {
+                session: session.key,
+                party,
+                deafened: !session.data.voice.deafened,
+            }]
+        }
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(test)]

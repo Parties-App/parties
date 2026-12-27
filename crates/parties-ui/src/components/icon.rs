@@ -47,6 +47,7 @@ pub enum Icon {
     // Voice block.
     Signal,
     Headphones,
+    Ear,
     Leave,
     Stream,
     Screen,
@@ -176,6 +177,7 @@ impl Icon {
             Self::Hash => regular::HASH,
             Self::Signal => regular::CELL_SIGNAL_HIGH,
             Self::Headphones => regular::HEADPHONES,
+            Self::Ear => regular::EAR,
             Self::Leave => regular::PHONE_DISCONNECT,
             Self::Stream => regular::BROADCAST,
             Self::Screen => regular::MONITOR,

@@ -130,10 +130,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use parties_core::{
-    CameraPreviewState, Change, ChatError, Connect, ConnectError, DeviceChoice, DeviceId,
-    EncoderSurvey, Engine, MessageKey, NewMessage, PictureHash, PictureLookup, PlatformServices,
-    RequestError, SearchQuery, SessionHandle, SessionId, SessionState, ShareKind as VideoKind,
-    Update, VideoDiagnostics, VideoError, VideoFrames,
+    CameraPreviewState, Change, ChatError, Connect, ConnectError, EncoderSurvey, Engine,
+    MessageKey, NewMessage, PictureHash, PictureLookup, PlatformServices, RequestError,
+    SearchQuery, SessionHandle, SessionId, SessionState, ShareKind as VideoKind, Update,
+    VideoDiagnostics, VideoError, VideoFrames,
 };
 use parties_identity::PhraseV2;
 use parties_proto::bytes::Bytes;
@@ -161,7 +161,7 @@ use super::route::{
     join_upkeep, kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_upkeep,
     stream_wish, updates_told, wanted_chat, wanted_full, wanted_lookup, wanted_previews,
-    wanted_stills, watch_effect, watch_steps, write_through,
+    wanted_stills, watch_effect, watch_steps, watching_upkeep, write_through,
 };
 use super::source::{
     AudioData, ClientData, Pictures, SessionKey, SessionRead, SessionSource, Sources, Still,
@@ -193,6 +193,7 @@ mod pictures;
 mod previews;
 mod requests;
 mod run;
+mod sound;
 mod surfaces;
 mod tasks;
 mod thumbnails;
@@ -912,6 +913,7 @@ impl Shared {
         // received and copied only while the room is in view. Its sound
         // goes on meanwhile.
         stream_upkeep(&mut core.view, &core.sources);
+        effects.extend(watching_upkeep(&mut core.view, &core.sources));
         moves_upkeep(&mut core.view, &core.sources, now_ms);
         let wanted = stream_wish(&core.view, &core.sources);
         self.stream_wanted.send_if_modified(|watched| {
@@ -2099,15 +2101,11 @@ impl Shared {
                 None
             }
             Effect::SetDevice { input, device } => {
-                let choice = match device {
-                    Some(id) => DeviceChoice::Specific(DeviceId::new(id)),
-                    None => DeviceChoice::Default,
-                };
-                if input {
-                    engine.audio().set_input_device(choice);
-                } else {
-                    engine.audio().set_output_device(choice);
-                }
+                sound::set_device(&engine, input, device);
+                None
+            }
+            Effect::RoomSound(asked) => {
+                sound::hear_room(&engine, asked);
                 None
             }
             Effect::RefreshDevices => {

@@ -22,7 +22,8 @@ use super::{
     frame::{Frame, GAP, TARGET},
     over_picture::{CLOSEST, Edges, chip, fitted, over_button, part, sign_of},
     own_room::{OwnRoom, Watched, key_of},
-    parts::Parts,
+    parts::{Parts, Stays},
+    sound_ways,
     speaker::{Speaker, speaker, unheard},
     stage::{SHAPE, watched_picture},
     voice_strip::felt,
@@ -128,6 +129,8 @@ impl Component for Filled {
             let inset = Element::component::<CameraInset>(props);
             all = all.child(part("camera", (0.0, 0.0), window, inset));
         }
+        let is_chosen = model.sound_menu_signal().get();
+        self.parts.stay(is_chosen.then_some(Stays::Choosing));
         let shown = self.parts.are_shown(ctx);
         let right = frame.width - edges.side - TARGET;
         let low = frame.height - edges.bottom - TARGET;
@@ -271,7 +274,7 @@ fn switch(
         (Switched::Mic, true) if !me.is_unheard() => tokens.accent,
         (Switched::Mic | Switched::Sound, true) => tokens.text,
     };
-    let button: Button = over_button(tokens, color, what.icon(on))
+    let button: Button = over_button(tokens, color, what.icon(me))
         .id(match what {
             Switched::Mic => "phone-stream-mic",
             Switched::Sound => "phone-stream-sound",
@@ -280,12 +283,16 @@ fn switch(
     let button = if what.is_held(me) {
         deaf(button)
     } else {
-        button.on_click(felt(
-            model,
-            &ctx.window(),
-            what.command(),
-            Haptic::Selection,
-        ))
+        let window = ctx.window();
+        let act = felt(model, &window, what.command(), Haptic::Selection);
+        let button = button.on_click(act);
+        match what {
+            Switched::Mic => button,
+            Switched::Sound => sound_ways::opens_ways(button, model, &window, me),
+        }
     };
-    button.named(what.label())
+    match what {
+        Switched::Mic => button.named(what.label()),
+        Switched::Sound => button.named(&sound_ways::name_now(me)),
+    }
 }

@@ -22,9 +22,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use super::activation::Right;
-use super::events::SharedLog;
+use super::events::{Said, SharedLog};
 use super::patience::Surroundings;
 use super::ports::{NamedPort, Ports, RouteOrder};
+use super::route::Whereabouts;
 use crate::device::call::{CallAudio, CallDevice, CallDevices, CallState, MicrophoneAccess};
 use crate::device::{DeviceError, DeviceId};
 
@@ -88,9 +89,9 @@ impl<S: SystemSession> PhoneSession<S> {
         Self {
             system,
             log,
-            // Before anything was chosen a call is one that is looked at.
+            // Before anything was chosen the sound is at the ear.
             turn: Mutex::new(Turn {
-                default_to_speaker: true,
+                default_to_speaker: false,
             }),
         }
     }
@@ -211,9 +212,9 @@ impl<S: SystemSession> PhoneSession<S> {
         self.log.lock().changes()
     }
 
-    /// How often the application said something of the activation.
-    pub(super) fn words(&self) -> u64 {
-        self.log.lock().words()
+    /// See [`SessionLog::said`](super::events::SessionLog::said).
+    pub(super) fn said(&self) -> Said {
+        self.log.lock().said()
     }
 
     /// What a try to open something depends on.
@@ -229,11 +230,11 @@ impl<S: SystemSession> PhoneSession<S> {
         }
     }
 
-    /// Whether the system took the sound from the device the call was sent
-    /// to ([`Route::was_taken`](super::route::Route::was_taken)).
-    pub(super) fn route_was_taken(&self) -> bool {
+    /// Whether the sound is still on the device the call was sent to
+    /// ([`Route::look`](super::route::Route::look)).
+    pub(super) fn look_at_the_route(&self) -> Whereabouts {
         let ports = self.ports();
-        self.log.lock().route.was_taken(&ports)
+        self.log.lock().route.look(&ports)
     }
 }
 

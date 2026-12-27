@@ -18,11 +18,13 @@
 //! Nothing here opens a stream or knows a system, so it is tested without
 //! a phone.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::{
-    DeviceChoice, DeviceError, DeviceInfo, DeviceList, Direction, StreamHealth, StreamStatus,
+    DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceList, Direction, StreamHealth,
+    StreamStatus,
 };
 
 mod live;
@@ -124,7 +126,8 @@ impl CallDeviceKind {
     }
 
     /// The name of a device that has none of its own.
-    const fn label(self) -> &'static str {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Speaker => "Speaker",
             Self::Earpiece => "Earpiece",
@@ -134,6 +137,12 @@ impl CallDeviceKind {
             Self::HearingAid => "Hearing aid",
             Self::Other => "Other device",
         }
+    }
+
+    /// Whether it is a headset, or what is used like one.
+    #[must_use]
+    pub fn is_headset(self) -> bool {
+        HEADSETS.contains(&self)
     }
 
     /// Whether a phone has at most one of it. Such a device has no name:
@@ -163,11 +172,12 @@ impl CallDevice {
     #[must_use]
     pub fn info(&self) -> DeviceInfo {
         let name = self.name.trim();
-        if self.kind.is_single() || name.is_empty() {
+        let info = if self.kind.is_single() || name.is_empty() {
             DeviceInfo::new(self.kind.key(), self.kind.label())
         } else {
             DeviceInfo::new(format!("{}:{name}", self.kind.key()), name)
-        }
+        };
+        info.of_kind(self.kind)
     }
 }
 
@@ -183,16 +193,17 @@ pub struct CallDevices {
 
 impl CallDevices {
     /// The device a call uses unless the user chose one: a headset, the one
-    /// in use before any other; without one the loudspeaker. The earpiece
-    /// is never taken by itself: a client that shows a room and a stream is
-    /// looked at, not held to the ear.
+    /// in use before any other; without one the earpiece, as in a telephone
+    /// call. The owner decided so on 2026-12-27. What has no earpiece, a
+    /// tablet, uses the loudspeaker.
     #[must_use]
     pub fn default_device(&self) -> Option<&CallDevice> {
         let of_kind = |kind| self.devices.iter().find(|device| device.kind == kind);
         self.devices
             .iter()
-            .find(|device| Some(device.handle) == self.current && HEADSETS.contains(&device.kind))
+            .find(|device| Some(device.handle) == self.current && device.kind.is_headset())
             .or_else(|| HEADSETS.into_iter().find_map(of_kind))
+            .or_else(|| of_kind(CallDeviceKind::Earpiece))
             .or_else(|| of_kind(CallDeviceKind::Speaker))
             .or_else(|| of_kind(CallDeviceKind::Other))
     }
@@ -209,6 +220,13 @@ impl CallDevices {
                 .find(|device| device.info().id == *id)
                 .ok_or_else(|| DeviceError::NotFound(id.clone())),
         }
+    }
+
+    /// The device the sound goes to.
+    fn used(&self) -> Option<DeviceId> {
+        let used = |device: &&CallDevice| Some(device.handle) == self.current;
+        let device = self.devices.iter().find(used)?;
+        Some(device.info().id)
     }
 
     fn list(&self) -> DeviceList {
@@ -257,6 +275,8 @@ pub struct CallRouter {
     /// Where playback was last sent: a microphone that opens first in a new
     /// call opens there.
     chosen: DeviceChoice,
+    /// Where the sound went when the devices of playback were last listed.
+    used: RefCell<Option<DeviceId>>,
 }
 
 impl core::fmt::Debug for CallRouter {
@@ -281,7 +301,14 @@ impl CallRouter {
             call: Call::new(Arc::clone(&audio), linger),
             audio,
             chosen: DeviceChoice::Default,
+            used: RefCell::new(None),
         }
+    }
+
+    /// See [`AudioBackend::used`](super::AudioBackend::used).
+    #[must_use]
+    pub fn used(&self) -> Option<DeviceId> {
+        self.used.borrow().clone()
     }
 
     /// The devices of a direction: for playback those the call can use, for
@@ -297,7 +324,9 @@ impl CallRouter {
                 if self.call.is_held() && self.interrupted() {
                     self.call.break_streams();
                 }
-                Ok(self.audio.devices()?.list())
+                let devices = self.audio.devices()?;
+                self.used.replace(devices.used());
+                Ok(devices.list())
             }
             Direction::Capture => {
                 let microphone = microphone();

@@ -354,7 +354,7 @@ pub struct World {
     /// Channels whose content changed together with someone's permissions.
     /// Who is told is settled when the views are reconciled.
     changed_channels: Vec<ChannelId>,
-    /// A report came or was settled.
+    /// A report came, was settled or went.
     reports_changed: bool,
     routing_dirty: bool,
     new_routing: Option<Arc<RoutingTable>>,

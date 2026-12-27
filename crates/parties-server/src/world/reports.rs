@@ -346,7 +346,7 @@ impl World {
     }
 
     /// Tells every session whose number of open reports is another than the
-    /// one it was told: a report came or was settled, or the member gained
+    /// one it was told: a report came, was settled or went, or the member gained
     /// or lost the right to read them.
     pub(super) fn tell_open_reports(&mut self) {
         let mut changed: BTreeMap<u32, Vec<SessionId>> = BTreeMap::new();

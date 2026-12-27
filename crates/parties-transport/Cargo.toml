@@ -42,4 +42,4 @@ thiserror = { version = "2", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 # The tests run both ends of a connection in one process.
-tokio = { version = "1.44", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1.44", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

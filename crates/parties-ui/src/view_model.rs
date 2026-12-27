@@ -1823,8 +1823,8 @@ impl ShellModel {
     }
 
     /// The text of the one field of the join dialog: a join code, or its
-    /// link. The text input edits it in place, and a link that reaches the
-    /// window from outside is put here.
+    /// link. The text input edits it in place. A link that reaches the window
+    /// from outside comes with [`Command::JoinWithLink`], never through here.
     pub fn join_code_dialog_signal(&self) -> Signal<String> {
         self.inner.signals.dialog_code.clone()
     }

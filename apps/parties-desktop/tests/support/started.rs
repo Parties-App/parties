@@ -11,10 +11,10 @@ use core::ptr;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use tempfile::TempDir;
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CreateProcessW, INFINITE, PROCESS_INFORMATION, STARTUPINFOW,
-    TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CreateProcessW, GetExitCodeProcess, INFINITE, PROCESS_INFORMATION,
+    STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetWindowThreadProcessId, IsWindowVisible,
@@ -88,6 +88,17 @@ impl Client {
             let window = FindWindowW(ptr::null(), w!("Parties"));
             GetWindowThreadProcessId(window, &raw mut owner);
             (owner == self.id && IsWindowVisible(window) != 0).then_some(window)
+        }
+    }
+
+    /// What it ended with, if it ended by itself.
+    pub fn exit_code(&self) -> Option<u32> {
+        let mut code = 0;
+        // SAFETY: the handle is open, and `code` is a place for one number.
+        unsafe {
+            (WaitForSingleObject(self.process.as_raw_handle(), 0) == WAIT_OBJECT_0
+                && GetExitCodeProcess(self.process.as_raw_handle(), &raw mut code) != 0)
+                .then_some(code)
         }
     }
 }

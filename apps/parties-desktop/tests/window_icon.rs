@@ -410,6 +410,7 @@ mod on_windows {
             if let Some(window) = client.window() {
                 break window;
             }
+            assert_eq!(client.exit_code(), None, "the client ended by itself");
             assert!(started.elapsed() < TO_OPEN, "the client did not open");
             std::thread::sleep(BETWEEN_LOOKS);
         };

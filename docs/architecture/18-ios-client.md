@@ -485,7 +485,7 @@ Each ends in something to look at. A step starts when the one before was shown.
 | 7 | **Watching**: decoding with VideoToolbox, one stream filling the screen, turned sideways, several at once. One stream was watched in the simulator, upright and turned, on 2026-12-25 | A stream from a computer on the phone, with frame rate and temperature after 30 minutes | — |
 | 8 | **Being a good application**: CallKit, files and photos in the chat, notifications in a voice room, links, copying a text. Written since 2026-12-24, CallKit since 2026-12-25. Files, photos, links and copying work in the simulator. On an iPhone the owner tried the locked screen in a room and says that it works; notifications have not been seen | A checklist gone through on the phone, with the call on the locked screen, in the island, on a headset and in a car | An answer about CallKit in China: whether the client is offered there, and whether the region of the phone is the right thing to go by |
 | 9 | **The camera.** Written since 2026-12-27 (section 2): what is under the page, and the page of both phones hung in. **On an iPhone since 2026-12-27 ([spike 020](../spikes/020-ios-camera-and-the-ear.md))**; rows 13, 15 and 16 are still to be tried | A picture on another client; rows 12 to 16 of the trial below | Leave for the camera |
-| 10 | **TestFlight**: signing, archive, privacy manifest, the workflow on GitHub. The scripts are written since 2026-12-27 ("To TestFlight" below); nothing was signed for the App Store or sent, and there is no workflow | A build in TestFlight | The entry of 1.x in App Store Connect (D-53), the profile, the word for each upload |
+| 10 | **TestFlight**: signing, archive, privacy manifest, the workflow on GitHub. The scripts are written since 2026-12-27 ("To TestFlight" below). **2.0.0 (1) was sent the same day**; there is no workflow | A build in TestFlight | The entry of 1.x in App Store Connect (D-53), the profile, the word for each upload |
 
 Step 5 depends on no other and can start as soon as it is known where to draw. Steps 7 to 9 can change places.
 
@@ -581,12 +581,13 @@ sh apps/parties-ios/archive.sh check target/ios/Parties.app target/aarch64-apple
 | `build.sh`; the bundle with 2.0.0 and 1 and without both; wrong versions refused | Run on the Mac |
 | `set_version.py` with 2.0.0 before a build for the iPhone; the section of the program says 2.0.0 | Run on the Mac. The program was not started |
 | `archive.sh`: each refusal, a tool that fails, both words, a signing and an export that fail, each known cause and an unknown one; the archive with its `Info.plist` and the UUID of its debug information | Run on the Mac with stand-ins for `sign.sh`, `codesign` and `xcodebuild` |
-| Signing under `com.parties.ios`, the real export, the upload, and what App Store Connect says of the build | **Not run** |
-| What App Store Connect has under `com.parties.ios`, and of which team | **Not known.** Read in the sources of 1.x alone |
+| Signing under `com.parties.ios`, `check` and `upload` with 2.0.0 (1) | Run by the owner on the Mac. The exported file has a valid signature of Apple Distribution, `beta-reports-active` and no `get-task-allow`; Xcode said "Upload succeeded" |
+| What App Store Connect says of the build after it was processed, and an installation from TestFlight | **Not known yet** |
+| What App Store Connect has under `com.parties.ios` | There is an entry the team of the owner may send to: the upload was taken. Its earlier versions and testers are not known |
 
 ## 5. What the App Store asks for
 
-From the review guidelines, read on 2026-12-23:
+What is missing, drafts of the page and of the answers are in [app-store-ios.md](../app-store-ios.md). From the review guidelines, read on 2026-12-23:
 
 | Rule | For us |
 |---|---|

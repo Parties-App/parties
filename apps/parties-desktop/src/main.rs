@@ -126,6 +126,9 @@ fn main() -> ExitCode {
 /// error output, why it ended.
 #[cfg(target_os = "linux")]
 fn tell_on_the_desktop(error: &(dyn Error + 'static)) {
+    // The language the user chose is in the database, which may be what
+    // could not be opened.
+    parties_l10n::set_language(parties_ui::l10n::choose(None, &os::languages()));
     let told = parties_desktop::failed_start::notification(error);
     if let Err(error) = os::linux::notifications::show_once(&told) {
         tracing::warn!(%error, "the desktop could not tell the user");
@@ -278,20 +281,37 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
 
     // The tray icon belongs to this thread, which runs the window. On
     // macOS it is made when the window's loop runs for the first time, and
-    // counts as there until then.
+    // counts as there until then. On Linux its events come from a thread of
+    // its own, and it says by itself whether it is there: that may change.
     let make_tray = {
         let shell = shell.clone();
         move || {
             let events = shell.clone();
-            os::tray::create(Arc::new(move |event: TrayEvent| events.tray_event(event)))
+            let report = if cfg!(target_os = "linux") {
+                Shell::post_tray_event
+            } else {
+                Shell::tray_event
+            };
+            os::tray::create(Arc::new(move |event: TrayEvent| report(&events, event)))
                 .inspect_err(|error| {
                     tracing::warn!(%error, "no tray icon: closing the window quits");
                 })
                 .is_ok()
         }
     };
-    let tray_later = cfg!(target_os = "macos") && !options.no_tray;
-    shell.set_tray_available(tray_later || (!options.no_tray && make_tray()));
+    let with_tray = !options.no_tray;
+    // A close that could not hide the window has to quit.
+    #[cfg(target_os = "linux")]
+    let with_tray = with_tray && os::linux::display::window_can_hide();
+    let tray_later = cfg!(target_os = "macos") && with_tray;
+    let tray = tray_later || (with_tray && make_tray());
+    if !cfg!(target_os = "linux") {
+        shell.set_tray_available(tray);
+    }
+    #[cfg(target_os = "linux")]
+    if with_tray {
+        shell.await_tray(os::tray::PANEL_STARTS);
+    }
     if let Some(link) = options.link {
         shell.open_link(link);
     }
@@ -353,6 +373,11 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
                     }));
                 }
                 window.attach(host.clone());
+                #[cfg(target_os = "linux")]
+                match os::linux::window_icon::picture() {
+                    Some(rgba) => host.set_icon(rgba, os::linux::window_icon::SIDE),
+                    None => tracing::warn!("the windows have no icon"),
+                }
                 #[cfg(target_os = "macos")]
                 follow_the_dock(&host);
                 // The first run of `on_wake` makes the tray icon.

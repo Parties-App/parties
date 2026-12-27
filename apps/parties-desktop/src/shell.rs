@@ -76,20 +76,22 @@ use crate::instance::{Answer, Handover};
 use crate::l10n::msg;
 use crate::paths::DataDir;
 use crate::platform::{AudioChoice, DesktopPlatform, KeystoreChoice, VideoChoice};
-use crate::policy::{self, AutostartStep, Awake, Close, Start};
+use crate::policy::{self, AutostartStep, Awake, Start};
 use crate::services::{
     Autostart, Clipboard, CueSink, FileDialogs, FileManager, LinkHandler, Notifier, Services,
-    TrayEvent, Wakefulness, WindowControl,
+    Wakefulness, WindowControl,
 };
 use crate::updates::{UpdateSetup, Updater};
 
 mod outside;
 mod place;
 mod told;
+mod tray;
 mod ui_queue;
 mod updating;
 
 pub use place::WindowPlace;
+use tray::TrayState;
 pub use ui_queue::{MAX_UI_JOBS, UiQueue};
 
 /// The longest file that is read as a key file. A recovery phrase is a
@@ -200,8 +202,7 @@ struct Inner {
     /// A chord captured for an action that another action has, while the
     /// page asks which keeps it: the action, the other, the chord.
     clash: Mutex<Option<(HotkeyAction, HotkeyAction, Chord)>>,
-    /// Whether there is a tray icon.
-    tray: AtomicBool,
+    tray: TrayState,
     /// A link that waits for an identity: the join dialog cannot open
     /// before the user has one.
     outside_link: OutsideLink,
@@ -776,6 +777,9 @@ async fn attend(inner: Weak<Inner>) {
             return;
         };
         let now = inner.window.is_in_front();
+        if now {
+            inner.tray.user_came();
+        }
         if now != attended
             && let Some(core) = inner.core()
         {
@@ -915,7 +919,7 @@ impl Shell {
             hotkeys: Mutex::new(None),
             capture: Mutex::new(None),
             clash: Mutex::new(None),
-            tray: AtomicBool::new(false),
+            tray: TrayState::default(),
             outside_link: OutsideLink::default(),
             showing_hotkeys: AtomicBool::new(false),
             push_muted: AtomicBool::new(false),
@@ -1083,22 +1087,6 @@ impl Shell {
         lock(&self.inner.capture).is_some()
     }
 
-    /// Says whether there is a tray icon. Without one a close quits.
-    pub fn set_tray_available(&self, available: bool) {
-        self.inner.tray.store(available, Ordering::Release);
-    }
-
-    /// Whether the window starts hidden in the tray
-    /// ([`policy::starts_hidden`]). Asked once the tray is known.
-    #[must_use]
-    pub fn starts_hidden(&self) -> bool {
-        policy::starts_hidden(
-            self.model().app().is_on(AppSwitch::StartMinimised),
-            self.inner.tray.load(Ordering::Acquire),
-            self.inner.start,
-        )
-    }
-
     /// Where the window was when the client last ran, if that place is
     /// still on a screen.
     #[must_use]
@@ -1124,6 +1112,7 @@ impl Shell {
     /// [`Shell::run_ui`].
     pub fn window_started(&self, wake: Arc<dyn Fn() + Send + Sync>) {
         self.inner.ui.attach(wake);
+        self.inner.tray.leave_nothing_hidden(&*self.inner.window);
     }
 
     /// The window is gone.
@@ -1135,30 +1124,6 @@ impl Shell {
     /// Runs the jobs that wait for the window's thread. On that thread.
     pub fn run_ui(&self) {
         self.inner.ui.run();
-    }
-
-    /// The user closed the window. On the window's thread. `true` ends the
-    /// client; `false` keeps it: the window was hidden in the tray.
-    #[must_use]
-    pub fn close_requested(&self) -> bool {
-        let close_to_tray = self.model().app().is_on(AppSwitch::CloseToTray);
-        match policy::on_close(close_to_tray, self.inner.tray.load(Ordering::Acquire)) {
-            Close::ToTray => {
-                self.inner.window.hide();
-                false
-            }
-            Close::Quit => true,
-        }
-    }
-
-    /// What the tray reports. On the window's thread.
-    pub fn tray_event(&self, event: TrayEvent) {
-        match event {
-            TrayEvent::Open => self.inner.window.show(true),
-            TrayEvent::ToggleMute => self.model().dispatch(Command::ToggleMute),
-            TrayEvent::ToggleDeafen => self.model().dispatch(Command::ToggleDeafen),
-            TrayEvent::Quit => self.inner.window.quit(),
-        }
     }
 
     /// Opens the join dialog with a link. The link must have been checked

@@ -38,20 +38,20 @@ Read, unless it says otherwise.
 
 What `parties-desktop` has for Linux is in `src/os/linux`: the clipboard (section 4.1), the choice of the display server
 (section 4.2), the monitors, what opens links and folders, the notifications, the start at sign-in and the handler of links
-(section 2.2), and a tray that answers `Unsupported`, so that a close of the window quits. The file dialogs are those of the
-portal, or of `zenity` where there is none. The other services answer `Unsupported` or nothing in `src/os/mod.rs`, and the
-client goes on.
+(section 2.2), the tray, who has the focus, what keeps the computer awake, the languages, the memory and the icon of the windows
+(section 2.3). The file dialogs are those of the portal, or of `zenity` where there is none. The shortcuts, the only service
+left, answer nothing, and the client goes on.
 
 | Service | Proposed on Linux |
 |---|---|
-| Tray | `StatusNotifierItem` over D-Bus without GTK. `ksni` does that (reported: Unlicense, which D-18 does not list yet). GNOME shows such icons only with an extension; without one a close quits, which the shell does already |
+| Tray | **Done.** `StatusNotifierItem` over D-Bus with `ksni`, without GTK. GNOME shows such icons only with an extension; without one a close quits: section 2.3 |
 | Global shortcuts, push to talk | In an X11 session the keys are polled as on Windows. In a Wayland session the portal `GlobalShortcuts` (reported: it tells press and release; KDE and Hyprland have it, GNOME's state is not settled). There the user picks the keys in a dialog of the system, so our page changes |
 | Notifications | **Done.** `org.freedesktop.Notifications`: section 2.2 |
 | A start that fails | **Done.** A notification says why: section 2.2 |
 | Start at sign-in | **Done.** A file in `~/.config/autostart`: section 2.2 |
 | `parties://` | **Done.** `x-scheme-handler/parties` in a `.desktop` file of the client's own: section 2.2 |
-| Staying awake | The portal `Inhibit`, else `logind` |
-| Memory, languages, fonts | `/proc/self/smaps_rollup`; `LANGUAGE`, `LC_MESSAGES`, `LANG`; the font is built in (D-46) |
+| Staying awake | **Done.** The portal `Inhibit`, a power manager and `logind`, and for the screen `org.freedesktop.ScreenSaver`: section 2.3 |
+| Memory, languages, the icon | **Done.** Section 2.3. The font is built in (D-46) |
 | One client per data directory | **Done.** As on macOS, but not in the temporary directory, which on Linux all users share. The socket and its lock lie in `$XDG_RUNTIME_DIR`, else in `/run/user/<uid>`, which is the same place for a program started without the variable, else in the data directory. A directory others can enter is passed over |
 | Passkeys, hardware keys | None at first: the client has nobody to ask for one on Linux, and what a system has not is not offered ([13](13-profiles-access-and-hardware-keys.md) section 7.5) |
 | The place of the window | **Done.** Used at the next start if RandR has a monitor there. Without an X server it is not used. Run on Xvfb under openbox and xfwm4: the window comes back to the same pixel. Weston draws a frame around it all the same, and it moves by that frame at each start |
@@ -129,7 +129,8 @@ the client would take the key for lost and not ask for the password.
   no other, which would show the escapes. The title is plain text by the interface. Line breaks and other control characters
   become spaces, and each text ends after 1000 characters.
 - A thread makes the calls, with 5 seconds for each. At most 8 notifications wait; one more is dropped with a line in the log.
-- They have no icon and no `desktop-entry` yet: the icon comes with that of the window, the entry with the packages (L4).
+- Each brings the icon of the client as pixels (`image-data`), since a named one has to be installed. They have no `desktop-entry`
+  yet: that names an installed file, and comes with the packages (L4).
 - The connection stays open while the client runs, because GNOME Shell takes the notifications of an application it knows away
   when its connection closes (read in 46). It knows it by its window or its desktop file.
 
@@ -205,6 +206,98 @@ package may use, and stays out of menus. What follows:
 the spaces and takes no quotes away. An ordinary path stands bare and should work. A program whose path needs quotes is not found there,
 so a browser that opens links through `xdg-open` (Chromium, reported) opens none. GNOME, KDE and Xfce have openers of their own, which it calls (reported).
 
+### 2.3 The tray, staying awake, languages, memory and the icon
+
+What asks over D-Bus does so on a thread of its own, and every call has a limit (`src/os/linux/bus.rs`). The end of the client waits
+for none of them: what they hold goes with their connections.
+
+**The tray** (`src/os/linux/tray.rs`) has the entries and pictures of the other systems (`src/os/tray_face.rs`).
+
+- `ksni` offers the icon to the *watcher* of the desktop (`org.kde.StatusNotifierWatcher`). Without one, or with one that has no program
+  to show icons, there is no tray, and a close quits. That is GNOME without an extension. The same without an X server, whatever the
+  desktop shows: a window under Wayland cannot be hidden (section 4.1).
+- **Known gap:** the watchers of Plasma and of the extension of GNOME always say that there is such a program (by a comment in `ksni`
+  0.3.9, `service.rs`). On Plasma a panel that ended, or one without the tray, is therefore not noticed, and a hidden window has no icon.
+  A second start brings it back.
+- The icon may go and come while the client runs. When it goes, a hidden window comes back, without the focus; when it returns, such a window
+  is hidden again, unless its user has been in it. That is for GNOME: the extension that Ubuntu brings ends with every lock of the
+  screen (read), and nobody should find the window open after each.
+- A watcher that comes after the client gets the icon too. Without news the client asks again every 30 seconds, since a desktop may be too
+  busy to answer at sign-in.
+- The start waits 2 seconds for an answer of the desktop at most. After that the window opens, and a close quits until the icon is there.
+- A start at sign-in that is to go to the tray ("Start minimised") keeps its window hidden for 5 seconds more without an icon, since
+  the panel starts beside the client. A second start or a link shows it meanwhile. Then it comes without the focus, and is hidden as soon
+  as there is an icon, unless its user has been in it.
+- The language of the entries follows that of the client. Which click opens the window is up to the desktop; the menu has the entry.
+- A connection to the bus that ends takes the tray with it for the rest of the run.
+
+**The focus** (`src/os/linux/front.rs`) is asked of the X server. lurq's handle of a window keeps what was true when the handle
+was made (`WindowHandle::info`, read in 0.88.0), so the client took itself for the window in front whenever it showed, and would
+have told of no message. "Open" asks the window manager for the front (`_NET_ACTIVE_WINDOW`), since a window that shows and is
+covered stays so otherwise. A window that comes back by itself says that nobody asked for it (`_NET_WM_USER_TIME` of 0), or the
+manager gives it the focus. **Open:** the client still does not see that its window is minimised.
+
+**Staying awake** (`src/os/linux/awake.rs`):
+
+| Asked | For what |
+|---|---|
+| The portal `Inhibit` | Voice: the computer does not suspend by itself. A stream: nor does the session become idle, which turns the screen off |
+| `org.freedesktop.ScreenSaver` | A stream, besides the portal: that of Plasma passes the second wish on from 6.2 only (read), and Debian 12 and Ubuntu 24.04 have an older one |
+| `org.freedesktop.PowerManagement`, if a program has that name | Both: the computer does not suspend by itself. That of Xfce keeps a list of its own (read in `xfpm-inhibit.c`) |
+| `logind`, the lock `idle` | A stream; voice where no power manager said yes: none is there, it refused or did not answer in 5 seconds. Not `sleep`: the user can still put the computer to sleep |
+
+- Each wish has a connection of its own, and the new one is asked for before the old one ends. It ends when the connection closes, or
+  the descriptor `logind` gave. The system closes both for a client that crashed or was killed, so no way out leaves the computer awake.
+- The others are asked whatever the portal says. It answers before its backend does (read in 1.18), and that of GTK refuses everything
+  but "idle" on a desktop without the session manager of GNOME (read), which nobody would notice.
+- One line in the log says who was asked and what each answered, which is no proof. Without any of them the call goes on.
+- A power manager that says yes makes `logind` needless in a call without a stream, and that is for Plasma. It takes the lock `idle` for
+  a wish that the screen stays on (read in `powerdevilpolicyagent.cpp`). Its power manager, PowerDevil, has the name above, takes the
+  same call for "does not suspend" alone (read in `powerdevilfdoconnector.cpp`, 5.27.5 and the main branch), and forgets it when the
+  caller leaves the bus (read in the first file, main branch).
+- GNOME does not read the lock `idle` (read in `gnome-session`, `gnome-settings-daemon` and `mutter`), so its screen turns off as usual.
+  `swayidle` does read it: with it, a screen neither turns off nor locks by itself during a call. Nothing else would keep that computer
+  awake, so the lock stays.
+
+**Languages** (`src/os/linux/languages.rs`): the locale is the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is not empty. `LANGUAGE`
+goes before it, but not where the locale is missing, `C` or `POSIX`, as in gettext. The text of a start that fails is in that language
+too, since the one the user chose is in the database.
+
+**Memory** (`src/os/linux/memory.rs`) is `Private_Dirty` of `/proc/self/smaps_rollup`: the pages the process wrote to and shares with nobody,
+which are in physical memory now. The private working set of Windows and the footprint of macOS leave out what is only read from a file,
+as the code; the resident set and the proportional one of Linux count it.
+
+**The icon** (`src/os/linux/window_icon.rs`) is the picture of 128 pixels out of the icon of Windows, given to the window as `_NET_WM_ICON`,
+and to every stream that is popped out. The class (`WM_CLASS`) is `parties`: winit takes it from the name the client was started by. A
+desktop looks for a desktop file by that class first and takes its icon and name. Without one, as for an AppImage or an unpacked client, it
+has the picture of the window. What the packages have to do for it is in section 6.
+
+**Run (2026-12-27, Ubuntu 24.04 in WSL 2, Xvfb, private buses, a home of its own, debug builds):**
+
+- The client under openbox 3.6.1 and xfwm4 4.18, with a watcher of our own that a script plays. The entries, a click and "Quit"
+  (the client ends after 0.2 to 0.3 s). A close hides the window. The watcher killed then: the window comes back and the focus
+  stays in another program; the watcher started again: it is hidden again, and stays when its user had been in it. "Open" and a
+  second start bring a hidden window to the front, "Open" a covered one too. Without a watcher, after one that was killed and with
+  `--no-tray` a close quits. A watcher that never answers delays the start by 2 s.
+- A start at sign-in that is to go to the tray, under both window managers, with another program in front. The watcher 0.8 s after the
+  client: the window never shows. After 8 s: it shows after 5 s behind the other program, and is hidden with the icon. A second
+  start after 2 s brings it to the front at once.
+- Under headless Weston without an X server a close quits as well, though a watcher is there.
+- Two clients on a server on the loopback interface, with a portal and a screen saver that a script plays: asked for as a client
+  enters a voice room, for more as it watches a stream, the old connection closed only after that. All let go at the way out of
+  the room, at the end of the client and after `SIGKILL`. Without a portal the `logind` of systemd 255 lists the lock, and no more
+  after the way out of the room and after `SIGKILL`. With nobody to ask there is one line in the log and the call goes on.
+- A portal that says yes and then sends the signal of a refusal: a power manager is asked as well, and `logind` where there is none.
+  All were let go at the way out of the room (with a power manager) and after `SIGKILL` (without one).
+- The bus stopped in a call: the client ends 0.2 s after its window is closed.
+- `xprop` shows the class and the picture of 128 pixels for the main window and for a popped-out stream.
+- `gettext` 0.21 with catalogues of our own: the same rules for `LANGUAGE`, `C.UTF-8` and an entry `C` in the list included.
+
+**Not tried:** a real desktop, so neither Plasma nor GNOME with its extension, nor a lock of the screen; a real portal or power
+manager; whether a computer stays awake. After a lock, GNOME may give the window that came back the focus before the extension
+returns, and it would stay then. A watcher that takes more than 2 seconds to answer counts as gone until its next signal, or for 30
+seconds.
+
 ## 3. What kept the client from compiling
 
 Three dependencies, and nothing in our own code. What was done:
@@ -244,7 +337,7 @@ Hiding, the place of the window, staying above others under X11, and the last ro
 | Bring the window to the front | Asked of the window manager | `focus_window` does nothing |
 | The place of the window can be read and set | Yes | **No** |
 | A popped-out stream above other windows | Yes | **No**: `set_window_level` does nothing |
-| Icon in the task bar | Yes | Only through an application id, which lurq does not set |
+| Icon in the task bar | Yes, and set (section 2.3) | Only through an application id, which lurq does not set |
 | Files dropped into the window | Yes | **No**: winit sends no such event |
 | Moving and resizing a window without a frame | Yes | Yes |
 | Knowing that nobody can see the window | Yes, when fully covered | Never told |
@@ -336,6 +429,10 @@ as they cost little, telling of a new version without installing it; Flatpak lat
 
 What L4 has to take care of:
 
+- `org.parties.client.desktop` needs `StartupWMClass=parties`, so that a desktop finds it by the class of the windows, and the icon it
+  names. The class is the file name the client is started by: it stays `parties`, also in the AppImage, whose `AppRun` has to start it
+  under that name.
+- With that file there, the notifications may name it (`desktop-entry`).
 - The packages require `libxkbcommon-x11`, and the AppImage carries it or checks for it: without it no window opens, and nobody
   is told (section 2.2).
 - If our `AppRun` sets `APPDIR` by itself, it must set or clear `APPIMAGE` with it. A client run from an unpacked AppImage in a
@@ -352,7 +449,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 |---|---|---|
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. The run on GitHub with the built-in font is still to be read; `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
-| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2); the tray, staying awake, languages, memory and the icon of the window follow. C: shortcuts. D: sound | Two clients talk, one of them on a real Linux desktop |
+| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts. D: sound | Two clients talk, one of them on a real Linux desktop |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |

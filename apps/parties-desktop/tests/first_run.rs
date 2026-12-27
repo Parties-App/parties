@@ -8,11 +8,13 @@
 
 mod support;
 
+use std::time::Duration;
+
 use parties_desktop::forget::forget_identity;
 use parties_desktop::paths::DataDir;
 use parties_desktop::platform::KeystoreChoice;
 use parties_desktop::policy::Start;
-use parties_desktop::services::{Services, WindowControl, fake::Fakes};
+use parties_desktop::services::{Services, TrayEvent, WindowControl, fake::Fakes};
 use parties_desktop::shell::{Shell, StartError};
 use parties_store::settings::{Key, Modifiers};
 use parties_ui::Command;
@@ -260,6 +262,29 @@ async fn the_window_opens_where_it_was_and_hides_only_when_the_system_started_it
     assert!(!shell.starts_hidden(), "no tray icon yet");
     shell.set_tray_available(true);
     assert!(shell.starts_hidden());
+    soon(shell.stop()).await;
+
+    // Until the panel is there, for a while: then the window comes, without
+    // the focus, and goes to the icon once there is one.
+    let shell = start(at_sign_in.clone(), &fakes).await;
+    let window = &fakes.window;
+    let shown = window.shown();
+    window.set_in_front(false);
+    window.hide();
+    shell.await_tray(Duration::from_millis(50));
+    assert!(shell.starts_hidden(), "the panel may start later");
+    until("the window comes", || window.visible()).await;
+    assert_eq!(window.shown(), shown, "the focus stays where it is");
+    assert!(!shell.starts_hidden() && shell.close_requested());
+    shell.post_tray_event(TrayEvent::There);
+    assert!(!window.visible() && shell.starts_hidden());
+    window.show(true);
+    soon(shell.stop()).await;
+
+    // One by hand waits for nothing.
+    let shell = start(setup(data.path(), false), &fakes).await;
+    shell.await_tray(Duration::from_secs(60));
+    assert!(!shell.starts_hidden());
     soon(shell.stop()).await;
 
     // The same start with a link to open shows its window.

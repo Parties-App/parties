@@ -2,15 +2,14 @@
 //! test. The one test that needs a bus brings that too.
 
 use std::cell::{Cell, RefCell};
-use std::process::Command;
 use std::time::Instant;
 
 use futures_util::StreamExt as _;
-use tokio::net::UnixStream;
 use zbus::MessageStream;
 use zbus::connection::Builder;
 use zbus::zvariant::OwnedValue;
 
+use super::super::tests::{both_ends, on_a_bus};
 use super::*;
 
 /// A limit no test waits for.
@@ -70,19 +69,6 @@ async fn serve_as(bus: Connection, capabilities: &[&str], answers: Answers, got:
     }
 }
 
-/// The two ends of a connection with nobody between them.
-async fn both_ends() -> (Connection, Connection) {
-    let (client, server) = UnixStream::pair().expect("a pair");
-    let client = Builder::unix_stream(client).p2p().build();
-    let server = Builder::unix_stream(server)
-        .server(zbus::Guid::generate())
-        .expect("a name")
-        .p2p()
-        .build();
-    let (client, server) = tokio::join!(client, server);
-    (client.expect("connected"), server.expect("connected"))
-}
-
 /// Shows `notification` at a server, and gives what that got, and what came
 /// of it within `limit`.
 fn shown(
@@ -139,7 +125,15 @@ fn a_server_that_reads_markup_gets_text() {
             Some(&OwnedValue::from(true)),
             "{hints:?}"
         );
-        assert_eq!(hints.len(), 1);
+        // And its icon goes along: 48 pixels wide and high, in RGBA.
+        let picture = hints.get("image-data").expect("a picture");
+        let (width, height, row, has_alpha, bits, channels, pixels) =
+            <(i32, i32, i32, bool, i32, i32, Vec<u8>)>::try_from(picture.clone())
+                .expect("as the interface has it");
+        assert_eq!((width, height, row), (48, 48, 192));
+        assert_eq!((has_alpha, bits, channels), (true, 8, 4));
+        assert_eq!(pixels.len(), 48 * 48 * 4);
+        assert_eq!(hints.len(), 2);
     }
 }
 
@@ -220,50 +214,30 @@ fn a_notification_too_many_is_refused_at_once() {
     assert!(notifier.notify(&told("", "")).is_err());
 }
 
-/// Set in the process that has a bus of its own.
-const ON_A_BUS: &str = "PARTIES_TEST_ON_A_BUS";
-
 #[test]
 #[ignore = "needs dbus-run-session, for a session bus of its own"]
 fn the_client_finds_the_server_on_the_bus_of_the_session() {
-    if std::env::var_os(ON_A_BUS).is_none() {
-        let run = Command::new("dbus-run-session")
-            .arg("--")
-            .arg(std::env::current_exe().expect("this program"))
-            .args([
-                "--exact",
-                "os::linux::notifications::tests::\
-                 the_client_finds_the_server_on_the_bus_of_the_session",
-            ])
-            .args(["--include-ignored", "--nocapture"])
-            .env(ON_A_BUS, "1")
-            .output()
-            .expect("started");
-        let said = String::from_utf8_lossy(&run.stdout);
-        assert!(
-            run.status.success() && said.contains("1 passed"),
-            "{said}\n{}",
-            String::from_utf8_lossy(&run.stderr)
-        );
-        return;
-    }
-    let (got, bodies) = std::sync::mpsc::channel();
-    let (runs, running) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        wait_for(async {
-            let bus = Builder::session()?.name(NAME)?.build().await?;
-            runs.send(()).expect("somebody waits");
-            serve_as(bus, &[BODY_MARKUP], Answers::Well, |sent| {
-                got.send(sent.4).expect("somebody waits");
+    let name = "os::linux::notifications::tests::\
+                the_client_finds_the_server_on_the_bus_of_the_session";
+    on_a_bus(name, || {
+        let (got, bodies) = std::sync::mpsc::channel();
+        let (runs, running) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            wait_for(async {
+                let bus = Builder::session()?.name(NAME)?.build().await?;
+                runs.send(()).expect("somebody waits");
+                serve_as(bus, &[BODY_MARKUP], Answers::Well, |sent| {
+                    got.send(sent.4).expect("somebody waits");
+                })
+                .await;
+                zbus::Result::Ok(())
             })
-            .await;
-            zbus::Result::Ok(())
-        })
+        });
+        running.recv_timeout(LONG).expect("the server runs");
+        let notifier = DesktopNotifier::start().expect("a thread");
+        notifier.notify(&told("", HOSTILE)).expect("there is room");
+        assert_eq!(bodies.recv_timeout(LONG).as_deref(), Ok(HOSTILE_ESCAPED));
+        assert_eq!(show_once(&told("", "two")), Ok(()));
+        assert_eq!(bodies.recv_timeout(LONG).as_deref(), Ok("two"));
     });
-    running.recv_timeout(LONG).expect("the server runs");
-    let notifier = DesktopNotifier::start().expect("a thread");
-    notifier.notify(&told("", HOSTILE)).expect("there is room");
-    assert_eq!(bodies.recv_timeout(LONG).as_deref(), Ok(HOSTILE_ESCAPED));
-    assert_eq!(show_once(&told("", "two")), Ok(()));
-    assert_eq!(bodies.recv_timeout(LONG).as_deref(), Ok("two"));
 }

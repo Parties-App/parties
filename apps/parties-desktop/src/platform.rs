@@ -286,12 +286,14 @@ pub fn process_memory() -> Option<u64> {
     crate::os::macos::native::memory_footprint()
 }
 
-/// The memory the process holds, where this shell does not measure it
-/// yet: not said, and the overlay shows a dash.
-#[cfg(not(any(windows, target_os = "macos")))]
+/// The memory the process holds right now, in bytes, for the diagnostics
+/// overlay: what it wrote to and shares with nobody (see
+/// [`private_memory`](crate::os::linux::memory::private_memory) for why
+/// this figure is the like of the other two).
+#[cfg(target_os = "linux")]
 #[must_use]
 pub fn process_memory() -> Option<u64> {
-    None
+    crate::os::linux::memory::private_memory()
 }
 
 #[cfg(test)]
@@ -335,20 +337,14 @@ mod tests {
     }
 
     /// The diagnostics overlay asks the platform for the memory of the
-    /// process: on Windows and macOS it gets a figure a process can have,
-    /// elsewhere nothing, which the overlay shows as a dash.
+    /// process, and gets a figure a process can have.
     #[test]
-    fn the_platform_says_how_much_memory_the_process_holds_where_it_can() {
+    fn the_platform_says_how_much_memory_the_process_holds() {
         let keystore: Arc<dyn Keystore> = Arc::new(MemoryKeystore::new());
         let platform = DesktopPlatform::new(keystore, AudioChoice::Silent, VideoChoice::Synthetic);
-        let memory = platform.process_memory();
-        if cfg!(any(windows, target_os = "macos")) {
-            let bytes = memory.expect("the system reports it");
-            // More than a megabyte, less than a terabyte.
-            assert!((1 << 20..1 << 40).contains(&bytes), "{bytes} bytes");
-        } else {
-            assert_eq!(memory, None);
-        }
+        let bytes = platform.process_memory().expect("the system reports it");
+        // More than a megabyte, less than a terabyte.
+        assert!((1 << 20..1 << 40).contains(&bytes), "{bytes} bytes");
     }
 
     #[test]

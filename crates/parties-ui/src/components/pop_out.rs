@@ -37,7 +37,7 @@ use lurq::{
         component::Component,
         ctx::{Ctx, FrameCallback},
         events::{KeyboardEvent, MouseButton, MouseEvent},
-        window::{WindowHandle, WindowResizeDirection},
+        window::{WindowHandle, WindowIcon, WindowResizeDirection},
     },
     components::{Row, Stack},
     core::{ElementRef, Signal},
@@ -78,8 +78,8 @@ const CONTROL: f32 = 30.0;
 const CONTROL_INSET: f32 = 10.0;
 
 /// A window as the system knows it: on Windows its `HWND`, as the number it
-/// is; on macOS the address of the `NSView` it draws into, to find the
-/// window by and not to be followed.
+/// is; under X11 the number the server gave it; on macOS the address of the
+/// `NSView` it draws into, to find the window by and not to be followed.
 pub type NativeWindow = isize;
 
 /// The system's handle of `window`; `None` before the system has made the
@@ -92,6 +92,7 @@ pub(crate) fn native(window: &WindowHandle) -> Option<NativeWindow> {
 fn number_of(handle: RawWindowHandle) -> Option<NativeWindow> {
     match handle {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
+        RawWindowHandle::Xlib(handle) => NativeWindow::try_from(handle.window).ok(),
         RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr() as NativeWindow),
         _ => None,
     }
@@ -113,6 +114,9 @@ pub struct PopOutProps {
     /// The platform's part; without it a drag of an edge gives the picture
     /// bars.
     pub hold_shape: Option<HoldShape>,
+    /// The icon the host gave the main window; without one the system's
+    /// choice.
+    pub icon: Option<WindowIcon>,
 }
 
 impl PopOutProps {
@@ -122,6 +126,7 @@ impl PopOutProps {
         Self {
             model,
             hold_shape: None,
+            icon: None,
         }
     }
 }
@@ -131,6 +136,7 @@ impl PopOutProps {
 impl PartialEq for PopOutProps {
     fn eq(&self, other: &Self) -> bool {
         self.model == other.model
+            && self.icon == other.icon
             && match (&self.hold_shape, &other.hold_shape) {
                 (Some(mine), Some(theirs)) => Arc::ptr_eq(mine, theirs),
                 (None, None) => true,
@@ -211,6 +217,9 @@ impl Component for PopOut {
         // press on it is a press on any window.
         window.set_no_activate(false);
         window.set_rounded_corners(true);
+        if props.icon.is_some() {
+            window.set_icon(props.icon);
+        }
         Self {
             controls,
             bar: ElementRef::new(),
@@ -549,7 +558,8 @@ mod tests {
     use core::ptr::NonNull;
 
     use lurq::raw_window_handle::{
-        AppKitWindowHandle, RawWindowHandle, Win32WindowHandle, XlibWindowHandle,
+        AppKitWindowHandle, RawWindowHandle, WaylandWindowHandle, Win32WindowHandle,
+        XlibWindowHandle,
     };
 
     use super::number_of;
@@ -563,8 +573,10 @@ mod tests {
         let view = NonNull::from(&windows);
         let macos = RawWindowHandle::AppKit(AppKitWindowHandle::new(view.cast()));
         assert_eq!(number_of(macos), Some(view.as_ptr() as isize));
-        // A system the shell does nothing for.
-        let other = RawWindowHandle::Xlib(XlibWindowHandle::new(1));
-        assert_eq!(number_of(other), None);
+        let x11 = RawWindowHandle::Xlib(XlibWindowHandle::new(7));
+        assert_eq!(number_of(x11), Some(7));
+        // A window there has no number.
+        let wayland = RawWindowHandle::Wayland(WaylandWindowHandle::new(view.cast()));
+        assert_eq!(number_of(wayland), None);
     }
 }

@@ -44,6 +44,14 @@ enum Choice {
     WaylandAsThreadsRun,
 }
 
+impl Choice {
+    /// Whether the window can be hidden and shown again: a client of a
+    /// Wayland compositor cannot do that to its window.
+    fn can_hide(self) -> bool {
+        matches!(self, Self::X11 | Self::XWayland)
+    }
+}
+
 /// Makes this process one that knows of no Wayland session, if an X server
 /// answers. Otherwise nothing is changed, and the window is made under
 /// Wayland. The same if another thread runs already: `main` calls this before
@@ -87,6 +95,12 @@ pub fn log_choice() {
         ),
         None => {}
     }
+}
+
+/// Whether the window can be hidden, as [`prefer_x11`] decided.
+#[must_use]
+pub fn window_can_hide() -> bool {
+    CHOICE.get().copied().is_some_and(Choice::can_hide)
 }
 
 /// How many threads this process has; `None` if the system does not say.
@@ -177,6 +191,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_window_under_wayland_cannot_hide() {
+        assert!(Choice::X11.can_hide() && Choice::XWayland.can_hide());
+        assert!(!Choice::WaylandAlone.can_hide());
+        assert!(!Choice::WaylandAsThreadsRun.can_hide());
     }
 
     #[test]

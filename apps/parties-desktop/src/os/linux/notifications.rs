@@ -24,6 +24,8 @@ use zbus::export::serde::Serialize;
 use zbus::zvariant::{DynamicType, Value};
 use zbus::{Connection, Message};
 
+use super::bus::{wait_for, within};
+use crate::os::tray_face::PICTURES;
 use crate::services::{Notification, Notifier, ServiceError};
 
 const NAME: &str = "org.freedesktop.Notifications";
@@ -96,15 +98,6 @@ pub fn show_once(notification: &Notification) -> Result<(), ServiceError> {
     }))?
 }
 
-/// Runs `work` on this thread, in a runtime of its own.
-fn wait_for<T>(work: impl Future<Output = T>) -> Result<T, ServiceError> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map(|runtime| runtime.block_on(work))
-        .map_err(ServiceError::failed)
-}
-
 /// Shows what comes in, one after the other, over a connection that is made
 /// for the first and again after a failure.
 async fn serve(
@@ -128,29 +121,6 @@ async fn serve(
     }
 }
 
-/// Waits for `showing` for `limit` at most.
-async fn within(
-    limit: Duration,
-    showing: impl Future<Output = zbus::Result<()>>,
-) -> Result<(), ServiceError> {
-    match tokio::time::timeout(limit, showing).await {
-        Ok(shown) => shown.map_err(|error| reason(&error)),
-        Err(_) => Err(ServiceError::failed(format_args!(
-            "no answer in {} seconds",
-            limit.as_secs_f32()
-        ))),
-    }
-}
-
-/// An error for the log. Of one the server gave only the name: its words may
-/// repeat the notification.
-fn reason(error: &zbus::Error) -> ServiceError {
-    match error {
-        zbus::Error::MethodError(name, _, _) => ServiceError::failed(name),
-        other => ServiceError::failed(other),
-    }
-}
-
 /// Has the server on `bus` show `notification`.
 async fn show(bus: &Connection, notification: &Notification) -> zbus::Result<()> {
     // Asked each time: another server may have taken the place of the last.
@@ -164,7 +134,10 @@ async fn show(bus: &Connection, notification: &Notification) -> zbus::Result<()>
     let new = 0_u32;
     let no_icon = "";
     let no_buttons: [&str; 0] = [];
-    let hints = HashMap::from([("suppress-sound", Value::from(true))]);
+    let hints = HashMap::from([
+        ("suppress-sound", Value::from(true)),
+        ("image-data", image()),
+    ]);
     let as_long_as_the_server_likes = -1_i32;
     call(
         bus,
@@ -182,6 +155,15 @@ async fn show(bus: &Connection, notification: &Notification) -> zbus::Result<()>
     )
     .await
     .map(drop)
+}
+
+/// The icon of the client, as a picture: one that is named has to be
+/// installed.
+fn image() -> Value<'static> {
+    let [.., (side, rgba)] = PICTURES;
+    let side = side.cast_signed();
+    let (row, has_alpha, bits, channels) = (side * 4, true, 8, 4);
+    Value::from((side, side, row, has_alpha, bits, channels, rgba.to_vec()))
 }
 
 async fn call(

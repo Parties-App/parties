@@ -152,6 +152,9 @@ x11rb = { version = "0.13", default-features = false, features = ["randr"] }
 # dialogs have it run on already. The version is one the workspace already
 # resolves to.
 zbus = { version = "5", default-features = false, features = ["tokio"] }
+# The icon in the tray and its menu, over the same D-Bus and on the same
+# runtime (Unlicense, which `deny.toml` allows for this crate alone).
+ksni = { version = "0.3.9", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Win32 calls of `src/os/windows/win32.rs` (MIT OR Apache-2.0): the
@@ -237,6 +240,8 @@ windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"
 # Apache-2.0), over a connection without a bus between the two (`p2p`).
 futures-util = { version = "0.3", default-features = false }
 zbus = { version = "5", default-features = false, features = ["p2p"] }
+# A second language, for the menu of the tray to change to.
+parties-l10n = { path = "../../crates/parties-l10n", features = ["pseudo"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # What the test of the stream's window makes its windows and its drags with.

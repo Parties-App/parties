@@ -427,6 +427,7 @@ and nothing else. All that is built is permissive, as this decision asks:
 |---|---|---|
 | `clipboard-win`, `error-code` | BSL-1.0 | The clipboard of the Windows client |
 | `to_method` | CC0-1.0 | `rav1d`, the AV1 decoder of the client |
+| `ksni` | Unlicense | The tray of the Linux client. 2026-12-27, decided by the owner, for this crate alone |
 | `target-lexicon` | Apache-2.0 WITH LLVM-exception | Nothing that is built, see below |
 | `option-ext` | MPL-2.0 (weak copyleft, for changes of its own files) | Nothing that is built, see below |
 
@@ -1046,8 +1047,8 @@ version is a beta with voice, chat and watching; sharing with hardware encoders 
 and XWayland apart from copying text, and has gaps under Wayland. The client compiles for Linux since the same day and
 keeps copied text. Two clients were tried on virtual displays: chat, a voice room and a test pattern. Since 2026-12-27 it keeps its key
 in the keyring of the desktop and its window is an X11 window in a Wayland session too; both were tried on virtual displays only. It
-shows notifications, starts at sign-in and opens `parties://` links, tried on private buses without a desktop. It is not released there,
-and has no tray or shortcuts yet.
+shows notifications, starts at sign-in and opens `parties://` links, tried on private buses without a desktop. So were its tray and
+what keeps the computer awake during a call. It is not released there, and has no shortcuts yet.
 **Costs:** lurq does not support Linux, so faults of its window there are ours to find and to mend.
 
 ### D-45 — An Android client

@@ -125,6 +125,9 @@ mod tests {
         fn is_visible(&self) -> bool {
             false
         }
+        fn is_hidden(&self) -> bool {
+            false
+        }
         fn on_screen(&self, _x: i32, _y: i32) -> bool {
             true
         }

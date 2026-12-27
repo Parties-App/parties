@@ -442,6 +442,10 @@ impl WindowControl for FakeWindow {
         self.visible.load(Ordering::Acquire)
     }
 
+    fn is_hidden(&self) -> bool {
+        !self.visible.load(Ordering::Acquire)
+    }
+
     fn on_screen(&self, x: i32, y: i32) -> bool {
         // One monitor of 1920 by 1080 at the origin.
         (0..1920).contains(&x) && (0..1080).contains(&y)

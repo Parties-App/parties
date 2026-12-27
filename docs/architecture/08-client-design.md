@@ -652,9 +652,11 @@ somebody looks. What the documents left open and the crate settles:
   Off, a session's task waits on one more channel that does not fire and
   the audio worker reads one flag a step; section 9 lists what each of
   them costs. The memory of the process is the platform's to say
-  (`PlatformServices::process_memory`); the default says nothing, and
-  the desktop client on Windows says its private working set (what the
-  task manager shows for a program).
+  (`PlatformServices::process_memory`); the default says nothing. The
+  desktop client says its private working set on Windows (what the task
+  manager shows for a program), its physical footprint on macOS (what the
+  Activity Monitor shows), and on Linux what it wrote to and shares with
+  nobody ([19](19-linux-client.md) section 2.3).
 
 - **The server query asks two things, and only while somebody asks.**
   ([03](03-protocol-v2.md) section 8.) The saved parties the engine has no
@@ -4389,11 +4391,12 @@ at 200%.
 | Secrets | DPAPI-backed credential | Login keychain | Keychain |
 | Passkeys and hardware keys | System WebAuthn interface (`webauthn.dll`) | Hardware keys: over USB, asked by the client's own dialogs (the USB part is not written yet). Passkeys: later, through AuthenticationServices; the bundle is associated with the product's domain | AuthenticationServices; associated domain |
 
-`apps/parties-desktop` is the Windows column, without sleep inhibit, and of
+`apps/parties-desktop` is the Windows column, and of
 the macOS column what `src/os/macos` has: the menu bar icon, the keys, the
 links, the start at sign-in, the notifications, the keychain and the
-proportions of a popped-out stream. Linux has some of it, and each
-piece is in [19](19-linux-client.md) section 2. The
+proportions of a popped-out stream. Linux has the tray, the links, the
+start at sign-in, the notifications, the keyring and what keeps the
+computer awake, and no keys yet: [19](19-linux-client.md) section 2. The
 window, its lights and the pages up to the settings were looked at on a Mac
 once (2026-12-22); the menu bar icon, the Dock, the keys, the links, the
 notifications and the microphone were not yet. The updater of both is

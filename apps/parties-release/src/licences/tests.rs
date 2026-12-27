@@ -9,13 +9,15 @@ use super::known::{WITHOUT_TEXT, WORKS};
 use super::*;
 use crate::windows::TARGET;
 
-/// Every product for every target it is shipped for.
-const SHIPPED: [(Product, &str); 7] = [
+/// Every product for every target it is shipped for, and the client for Linux,
+/// which has no package yet.
+const SHIPPED: [(Product, &str); 8] = [
     (Product::Client, TARGET),
     (Product::Server, TARGET),
     (Product::Server, "x86_64-unknown-linux-gnu"),
     (Product::Server, "aarch64-unknown-linux-gnu"),
     (Product::Client, "aarch64-apple-darwin"),
+    (Product::Client, "x86_64-unknown-linux-gnu"),
     (Product::Android, "aarch64-linux-android"),
     (Product::Ios, "aarch64-apple-ios"),
 ];
@@ -58,8 +60,8 @@ fn bills() -> impl Iterator<Item = (&'static str, Value)> {
 #[test]
 fn every_package_has_notices_of_what_is_in_it() {
     let has = |papers: &Papers, name: &str| papers.notices.contains(&format!("\n{name}"));
-    let [client, windows, linux, arm, mac, android, ios] = PAPERS.as_slice() else {
-        panic!("seven");
+    let [client, windows, linux, arm, mac, desktop, android, ios] = PAPERS.as_slice() else {
+        panic!("eight");
     };
     for papers in &*PAPERS {
         for name in [
@@ -80,7 +82,8 @@ fn every_package_has_notices_of_what_is_in_it() {
         assert!(!papers.notices.contains('\r'));
     }
     // `zvariant_utils` links it, through the Secret Service of `partiesctl` on Linux.
-    for papers in [linux, arm] {
+    // The client there has D-Bus itself.
+    for papers in [linux, arm, desktop] {
         assert!(has(papers, "syn "));
     }
     for papers in [client, windows, mac, android, ios] {
@@ -99,6 +102,12 @@ fn every_package_has_notices_of_what_is_in_it() {
     }
     assert!(!has(mac, "windows") && !mac.notices.contains("its installer"));
     assert!(!has(client, "objc2"));
+    for name in ["Phosphor Icons", "lurq 0.", "alsa ", "ksni 0."] {
+        assert!(has(desktop, name), "{name}");
+    }
+    let public_domain = "This is free and unencumbered software released into the public domain";
+    assert!(desktop.notices.contains(public_domain));
+    assert!(!has(desktop, "windows") && !has(desktop, "objc2"));
     assert!(!has(linux, "lurq "));
     assert!(has(windows, "windows-service ") && !has(windows, "alsa "));
     assert!(has(linux, "alsa ") && !has(linux, "windows"));
@@ -322,10 +331,10 @@ fn a_bill_of_materials_is_well_formed() {
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(names[0], format!("parties-{version}-{TARGET}.cdx.json"));
     assert_eq!(
-        names[10],
+        names[12],
         format!("parties-ios-{version}-aarch64-apple-ios.cdx.json")
     );
-    assert_eq!(names.len(), 11);
+    assert_eq!(names.len(), 13);
 }
 
 #[test]
@@ -396,7 +405,7 @@ fn the_files_are_written_with_the_notices_first() {
     let text = fs::read_to_string(&written[0]).expect("read");
     assert_eq!(text, PAPERS[1].notices);
 
-    for phone in [&PAPERS[5], &PAPERS[6]] {
+    for phone in [&PAPERS[6], &PAPERS[7]] {
         let written = write(phone, &temp.path().join("phone")).expect("written");
         let names: Vec<_> = written.iter().filter_map(|path| path.file_name()).collect();
         assert_eq!(names.len(), 3);

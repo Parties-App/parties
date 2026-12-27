@@ -17,7 +17,8 @@
 //! The entries say what they do, not what state the user is in, so the
 //! menu never has to be told about the engine. Nor does the icon: it is the
 //! mark of the title bar, as in the icon of the executable (`build.rs`).
-//! `packaging/icons/make.py` makes its pictures, as plain pixels.
+//! `packaging/icons/make.py` makes its pictures, as plain pixels. The
+//! pictures and the entries are in `os/tray_face.rs`.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -27,24 +28,8 @@ use parties_l10n::Language;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use crate::l10n::msg;
+use super::tray_face::{PICTURES, Picture, entries, event_of};
 use crate::services::{ServiceError, TrayEvent};
-
-/// The side of a picture in pixels, and its RGBA rows from the top.
-pub type Picture = (u32, &'static [u8]);
-
-/// The icon at every size the tray of Windows has from 100 to 300 %, the
-/// smallest first.
-const PICTURES: [Picture; 8] = [
-    (16, include_bytes!("../../res/tray/16.rgba")),
-    (20, include_bytes!("../../res/tray/20.rgba")),
-    (24, include_bytes!("../../res/tray/24.rgba")),
-    (28, include_bytes!("../../res/tray/28.rgba")),
-    (32, include_bytes!("../../res/tray/32.rgba")),
-    (36, include_bytes!("../../res/tray/36.rgba")),
-    (40, include_bytes!("../../res/tray/40.rgba")),
-    (48, include_bytes!("../../res/tray/48.rgba")),
-];
 
 /// The mark alone, for the menu bar of macOS: 18 points at two pixels to
 /// the point. The system takes the shape and gives it the colour of the bar.
@@ -52,12 +37,6 @@ const MENU_BAR: Picture = (36, include_bytes!("../../res/tray/menu-bar.rgba"));
 
 /// The side of the icon where the system does not say which it wants.
 const USUAL_SIDE: u32 = 32;
-
-/// The ids of the entries of the menu.
-const OPEN: &str = "parties-open";
-const MUTE: &str = "parties-mute";
-const DEAFEN: &str = "parties-deafen";
-const QUIT: &str = "parties-quit";
 
 /// Where the events of the tray go. Called on the thread of the icon.
 pub type OnTray = Arc<dyn Fn(TrayEvent) + Send + Sync>;
@@ -75,28 +54,6 @@ thread_local! {
     /// The icon of this process, on the thread that made it: the menu of a
     /// tray belongs to its thread, and so does every change of it.
     static TRAY: RefCell<Option<Tray>> = const { RefCell::new(None) };
-}
-
-/// The entries of the menu: the id of each and its text.
-fn entries() -> [(&'static str, &'static str); 4] {
-    [
-        (OPEN, msg::tray_open()),
-        (MUTE, msg::tray_mute()),
-        (DEAFEN, msg::tray_deafen()),
-        (QUIT, msg::tray_quit()),
-    ]
-}
-
-/// The event of an entry of the menu, by its id.
-#[must_use]
-pub fn event_of(id: &str) -> Option<TrayEvent> {
-    match id {
-        OPEN => Some(TrayEvent::Open),
-        MUTE => Some(TrayEvent::ToggleMute),
-        DEAFEN => Some(TrayEvent::ToggleDeafen),
-        QUIT => Some(TrayEvent::Quit),
-        _ => None,
-    }
 }
 
 /// The picture for an icon of `side` pixels, with its own side: the one of
@@ -208,6 +165,7 @@ pub fn remove() {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tray_face::{DEAFEN, MUTE, OPEN, QUIT};
     use super::*;
 
     #[test]

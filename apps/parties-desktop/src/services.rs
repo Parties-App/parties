@@ -195,6 +195,10 @@ pub trait WindowControl: Send + Sync {
     /// whether or not it is in front. A window in the tray is not.
     fn is_visible(&self) -> bool;
 
+    /// Whether the window is hidden, so that nothing on the screen leads to
+    /// it. One that is only minimised is not.
+    fn is_hidden(&self) -> bool;
+
     /// Whether a point of the screen is on a monitor that is plugged in.
     fn on_screen(&self, x: i32, y: i32) -> bool;
 
@@ -218,6 +222,12 @@ pub enum TrayEvent {
     ToggleDeafen,
     /// "Quit".
     Quit,
+    /// The icon went away while the client runs, and nothing brings a
+    /// hidden window back now. Linux alone reports this and the next: there
+    /// a program of the desktop shows the icon, and may end or start.
+    Gone,
+    /// The icon is there, at the start or again.
+    There,
 }
 
 /// Everything the shell asks of the system.

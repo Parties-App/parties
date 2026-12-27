@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lurq::app::window::WindowHandle;
+use lurq::app::window::{WindowHandle, WindowIcon};
 
 use super::{NativeWindow, OnWake};
 use crate::components::pop_out::native;
@@ -42,9 +42,22 @@ impl Host {
         self.window.close();
     }
 
+    /// Gives the window its icon, and the windows of streams that are popped
+    /// out of it later: `side` pixels wide and high, rows of RGBA from the
+    /// top.
+    ///
+    /// # Panics
+    ///
+    /// When `rgba` is not as long as that.
+    pub fn set_icon(&self, rgba: Vec<u8>, side: u32) {
+        self.window
+            .set_icon(WindowIcon::from_rgba(rgba, side, side));
+    }
+
     /// Shows the window where it was, back from the tray or the taskbar;
     /// with `activate` the system may give it the focus as it does, and
-    /// without it the focus stays where it is.
+    /// without it the focus stays where it is, and under Linux a window in
+    /// the taskbar stays there.
     pub fn show(&self, activate: bool) {
         // The toolkit shows a window that never takes the focus without
         // activating it, and has no other way to say so for one showing.
@@ -53,7 +66,11 @@ impl Host {
             self.window.set_no_activate(true);
         }
         self.window.set_visible(true);
-        self.window.set_minimized(false);
+        // Under X11 the toolkit opens a minimised window by asking for the
+        // front.
+        if activate || !cfg!(target_os = "linux") {
+            self.window.set_minimized(false);
+        }
         if !activate {
             self.window.set_no_activate(false);
         }

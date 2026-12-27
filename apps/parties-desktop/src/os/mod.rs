@@ -14,7 +14,7 @@
 //! toast, the speakers), and the tests of this crate do not. What is pure
 //! in them (the commands of the registry, the mapping of keys, the menu's
 //! events, the picture of the icon) is tested next to it. The exceptions are
-//! what Linux writes and says to a server of notifications, which their tests
+//! what Linux writes and what it says over D-Bus, whose other end their tests
 //! bring themselves; three of macOS: what it starts at sign-in and how it installs an update,
 //! which work on files, and their tests give them files of their own; and
 //! the window of a popped-out stream, whose test (`tests/stream_window.rs`)
@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use parties_audio::device::cpal_backend::CpalBackend;
 use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use parties_ui::window::NativeWindow;
 #[cfg(not(target_os = "linux"))]
 use parties_ui::window::open_url;
@@ -37,12 +37,13 @@ use parties_ui::window::{ChangeFullScreen, HoldShape, Host};
 
 use crate::cues::{CueDevices, CueOutput};
 use crate::l10n::msg;
+#[cfg(any(windows, target_os = "macos"))]
 use crate::policy::Awake;
 #[cfg(any(windows, target_os = "macos"))]
-use crate::services::{Autostart, LinkHandler};
+use crate::services::{Autostart, LinkHandler, Wakefulness};
 use crate::services::{
     Browser, Clipboard, CueSink, FileDialogs, FileManager, Notifier, ServiceError, Services,
-    TimeZone, Wakefulness, WindowControl,
+    TimeZone, WindowControl,
 };
 use crate::updates::Installer;
 
@@ -55,6 +56,7 @@ pub mod macos;
 pub mod tray;
 #[cfg(target_os = "linux")]
 pub use linux::tray;
+mod tray_face;
 #[cfg(windows)]
 pub mod windows;
 
@@ -161,10 +163,11 @@ impl Browser for SystemBrowser {
     }
 }
 
-/// Keeps the computer awake as the system lets a program ask for it.
+/// Keeps the computer awake as the system lets a program ask for it. Linux
+/// has its own (`linux::awake`), which asks from a thread.
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Default)]
 pub struct SystemWakefulness {
-    #[cfg(any(windows, target_os = "macos"))]
     asked: Mutex<Option<native::StayAwake>>,
 }
 
@@ -173,8 +176,8 @@ use macos::native;
 #[cfg(windows)]
 use windows::win32 as native;
 
+#[cfg(any(windows, target_os = "macos"))]
 impl Wakefulness for SystemWakefulness {
-    #[cfg(any(windows, target_os = "macos"))]
     fn stay(&self, awake: Awake) -> Result<(), ServiceError> {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         // The new one is asked for before the old one ends.
@@ -185,11 +188,6 @@ impl Wakefulness for SystemWakefulness {
         };
         *asked = new;
         Ok(())
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    fn stay(&self, _awake: Awake) -> Result<(), ServiceError> {
-        Err(ServiceError::Unsupported)
     }
 }
 
@@ -211,6 +209,8 @@ impl TimeZone for SystemZone {
 pub struct SystemWindow {
     /// The window, once its event loop is about to run.
     host: Mutex<Option<Host>>,
+    #[cfg(target_os = "linux")]
+    front: Arc<linux::front::Front>,
 }
 
 impl core::fmt::Debug for SystemWindow {
@@ -226,7 +226,7 @@ impl SystemWindow {
     }
 
     /// The system's handle of the window, while it is open.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn native(&self) -> Option<NativeWindow> {
         self.host()?.native()
     }
@@ -243,12 +243,24 @@ impl SystemWindow {
 impl WindowControl for SystemWindow {
     fn show(&self, activate: bool) {
         let Some(host) = self.host() else { return };
+        #[cfg(target_os = "linux")]
+        if let Some(window) = self.native().filter(|_| !activate && host.is_hidden()) {
+            self.front.leave(window);
+        }
         host.show(activate);
         // The toolkit has no command that brings a window to the front:
         // the system is asked once the window is on the screen.
         #[cfg(windows)]
         if activate {
             host.when_drawn(windows::win32::bring_to_front);
+        }
+        #[cfg(target_os = "linux")]
+        if activate {
+            let front = Arc::clone(&self.front);
+            host.when_drawn(move |window| {
+                front.bring(window);
+                true
+            });
         }
         #[cfg(target_os = "macos")]
         if activate {
@@ -269,7 +281,13 @@ impl WindowControl for SystemWindow {
         }
         #[cfg(not(windows))]
         {
-            self.host().is_some_and(|host| host.is_focused())
+            self.host().is_some_and(|host| {
+                #[cfg(target_os = "linux")]
+                if let Some(window) = host.native() {
+                    return !host.is_hidden() && self.front.is(window);
+                }
+                host.is_focused()
+            })
         }
     }
 
@@ -290,6 +308,10 @@ impl WindowControl for SystemWindow {
         if let Some(host) = self.host() {
             host.set_full_screen_and(full_screen, move |_| carried_out());
         }
+    }
+
+    fn is_hidden(&self) -> bool {
+        self.host().is_some_and(|host| host.is_hidden())
     }
 
     fn on_screen(&self, x: i32, y: i32) -> bool {
@@ -392,13 +414,14 @@ pub struct SystemOptions {
 }
 
 /// The languages the user set in the system, as tags, best first.
-fn languages() -> Vec<String> {
+#[must_use]
+pub fn languages() -> Vec<String> {
     #[cfg(windows)]
     return windows::win32::languages::preferred_languages();
     #[cfg(target_os = "macos")]
     return macos::app::preferred_languages();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    Vec::new()
+    #[cfg(target_os = "linux")]
+    return linux::languages::preferred_languages(|name| std::env::var(name).ok());
 }
 
 /// The services of the system, and the main window among them for `main`
@@ -499,6 +522,11 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
     #[cfg(not(target_os = "linux"))]
     let clipboard: Arc<dyn Clipboard> = Arc::new(SystemClipboard);
 
+    #[cfg(target_os = "linux")]
+    let wakefulness = linux::wakefulness();
+    #[cfg(not(target_os = "linux"))]
+    let wakefulness = Arc::new(SystemWakefulness::default());
+
     let services = Services {
         clipboard,
         dialogs: Arc::new(SystemDialogs),
@@ -509,7 +537,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         cues,
         files: Arc::new(SystemFiles),
         browser: Arc::new(SystemBrowser),
-        wakefulness: Arc::new(SystemWakefulness::default()),
+        wakefulness,
         time_zone: Arc::new(SystemZone),
         window: Arc::clone(&window) as Arc<dyn WindowControl>,
         installer,

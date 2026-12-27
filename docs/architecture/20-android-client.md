@@ -95,7 +95,7 @@ winit.
 apps/parties-android/
   src/        the library: `android_main`, the bridges to Java, the files of the phone
   host/       the Gradle project: manifest, activity, `CallAudio.java`, `CallService.java`, `Camera.java`, `Clipboard.java`,
-              `Files.java`, `Notices.java`, `Permissions.java`, `Photo.java`, `VideoCodecs.java`, `Zone.java`; what R8 keeps
+              `DarkAtEar.java`, `Files.java`, `Notices.java`, `Permissions.java`, `Photo.java`, `VideoCodecs.java`, `Zone.java`; what R8 keeps
               and takes out (`app/proguard-rules.pro`); the licences (`app/licences.gradle`); Gradle itself by its version (`gradlew`)
   build.ps1   builds the library and puts it where Gradle packs it; with `-Lint` it lints it
   check_apk.py   looks into a release package: section 6
@@ -224,13 +224,22 @@ earpiece and any headset, a change between them, a phone, another version of And
   [18](18-ios-client.md), "Where the room is heard". It is shared, so Android has with it: the sheet behind a long press on "Sound", with the devices listed
   here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens,
   until it is left. None of it has run on Android.
-- **Not there yet:** turning the screen off while the phone is at the ear. The shared part says when (`Screen::dark_at_ear` in `parties-phone`), and
-  `PhoneScreen` of `parties-android` passes over it. Until it follows, a cheek can press what is on the screen, and the earpiece is the default already.
+- **At the ear the screen goes dark** and hears no finger. **Written, and not run: neither on a phone nor in the emulator.** The shared part says when
+  (`Screen::dark_at_ear` in `parties-phone`: a room that is really heard at the ear, and the user's own camera off); `DarkAtEar.java` holds a
+  `PROXIMITY_SCREEN_OFF_WAKE_LOCK` for it, and the system does the rest. A device without the sensor stays as it is, with a line in `logcat`.
+  - *It does not count as leaving* (read in Android's `DisplayPowerController` of versions 10 and 14, and in `PowerManager`): the window manager is told
+    of a screen that went off unless it was the sensor, so the activity is not stopped, nothing locks, and the device counts as awake. The window therefore
+    stays on the screen and keeps the focus for us: pictures of a watched stream are decoded, and a message that comes into the open chat is marked as read.
+  - *It is held only while the window is on the screen*, from `onStart` to `onStop`. In another application a finger over the sensor would take the picture
+    away, and a room that is left by the notification would not end it, because the window sleeps then. The price: behind another application
+    and on a locked phone a cheek can press what is there. `onStop` comes before every `onDestroy` (read in `ActivityThread`), so nothing is held after the activity.
+  - *It is let go with `RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY`*: when a stream opens or the room ends, the screen stays dark until the phone leaves the ear,
+    and does not light up at the cheek. The first press of the power button lights it all the same (read in `PowerManagerService`, version 14).
 - **A device is told from others by its kind and its name, and saved by its name alone**, as on the desktop: after a new start the first
   device of that name is taken. The address of a Bluetooth headset would tell two of the same name apart; it is left out because
   identifiers go to the log. Two such headsets are one entry.
-- **Android 10 and 11 have no Bluetooth in a call.** There the only switch is the speakerphone: the loudspeaker, or else the wired or USB
-  headset, or else the earpiece. From Android 12 on the application chooses the device, Bluetooth among them.
+- **Android 10 and 11 have no Bluetooth in a call.** There the only switch is the speakerphone: the loudspeaker, or else a hearing aid, or else
+  the wired or USB headset, or else the earpiece, in the order in which the system takes them (read in the `Engine` of its audio policy, versions 10 and 11). From Android 12 on the application chooses the device, Bluetooth among them.
 - **The microphone is asked for with the first room**, by the dialog of the system, once in a run of the program. Playback works
   meanwhile and after a refusal. The client looks again every second, so a permission given later in the settings of the system works
   without a new start.
@@ -266,7 +275,7 @@ again. **Not tried: a phone, an hour, the battery, another version of Android, a
   for the microphone. Android 14 gives the first only while the application is in front (read): the type is asked for again when
   the user has answered the question and when the window comes back. If the system refuses the service, that is a line in `logcat`, and the call
   goes on for as long as Android lets it.
-- **A partial wake lock** keeps the processor awake while the service runs.
+- **A partial wake lock** keeps the processor awake while the service runs. The other lock of the client is the one that turns the screen off at the ear ("Voice").
 - **The notification** is silent, names the room and the party, each at most `MAX_NAME_CHARS` characters, and opens the window. A locked screen
   that hides private content shows "In a voice room" without the names. A user whom a moderator muted gets no "Unmute", which would do nothing.
   From Android 13 on it needs a permission, asked for with the first room; without it all but the notification works (read).

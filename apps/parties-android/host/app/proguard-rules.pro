@@ -35,6 +35,7 @@
   *** clearNotices();
   *** toBackground();
   *** setScreen(...);
+  *** setDarkAtEar(...);
   *** setSecrecy(...);
 }
 -keep class app.parties.client.Camera {

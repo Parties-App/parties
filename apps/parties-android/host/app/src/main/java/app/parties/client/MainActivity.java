@@ -38,6 +38,7 @@ public class MainActivity extends GameActivity {
   private Files files;
   private Photo photo;
   private Zone zone;
+  private DarkAtEar darkAtEar;
 
   private boolean shown;
   private boolean focused;
@@ -67,6 +68,7 @@ public class MainActivity extends GameActivity {
     photo = new Photo(this, permissions);
     zone = new Zone();
     zone.follow(this);
+    darkAtEar = new DarkAtEar(this);
     if (libraryStarted) {
       // A second activity before the first was destroyed. `super.onCreate` waits for the library to be done with the
       // first, and that one is told to end only by its `onDestroy`, which comes later.
@@ -107,12 +109,14 @@ public class MainActivity extends GameActivity {
     super.onStart();
     shown = true;
     windowSeen(shown, focused);
+    darkAtEar.show(shown);
   }
 
   @Override
   protected void onStop() {
     shown = false;
     windowSeen(shown, focused);
+    darkAtEar.show(shown);
     super.onStop();
   }
 
@@ -260,6 +264,11 @@ public class MainActivity extends GameActivity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
       }
     });
+  }
+
+  /** Called by the library, by its name, on a thread of its own: a voice room is heard at the ear, or not any more. */
+  void setDarkAtEar(boolean dark) {
+    runOnUiThread(() -> darkAtEar.want(dark));
   }
 
   /**

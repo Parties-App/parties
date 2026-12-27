@@ -68,6 +68,7 @@ use super::inline::InlineJobs;
 use super::link::{self, Credentials};
 use super::media::Media;
 use super::pictures::PictureJobs;
+use super::requests::Asked;
 use super::transfers::Transfers;
 use super::video::{SessionVideo, codec_set};
 use super::wire::{Answer, Effect, Flags, Job, Live, Wire, after};
@@ -119,18 +120,6 @@ enum Attempt {
     Shutdown(Done),
     Connected(Box<ClientSession>),
     Failed(Verdict),
-}
-
-/// Whether a failed change of the flags is undone. After a refusal the
-/// server holds the old flags, and after a request that was never sent it
-/// does too: the user's flags follow. When the connection ended, or the
-/// answer did not come, the flags stay as the user set them: the next
-/// join carries them.
-const fn undoes_flags(error: &RequestError) -> bool {
-    !matches!(
-        error,
-        RequestError::Disconnected | RequestError::NotConnected | RequestError::TimedOut
-    )
 }
 
 /// Whether a session that ended for this reason ended because the user
@@ -245,6 +234,9 @@ pub(crate) struct SessionTask {
     /// The state of the engine: it says which session has the microphone.
     pub(super) engine: watch::Receiver<Arc<EngineState>>,
     diagnostics: watch::Sender<VoiceDiagnostics>,
+    /// The mute and deafen of the user as the server has them, once it has
+    /// carried out what it was told.
+    pub(super) flags_told: Flags,
     /// The voice room the user wants to be in.
     pub(super) wish: Wish,
     /// The last press about the voice room that this session took.
@@ -341,6 +333,7 @@ impl SessionTask {
             media_stale: true,
             engine,
             diagnostics,
+            flags_told: Flags::default(),
             wish: Wish::new(),
             press: Press::default(),
             departure: Departure::default(),
@@ -639,7 +632,7 @@ impl SessionTask {
     /// Answers a command while the session is not connected.
     fn offline(&mut self, command: Command) -> Option<Idle> {
         match command {
-            Command::Request { reply, .. } | Command::Bulk { reply, .. } => {
+            Command::Request(Asked { reply, .. }) | Command::Bulk { reply, .. } => {
                 let _ = reply.send(Err(RequestError::NotConnected));
                 None
             }
@@ -827,9 +820,7 @@ impl SessionTask {
                     }
                     // Connected already.
                     Some(Command::Reconnect) => {}
-                    Some(Command::Request { body, reason, reply }) => {
-                        self.send(&mut live, body, reason, Answer::Caller(reply));
-                    }
+                    Some(Command::Request(asked)) => self.send_asked(&mut live, asked),
                     Some(Command::Bulk { body, reply }) => {
                         self.send(&mut live, body, String::new(), Answer::Caller(reply));
                     }
@@ -1207,15 +1198,7 @@ impl SessionTask {
             Answer::Caller(reply) => {
                 let _ = reply.send(result);
             }
-            Answer::Flags { reply, undo } => {
-                let result = result.map(|_| ());
-                if result.as_ref().is_err_and(undoes_flags) {
-                    self.undo_flags(undo);
-                    // The state says so before the caller hears.
-                    self.publish();
-                }
-                let _ = reply.send(result);
-            }
+            Answer::Flags { reply, press } => self.flags_answered(reply, press, result.map(|_| ())),
             Answer::Rejoin(channel_id) => {
                 let mut result = result.map(|_| ());
                 if result.is_err() {
@@ -1283,18 +1266,10 @@ impl SessionTask {
     }
 
     /// What a request the server carried out means for the voice intent.
-    /// Returns what the server is to be told now: the user changed their
-    /// flags while a join carried the ones before.
-    pub(super) fn apply_effect(&mut self, effect: Effect, job: &Job) -> Option<Body> {
+    pub(super) fn apply_effect(&mut self, effect: Effect, job: &Job) {
         match effect {
             Effect::None => {}
-            Effect::Joined {
-                channel_id,
-                muted,
-                deafened,
-                codecs,
-                users,
-            } => {
+            Effect::Joined { channel_id, codecs } => {
                 self.codecs_told = Some(codec_set(&codecs));
                 // What the session itself adjusted (a rejoin) keeps what
                 // the caller gave.
@@ -1303,27 +1278,16 @@ impl SessionTask {
                 }
                 self.wish.let_in(job.order, job.press);
                 self.set_voice_channel(Some(channel_id));
-                let told = Flags { muted, deafened };
-                let current = Flags::from(&self.state.voice);
-                if current != users && current != told {
-                    return Some(Body::SetVoiceState(v2::SetVoiceState {
-                        self_muted: Some(current.muted),
-                        self_deafened: Some(current.deafened),
-                    }));
-                }
-                if current != told {
-                    self.say_flags(Some(muted), Some(deafened));
-                }
+                self.flags_asked_for(job);
             }
             Effect::Announced { codecs } => self.codecs_told = Some(codec_set(&codecs)),
             Effect::Left => {
                 self.wish.let_go(job.order);
                 self.set_voice_channel(None);
             }
-            Effect::Flags { muted, deafened } => self.say_flags(muted, deafened),
+            Effect::Flags => self.flags_asked_for(job),
             Effect::Chat(effect) => self.chat_effect(effect),
         }
-        None
     }
 
     // -----------------------------------------------------------------

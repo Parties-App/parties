@@ -158,6 +158,9 @@ pollster = "0.4"
 # What lurq draws the glyphs with, to compare an emoji of the window with all
 # of its pixels (Apache-2.0 OR MIT).
 swash = "0.2.10"
+# What lurq lays out every text with, to ask it for the fonts of a text without
+# the window (MIT OR Apache-2.0).
+cosmic-text = "0.19"
 
 [[example]]
 name = "glass_shell"

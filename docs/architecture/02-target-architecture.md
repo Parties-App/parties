@@ -180,7 +180,7 @@ policy (see [11](11-quality-and-release.md)).
 | GPU and video display | DX12, Metal, custom converters | lurq's renderer (`wgpu`) showing textures the decoders produced | On Windows lurq draws the textures the hardware decoders share (since 2026-12-22; [08](08-client-design.md) section 6.4). Pictures in memory go through lurq's NV12 streaming image |
 | UI | RmlUi (RML/RCSS) | lurq | D-04 |
 | Tray, menus, hotkeys | Win32, AppKit | `tray-icon` with `muda`, not on Linux ([19](19-linux-client.md)); shortcuts by polling the state of the keys | A registered hotkey (`global-hotkey`) gives neither a bare key nor its release; see [08](08-client-design.md) section 7 |
-| File dialogs | `GetOpenFileNameA` | `rfd`; on Linux through the desktop portal | Fixes the Apple attachment gap |
+| File dialogs | `GetOpenFileNameA` | `rfd`; on Linux the portal of the desktop, or `zenity` ([19](19-linux-client.md) section 3) | Fixes the Apple attachment gap |
 | Secret storage | Plain SQLite | `keyring` (DPAPI / Keychain) | |
 | Updates | Custom WinHTTP, Sparkle | `parties-update` with `ureq` on rustls on Windows; the same is proposed for macOS and built. See [11](11-quality-and-release.md) | D-17 |
 | Tests | Hand-rolled programs | `cargo nextest`, `proptest`, `cargo-fuzz`, `insta` | |

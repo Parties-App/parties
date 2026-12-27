@@ -519,7 +519,7 @@ fn start(
         let (video_diagnostics, watched) = watch::channel(Arc::default());
         let (session_diagnostics, linked) = watch::channel(Arc::default());
         let reader = SessionReader::new(snapshots, subscription, sampled, counted, watched, linked);
-        let binding = ChannelBinding::default();
+        let binding = ChannelBinding::of(session.connection.exporter().ok());
         let handle = SessionHandle::new(id, commands, reader, shared, binding.clone());
         let outputs = Outputs {
             snapshot,

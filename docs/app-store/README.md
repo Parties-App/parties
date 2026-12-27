@@ -13,10 +13,10 @@ runs a server decides there. Members can report to them.
 |---|---|---|
 | Reporting a message or a person | Guideline 1.2 | To be built: a report goes to the administrators of the server |
 | Blocking a person, and a filter | Guideline 1.2 | Not done, by the decision above. What stands in their place: a server is entered by invitation alone, its administrators remove and ban, and everybody can turn a person's voice off for themself. **Apple may still insist**: the rule names both, and an answer to the reviewer is in section 3 |
-| A published contact | Guideline 1.2, and the support URL is required | The address is the owner's to name |
+| A published contact | Guideline 1.2, and the support URL is required | `support@parties.app`, named by the owner on 2026-12-27. Mail to it has to be switched on, and it has to stand on parties.app |
 | Deleting an account in the application | Guideline 5.1.1(v) | There is no account (D-54). "Leave party" already has a server delete the membership with key, picture and roles, and deleting the application deletes the rest. Apple's page counts accounts that are made automatically and says nothing of a key on the device, so the reviewer is told |
 | A privacy policy at a public address | Required | [Written](privacy-policy.md). It goes to parties.app; the plain text for App Store Connect is [privacy-policy.txt](privacy-policy.txt) |
-| A server the reviewer can enter | Guideline 2.1 | To be set up, with two invitations: a member's and an administrator's |
+| A server the reviewer can enter | Guideline 2.1 | To be set up on a server of the owner, on a port of its own and with a version that has the reports. Two invitations: a member's and an administrator's, each for more than one use and valid for as long as a review may take |
 | The declaration about encryption, and France yes or no | [18](../architecture/18-ios-client.md) section 5 | The owner's |
 | Pictures for the page | At least one of an iPhone | Section 4 |
 

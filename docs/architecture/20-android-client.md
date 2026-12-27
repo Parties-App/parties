@@ -371,6 +371,10 @@ start; the own tile, and the turn from it; the strip of the voice on another pag
 twice, and the voice went on. `onStop` itself came 3 s and 12 s after Home there, and until then the camera was on. The package was for arm64 and
 translated, so nothing it did says anything of a frame rate or of time.
 
+A second member who watched got 720 x 1280, upright, the front camera not mirrored while its owner sees themselves mirrored. As the camera was turned,
+the pictures stopped for 0.6 s and the same stream went on. OpenH264 made them: no encoder of a phone is in the emulator. The camera also stayed on as
+the phone was laid on its side and as a stream filled it.
+
 What else is said here of Android is read in its reference and in the source of Android 16. The rules are in Rust and have tests that need no phone: the choice of camera,
 size and rate, the planes of a picture and its turning (`cargo test` in `apps/parties-android`), the encoder's (`parties-encdec`), the turn of a
 running share (`tests/camera_turning.rs` of `parties-core`) and the window's (`live/route/phone_camera.rs` and `tests/live_phone_camera.rs` of

@@ -79,7 +79,7 @@ apps/
   parties-desktop/         Windows and macOS executable; compiles for Linux
   parties-setup/           Windows installer and uninstaller of the client
   parties-release/         release command: installer build, release key, update manifests, licence notices
-  parties-ios/             the iOS executable, and the script that makes the bundle around it; no Xcode project
+  parties-ios/             the iOS executable, and the scripts that build it, bundle it, sign it and archive it; no Xcode project
   parties-android/         library for Android plus the Gradle host project; a workspace of its own (document 20, section 4)
   parties-serverd/         server executable (`parties-server`)
   partiesctl/              admin command-line client
@@ -165,7 +165,7 @@ policy (see [11](11-quality-and-release.md)).
 | Control encoding | Hand-written LE writer/reader | Protocol Buffers via `prost` | D-03 |
 | Signatures, hashing | OpenSSL | `ed25519-dalek`, `sha2`, `hkdf`, `argon2` | No OpenSSL in the tree |
 | TLS certificates | OpenSSL RSA-4096 | `rcgen`, Ed25519 | |
-| Database | SQLite C API | `rusqlite` (bundled SQLite, FTS5) | D-06 |
+| Database | SQLite C API | `rusqlite` (bundled SQLite, FTS5; on iOS the client uses that of the system) | D-06 |
 | Config | toml11 | `serde` + `toml`, env overrides | |
 | Logging | spdlog | `tracing` + `tracing-subscriber` | Structured fields, per-module levels |
 | Crash reports | sentry-native, sentry-cocoa | `parties-crash`: `crash-handler` for what is not a panic, `ureq` on the workspace's rustls to send | D-48. Not the `sentry` crate, whose reports are put together in many places, and no minidump, which holds the stack |
@@ -285,7 +285,7 @@ See [08](08-client-design.md) section 7.
 | Boundary | Why it remains |
 |---|---|
 | libopus | Reference codec; no production-grade Rust encoder |
-| SQLite | Bundled C library through `rusqlite` |
+| SQLite | Bundled C library through `rusqlite`; on iOS that of the system ([18](18-ios-client.md) section 2) |
 | OS frameworks | Win32/WinRT, AppKit/UIKit, AVFoundation, VideoToolbox, ScreenCaptureKit |
 | GPU vendor SDKs | NVENC/NVDEC and AMF are C ABIs loaded at run time |
 | AV1 decoder assembly | `rav1d` is Rust, but release builds turn on the hand-written assembly it inherits from dav1d, which makes it about three times faster |

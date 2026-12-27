@@ -9,12 +9,12 @@
     <array/>
     <key>NSPrivacyCollectedDataTypes</key>
     <array/>
-    <!-- What the program links, looked up with `nm -u`. SQLite calls statfs and fstatfs too, to learn the kind of the file
-         system; Apple counts them as questions about free space, and none of its reasons for those is true here. -->
+    <!-- What the program links, looked up with `nm -u`. It asks nothing about free space: a SQLite of ours would, and
+         so the one of iOS is used (docs/architecture/18-ios-client.md, section 2). -->
     <key>NSPrivacyAccessedAPITypes</key>
     <array>
         <dict>
-            <!-- stat, fstat, fstatat and lstat, on files in the container of the application: the database, what is sent and what is saved. -->
+            <!-- stat, fstat, fstatat and lstat, on files in the container of the application: what is cached, what is sent and what is saved. -->
             <key>NSPrivacyAccessedAPIType</key>
             <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
             <key>NSPrivacyAccessedAPITypeReasons</key>

@@ -12,12 +12,13 @@ publish = false
 # (docs/architecture/20-android-client.md, section 4).
 [workspace]
 
-# The rules of the workspace, but for `unsafe_code`, which four files allow:
+# The rules of the workspace, but for `unsafe_code`, which five files allow:
 # the system finds `android_main` and the native methods of Java by their
 # names, and naming a function for them counts as unsafe (`src/activity.rs`);
 # the activity comes to us as a pointer (`src/java.rs`); lurq takes a
-# picture of the decoder as one (`src/drawn_buffers.rs`); and a test calls what
-# stands in the table of JNI (`tests/java_answers.rs`).
+# picture of the decoder as one (`src/drawn_buffers.rs`); a picture of the
+# camera is memory of the system (`src/phone_cameras.rs`); and a test calls
+# what stands in the table of JNI (`tests/java_answers.rs`).
 [lints.rust]
 unsafe_code = "deny"
 unused_must_use = "deny"
@@ -39,7 +40,7 @@ parties-audio = { path = "../../crates/parties-audio" }
 # The engine: sessions, the mirror of each server's state, voice, and the
 # network of the noise suppression, which only the clients carry.
 parties-core = { path = "../../crates/parties-core", features = ["denoise"] }
-# The decoders of the phone: how they are described, and what drives them.
+# The codecs of the phone: how they are described, and what drives them.
 # With the assembly routines of the AV1 decoder on the processor, as in the
 # desktop client: a phone without a hardware decoder for AV1 has no other.
 # The compiler of the NDK builds them for a phone; the emulator's need `nasm`.
@@ -51,7 +52,8 @@ parties-l10n = { path = "../../crates/parties-l10n" }
 parties-phone = { path = "../../crates/parties-phone" }
 # The keystore of the system.
 parties-store = { path = "../../crates/parties-store" }
-# What the engine decodes with: the phone first, the processor after it.
+# What the engine decodes and encodes with: the phone first, the processor
+# after it. And what a camera is to it.
 parties-video = { path = "../../crates/parties-video" }
 # The window, and what its feed asks of files.
 parties-ui = { path = "../../crates/parties-ui" }

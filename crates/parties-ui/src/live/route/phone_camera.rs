@@ -25,6 +25,7 @@ use super::devices::{camera_preview_changed, video_page_in_view};
 use super::{save, voice};
 use crate::live::cameras;
 use crate::live::effect::{Effect, ShownStream, StreamKey};
+use crate::live::limits::CAMERA_OFF_AGAIN;
 use crate::live::source::{SessionSource, Sources};
 use crate::live::view::{CameraPick, CameraTarget, ViewState};
 use crate::model::{self, OwnCamera, OwnPicture};
@@ -180,6 +181,9 @@ pub(super) fn turn(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     let Some((session, share)) = sent(view, sources) else {
         return Vec::new();
     };
+    if share.phase != SharePhase::Live {
+        return Vec::new();
+    }
     let known = &view.own_camera.known;
     let running = known.iter().find(|camera| camera.source == share.source);
     let Some(other) = running.and_then(|running| other_side(known, running)) else {
@@ -221,45 +225,95 @@ pub(super) fn turned(
     }
 }
 
-/// What every turn keeps true: a picture ends with its menu, and the camera goes
-/// off with the window.
+/// The camera of the menu was given to a share: its preview runs on until the
+/// engine has handed it over.
+pub(super) fn handed_on(view: &mut ViewState) {
+    view.own_camera.handed_on = view.own_camera.phone;
+    view.own_camera.picture_ends();
+}
+
+/// What every turn keeps true, after everything else that may close the menu: no
+/// camera is on that the user does not see. A picture ends with its menu, or the
+/// page it is on, and the camera goes off with the window.
+///
+/// What is on is what the engine says, in each turn anew: a camera that is still
+/// on is turned off again after [`CAMERA_OFF_AGAIN`], whatever became of the
+/// first try.
 pub fn phone_camera_upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
     if !view.own_camera.phone {
         return Vec::new();
     }
-    let mut effects = Vec::new();
+    if !view.shown {
+        view.camera = None;
+        view.camera_preview = false;
+    }
+    let mut off = Vec::new();
+    if preview_is_stray(view, sources) {
+        off.push(Effect::StopCameraPreview);
+    }
+    off.extend(unseen_shares(view, sources, now_ms));
+
+    let own = &mut view.own_camera;
+    if off.is_empty() {
+        own.turning_off.clear();
+        own.again_at = None;
+        return off;
+    }
+    let again = i64::try_from(CAMERA_OFF_AGAIN.as_millis()).unwrap_or(i64::MAX);
+    // A clock that was set back does not put it off.
+    let waits = |at: i64| at > now_ms && at.saturating_sub(now_ms) <= again;
+    if own.turning_off == off && own.again_at.is_some_and(waits) {
+        return Vec::new();
+    }
+    own.turning_off.clone_from(&off);
+    own.again_at = Some(now_ms.saturating_add(again));
+    off
+}
+
+/// Whether the preview runs, or is about to, and nobody looks at it.
+fn preview_is_stray(view: &mut ViewState, sources: &Sources) -> bool {
+    let runs = sources.camera_preview.active();
+    let on_its_page = view.camera_preview && video_page_in_view(view);
+    let own = &mut view.own_camera;
+    own.handed_on &= runs;
+    if view.camera.is_some() {
+        if own.picture == OwnPicture::Off {
+            own.picture = OwnPicture::Starting;
+        }
+        return false;
+    }
+    // Asked for, and the engine has not said so yet.
+    let asked = own.asked.is_some();
+    own.picture_ends();
+    let seen = view.shown && (own.handed_on || on_its_page);
+    asked || (runs && !seen)
+}
+
+/// The cameras that are sent and are to go off with the window. The user hears of
+/// it when they are off and the window is back.
+fn unseen_shares(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
     let sending: Vec<_> = sources
         .sessions
         .iter()
         .filter(|session| session.data.shares.contains(VideoKind::Camera))
         .map(|session| session.key)
         .collect();
-    if !view.shown {
-        view.camera = None;
-        if !sending.is_empty() && !view.own_camera.went_off {
-            view.own_camera.went_off = true;
-            effects.extend(sending.iter().map(|&session| Effect::StopShare {
-                session,
-                kind: VideoKind::Camera,
-            }));
-        }
-    } else if view.own_camera.went_off && sending.is_empty() {
-        view.own_camera.went_off = false;
-        view.failed(msg::share_ended_camera(), now_ms);
-    }
     if sending.is_empty() {
         view.own_camera.turning = false;
-    }
-    let own = &mut view.own_camera;
-    match (&view.camera, own.picture) {
-        (Some(_), OwnPicture::Off) => own.picture = OwnPicture::Starting,
-        (Some(_), _) | (None, OwnPicture::Off) => {}
-        (None, _) => {
-            own.picture_ends();
-            effects.push(Effect::StopCameraPreview);
+        if view.shown && core::mem::take(&mut view.own_camera.went_off) {
+            view.failed(msg::share_ended_camera(), now_ms);
         }
+        return Vec::new();
     }
-    effects
+    view.own_camera.went_off |= !view.shown;
+    if !view.own_camera.went_off {
+        return Vec::new();
+    }
+    let kind = VideoKind::Camera;
+    sending
+        .into_iter()
+        .map(|session| Effect::StopShare { session, kind })
+        .collect()
 }
 
 /// A camera that ended by itself while nobody sees the window: the system may be
@@ -298,15 +352,17 @@ pub fn own_camera(view: &ViewState, sources: &Sources) -> OwnCamera {
     if !own.phone {
         return OwnCamera::default();
     }
-    let on_show = if let Some(pick) = &view.camera {
+    let (on_show, turns) = if let Some(pick) = &view.camera {
         // The picture of the one before stays until there is one of the other.
         let id = own.before.or(pick.selected);
-        pick.targets.iter().find(|camera| Some(camera.id) == id)
+        let camera = pick.targets.iter().find(|camera| Some(camera.id) == id);
+        (camera, true)
+    } else if let Some((_, share)) = sent(view, sources) {
+        let mut known = own.known.iter();
+        let camera = known.find(|camera| camera.source == share.source);
+        (camera, share.phase == SharePhase::Live)
     } else {
-        sent(view, sources).and_then(|(_, share)| {
-            let mut known = own.known.iter();
-            known.find(|camera| camera.source == share.source)
-        })
+        (None, false)
     };
     let among = view
         .camera
@@ -316,6 +372,7 @@ pub fn own_camera(view: &ViewState, sources: &Sources) -> OwnCamera {
         picture: own.picture,
         side: on_show.and_then(|camera| camera.side).map(side),
         other: on_show
+            .filter(|_| turns)
             .and_then(|camera| other_side(among, camera))
             .map(|camera| camera.id),
         turning: own.turning || own.before.is_some(),

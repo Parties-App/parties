@@ -350,6 +350,7 @@ mod tests {
                     composed_us: Some(composed),
                     changed: Some(if tick % 3 == 0 { 0.5 } else { 0.001 }),
                     merged: u32::from(tick % 10 == 9),
+                    ..plain()
                 },
             );
         }
@@ -391,6 +392,7 @@ mod tests {
                     composed_us: None,
                     changed: Some(if tick < 4 { 0.0 } else { 1.0 }),
                     merged: 0,
+                    ..plain()
                 },
             );
         }

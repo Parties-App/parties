@@ -20,7 +20,13 @@ impl Shared {
             VideoKind::Screen => msg::failed_share_screen(),
             VideoKind::Camera => msg::failed_turn_on_camera(),
         };
-        let id = Self::session_id(engine, session)?;
+        let Some(id) = Self::session_id(engine, session) else {
+            // Nobody takes over the camera the user saw themselves with.
+            if source.kind() == VideoKind::Camera {
+                engine.video().stop_camera_preview();
+            }
+            return None;
+        };
         let shared = engine.video().share(id, source, settings).await;
         refused(failed, shared)
     }
@@ -58,4 +64,59 @@ fn refused(failed: &str, result: Result<(), VideoError>) -> Option<Outcome> {
         failed: failed.to_owned(),
         error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use core::time::Duration;
+    use std::sync::Arc;
+
+    use parties_core::video::SyntheticSources;
+    use parties_core::{
+        Camera, CameraFormat, CameraPreviewState, HeadlessPlatform, VideoHost, VideoSources,
+    };
+    use parties_store::Store;
+    use parties_transport::handshake::client::ClientInfo;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn the_camera_of_a_share_for_a_session_that_is_gone_goes_off() {
+        let about = ClientInfo {
+            name: "parties-ui tests".to_owned(),
+            version: "0".to_owned(),
+            platform: "test".to_owned(),
+        };
+        let platform = HeadlessPlatform::in_memory(about).with_video(VideoHost::synthetic());
+        let store = Store::open_in_memory().expect("a database in memory");
+        let engine = Engine::new(Arc::new(platform), store).expect("inside a runtime");
+        let video = engine.video();
+        let patterns = SyntheticSources.targets().synthetic.into_iter();
+        let pattern = (patterns.map(|target| target.pattern))
+            .find(|pattern| pattern.kind == VideoKind::Camera);
+        let camera = Camera {
+            name: "Front camera".to_owned(),
+            source: ShareSource::Synthetic(pattern.expect("the pattern of a camera")),
+            modes: Vec::new(),
+        };
+        let format = CameraFormat {
+            max_height: Some(720),
+            fps: 30,
+        };
+        video
+            .start_camera_preview(&camera, format)
+            .expect("it starts");
+        let mut state = video.camera_preview();
+        let mut is = async |wanted: CameraPreviewState| {
+            let is = state.wait_for(|state| *state == wanted);
+            let is = tokio::time::timeout(Duration::from_secs(10), is).await;
+            assert!(matches!(is, Ok(Ok(_))), "{wanted:?}");
+        };
+        is(CameraPreviewState::Running).await;
+
+        let settings = ShareSettings::camera();
+        let shared = Shared::share(&engine, SessionKey(7), camera.source, settings).await;
+        assert!(shared.is_none());
+        is(CameraPreviewState::Off).await;
+    }
 }

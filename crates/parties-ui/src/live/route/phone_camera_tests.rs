@@ -2,10 +2,12 @@
 
 use parties_core::video::{CameraSide, CameraTarget, SourceError, SourceKind};
 use parties_core::{
-    CameraPreviewState, ShareKind as VideoKind, ShareSource, ShareTargets, VideoError,
+    CameraPreviewState, ShareKind as VideoKind, SharePhase, ShareSource, ShareTargets, Table,
+    VideoError,
 };
 
 use super::super::effect::Outcome;
+use super::super::limits::CAMERA_OFF_AGAIN;
 use super::super::source::SessionKey;
 use super::super::testing::{NOW, data, in_lobby, one_party};
 use super::*;
@@ -37,6 +39,7 @@ fn both() -> ShareTargets {
 struct Phone {
     view: ViewState,
     sources: Sources,
+    now: i64,
 }
 
 impl Phone {
@@ -47,29 +50,48 @@ impl Phone {
         view.own_camera.phone = true;
         let mut sources = one_party();
         in_lobby(data(&mut sources), Vec::new(), Vec::new());
-        Self { view, sources }
+        Self {
+            view,
+            sources,
+            now: NOW,
+        }
     }
 
     /// The end of a turn of the driver.
     fn kept(&mut self, mut effects: Vec<Effect>) -> Vec<Effect> {
-        effects.extend(phone_camera_upkeep(&mut self.view, &self.sources, NOW));
+        effects.extend(phone_camera_upkeep(&mut self.view, &self.sources, self.now));
         effects
     }
 
     fn turn(&mut self, command: Command) -> Vec<Effect> {
-        let effects = route(&mut self.view, &self.sources, command, NOW);
+        let effects = route(&mut self.view, &self.sources, command, self.now);
         self.kept(effects)
     }
 
     fn outcome(&mut self, outcome: Outcome) -> Vec<Effect> {
-        let effects = settle(&mut self.view, &self.sources, outcome, NOW);
+        let effects = settle(&mut self.view, &self.sources, outcome, self.now);
         self.kept(effects)
     }
 
     fn preview_says(&mut self, state: CameraPreviewState) -> Vec<Effect> {
         let before = core::mem::replace(&mut self.sources.camera_preview, state);
-        let effects = camera_preview_said(&mut self.view, &self.sources, &before, NOW);
+        let effects = camera_preview_said(&mut self.view, &self.sources, &before, self.now);
         self.kept(effects)
+    }
+
+    /// The queue of the driver was full for all of `effects`.
+    fn no_room_for(&mut self, effects: &[Effect]) {
+        assert!(!effects.is_empty());
+        self.view.not_asked(effects);
+    }
+
+    /// The next turn that the clock begins.
+    fn due(&mut self) -> Vec<Effect> {
+        let at = self.view.next_expiry().expect("a turn is due");
+        assert!(at <= self.now + CAMERA_OFF_AGAIN.as_millis() as i64, "{at}");
+        // One that is due already begins at once.
+        self.now = at.max(self.now);
+        self.kept(Vec::new())
     }
 
     fn preview_fails(&mut self, error: SourceError) -> Vec<Effect> {
@@ -99,7 +121,7 @@ impl Phone {
         self.sees_themselves();
         self.turn(Command::StartCamera);
         self.is_live(FRONT);
-        self.kept(Vec::new());
+        self.preview_says(CameraPreviewState::Off);
     }
 
     fn is_live(&mut self, id: &str) {
@@ -113,6 +135,17 @@ impl Phone {
         let mut share = parties_core::Share::clone(on.expect("it was put there"));
         share.source = camera(id);
         party.shares = [(VideoKind::Camera, share)].into_iter().collect();
+    }
+
+    /// The camera that is live is only on its way. Returns the shares as they
+    /// were.
+    fn is_starting(&mut self) -> Table<VideoKind, parties_core::Share> {
+        let party = data(&mut self.sources);
+        let live = party.shares.clone();
+        let mut share = parties_core::Share::clone(live.get(VideoKind::Camera).expect("live"));
+        share.phase = SharePhase::Starting;
+        party.shares = [(VideoKind::Camera, share)].into_iter().collect();
+        live
     }
 
     fn is_off(&mut self) {
@@ -172,6 +205,84 @@ fn the_picture_begins_with_the_menu_and_goes_on_into_the_stream() {
     assert_eq!(phone.preview_says(CameraPreviewState::Off), []);
 }
 
+/// Whatever became of what was asked for: a camera nobody sees goes off.
+#[test]
+fn what_found_no_place_in_the_queue_leaves_no_camera_on() {
+    // The end of the preview, twice.
+    let mut phone = Phone::new();
+    phone.sees_themselves();
+    let mut off = phone.turn(Command::CloseCameraMenu);
+    for _ in 0..2 {
+        assert_eq!(off, [Effect::StopCameraPreview]);
+        phone.no_room_for(&off);
+        off = phone.due();
+    }
+    phone.preview_says(CameraPreviewState::Off);
+    assert_eq!(phone.view.next_expiry(), None);
+
+    // The share that was to take the camera over.
+    phone.sees_themselves();
+    let share = phone.turn(Command::StartCamera);
+    phone.no_room_for(&share);
+    assert_eq!(phone.due(), [Effect::StopCameraPreview]);
+    phone.preview_says(CameraPreviewState::Off);
+
+    // The end of the share, behind the window and with the window back.
+    phone.sends();
+    phone.view.shown = false;
+    let off = phone.kept(Vec::new());
+    phone.no_room_for(&off);
+    phone.view.shown = true;
+    assert_eq!(phone.due(), [stopped()]);
+    phone.is_off();
+    phone.kept(Vec::new());
+    assert_eq!(phone.notices(), [msg::share_ended_camera()]);
+}
+
+#[test]
+fn what_found_no_place_in_the_queue_does_not_turn_for_ever() {
+    let mut phone = Phone::new();
+    phone.sends();
+    let turn = phone.turn(Command::TurnCamera);
+    phone.no_room_for(&turn);
+    assert!(!phone.own().turning);
+    phone.is_off();
+    phone.preview_says(CameraPreviewState::Off);
+
+    // In the menu the camera that runs stays the one on show.
+    phone.sees_themselves();
+    let to_the_back = the_other(&phone);
+    let start = phone.turn(to_the_back.clone());
+    phone.no_room_for(&start);
+    let own = phone.own();
+    assert!(own.is_mirrored() && !own.turning && own.picture == OwnPicture::Running);
+    assert_eq!(previewed(&phone.turn(to_the_back)), [BACK]);
+    phone.turn(Command::CloseCameraMenu);
+    phone.preview_says(CameraPreviewState::Off);
+
+    // One that never ran: the menu says so, and "Try again" is there.
+    let list = phone.turn(Command::ToggleStream(StreamSource::Camera));
+    phone.no_room_for(&list);
+    assert_eq!(phone.own().picture, OwnPicture::Failed);
+    phone.turn(Command::RefreshCameras);
+    let start = phone.outcome(Outcome::ShareTargets(both()));
+    phone.no_room_for(&start);
+    assert_eq!(phone.own().picture, OwnPicture::Failed);
+}
+
+/// The page Video and sharing has a preview of its own.
+#[test]
+fn the_preview_of_the_settings_goes_off_with_the_window_too() {
+    let mut phone = Phone::new();
+    phone.view.view = View::Settings;
+    phone.view.settings_page = SettingsPage::VideoAndSharing;
+    phone.view.camera_preview = true;
+    assert_eq!(phone.preview_says(CameraPreviewState::Running), []);
+    phone.view.shown = false;
+    assert_eq!(phone.kept(Vec::new()), [Effect::StopCameraPreview]);
+    assert!(!phone.view.camera_preview);
+}
+
 #[test]
 fn a_menu_that_closes_lets_the_camera_go() {
     let mut phone = Phone::new();
@@ -179,6 +290,7 @@ fn a_menu_that_closes_lets_the_camera_go() {
         phone.sees_themselves();
         assert_eq!(phone.turn(close), [Effect::StopCameraPreview]);
         assert_eq!(phone.own().picture, OwnPicture::Off);
+        phone.preview_says(CameraPreviewState::Off);
     }
     // And one the window was taken away from.
     phone.sees_themselves();
@@ -186,6 +298,7 @@ fn a_menu_that_closes_lets_the_camera_go() {
     assert_eq!(phone.kept(Vec::new()), [Effect::StopCameraPreview]);
     assert!(phone.view.camera.is_none());
     // Nothing was sent: there is nothing to say of it.
+    phone.preview_says(CameraPreviewState::Off);
     phone.view.shown = true;
     assert_eq!(phone.kept(Vec::new()), []);
     assert!(phone.notices().is_empty());
@@ -255,6 +368,7 @@ fn the_menu_tells_the_refusals_apart() {
             [FRONT]
         );
         phone.turn(Command::CloseCameraMenu);
+        phone.preview_says(CameraPreviewState::Off);
     }
     // A phone without a camera.
     phone.turn(Command::ToggleStream(StreamSource::Camera));
@@ -286,6 +400,11 @@ fn a_camera_that_is_on_is_turned_in_its_stream() {
         (own.side, own.turning),
         (Some(model::CameraSide::Back), false)
     );
+    // One that is not live yet is not turned, and nothing offers it.
+    let live = phone.is_starting();
+    assert_eq!(phone.own().other, None);
+    assert_eq!(phone.turn(Command::TurnCamera), []);
+    data(&mut phone.sources).shares = live;
 
     assert_eq!(phone.turn(Command::TurnCamera), [turned(FRONT)]);
     phone.outcome(Outcome::CameraTurned {
@@ -337,8 +456,9 @@ fn a_camera_that_starts_behind_the_window_goes_off_too() {
     phone.sees_themselves();
     phone.turn(Command::StartCamera);
     phone.view.shown = false;
-    assert_eq!(phone.kept(Vec::new()), []);
+    assert_eq!(phone.kept(Vec::new()), [Effect::StopCameraPreview]);
     phone.is_live(FRONT);
+    phone.sources.camera_preview = CameraPreviewState::Off;
     assert_eq!(phone.kept(Vec::new()), [stopped()]);
 }
 

@@ -1,4 +1,4 @@
-//! What this client alone says of files, from the messages in
+//! What this client alone says of files and of cameras, from the messages in
 //! `l10n/<language>/android.ftl`: how they work is in
 //! `docs/architecture/16-translation.md`. The texts of the window are in
 //! `parties_ui::l10n`, those of the notifications in `parties-phone`, and which

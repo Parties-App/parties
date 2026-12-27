@@ -24,6 +24,10 @@
   *** files();
   *** zone();
   *** videoDecoders();
+  *** videoEncoders();
+  *** cameras();
+  *** camera();
+  *** openSettings();
   *** showCall(...);
   *** endCall();
   *** showNotice(...);
@@ -31,6 +35,14 @@
   *** toBackground();
   *** setScreen(...);
   *** setSecrecy(...);
+}
+-keep class app.parties.client.Camera {
+  *** open(...);
+  *** next(...);
+  *** shape();
+  *** plane(...);
+  *** done();
+  *** close();
 }
 -keep class app.parties.client.CallAudio {
   *** microphone();

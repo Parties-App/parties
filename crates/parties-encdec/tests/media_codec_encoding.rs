@@ -2,7 +2,7 @@
 
 use parties_encdec::backends::media_codec::encoder_rules::{
     ASKED_AGAIN_AFTER, FIRST_UNIT_WAIT, KeyframeWish, LEAST_DISTANCE_US, MAX_PICTURES_INSIDE,
-    PicturesInside, UNIT_WAIT, unit_to_send,
+    NoParameterSets, PicturesInside, UNIT_WAIT, unit_to_send,
 };
 use parties_encdec::backends::media_codec::input_picture::InputPicture;
 use parties_encdec::backends::media_codec::picture_layout::{OutputFormat, color};
@@ -134,20 +134,34 @@ const FILLER: &[u8] = &[0, 0, 0, 1, 0x0C, 0xFF, 0xFF, 0x80];
 fn a_keyframe_has_its_parameter_sets_once() {
     let sent = |unit: &[u8]| unit_to_send(Codec::H264, unit, SETS, true);
     let whole = [SETS, IDR].concat();
-    assert_eq!(sent(IDR), Some(whole.clone()), "the encoder left them out");
-    assert_eq!(sent(&whole), Some(whole), "it did not");
+    assert_eq!(
+        sent(IDR),
+        Ok(Some(whole.clone())),
+        "the encoder left them out"
+    );
+    assert_eq!(sent(&whole), Ok(Some(whole)), "it did not");
     let nobody_can_start = unit_to_send(Codec::H264, IDR, &[], true);
-    assert_eq!(nobody_can_start, None);
+    assert_eq!(nobody_can_start, Err(NoParameterSets));
     let delta = unit_to_send(Codec::H264, DELTA, SETS, false);
-    assert_eq!(delta.as_deref(), Some(DELTA));
+    assert_eq!(delta, Ok(Some(DELTA.to_vec())));
+}
+
+/// The encoder left the picture out: that is no failure, whatever it calls
+/// the unit.
+#[test]
+fn a_unit_with_nothing_in_it_is_passed_over() {
+    for keyframe in [false, true] {
+        assert_eq!(unit_to_send(Codec::H264, &[], &[], keyframe), Ok(None));
+        assert_eq!(unit_to_send(Codec::H265, &[], SETS, keyframe), Ok(None));
+    }
 }
 
 #[test]
 fn filler_is_not_sent() {
     let padded = [DELTA, FILLER].concat();
     let sent = unit_to_send(Codec::H264, &padded, SETS, false);
-    assert_eq!(sent.as_deref(), Some(DELTA));
-    assert_eq!(unit_to_send(Codec::H264, FILLER, SETS, false), None);
+    assert_eq!(sent, Ok(Some(DELTA.to_vec())));
+    assert_eq!(unit_to_send(Codec::H264, FILLER, SETS, false), Ok(None));
 }
 
 // ── The layout of a picture ──────────────────────────────────────────────

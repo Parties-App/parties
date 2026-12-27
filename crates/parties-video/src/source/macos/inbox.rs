@@ -111,11 +111,8 @@ impl Inbox {
             return Err(why.clone());
         }
         Ok(waiting.newest.take().map(|drawn| {
-            let detail = FrameDetail {
-                composed_us: drawn.at_us,
-                changed: drawn.changed,
-                merged: core::mem::take(&mut waiting.merged),
-            };
+            let merged = core::mem::take(&mut waiting.merged);
+            let detail = FrameDetail::delivered(drawn.at_us, drawn.changed, merged);
             (drawn.buffer, detail)
         }))
     }

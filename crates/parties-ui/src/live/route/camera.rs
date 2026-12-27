@@ -150,7 +150,7 @@ pub(super) fn start(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec
     };
     view.camera = None;
     // The preview is not ended here: the engine takes its camera over.
-    view.own_camera.picture_ends();
+    phone_camera::handed_on(view);
     effects.push(Effect::Share {
         session: session.key,
         source,

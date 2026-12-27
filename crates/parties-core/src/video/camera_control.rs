@@ -35,7 +35,8 @@ impl VideoControl {
     /// # Errors
     ///
     /// [`SourceError::Unavailable`] for a source that is no camera, and
-    /// when no thread can be started; nothing is opened then.
+    /// when no thread can be started; [`SourceError::InUse`] while a camera
+    /// goes from its preview into a room. Nothing is opened then.
     pub fn start_camera_preview(
         &self,
         camera: &Camera,

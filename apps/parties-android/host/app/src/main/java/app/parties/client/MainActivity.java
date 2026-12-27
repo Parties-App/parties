@@ -2,9 +2,12 @@ package app.parties.client;
 
 import android.Manifest;
 import android.content.Intent;
+import android.hardware.camera2.CameraAccessException;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.provider.Settings;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.WindowManager;
@@ -168,7 +171,28 @@ public class MainActivity extends GameActivity {
 
   /** Called by the library, by its name, on a thread of its own. */
   String[] videoDecoders() {
-    return VideoDecoders.list();
+    return VideoCodecs.decoders();
+  }
+
+  /** Called by the library, by its name, on a thread of its own. */
+  String[] videoEncoders() {
+    return VideoCodecs.encoders();
+  }
+
+  /** Called by the library, by its name, on a thread of its own. */
+  String[] cameras() throws CameraAccessException {
+    return Camera.list(this);
+  }
+
+  /** Called by the library, by its name, on a thread of its own: a camera to open, a new one each time. */
+  Camera camera() {
+    return new Camera(this, permissions);
+  }
+
+  /** Called by the library, by its name, on a thread of its own: the user wants to change what the application may do. */
+  void openSettings() {
+    Uri application = Uri.fromParts("package", getPackageName(), null);
+    runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, application)));
   }
 
   /** Called by the library, by its name, on a thread of its own: the user is in a room, or what is said of it changed. */

@@ -25,11 +25,10 @@ unsafe extern "system" fn never_activate(code: i32, wparam: WPARAM, lparam: LPAR
 }
 
 /// Puts the calling thread, which has no window yet, on a desktop of
-/// its own that is not on the screen.
-pub fn leave_the_users_desktop() {
-    let name: Vec<u16> = format!("parties-test-{}\0", std::process::id())
-        .encode_utf16()
-        .collect();
+/// its own that is not on the screen. Returns the name of that desktop.
+pub fn leave_the_users_desktop() -> String {
+    let desktop = format!("parties-test-{}", std::process::id());
+    let name: Vec<u16> = desktop.encode_utf16().chain([0]).collect();
     // SAFETY: the name is zero-terminated and lives through the call, and
     // the rest is null or a number, as documented. The desktop is never
     // closed: it goes with the program, whose windows are on it. The hook
@@ -55,6 +54,7 @@ pub fn leave_the_users_desktop() {
     };
     let error = std::io::Error::last_os_error();
     assert!(moved && !hook.is_null(), "no desktop of its own: {error}");
+    desktop
 }
 
 /// The `main` of a program with the one test `name`: does what its arguments

@@ -20,13 +20,15 @@
 //!   procedure is given a second one in front that answers the system's
 //!   question about the new size ([`hold_shape`], [`shaped`], with the
 //!   arithmetic of `parties_ui`).
+//!
 //! - **The textures of a video decoder** as the toolkit takes them: by raw
 //!   handles it is to close ([`card_frames`]).
+//!
 //! - **An apartment of COM** for a call into the shell, in the module
 //!   [`apartment`].
 //!
 //! - **Staying awake** during a call (`PowerSetRequest`), which
-//!   `powercfg /requests` shows with its reason ([`StayAwake`]).
+//!   `powercfg /requests` shows with its reason, in the module [`awake`].
 //!
 //! - **The languages of the user** (`GetUserPreferredUILanguages`), which
 //!   choose the one of the interface, in the module [`languages`].
@@ -57,7 +59,7 @@ use core::{
     ffi::c_void,
     sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering},
 };
-use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, IntoRawHandle, OwnedHandle};
 use std::sync::{Mutex, PoisonError};
 
 use parties_core::video::{CardTexture, CardTextures};
@@ -65,22 +67,17 @@ use parties_ui::live::video::{CardFrames, CardSurface};
 use parties_ui::model::{Edge, PopOutPlace, Proportions};
 use parties_ui::window::NativeWindow;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows_sys::Win32::Security::{
     EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
-use windows_sys::Win32::System::Power::{
-    PowerCreateRequest, PowerRequestDisplayRequired, PowerRequestSystemRequired, PowerSetRequest,
-};
-use windows_sys::Win32::System::SystemServices::POWER_REQUEST_CONTEXT_VERSION;
 #[cfg(feature = "mcp")]
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, POWER_REQUEST_CONTEXT_SIMPLE_STRING,
-    PROCESS_QUERY_LIMITED_INFORMATION, REASON_CONTEXT, REASON_CONTEXT_0,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -97,10 +94,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
 };
 
-use crate::services::ServiceError;
-
 pub mod apartment;
 pub mod authenticode;
+pub mod awake;
 pub mod full_screen;
 pub mod languages;
 pub mod memory;
@@ -108,48 +104,7 @@ pub mod taskbar;
 pub mod webauthn;
 pub mod window_icon;
 
-/// The computer stays awake for as long as this lives: closing the handle
-/// takes the request back.
-#[derive(Debug)]
-pub struct StayAwake(#[expect(dead_code, reason = "held, not read")] OwnedHandle);
-
-impl StayAwake {
-    /// Asks for it; with `screen`, the screen stays on as well.
-    ///
-    /// # Errors
-    ///
-    /// What the system reports.
-    pub fn ask(screen: bool) -> Result<Self, ServiceError> {
-        let mut reason: Vec<u16> = "In a voice room\0".encode_utf16().collect();
-        let context = REASON_CONTEXT {
-            Version: POWER_REQUEST_CONTEXT_VERSION,
-            Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
-            Reason: REASON_CONTEXT_0 {
-                SimpleReasonString: reason.as_mut_ptr(),
-            },
-        };
-        // SAFETY: the context says that it holds one string, which is
-        // zero-terminated and lives until the call has copied it.
-        let request = unsafe { PowerCreateRequest(&raw const context) };
-        if request.is_null() || request == INVALID_HANDLE_VALUE {
-            return Err(ServiceError::failed(std::io::Error::last_os_error()));
-        }
-        // SAFETY: the handle is a new one of the system, valid, and owned
-        // by nobody else.
-        let request = unsafe { OwnedHandle::from_raw_handle(request) };
-        let kinds = [
-            Some(PowerRequestSystemRequired),
-            screen.then_some(PowerRequestDisplayRequired),
-        ];
-        for kind in kinds.into_iter().flatten() {
-            // SAFETY: the handle is that of a power request, and is open.
-            if unsafe { PowerSetRequest(request.as_raw_handle(), kind) } == 0 {
-                return Err(ServiceError::failed(std::io::Error::last_os_error()));
-            }
-        }
-        Ok(Self(request))
-    }
-}
+pub use awake::StayAwake;
 
 /// Whether the key or mouse button with this virtual-key code is down
 /// right now, whichever program has the focus.

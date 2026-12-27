@@ -5,8 +5,8 @@
 //!
 //! The toolkit runs its loop on the main thread only, and once in a program:
 //! this one has a `main` of its own and starts itself for each way the client
-//! starts. This program has no icon, so it takes that of `parties.exe`,
-//! which it reads and does not start.
+//! starts. This program has no icon, so it takes that of `parties.exe`. Last
+//! it starts `parties.exe` itself, whose window has to have it as well.
 //!
 //! **Nothing is seen and nobody is disturbed**: the windows are on a desktop
 //! that is never on the screen (`support/own_desktop.rs`).
@@ -23,6 +23,10 @@ mod asked;
 #[cfg(windows)]
 #[path = "support/own_desktop.rs"]
 mod own_desktop;
+
+#[cfg(windows)]
+#[path = "support/started.rs"]
+mod started;
 
 #[cfg(windows)]
 #[path = "support/window_seen.rs"]
@@ -66,6 +70,7 @@ mod on_windows {
     };
 
     use crate::own_desktop::{leave_the_users_desktop, run_one};
+    use crate::started::Client;
     use crate::window_seen::{look, monitors};
 
     const NAME: &str = "every_window_has_the_icon_of_the_program_once_it_is_seen";
@@ -99,7 +104,7 @@ mod on_windows {
 
     fn icons_of(window: HWND) -> Icons {
         KINDS.map(|(kind, _)| {
-            // SAFETY: a window of this thread, and a message of two numbers.
+            // SAFETY: a message of two numbers, which any window answers.
             unsafe { SendMessageW(window, WM_GETICON, kind as WPARAM, 0) as HICON }
         })
     }
@@ -232,7 +237,7 @@ mod on_windows {
 
     /// `icons` are those of the program at the scaling `window` has now.
     fn assert_the_programs(icons: Icons, window: HWND, when: &str) {
-        // SAFETY: a window of this thread.
+        // SAFETY: the call takes a handle and returns a number.
         let scaling = unsafe { GetDpiForWindow(window) };
         for ((_, metric), icon) in KINDS.into_iter().zip(icons) {
             // SAFETY: the call takes two numbers and returns one.
@@ -396,10 +401,29 @@ mod on_windows {
         held
     }
 
+    /// Whether the window of the client, as `main` starts it, has the icon:
+    /// everything above asks for it by itself.
+    fn the_client_has_it() -> bool {
+        let client = Client::start_on(&leave_the_users_desktop());
+        let started = Instant::now();
+        let window = loop {
+            if let Some(window) = client.window() {
+                break window;
+            }
+            assert!(started.elapsed() < TO_OPEN, "the client did not open");
+            std::thread::sleep(BETWEEN_LOOKS);
+        };
+        assert_the_programs(icons_of(window), window, "the client itself");
+        println!("the client itself: ok");
+        true
+    }
+
     pub fn run() -> ExitCode {
         if let Ok(start) = std::env::var(START) {
             return ExitCode::from(u8::from(!windows_hold(&start)));
         }
-        run_one(NAME, || [HIDDEN, UNFOCUSED].map(holds_after) == [true; 2])
+        run_one(NAME, || {
+            [HIDDEN, UNFOCUSED].map(holds_after) == [true; 2] && the_client_has_it()
+        })
     }
 }

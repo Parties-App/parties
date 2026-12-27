@@ -95,8 +95,9 @@ fn icon_for(kind: u32, scaling: u32) -> HICON {
 }
 
 /// The procedure in front of the one of each window: it gives the window the
-/// icon of the program where it would have none. Everything else is passed
-/// on.
+/// icon of the program where the toolkit would leave it none. A change of the
+/// window's scaling always brings that icon back, in the new size, even where
+/// the window was given another one since. Everything else is passed on.
 unsafe extern "system" fn with_icon(
     window: HWND,
     message: u32,

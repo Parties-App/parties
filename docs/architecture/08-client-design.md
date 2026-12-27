@@ -754,7 +754,7 @@ graph LR
 
 | Topic | Design |
 |---|---|
-| Real-time discipline | Device callbacks only copy samples to and from lock-free rings. DSP, encode, decode and mixing run on one real-time-priority worker. Today all of that runs inside the capture callback |
+| Real-time discipline | Device callbacks only copy samples to and from lock-free rings. DSP, encode, decode and mixing run on one real-time-priority worker. Today all of that runs inside the capture callback. A worker whose thread ended by a panic is replaced within about a second, and the devices are opened anew. One that is only late is never replaced: on a machine that is full a new thread begins as late |
 | Format | 48 kHz, 10 ms blocks, mono voice; resampling only at the device edge |
 | Opus | Unchanged defaults: 40 kbit/s VOIP profile with in-band FEC; music profile for auxiliary audio. DTX becomes an option now that packets carry timestamps |
 | Order of the capture stages | Input volume, echo cancellation, noise suppression, automatic gain, gate. The canceller needs the microphone before anything changes it by its content; the gain and the gate are steered by the suppressor's verdict on each block and must not level echo or noise; the gate and the meter see what is sent (`parties_audio::capture`) |

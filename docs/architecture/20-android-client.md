@@ -223,10 +223,16 @@ earpiece and any headset, a change between them, a phone, another version of And
 - **What the user chooses under "Sound", and what a stream does to it,** is the rule of every phone, in
   [18](18-ios-client.md), "Where the room is heard". It is shared, so Android has with it: the sheet behind a long press on "Sound", with the devices listed
   here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens,
-  until it is left. None of it has run on Android.
-- **At the ear the screen goes dark** and hears no finger. **Written, and not run: neither on a phone nor in the emulator.** The shared part says when
+  until it is left. Seen in the emulator (Android 16, 2026-12-27) with an earpiece added to the sound configuration of that emulator, which has none by
+  itself: the ear by default, the sheet and its icon, the loudspeaker for a stream and the ear after it, and both choices by hand while a stream is open.
+  It shows where the system sends the sound and not what is heard. **Not tried: a phone, any headset.**
+- **At the ear the screen goes dark** and hears no finger. **Works in the emulator with a sensor set by hand; not tried on a phone.** The shared part says when
   (`Screen::dark_at_ear` in `parties-phone`: a room that is really heard at the ear, and the user's own camera off); `DarkAtEar.java` holds a
   `PROXIMITY_SCREEN_OFF_WAKE_LOCK` for it, and the system does the rest. A device without the sensor stays as it is, with a line in `logcat`.
+  - *Seen there* (2026-12-27): dark while the sensor is covered, and a touch does nothing then; light again after it, and the window draws and answers. The
+    phone does not fall asleep at the ear past its time for the screen. Nothing goes dark on the loudspeaker, with the own camera on, behind another
+    application or after the room was left. Another application that comes in front, or the client that is swiped away, leaves the screen dark until the
+    sensor is free, and no lock behind.
   - *It does not count as leaving* (read in Android's `DisplayPowerController` of versions 10 and 14, and in `PowerManager`): the window manager is told
     of a screen that went off unless it was the sensor, so the activity is not stopped, nothing locks, and the device counts as awake. The window therefore
     stays on the screen and keeps the focus for us: pictures of a watched stream are decoded, and a message that comes into the open chat is marked as read.

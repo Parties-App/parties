@@ -2951,6 +2951,13 @@ has four parts, three of them pure:
   once are bounded; a command that cannot queue its effects says so in a
   notice. Writes to the client database and what is set of the engine's
   audio run in the order they were asked for.
+- **Notices** leave after six seconds (`TOAST_LIFETIME`). On a phone that time
+  counts only while the window is shown: who went to another application read
+  nothing meanwhile. No notice leaves then and none wakes the driver; when the
+  window is back, each that waited has its whole time from there on, also one that
+  was half read. More than three (`MAX_TOASTS`) do not wait: the oldest gives
+  way, as always. The notices of a computer leave in their time behind a hidden
+  window too.
 - **Audio.** The Voice and audio page shows the engine's audio. The input
   mode, the sensitivity, noise suppression, echo cancellation, automatic
   gain, the output volume and the two devices are set of the engine, which
@@ -3738,7 +3745,7 @@ has four parts, three of them pure:
   allows no camera, is shown the way to the settings of the phone
   (`OpenPhoneSettings`, which the shell carries out). The user's own picture is drawn on every page. When the window is not
   shown any more the camera goes off, the voice goes on, and "Your camera was
-  turned off." is said once when the user is back. The preview of the Video and
+  turned off." is said once when the user is back (section 6.4, "Notices"). The preview of the Video and
   sharing page ends with the window as well; no page of a phone leads there yet.
 - **The camera of the Video and sharing page.** The page lists the
   cameras through the engine (section 5.8) when it comes into view and

@@ -4490,6 +4490,7 @@ dependencies = [
 name = "parties-ui"
 version = "0.0.0"
 dependencies = [
+ "cosmic-text",
  "emojis",
  "image",
  "lurq",

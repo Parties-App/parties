@@ -2470,7 +2470,8 @@ prepared (4 to 11 ms on that frame, inside cosmic-text's font matching, so the
 client calls `warm_text_styles` for its faces at start-up); about 0.1 ms per
 frame of copying each text into the draw list (a public type owns a `String`);
 shaping of newly visible text on the UI thread; and the native DX12 renderer
-uploading the whole glyph atlas on every change.
+uploading the whole glyph atlas on every change. The first of them is smaller
+since our copy of cosmic-text looks into each font once (below).
 
 lurq keeps every glyph it ever drew in one atlas for the whole application:
 a glyph is there once for each size and each quarter of a pixel it was drawn
@@ -2617,6 +2618,22 @@ shows a text, and with random texts made of what the rules of directions,
 graphemes and fonts treat in a way of its own. The copy goes with the first
 release of cosmic-text that passes those tests; the faults have not been reported
 to its authors yet.
+
+One change of the copy is about time alone. For each style of text it meets,
+cosmic-text puts all the fonts of the system in order, and it opened each one
+whose own weight is not the one asked for, to read which weights it has (its axis
+`wght`). The copy reads that once for each font, when it is first needed. The order
+is the same: for 240 styles and the 177 fonts of a Windows computer all of it was
+compared (2026-12-27; macOS and Linux were not). There, in an optimised build of
+cosmic-text alone, each new weight took 17 to 24 ms on a quiet run. Now the first
+one opens most of the fonts and the next one those that are left; after that a
+style takes less than 0.1 ms.
+A debug build also reads the fonts of the system once for the process, and each
+application starts from a copy of what was read: the tests of the window make
+thousands of them. A font installed while such a build runs is not seen by it.
+`crates/parties-ui/tests/font_matches.rs` holds that a font is looked into once,
+that one application knows nothing of the fonts of another, and that the answers
+are those of a system that has just started.
 
 Pictures on the graphics card are drawn through `CardFrames`, pictures in
 memory through `StreamingImage` (section 6.4).

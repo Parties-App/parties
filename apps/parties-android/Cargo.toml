@@ -97,6 +97,7 @@ rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51a
 # As in the workspace, where Cargo.toml says why.
 swash = { path = "../../vendor/swash" }
 cosmic-text = { path = "../../vendor/cosmic-text" }
+quinn-proto = { path = "../../vendor/quinn-proto" }
 # jni-sys 0.4.1 as it is on crates.io, but for the functions of JNI that answer
 # with a `jboolean` (`src/answers.rs`). It takes that for a `bool` of Rust, and
 # Rust takes the register of such an answer to be clear above its byte. The

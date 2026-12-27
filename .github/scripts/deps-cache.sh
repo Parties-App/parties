@@ -33,11 +33,14 @@ vendored() {
     find vendor -type f -print0 | sort -z | while IFS= read -r -d '' file; do "$@" "$file"; done
 }
 
+# The profile sections of Cargo.toml: how far each crate is optimised.
+profiles() { awk '/^\[/ { inside = /^\[profile\./ } inside && !/^#/' Cargo.toml; }
+
 tags() {
     # What the compiled files depend on besides Cargo.lock, which has no
-    # digest of the crates in vendor/.
+    # digest of the crates in vendor/ and does not know the profiles.
     local tools
-    tools=$({ cat rust-toolchain.toml packaging/macos/patch-lurq.sh "$0" && vendored cat; } | digest)
+    tools=$({ cat rust-toolchain.toml packaging/macos/patch-lurq.sh "$0" && profiles && vendored cat; } | digest)
     exact=$1-$tools-$(digest < Cargo.lock)
     recent=$1-$tools-$(date -u +%Y%m)
 }

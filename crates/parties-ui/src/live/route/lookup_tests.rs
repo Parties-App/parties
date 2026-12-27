@@ -593,16 +593,16 @@ fn a_link_from_outside_is_not_asked_about_until_the_field_changes() {
         "parties://voice.example.org:7800/j/7KQ2M-9X01T#h={}",
         parties_identity::KeyHash::of(&key(3))
     );
-    let (mut view, _) = dialog_with(&link);
-    // Without the shell's word a link in the field is asked about.
+    let (mut view, sources) = dialog_with(&link);
+    // A link the user put into the field is asked about.
     assert!(turn(&mut view).is_some());
+    looked(&mut view, &sources, &link, Looked::Looking);
 
-    // The shell says where the text came from: nothing is asked. What the
-    // link holds is read from it all the same, and shown.
-    view.join_unasked = Some(link.clone().into());
+    // The same link is opened outside: no more is asked, and what is under way says nothing.
+    let opened = Command::JoinWithLink(link.clone().into());
+    go(&mut view, &sources, opened);
+    looked(&mut view, &sources, &link, Looked::Looking);
     assert_eq!(turn(&mut view), None);
-    assert_eq!(turn(&mut view), None);
-    // And the line says that nothing was sent.
     assert_eq!(server(&view), &JoinServer::NotAsked);
     assert_eq!(
         holds(&view),

@@ -6,10 +6,8 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use parties_store::{Keystore as _, KeystoreError, OsKeystore, stop_asking_the_user};
-use secret_service::EncryptionType;
-use secret_service::blocking::SecretService;
 
-use crate::gnome_keyring::GnomeKeyring;
+use crate::gnome_keyring::{GnomeKeyring, another_connection};
 use crate::questions::{AT_ONCE, asked_until, no_access};
 use crate::second_process::{SECOND_PROCESS, on_a_bus_of_its_own, on_a_bus_told};
 use crate::stand_in::StandIn;
@@ -79,7 +77,7 @@ fn with_an_entry(_keyring: &GnomeKeyring) -> OsKeystore {
 
 /// Checks what is in "kept" and "new" by way of another connection.
 fn assert_holds(expected: [Option<&[u8]>; 2]) {
-    let keyring = SecretService::connect(EncryptionType::Dh).expect("the keyring");
+    let keyring = another_connection().expect("the keyring");
     for (entry, expected) in ["kept", "new"].into_iter().zip(expected) {
         let names = HashMap::from([("service", SERVICE), ("username", entry)]);
         let found = keyring.search_items(names).expect("searched");
@@ -150,7 +148,7 @@ fn after_the_end_a_locked_keyring_refuses_and_is_left_as_it_was() {
     }
     let keyring = GnomeKeyring::start();
     let keystore = with_an_entry(&keyring);
-    let other = SecretService::connect(EncryptionType::Dh).expect("the same keyring");
+    let other = another_connection().expect("the same keyring");
     let default = other.get_default_collection().expect("the default one");
     default.lock().expect("locked");
     stop_asking_the_user();

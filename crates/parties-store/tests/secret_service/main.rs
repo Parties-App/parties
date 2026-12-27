@@ -23,10 +23,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use parties_store::{Keystore, KeystoreError, OsKeystore};
-use secret_service::EncryptionType;
-use secret_service::blocking::SecretService;
 
-use gnome_keyring::GnomeKeyring;
+use gnome_keyring::{GnomeKeyring, another_connection};
 use second_process::{SECOND_PROCESS, again, on_a_bus_of_its_own, passes, test_service};
 
 /// Puts, reads, replaces and removes an entry.
@@ -89,7 +87,7 @@ fn what_can_be_read_of_an_item_is_its_names_only() {
     let keystore = OsKeystore::open(&service).expect("the keyring of this desktop");
     keystore.put("an-entry", &[0xab, 0x00, 0x0f]).expect("put");
 
-    let keyring = SecretService::connect(EncryptionType::Dh).expect("the same keyring");
+    let keyring = another_connection().expect("the same keyring");
     let found = keyring
         .search_items(HashMap::from([("service", service.as_str())]))
         .expect("searched");

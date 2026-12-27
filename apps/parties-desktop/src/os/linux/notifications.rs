@@ -21,8 +21,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 use zbus::export::serde::Serialize;
-use zbus::zvariant::{DynamicType, Value};
-use zbus::{Connection, Message};
+use zbus::{Connection, DynamicType, Message, Variant};
 
 use super::bus::{wait_for, within};
 use crate::os::tray_face::PICTURES;
@@ -135,7 +134,7 @@ async fn show(bus: &Connection, notification: &Notification) -> zbus::Result<()>
     let no_icon = "";
     let no_buttons: [&str; 0] = [];
     let hints = HashMap::from([
-        ("suppress-sound", Value::from(true)),
+        ("suppress-sound", Variant::from(true)),
         ("image-data", image()),
     ]);
     let as_long_as_the_server_likes = -1_i32;
@@ -159,11 +158,11 @@ async fn show(bus: &Connection, notification: &Notification) -> zbus::Result<()>
 
 /// The icon of the client, as a picture: one that is named has to be
 /// installed.
-fn image() -> Value<'static> {
+fn image() -> Variant<'static> {
     let [.., (side, rgba)] = PICTURES;
     let side = side.cast_signed();
     let (row, has_alpha, bits, channels) = (side * 4, true, 8, 4);
-    Value::from((side, side, row, has_alpha, bits, channels, rgba.to_vec()))
+    Variant::from((side, side, row, has_alpha, bits, channels, rgba.to_vec()))
 }
 
 async fn call(

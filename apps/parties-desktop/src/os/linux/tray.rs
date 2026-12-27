@@ -36,14 +36,13 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
 use ksni::menu::{MenuItem, StandardItem};
-use ksni::{Category, Icon, OfflineReason, ToolTip, TrayMethods};
+use ksni::{Category, Icon, ToolTip, TrayMethods};
 use parties_l10n::Language;
 use tokio::sync::watch;
 use zbus::export::futures_core::Stream;
 use zbus::fdo::DBusProxy;
 use zbus::names::OwnedUniqueName;
-use zbus::zvariant::OwnedValue;
-use zbus::{Connection, MessageStream};
+use zbus::{Connection, MessageStream, OwnedVariant};
 
 use super::bus::{wait_for, within};
 use crate::os::tray_face::{MUTE, PICTURES, QUIT, entries, event_of};
@@ -184,7 +183,9 @@ async fn keep(
     }
 }
 
-/// Offers the icon to the watcher.
+/// Offers the icon to the watcher. It ends when [`keep`] says so and not by
+/// itself: `ksni` asks the watcher on its own whether somebody shows icons,
+/// and a panel that starts again may tell the two of them different things.
 async fn put_up(on: &OnTray) -> Result<ksni::Handle<Item>, ServiceError> {
     let item = Item { on: Arc::clone(on) };
     match tokio::time::timeout(LIMIT, item.spawn()).await {
@@ -244,7 +245,7 @@ impl Desktop {
                 &(WATCHER, "IsStatusNotifierHostRegistered"),
             )
             .await?;
-        let has_a_host: OwnedValue = answer.body().deserialize()?;
+        let has_a_host: OwnedVariant = answer.body().deserialize()?;
         if bool::try_from(has_a_host)? {
             Ok(watcher)
         } else {
@@ -347,7 +348,7 @@ impl ksni::Tray for Item {
             menu.push(MenuItem::Standard(StandardItem {
                 // One underscore would mark the key of the entry.
                 label: text.replace('_', "__"),
-                activate: Box::new(move |item: &mut Self| {
+                activate: Box::new(move |item: &mut Self, _token| {
                     if let Some(event) = event_of(id) {
                         (item.on)(event);
                     }
@@ -358,13 +359,8 @@ impl ksni::Tray for Item {
         menu
     }
 
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         (self.on)(TrayEvent::Open);
-    }
-
-    /// Ends this icon: [`keep`] sees the same and offers a new one.
-    fn watcher_offline(&self, _reason: OfflineReason) -> bool {
-        false
     }
 }
 

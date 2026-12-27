@@ -1,6 +1,6 @@
 //! A session with the Secret Service, and what the keystore does in it.
 //!
-//! Read in the source of `secret-service` 5.2.0:
+//! Read in the source of `secret-service` 6.0.0:
 //!
 //! - **The session** is asked for by its algorithm, and this one is always
 //!   encrypted ([`EncryptionType::Dh`]): the bus never carries a secret in
@@ -22,7 +22,7 @@ use zbus::connection;
 use zbus::fdo::{DBusProxy, NameOwnerChangedStream};
 use zbus::names::{BusName, OwnedUniqueName, WellKnownName};
 use zbus::proxy::CacheProperties;
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
+use zbus::{ObjectPath, OwnedObjectPath, Variant};
 use zeroize::Zeroizing;
 
 use super::question::{self, PromptProxy, ServiceProxy, StoredItemProxy};
@@ -114,14 +114,11 @@ impl Session {
     ///
     /// Why there is none.
     pub(super) async fn open(service: &str) -> Result<Self, String> {
-        let connection = async {
-            connection::Builder::session()?
-                .method_timeout(CALL_LIMIT)
-                .build()
-                .await
-        }
-        .await
-        .map_err(|error| format!("no session bus: {error}"))?;
+        let connection = connection::Builder::session()
+            .method_timeout(CALL_LIMIT)
+            .build()
+            .await
+            .map_err(|error| format!("no session bus: {error}"))?;
         let secrets = SecretService::connect_with_existing(EncryptionType::Dh, connection.clone())
             .await
             .map_err(|error| error.to_string())?;
@@ -228,7 +225,7 @@ impl Session {
 
     async fn delete(&self, item: &OwnedObjectPath) -> Result<(), Trouble> {
         let item = StoredItemProxy::builder(self.bus.inner().connection())
-            .path(item)?
+            .path(item)
             .cache_properties(CacheProperties::No)
             .build()
             .await?;
@@ -248,7 +245,7 @@ impl Session {
         let keyring = match self.secrets.get_default_collection().await {
             Err(Error::NoResult) => {
                 let label =
-                    HashMap::from([(question::KEYRING_LABEL, Value::from(DEFAULT_KEYRING))]);
+                    HashMap::from([(question::KEYRING_LABEL, Variant::from(DEFAULT_KEYRING))]);
                 let (_made, prompt) = self.asking.create_collection(label, "default").await?;
                 self.ask_the_user(&prompt, Question::Access).await?;
                 self.secrets.get_default_collection().await?
@@ -278,7 +275,7 @@ impl Session {
         }
         let ended = || Trouble::Final(about.unanswered());
         let question = PromptProxy::builder(self.bus.inner().connection())
-            .path(prompt)?
+            .path(prompt)
             .cache_properties(CacheProperties::No)
             .build()
             .await?;

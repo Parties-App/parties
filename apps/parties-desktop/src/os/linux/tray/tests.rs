@@ -8,7 +8,7 @@ use std::time::Instant;
 use futures_util::StreamExt as _;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use zbus::connection::Builder;
-use zbus::zvariant::{OwnedValue, Structure, Value};
+use zbus::{OwnedVariant, Structure, Variant};
 
 use super::super::tests::on_a_bus;
 use super::*;
@@ -21,6 +21,9 @@ const LONG: Duration = Duration::from_secs(30);
 enum Do {
     /// Says from now on whether it shows icons.
     ShowIcons(bool),
+    /// Says that nobody shows icons any more, and is back at once: only the
+    /// icon itself asks early enough to hear that. Tells when it did.
+    Blink(Sender<()>),
     /// Clicks the icon.
     Click,
     /// Clicks the entry of the menu with this text.
@@ -28,7 +31,7 @@ enum Do {
     /// Reads the menu: the texts, and "-" for a line.
     ReadMenu(Sender<Vec<String>>),
     /// Reads a property of the icon.
-    Read(&'static str, Sender<OwnedValue>),
+    Read(&'static str, Sender<OwnedVariant>),
 }
 
 /// The watcher and the program that shows icons, until it is dropped.
@@ -46,28 +49,38 @@ impl Panel {
         let (runs, running) = channel();
         std::thread::spawn(move || {
             wait_for(async {
-                let bus = Builder::session()?.name(WATCHER)?.build().await?;
+                let bus = Builder::session().name(WATCHER).build().await?;
                 let mut calls = MessageStream::from(&bus);
                 runs.send(()).expect("somebody waits");
                 let (mut icon, mut shows) = (String::new(), true);
+                let (mut offered_by, mut blinks) = (None, None::<Sender<()>>);
                 loop {
                     tokio::select! {
                         call = calls.next() => {
                             let call = call.expect("a bus")?;
+                            let caller = call.header().sender().map(ToString::to_string);
+                            let asks = call.header().member().is_some_and(|it| it == "Get");
+                            if asks && caller == offered_by
+                                && let Some(heard) = blinks.take()
+                            {
+                                answer(&bus, &call, false).await?;
+                                let _ = heard.send(());
+                                continue;
+                            }
                             if let Some(new) = answer(&bus, &call, shows).await? {
                                 icon.clone_from(&new);
+                                offered_by = caller;
                                 let _ = told.send(new);
                             }
                         }
                         order = ordered.recv() => match order {
                             Some(Do::ShowIcons(now)) => {
                                 shows = now;
-                                let said = if now { "Registered" } else { "Unregistered" };
-                                let signal = format!("StatusNotifierHost{said}");
-                                bus.emit_signal(
-                                    None::<&str>, WATCHER_PATH, WATCHER, &*signal, &(),
-                                )
-                                .await?;
+                                say(&bus, if now { "Registered" } else { "Unregistered" }).await?;
+                            }
+                            Some(Do::Blink(heard)) => {
+                                blinks = Some(heard);
+                                say(&bus, "Unregistered").await?;
                             }
                             Some(order) => use_icon(&bus, &icon, order).await?,
                             None => return zbus::Result::Ok(()),
@@ -97,11 +110,18 @@ impl Panel {
         told.recv_timeout(LONG).expect("a menu")
     }
 
-    fn property(&self, name: &'static str) -> OwnedValue {
+    fn property(&self, name: &'static str) -> OwnedVariant {
         let (tell, told) = channel();
         self.order(Do::Read(name, tell));
         told.recv_timeout(LONG).expect("a value")
     }
+}
+
+/// Has the watcher say what became of the program that shows icons.
+async fn say(bus: &Connection, what: &str) -> zbus::Result<()> {
+    let signal = format!("StatusNotifierHost{what}");
+    bus.emit_signal(None::<&str>, WATCHER_PATH, WATCHER, &*signal, &())
+        .await
 }
 
 /// Answers a program that offers its icon, whose name it gives.
@@ -118,7 +138,7 @@ async fn answer(
             Ok(Some(call.body().deserialize()?))
         }
         Some("Get") => {
-            bus.reply(&header, &Value::from(shows)).await?;
+            bus.reply(&header, &Variant::from(shows)).await?;
             Ok(None)
         }
         // What the bus itself says.
@@ -131,7 +151,7 @@ async fn use_icon(bus: &Connection, icon: &str, order: Do) -> zbus::Result<()> {
     const ITEM: &str = "org.kde.StatusNotifierItem";
     let item = "/StatusNotifierItem";
     match order {
-        Do::ShowIcons(_) => unreachable!("the panel does it"),
+        Do::ShowIcons(_) | Do::Blink(_) => unreachable!("the panel does it"),
         Do::Click => {
             bus.call_method(Some(icon), item, Some(ITEM), "Activate", &(7, 7))
                 .await?;
@@ -154,7 +174,7 @@ async fn use_icon(bus: &Connection, icon: &str, order: Do) -> zbus::Result<()> {
                 .iter()
                 .find(|(_, text)| *text == wanted)
                 .expect("the entry");
-            let clicked = (*id, "clicked", Value::from(0), 0_u32);
+            let clicked = (*id, "clicked", Variant::from(0), 0_u32);
             bus.call_method(Some(icon), MENU_PATH, Some(MENU), "Event", &clicked)
                 .await?;
         }
@@ -171,14 +191,14 @@ async fn read_menu(bus: &Connection, icon: &str) -> zbus::Result<Vec<(i32, Strin
     let answer = bus
         .call_method(Some(icon), MENU_PATH, Some(MENU), "GetLayout", &everything)
         .await?;
-    type Layout = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+    type Layout = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
     let body = answer.body();
     let (_, (_, _, entries)): (u32, Layout) = body.deserialize()?;
     let mut menu = Vec::new();
     for entry in entries {
         let entry = Structure::try_from(entry)?;
         let (id, properties, _) =
-            <(i32, HashMap<String, OwnedValue>, Vec<OwnedValue>)>::try_from(entry)?;
+            <(i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>)>::try_from(entry)?;
         let text = match properties.get("label") {
             Some(label) => <&str>::try_from(label)?.to_owned(),
             None => "-".to_owned(),
@@ -298,5 +318,27 @@ fn the_icon_goes_and_comes_with_the_panel() {
         // The end of the client is no loss to report.
         remove();
         assert!(reported.recv_timeout(Duration::from_millis(500)).is_err());
+    });
+}
+
+#[test]
+#[ignore = "needs dbus-run-session, for a bus of its own"]
+fn the_icon_outlives_a_panel_that_is_back_before_the_client_asks() {
+    let name = "os::linux::tray::tests::\
+                the_icon_outlives_a_panel_that_is_back_before_the_client_asks";
+    on_a_bus(name, || {
+        let panel = Panel::start();
+        let (on, reported) = reports();
+        assert_eq!(create(on), Ok(()));
+        assert_eq!(told(&reported), TrayEvent::There);
+        panel.icon();
+
+        let (hear, heard) = channel();
+        panel.order(Do::Blink(hear));
+        heard.recv_timeout(LONG).expect("the icon asks");
+        // Time enough for an icon that gives up.
+        std::thread::sleep(Duration::from_millis(300));
+        panel.order(Do::Click);
+        assert_eq!(told(&reported), TrayEvent::Open);
     });
 }

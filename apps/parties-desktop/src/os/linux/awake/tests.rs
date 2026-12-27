@@ -8,9 +8,8 @@ use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use futures_util::StreamExt as _;
-use zbus::MessageStream;
 use zbus::connection::Builder;
-use zbus::zvariant::{OwnedFd as Descriptor, OwnedValue};
+use zbus::{MessageStream, OwnedFd as Descriptor, OwnedVariant};
 
 use super::super::tests::{both_ends, on_a_bus};
 use super::*;
@@ -42,7 +41,7 @@ async fn play(bus: Connection, answers: [Answers; 4], asked: impl Fn(&str, Optio
         let body = message.body();
         let (what, answer) = match interface.as_str() {
             "org.freedesktop.portal.Inhibit" => {
-                let (window, flags, options): (String, u32, HashMap<String, OwnedValue>) =
+                let (window, flags, options): (String, u32, HashMap<String, OwnedVariant>) =
                     body.deserialize().expect("as the interface has it");
                 assert_eq!(window, "");
                 assert_eq!(
@@ -92,7 +91,7 @@ async fn play(bus: Connection, answers: [Answers; 4], asked: impl Fn(&str, Optio
                 .await
                 .expect("sent"),
             ("org.freedesktop.portal.Inhibit", Yes) => {
-                let handle = zbus::zvariant::ObjectPath::from_static_str_unchecked("/a/request");
+                let handle = zbus::ObjectPath::from_static_str_unchecked("/a/request");
                 bus.reply(&call, &handle).await.expect("sent");
             }
             (_, Yes) => bus.reply(&call, &7_u32).await.expect("sent"),
@@ -209,10 +208,10 @@ fn desktop(portal: Answers, power_manager: Answers, told: &Sender<Told>) -> impl
     let told = told.clone();
     let thread = std::thread::spawn(move || {
         wait_for(async {
-            let bus = Builder::session()?
-                .name("org.freedesktop.portal.Desktop")?
-                .name("org.freedesktop.ScreenSaver")?
-                .name("org.freedesktop.login1")?
+            let bus = Builder::session()
+                .name("org.freedesktop.portal.Desktop")
+                .name("org.freedesktop.ScreenSaver")
+                .name("org.freedesktop.login1")
                 .build()
                 .await?;
             if power_manager != Absent {

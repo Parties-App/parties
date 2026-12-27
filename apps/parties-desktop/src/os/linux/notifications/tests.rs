@@ -5,9 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
 use futures_util::StreamExt as _;
-use zbus::MessageStream;
 use zbus::connection::Builder;
-use zbus::zvariant::OwnedValue;
+use zbus::{MessageStream, OwnedVariant};
 
 use super::super::tests::{both_ends, on_a_bus};
 use super::*;
@@ -23,15 +22,19 @@ type Sent = (
     String,
     String,
     Vec<String>,
-    HashMap<String, OwnedValue>,
+    HashMap<String, OwnedVariant>,
     i32,
 );
+
+/// The error of a server of notifications that shows none.
+const REFUSED: &str = "org.example.Refused";
 
 /// How a server answers `Notify`.
 #[derive(Clone, Copy, PartialEq)]
 enum Answers {
     Well,
-    WithAnError,
+    /// With the error of this name.
+    WithAnError(&'static str),
     Never,
 }
 
@@ -57,8 +60,8 @@ async fn serve_as(bus: Connection, capabilities: &[&str], answers: Answers, got:
                     .expect("as the interface has it"));
                 match answers {
                     Answers::Well => bus.reply(&call, &1_u32).await.expect("sent"),
-                    Answers::WithAnError => bus
-                        .reply_error(&call, "org.example.Refused", &"it said Mila")
+                    Answers::WithAnError(name) => bus
+                        .reply_error(&call, name, &"it said Mila")
                         .await
                         .expect("sent"),
                     Answers::Never => {}
@@ -122,7 +125,7 @@ fn a_server_that_reads_markup_gets_text() {
         // The client plays its own sounds.
         assert_eq!(
             hints.get("suppress-sound"),
-            Some(&OwnedValue::from(true)),
+            Some(&OwnedVariant::from(true)),
             "{hints:?}"
         );
         // And its icon goes along: 48 pixels wide and high, in RGBA.
@@ -158,8 +161,11 @@ fn a_server_that_hangs_is_given_up_and_one_that_refuses_is_not_quoted() {
     );
     assert!(started.elapsed() < Duration::from_secs(10));
 
-    let (_, outcome) = shown(&notification, &[], Answers::WithAnError, LONG);
-    assert_eq!(outcome, Err(ServiceError::failed("org.example.Refused")));
+    // The second name is one that D-Bus itself defines.
+    for name in [REFUSED, "org.freedesktop.DBus.Error.InvalidArgs"] {
+        let (_, outcome) = shown(&notification, &[], Answers::WithAnError(name), LONG);
+        assert_eq!(outcome, Err(ServiceError::failed(name)));
+    }
 }
 
 #[test]
@@ -191,7 +197,7 @@ fn the_connection_is_kept_until_a_notification_fails() {
                 Some(server) = new.recv() => servers.push(serve_as(
                     server,
                     &[],
-                    if connections.get() == 2 { Answers::WithAnError } else { Answers::Well },
+                    if connections.get() == 2 { Answers::WithAnError(REFUSED) } else { Answers::Well },
                     |sent: Sent| bodies.borrow_mut().push(sent.4),
                 )),
                 Some(()) = servers.next() => {}
@@ -224,7 +230,7 @@ fn the_client_finds_the_server_on_the_bus_of_the_session() {
         let (runs, running) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             wait_for(async {
-                let bus = Builder::session()?.name(NAME)?.build().await?;
+                let bus = Builder::session().name(NAME).build().await?;
                 runs.send(()).expect("somebody waits");
                 serve_as(bus, &[BODY_MARKUP], Answers::Well, |sent| {
                     got.send(sent.4).expect("somebody waits");

@@ -3,13 +3,12 @@
 //! Whoever runs these tests may well sit at one. So those that would reach
 //! it run in a process of their own that cannot ([`without_a_desktop`]).
 
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::net::UnixStream;
 use zbus::Connection;
 use zbus::connection::Builder;
 
@@ -77,7 +76,6 @@ pub(super) async fn both_ends() -> (Connection, Connection) {
     let client = Builder::unix_stream(client).p2p().build();
     let server = Builder::unix_stream(server)
         .server(zbus::Guid::generate())
-        .expect("a name")
         .p2p()
         .build();
     let (client, server) = tokio::join!(client, server);

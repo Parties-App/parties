@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use zbus::DBusError as _;
+
 use crate::services::ServiceError;
 
 /// Runs `work` on this thread, in a runtime of its own. A connection made
@@ -35,6 +37,8 @@ pub(super) async fn within<T>(
 fn reason(error: &zbus::Error) -> ServiceError {
     match error {
         zbus::Error::MethodError(name, _, _) => ServiceError::failed(name),
+        // The same with a name that D-Bus itself defines.
+        zbus::Error::FDO(error) => ServiceError::failed(error.name()),
         other => ServiceError::failed(other),
     }
 }

@@ -74,10 +74,10 @@ apple-native-keyring-store = { version = "1", default-features = false, features
 # give up. `rt-tokio` is the runtime of this workspace, and `crypto-rust` is
 # for the encrypted session.
 [target.'cfg(target_os = "linux")'.dependencies]
-secret-service = { version = "5.2", default-features = false, features = ["rt-tokio-crypto-rust"] }
+secret-service = { version = "6", default-features = false, features = ["crypto-rust", "rt-tokio"] }
 # The connection under it: it is closed when a call is given up, and says
 # when the service is gone.
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
 futures-util = { version = "0.3", default-features = false }
 # The runtime of the thread that makes the calls.
 tokio = { version = "1.44", default-features = false, features = ["macros", "rt", "sync", "time"] }
@@ -91,3 +91,5 @@ zeroize = { version = "1.9", default-features = false }
 # The runtime the keystore is called from, as in the client (MIT).
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 tokio = { version = "1.44", default-features = false, features = ["rt-multi-thread"] }
+# Plays the keyring the tests ask (MIT).
+zbus = { version = "6.9", default-features = false, features = ["service"] }

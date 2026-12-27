@@ -8,8 +8,7 @@ use std::time::Duration;
 
 use tokio::runtime::Runtime;
 use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{ObjectPath, OwnedValue, Value};
-use zbus::{Connection, connection, interface};
+use zbus::{Connection, ObjectPath, OwnedVariant, Variant, connection, interface};
 
 const NAME: &str = "org.freedesktop.secrets";
 const SERVICE: &str = "/org/freedesktop/secrets";
@@ -53,8 +52,12 @@ struct Service(Arc<Seen>);
 #[interface(name = "org.freedesktop.Secret.Service")]
 impl Service {
     /// The public key of the service is the number two.
-    fn open_session(&self, _algorithm: &str, _input: Value<'_>) -> (OwnedValue, ObjectPath<'_>) {
-        let key = Value::from(vec![2_u8]).try_into().expect("no descriptor");
+    fn open_session(
+        &self,
+        _algorithm: &str,
+        _input: Variant<'_>,
+    ) -> (OwnedVariant, ObjectPath<'_>) {
+        let key = Variant::from(vec![2_u8]).try_into().expect("no descriptor");
         (key, ObjectPath::from_static_str_unchecked(SESSION))
     }
 
@@ -94,7 +97,7 @@ impl Collection {
 
     fn create_item(
         &self,
-        _properties: HashMap<String, OwnedValue>,
+        _properties: HashMap<String, OwnedVariant>,
         _secret: (ObjectPath<'_>, Vec<u8>, Vec<u8>, String),
         _replace: bool,
     ) -> (ObjectPath<'_>, ObjectPath<'_>) {
@@ -135,7 +138,7 @@ impl Prompt {
     async fn completed(
         emitter: &SignalEmitter<'_>,
         dismissed: bool,
-        result: Value<'_>,
+        result: Variant<'_>,
     ) -> zbus::Result<()>;
 }
 
@@ -155,12 +158,12 @@ impl StandIn {
             .expect("a runtime");
         let seen = Arc::new(Seen::default());
         let serve = async {
-            connection::Builder::session()?
-                .serve_at(SERVICE, Service(Arc::clone(&seen)))?
-                .serve_at(COLLECTION, Collection(Arc::clone(&seen)))?
-                .serve_at(ITEM, Item(Arc::clone(&seen)))?
-                .serve_at(PROMPT, Prompt(Arc::clone(&seen)))?
-                .name(NAME)?
+            connection::Builder::session()
+                .serve_at(SERVICE, Service(Arc::clone(&seen)))
+                .serve_at(COLLECTION, Collection(Arc::clone(&seen)))
+                .serve_at(ITEM, Item(Arc::clone(&seen)))
+                .serve_at(PROMPT, Prompt(Arc::clone(&seen)))
+                .name(NAME)
                 .build()
                 .await
         };
@@ -216,7 +219,7 @@ impl StandIn {
         self.runtime
             .block_on(async {
                 let emitter = SignalEmitter::new(&self.connection, PROMPT)?;
-                Prompt::completed(&emitter, dismissed, Value::from("")).await
+                Prompt::completed(&emitter, dismissed, Variant::from("")).await
             })
             .expect("said");
     }

@@ -69,6 +69,8 @@ do not take it: it keeps its connection to itself, so a call that waits for the 
   cannot wait for D-Bus.
 - The session with the keyring is always the encrypted one (read). An item names our service and the entry, the public key in it,
   as readable attributes; nothing else of it is readable while the keyring is locked.
+- The key the client opens that session with always has its full length since `secret-service` 6.0.0. Before, about one start in 256
+  sent a shorter one, which KDE Wallet refuses (both by a comment in its source; not run).
 - An entry is stored as hexadecimal digits: the store crate says that KDE Wallet keeps text only.
 - A keyring may end and start again while the client runs. A call that finds its session gone opens a new one and is made once more.
 - A locked keyring asks for its password in its own window. The call waits without a limit, since the user may be typing, but no
@@ -113,7 +115,7 @@ do not take it: it keeps its connection to itself, so a call that waits for the 
 - whether they confirm `CreateItem` or `Delete` with a question of their own. One that is open at a quit stays on the screen, and a
   later yes would carry it out. The error then says that nobody knows;
 - what happens to entries of one name in several locked keyrings. The crate asks only if `Unlock` unlocked nothing at all (read in
-  5.2.0), so one could stay locked. Our own call asks whenever the keyring wants to, which was not tried with several.
+  6.0.0), so one could stay locked. Our own call asks whenever the keyring wants to, which was not tried with several.
 
 The code also takes it that `Prompt()` answers at once and only `Completed` comes late, as in GNOME Keyring 46 (run). A keyring
 that answers `Prompt()` only after the user did would cut off somebody who types for more than 30 seconds.
@@ -208,7 +210,8 @@ so a browser that opens links through `xdg-open` (Chromium, reported) opens none
 
 ### 2.3 The tray, staying awake, languages, memory and the icon
 
-What asks over D-Bus does so on a thread of its own, and every call has a limit (`src/os/linux/bus.rs`). The end of the client waits
+What asks over D-Bus does so on a thread of its own, and every call has a limit (`src/os/linux/bus.rs`). Each thread has a runtime of
+Tokio, without which `zbus` 6 makes no connection. The end of the client waits
 for none of them: what they hold goes with their connections.
 
 **The tray** (`src/os/linux/tray.rs`) has the entries and pictures of the other systems (`src/os/tray_face.rs`).
@@ -217,7 +220,7 @@ for none of them: what they hold goes with their connections.
   to show icons, there is no tray, and a close quits. That is GNOME without an extension. The same without an X server, whatever the
   desktop shows: a window under Wayland cannot be hidden (section 4.1).
 - **Known gap:** the watchers of Plasma and of the extension of GNOME always say that there is such a program (by a comment in `ksni`
-  0.3.9, `service.rs`). On Plasma a panel that ended, or one without the tray, is therefore not noticed, and a hidden window has no icon.
+  0.3.9, `service.rs`, which 0.4.0 no longer has). On Plasma a panel that ended, or one without the tray, is therefore not noticed, and a hidden window has no icon.
   A second start brings it back.
 - The icon may go and come while the client runs. When it goes, a hidden window comes back, without the focus; when it returns, such a window
   is hidden again, unless its user has been in it. That is for GNOME: the extension that Ubuntu brings ends with every lock of the
@@ -229,7 +232,11 @@ for none of them: what they hold goes with their connections.
   the panel starts beside the client. A second start or a link shows it meanwhile. Then it comes without the focus, and is hidden as soon
   as there is an icon, unless its user has been in it.
 - The language of the entries follows that of the client. Which click opens the window is up to the desktop; the menu has the entry.
+- `ksni` 0.4.0 asks the watcher as well whenever a program that shows icons comes or goes, and may hear something else than the client a
+  moment later. It ends no icon by itself for that: the client alone does (run, with a watcher that says no to the one and yes to the other).
 - A connection to the bus that ends takes the tray with it for the rest of the run.
+- A click reaches the client up to 20 ms late: `ksni` 0.4.0 waits that long for the token a Wayland window needs to come to the front (read).
+  Our window runs under X11 and does without it.
 
 **The focus** (`src/os/linux/front.rs`) is asked of the X server. lurq's handle of a window keeps what was true when the handle
 was made (`WindowHandle::info`, read in 0.88.0), so the client took itself for the window in front whenever it showed, and would
@@ -292,6 +299,9 @@ has the picture of the window. What the packages have to do for it is in section
 - The bus stopped in a call: the client ends 0.2 s after its window is closed.
 - `xprop` shows the class and the picture of 128 pixels for the main window and for a popped-out stream.
 - `gettext` 0.21 with catalogues of our own: the same rules for `LANGUAGE`, `C.UTF-8` and an entry `C` in the list included.
+
+These runs of the client, and those of sections 2.1 and 2.2, were with `zbus` 5, `ksni` 0.3.9 and `secret-service` 5.2.0. With `zbus` 6.9.0,
+`ksni` 0.4.0 and `secret-service` 6.0.0, later that day, the tests ran again, on private buses and with GNOME Keyring 46; the client did not.
 
 **Not tried:** a real desktop, so neither Plasma nor GNOME with its extension, nor a lock of the screen; a real portal or power
 manager; whether a computer stays awake. After a lock, GNOME may give the window that came back the focus before the extension

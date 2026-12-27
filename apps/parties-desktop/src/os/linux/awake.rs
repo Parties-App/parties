@@ -35,8 +35,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::sync::watch;
-use zbus::Connection;
-use zbus::zvariant::{OwnedFd, Value};
+use zbus::{Connection, OwnedFd, Variant};
 
 use super::bus::{wait_for, within};
 use crate::policy::Awake;
@@ -183,7 +182,7 @@ async fn ask_portal(bus: &Connection, screen: bool) -> zbus::Result<()> {
         &(
             no_window,
             flags,
-            HashMap::from([("reason", Value::from(WHY))]),
+            HashMap::from([("reason", Variant::from(WHY))]),
         ),
     )
     .await

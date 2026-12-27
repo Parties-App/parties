@@ -4478,6 +4478,14 @@ check of a `parties://` link and its wait for the end of the first run
   - *The codes of the keys* are those of Windows on both systems, so the
     names, the first chords and the check for a shortcut in the window
     are the same code; one table says which key of a Mac has which.
+- **Every window has the icon of the program.** On Windows the main window
+  and the one of a popped-out stream answer with the icon in the resources
+  of `parties.exe` from before they are first shown, small and big, in the
+  sizes for the scaling of the monitor each is on; when that changes, the
+  icon follows. The toolkit takes the icon off a window as it makes it, and
+  the shell puts this one there instead
+  (`os/windows/win32/window_icon.rs`). At a scaling whose size the `.ico`
+  file has no drawing for, such as 175 %, the system scales the nearest one.
 - **"Start minimised" is for a start by the system.** The autostart entry
   passes `--autostart`; only such a start goes straight to the tray, and
   only when there is a tray icon. The window is then made without being

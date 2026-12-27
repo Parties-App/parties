@@ -20,10 +20,8 @@
 //!   procedure is given a second one in front that answers the system's
 //!   question about the new size ([`hold_shape`], [`shaped`], with the
 //!   arithmetic of `parties_ui`).
-//!
 //! - **The textures of a video decoder** as the toolkit takes them: by raw
 //!   handles it is to close ([`card_frames`]).
-//!
 //! - **An apartment of COM** for a call into the shell, in the module
 //!   [`apartment`].
 //!
@@ -34,6 +32,7 @@
 //!   choose the one of the interface, in the module [`languages`].
 //! - **The size of an icon in the taskbar**, in [`taskbar`], for the tray's.
 //! - **A window in full screen** fills its monitor, in [`full_screen`].
+//! - **The icon of the windows** is that of the program, in [`window_icon`].
 //!
 //! - **Passkeys and security keys**: `webauthn.dll`, in the module
 //!   [`webauthn`] below this one, which has its own account of what it
@@ -107,6 +106,7 @@ pub mod languages;
 pub mod memory;
 pub mod taskbar;
 pub mod webauthn;
+pub mod window_icon;
 
 /// The computer stays awake for as long as this lives: closing the handle
 /// takes the request back.

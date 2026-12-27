@@ -16,9 +16,10 @@
 //! three of macOS: what it starts at sign-in and how it installs an update,
 //! which work on files, and their tests give them files of their own; and
 //! the window of a popped-out stream, whose test (`tests/stream_window.rs`)
-//! puts windows of its own on the desktop, wholly transparent. And one of
-//! Windows: the client's window in full screen, whose test
-//! (`tests/full_screen.rs`) has a desktop of its own for it.
+//! puts windows of its own on the desktop, wholly transparent. And two of
+//! Windows: the client's window in full screen and the icon of its windows,
+//! whose tests (`tests/full_screen.rs`, `tests/window_icon.rs`) have a
+//! desktop of their own for it.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};

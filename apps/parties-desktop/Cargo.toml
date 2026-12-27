@@ -51,6 +51,10 @@ harness = false
 name = "full_screen"
 harness = false
 
+[[test]]
+name = "window_icon"
+harness = false
+
 [features]
 default = ["av1-asm"]
 # The assembly routines of the software AV1 decoder. Without them a
@@ -152,7 +156,8 @@ cap = { version = "0.1", optional = true }
 # The languages of the user, to show the window in one of them:
 # `Win32_Globalization`. An apartment of COM for the call that opens a link:
 # `Win32_System_Com`. The size of an icon in the tray at the scaling of
-# the taskbar: `Win32_UI_HiDpi`.
+# the taskbar: `Win32_UI_HiDpi`, which also says how large the icons of a
+# window are.
 # For the updater, `src/os/windows/win32/authenticode.rs`: who signed an
 # executable (`Win32_Security_WinTrust`, with the two features its
 # structures need).
@@ -211,7 +216,8 @@ tokio = { version = "1.44", default-features = false, features = ["io-util", "ma
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]
-# The desktop of its own the test of full screen puts its window on.
+# The desktops of their own the tests of full screen and of the windows' icon
+# put their windows on.
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

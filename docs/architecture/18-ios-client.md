@@ -192,10 +192,9 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   `takes_photos` in `src/files.rs` says yes. For that iOS needs: `FileService::photo`, which shows the system's own camera page, writes the photo into a file
   of its own (one of `temporary.rs`, so that a start deletes what is left) and says what became of it: `Ok(None)` when the user went back or has just
   refused the camera, `NoPhoto::NotAllowed` when it was refused before, `NoPhoto::NotOpened` when nothing opened; the window deletes the file. A yes only
-  where a camera is there, so not in the simulator. A text for the camera in the `Info.plist` (`NSCameraUsageDescription`), which `tests/bundle.rs` forbids until
-  then. A way to the settings of the
-  phone (`Services::settings`, which is `None` here), because "Open settings" of the sheet leads there. And the photo library at once for
-  `FileRequest::Picture` where the camera is offered: the menu "Photo Library, Files" would ask the same thing twice.
+  where a camera is there, so not in the simulator. The photo library at once for `FileRequest::Picture` where the camera is offered: the menu "Photo Library,
+  Files" would ask the same thing twice. And a look at `Screen::dark_at_ear`: the page of the camera runs in our own process, and in a room that is heard at the ear a hand over the
+  sensor would darken it, because the user's own camera in the room is off then.
 - **Files that are saved** go into `Documents` without a question, under a name that is free there, by the rules Android has
   (`downloads.rs` of `parties-phone`). The application Files shows that folder as "On My iPhone / Parties", because of two keys in
   the `Info.plist`, and the window says so once in a run. The user may open, move and delete there what they like, and also sees

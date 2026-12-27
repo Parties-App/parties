@@ -489,7 +489,7 @@ Ctrl with an arrow still reach nobody as such: that takes a change in `GameActiv
 - The copies are deleted at the next start, all of them. Not earlier: the engine does not say which copy an upload that ended had read.
 - A question that is open when the client stops, or whose activity is gone, is answered with nothing, so no thread of the engine waits on.
 
-**A photo of oneself**, for one's own picture. Written on 2026-12-27. **It ran once, on that day, in the emulator of Android 16, a release build with the emulator's own camera
+**A photo of oneself**, for one's own picture. Written on 2026-12-27. **It ran on that day in the emulator of Android 16, a release build with the emulator's own camera
 application and its drawn cameras. No phone ran it yet.** The rules in Rust have tests that need no phone (`src/photos/tests.rs`, and `tests/live_own_photo.rs` of
 `parties-ui`). What else is said of Android is read in the sources of platform 36.
 
@@ -497,9 +497,9 @@ application and its drawn cameras. No phone ran it yet.** The rules in Rust have
 third press; the camera application, its shutter and "Done"; the photo upright in the circle, "Picture saved", and the picture in the room; no copy in the gallery; nothing said
 after going back without a photo. With the client ended while the camera was in front, "Done" started a new Parties, and `photo` was gone from the cache.
 
-**Seen there too, and changed since:** with one's own camera on in a room, the room saw the user for about 3 s after the press. The camera application came to the front after 1.6 s, Android
-took the camera from us, and `onStop` came 4.5 s after the window had lost the front. The notice gave a reason that is one for a window. What is said below of one's
-own camera, of the question that two wait for and of the settings of the phone was written after that and **was not run on Android**.
+**With one's own camera on in a room**, the first build let the room see the user for about 3 s after the press, until Android took the camera from us. In the second our
+camera was let go before the window lost the front, one second before the camera application opened its own; "Your camera was turned off." stood there after the return, once. A user who left
+with the question open and was given the camera meanwhile found the camera application opened when they were back. **Not run:** the question that two wait for.
 
 - **Whether there is one** is asked once at the start: the phone has a camera, on whichever side, and an application answers `ACTION_IMAGE_CAPTURE`
   (`Photo.canBeTaken`). Since Android 11 a client is told of such an application only if its manifest says that it looks for one (`<queries>`). Without either
@@ -518,7 +518,7 @@ own camera, of the question that two wait for and of the settings of the phone w
 - **An activity made anew while the camera is in front** answers nobody, and a client that was ended starts as always. The photo is lost then, without a word.
 - **One's own camera in a room**, and its picture before it is sent, go off with "Take a photo", by the core and not by `onStop`, which came seconds later in the emulator
   ([08](08-client-design.md), "A photo of oneself"). The user is asked, or the camera application opened, when the engine has let go of the camera: what the capture takes to
-  look up (100 ms) and Java to close it, and no longer than 3 s (`CAMERA_RELEASE_WAIT`); after that the camera application is opened all the same and may be refused the camera.
+  look up (100 ms) and Java to close it, and no longer than 2 s (`CAMERA_RELEASE_WAIT`), less than the client has to stop; after that the camera application is opened all the same and may be refused the camera.
   Where Android takes the camera away first, for whichever application, the notice is the same one, once and without a reason (`ended_by_itself` in `route/phone_camera.rs`).
 - **The camera application is opened from in front only.** A user who goes to the settings of the phone with the question open and allows the camera there finds it opened when
   they are back at the window: until then the permission does not count (`Photo.mayUseCamera`). What Android does with an application that is started from behind was not tried.

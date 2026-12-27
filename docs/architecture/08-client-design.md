@@ -3157,7 +3157,7 @@ has four parts, three of them pure:
   and in the camera menu, by the rule for a window that is not shown any more
   (`makes_way` in `route/phone_camera.rs`): the voice goes on, the user is told
   once, and it does not come back by itself. The hook is asked when the engine
-  holds no camera any more (`VideoControl::cameras_released`), or after 3 s
+  holds no camera any more (`VideoControl::cameras_released`), or after 2 s
   (`CAMERA_RELEASE_WAIT`). Which commands a page sends is one
   function (`changes` in `phone/own_picture_sheet.rs`): where no photo can be
   taken they are those of a desktop.

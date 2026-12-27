@@ -231,7 +231,7 @@ earpiece and any headset, a change between them, a phone, another version of And
     of a screen that went off unless it was the sensor, so the activity is not stopped, nothing locks, and the device counts as awake. The window therefore
     stays on the screen and keeps the focus for us: pictures of a watched stream are decoded, and a message that comes into the open chat is marked as read.
   - *It is held only while the window is on the screen*, from `onStart` to `onStop`. In another application a finger over the sensor would take the picture
-    away, and a room that is left by the notification would not end it, because the window sleeps then. The price: behind another application
+    away. The price: behind another application
     and on a locked phone a cheek can press what is there. `onStop` comes before every `onDestroy` (read in `ActivityThread`), so nothing is held after the activity.
   - *It is let go with `RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY`*: when a stream opens or the room ends, the screen stays dark until the phone leaves the ear,
     and does not light up at the cheek. The first press of the power button lights it all the same (read in `PowerManagerService`, version 14).
@@ -239,7 +239,7 @@ earpiece and any headset, a change between them, a phone, another version of And
   device of that name is taken. The address of a Bluetooth headset would tell two of the same name apart; it is left out because
   identifiers go to the log. Two such headsets are one entry.
 - **Android 10 and 11 have no Bluetooth in a call.** There the only switch is the speakerphone: the loudspeaker, or else a hearing aid, or else
-  the wired or USB headset, or else the earpiece, in the order in which the system takes them (read in the `Engine` of its audio policy, versions 10 and 11). From Android 12 on the application chooses the device, Bluetooth among them.
+  what is plugged into the socket or USB, or else the earpiece, in the order in which the system takes them (read in the `Engine` of its audio policy, versions 10 and 11). From Android 12 on the application chooses the device, Bluetooth among them.
 - **The microphone is asked for with the first room**, by the dialog of the system, once in a run of the program. Playback works
   meanwhile and after a refusal. The client looks again every second, so a permission given later in the settings of the system works
   without a new start.

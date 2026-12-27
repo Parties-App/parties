@@ -2,7 +2,7 @@
 //! their own picture, which is stored here too, and where a file of a message
 //! is saved. What becomes of files for a message is in [`super::attach`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,8 +10,9 @@ use parties_core::{Engine, SessionHandle, TransferId, TransferStatus};
 use parties_proto::bytes::Bytes;
 use parties_proto::v2;
 
-use super::super::effect::{ChatDone, ChatKey, Outcome};
+use super::super::effect::{ChatDone, ChatKey, ChosenPicture, Outcome};
 use super::super::files::FileRequest;
+use super::super::source::SessionKey;
 use super::super::{picture, text};
 use super::{Input, Shared};
 use crate::model::PictureCrop;
@@ -83,6 +84,7 @@ impl Shared {
         let files = self.options.files.clone()?;
         tokio::task::spawn_blocking(move || files(&request, &chosen))
             .await
+            .ok()?
             .ok()
     }
 
@@ -114,17 +116,42 @@ impl Shared {
     /// Asks for the picture of the user, which is no file of a message: no chat
     /// waits for it.
     pub(super) async fn choose_picture(&self) -> Option<Outcome> {
+        self.own_picture(FileRequest::Picture, picture::read).await
+    }
+
+    /// Has the user take a photo, for the same. Its file goes once it was read,
+    /// also when it is no picture: from then on the photo is in the memory of
+    /// the window alone, until it is saved or given up.
+    pub(super) async fn take_picture(&self) -> Option<Outcome> {
+        if !self.options.takes_photos {
+            return None;
+        }
+        let read = |path: &Path| {
+            let read = picture::read(path);
+            // One that stays goes when the shell clears its directory at a start.
+            let _ = std::fs::remove_file(path);
+            read
+        };
+        self.own_picture(FileRequest::Photo, read).await
+    }
+
+    /// Asks the shell for the one file `request` is about, and has it `read`.
+    async fn own_picture(
+        &self,
+        request: FileRequest,
+        read: impl Fn(&Path) -> Result<ChosenPicture, String> + Send + 'static,
+    ) -> Option<Outcome> {
         let files = self.options.files.clone()?;
         // The shell's dialog and the read of the file both block.
-        let chosen = tokio::task::spawn_blocking(move || {
-            match files(&FileRequest::Picture, &|| {}).into_iter().next() {
-                Some(path) => picture::read(&path).map(Some),
-                None => Ok(None),
-            }
+        let answer = tokio::task::spawn_blocking(move || {
+            files(&request, &|| {}).map(|paths| paths.first().map(|path| read(path)).transpose())
         })
         .await
         .ok()?;
-        Some(Outcome::PictureChosen(chosen))
+        Some(match answer {
+            Ok(chosen) => Outcome::PictureChosen(chosen),
+            Err(why) => Outcome::NoPhoto(why),
+        })
     }
 
     /// Stores what `crop` cuts out as the picture of the user, and tells the
@@ -154,6 +181,28 @@ impl Shared {
             self.reload_rows(model, false).await;
         }
         Some(Outcome::PictureSaved(saved))
+    }
+
+    /// Stores what `crop` cuts out as the picture of the party of `session`.
+    pub(super) async fn save_party_picture(
+        &self,
+        engine: &Engine,
+        session: SessionKey,
+        crop: Box<PictureCrop>,
+    ) -> Option<Outcome> {
+        let handle = Self::handle(engine, session)?;
+        // Decoding and encoding take a moment: off the runtime.
+        let cut = tokio::task::spawn_blocking(move || picture::cut(&crop))
+            .await
+            .ok()?;
+        let saved = match cut {
+            Ok(bytes) => handle
+                .set_server_picture(Bytes::from(bytes))
+                .await
+                .map_err(|error| text::picture_error_text(&error)),
+            Err(text) => Err(text),
+        };
+        Some(Outcome::PartyPictureSaved(saved))
     }
 
     /// Saves a file of a message where the shell says. `again` is the

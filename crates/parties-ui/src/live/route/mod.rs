@@ -31,6 +31,7 @@ mod mute;
 mod names;
 mod open_lists;
 mod outside;
+mod own_picture;
 mod pages;
 mod phone_camera;
 mod picks;
@@ -85,8 +86,8 @@ use crate::commands::Command;
 use crate::model::{
     AdminChannel, CenterView, ChannelId, CodecChoice, Confirm, ConfirmAction, CreateChannel,
     CreateIdentity, Direction, HotkeyClash, InputMode, KeyDialog, KeyHome, KeyKind, KeyStorage,
-    KeyTask, NewJoinCode, Onboarding, PartyId, PartySettingsPage, PictureCrop, Presence, Prompt,
-    RenameChannel, RoleId, RoomId, SettingsPage, View, VoiceBlockMenu,
+    KeyTask, NewJoinCode, Onboarding, PartyId, PartySettingsPage, Presence, Prompt, RenameChannel,
+    RoleId, RoomId, SettingsPage, View, VoiceBlockMenu,
 };
 use crate::msg;
 
@@ -1056,63 +1057,15 @@ pub fn route(
             }));
             effects
         }
-        // The shell chooses the file; the dialog that adjusts it opens once
-        // it was read.
-        Command::ChangePicture => {
-            view.open_menu = None;
-            view.picture_for_party = false;
-            vec![Effect::ChoosePicture]
-        }
-        Command::ChooseAnotherPicture => {
-            if view.crop.is_some() {
-                vec![Effect::ChoosePicture]
-            } else {
-                Vec::new()
-            }
-        }
-        Command::RemovePicture => {
-            if sources.client.picture.is_some() {
-                vec![Effect::RemovePicture]
-            } else {
-                Vec::new()
-            }
-        }
-        // The dialog itself is the window's own while a picture is in it.
-        Command::NudgeCropZoom(by) => {
-            if let Some(crop) = view.crop.take() {
-                let (zoom, center) = (crop.zoom.saturating_add(by), crop.center);
-                view.crop = Some(crop.at(zoom, center));
-            }
-            Vec::new()
-        }
-        Command::ResetCrop => {
-            if let Some(crop) = view.crop.take() {
-                view.crop = Some(
-                    PictureCrop::new(crop.source, (crop.width, crop.height))
-                        .for_party(crop.for_party),
-                );
-            }
-            Vec::new()
-        }
-        // What is in the frame becomes the user's picture. The dialog
-        // closes at once; a picture that cannot be kept is said in a
-        // notice.
-        Command::SaveCrop => match view.crop.take() {
-            // The picture of the party in front: its session sends it.
-            Some(crop) if crop.for_party => match front(view, sources) {
-                Some((_, session)) => vec![Effect::SavePartyPicture {
-                    session: session.key,
-                    crop: Box::new(crop),
-                }],
-                None => Vec::new(),
-            },
-            Some(crop) => vec![Effect::SavePicture(Box::new(crop))],
-            None => Vec::new(),
-        },
-        Command::CancelCrop => {
-            view.crop = None;
-            Vec::new()
-        }
+        Command::OpenOwnPictureMenu
+        | Command::TakePicture
+        | Command::ChangePicture
+        | Command::ChooseAnotherPicture
+        | Command::RemovePicture
+        | Command::NudgeCropZoom(_)
+        | Command::ResetCrop
+        | Command::SaveCrop
+        | Command::CancelCrop => own_picture::route(view, sources, &command),
         Command::OpenList(field) => open_lists::open(view, sources, field, now_ms),
         Command::ChooseListOption(index) => open_lists::choose(view, sources, index, now_ms),
         Command::Pick(id) => match front(view, sources) {
@@ -1400,6 +1353,8 @@ mod key_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod middle_tests;
+#[cfg(test)]
+mod own_picture_tests;
 #[cfg(test)]
 mod phone_camera_tests;
 #[cfg(test)]

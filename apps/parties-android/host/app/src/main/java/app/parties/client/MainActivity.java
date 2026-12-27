@@ -36,6 +36,7 @@ public class MainActivity extends GameActivity {
   private CallAudio callAudio;
   private Clipboard clipboard;
   private Files files;
+  private Photo photo;
   private Zone zone;
 
   private boolean shown;
@@ -63,6 +64,7 @@ public class MainActivity extends GameActivity {
     callAudio = new CallAudio(this, permissions);
     clipboard = new Clipboard(this);
     files = new Files(this);
+    photo = new Photo(this, permissions);
     zone = new Zone();
     zone.follow(this);
     if (libraryStarted) {
@@ -162,6 +164,11 @@ public class MainActivity extends GameActivity {
   /** Called by the library, by its name. */
   Files files() {
     return files;
+  }
+
+  /** Called by the library, by its name. */
+  Photo photo() {
+    return photo;
   }
 
   /** Called by the library, by its name. */
@@ -279,6 +286,8 @@ public class MainActivity extends GameActivity {
     super.onActivityResult(request, result, data);
     if (request == Files.REQUEST) {
       files.onAnswer(result, data);
+    } else if (request == Photo.REQUEST) {
+      photo.onAnswer(result);
     }
   }
 

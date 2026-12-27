@@ -7,18 +7,19 @@
 use std::collections::HashMap;
 
 pub use self::keys::WRONG_PIN;
+use self::own_picture::set_own_avatar;
 use self::own_voice::{own_activity, set_muted, sync_own_activity};
 use self::{admin::AdminCore, middle::Middle};
-use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat, crop_of, sample_picture};
+use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat};
 use crate::{
     commands::{AdminCommand, Command},
     model::{
         AdminChannel, Avatar, BackupPhrase, CenterView, ChannelId, Chat, CheckedPhrase, Confirm,
         Corner, CreateIdentity, HardwareKeyName, History, HotkeyClash, JoinDialog, JoinHolds,
         JoinServer, KeyDialog, KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname,
-        NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, PictureCrop,
-        Presence, Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShellState,
-        StorageSettings, StreamSource, Streams, Toast, ToastKind, UserId, View, VoiceBlockMenu,
+        NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, Presence,
+        Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShellState, StorageSettings,
+        StreamSource, Streams, Toast, ToastKind, UserId, View, VoiceBlockMenu,
     },
     msg,
 };
@@ -276,7 +277,10 @@ impl FixtureCore {
             // A fixture has nothing new to find.
             Command::RefreshCameras | Command::TurnCamera => {}
             Command::StartCamera => start_camera(state),
-            Command::CloseCameraMenu | Command::OpenPhoneSettings => state.camera_menu = None,
+            Command::CloseCameraMenu | Command::OpenPhoneSettings => {
+                state.camera_menu = None;
+                state.profile.picture_menu = None;
+            }
             Command::SelectMusicSource(id) => {
                 if let Some(menu) = &mut state.music_menu
                     && menu.sources.iter().any(|source| source.id == id)
@@ -335,38 +339,18 @@ impl FixtureCore {
                 set_presence(state, presence);
                 state.open_menu = None;
             }
-            // A fixture has no files to choose from: the picture the user
-            // has is the one to adjust, or the sample when they have none.
-            Command::ChangePicture => {
-                state.open_menu = None;
-                let source = state
-                    .me
-                    .avatar
-                    .picture
-                    .clone()
-                    .unwrap_or_else(sample_picture);
-                state.crop = Some(crop_of(source));
-            }
-            Command::ChooseAnotherPicture => choose_another_picture(state),
+            Command::OpenOwnPictureMenu
+            | Command::TakePicture
+            | Command::ChangePicture
+            | Command::ChooseAnotherPicture
+            | Command::RemovePicture
+            | Command::NudgeCropZoom(_)
+            | Command::ResetCrop
+            | Command::SaveCrop
+            | Command::CancelCrop => own_picture::apply(state, &command),
             Command::OpenList(ListField::MoveTo) => moves::open_rooms(state),
             Command::OpenList(field) => lists::open(state, field),
             Command::ChooseListOption(index) => lists::choose(state, index),
-            Command::NudgeCropZoom(by) => {
-                if let Some(crop) = state.crop.take() {
-                    let (zoom, center) = (crop.zoom.saturating_add(by), crop.center);
-                    state.crop = Some(crop.at(zoom, center));
-                }
-            }
-            Command::ResetCrop => {
-                if let Some(crop) = state.crop.take() {
-                    state.crop = Some(
-                        PictureCrop::new(crop.source, (crop.width, crop.height))
-                            .for_party(crop.for_party),
-                    );
-                }
-            }
-            Command::CancelCrop => state.crop = None,
-            Command::SaveCrop => save_crop(state),
             Command::SetLight(light) => state.light = light,
             Command::SetBackdropBlur(blur) => state.backdrop_blur = blur,
             Command::SetReduceMotion(on) => state.reduce_motion = on,
@@ -374,10 +358,6 @@ impl FixtureCore {
             Command::ClearPictureCache => {
                 StorageSettings::nothing_kept().clone_into(&mut state.storage.pictures_kept);
                 state.storage.can_clear = false;
-            }
-            Command::RemovePicture => {
-                state.profile.picture = None;
-                set_own_avatar(state, Avatar::monogram(&state.me.name));
             }
             Command::CommitDisplayName => commit_display_name(state),
             Command::RemoveKey(key) => {
@@ -738,6 +718,7 @@ fn close_menus(state: &mut ShellState) {
     state.channel_menu = None;
     state.home_menu = None;
     state.profile_card = None;
+    state.profile.picture_menu = None;
 }
 
 /// Adds a short notice; the oldest one gives way when there are too many.
@@ -834,75 +815,6 @@ fn leave_room(state: &mut ShellState) {
         state.open_menu = None;
     }
     set_own_status(state);
-}
-
-/// Shows `avatar` wherever the user appears.
-/// The other picture of the two a fixture has: the sample, or back to
-/// the user's own.
-fn choose_another_picture(state: &mut ShellState) {
-    let Some(crop) = &state.crop else {
-        return;
-    };
-    let sample = sample_picture();
-    let has = if crop.for_party {
-        state.party.picture.clone()
-    } else {
-        state.me.avatar.picture.clone()
-    };
-    let other = if crop.source == sample {
-        has.unwrap_or(sample)
-    } else {
-        sample
-    };
-    state.crop = Some(crop_of(other).for_party(crop.for_party));
-}
-
-/// The picture in the frame becomes the user's picture everywhere. A
-/// fixture cuts no pixels: the avatar gets the whole file, which an
-/// avatar draws from its middle.
-fn save_crop(state: &mut ShellState) {
-    let Some(crop) = state.crop.take() else {
-        return;
-    };
-    if crop.for_party {
-        admin::set_party_picture(state, Some(crop.source));
-        toast(state, ToastKind::Done, msg::party_picture_saved());
-        return;
-    }
-    let avatar = Avatar {
-        initials: state.me.avatar.initials.clone(),
-        picture: Some(crop.source),
-    };
-    set_own_avatar(state, avatar);
-    state.profile.picture = Some(format!(
-        "{side} \u{d7} {side}, PNG",
-        side = PictureCrop::SAVED_SIDE
-    ));
-    toast(state, ToastKind::Done, msg::picture_saved());
-}
-
-fn set_own_avatar(state: &mut ShellState, avatar: Avatar) {
-    let user = state.me.user;
-    for member in state
-        .voice_rooms
-        .iter_mut()
-        .flat_map(|room| &mut room.members)
-    {
-        if member.user == user {
-            member.avatar = avatar.clone();
-        }
-    }
-    for member in state
-        .members
-        .groups
-        .iter_mut()
-        .flat_map(|group| &mut group.members)
-    {
-        if member.user == user {
-            member.avatar = avatar.clone();
-        }
-    }
-    state.me.avatar = avatar;
 }
 
 /// The display name field becomes the user's name everywhere. An empty
@@ -1139,6 +1051,7 @@ mod keys;
 mod lists;
 mod middle;
 pub(super) mod moves;
+mod own_picture;
 mod own_voice;
 mod pictures;
 mod streams;

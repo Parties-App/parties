@@ -2829,9 +2829,11 @@ and a view asks nothing else before it offers what is of use only once
 copied. `ShellModel::picks_files` says the same of a way to choose a file
 (`LiveOptions::files`), and `ShellModel::notifies` of notifications of the
 system (`LiveOptions::notifies`), and `ShellModel::sends_camera` of a camera
-that can be shared (`LiveOptions::sends_camera`). The four are the `Abilities`
-of `view_model/platform.rs`. Only the phone asks for the last three: every
-desktop has them.
+that can be shared (`LiveOptions::sends_camera`), and `ShellModel::takes_photos`
+of a photo the user takes of themselves (`LiveOptions::takes_photos`, which
+takes a way to choose a file too). The five are the `Abilities` of
+`view_model/platform.rs`. Only the phone asks for the last four: every desktop
+has the first three of them, and takes no photos.
 
 Cut, copy and paste in a field are lurq's, on the clipboard of the
 system; where lurq has none, as on Android, the shell hands the window one
@@ -3121,6 +3123,19 @@ has four parts, three of them pure:
   starts a turn. The user's own picture is cut out of the file they chose,
   scaled to 256 by 256 and encoded with the image codecs the window draws
   with already: JPEG, or PNG when the picture has transparency and fits.
+  A file that says how it is to be turned (EXIF) is turned when it is read.
+  Nothing else a camera writes into its file, as the place and the date, is in
+  what is stored and sent, because that is made out of pixels.
+- **A photo of oneself, on a phone.** `OpenOwnPictureMenu` opens the choice
+  between the camera and the photos (`Profile::picture_menu`, a menu that
+  `CloseMenus` puts away), and `TakePicture` asks the same hook for a photo
+  (`FileRequest::Photo`). The hook answers with the file, with nothing when the
+  user took none, or says why none could be taken (`NoPhoto`): the camera is not
+  allowed, and the same menu says so with a way to the settings of the phone; or
+  it could not be opened, which is a notice. The file is the window's own: it is
+  deleted once it was read (`driver/files.rs`). Which commands a page sends is one
+  function (`changes` in `phone/own_picture_sheet.rs`): where no photo can be
+  taken they are those of a desktop.
 - **The join dialog has one field** (owner's decision of 2026-12-16,
   [12](12-decisions.md) D-34): a join code, or the link that spells the
   same. It is the only field of the window a code is pasted into: Home's

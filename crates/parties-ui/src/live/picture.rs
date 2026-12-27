@@ -15,6 +15,12 @@
 //! ([`MAX_PICTURE_FILE_BYTES`]), its size in pixels before it is decoded
 //! ([`MAX_PICTURE_FILE_SIDE`]), and decoding it never takes more memory
 //! than [`MAX_DECODE_BYTES`].
+//!
+//! A camera says in its file how the picture is to be turned (EXIF), and where
+//! and when it was taken. The picture is turned when it is read ([`read`]):
+//! the window and the encoders go by its pixels alone. For the same reason
+//! nothing else of that is in what is kept: [`cut`] makes a new file out of
+//! pixels.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -22,7 +28,8 @@ use std::path::Path;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageReader, Limits, RgbImage, RgbaImage};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageReader, Limits, RgbImage, RgbaImage};
 use parties_proto::limits::MAX_PICTURE_LEN;
 
 use super::limits::{MAX_DECODE_BYTES, MAX_PICTURE_FILE_BYTES, MAX_PICTURE_FILE_SIDE};
@@ -36,6 +43,12 @@ fn not_a_picture() -> String {
 
 /// The qualities a JPEG is tried at, best first, until it fits.
 const JPEG_QUALITIES: [u8; 5] = [90, 80, 70, 55, 40];
+
+/// The longest side of a picture that was turned, and its quality as a JPEG. At
+/// the closest zoom the short side of a photo still has more pixels than a
+/// profile picture.
+const TURNED_SIDE: u32 = 2048;
+const TURNED_QUALITY: u8 = 92;
 
 fn limits() -> Limits {
     let mut limits = Limits::default();
@@ -76,7 +89,37 @@ pub fn size_of(bytes: &[u8]) -> Result<(u32, u32), String> {
     Ok((width, height))
 }
 
-/// Reads the file the user chose: the picture, and its size in pixels.
+/// The picture of a file the way up it is to be seen, and its size in pixels.
+/// Most files are that already and stay as they are; one that says that it is
+/// to be turned becomes a new one.
+fn upright(bytes: Vec<u8>) -> Result<(Vec<u8>, (u32, u32)), String> {
+    let size = size_of(&bytes)?;
+    // A file that does not say is as its pixels lie.
+    let orientation = reader(&bytes)?
+        .into_decoder()
+        .and_then(|mut decoder| decoder.orientation())
+        .unwrap_or(Orientation::NoTransforms);
+    if orientation == Orientation::NoTransforms {
+        return Ok((bytes, size));
+    }
+    let mut picture = reader(&bytes)?.decode().map_err(|_| not_a_picture())?;
+    // Smaller first: turning takes a second picture of the same size.
+    if picture.width().max(picture.height()) > TURNED_SIDE {
+        picture = picture.thumbnail(TURNED_SIDE, TURNED_SIDE);
+    }
+    picture.apply_orientation(orientation);
+    let mut turned = Vec::new();
+    let written = if picture.color().has_alpha() {
+        picture.write_with_encoder(PngEncoder::new(&mut turned))
+    } else {
+        let encoder = JpegEncoder::new_with_quality(&mut turned, TURNED_QUALITY);
+        picture.to_rgb8().write_with_encoder(encoder)
+    };
+    written.map_err(|_| not_a_picture())?;
+    Ok((turned, (picture.width(), picture.height())))
+}
+
+/// Reads the file the user chose: the picture, upright, and its size in pixels.
 ///
 /// # Errors
 ///
@@ -93,7 +136,7 @@ pub fn read(path: &Path) -> Result<(Picture, (u32, u32)), String> {
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_PICTURE_FILE_BYTES {
         return Err(msg::picture_file_too_large().to_owned());
     }
-    let size = size_of(&bytes)?;
+    let (bytes, size) = upright(bytes)?;
     Ok((Picture::from_bytes(bytes), size))
 }
 
@@ -194,7 +237,7 @@ pub fn cut(crop: &PictureCrop) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use image::{ImageFormat, Rgba};
+    use image::{ExtendedColorType, ImageEncoder, ImageFormat, Rgb, Rgba};
 
     use super::*;
 
@@ -358,5 +401,112 @@ mod tests {
         // What is no picture is said so, not cut.
         let nothing = PictureCrop::new(Picture::from_bytes(vec![0; 64]), (10, 10));
         assert_eq!(cut(&nothing).unwrap_err(), not_a_picture());
+    }
+
+    /// When a photo was taken, and at what latitude, as its file says it.
+    const TAKEN: &[u8] = b"2026:12:27 18:41:05\0";
+    const LATITUDE: [u8; 24] = *b"\x35\0\0\0\x01\0\0\0\x36\0\0\0\x01\0\0\0\x37\0\0\0\x01\0\0\0";
+
+    /// What a camera writes into its file: how the picture is to be turned,
+    /// when it was taken, and where.
+    fn camera_notes(orientation: u8) -> Vec<u8> {
+        let number = |value: usize| u32::try_from(value).expect("a small one").to_le_bytes();
+        let entry = |tag: u16, kind: u16, count: usize, value: [u8; 4]| {
+            let (tag, kind, count) = (tag.to_le_bytes(), kind.to_le_bytes(), number(count));
+            [&tag[..], &kind[..], &count[..], &value[..]].concat()
+        };
+        // The three entries end at 50. After them come the time, the entry of
+        // the place, and the place.
+        let (time_at, place_at) = (50, 50 + TAKEN.len());
+        let latitude_at = place_at + 18;
+        [
+            b"II\x2a\0\x08\0\0\0\x03\0".to_vec(),
+            entry(0x0112, 3, 1, [orientation, 0, 0, 0]),
+            entry(0x0132, 2, TAKEN.len(), number(time_at)),
+            entry(0x8825, 4, 1, number(place_at)),
+            vec![0; 4],
+            TAKEN.to_vec(),
+            vec![1, 0],
+            entry(0x0002, 5, 3, number(latitude_at)),
+            vec![0; 4],
+            LATITUDE.to_vec(),
+        ]
+        .concat()
+    }
+
+    /// A photo whose pixels lie red on the left and blue on the right.
+    fn photo(width: u32, height: u32, notes: Vec<u8>) -> Vec<u8> {
+        let lying = RgbImage::from_fn(width, height, |x, _| {
+            Rgb(if x < width / 2 {
+                [255, 0, 0]
+            } else {
+                [0, 0, 255]
+            })
+        });
+        let mut bytes = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(&mut bytes, 95);
+        encoder.set_exif_metadata(notes).expect("it takes EXIF");
+        encoder
+            .write_image(&lying, width, height, ExtendedColorType::Rgb8)
+            .expect("a JPEG");
+        bytes
+    }
+
+    fn chosen(bytes: &[u8]) -> (Picture, (u32, u32)) {
+        let (bytes, size) = upright(bytes.to_vec()).expect("a picture");
+        (Picture::from_bytes(bytes), size)
+    }
+
+    fn has(bytes: &[u8], what: &[u8]) -> bool {
+        bytes.windows(what.len()).any(|part| part == what)
+    }
+
+    #[test]
+    fn a_photo_is_adjusted_and_kept_the_way_up_it_was_taken() {
+        let red = |pixel: &Rgba<u8>| pixel.0[0] > 180 && pixel.0[2] < 80;
+        let blue = |pixel: &Rgba<u8>| pixel.0[2] > 180 && pixel.0[0] < 80;
+        // As it lies: what the dialog shows is the file itself.
+        let lying = photo(400, 200, camera_notes(1));
+        let (picture, size) = chosen(&lying);
+        assert_eq!((picture.bytes.as_ref(), size), (&lying[..], (400, 200)));
+
+        // A quarter clockwise: what was on the left is on top.
+        let (picture, size) = chosen(&photo(400, 200, camera_notes(6)));
+        assert_eq!(size, (200, 400));
+        let (_, shown) = decode(&picture.bytes);
+        assert_eq!((shown.width(), shown.height()), size);
+        assert!(red(shown.get_pixel(100, 20)) && blue(shown.get_pixel(100, 380)));
+        let whole = PictureCrop::new(picture, size);
+        let (_, kept) = decode(&cut(&whole).expect("a picture"));
+        assert!(red(kept.get_pixel(128, 10)) && blue(kept.get_pixel(128, 245)));
+    }
+
+    #[test]
+    fn nothing_of_where_and_when_a_photo_was_taken_is_uploaded() {
+        for orientation in [1, 6] {
+            let file = photo(400, 200, camera_notes(orientation));
+            assert!(has(&file, TAKEN) && has(&file, &LATITUDE) && has(&file, b"Exif"));
+            let (picture, size) = chosen(&file);
+            let kept = cut(&PictureCrop::new(picture, size)).expect("a picture");
+            for what in [TAKEN, &LATITUDE, b"Exif"] {
+                assert!(!has(&kept, what), "{what:?} at {orientation}");
+            }
+            let mut decoder = reader(&kept)
+                .expect("a picture")
+                .into_decoder()
+                .expect("a picture");
+            assert_eq!(decoder.exif_metadata().expect("it is read"), None);
+        }
+    }
+
+    #[test]
+    fn a_large_photo_that_is_turned_is_kept_no_larger_than_it_is_of_use() {
+        let (picture, size) = chosen(&photo(3000, 1000, camera_notes(8)));
+        assert_eq!(size, (683, TURNED_SIDE));
+        assert_eq!(size_of(&picture.bytes), Ok(size));
+        // The closest the user may look at it.
+        let closest = PictureCrop::new(picture, (TURNED_SIDE * 3 / 4, TURNED_SIDE))
+            .at(PictureCrop::ZOOM_MAX, (0.5, 0.5));
+        assert!(kept_square(&closest).2 >= PictureCrop::SAVED_SIDE);
     }
 }

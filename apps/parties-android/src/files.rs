@@ -14,10 +14,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parties_phone::choices::Choices;
 use parties_phone::downloads::Downloads;
 use parties_phone::files::{FileService, Wanted, Words, file_not_saved, files_unread};
-use parties_ui::live::{FileRequest, files_left_out};
+use parties_ui::live::{FileRequest, NoPhoto, files_left_out};
 
 use crate::copies::{Copies, NotCopied, Provider};
 use crate::l10n::msg;
+use crate::photos::Photos;
 
 /// The one kind of address that is read. The answer of a choice comes from
 /// another application, and `file:` could name what is only ours to read.
@@ -43,13 +44,14 @@ pub trait FilesOfPhone: Provider {
 }
 
 /// What the client needs for the files of a phone.
-#[derive(Clone)]
 pub struct Access {
     pub phone: Arc<dyn FilesOfPhone>,
     /// Where the answers of the system come.
     pub choices: Arc<Choices>,
     /// The directory of the copies, which is theirs alone.
     pub copies: PathBuf,
+    /// The camera application, on a phone that can take a photo.
+    pub photos: Option<Photos>,
 }
 
 /// Answers what the feed of the window asks for.
@@ -57,6 +59,7 @@ pub struct Files {
     phone: Arc<dyn FilesOfPhone>,
     choices: Arc<Choices>,
     copies: Copies,
+    photos: Option<Photos>,
     downloads: Downloads,
     /// The user was told where the files go.
     said_where: AtomicBool,
@@ -70,11 +73,13 @@ impl Files {
             phone,
             choices,
             copies,
+            photos,
         } = access;
         Self {
             phone,
             choices,
             copies: Copies::empty(copies),
+            photos,
             downloads: Downloads::default(),
             said_where: AtomicBool::new(false),
         }
@@ -156,10 +161,23 @@ impl FileService for Files {
                 self.chosen(Wanted::Files { most: *room }, words, chosen)
             }
             FileRequest::Picture => self.chosen(Wanted::Picture, words, chosen),
+            // `photo` is asked.
+            FileRequest::Photo => Vec::new(),
             FileRequest::Save { name, earlier } => {
                 Vec::from_iter(self.saved_as(name, earlier.as_deref(), words))
             }
         }
+    }
+
+    fn takes_photos(&self) -> bool {
+        self.photos.is_some()
+    }
+
+    /// Blocks until the user is back from the camera application, or the client
+    /// ends.
+    fn photo(&self) -> Result<Option<PathBuf>, NoPhoto> {
+        let photos = self.photos.as_ref();
+        photos.map_or(Ok(None), |photos| photos.take(&self.choices))
     }
 
     fn end(&self) {

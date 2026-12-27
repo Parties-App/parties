@@ -61,8 +61,8 @@ use super::pictures::PicturesView;
 use super::updates::UpdatesView;
 use crate::model::{
     AdminChannel, CenterView, Corner, History, Hotkeys, JoinDialog, KeyDialog, Licences, ListField,
-    MentionQuery, MentionTarget, Onboarding, PartySettingsPage, PictureCrop, Prompt, ReplyDraft,
-    Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
+    MentionQuery, MentionTarget, Onboarding, OwnPictureMenu, PartySettingsPage, PictureCrop,
+    Prompt, ReplyDraft, Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
 };
 
 pub use self::music::{MusicPick, MusicTarget};
@@ -320,6 +320,9 @@ pub struct ViewState {
     pub share_diagnostics: Option<VideoKind>,
     /// The share dialog, while it is open.
     pub share: Option<SharePick>,
+    /// The sheet that takes the user's picture or chooses one, while it is
+    /// open.
+    pub own_picture_menu: Option<OwnPictureMenu>,
     /// The camera menu, while it is open.
     pub camera: Option<CameraPick>,
     /// What there is besides to the camera of a phone.
@@ -482,6 +485,7 @@ impl ViewState {
             stream: None,
             share_diagnostics: None,
             share: None,
+            own_picture_menu: None,
             camera: None,
             own_camera: OwnCameraView::default(),
             music: None,
@@ -500,6 +504,7 @@ impl ViewState {
         self.profile_card = None;
         self.message_menu = None;
         self.pictures.menu = None;
+        self.own_picture_menu = None;
     }
 
     /// The pages of the party in front.

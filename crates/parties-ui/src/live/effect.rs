@@ -28,6 +28,7 @@ pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId};
 pub use self::lists::{Page, PageKind, Rows};
 pub use self::request::PartyRequest;
 pub use self::voice::{JoinEnd, RoomJoin};
+use super::files::NoPhoto;
 use super::licences::LicencesError;
 use super::source::SessionKey;
 use crate::model::{KeyReply, LicenceBook, PartyLinkLine, Picture, PictureCrop, Secret};
@@ -206,6 +207,8 @@ pub enum Effect {
     Chat(Box<ChatAsk>),
     /// Ask the shell for a picture file and read it, to adjust it.
     ChoosePicture,
+    /// Ask the shell for a photo the user takes now and read it, to adjust it.
+    TakePicture,
     /// Cut the square that is kept out of the picture being adjusted, scale
     /// and encode it, and make it the user's profile picture.
     SavePicture(Box<PictureCrop>),
@@ -479,6 +482,8 @@ pub enum Outcome {
     /// user chose none (`Ok(None)`), or the file could not be read, as a
     /// sentence.
     PictureChosen(Result<Option<ChosenPicture>, String>),
+    /// No photo could be taken.
+    NoPhoto(NoPhoto),
     /// The user's picture was stored; the number is how many connected
     /// parties did not take it. Or the sentence that says why it was not
     /// stored.

@@ -15,6 +15,7 @@ use super::{
     field::{field, input},
     frame::{Frame, ICON, MARGIN},
     navigation::Navigation,
+    own_picture_sheet::changes,
     whole::Whole,
     whole_page::{InSight, Page, SPACING, one_panel},
 };
@@ -165,7 +166,7 @@ fn picture(tokens: &Tokens, model: &ShellModel, create: &CreateIdentity) -> Opti
         .size(PICTURE, PICTURE)
         .align_items(Alignment::Center)
         .justify(Justify::Center)
-        .on_click(model.command(Command::ChangePicture));
+        .on_click(model.command(changes(model, Command::ChangePicture)));
     let round = Surface {
         radius: PICTURE / 2.0,
         ..tokens.control

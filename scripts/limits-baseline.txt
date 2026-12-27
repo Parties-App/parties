@@ -202,10 +202,10 @@
 904 0 crates/parties-ui/src/components/room_stage.rs
 697 0 crates/parties-ui/src/components/settings.rs
 760 0 crates/parties-ui/src/components/stream_view.rs
-1148 0 crates/parties-ui/src/fixtures/core.rs
+1061 0 crates/parties-ui/src/fixtures/core.rs
 843 0 crates/parties-ui/src/fixtures/core/admin.rs
-1094 0 crates/parties-ui/src/fixtures/mod.rs
-3073 0 crates/parties-ui/src/live/driver.rs
+1064 0 crates/parties-ui/src/fixtures/mod.rs
+3061 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
 968 0 crates/parties-ui/src/live/mod.rs
 834 0 crates/parties-ui/src/live/project/admin.rs
@@ -219,7 +219,7 @@
 832 0 crates/parties-ui/src/live/route/devices_tests.rs
 708 0 crates/parties-ui/src/live/route/key_tests.rs
 629 0 crates/parties-ui/src/live/route/lookup_tests.rs
-1418 0 crates/parties-ui/src/live/route/mod.rs
+1373 0 crates/parties-ui/src/live/route/mod.rs
 4008 0 crates/parties-ui/src/live/route/tests.rs
 3172 0 crates/parties-ui/src/live/route/video_tests.rs
 1356 0 crates/parties-ui/src/live/route/video.rs

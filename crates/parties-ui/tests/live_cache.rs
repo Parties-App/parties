@@ -43,8 +43,8 @@ async fn client(seed: u8, name: &'static str, cache: Option<&Path>, attach: Vec<
         options: LiveOptions {
             files: Some(Arc::new(
                 move |request: &FileRequest, _: &dyn Fn()| match request {
-                    FileRequest::Attach { .. } => attach.clone(),
-                    _ => Vec::new(),
+                    FileRequest::Attach { .. } => Ok(attach.clone()),
+                    _ => Ok(Vec::new()),
                 },
             )),
             ..LiveOptions::default()

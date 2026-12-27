@@ -91,7 +91,7 @@ async fn in_a_chat() -> (TestServer, Peer, Live, User) {
                 let request = request.clone();
                 // The test may be over.
                 let _ = tells.send(Question { request, steps });
-                answers(&next, chosen)
+                Ok(answers(&next, chosen))
             })),
             ..LiveOptions::default()
         },

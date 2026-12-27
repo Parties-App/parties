@@ -22,6 +22,7 @@
   *** callAudio();
   *** clipboard();
   *** files();
+  *** photo();
   *** zone();
   *** videoDecoders();
   *** videoEncoders();
@@ -64,6 +65,13 @@
   *** copy(...);
   *** choose(...);
   *** downloads();
+}
+-keep class app.parties.client.Photo {
+  *** canBeTaken();
+  *** mayUseCamera();
+  *** askForCamera();
+  *** forgetQuestion();
+  *** take(...);
 }
 -keep class app.parties.client.Zone {
   *** offset(...);

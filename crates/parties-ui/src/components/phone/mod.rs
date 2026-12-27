@@ -75,6 +75,7 @@ mod open_volume;
 mod over_picture;
 mod own_camera;
 mod own_pages;
+mod own_picture_sheet;
 mod own_room;
 mod pages;
 mod panel;

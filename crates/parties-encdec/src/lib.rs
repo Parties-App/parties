@@ -8,7 +8,7 @@
 //! and NVDEC (on `parties-nvcodec`) and AMF encoding and decoding (on
 //! `parties-amf`). NVENC and NVDEC have run on a GPU, in the client and
 //! in the ignored tests; of AMF only the H.264 decoder has. On a Mac
-//! VideoToolbox encodes and decodes, on Android MediaCodec decodes.
+//! VideoToolbox encodes and decodes, on Android MediaCodec does.
 //! [`backends`] says
 //! what goes where and what ran.
 //!
@@ -97,8 +97,8 @@
 //! | `video_rate_control.rs` | The rate control of a stream: the size of its buffer, the floor, the saturation |
 //! | `selection.rs`, `registry.rs` | The order of the backends and the fallbacks. Also what the built-in and software registries hold, and the fallback after a device loss |
 //! | `bitstream_annexb.rs`, `bitstream_obu.rs` | The bitstream helpers |
-//! | `media_codec_flight.rs`, `media_codec_images.rs`, `media_codec_policies.rs`, `media_codec_selection.rs` | What the MediaCodec backend decides without a phone: how long a call waits, how many images are out, where the samples are, which decoder is made and in which order |
-//! | `media_codec.rs` | The MediaCodec decoder itself (Android; ignored: it needs the codecs of a phone or an emulator) |
+//! | `media_codec_flight.rs`, `media_codec_images.rs`, `media_codec_policies.rs`, `media_codec_selection.rs`, `media_codec_encoding.rs` | What the MediaCodec backend decides without a phone: how long a call waits, how many images are out, where the samples are, which codec is made and in which order, when a keyframe is asked for |
+//! | `media_codec.rs`, `media_codec_encoder.rs` | The MediaCodec decoder and encoder themselves (Android; ignored: they need the codecs of a phone or an emulator) |
 //! | `backend_policies.rs` | The policy functions of the AMF, Media Foundation and VideoToolbox backends |
 //! | `types.rs` | Codec numbers against the wire schema, frames, configuration, errors |
 //! | `software_av1.rs` | The software AV1 decoder on bitstreams that an AV1 encoder (`rav1e`, a dev-dependency) makes in the test, compared sample by sample with the encoder's own reconstruction |

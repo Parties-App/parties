@@ -16,6 +16,7 @@ impl ViewState {
     pub(in crate::live) fn at_start(client: &ClientData, options: &LiveOptions) -> Self {
         let name = &client.settings.account.display_name;
         let mut view = Self::new(client.identity.is_some(), name);
+        view.own_camera.phone = options.phone_camera;
         view.keys = KeyRequests::of(options.authenticator.as_deref());
         // A key that is on record and not in the keystore is brought back
         // before anything else: by its phrase, its passkey or its hardware

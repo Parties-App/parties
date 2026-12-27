@@ -6,6 +6,11 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+  <!-- The camera, asked for when it is turned on. The permission implies a camera at the back, which a phone or a tablet
+       can do without. With it here, the camera of the system takes no picture for us either before it is granted. -->
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+  <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
   <!-- A voice room that goes on in the background: a service in the foreground, with a type for the microphone and, for
        who only listens, one for what is played; the processor that stays awake for it while the screen is off; and its
        notification, which is asked for with the first room and is all that is missing when the user says no. -->

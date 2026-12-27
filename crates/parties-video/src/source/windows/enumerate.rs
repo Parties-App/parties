@@ -269,10 +269,8 @@ pub fn cameras() -> Result<Vec<CameraTarget>, SourceError> {
         );
         let name = device_string(&device, &MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME);
         if let Some(id) = id {
-            list.push(CameraTarget {
-                name: name.unwrap_or_else(|| id.clone()),
-                id,
-            });
+            let name = name.unwrap_or_else(|| id.clone());
+            list.push(CameraTarget::new(id, name));
         }
     }
     // SAFETY: the array was allocated by the call above; every entry was

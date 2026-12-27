@@ -21,8 +21,8 @@ does is a `Command`.
 |---|---|
 | `parties-proto`, `-perm`, `-identity`, `-media`, `-transport`, `-l10n` | No code for one system that matters here (seen). They build as they are (tried) |
 | `parties-encdec` | The VideoToolbox backend is under `target_vendor = "apple"`, and the choice of backends knows iOS (seen). OpenH264's build names iOS (seen). `rav1d` builds without its assembly. In the simulator OpenH264 decoded a stream, because VideoToolbox offers no decoder there ([spike 013](../spikes/013-ios-client-in-the-simulator.md)). On an iPhone VideoToolbox is asked first, and that has not run; nothing was encoded on iOS |
-| `parties-core` | Builds the system's video for Windows and macOS only; elsewhere a host with test patterns and the machine's codecs remains, which is enough to watch (seen). Builds for the simulator and for the device (tried) |
-| `parties-video` | No camera on iOS. The one of macOS is AVFoundation too, but its module sits beside ScreenCaptureKit and AppKit (seen) |
+| `parties-core` | Builds the system's video for iOS too since 2026-12-27: its cameras and the machine's codecs (section 2, "The camera"); built, not run. Before it was a host with test patterns, which built for the simulator and for the device and was enough to watch (tried) |
+| `parties-video` | The camera of macOS and iOS is one module since 2026-12-27, `source::apple`; ScreenCaptureKit and AppKit are beside it for macOS alone. For iOS it is written, not run (section 2, "The camera"). What the window does with the camera of a phone is shared with Android ([08](08-client-design.md) section 5.8 and 6) |
 | `parties-audio` | A backend of our own on the voice-processing unit, with the audio session (`device::ios`, since 2026-12-24; section 2). `cpal` is not used: its iOS host is on the RemoteIO unit, without echo cancellation, and leaves the audio session to the application (seen). The question for the microphone and the real-time priority of the worker are those of macOS. Builds for the simulator and for the device; its rules are tested on computers with a unit and a session that are not real. **Nothing of it has run on iOS** |
 | `parties-store` | SQLite is that of iOS since 2026-12-27 (section 2). The keystore is the Keychain, through the store `protected` of the crate we use on macOS: the only one for iOS, and it needs a signed application (read, its documentation). An entry is written with the access "after first unlock, this device only" (seen), because with the default a reconnect behind a locked screen may not sign in (assumed). The keystore of `parties-store` kept the identity in the simulator over a second start (tried) |
 | `parties-ui` | Everything is laid out for a window of at least 1020 x 640; the stream view already takes `CVPixelBuffer`s on Apple (seen). The layout for a phone is in `components/phone` since then (section 2). The text family falls back to the generic `sans-serif` (seen). Builds for the simulator, and its text is drawn (tried) |
@@ -124,7 +124,8 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
 - **The clipboard** is the general pasteboard of iOS, read when the user pastes in our own menus and pages. The menu iOS
   shows over a text field, and Cmd+C and Cmd+V, are lurq's text view, which uses the same pasteboard without asking us:
   the two agree in what they hold. They differ in the length of a paste, which only ours cuts at 32,768 characters.
-- **The screen** stays lit while a stream is watched. While one fills the phone, the status bar and the bar at the bottom
+- **The screen** stays lit while a stream is watched, and while the user's own camera is on, also in the sheet where only they see
+  themselves: a phone that locks itself would end it (`Screen::stays_lit` in `parties-phone`). While one fills the phone, the status bar and the bar at the bottom
   go. Neither winit nor lurq hands that on, so the application replaces the two answers of winit's view controller, in the
   way lurq replaces its answer about the ways the phone may be turned.
 - **The log** goes to the standard error of the program. iOS keeps that for nobody: it is read from a Mac that started the
@@ -136,7 +137,7 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   and not from an iPhone.
   - The client opens the pickers of iOS itself: a menu with the photo library and Files, and then one of the two. lurq has pickers too, and
     they are not used: by its source it never answers when one goes without a word, leaves out photos that could not be copied
-    without saying so, and does not ask for the order of the choice. There is no camera in the menu. The picker of photos runs outside of
+    without saying so, and does not ask for the order of the choice. There is no camera in the menu: taking a photo comes later. The picker of photos runs outside of
     the application, which so needs no permission and no text for one (read, `PHPicker.h`).
   - Photos come in the order the user chose them, which the client asks for (`PHPickerConfigurationSelectionOrdered`), and no more than
     the message still takes. The picker of files knows no such limit: if more were chosen, the window says how many were taken. Folders cannot
@@ -242,7 +243,7 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   `get-task-allow` and a keychain group of its own. Then the signature is verified and the entitlements are read back. What does not fit is refused with a
   sentence. A signing that fails takes off all of the signature, an earlier one too; where it cannot, as in a folder that may not be written, it
   says that the bundle is not to be used. The script knows no team, and names none. Tried on a Mac with a made-up profile and a
-  signature without an identity; **with a real profile and key, and on a phone, it has not run.**
+  signature without an identity; **with a real profile and key it runs since 2026-12-26 ([spike 019](../spikes/019-ios-first-iphone.md)).**
 - **The audio session belongs to `parties-audio`**, behind the seam `CallAudio` that Android has too: category, mode,
   routes, interruptions, a restart of the media services. The application makes an `IosBackend` and is told nothing;
   it says when it comes to the front (`Front`), so that a microphone which was refused behind a locked screen is
@@ -298,6 +299,60 @@ crates/parties-ui/src/components/phone/    the phone layout, for both phones
   is one unit with both. The backend shares it between the two streams. Its input is on only while a microphone is
   open, and can only be switched while the unit is not set up: a microphone that opens or closes leaves a short gap in
   what is heard. The rate is the one the unit says, and another rate of the hardware opens both streams again.
+- **The camera** is the one of macOS (`parties-video`, `source::apple`): one module both build, with what a phone has to itself in
+  `camera/ios.rs` and in three small rules that are tested on every system (`offered`, `reasons`, `upright`). **Written on 2026-12-27, and run on an iPhone the
+  same day ([spike 020](../spikes/020-ios-camera-and-the-ear.md)): preview, sending and turning to the other camera work. Holding the phone another way and an interruption were not tried.** What is said here of iOS is read in Apple's headers where nothing else is said. The page is
+  not here: it is the one of both phones ([08](08-client-design.md) sections 5.8 and 6).
+  - **The button "Camera" is there where the phone has a camera** of those below. The client looks once, at the start, before the window
+    (`VideoHost::has_camera`): it opens none and asks nobody. The log has "looked for a camera" with the time it took, because the start waits for it: 62 ms on an iPhone 15 Pro, once. The simulator has none, so
+    the button is absent there.
+  - **Which cameras.** The wide one at the front, then the wide one at the back, each with its side (`CameraSide`), and one on a cable, which has none.
+    The names are those iOS gives them. The other lenses of the back are not offered. Listing them opens nothing and asks nothing.
+  - **The picture stands upright however the phone is held**, also with its rotation locked: iOS says by how much the pictures of the camera that runs are
+    to be turned to be level (`videoRotationAngleForHorizonLevelCapture`) and turns them itself. The angle is asked of that camera each time and
+    not worked out, because it is another for the front than for the back. It takes neither the main thread nor a view. Four times a second the
+    client looks whether it changed; what is seen of the moment iOS takes to turn a camera that runs is not known.
+    Nor is it said whether the session counts as running in that moment, so one that does not run is left alone for three seconds after a turn (`upright::is_turning`).
+    An interruption or an error that iOS names ends the camera at once then too.
+    A turned phone gives a picture of the other shape, which goes the way of Android's: `SendConfig::upright_height`, and a new encoder with a keyframe.
+    What is sent is never mirrored: the client takes the decision from iOS and says no. Mirroring one's own picture is the window's.
+  - **The sound stays as it is.** The session of the camera has no microphone, and is told not to set the audio session of the program for a recording
+    (`automaticallyConfiguresApplicationAudioSession`), which would be the default.
+  - **The permission** is asked for when a camera is opened for the first time, and the opening waits for the answer, a minute at most. iOS asks once.
+    A user who says no then is told apart (`NotAllowed`) from one who said it before (`NotAskedAgain`) and from a phone whose
+    settings allow no camera (`Disabled`). The text is `camera` in `ios-permissions.ftl`.
+    While the question is up the application is inactive and its window still shown, so the sheet and its opening stay. If the phone is locked meanwhile, or nobody answers
+    for a minute, the sheet closes, and an answer that comes later opens nothing for long: **known gap**, a camera that is allowed after the phone was locked
+    comes on for the moment it takes to open and goes off again, because an opening that waits for iOS is not taken back.
+  - **The way to the settings** is `ios/phone_settings.rs`: the page of Parties in the settings of iOS (`UIApplicationOpenSettingsURLString`). It is offered to a user who said
+    no before, and where the phone allows no camera at all (limits for a child, a managed phone), whose switch is elsewhere in the settings. **iOS ends an
+    application whose permission is changed there** (known of iOS, not tried here), without a word to it. So the stay in the voice room is over, and the
+    others see the user for up to thirty seconds more; a message that was not sent yet is lost, because drafts are in no database. The identity, the parties and
+    the settings are kept. A user who comes back without a change finds everything as it was.
+  - **When iOS takes the camera away** it says so with a notification and a reason, and the source ends with that: the application left the
+    screen (`Closed`), another one has the camera (`InUse`), the phone is too hot or shows two applications at once
+    (`Unavailable`). The first reason counts. An interruption that leaves the camera alone ends nothing. A session that is found standing still without
+    a word, and not after a turn, is given half a second to say why, and is `Closed` after it. The source stops the session then, because iOS would start it again
+    by itself when the interruption is over, and the user has to do that. What lies over the application for a moment ends the camera only if iOS ends it.
+    The window turns the camera off as well when it is not shown any more ([08](08-client-design.md), "The camera of a phone"). Which of the two is first is not known:
+    iOS takes the camera on a thread of its own, and lurq hands "background" on in the turn of the loop it came in. If iOS is first, the window still counts as shown, and the user
+    is told with the reason of the camera instead of "Your camera was turned off.".
+  - **A telephone call** that is taken puts Parties behind the call and the camera goes off with it. One that is taken in the banner of iOS leaves Parties in front: the room is on hold, and the
+    camera goes on, because its session has no sound that the call could take. A FaceTime call takes the camera itself (`InUse`). All three are assumed.
+  - **The mode** is chosen by the rule every client has (`choose_camera_mode`), from the modes of 16:9 the camera names, or from all where it
+    names none of that shape. The rule alone takes the smallest picture that is high enough, which for 720 lines would be 1024 x 768 and not 1280 x 720 on a camera
+    that has both. Of modes that are equal the first iOS lists is taken, and one that joins the pixels of the sensor (`videoBinned`) only where there is no other.
+    How much of the sensor a mode sees is not looked at. The frame rate is fixed, also in the dark, as on a Mac.
+  - **No copy** is made on the way to VideoToolbox of a picture that has the size of the share, is NV12 and is of BT.709. Another one is written anew first by VideoToolbox.
+    The buffers are of a pool of the camera, and one that runs out of them gives no pictures: the client holds the newest, and three at most further on.
+    How many iOS has is not said. The camera is asked for NV12 and for nothing else: the header of `videoSettings` names no key for Metal among those iOS takes.
+    Nothing needs it today, for no picture of the camera goes to Metal: VideoToolbox encodes it, and copies it small for the window, into buffers of the client in the graphics
+    memory and from there into memory. A window that is to draw the buffers of the camera itself needs them to be ones Metal reads. lurq draws nothing of a buffer that is not: it neither copies it nor tells the client
+    (read, `create_macos_native_plane_texture` of 0.88.0).
+  - The user's own picture is copied small for the window as on a Mac: at most 1280 x 720, or 720 x 1280 when it is upright. It is 1.4 MB a picture either way,
+    at most seven of them (9.7 MB): four that VideoToolbox writes and three in memory. A picture of the usual 720 lines is copied at its own size.
+  - iOS has no source for a screen or a window here, and the simulator has no camera (read), so there is nothing to share in it.
+  - A photo taken with the camera, for the user's own picture or for a message, is not part of this. It follows.
 - **What breaks opens again**, as on Android: an interruption closes the streams and the owner of the devices tries
   once a second, also after a refusal that depends on the background. An end that iOS never tells is found by asking
   for the sound every ten seconds, and a unit that calls nobody for three seconds is given up whatever it says.
@@ -358,8 +413,15 @@ The rule is one for every phone (D-52 in [12](12-decisions.md)); a computer know
   place is an opening. A headset is left alone; one that goes meanwhile leaves the sound at the ear. Another page, or the stream filling the phone or not, changes nothing.
   A stream that breaks off with the connection, or stands still, is neither an end nor an opening: the loudspeaker stays. The client does not watch by itself again
   after a lost connection, so once the session is back the watching is over, and the sound goes to the ear until the user presses "Watch".
+- **The user's own camera does the same** while it is live in the room: not in the preview only they see, and not when the share was refused or did not begin. Any end of it is
+  its end: the user, the background, another application, a moderator, the room, the connection. A lost connection ends every share and a session that is back brings none again, so the sound
+  goes to the ear at once and not with the session. Turning to the other camera changes nothing. Who goes to a room of another party and comes back before their leave reached the
+  first server finds the camera on there still, and the room loud, unless they chose on the way.
+- **A stream and the camera are two reasons for one thing**: with both, the loudspeaker stays until the last of them ends, whichever came first. A choice of the user, or a headset that comes,
+  ends both; a stream opened or a camera turned on after that is a new reason.
 - **Where the rule lives**: `Stay` in `parties_core::audio`, a pure type. Not in the backend of the call: that one knows streams and devices, and a stream that is closed for a moment is no
-  room that was left. The window tells it of a stream (`live/view/sound.rs`), because only the window knows what the user is watching.
+  room that was left. The window tells it of a stream (`live/view/sound.rs`), because only the window knows what the user is watching. The session tells it of the camera
+  (`session/video/share_rows.rs`), where the row of a share comes and goes, so that no end is missed and no page has to be open.
 - **What the window shows** is the device the sound really goes to (`DeviceState::used`), and not the one that was asked for. The backend says of each change of the
   route that there is news, and the thread of the devices looks at once, not with the next second. It only looks: the client's own orders are such news too, so a
   device that did not open is tried again once a second as before, and at once only when the application said something of the activation (`News`).
@@ -371,7 +433,8 @@ The rule is one for every phone (D-52 in [12](12-decisions.md)); a computer know
   does those. It cannot tell these two apart and does not guess. Assumed too: "Speaker" is chosen in the window, the category then has `DefaultToSpeaker`, and turning the
   loudspeaker off in the view of iOS may do nothing.
 - **At the ear the screen goes dark**, as in a telephone call: the sensor is on (`UIDevice.proximityMonitoringEnabled`) while the user is in a voice room and the
-  sound really goes to the ear, and off else, also while no sound is played at all. The rule is `Screen::dark_at_ear` in `parties-phone`, beside the light for a watched stream; what UIKit is told is `ios/screen.rs`.
+  sound really goes to the ear, and off else, also while no sound is played at all. Off too while the user's own camera is on, in the sheet or in the room: nobody films
+  with a phone at the ear, and a hand over the sensor would take their picture away. The rule is `Screen::dark_at_ear` in `parties-phone`, beside the light for a watched stream; what UIKit is told is `ios/screen.rs`.
 - **CallKit** knows nothing of the route. By default iOS sends the sound of a call without video to the receiver, and now the client wants the same, so nothing moves as the
   call begins (assumed; before, the client had to move it to the loudspeaker).
 - **The sound of a watched stream** goes through the same unit as the voices, so it is heard where the room is heard and cannot be sent elsewhere. That is why opening a stream moves the whole room.
@@ -405,7 +468,7 @@ Each ends in something to look at. A step starts when the one before was shown.
 | 6 | **The layout built**: parties, rooms, chat, voice, settings; built and tested on Windows as an emulated phone first | Pictures at three sizes, then the simulator. Gone through in the simulator on 2026-12-25 | — |
 | 7 | **Watching**: decoding with VideoToolbox, one stream filling the screen, turned sideways, several at once. One stream was watched in the simulator, upright and turned, on 2026-12-25 | A stream from a computer on the phone, with frame rate and temperature after 30 minutes | — |
 | 8 | **Being a good application**: CallKit, files and photos in the chat, notifications in a voice room, links, copying a text. Written since 2026-12-24, CallKit since 2026-12-25. Files, photos, links and copying work in the simulator. On an iPhone the owner tried the locked screen in a room and says that it works; notifications have not been seen | A checklist gone through on the phone, with the call on the locked screen, in the island, on a headset and in a car | An answer about CallKit in China: whether the client is offered there, and whether the region of the phone is the right thing to go by |
-| 9 | **The camera** | A picture on another client | Leave for the camera |
+| 9 | **The camera.** Written since 2026-12-27 (section 2): what is under the page, and the page of both phones hung in. **On an iPhone since 2026-12-27 ([spike 020](../spikes/020-ios-camera-and-the-ear.md))**; rows 13, 15 and 16 are still to be tried | A picture on another client; rows 12 to 16 of the trial below | Leave for the camera |
 | 10 | **TestFlight**: signing, archive, privacy manifest, the workflow on GitHub. The scripts are written since 2026-12-27 ("To TestFlight" below); nothing was signed for the App Store or sent, and there is no workflow | A build in TestFlight | The entry of 1.x in App Store Connect (D-53), the profile, the word for each upload |
 
 Step 5 depends on no other and can start as soon as it is known where to draw. Steps 7 to 9 can change places.
@@ -414,8 +477,8 @@ After the first version: sending the screen (ReplayKit), push notifications, iPa
 
 ### The first trial on an iPhone
 
-Done for the first time on 2026-12-26 with Xcode 27.2; what was tried and what is still open is in
-[spike 019](../spikes/019-ios-first-iphone.md).
+Done for the first time on 2026-12-26 with Xcode 27.2, and with the camera on 2026-12-27; what was tried and what is still open is in
+[spike 019](../spikes/019-ios-first-iphone.md) and [spike 020](../spikes/020-ios-camera-and-the-ear.md).
 
 **The profile.** Where applications were put on the phone from this Mac before, a profile that fits may be there already
 (seen): run `sign.sh` first, it says if there is none. Then, once (not tried): connect the phone and turn its developer mode on. In Xcode make an empty iOS App project with the
@@ -460,6 +523,11 @@ and parties, until it is deleted by hand; while both are there, which of them op
 | 9 | Send a photo and a file, save one that came | The other client shows them, the photo upright; the saved file is in Files under Parties |
 | 10 | Turn "Mentions" on in the settings, on the page "Notifications". Then, in a room, with another application in front, let somebody mention you | iOS asks for notifications as the switch goes on, once, and not at the next start; one notification with sound; a tap opens Parties |
 | 11 | Half an hour in a voice room with the phone locked: once on the cable for the log, once without it for the battery | "noise suppression works" in the log and no warning after it; how much the battery lost and how warm the phone is |
+| 12 | In a room, tap "Camera" and allow it, look at yourself, turn round with the button on the picture and back, press "Start camera"; talk on. Then tap the lit "Camera" | One question, with our text, over a sheet that says "Starting the camera". Then your picture, upright, the front one as in a mirror, with "Only you see this", and nothing at the other client yet. After "Start camera" the button is lit and your tile shows you; the other client sees you upright, with text in the picture readable and not mirrored; the voice goes on, in the headset where one is in use. Without one it is at the ear up to "Start camera", also while you look at yourself, and on the loudspeaker from then on; the icon of "Sound" says so, and turning to the other camera does not move it. How long the voice is away as it moves is to be heard. The second tap ends the camera at once, the sign of iOS for it goes, and the ear has the room again. The log has "looked for a camera" with the time it took, and "the camera runs" with the mode |
+| 13 | With the front and with the back, hold the phone upright, on its left side, on its right side and upside down, and turn it while it runs; once with the rotation of the phone locked. Without a headset, hold a hand over the top of the phone, in the sheet and in the room | The other client sees the picture upright each time, and how long it stands still while it turns. Your own tile turns with it. "the picture of the camera was turned" with the angle, once for each turn. Whether "the camera stands still while its picture is turned" is there too, and how often. The screen does not go dark under the hand, and does again once the camera is off |
+| 14 | While it is sent, turn to the other camera and back, ten times, with the button on your tile | The stream stays the same for the other client; no turn takes longer than a second or two, and the button is pale meanwhile. The front one is a mirror for you, the back one is not |
+| 15 | While it runs: pull the control centre and the notifications down; take no telephone call that comes; take one in the banner; lock the phone; go to another application; open the camera of the phone; take a FaceTime call. Come back after each of the last four, once at once and once after ten seconds. Then lock the phone with the sheet open | The first two and the call that is not taken change nothing, or the log has "the system interrupted the camera" with a reason. What the call in the banner does to the camera is to be seen. After the last four the stream is over for the other client, without a picture that stands still, and the talk goes on; Parties says once that your camera is off ("Your camera was turned off.", or why, if iOS was quicker than the window: write down which), the button is not lit, and the camera does not come on by itself. The sheet is gone, without a word. Before that, leave the sheet open and touch nothing for longer than the phone takes to lock itself: it does not |
+| 16 | The first part before row 12, for iOS asks once: tap "Camera", lock the phone while iOS asks, unlock it and refuse. Tap "Camera" again, press "Open settings", allow it there and come back. At another time half an hour of camera in a room | The sheet goes without a word; the second time it says "Parties may not use the camera". The page of Parties in the settings opens. iOS is expected to end Parties as the switch moves: it starts anew, outside of the room, with everything else kept, and the camera works. Pictures at the rate that was chosen all the time, from the numbers of the stream; how warm the phone gets |
 
 ### To TestFlight
 
@@ -554,7 +622,7 @@ Answers are in [12](12-decisions.md) as D-43 and D-53.
 | The application was written from headers, Apple's reference and the source of lurq and winit. The views over a secret are in the picture iOS takes (tried in the simulator). Assumed: every window of the application is found through its scenes; the replaced answers of winit's controller are asked for again when the application says so; iOS reads the clipboard for us without holding the main thread; the notification of another time zone comes after a journey; Apple's rule about backups holds for all that is in the folder; the assembly of the AV1 decoder runs on every iPhone with iOS 26; 1 MB of stack is enough for the window on the main thread | An iPhone, with a list of these |
 | Files and photos were written from the same. Seen in the simulator: a picker can be shown from the block of a button of the menu; the menu of an iPhone looks right; a swipe is told by one of the two delegates; the picker of files goes by itself after a choice; iOS frees a menu that was left and a picker that was swiped down or closed; a sent photo has no place. Assumed: iOS frees what goes with its window and what UIKit refused to show; the menu hangs right on a wide screen; iOS puts copies from Files into `tmp/com.parties.ios-Inbox`; the library hands over a type that is asked for by the name of its family ("public.image"); ImageIO says of real photos of an iPhone what its headers say, and the copy without a place has none; a JPEG of 12.5 million pixels is below 8 MB for nearly all photos; a photo of 100 million pixels can be decoded in the memory iOS gives | The same list, with photos of the phone itself, a live photo, a video and a photo that is in iCloud alone |
 | Notifications were written from the same. Assumed, and to be tried in the simulator first: the delegate may be set, and the notifications of an earlier process taken away, before `UIApplicationMain`; iOS shows the question over the page of the settings, and after an answer gives it back in a later run without a question; a notification that arrives as the user comes to the window goes to the delegate or is taken away with the others; one that is shown right after the others were taken away stays, though by its reference iOS takes them away on another thread; the categories are there when the first notification needs them; the sound of a mention is heard while the voice-processing unit runs, and does not disturb the call; a passive notification leaves a locked screen dark; a "%" in a title is shown as it is | The same list, with two parties, each kind, a locked screen with previews and without, the control centre over the window, a tap with the application open and closed, and each answer to the question |
-| The SQLite of iOS is another one than we test with everywhere else, and changes with the system. Assumed: iOS 26.0 to 26.4 have 3.51.0 too, whose sources are older than iOS 26.0; it gives the files of the database the protection every file gets; App Store Connect asks for no reason for calls inside of a library of iOS. No database was opened with it on iOS | The first start in the simulator and on an iPhone, with a second start that finds the identity; the tests of `parties-store` on a Mac against each new version |
-| lurq links the camera of iOS, and App Store Connect may ask for a permission text for it although the client offers none (assumed) | Step 10 |
+| The camera of iOS was written from Apple's headers and the bindings of `objc2`, and ran on an iPhone for half a minute ([spike 020](../spikes/020-ios-camera-and-the-ear.md)). Seen there: the angle may be set for a phone held upright, the turned pictures are taken by the encoder in hardware, the client finds the cameras in 62 ms, and the call goes on beside the camera. Still assumed: the rotation coordinator knows how the phone is held when it is made, and not a moment later; it may be asked from another thread than the main one, with no layer; the angle may be set while the session runs, and holds the pictures up for a moment only; the turned pictures keep their colours; every front camera is found as a wide one; the mode that is set stays although the session has settings of its own; a telephone call that is not taken leaves the camera alone; the number of an error for "the media services were reset" (-11819), which the bindings lack; iOS always says why within half a second; whether a session counts as running while its pictures are turned, and if not, that three seconds are enough; the buffers of the camera are in an `IOSurface` and can be read by Metal, though nobody asked for it, so that VideoToolbox reads them without a copy of its own; four held buffers starve no camera; a fixed rate in the dark is bright enough; the application stays in front while iOS asks for the camera, and comes back to it without having been in the background; iOS says "inactive" before it takes the camera of an application that leaves; a phone whose limits allow no camera still lists it; the page of the settings opens. The question of iOS holds up the preview for as long as it is open, a minute at most | Rows 12 to 16 of the first trial |
+| The SQLite of iOS is another one than we test with everywhere else, and changes with the system. Assumed: iOS 26.0 to 26.4 have 3.51.0 too, whose sources are older than iOS 26.0; it gives the files of the database the protection every file gets; App Store Connect asks for no reason for calls inside of a library of iOS. On an iPhone it opened the database of an earlier build ([spike 020](../spikes/020-ios-camera-and-the-ear.md)) | The tests of `parties-store` on a Mac against each new version |
 | iOS kills an application that uses too much memory or processor time in the background | The window is to draw nothing while it is not seen; whether it does on iOS is measured in step 4. So is the load of a voice room itself, of which a debug build in the simulator took about 30 % of a core |
 | A screen reader cannot use the application | Known gap of lurq on iOS. Put upstream; it is not promised for version one |

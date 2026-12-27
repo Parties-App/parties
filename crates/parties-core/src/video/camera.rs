@@ -20,25 +20,33 @@
 //!   thread stops the source and lets go of it before
 //!   [`CameraPreviewState::Off`] is said, so "off" means that the camera
 //!   is released.
+//! - **Into the room.** The camera that is previewed and then shared is not
+//!   closed in between: the thread gives its source away running
+//!   ([`RunningCamera`]), and the share goes on with it when it asks for
+//!   the same size and rate.
 //!
 //! What is opened and released is in the log at INFO.
 
+mod end;
+
 use core::time::Duration;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
 
 use tokio::sync::watch;
 
+use parties_perm::RoleLimits;
 use parties_video::limits::{MAX_FPS, MIN_FPS};
 use parties_video::source::camera_format::{CameraMode, CameraPixelFormat, camera_reaches};
 use parties_video::source::targets::MAX_SHARE_TARGETS;
-use parties_video::{SourceError, SourceRequest, VideoSource};
+use parties_video::{SourceError, SourceKind, SourceRequest, VideoSource};
 
 use super::preview::PreviewTee;
 use super::preview_slot::PreviewSlot;
 use super::share::MAX_ANNOUNCED_SIDE;
-use super::{ShareKind, ShareSource, ShareTargets, VideoFrames, VideoHost};
+use super::{OpenedSource, ShareKind, ShareSource, ShareTargets, VideoFrames, VideoHost};
+use end::End;
+pub(crate) use end::RunningCamera;
 
 /// How long the preview's thread waits for a picture before it looks
 /// whether it was told to stop: a preview ends within this of being
@@ -133,7 +141,7 @@ pub enum CameraPreviewState {
     Off,
     /// A preview was asked for and its camera is being opened.
     Starting,
-    /// The camera runs and its pictures are in
+    /// The camera gave a picture. It and those after it are in
     /// [`VideoControl::camera_preview_frames`](super::VideoControl::camera_preview_frames).
     Running,
     /// The camera did not open, or broke while it ran. No camera is open.
@@ -148,9 +156,19 @@ impl CameraPreviewState {
     }
 }
 
+/// How high the upright pictures of a share may be: a camera turns with the
+/// phone it is in, and its picture keeps its size then. The height the user
+/// chose is held to by its shorter side; the server refuses by the height
+/// alone, so what the roles allow bounds the longer one. A screen that is
+/// higher than wide goes by the height the user chose.
+pub(crate) fn upright_height(kind: ShareKind, limits: &RoleLimits) -> Option<u32> {
+    (kind == ShareKind::Camera).then(|| limits.max_video_height.min(MAX_ANNOUNCED_SIDE))
+}
+
 /// The preview that runs, as its owner holds it.
 struct Current {
-    stop: Arc<AtomicBool>,
+    source: ShareSource,
+    end: Arc<End>,
     thread: JoinHandle<()>,
     slot: Arc<PreviewSlot>,
 }
@@ -206,14 +224,19 @@ impl CameraPreviews {
             return Err(SourceError::Unavailable("only a camera is previewed"));
         }
         let mut inner = self.lock();
+        let current = inner.current.as_ref();
+        if current.is_some_and(|current| current.end.is_for_a_share()) {
+            // The room gets the camera, and a phone does not run two.
+            return Err(SourceError::InUse(SourceKind::Camera));
+        }
         inner.generation = inner.generation.wrapping_add(1);
         // The preview before lets go of its camera first: the new one may
         // be of the same camera.
         let before = inner.current.take().map(|current| {
-            current.stop.store(true, Ordering::Release);
+            current.end.tell(End::STOP);
             current.thread
         });
-        let stop = Arc::new(AtomicBool::new(false));
+        let end = Arc::new(End::new());
         let slot = Arc::new(PreviewSlot::default());
         let job = Job {
             previews: Arc::downgrade(self),
@@ -222,7 +245,7 @@ impl CameraPreviews {
             source: camera.source.clone(),
             format,
             slot: Arc::clone(&slot),
-            stop: Arc::clone(&stop),
+            end: Arc::clone(&end),
             generation: inner.generation,
             before,
         };
@@ -231,7 +254,12 @@ impl CameraPreviews {
             .spawn(move || job.run());
         match spawned {
             Ok(thread) => {
-                inner.current = Some(Current { stop, thread, slot });
+                inner.current = Some(Current {
+                    source: camera.source.clone(),
+                    end,
+                    thread,
+                    slot,
+                });
                 self.state.send_replace(CameraPreviewState::Starting);
                 Ok(())
             }
@@ -251,7 +279,7 @@ impl CameraPreviews {
     pub(crate) fn stop(&self) {
         let inner = self.lock();
         match &inner.current {
-            Some(current) => current.stop.store(true, Ordering::Release),
+            Some(current) => current.end.tell(End::STOP),
             None => {
                 self.state.send_if_modified(|state| {
                     let failed = matches!(state, CameraPreviewState::Failed(_));
@@ -264,12 +292,34 @@ impl CameraPreviews {
         }
     }
 
-    /// Ends the preview and waits until its camera is released.
-    pub(crate) async fn release(&self) {
+    /// Ends the preview for a share of `source` and waits for it. Returns
+    /// the camera when the preview had that one running; any other is
+    /// released by then.
+    pub(crate) async fn hand_over(&self, source: &ShareSource) -> Option<RunningCamera> {
+        let mut left = None;
+        // Again for one that was started just after the first had ended.
+        while let Some(end) = self.end_for(source, left.is_none()) {
+            end.over().await;
+            left = left.or_else(|| end.left().take());
+        }
+        // A preview that failed is put away.
         self.stop();
-        let mut state = self.state.subscribe();
-        // The sender is `self`: it outlives the wait.
-        let _ = state.wait_for(|state| !state.active()).await;
+        left
+    }
+
+    /// Tells the preview that runs, if one does, to end for a share of
+    /// `source`: with its camera running if it has that one and the share
+    /// `takes` it.
+    fn end_for(&self, source: &ShareSource, takes: bool) -> Option<Arc<End>> {
+        let inner = self.lock();
+        let current = inner.current.as_ref()?;
+        let same = current.source == *source;
+        current.end.tell(if same && takes {
+            End::HAND_OVER
+        } else {
+            End::GIVE_WAY
+        });
+        Some(Arc::clone(&current.end))
     }
 
     /// The thread of the preview `generation` has ended, with its camera
@@ -301,15 +351,27 @@ struct Job {
     source: ShareSource,
     format: CameraFormat,
     slot: Arc<PreviewSlot>,
-    stop: Arc<AtomicBool>,
+    end: Arc<End>,
     generation: u64,
     /// The thread of the preview this one replaces.
     before: Option<JoinHandle<()>>,
 }
 
+impl Drop for Job {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            && let Some(previews) = self.previews.upgrade()
+        {
+            let error = SourceError::Unavailable("the camera preview broke off");
+            previews.ended(self.generation, CameraPreviewState::Failed(error));
+        }
+        self.end.is_over();
+    }
+}
+
 impl Job {
     fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Acquire) || self.previews.strong_count() == 0
+        self.end.told() != End::GOES_ON || self.previews.strong_count() == 0
     }
 
     fn run(mut self) {
@@ -330,12 +392,14 @@ impl Job {
     }
 
     /// Opens the camera and hands its pictures to the slot until told to
-    /// stop. The camera is released when this returns.
+    /// end. The camera is released when this returns, or left for the one
+    /// who takes it over.
     fn capture(&self) -> Result<(), SourceError> {
         if self.stopped() {
             return Ok(());
         }
         let opened = self.host.sources.open(&self.source)?;
+        let (device, scaler, reader) = (opened.device, opened.scaler, opened.preview.clone());
         let mut tee = PreviewTee::with_slot(opened.source, opened.preview, Arc::clone(&self.slot));
         let request = self.format.request();
         if let Err(error) = tee.start(&request) {
@@ -346,11 +410,8 @@ impl Job {
             camera = %self.name,
             fps = request.fps,
             max_height = ?self.format.max_height,
-            "the camera preview runs"
+            "the camera preview starts"
         );
-        if let Some(previews) = self.previews.upgrade() {
-            previews.say(self.generation, CameraPreviewState::Running);
-        }
         let mut size = None;
         let result = loop {
             if self.stopped() {
@@ -365,13 +426,34 @@ impl Job {
             {
                 size = Some((width, height));
                 tracing::info!(camera = %self.name, width, height, "the camera delivers pictures");
+                if let Some(previews) = self.previews.upgrade() {
+                    previews.say(self.generation, CameraPreviewState::Running);
+                }
             }
         };
+        if result.is_ok() && self.end.told() == End::HAND_OVER {
+            let opened = OpenedSource {
+                source: running_source(tee),
+                device,
+                scaler,
+                preview: reader,
+            };
+            *self.end.left() = Some(RunningCamera::new(opened, self.source.clone(), request));
+            tracing::info!(camera = %self.name, "the camera goes from its preview into a share");
+            return result;
+        }
         tee.stop();
         drop(tee);
         tracing::info!(camera = %self.name, "the camera preview ended: the camera is released");
         result
     }
+}
+
+/// The source of a preview, which goes on capturing without it.
+fn running_source(mut tee: PreviewTee) -> Box<dyn VideoSource> {
+    tee.gpu.stop();
+    tee.slot.clear();
+    tee.source
 }
 
 #[cfg(test)]
@@ -384,10 +466,10 @@ mod tests {
     #[test]
     fn the_cameras_are_the_devices_and_the_patterns_that_stand_for_one() {
         let targets = ShareTargets {
-            cameras: vec![CameraTarget {
-                id: "usb#1".to_owned(),
-                name: "Integrated camera".to_owned(),
-            }],
+            cameras: vec![CameraTarget::new(
+                "usb#1".to_owned(),
+                "Integrated camera".to_owned(),
+            )],
             synthetic: SyntheticSources::patterns(),
             ..ShareTargets::default()
         };

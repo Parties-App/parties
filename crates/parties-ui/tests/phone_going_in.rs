@@ -404,7 +404,7 @@ fn it_fits_every_window_with_and_without_the_line() {
                 for id in ["phone-controls", "phone-tabs"] {
                     assert!(is_apart(line, phone.bounds(id)), "{what}: {id}");
                 }
-                for id in ["phone-mic", "phone-sound", "phone-leave"] {
+                for id in ["phone-mic", "phone-sound", "phone-camera", "phone-leave"] {
                     assert!(phone.is_whole(id), "{what}: {id}");
                 }
                 // In the lowest one the stage has its least height, and the

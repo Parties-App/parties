@@ -344,7 +344,8 @@ stream whose textures could not be made or opened; nothing else uses it.
 A second one is the user's own preview of a capture on the GPU (a screen or
 a window): the capture's texture belongs to the capture and is shared with no
 other device. It is not the stream: the capture's device
-scales the frame into a box of 1280 x 720 and converts it to NV12 in a
+scales the frame into a box of 1280 x 720 (of 720 x 1280 when the picture is
+higher than wide) and converts it to NV12 in a
 shader, and the two planes are read back, at the frame rate of the share
 and only while the user's own tile is on show, into a bounded pool
 (`parties_video::preview`). The capture thread maps a ring of four staging

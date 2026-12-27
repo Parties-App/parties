@@ -13,6 +13,9 @@
 //! is written into, are covered and hear nothing at all: a sheet is a layer of
 //! the toolkit's, and an element that takes no input loses the focus and the
 //! keyboard with it.
+//!
+//! One button of what stays in front may change its meaning under the finger
+//! too: it asks [`Lately`] itself.
 
 use std::{
     sync::{
@@ -166,6 +169,46 @@ impl Hearing {
         if self.is_deaf.get_untracked() != is_deaf {
             self.is_deaf.set(is_deaf);
         }
+    }
+}
+
+/// Whether something came to be only just now, so that a button which means
+/// something else since then does not take the second tap of two for its own.
+pub(super) struct Lately {
+    /// Whether it was so when it was asked for last.
+    was: Mutex<Option<bool>>,
+    /// Counts how often it came to be, and how much of that is long enough ago.
+    came: Arc<AtomicU32>,
+    passed: Signal<u32>,
+    after: Timeout,
+}
+
+impl Lately {
+    pub(super) fn new(ctx: &mut Ctx) -> Self {
+        let came = Arc::new(AtomicU32::new(0));
+        let (passed, now) = (ctx.signal(0), Arc::clone(&came));
+        let counted = passed.clone();
+        let after = ctx.create_timeout(LONG_ENOUGH, move || {
+            counted.set(now.load(Ordering::Relaxed));
+        });
+        Self {
+            was: Mutex::default(),
+            came,
+            passed,
+            after,
+        }
+    }
+
+    /// Whether what is so now, if it `is`, was not a moment ago. It is asked in
+    /// every render, which comes again once the moment has passed. What was so
+    /// from the first did not come just now.
+    pub(super) fn came_to_be(&self, is: bool) -> bool {
+        let mut was = self.was.lock().unwrap_or_else(PoisonError::into_inner);
+        if was.replace(is) == Some(false) && is {
+            self.came.fetch_add(1, Ordering::Relaxed);
+            self.after.restart();
+        }
+        self.passed.get() != self.came.load(Ordering::Relaxed) && is
     }
 }
 

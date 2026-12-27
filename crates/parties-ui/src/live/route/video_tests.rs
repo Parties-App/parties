@@ -159,10 +159,10 @@ fn desk() -> ShareTargets {
             window(21, "parties, main.rs", "Tern.exe"),
             window(22, "Photo board", "Orbit.exe"),
         ],
-        cameras: vec![CameraTarget {
-            id: "usb#cam".to_owned(),
-            name: "Integrated camera".to_owned(),
-        }],
+        cameras: vec![CameraTarget::new(
+            "usb#cam".to_owned(),
+            "Integrated camera".to_owned(),
+        )],
         ..ShareTargets::default()
     }
 }
@@ -1900,10 +1900,10 @@ fn the_camera_row_opens_a_menu_of_its_own_with_the_cameras_of_the_engine() {
 fn the_menu_chooses_the_camera_used_last_and_another_one_on_a_press() {
     let two = || {
         let mut targets = desk();
-        targets.cameras.push(parties_core::video::CameraTarget {
-            id: "usb#other".to_owned(),
-            name: "Desk camera".to_owned(),
-        });
+        targets.cameras.push(parties_core::video::CameraTarget::new(
+            "usb#other".to_owned(),
+            "Desk camera".to_owned(),
+        ));
         targets
     };
     let mut sources = room(Vec::new(), Vec::new());

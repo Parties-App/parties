@@ -2,12 +2,14 @@
 //! transitions of [`motion`](super) as methods of theirs.
 
 use lurq::{
+    animation::Transition,
     components::{Button, Column, Row, Slider, Stack},
     node::{Outline, color::Color},
 };
 
 use super::{
-    Enter, Exit, Motion, clear, dim, fill, glow, ring, state_dim, state_fill, state_stroke, stroke,
+    Enter, Exit, Motion, clear, dim, duration, easing, fill, glow, ring, state_dim, state_fill,
+    state_stroke, stroke,
 };
 use crate::theme::tokens::Surface;
 
@@ -32,6 +34,10 @@ pub trait Animated: Sized {
     /// a popup.
     #[must_use]
     fn leaving(self, motion: Motion, exit: Exit) -> Self;
+
+    /// Grows and shrinks to a new width: at once where motion is reduced.
+    #[must_use]
+    fn unfolds(self, motion: Motion) -> Self;
 
     /// Keeps a child that a render removed until its exit ended.
     #[must_use]
@@ -103,6 +109,13 @@ macro_rules! animated {
                     Some(animation) => self.exit_animation(animation),
                     None => self,
                 }
+            }
+
+            fn unfolds(self, motion: Motion) -> Self {
+                let width = Transition::width()
+                    .duration_ms(motion.moving(duration::BASE))
+                    .easing(easing::STANDARD);
+                self.transition(width)
             }
 
             fn keeps_leaving(self) -> Self {

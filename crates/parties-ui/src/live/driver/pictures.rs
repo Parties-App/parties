@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use parties_core::CameraPreviewState;
 use tokio::time::Instant;
 
 use super::super::effect::{Outcome, ShownStream, StreamKey};
@@ -67,7 +68,8 @@ pub(in crate::live) async fn keep_pictures(shared: Arc<Shared>, model: ShellMode
     let mut shown = shared.streams_shown.subscribe();
     let mut asked = shared.streams_asked.subscribe();
     let mut stopped = shared.stopped();
-    // At most `MAX_SHOWN_STREAMS`: the list of the streams on show is.
+    // At most `MAX_SHOWN_STREAMS`, and the own camera of a phone: the list of
+    // the streams on show is.
     let mut drawn: Vec<Drawn> = Vec::new();
     // The streams it was said of that their pictures cannot be drawn.
     let mut undrawn: VecDeque<StreamKey> = VecDeque::new();
@@ -249,7 +251,10 @@ pub(in crate::live) async fn keep_pictures(shared: Arc<Shared>, model: ShellMode
 /// preview only while somebody reads them. While none runs, the task waits
 /// for the engine to say that one was started. The picture leaves the window
 /// when the preview ends, and when another one takes its place: the last
-/// picture of a camera is never shown as the first of the next.
+/// picture of a camera is never shown as the first of the next. Only on a
+/// phone it stays until the next has one: there the user turns from the one to the
+/// other, and back when that does not open
+/// ([`OwnCamera::turning`](crate::model::OwnCamera::turning)).
 pub(in crate::live) async fn keep_camera_preview(shared: Arc<Shared>, model: ShellModel) {
     let Some(engine) = shared.engine() else {
         return;
@@ -283,7 +288,7 @@ pub(in crate::live) async fn keep_camera_preview(shared: Arc<Shared>, model: She
             };
             if !same {
                 surface = frames.map(|frames| Surface::new(frames, &shared.options.card));
-                if shown {
+                if shown && !(shared.options.phone_camera && now != CameraPreviewState::Off) {
                     shown = false;
                     shared.show_preview(&model, None);
                 }

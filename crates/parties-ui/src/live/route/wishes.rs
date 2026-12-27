@@ -42,7 +42,7 @@ use super::super::limits::MAX_SHOWN_STREAMS;
 use super::super::source::{PartyData, SessionSource, Sources};
 use super::super::view::{ViewState, WatchedStream};
 use super::watched::camera_of;
-use super::{front, voice};
+use super::{front, phone_camera, voice};
 use crate::model::{CenterView, PartyId, SettingsPage, View};
 
 /// What the window wants of the engine for one stream.
@@ -139,8 +139,20 @@ fn cameras_in_view<'a>(
 /// The streams the window draws pictures of right now, at most
 /// [`MAX_SHOWN_STREAMS`]: the watched ones somebody can see, with the
 /// cameras in their corners; or, while nothing is watched, the user's own
-/// shares on their tiles. A picture nobody sees is not copied.
+/// shares on their tiles. A picture nobody sees is not copied. And on top, on
+/// a phone, the user's own camera, wherever they are.
 pub fn shown_streams(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
+    let mut shown = streams_in_room(view, sources);
+    if let Some(own) = phone_camera::shown(view, sources)
+        && !shown.contains(&own)
+    {
+        shown.push(own);
+    }
+    shown
+}
+
+/// What of [`shown_streams`] the room draws.
+fn streams_in_room(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
     if view.watched.is_empty() {
         return shares_on_tiles(view, sources);
     }

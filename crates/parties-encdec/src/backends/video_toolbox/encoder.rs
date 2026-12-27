@@ -82,7 +82,6 @@ use objc2_video_toolbox::{
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
 
-use super::RateGuard;
 use super::decoder::CoreVideoBuffer;
 use crate::bitstream::annexb::{append_annexb_nal, length_prefixed_to_annexb};
 use crate::codec::{Backend, Codec, CodecSet};
@@ -90,6 +89,7 @@ use crate::config::{EncoderConfig, keyframe_interval_frames};
 use crate::encoder::{EncoderInfo, VideoEncoder};
 use crate::error::{BackendFailure, CreateError, EncodeError};
 use crate::frame::{EncodedFrame, GpuFrame, Surface};
+use crate::rate_control::RateGuard;
 use crate::registry::EncoderFactory;
 
 const BACKEND: Backend = Backend::VideoToolbox;

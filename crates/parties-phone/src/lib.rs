@@ -22,7 +22,7 @@
 //! | [`log_rule`] | Which events the log takes |
 //! | [`notices`] | The notifications of what happens in a party |
 //! | [`orders`] | What the application tells the client: the buttons, who looks at the window, and that it ends |
-//! | [`screen`] | What the screen of the phone does for a watched stream |
+//! | [`screen`] | What the screen of the phone does for a watched stream, and for a room heard at the ear |
 //! | [`secrets`] | Keeps pictures of a secret from being taken |
 //! | [`zone`] | The time zone of the phone, for the dates in the window |
 

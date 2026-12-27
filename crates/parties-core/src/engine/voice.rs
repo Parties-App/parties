@@ -16,6 +16,7 @@ impl Shared {
             state.on_the_way = microphone.on_the_way_to();
             state.over = microphone.over();
         });
+        self.audio.on_the_way(microphone.way());
     }
 
     /// Changes the state of the engine; who reads it hears of a change only.
@@ -63,13 +64,22 @@ impl Shared {
     /// A session is in the voice room `press` led to: it takes the
     /// microphone, and the sessions of other servers leave their rooms.
     /// `false` when the user is elsewhere since: it is this one that leaves.
-    pub(crate) fn voice_joined(&self, id: SessionId, press: Press) -> bool {
-        self.with_microphone(|microphone| microphone.joined(id, press))
+    pub(crate) fn voice_joined(&self, id: SessionId, room: u64, press: Press) -> bool {
+        self.with_microphone(|microphone| {
+            let joined = microphone.joined(id, press);
+            if joined {
+                self.audio.entered((id, room), press);
+            }
+            joined
+        })
     }
 
     /// A session is in no voice room any more.
     pub(crate) fn voice_left(&self, id: SessionId) {
-        self.with_microphone(|microphone| microphone.left(id));
+        self.with_microphone(|microphone| {
+            microphone.left(id);
+            self.audio.left(id);
+        });
     }
 
     /// The user muted or deafened themselves, or undid it: for every session.

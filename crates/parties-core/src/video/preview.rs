@@ -22,10 +22,10 @@
 //!   by the window. Its source gives a reader of its device
 //!   ([`OpenedSource::preview`](super::OpenedSource::preview)), and the tee
 //!   hands the slot what [`GpuPreview`] reads back: NV12 in memory, at
-//!   most 1280 x 720, at the frame rate of the share (the tee tells the
-//!   preview the rate the pipeline starts its source with, and every
-//!   change of it), one captured frame late, never waiting for the GPU
-//!   (`parties_video::preview`). A source
+//!   most 1280 x 720, an upright one 720 x 1280, at the frame rate of the
+//!   share (the tee tells the preview the rate the pipeline starts its
+//!   source with, and every change of it), one captured frame late, never
+//!   waiting for the GPU (`parties_video::preview`). A source
 //!   without a reader, or one whose reader failed, gives the preview up
 //!   for the share; the slot then gets the texture, as before, and the
 //!   window shows the stream without a picture. The share itself goes on
@@ -59,9 +59,9 @@ use super::preview_slot::PreviewSlot;
 /// A source that shows the slot what it captures. See the module
 /// documentation.
 pub(crate) struct PreviewTee {
-    source: Box<dyn VideoSource>,
-    slot: Arc<PreviewSlot>,
-    gpu: GpuPreview,
+    pub(super) source: Box<dyn VideoSource>,
+    pub(super) slot: Arc<PreviewSlot>,
+    pub(super) gpu: GpuPreview,
     /// When the newest picture that passed was captured.
     last_capture_us: Option<i64>,
     /// While a still of pictures on the GPU is asked for: a picture read

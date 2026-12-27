@@ -35,6 +35,7 @@ mod music;
 mod names;
 mod notice;
 mod onboarding;
+mod own_camera;
 mod party_admin;
 mod party_profile;
 mod paste;
@@ -50,6 +51,7 @@ mod room;
 mod secret;
 mod settings;
 mod share;
+mod sound_way;
 mod streams;
 mod text_channel;
 mod updates;
@@ -57,7 +59,7 @@ mod watching;
 
 pub(crate) use self::text_channel::counted;
 pub use self::{
-    account::{KeyEntry, KeyKind, Keys, PartyName, Profile},
+    account::{KeyEntry, KeyKind, Keys, OwnPictureMenu, PartyName, Profile},
     camera::{CameraChoice, CameraMenu},
     canvas::{
         Arrangement, CANVAS_GAP, CanvasLayout, Cell, Lines, UNKNOWN_RATIO, arrange, nearest,
@@ -108,6 +110,7 @@ pub use self::{
         BackupPhrase, CheckedPhrase, CreateIdentity, KeyHome, Onboarding, PHRASE_WORDS,
         RestoreIdentity, RestoreMethod,
     },
+    own_camera::{CameraSide, OwnCamera, OwnPicture},
     party_admin::{
         Access, AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog,
         AuditPart, Ban, ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus,
@@ -132,6 +135,7 @@ pub use self::{
         StorageSettings, VideoSettings, VoiceSettings,
     },
     share::{ShareKind, SharePicker, ShareSource},
+    sound_way::{SoundWay, SoundWayKind},
     streams::{StreamSource, Streams},
     text_channel::TextChannel,
     updates::{FeatureList, FeatureRow, UpdateChannel, UpdateState, Updates},

@@ -68,9 +68,9 @@
 //! reader (`source::windows::scaler`, `source::windows::preview`) the
 //! shader compiler, the draw and the mapping of staging textures, and the
 //! list of display adapters ([`encoder_probe`]) calls DXGI. The capture
-//! modules of macOS (`source::macos`) call ScreenCaptureKit, CoreGraphics and
-//! VideoToolbox. Each block is allowed one at a time and carries a `SAFETY:`
-//! comment.
+//! modules of macOS (`source::macos`) call ScreenCaptureKit and CoreGraphics,
+//! those of macOS and iOS (`source::apple`) AVFoundation and VideoToolbox.
+//! Each block is allowed one at a time and carries a `SAFETY:` comment.
 
 #![warn(missing_docs)]
 

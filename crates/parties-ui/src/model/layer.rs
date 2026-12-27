@@ -42,6 +42,8 @@ pub enum Popup {
     StreamMenu,
     /// The presence menu above the voice block.
     PresenceMenu,
+    /// The ways a phone is heard by.
+    SoundMenu,
     /// The menu of the party, under its header.
     PartyMenu,
     /// The menu of a channel of the channel list.
@@ -51,13 +53,14 @@ pub enum Popup {
 }
 
 impl Popup {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::List,
         Self::MessageMenu,
         Self::PictureMenu,
         Self::MemberMenu,
         Self::StreamMenu,
         Self::PresenceMenu,
+        Self::SoundMenu,
         Self::PartyMenu,
         Self::ChannelMenu,
         Self::HomeMenu,
@@ -88,6 +91,8 @@ pub enum Layer {
     /// The list of names of the composer, while a mention is written.
     Mentions,
     Dialog(Dialog),
+    /// The sheet of a phone that takes the user's picture or chooses one.
+    OwnPictureMenu,
     /// A picture of a message at its full size, over the whole view.
     PictureViewer,
     /// The field that renames the user in the party in view.
@@ -130,6 +135,7 @@ impl Layer {
             Self::Popup(_)
             | Self::Mentions
             | Self::Dialog(_)
+            | Self::OwnPictureMenu
             | Self::PictureViewer
             | Self::ProfileCard(_)
             | Self::ChatDrawer
@@ -225,6 +231,7 @@ impl ShellState {
         match self.open_menu {
             Some(VoiceBlockMenu::Stream) => layers.push(Layer::Popup(Popup::StreamMenu)),
             Some(VoiceBlockMenu::Presence) => layers.push(Layer::Popup(Popup::PresenceMenu)),
+            Some(VoiceBlockMenu::Sound) => layers.push(Layer::Popup(Popup::SoundMenu)),
             None => {}
         }
         if self.party_menu_open {
@@ -235,6 +242,10 @@ impl ShellState {
         }
         if self.home_menu.is_some() {
             layers.push(Layer::Popup(Popup::HomeMenu));
+        }
+        // Over the picture being adjusted, in whose place it brings another.
+        if self.profile.picture_menu.is_some() {
+            layers.push(Layer::OwnPictureMenu);
         }
         if let Some(dialog) = self.dialog() {
             layers.push(Layer::Dialog(dialog));
@@ -308,7 +319,7 @@ impl ShellState {
             Layer::Rename => WayOut::Command(Command::CancelRename),
             Layer::HotkeyCapture => WayOut::Command(Command::CancelHotkeyCapture),
             // Not the command of its row: sent twice, that opens it again.
-            Layer::ProfileCard(_) => WayOut::Command(Command::CloseMenus),
+            Layer::ProfileCard(_) | Layer::OwnPictureMenu => WayOut::Command(Command::CloseMenus),
             Layer::ChatDrawer => WayOut::Command(Command::CloseChatDrawer),
             Layer::Editing => WayOut::Command(Command::CancelEdit),
             Layer::Replying => WayOut::Command(Command::CancelReply),

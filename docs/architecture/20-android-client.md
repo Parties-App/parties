@@ -11,7 +11,7 @@
 > **Step 7, watching, works in the emulator** with its pictures through memory ([spike 015](../spikes/015-android-hardware-decoding.md));
 > half an hour of it needs a phone. **Step 8, files, clipboard, links and notifications, works in the emulator**
 > except for what section 4, "What the client asks of the system", names as not seen or not tried. **Step 9, a package for people, is
-> begun** (section 6). "Run" is what was seen in the emulator of
+> begun** (section 6). **Of step 10 the camera works in the emulator with its page, 2026-12-27; no phone ran it yet**: section 4, "Sending the camera"; so does a photo of oneself. "Run" is what was seen in the emulator of
 > Android 16, "checked" is the type checker alone,
 > "seen" is from our code or the source of a dependency at the version in `Cargo.lock`, "read" is from a document, "assumed" is neither.
 
@@ -24,7 +24,8 @@
 - Our window opens, draws, turns, comes back from the background and takes text and emoji from a software keyboard in the emulator, on a
   patched lurq and winit.
 - The phone layout is one for both phones and belongs to the iOS work ([18](18-ios-client.md)).
-- Version one: voice, chat and watching streams. The camera comes after it, one's own screen after that.
+- Version one: voice, chat and watching streams. The camera comes after it, one's own screen after that. The camera and its page
+  work in the emulator, whose cameras are drawn (2026-12-27); no phone ran them yet.
 
 ## 2. What the workspace has for Android
 
@@ -34,9 +35,9 @@
 | `parties-transport` | Checked. `ring` has assembly for this target (builds with the NDK); connections, media and trust run | Nothing seen so far. Wi-Fi to mobile data during a call: run, without a reconnect ([spike 012](../spikes/012-android-voice-in-the-background.md)) |
 | `parties-store` | Checked; SQLite is bundled. `OsKeystore` puts the identity key into a file sealed with a key of Android's Keystore, through `android-native-keyring-store`, a crate of the project we use on Windows and macOS; it reaches Java by itself. Run: a second start signs in with the identity of the first | The crate does not say when the system could not write the file (seen), so a full disk may lose a new identity key without a word. If its very first write fails, the next run finds a key without the file's configuration, and the keystore does not open until the application's data is cleared (read in its source) |
 | `parties-audio` | A backend of our own on AAudio, through the crate `ndk` (`device/aaudio_backend.rs`). Run: a room is heard and the microphone reaches it. The one of `cpal` asks for neither the voice preset nor the voice usage (seen), so the system's echo cancellation would stay off; `cpal` is not built for Android. Section 4. A telephone call interrupts a room and it comes back: run | AAudio's own count of underruns is not read; what our ring lacked is counted, as everywhere |
-| `parties-encdec` | `Platform::Android`: MediaCodec decodes H.264, H.265 and AV1 as far as the phone has them in hardware, then H.264 and AV1 on the processor. Its pictures are in hardware buffers where the window draws those, in memory otherwise. Run: they are those of the software decoders. Section 4, "Watching" | A phone. Encoding with MediaCodec, which only the camera and the screen need |
-| `parties-video` | Checked; pipelines and test patterns | The camera, and the screen through MediaProjection |
-| `parties-core` | Checked. `PlatformServices` has a seam for the keystore, the devices and the video (seen) | In `apps/parties-android` the keystore, the sound and the decoders of the phone are connected; what is shared is the test pattern of the engine, and the layout offers no share. The interface sounds (`cues`) are not played |
+| `parties-encdec` | `Platform::Android`: MediaCodec decodes H.264, H.265 and AV1 as far as the phone has them in hardware, then H.264 and AV1 on the processor. Its pictures are in hardware buffers where the window draws those, in memory otherwise. Run: they are those of the software decoders. Section 4, "Watching". MediaCodec encodes H.264 and H.265 for the camera: written, not run | A phone |
+| `parties-video` | Checked; pipelines and test patterns. The camera is not here but in `apps/parties-android`, because Java opens it: section 4, "Sending the camera" | The screen through MediaProjection |
+| `parties-core` | Checked. `PlatformServices` has a seam for the keystore, the devices and the video (seen) | In `apps/parties-android` the keystore, the sound, the codecs and the cameras of the phone are connected. The interface sounds (`cues`) are not played |
 | `parties-ui` | Builds with its window; `window::run_in` opens it in an activity, with `StartOptions::form` a phone's | The pages of the phone layout that are still empty |
 | `parties-desktop` | Not for a phone. The composition of engine, store and window lives in it (seen) | Nothing. The part both phones need is in `parties-phone` ([18](18-ios-client.md) section 2), and what every client needs, the rules for notifications, links and names of files, in `parties-shell` |
 | `parties-update` | `PLATFORM` is not one a package exists for | Section 6 |
@@ -93,16 +94,16 @@ winit.
 ```text
 apps/parties-android/
   src/        the library: `android_main`, the bridges to Java, the files of the phone
-  host/       the Gradle project: manifest, activity, `CallAudio.java`, `CallService.java`, `Clipboard.java`,
-              `Files.java`, `Notices.java`, `Permissions.java`, `VideoDecoders.java`, `Zone.java`; what R8 keeps and takes out
-              (`app/proguard-rules.pro`); the licences (`app/licences.gradle`); Gradle itself by its version (`gradlew`)
+  host/       the Gradle project: manifest, activity, `CallAudio.java`, `CallService.java`, `Camera.java`, `Clipboard.java`,
+              `DarkAtEar.java`, `Files.java`, `Notices.java`, `Permissions.java`, `Photo.java`, `VideoCodecs.java`, `Zone.java`; what R8 keeps
+              and takes out (`app/proguard-rules.pro`); the licences (`app/licences.gradle`); Gradle itself by its version (`gradlew`)
   build.ps1   builds the library and puts it where Gradle packs it; with `-Lint` it lints it
   check_apk.py   looks into a release package: section 6
 crates/parties-phone/src/                 the client put together, and what follows it for a phone; no Android in it
 crates/parties-audio/src/device/          `aaudio_backend.rs`, the streams; `call.rs`, the rules of a call
-crates/parties-encdec/src/backends/       `media_codec/`, the decoder; how long it waits and where the samples are
+crates/parties-encdec/src/backends/       `media_codec/`, the decoder and the encoder; how long they wait and where the samples are
 l10n/en/phone.ftl                         the texts of the notifications, and what both phones say of files
-l10n/en/android.ftl                       what Android alone says of files
+l10n/en/android.ftl                       what Android alone says of files, and the names of its cameras
 ```
 
 To build it, with `ANDROID_NDK_HOME` naming NDK r30, `ANDROID_HOME` the SDK of section 7 and `JAVA_HOME` its Java. `gradlew` fetches Gradle 8.13
@@ -140,13 +141,18 @@ python ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 - **Nothing is backed up.** The key that seals the identity stays on the phone, so a copy of the data could not be opened on another one:
   `allowBackup="false"`, and rules that exclude everything for the move to a new phone, which that attribute does not stop on
   the phones of some makers from Android 12 on (read in Android's documentation, not tried).
+- **The pictures that are kept for the next start** are in the folder `pictures` of the application's cache, sealed as on a desktop
+  ([08](08-client-design.md), section 2). Android may delete them when it is low on room (read in its documentation), and the user can with "Clear cache"
+  (assumed); then they are fetched again. The folder of the copies of chosen files, which each start empties, is beside it and not above it. What happens when the folder goes while the
+  client runs is the same as on iOS ([18](18-ios-client.md), section 2). Tested on Windows (`crates/parties-phone/tests/pictures.rs`).
+  In the emulator (Android 16) the pictures outlived a restart, "Clear" removed them, and after the folder was deleted under the running client the next
+  picture that was fetched made it again. Android emptying the cache by itself was not tried.
 - **The manifest asks for `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`** and what a call in the background needs (below). The third is
   granted with the installation; without it the mode of the phone and the speakerphone do not change (read in Android's `AudioService`). `BLUETOOTH_CONNECT` is not asked for:
   neither the documentation nor the annotations of the calls we make name it (seen in the sources and the annotations of platform 36), but
   no Bluetooth device was tried. The microphone is not required, so that a device without one can install the client. AndroidX adds one more to the package, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, which the
   application declares for itself and which gives it nothing of the system's.
-- **Not connected yet:** the language of the phone. The window is in English until the user chooses another language. The picture cache on
-  disk is off: pictures are fetched again after each start.
+- **Not connected yet:** the language of the phone. The window is in English until the user chooses another language.
 - **The window lies under the bars of the system on every version.** From Android 15 on the system wants that; for the earlier ones the
   activity asks for it and the bars are transparent, or the safe area of lurq would count them a second time (run on Android 16
   only).
@@ -178,13 +184,14 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
   status bar reaches beside the hole only when it asks for it, so the theme does (`windowLayoutInDisplayCutoutMode`, `shortEdges`; not tried).
 - **The screen stays lit while the page of the room has a watched stream**, filled or not (run: the flag of the window; that a screen does not go
   dark was not waited for). There is no signal for it: it is read from what the window shows (`ShellModel::stream_of_phone`, the page and
-  the room), after each turn. The computer stays awake for a watched stream behind a chat too; a phone does not, for there is no picture.
+  the room), after each turn. It stays lit on every page while the user's own camera is on, also before they send it (tested without a phone). The computer stays awake for a watched stream behind a chat too; a phone does not, for there is no picture.
 - **The window says whether somebody sees it** (`MainActivity.windowSeen`, `Attention` in `orders.rs` of `parties-phone`), and only the last word counts, also
   one from before the client was there. *On the screen* is `onStart` to `onStop`: off it no pictures are decoded and no saved party is asked. *The user is
   at it* is the focus and not `onResume`: beside another application both are resumed, and the window stays so under the
   notifications pulled down over it; a question for a permission takes the focus too. Without the focus no message is marked as read.
 - **The size of text chosen in the system is not followed yet** (run): the shared layout has one size for each role.
-- **What the phone cannot do is not offered.** The layout has no control for the camera or for sharing the screen. It
+- **What the phone cannot do is not offered.** The layout has no control for sharing the screen, and one for the
+  camera only where the application says that it can send one (`Services::sends_camera`). It
   shows what is only of use once copied, a join code, the address of a party and "Copy text" of a message, where `copies_texts` says so, and
   since the clipboard is connected it says yes.
 - **The chat with the software keyboard** (run in the emulator of Android 16, 2026-12-24): the field stands above the keyboard, with tabs and
@@ -200,8 +207,8 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
 ### Voice
 
 Built for x86-64 and arm64. Run in the emulator of Android 16 ([spike 011](../spikes/011-android-voice.md)): the dialog of the permission, a
-refusal, sound both ways, the mode of the phone, leaving and joining again. **Not tried: whether people understand each other, the echo, the
-earpiece and any headset, a change between them, a phone, another version of Android.** The emulator showed no echo cancellation at work.
+refusal, sound both ways, the mode of the phone, leaving and joining again. **Not tried: whether people understand each other, the echo, how it
+sounds at the ear, any headset, a phone, another version of Android.** The emulator showed no echo cancellation at work.
 
 | Part | Where | What |
 |---|---|---|
@@ -216,13 +223,36 @@ earpiece and any headset, a change between them, a phone, another version of And
 - **The devices** are what the system offers for calls. A headset has the name the system knows it by; the phone's own are "Speaker",
   "Earpiece" and "Wired headset" in every language, because the backend does not know the language of the window. The list of microphones
   has one entry, "Microphone": the system takes the one that goes with the route.
-- **The default** is a headset, the one in use before any other, then Bluetooth, wired, USB, hearing aid; without one the loudspeaker. The
-  earpiece is used only when the user chooses it.
+- **The default** is a headset, the one in use before any other, then Bluetooth, wired, USB, hearing aid; without one the earpiece, and the
+  loudspeaker only on a device that has none (decided by the owner on 2026-12-27, D-52 in [12](12-decisions.md)).
+- **What the user chooses under "Sound", and what a stream or their own camera does to it,** is the rule of every phone, in
+  [18](18-ios-client.md), "Where the room is heard". It is shared, so Android has with it: the sheet behind a long press on "Sound", with the devices listed
+  here; the icon that says where the sound goes; the choice that ends with the room and is not saved; and the loudspeaker for a stream the user opens
+  and for their own camera in the room, until the last of them ends. Seen in the emulator (Android 16, 2026-12-27) with an earpiece added to the sound configuration of that emulator, which has none by
+  itself: the ear by default, the sheet and its icon, the loudspeaker for a stream and the ear after it, and both choices by hand while a stream is open.
+  With the own camera live it is the loudspeaker as well, and the ear again when the last of stream and camera ends, or when Home ends the camera; not while
+  only the user sees themselves.
+  It shows where the system sends the sound and not what is heard. **Not tried: a phone, any headset.**
+- **At the ear the screen goes dark** and hears no finger. **Works in the emulator with a sensor set by hand; not tried on a phone.** The shared part says when
+  (`Screen::dark_at_ear` in `parties-phone`: a room that is really heard at the ear, and the user's own camera off); `DarkAtEar.java` holds a
+  `PROXIMITY_SCREEN_OFF_WAKE_LOCK` for it, and the system does the rest. A device without the sensor stays as it is, with a line in `logcat`.
+  - *Seen there* (2026-12-27): dark while the sensor is covered, and a touch does nothing then; light again after it, and the window draws and answers. The
+    phone does not fall asleep at the ear past its time for the screen. Nothing goes dark on the loudspeaker, with the own camera on, behind another
+    application or after the room was left. Another application that comes in front, or the client that is swiped away, leaves the screen dark until the
+    sensor is free, and no lock behind.
+  - *It does not count as leaving* (read in Android's `DisplayPowerController` of versions 10 and 14, and in `PowerManager`): the window manager is told
+    of a screen that went off unless it was the sensor, so the activity is not stopped, nothing locks, and the device counts as awake. The window therefore
+    stays on the screen and keeps the focus for us: pictures of a watched stream are decoded, and a message that comes into the open chat is marked as read.
+  - *It is held only while the window is on the screen*, from `onStart` to `onStop`. In another application a finger over the sensor would take the picture
+    away. The price: behind another application
+    and on a locked phone a cheek can press what is there. `onStop` comes before every `onDestroy` (read in `ActivityThread`), so nothing is held after the activity.
+  - *It is let go with `RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY`*: when a stream opens or the room ends, the screen stays dark until the phone leaves the ear,
+    and does not light up at the cheek. The first press of the power button lights it all the same (read in `PowerManagerService`, version 14).
 - **A device is told from others by its kind and its name, and saved by its name alone**, as on the desktop: after a new start the first
   device of that name is taken. The address of a Bluetooth headset would tell two of the same name apart; it is left out because
   identifiers go to the log. Two such headsets are one entry.
-- **Android 10 and 11 have no Bluetooth in a call.** There the only switch is the speakerphone: the loudspeaker, or else the wired or USB
-  headset, or else the earpiece. From Android 12 on the application chooses the device, Bluetooth among them.
+- **Android 10 and 11 have no Bluetooth in a call.** There the only switch is the speakerphone: the loudspeaker, or else a hearing aid, or else
+  what is plugged into the socket or USB, or else the earpiece, in the order in which the system takes them (read in the `Engine` of its audio policy, versions 10 and 11). From Android 12 on the application chooses the device, Bluetooth among them.
 - **The microphone is asked for with the first room**, by the dialog of the system, once in a run of the program. Playback works
   meanwhile and after a refusal. The client looks again every second, so a permission given later in the settings of the system works
   without a new start.
@@ -258,7 +288,7 @@ again. **Not tried: a phone, an hour, the battery, another version of Android, a
   for the microphone. Android 14 gives the first only while the application is in front (read): the type is asked for again when
   the user has answered the question and when the window comes back. If the system refuses the service, that is a line in `logcat`, and the call
   goes on for as long as Android lets it.
-- **A partial wake lock** keeps the processor awake while the service runs.
+- **A partial wake lock** keeps the processor awake while the service runs. The other lock of the client is the one that turns the screen off at the ear ("Voice").
 - **The notification** is silent, names the room and the party, each at most `MAX_NAME_CHARS` characters, and opens the window. A locked screen
   that hides private content shows "In a voice room" without the names. A user whom a moderator muted gets no "Unmute", which would do nothing.
   From Android 13 on it needs a permission, asked for with the first room; without it all but the notification works (read).
@@ -294,7 +324,7 @@ decoders hardware; they are the computer's. Its AV1 decoder is one on the proces
 
 | Part | Where | What |
 |---|---|---|
-| Which decoders the phone has | `host/`, `VideoDecoders.java`, called through `src/video_codecs.rs`, read by `src/video_decoders.rs` | Those the system calls hardware, no encoder, no alias, none for protected video; the first of each codec. Asked once, by a thread of the engine soon after the start: the answer took 29 to 219 ms in the emulator, so the window does not wait for it |
+| Which decoders the phone has | `host/`, `VideoCodecs.java`, called through `src/video_codecs.rs`, read by `src/video_lists.rs` | Those the system calls hardware, no encoder, no alias, none for protected video; the first of each codec. Asked once, by a thread of the engine soon after the start: the answer took 29 to 219 ms in the emulator, so the window does not wait for it |
 | What the client decodes with | `src/phone_video.rs` | MediaCodec, then the processor. A room is told of H.265 after a decoder of it was made |
 | One codec | `media_codec/codec.rs` | In byte buffer mode, or with a surface it renders into. It tells by itself what is ready, on its own thread |
 | The decoder | `media_codec/decoder.rs` | A keyframe with other parameter sets, and any failure, get a new codec |
@@ -358,6 +388,61 @@ The decoder renders into an image reader when the window says that lurq draws ha
 - **Not tried:** a phone, a fence of a real driver, and the way back to memory with a decoder of Android. The window's part of that way is
   tested with a stand-in for both (`tests/live_hardware_buffers.rs` of `parties-ui`).
 
+### Sending the camera
+
+Written on 2026-12-26. **It ran once, on 2026-12-27, in the emulator of Android 16, whose cameras are drawn: a release build. No phone ran it yet, and
+no encoder of a phone made a picture.**
+
+**Seen there:** the question of the system when "Camera" is pressed and not before; nothing said after either refusal, and "Parties may not use the
+camera" at the third press; the way to the settings of the phone and back; one's own picture in the sheet, and the turn to the other side in it; the
+start; the own tile, and the turn from it; the strip of the voice on another page. The button Home turned the camera off within 0.6 s after `onStop`,
+twice, and the voice went on. `onStop` itself came 3 s and 12 s after Home there, and until then the camera was on. The package was for arm64 and
+translated, so nothing it did says anything of a frame rate or of time.
+
+A second member who watched got 720 x 1280, upright, the front camera not mirrored while its owner sees themselves mirrored. As the camera was turned,
+the pictures stopped for 0.6 s and the same stream went on. OpenH264 made them: no encoder of a phone is in the emulator. The camera also stayed on as
+the phone was laid on its side and as a stream filled it.
+
+What else is said here of Android is read in its reference and in the source of Android 16. The rules are in Rust and have tests that need no phone: the choice of camera,
+size and rate, the planes of a picture and its turning (`cargo test` in `apps/parties-android`), the encoder's (`parties-encdec`), the turn of a
+running share (`tests/camera_turning.rs` of `parties-core`) and the window's (`live/route/phone_camera.rs` and `tests/live_phone_camera.rs` of
+`parties-ui`), on test patterns in place of cameras. The page is of both phones: section 6 of `docs/design/specs/phone-room.md`.
+
+| Part | Where | What |
+|---|---|---|
+| The cameras | `Camera.java`, `src/camera_list.rs` | One at the front, then one at the back, by the system's order; an external one only where there is neither. Each has a side (`CameraSide`), which the page turns and mirrors by. Their names are texts of ours ("Front camera"); the one used last is remembered by its name, as everywhere |
+| One run of a camera | `Camera.java`, `src/phone_cameras.rs` | Camera2 into an `ImageReader` of three pictures, `YUV_420_888`. The newest one replaces one that was not fetched. 1280 x 720 at 30 a second, or what the settings of the camera say, or the nearest the camera has; only sizes of 16:9 where it has any. In the dark it may slow down to half its rate |
+| Upright | `src/camera_picture.rs` | Each picture is copied to I420 in memory and turned on the way, by the sensor, the side and the rotation of the *display*, read for each picture. Who has locked the rotation of the phone sends what they hold it as. What is sent is never mirrored |
+| Turned while it runs | `parties-core` | The picture gets the other shape and keeps its size: `SendConfig::upright_height`. The encoder starts anew with a keyframe |
+| The permission | `Permissions.java` | `CAMERA` is asked for when a camera is started, each time the user starts one. A camera that waits for the answer gives no picture and holds nothing up |
+| The encoder | `VideoCodecs.java`, `media_codec/encoder.rs` | What the system calls hardware, H.264 and H.265 by the rules every client has ([08](08-client-design.md) section 5). A constant bitrate where the encoder says it can, else its own mode with our guard; low latency, no B-frames, a keyframe when asked and at the long interval, each with its parameter sets. Without one: OpenH264 on the processor |
+
+**Why there is no picture** reaches the page typed: not allowed just now (`NotAllowed`), not allowed and the system does not ask again
+(`NotAskedAgain`), held by another application or too many open (`InUse`), turned off by whoever manages the phone (`Disabled`), taken away
+(`Closed`). Android does not say that it did not ask. It has a reason to explain itself only after a first refusal and before the last, so `Permissions`
+remembers whether it ever had one: a question closed without an answer does not count as the last word.
+
+**From one's own picture to the stream** the camera is not closed. The page shows the camera preview of the engine, and "Start camera" hands that
+camera to the share, with its pictures, as long as both ask for the same size and rate, which the window sees to. Otherwise it is let go of first.
+
+**Turned to the other side** while it is on, the stream stays the same for everyone: the one camera is closed, the other opened, and its first picture
+is a keyframe. A phone need not allow two at once, so for that moment the last picture stands. A camera that gives nothing within 4 s
+(`CAMERA_TURN_WAIT`) is given up for the one before.
+
+**When the window is not shown any more** (`onStop`) the camera goes off, before Android takes it away: an application off the screen may not film. The voice
+goes on. It does not come back by itself, and the user is told once, when they are back:
+the time of every notice on a phone counts from there ([08](08-client-design.md) section 6.4). A question of the system over the window and the notifications pulled down are
+no `onStop`. The rule is the window's, for both phones, and is looked at in each of its turns, so a camera nobody sees is turned off again until it is
+off ([08](08-client-design.md), "The camera of a phone").
+
+**The manifest** has `CAMERA`, and says that no camera is required, so that a device without one may install the client. With that
+permission in the manifest, **`ACTION_IMAGE_CAPTURE` needs it granted too**, or it throws a `SecurityException` (read in the reference of
+`MediaStore`): a picture taken with the camera application of the phone asks for it first ("A photo of oneself").
+
+**Not tried:** all of it on a phone. In the emulator there is no encoder in hardware, so OpenH264 encoded there. The test of the encoder on a phone
+is `tests/media_codec_encoder.rs` of `parties-encdec`, which runs only when asked for. Not measured: what turning and copying a picture costs, the
+time a camera takes to open, heat.
+
 ### What the client asks of the system
 
 Written on 2026-12-24. The rules are in Rust and have tests that need no phone (`cargo test` in `apps/parties-android`, and
@@ -380,6 +465,7 @@ that is not explained and was not seen again.
 |---|---|---|
 | Clipboard | `clipboard.rs` of `parties-phone`; `parties_ui::window::Clipboard` is what lurq is given | `Clipboard.java` |
 | Files that are sent | `src/files.rs`, `src/copies.rs`; `files.rs`, `choices.rs` (the open question) and `file_names.rs` of `parties-phone` | `Files.java` |
+| A photo of oneself | `src/photos.rs`; `choices.rs` of `parties-phone` | `Photo.java`, `Permissions.java` |
 | Files that are saved | `src/files.rs`; `downloads.rs` of `parties-phone` | `Files.downloads` |
 | Links | `links.rs` of `parties-phone`, on `parties_shell::links` | `MainActivity.openLink` |
 | Notifications | `notices.rs` of `parties-phone`, on `parties_shell::facts` | `Notices.java` |
@@ -425,6 +511,42 @@ Ctrl with an arrow still reach nobody as such: that takes a change in `GameActiv
 - The copies are deleted at the next start, all of them. Not earlier: the engine does not say which copy an upload that ended had read.
 - A question that is open when the client stops, or whose activity is gone, is answered with nothing, so no thread of the engine waits on.
 
+**A photo of oneself**, for one's own picture. Written on 2026-12-27. **It ran on that day in the emulator of Android 16, a release build with the emulator's own camera
+application and its drawn cameras. No phone ran it yet.** The rules in Rust have tests that need no phone (`src/photos/tests.rs`, and `tests/live_own_photo.rs` of
+`parties-ui`). What else is said of Android is read in the sources of platform 36.
+
+**Seen there:** the sheet; the question of the system when "Take a photo" is pressed and not before; nothing said after two refusals, and "Parties may not use the camera" at the
+third press; the camera application, its shutter and "Done"; the photo upright in the circle, "Picture saved", and the picture in the room; no copy in the gallery; nothing said
+after going back without a photo. With the client ended while the camera was in front, "Done" started a new Parties, and `photo` was gone from the cache.
+
+**With one's own camera on in a room**, the first build let the room see the user for about 3 s after the press, until Android took the camera from us. In the second our
+camera was let go before the window lost the front, one second before the camera application opened its own; "Your camera was turned off." stood there after the return, once. A user who left
+with the question open and was given the camera meanwhile found the camera application opened when they were back. **Not run:** the question that two wait for.
+
+- **Whether there is one** is asked once at the start: the phone has a camera, on whichever side, and an application answers `ACTION_IMAGE_CAPTURE`
+  (`Photo.canBeTaken`). Since Android 11 a client is told of such an application only if its manifest says that it looks for one (`<queries>`). Without either
+  "Change picture" opens the photos at once.
+- **The user allows the camera first.** Because `CAMERA` is in the manifest, Android refuses `ACTION_IMAGE_CAPTURE` with a `SecurityException` to a client that was not
+  given it. It is asked for at "Take a photo", by the way of `Permissions.java`, each time anew. Refused just now, nothing more happens; refused so that the system does not
+  ask any more, the window says where it is allowed.
+- **The camera application writes into a file of ours**: a new one in `photo` of the cache, which it is shown as an address (`FileProvider`, `res/xml/photo_paths.xml`). The
+  provider is open to nobody. The one application that was started may read and write the one address, which is taken back when it answers. No permission for the
+  storage is needed, and the gallery does not hear of the photo from us. Whether a maker's application keeps a copy of its own is its own affair and is **open**: only the emulator's was looked at.
+- **The file goes as soon as the window has read it**, also when it is no picture; without a photo it goes at once, and what a killed client left goes at the next start, also where
+  no photo can be taken any more. A file is deleted before its bytes are decoded, so a decoder that fails leaves none. The
+  bounds are those of every chosen picture: 32 MiB, 8192 pixels a side. A camera that takes more, as one of 108 megapixels may, is answered with the existing notice.
+- **It is turned upright by its EXIF** when it is read, in `live/picture.rs` and so for a chosen picture too, and its short side is no larger than 1536 pixels then. Place, date and notes of
+  the camera are not in what is uploaded: "Save picture" makes a new file out of pixels alone (a test looks for them).
+- **An activity made anew while the camera is in front** answers nobody, and a client that was ended starts as always. The photo is lost then, without a word.
+- **One's own camera in a room**, and its picture before it is sent, go off with "Take a photo", by the core and not by `onStop`, which came seconds later in the emulator
+  ([08](08-client-design.md), "A photo of oneself"). The user is asked, or the camera application opened, when the engine has let go of the camera: what the capture takes to
+  look up (100 ms) and Java to close it, and no longer than 2 s (`CAMERA_RELEASE_WAIT`), less than the client has to stop; after that the camera application is opened all the same and may be refused the camera.
+  Where Android takes the camera away first, for whichever application, the notice is the same one, once and without a reason (`ended_by_itself` in `route/phone_camera.rs`).
+- **The camera application is opened from in front only.** A user who goes to the settings of the phone with the question open and allows the camera there finds it opened when
+  they are back at the window: until then the permission does not count (`Photo.mayUseCamera`). What Android does with an application that is started from behind was not tried.
+- **Two may wait for one question**: the photo, and a camera that is to be sent. When that camera is given up before the question was drawn, the question goes with it, and
+  the photo takes it for a no and ends, without a word. It never waits for a question that nobody asks.
+
 **Files that are saved** go to the phone's Downloads without a question, under a name that is free there ("report (1).pdf"). From Android 11 on an
 application may write its own files there by their path, without a permission. The engine writes a file `.part` there and
 renames it (seen on Android 16; 11 to 15 were not tried). Android 10 does not allow it: there the files go to the application's own directory, which
@@ -468,7 +590,6 @@ What it is to become:
 - **Outside a voice room the system stops the application** some time after it left the screen, as on an iPhone. Messages then wait
   until it is opened. Push notifications take a relay run by the project (question Q4) and are not in version one.
 - **The host stays thin**: Java only where the system wants Java. The rules are in Rust.
-- **The camera** asks for a permission when first used, as the microphone does, not at the start.
 
 ## 5. Steps
 
@@ -485,7 +606,7 @@ Each ends in something to look at, and a step starts when the one before was sho
 | 7 | **Works in the emulator, through memory and without a copy, 2026-12-24; not done before half an hour on a phone. Watching** with MediaCodec | A stream from a computer, with frame rate and temperature after 30 minutes, and the two ways compared | A phone |
 | 8 | **Works in the emulator, 2026-12-24, but for what section 4 names; not done before a phone. Being a good application**: files and photos, clipboard, links, notifications (section 4) | A checklist gone through on the phone | — |
 | 9 | **Begun 2026-12-25: what needs no key (section 6). A package for people**: signing, the workflow, the way of updates | An APK that a stranger can install | The answers of section 8, the signing key |
-| 10 | After version one: the camera, then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
+| 10 | After version one: the camera (**works in the emulator with its page, 2026-12-27; not done before a phone**), then the screen with MediaProjection | A picture on another client | Leave for camera and screen |
 
 ## 6. How it reaches people
 
@@ -542,8 +663,9 @@ The translator runs our code for ARM, but the system and the graphics are those 
 - **The licences are in it** (document 11, section 5.4): `assets/THIRD-PARTY-NOTICES.txt`, `assets/licences.json` with the same for a page of the
   application, and `assets/LICENSE.txt`. The release build makes them by itself (`host/app/licences.gradle`), so it wants cargo and `ANDROID_NDK_HOME`,
   and the network once, for the POMs of the Java libraries: `./gradlew :app:javaLibraries` fetches them. They name 331 crates, 17 works inside of them, 45
-  Java libraries, three works inside of Kotlin's, the NDK in two entries and the standard library of Rust, and make the package 0.25 MB larger. **Nothing in the application reads them yet**: the page comes with
-  the phone layout, and the reading after it. Made with the real POMs on
+  Java libraries, three works inside of Kotlin's, the NDK in two entries and the standard library of Rust, and make the package 0.25 MB larger. `licences.json` is read when the
+  user opens "Licences" under "About" (`src/phone_licences.rs`, through the asset manager of the library; [08](08-client-design.md) says what is in it). A debug
+  build has no such asset, and its window no row for them. Seen in the emulator on 2026-12-27: the page lists all 399 and opens them; not on a phone. Made with the real POMs on
   2026-12-26: all 45 name Apache-2.0. The package with them started in the emulator, over the one before.
 - **`check_apk.py` looks for all four in the finished package.** It reads the names from the sources, so a method that is new in Rust and
   missing in the rules is found there.
@@ -599,4 +721,5 @@ Later, before step 9: an image of the oldest Android we promise; the one of Andr
 | `GameActivity` writes the text of every input to the log of the system (run: a join code stood there), so recovery phrases too. Only the application itself and a computer on the USB cable can read it there | The shrinker takes those calls out of the release build, and `check_apk.py` finds none left (section 6). Run on 2026-12-25 in the emulator with that build: a message typed with the software keyboard and sent stood in no buffer of the log, neither from the application nor from the system. A join code and a recovery phrase were not typed in it. The debug build writes the text as before |
 | `ndk` 0.9.0 takes the C `bool` of `AMediaFormat_getRect` for one of Rust, and the arm64 library tests its whole register (read, not seen to fail). A "no" taken for a "yes" would give the decoder through memory an empty crop | If a picture has a wrong size on a phone, look there first; a correction of `ndk`, or another way to read the crop |
 | When crash reports come to Android, they are sent over TLS that asks the phone for its certificates: `rustls-platform-verifier` must be initialised with the activity, and its Kotlin class packed and kept by R8, or the client ends in a panic | Today nothing calls it, and the linker drops it from the library. To be done together with the crash reports |
+| A maker's camera or encoder does not do what it lists: a layout it does not take, a rate it does not hold, pictures turned the wrong way | The encoder is given up for the one on the processor, the camera ends with its reason. The first trial on a phone looks at each side in all four positions |
 | `unsafe` and Java bridges spread through the client | They live in `apps/parties-android` and the platform crates, behind safe interfaces |

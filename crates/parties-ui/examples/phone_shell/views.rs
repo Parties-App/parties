@@ -5,8 +5,8 @@ use parties_ui::{
     Command, ShellModel,
     fixtures::{self, MESSAGE_SARA, Pictures},
     model::{
-        Confirm, FilesComing, KeyStorage, Prompt, Reconnecting, SettingsPage, ShellState,
-        TrustKind, UserId, View as Showing,
+        Confirm, FilesComing, KeyStorage, Prompt, Reconnecting, SettingsPage, ShellState, SoundWay,
+        SoundWayKind, TrustKind, UserId, View as Showing,
     },
 };
 
@@ -63,6 +63,8 @@ pub enum View {
     RoomWatching,
     WatchingFilled,
     WatchingTurned,
+    Sound,
+    SoundFilled,
     GoingIn,
     GoingInStrip,
     GoingInElsewhere,
@@ -81,7 +83,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 60] = [
         Self::Parties,
         Self::NoParties,
         Self::Party,
@@ -125,6 +127,8 @@ impl View {
         Self::RoomWatching,
         Self::WatchingFilled,
         Self::WatchingTurned,
+        Self::Sound,
+        Self::SoundFilled,
         Self::GoingIn,
         Self::GoingInStrip,
         Self::GoingInElsewhere,
@@ -187,6 +191,8 @@ impl View {
             Self::RoomWatching => "room-watching",
             Self::WatchingFilled => "watching-filled",
             Self::WatchingTurned => "watching-turned",
+            Self::Sound => "sound",
+            Self::SoundFilled => "sound-filled",
             Self::GoingIn => "going-in",
             Self::GoingInStrip => "going-in-strip",
             Self::GoingInElsewhere => "going-in-elsewhere",
@@ -288,8 +294,8 @@ impl View {
         )
     }
 
-    /// The state of somebody who is on the way into a voice room, or whom
-    /// nobody hears there.
+    /// The state of somebody who is on the way into a voice room, whom nobody
+    /// hears there, or who chooses where they hear it.
     fn in_voice(self, pictures: &Pictures) -> Option<ShellState> {
         let party = || fixtures::glass_shell(pictures);
         let streams = || fixtures::glass_stream_previews(pictures);
@@ -300,6 +306,9 @@ impl View {
             Self::Unheard => fixtures::unheard(streams()),
             Self::UnheardStrip | Self::UnheardWriting => fixtures::unheard(party()),
             Self::UnheardFilled => fixtures::unheard(watching(pictures)),
+            Self::Sound => heard_on(streams(), SoundWayKind::Bluetooth),
+            // The stream that was opened took the sound from the ear.
+            Self::SoundFilled => heard_on(watching(pictures), SoundWayKind::Speaker),
             _ => return None,
         })
     }
@@ -353,9 +362,12 @@ impl View {
             | Self::RoomStream
             | Self::RoomWatching
             | Self::WatchingTurned
+            | Self::Sound
             | Self::GoingIn
             | Self::Unheard => &["phone-tab-room"],
-            Self::WatchingFilled | Self::UnheardFilled => &["phone-tab-room", "phone-stream-fill"],
+            Self::WatchingFilled | Self::SoundFilled | Self::UnheardFilled => {
+                &["phone-tab-room", "phone-stream-fill"]
+            }
             Self::Channels => &["phone-tab-chat"],
             // The channel the fixture has open.
             Self::Chat
@@ -413,7 +425,11 @@ impl View {
 
     /// What a long press there would send.
     pub fn rests_on(self) -> Option<Command> {
-        (self == Self::ChatSheet).then_some(Command::OpenMessageMenu(MESSAGE_SARA))
+        match self {
+            Self::ChatSheet => Some(Command::OpenMessageMenu(MESSAGE_SARA)),
+            Self::Sound | Self::SoundFilled => Some(Command::OpenSoundMenu),
+            _ => None,
+        }
     }
 
     /// Something that is in the window only once it is there: a picture without
@@ -455,6 +471,7 @@ impl View {
             Self::NoRoom => "phone-no-room",
             Self::Question => "phone-question",
             Self::WatchingFilled | Self::WatchingTurned => "phone-stream-ground",
+            Self::Sound | Self::SoundFilled => "phone-sound-ways",
             Self::GoingIn | Self::Unheard => "phone-voice-notice",
             Self::GoingInStrip | Self::GoingInElsewhere | Self::UnheardStrip => "phone-voice-strip",
             Self::GoingInWriting | Self::UnheardWriting => "phone-head-mic",
@@ -476,6 +493,8 @@ impl View {
                 | Self::JoinCode
                 | Self::JoinCodeMade
                 | Self::ChatSheet
+                | Self::Sound
+                | Self::SoundFilled
                 | Self::Member
                 | Self::MemberMusic
                 | Self::MemberMusicMuted
@@ -499,6 +518,25 @@ impl View {
 fn watching(pictures: &Pictures) -> ShellState {
     let mut state = fixtures::glass_stream_previews(pictures);
     state.watching = fixtures::glass_stream_camera(pictures).watching;
+    state
+}
+
+/// `state` of a phone with a Bluetooth headset, or without one when the sound
+/// goes to one of its own two.
+fn heard_on(mut state: ShellState, used: SoundWayKind) -> ShellState {
+    let headset = (used == SoundWayKind::Bluetooth).then_some("Beans");
+    let own = [
+        ("ear", SoundWayKind::Ear),
+        ("speaker", SoundWayKind::Speaker),
+    ];
+    let connected = headset.map(|name| (name, SoundWayKind::Bluetooth));
+    let way = |(device, kind): (&str, SoundWayKind)| SoundWay {
+        device: device.to_owned(),
+        kind,
+        name: headset.filter(|name| *name == device).map(str::to_owned),
+        used: kind == used,
+    };
+    state.me.sound_ways = own.into_iter().chain(connected).map(way).collect();
     state
 }
 

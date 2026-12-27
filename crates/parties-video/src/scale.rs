@@ -14,7 +14,7 @@
 //! | Scaler | Module | Platform | State |
 //! |---|---|---|---|
 //! | Direct3D 11 pixel shader, box filter | `source::windows::scaler` | Windows | Its test passes on WARP and on a GPU (an RTX 5090); it scaled a real share to 1080 and to 720 lines |
-//! | `VTPixelTransferSession`, averaging | `source::macos::transfer` | macOS | Tested in the usual tests |
+//! | `VTPixelTransferSession`, averaging | `source::apple::transfer` | macOS, iOS | Tested in the usual tests, on macOS |
 //!
 //! # The pool and the encoders
 //!

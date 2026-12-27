@@ -113,8 +113,7 @@ struct Signals {
     /// Who can be taken to another voice room, and who is on the way.
     moves: Signal<MemberMoves>,
     me: Signal<SelfState>,
-    stream_menu_open: Signal<bool>,
-    presence_menu_open: Signal<bool>,
+    voice_menus: VoiceMenus,
     party_menu_open: Signal<bool>,
     /// The channel whose menu is open, and whether it still is: a popup
     /// closes by writing `false`.
@@ -522,8 +521,7 @@ impl ShellModel {
             members_panel_open: Signal::new(state.members_panel_open),
             moves: Signal::new(state.moves),
             me: Signal::new(state.me),
-            stream_menu_open: Signal::new(state.open_menu == Some(VoiceBlockMenu::Stream)),
-            presence_menu_open: Signal::new(state.open_menu == Some(VoiceBlockMenu::Presence)),
+            voice_menus: VoiceMenus::new(state.open_menu),
             party_menu_open: Signal::new(state.party_menu_open),
             channel_menu_open: Signal::new(state.channel_menu.is_some()),
             channel_menu: Signal::new(state.channel_menu),
@@ -773,13 +771,7 @@ impl ShellModel {
             members_panel_open: signals.members_panel_open.get_untracked(),
             moves: signals.moves.get_untracked(),
             me: signals.me.get_untracked(),
-            open_menu: if signals.stream_menu_open.get_untracked() {
-                Some(VoiceBlockMenu::Stream)
-            } else if signals.presence_menu_open.get_untracked() {
-                Some(VoiceBlockMenu::Presence)
-            } else {
-                None
-            },
+            open_menu: signals.voice_menus.open_now(),
             party_menu_open: signals.party_menu_open.get_untracked(),
             channel_menu: signals
                 .channel_menu
@@ -943,18 +935,7 @@ impl ShellModel {
         set_if_changed(&signals.members_panel_open, state.members_panel_open);
         self.take_moves(state.moves);
         set_if_changed(&signals.me, state.me);
-        // Close before opening, so the two menus are never open together,
-        // not even between two signal writes.
-        let stream = state.open_menu == Some(VoiceBlockMenu::Stream);
-        let presence = state.open_menu == Some(VoiceBlockMenu::Presence);
-        if !stream {
-            set_if_changed(&signals.stream_menu_open, false);
-        }
-        if !presence {
-            set_if_changed(&signals.presence_menu_open, false);
-        }
-        set_if_changed(&signals.stream_menu_open, stream);
-        set_if_changed(&signals.presence_menu_open, presence);
+        signals.voice_menus.follow(state.open_menu);
         set_if_changed(&signals.party_menu_open, state.party_menu_open);
         // Close before the state says whose menu it is, open after.
         let channel_menu_open = state.channel_menu.is_some();
@@ -1220,17 +1201,6 @@ impl ShellModel {
         self.inner.signals.me.get()
     }
 
-    pub fn open_menu(&self) -> Option<VoiceBlockMenu> {
-        let signals = &self.inner.signals;
-        if signals.stream_menu_open.get() {
-            Some(VoiceBlockMenu::Stream)
-        } else if signals.presence_menu_open.get() {
-            Some(VoiceBlockMenu::Presence)
-        } else {
-            None
-        }
-    }
-
     // --- Signals the toolkit writes itself. ---
 
     /// The composer's text. The text input edits it in place.
@@ -1353,8 +1323,9 @@ impl ShellModel {
             Popup::MessageMenu => &signals.message_menu_open,
             Popup::PictureMenu => self.inner.chat_pictures.menu_signal(),
             Popup::MemberMenu => &signals.member_menu_open,
-            Popup::StreamMenu => &signals.stream_menu_open,
-            Popup::PresenceMenu => &signals.presence_menu_open,
+            Popup::StreamMenu => signals.voice_menus.signal(VoiceBlockMenu::Stream),
+            Popup::PresenceMenu => signals.voice_menus.signal(VoiceBlockMenu::Presence),
+            Popup::SoundMenu => signals.voice_menus.signal(VoiceBlockMenu::Sound),
             Popup::PartyMenu => &signals.party_menu_open,
             Popup::ChannelMenu => &signals.channel_menu_open,
             Popup::HomeMenu => &signals.home_menu_open,
@@ -1833,17 +1804,6 @@ impl ShellModel {
     pub fn join_name_signal(&self) -> Signal<String> {
         self.inner.signals.dialog_name.clone()
     }
-
-    /// Whether the Stream menu is open. lurq closes a popup by writing
-    /// `false` here when the user presses outside it or presses Escape.
-    pub fn stream_menu_signal(&self) -> Signal<bool> {
-        self.inner.signals.stream_menu_open.clone()
-    }
-
-    /// Whether the presence menu is open; see [`Self::stream_menu_signal`].
-    pub fn presence_menu_signal(&self) -> Signal<bool> {
-        self.inner.signals.presence_menu_open.clone()
-    }
 }
 
 impl ShellModel {
@@ -1996,10 +1956,6 @@ impl ShellModel {
         // in `apply`.
         let menu_open = state.party_admin.members.menu.is_some();
         let menu_kept = menu_open == base.party_admin.members.menu.is_some();
-        let stream = state.open_menu == Some(VoiceBlockMenu::Stream);
-        let stream_kept = stream == (base.open_menu == Some(VoiceBlockMenu::Stream));
-        let presence = state.open_menu == Some(VoiceBlockMenu::Presence);
-        let presence_kept = presence == (base.open_menu == Some(VoiceBlockMenu::Presence));
         let channel_menu_open = state.channel_menu.is_some();
         let channel_menu_kept = channel_menu_open == base.channel_menu.is_some();
         let home_menu_open = state.home_menu.is_some();
@@ -2010,12 +1966,6 @@ impl ShellModel {
         let list_kept = list_open == base.open_list.is_some();
         if !menu_open {
             set_unless_kept(&signals.member_menu_open, false, menu_kept);
-        }
-        if !stream {
-            set_unless_kept(&signals.stream_menu_open, false, stream_kept);
-        }
-        if !presence {
-            set_unless_kept(&signals.presence_menu_open, false, presence_kept);
         }
         if !channel_menu_open {
             set_unless_kept(&signals.channel_menu_open, false, channel_menu_kept);
@@ -2091,8 +2041,8 @@ impl ShellModel {
             message_menu_kept,
         );
         set_unless_kept(&signals.list_open, list_open, list_kept);
-        set_unless_kept(&signals.stream_menu_open, stream, stream_kept);
-        set_unless_kept(&signals.presence_menu_open, presence, presence_kept);
+        let menus = &signals.voice_menus;
+        menus.follow_changed(state.open_menu, base.open_menu);
         set_unless_kept(
             &signals.party_menu_open,
             state.party_menu_open,
@@ -2121,6 +2071,7 @@ mod secret_on_show;
 mod share_pictures;
 mod stream_surfaces;
 mod updates;
+mod voice_menus;
 pub mod watched;
 
 pub(crate) use self::changed::set_if_changed;
@@ -2128,6 +2079,7 @@ pub use self::chat_pictures::FullPixels;
 pub(crate) use self::holding::{Held, Over, RoomLook, RoomsPlace};
 pub(crate) use self::people::{CardOrigin, CardSide, OwnName};
 pub use self::platform::Abilities;
+use self::voice_menus::VoiceMenus;
 pub use self::{share_pictures::ShareThumbnail, stream_surfaces::StreamSurface};
 
 #[cfg(test)]

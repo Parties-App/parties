@@ -12,6 +12,7 @@ use super::{
     buttons::icon_target,
     frame::{ICON, MARGIN},
     over_picture::{chip, part},
+    own_camera::{live_picture, turn_on_tile},
     own_room::OwnRoom,
     rows::{activity_color, rests},
 };
@@ -24,9 +25,11 @@ use crate::{
         stream_picture::still_picture,
         surface::{FILL, surfaced},
     },
-    model::{RoomActivity, RoomMember, RoomStream},
+    model::{RoomActivity, RoomMember, RoomStream, SelfState},
     msg,
-    theme::{Animated, Surface, TextRole, Tokens, tokens::RADIUS_BLOCK, typography::text},
+    theme::{
+        Animated, Enter, Exit, Surface, TextRole, Tokens, tokens::RADIUS_BLOCK, typography::text,
+    },
     view_model::ShellModel,
 };
 
@@ -35,7 +38,7 @@ use crate::{
 pub(super) const TILE: f32 = 112.0;
 const PICTURE: f32 = 56.0;
 const SIGN: f32 = 16.0;
-/// The chip with the name on the still of a camera: its height, and what it
+/// The chip with the name on what a camera sees: its height, and what it
 /// keeps to the edges.
 const NAME: f32 = 24.0;
 const NAME_EDGE: f32 = 6.0;
@@ -58,44 +61,24 @@ pub(super) fn tile(
     person: &RoomMember,
     (width, stop): (f32, usize),
 ) -> Element {
+    let is_me = person.user == own.me;
+    if is_me {
+        let me = model.me();
+        if me.streams.camera {
+            return with_own_camera(tokens, model, window, person, (&me, width)).into();
+        }
+    }
     let camera = own.camera_of(person.user);
     let still = camera.and_then(still_picture);
-    let speaks = person.activity == RoomActivity::Speaking;
-    let is_me = person.user == own.me;
     let content = match still {
-        Some(still) => {
-            let chip = format!("phone-tile-{}-chip", person.user.0);
-            let name = name(tokens, person, is_me, None);
-            on_still(tokens, still, name, (chip, width))
-        }
-        None => {
-            let sign = camera.map(|_| (Icon::Camera, tokens.accent));
-            Stack::new().size(FILL, FILL).child(
-                Column::new()
-                    .size(FILL, FILL)
-                    .padding_horizontal(NAME_EDGE)
-                    .spacing(8.0)
-                    .align_items(Alignment::Center)
-                    .justify(Justify::Center)
-                    .child(avatar(tokens, &person.avatar, AvatarLook::plain(PICTURE)))
-                    .child(name(tokens, person, is_me, sign)),
-            )
-        }
+        Some(still) => on_picture(tokens, still, (person, is_me), width),
+        None => without_picture(tokens, (person, is_me), camera.is_some()),
     };
-    let surface = Surface {
-        radius: RADIUS_BLOCK,
-        ..if speaks {
-            tokens.block_lit
-        } else {
-            tokens.control
-        }
-    };
-    let id = format!("phone-tile-{}", person.user.0);
     if is_me {
-        // Nobody opens their own card here.
-        let tile = surfaced!(Stack::new().id(id).size(FILL, FILL).clip(), surface);
-        return tile.follows_state().child(content).into();
+        return own_tile(tokens, person).child(content).into();
     }
+    let id = format!("phone-tile-{}", person.user.0);
+    let surface = surface_of(tokens, person);
     let card = Command::ToggleProfileCard(person.user);
     let tile: Button = control(tokens).id(id).size(FILL, FILL).clip();
     let tile = surfaced!(tile, surface).follows_state().focus_row(stop);
@@ -108,15 +91,84 @@ pub(super) fn tile(
     tile.child(content).into()
 }
 
-/// The still of a camera over the whole tile, with `name` on it.
-fn on_still(tokens: &Tokens, still: Element, name: Row, (id, width): (String, f32)) -> Stack {
+/// The ground of a tile, which is lit while the person speaks.
+fn surface_of(tokens: &Tokens, person: &RoomMember) -> Surface {
+    Surface {
+        radius: RADIUS_BLOCK,
+        ..if person.activity == RoomActivity::Speaking {
+            tokens.block_lit
+        } else {
+            tokens.control
+        }
+    }
+}
+
+/// The tile of the user, empty yet. It is no press target: nobody opens their
+/// own card here. Its border is painted over what is in it, a picture too.
+fn own_tile(tokens: &Tokens, person: &RoomMember) -> Stack {
+    let tile = Stack::new()
+        .id(format!("phone-tile-{}", person.user.0))
+        .size(FILL, FILL)
+        .clip()
+        .keeps_leaving();
+    surfaced!(tile, surface_of(tokens, person)).follows_state()
+}
+
+/// The tile of the user while their camera is on: what it sees, as soon as it
+/// does.
+fn with_own_camera(
+    tokens: &Tokens,
+    model: &ShellModel,
+    window: &WindowHandle,
+    person: &RoomMember,
+    (me, width): (&SelfState, f32),
+) -> Stack {
+    let tile = own_tile(tokens, person);
+    let Some(live) = live_picture(model, me) else {
+        return tile.child(without_picture(tokens, (person, true), true));
+    };
+    let mut picture = on_picture(tokens, live.into(), (person, true), width);
+    if let Some(turn) = turn_on_tile(tokens, model, window, me, width) {
+        picture = picture.child(turn);
+    }
+    tile.child(
+        picture
+            .key("camera")
+            .entering(tokens.motion, Enter::Fade)
+            .leaving(tokens.motion, Exit::Fade),
+    )
+}
+
+/// The round picture of somebody over their name, which says that their camera
+/// `is_on` where there is nothing to see of it.
+fn without_picture(tokens: &Tokens, (person, is_me): (&RoomMember, bool), is_on: bool) -> Stack {
+    let sign = is_on.then_some((Icon::Camera, tokens.accent));
+    Stack::new().size(FILL, FILL).child(
+        Column::new()
+            .size(FILL, FILL)
+            .padding_horizontal(NAME_EDGE)
+            .spacing(8.0)
+            .align_items(Alignment::Center)
+            .justify(Justify::Center)
+            .child(avatar(tokens, &person.avatar, AvatarLook::plain(PICTURE)))
+            .child(name(tokens, person, is_me, sign)),
+    )
+}
+
+/// What a camera sees over the whole tile, `width` wide, with the name on it.
+fn on_picture(
+    tokens: &Tokens,
+    seen: Element,
+    (person, is_me): (&RoomMember, bool),
+    width: f32,
+) -> Stack {
     let line = Row::new().size(FILL, FILL).child(
         chip(tokens, NAME, NAME_EDGE, 0.0)
-            .id(id)
+            .id(format!("phone-tile-{}-chip", person.user.0))
             .flex_shrink(1.0)
-            .child(name.flex_shrink(1.0)),
+            .child(name(tokens, person, is_me, None).flex_shrink(1.0)),
     );
-    Stack::new().size(FILL, FILL).child(still).child(part(
+    Stack::new().size(FILL, FILL).child(seen).child(part(
         "name",
         (NAME_EDGE, TILE - NAME_EDGE - NAME),
         (width - 2.0 * NAME_EDGE, NAME),

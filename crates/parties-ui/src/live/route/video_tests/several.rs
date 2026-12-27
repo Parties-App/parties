@@ -185,6 +185,40 @@ fn as_many_streams_are_asked_for_as_eight_screens_with_their_cameras() {
     assert!(wishes[8..].iter().all(|wish| !wish.opened && wish.pictures));
 }
 
+/// The bound is that of what is watched. Their own camera is seen on every
+/// page of a phone, so it is never what a full bound leaves out.
+#[test]
+fn the_own_camera_of_a_phone_is_drawn_on_top_of_a_full_canvas() {
+    let live = |track, owner, kind| parties_core::VideoStream {
+        watch: WatchState::Watching,
+        ..stream(track, owner, kind)
+    };
+    let pairs = (0..8).flat_map(|n| {
+        let owner = 100 + u64::from(n);
+        [
+            live(20 + n, owner, VideoKind::Screen),
+            live(40 + n, owner, VideoKind::Camera),
+        ]
+    });
+    let sources = room(vec![(VideoKind::Camera, 9)], pairs.collect());
+    let mut view = on_party();
+    for owner in 100..108 {
+        let name = (UserId(owner), StreamSource::Screen);
+        go(&mut view, &sources, Command::AddStream(name));
+    }
+    let owners: Vec<u64> = (100..108).collect();
+    draw_cells(&mut view, &owners);
+    let at_a_desk = drawn(&view, &sources);
+    assert_eq!(at_a_desk.len(), MAX_SHOWN_STREAMS);
+    assert!(!at_a_desk.contains(&9));
+    view.own_camera.phone = true;
+    assert_eq!(drawn(&view, &sources), [at_a_desk, vec![9]].concat());
+    // Watched as a stream as well, it is drawn once.
+    let own = Command::WatchStream(UserId(ME), StreamSource::Camera);
+    go(&mut view, &sources, own);
+    assert_eq!(drawn(&view, &sources), [9]);
+}
+
 #[test]
 fn a_command_about_one_stream_leaves_the_other_as_it_is() {
     let mut sources = two_sharers();

@@ -35,7 +35,7 @@
 //! | The streams that are watched | `MAX_SHOWN_STREAMS` (in `limits`), each with a task ([`watching`]): the newest wish wins, an older one is never queued |
 //! | The full picture of the viewer | One: the latest wish wins, and the one before it is let go. Fetched and decoded within the bounds of the small copies; held as its pixels in four bytes each, and in halves of its size down to `SMALLEST_FULL_SIDE`, which is a third more (all in `limits`) |
 //! | Stills of the streams on the tiles | Asked for: `MAX_SHOWN_STILLS` (in `limits`), the streams whose tiles are drawn, in the room or in the strip; the newest wish wins. Held: a copy of each still the engine holds for the session, which is bounded there (`parties_core::limits::MAX_HELD_STREAM_PREVIEWS`, and one for each own share), and of the one it took the place of: two PNGs a stream, of at most 384 KiB each |
-//! | Surfaces of the streams on show | `MAX_SHOWN_STREAMS` (in `limits`): one per stream of the list a turn gives, which is that long at most. Each holds one picture of the toolkit and the buffers it recycles; what that costs is said there |
+//! | Surfaces of the streams on show | `MAX_SHOWN_STREAMS` (in `limits`): one per stream of the list a turn gives, which is that long at most, and one longer on a phone that films. Each holds one picture of the toolkit and the buffers it recycles; what that costs is said there |
 //! | Freezes of the watched streams | A window per stream the statistics of a session list, each of `MAX_FREEZE_MARKS` marks at most |
 //! | The party the join dialog asks about | One: the newest wish wins, a query for an older one is dropped. How many queries a minute, and how many at once, is the engine's bound |
 //!
@@ -117,10 +117,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use parties_core::{
-    CameraPreviewState, ChatError, Connect, ConnectError, DeviceChoice, DeviceId, EncoderSurvey,
-    Engine, MessageKey, NewMessage, PictureHash, PictureLookup, PlatformServices, RequestError,
-    SearchQuery, SessionHandle, SessionId, SessionState, ShareKind as VideoKind, VideoDiagnostics,
-    VideoError, VideoFrames,
+    CameraPreviewState, ChatError, Connect, ConnectError, EncoderSurvey, Engine, MessageKey,
+    NewMessage, PictureHash, PictureLookup, PlatformServices, RequestError, SearchQuery,
+    SessionHandle, SessionId, SessionState, VideoDiagnostics, VideoError, VideoFrames,
 };
 use parties_identity::PhraseV2;
 use parties_proto::bytes::Bytes;
@@ -138,16 +137,15 @@ use super::limits::{
     DIAGNOSTICS_SAMPLE_INTERVAL, DIAGNOSTICS_SETTLE, LINK_REPORT_TIMEOUT, LOOKUP_STILL,
     MAX_DEFERRED_COMMANDS, MAX_SHOWN_PICTURES, PICTURE_ASK_INTERVAL, TYPING_NOTICE_INTERVAL,
 };
-use super::picture;
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
 use super::route::{
-    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_changed, capture_upkeep,
+    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_said, capture_upkeep,
     chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen, join_upkeep,
-    kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, route, sessions_changed,
-    settle, shown_streams, slider_settings, stats_in_view, stream_of, stream_upkeep, stream_wishes,
-    updates_told, wanted_chat, wanted_full, wanted_lookup, wanted_previews, wanted_stills,
-    watch_effect, write_through,
+    kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, phone_camera_upkeep, route,
+    sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_of,
+    stream_upkeep, stream_wishes, updates_told, wanted_chat, wanted_full, wanted_lookup,
+    wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
 };
 use super::source::{
     AudioData, ClientData, Pictures, SessionKey, SessionRead, SessionSource, Sources, Still,
@@ -165,6 +163,7 @@ use crate::view_model::{FullPixels, ShareThumbnail, ShellModel, StreamSurface};
 use crate::{l10n, msg};
 use lurq::images::ImageData;
 
+mod asking;
 mod attach;
 mod attention;
 mod files;
@@ -181,6 +180,8 @@ mod presses;
 mod previews;
 mod requests;
 mod run;
+mod sharing;
+mod sound;
 mod surfaces;
 mod tasks;
 mod thumbnails;
@@ -791,7 +792,7 @@ impl Shared {
                 Vec::new()
             }
             Input::Shown(shown) => {
-                core.view.shown = shown;
+                core.view.window_shown(shown, now_ms);
                 Vec::new()
             }
             Input::CameraCells(cells) => {
@@ -814,12 +815,7 @@ impl Shared {
             }
             Input::CameraPreview(state) => {
                 let before = core::mem::replace(&mut core.sources.camera_preview, state);
-                camera_preview_changed(
-                    &mut core.view,
-                    &before,
-                    &core.sources.camera_preview,
-                    now_ms,
-                )
+                camera_preview_said(&mut core.view, &core.sources, &before, now_ms)
             }
             Input::FullPicture(news) => {
                 full_news(&mut core.view, news);
@@ -884,6 +880,8 @@ impl Shared {
         // of each are received and copied only while they are drawn. Its
         // sound goes on meanwhile.
         stream_upkeep(&mut core.view, &core.sources);
+        effects.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
+        effects.extend(watching_upkeep(&mut core.view, &core.sources));
         moves_upkeep(&mut core.view, &core.sources, now_ms);
         let wanted = stream_wishes(&core.view, &core.sources);
         self.streams_wanted.send_if_modified(|watched| {
@@ -960,29 +958,7 @@ impl Shared {
         // A whole projection carries the level its own path last brought,
         // so that the two agree.
         core.sources.audio.level = f32::from_bits(self.level.load(Ordering::Acquire));
-        // What the user says to a key does not wait in the queue.
-        let mut effects = self.keys.hear(effects).into_iter();
-        while let Some(effect) = effects.next() {
-            if let Err(refused) = self.queue(effect) {
-                // The engine was not told whether somebody looks at the
-                // saved parties: the next turn tells it. It must not go on
-                // asking them because a queue was full.
-                let unsent = core::iter::once(*refused).chain(effects);
-                let unsent: Vec<Effect> = unsent.collect();
-                if (unsent.iter()).any(|effect| matches!(effect, Effect::WatchParties(_))) {
-                    core.watching = !core.watching;
-                }
-                core.view.not_asked(&unsent);
-                // Nor does the engine hear of a mute among them.
-                self.show_flags(&mut core.sources);
-                // The queue is full, or the driver has stopped: the rest of
-                // what the turn asked for is not done, and the window says
-                // so.
-                let more = settle(&mut core.view, &core.sources, Outcome::Busy, now_ms);
-                debug_assert!(more.is_empty());
-                break;
-            }
-        }
+        self.ask(core, effects, now_ms);
 
         if apply == Apply::Later {
             self.unapplied.store(true, Ordering::Release);
@@ -2060,15 +2036,11 @@ impl Shared {
                 None
             }
             Effect::SetDevice { input, device } => {
-                let choice = match device {
-                    Some(id) => DeviceChoice::Specific(DeviceId::new(id)),
-                    None => DeviceChoice::Default,
-                };
-                if input {
-                    engine.audio().set_input_device(choice);
-                } else {
-                    engine.audio().set_output_device(choice);
-                }
+                sound::set_device(&engine, input, device);
+                None
+            }
+            Effect::RoomSound(asked) => {
+                sound::hear_room(&engine, asked);
                 None
             }
             Effect::RefreshDevices => {
@@ -2292,21 +2264,10 @@ impl Shared {
             Effect::OpenLink { address } => self.open_link(model, address).await,
             Effect::Chat(ask) => self.chat(model, &engine, *ask).await,
             Effect::ChoosePicture => self.choose_picture().await,
+            Effect::TakePicture => self.take_picture(&engine).await,
             Effect::SavePicture(crop) => self.save_picture(model, &engine, crop).await,
             Effect::SavePartyPicture { session, crop } => {
-                let handle = Self::handle(&engine, session)?;
-                // Decoding and encoding take a moment: off the runtime.
-                let cut = tokio::task::spawn_blocking(move || picture::cut(&crop))
-                    .await
-                    .ok()?;
-                let saved = match cut {
-                    Ok(bytes) => handle
-                        .set_server_picture(Bytes::from(bytes))
-                        .await
-                        .map_err(|error| text::picture_error_text(&error)),
-                    Err(text) => Err(text),
-                };
-                Some(Outcome::PartyPictureSaved(saved))
+                self.save_party_picture(&engine, session, crop).await
             }
             Effect::RemovePartyPicture { session } => {
                 let handle = Self::handle(&engine, session)?;
@@ -2356,19 +2317,9 @@ impl Shared {
                 session,
                 source,
                 settings,
-            } => {
-                let failed = match source.kind() {
-                    VideoKind::Screen => msg::failed_share_screen(),
-                    VideoKind::Camera => msg::failed_turn_on_camera(),
-                };
-                let id = Self::session_id(&engine, session)?;
-                // Returns once the source is open, which may take seconds,
-                // or with the reason nothing is shared.
-                let shared = engine.video().share(id, source, settings).await;
-                shared.err().map(|error| Outcome::VideoRefused {
-                    failed: failed.to_owned(),
-                    error,
-                })
+            } => Self::share(&engine, session, source, settings).await,
+            Effect::TurnCamera { session, source } => {
+                Some(Self::turn_camera(&engine, session, source).await)
             }
             Effect::ShareActiveWindow { session, settings } => {
                 let id = Self::session_id(&engine, session)?;
@@ -2418,18 +2369,7 @@ impl Shared {
                     error,
                 })
             }
-            Effect::StopShare { session, kind } => {
-                let id = Self::session_id(&engine, session)?;
-                let stopped = engine.video().stop_share(id, kind).await;
-                stopped.err().map(|error| Outcome::VideoRefused {
-                    failed: match kind {
-                        VideoKind::Screen => msg::failed_stop_screen(),
-                        VideoKind::Camera => msg::failed_turn_off_camera(),
-                    }
-                    .to_owned(),
-                    error,
-                })
-            }
+            Effect::StopShare { session, kind } => Self::stop_share(&engine, session, kind).await,
         }
     }
 

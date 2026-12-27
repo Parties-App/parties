@@ -17,6 +17,47 @@ pub use harfrust;
 use super::coverage::Coverage;
 use super::fallback::{Fallback, Fallbacks, MonospaceFallbackInfo, PlatformFallback};
 
+/// Changed by Parties (see the root Cargo.toml): the ends of the axis `wght` of
+/// the faces of one database that were looked into, or that there is none. A
+/// face keeps its ID, and a new one never gets that of a removed one: a slot of
+/// the database counts how often it was given away, and an ID has that count.
+type WeightAxes = HashMap<fontdb::ID, Option<(f32, f32)>>;
+
+/// Changed by Parties (see the root Cargo.toml): each face is looked into once,
+/// and not again for every weight. One that cannot be read now is not kept, for
+/// it may be later.
+fn weight_axis(axes: &mut WeightAxes, db: &fontdb::Database, id: fontdb::ID) -> Option<(f32, f32)> {
+    if let Some(axis) = axes.get(&id) {
+        return *axis;
+    }
+    let axis = db.with_face_data(id, |font_data, face_index| {
+        let font_ref = skrifa::FontRef::from_index(font_data, face_index).ok()?;
+        let axis = font_ref.axes().get_by_tag(skrifa::Tag::new(b"wght"))?;
+        Some((axis.min_value(), axis.max_value()))
+    })?;
+    axes.insert(id, axis);
+    axis
+}
+
+/// Changed by Parties (see the root Cargo.toml): a debug build reads the fonts of
+/// the system once for the process, with their axes, and every [`FontSystem`]
+/// starts from a copy. Nothing is added here later: the next face of each has the
+/// same ID and is another font.
+#[cfg(all(feature = "std", debug_assertions))]
+fn system_fonts() -> &'static (fontdb::Database, WeightAxes) {
+    static SYSTEM_FONTS: std::sync::OnceLock<(fontdb::Database, WeightAxes)> =
+        std::sync::OnceLock::new();
+    SYSTEM_FONTS.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        let mut axes = WeightAxes::default();
+        for face in db.faces() {
+            weight_axis(&mut axes, &db, face.id);
+        }
+        (db, axes)
+    })
+}
+
 // The fields are used in the derived Ord implementation for sorting fallback candidates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FontMatchKey {
@@ -31,18 +72,21 @@ pub struct FontMatchKey {
 }
 
 impl FontMatchKey {
-    fn new(attrs: &Attrs, face: &FaceInfo, db: &fontdb::Database) -> FontMatchKey {
+    fn new(
+        attrs: &Attrs,
+        face: &FaceInfo,
+        db: &fontdb::Database,
+        axes: &mut WeightAxes,
+    ) -> FontMatchKey {
         // TODO: smarter way of detecting emoji
         let not_emoji = !face.post_script_name.contains("Emoji");
         let font_weight_diff = attrs.weight.0.abs_diff(face.weight.0);
 
         let variable_weight_match = font_weight_diff != 0
-            && db.with_face_data(face.id, |font_data, face_index| {
-                let font_ref = skrifa::FontRef::from_index(font_data, face_index).ok()?;
-                let axis = font_ref.axes().get_by_tag(skrifa::Tag::new(b"wght"))?;
+            && weight_axis(axes, db, face.id).is_some_and(|(min, max)| {
                 let w = attrs.weight.0 as f32;
-                Some(w >= axis.min_value() && w <= axis.max_value())
-            }) == Some(Some(true));
+                w >= min && w <= max
+            });
         let font_weight = face.weight.0;
         let font_stretch_diff = attrs.stretch.to_number().abs_diff(face.stretch.to_number());
         let font_stretch = face.stretch.to_number();
@@ -154,6 +198,9 @@ pub struct FontSystem {
     /// Cache for font matches.
     font_matches_cache: HashMap<FontMatchAttrs, Arc<Vec<FontMatchKey>>>,
 
+    /// Changed by Parties (see the root Cargo.toml): which weights the faces have.
+    weight_axes: WeightAxes,
+
     /// Changed by Parties (see the root Cargo.toml): what all the fonts have,
     /// once a text needed something that the fonts to ask first have not.
     pub(crate) coverage: Option<Coverage>,
@@ -211,7 +258,14 @@ impl FontSystem {
         db.set_sans_serif_family("Open Sans");
         db.set_serif_family("DejaVu Serif");
 
-        Self::new_with_locale_and_db_and_fallback(locale, db, PlatformFallback)
+        let font_system = Self::new_with_locale_and_db_and_fallback(locale, db, PlatformFallback);
+        // Changed by Parties (see the root Cargo.toml).
+        #[cfg(all(feature = "std", debug_assertions))]
+        let font_system = Self {
+            weight_axes: system_fonts().1.clone(),
+            ..font_system
+        };
+        font_system
     }
 
     /// Create a new [`FontSystem`] with a pre-specified locale, font database and font fallback list.
@@ -271,6 +325,7 @@ impl FontSystem {
             monospace_fallbacks_buffer: BTreeSet::default(),
             #[cfg(feature = "shape-run-cache")]
             shape_run_cache: crate::ShapeRunCache::default(),
+            weight_axes: WeightAxes::default(),
             coverage: None,
             shape_buffer: ShapeBuffer::default(),
             dyn_fallback: Box::new(impl_fallback),
@@ -380,7 +435,7 @@ impl FontSystem {
                 let mut font_match_keys = self
                     .db
                     .faces()
-                    .map(|face| FontMatchKey::new(attrs, face, &self.db))
+                    .map(|face| FontMatchKey::new(attrs, face, &self.db, &mut self.weight_axes))
                     .collect::<Vec<_>>();
 
                 // Sort so we get the keys with weight_offset=0 first
@@ -406,7 +461,8 @@ impl FontSystem {
                         font_match_keys.insert(0, match_key);
                     } else if let Some(face) = self.db.face(id) {
                         // else insert in front
-                        let match_key = FontMatchKey::new(attrs, face, &self.db);
+                        let match_key =
+                            FontMatchKey::new(attrs, face, &self.db, &mut self.weight_axes);
                         font_match_keys.insert(0, match_key);
                     } else {
                         log::error!("Could not get face from db, that should've been there.");
@@ -442,6 +498,10 @@ impl FontSystem {
         #[cfg(not(target_arch = "wasm32"))]
         let now = std::time::Instant::now();
 
+        // Changed by Parties (see the root Cargo.toml).
+        #[cfg(debug_assertions)]
+        db.clone_from(&system_fonts().0);
+        #[cfg(not(debug_assertions))]
         db.load_system_fonts();
 
         for source in fonts {

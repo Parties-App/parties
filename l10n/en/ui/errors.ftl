@@ -257,8 +257,15 @@ capture-failed = It could not be captured.
 # On a Mac: the path is the one of its System Settings.
 capture-not-allowed-mac = Parties may not record the screen. Allow it in System Settings, under Privacy & Security, Screen & System Audio Recording, then start Parties again.
 
-# As above, for a camera, which needs no new start.
+# The privacy settings of the system do not let the app use a camera.
+camera-not-allowed = Parties may not use the camera. Allow it in the privacy settings of your system.
+
+# The same on a Mac, where it needs no new start.
 camera-not-allowed-mac = Parties may not use the camera. Allow it in System Settings, under Privacy & Security, Camera.
+
+camera-in-use = Another app is using the camera.
+# Whoever manages the device has turned its cameras off.
+camera-disabled = The camera is turned off on this device.
 
 # The user ended the share with a control of the system: the menu bar of a Mac.
 capture-stopped = You stopped sharing in the menu bar.
@@ -371,6 +378,8 @@ failed-share-music = Could not share music.
 failed-stop-music = Could not stop the music.
 failed-stop-screen = Could not stop sharing your screen.
 failed-turn-off-camera = Could not turn off your camera.
+# From the front of the phone to its back, or from the back to the front.
+failed-turn-camera = Could not turn the camera around.
 failed-change-join-policy = Could not change who can join.
 failed-change-join-channel = Could not change where the party says who joined.
 failed-change-codes-per-member = Could not change how many codes a member may hold.

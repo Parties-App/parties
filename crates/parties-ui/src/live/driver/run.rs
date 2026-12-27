@@ -43,7 +43,7 @@ pub(in crate::live) struct EffectQueues {
 
 /// Where [`run_effects`] takes them from.
 pub(in crate::live) struct QueueEnds {
-    usual: mpsc::Receiver<Effect>,
+    pub(super) usual: mpsc::Receiver<Effect>,
     of_the_voice: mpsc::Receiver<Effect>,
 }
 

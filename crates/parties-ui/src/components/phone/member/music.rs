@@ -16,7 +16,7 @@ use lurq::{
     node::Element,
 };
 
-use super::{UNCHANGED, Volume};
+use super::Volume;
 use crate::{
     commands::Command,
     components::{
@@ -25,7 +25,7 @@ use crate::{
         phone::{
             buttons::icon_target,
             sheet_parts::SPACE,
-            slider::{deaf_slider, slider_title, slides},
+            slider::{deaf_slider, slider_title, slides, tick_unchanged},
         },
         surface::FILL,
     },
@@ -125,6 +125,7 @@ impl MusicVolume {
             tokens,
             ("phone-member-music-volume", msg::control_music_volume()),
             (value.clone(), (0, MusicHeard::VOLUME_MAX)),
+            tokens.accent,
             is_held,
             move |percent| {
                 if !is_up || is_over.load(Ordering::Relaxed) {
@@ -133,9 +134,7 @@ impl MusicVolume {
                 let volume = set.get_untracked();
                 model.music_volume_signal(owner).set(volume);
                 model.dispatch(Command::SetMusicVolume(owner, volume));
-                if percent == UNCHANGED {
-                    window.haptic(Haptic::Selection);
-                }
+                tick_unchanged(&window, percent);
             },
         )
     }

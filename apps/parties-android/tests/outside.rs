@@ -72,6 +72,7 @@ fn with_files(place: &Path) -> (Arc<Phone>, Services) {
         phone: Arc::clone(&phone) as Arc<dyn FilesOfPhone>,
         choices,
         copies: place.join("chosen"),
+        photos: None,
     };
     let services = Services {
         files: Some(Arc::new(Files::new(files))),

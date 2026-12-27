@@ -15,12 +15,15 @@
 //! | Camera | `windows::camera` | Windows | Media Foundation; written and compiled, never run (it needs a camera) |
 //! | What can be shared | [`targets`], `windows::enumerate` | Windows | The picker's lists; the filters are pure and tested on scripted lists, the enumeration itself ran once on a real machine and has no test that runs |
 //! | Small pictures of what can be shared | [`thumbnail`], `windows::thumbnail` | Windows | GDI: the desktop's picture for a display, `PrintWindow` for a window, the window's icon. The sizes and the pixel arithmetic are pure and tested; the GDI path is tested on a bitmap in memory; taking a picture of the real screen or of a real window is `#[ignore]`d and was not run |
-//! | Camera | `macos::camera` | macOS | AVFoundation; tried on a MacBook Air with an M5 |
+//! | Camera | `apple::camera` | macOS | AVFoundation; tried on a MacBook Air with an M5, before it was built for iOS too |
+//! | Camera | `apple::camera` | iOS | The same; what a phone has to itself is written, not run. Its rules are tested on every platform |
 //! | The lists, pictures and icons of the picker | `macos::enumerate`, `macos::thumbnail` | macOS | ScreenCaptureKit; tried with the capture |
 //!
 //! The sound of a shared screen or window is not captured here: see
 //! [`crate::stream_audio`].
 
+#[cfg(any(target_vendor = "apple", test))]
+pub mod apple;
 pub mod camera_format;
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -64,8 +67,8 @@ pub struct SourceRequest {
 #[derive(Clone, Debug)]
 pub struct CapturedFrame {
     /// The picture: a Direct3D 11 texture from Windows capture, a CoreVideo
-    /// buffer from that of macOS, planes in memory from the synthetic
-    /// source.
+    /// buffer from that of macOS and iOS, planes in memory from the
+    /// synthetic source.
     pub frame: GpuFrame,
     /// When it was captured, on [`crate::clock::now_us`].
     pub capture_us: i64,
@@ -88,6 +91,27 @@ pub struct FrameDetail {
     /// source was asked for a frame: the capture thread came late for
     /// them, and only the newest is handed out.
     pub merged: u32,
+    /// It is the first of another device than the frames before it were of:
+    /// the share goes on with a keyframe.
+    pub new_scene: bool,
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "ios", test))]
+impl FrameDetail {
+    /// What a system says of a picture it delivered, of a source that never
+    /// goes over to another device.
+    pub(crate) const fn delivered(
+        composed_us: Option<i64>,
+        changed: Option<f32>,
+        merged: u32,
+    ) -> Self {
+        Self {
+            composed_us,
+            changed,
+            merged,
+            new_scene: false,
+        }
+    }
 }
 
 /// Why a source cannot go on.
@@ -109,6 +133,16 @@ pub enum SourceError {
     /// camera.
     #[error("the user does not let the program capture a {0:?}")]
     NotAllowed(SourceKind),
+    /// As [`NotAllowed`](Self::NotAllowed), and the system does not ask the
+    /// user again: only its settings change that.
+    #[error("the user does not let the program capture a {0:?}, and is not asked again")]
+    NotAskedAgain(SourceKind),
+    /// Another program holds it.
+    #[error("another program holds the {0:?}")]
+    InUse(SourceKind),
+    /// Whoever manages the device has turned it off.
+    #[error("the {0:?} is turned off on this device")]
+    Disabled(SourceKind),
     /// The user ended the capture with a control of the system.
     #[error("the user ended the capture in the system")]
     Stopped,

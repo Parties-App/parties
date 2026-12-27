@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use parties_ui::live::FileRequest;
+use parties_ui::live::{FileRequest, NoPhoto};
 use tokio::sync::mpsc;
 
 use crate::l10n::msg;
@@ -82,10 +82,32 @@ pub trait FileService: Send + Sync {
     /// `chosen` is called when the user has chosen and the files are still to be
     /// fetched or copied: [`Choices::ask`](crate::choices::Choices::ask) knows
     /// when that is.
+    ///
+    /// A photo is asked of [`Self::photo`], and never here.
     fn paths(&self, request: &FileRequest, words: &Words, chosen: &dyn Fn()) -> Vec<PathBuf>;
 
+    /// Whether the phone has a camera, and something that takes a photo with it.
+    /// Asked once, at the start: without it nothing in the window leads to
+    /// [`Self::photo`].
+    fn takes_photos(&self) -> bool {
+        false
+    }
+
+    /// The path of a photo that the user takes now; none when they take none,
+    /// or have just refused the camera. On a thread that may block, as
+    /// [`Self::paths`]. The file is this question's alone: who asked deletes
+    /// it.
+    ///
+    /// # Errors
+    ///
+    /// Why the user could not take one.
+    fn photo(&self) -> Result<Option<PathBuf>, NoPhoto> {
+        Ok(None)
+    }
+
     /// The client ends, and waits for the threads that ask: whoever waits in
-    /// [`Self::paths`] gets nothing, and so does whoever asks from now on.
+    /// [`Self::paths`] or [`Self::photo`] gets nothing, and so does whoever asks
+    /// from now on.
     fn end(&self);
 }
 

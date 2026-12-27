@@ -205,12 +205,12 @@ fn no_place(error: &io::Error) -> NotCopied {
     NotCopied::NoRoom
 }
 
-/// Deletes a directory with what is in it. A link in it is deleted and not
-/// followed.
-fn remove(directory: &Path) {
+/// Deletes a directory of the cache with what is in it. A link in it is deleted
+/// and not followed.
+pub(crate) fn remove(directory: &Path) {
     match fs::remove_dir_all(directory) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            tracing::warn!(kind = ?error.kind(), "copies of chosen files were left");
+            tracing::warn!(kind = ?error.kind(), "files were left in the cache");
         }
         _ => {}
     }

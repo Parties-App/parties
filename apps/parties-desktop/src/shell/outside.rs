@@ -1,11 +1,11 @@
 //! What the window's core hands to the system through the shell: a text for
-//! the clipboard, an address for the browser.
+//! the clipboard, an address for the browser, a question for a file.
 
 use std::sync::Arc;
 
-use parties_ui::live;
+use parties_ui::live::{self, FileRequest};
 
-use crate::services::{Browser, Clipboard};
+use crate::services::{Browser, Clipboard, FileDialogs};
 
 /// Puts the texts the user copies on `clipboard`.
 pub(super) fn copies(clipboard: Arc<dyn Clipboard>) -> live::Clipboard {
@@ -13,6 +13,20 @@ pub(super) fn copies(clipboard: Arc<dyn Clipboard>) -> live::Clipboard {
         if let Err(error) = clipboard.set_text(text) {
             tracing::warn!(%error, "the clipboard did not take a text");
         }
+    })
+}
+
+/// Asks for files in `dialogs`. Called on the blocking pool: a dialog may stay
+/// open.
+pub(super) fn chooses(dialogs: Arc<dyn FileDialogs>) -> live::ChooseFiles {
+    Arc::new(move |request: &FileRequest, _: &dyn Fn()| {
+        Ok(match request {
+            FileRequest::Attach { .. } => dialogs.open_attachments(),
+            FileRequest::Picture => dialogs.open_picture().into_iter().collect(),
+            // A computer takes no photos, and never said that it does.
+            FileRequest::Photo => Vec::new(),
+            FileRequest::Save { name, .. } => Vec::from_iter(dialogs.save_download(name)),
+        })
     })
 }
 

@@ -431,7 +431,10 @@ somebody looks. What the documents left open and the crate settles:
     there: the picture is fetched from the party. Whether the bytes are a
     picture within the bounds of one, or as long as the attachment record
     says, is checked by who asked, as for bytes of a server.
-  - *Where:* the folder `cache/pictures` of the data directory (section 3).
+  - *Where:* the folder `cache/pictures` of the data directory (section 3);
+    on a phone a folder of the cache the system gives the application and
+    may empty ([18](18-ios-client.md), section 2, and
+    [20](20-android-client.md), section 4).
     In it one folder for each party, named by 32 hexadecimal digits that
     are stable and no secret (the first 16 bytes of SHA-256 over the label
     `parties/picture-cache/folder/v1`, a zero byte and the identity key of
@@ -775,7 +778,7 @@ graph LR
 | Nothing from before | Between the microphone and a packet some 200 ms of sound wait: in the ring of the device, the network, the pre-roll and the encoder. All of it is forgotten, and the gate is shut, whenever the microphone is another one or whom it is sent to changes: another session or track, muted, deafened, the key of push-to-talk (`CaptureChain::forget_sound`). The audio service numbers these changes (`parties_audio::worker::Outlet`), a packet carries the number it was made for, and the session sends none of another. The echo canceller goes on with what it knows of the room, so the first 10 ms it gives back are silenced; without noise suppression the next 50 ms are faded in, or its high-pass filter would be heard as a thump after a low voice that has just stopped |
 | Volume sliders | One curve for every slider (`parties_audio::constants::volume_position_to_gain`): of a member, of a stream, of music, of the output, of the microphone and of the sounds. Below 100 % it follows loudness: each halving of the slider takes 10 dB off, which is heard as half as loud, so the gain is the position to the power of 1.66 and runs into mute without a step. 0 % is mute, 25 % is -20 dB (0.100 of the amplitude), 50 % is -10 dB (0.316), 75 % is -4.2 dB (0.620), 100 % is 0 dB. Above it the slider is linear in decibels up to +6 dB at 200 %. Until 2026-12-20 the curve was linear in decibels over 40 dB: half the slider left a tenth of the amplitude (-20 dB, a quarter of the loudness; music at 0.250 came out at 0.025), and the last step before mute was a jump from -40 dB |
 | Jitter buffer and mixers | Port of `VoiceMixer`: priming, FEC recovery, concealment, resync, per-user gain and compression; separate auxiliary bus without make-up gain. A third mix plays the sound of watched streams: stereo, no make-up gain, no normalisation, a jitter buffer of its own depth that follows the path in both directions because a film has no pauses to start over in (`parties_audio::jitter`, `JitterDepth::STREAM`). After every block it renders, the worker says which capture moment of each watched stream is handed to the device, and when: the pictures of the stream are shown by that (`parties_audio::stream_clock`, section 5.2) |
-| Devices | Hot-plug, follow-default, per-device sample-rate handling, clear errors when a device disappears |
+| Devices | Hot-plug, follow-default, per-device sample-rate handling, clear errors when a device disappears. On a phone the user chooses beside that where a voice room is heard, for as long as they stay in it ([18](18-ios-client.md), "Where the room is heard") |
 | Level byte | The encoder path computes the per-frame level sent in the audio header |
 
 Platform specifics:
@@ -849,6 +852,9 @@ the delay, and lets echo through in some seconds while it does.
 ## 5. Video
 
 ### 5.1 Sending
+
+Android has a camera and an encoder of its own and no capture of a screen yet
+([20](20-android-client.md) section 4, "Sending the camera"); the others:
 
 | Stage | Windows | macOS | iOS |
 |---|---|---|---|
@@ -1268,7 +1274,8 @@ Three things did not, and they decide what comes next for video:
   gives the preview a reader of its device (`parties_video::preview`,
   `source::windows::preview`): while the user's own tile is on show, a
   pixel shader on the capture's device scales the frame into a box of
-  1280 x 720 (aspect kept, never enlarged) and converts it to BT.709
+  1280 x 720 (aspect kept, never enlarged; of 720 x 1280 for a picture
+  that is higher than wide) and converts it to BT.709
   limited-range NV12, at the frame rate of the share; the two planes are
   read back through a ring of four staging pairs mapped without waiting,
   and copied into a bounded pool. (Until 2026-12-20 the preview was held
@@ -1689,7 +1696,7 @@ is ported on top of them.
 |---|---|
 | `parties-nvcodec` | Bindings generated from the NVIDIA Video Codec SDK headers (`nvEncodeAPI.h`, `nvcuvid.h`, `cuviddec.h`) and checked in, the CUDA driver subset written by hand; run-time loading of the NVIDIA libraries; safe types for encoder sessions, registered input resources, bitstream locks, the decoder and its parser, and CUDA contexts; decoding to system memory and into Direct3D 12 textures, with the sequence policy (`nvdec_sequence_policy.h`) they both apply |
 | `parties-amf` | Bindings for AMF core and the encoder and decoder components; run-time loading of the AMF runtime; safe types for the factory, contexts (DX11 and DX12), components, surfaces, buffers and property access, with AMF's reference counting mapped to `Clone` and `Drop`; low-latency encoder and decoder sessions, with the decoder's reading of AMF result codes (`amf_decode_state.h`) |
-| `parties-encdec` | The port of `encdec/`: the encoder and decoder traits below, backend selection and fallback order (`factory.cpp`), rate control (`rate_control.h`), what is left of the decoder state machines (`nvdec_surface_wait.h`, if the decoder still needs it), Media Foundation and VideoToolbox backends, the MediaCodec decoder of Android, and software AV1 decoding |
+| `parties-encdec` | The port of `encdec/`: the encoder and decoder traits below, backend selection and fallback order (`factory.cpp`), rate control (`rate_control.h`), what is left of the decoder state machines (`nvdec_surface_wait.h`, if the decoder still needs it), Media Foundation and VideoToolbox backends, the MediaCodec decoder and encoder of Android, and software AV1 decoding |
 
 ```rust
 pub trait VideoEncoder: Send {
@@ -1765,7 +1772,8 @@ asks for one picture when the share goes live and then every 60 s
 (`TRACK_PREVIEW_INTERVAL`; a video host can be made with another interval,
 which is how the tests shorten it). What the capture thread pays is what
 one picture of the own preview costs: a copy of a picture in memory, or
-one read-back of a picture on the graphics card (at most 1280 x 720), which
+one read-back of a picture on the graphics card (at most 1280 x 720, or
+720 x 1280 when it is upright), which
 is never waited for. Everything else runs elsewhere: a job of the blocking
 pool scales the picture to fit 640 x 360 in its proportions (never up),
 converts it and encodes the PNG (`parties_video::still`), and makes it
@@ -1956,9 +1964,27 @@ camera, since both may be the same device. The state says where it
 stands (`Off`, `Starting`, `Running`, `Failed` with the reason); `Off` is
 said only after the source is stopped and dropped, so it means that the
 camera is released. A camera that is shared into a room is taken from the
-preview first: `VideoControl::share` of a camera waits for that. A
-dropped engine ends its preview. Opening, the first picture with its
+preview first: `VideoControl::share` takes it over running where it is the
+one the preview has and is asked for the same size and rate, so that it is
+not closed and opened again; else it waits until that preview has let go.
+Meanwhile no other preview starts (`SourceError::InUse`): the room gets the
+camera, and a phone does not run two. A share that is refused, also for want
+of a connection, releases it. `VideoControl::cameras_released` waits until
+neither the preview nor a share holds a camera, for whoever needs it outside
+the engine. A dropped engine ends its preview. Opening, the first picture with its
 size, and the release are logged at INFO.
+
+**Another camera while one is shared.** `VideoControl::turn_camera` puts
+another source under the share that runs: the track stays, nobody watching
+opens anything anew, and the first picture of the other camera is a
+keyframe (`FrameDetail::new_scene`), also when a viewer got one less than a
+second before. One camera is open at a time. One that does not open, or gives no
+picture for 4 s (`CAMERA_TURN_WAIT`), is given up for the one before; when
+that does not open again either, the share ends with its reason. A camera a
+phone carries says on which side of it it is (`CameraSide`). Pictures of a
+camera that are higher than wide keep the height the user chose as their
+width, because a phone is turned while it films; what the roles allow
+bounds the longer side. It is offered on a phone only.
 
 **On a Mac** (2026-12-22) the system hands out NV12 in the mode that covers
 the box best, and VideoToolbox scales it as it scales a screen. The encoder
@@ -1968,6 +1994,11 @@ user, and the opening waits for the answer for at most a minute; a refusal
 is told with the place in System Settings. macOS ends a program that opens
 a camera without having said in its `Info.plist` what for, so a bare
 executable is refused before the system sees it.
+
+**On an iPhone** (2026-12-27, built, not run) it is the same module,
+`source::apple`, and the page is that of both phones (section 6). What a phone has to itself, its two sides, a picture that
+is turned with it and a camera the system takes away, is in
+[18](18-ios-client.md) section 2.
 
 **The encoders.** `VideoControl::encoders` says which encoder a share
 gets on this machine for each codec a user can prefer (AV1, H.265,
@@ -2439,7 +2470,8 @@ prepared (4 to 11 ms on that frame, inside cosmic-text's font matching, so the
 client calls `warm_text_styles` for its faces at start-up); about 0.1 ms per
 frame of copying each text into the draw list (a public type owns a `String`);
 shaping of newly visible text on the UI thread; and the native DX12 renderer
-uploading the whole glyph atlas on every change.
+uploading the whole glyph atlas on every change. The first of them is smaller
+since our copy of cosmic-text looks into each font once (below).
 
 lurq keeps every glyph it ever drew in one atlas for the whole application:
 a glyph is there once for each size and each quarter of a pixel it was drawn
@@ -2587,6 +2619,22 @@ graphemes and fonts treat in a way of its own. The copy goes with the first
 release of cosmic-text that passes those tests; the faults have not been reported
 to its authors yet.
 
+One change of the copy is about time alone. For each style of text it meets,
+cosmic-text puts all the fonts of the system in order, and it opened each one
+whose own weight is not the one asked for, to read which weights it has (its axis
+`wght`). The copy reads that once for each font, when it is first needed. The order
+is the same: for 240 styles and the 177 fonts of a Windows computer all of it was
+compared (2026-12-27; macOS and Linux were not). There, in an optimised build of
+cosmic-text alone, each new weight took 17 to 24 ms on a quiet run. Now the first
+one opens most of the fonts and the next one those that are left; after that a
+style takes less than 0.1 ms.
+A debug build also reads the fonts of the system once for the process, and each
+application starts from a copy of what was read: the tests of the window make
+thousands of them. A font installed while such a build runs is not seen by it.
+`crates/parties-ui/tests/font_matches.rs` holds that a font is looked into once,
+that one application knows nothing of the fonts of another, and that the answers
+are those of a system that has just started.
+
 Pictures on the graphics card are drawn through `CardFrames`, pictures in
 memory through `StreamingImage` (section 6.4).
 
@@ -2651,7 +2699,10 @@ buttons stand where others stood: what took the place of another hears no
 tap for the first 400 ms (`phone/just_came.rs`). The same holds of a page
 that opened over the one with the row that leads to it, of a sheet from the
 moment it is brought up, and of the page a sheet was put away from. A page
-is scrolled in that time as at any other, where the toolkit lets it.
+is scrolled in that time as at any other, where the toolkit lets it. A button
+that means something else from one moment to the next asks `Lately` in the same
+file: "Start camera" where "Try again" stood, and the switch of the camera that
+has just gone off.
 
 Three rules around them hold for every window, and are kept in the core
 (`live/route/trust.rs`, `live/route/join.rs`), not by the pages:
@@ -2690,6 +2741,35 @@ alone, which takes the place of all that is watched, and neither `AddStream`
 nor `PopOutStream`; its "back" goes along its own pages and layers and not
 along the places of the window (`GoBack`), and what is watched is kept by
 nobody beyond the run of the client.
+
+The sound of the room follows the same stream (D-52): `route/sound.rs` tells the
+engine when the user opened it and when it is gone, and the engine moves a room
+from the ear of a phone to the loudspeaker and back. On a computer it is told of
+the first stream of the canvas in the same way, and moves nothing: no device
+there is an ear or a loudspeaker of a phone.
+
+How loud the stream on the stage is, and whether it is muted, one place of the
+phone reads and changes: `StageSound` (`phone/stage_sound.rs`), which names its
+stream in the commands it sends (`SetStreamVolume`, `SetStreamMuted`). The volume
+moves at once and does not wait for the answer. The slider
+(`phone/stream_volume.rs`) is handed it. That the slider is open is a matter of
+the window and no state: `Navigation` has it (`phone/open_volume.rs`), folds it
+up when its stream is not seen any more, and lets "back" and Escape do so before
+the stream goes.
+
+The user's own camera has a button on a phone only where
+`ShellModel::sends_camera` says that one can be sent. The sheet it is turned on
+from is that of `ShellState::camera_menu` (`phone/camera_sheet.rs`), and what
+that shows is `SelfState::own_camera`: the picture, that it is on the way, or why
+there is none. While it is sent, the own tile, the voice strip and a stream that
+fills the phone show it, all from one place (`phone/own_camera.rs`), and it is
+drawn on top of the bound of the streams that are watched (`shown_streams`). The live
+picture there is that of `SelfState::voice_user`: the voice may be in another
+party than the one in front, which knows the user by another number. It is a
+mirror for the user alone, by a transform of the element that draws it
+(`Transform2D::scale(-1.0, 1.0)`): what is sent is not touched. lurq 0.88.0 draws
+a live picture turned over and cuts it at the corners of what it lies in (read in
+its source, and seen in the quads of the tests; not looked at on a phone).
 
 The page is that of the room ahead as soon as there is one: `room_shown`
 (`phone/own_room.rs`) says which room it is about, and `OwnRoom::is_ahead`
@@ -2812,9 +2892,12 @@ sets it once, from whether the shell gave it one (`LiveOptions::clipboard`),
 and a view asks nothing else before it offers what is of use only once
 copied. `ShellModel::picks_files` says the same of a way to choose a file
 (`LiveOptions::files`), and `ShellModel::notifies` of notifications of the
-system (`LiveOptions::notifies`). The three are the `Abilities` of
-`view_model/platform.rs`. Only the phone asks for the last two: every
-desktop has both.
+system (`LiveOptions::notifies`), and `ShellModel::sends_camera` of a camera
+that can be shared (`LiveOptions::sends_camera`), and `ShellModel::takes_photos`
+of a photo the user takes of themselves (`LiveOptions::takes_photos`, which
+takes a way to choose a file too). The five are the `Abilities` of
+`view_model/platform.rs`. Only the phone asks for the last four: every desktop
+has the first three of them, and takes no photos.
 
 Cut, copy and paste in a field are lurq's, on the clipboard of the
 system; where lurq has none, as on Android, the shell hands the window one
@@ -2933,6 +3016,13 @@ has four parts, three of them pure:
   once are bounded; a command that cannot queue its effects says so in a
   notice. Writes to the client database and what is set of the engine's
   audio run in the order they were asked for.
+- **Notices** leave after six seconds (`TOAST_LIFETIME`). On a phone that time
+  counts only while the window is shown: who went to another application read
+  nothing meanwhile. No notice leaves then and none wakes the driver; when the
+  window is back, each that waited has its whole time from there on, also one that
+  was half read. More than three (`MAX_TOASTS`) do not wait: the oldest gives
+  way, as always. The notices of a computer leave in their time behind a hidden
+  window too.
 - **Audio.** The Voice and audio page shows the engine's audio. The input
   mode, the sensitivity, noise suppression, echo cancellation, automatic
   gain, the output volume and the two devices are set of the engine, which
@@ -3113,6 +3203,25 @@ has four parts, three of them pure:
   starts a turn. The user's own picture is cut out of the file they chose,
   scaled to 256 by 256 and encoded with the image codecs the window draws
   with already: JPEG, or PNG when the picture has transparency and fits.
+  A file that says how it is to be turned (EXIF) is turned when it is read.
+  Nothing else a camera writes into its file, as the place and the date, is in
+  what is stored and sent, because that is made out of pixels.
+- **A photo of oneself, on a phone.** `OpenOwnPictureMenu` opens the choice
+  between the camera and the photos (`Profile::picture_menu`, a menu that
+  `CloseMenus` puts away), and `TakePicture` asks the same hook for a photo
+  (`FileRequest::Photo`). The hook answers with the file, with nothing when the
+  user took none, or says why none could be taken (`NoPhoto`): the camera is not
+  allowed, and the same menu says so with a way to the settings of the phone; or
+  it could not be opened, which is a notice. The file is the window's own: it is
+  deleted once it was read (`driver/files.rs`). The camera application needs the
+  camera, so on a phone `TakePicture` first turns off the user's own, in a room
+  and in the camera menu, by the rule for a window that is not shown any more
+  (`makes_way` in `route/phone_camera.rs`): the voice goes on, the user is told
+  once, and it does not come back by itself. The hook is asked when the engine
+  holds no camera any more (`VideoControl::cameras_released`), or after 2 s
+  (`CAMERA_RELEASE_WAIT`). Which commands a page sends is one
+  function (`changes` in `phone/own_picture_sheet.rs`): where no photo can be
+  taken they are those of a desktop.
 - **The join dialog has one field** (owner's decision of 2026-12-16,
   [12](12-decisions.md) D-34): a join code, or the link that spells the
   same. It is the only field of the window a code is pasted into: Home's
@@ -3752,7 +3861,8 @@ has four parts, three of them pure:
   on a busy machine 95 % were there within 9 ms, and single ones took up
   to 43 ([spike 006](../spikes/006-picture-wait.md)).
   The user's own preview of a captured screen or window is a small copy
-  the engine reads back, as NV12 in memory, at most 1280 x 720, at the
+  the engine reads back, as NV12 in memory, at most 1280 x 720 (720 x 1280
+  when it is upright), at the
   frame rate of the share (section 5.2.1); only a preview whose reader
   failed reaches the window as the capture's texture, which is not drawn,
   and the window says so once.
@@ -3918,6 +4028,29 @@ has four parts, three of them pure:
   run at once (section 2: one screen and one camera per session). The
   engine lists everything that can be shared in one call, so the menu
   asks for all of it and keeps the cameras.
+- **The camera of a phone** (`LiveOptions::phone_camera`, `route/phone_camera.rs`;
+  its pages are in section 6 of `docs/design/specs/phone-room.md`). The user sees
+  themselves before anybody else does: the preview of the engine begins once the camera menu has its cameras,
+  "Start camera" works when there is a picture and hands that camera on, and
+  whatever else closes the menu releases it. That does not hang on the moment it
+  closes: each turn compares what the engine says is on (a preview, a shared
+  camera) with what may be on now, turns off what may not, and asks again after
+  half a second (`CAMERA_OFF_AGAIN`) while it is still on, so an effect that found
+  the queue full leaves no camera running. `SelfState::own_camera` says where
+  the picture stands (`OwnPicture`), whose side it is of, whether it is a mirror,
+  and which camera is the other one: `SelectCamera` turns to it in the menu,
+  `TurnCamera` in the stream once it is live. The picture of the one before stays until
+  there is one of the other, and a camera that does not open gives the one
+  before back, with a notice. A user who has just said no is told nothing and the
+  menu closes; one whom the system does not ask any more, or whose phone
+  allows no camera, is shown the way to the settings of the phone
+  (`OpenPhoneSettings`, which the shell carries out). The user's own picture is drawn on every page. When the window is not
+  shown any more the camera goes off, the voice goes on, and "Your camera was
+  turned off." is said once when the user is back (section 6.4, "Notices"). The preview of the Video and
+  sharing page ends with the window as well; no page of a phone leads there yet.
+  A camera the system gave to another application is told of in the same way,
+  once and without a reason. On a desktop one that was pulled out "is not there
+  any more".
 - **The camera of the Video and sharing page.** The page lists the
   cameras through the engine (section 5.8) when it comes into view and
   again when its list of cameras opens, so a camera that was plugged in
@@ -4863,11 +4996,11 @@ check of a `parties://` link and its wait for the end of the first run
 | Gap today | Plan |
 |---|---|
 | Push-to-talk and hotkeys on macOS | Written (section 7), to be tried with the permission given |
-| Camera on macOS and iOS | Written for macOS with AVFoundation (section 5.8), to be tried in a room; iOS in Phase 6 |
+| Camera on macOS and iOS | Written for both with AVFoundation (section 5.8). On a Mac to be tried in a room; on iOS with its page, built and not run ([18](18-ios-client.md) section 2) |
 | Multi-stream viewing on Apple | The same canvas as on Windows (section 6.4), to be tried on a Mac |
 | Chat attachments on Apple | Cross-platform file dialogs and the iOS document picker, Phase 4 |
 | In-app share picker on macOS | Done with ScreenCaptureKit (section 5.1) |
-| iOS publishing (screen, camera) | Camera in Phase 6; screen through ReplayKit after launch |
+| iOS publishing (screen, camera) | Camera built, with its page, not run ([18](18-ios-client.md) section 2); screen through ReplayKit after launch |
 | CallKit and notifications on iOS | Written, not run: [18](18-ios-client.md) section 2 |
 | Localisation | Done for every platform the window runs on (section 6.3); a macOS or iOS shell takes its own texts from `l10n/` in the same way |
 

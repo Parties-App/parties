@@ -80,6 +80,7 @@ impl Bench {
             phone: Arc::clone(&phone) as Arc<dyn FilesOfPhone>,
             choices,
             copies: place.path().join("chosen"),
+            photos: None,
         };
         Self {
             phone,
@@ -263,4 +264,13 @@ fn a_second_try_goes_where_the_first_one_went_and_another_file_does_not() {
     // Somebody else has the name meanwhile.
     fs::write(&first, "theirs").expect("a file");
     assert_ne!(save(Some(&first)), first);
+}
+
+/// Without the application there is no question that could stay open.
+#[test]
+fn a_phone_without_a_camera_application_takes_no_photos() {
+    let bench = Bench::new(&["content://media/a"]);
+    assert!(!bench.files.takes_photos());
+    assert_eq!(bench.files.photo(), Ok(None));
+    assert!(bench.phone.asked.lock().expect("one thread").is_empty());
 }

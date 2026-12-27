@@ -15,14 +15,21 @@ pub struct Abilities {
     pub picks_files: bool,
     /// What happens in a party can be shown as a notification of the system.
     pub notifies: bool,
+    /// The device has a camera that can be shared into a room.
+    pub sends_camera: bool,
+    /// The user can take a photo as their picture.
+    pub takes_photos: bool,
 }
 
 impl Abilities {
-    /// A platform that can do all of it, as that of a computer.
+    /// A platform that can do all that one of a computer can. That one takes
+    /// no photos.
     pub const ALL: Self = Self {
         copies_texts: true,
         picks_files: true,
         notifies: true,
+        sends_camera: true,
+        takes_photos: false,
     };
 }
 
@@ -46,6 +53,18 @@ impl ShellModel {
     /// it cannot, a view asks nothing about them.
     pub fn notifies(&self) -> bool {
         self.inner.platform.with(|platform| platform.notifies)
+    }
+
+    /// Whether the user can turn a camera on. Where they cannot, a view of a
+    /// phone has no button for it.
+    pub fn sends_camera(&self) -> bool {
+        self.inner.platform.with(|platform| platform.sends_camera)
+    }
+
+    /// Whether the user can take a photo as their picture. Where they cannot,
+    /// what changes the picture asks for a file at once ([`Self::picks_files`]).
+    pub fn takes_photos(&self) -> bool {
+        self.inner.platform.with(|platform| platform.takes_photos)
     }
 
     /// Says what the platform can do.

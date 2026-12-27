@@ -10,7 +10,7 @@ use super::super::view::ViewState;
 use super::{capacity, locked, online_count, video};
 use crate::model::{
     Access, AdminChannel, Avatar, CameraMenu, ChannelId, Member, MemberActions, MemberGroup,
-    MemberKey, MemberList, MusicHeard, MusicMenu, PartyHeader, PartyIcon, PartyId,
+    MemberKey, MemberList, MusicHeard, MusicMenu, OwnCamera, PartyHeader, PartyIcon, PartyId,
     PartySettingsPage, Presence, ProfileCard, RoleId, RoomActivity, RoomId, RoomMember, RoomRef,
     SelfState, SharePicker, StreamSource, TextChannel, UserId, VoiceRoom, Watching,
 };
@@ -395,6 +395,7 @@ impl<'a> PartyView<'a> {
         let name = PartyData::name_of(own).to_owned();
         SelfState {
             user: UserId(data.user_id),
+            voice_user: UserId(data.user_id),
             avatar: self.own_avatar(&name),
             name,
             presence: self.presence_of(own),
@@ -402,14 +403,17 @@ impl<'a> PartyView<'a> {
                 unheard: data.voice.unheard,
                 ..RoomRef::here(RoomId(room.id), &room.name, PartyId(self.party))
             }),
-            // It is no word of one party ([`going`](super::going)).
+            // Neither is a word of one party ([`going`](super::going)).
             going_into: None,
+            sound_ways: Vec::new(),
             latency_ms: data.latency_ms(),
             muted: data.voice.muted,
             deafened: data.voice.deafened,
             server_muted: own.server_muted,
             server_deafened: own.server_deafened,
             streams: video::own_streams(data),
+            // The phone's, whichever party is in front ([`me`](super::me)).
+            own_camera: OwnCamera::default(),
         }
     }
 

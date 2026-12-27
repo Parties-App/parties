@@ -79,7 +79,7 @@ apps/
   parties-desktop/         Windows and macOS executable; compiles for Linux
   parties-setup/           Windows installer and uninstaller of the client
   parties-release/         release command: installer build, release key, update manifests, licence notices
-  parties-ios/             the iOS executable, and the script that makes the bundle around it; no Xcode project
+  parties-ios/             the iOS executable, and the scripts that build it, bundle it, sign it and archive it; no Xcode project
   parties-android/         library for Android plus the Gradle host project; a workspace of its own (document 20, section 4)
   parties-serverd/         server executable (`parties-server`)
   partiesctl/              admin command-line client
@@ -165,7 +165,7 @@ policy (see [11](11-quality-and-release.md)).
 | Control encoding | Hand-written LE writer/reader | Protocol Buffers via `prost` | D-03 |
 | Signatures, hashing | OpenSSL | `ed25519-dalek`, `sha2`, `hkdf`, `argon2` | No OpenSSL in the tree |
 | TLS certificates | OpenSSL RSA-4096 | `rcgen`, Ed25519 | |
-| Database | SQLite C API | `rusqlite` (bundled SQLite, FTS5) | D-06 |
+| Database | SQLite C API | `rusqlite` (bundled SQLite, FTS5; on iOS the client uses that of the system) | D-06 |
 | Config | toml11 | `serde` + `toml`, env overrides | |
 | Logging | spdlog | `tracing` + `tracing-subscriber` | Structured fields, per-module levels |
 | Crash reports | sentry-native, sentry-cocoa | `parties-crash`: `crash-handler` for what is not a panic, `ureq` on the workspace's rustls to send | D-48. Not the `sentry` crate, whose reports are put together in many places, and no minidump, which holds the stack |
@@ -180,7 +180,7 @@ policy (see [11](11-quality-and-release.md)).
 | GPU and video display | DX12, Metal, custom converters | lurq's renderer (`wgpu`) showing textures the decoders produced | On Windows lurq draws the textures the hardware decoders share (since 2026-12-22; [08](08-client-design.md) section 6.4). Pictures in memory go through lurq's NV12 streaming image |
 | UI | RmlUi (RML/RCSS) | lurq | D-04 |
 | Tray, menus, hotkeys | Win32, AppKit | `tray-icon` with `muda`, not on Linux ([19](19-linux-client.md)); shortcuts by polling the state of the keys | A registered hotkey (`global-hotkey`) gives neither a bare key nor its release; see [08](08-client-design.md) section 7 |
-| File dialogs | `GetOpenFileNameA` | `rfd`; on Linux through the desktop portal | Fixes the Apple attachment gap |
+| File dialogs | `GetOpenFileNameA` | `rfd`; on Linux the portal of the desktop, or `zenity` ([19](19-linux-client.md) section 3) | Fixes the Apple attachment gap |
 | Secret storage | Plain SQLite | `keyring` (DPAPI / Keychain) | |
 | Updates | Custom WinHTTP, Sparkle | `parties-update` with `ureq` on rustls on Windows; the same is proposed for macOS and built. See [11](11-quality-and-release.md) | D-17 |
 | Tests | Hand-rolled programs | `cargo nextest`, `proptest`, `cargo-fuzz`, `insta` | |
@@ -285,7 +285,7 @@ See [08](08-client-design.md) section 7.
 | Boundary | Why it remains |
 |---|---|
 | libopus | Reference codec; no production-grade Rust encoder |
-| SQLite | Bundled C library through `rusqlite` |
+| SQLite | Bundled C library through `rusqlite`; on iOS that of the system ([18](18-ios-client.md) section 2) |
 | OS frameworks | Win32/WinRT, AppKit/UIKit, AVFoundation, VideoToolbox, ScreenCaptureKit |
 | GPU vendor SDKs | NVENC/NVDEC and AMF are C ABIs loaded at run time |
 | AV1 decoder assembly | `rav1d` is Rust, but release builds turn on the hand-written assembly it inherits from dav1d, which makes it about three times faster |
@@ -344,7 +344,8 @@ stream whose textures could not be made or opened; nothing else uses it.
 A second one is the user's own preview of a capture on the GPU (a screen or
 a window): the capture's texture belongs to the capture and is shared with no
 other device. It is not the stream: the capture's device
-scales the frame into a box of 1280 x 720 and converts it to NV12 in a
+scales the frame into a box of 1280 x 720 (of 720 x 1280 when the picture is
+higher than wide) and converts it to NV12 in a
 shader, and the two planes are read back, at the frame rate of the share
 and only while the user's own tile is on show, into a bounded pool
 (`parties_video::preview`). The capture thread maps a ring of four staging

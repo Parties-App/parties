@@ -22,6 +22,7 @@ use super::{
     buttons::wide_button,
     frame::{Frame, MARGIN},
     navigation::Navigation,
+    own_picture_sheet::changes,
     slider::slider,
     whole::Whole,
     whole_page::{Page, foot_height, one_panel, width},
@@ -109,8 +110,15 @@ impl Component for Adjust {
                 .into(),
         ];
         if model.picks_files() {
-            let choose = model.command(Command::ChooseAnotherPicture);
-            foot.push(another.id("phone-picture-another").on_click(choose).into());
+            let choose = Command::ChooseAnotherPicture;
+            // A photo is of the user.
+            let choose = if crop.for_party {
+                choose
+            } else {
+                changes(model, choose)
+            };
+            let another = another.id("phone-picture-another");
+            foot.push(another.on_click(model.command(choose)).into());
         }
         let page = Page {
             whole: Whole::Picture,

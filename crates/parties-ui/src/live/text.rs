@@ -12,7 +12,7 @@
 use core::time::Duration;
 
 use parties_core::video::{
-    Backend, Codec, LimitKind, ProbedEncoder, SourceError, SourceKind, StreamAudioError,
+    Backend, Codec, LimitKind, ProbedEncoder, SourceError, StreamAudioError,
 };
 use parties_core::{
     ConnectError, DisconnectReason, LeaveCause, MusicEnd, PictureError, RemovalKind, RequestError,
@@ -28,9 +28,12 @@ use crate::model::permission_copy::copy_of;
 use crate::model::{KeyKind, KeyStorage, KeyTask};
 use crate::msg;
 
+mod capture;
 mod chat;
 mod local_time;
 
+pub use self::capture::camera_preview_failed;
+use self::capture::source_error_text;
 pub use self::chat::{chat_error_text, chat_refused, not_sent_text};
 use self::local_time::local;
 pub use self::local_time::{LocalOffset, set_local_offset};
@@ -295,33 +298,6 @@ fn limit_text(limit: LimitKind) -> &'static str {
         LimitKind::MaxPublishedVideoTracks => msg::limit_streams(),
         LimitKind::MaxAuxAudioBitrate => msg::limit_music(),
         _ => msg::limit_other(),
-    }
-}
-
-/// Why something could not be captured. What the system said about it (a
-/// status code, the name of a call) is for a log, not for the user.
-fn source_error_text(error: &SourceError) -> &'static str {
-    match error {
-        SourceError::Closed(_) => msg::capture_closed(),
-        SourceError::DeviceLost => msg::capture_device_lost(),
-        SourceError::Unavailable(_) => msg::capture_unavailable(),
-        SourceError::Platform { .. } => msg::capture_refused(),
-        // Only macOS asks its user.
-        SourceError::NotAllowed(SourceKind::Camera) => msg::camera_not_allowed_mac(),
-        SourceError::NotAllowed(_) => msg::capture_not_allowed_mac(),
-        SourceError::Stopped => msg::capture_stopped(),
-        // A reason a later version of the capture names.
-        _ => msg::capture_failed(),
-    }
-}
-
-/// What the window says of a camera preview that ended by itself: the
-/// camera did not open, or broke while it ran.
-pub fn camera_preview_failed(error: &SourceError) -> &'static str {
-    match error {
-        SourceError::Closed(_) | SourceError::DeviceLost => msg::camera_preview_gone(),
-        SourceError::NotAllowed(_) => msg::camera_not_allowed_mac(),
-        _ => msg::camera_preview_failed(),
     }
 }
 
@@ -733,18 +709,6 @@ mod tests {
         assert_eq!(size(1_468_006), "1.3 MB");
         assert_eq!(size(3 * 1024 * 1024 * 1024), "3.0 GB");
         assert_eq!(size(u64::MAX), "16777215.9 TB");
-    }
-
-    #[test]
-    fn a_refusal_of_the_user_names_what_they_refused() {
-        let screen = SourceError::NotAllowed(SourceKind::Screen);
-        let camera = SourceError::NotAllowed(SourceKind::Camera);
-        assert_eq!(source_error_text(&screen), msg::capture_not_allowed_mac());
-        assert_eq!(source_error_text(&camera), msg::camera_not_allowed_mac());
-        assert_eq!(
-            camera_preview_failed(&camera),
-            msg::camera_not_allowed_mac()
-        );
     }
 
     #[test]

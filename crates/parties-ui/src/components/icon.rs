@@ -47,6 +47,7 @@ pub enum Icon {
     // Voice block.
     Signal,
     Headphones,
+    Ear,
     Leave,
     Stream,
     Screen,
@@ -94,6 +95,8 @@ pub enum Icon {
     Folder,
     Refresh,
     CameraOff,
+    /// Turns the camera of a phone to its other side.
+    CameraRotate,
     Chip,
     Warning,
     Edit,
@@ -175,6 +178,7 @@ impl Icon {
             Self::Hash => regular::HASH,
             Self::Signal => regular::CELL_SIGNAL_HIGH,
             Self::Headphones => regular::HEADPHONES,
+            Self::Ear => regular::EAR,
             Self::Leave => regular::PHONE_DISCONNECT,
             Self::Stream => regular::BROADCAST,
             Self::Screen => regular::MONITOR,
@@ -219,6 +223,7 @@ impl Icon {
             Self::Folder => regular::FOLDER_OPEN,
             Self::Refresh => regular::ARROWS_CLOCKWISE,
             Self::CameraOff => regular::VIDEO_CAMERA_SLASH,
+            Self::CameraRotate => regular::CAMERA_ROTATE,
             Self::Chip => regular::CPU,
             Self::Warning => regular::WARNING,
             Self::Edit => regular::PENCIL_SIMPLE,

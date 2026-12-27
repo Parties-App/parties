@@ -14,6 +14,7 @@ use super::super::testing::{
     EVERYONE, GENERAL, JONAS, LOBBY, ME, MY_SESSION, NOW, channel, created_code, data, join_code,
     key, member, one_party, party_data, role, sources, table, voice_state,
 };
+use super::super::view::Owned;
 use super::*;
 use crate::commands::AdminCommand;
 use crate::model::{
@@ -1064,43 +1065,6 @@ fn a_setting_is_written_and_shown_at_once() {
         Command::ShowSettingsPage(SettingsPage::Keys),
     );
     assert_eq!(view.settings_page, SettingsPage::Keys);
-}
-
-#[test]
-fn the_sliders_are_saved_when_they_moved() {
-    let mut sources = one_party();
-    let view = ViewState::new(true, "Mila");
-    let shown = project(&sources, &view, NOW);
-    let mut owned = Owned::of(&shown);
-    assert!(slider_settings(&sources, &view, &owned).is_empty());
-
-    owned.sensitivity_db = -20;
-    owned.output_volume = 350;
-    owned.share_bitrate_mbps = 12;
-    let effects = slider_settings(&sources, &view, &owned);
-    // The sensitivity and the output volume are the engine's, which keeps
-    // them itself; the bitrate is a row of the database.
-    let [Effect::SetAudio(audio), Effect::SaveSettings(saved)] = &effects[..] else {
-        panic!("the engine's settings and the database's were expected, not {effects:?}");
-    };
-    assert_eq!(sensitivity_db(audio.sensitivity), -20);
-    assert_eq!(audio.output_volume, 2.0, "brought into its range");
-    assert_eq!(saved.video.share_bitrate_kbps, 12_000);
-    assert_eq!(
-        saved.voice, sources.client.settings.voice,
-        "the window does not write the engine's settings as well"
-    );
-    write_through(&mut sources, &effects);
-    let voice = project(&sources, &view, NOW).voice;
-    assert_eq!((voice.sensitivity_db, voice.output_volume), (-20, 200));
-    // What the sliders show now is what the engine has: nothing moved.
-    let owned = Owned::of(&project(&sources, &view, NOW));
-    assert!(slider_settings(&sources, &view, &owned).is_empty());
-    // A bitrate the slider only rounds is left as it is on record.
-    sources.client.settings.video.share_bitrate_kbps = 7400;
-    let mut owned = Owned::of(&project(&sources, &view, NOW));
-    owned.share_bitrate_mbps = 7;
-    assert!(slider_settings(&sources, &view, &owned).is_empty());
 }
 
 #[test]

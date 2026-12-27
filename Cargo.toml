@@ -70,8 +70,13 @@ swash = { path = "vendor/swash" }
 # such cluster any more (`src/shape.rs`). What is drawn stays the same but for
 # what docs/architecture/08-client-design.md lists. A damaged font that names a
 # glyph beyond the last there can be no longer ends the program (`src/shape.rs`).
-# The tests in `crates/parties-ui/tests/hostile_texts.rs` and
-# `hostile_pages.rs` hold it to all that, and the copy goes with the first
+# Nearly every font of the system was opened again for every style of text, to
+# read which weights it has: that was most of the time it took to draw the first
+# screen of an app. It is read once for each font now. A debug build also reads
+# the fonts of the system once for the process and not for each app, of which
+# the tests of the window make thousands (`src/font/system.rs`).
+# The tests in `crates/parties-ui/tests/hostile_texts.rs`, `hostile_pages.rs`
+# and `font_matches.rs` hold it to all that, and the copy goes with the first
 # cosmic-text that passes them. Look at its advisories by hand, as for swash.
 cosmic-text = { path = "vendor/cosmic-text" }
 # quinn-proto 0.11.19 as it is on crates.io, but for one condition in
@@ -168,4 +173,8 @@ opt-level = 2
 [profile.dev.package.read-fonts]
 opt-level = 2
 [profile.dev.package.font-types]
+opt-level = 2
+[profile.dev.package.fontdb]
+opt-level = 2
+[profile.dev.package.ttf-parser]
 opt-level = 2

@@ -2,18 +2,20 @@
 //! on the services of the phone. No window is needed for it, which is how the
 //! tests run it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use parties_core::audio::{AudioHost, AudioHostFactory};
 use parties_core::video::VideoHost;
-use parties_core::{Engine, EngineError, PlatformServices};
+use parties_core::{Engine, EngineConfig, EngineError, PlatformServices};
 use parties_store::{DATABASE_FILE_NAME, Keystore, Store, StoreError};
 use parties_transport::handshake::client::ClientInfo;
-use parties_ui::ShellModel;
 use parties_ui::live::video::CardOpener;
-use parties_ui::live::{ChooseFiles, FileRequest, LiveCore, LiveError, LiveOptions, ReadLicences};
+use parties_ui::live::{
+    ChooseFiles, FileRequest, LiveCore, LiveError, LiveOptions, Observer, ReadLicences,
+};
+use parties_ui::{Command, ShellModel};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
@@ -99,7 +101,8 @@ pub struct Displays {
     /// The voice room the user is in. Never absent: the task that tells it
     /// carries out the [`Order`]s too.
     pub call: Arc<dyn CallDisplay>,
-    /// The screen of the phone, while a stream is watched.
+    /// The screen of the phone, while a stream is watched or a room is
+    /// heard at the ear.
     pub screen: Option<Arc<dyn ScreenDisplay>>,
     /// What happens while the user is not at the window. Without it the window
     /// offers no settings for notifications.
@@ -120,12 +123,29 @@ pub struct Services {
     pub links: Arc<Links>,
     /// The time zone of the phone; the times are UTC without it.
     pub zone: Option<Arc<Zone>>,
+    /// The way to the settings of the phone, where the user changes what the
+    /// application may do.
+    pub settings: Option<Arc<dyn PhoneSettings>>,
+    /// Whether the phone has a camera its video can share, as it was found at
+    /// the start.
+    pub sends_camera: bool,
     /// Draws the pictures its decoders leave on the graphics card; the
     /// default draws none, and streams are shown from memory.
     pub card: CardOpener,
     /// Hands over the file with the licences of what others made, from the
     /// package of the application. Without one the window has no way to them.
     pub licences: Option<ReadLicences>,
+    /// The folder of the pictures that are kept for the next start, which is
+    /// theirs alone. It is made when the first one is kept, and the system may
+    /// delete it. Without one the window says that none are kept.
+    pub pictures: Option<PathBuf>,
+}
+
+/// The settings of the phone.
+pub trait PhoneSettings: Send + Sync {
+    /// Shows what the application may do. On the window's thread: it does not
+    /// wait.
+    fn open(&self);
 }
 
 /// Tells the window's feed whether somebody sees the window, until it is
@@ -212,9 +232,13 @@ impl Client {
             files,
             links,
             zone,
+            settings,
+            sends_camera,
             card,
             licences,
+            pictures,
         } = services;
+        let takes_photos = files.as_ref().is_some_and(|files| files.takes_photos());
         if let Some(zone) = &zone {
             zone.install();
         }
@@ -238,21 +262,38 @@ impl Client {
                 }) as parties_ui::live::Clipboard
             }),
             files: files.clone().map(|files| {
-                Arc::new(move |request: &FileRequest, chosen: &dyn Fn()| {
-                    files.paths(request, &says, chosen)
-                }) as ChooseFiles
+                Arc::new(
+                    move |request: &FileRequest, chosen: &dyn Fn()| match request {
+                        FileRequest::Photo => files.photo().map(Vec::from_iter),
+                        _ => Ok(files.paths(request, &says, chosen)),
+                    },
+                ) as ChooseFiles
             }),
             full_screen: Some(Arc::new({
                 let screen = Arc::clone(&screen);
                 move |fills| screen.fill(fills)
             })),
             notifies: displays.notices.is_some(),
+            sends_camera,
+            takes_photos,
+            phone_camera: true,
+            observe: settings.map(|settings| {
+                Arc::new(move |command: &Command| {
+                    if matches!(command, Command::OpenPhoneSettings) {
+                        settings.open();
+                    }
+                }) as Observer
+            }),
             card,
             licences,
             ..LiveOptions::default()
         };
         let (state, core) = runtime.block_on(async {
-            let engine = Engine::new(Arc::clone(&platform), store)?;
+            let config = EngineConfig {
+                picture_cache: pictures,
+                ..EngineConfig::default()
+            };
+            let engine = Engine::with_config(Arc::clone(&platform), store, config)?;
             let state = engine.state();
             let core = LiveCore::start(engine, platform, options)
                 .await

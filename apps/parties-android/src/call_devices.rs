@@ -17,8 +17,8 @@ pub const fn kind_of(device_type: i32) -> CallDeviceKind {
         1 => CallDeviceKind::Earpiece,
         // BUILTIN_SPEAKER
         2 => CallDeviceKind::Speaker,
-        // WIRED_HEADSET, WIRED_HEADPHONES
-        3 | 4 => CallDeviceKind::Wired,
+        // WIRED_HEADSET, WIRED_HEADPHONES, LINE_ANALOG
+        3..=5 => CallDeviceKind::Wired,
         // BLUETOOTH_SCO, BLE_HEADSET
         7 | 26 => CallDeviceKind::Bluetooth,
         // USB_DEVICE, USB_ACCESSORY, USB_HEADSET
@@ -67,6 +67,7 @@ mod tests {
             (2, CallDeviceKind::Speaker),
             (3, CallDeviceKind::Wired),
             (4, CallDeviceKind::Wired),
+            (5, CallDeviceKind::Wired),
             (7, CallDeviceKind::Bluetooth),
             (26, CallDeviceKind::Bluetooth),
             (11, CallDeviceKind::Usb),

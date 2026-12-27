@@ -51,12 +51,10 @@ use objc2_screen_capture_kit::{
 use parties_encdec::backends::video_toolbox::CoreVideoBuffer;
 
 use super::enumerate::pixels;
-use super::inbox::{Drawn, Inbox, captured, made_at_us};
-use super::transfer::{VideoToolboxPreview, VideoToolboxScaler};
 use super::{CaptureTarget, Content, done, failure};
 use crate::pacing::source_min_interval_us;
-use crate::preview::PreviewReaderFactory;
-use crate::scale::ScalerFactory;
+use crate::source::apple::inbox::{Drawn, Inbox};
+use crate::source::apple::picture::{captured, made_at_us};
 use crate::source::{
     CapturedFrame, FrameDetail, SourceError, SourceKind, SourceRequest, VideoSource,
 };
@@ -100,7 +98,7 @@ define_class!(
     // has no `Drop`.
     #[unsafe(super(NSObject))]
     #[name = "PartiesScreenOutput"]
-    #[ivars = Arc<Inbox>]
+    #[ivars = Arc<Inbox<CoreVideoBuffer>>]
     struct Output;
 
     // SAFETY: the protocol asks for nothing more than an object.
@@ -128,7 +126,7 @@ define_class!(
 );
 
 impl Output {
-    fn new(inbox: Arc<Inbox>) -> Retained<Self> {
+    fn new(inbox: Arc<Inbox<CoreVideoBuffer>>) -> Retained<Self> {
         let this = Self::alloc().set_ivars(inbox);
         // SAFETY: the initializer of NSObject.
         #[allow(unsafe_code)]
@@ -140,7 +138,7 @@ impl Output {
 
 /// The picture in `sample`; none when the system only says that nothing
 /// changed, or that it draws nothing now.
-fn drawn(sample: &CMSampleBuffer) -> Option<Drawn> {
+fn drawn(sample: &CMSampleBuffer) -> Option<Drawn<CoreVideoBuffer>> {
     // SAFETY: a live sample of the system, and constants of its framework.
     // The attachments of a sample are an array of dictionaries from strings
     // to objects, and the types of the bridged pairs are the same objects.
@@ -310,7 +308,7 @@ impl Drop for Session {
 /// A display or a window as a source. See the [module documentation](self).
 pub struct ScreenSource {
     target: CaptureTarget,
-    inbox: Arc<Inbox>,
+    inbox: Arc<Inbox<CoreVideoBuffer>>,
     session: Option<Session>,
     fps: u32,
 }
@@ -340,18 +338,6 @@ impl ScreenSource {
             session: None,
             fps: crate::limits::MAX_FPS,
         }
-    }
-
-    /// The scaler of its pictures.
-    #[must_use]
-    pub fn scaler_factory() -> ScalerFactory {
-        VideoToolboxScaler::factory()
-    }
-
-    /// The reader of its pictures for the user's own preview.
-    #[must_use]
-    pub fn preview_reader_factory() -> PreviewReaderFactory {
-        VideoToolboxPreview::factory()
     }
 
     const fn what(&self) -> SourceKind {

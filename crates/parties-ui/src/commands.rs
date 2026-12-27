@@ -5,12 +5,11 @@
 //! owns the state (the client core later, the fixture core today) answers by
 //! applying a new state to the view model.
 
-use parties_update::FeatureName;
-
 mod admin;
 
-pub use admin::AdminCommand;
+use parties_update::FeatureName;
 
+pub use self::admin::AdminCommand;
 use crate::{
     model::{
         AdminChannel, AppSwitch, ChannelId, CodecChoice, Corner, HotkeyAction, InputMode, KeyChord,
@@ -186,6 +185,12 @@ pub enum Command {
     /// be of a moment ago: said twice it is the same, and a toggle is not.
     SetMuted(bool),
     ToggleDeafen,
+    /// Open the menu of the ways a phone is heard by.
+    OpenSoundMenu,
+    /// Hear the voice room on this device
+    /// ([`SoundWay::device`](crate::model::SoundWay)) for as long as the user
+    /// stays in it. Nothing is saved: the device of the settings is another.
+    HearRoomOn(String),
     /// Open the Stream menu, or close it when it is open.
     ToggleStreamMenu,
     /// Open the presence menu, or close it when it is open.
@@ -195,8 +200,16 @@ pub enum Command {
     /// Start or stop sharing one source.
     ToggleStream(StreamSource),
     SetPresence(Presence),
-    /// The "Change picture" row of the presence menu.
+    /// Choose a file as the user's picture: the "Change picture" row of the
+    /// presence menu, and "Choose from photos" of a phone.
     ChangePicture,
+    /// Open the sheet of a phone that takes a photo ("Take a photo", "Choose
+    /// from photos"): for a new picture of the user, or for another one in
+    /// place of the picture being adjusted. `CloseMenus` leaves it.
+    OpenOwnPictureMenu,
+    /// Take the user's picture with the camera of the phone, for what
+    /// `OpenOwnPictureMenu` says.
+    TakePicture,
     SetLight(LightId),
     /// Blur what is behind the glass, or draw solid panels ("Reduce
     /// transparency" on the Appearance page is the opposite of this).
@@ -410,6 +423,13 @@ pub enum Command {
     StartCamera,
     /// Close the camera menu without turning a camera on.
     CloseCameraMenu,
+    /// Go on with the camera of the other side of the phone, in the stream
+    /// that runs. In the camera menu that is
+    /// [`SelectCamera`](Self::SelectCamera).
+    TurnCamera,
+    /// Close the camera menu, and show what the application may do in the
+    /// settings of the phone. That is the shell's to carry out.
+    OpenPhoneSettings,
     /// Choose what to share as music in the music menu, by its id.
     SelectMusicSource(u32),
     /// Look again for what can be shared as music.

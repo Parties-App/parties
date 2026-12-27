@@ -49,7 +49,9 @@
 //!
 //! - **The size** ([`preview_size`]): the picture fits a box of
 //!   [`PREVIEW_MAX_WIDTH`] x [`PREVIEW_MAX_HEIGHT`] with its aspect kept,
-//!   both sides even; a smaller capture is not enlarged. The box is about
+//!   both sides even; a smaller capture is not enlarged. For a picture that
+//!   is higher than wide the box is turned, so that its shorter side has
+//!   the same bound and it costs the same memory as a wide one. The box is about
 //!   the largest tile the room shows the user's own stream in: on a
 //!   monitor of 3840 pixels at 150 % a tile is about 1250 physical pixels
 //!   wide, so 1280 columns are drawn at about 1:1, and anything larger
@@ -80,23 +82,19 @@
 //! | Reader | Module | Platform | State |
 //! |---|---|---|---|
 //! | Direct3D 11 pixel shader into R8 and R8G8 targets, two staging pairs | `source::windows::preview` | Windows | Its test passes on WARP and on a GPU (see the module) |
-//! | `VTPixelTransferSession`, then a copy of its rows | `source::macos::transfer` | macOS | Tested in the usual tests |
+//! | `VTPixelTransferSession`, then a copy of its rows | `source::apple::transfer` | macOS, iOS | Tested in the usual tests, on macOS |
+
+mod size;
 
 use std::sync::Arc;
 
 use parties_encdec::{FrameError, GpuFrame, Nv12Pool, SurfaceKind};
 use thiserror::Error;
 
+pub use self::size::{PREVIEW_MAX_HEIGHT, PREVIEW_MAX_WIDTH, preview_size};
 use crate::limits::MAX_FPS;
 use crate::pacing::FramePacer;
 use crate::source::CapturedFrame;
-
-/// The widest preview picture, in pixels. See the
-/// [module documentation](self).
-pub const PREVIEW_MAX_WIDTH: u32 = 1280;
-
-/// The highest preview picture, in pixels.
-pub const PREVIEW_MAX_HEIGHT: u32 = 720;
 
 /// The most preview pictures read back a second: what a share sends at
 /// most. The preview follows the frame rate of its share
@@ -114,32 +112,6 @@ pub const PREVIEW_POOL_BUFFERS: usize = 3;
 /// to finish a copy. A ring of two dropped every other frame of the
 /// preview on such a GPU once the preview ran at the rate of the share.
 pub const PREVIEW_READBACK_SLOTS: usize = 4;
-
-/// The size of the preview of a picture of `width` x `height`: inside
-/// [`PREVIEW_MAX_WIDTH`] x [`PREVIEW_MAX_HEIGHT`], the aspect kept (to the
-/// nearest even pixel), both sides even, never larger than the picture.
-/// `None` for a picture with a side below two pixels.
-#[must_use]
-pub fn preview_size(width: u32, height: u32) -> Option<(u32, u32)> {
-    if width < 2 || height < 2 {
-        return None;
-    }
-    let even = |side: u64| -> u32 { u32::try_from((side & !1).max(2)).unwrap_or(u32::MAX - 1) };
-    let (w, h) = (u64::from(width), u64::from(height));
-    let (box_w, box_h) = (u64::from(PREVIEW_MAX_WIDTH), u64::from(PREVIEW_MAX_HEIGHT));
-    if w <= box_w && h <= box_h {
-        return Some((even(w), even(h)));
-    }
-    // The other side, rounded to the nearest even number: twice the
-    // rounded half.
-    let scaled = |side: u64, num: u64, den: u64| ((side * num + den) / (2 * den)) * 2;
-    Some(if w * box_h >= h * box_w {
-        // Wider than the box: the width fills it.
-        (even(box_w), even(scaled(h, box_w, w)))
-    } else {
-        (even(scaled(w, box_h, h)), even(box_h))
-    })
-}
 
 /// The BT.709 limited-range colour of an sRGB pixel, as the reader's
 /// shader computes it and the window's shader expects it: `(Y, U, V)` with
@@ -489,61 +461,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_preview_fits_the_box_with_its_aspect() {
-        // 4K and 1440p: 16:9 fills the box.
-        assert_eq!(preview_size(3840, 2160), Some((1280, 720)));
-        assert_eq!(preview_size(2560, 1440), Some((1280, 720)));
-        // Ultrawide: the width fills it.
-        assert_eq!(preview_size(3440, 1440), Some((1280, 536)));
-        assert_eq!(preview_size(5120, 1440), Some((1280, 360)));
-        // Portrait: the height fills it.
-        assert_eq!(preview_size(1080, 1920), Some((406, 720)));
-        assert_eq!(preview_size(2160, 3840), Some((406, 720)));
-        // 16:10 and 4:3: the height.
-        assert_eq!(preview_size(2560, 1600), Some((1152, 720)));
-        assert_eq!(preview_size(1600, 1200), Some((960, 720)));
-        // Odd sides are made even.
-        assert_eq!(preview_size(3839, 2159), Some((1280, 720)));
-        assert_eq!(preview_size(1366, 768), Some((1280, 720)));
-        // A picture inside the box is not enlarged.
-        assert_eq!(preview_size(1280, 720), Some((1280, 720)));
-        assert_eq!(preview_size(640, 360), Some((640, 360)));
-        assert_eq!(preview_size(1023, 575), Some((1022, 574)));
-        assert_eq!(preview_size(3, 3), Some((2, 2)));
-        // Nothing of a line.
-        assert_eq!(preview_size(1, 720), None);
-        assert_eq!(preview_size(1280, 0), None);
-        // A side far outside any capture still fits.
-        assert_eq!(preview_size(u32::MAX, 2), Some((1280, 2)));
-        assert_eq!(preview_size(2, u32::MAX), Some((2, 720)));
-    }
-
-    #[test]
-    fn every_preview_size_is_inside_the_box_and_keeps_the_aspect() {
-        for (width, height) in [
-            (3840, 2160),
-            (3440, 1440),
-            (1080, 1920),
-            (1365, 767),
-            (7680, 4320),
-            (2048, 1080),
-            (1281, 721),
-        ] {
-            let (w, h) = preview_size(width, height).expect("a size");
-            assert!(w <= PREVIEW_MAX_WIDTH && h <= PREVIEW_MAX_HEIGHT);
-            assert!(w <= width && h <= height, "never enlarged");
-            assert!(w.is_multiple_of(2) && h.is_multiple_of(2), "even");
-            let aspect = f64::from(width) / f64::from(height);
-            let kept = f64::from(w) / f64::from(h);
-            // Within the two pixels rounding to even may cost.
-            assert!(
-                (kept - aspect).abs() <= aspect * 2.0 / f64::from(w.min(h)),
-                "{width}x{height} -> {w}x{h}"
-            );
-        }
-    }
-
-    #[test]
     fn known_colours_convert_to_bt709_limited_range() {
         assert_eq!(bt709_limited(255, 255, 255), (235, 128, 128));
         assert_eq!(bt709_limited(0, 0, 0), (16, 128, 128));
@@ -726,7 +643,7 @@ mod tests {
     fn the_reader_is_asked_for_the_bounded_size() {
         for (source, expected) in [
             ((3440, 1440), (1280, 536)),
-            ((1080, 1920), (406, 720)),
+            ((1080, 1920), (720, 1280)),
             ((1365, 767), (1280, 720)),
             // Smaller than the box: as it is, made even.
             ((800, 600), (800, 600)),

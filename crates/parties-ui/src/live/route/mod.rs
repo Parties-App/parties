@@ -15,6 +15,7 @@ mod admin;
 mod appearance;
 mod attach;
 mod away;
+mod camera;
 mod card;
 mod chat;
 mod devices;
@@ -30,7 +31,9 @@ mod mute;
 mod names;
 mod open_lists;
 mod outside;
+mod own_picture;
 mod pages;
+mod phone_camera;
 mod picks;
 mod pictures;
 mod profile;
@@ -39,6 +42,8 @@ mod rooms;
 mod settle;
 mod share_behind;
 mod signed_in;
+mod sliders;
+mod sound;
 mod stills;
 mod trust;
 mod updates;
@@ -54,8 +59,7 @@ use parties_store::settings as stored;
 pub use self::admin::moves_upkeep;
 pub use self::chat::{chat_changed, wanted_chat};
 pub use self::devices::{
-    audio_changed, camera_preview_changed, chosen_camera, devices_upkeep, follow_preview,
-    meter_effect, video_page_in_view,
+    audio_changed, chosen_camera, devices_upkeep, follow_preview, meter_effect, video_page_in_view,
 };
 pub use self::first_run::first_step;
 pub use self::history::note_place;
@@ -66,11 +70,15 @@ pub use self::mute::{Flag, FlagSet};
 use self::names::{ask_own_name, commit_display_name, set_nickname};
 use self::outside::copy;
 pub use self::pages::{capture_upkeep, pages_upkeep};
+pub use self::phone_camera::{camera_preview_said, own_camera, phone_camera_upkeep};
 pub use self::pictures::{full_news, wanted_full, wanted_previews};
 pub use self::reading::{chat_on_show, chat_upkeep, in_view};
 pub use self::settle::{sessions_changed, settle};
+pub use self::sliders::slider_settings;
+pub use self::sound::watching_upkeep;
 pub use self::stills::wanted_stills;
 pub use self::updates::{updates_told, updates_upkeep};
+pub(super) use self::video::shown;
 pub use self::video::stream_upkeep;
 pub(super) use self::watched::{camera_of, heard, stream_of};
 pub use self::wishes::{
@@ -79,17 +87,15 @@ pub use self::wishes::{
 };
 use super::effect::{Ask, Effect, Page, PartyRequest, Then};
 use super::lists;
-use super::project::{
-    channel_row, mbps, sensitivity_db, stored_light, stored_switch, volume_percent,
-};
+use super::project::{channel_row, stored_light, stored_switch, volume_percent};
 use super::source::{PartyData, SessionSource, Sources};
-use super::view::{Owned, ViewState};
+use super::view::ViewState;
 use crate::commands::Command;
 use crate::model::{
     AdminChannel, CenterView, ChannelId, CodecChoice, Confirm, ConfirmAction, CreateChannel,
     Direction, HotkeyClash, InputMode, KeyDialog, KeyKind, KeyStorage, KeyTask, NewJoinCode,
-    Onboarding, PartyId, PartySettingsPage, PictureCrop, Presence, Prompt, RenameChannel, RoleId,
-    RoomId, SettingsPage, View, VoiceBlockMenu,
+    Onboarding, PartyId, PartySettingsPage, Presence, Prompt, RenameChannel, RoleId, RoomId,
+    SettingsPage, View, VoiceBlockMenu,
 };
 use crate::msg;
 
@@ -279,64 +285,6 @@ pub fn write_through(sources: &mut Sources, effects: &[Effect]) {
             }
         }
     }
-}
-
-/// The settings a slider of the window holds: the sliders write their
-/// values themselves, without a command. Returns the effect that keeps
-/// them, when one moved.
-pub fn slider_settings(sources: &Sources, view: &ViewState, owned: &Owned) -> Vec<Effect> {
-    // The sensitivity and the output volume are the engine's: a slider
-    // that shows something else than the engine has was moved.
-    let mut audio = sources.audio.settings;
-    if owned.sensitivity_db != sensitivity_db(audio.sensitivity) {
-        let floor = *stored::SENSITIVITY_RANGE.start();
-        let db = owned
-            .sensitivity_db
-            .clamp(floor, *stored::SENSITIVITY_RANGE.end());
-        audio.sensitivity = (db - floor) as f32 / -(floor as f32);
-    }
-    if owned.output_volume != volume_percent(audio.output_volume) {
-        audio.output_volume = owned.output_volume.clamp(
-            i32::from(*stored::VOLUME_RANGE.start()),
-            i32::from(*stored::VOLUME_RANGE.end()),
-        ) as f32
-            / 100.0;
-    }
-    let mut effects = Vec::new();
-    if audio != sources.audio.settings {
-        effects.push(Effect::SetAudio(audio));
-    }
-    // The slider of the open card of a member: how loud they are for the
-    // user.
-    if let (Some(user), Some(volume), Some((_, session))) =
-        (view.profile_card, owned.card_volume, front(view, sources))
-        && volume != volume_percent(sources.audio.user(session.key, user).volume)
-    {
-        effects.push(Effect::SetUserVolume {
-            session: session.key,
-            user,
-            volume: volume.clamp(0, crate::model::ProfileCard::VOLUME_MAX) as f32 / 100.0,
-        });
-    }
-    effects.extend(save(sources, |settings| {
-        // The slider holds whole Mbps; the bitrate on record changes only
-        // when the slider says something else than it shows.
-        if owned.share_bitrate_mbps != mbps(settings.video.share_bitrate_kbps) {
-            settings.video.share_bitrate_kbps = u32::try_from(owned.share_bitrate_mbps.max(0))
-                .unwrap_or(0)
-                .saturating_mul(1000)
-                .clamp(
-                    *stored::SHARE_BITRATE_RANGE.start(),
-                    *stored::SHARE_BITRATE_RANGE.end(),
-                );
-        }
-        if owned.sound_volume != i32::from(settings.app.notification_volume) {
-            settings.app.notification_volume = u16::try_from(owned.sound_volume.max(0))
-                .unwrap_or(u16::MAX)
-                .clamp(*stored::VOLUME_RANGE.start(), *stored::VOLUME_RANGE.end());
-        }
-    }));
-    effects
 }
 
 /// Whether what the engine keeps on disk is in view: the Storage page is.
@@ -887,14 +835,9 @@ pub fn route(
         }
         Command::ToggleMute => mute::toggle(view, sources),
         Command::SetMuted(muted) => mute::set(view, sources, muted),
-        Command::ToggleDeafen => match voice(view, sources) {
-            Some((party, session)) if !session.data.own().server_deafened => vec![Effect::SetDeafened {
-                session: session.key,
-                party,
-                deafened: !session.data.voice.deafened,
-            }],
-            _ => Vec::new(),
-        },
+        Command::ToggleDeafen => mute::toggle_sound(view, sources),
+        Command::OpenSoundMenu => sound::open_menu(view, sources),
+        Command::HearRoomOn(device) => sound::hear_on(view, sources, device),
         Command::ToggleStreamMenu => {
             toggle_menu(view, VoiceBlockMenu::Stream);
             Vec::new()
@@ -1092,63 +1035,15 @@ pub fn route(
             }));
             effects
         }
-        // The shell chooses the file; the dialog that adjusts it opens once
-        // it was read.
-        Command::ChangePicture => {
-            view.open_menu = None;
-            view.picture_for_party = false;
-            vec![Effect::ChoosePicture]
-        }
-        Command::ChooseAnotherPicture => {
-            if view.crop.is_some() {
-                vec![Effect::ChoosePicture]
-            } else {
-                Vec::new()
-            }
-        }
-        Command::RemovePicture => {
-            if sources.client.picture.is_some() {
-                vec![Effect::RemovePicture]
-            } else {
-                Vec::new()
-            }
-        }
-        // The dialog itself is the window's own while a picture is in it.
-        Command::NudgeCropZoom(by) => {
-            if let Some(crop) = view.crop.take() {
-                let (zoom, center) = (crop.zoom.saturating_add(by), crop.center);
-                view.crop = Some(crop.at(zoom, center));
-            }
-            Vec::new()
-        }
-        Command::ResetCrop => {
-            if let Some(crop) = view.crop.take() {
-                view.crop = Some(
-                    PictureCrop::new(crop.source, (crop.width, crop.height))
-                        .for_party(crop.for_party),
-                );
-            }
-            Vec::new()
-        }
-        // What is in the frame becomes the user's picture. The dialog
-        // closes at once; a picture that cannot be kept is said in a
-        // notice.
-        Command::SaveCrop => match view.crop.take() {
-            // The picture of the party in front: its session sends it.
-            Some(crop) if crop.for_party => match front(view, sources) {
-                Some((_, session)) => vec![Effect::SavePartyPicture {
-                    session: session.key,
-                    crop: Box::new(crop),
-                }],
-                None => Vec::new(),
-            },
-            Some(crop) => vec![Effect::SavePicture(Box::new(crop))],
-            None => Vec::new(),
-        },
-        Command::CancelCrop => {
-            view.crop = None;
-            Vec::new()
-        }
+        Command::OpenOwnPictureMenu
+        | Command::TakePicture
+        | Command::ChangePicture
+        | Command::ChooseAnotherPicture
+        | Command::RemovePicture
+        | Command::NudgeCropZoom(_)
+        | Command::ResetCrop
+        | Command::SaveCrop
+        | Command::CancelCrop => own_picture::route(view, sources, &command, now_ms),
         Command::OpenList(field) => open_lists::open(view, sources, field, now_ms),
         Command::ChooseListOption(index) => open_lists::choose(view, sources, index, now_ms),
         Command::Pick(id) => match front(view, sources) {
@@ -1376,6 +1271,8 @@ pub fn route(
         | Command::RefreshCameras
         | Command::StartCamera
         | Command::CloseCameraMenu
+        | Command::TurnCamera
+        | Command::OpenPhoneSettings
         | Command::SelectMusicSource(_)
         | Command::RefreshMusicSources
         | Command::StartMusic
@@ -1439,6 +1336,10 @@ mod key_tests;
 mod lookup_tests;
 #[cfg(test)]
 mod middle_tests;
+#[cfg(test)]
+mod own_picture_tests;
+#[cfg(test)]
+mod phone_camera_tests;
 #[cfg(test)]
 mod pictures_tests;
 #[cfg(test)]

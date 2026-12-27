@@ -103,6 +103,7 @@
 
 pub(crate) mod backoff;
 pub mod camera;
+mod camera_control;
 pub(crate) mod capability;
 pub(crate) mod falling_behind;
 mod frames;
@@ -116,6 +117,7 @@ pub(crate) mod sound;
 pub(crate) mod sound_clock;
 pub(crate) mod still;
 pub mod thumbnail;
+pub(crate) mod turning;
 pub(crate) mod watch;
 
 use std::sync::Arc;
@@ -134,7 +136,7 @@ pub use parties_perm::LimitKind;
 pub use parties_video::sizing::Scale;
 pub use parties_video::source::SourceKind;
 pub use parties_video::source::camera_format::{CameraMode, CameraPixelFormat};
-pub use parties_video::source::targets::{CameraTarget, ScreenTarget, WindowTarget};
+pub use parties_video::source::targets::{CameraSide, CameraTarget, ScreenTarget, WindowTarget};
 pub use parties_video::{
     Anew, CapturedFrame, DeliveryStats, DisplayFrame, Freeze, FreezeCause, FreezeLog, LatestFrame,
     PreviewStats, ProbedEncoder, ReceiveDrop, ReceiveStats, SendDrop, SendStats, SourceError,
@@ -965,70 +967,6 @@ impl VideoControl {
         )
     }
 
-    /// The cameras, each with the modes it offers: what a settings page
-    /// lists outside a room ([`Camera`]). No screen and no window is
-    /// listed for it. The list is read on the blocking pool; a client
-    /// without a video host lists the test pattern that stands for a
-    /// camera.
-    pub async fn cameras(&self) -> Vec<Camera> {
-        let host = self.engine.video.host();
-        self.engine
-            .runtime
-            .spawn_blocking(move || host.sources.cameras())
-            .await
-            .unwrap_or_default()
-    }
-
-    /// Starts the preview of a camera outside a room, in place of the one
-    /// that runs: the camera is opened on a thread of its own, and its
-    /// pictures are read from [`VideoControl::camera_preview_frames`]. No
-    /// encoder runs and nothing is sent. Where it stands is
-    /// [`VideoControl::camera_preview`]: a camera that does not open is
-    /// [`CameraPreviewState::Failed`] there, not an error here.
-    ///
-    /// The preview ends with [`VideoControl::stop_camera_preview`], and by
-    /// itself when a camera is shared into a room
-    /// ([`VideoControl::share`]).
-    ///
-    /// # Errors
-    ///
-    /// [`SourceError::Unavailable`] for a source that is no camera, and
-    /// when no thread can be started; nothing is opened then.
-    pub fn start_camera_preview(
-        &self,
-        camera: &Camera,
-        format: CameraFormat,
-    ) -> Result<(), SourceError> {
-        self.engine
-            .video
-            .cameras
-            .start(self.engine.video.host(), camera, format)
-    }
-
-    /// Ends the camera preview. The camera is released on the preview's
-    /// thread, within [`CAMERA_PREVIEW_POLL`] and what the camera takes to
-    /// stop; [`CameraPreviewState::Off`] is said after that. Nothing
-    /// happens without a preview.
-    pub fn stop_camera_preview(&self) {
-        self.engine.video.cameras.stop();
-    }
-
-    /// Where the camera preview stands, and a way to wait for it to
-    /// change.
-    #[must_use]
-    pub fn camera_preview(&self) -> tokio::sync::watch::Receiver<CameraPreviewState> {
-        self.engine.video.cameras.subscribe()
-    }
-
-    /// Where the pictures of the camera preview are read, as they were
-    /// captured. `None` without a preview. The slot is there as soon as
-    /// the preview was started, and has pictures once the camera runs and
-    /// somebody reads it ([`PreviewSlot`]). Never waits.
-    #[must_use]
-    pub fn camera_preview_frames(&self) -> Option<VideoFrames> {
-        self.engine.video.cameras.frames()
-    }
-
     /// The encoder a share of a screen would get on this machine, for
     /// each codec a user can prefer: `None` until they were looked for.
     /// The first call starts to look, on the blocking pool: an encoder of
@@ -1068,8 +1006,9 @@ impl VideoControl {
     /// server gave it a track.
     ///
     /// A camera that is shared is taken from the camera preview
-    /// ([`VideoControl::start_camera_preview`]): the preview ends and its
-    /// camera is released before the share opens one.
+    /// ([`VideoControl::start_camera_preview`]), which ends: a camera that
+    /// is previewed as the share asks for it goes over to the share
+    /// running, and any other is released before the share opens its own.
     ///
     /// # Errors
     ///
@@ -1083,13 +1022,15 @@ impl VideoControl {
         source: ShareSource,
         settings: ShareSettings,
     ) -> Result<(), VideoError> {
-        // The room gets the camera: a preview of the settings page lets
-        // go of it first, and is over.
-        if source.kind() == ShareKind::Camera {
-            self.engine.video.cameras.release().await;
-        }
+        // The room gets the camera: a preview hands it on or lets go of it
+        // first, and is over.
+        let camera = match source.kind() {
+            ShareKind::Camera => Some(self.engine.video.cameras.hand_over(&source).await),
+            ShareKind::Screen => None,
+        };
         self.ask(session, |reply| VideoCommand::Share {
             source,
+            camera,
             settings,
             reply,
         })

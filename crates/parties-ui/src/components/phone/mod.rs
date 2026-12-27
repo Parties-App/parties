@@ -20,7 +20,11 @@
 //!   [`turning`] says when a phone that is turned gives it that.
 //!   [`over_picture`], [`camera_inset`]: what lies on a picture, there and on
 //!   the stage. [`parts`]: that it goes by itself, over a stream and in the
-//!   viewer.
+//!   viewer. [`stream_volume`]: how loud the stream is, on both, which
+//!   [`stage_sound`] alone reads and changes, and [`open_volume`] says
+//!   whether it is open.
+//! - [`own_camera`]: the camera of the user where they see it while it is on,
+//!   and [`camera_sheet`], which it is turned on from.
 //! - [`members`]: the people of the party, which [`held_rows`] keeps in
 //!   place while others come and go, and [`member`], the sheet of one.
 //! - [`you`]: the user, and their pages, which [`own_pages`] lists.
@@ -37,8 +41,8 @@
 //!   and to who is not heard.
 //! - [`sheets`], [`notices`]: what lies over the pages. [`shows`] says what
 //!   a sheet shows.
-//! - [`question`], [`party_menu`], [`join_code`]: what the sheets show, made
-//!   from [`sheet_parts`] and [`field`].
+//! - [`question`], [`party_menu`], [`join_code`], [`sound_ways`]: what the
+//!   sheets show, made from [`sheet_parts`] and [`field`].
 //! - [`buttons`]: the shapes of button they all have. [`waits`]: how a page
 //!   says that something lasts.
 //!
@@ -47,6 +51,7 @@
 
 mod buttons;
 mod camera_inset;
+mod camera_sheet;
 mod chat;
 mod connection_lost;
 mod controls;
@@ -66,8 +71,11 @@ mod members;
 mod navigation;
 mod no_room;
 mod notices;
+mod open_volume;
 mod over_picture;
+mod own_camera;
 mod own_pages;
+mod own_picture_sheet;
 mod own_room;
 mod pages;
 mod panel;
@@ -88,8 +96,11 @@ mod sheet_parts;
 mod sheets;
 mod shows;
 mod slider;
+mod sound_ways;
 mod speaker;
 mod stage;
+mod stage_sound;
+mod stream_volume;
 mod tabs;
 mod tiles;
 mod turning;
@@ -235,7 +246,7 @@ impl Component for PhoneShell {
             };
             (whole.key(), over, whole.mount(ctx, navigation))
         } else if fills {
-            let stream = ctx.mount::<PhoneStream>(model.clone());
+            let stream = ctx.mount::<PhoneStream>(navigation.clone());
             ("phone-stream", Over::Stream, stream)
         } else {
             ("phone-frame", Over::Nothing, pages)

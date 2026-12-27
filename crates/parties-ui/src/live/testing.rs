@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use parties_core::video::Codec;
 use parties_core::{
-    AppliedSettings, ChatMessage, ConnectionState, Delivery, FormerNames, MessageKey, Share,
-    ShareKind as VideoKind, SharePhase, ShareSettings, ShareSource, SyntheticPattern, Table,
-    TransferKind, TransferStatus, VideoStream, VoiceIntent, WatchState,
+    AppliedSettings, CallDeviceKind, ChatMessage, ConnectionState, Delivery, DeviceId, DeviceInfo,
+    FormerNames, MessageKey, Share, ShareKind as VideoKind, SharePhase, ShareSettings, ShareSource,
+    SyntheticPattern, Table, TransferKind, TransferStatus, VideoStream, VoiceIntent, WatchState,
 };
 use parties_identity::{Host, JoinLink, PublicKey, SigningKey};
 use parties_perm::Permissions;
@@ -378,6 +378,15 @@ pub fn sources(parties: Vec<(u64, &str, Option<PartyData>)>) -> Sources {
 /// One connected party with the id 1, "Night Shift".
 pub fn one_party() -> Sources {
     sources(vec![(1, "Night Shift", Some(party_data("Night Shift")))])
+}
+
+/// A device of a phone, whose system says what it is.
+pub fn phone_device(kind: CallDeviceKind, id: &str, name: &str) -> DeviceInfo {
+    DeviceInfo {
+        id: DeviceId::new(id),
+        name: name.to_owned(),
+        kind: Some(kind),
+    }
 }
 
 /// The data of the only session of `sources`, to change it.

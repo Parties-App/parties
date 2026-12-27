@@ -7,20 +7,20 @@ mod chat;
 mod common;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use chat::{AnyCall, in_a_chat, messages, soon};
 use common::{STEP, create_identity, heedless, new_client, server, shows, tempdir};
-use parties_phone::client::{Client, Services};
+use parties_phone::client::{Client, PhoneSettings, Services};
 use parties_phone::clipboard::ClipboardOfPhone;
 use parties_phone::files::{FileService, Words};
 use parties_phone::links::Links;
 use parties_phone::zone::{Zone, ZoneOfPhone};
 use parties_ui::Command;
-use parties_ui::live::{FileRequest, ReadLicences};
-use parties_ui::model::{Delivery, LicenceText, Licences};
+use parties_ui::live::{FileRequest, NoPhoto, ReadLicences};
+use parties_ui::model::{Delivery, LicenceText, Licences, OwnPictureMenu};
 use tokio::runtime::Runtime;
 
 /// A link that started the application waits for the end of the first start,
@@ -106,6 +106,34 @@ fn what_is_copied_is_on_the_clipboard_of_the_phone() {
     let shown = client.model().snapshot().home.identity.fingerprint;
     assert!(!shown.is_empty() && copied.len() > shown.len());
     assert!(copied.to_uppercase().starts_with(&shown), "{copied}");
+    client.stop();
+}
+
+/// The settings of a phone, which counts how often they were shown.
+#[derive(Default)]
+struct Opened(AtomicUsize);
+
+impl PhoneSettings for Opened {
+    fn open(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn the_settings_of_the_phone_open_when_the_user_asks_for_them() {
+    let data = tempdir();
+    let settings = Arc::new(Opened::default());
+    let services = Services {
+        settings: Some(settings.clone()),
+        sends_camera: true,
+        ..Services::default()
+    };
+    let client = new_client(data.path(), heedless(Arc::new(AnyCall)), services);
+    assert!(client.model().sends_camera());
+    create_identity(&client);
+    assert_eq!(settings.0.load(Ordering::Relaxed), 0);
+    client.model().dispatch(Command::OpenPhoneSettings);
+    assert_eq!(settings.0.load(Ordering::Relaxed), 1);
     client.stop();
 }
 
@@ -226,4 +254,39 @@ fn who_waits_for_a_file_is_heard_and_released_when_the_client_stops() {
     client.stop();
     assert!(stopping.elapsed() < Duration::from_secs(2));
     runtime.block_on(server.shutdown()).expect("it stops");
+}
+
+/// A phone with a camera, whose user does not let anybody use it.
+struct Unseen;
+
+impl FileService for Unseen {
+    fn paths(&self, request: &FileRequest, _words: &Words, _chosen: &dyn Fn()) -> Vec<PathBuf> {
+        panic!("nobody asks for {request:?}");
+    }
+
+    fn takes_photos(&self) -> bool {
+        true
+    }
+
+    fn photo(&self) -> Result<Option<PathBuf>, NoPhoto> {
+        Err(NoPhoto::NotAllowed)
+    }
+
+    fn end(&self) {}
+}
+
+#[test]
+fn a_photo_is_asked_of_the_phone_that_takes_them_and_the_window_hears_why_there_is_none() {
+    let data = tempdir();
+    let services = Services {
+        files: Some(Arc::new(Unseen)),
+        ..Services::default()
+    };
+    let client = new_client(data.path(), heedless(Arc::new(AnyCall)), services);
+    assert!(client.model().takes_photos());
+    client.model().dispatch(Command::TakePicture);
+    shows(&client, "why there is none", |state| {
+        state.profile.picture_menu == Some(OwnPictureMenu::CameraRefused)
+    });
+    client.stop();
 }

@@ -31,8 +31,10 @@ final class CallAudio {
 
   /** Where a call goes on Android 10 and 11 when the speakerphone is off: the first of these the phone has. */
   private static final int[] WITHOUT_SPEAKERPHONE = {
+    AudioDeviceInfo.TYPE_HEARING_AID,
     AudioDeviceInfo.TYPE_WIRED_HEADSET,
     AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+    AudioDeviceInfo.TYPE_LINE_ANALOG,
     AudioDeviceInfo.TYPE_USB_HEADSET,
     AudioDeviceInfo.TYPE_USB_DEVICE,
     AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,

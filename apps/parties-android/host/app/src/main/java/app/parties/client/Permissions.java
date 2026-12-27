@@ -29,7 +29,18 @@ final class Permissions {
     Manifest.permission.CAMERA,
   };
 
-  private enum Question { WANTED, ON_THE_SCREEN, ANSWERED, REFUSED_FOR_GOOD }
+  private enum Question {
+    WANTED,
+    ON_THE_SCREEN,
+    /** On the screen, and nobody waits for the answer any more. */
+    FORGOTTEN,
+    ANSWERED,
+    REFUSED_FOR_GOOD;
+
+    boolean isOnTheScreen() {
+      return this == ON_THE_SCREEN || this == FORGOTTEN;
+    }
+  }
 
   private final Activity activity;
 
@@ -72,13 +83,21 @@ final class Permissions {
 
   /** As {@link #want}, also when the question was answered. What was answered before does not count any more. */
   void wantAgain(String permission) {
-    questions.compute(permission, (key, before) -> before == Question.ON_THE_SCREEN ? before : Question.WANTED);
+    questions.compute(permission, (key, before) ->
+        before != null && before.isOnTheScreen() ? Question.ON_THE_SCREEN : Question.WANTED);
     activity.runOnUiThread(this::ask);
   }
 
-  /** Nobody waits for the answer any more. On any thread. A question that is on the screen stays there. */
+  /**
+   * Nobody waits for the answer any more. On any thread. A question that is on the screen stays there, and is not asked
+   * again when it is taken away unanswered.
+   */
   void forget(String permission) {
-    questions.remove(permission, Question.WANTED);
+    questions.computeIfPresent(permission, (key, before) -> switch (before) {
+      case WANTED -> null;
+      case ON_THE_SCREEN -> Question.FORGOTTEN;
+      default -> before;
+    });
   }
 
   /** On the main thread, from the activity. */
@@ -89,12 +108,18 @@ final class Permissions {
 
   /** On the main thread, from the activity. No result at all means that the question was taken away unanswered. */
   void onAnswer(int request, int[] results) {
-    if (request == REQUEST) {
-      questions.replaceAll((permission, before) -> {
-        if (before != Question.ON_THE_SCREEN) {
+    if (request != REQUEST) {
+      return;
+    }
+    for (String asked : QUESTIONS) {
+      questions.computeIfPresent(asked, (permission, before) -> {
+        if (!before.isOnTheScreen()) {
           return before;
         }
-        return results.length == 0 ? Question.WANTED : answered(permission);
+        if (results.length > 0) {
+          return answered(permission);
+        }
+        return before == Question.FORGOTTEN ? null : Question.WANTED;
       });
     }
   }
@@ -118,7 +143,7 @@ final class Permissions {
   }
 
   private void ask() {
-    if (!inFront || questions.containsValue(Question.ON_THE_SCREEN)) {
+    if (!inFront || questions.values().stream().anyMatch(Question::isOnTheScreen)) {
       return;
     }
     List<String> open = new ArrayList<>();

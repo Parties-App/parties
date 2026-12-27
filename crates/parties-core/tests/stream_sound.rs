@@ -50,7 +50,7 @@ use parties_video::stream_audio::{
     StreamAudioError, StreamAudioScope, SyntheticStreamAudio, SyntheticTone, TonePulse,
 };
 use support::real::RealServer;
-use support::sound::{self, level, peak, presence, steady};
+use support::sound::{self, level, presence, steady};
 use support::{Client, soon, wait_for};
 
 /// The tone of the left channel of the shared sound.
@@ -62,17 +62,6 @@ const TONE: f32 = 0.25;
 /// An amplitude at a tone's frequency above which the tone is played: a
 /// good third of what was captured, so that gaps of a lossy path fit.
 const HEARD: f64 = 0.09;
-/// An amplitude below which there is nothing at a frequency.
-const SILENT: f64 = 0.01;
-
-/// Whether nothing of the shared sound is in what was played.
-fn silent(stereo: &[f32]) -> bool {
-    !stereo.is_empty()
-        && [(0, LEFT_HZ), (1, RIGHT_HZ), (0, RIGHT_HZ), (1, LEFT_HZ)]
-            .iter()
-            .all(|&(channel, hz)| level(stereo, channel, hz) < SILENT)
-        && peak(stereo) < 0.02
-}
 
 fn pattern() -> ShareSource {
     ShareSource::Synthetic(SyntheticPattern {
@@ -233,14 +222,16 @@ impl Seat {
 
     /// Waits for a second of what the speakers play that satisfies
     /// `wanted`, and returns it.
-    async fn hears_a_second(&self, wanted: impl Fn(&[f32]) -> bool) -> Vec<f32> {
-        sound::hears_a_second(&self.devices, wanted).await
+    #[track_caller]
+    fn hears_a_second(&self, wanted: impl Fn(&[f32]) -> bool) -> impl Future<Output = Vec<f32>> {
+        sound::hears_a_second(&self.devices, wanted)
     }
 
     /// Waits until the speakers play nothing of the shared sound for
     /// `time`: what was on its way has run out.
-    async fn falls_silent(&self, time: Duration) {
-        soon(async { while !silent(&self.listen(time).await) {} }).await;
+    #[track_caller]
+    fn falls_silent(&self, time: Duration) -> impl Future<Output = ()> {
+        sound::falls_silent(&self.devices, [LEFT_HZ, RIGHT_HZ], time)
     }
 
     /// Checks that nothing of the shared sound is played for `time`.

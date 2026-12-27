@@ -152,6 +152,51 @@ pub fn hears_a_second(
     })
 }
 
+/// What there is in what was played that silence has not: some of one of two
+/// tones, on either side, or any other sound. `None` for silence. Speakers
+/// that were handed no samples say nothing, so that is not silence.
+fn sound_in(stereo: &[f32], tones: [f64; 2]) -> Option<String> {
+    if stereo.is_empty() {
+        return Some("no samples".to_owned());
+    }
+    for (channel, hz) in [0, 1]
+        .into_iter()
+        .flat_map(|side| tones.map(|hz| (side, hz)))
+    {
+        let level = level(stereo, channel, hz);
+        if level >= SILENT {
+            return Some(format!("{level:.4} of {hz} Hz on channel {channel}"));
+        }
+    }
+    let peak = peak(stereo);
+    (peak >= 0.02).then(|| format!("a peak of {peak:.4}"))
+}
+
+/// Waits until the speakers play nothing of two tones, nor anything else, for
+/// `time`: what was on its way has run out, however late. Says what they
+/// played when they do not fall silent.
+#[track_caller]
+pub fn falls_silent(
+    devices: &VirtualBackend,
+    tones: [f64; 2],
+    time: Duration,
+) -> impl Future<Output = ()> {
+    let step = Location::caller();
+    async move {
+        let mut heard = Vec::new();
+        let silence = async {
+            while let Some(sound) = sound_in(&listen(devices, time).await, tones) {
+                heard.push(sound);
+            }
+        };
+        let in_time = tokio::time::timeout(STEP, silence).await.is_ok();
+        assert!(
+            in_time,
+            "{step} waited for {time:?} of silence and heard {heard:?}"
+        );
+    }
+}
+
 /// Checks that the speakers play nothing of two tones, on either side, nor
 /// anything else, for `time` from the first samples they are handed: on a
 /// machine that is busy these may take a while.
@@ -176,17 +221,9 @@ pub fn hears_nothing(
         let mut played = first.await;
         tokio::time::sleep(time).await;
         played.extend(devices.take_played());
-        for (channel, hz) in [0, 1]
-            .into_iter()
-            .flat_map(|side| tones.map(|hz| (side, hz)))
-        {
-            let level = level(&played, channel, hz);
-            assert!(
-                level < SILENT,
-                "{step}: {hz} Hz on channel {channel}: {level:.4}"
-            );
+        if let Some(sound) = sound_in(&played, tones) {
+            panic!("{step} heard {sound}");
         }
-        assert!(peak(&played) < 0.02, "{step}: a peak of {}", peak(&played));
     }
 }
 

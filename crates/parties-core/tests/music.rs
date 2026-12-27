@@ -50,9 +50,9 @@ const TONE: f32 = 0.25;
 /// An amplitude at a tone's frequency above which the tone is played: a
 /// good third of what was captured, so that gaps of a lossy path fit.
 const HEARD: f64 = 0.09;
-/// How soon after music ends the speakers of the room are silent: the
-/// rounds of the session's task and of the audio thread, the way of the
-/// event, and what the worker had rendered ahead of the device.
+/// How long music that was muted by mistake gets to run out of the speakers
+/// before they are listened to: the rounds of the session's task and of the
+/// audio thread, and what the worker had rendered ahead of the device.
 const ENDS_WITHIN: Duration = Duration::from_millis(800);
 
 /// A member with virtual speakers, and a capture of what it shares as
@@ -175,7 +175,8 @@ impl Seat {
 
     /// Waits for a second in which most pieces hold both tones whole, as loud
     /// as they were captured, and returns it.
-    async fn hears_a_second(&self) -> Vec<f32> {
+    #[track_caller]
+    fn hears_a_second(&self) -> impl Future<Output = Vec<f32>> {
         sound::hears_a_second(&self.devices, |played| {
             let left = steady(played, 0, LEFT_HZ);
             let right = steady(played, 1, RIGHT_HZ);
@@ -184,7 +185,6 @@ impl Seat {
                 .iter()
                 .all(|heard| (heard / f64::from(TONE) - 1.0).abs() < 0.1)
         })
-        .await
     }
 
     /// Checks that nothing of the music is played for `time`.
@@ -193,13 +193,11 @@ impl Seat {
         sound::hears_nothing(&self.devices, [LEFT_HZ, RIGHT_HZ], time)
     }
 
-    /// Waits until the speakers are silent for a whole second: what was on its
-    /// way has run out, however late.
-    async fn goes_silent(&self) {
-        sound::hears_a_second(&self.devices, |played| {
-            !played.is_empty() && peak(played) < 0.02
-        })
-        .await;
+    /// Waits until the speakers are silent for a whole second.
+    #[track_caller]
+    fn goes_silent(&self) -> impl Future<Output = ()> {
+        let tones = [LEFT_HZ, RIGHT_HZ];
+        sound::falls_silent(&self.devices, tones, Duration::from_secs(1))
     }
 
     /// Waits until `packets` packets of the music were sent in a row, none held

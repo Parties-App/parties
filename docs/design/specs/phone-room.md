@@ -388,7 +388,7 @@ desktop will watch several. The phone goes on showing one, `OwnRoom::on_stage`, 
   sign for a camera in use is there (both systems draw one; not tried here). When the camera goes off, the row closes up in `duration::BASE`.
 - **Where Parties shows no sign of its own**: while the bars are not drawn (the keyboard is up in the chat, the viewer of a picture, a page of the whole
   window) the camera goes on and nothing of Parties says so. The system's own sign stands then (Android 12 and later, iOS 14 and later; read, not seen).
-  Whether that is enough is to be asked of the owner.
+  That is enough (decided by the owner on 2026-12-27): Parties draws none of its own there.
 - **Motion**: the picture on the tile comes by `Enter::Fade` and goes by `Exit::Fade`; so do the parts of the strip, whose words take the new width at once.
 - **Focus**: in the sheet turning, "Start camera", Cancel; back to `phone-camera` after it. On the own tile `phone-tile-turn` stands where the tile would.
 - **Names**: `phone-camera`, `phone-strip-camera` and `phone-stream-own-camera` are switches called `room-your-camera`, on while it is sent. Turning is called

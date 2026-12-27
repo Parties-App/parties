@@ -144,7 +144,9 @@ python ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 - **The pictures that are kept for the next start** are in the folder `pictures` of the application's cache, sealed as on a desktop
   ([08](08-client-design.md), section 2). Android may delete them when it is low on room (read in its documentation), and the user can with "Clear cache"
   (assumed); then they are fetched again. The folder of the copies of chosen files, which each start empties, is beside it and not above it. What happens when the folder goes while the
-  client runs is the same as on iOS ([18](18-ios-client.md), section 2). Tested on Windows (`crates/parties-phone/tests/pictures.rs`), not run on Android.
+  client runs is the same as on iOS ([18](18-ios-client.md), section 2). Tested on Windows (`crates/parties-phone/tests/pictures.rs`).
+  In the emulator (Android 16) the pictures outlived a restart, "Clear" removed them, and after the folder was deleted under the running client the next
+  picture that was fetched made it again. Android emptying the cache by itself was not tried.
 - **The manifest asks for `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`** and what a call in the background needs (below). The third is
   granted with the installation; without it the mode of the phone and the speakerphone do not change (read in Android's `AudioService`). `BLUETOOTH_CONNECT` is not asked for:
   neither the documentation nor the annotations of the calls we make name it (seen in the sources and the annotations of platform 36), but

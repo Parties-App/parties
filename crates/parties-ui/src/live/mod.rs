@@ -476,8 +476,8 @@
 //!   is the answer; then it has no start. "Start camera" shares the
 //!   camera and writes its name to that row. While the camera is on, the
 //!   row of the Stream menu stops it. A screen and a camera run at once:
-//!   the engine has a share of each kind for a session. The menu has no
-//!   preview: the Video and sharing page has one.
+//!   the engine has a share of each kind for a session. On a phone the
+//!   menu shows the user their own picture first ([`route::own_camera`]).
 //! - **A share that goes out lower than it was set says so**, to the one
 //!   who shares, in one line ([`RoomStream::note`](crate::model::RoomStream::note)):
 //!   on the tile of the share in place of "Sharing a screen", and whole

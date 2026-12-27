@@ -109,6 +109,16 @@ pub enum SourceError {
     /// camera.
     #[error("the user does not let the program capture a {0:?}")]
     NotAllowed(SourceKind),
+    /// As [`NotAllowed`](Self::NotAllowed), and the system does not ask the
+    /// user again: only its settings change that.
+    #[error("the user does not let the program capture a {0:?}, and is not asked again")]
+    NotAskedAgain(SourceKind),
+    /// Another program holds it.
+    #[error("another program holds the {0:?}")]
+    InUse(SourceKind),
+    /// Whoever manages the device has turned it off.
+    #[error("the {0:?} is turned off on this device")]
+    Disabled(SourceKind),
     /// The user ended the capture with a control of the system.
     #[error("the user ended the capture in the system")]
     Stopped,

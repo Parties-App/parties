@@ -132,8 +132,8 @@ use std::time::{Duration, Instant};
 use parties_core::{
     CameraPreviewState, Change, ChatError, Connect, ConnectError, DeviceChoice, DeviceId,
     EncoderSurvey, Engine, MessageKey, NewMessage, PictureHash, PictureLookup, PlatformServices,
-    RequestError, SearchQuery, SessionHandle, SessionId, SessionState, ShareKind as VideoKind,
-    Update, VideoDiagnostics, VideoError, VideoFrames,
+    RequestError, SearchQuery, SessionHandle, SessionId, SessionState, Update, VideoDiagnostics,
+    VideoError, VideoFrames,
 };
 use parties_identity::PhraseV2;
 use parties_proto::bytes::Bytes;
@@ -156,9 +156,9 @@ use super::picture;
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
 use super::route::{
-    DiagnosticsWish, StreamWish, audio_changed, camera_preview_changed, camera_wish,
-    capture_upkeep, chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen,
-    join_upkeep, kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, route,
+    DiagnosticsWish, StreamWish, audio_changed, camera_preview_said, camera_wish, capture_upkeep,
+    chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen, join_upkeep,
+    kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, phone_camera_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_upkeep,
     stream_wish, updates_told, wanted_chat, wanted_full, wanted_lookup, wanted_previews,
     wanted_stills, watch_effect, watch_steps, write_through,
@@ -193,6 +193,7 @@ mod pictures;
 mod previews;
 mod requests;
 mod run;
+mod sharing;
 mod surfaces;
 mod tasks;
 mod thumbnails;
@@ -841,12 +842,7 @@ impl Shared {
             }
             Input::CameraPreview(state) => {
                 let before = core::mem::replace(&mut core.sources.camera_preview, state);
-                camera_preview_changed(
-                    &mut core.view,
-                    &before,
-                    &core.sources.camera_preview,
-                    now_ms,
-                )
+                camera_preview_said(&mut core.view, &core.sources, &before, now_ms)
             }
             Input::FullPicture(news) => {
                 full_news(&mut core.view, news);
@@ -863,7 +859,8 @@ impl Shared {
         // A capture of a shortcut ends with the page it was started on.
         capture_upkeep(&mut core.view, place);
         // The other pages of the settings have things to end and to ask too.
-        let kept = pages_upkeep(&mut core.view, &core.sources);
+        let mut kept = pages_upkeep(&mut core.view, &core.sources);
+        kept.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
         write_through(&mut core.sources, &kept);
         effects.extend(kept);
         // What the engine keeps on disk: read by every turn, which costs
@@ -2395,19 +2392,9 @@ impl Shared {
                 session,
                 source,
                 settings,
-            } => {
-                let failed = match source.kind() {
-                    VideoKind::Screen => msg::failed_share_screen(),
-                    VideoKind::Camera => msg::failed_turn_on_camera(),
-                };
-                let id = Self::session_id(&engine, session)?;
-                // Returns once the source is open, which may take seconds,
-                // or with the reason nothing is shared.
-                let shared = engine.video().share(id, source, settings).await;
-                shared.err().map(|error| Outcome::VideoRefused {
-                    failed: failed.to_owned(),
-                    error,
-                })
+            } => Self::share(&engine, session, source, settings).await,
+            Effect::TurnCamera { session, source } => {
+                Some(Self::turn_camera(&engine, session, source).await)
             }
             Effect::ShareActiveWindow { session, settings } => {
                 let id = Self::session_id(&engine, session)?;
@@ -2457,18 +2444,7 @@ impl Shared {
                     error,
                 })
             }
-            Effect::StopShare { session, kind } => {
-                let id = Self::session_id(&engine, session)?;
-                let stopped = engine.video().stop_share(id, kind).await;
-                stopped.err().map(|error| Outcome::VideoRefused {
-                    failed: match kind {
-                        VideoKind::Screen => msg::failed_stop_screen(),
-                        VideoKind::Camera => msg::failed_turn_off_camera(),
-                    }
-                    .to_owned(),
-                    error,
-                })
-            }
+            Effect::StopShare { session, kind } => Self::stop_share(&engine, session, kind).await,
         }
     }
 

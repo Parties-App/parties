@@ -1,7 +1,7 @@
 //! The user as the window shows them: their name and picture, the voice
 //! room they are in, and what holds their microphone or their sound off.
 
-use super::{Avatar, PartyId, Presence, RoomId, Streams, UserId};
+use super::{Avatar, OwnCamera, PartyId, Presence, RoomId, Streams, UserId};
 use crate::msg;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +28,8 @@ pub struct SelfState {
     /// A moderator deafened the user: they cannot undeafen themselves.
     pub server_deafened: bool,
     pub streams: Streams,
+    /// The camera of a phone, before it is sent and while it is.
+    pub own_camera: OwnCamera,
 }
 
 impl SelfState {
@@ -46,6 +48,7 @@ impl SelfState {
             server_muted: false,
             server_deafened: false,
             streams: Streams::default(),
+            own_camera: OwnCamera::default(),
         }
     }
 

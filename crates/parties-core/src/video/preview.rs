@@ -59,9 +59,9 @@ use super::preview_slot::PreviewSlot;
 /// A source that shows the slot what it captures. See the module
 /// documentation.
 pub(crate) struct PreviewTee {
-    source: Box<dyn VideoSource>,
-    slot: Arc<PreviewSlot>,
-    gpu: GpuPreview,
+    pub(super) source: Box<dyn VideoSource>,
+    pub(super) slot: Arc<PreviewSlot>,
+    pub(super) gpu: GpuPreview,
     /// When the newest picture that passed was captured.
     last_capture_us: Option<i64>,
     /// While a still of pictures on the GPU is asked for: a picture read

@@ -71,6 +71,15 @@ pub struct LiveOptions {
     /// The core only tells the view of it, which offers no choices about
     /// them where there are none ([`ShellModel::notifies`]).
     pub notifies: bool,
+    /// Whether the device has a camera that can be shared, as the host found
+    /// it at the start. The core only tells the view of it
+    /// ([`ShellModel::sends_camera`]).
+    pub sends_camera: bool,
+    /// Whether the host is a phone, whose user turns their camera on in
+    /// another way than at a desk: they see their own picture in the camera
+    /// menu first, can turn the camera around while it is on, and it goes off
+    /// when the window is not shown any more ([`LiveCore::set_shown`]).
+    pub phone_camera: bool,
     /// Told when the stream on show is to fill the screen, and when it is
     /// to go back into the window: by the user (the button of the stream,
     /// Escape), or because the stream ended, the user was moved, the room
@@ -111,6 +120,7 @@ impl LiveOptions {
             copies_texts: self.clipboard.is_some(),
             picks_files: self.files.is_some(),
             notifies: self.notifies,
+            sends_camera: self.sends_camera,
         }
     }
 }
@@ -125,6 +135,8 @@ impl core::fmt::Debug for LiveOptions {
             .field("observe", &self.observe.is_some())
             .field("files", &self.files.is_some())
             .field("notifies", &self.notifies)
+            .field("sends_camera", &self.sends_camera)
+            .field("phone_camera", &self.phone_camera)
             .field("full_screen", &self.full_screen.is_some())
             .field("updater", &self.updater.is_some())
             .field("authenticator", &self.authenticator.is_some())

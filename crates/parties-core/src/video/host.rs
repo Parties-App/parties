@@ -843,10 +843,7 @@ mod system {
         fn targets(&self) -> ShareTargets {
             let cameras = Self::devices()
                 .into_iter()
-                .map(|device| CameraTarget {
-                    id: device.id,
-                    name: device.name,
-                })
+                .map(|device| CameraTarget::new(device.id, device.name))
                 .collect();
             let targets = ShareTargets {
                 cameras,

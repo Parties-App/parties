@@ -14,6 +14,7 @@ mod diagnostics;
 mod diagnostics_tests;
 mod going;
 mod keys;
+mod me;
 mod moves;
 mod party;
 mod party_rules;
@@ -47,10 +48,10 @@ use super::source::{PartyData, SessionSource, Sources};
 use super::text;
 use super::view::ViewState;
 use crate::model::{
-    Access, Avatar, ChannelId, Chat, Home, IdentityCard, InputMode, KeyStorage, MemberList,
-    Onboarding, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink, PartyName, PartyTab,
-    PictureCrop, Presence, Profile, Reconnecting, RoomPreview, RoomRef, SelfState, ShellState,
-    StorageSettings, Switcher, UserId, VideoSettings, View, VoiceSettings,
+    Access, ChannelId, Chat, Home, IdentityCard, InputMode, KeyStorage, MemberList, Onboarding,
+    PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink, PartyName, PartyTab, PictureCrop,
+    Presence, Profile, Reconnecting, RoomPreview, ShellState, StorageSettings, Switcher,
+    VideoSettings, View, VoiceSettings,
 };
 use crate::msg;
 use crate::theme::LightId;
@@ -128,7 +129,7 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         member_search: view.member_search.clone(),
         members_panel_open: view.members_panel_open,
         moves: party.as_ref().map(PartyView::moves).unwrap_or_default(),
-        me: going::heading_there(me(sources, party.as_ref(), voice.as_ref()), sources, view),
+        me: me::me(sources, view, party.as_ref(), voice.as_ref()),
         open_menu: view.open_menu,
         party_menu_open: view.party_menu_open && party.is_some(),
         prompt: view.prompt.clone(),
@@ -439,47 +440,6 @@ fn no_party() -> PartyHeader {
 
 fn no_chat() -> Chat {
     Chat::new(ChannelId(0), "", "", Vec::new())
-}
-
-/// The user while no party is in front: the name of the profile.
-fn nobody(sources: &Sources) -> SelfState {
-    let name = sources.client.settings.account.display_name.clone();
-    let picture = sources.client.picture.as_ref();
-    let avatar = Avatar::monogram(&name).with_picture(picture.map(|own| own.picture.clone()));
-    SelfState {
-        // What the user chose is what every party is told on connect.
-        presence: if sources.client.settings.app.do_not_disturb {
-            Presence::DoNotDisturb
-        } else {
-            Presence::Online
-        },
-        ..SelfState::new(UserId(0), name, avatar)
-    }
-}
-
-/// The user as the window shows them: the name, the picture and the
-/// presence of the party in front (or of the profile), and the voice of
-/// the party the user's voice is in ([`route::voice`]): its room, with the
-/// name of the party when that is not the one in front, its latency, its
-/// flags and its streams.
-fn me(sources: &Sources, front: Option<&PartyView>, voice: Option<&PartyView>) -> SelfState {
-    let mut me = front.map_or_else(|| nobody(sources), PartyView::me);
-    let Some(voice) = voice.filter(|voice| Some(voice.party) != front.map(|front| front.party))
-    else {
-        return me;
-    };
-    let theirs = voice.me();
-    me.room = theirs.room.map(|room| RoomRef {
-        party: Some(sources.party_name(voice.party)),
-        ..room
-    });
-    me.latency_ms = theirs.latency_ms;
-    me.muted = theirs.muted;
-    me.deafened = theirs.deafened;
-    me.server_muted = theirs.server_muted;
-    me.server_deafened = theirs.server_deafened;
-    me.streams = theirs.streams;
-    me
 }
 
 /// The light the database names.

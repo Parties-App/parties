@@ -1,5 +1,5 @@
 //! Android's MediaCodec: decoding of H.264, H.265 and AV1 with the decoders
-//! of the phone.
+//! of the phone, and encoding of H.264 and H.265 with its encoders.
 //!
 //! # What is here
 //!
@@ -7,6 +7,8 @@
 //!   stay in the hardware buffers the codec wrote them in when the window
 //!   draws them there ([`DecoderConfig::card`]), and are copied into memory
 //!   otherwise.
+//! - `encoder` (Android): `MediaCodecEncoder` and its factory. It takes
+//!   pictures in memory.
 //! - `codec` (Android): one codec of the system that runs, and what it tells
 //!   from its own thread.
 //! - `image_reader` (Android): the hardware buffers a codec renders into.
@@ -18,24 +20,35 @@
 //!   a codec.
 //! - [`HardwareDecoder`] and [`color_format_to_ask_for`]: which decoder is
 //!   made, and what it is asked for.
+//! - [`encoder_rules`]: which encoder is made, how long a call waits for a
+//!   unit of it, when it is asked for a keyframe, and what its units are sent
+//!   as.
+//! - [`input_picture`]: how a picture lies in the buffer of an encoder.
 //!
-//! Which decoders of a phone are hardware is known to Java alone
+//! Which codecs of a phone are hardware is known to Java alone
 //! (`MediaCodecInfo.isHardwareAccelerated`), so the application asks there
-//! and hands the list to the factory: this crate has no way to Java, and no
-//! rule about the names of decoders.
+//! and hands the lists to the factories: this crate has no way to Java, and
+//! no rule about the names of codecs.
 
 #[cfg(target_os = "android")]
 mod codec;
 #[cfg(target_os = "android")]
 mod decoder;
+#[cfg(target_os = "android")]
+mod encoder;
+pub mod encoder_rules;
 pub mod flight;
 #[cfg(target_os = "android")]
 mod image_reader;
 pub mod image_rules;
+pub mod input_picture;
 pub mod picture_layout;
 
 #[cfg(target_os = "android")]
 pub use self::decoder::{MediaCodecDecoder, MediaCodecDecoderFactory};
+#[cfg(target_os = "android")]
+pub use self::encoder::{MediaCodecEncoder, MediaCodecEncoderFactory};
+pub use self::encoder_rules::{HardwareEncoder, first_encoder_of_each_codec};
 #[cfg(target_os = "android")]
 pub use self::image_reader::DecodedImage;
 use self::picture_layout::color;
@@ -65,17 +78,23 @@ pub struct HardwareDecoder {
 /// be handed to the system is none.
 #[must_use]
 pub fn first_of_each_codec(decoders: Vec<HardwareDecoder>) -> Vec<HardwareDecoder> {
-    let mut first: Vec<HardwareDecoder> = Vec::with_capacity(Codec::ALL.len());
-    for decoder in decoders {
-        let named = !decoder.name.is_empty() && !decoder.name.contains('\0');
-        if named && !first.iter().any(|kept| kept.codec == decoder.codec) {
-            first.push(decoder);
+    first_of_each(decoders, |decoder| (decoder.codec, &decoder.name))
+}
+
+/// The first of each codec in `listed`, for the codec and the name `of` reads.
+fn first_of_each<T>(listed: Vec<T>, of: impl Fn(&T) -> (Codec, &String)) -> Vec<T> {
+    let mut first: Vec<T> = Vec::with_capacity(Codec::ALL.len());
+    for item in listed {
+        let (codec, name) = of(&item);
+        let named = !name.is_empty() && !name.contains('\0');
+        if named && !first.iter().any(|kept| of(kept).0 == codec) {
+            first.push(item);
         }
     }
     first
 }
 
-/// The layout to ask a decoder for that lists `offered`: NV12, which is
+/// The layout to ask a codec for that lists `offered`: NV12, which is
 /// copied as it is, or I420. One that lists neither is asked for any 4:2:0
 /// layout of 8 bits, and may say with its pictures which one it chose. The
 /// decoders of the emulator (Android 16) do not say it: their pictures are in

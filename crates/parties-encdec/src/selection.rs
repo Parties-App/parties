@@ -16,7 +16,8 @@
 //! |---|---|
 //! | Windows | NVENC, AMF, Media Foundation, OpenH264 |
 //! | macOS, iOS | VideoToolbox, OpenH264 |
-//! | Android, other | OpenH264 |
+//! | Android | MediaCodec, OpenH264 |
+//! | Other | OpenH264 |
 //!
 //! The order is backend first, codec second: a machine whose NVIDIA card
 //! encodes only H.264 gets NVENC H.264 even when another backend could do AV1.
@@ -118,7 +119,8 @@ pub const fn encoder_order(platform: Platform) -> &'static [Backend] {
             Backend::OpenH264,
         ],
         Platform::MacOs | Platform::Ios => &[Backend::VideoToolbox, Backend::OpenH264],
-        Platform::Android | Platform::Other => &[Backend::OpenH264],
+        Platform::Android => &[Backend::MediaCodec, Backend::OpenH264],
+        Platform::Other => &[Backend::OpenH264],
     }
 }
 
@@ -151,7 +153,8 @@ pub const fn decoder_order(platform: Platform) -> &'static [Backend] {
 /// - NVENC encodes and NVDEC decodes; AMF and VideoToolbox do both.
 /// - Media Foundation encodes every codec but decodes only H.264 and
 ///   H.265 (`MftDecoder::init` refuses AV1).
-/// - MediaCodec only decodes here.
+/// - MediaCodec decodes every codec and encodes H.264 and H.265: few phones
+///   have an encoder for AV1, and none was tried here.
 /// - OpenH264 is H.264 only; the software AV1 decoder decodes AV1 only.
 #[must_use]
 pub const fn handled_codecs(backend: Backend, direction: Direction) -> CodecSet {
@@ -163,13 +166,12 @@ pub const fn handled_codecs(backend: Backend, direction: Direction) -> CodecSet 
         | (Backend::Nvdec | Backend::MediaCodec, Direction::Decode)
         | (Backend::Amf | Backend::VideoToolbox, _)
         | (Backend::MediaFoundation, Direction::Encode) => CodecSet::ALL,
-        (Backend::MediaFoundation, Direction::Decode) => H26X,
+        (Backend::MediaFoundation, Direction::Decode)
+        | (Backend::MediaCodec, Direction::Encode) => H26X,
         (Backend::OpenH264, _) => H264_ONLY,
         (Backend::SoftwareAv1, Direction::Decode) => AV1_ONLY,
         (Backend::Nvenc, Direction::Decode)
-        | (Backend::Nvdec | Backend::MediaCodec | Backend::SoftwareAv1, Direction::Encode) => {
-            CodecSet::EMPTY
-        }
+        | (Backend::Nvdec | Backend::SoftwareAv1, Direction::Encode) => CodecSet::EMPTY,
     }
 }
 

@@ -46,7 +46,7 @@ fn preview_says(
     state: CameraPreviewState,
 ) -> Vec<Effect> {
     let before = core::mem::replace(&mut sources.camera_preview, state);
-    camera_preview_changed(view, &before, &sources.camera_preview, NOW)
+    devices::camera_preview_changed(view, &before, &sources.camera_preview, NOW)
 }
 
 fn on_page(page: SettingsPage) -> ViewState {

@@ -11,7 +11,7 @@ use parties_encdec::{
 use rav1e::prelude::{ChromaSampling, Config, Context, EncoderStatus, FrameType};
 
 /// A picture whose three planes all move with `t`.
-fn picture(width: u32, height: u32, t: usize) -> I420Frame {
+pub fn picture(width: u32, height: u32, t: usize) -> I420Frame {
     let (w, h) = (width as usize, height as usize);
     let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
     let plane = |w: usize, h: usize, value: &dyn Fn(usize, usize) -> usize| -> Vec<u8> {

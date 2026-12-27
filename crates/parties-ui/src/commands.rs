@@ -390,6 +390,13 @@ pub enum Command {
     StartCamera,
     /// Close the camera menu without turning a camera on.
     CloseCameraMenu,
+    /// Go on with the camera of the other side of the phone, in the stream
+    /// that runs. In the camera menu that is
+    /// [`SelectCamera`](Self::SelectCamera).
+    TurnCamera,
+    /// Close the camera menu, and show what the application may do in the
+    /// settings of the phone. That is the shell's to carry out.
+    OpenPhoneSettings,
     /// Choose what to share as music in the music menu, by its id.
     SelectMusicSource(u32),
     /// Look again for what can be shared as music.

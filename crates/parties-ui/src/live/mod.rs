@@ -650,7 +650,7 @@
 //! codes of the system that captured it, and only the shell reads keys and
 //! knows their names. The window holds the text of each chord (`hotkeys`).
 //! The shell sees `CaptureHotkey`, `CancelHotkeyCapture`, `SetHotkey`,
-//! `ResetHotkeys` and `KeepHotkeyFor` ([`LiveOptions::observe`]), writes
+//! `ClearHotkeys` and `KeepHotkeyFor` ([`LiveOptions::observe`]), writes
 //! the group at each change, and at its start sends `SetHotkey` with the
 //! text of every chord the database holds; `HotkeyClash` when another
 //! action has a captured chord, and `SetHotkeysHeldBack` when the system
@@ -658,7 +658,7 @@
 //! `AllowHotkeysEverywhere` is the shell's too. A capture ends in the window when the page
 //! or the view changes ([`route::capture_upkeep`]); the shell ends it on a
 //! loss of focus and after ten seconds. A core without such a shell shows
-//! the default keys and keeps a change for the run.
+//! no shortcut and keeps a change for the run.
 //!
 //! # No source yet
 //!

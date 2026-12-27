@@ -506,7 +506,7 @@ impl ViewState {
             moving: MovingMembers::default(),
             last_toast: 0,
             microphone_away: MicrophoneAway::default(),
-            hotkeys: Hotkeys::defaults(),
+            hotkeys: Hotkeys::none(),
             camera_preview: false,
             cameras: None,
             crop: None,

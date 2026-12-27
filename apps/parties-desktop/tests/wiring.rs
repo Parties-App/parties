@@ -37,12 +37,13 @@ use parties_desktop::instance::{self, Handover};
 use parties_desktop::policy::Awake;
 use parties_desktop::services::fake::Fakes;
 use parties_desktop::services::{Notification, TrayEvent, WindowControl};
-use parties_desktop::shell::{PHRASE_FILE_NAME, Shell};
+use parties_desktop::shell::PHRASE_FILE_NAME;
 use parties_proto::v2::{self, client_frame::Body};
-use parties_store::settings::{Chord, HotkeyAction, HotkeyBinding, InputMode, Key, Modifiers};
+use parties_store::settings::{Chord, HotkeyAction, InputMode, Key, Modifiers};
 use parties_ui::Command;
 use parties_ui::model::{self, AppSwitch, JoinServer, Onboarding, View};
-use support::{QUERY_PERIOD, TestServer, Wire, settled, setup, shows, soon, start, until};
+use support::{CTRL_SHIFT, QUERY_PERIOD, TestServer, Wire};
+use support::{choose_shortcuts, settled, setup, shown_keys, shows, soon, start, until};
 
 /// What must never be in a log.
 struct Secrets {
@@ -189,15 +190,6 @@ fn chord(modifiers: Modifiers, keys: &[Key]) -> Chord {
     Chord::new(modifiers, keys).expect("a chord")
 }
 
-/// The keys the Hotkeys page shows for an action.
-fn shown_keys(shell: &Shell, action: model::HotkeyAction) -> Option<String> {
-    shell
-        .model()
-        .hotkeys()
-        .shortcut(action)
-        .and_then(|shortcut| shortcut.keys.as_ref().map(model::KeyChord::label))
-}
-
 /// The shortcut of Alt and G as the page shows it.
 const ALT_G: &str = if cfg!(target_os = "macos") {
     "Option + G"
@@ -215,6 +207,16 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     let link = server.link(&code);
 
     let data = tempfile::tempdir().expect("a directory");
+    choose_shortcuts(
+        data.path(),
+        &[
+            (HotkeyAction::PushToTalk, Modifiers::NONE, Key::Mouse(4)),
+            (HotkeyAction::ToggleMute, CTRL_SHIFT, Key::Code(0x4D)),
+            (HotkeyAction::ToggleDeafen, CTRL_SHIFT, Key::Code(0x44)),
+            (HotkeyAction::ToggleScreenShare, CTRL_SHIFT, Key::Code(0x53)),
+            (HotkeyAction::ShareActiveWindow, CTRL_SHIFT, Key::Code(0x45)),
+        ],
+    );
     let fakes = Fakes::new();
     // As the installed client: it may write the (fake) autostart entry.
     let shell = start(setup(data.path(), true), &fakes).await;
@@ -413,9 +415,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     until("not talking any more", || !shell.talking()).await;
 
     // A toggle: Ctrl + Shift + M mutes, once.
-    fakes
-        .keys
-        .hold(Modifiers::CTRL.with(Modifiers::SHIFT), &[Key::Code(0x4D)]);
+    fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x4D)]);
     shows(&model, "muted", |state| state.me.muted).await;
     seen(&fakes).await;
     settled(&shell).await;
@@ -425,9 +425,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
         fakes.cues.cues().contains(&Cue::Mute)
     })
     .await;
-    fakes
-        .keys
-        .hold(Modifiers::CTRL.with(Modifiers::SHIFT), &[Key::Code(0x4D)]);
+    fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x4D)]);
     shows(&model, "unmuted", |state| !state.me.muted).await;
     let_go(&fakes).await;
     until("the sound of unmuting", || {
@@ -457,9 +455,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     .await;
     assert_eq!(model.hotkeys().capturing, None);
     // The new chord works, and the old one no longer does.
-    fakes
-        .keys
-        .hold(Modifiers::CTRL.with(Modifiers::SHIFT), &[Key::Code(0x44)]);
+    fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x44)]);
     seen(&fakes).await;
     settled(&shell).await;
     assert!(!model.snapshot().me.deafened);
@@ -486,21 +482,21 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
             .await
             .expect("the core is running")
     };
-    let wanted = HotkeyBinding::Chord(chord(Modifiers::ALT, &[Key::Code(0x47)]));
+    let wanted = chord(Modifiers::ALT, &[Key::Code(0x47)]);
     let deadline = tokio::time::Instant::now() + support::STEP;
     loop {
         let hotkeys = stored(core.clone()).await;
-        if *hotkeys.binding(HotkeyAction::ToggleDeafen) == wanted
-            && *hotkeys.binding(HotkeyAction::ToggleScreenShare) == HotkeyBinding::Unset
+        if hotkeys.chord(HotkeyAction::ToggleDeafen) == Some(&wanted)
+            && hotkeys.chord(HotkeyAction::ToggleScreenShare).is_none()
         {
             assert_eq!(
-                *hotkeys.binding(HotkeyAction::PushToMute),
-                HotkeyBinding::Chord(chord(Modifiers::NONE, &[Key::Code(0x56)]))
+                hotkeys.chord(HotkeyAction::PushToMute),
+                Some(&chord(Modifiers::NONE, &[Key::Code(0x56)]))
             );
             assert_eq!(
-                *hotkeys.binding(HotkeyAction::ToggleMute),
-                HotkeyBinding::Default,
-                "what nobody touched stays the default"
+                hotkeys.chord(HotkeyAction::ToggleMute),
+                Some(&chord(CTRL_SHIFT, &[Key::Code(0x4D)])),
+                "what nobody touched stays"
             );
             break;
         }
@@ -544,8 +540,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
             })
         })
     };
-    let ctrl_shift = Modifiers::CTRL.with(Modifiers::SHIFT);
-    fakes.keys.hold(ctrl_shift, &[Key::Code(0x45)]);
+    fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x45)]);
     let state = shows(&model, "the active window in the room", shares).await;
     assert_eq!(state.share, None, "nothing is asked");
     let_go(&fakes).await;
@@ -553,7 +548,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
         fakes.cues.cues().contains(&Cue::ShareLive)
     })
     .await;
-    fakes.keys.hold(ctrl_shift, &[Key::Code(0x45)]);
+    fakes.keys.hold(CTRL_SHIFT, &[Key::Code(0x45)]);
     shows(&model, "the active window out of the room", |state| {
         !shares(state) && !state.me.streams.screen
     })

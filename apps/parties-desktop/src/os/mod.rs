@@ -285,6 +285,18 @@ impl WindowControl for SystemWindow {
         }
     }
 
+    fn own_place(&self, reported: (i32, i32)) -> Option<(i32, i32)> {
+        #[cfg(windows)]
+        {
+            self.native()
+                .map_or(Some(reported), windows::win32::full_screen::own_place)
+        }
+        #[cfg(not(windows))]
+        {
+            Some(reported)
+        }
+    }
+
     fn on_screen(&self, x: i32, y: i32) -> bool {
         #[cfg(windows)]
         {
@@ -548,5 +560,6 @@ mod tests {
         // A window that is not there is not in front and not on the screen.
         assert!(!window.is_in_front());
         assert!(!window.is_visible());
+        assert_eq!(window.own_place((3, 4)), Some((3, 4)));
     }
 }

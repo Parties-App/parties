@@ -1145,7 +1145,7 @@ async fn the_shell_is_told_when_the_stream_fills_the_screen_and_when_it_leaves_i
     // bring the window back, without a command of the user.
     jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
     assert_eq!(told(), [true, false, true]);
-    mila.dispatch(Command::ChooseShare(StreamSource::Screen));
+    stop_screen(&mila).await;
     jonas
         .until("no stream any more", |state| state.watching.is_empty())
         .await;

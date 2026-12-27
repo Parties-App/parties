@@ -1166,8 +1166,8 @@ fn hotkeys_stay_in_the_window() {
     );
     go(&mut view, &sources, Command::CancelHotkeyCapture);
     assert_eq!(view.hotkeys.capturing, None);
-    go(&mut view, &sources, Command::ResetHotkeys);
-    assert_eq!(view.hotkeys, crate::model::Hotkeys::defaults());
+    go(&mut view, &sources, Command::ClearHotkeys);
+    assert_eq!(view.hotkeys, crate::model::Hotkeys::none());
 }
 
 #[test]

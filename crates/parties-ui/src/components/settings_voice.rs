@@ -16,8 +16,15 @@
 //! (its test, its level, the sensitivity) is dimmed and inert, as controls
 //! with nothing to act on are elsewhere in the window. The output is not
 //! touched by it.
+//!
+//! Push to talk without a key ([`Hotkeys::never_talks`]) is a microphone that
+//! never opens: a notice under the choice of the mode says so and leads to
+//! the choice of the key.
+//!
+//! [`Hotkeys::never_talks`]: crate::model::Hotkeys::never_talks
 
 use lurq::{
+    app::events::MouseEvent,
     components::{Button, Column, Rect, Row, Spacer, Stack, Text},
     layout::{Alignment, layout_kind::Justify},
     node::{Element, color::Color},
@@ -28,6 +35,7 @@ use super::{
     icon::{Icon, icon},
     list_popup::opens_list,
     settings::{card, switch},
+    settings_notice::{notice, notice_button},
     slider::{SLIDER, slider},
     split,
     surface::{FILL, surfaced},
@@ -35,7 +43,7 @@ use super::{
 };
 use crate::{
     commands::Command,
-    model::{InputMode, ListField, VoiceSettings},
+    model::{HotkeyAction, InputMode, ListField, SettingsPage, VoiceSettings},
     msg,
     theme::{
         Animated, Surface, TextRole, Tokens,
@@ -57,6 +65,8 @@ const METER_BARS: usize = 40;
 const METER_HEIGHT: f32 = 44.0;
 /// Height of an input mode card.
 const MODE_CARD: f32 = 70.0;
+/// Space between the input modes and the notice under them.
+const NOTICE_GAP: f32 = 8.0;
 /// Height of a row with a switch: two lines of text.
 const SWITCH_ROW: f32 = 36.0;
 /// Heights of the two cards' bodies: both columns of "Input" are as tall.
@@ -264,6 +274,26 @@ fn mode_card(tokens: &Tokens, model: &ShellModel, mode: InputMode, current: bool
     if current { card.class("current") } else { card }
 }
 
+/// Says that push to talk has no key, and leads to the choice of one: the
+/// Hotkeys page, waiting for the keys.
+fn no_talk_key_notice(tokens: &Tokens, model: &ShellModel) -> Row {
+    let model = model.clone();
+    let choose = move |event: MouseEvent| {
+        event.stop_propagation();
+        model.pressed(&event);
+        model.let_go(&event);
+        // In this order: a change of the page ends a capture.
+        model.dispatch(Command::ShowSettingsPage(SettingsPage::Hotkeys));
+        model.dispatch(Command::CaptureHotkey(HotkeyAction::PushToTalk));
+    };
+    notice(
+        tokens,
+        "voice-no-talk-key",
+        msg::voice_no_talk_key(),
+        notice_button(tokens, "voice-choose-key", msg::voice_choose_key()).on_click(choose),
+    )
+}
+
 /// A setting that is on or off: its name, what it does, and the switch.
 pub(crate) fn switch_row(
     tokens: &Tokens,
@@ -404,10 +434,16 @@ fn input_card(tokens: &Tokens, model: &ShellModel, voice: &VoiceSettings) -> Sta
     for mode in InputMode::ALL {
         modes = modes.child(mode_card(tokens, model, mode, mode == voice.input_mode));
     }
-    let mode_and_cleanup = Column::new()
+    let mut mode = Column::new()
         .child(field_label(tokens, msg::voice_input_mode()))
         .child(Spacer::new().height(LABEL_GAP))
-        .child(modes)
+        .child(modes);
+    if model.hotkeys().never_talks(voice.input_mode) {
+        mode = mode
+            .child(Spacer::new().height(NOTICE_GAP))
+            .child(no_talk_key_notice(tokens, model));
+    }
+    let mode_and_cleanup = mode
         .child(Spacer::new().height(36.0))
         .child(switch_row(
             tokens,

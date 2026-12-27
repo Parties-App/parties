@@ -18,6 +18,8 @@
 //!   and what its pages are built from. The other pages: [`settings_account`]
 //!   (Profile and Keys), [`settings_voice`], [`settings_video`],
 //!   [`settings_hotkeys`], [`settings_app`], [`settings_storage`].
+//!   `settings_notice`: a warning in a card, with the button that does
+//!   something about it.
 //! - [`channel_list`]: party header, voice rooms, text channels.
 //!   [`room_block`]: a voice room with its people. [`room_members`]: their
 //!   rows.
@@ -132,6 +134,7 @@ pub mod settings;
 pub mod settings_account;
 pub mod settings_app;
 pub mod settings_hotkeys;
+mod settings_notice;
 pub mod settings_storage;
 pub mod settings_video;
 pub mod settings_voice;

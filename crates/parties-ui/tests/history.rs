@@ -212,7 +212,7 @@ fn back_leaves_the_whole_screen_and_stays_on_the_stream() {
 
 #[test]
 fn push_to_talk_on_mouse_4_goes_nowhere_and_the_keys_still_do() {
-    // The default of a new installation: Mouse 4 in push to talk.
+    // The user of the fixture holds Mouse 4 to talk.
     let mut shell = on_off_topic();
     let other = place(&shell);
     let mut talking = state(&shell);
@@ -233,6 +233,17 @@ fn push_to_talk_on_mouse_4_goes_nowhere_and_the_keys_still_do() {
 
     // By voice the same button goes back.
     let mut shell = on_off_topic();
+    shell.press("composer-input", 0.6, BACK);
+    assert_ne!(place(&shell), other);
+}
+
+#[test]
+fn the_side_button_goes_back_in_push_to_talk_until_it_is_a_shortcut() {
+    let mut shell = on_off_topic();
+    let other = place(&shell);
+    let talking = fixtures::push_to_talk_without_a_key(state(&shell));
+    shell.model.apply(talking);
+    shell.pass();
     shell.press("composer-input", 0.6, BACK);
     assert_ne!(place(&shell), other);
 }

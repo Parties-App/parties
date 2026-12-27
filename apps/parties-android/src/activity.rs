@@ -30,10 +30,12 @@ use crate::call_notification::CallNotification;
 use crate::files::{Access, Files};
 use crate::java::{Activity, JavaError, with_java};
 use crate::keys::Keys;
+use crate::phone_cameras::PhoneCameras;
 use crate::phone_clipboard::PhoneClipboard;
 use crate::phone_files::PhoneFiles;
 use crate::phone_notices::PhoneNotices;
 use crate::phone_screen::PhoneScreen;
+use crate::phone_settings::SettingsPage;
 use crate::phone_zone::PhoneZone;
 use crate::{drawn_buffers, java_numbers, logging, phone_video, video_codecs};
 
@@ -279,6 +281,7 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
     let clipboard = Arc::new(PhoneClipboard::of(&activity)?);
     let files = PhoneFiles::of(&activity)?;
     let zone = Arc::new(Zone::new(Arc::new(PhoneZone::of(&activity)?)));
+    let cameras = PhoneCameras::of(activity.clone());
     let services = Services {
         clipboard: Some(clipboard.clone()),
         files: Some(Arc::new(Files::new(Access {
@@ -288,15 +291,16 @@ fn run(app: AndroidApp) -> Result<(), ActivityError> {
         }))),
         links: Arc::clone(&LINKS),
         zone: Some(Arc::clone(ZONE.get_or_init(|| zone))),
+        settings: Some(Arc::new(SettingsPage(activity.clone()))),
+        sends_camera: cameras.any(),
         card: drawn_buffers::opener(),
     };
-    let decoders = {
-        let activity = activity.clone();
-        move || video_codecs::of_phone(&activity)
-    };
+    let (decodes, encodes) = (activity.clone(), activity.clone());
     let video = phone_video::host(
         Registry::with_builtin(),
-        decoders,
+        move || video_codecs::decoders(&decodes),
+        move || video_codecs::encoders(&encodes),
+        cameras,
         drawn_buffers::drawing_card,
     )?;
     let client = Client::start(

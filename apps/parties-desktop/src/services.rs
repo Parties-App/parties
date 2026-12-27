@@ -7,6 +7,8 @@
 //! [`fake`] for tests. A shell for macOS is another set of implementations
 //! and nothing else: the composition ([`crate::shell`]) does not change.
 //!
+//! What Linux has for each is in `crate::os::linux`.
+//!
 //! | Trait | What | Windows |
 //! |---|---|---|
 //! | [`Clipboard`] | Put a text on the clipboard | `arboard` |
@@ -93,7 +95,8 @@ pub trait FileDialogs: Send + Sync {
 /// Starting the client when the user signs in to the system. Per user,
 /// without elevation.
 pub trait Autostart: Send + Sync {
-    /// Whether the system starts the client at sign-in.
+    /// Whether this client's entry is there, also one the user switched off
+    /// in a tool of the system.
     ///
     /// # Errors
     ///

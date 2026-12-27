@@ -21,7 +21,9 @@
 //!   nothing more, so a secret that was put in vain is not sent after one
 //!   that was put later. A request the service already has it may still
 //!   carry out. Whoever asked is told which it is: with [`is_unknown`] it
-//!   may have been done, with [`is_ending`] it was not.
+//!   may have been done, with [`is_ending`] it was not. If another program
+//!   made several items of one name, a removal says that of the item it had
+//!   come to: those before it are gone.
 //!
 //! The crate of the keyring project for this service is not used: it hides
 //! its connection and waits for the user without a way out.
@@ -58,7 +60,9 @@ static ENDING: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::n
 /// the user, now and from now on. A call that needs their password fails
 /// with [`KeystoreError::NoAccess`], and no new question is shown; one that
 /// is open stays on the screen. All other calls go on, in a keyring that
-/// answers within two seconds.
+/// answers within two seconds. In that time a keyring that wants a new item
+/// confirmed can still show its question: the library asks that one by
+/// itself.
 ///
 /// Without this a client whose window is gone would wait for as long as a
 /// question of the keyring stands on the screen.

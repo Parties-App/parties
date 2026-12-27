@@ -52,7 +52,10 @@ fn a_question_is_put_to_the_user_once() {
     let keystore = OsKeystore::open("parties-store-test").expect("the stand-in");
     let put = || keystore.put("an-entry", b"a secret");
     let (error, took) = asked_until(&keyring, put, || keyring.dismiss());
-    assert_eq!(error, no_access("the keyring was not unlocked"));
+    assert_eq!(
+        error,
+        no_access("the question of the keyring was dismissed")
+    );
     assert!(took < AT_ONCE, "{took:?}");
     assert_eq!((keyring.questions(), keyring.writes()), (1, 0));
 }
@@ -106,7 +109,10 @@ fn a_keyring_that_ends_while_it_asks_ends_the_call_for_good() {
     let old = || keystore.put("an-entry", b"the old secret");
     let (error, took) = asked_until(&keyring, old, || keyring.end());
     println!("answered in {took:?}");
-    assert_eq!(error, no_access("the keyring ended before it was unlocked"));
+    assert_eq!(
+        error,
+        no_access("the keyring ended before its question was answered")
+    );
     assert!(took < AT_ONCE, "{took:?}");
 
     // The next keyring asks with a question of the same name. Its answer is
@@ -120,4 +126,29 @@ fn a_keyring_that_ends_while_it_asks_ends_the_call_for_good() {
     });
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!((keyring.questions(), keyring.writes()), (1, 1));
+}
+
+#[test]
+#[ignore = "needs dbus-run-session, for a session bus of its own"]
+fn a_removal_whose_keyring_ends_before_the_answer_may_have_been_done() {
+    if std::env::var_os(SECOND_PROCESS).is_none() {
+        return on_a_bus_of_its_own(
+            "questions::a_removal_whose_keyring_ends_before_the_answer_may_have_been_done",
+        );
+    }
+    let keyring = StandIn::start();
+    let keystore = OsKeystore::open("parties-store-test").expect("the stand-in");
+    let remove = || keystore.remove("an-entry");
+    let (error, took) = asked_until(&keyring, remove, || {
+        keyring.unlock();
+        // Whether the item is to go.
+        keyring.until_asked();
+        keyring.end();
+    });
+    assert!(
+        matches!(&error, KeystoreError::Platform(why) if why.contains("whether the item was removed")),
+        "{error:?}"
+    );
+    assert!(took < AT_ONCE, "{took:?}");
+    assert_eq!((keyring.questions(), keyring.removals()), (2, 0));
 }

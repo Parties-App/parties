@@ -53,11 +53,22 @@ fn start(program: &OsStr, what: &OsStr) -> io::Result<JoinHandle<io::Result<Exit
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{Permissions, read_to_string, set_permissions, write};
-    use std::os::unix::fs::PermissionsExt as _;
+    use std::fs::read_to_string;
     use std::path::Path;
 
     use super::*;
+
+    /// Makes the program `path` of the lines `script`. Another process writes
+    /// it: a file this one has open for writing is open in whatever another
+    /// test starts at that moment too, and cannot be run until that is gone.
+    fn make_program(path: &Path, script: &str) {
+        let made = Command::new("/bin/sh")
+            .args(["-c", r#"printf %s "$1" > "$2" && chmod 700 "$2""#, "sh"])
+            .arg(script)
+            .arg(path)
+            .status();
+        assert!(made.expect("a shell").success());
+    }
 
     #[test]
     fn a_program_gets_what_to_open_and_leaves_nothing_behind() {
@@ -68,8 +79,7 @@ mod tests {
                 "#!/bin/sh\nprintf '%s|%s' \"$#\" \"$1\" > '{}'\nexit {code}\n",
                 told.display()
             );
-            write(&program, script).expect("written");
-            set_permissions(&program, Permissions::from_mode(0o700)).expect("set");
+            make_program(&program, &script);
             let what = OsStr::new("https://example.org/a b?c='d'&e=$f");
             let waiting = start(program.as_os_str(), what).expect("started");
             let ended = waiting.join().expect("no panic").expect("waited for");

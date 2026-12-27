@@ -4392,7 +4392,8 @@ at 200%.
 `apps/parties-desktop` is the Windows column, without sleep inhibit, and of
 the macOS column what `src/os/macos` has: the menu bar icon, the keys, the
 links, the start at sign-in, the notifications, the keychain and the
-proportions of a popped-out stream. The
+proportions of a popped-out stream. Linux has some of it, and each
+piece is in [19](19-linux-client.md) section 2. The
 window, its lights and the pages up to the settings were looked at on a Mac
 once (2026-12-22); the menu bar icon, the Dock, the keys, the links, the
 notifications and the microphone were not yet. The updater of both is
@@ -4430,7 +4431,9 @@ check of a `parties://` link and its wait for the end of the first run
   the notifications are written by a client on the default data directory
   and by no other. The handler passes the link as the only argument of
   `--open-link`, and a command line with that option and anything else is
-  refused: a link is text of a web page.
+  refused: a link is text of a web page. On Linux the entry and the handler
+  are two desktop files of the user
+  ([19](19-linux-client.md) section 2.2).
 - **What macOS does in its own way.**
   - *A bundle.* The microphone, the notifications and the links belong to
     `Parties.app`, by the identifier and the `Info.plist` of it

@@ -58,9 +58,41 @@ pub(super) struct Session {
 
 /// Why something was not done in a session.
 enum Trouble {
+    /// What the library or the bus reported. Whether another try may help is
+    /// still to be found out.
     Keyring(Error),
-    /// The wait for the user was given up.
-    GivenUp(KeystoreError),
+    /// Another try would end the same way, or ask the user again.
+    Final(KeystoreError),
+}
+
+/// What the user is asked for.
+#[derive(Clone, Copy)]
+enum Question {
+    /// To unlock a keyring, or to make one. An answer that comes when nobody
+    /// waits any more does that and nothing for the call.
+    Access,
+    /// Whether an item is to be removed. A later yes removes it still.
+    Removal,
+}
+
+impl Question {
+    /// The client ended before the answer.
+    fn left_open(self) -> KeystoreError {
+        match self {
+            Self::Access => is_ending(),
+            Self::Removal => is_unknown(),
+        }
+    }
+
+    /// The keyring ended before it said what the answer was.
+    fn unanswered(self) -> KeystoreError {
+        match self {
+            Self::Access => convert(&Error::PromptDisconnected),
+            Self::Removal => KeystoreError::Platform(
+                "the keyring ended before it said whether the item was removed".to_owned(),
+            ),
+        }
+    }
 }
 
 impl From<Error> for Trouble {
@@ -121,7 +153,7 @@ impl Session {
     ) -> Result<Option<Zeroizing<Vec<u8>>>, Failure> {
         match self.act(request).await {
             Ok(found) => Ok(found),
-            Err(Trouble::GivenUp(error)) => Err(Failure::Final(error)),
+            Err(Trouble::Final(error)) => Err(Failure::Final(error)),
             Err(Trouble::Keyring(error)) => {
                 let says = convert(&error);
                 let answered = matches!(says, KeystoreError::NoAccess(_));
@@ -142,7 +174,7 @@ impl Session {
             (What::Get, []) => {}
             (What::Get, [item]) => return Ok(Some(Zeroizing::new(item.get_secret().await?))),
             (What::Put(_) | What::Get, several) => {
-                return Err(Trouble::GivenUp(KeystoreError::Platform(format!(
+                return Err(Trouble::Final(KeystoreError::Platform(format!(
                     "{} items have the name of the entry",
                     several.len()
                 ))));
@@ -201,14 +233,12 @@ impl Session {
             .build()
             .await?;
         let prompt = item.delete().await?;
-        // Whoever says yes when the client is gone removes the item still.
-        self.ask_the_user(&prompt, is_unknown).await
+        self.ask_the_user(&prompt, Question::Removal).await
     }
 
     async fn unlock(&self, objects: &[&ObjectPath<'_>]) -> Result<(), Trouble> {
         let (_unlocked, prompt) = self.asking.unlock(objects).await?;
-        // A password that comes later unlocks the keyring and does no more.
-        self.ask_the_user(&prompt, is_ending).await
+        self.ask_the_user(&prompt, Question::Access).await
     }
 
     /// The default keyring, unlocked. It is there from the first sign-in
@@ -220,7 +250,7 @@ impl Session {
                 let label =
                     HashMap::from([(question::KEYRING_LABEL, Value::from(DEFAULT_KEYRING))]);
                 let (_made, prompt) = self.asking.create_collection(label, "default").await?;
-                self.ask_the_user(&prompt, is_ending).await?;
+                self.ask_the_user(&prompt, Question::Access).await?;
                 self.secrets.get_default_collection().await?
             }
             found => found?,
@@ -235,22 +265,18 @@ impl Session {
     /// answered, the service ends or the client does. None of the three is a
     /// reason to ask again. Once the client is ending nothing is shown.
     ///
-    /// What is on the screen then stays there, and `abandoned` says what that
-    /// means for the call. The interface has `Dismiss` to take a question
+    /// What is on the screen then stays there, and what it was `about` says
+    /// what that means for the call. The interface has `Dismiss` to take a question
     /// back, but it brings GNOME Keyring 46 down, for every program of the
     /// user (seen: an assertion in its `gkd-secret-unlock.c`).
-    async fn ask_the_user(
-        &self,
-        prompt: &OwnedObjectPath,
-        abandoned: fn() -> KeystoreError,
-    ) -> Result<(), Trouble> {
+    async fn ask_the_user(&self, prompt: &OwnedObjectPath, about: Question) -> Result<(), Trouble> {
         if prompt.as_str() == question::NO_PROMPT {
             return Ok(());
         }
         if has_ended() {
-            return Err(Trouble::GivenUp(is_ending()));
+            return Err(Trouble::Final(is_ending()));
         }
-        let ended = || Trouble::GivenUp(convert(&Error::PromptDisconnected));
+        let ended = || Trouble::Final(about.unanswered());
         let question = PromptProxy::builder(self.bus.inner().connection())
             .path(prompt)?
             .cache_properties(CacheProperties::No)
@@ -270,7 +296,7 @@ impl Session {
             biased;
             answer = answers.next() => answer.ok_or_else(ended)?,
             _ = owners.next() => return Err(ended()),
-            () = ending() => return Err(Trouble::GivenUp(abandoned())),
+            () = ending() => return Err(Trouble::Final(about.left_open())),
         };
         if answer.args()?.dismissed {
             return Err(Error::Prompt.into());
@@ -306,12 +332,12 @@ fn is_no_session(error: &Error) -> bool {
 }
 
 /// An error of the library as one of this crate, in words for whoever has to
-/// unlock something. None of its errors carries what an item holds.
+/// answer the keyring. None of its errors carries what an item holds.
 fn convert(error: &Error) -> KeystoreError {
     let words = match error {
         Error::Locked => "the keyring is locked",
-        Error::Prompt => "the keyring was not unlocked",
-        Error::PromptDisconnected => "the keyring ended before it was unlocked",
+        Error::Prompt => "the question of the keyring was dismissed",
+        Error::PromptDisconnected => "the keyring ended before its question was answered",
         Error::NoResult => "there is no default keyring",
         _ => return KeystoreError::Platform(error.to_string()),
     };
@@ -326,11 +352,11 @@ mod tests {
     fn a_failure_of_the_keyring_is_said_in_plain_words() {
         for (error, words) in [
             (Error::Locked, "the keyring is locked"),
-            (Error::Prompt, "the keyring was not unlocked"),
+            (Error::Prompt, "the question of the keyring was dismissed"),
             (Error::NoResult, "there is no default keyring"),
             (
                 Error::PromptDisconnected,
-                "the keyring ended before it was unlocked",
+                "the keyring ended before its question was answered",
             ),
         ] {
             assert_eq!(convert(&error), KeystoreError::NoAccess(words.to_owned()));

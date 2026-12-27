@@ -5,8 +5,8 @@
 //! the time zone; on Windows and macOS the clipboard and the tray too); the
 //! rest is in [`windows`], the passkeys and security keys of the system among
 //! it (`windows::webauthn`; another system has none yet, and the window says
-//! so when one is asked for), in `macos`, and in `linux`, which has little
-//! yet. What a system lacks answers [`ServiceError::Unsupported`], which the
+//! so when one is asked for), in `macos`, and in `linux`, which does not have
+//! all of it yet. What a system lacks answers [`ServiceError::Unsupported`], which the
 //! shell logs and lives with.
 //!
 //! **Nearly nothing in this module has run in a test.** An item here reaches
@@ -14,7 +14,8 @@
 //! toast, the speakers), and the tests of this crate do not. What is pure
 //! in them (the commands of the registry, the mapping of keys, the menu's
 //! events, the picture of the icon) is tested next to it. The exceptions are
-//! three of macOS: what it starts at sign-in and how it installs an update,
+//! what Linux writes and says to a server of notifications, which their tests
+//! bring themselves; three of macOS: what it starts at sign-in and how it installs an update,
 //! which work on files, and their tests give them files of their own; and
 //! the window of a popped-out stream, whose test (`tests/stream_window.rs`)
 //! puts windows of its own on the desktop, wholly transparent. And one of
@@ -37,9 +38,11 @@ use parties_ui::window::{ChangeFullScreen, HoldShape, Host};
 use crate::cues::{CueDevices, CueOutput};
 use crate::l10n::msg;
 use crate::policy::Awake;
+#[cfg(any(windows, target_os = "macos"))]
+use crate::services::{Autostart, LinkHandler};
 use crate::services::{
-    Autostart, Browser, Clipboard, CueSink, FileDialogs, FileManager, LinkHandler, Notifier,
-    ServiceError, Services, TimeZone, Wakefulness, WindowControl,
+    Browser, Clipboard, CueSink, FileDialogs, FileManager, Notifier, ServiceError, Services,
+    TimeZone, Wakefulness, WindowControl,
 };
 use crate::updates::Installer;
 
@@ -461,11 +464,14 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         };
         (keys, autostart, links, notifier)
     };
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
     let (keys, autostart, links, notifier) = {
-        let autostart: Arc<dyn Autostart> = Arc::new(Unsupported);
-        let links: Arc<dyn LinkHandler> = Arc::new(Unsupported);
-        let notifier: Arc<dyn Notifier> = Arc::new(Unsupported);
+        let (autostart, links) = linux::registrations(options.executable.as_deref());
+        let notifier: Arc<dyn Notifier> = if options.notifications {
+            linux::notifier()
+        } else {
+            Arc::new(NoNotifications)
+        };
         (None, autostart, links, notifier)
     };
 

@@ -37,17 +37,19 @@ Read, unless it says otherwise.
 | `parties-setup` | Windows only, stays so | — |
 
 What `parties-desktop` has for Linux is in `src/os/linux`: the clipboard (section 4.1), the choice of the display server
-(section 4.2), the monitors, what opens links and folders, and a tray that answers `Unsupported`, so that a close of the
-window quits. The file dialogs are those of the portal, or of `zenity` where there is none. The other services answer
-`Unsupported` or nothing in `src/os/mod.rs`, and the client goes on.
+(section 4.2), the monitors, what opens links and folders, the notifications, the start at sign-in and the handler of links
+(section 2.2), and a tray that answers `Unsupported`, so that a close of the window quits. The file dialogs are those of the
+portal, or of `zenity` where there is none. The other services answer `Unsupported` or nothing in `src/os/mod.rs`, and the
+client goes on.
 
 | Service | Proposed on Linux |
 |---|---|
 | Tray | `StatusNotifierItem` over D-Bus without GTK. `ksni` does that (reported: Unlicense, which D-18 does not list yet). GNOME shows such icons only with an extension; without one a close quits, which the shell does already |
 | Global shortcuts, push to talk | In an X11 session the keys are polled as on Windows. In a Wayland session the portal `GlobalShortcuts` (reported: it tells press and release; KDE and Hyprland have it, GNOME's state is not settled). There the user picks the keys in a dialog of the system, so our page changes |
-| Notifications | `org.freedesktop.Notifications`. Until then the switches in Settings show nothing on Linux: each notification becomes a line in the log. They are off to begin with, and the sounds are apart from them |
-| Start at sign-in | A file in `~/.config/autostart` |
-| `parties://` | `x-scheme-handler/parties` in the `.desktop` file |
+| Notifications | **Done.** `org.freedesktop.Notifications`: section 2.2 |
+| A start that fails | **Done.** A notification says why: section 2.2 |
+| Start at sign-in | **Done.** A file in `~/.config/autostart`: section 2.2 |
+| `parties://` | **Done.** `x-scheme-handler/parties` in a `.desktop` file of the client's own: section 2.2 |
 | Staying awake | The portal `Inhibit`, else `logind` |
 | Memory, languages, fonts | `/proc/self/smaps_rollup`; `LANGUAGE`, `LC_MESSAGES`, `LANG`; the font is built in (D-46) |
 | One client per data directory | **Done.** As on macOS, but not in the temporary directory, which on Linux all users share. The socket and its lock lie in `$XDG_RUNTIME_DIR`, else in `/run/user/<uid>`, which is the same place for a program started without the variable, else in the data directory. A directory others can enter is passed over |
@@ -73,19 +75,24 @@ do not take it: it keeps its connection to itself, so a call that waits for the 
   longer than there is somebody to answer: it fails at once when the keyring ends, when the user dismisses the question, and when
   the client quits. It is not asked again by itself. While it waits the client database waits too, and at a start the window.
 - The calls that may ask (`Unlock`, `Delete`, `CreateCollection`) we make ourselves (`linux/question.rs`): the interface hands out
-  a question before it shows it, which the crate does not pass on.
-- When the client quits, it leaves an open question and shows no new one. We do not take the open one back: GNOME Keyring 46
+  a question before it shows it, which the crate does not pass on. `CreateItem` is the exception: it needs the key of the
+  session, which the crate keeps to itself, and the crate shows its question by itself (read).
+- When the client quits, it leaves an open question and shows no new one, but for that exception: a keyring that wants a new item
+  confirmed can still ask in the last 2 seconds. We do not take the open one back: GNOME Keyring 46
   ends with a failed assertion when asked to (run), and every program of the user loses it. Every other call still goes on, but
   has only 2 seconds. After one that took longer the keystore answers nothing, so a stuck keyring holds a quit up once.
 - A call that was given up sends nothing more, but a request the keyring already has it may still carry out. At a quit the error tells
-  the two apart: `NoAccess` says that nothing was done, `Platform` that nobody knows. The store keeps its key records after either, so
+  the two apart: `NoAccess` says that nothing was done to this item, `Platform` that nobody knows. If another program made several
+  items of one name, those before it are gone when a removal says so. A removal whose keyring ends while it asks says `Platform`
+  too. The store keeps its key records after either, so
   an identity whose removal was cut short can be removed again; after a key that could not be added a secret without a record may
   stay.
 - A user who signs in without a password may have no keyring at all: then the first key makes one, and the keyring asks for its new
   password.
 - Once it is unlocked, every program of the user can read the keyring (run: a second process read an entry, and nobody was asked).
-- Without a keyring or a session bus the client ends and says which programs would help, on its error output and in its log. It
-  never writes the key in the clear on its own. A window that says so is still to be designed. The bus gets 30 seconds to start the
+- Without a keyring or a session bus the client ends and says which programs would help, on its error output, in its log and, where
+  there is a bus, in a notification (section 2.2). It never writes the key in the clear on its own. A window that says so is still
+  to be designed. The bus gets 30 seconds to start the
   keyring.
 
 **Run (2026-12-27, Ubuntu 24.04 in WSL 2, GNOME Keyring 46, virtual displays):**
@@ -108,8 +115,95 @@ do not take it: it keeps its connection to itself, so a call that waits for the 
 - what happens to entries of one name in several locked keyrings. The crate asks only if `Unlock` unlocked nothing at all (read in
   5.2.0), so one could stay locked. Our own call asks whenever the keyring wants to, which was not tried with several.
 
+The code also takes it that `Prompt()` answers at once and only `Completed` comes late, as in GNOME Keyring 46 (run). A keyring
+that answers `Prompt()` only after the user did would cut off somebody who types for more than 30 seconds.
+
 **Open:** whether KDE Wallet and KeePassXC list an item of a locked store as locked, as the interface asks, or find nothing. Then
 the client would take the key for lost and not ask for the password.
+
+### 2.2 Notifications, the start at sign-in and links
+
+**Notifications** (`src/os/linux/notifications.rs`) go over the `zbus` that is in the lock file already; no further crate.
+
+- The title and the body hold names of others. The body is escaped for a server that says it reads markup (`body-markup`), and for
+  no other, which would show the escapes. The title is plain text by the interface. Line breaks and other control characters
+  become spaces, and each text ends after 1000 characters.
+- A thread makes the calls, with 5 seconds for each. At most 8 notifications wait; one more is dropped with a line in the log.
+- They have no icon and no `desktop-entry` yet: the icon comes with that of the window, the entry with the packages (L4).
+- The connection stays open while the client runs, because GNOME Shell takes the notifications of an application it knows away
+  when its connection closes (read in 46). It knows it by its window or its desktop file.
+
+**A start that fails** is told in a notification as well, on Linux alone: somebody who started the client from a menu sees no error
+output. There is a text for a keyring that is missing, one for a keyring that did not open and one for data of a newer version;
+everything else says what to try (`src/failed_start.rs`). It never repeats the error, which may name paths. Nothing is shown with
+`--no-notifications`, for `--forget-identity`, which a program calls, and for a line of arguments the client does not take, a
+broken link among them: a web page could otherwise cause notifications.
+
+One failure is not told: when no window can be made, lurq panics and the client ends there (run without a display: exit 101, no
+notification). On a real desktop that is a missing `libxkbcommon-x11` (section 4.2).
+
+**Two desktop files** are written, both by a client that may register with the system
+([08](08-client-design.md) section 7), and nothing else but one line:
+
+| File | What it does |
+|---|---|
+| `$XDG_CONFIG_HOME/autostart/org.parties.client.desktop` | Starts the client at sign-in with `--autostart`, while the setting is on |
+| `$XDG_DATA_HOME/applications/org.parties.client.links.desktop` | Opens `parties://` links with `--open-link %u`; not in menus |
+| `$XDG_CONFIG_HOME/mimeapps.list`, one line | Makes that file the default for the scheme. The list belongs to all programs: every other line stays, and a list that cannot be read is left alone, and so is a link to a list that is not there at the moment |
+
+- They are written beside the old file and take its place in one step, and only when something changes.
+- The path is quoted in `Exec` when it holds a character the specification reserves, and bare otherwise. A path that is not UTF-8 or has an equals sign, which the
+  specification rules out, is an error, and nothing is written.
+- `TryExec` names the program too, so an entry whose program is gone does nothing.
+- A tool of the desktop switches an autostart entry off with `Hidden=true` or `X-GNOME-Autostart-enabled=false`. A start of the
+  client leaves such an entry alone, also when it names an older place of the client. The switch in Settings writes it anew or
+  removes it. Until then that switch still shows the client's own setting, which is on. An entry that was deleted is missing, not
+  switched off: while the setting is on, the next start writes it again.
+
+**How an AppImage is named.** The client runs from a mount that is gone when it ends, so both files name the AppImage itself.
+Its runtime puts the path into `APPIMAGE` and the mount into `APPDIR`, also when it unpacks instead of mounting (read in
+`type2-runtime`). Programs started from an AppImage inherit the two, so they count only if the running executable lies in `APPDIR`:
+a client from a package that is started in the terminal of another AppImage names itself (`src/os/linux/program.rs`). An update
+that replaces the file keeps its path. An AppImage that was moved writes its new place at its next start by hand; until then
+neither file starts anything.
+
+**Beside the desktop file of a package.** Of two files with one name the user's hides the one of the system. With the name of the
+package's file ours would take its entry out of the menu, or start the AppImage from it. So ours has a name of its own, which no
+package may use, and stays out of menus. What follows:
+
+- the entry of a package is there and starts what the package installed, whatever else was run before. The packages of L4 call it
+  `org.parties.client.desktop` and give it `MimeType=x-scheme-handler/parties;`, so that links work before the first start;
+- links go to the client that was started last, as on Windows;
+- once that program is removed, a desktop passes over our file, by its `TryExec`, and takes the package's;
+- an AppImage has no entry in the menu yet. That is for L4, with its icon.
+
+**Run (2026-12-27, Ubuntu 24.04 in WSL 2, private session buses, a home of its own, a virtual display):**
+
+- The client without a keyring: a small server of notifications gets the text. The client ends after 0.04 s, with a server that
+  never answers after 5.1 s, and without one after 0.04 s. Text with markup and line breaks was sent by a test, not by the client,
+  and arrived as text.
+- The client wrote both files from paths with spaces, `"`, `$`, `` ` ``, `'`, `;`, `&`, `*`, `\` and letters outside of ASCII.
+  `gio open` and `gio launch` (GLib 2.80) started the program there with the link as one argument, a link with quotes, `$(...)`
+  and a line break too. The generator of systemd 255, which GNOME and KDE start entries with (reported), made the right line of
+  each but the one with `\`.
+- **A `%` in the path does not work** in either of the two: they look for the program before they turn `%%` into `%`. A `\` does
+  not work in the generator of systemd. We write what the specification asks for.
+- `gio open` started the client itself, from a path with a space, with the link as its argument. After a second link there was
+  still one client. It had no identity yet, so what the window makes of the link was not seen.
+- `--no-autostart-change` and a data directory of its own wrote neither file nor the line.
+- Beside a desktop file of a package: GLib took ours for the default and not for the menu, where the package's stayed. That
+  became the default once our program was gone. The generator of systemd passed over the autostart entry then.
+- An autostart entry with either key stayed as it was after a plain start, one with `--start-with-system` and one from another
+  place. systemd's generator makes no unit for `Hidden=true`, but it does for `X-GNOME-Autostart-enabled=false`: whether that key
+  keeps the client from starting is up to the desktop.
+- A `mimeapps.list` that is a link to nowhere stayed one, with a line in the log.
+- An AppImage was only played, with the two variables and a copy of the client in a folder of that name.
+
+**Not tried:** the join form a link opens, a real sign-in, a real AppImage, GNOME Shell, KDE, `dunst` and `xfce4-notifyd`; `xdg-open`, which is not in that Ubuntu.
+
+**Known gap (read in `xdg-utils` 1.2.1):** on a desktop it does not know, a bare window manager for one, `xdg-open` splits `Exec` at
+the spaces and takes no quotes away. An ordinary path stands bare and should work. A program whose path needs quotes is not found there,
+so a browser that opens links through `xdg-open` (Chromium, reported) opens none. GNOME, KDE and Xfce have openers of their own, which it calls (reported).
 
 ## 3. What kept the client from compiling
 
@@ -233,12 +327,20 @@ be shown: the client tells the room what it decodes ([08](08-client-design.md) s
 
 | Form | Runs on | Who updates it | Costs |
 |---|---|---|---|
-| AppImage | Every distribution with a recent enough glibc | Our updater from Depot, as on a Mac: one signed file replaced by another | The client writes its own `.desktop` file |
+| AppImage | Every distribution with a recent enough glibc | Our updater from Depot, as on a Mac: one signed file replaced by another | The client writes its own `.desktop` file. For links it does (section 2.2); the entry in the menu, with the icon, is missing |
 | `.deb`, `.rpm` | Debian, Ubuntu; Fedora, openSUSE | The system, from a repository we would have to run and sign; without one, by hand | The tools are in the server's workflow already |
 | Flatpak | Every distribution, through Flathub | Flathub, not Depot | A sandbox around shortcuts and devices, and a second way to release |
 
 **Decided (D-44):** the three forms and their order. **Proposed:** x86-64 only. AppImage first, since it alone has updates from Depot (D-41) at once; `.deb` and `.rpm` with it,
 as they cost little, telling of a new version without installing it; Flatpak later. Built on Debian 12 like the server.
+
+What L4 has to take care of:
+
+- The packages require `libxkbcommon-x11`, and the AppImage carries it or checks for it: without it no window opens, and nobody
+  is told (section 2.2).
+- If our `AppRun` sets `APPDIR` by itself, it must set or clear `APPIMAGE` with it. A client run from an unpacked AppImage in a
+  terminal that is itself an AppImage would otherwise have its own `APPDIR` and the `APPIMAGE` of the terminal, and both desktop
+  files would start the terminal.
 
 Neither the release workflow nor Depot changes before the owner agrees. Depot was not read for how it takes a new platform.
 
@@ -250,7 +352,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 |---|---|---|
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. The run on GitHub with the built-in font is still to be read; `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
-| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: tray, notifications, `parties://`, start at sign-in, staying awake, languages, memory. C: shortcuts. D: sound | Two clients talk, one of them on a real Linux desktop |
+| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2); the tray, staying awake, languages, memory and the icon of the window follow. C: shortcuts. D: sound | Two clients talk, one of them on a real Linux desktop |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |
@@ -265,7 +367,7 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 |---|---|
 | lurq breaks on Linux with any release, and nobody but us notices | The Ubuntu job compiles the client, lints it and runs its tests, which lay the window out and draw nothing. Whether it still draws is tried by hand in a virtual display with every new lurq: no job does that yet |
 | Push to talk does not work in games on some Wayland desktops | Said on the page of the shortcuts, which then points to voice activation |
-| No keystore on a bare window manager | The client ends, says so and does not write the key in the clear on its own (section 2.1) |
+| No keystore on a bare window manager | The client ends, says so in a notification too and does not write the key in the clear on its own (section 2.1) |
 | Drivers differ more than on Windows | The software codecs stay the fallback; a backend that fails is left out, as on Windows |
 
 ## 9. Questions for the owner

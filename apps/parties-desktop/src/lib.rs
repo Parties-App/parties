@@ -24,6 +24,7 @@
 //! | [`policy`] | Close to tray or quit, start hidden, who may register with the system |
 //! | [`instance`] | One client per data directory; a second start hands its link over |
 //! | [`crash_reports`] | Whether and where crashes are reported |
+//! | [`failed_start`] | What the user is told when the client could not start |
 //!
 //! What a phone's shell needs as well is in `parties-shell`: what the shell
 //! follows of the engine and when that is a cue or a notification, the
@@ -76,6 +77,7 @@ pub mod crash_reports;
 pub mod cues;
 #[cfg(feature = "mcp")]
 pub mod driven;
+pub mod failed_start;
 pub mod forget;
 pub mod hotkeys;
 pub mod instance;

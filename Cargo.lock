@@ -4200,6 +4200,7 @@ dependencies = [
  "arboard",
  "block2 0.6.2",
  "cap",
+ "futures-util",
  "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -4237,6 +4238,7 @@ dependencies = [
  "windows-registry",
  "windows-sys 0.61.2",
  "x11rb",
+ "zbus",
  "zeroize",
 ]
 

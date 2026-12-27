@@ -17,6 +17,7 @@ const _: () = assert!(
     "the feature `pseudo` of parties-l10n is for tests: it does not go into a release build"
 );
 
+use std::error::Error;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -98,18 +99,36 @@ fn main() -> ExitCode {
             println!("{}", parties_store::SCHEMA_VERSION);
             ExitCode::SUCCESS
         }
-        Ok(Invocation::Run(options)) => match run(*options) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                tracing::error!(%error, "the client could not start");
-                eprintln!("parties: {error}");
-                ExitCode::FAILURE
+        Ok(Invocation::Run(options)) => {
+            #[cfg(target_os = "linux")]
+            let tells = options.tells_a_failure();
+            match run(*options) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    tracing::error!(%error, "the client could not start");
+                    eprintln!("parties: {error}");
+                    #[cfg(target_os = "linux")]
+                    if tells {
+                        tell_on_the_desktop(&*error);
+                    }
+                    ExitCode::FAILURE
+                }
             }
-        },
+        }
         Err(error) => {
             eprintln!("parties: {error}\n\n{}", cli::HELP);
             ExitCode::from(2)
         }
+    }
+}
+
+/// Tells the user who started the client from a menu, where nobody sees its
+/// error output, why it ended.
+#[cfg(target_os = "linux")]
+fn tell_on_the_desktop(error: &(dyn Error + 'static)) {
+    let told = parties_desktop::failed_start::notification(error);
+    if let Err(error) = os::linux::notifications::show_once(&told) {
+        tracing::warn!(%error, "the desktop could not tell the user");
     }
 }
 
@@ -142,10 +161,9 @@ fn data_dir(options: &Options) -> Result<DataDir, String> {
     }
 }
 
-fn run(options: Options) -> Result<(), String> {
-    cli::allow_keystore(options.keystore, cfg!(debug_assertions))
-        .map_err(|error| error.to_string())?;
-    cli::allow_mcp(options.mcp, cfg!(feature = "mcp")).map_err(|error| error.to_string())?;
+fn run(options: Options) -> Result<(), Box<dyn Error>> {
+    cli::allow_keystore(options.keystore, cfg!(debug_assertions))?;
+    cli::allow_mcp(options.mcp, cfg!(feature = "mcp"))?;
     let data = data_dir(&options)?;
     let keystore = match options.keystore {
         KeystoreArg::Os => KeystoreChoice::Os,
@@ -153,7 +171,7 @@ fn run(options: Options) -> Result<(), String> {
     };
     if options.forget_identity {
         return parties_desktop::forget::forget_identity(&data, &keystore)
-            .map_err(|error| format!("the identity could not be removed: {error}"));
+            .map_err(|error| format!("the identity could not be removed: {error}").into());
     }
     data.create()
         .map_err(|error| format!("the data directory could not be made: {error}"))?;
@@ -180,7 +198,7 @@ fn run(options: Options) -> Result<(), String> {
         Ok(instance::Start::Primary(listener)) => (Some(listener), None),
         Ok(instance::Start::HandedOver) => return Ok(()),
         Err(error @ instance::ClaimError::Stuck(_)) => {
-            return Err(format!("the running client could not be reached: {error}"));
+            return Err(format!("the running client could not be reached: {error}").into());
         }
         // Another account holds the pipe: it got nothing, and this client
         // is the first of its own account. Without the check the client
@@ -251,9 +269,7 @@ fn run(options: Options) -> Result<(), String> {
         Some(driven) => driven.with_devices(setup),
         None => setup,
     };
-    let shell = runtime
-        .block_on(Shell::start(setup, services))
-        .map_err(|error| error.to_string())?;
+    let shell = runtime.block_on(Shell::start(setup, services))?;
 
     let serving = listener.map(|listener| {
         let shell = shell.clone();

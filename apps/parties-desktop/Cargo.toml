@@ -148,6 +148,10 @@ rfd = { version = "0.15", default-features = false, features = ["tokio", "xdg-po
 # The monitors of the X server, and whether there is one (MIT OR
 # Apache-2.0). The version is one the workspace already resolves to.
 x11rb = { version = "0.13", default-features = false, features = ["randr"] }
+# The notifications of the desktop, over D-Bus (MIT), on the runtime the
+# dialogs have it run on already. The version is one the workspace already
+# resolves to.
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Win32 calls of `src/os/windows/win32.rs` (MIT OR Apache-2.0): the
@@ -227,6 +231,12 @@ tempfile = "3"
 [target.'cfg(windows)'.dev-dependencies]
 # The desktop of its own the test of full screen puts its window on.
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Reads what the server of notifications gets that a test plays (MIT OR
+# Apache-2.0), over a connection without a bus between the two (`p2p`).
+futures-util = { version = "0.3", default-features = false }
+zbus = { version = "5", default-features = false, features = ["p2p"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # What the test of the stream's window makes its windows and its drags with.

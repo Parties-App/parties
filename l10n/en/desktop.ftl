@@ -40,6 +40,20 @@ shortcuts-not-saved = The shortcuts could not be saved.
 # The client was started with --no-hotkeys.
 shortcuts-off = Shortcuts are turned off for this run.
 
+## The client could not start
+##
+## Shown by the desktop, on Linux, to somebody who started Parties from a menu:
+## there is no window that could say it. A title, and one of the texts under it.
+
+start-failed-title = Parties could not start
+# There is no program that keeps passwords.
+start-no-keyring = Parties keeps your key in the keyring of your desktop, and none is running. Install GNOME Keyring or KDE Wallet, then open Parties again.
+# The user closed the question for its password, or the keyring refused.
+start-keyring-closed = The keyring that holds your key did not open. Open Parties again, and type the password of the keyring when it asks.
+start-data-newer = A newer version of Parties was used on this computer, and this one cannot read its data. Install the newest version.
+# Anything else.
+start-failed = Check that the disk is not full, restart the computer and open Parties again.
+
 ## "Restart to update"
 
 # Said when the user asks for it, or asks again while it is under way.

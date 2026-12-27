@@ -1045,8 +1045,9 @@ version is a beta with voice, chat and watching; sharing with hardware encoders 
 **State:** surveyed. The window was tried on virtual displays ([spike 004](../spikes/004-lurq-on-linux.md)): it works under X11
 and XWayland apart from copying text, and has gaps under Wayland. The client compiles for Linux since the same day and
 keeps copied text. Two clients were tried on virtual displays: chat, a voice room and a test pattern. Since 2026-12-27 it keeps its key
-in the keyring of the desktop and its window is an X11 window in a Wayland session too; both were tried on virtual displays only. It is not
-released there, and has no tray, notifications or shortcuts yet.
+in the keyring of the desktop and its window is an X11 window in a Wayland session too; both were tried on virtual displays only. It
+shows notifications, starts at sign-in and opens `parties://` links, tried on private buses without a desktop. It is not released there,
+and has no tray or shortcuts yet.
 **Costs:** lurq does not support Linux, so faults of its window there are ours to find and to mend.
 
 ### D-45 — An Android client

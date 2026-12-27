@@ -30,7 +30,7 @@ The connection is encrypted. The server itself can read the messages it keeps, s
 
 REPORTS
 
-You can report a message or a person. The report goes to the administrators of that server and not to us. It says who reported, whom or what, why, and what the message said.
+You can report a message or a person. The report goes to the administrators of that server and not to us. It says who reported, whom or what, why, and what the message said. It keeps the text of the message even if the message is changed or deleted later, so that they can decide. A report is deleted at the latest 30 days after it was dealt with.
 
 MICROPHONE, CAMERA, PHOTOS AND NOTIFICATIONS
 

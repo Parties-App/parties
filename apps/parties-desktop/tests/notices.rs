@@ -100,6 +100,12 @@ impl Scene {
         let party = join_party(&shell, code).await;
         model.dispatch(Command::JoinRoom(RoomId(room)));
         shows(&model, "the user in the room", in_room(room, 1)).await;
+        // The shell reads the engine at its own pace: somebody who comes
+        // before it saw the user in the room was there already, for it.
+        until("the sound of the user's own coming", || {
+            fakes.cues.cues().contains(&Cue::JoinChannel)
+        })
+        .await;
         fakes.window.set_in_front(false);
         Self {
             server,

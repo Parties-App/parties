@@ -385,7 +385,6 @@ unsafe extern "system" fn keep_off_main(
 
 /// Where `window` is on the virtual screen; all zero when it is no
 /// window.
-#[cfg(feature = "mcp")]
 fn window_rect(window: HWND) -> RECT {
     let mut rect = RECT {
         left: 0,

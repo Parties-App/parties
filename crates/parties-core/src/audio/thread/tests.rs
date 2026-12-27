@@ -1,5 +1,6 @@
 //! What the audio thread says while somebody chooses a device, and while
-//! something more important has the sound of a phone.
+//! something more important has the sound of a phone; and when it takes the
+//! audio worker for gone.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
@@ -11,11 +12,14 @@ use parties_audio::device::{
     AudioBackend, CaptureStream, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceList,
     Direction, PlaybackStream, StreamStatus,
 };
+use parties_audio::worker::{WorkerConfig, WorkerCore};
+use parties_proto::ids::TrackId;
 use parties_store::settings::VoiceSettings;
 
 use super::super::host::AudioHost;
-use super::super::service::{AudioService, Wish};
-use super::super::{AudioState, DeviceProblem};
+use super::super::service::{AudioService, Wish, lock};
+use super::super::{AudioFault, AudioState, DeviceProblem};
+use super::{Control, WorkerSlot};
 
 /// How long a step may take.
 const STEP: Duration = Duration::from_secs(10);
@@ -165,6 +169,76 @@ fn news_of_the_system_does_not_wait_for_the_next_poll() {
     // alive for it.
     assert_eq!(state.fault, None);
     assert!(state.running);
+}
+
+/// The audio thread's own part without the thread, on devices without
+/// sound: the input meter is on, so a round starts the worker.
+fn metered() -> Control {
+    let service = AudioService::new(&VoiceSettings::default(), Box::new(AudioHost::silent));
+    lock(&service.inner.wanted).monitoring = true;
+    Control::new(Arc::clone(&service.inner), AudioHost::silent())
+}
+
+#[test]
+fn a_worker_that_is_late_with_its_steps_is_left_alone() {
+    let mut control = metered();
+    control.reconcile();
+    assert!(control.running);
+
+    // The worker sleeps for 2 ms after each step: between most of these
+    // looks it makes none, however fast the machine is.
+    for look in 1..=1_000 {
+        control.check_worker();
+        assert!(
+            control.running,
+            "look {look}: a worker that lives was stopped"
+        );
+    }
+    assert_eq!(control.inner.state.borrow().fault, None);
+}
+
+#[test]
+fn a_worker_that_panicked_is_started_anew() {
+    let mut control = metered();
+    let (core, handles) = WorkerCore::new(WorkerConfig {
+        echo: Box::new(|| panic!("the worker of this test ends here")),
+        ..WorkerConfig::new(TrackId(0))
+    })
+    .expect("the worker");
+    control
+        .inner
+        .io
+        .install(Some(handles.incoming), Some(handles.outgoing));
+    control.commands = Some(handles.commands);
+    control.events = Some(handles.events);
+    control.meter = Some(handles.shared);
+    control.worker = WorkerSlot::Parked(Box::new(core));
+    // Told to the worker by the first round: it panics in that step.
+    lock(&control.inner.wanted).settings.echo_cancellation = true;
+    control.reconcile();
+    assert!(control.running);
+
+    let deadline = Instant::now() + STEP;
+    while control.running {
+        assert!(Instant::now() < deadline, "the worker was never missed");
+        control.tick();
+        std::thread::sleep(control.tick);
+    }
+    let state = Arc::clone(&control.inner.state.borrow());
+    assert_eq!(state.fault, Some(AudioFault::WorkerLost));
+    assert!(!state.running);
+
+    control.reconcile();
+    let state = Arc::clone(&control.inner.state.borrow());
+    assert_eq!(state.fault, None);
+    assert!(state.running);
+    let meter = Arc::clone(control.meter.as_ref().expect("a worker"));
+    let before = meter.steps();
+    let deadline = Instant::now() + STEP;
+    while meter.steps() == before {
+        assert!(Instant::now() < deadline, "the new worker makes no step");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// The state of the service once it is as `wanted`.

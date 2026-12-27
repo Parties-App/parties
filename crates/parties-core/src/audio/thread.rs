@@ -164,9 +164,6 @@ struct Control {
     paced_at: Instant,
     levels_at: Instant,
     polled_at: Instant,
-    /// The worker's step count at the last poll: a worker that stops
-    /// stepping is gone.
-    steps: u64,
     /// How many test sounds were served: played, or given up because no
     /// output opens.
     sounds_served: u64,
@@ -210,7 +207,6 @@ impl Control {
             paced_at: now,
             levels_at: now,
             polled_at: now,
-            steps: 0,
             sounds_served: 0,
             sound_until: None,
             microphone: false,
@@ -628,7 +624,6 @@ impl Control {
         self.paced_at = now;
         self.levels_at = now;
         self.polled_at = now;
-        self.steps = self.meter.as_ref().map_or(0, |meter| meter.steps());
         self.running = true;
         self.inner.update_state(|state| {
             state.running = true;
@@ -1005,7 +1000,8 @@ impl Control {
         if due || self.manager.has_news() {
             self.poll();
         }
-        // Only after a whole second: a worker needs time for its steps.
+        // Once a second and not every round: a worker that breaks each time
+        // it runs would have the devices opened anew without a pause.
         if due {
             self.polled_at = now;
             self.check_worker();
@@ -1040,18 +1036,14 @@ impl Control {
         });
     }
 
-    /// A worker that made no step in a second has ended: its thread
-    /// panicked. Everything is taken down, and the next round starts a new
-    /// one.
+    /// A worker whose thread has ended panicked. Everything is taken down,
+    /// and the next round starts a new one. One that is only late is left
+    /// alone, however late: on a busy machine the next would be as late.
     fn check_worker(&mut self) {
-        let Some(steps) = self.meter.as_ref().map(|meter| meter.steps()) else {
-            return;
-        };
-        if steps == self.steps {
-            tracing::error!("the audio worker stopped; it is started again");
+        if matches!(&self.worker, WorkerSlot::Running(worker) if worker.has_ended()) {
+            tracing::error!("the audio worker panicked; a new one is started");
             self.stop();
         }
-        self.steps = steps;
     }
 }
 

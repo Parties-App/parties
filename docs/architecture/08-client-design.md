@@ -763,7 +763,7 @@ graph LR
 
 | Topic | Design |
 |---|---|
-| Real-time discipline | Device callbacks only copy samples to and from lock-free rings. DSP, encode, decode and mixing run on one real-time-priority worker. Today all of that runs inside the capture callback |
+| Real-time discipline | Device callbacks only copy samples to and from lock-free rings. DSP, encode, decode and mixing run on one real-time-priority worker. Today all of that runs inside the capture callback. A worker whose thread ended by a panic is replaced within about a second, and the devices are opened anew. One that is only late is never replaced: on a machine that is full a new thread begins as late |
 | Format | 48 kHz, 10 ms blocks, mono voice; resampling only at the device edge |
 | Opus | Unchanged defaults: 40 kbit/s VOIP profile with in-band FEC; music profile for auxiliary audio. DTX becomes an option now that packets carry timestamps |
 | Order of the capture stages | Input volume, echo cancellation, noise suppression, automatic gain, gate. The canceller needs the microphone before anything changes it by its content; the gain and the gate are steered by the suppressor's verdict on each block and must not level echo or noise; the gate and the meter see what is sent (`parties_audio::capture`) |
@@ -2208,7 +2208,12 @@ The authenticator tells the steps over the seam of
 "Plug in your security key" comes when no key was seen for 300 ms, and after
 15 seconds its note says to take the key out and put it in again. The PIN is in the
 fields and in no state (`view_model/key_fields.rs`), and a one-time code that
-a key types itself is taken back and never sent as a PIN. **The part that talks to a
+a key types itself is taken back and never sent as a PIN. The caret is in the
+field each time a PIN is asked for. The core writes the state one signal after
+the other and the window may render in between, so the dialog layer sends the
+caret once a field that takes something is on show, and not when it was asked
+to; a field that is off cannot be sent it (`components/dialog.rs`).
+**The part that talks to a
 key over USB is not there yet:** on a Mac the core has no authenticator, the
 client offers no hardware keys, and these steps open in tests and in the
 fixtures only.
@@ -3618,7 +3623,12 @@ has four parts, three of them pure:
   moves and leave three seconds after it stopped. Escape and the button
   of the bar go back into the window; so does the end of the stream, a
   move to another room and leaving the room. What the window reports of
-  itself while it fills the screen is not kept as its place. Seen in
+  itself while it fills the screen is not kept as its place. Such a
+  report can also come when the window is back already, and none corrects
+  it. So on Windows a report only says that the window moved, and where it
+  is now is asked of the window (`WindowControl::own_place`); one that is
+  minimised or still fills the screen keeps the place it had. Elsewhere the
+  report is taken at its word. Seen in
   the window on 2026-11-16: the button, the end of the share and Escape
   each brought the window back to its place and size. The pointer is
   hidden with the controls, and soon after it rests in the cursor parking

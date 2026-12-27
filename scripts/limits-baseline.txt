@@ -205,7 +205,7 @@
 1190 0 crates/parties-ui/src/fixtures/core.rs
 843 0 crates/parties-ui/src/fixtures/core/admin.rs
 1094 0 crates/parties-ui/src/fixtures/mod.rs
-3128 0 crates/parties-ui/src/live/driver.rs
+2963 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
 968 0 crates/parties-ui/src/live/mod.rs
 834 0 crates/parties-ui/src/live/project/admin.rs

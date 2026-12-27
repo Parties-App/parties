@@ -2881,6 +2881,15 @@ has four parts, three of them pure:
   turn under one lock, without waiting for anything, so turns are one after
   the other whichever thread they come from. Several changes of the engine
   that arrive before a turn ran are one turn, which reads the latest state.
+- **The database holds up no news.** The task that follows the sessions
+  (`driver/follow.rs`) never waits for the client database: a reading waits
+  for whatever holds it, for seconds on a busy machine, and what a press does
+  depends on what the window shows by then ("Screen" ends a share the window
+  knows of, and opens the dialog otherwise). The rows are read again after
+  every change of the engine by a task of their own, one reading at a time and
+  one more for all the changes that came during it. So a session may be there
+  before the record of its party: Home has no card for it until the rows are
+  read, and the party is not entered before.
 - **Snapshots, not row changes.** The driver follows each session's snapshot
   (latest wins) and projects whole lists; the view model compares each slice
   with what it holds and notifies only what changed. The row-level change

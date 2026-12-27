@@ -389,28 +389,37 @@ async fn a_mute_that_was_turned_away_is_not_shown() {
     assert_eq!(Flag::Mute.shown(&live), !turned_away);
 }
 
-/// The window goes by the engine again as soon as the session has the press,
-/// not when the server has answered it.
+/// The window goes by the engine again as soon as the session has the last
+/// press, not when the server has answered it. Muted, unmuted and muted again,
+/// none of it answered: the engine sends the changes of the flags one after the
+/// other, and puts the mute back when the first is refused. A window that waited
+/// for the answers would go on showing the last press, a mute that is none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_mute_the_server_refuses_is_lifted_in_the_window_too() {
     let (_server, live, mut peer) = in_the_lobby().await;
-    Flag::Mute.press_and_be_heard(&live).await;
-    let (id, muted) = peer
+    for _ in 0..3 {
+        Flag::Mute.press_and_be_heard(&live).await;
+    }
+    assert!(Flag::Mute.shown(&live));
+    let first = asked_to_mute(&mut peer).await;
+    peer.refuse(first, StatusCode::PermissionDenied).await;
+    // The engine asks for the next, and hears nothing about it or the last.
+    asked_to_mute(&mut peer).await;
+    live.until("the mute lifted, and why", |state| {
+        !state.me.muted && !state.toasts.is_empty()
+    })
+    .await;
+    assert!(!Flag::Mute.held(&live));
+    assert!(!live.core.is_idle(), "the other presses wait for an answer");
+}
+
+/// The next request, which changes the user's mute.
+async fn asked_to_mute(peer: &mut Peer) -> u32 {
+    let (id, _) = peer
         .expect(|body| match body {
-            Body::SetVoiceState(flags) => Some(flags.self_muted),
+            Body::SetVoiceState(flags) => flags.self_muted,
             _ => None,
         })
         .await;
-    assert_eq!(muted, Some(true));
-    // Another press that is not answered.
-    Flag::Deafen.press_and_be_heard(&live).await;
-    peer.refuse(id, StatusCode::PermissionDenied).await;
-    let state = live
-        .until("the mute lifted, and why", |state| {
-            !state.me.muted && !state.toasts.is_empty()
-        })
-        .await;
-    assert!(!Flag::Mute.held(&live));
-    assert!(state.me.deafened);
-    assert!(!live.core.is_idle(), "the other press waits for its answer");
+    id
 }

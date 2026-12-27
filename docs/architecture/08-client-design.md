@@ -2208,7 +2208,12 @@ The authenticator tells the steps over the seam of
 "Plug in your security key" comes when no key was seen for 300 ms, and after
 15 seconds its note says to take the key out and put it in again. The PIN is in the
 fields and in no state (`view_model/key_fields.rs`), and a one-time code that
-a key types itself is taken back and never sent as a PIN. **The part that talks to a
+a key types itself is taken back and never sent as a PIN. The caret is in the
+field each time a PIN is asked for. The core writes the state one signal after
+the other and the window may render in between, so the dialog layer sends the
+caret once a field that takes something is on show, and not when it was asked
+to; a field that is off cannot be sent it (`components/dialog.rs`).
+**The part that talks to a
 key over USB is not there yet:** on a Mac the core has no authenticator, the
 client offers no hardware keys, and these steps open in tests and in the
 fixtures only.

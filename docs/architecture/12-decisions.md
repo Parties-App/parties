@@ -1215,7 +1215,7 @@ Store has the iPhone alone: the client for macOS stays on the website and update
 - A build is sent by the owner, with a command of its own for each.
 
 **Before:** `app.parties.client` was proposed for iOS too, and the trials up to that day had it.
-**Not confirmed:** what App Store Connect holds. The identifier is read from the sources of 1.x.
+**State:** 2.0.0 (1) was sent to that entry on 2026-12-27 and taken. Its earlier versions and testers are not known.
 **Where:** `apps/parties-ios/res/Info.plist`, `apps/parties-ios/archive.sh`; [18](18-ios-client.md), "To TestFlight".
 
 ## 2. Questions for the project owner

@@ -22,7 +22,8 @@ pub enum OwnPicture {
     /// It is on show: "Start camera" works from here on.
     Running,
     /// The user does not let the program use the camera, and the system does not
-    /// ask again: only its settings help.
+    /// ask again, or whoever looks after the phone allows none: only its settings
+    /// help.
     Refused,
     /// The camera could not be opened: another program has it, there is none, or
     /// whatever else.

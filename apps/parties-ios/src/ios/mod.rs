@@ -6,7 +6,7 @@
 //!
 //! # The end
 //!
-//! iOS ends an application in one of two ways.
+//! iOS ends an application in one of three ways.
 //!
 //! - It runs, because the user is in a voice room or looks at the window, and
 //!   is closed from the list of the applications: UIKit says so before
@@ -19,9 +19,10 @@
 //!   memory. The server gives up the session after thirty seconds of silence,
 //!   and the database is in a state SQLite reads as whole at every moment:
 //!   what was not written yet is a write that did not happen.
+//! - The user changes in the settings what it may do ([`phone_settings`]).
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parties_audio::device::ios::{Activation, Front, IosBackend};
 use parties_core::audio::AudioHost;
@@ -41,6 +42,7 @@ use self::image_io::ImageIo;
 use self::notice_center::PhoneNotices;
 use self::notifications::{Notice, on_notice};
 use self::pasteboard::Pasteboard;
+use self::phone_settings::SettingsPage;
 use self::pickers::PhonePickers;
 use self::screen::PhoneScreen;
 use self::zone::PhoneZone;
@@ -59,6 +61,7 @@ mod notice_center;
 mod notice_permission;
 mod notifications;
 mod pasteboard;
+mod phone_settings;
 mod pickers;
 mod screen;
 mod uikit;
@@ -131,14 +134,15 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         temporary,
         documents: directory::documents(),
     });
+    // The cameras of the phone, and its encoders and decoders first.
+    let video = VideoHost::system();
     let services = Services {
         clipboard: Some(Arc::new(Pasteboard)),
         files: Some(Arc::new(files)),
         links: Arc::clone(&links),
         zone: Some(Arc::clone(&zone)),
-        // Its cameras are not read yet.
-        settings: None,
-        sends_camera: false,
+        settings: Some(Arc::new(SettingsPage)),
+        sends_camera: has_camera(&video),
         // Streams are shown from memory.
         card: CardOpener::default(),
         licences: directory::resources().and_then(|folder| licences::of(&folder)),
@@ -148,8 +152,7 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         &data,
         keystore,
         sound,
-        // The cameras of the phone, and its encoders and decoders first.
-        VideoHost::system(),
+        video,
         displays,
         services,
     )?;
@@ -182,6 +185,15 @@ fn start() -> Result<(ShellModel, StartOptions), Problem> {
         end();
     });
     Ok((model, options(hearing, Arc::new(Pasteboard))))
+}
+
+/// Whether the phone has a camera to offer; the simulator has none. The window
+/// waits for the answer, so the log says how long it took.
+fn has_camera(video: &VideoHost) -> bool {
+    let asked = Instant::now();
+    let has_camera = video.has_camera();
+    tracing::info!(has_camera, took = ?asked.elapsed(), "looked for a camera");
+    has_camera
 }
 
 /// Stops the client, once. See the module documentation.

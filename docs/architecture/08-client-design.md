@@ -1981,8 +1981,8 @@ is told with the place in System Settings. macOS ends a program that opens
 a camera without having said in its `Info.plist` what for, so a bare
 executable is refused before the system sees it.
 
-**On an iPhone** (2026-12-27, written, not run) it is the same module,
-`source::apple`. What a phone has to itself, its two sides, a picture that
+**On an iPhone** (2026-12-27, built, not run) it is the same module,
+`source::apple`, and the page is that of both phones (section 6). What a phone has to itself, its two sides, a picture that
 is turned with it and a camera the system takes away, is in
 [18](18-ios-client.md) section 2.
 
@@ -3731,9 +3731,9 @@ has four parts, three of them pure:
   `TurnCamera` in the stream once it is live. The picture of the one before stays until
   there is one of the other, and a camera that does not open gives the one
   before back, with a notice. A user who has just said no is told nothing and the
-  menu closes; one whom the system does not ask any more is shown the way
-  to the settings of the phone (`OpenPhoneSettings`, which the shell carries
-  out). The user's own picture is drawn on every page. When the window is not
+  menu closes; one whom the system does not ask any more, or whose phone
+  allows no camera, is shown the way to the settings of the phone
+  (`OpenPhoneSettings`, which the shell carries out). The user's own picture is drawn on every page. When the window is not
   shown any more the camera goes off, the voice goes on, and "Your camera was
   turned off." is said once when the user is back. The preview of the Video and
   sharing page ends with the window as well; no page of a phone leads there yet.
@@ -4643,11 +4643,11 @@ check of a `parties://` link and its wait for the end of the first run
 | Gap today | Plan |
 |---|---|
 | Push-to-talk and hotkeys on macOS | Written (section 7), to be tried with the permission given |
-| Camera on macOS and iOS | Written for both with AVFoundation (section 5.8). On a Mac to be tried in a room; on iOS not run ([18](18-ios-client.md) section 2) |
+| Camera on macOS and iOS | Written for both with AVFoundation (section 5.8). On a Mac to be tried in a room; on iOS with its page, built and not run ([18](18-ios-client.md) section 2) |
 | Multi-stream viewing on Apple | Same grid as Windows, Phase 3 |
 | Chat attachments on Apple | Cross-platform file dialogs and the iOS document picker, Phase 4 |
 | In-app share picker on macOS | Done with ScreenCaptureKit (section 5.1) |
-| iOS publishing (screen, camera) | Camera written, not run ([18](18-ios-client.md) section 2); screen through ReplayKit after launch |
+| iOS publishing (screen, camera) | Camera built, with its page, not run ([18](18-ios-client.md) section 2); screen through ReplayKit after launch |
 | CallKit and notifications on iOS | Written, not run: [18](18-ios-client.md) section 2 |
 | Localisation | Done for every platform the window runs on (section 6.3); a macOS or iOS shell takes its own texts from `l10n/` in the same way |
 

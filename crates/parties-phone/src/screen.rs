@@ -1,7 +1,8 @@
 //! What the screen of the phone does for a stream: the bars of the system leave
 //! one that fills the phone, and the light stays on while the user looks at one,
 //! or is on one with their own camera. And what it does for a voice room heard at
-//! the ear: it goes dark while the phone is held there, as in a telephone call.
+//! the ear: it goes dark while the phone is held there, as in a telephone call,
+//! unless the user films themselves with it.
 //!
 //! All of it follows what the window shows. The feed of the window says that a
 //! stream is to fill the phone in the middle of a turn, where nothing may
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parties_ui::ShellModel;
-use parties_ui::model::{CenterView, SelfState, SoundWayKind, View};
+use parties_ui::model::{CenterView, OwnPicture, SelfState, SoundWayKind, View};
 use tokio::sync::Notify;
 
 /// What is asked of the screen.
@@ -24,7 +25,9 @@ pub struct Screen {
     pub stays_lit: bool,
     /// It goes dark, and hears no finger, while the phone is at an ear. Not
     /// said before that ear can hear anything: a phone that lies under
-    /// something keeps its light otherwise.
+    /// something keeps its light otherwise. Nor while the user's own camera is
+    /// on: nobody films with a phone at the ear, and a hand over the sensor
+    /// would take their own picture away.
     pub dark_at_ear: bool,
 }
 
@@ -34,14 +37,15 @@ impl Screen {
     /// only for the page of the room, which has its picture. The user's own camera
     /// ends with a phone that locks itself, so it keeps the light on every page.
     fn of(fills: bool, model: &ShellModel) -> Self {
-        let films = model.me().streams.camera;
+        let me = model.me();
+        let films = me.streams.camera;
         let in_its_room = matches!(model.switcher().view, View::Party(_))
             && model.center() == CenterView::Room
-            && model.me().room_here().is_some();
+            && me.room_here().is_some();
         Self {
             hides_bars: fills,
             stays_lit: fills || films || in_its_room && model.stream_view().is_some(),
-            dark_at_ear: is_heard_at_the_ear(&model.me()),
+            dark_at_ear: is_heard_at_the_ear(&me) && !camera_is_on(&me),
         }
     }
 }
@@ -52,6 +56,16 @@ impl Screen {
 fn is_heard_at_the_ear(me: &SelfState) -> bool {
     let used = me.sound_way_used().map(|way| way.kind);
     me.room.is_some() && used == Some(SoundWayKind::Ear)
+}
+
+/// Whether the user's own camera is on, for the room or for themselves alone, or
+/// about to be.
+fn camera_is_on(me: &SelfState) -> bool {
+    let shows_them = matches!(
+        me.own_camera.picture,
+        OwnPicture::Starting | OwnPicture::Running
+    );
+    me.streams.camera || shows_them
 }
 
 /// The screen of the phone.
@@ -226,6 +240,42 @@ mod tests {
         me.sound_ways = ways(Some(SoundWayKind::Ear));
         me.room = None;
         assert!(!is_heard_at_the_ear(&me));
+    }
+
+    #[tokio::test]
+    async fn the_screen_stays_on_at_the_ear_while_the_users_own_camera_is_on() {
+        let mut state = glass_room(&Pictures::none());
+        state.me.sound_ways = ways(Some(SoundWayKind::Ear));
+        let model = ShellModel::new(state.clone());
+        let (watch, phone) = (Arc::new(ScreenWatch::default()), Arc::new(Phone::default()));
+        let display = Arc::clone(&phone) as Arc<dyn ScreenDisplay>;
+        let task = tokio::spawn(follow(Arc::clone(&watch), model.clone(), display));
+        let at_ear = Screen {
+            dark_at_ear: true,
+            ..Screen::default()
+        };
+        assert_eq!(told(&phone).await, [at_ear]);
+        // From the sheet, where only they see themselves, into the room and off.
+        for (picture, sends, expected) in [
+            (OwnPicture::Starting, false, vec![Screen::default()]),
+            (OwnPicture::Running, false, vec![]),
+            (OwnPicture::Off, true, vec![LIT]),
+            (OwnPicture::Off, false, vec![at_ear]),
+        ] {
+            state.me.own_camera.picture = picture;
+            state.me.streams.camera = sends;
+            model.apply(state.clone());
+            watch.look();
+            assert_eq!(told(&phone).await, expected, "{picture:?}, {sends}");
+        }
+        // The sheet that says why there is no picture has no camera on.
+        for picture in [OwnPicture::Refused, OwnPicture::Failed] {
+            state.me.own_camera.picture = picture;
+            model.apply(state.clone());
+            watch.look();
+            assert_eq!(told(&phone).await, [], "{picture:?}");
+        }
+        task.abort();
     }
 
     #[tokio::test]

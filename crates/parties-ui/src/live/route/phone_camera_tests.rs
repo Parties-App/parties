@@ -349,6 +349,10 @@ fn the_menu_tells_the_refusals_apart() {
             SourceError::NotAskedAgain(SourceKind::Camera),
             OwnPicture::Refused,
         ),
+        (
+            SourceError::Disabled(SourceKind::Camera),
+            OwnPicture::Refused,
+        ),
         (SourceError::InUse(SourceKind::Camera), OwnPicture::Failed),
         (SourceError::DeviceLost, OwnPicture::Failed),
     ] {

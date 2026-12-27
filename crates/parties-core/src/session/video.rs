@@ -119,6 +119,7 @@
 //! What a share sends for the members who do not watch it, and what the
 //! session fetches of the streams of others, is in [`previews`].
 
+mod away;
 mod egress;
 mod falling_behind;
 mod log;
@@ -1207,25 +1208,7 @@ impl SessionTask {
     pub(super) fn video_command(&mut self, live: Option<&mut Live>, command: VideoCommand) {
         self.video.stale = true;
         let Some(live) = live else {
-            let reply = match command {
-                VideoCommand::Share { reply, .. }
-                | VideoCommand::Stop { reply, .. }
-                | VideoCommand::Turn { reply, .. }
-                | VideoCommand::Watch { reply, .. }
-                | VideoCommand::Unwatch { reply, .. }
-                | VideoCommand::Pictures { reply, .. }
-                | VideoCommand::Music { reply, .. }
-                | VideoCommand::StopMusic { reply } => reply,
-                // What the caller shows is remembered with or without a
-                // connection; it has no answer.
-                VideoCommand::Previews { tracks } => {
-                    self.video.previews.show(tracks);
-                    return;
-                }
-            };
-            self.video
-                .answers
-                .push((reply, Err(VideoError::NotConnected)));
+            self.video_away(command);
             return;
         };
         // The room the command is about is the one the mirror says now.

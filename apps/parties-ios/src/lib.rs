@@ -6,7 +6,7 @@
 //! | [`attention`] | Who looks at the window, from what the system says of the application |
 //! | [`call_rule`] | Whether iOS is told of the voice room as of a call |
 //! | [`cover`] | When a secret in the window is covered, and in which colour |
-//! | [`data`] | The directory of the client's data |
+//! | [`data`] | The directory of the client's data, and that of the pictures it keeps |
 //! | [`files`] | The files of the phone, for the feed of the window |
 //! | [`hosting`] | What the window tells the client |
 //! | [`licences`] | The licences of what others made, from the bundle |

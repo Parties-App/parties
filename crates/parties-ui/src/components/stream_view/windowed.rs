@@ -51,7 +51,7 @@ use crate::{
     theme::{Animated, tokens::RADIUS_BLOCK},
     view_model::{
         ShellModel, set_if_changed,
-        watched::{Opened, STAYS_OPEN},
+        watched::{Opened, STAYS_OPEN, keyboard::PassedTo},
     },
 };
 
@@ -395,9 +395,9 @@ impl StreamInWindow {
         }?;
         holding.entered();
         if !has_bar {
-            // There is no bar to come to: on to what follows.
+            // There is no bar to come to: on to its tile in the strip.
             asked.set(None);
-            ctx.focus_handle().focus_onward();
+            props.model.passes_the_keyboard(PassedTo::Strip(props.name));
             return None;
         }
         set_if_changed(asked, Some(enters));

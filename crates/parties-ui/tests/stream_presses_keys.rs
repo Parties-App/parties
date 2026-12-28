@@ -6,7 +6,7 @@
 mod common;
 
 use common::{Harness, on_cell, presses::*, strip};
-use parties_ui::{fixtures, model::StreamName};
+use parties_ui::{Command, fixtures, model::StreamName};
 
 /// Holds `key` on `id`, and lets it go. The system's first repeat comes when
 /// it likes.
@@ -114,14 +114,16 @@ fn a_key_whose_release_is_not_heard_does_not_lock_the_tile() {
 /// the canvas, and back to what the room has of the stream.
 #[test]
 fn with_one_stream_the_keyboard_goes_to_the_canvas_and_back() {
-    let mut shell = window(1, &[], SIZES[0]);
-    let named = shared(&shell);
-    let watch = format!("{}-watch", room_tile(named[0]));
-    assert_eq!(hold(&mut shell, &watch, "Enter", "room"), named);
-    assert_eq!(shell.focused().as_deref(), Some("stream-back"));
-    assert_eq!(hold(&mut shell, "stream-back", "Enter", "bar"), []);
-    let on = shell.focused().unwrap_or_default();
-    assert!(on.starts_with(&room_tile(named[0])), "{on}");
+    for moving in [false, true] {
+        let mut shell = window_moving(1, &[], SIZES[0], moving);
+        let named = shared(&shell);
+        let watch = format!("{}-watch", room_tile(named[0]));
+        assert_eq!(hold(&mut shell, &watch, "Enter", "room"), named);
+        assert_eq!(shell.focused().as_deref(), Some("stream-back"));
+        assert_eq!(hold(&mut shell, "stream-back", "Enter", "bar"), []);
+        let on = shell.focused().unwrap_or_default();
+        assert!(on.starts_with(&room_tile(named[0])), "{on}");
+    }
 }
 
 fn way_back(stream: StreamName) -> String {
@@ -133,42 +135,44 @@ fn way_back(stream: StreamName) -> String {
 /// to the button that brings it back; that one to the picture that came back.
 #[test]
 fn a_picture_that_pops_out_and_comes_back_takes_the_keyboard_along() {
-    for (streams, size, place) in windows() {
-        for on_canvas in 1..=3 {
-            let at: Vec<usize> = (0..on_canvas).collect();
-            let mut shell = window(streams, &at, size);
-            let named = shared(&shell);
-            for (popped, &gone) in named.iter().enumerate().take(on_canvas) {
-                let place = format!("{place}, {popped} of {on_canvas}");
-                anew(&mut shell, streams, &at);
-                let id = on_cell("stream-view", gone);
-                let middle = strip::point(&mut shell, &id, MIDDLE);
-                shell.move_to(middle);
-                at_rest(&mut shell);
-                let pop_out = on_cell("stream-pop-out", gone);
-                if !shell.exists(&pop_out) {
-                    continue;
-                }
-                strip::focus(&mut shell, &pop_out);
-                key_down(&mut shell, "Enter");
-                assert_eq!(shell.model.popped_out(), [gone], "{place}");
-                let canvas = shell.model.canvas();
-                let next = canvas.get(popped).or(canvas.last());
-                let next = next.map_or("stream-return".to_owned(), |next| {
-                    canvas_stop(&shell, *next)
-                });
-                for _ in 0..3 {
-                    assert_eq!(keyboard_on(&shell), Some(next.clone()), "{place}");
+    for moving in [false, true] {
+        for (streams, size, place) in windows() {
+            for on_canvas in 1..=3 {
+                let at: Vec<usize> = (0..on_canvas).collect();
+                let mut shell = window_moving(streams, &at, size, moving);
+                let named = shared(&shell);
+                for (popped, &gone) in named.iter().enumerate().take(on_canvas) {
+                    let place = format!("{place}, {popped} of {on_canvas}");
+                    anew(&mut shell, streams, &at);
+                    let id = on_cell("stream-view", gone);
+                    let middle = strip::point(&mut shell, &id, MIDDLE);
+                    shell.move_to(middle);
+                    at_rest(&mut shell);
+                    let pop_out = on_cell("stream-pop-out", gone);
+                    if !shell.exists(&pop_out) {
+                        continue;
+                    }
+                    strip::focus(&mut shell, &pop_out);
                     key_down(&mut shell, "Enter");
-                    assert_eq!(shell.model.canvas(), canvas, "{place}: the key is held");
-                }
-                key_up(&mut shell, "Enter");
-                if canvas.is_empty() {
-                    key_down(&mut shell, "Enter");
-                    key_down(&mut shell, "Enter");
+                    assert_eq!(shell.model.popped_out(), [gone], "{place}");
+                    let canvas = shell.model.canvas();
+                    let next = canvas.get(popped).or(canvas.last());
+                    let next = next.map_or("stream-return".to_owned(), |next| {
+                        canvas_stop(&shell, *next)
+                    });
+                    for _ in 0..3 {
+                        assert_eq!(keyboard_on(&shell), Some(next.clone()), "{place}");
+                        key_down(&mut shell, "Enter");
+                        assert_eq!(shell.model.canvas(), canvas, "{place}: the key is held");
+                    }
                     key_up(&mut shell, "Enter");
-                    assert_eq!(shell.model.canvas(), [gone], "{place}");
-                    assert_eq!(keyboard_on(&shell), Some(way_back(gone)), "{place}");
+                    if canvas.is_empty() {
+                        key_down(&mut shell, "Enter");
+                        key_down(&mut shell, "Enter");
+                        key_up(&mut shell, "Enter");
+                        assert_eq!(shell.model.canvas(), [gone], "{place}");
+                        assert_eq!(keyboard_on(&shell), Some(way_back(gone)), "{place}");
+                    }
                 }
             }
         }
@@ -176,73 +180,82 @@ fn a_picture_that_pops_out_and_comes_back_takes_the_keyboard_along() {
 }
 
 /// A stream alone in a window that is too low for a bar has nothing to come to:
-/// the keyboard goes on to what follows it.
+/// the keyboard goes on to its tile in the strip.
 #[test]
 fn a_picture_without_room_for_a_bar_passes_the_keyboard_on() {
-    let mut shell = window(5, &[0, 1], (1020, 340));
-    let named = shared(&shell);
-    let pictures = fixtures::canvas_pictures(&shell.model.snapshot(), &[(320, 100)]);
-    shell.model.set_stream_surfaces(pictures);
-    settle(&mut shell);
-    assert!(tab_to(&mut shell, "stream-pop-out", named[0]));
-    shell.key("Enter");
-    at_rest(&mut shell);
-    assert_eq!(shell.model.canvas(), [named[1]]);
-    let picture = strip::point(&mut shell, &on_cell("stream-view", named[1]), MIDDLE);
-    shell.move_to(picture);
-    settle(&mut shell);
-    assert!(!shell.exists(&way_back(named[1])), "it has room for a bar");
-    let on = keyboard_on(&shell).unwrap_or_default();
-    assert!(on.starts_with("strip-stream-"), "{on} is in the strip");
+    for moving in [false, true] {
+        let mut shell = window_moving(5, &[0, 1], (1020, 340), moving);
+        let named = shared(&shell);
+        let pictures = fixtures::canvas_pictures(&shell.model.snapshot(), &[(320, 100)]);
+        shell.model.set_stream_surfaces(pictures);
+        settle(&mut shell);
+        assert!(tab_to(&mut shell, "stream-pop-out", named[0]));
+        shell.key("Enter");
+        at_rest(&mut shell);
+        assert_eq!(shell.model.canvas(), [named[1]]);
+        let picture = strip::point(&mut shell, &on_cell("stream-view", named[1]), MIDDLE);
+        shell.move_to(picture);
+        settle(&mut shell);
+        assert!(!shell.exists(&way_back(named[1])), "it has room for a bar");
+        let on = keyboard_on(&shell).unwrap_or_default();
+        assert!(on.starts_with(&tile(named[1])), "{on}");
+    }
 }
 
 /// The pointer rests on the bar of the picture that the keyboard goes to. That
 /// bar waits for a move of the pointer, and stays for the keyboard.
 #[test]
 fn the_keyboard_stays_in_a_bar_that_waits_for_the_pointer() {
-    let mut pressed = 0;
-    for size in SIZES {
-        let mut shell = window(5, &[], size);
-        let named = shared(&shell);
-        for (popped, what) in [0, 1].into_iter().flat_map(|on| BAR.map(|what| (on, what))) {
-            let (gone, stays) = (named[popped], named[1 - popped]);
-            anew(&mut shell, 5, &[0, 1]);
-            let picture = strip::point(&mut shell, &on_cell("stream-view", stays), MIDDLE);
-            shell.move_to(picture);
-            settle(&mut shell);
-            let (what, pop_out) = (on_cell(what, stays), "stream-pop-out");
-            if !shell.exists(&what) || !tab_to(&mut shell, pop_out, gone) {
-                continue;
+    for moving in [false, true] {
+        let mut pressed = 0;
+        for size in SIZES {
+            let mut shell = window_moving(5, &[], size, moving);
+            let named = shared(&shell);
+            for (popped, what) in [0, 1].into_iter().flat_map(|on| BAR.map(|what| (on, what))) {
+                let (gone, stays) = (named[popped], named[1 - popped]);
+                anew(&mut shell, 5, &[0, 1]);
+                let picture = strip::point(&mut shell, &on_cell("stream-view", stays), MIDDLE);
+                shell.move_to(picture);
+                settle(&mut shell);
+                let (what, pop_out) = (on_cell(what, stays), "stream-pop-out");
+                if !shell.exists(&what) || !tab_to(&mut shell, pop_out, gone) {
+                    continue;
+                }
+                point_at(&mut shell, &what);
+                shell.key("Enter");
+                at_rest(&mut shell);
+                assert_eq!(shell.model.popped_out(), [gone], "{size:?}: {what}");
+                assert_eq!(
+                    keyboard_on(&shell),
+                    Some(way_back(stays)),
+                    "{size:?}: {what}"
+                );
+                pressed += 1;
             }
-            point_at(&mut shell, &what);
-            shell.key("Enter");
-            at_rest(&mut shell);
-            assert_eq!(shell.model.popped_out(), [gone], "{size:?}: {what}");
-            assert_eq!(
-                keyboard_on(&shell),
-                Some(way_back(stays)),
-                "{size:?}: {what}"
-            );
-            pressed += 1;
         }
+        assert!(pressed > 8, "{pressed} were pressed");
     }
-    assert!(pressed > 8, "{pressed} were pressed");
 }
 
-/// With one stream in the room there is no strip to go to.
+/// With one stream in the room there is no strip to go to. The picture that goes
+/// may fade still, whether a key pressed its button or a command came.
 #[test]
 fn the_only_stream_pops_out_and_comes_back_with_the_keyboard() {
-    let mut shell = window(1, &[0], SIZES[0]);
-    let stream = shared(&shell)[0];
-    shell.over_stream();
-    strip::focus(&mut shell, &on_cell("stream-pop-out", stream));
-    shell.key("Enter");
-    settle(&mut shell);
-    assert_eq!(keyboard_on(&shell).as_deref(), Some("stream-return"));
-    shell.key("Enter");
-    settle(&mut shell);
-    assert_eq!(shell.model.canvas(), [stream]);
-    assert_eq!(keyboard_on(&shell), Some(way_back(stream)));
+    for (moving, by_key) in [(false, true), (false, false), (true, true), (true, false)] {
+        let mut shell = window_moving(1, &[0], SIZES[0], moving);
+        let stream = shared(&shell)[0];
+        assert!(tab_to(&mut shell, "stream-pop-out", stream));
+        match by_key {
+            true => shell.key("Enter"),
+            false => shell.model.dispatch(Command::PopOutStream(stream)),
+        };
+        settle(&mut shell);
+        assert_eq!(keyboard_on(&shell).as_deref(), Some("stream-return"));
+        shell.key("Enter");
+        settle(&mut shell);
+        assert_eq!(shell.model.canvas(), [stream]);
+        assert_eq!(keyboard_on(&shell), Some(way_back(stream)));
+    }
 }
 
 /// The keyboard may come to a button that knows nothing of streams that are
@@ -301,43 +314,45 @@ fn a_key_that_was_never_let_go_locks_no_other() {
 /// Streams end by themselves too, and the keyboard was on them.
 #[test]
 fn the_keyboard_is_somewhere_when_what_it_was_on_ends() {
-    for (streams, size, place) in windows() {
-        let mut shell = window(streams, &[], size);
-        let named = shared(&shell);
-        // On the canvas: the picture in its place, else the last one.
-        for (ended, next) in [(0, 1), (1, 2), (2, 1)] {
-            anew(&mut shell, streams, &[0, 1, 2]);
-            if !tab_to(&mut shell, "stream-back", named[ended]) {
-                continue;
+    for moving in [false, true] {
+        for (streams, size, place) in windows() {
+            let mut shell = window_moving(streams, &[], size, moving);
+            let named = shared(&shell);
+            // On the canvas: the picture in its place, else the last one.
+            for (ended, next) in [(0, 1), (1, 2), (2, 1)] {
+                anew(&mut shell, streams, &[0, 1, 2]);
+                if !tab_to(&mut shell, "stream-back", named[ended]) {
+                    continue;
+                }
+                let place = format!("{place}, {ended} ends");
+                assert_eq!(keyboard_on(&shell), Some(way_back(named[ended])), "{place}");
+                end(&mut shell, named[ended]);
+                let on = canvas_stop(&shell, named[next]);
+                assert_eq!(keyboard_on(&shell), Some(on), "{place}");
             }
-            let place = format!("{place}, {ended} ends");
-            assert_eq!(keyboard_on(&shell), Some(way_back(named[ended])), "{place}");
-            end(&mut shell, named[ended]);
-            let on = canvas_stop(&shell, named[next]);
-            assert_eq!(keyboard_on(&shell), Some(on), "{place}");
-        }
-        // The last one of the canvas: the tiles of the room come.
-        for from in [way_back(named[0]), button(named[0]), add(named[1])] {
-            anew(&mut shell, streams, &[0]);
-            assert!(tab_to(&mut shell, "stream-back", named[0]), "{place}");
-            if from != way_back(named[0]) {
-                strip::focus(&mut shell, &from);
+            // The last one of the canvas: the tiles of the room come.
+            for from in [way_back(named[0]), button(named[0]), add(named[1])] {
+                anew(&mut shell, streams, &[0]);
+                assert!(tab_to(&mut shell, "stream-back", named[0]), "{place}");
+                if from != way_back(named[0]) {
+                    strip::focus(&mut shell, &from);
+                }
+                settle(&mut shell);
+                end(&mut shell, named[0]);
+                assert_eq!(
+                    keyboard_on(&shell),
+                    Some(room_tile(named[1])),
+                    "{place}: {from}"
+                );
             }
-            settle(&mut shell);
-            end(&mut shell, named[0]);
-            assert_eq!(
-                keyboard_on(&shell),
-                Some(room_tile(named[1])),
-                "{place}: {from}"
-            );
-        }
-        // A tile of the room: the one in its place, else the last one.
-        for (ended, next) in [(0, 1), (streams - 1, streams - 2)] {
-            anew(&mut shell, streams, &[]);
-            strip::focus(&mut shell, &room_tile(named[ended]));
-            end(&mut shell, named[ended]);
-            let on = keyboard_on(&shell);
-            assert_eq!(on, Some(room_tile(named[next])), "{place}, {ended} ends");
+            // A tile of the room: the one in its place, else the last one.
+            for (ended, next) in [(0, 1), (streams - 1, streams - 2)] {
+                anew(&mut shell, streams, &[]);
+                strip::focus(&mut shell, &room_tile(named[ended]));
+                end(&mut shell, named[ended]);
+                let on = keyboard_on(&shell);
+                assert_eq!(on, Some(room_tile(named[next])), "{place}, {ended} ends");
+            }
         }
     }
 }

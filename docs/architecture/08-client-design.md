@@ -3679,11 +3679,16 @@ has four parts, three of them pure:
     goes into a window of its own, is taken off or ends, or from its bar, it goes to
     the picture that has its place in the order now, else to the last one, and from
     the last of all to "Bring it back", which gives it to the picture that came back.
+    What goes fades still when the keyboard is led on: it is led to the very button,
+    picture or tile that is there now, never to "the first stop in the canvas".
     A stream that is alone then has no stop on its picture: the keyboard goes into its
     bar and brings that, wherever the pointer is; a window too low for a bar passes it
-    on to what follows. So it is with the tile of a stream in the room that ends. Where
-    the tiles of the room and the canvas change places by themselves it goes to the
-    first stop of what came, and never out of the stage.
+    on to the tile of the stream in the strip, or without one to what follows. From the
+    strip, once it has no tile of a stream any more, it goes to the canvas in the same
+    way. What is passed on so between the two is taken in the same pass, or never: a
+    canvas that comes later forgets it. So it is with the tile of a stream in the room
+    that ends. Where the tiles of the room and the canvas change places by themselves it
+    goes to the first stop of what came, and never out of the stage.
     In the bar of a picture it keeps its control when the bar becomes another by itself,
     with the size of the cell or with what the stream has: each control is known by a
     name of its own (`stream_view/controls.rs`). From a control that is not there any
@@ -3692,7 +3697,7 @@ has four parts, three of them pure:
     the control; what is gone by then counts as above. A press of the mouse that leaves
     the whole screen lets it go, as any press does.
     It is taken from nobody (`view_model/watched/keyboard.rs`). While a dialog, a menu
-    or anything else but the whole screen lies over the place, none of this moves it, and
+    or the whole screen lies over the place, none of this moves it, and
     neither while it is outside the streams, as in a text field. That is asked in the
     moment it would be moved, and the way there is forgotten then: once the dialog is
     closed, the streams do not take the keyboard after all.

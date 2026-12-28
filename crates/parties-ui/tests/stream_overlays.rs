@@ -5,14 +5,14 @@
 
 mod common;
 
-use common::{HEIGHT, Harness, SCREEN, WIDTH, audit, on_cell};
+use common::{HEIGHT, Harness, SCREEN, WIDTH, audit, on_cell, presses::settle};
 use lurq::{app::events::MouseButton, core::NodeId, images::StreamingImage};
 use parties_ui::{
     Command,
     fixtures::{self, Pictures},
     model::{ShellState, StreamSource, UserId},
     theme::metrics::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH},
-    view_model::StreamSurface,
+    view_model::{ShellModel, StreamSurface},
 };
 
 const SIZES: [(u32, u32); 2] = [(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT), (WIDTH, HEIGHT)];
@@ -350,8 +350,12 @@ fn the_keyboard_brings_the_bar_from_both_sides_and_goes_through_all_of_it() {
 
 #[test]
 fn the_bar_stays_while_the_keyboard_is_in_it_whatever_the_pointer_does() {
-    for size in SIZES {
-        let mut shell = opened(state(), size);
+    for (size, moving) in SIZES
+        .into_iter()
+        .flat_map(|size| [(size, false), (size, true)])
+    {
+        let mut shell = Harness::on_model_in(ShellModel::new(state()), moving, size);
+        settle(&mut shell);
         put(&mut shell, "stream-camera");
         shell.keys("Tab", true);
         assert!(shown(&mut shell));
@@ -359,19 +363,18 @@ fn the_bar_stays_while_the_keyboard_is_in_it_whatever_the_pointer_does() {
         let away = beside(&mut shell);
         shell.move_to(away);
         shell.tree.mouse_leave_window();
-        shell.pass();
+        settle(&mut shell);
         assert!(shown(&mut shell), "{size:?}");
         assert_eq!(shell.focused().as_deref(), Some("stream-fullscreen"));
         // What the keyboard presses there works.
         shell.keys("Tab", true);
         shell.key("Enter");
-        shell.pass();
+        settle(&mut shell);
         assert!(shell.exists("stream-popped-out"), "{size:?}");
         assert_eq!(shell.focused().as_deref(), Some("stream-return"));
         // The keyboard stood for the stream there, and goes back with it.
         shell.model.dispatch(Command::ReturnStream(SCREEN));
-        shell.pass();
-        shell.pass();
+        settle(&mut shell);
         assert!(shown(&mut shell), "{size:?}");
         assert_eq!(shell.focused().as_deref(), Some("stream-back"));
     }

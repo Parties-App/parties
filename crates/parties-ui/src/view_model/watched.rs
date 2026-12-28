@@ -14,7 +14,7 @@ use lurq::core::{ElementRef, Signal};
 use super::{ShellModel, set_if_changed};
 use crate::model::{CenterView, StreamName, StreamView, View, Watching};
 
-mod keyboard;
+pub(crate) mod keyboard;
 mod opened;
 mod pointer;
 mod presses;
@@ -63,9 +63,6 @@ pub(super) struct WatchedPlace {
     /// The streams whose cells were laid out large enough for a camera. Not
     /// part of the state: it says what the window drew.
     camera_cells: Signal<Vec<StreamName>>,
-    /// Where the canvas is drawn: the keyboard goes there when the strip
-    /// under it has no place for it any more.
-    canvas_area: ElementRef,
     /// Where the tiles of the streams of the room are drawn.
     room_tiles: Mutex<HashMap<StreamName, ElementRef>>,
     /// The last press by a key, until the keyboard went where it leads.
@@ -84,10 +81,9 @@ impl WatchedPlace {
             held: Mutex::new(held.collect()),
             watching: Signal::new(watching),
             camera_cells: Signal::new(Vec::new()),
-            canvas_area: ElementRef::new(),
             room_tiles: Mutex::default(),
             by_key: Mutex::default(),
-            keyboard: keyboard::Keyboard::default(),
+            keyboard: keyboard::Keyboard::new(),
             presses: presses::Presses::default(),
             pointer: pointer::Pointer::new(),
             by_tap: opened::ByTap::new(),
@@ -309,10 +305,5 @@ impl ShellModel {
         let mut by_key = self.inner.watched.by_key();
         let answered = by_key.take_if(|it| watched.contains(&it.stream) == it.watched);
         answered.map(|press| press.stream)
-    }
-
-    /// The place of the canvas, for the element that draws it.
-    pub(crate) fn canvas_area(&self) -> ElementRef {
-        self.inner.watched.canvas_area.clone()
     }
 }

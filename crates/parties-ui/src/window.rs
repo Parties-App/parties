@@ -71,7 +71,7 @@ use crate::{
     PopOut, Shell, ShellModel,
     components::pop_out::{self, PopOutProps, place_of},
     l10n,
-    model::{Desk, Opening},
+    model::{Desk, ScaledPlace},
     theme,
     theme::metrics::{WINDOW_HEIGHT, WINDOW_WIDTH},
 };
@@ -186,7 +186,8 @@ pub fn follow_pop_outs(ctx: &mut Ctx, model: &ShellModel, shell: &StreamWindows,
 /// Asks for the window of a stream that was popped out. The toolkit counts
 /// `pixels` for a unit of its place. The window opens above the others and
 /// leaves the focus where it is.
-fn open_pop_out(ctx: &Ctx, props: PopOutProps, Opening { place, scale }: Opening, pixels: f32) {
+fn open_pop_out(ctx: &Ctx, props: PopOutProps, opening: ScaledPlace, pixels: f32) {
+    let ScaledPlace { place, scale } = opening;
     // The toolkit takes the size in logical pixels.
     let logical = |units: u32| (units as f32 / scale.max(0.1)).round().max(1.0) as u32;
     let size = (logical(place.width), logical(place.height));

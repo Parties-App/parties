@@ -3945,14 +3945,19 @@ has four parts, three of them pure:
   monitor while the main window is on none or hidden. A first one opens
   inside the bottom right corner of the area, and so does one whose
   remembered place has less than 64 logical pixels each way on a screen.
+  A place is remembered with the scaling of its window: one that opens
+  elsewhere has the logical width it had, but no more than the area has.
   One that would open on another opens beside it (`PopOutPlace::beside`):
   above it, then in a new column to the left, 12 apart, inside the area,
   and when that is full 32 down and right of the last one. The toolkit
   names the screens but not their working areas, so the platform shell is
   asked as a window opens (`window::AskScreens`), on Windows in pixels and
   on macOS in points, which are one row of numbers for all its screens. On
-  Linux the toolkit's screens are taken whole, and where it names none, as
-  under Wayland, the main window is the area.
+  Linux the toolkit's screens are taken whole, and where it names none the
+  main window is the area. Under Wayland it names them, none as the primary
+  one and with scales in whole numbers (winit 0.30, read in its code; not
+  tried). Windows may have fractional ones there and are not told where they
+  are: a size goes by the scale of the windows, and the compositor places them.
   The title of a window is whose stream it is, in the words of the strip,
   for the taskbar to tell them apart; the name of a member is cut to the
   length a name may have and has no control characters

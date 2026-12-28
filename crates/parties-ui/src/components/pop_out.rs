@@ -57,7 +57,7 @@ use super::{
 };
 use crate::{
     commands::Command,
-    model::{PopOutPlace, Proportions, RoomStream, StreamName, StreamView},
+    model::{Desk, PopOutPlace, Proportions, RoomStream, ScaledPlace, StreamName, StreamView},
     msg,
     theme::{Animated, Enter, Exit, Motion, Surface, Tokens, tokens::RADIUS_CONTROL},
     view_model::{
@@ -405,8 +405,10 @@ impl PopOut {
         if info.is_minimized || info.resolved_width < 1.0 || info.resolved_height < 1.0 {
             return;
         }
-        let place = place_of(window).on_the_desk(info.scale_factor);
-        self.own.is_at(place);
+        self.own.is_at(ScaledPlace {
+            place: place_of(window).on_the_desk(info.scale_factor),
+            scale: Desk::units(info.scale_factor),
+        });
     }
 
     /// Brings the window into the proportions of its picture when they are

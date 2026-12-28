@@ -35,13 +35,26 @@ const LEFT_ABOVE: Monitor = monitor(-1920, -1080, (1920, 1080), 40, 1.0);
 /// What GitHub runs the tests of Windows on.
 const RUNNER: Monitor = primary((1024, 768), 40, 1.0);
 
+/// With a main window of the scale of its monitor.
 fn desk(main: PopOutPlace, monitors: &[Monitor]) -> Desk<'_> {
-    Desk {
+    let desk = Desk {
         main,
-        scale: monitors.first().map_or(1.0, |monitor| monitor.scale),
+        scale: 1.0,
         main_is_shown: true,
         monitors,
-    }
+    };
+    let scale = desk.monitor_of(main).map_or(1.0, |monitor| monitor.scale);
+    Desk { scale, ..desk }
+}
+
+const fn at(scale: f32, place: PopOutPlace) -> ScaledPlace {
+    ScaledPlace { place, scale }
+}
+
+/// The size of a window in logical pixels, as the toolkit is asked for it.
+fn logical(opening: ScaledPlace) -> (f32, f32) {
+    let ScaledPlace { place, scale } = opening;
+    (place.width as f32 / scale, place.height as f32 / scale)
 }
 
 fn opens(desk: &Desk<'_>) -> (i32, i32, u32, f32) {
@@ -168,12 +181,11 @@ fn a_main_window_that_is_hidden_leaves_the_primary_screen() {
 fn it_opens_again_where_it_was_if_a_hand_reaches_that() {
     let main = place(100, 50, LARGE);
     let monitors = [FULL_HD, monitor(1920, 0, (3840, 2160), 96, 2.0)];
-    let again = |before: PopOutPlace, monitors: &[Monitor]| {
-        let opening = desk(main, monitors).opening(WIDE, Some(before), &[]);
-        (opening.place, opening.scale)
+    let again = |before: ScaledPlace, monitors: &[Monitor]| {
+        desk(main, monitors).opening(WIDE, Some(before), &[])
     };
     let size = (480, 270);
-    let new = (place(1036, 656, size), 1.0);
+    let new = at(1.0, place(1036, 656, size));
     let table = [
         ("elsewhere", place(1300, 700, size), true),
         ("over an edge", place(-416, 700, size), true),
@@ -188,19 +200,119 @@ fn it_opens_again_where_it_was_if_a_hand_reaches_that() {
         ("far off", place(-32_000, -32_000, size), false),
     ];
     for (what, before, is_kept) in table {
-        let expected = if is_kept { (before, 1.0) } else { new };
+        let before = at(1.0, before);
+        let expected = if is_kept { before } else { new };
         assert_eq!(again(before, &monitors[..1]), expected, "{what}");
         let unknown = again(before, &[]);
-        assert_eq!(unknown, (before, 1.0), "{what}, no screen is known");
+        assert_eq!(unknown, before, "{what}, no screen is known");
     }
-    // On the second screen, and once that is gone.
-    let second = place(3000, 900, (960, 540));
-    assert_eq!(again(second, &monitors), (second, 2.0));
-    let (moved, _) = again(second, &monitors[..1]);
-    assert_eq!(moved, place(1540 - 984, 950 - 564, (960, 540)));
+    // On the second screen, where a hand asks for twice the pixels.
+    let size = (960, 540);
+    let table = [
+        ("elsewhere", place(3000, 900, size), true),
+        ("over an edge", place(5760 - 128, 900, size), true),
+        ("further over it", place(5760 - 127, 900, size), false),
+        ("behind the taskbar", place(3000, 2064 - 128, size), true),
+        ("further behind it", place(3000, 2064 - 127, size), false),
+    ];
+    for (what, before, is_kept) in table {
+        let before = at(2.0, before);
+        let expected = if is_kept { before } else { new };
+        assert_eq!(again(before, &monitors), expected, "{what}, at 200 %");
+    }
     // One that is larger than what there is now comes in smaller.
-    let (smaller, _) = again(place(3000, 900, (1920, 1080)), &monitors[..1]);
-    assert!(is_within(smaller, main) && WIDE.fits(smaller.width, smaller.height));
+    let large = at(2.0, place(3000, 900, (3600, 2025)));
+    let ScaledPlace { place, scale } = again(large, &monitors[..1]);
+    assert!(is_within(place, main) && WIDE.fits(place.width, place.height));
+    assert_eq!((place.width, scale), (1392, 1.0));
+}
+
+/// A window that opens on a monitor of another scaling than the one the last
+/// was on is as large to the eye, not as many pixels wide.
+#[test]
+fn it_is_as_large_on_a_monitor_of_another_scaling() {
+    let plain = monitor(3840, 0, (1920, 1080), 40, 1.0);
+    let sharp = primary((3840, 2160), 96, 2.0);
+    let both = [sharp, plain];
+    let main_on_sharp = place(200, 100, (2880, 1800));
+    let main_on_plain = place(4000, 50, LARGE);
+    let on_plain = at(1.0, place(4500, 300, (640, 360)));
+    let on_sharp = at(2.0, place(1000, 700, (1280, 720)));
+    let table = [
+        (
+            "from 100 % to 200 %, beside another one",
+            (main_on_sharp, &both[..], on_plain, &[on_plain.place][..]),
+            2.0,
+        ),
+        (
+            "from 200 % to 100 %, beside another one",
+            (main_on_plain, &both, on_sharp, &[on_sharp.place]),
+            1.0,
+        ),
+        (
+            "from 100 % to 200 %, its monitor is gone",
+            (main_on_sharp, &both[..1], on_plain, &[]),
+            2.0,
+        ),
+        (
+            "from 200 % to 100 %, its monitor is gone",
+            (main_on_plain, &both[1..], on_sharp, &[]),
+            1.0,
+        ),
+    ];
+    for (what, (main, monitors, before, open), scale) in table {
+        let opening = desk(main, monitors).opening(WIDE, Some(before), open);
+        assert_eq!(opening.scale, scale, "{what}");
+        assert_eq!(logical(opening), (640.0, 360.0), "{what}");
+        assert!(is_within(opening.place, main), "{what}: {opening:?}");
+    }
+    // Where it was, it is what it was, whatever the main window is on.
+    for (main, before) in [(main_on_sharp, on_plain), (main_on_plain, on_sharp)] {
+        assert_eq!(desk(main, &both).opening(WIDE, Some(before), &[]), before);
+    }
+}
+
+/// Wayland names its monitors, none as the primary one, with whole scales; a
+/// window there has 1.5 and is never told where it is.
+#[test]
+fn it_stays_as_large_where_monitors_have_other_scales_than_windows() {
+    let screens = [monitor(0, 0, (2880, 1800), 0, 2.0)];
+    // What a window says of itself once it is open.
+    let told = |opening: ScaledPlace| {
+        let (width, height) = logical(opening);
+        let size = ((width * 1.5) as u32, (height * 1.5) as u32);
+        at(1.5, place(opening.place.x, opening.place.y, size))
+    };
+    let large = (2160, 1350);
+    for size in [large, (900, 700)] {
+        let desk = Desk {
+            scale: 1.5,
+            ..desk(place(0, 0, size), &screens)
+        };
+        for is_shown in [true, false] {
+            let desk = Desk {
+                main_is_shown: is_shown,
+                ..desk
+            };
+            let first = told(desk.opening(WIDE, None, &[]));
+            let mut last = first;
+            for _ in 0..4 {
+                assert_eq!(logical(last), (480.0, 270.0), "{desk:?}");
+                last = told(desk.opening(WIDE, Some(last), &[]));
+            }
+            assert_eq!(last, first);
+            let next = desk.opening(WIDE, Some(last), &[last.place]);
+            assert_eq!(logical(next), (480.0, 270.0), "{desk:?}, beside another");
+        }
+    }
+    // Nearly as wide as the main window, which has room for it.
+    let desk = Desk {
+        scale: 1.5,
+        ..desk(place(0, 0, large), &screens)
+    };
+    let wide = at(1.5, place(100, 100, (1920, 1080)));
+    let next = desk.opening(WIDE, Some(wide), &[wide.place]);
+    assert_eq!(logical(next), (1280.0, 720.0));
 }
 
 /// Most of the main window is off the screen. The windows of the streams lie as
@@ -223,7 +335,7 @@ fn they_lie_beside_each_other_on_the_screen() {
             let desk = desk(main, &screens);
             let mut open: Vec<PopOutPlace> = Vec::new();
             for _ in 0..8 {
-                let before = open.last().copied();
+                let before = open.last().map(|last| at(scale, *last));
                 let opening = desk.opening(WIDE, before, &open);
                 assert_eq!(opening.scale, scale);
                 open.push(opening.place);
@@ -266,7 +378,7 @@ fn a_hand_reaches_every_window() {
             // Tall ones and flat ones, and some that were where there is no
             // screen any more.
             let shape = [WIDE, Proportions::of(9, 19), Proportions::of(4, 1)][index % 3];
-            let before = (index > 3).then(|| place(y, x, (1600, 900)));
+            let before = (index > 3).then(|| at(1.5, place(y, x, (1600, 900))));
             let opening = desk.opening(shape, before, &open);
             assert!(desk.is_in_reach(opening.place), "{desk:?}: {opening:?}");
             if before.is_none() {

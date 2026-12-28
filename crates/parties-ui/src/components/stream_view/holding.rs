@@ -69,7 +69,7 @@ impl Holding {
                     }
                 }
             })
-            .on_mouse_down(move |_: MouseEvent| {
+            .on_mouse_down_passive(move |_: MouseEvent| {
                 press.store(true, Ordering::Release);
                 pressed(false);
             })

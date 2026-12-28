@@ -329,7 +329,7 @@ pub(crate) fn hangs(
 ) -> Popup {
     let (shown, inside) = (open.clone(), model.clone());
     let content = entered_by_keys(ctx, move || shown.get_untracked(), content)
-        .on_mouse_down(move |event: MouseEvent| inside.note_side_button(&event));
+        .on_mouse_down_passive(move |event: MouseEvent| inside.note_side_button(&event));
     Popup::new(anchor, content)
         // As it stands, a popup lets a press through its content, which
         // then hears of none.

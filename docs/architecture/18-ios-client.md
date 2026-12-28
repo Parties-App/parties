@@ -31,10 +31,11 @@ does is a `Command`.
 
 ### lurq
 
-In use is 0.88.0, since 2026-12-25. The table was made with 0.85.0, and what was tried was tried with that; the run in the simulator
+In use is 0.90.0, since 2026-12-28. The table was made with 0.85.0, and what was tried was tried with that; the run in the simulator
 ([spike 013](../spikes/013-ios-client-in-the-simulator.md)) was with 0.87.0. The text input of iOS (`app/winit_shell/ios_text.rs`) and
-the clipboard outside Android are the same in all three (compared). What 0.88.0 changes for iOS is when the next frame is asked for
-after a video has left the window: a page that follows a video could stay half drawn before (seen in its source, not run on iOS).
+the clipboard outside Android are the same in all of them (compared). What 0.88.0 changed for iOS is when the next frame is asked for
+after a video has left the window: a page that follows a video could stay half drawn before (seen in its source, not run on iOS). Nothing
+of 0.90.0 is for iOS alone; a line with kana and Han gets all its letters from the Japanese font there too (seen in its source, not run).
 
 | Need | State (seen in its source; what was tried says so) |
 |---|---|

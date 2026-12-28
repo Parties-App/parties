@@ -345,8 +345,8 @@ impl Component for Strip {
         }
         let pages = ScrollHorizontal::new(row)
             .id("phone-viewer-strip")
-            // The toolkit leaves a list the state it was drawn with first, so
-            // with another state it is another list.
+            // With another state it is another list, and all elements in it
+            // are new (`Pages::number`): the toolkit would keep them.
             .key(format!("list-{before}"))
             .size(FILL, FILL)
             .with_scroll_state(scroll)

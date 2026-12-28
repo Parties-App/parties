@@ -47,6 +47,9 @@ pub enum Told {
     RefuseLeaves,
     /// It refuses what it did not answer yet, and carries out what comes.
     RefuseHeld,
+    /// It carries out what it did not answer yet, and does not answer what
+    /// comes.
+    CarryOutHeld,
     /// It refuses the changes of the flags for their rate.
     FlagsWait,
     /// It has put the user out of their room, and has not said so yet.
@@ -284,7 +287,11 @@ async fn connected(
                 }
                 let now = *told.borrow_and_update();
                 if now != Told::Nothing {
-                    let of_those = if now == Told::RefuseHeld { Told::Refuse } else { now };
+                    let of_those = match now {
+                        Told::RefuseHeld => Told::Refuse,
+                        Told::CarryOutHeld => Told::Everything,
+                        now => now,
+                    };
                     for request in core::mem::take(&mut held) {
                         treat(&mut peer, request, seen, of_those).await;
                     }
@@ -309,7 +316,7 @@ async fn connected(
                 let Ok(request) = request else { continue };
                 note(&request, seen);
                 let now = *told.borrow();
-                if now == Told::Nothing {
+                if matches!(now, Told::Nothing | Told::CarryOutHeld) {
                     held.push(request);
                 } else {
                     treat(&mut peer, request, seen, now).await;

@@ -247,9 +247,16 @@ async fn a_press_is_taken_before_the_server_answers_it() {
     });
     assert_eq!(joined, Ok(()));
 
-    // In a room the server has not answered when the press is taken.
+    // In a room a mute stands, and who pressed it waits for no answer.
     let taken = soon(handle.press_flags(Some(true), None)).await;
-    assert_eq!(flags(), (true, false), "the engine has it");
+    assert_eq!(soon(taken.expect("taken").answered()).await, Ok(()));
+    let frame = peer.request().await;
+    assert!(matches!(frame.body, Some(Body::SetVoiceState(_))));
+    peer.ok(frame.request_id, None).await;
+
+    // Its end is asked for, and has no answer yet when the press is taken.
+    let taken = soon(handle.press_flags(Some(false), None)).await;
+    assert_eq!(flags(), (false, false), "the engine has it");
     let frame = peer.request().await;
     assert!(matches!(frame.body, Some(Body::SetVoiceState(_))));
     peer.refuse(frame.request_id, StatusCode::PermissionDenied)
@@ -259,14 +266,17 @@ async fn a_press_is_taken_before_the_server_answers_it() {
         refused,
         Err(RequestError::PermissionDenied { .. })
     ));
-    assert_eq!(flags(), (false, false), "put back");
+    assert_eq!(flags(), (true, false), "put back");
 
     // A session that is gone takes none: it is over, or on its way there.
+    // That is no reason to hear, or to be heard.
     assert!(soon(client.engine.disconnect(session)).await);
-    let gone = soon(handle.press_flags(Some(true), None)).await;
+    let gone = soon(handle.press_flags(Some(false), None)).await;
     assert!(matches!(
         gone.map(drop),
         Err(RequestError::NoSuchSession | RequestError::Disconnected)
     ));
-    assert_eq!(flags(), (false, false));
+    assert_eq!(flags(), (true, false));
+    assert_eq!(soon(handle.set_deafened(true)).await, Ok(()));
+    assert_eq!(flags(), (true, true));
 }

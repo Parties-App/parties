@@ -92,6 +92,8 @@ message ClientFrame {
     MoveMember move_member = 103;
     DisconnectMember disconnect_member = 104;
     RemovePicture remove_picture = 105;
+    SubmitReport submit_report = 106;
+    SettleReport settle_report = 107;
 
     // Structure, 128 to 159.
     CreateChannel create_channel = 128;
@@ -126,6 +128,7 @@ message ClientFrame {
     FetchAuditLog fetch_audit_log = 230;
     FetchPicture fetch_picture = 231;
     FetchTrackPreview fetch_track_preview = 232;
+    ListReports list_reports = 233;
   }
 }
 
@@ -249,6 +252,7 @@ message Response {
     AuditPage fetch_audit_log = 230;
     PicturePage fetch_picture = 231;
     TrackPreviewPage fetch_track_preview = 232;
+    ReportPage list_reports = 233;
   }
 }
 
@@ -285,6 +289,7 @@ message Event {
 
     // Moderation, 96 to 127.
     Removed removed = 96;
+    ReportsChanged reports_changed = 97;
 
     // Structure, 128 to 159.
     ChannelCreated channel_created = 128;

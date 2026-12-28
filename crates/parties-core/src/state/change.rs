@@ -63,6 +63,10 @@ pub enum Change {
     ReadState(Row<u64, v2::ReadState>),
     /// The member's own effective permissions or limits changed.
     Permissions,
+    /// How many open reports the member may read changed
+    /// ([`SessionState::reports`](crate::SessionState::reports)). A view that
+    /// shows the reports fetches them again.
+    Reports,
     /// [`SessionState::voice`](crate::SessionState::voice) changed: the
     /// mute and deafen flags, or the voice channel the session comes back
     /// to.

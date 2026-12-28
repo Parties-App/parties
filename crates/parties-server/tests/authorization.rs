@@ -8,6 +8,8 @@
 //! every administrative request that is carried out.
 
 mod common;
+#[path = "authorization/keys.rs"]
+mod keys;
 
 use common::{Client, Harness, code, exporter, key, picture_bytes, public_key, rule, sha512};
 use parties_identity::LinkStatement;
@@ -115,6 +117,14 @@ impl Fixture {
 
     fn everyone_permissions(&self) -> Permissions {
         self.h.durable().roles[&self.h.everyone()].role.permissions
+    }
+
+    fn report(&self, subject: v2::submit_report::Subject) -> Body {
+        Body::SubmitReport(v2::SubmitReport {
+            subject: Some(subject),
+            reason: v2::ReportReason::Insults.into(),
+            note: String::new(),
+        })
     }
 
     fn link_key_request(&self, seed: u8) -> Body {
@@ -506,6 +516,19 @@ fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
             channel_id: f.text.0,
         }),
         RequestKind::ListMembers => Body::ListMembers(v2::ListMembers::default()),
+        RequestKind::SubmitReport => {
+            let message = f.h.send(f.target, f.text, "rude");
+            f.report(v2::submit_report::Subject::MessageId(message.id))
+        }
+        RequestKind::SettleReport => {
+            let report = f.report(v2::submit_report::Subject::UserId(f.owner.user.0));
+            f.h.ok(f.target, report);
+            Body::SettleReport(v2::SettleReport {
+                report_id: f.h.reports(f.owner, false).reports[0].id,
+                outcome: v2::ReportState::DealtWith.into(),
+            })
+        }
+        RequestKind::ListReports => Body::ListReports(v2::ListReports::default()),
         RequestKind::ListBans => Body::ListBans(v2::ListBans::default()),
         RequestKind::ListJoinCodes => Body::ListJoinCodes(v2::ListJoinCodes::default()),
         RequestKind::FetchAuditLog => Body::FetchAuditLog(v2::FetchAuditLog::default()),
@@ -527,7 +550,7 @@ fn audit_len(h: &Harness) -> u64 {
 
 #[test]
 fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
-    assert_eq!(RequestKind::ALL.len(), 61, "the whole catalogue");
+    assert_eq!(RequestKind::ALL.len(), 64, "the whole catalogue");
     let mut answered_by_the_world = 0;
     for &kind in RequestKind::ALL {
         let mut f = fixture();
@@ -636,7 +659,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
         f.h.check();
         f.h.check_chat();
     }
-    assert_eq!(answered_by_the_world, 60, "all but `LinkReport`");
+    assert_eq!(answered_by_the_world, 63, "all but `LinkReport`");
 }
 
 #[test]
@@ -731,6 +754,9 @@ fn a_hidden_channel_is_answered_like_one_that_does_not_exist() {
             Body::RemoveReaction(request) => request.message_id = 999,
             Body::PinMessage(request) => request.message_id = 999,
             Body::UnpinMessage(request) => request.message_id = 999,
+            Body::SubmitReport(request) => {
+                request.subject = Some(v2::submit_report::Subject::MessageId(999));
+            }
             other => panic!("{other:?} names no channel"),
         }
         let missing = send(&mut f.h, f.actor, absent, "");
@@ -746,7 +772,7 @@ fn a_hidden_channel_is_answered_like_one_that_does_not_exist() {
     // Creating and reordering inside a hidden category is the next test:
     // their samples act at the top level.
     assert_eq!(
-        checked, 19,
+        checked, 20,
         "every request whose sample names a channel or a message"
     );
 }
@@ -1697,135 +1723,6 @@ fn a_session_the_world_does_not_know_gets_no_request_through() {
 }
 
 // ----------------------------------------------------------------------
-// Keys
-// ----------------------------------------------------------------------
-
-#[test]
-fn a_key_is_linked_with_a_proof_for_this_connection_and_the_last_key_stays() {
-    let mut f = fixture();
-    let list = |h: &mut Harness, client: Client| match h.ok(client, Body::ListKeys(v2::ListKeys {}))
-    {
-        Some(Payload::ListKeys(result)) => result.keys,
-        other => panic!("not a list of keys: {other:?}"),
-    };
-    let keys = list(&mut f.h, f.actor);
-    assert_eq!(keys.len(), 1);
-    assert!(keys[0].current);
-    assert_eq!(keys[0].last_used_at_ms, f.h.now.0);
-
-    // A proof made by another key, or for another connection, or for
-    // another server, does not verify.
-    let good = f.link_key_request(SPARE_KEY);
-    let Body::LinkKey(good_request) = &good else {
-        unreachable!()
-    };
-    let mut wrong_key = good_request.clone();
-    wrong_key.key = Some(identity_key(51));
-    f.h.refused(f.actor, Body::LinkKey(wrong_key), StatusCode::Invalid);
-    f.h.refused(f.target, good.clone(), StatusCode::Invalid);
-    let mut short = good_request.clone();
-    short.proof = Bytes::from_static(&[0; 10]);
-    f.h.refused(f.actor, Body::LinkKey(short), StatusCode::Invalid);
-
-    f.h.ok(f.actor, good.clone());
-    // A key belongs to one account.
-    f.h.refused(f.actor, good, StatusCode::Conflict);
-    let keys = list(&mut f.h, f.actor);
-    assert_eq!(keys.len(), 2);
-    assert_eq!(keys[1].label, "spare");
-    assert!(!keys[1].current);
-    // A member's own keys are not the audit log's business.
-    assert!(
-        f.h.world
-            .storage()
-            .audit_log(100)
-            .expect("audit log")
-            .iter()
-            .all(|entry| entry.actor != Some(f.actor.user)),
-    );
-
-    // The linked key signs in as the same member.
-    let spare = f.h.join(SPARE_KEY, "Actor");
-    assert_eq!(spare.user, f.actor.user);
-    assert!(list(&mut f.h, spare)[1].current);
-
-    // Removing a key closes the other sessions that signed in with it.
-    f.h.ok(
-        f.actor,
-        Body::UnlinkKey(v2::UnlinkKey {
-            key: Some(identity_key(SPARE_KEY)),
-        }),
-    );
-    assert_eq!(
-        f.h.closed,
-        [(
-            spare.session,
-            parties_proto::codes::CloseCode::SessionReplaced
-        )]
-    );
-    assert_eq!(f.h.world.user_of_key(&public_key(SPARE_KEY)), None);
-    // The last key cannot be removed, and a key of someone else is not
-    // found.
-    f.h.refused(
-        f.actor,
-        Body::UnlinkKey(v2::UnlinkKey {
-            key: Some(identity_key(f.actor.seed)),
-        }),
-        StatusCode::FailedPrecondition,
-    );
-    f.h.refused(
-        f.actor,
-        Body::UnlinkKey(v2::UnlinkKey {
-            key: Some(identity_key(f.target.seed)),
-        }),
-        StatusCode::NotFound,
-    );
-    f.h.check();
-}
-
-/// Finding C-3: the key the configuration names as the owner's cannot be
-/// unlinked, and the refusal names the setting the host changes first.
-/// Where the configuration names no key, the same key goes as any other.
-#[test]
-fn the_key_the_configuration_names_cannot_be_unlinked() {
-    let mut f = fixture();
-    // The owner links a second key, so that the configured one is not the
-    // last of the account.
-    let owner = f.owner;
-    f.actor = owner;
-    let link = f.link_key_request(SPARE_KEY);
-    f.h.ok(owner, link);
-
-    let configured = Body::UnlinkKey(v2::UnlinkKey {
-        key: Some(identity_key(common::OWNER_SEED)),
-    });
-    let status =
-        f.h.refused(owner, configured.clone(), StatusCode::FailedPrecondition);
-    assert_eq!(status.message, parties_server::world::CONFIGURED_OWNER_KEY);
-    assert!(
-        status.message.contains("`key` under `[owner]`")
-            && status.message.contains("PARTIES_OWNER_KEY"),
-        "the refusal names the setting: {}",
-        status.message
-    );
-    assert_eq!(
-        f.h.world.user_of_key(&public_key(common::OWNER_SEED)),
-        Some(owner.user)
-    );
-    f.h.check();
-
-    // The host removes the line: the key is a key like any other.
-    let mut config = f.h.world.config().clone();
-    config.owner_key = None;
-    let mut h = f.h.restart_with(config);
-    let owner = h.join(SPARE_KEY, "Owner");
-    assert_eq!(h.durable().owner, Some(owner.user));
-    h.ok(owner, configured);
-    assert_eq!(h.world.user_of_key(&public_key(common::OWNER_SEED)), None);
-    h.check();
-}
-
-// ----------------------------------------------------------------------
 // The audit log
 // ----------------------------------------------------------------------
 
@@ -1942,20 +1839,5 @@ fn the_audit_log_records_what_changed_and_never_a_secret() {
     // Nor do members ever get it: the settings only say that one is set.
     let settings = &f.h.mirror(f.actor).settings;
     assert!(settings.join_password_set);
-    f.h.check();
-}
-
-#[test]
-fn an_account_holds_a_bounded_number_of_keys() {
-    let mut f = fixture();
-    let bound = parties_server::bounds::MAX_KEYS_PER_ACCOUNT;
-    // The account has the key it signed in with; the rest are linked.
-    for seed in 51..51 + u8::try_from(bound - 1).expect("a small bound") {
-        let link = f.link_key_request(seed);
-        f.h.ok(f.actor, link);
-    }
-    assert_eq!(f.h.durable().members[&f.actor.user].keys.len(), bound);
-    let one_more = f.link_key_request(90);
-    f.h.refused(f.actor, one_more, StatusCode::LimitExceeded);
     f.h.check();
 }

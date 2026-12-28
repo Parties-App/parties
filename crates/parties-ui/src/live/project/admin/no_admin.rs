@@ -6,8 +6,8 @@ use super::super::super::view::ViewState;
 use super::OWNER_ROW;
 use crate::model::{
     AdminChannel, AuditLog, Avatar, ChannelId, ChannelSettings, EffectiveCheck, JoinCodes,
-    JoinPolicy, PartyAdmin, PartyMembers, PartyProfile, PartyStats, Role, RoleColor, RoleKind,
-    Roles,
+    JoinPolicy, PartyAdmin, PartyMembers, PartyProfile, PartyStats, Reports, Role, RoleColor,
+    RoleKind, Roles,
 };
 
 /// The settings of a window that is on no party: empty, with the filters
@@ -71,6 +71,7 @@ pub(super) fn no_admin(view: &ViewState) -> PartyAdmin {
             has_older: false,
         },
         bans: Vec::new(),
+        reports: Reports::default(),
         channels: ChannelSettings {
             selected: AdminChannel::Text(ChannelId(0)),
             name: String::new(),

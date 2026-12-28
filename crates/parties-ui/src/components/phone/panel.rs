@@ -2,12 +2,15 @@
 //! the sentences of a page that has none to show.
 
 use lurq::{
-    components::{Column, Stack},
+    components::{Column, ScrollVertical, Stack},
     layout::{Alignment, layout_kind::Justify, text_style::TextAlign},
     node::{Element, padding::Padding},
 };
 
-use super::frame::{Frame, GAP, MARGIN};
+use super::{
+    frame::{Frame, GAP, MARGIN},
+    long_list::indicator,
+};
 use crate::{
     components::surface::{FILL, glass},
     theme::{
@@ -40,7 +43,7 @@ pub(super) fn panels() -> Column {
 /// Where the first panel begins in [`panels`].
 pub(super) const FIRST_PANEL: f32 = OVER;
 /// From one panel to the next.
-const BETWEEN: f32 = OVER + GAP;
+pub(super) const BETWEEN: f32 = OVER + GAP;
 
 /// `content` as wide as the page, or in the middle of one that lies on its
 /// side.
@@ -56,6 +59,15 @@ pub(super) fn middle(frame: &Frame, content: Column) -> Column {
         .align_items(Alignment::Center)
         .overflow_visible()
         .child(content)
+}
+
+/// The panels of a `page`, which scroll where they are higher than their
+/// place.
+pub(super) fn scrolls(tokens: &Tokens, frame: &Frame, page: Column) -> Column {
+    let scrolls = ScrollVertical::new(middle(frame, page))
+        .scrollbar(indicator(tokens))
+        .size(FILL, FILL);
+    Column::new().size(FILL, FILL).child(scrolls)
 }
 
 /// A panel around `content`: as wide as its place, and as high as its content

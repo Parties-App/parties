@@ -87,7 +87,7 @@ impl<'a> PartyView<'a> {
     /// party refused.
     fn access(&self) -> Access {
         let data = self.data;
-        let refused = self
+        let mut refused: Vec<PartySettingsPage> = self
             .view
             .admin
             .pages
@@ -104,11 +104,18 @@ impl<'a> PartyView<'a> {
                 .collect()
             })
             .unwrap_or_default();
+        let reads = data.reads_reports();
+        let reports = self.view.admin.reports.page.as_ref();
+        if reports.is_some_and(|page| page.party == self.party && page.refused) {
+            refused.push(PartySettingsPage::Reports);
+        }
         Access {
             pages: data.settings_pages(),
             create_codes: data.may(Permissions::CREATE_JOIN_CODES),
             manage_channels: data.may(Permissions::MANAGE_CHANNELS),
             refused,
+            takes_reports: data.reports.taken,
+            open_reports: if reads { data.reports.open } else { 0 },
         }
     }
 

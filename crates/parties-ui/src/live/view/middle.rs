@@ -51,5 +51,6 @@ impl ViewState {
         let admin = core::mem::take(&mut self.admin);
         self.admin.pages = admin.pages;
         self.admin.saves = admin.saves;
+        self.admin.reports = admin.reports.without_a_party();
     }
 }

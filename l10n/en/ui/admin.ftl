@@ -135,6 +135,9 @@ member-menu-server-unmute = Remove server mute
 # Mute the member for everyone in the party.
 member-menu-server-mute = Server mute
 
+# Tell the administrators of the party about the member.
+member-menu-report = Report
+
 # Remove the member from the party. They may come back.
 member-menu-kick = Kick
 
@@ -508,6 +511,9 @@ audit-code-created = created a join code
 audit-code-used = joined with a join code
 audit-code-revoked = revoked a join code
 audit-lockout = locked an address out after wrong join codes
+audit-report-settled = settled a report
+audit-report-dealt-with = settled a report as dealt with
+audit-report-dismissed = settled a report: nothing to do
 audit-unknown = did something this version does not know
 
 # $reason (String) - what a moderator wrote, not translated

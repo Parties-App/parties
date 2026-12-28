@@ -10,8 +10,8 @@ use parties_proto::prost::Message as _;
 use parties_proto::v2::{
     AuditEntry, AuditPage, Ban, BanPage, ClientFrame, Event, FetchAuditLog, FetchHistory,
     FetchPins, FormerMember, HistoryPage, JoinCode, JoinCodeChanged, JoinCodePage, ListBans,
-    ListJoinCodes, Message, PinsPage, Response, SearchMessages, SearchPage, ServerFrame,
-    client_frame::Body, event, response::Payload,
+    ListJoinCodes, ListReports, Message, PinsPage, Report, ReportPage, Response, SearchMessages,
+    SearchPage, ServerFrame, client_frame::Body, event, response::Payload,
 };
 
 fn former(count: usize) -> Vec<FormerMember> {
@@ -86,6 +86,14 @@ fn every_page_that_names_people_carries_the_names_of_those_who_are_gone() {
             Body::FetchAuditLog(FetchAuditLog::default()),
             Payload::FetchAuditLog(AuditPage {
                 entries: vec![AuditEntry::default(); 3],
+                reached_end: true,
+                former_members: former_members.clone(),
+            }),
+        ),
+        (
+            Body::ListReports(ListReports::default()),
+            Payload::ListReports(ReportPage {
+                reports: vec![Report::default(); 3],
                 reached_end: true,
                 former_members,
             }),

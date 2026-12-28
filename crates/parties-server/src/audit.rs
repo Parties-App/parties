@@ -32,7 +32,7 @@ use parties_proto::v2;
 
 pub use parties_proto::v2::AuditAction;
 
-use crate::ids::BanId;
+use crate::ids::{BanId, ReportId};
 
 /// What an audit entry is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,6 +51,8 @@ pub enum AuditTarget {
     JoinCode(JoinCodeId),
     /// A ban.
     Ban(BanId),
+    /// A report. Its identifier and nothing of what it says or names.
+    Report(ReportId),
 }
 
 impl AuditTarget {
@@ -65,6 +67,7 @@ impl AuditTarget {
             Self::Message(id) => (v2::AuditTargetKind::Message, id.0),
             Self::JoinCode(id) => (v2::AuditTargetKind::JoinCode, id.0),
             Self::Ban(id) => (v2::AuditTargetKind::Ban, id.0),
+            Self::Report(id) => (v2::AuditTargetKind::Report, id.0),
         }
     }
 
@@ -80,6 +83,7 @@ impl AuditTarget {
             v2::AuditTargetKind::Message => Self::Message(MessageId(id)),
             v2::AuditTargetKind::JoinCode => Self::JoinCode(JoinCodeId(id)),
             v2::AuditTargetKind::Ban => Self::Ban(BanId(id)),
+            v2::AuditTargetKind::Report => Self::Report(ReportId(id)),
             v2::AuditTargetKind::Unspecified => return None,
         })
     }
@@ -183,8 +187,8 @@ pub struct AuditEntry {
     /// What it was done to.
     pub target: AuditTarget,
     /// The name the target had when the entry was written, so that the
-    /// entry still reads after the target is gone. Empty for a message and
-    /// for the server.
+    /// entry still reads after the target is gone. Empty for a message, a
+    /// report and the server.
     pub target_name: String,
     /// The values that changed.
     pub changes: Vec<AuditChange>,
@@ -306,6 +310,7 @@ mod tests {
             AuditTarget::Message(MessageId(8)),
             AuditTarget::JoinCode(JoinCodeId(6)),
             AuditTarget::Ban(BanId(7)),
+            AuditTarget::Report(ReportId(9)),
         ] {
             let (kind, id) = target.to_wire();
             assert_eq!(AuditTarget::from_wire(kind as i32, id), Some(target));

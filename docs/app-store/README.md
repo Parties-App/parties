@@ -11,11 +11,11 @@ runs a server decides there. Members can report to them.
 
 | What | Rule | State |
 |---|---|---|
-| Reporting a message or a person | Guideline 1.2 | To be built: a report goes to the administrators of the server |
+| Reporting a message or a person | Guideline 1.2 | Built on 2026-12-27, for iPhone and Android alike: a report goes to the administrators of the server. Not tried on a phone yet |
 | Blocking a person, and a filter | Guideline 1.2 | Not done, by the decision above. What stands in their place: a server is entered by invitation alone, its administrators remove and ban, and everybody can turn a person's voice off for themself. **Apple may still insist**: the rule names both, and an answer to the reviewer is in section 3 |
-| A published contact | Guideline 1.2, and the support URL is required | `support@parties.app`, named by the owner on 2026-12-27. Mail to it has to be switched on, and it has to stand on parties.app |
+| A published contact | Guideline 1.2, and the support URL is required | `support@parties.app`, named by the owner on 2026-12-27. Mail to it arrives (reported by the owner the same day). It stands in the policy and in the foot of parties.app once the site is deployed again |
 | Deleting an account in the application | Guideline 5.1.1(v) | There is no account (D-54). "Leave party" already has a server delete the membership with key, picture and roles, and deleting the application deletes the rest. Apple's page counts accounts that are made automatically and says nothing of a key on the device, so the reviewer is told |
-| A privacy policy at a public address | Required | [Written](privacy-policy.md). It goes to parties.app; the plain text for App Store Connect is [privacy-policy.txt](privacy-policy.txt). It does not say how long and in which country Sentry and Cloudflare keep what they see, nor the legal basis, which the law of the European Union may ask for: somebody who knows the law should read it |
+| A privacy policy at a public address | Required | [Written](privacy-policy.md). It goes to parties.app; the plain text for App Store Connect is [privacy-policy.txt](privacy-policy.txt). Online at `https://parties.app/privacy` since 2026-12-27, there without "Reports" until they are released. The page names the publisher; here `[NAME]` stands in its place, because this repository names no people. No lawyer has read it. What it says of others is read and not tried: Sentry in Frankfurt (the address in the released server), 90 days (Sentry's table), and the rules for data in the USA. It has to change when crash reports go elsewhere, when we begin to keep a log, or when a phone sends reports |
 | A server the reviewer can enter | Guideline 2.1 | To be set up on a server of the owner, on a port of its own and with a version that has the reports. Two invitations: a member's and an administrator's, each for more than one use and valid for as long as a review may take |
 | The declaration about encryption, and France yes or no | [18](../architecture/18-ios-client.md) section 5 | The owner's |
 | Pictures for the page | At least one of an iPhone | Section 4 |
@@ -62,26 +62,33 @@ None of this holds up TestFlight with testers of our own. For the first build th
 | Tracking | No |
 | Age | Users write to each other without a filter, so the lowest age is not to be expected. The questions are the owner's to answer |
 
+**The server for the reviewer** is a second one beside the owner's: `review-server.yml`, a stack for Portainer or `docker compose`, with the address and the port as variables. The log of its container
+`parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The first join code makes the owner its owner. They write a few messages there, so that
+there is something to report: nobody can report themself. The steps inside were tried on Windows against a local server on 2026-12-28; the stack itself was not started yet. The server has to be of a version
+that takes reports. The address and the codes go into App Store Connect only, never into the repository.
+
 **For the reviewer**, once the server is there:
 
 > Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service, and there is no directory of servers and no way to find strangers.
 >
-> We have set up a server for you. Tap "Join a party" and enter a code. Use both on two devices to see both sides:
+> We have set up a server for you. Tap "Join a party" and enter a code. With one device use the administrator's: it can do all a member can. With two devices use both, to see both sides:
 > Member: (code)
 > Administrator: (code)
 >
 > Voice: tap a room; iOS asks for the microphone. Voice goes on behind a locked screen while you are in a room and ends when you leave it.
-> Content of users (1.2): hold a message or tap a person and choose "Report". The administrator of the server sees the report under "Reports", and can delete the message, remove the person or ban them. A member can turn the voice of any person off for themself. A server can be entered by invitation only.
+> Content of users (1.2): hold a message or tap a person and choose "Report". The administrator of the server opens the party, taps the button with three dots and then "Reports". There they can delete the message ("Delete message"), remove the person ("Kick") or ban them ("Ban"). A member can turn the voice of any person off for themself: tap the person and choose "Mute for me". A server can be entered by invitation only.
 > Accounts (5.1.1): Parties has none. A key is made on the device and is never registered with us. "Leave party" deletes the membership from a server, with key, picture and roles; deleting the application deletes the rest.
 
-What it says of reports is true only once they are built.
+What it says of reports is true of a build that has them, and of a server that takes them: with an older server there is no "Report".
 
 ## 4. The pictures
 
-Apple lists 1206 × 2622 and 1179 × 2556 for the usual iPhone and 1284 × 2778 for the large one: PNG or JPEG without transparency, one to ten for a size. Which
-of the sizes suffice is to be read in App Store Connect. Made from the client with the members and texts of a demonstration, never from a real party:
+Five, designed in `design/store-pictures.mazok` in the pixels of the store: "Hang out on your own server.", "Otto is live. You see every scratch.", "Nobody has to call anybody.",
+"The chat keeps the evidence." and "One code, and you are in." The screens in them are the client's own, drawn by the example `phone_shell` at three pixels to one; people, texts and the game are those
+of the website and made up. The phone, its clock and its battery are drawn.
 
-1. a room with people in it; 2. a stream that fills the screen; 3. a chat with a picture; 4. the list of the parties; 5. the choice between ear and loudspeaker.
+Apple asks for 1206 × 2622 or 1179 × 2556 (the usual iPhone) and for one of the large sizes, 1320 × 2868 among them: PNG or JPEG without transparency, one to ten for a size. The design is
+1320 × 2868; the other size is the same picture made smaller. The files themselves are not in the repository. The design has to be drawn anew when these screens change.
 
 ## 5. What this rests on
 

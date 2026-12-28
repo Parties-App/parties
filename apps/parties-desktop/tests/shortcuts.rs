@@ -4,14 +4,15 @@
 
 mod support;
 
+use parties_desktop::services::Services;
 use parties_desktop::services::fake::Fakes;
 use parties_desktop::shell::Shell;
 use parties_store::settings::{Chord, HotkeyAction, Key, Modifiers};
 use parties_ui::Command;
-use parties_ui::model::{self, SettingsPage, View};
+use parties_ui::model::{self, KeyReader, RoomId, SettingsPage, View};
 use support::{
-    CTRL_SHIFT, POLL, STEP, capture_shortcut, choose_shortcuts, setup, shown_keys, shows, soon,
-    start, until,
+    CTRL_SHIFT, TestServer, Wire, capture_shortcut, choose_shortcuts, join_party, make_identity,
+    settled, setup, shown_keys, shows, soon, start, stored, until,
 };
 
 /// Lets go of every key, and gives the thread that reads the keys the
@@ -24,25 +25,6 @@ async fn let_go(fakes: &Fakes) {
 /// Gives the thread that reads the keys the time to do what it must not.
 async fn pause() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-}
-
-/// Waits until the database holds `wanted` for `action`.
-async fn stored(shell: &Shell, action: HotkeyAction, wanted: Option<&Chord>) {
-    let core = shell.core().expect("running");
-    let deadline = tokio::time::Instant::now() + STEP;
-    loop {
-        let settings = soon(core.with_store(|store| store.hotkey_settings().expect("readable")))
-            .await
-            .expect("the core is running");
-        if settings.chord(action) == wanted {
-            return;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the database never held {wanted:?} for {action:?}"
-        );
-        tokio::time::sleep(POLL).await;
-    }
 }
 
 /// Waits until a capture has seen the keys as they are now: the first of
@@ -290,4 +272,149 @@ async fn the_user_is_asked_for_the_keys_when_they_use_shortcuts() {
     })
     .await;
     soon(shell.stop()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_the_client_cannot_do_has_no_row_and_keeps_its_keys_out_of_force() {
+    let data = tempfile::tempdir().expect("a directory");
+    let camera_keys = Chord::new(CTRL_SHIFT, &[Key::Code(0x43)]).expect("a chord");
+    choose_shortcuts(
+        data.path(),
+        &[(HotkeyAction::ToggleCamera, CTRL_SHIFT, Key::Code(0x43))],
+    );
+    let fakes = Fakes::new();
+    let services = Services {
+        unavailable_actions: &[model::HotkeyAction::ToggleCamera],
+        ..fakes.services(0)
+    };
+    let shell = soon(Shell::start(setup(data.path(), false), services))
+        .await
+        .expect("the shell starts");
+    let model = shell.model();
+    let mute = model::HotkeyAction::ToggleMute;
+    let has_row = || (model.hotkeys().shortcut(model::HotkeyAction::ToggleCamera)).is_some();
+    assert!(!has_row() && !model.hotkeys().any_set());
+    press(&fakes, CTRL_SHIFT, Key::Code(0x43)).await;
+    assert!(shell.hotkeys_idle(), "no key is read for it");
+    assert_eq!(fakes.keys.readings(), 0);
+
+    // Beside another shortcut it stays out of force, and "Clear all" clears
+    // what the page shows.
+    model.dispatch(Command::ShowView(View::Settings));
+    model.dispatch(Command::ShowSettingsPage(SettingsPage::Hotkeys));
+    capture_shortcut(&shell, mute);
+    answer(&fakes, CTRL_SHIFT, Key::Code(0x4D)).await;
+    until("the keys of the mute", || {
+        shown_keys(&shell, mute).as_deref() == Some("Ctrl + Shift + M")
+    })
+    .await;
+    assert!(!has_row());
+    // On record first: what is read below is then what "Clear all" left.
+    let ctrl_shift_m = Chord::new(CTRL_SHIFT, &[Key::Code(0x4D)]).expect("a chord");
+    stored(&shell, HotkeyAction::ToggleMute, Some(&ctrl_shift_m)).await;
+    model.dispatch(Command::ClearHotkeys);
+    stored(&shell, HotkeyAction::ToggleMute, None).await;
+    until("no key is read", || shell.hotkeys_idle()).await;
+    stored(&shell, HotkeyAction::ToggleCamera, Some(&camera_keys)).await;
+
+    // Its keys for another action: the page has no row to ask about, so it
+    // gives them up.
+    capture_shortcut(&shell, mute);
+    answer(&fakes, CTRL_SHIFT, Key::Code(0x43)).await;
+    until("the same keys for the mute", || {
+        shown_keys(&shell, mute).as_deref() == Some("Ctrl + Shift + C")
+    })
+    .await;
+    assert_eq!(model.hotkeys().clash, None);
+    stored(&shell, HotkeyAction::ToggleMute, Some(&camera_keys)).await;
+    stored(&shell, HotkeyAction::ToggleCamera, None).await;
+    soon(shell.stop()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn keys_heard_in_front_only_work_and_the_window_knows_it() {
+    let data = tempfile::tempdir().expect("a directory");
+    choose_shortcuts(
+        data.path(),
+        &[(HotkeyAction::PushToTalk, Modifiers::NONE, Key::Mouse(4))],
+    );
+    let fakes = Fakes::new();
+    fakes.keys.only_in_front();
+    let shell = start(setup(data.path(), false), &fakes).await;
+    let model = shell.model();
+    assert_eq!(model.hotkeys().reader, KeyReader::InFrontForGood);
+    model.dispatch(Command::SetInputMode(model::InputMode::PushToTalk));
+    assert!(!model.hotkeys().never_talks(model::InputMode::PushToTalk));
+    until("the keys are read", || !shell.hotkeys_idle()).await;
+    fakes.keys.hold(Modifiers::NONE, &[Key::Mouse(4)]);
+    until("the microphone opens", || shell.talking()).await;
+    fakes.keys.release();
+    until("and closes", || !shell.talking()).await;
+    assert_eq!(model.hotkeys().reader, KeyReader::InFrontForGood);
+    soon(shell.stop()).await;
+
+    // A run that leaves the keys alone says that, and not where they are heard.
+    let mut services = fakes.services(0);
+    services.read_no_keys();
+    let shell = soon(Shell::start(setup(data.path(), false), services))
+        .await
+        .expect("the shell starts");
+    let hotkeys = shell.model().hotkeys();
+    assert_eq!(hotkeys.unread(), Some(model::Unread::OffForThisRun));
+    assert!(hotkeys.never_talks(model::InputMode::PushToTalk));
+    soon(shell.stop()).await;
+}
+
+/// Waits until the thread that reads the keys has done a whole turn with the
+/// keys and the shortcuts as they are now. It may be in the middle of one: the
+/// next reading can belong to that, the second not, and the third says that
+/// the turn of the second is over.
+async fn asked_for(fakes: &Fakes) {
+    let before = fakes.keys.readings();
+    until("the keys are read", || fakes.keys.readings() >= before + 3).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_system_that_falls_silent_opens_no_microphone_and_the_window_does() {
+    let hosted = tempfile::tempdir().expect("a directory");
+    let server = TestServer::start(hosted.path());
+    let mut owner = Wire::claim(&server, 1).await;
+    let data = tempfile::tempdir().expect("a directory");
+    choose_shortcuts(
+        data.path(),
+        &[
+            (HotkeyAction::PushToMute, Modifiers::NONE, Key::Code(0x56)),
+            (HotkeyAction::ToggleDeafen, CTRL_SHIFT, Key::Code(0x44)),
+        ],
+    );
+    let fakes = Fakes::new();
+    let shell = start(setup(data.path(), false), &fakes).await;
+    let model = shell.model();
+    make_identity(&shell).await;
+    join_party(&shell, owner.create_code().await).await;
+    model.dispatch(Command::JoinRoom(RoomId(owner.voice_room())));
+    shows(&model, "in the room", |state| state.me.room.is_some()).await;
+
+    fakes.keys.hold(Modifiers::NONE, &[Key::Code(0x56)]);
+    shows(&model, "muted by the key", |state| state.me.muted).await;
+    fakes.keys.fall_silent(true);
+    asked_for(&fakes).await;
+    // Nobody hears that the key goes up, and another shortcut changes.
+    fakes.keys.release();
+    model.dispatch(Command::SetHotkey(model::HotkeyAction::ToggleDeafen, None));
+    stored(&shell, HotkeyAction::ToggleDeafen, None).await;
+    settled(&shell).await;
+    asked_for(&fakes).await;
+    settled(&shell).await;
+    assert!(model.me().muted, "nobody said that the key is up");
+
+    // The button of the window opens the microphone, and it stays open.
+    model.dispatch(Command::ToggleMute);
+    shows(&model, "unmuted by the button", |state| !state.me.muted).await;
+    fakes.keys.fall_silent(false);
+    asked_for(&fakes).await;
+    settled(&shell).await;
+    assert!(!model.me().muted);
+    soon(shell.stop()).await;
+    server.shutdown().await;
 }

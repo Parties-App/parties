@@ -18,6 +18,7 @@ impl ViewState {
         let mut view = Self::new(client.identity.is_some(), name);
         view.own_camera.phone = options.phone_camera;
         view.hotkeys.reader = options.key_reader;
+        view.hotkeys.leave_out(options.unavailable_actions);
         view.keys = KeyRequests::of(options.authenticator.as_deref());
         // A key that is on record and not in the keystore is brought back
         // before anything else: by its phrase, its passkey or its hardware

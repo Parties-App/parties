@@ -26,7 +26,7 @@ use super::{
 };
 use crate::{
     commands::Command,
-    model::{HotkeyAction, HotkeyClash, Hotkeys, Shortcut, Unread},
+    model::{HotkeyAction, HotkeyClash, Hotkeys, KeyReader, Shortcut, Unread},
     msg,
     theme::{
         Animated, Surface, TextRole, Tokens,
@@ -58,10 +58,16 @@ pub(crate) fn hotkeys_card(tokens: &Tokens, model: &ShellModel) -> Stack {
     }
     let mut list = Column::new().width(FILL);
     let mut height = 0.0;
-    // Without a shortcut in force there is nothing the system holds back.
-    if hotkeys.held_back() && hotkeys.any_in_force(model.voice().input_mode) {
+    // Without a shortcut in force there is nothing the user has to allow.
+    let held_back = if hotkeys.reader == KeyReader::InFrontForGood {
+        Some(in_front_notice(tokens))
+    } else {
+        (hotkeys.held_back() && hotkeys.any_in_force(model.voice().input_mode))
+            .then(|| held_back_notice(tokens, model))
+    };
+    if let Some(held_back) = held_back {
         list = list
-            .child(held_back_notice(tokens, model))
+            .child(held_back)
             .child(Spacer::new().height(DIVIDER_GAP.1));
         height += NOTICE + DIVIDER_GAP.1;
     }
@@ -276,6 +282,17 @@ fn held_back_notice(tokens: &Tokens, model: &ShellModel) -> Row {
         msg::hotkeys_held_back_mac(),
         notice_button(tokens, "hotkeys-allow", msg::hotkeys_allow())
             .on_click(model.command(Command::AllowHotkeysEverywhere)),
+    )
+}
+
+/// Says that the shortcuts work only while the window is in front, where
+/// nobody can change that.
+fn in_front_notice(tokens: &Tokens) -> Row {
+    notice(
+        tokens,
+        "hotkeys-held-back",
+        msg::hotkeys_held_back_linux(),
+        None,
     )
 }
 

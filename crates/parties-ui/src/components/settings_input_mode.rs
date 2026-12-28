@@ -5,6 +5,8 @@
 //! says so in the notice. Without a key it leads to the choice of one. Where
 //! nobody reads the keys ([`Hotkeys::unread`]) there is none to choose: push to
 //! talk is drawn and cannot be taken, and the notice offers the other mode.
+//! It does so too where a key is heard only while the window is in front, with
+//! a key and without: in a game that key would leave the user unheard.
 //! The client never changes the mode by itself: a microphone that begins to
 //! open by voice without a word is worse than one that stays closed.
 //!
@@ -82,16 +84,16 @@ impl Component for InputModes {
             .child(field_label(&tokens, msg::voice_input_mode()))
             .child(Spacer::new().height(LABEL_GAP))
             .child(cards);
-        if hotkeys.never_talks(chosen) {
-            let way_out = if hotkeys.unread().is_some() {
-                self.use_voice_activity(ctx, &tokens, &model)
-            } else {
+        if let Some(said) = hotkeys.talk_notice(chosen) {
+            let way_out = if hotkeys.wants_a_key() {
                 choose_key(&tokens, &model)
+            } else {
+                self.use_voice_activity(ctx, &tokens, &model)
             };
             column = column.child(Spacer::new().height(NOTICE_GAP)).child(notice(
                 &tokens,
                 "voice-no-talk-key",
-                hotkeys.no_talk_text(),
+                said,
                 way_out,
             ));
         }

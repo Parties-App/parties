@@ -152,9 +152,10 @@ tray-icon = { version = "0.21", default-features = false }
 # (`libdbus-1.so.3`) when a dialog is first asked for: a system without it
 # still starts the client. The other choices link GTK.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
-# The monitors of the X server, and whether there is one (MIT OR
-# Apache-2.0). The version is one the workspace already resolves to.
-x11rb = { version = "0.13", default-features = false, features = ["randr"] }
+# The monitors of the X server, the keys and the buttons that are down, and
+# whether there is such a server (MIT OR Apache-2.0). The version is one the
+# workspace already resolves to.
+x11rb = { version = "0.13", default-features = false, features = ["randr", "xinput"] }
 # The notifications of the desktop, over D-Bus (MIT), on the runtime of this
 # client: the other choice brings an executor of its own.
 zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
@@ -235,6 +236,9 @@ parties-server = { path = "../../crates/parties-server" }
 parties-proto = { path = "../../crates/parties-proto" }
 # The worker threads the two ends run on.
 tokio = { version = "1.44", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+# The client database seen from outside (MIT): what the client does when a
+# write fails. Which SQLite it is, `parties-store` says.
+rusqlite = { version = "0.42", default-features = false }
 # A directory per test for the data directory and the server's data.
 tempfile = "3"
 

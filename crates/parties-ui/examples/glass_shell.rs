@@ -39,7 +39,7 @@
 //!   of the stream the user watches (ivan's screen), the card of the
 //!   user's own screen share over the tiles of the room, or the overlay
 //!   that shows the session as a whole. The overlay goes with any view.
-//! - `--open sound-off|do-not-disturb|no-shortcuts|no-talk-key|keys-not-on-linux|keys-off|no-talk-not-on-linux|no-talk-off`: a state of Settings.
+//! - `--open sound-off|do-not-disturb|no-shortcuts|no-talk-key|keys-<reader>|no-talk-<reader>|talks-in-front`: a state of Settings (`open.rs`).
 //! - `--open updates-<state>|report[-<state>]|reports-<state>|canvas-<n>[-mixed]`: an updater, the reports, n streams on the canvas.
 //! - `--record <dir>`: record frames of the window into `<dir>` and
 //!   exit: `frame-00.png` and so on, and `sheet.png`, all of them side by

@@ -2,13 +2,13 @@
 
 use lurq::app::events::KeyboardEvent;
 
-use super::{InputMode, KeyReader};
+use super::{HotkeyAction, InputMode, KeyReader};
 use crate::{ON_A_MAC, msg};
 
 /// What the Hotkeys page shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hotkeys {
-    /// One entry per action, in the order of the page.
+    /// One entry per action this client can do, in the order of the page.
     pub shortcuts: Vec<Shortcut>,
     /// The action whose shortcut is being captured: the next keys the user
     /// presses become it. A capture ends when the page or the view changes,
@@ -52,10 +52,19 @@ impl Hotkeys {
     /// Takes every shortcut away, and ends a capture and the question of a
     /// clash with them.
     pub fn clear(&mut self) {
-        *self = Self {
-            reader: self.reader,
-            ..Self::none()
-        };
+        for entry in &mut self.shortcuts {
+            entry.keys = None;
+            entry.conflict = false;
+        }
+        self.capturing = None;
+        self.clash = None;
+    }
+
+    /// Leaves out the `actions` this client cannot do on its system: what has
+    /// no entry has no row on the page and no keys in force.
+    pub fn leave_out(&mut self, actions: &[HotkeyAction]) {
+        self.shortcuts
+            .retain(|entry| !actions.contains(&entry.action));
     }
 
     /// Whether some action has a shortcut.
@@ -167,83 +176,6 @@ pub struct Shortcut {
     pub conflict: bool,
 }
 
-/// What a shortcut does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum HotkeyAction {
-    PushToTalk,
-    ToggleMute,
-    ToggleDeafen,
-    ToggleScreenShare,
-    ShareActiveWindow,
-    ToggleCamera,
-    DiagnosticsOverlay,
-    PushToMute,
-}
-
-impl HotkeyAction {
-    pub const ALL: [HotkeyAction; 8] = [
-        Self::PushToTalk,
-        Self::ToggleMute,
-        Self::ToggleDeafen,
-        Self::ToggleScreenShare,
-        Self::ShareActiveWindow,
-        Self::ToggleCamera,
-        Self::DiagnosticsOverlay,
-        Self::PushToMute,
-    ];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::PushToTalk => msg::hotkey_push_to_talk(),
-            Self::ToggleMute => msg::hotkey_toggle_mute(),
-            Self::ToggleDeafen => msg::hotkey_toggle_deafen(),
-            Self::ToggleScreenShare => msg::hotkey_toggle_share(),
-            Self::ShareActiveWindow => msg::hotkey_share_window(),
-            Self::ToggleCamera => msg::hotkey_toggle_camera(),
-            Self::DiagnosticsOverlay => msg::hotkey_diagnostics(),
-            Self::PushToMute => msg::hotkey_push_to_mute(),
-        }
-    }
-
-    /// The line under the name.
-    pub fn hint(self) -> &'static str {
-        match self {
-            Self::PushToTalk => msg::hotkey_push_to_talk_hint(),
-            Self::ToggleMute => msg::hotkey_toggle_mute_hint(),
-            Self::ToggleDeafen => msg::hotkey_toggle_deafen_hint(),
-            Self::ToggleScreenShare => msg::hotkey_toggle_share_hint(),
-            Self::ShareActiveWindow => msg::hotkey_share_window_hint(),
-            Self::ToggleCamera => msg::hotkey_toggle_camera_hint(),
-            Self::DiagnosticsOverlay => msg::hotkey_diagnostics_hint(),
-            Self::PushToMute => msg::hotkey_push_to_mute_hint(),
-        }
-    }
-
-    /// A short name for element ids: "toggle-mute".
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::PushToTalk => "push-to-talk",
-            Self::ToggleMute => "toggle-mute",
-            Self::ToggleDeafen => "toggle-deafen",
-            Self::ToggleScreenShare => "toggle-screen-share",
-            Self::ShareActiveWindow => "share-active-window",
-            Self::ToggleCamera => "toggle-camera",
-            Self::DiagnosticsOverlay => "diagnostics-overlay",
-            Self::PushToMute => "push-to-mute",
-        }
-    }
-
-    /// The one input mode an action that is held counts in; a toggle
-    /// counts in both.
-    const fn held_in(self) -> Option<InputMode> {
-        match self {
-            Self::PushToTalk => Some(InputMode::PushToTalk),
-            Self::PushToMute => Some(InputMode::VoiceActivity),
-            _ => None,
-        }
-    }
-}
-
 /// A key or a button of the mouse, by the name the Hotkeys page shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyName {
@@ -301,6 +233,7 @@ impl KeyName {
             Self::Alt if ON_A_MAC => msg::key_alt_mac(),
             Self::Alt => msg::key_alt(),
             Self::Meta if ON_A_MAC => msg::key_meta_mac(),
+            Self::Meta if cfg!(target_os = "linux") => msg::key_meta_linux(),
             Self::Meta => msg::key_meta(),
             Self::LeftClick => msg::key_left_click(),
             Self::RightClick => msg::key_right_click(),
@@ -469,6 +402,24 @@ mod tests {
             ..Hotkeys::none()
         };
         assert_eq!(hotkeys, cleared);
+    }
+
+    #[test]
+    fn an_action_left_out_has_no_entry_and_no_keys_in_force() {
+        let mut hotkeys = Hotkeys::none();
+        hotkeys.leave_out(&[HotkeyAction::ToggleCamera]);
+        let left = HotkeyAction::ALL.len() - 1;
+        assert_eq!(hotkeys.shortcuts.len(), left);
+        // Nothing brings it back: neither keys for it nor "Clear all".
+        hotkeys.set(HotkeyAction::ToggleCamera, ctrl_shift(KeyName::Space));
+        assert_eq!(hotkeys.shortcut(HotkeyAction::ToggleCamera), None);
+        assert!(!hotkeys.any_set());
+        for mode in InputMode::ALL {
+            assert!(!hotkeys.any_in_force(mode));
+        }
+        hotkeys.clear();
+        assert_eq!(hotkeys.shortcuts.len(), left);
+        assert_eq!(hotkeys.shortcut(HotkeyAction::ToggleCamera), None);
     }
 
     #[test]

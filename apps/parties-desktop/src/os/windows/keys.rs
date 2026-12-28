@@ -7,7 +7,7 @@
 use parties_store::settings::{Key, Modifiers};
 
 use super::win32;
-use crate::hotkeys::KeySource;
+use crate::hotkeys::{KeySource, KeyState};
 
 /// The virtual keys of the modifiers, either side.
 const VK_SHIFT: u16 = 0x10;
@@ -78,7 +78,13 @@ pub fn key_of(virtual_key: u16) -> Option<Key> {
 pub struct SystemKeys;
 
 impl KeySource for SystemKeys {
-    fn modifiers(&mut self) -> Modifiers {
+    fn read(&mut self) -> Option<&dyn KeyState> {
+        Some(self)
+    }
+}
+
+impl KeyState for SystemKeys {
+    fn modifiers(&self) -> Modifiers {
         let mut modifiers = Modifiers::NONE;
         if win32::key_down(VK_CONTROL) {
             modifiers = modifiers.with(Modifiers::CTRL);
@@ -95,11 +101,11 @@ impl KeySource for SystemKeys {
         modifiers
     }
 
-    fn is_down(&mut self, key: Key) -> bool {
+    fn is_down(&self, key: Key) -> bool {
         virtual_key(key).is_some_and(win32::key_down)
     }
 
-    fn all_down(&mut self, limit: usize) -> Vec<Key> {
+    fn all_down(&self, limit: usize) -> Vec<Key> {
         (VK_FIRST..=VK_LAST)
             .filter_map(|code| key_of(code).filter(|_| win32::key_down(code)))
             .take(limit)

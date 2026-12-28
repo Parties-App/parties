@@ -14,6 +14,7 @@ use parties_store::settings::{Key, Modifiers};
 use parties_ui::live::authenticator::FakeAuthenticator;
 
 use super::*;
+use crate::hotkeys::KeyState;
 use crate::updates::fake::FakeInstaller;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -99,6 +100,9 @@ struct Held {
     capture_readings: u64,
     /// The user does not let the keys be read everywhere.
     held_back: bool,
+    only_in_front: bool,
+    /// The system does not say what is down.
+    silent: bool,
     /// How the user was asked for that: whether the client insisted.
     asked: Vec<bool>,
 }
@@ -124,6 +128,8 @@ const fn key_of((mouse, code): (bool, u32)) -> Key {
 #[derive(Clone, Default)]
 pub struct FakeKeys {
     held: Arc<Mutex<Held>>,
+    /// What the last reading of this clone found, all of it at one moment.
+    found: (Modifiers, BTreeSet<(bool, u32)>),
 }
 
 impl FakeKeys {
@@ -151,6 +157,17 @@ impl FakeKeys {
         lock(&self.held).held_back = held_back;
     }
 
+    /// Has the keys be heard in front only for good, as on some desktops of
+    /// Linux.
+    pub fn only_in_front(&self) {
+        lock(&self.held).only_in_front = true;
+    }
+
+    /// Has the system not say what is down, or say it again.
+    pub fn fall_silent(&self, silent: bool) {
+        lock(&self.held).silent = silent;
+    }
+
     /// How the user was asked for them so far: whether the client
     /// insisted.
     pub fn asked(&self) -> Vec<bool> {
@@ -165,20 +182,22 @@ impl FakeKeys {
 }
 
 impl KeySource for FakeKeys {
-    fn modifiers(&mut self) -> Modifiers {
-        let mut held = lock(&self.held);
-        held.readings += 1;
-        held.modifiers
+    fn reader(&self) -> KeyReader {
+        if lock(&self.held).only_in_front {
+            KeyReader::InFrontForGood
+        } else {
+            KeyReader::Everywhere
+        }
     }
 
-    fn is_down(&mut self, key: Key) -> bool {
-        lock(&self.held).keys.contains(&id(key))
-    }
-
-    fn all_down(&mut self, limit: usize) -> Vec<Key> {
-        let mut held = lock(&self.held);
-        held.capture_readings += 1;
-        held.keys.iter().copied().map(key_of).take(limit).collect()
+    fn read(&mut self) -> Option<&dyn KeyState> {
+        let silent = {
+            let mut held = lock(&self.held);
+            held.readings += 1;
+            self.found = (held.modifiers, held.keys.clone());
+            held.silent
+        };
+        (!silent).then_some(self)
     }
 
     fn read_everywhere(&mut self) -> bool {
@@ -187,6 +206,27 @@ impl KeySource for FakeKeys {
 
     fn ask_to_read_everywhere(&mut self, insist: bool) {
         lock(&self.held).asked.push(insist);
+    }
+}
+
+impl KeyState for FakeKeys {
+    fn modifiers(&self) -> Modifiers {
+        self.found.0
+    }
+
+    fn is_down(&self, key: Key) -> bool {
+        self.found.1.contains(&id(key))
+    }
+
+    fn all_down(&self, limit: usize) -> Vec<Key> {
+        lock(&self.held).capture_readings += 1;
+        self.found
+            .1
+            .iter()
+            .copied()
+            .map(key_of)
+            .take(limit)
+            .collect()
     }
 }
 
@@ -525,6 +565,7 @@ impl Fakes {
             installer: self.installer.clone(),
             languages: Vec::new(),
             authenticator: Some(Arc::new(self.authenticator.clone())),
+            unavailable_actions: &[],
         }
     }
 }

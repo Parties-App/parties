@@ -6,11 +6,11 @@ use parties_ui::{
     commands::AdminCommand,
     fixtures::{
         self, ATTACHMENT_SCOREBOARD, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT,
-        hotkeys::{push_to_talk_unread, with_keys_unread},
+        hotkeys::{on_linux, push_to_talk_on_linux, push_to_talk_unread, with_keys_unread},
     },
     model::{
-        AdminChannel, AppSwitch, FullPicture, ListField, PartySettingsPage, Pasted, SettingsPage,
-        ShellState, Unread, Unseen, UserId, VoiceBlockMenu,
+        AdminChannel, AppSwitch, FullPicture, KeyReader, ListField, PartySettingsPage, Pasted,
+        SettingsPage, ShellState, Unread, Unseen, UserId, VoiceBlockMenu,
     },
     theme::{
         self,
@@ -135,7 +135,8 @@ pub fn screens() -> Vec<Screen> {
     all
 }
 
-/// The pages of Settings that differ in a client that reads no keys.
+/// The pages of Settings that differ in a client that reads no keys, or hears
+/// them only while its window is in front.
 fn without_keys() -> Vec<Screen> {
     let mut all = Vec::new();
     for why in [Unread::NotOnThisSystem, Unread::OffForThisRun] {
@@ -147,6 +148,19 @@ fn without_keys() -> Vec<Screen> {
         all.push(screen(
             &format!("no push to talk, {why:?}"),
             push_to_talk_unread(settings(SettingsPage::VoiceAndAudio), why),
+        ));
+    }
+    let settings = |page| fixtures::glass_settings(&Pictures::none(), page);
+    let in_front = KeyReader::InFrontForGood;
+    all.push(screen(
+        "shortcuts heard in front",
+        on_linux(settings(SettingsPage::Hotkeys), in_front),
+    ));
+    for has_key in [true, false] {
+        let voice = settings(SettingsPage::VoiceAndAudio);
+        all.push(screen(
+            &format!("push to talk heard in front, a key: {has_key}"),
+            push_to_talk_on_linux(voice, in_front, has_key),
         ));
     }
     all

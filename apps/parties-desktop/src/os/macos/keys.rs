@@ -19,7 +19,7 @@ use objc2_core_graphics::{CGEventFlags, CGEventSource, CGEventSourceStateID, CGM
 use parties_store::settings::{Key, Modifiers};
 
 use super::native::{KeyAccess, ask_for_keys, key_access};
-use crate::hotkeys::KeySource;
+use crate::hotkeys::{KeySource, KeyState};
 
 /// Where the system keeps the answer of the user.
 const SETTINGS: &str =
@@ -169,12 +169,12 @@ fn modifiers_of(flags: CGEventFlags) -> Modifiers {
     .fold(Modifiers::NONE, |all, (_, modifier)| all.with(modifier))
 }
 
-impl KeySource for SystemKeys {
-    fn modifiers(&mut self) -> Modifiers {
+impl KeyState for SystemKeys {
+    fn modifiers(&self) -> Modifiers {
         modifiers_of(CGEventSource::flags_state(HARDWARE))
     }
 
-    fn is_down(&mut self, key: Key) -> bool {
+    fn is_down(&self, key: Key) -> bool {
         match key {
             Key::Mouse(button) => button_down(button),
             Key::Code(wanted) => KEYS
@@ -183,7 +183,7 @@ impl KeySource for SystemKeys {
         }
     }
 
-    fn all_down(&mut self, limit: usize) -> Vec<Key> {
+    fn all_down(&self, limit: usize) -> Vec<Key> {
         let buttons = (1..=LAST_BUTTON)
             .filter(|button| button_down(*button))
             .map(Key::Mouse);
@@ -199,6 +199,12 @@ impl KeySource for SystemKeys {
             }
         }
         down
+    }
+}
+
+impl KeySource for SystemKeys {
+    fn read(&mut self) -> Option<&dyn KeyState> {
+        Some(self)
     }
 
     fn read_everywhere(&mut self) -> bool {

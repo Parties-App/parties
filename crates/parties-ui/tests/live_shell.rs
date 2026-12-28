@@ -9,6 +9,8 @@
 
 mod live_support;
 
+use core::time::Duration;
+
 use live_support::room::RoomServer;
 use live_support::{GENERAL, LOBBY, Live, ME, Setup, TestServer, channel, snapshot};
 use lurq::app::{App, Tree, events::MouseButton};
@@ -411,15 +413,32 @@ async fn leave_gives_up_the_first_join_while_it_waits() {
     live.dispatch(Command::JoinRoom(RoomId(LOBBY)));
     let asked = peer.request().await;
     assert!(matches!(asked.body, Some(Body::JoinVoice(_))), "{asked:?}");
+    // Long enough for a busy machine to leave before the join is made again.
+    let wait = Duration::from_secs(3);
     let put_off = v2::Status {
         code: StatusCode::RateLimited as i32,
-        retry_after_ms: 400,
+        retry_after_ms: 3_000,
         ..v2::Status::default()
     };
     peer.status(asked.request_id, put_off).await;
+    // The client has the answer once it has what the server said after it.
+    // Until then the join may still let the user in, and a leave is sent.
+    let settings = v2::ServerSettings {
+        revision: 2,
+        name: "Day Shift".to_owned(),
+        ..v2::ServerSettings::default()
+    };
+    peer.event(event::Body::ServerUpdated(v2::ServerUpdated {
+        settings: Some(settings),
+        owner_id: 0,
+    }))
+    .await;
     let state = live
-        .until("the way into the room", |state| state.me.can_leave())
+        .until("the name after the answer", |state| {
+            state.party.name == "Day Shift"
+        })
         .await;
+    assert!(state.me.can_leave(), "the way into the room");
     assert_eq!(state.me.room, None);
     window.pass();
     window.click("leave-button");
@@ -428,6 +447,7 @@ async fn leave_gives_up_the_first_join_while_it_waits() {
         .await;
     assert!(state.toasts.is_empty(), "{:?}", state.toasts);
     // Neither the join nor a leave comes when the wait is over.
-    let next = tokio::time::timeout(core::time::Duration::from_millis(700), peer.request()).await;
+    let over = wait + Duration::from_millis(300);
+    let next = tokio::time::timeout(over, peer.request()).await;
     assert!(next.is_err(), "{next:?}");
 }

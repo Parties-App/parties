@@ -14,10 +14,10 @@ use parties_proto::v2::FramesRefused;
 use tokio::sync::mpsc::{self, Receiver};
 
 /// The pictures that wait for a test to read them: what a share of 30
-/// frames a second shows in the two steps ([`crate::support::STEP`]) a test
-/// waits for a refusal and for its event. The watcher waits when there are
-/// more, and misses pictures.
-const PICTURES_KEPT: usize = 2 * 10 * 30;
+/// frames a second shows in the three steps ([`crate::support::STEP`]) a
+/// test waits for its first pictures, for a refusal and for its event. The
+/// watcher waits when there are more, and misses pictures.
+const PICTURES_KEPT: usize = 3 * 10 * 30;
 
 /// How long after the test had the event of a refusal the pause may begin.
 /// The share hears of it by the same event and may show a keyframe before
@@ -36,7 +36,9 @@ pub struct Pause {
 pub struct Shown(Receiver<Arc<DisplayFrame>>);
 
 impl Shown {
-    /// Watches the slot of a stream until this is dropped.
+    /// Watches the slot of a stream until this is dropped. To be called as
+    /// soon as the stream is watched: on a busy machine the refusal comes,
+    /// and its pause is over, while a test does something else first.
     pub fn watch(frames: &VideoFrames) -> Self {
         let slot = Arc::clone(frames.received().expect("a watched stream"));
         let (show, shown) = mpsc::channel(PICTURES_KEPT);

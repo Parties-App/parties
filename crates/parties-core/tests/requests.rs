@@ -423,6 +423,15 @@ async fn bulk_requests_beyond_the_stream_limit_wait_their_turn() {
     }
 }
 
+/// The next request, which changes the user's flags.
+async fn asked_for_flags(peer: &mut support::Peer) -> (u32, v2::SetVoiceState) {
+    peer.expect(|body| match body {
+        Body::SetVoiceState(flags) => Some(flags),
+        _ => None,
+    })
+    .await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_voice_helpers_carry_the_users_flags() {
     let (_server, client, session, mut peer) = connected().await;
@@ -471,30 +480,29 @@ async fn the_voice_helpers_carry_the_users_flags() {
     ));
 
     // In a voice channel a flag is the user's and the server is told.
-    let (answer, ()) = tokio::join!(handle.set_deafened(true), async {
-        let (id, flags) = peer
-            .expect(|body| match body {
-                Body::SetVoiceState(flags) => Some(flags),
-                _ => None,
-            })
-            .await;
+    // It refuses, which takes nothing back, and is told once more.
+    assert_eq!(soon(handle.set_deafened(true)).await, Ok(()));
+    assert_eq!(next_changes(&mut changes).await, [Change::Voice]);
+    for refuses in [true, false] {
+        let (id, flags) = asked_for_flags(&mut peer).await;
         assert_eq!((flags.self_muted, flags.self_deafened), (None, Some(true)));
+        if refuses {
+            peer.refuse(id, StatusCode::Internal).await;
+        } else {
+            peer.ok(id, None).await;
+        }
+    }
+    assert!(reader.snapshot().voice.deafened);
+
+    // The end of it is the server's to refuse: it was set at once, and is
+    // put back so that the user and the server agree.
+    let (answer, ()) = tokio::join!(handle.set_deafened(false), async {
+        let (id, flags) = asked_for_flags(&mut peer).await;
+        assert_eq!((flags.self_muted, flags.self_deafened), (None, Some(false)));
         peer.refuse(id, StatusCode::Internal).await;
     });
-    // The server refused: the flag was set at once, and is put back so
-    // that the user and the server agree.
     assert!(matches!(answer, Err(RequestError::Internal { .. })));
     assert_eq!(next_changes(&mut changes).await, [Change::Voice]);
-    assert_eq!(next_changes(&mut changes).await, [Change::Voice]);
-    assert!(!reader.snapshot().voice.deafened);
-
-    // The server agrees: the flag stays.
-    let (answer, ()) = tokio::join!(handle.set_deafened(true), async {
-        let frame = peer.request().await;
-        assert!(matches!(frame.body, Some(Body::SetVoiceState(_))));
-        peer.ok(frame.request_id, None).await;
-    });
-    assert_eq!(answer, Ok(()));
     assert_eq!(next_changes(&mut changes).await, [Change::Voice]);
     assert!(reader.snapshot().voice.deafened);
 

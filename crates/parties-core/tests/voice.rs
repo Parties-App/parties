@@ -175,7 +175,7 @@ async fn echo_cancellation_keeps_loudspeakers_from_sending_a_voice_back() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn mute_stops_the_microphone_and_a_refusal_is_rolled_back() {
+async fn mute_stops_the_microphone_and_only_its_end_is_rolled_back() {
     let server = RoomServer::start(1, "Night Shift");
     let alice = Voice::in_lobby(21, &server).await;
     let bob = Voice::in_lobby(22, &server).await;
@@ -214,16 +214,21 @@ async fn mute_stops_the_microphone_and_a_refusal_is_rolled_back() {
     assert_eq!(soon(handle.set_muted(false)).await, Ok(()));
     bob.hears(A_HZ).await;
 
-    // The server refuses the change. The flag was set at once, and it is
-    // back as it was when the call returns: the microphone runs on.
+    // The server refuses the mute, which stands all the same.
     server.refuse_voice_state(Some(StatusCode::PermissionDenied));
+    assert_eq!(soon(handle.set_muted(true)).await, Ok(()));
+    sends_nothing(&server, alice.user_id).await;
+    assert!(alice.state().voice.muted);
+
+    // It refuses the end of it too. That was set at once, and is taken back
+    // when the call returns.
     let mut changes = alice.client.reader(alice.session).changes();
-    let refused = soon(handle.set_muted(true)).await;
+    let refused = soon(handle.set_muted(false)).await;
     assert!(matches!(
         refused,
         Err(RequestError::PermissionDenied { .. })
     ));
-    assert!(!alice.state().voice.muted);
+    assert!(alice.state().voice.muted);
     // The state went there and back.
     let mut flips = 0;
     while flips < 2 {
@@ -238,13 +243,7 @@ async fn mute_stops_the_microphone_and_a_refusal_is_rolled_back() {
             other => panic!("a batch of changes was expected, not {other:?}"),
         }
     }
-    let refused = soon(handle.set_deafened(true)).await;
-    assert!(matches!(
-        refused,
-        Err(RequestError::PermissionDenied { .. })
-    ));
-    assert!(!alice.state().voice.deafened);
-    bob.hears(A_HZ).await;
+    sends_nothing(&server, alice.user_id).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

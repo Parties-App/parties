@@ -3,7 +3,7 @@
 //! | Bound | What happens when it is reached |
 //! |---|---|
 //! | [`MAX_IN_FLIGHT_REQUESTS`] | The request fails at once with [`RequestError::Busy`](crate::RequestError::Busy) |
-//! | [`VOICE_REQUEST_RESERVE`] | So many more for the user's mute, deafen and voice room; beyond that they fail with `Busy` too |
+//! | [`VOICE_REQUEST_RESERVE`] | So many more for the user's mute, deafen and voice room; beyond that they fail with `Busy` too, but for a mute and a deafen, which stand and are told later |
 //! | [`MAX_REQUEST_OUTBOX_BYTES`] | The same: a server that does not read gets no more requests queued |
 //! | [`MAX_BULK_STREAMS`] | The bulk request waits, with at most [`MAX_QUEUED_BULK_REQUESTS`] others; beyond that it fails with `Busy` |
 //! | [`REQUEST_TIMEOUT`], [`BULK_TIMEOUT`] | The request fails with [`RequestError::TimedOut`](crate::RequestError::TimedOut); a late answer is ignored. A request somebody waits for that the server refuses for its rate all that time fails with `RateLimited`; one of the session itself goes on waiting |

@@ -24,6 +24,7 @@ use parties_proto::request::RequestKind;
 use parties_proto::v2::{self, Response, VideoCodec, client_frame::Body};
 use tokio::time::Instant;
 
+use super::flags::ServerFlags;
 use super::task::SessionTask;
 use super::wire::{Answer, Flags, Job, Live, Replaced, Wire};
 use super::wish::Rest;
@@ -303,6 +304,7 @@ impl SessionTask {
         self.wish.disconnected();
         // Nobody answers them any more, and the next join carries them.
         self.shared.settle_flags_of(self.id);
+        self.server_flags = ServerFlags::new();
         if let Some(asked) = to {
             self.comes_back_to(asked.room, asked.codecs);
         } else if leaves {

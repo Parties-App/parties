@@ -15,6 +15,8 @@ mod seeded;
 mod settled;
 #[path = "last_press/site.rs"]
 mod site;
+#[path = "last_press/stands.rs"]
+mod stands;
 mod support;
 #[path = "last_press/wishes.rs"]
 mod wishes;
@@ -127,8 +129,10 @@ impl Two {
         }
     }
 
-    async fn with_a_talker(seed: u8) -> Self {
-        let (client, voice) = seeded::talks(seed);
+    /// A user who talks all the time, and whose client waits so long for an
+    /// answer.
+    async fn with_a_talker(seed: u8, patience: Duration) -> Self {
+        let (client, voice) = seeded::talks(seed, patience);
         let mut two = Self::with(seed, client).await;
         two.voice = Some(voice);
         two
@@ -360,13 +364,16 @@ const USERS: u8 = 32;
 /// where they should. A user whose run failed makes no more of them.
 async fn all_end_well(runs: VecDeque<Run>, talks: bool) {
     let _alone = CALM.write().await;
-    // Everybody is there before the first run begins, so that the time of no
-    // run covers an arrival.
+    // One after another, and before the first run begins, so that the time of
+    // no run covers an arrival. When all arrived at once and each worked out
+    // two minutes of a tone, the workers had no time for the sessions, and
+    // nobody was heard. The tone is short now (`seeded::Voice`); whether the
+    // order alone would have done was not measured.
     let mut arrived = Vec::new();
     for user in 0..USERS {
         let seed = 1 + user * 4;
         arrived.push(if talks {
-            Two::with_a_talker(seed).await
+            Two::with_a_talker(seed, seeded::SOON).await
         } else {
             Two::start(seed).await
         });

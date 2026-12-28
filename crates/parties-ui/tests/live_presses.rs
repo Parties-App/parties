@@ -253,7 +253,7 @@ fn ask_for_rooms(live: &Live, times: usize) {
 /// server does not answer: the engine does not hear of a press after this
 /// one before [`answer_everything`]. Nothing may be owed before. Presses `flag`
 /// on the way, so that the queue is known to be empty by then but for one
-/// join.
+/// join at most: a press that turns the flag on gives its place back at once.
 async fn keep_the_runner_busy(live: &Live, flag: Flag) {
     ask_for_rooms(live, MAX_VOICE_EFFECTS_IN_FLIGHT - 1);
     flag.press_and_be_heard(live).await;
@@ -389,28 +389,56 @@ async fn a_mute_that_was_turned_away_is_not_shown() {
     assert_eq!(Flag::Mute.shown(&live), !turned_away);
 }
 
-/// The window goes by the engine again as soon as the session has the last
-/// press, not when the server has answered it. Muted, unmuted and muted again,
-/// none of it answered: the engine sends the changes of the flags one after the
-/// other, and puts the mute back when the first is refused. A window that waited
-/// for the answers would go on showing the last press, a mute that is none.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_mute_the_server_refuses_is_lifted_in_the_window_too() {
-    let (_server, live, mut peer) = in_the_lobby().await;
-    for _ in 0..3 {
-        Flag::Mute.press_and_be_heard(&live).await;
+/// The user is muted and deafened, and the server has heard both.
+async fn mute_and_deafen(live: &Live, peer: &mut Peer) {
+    for flag in [Flag::Mute, Flag::Deafen] {
+        flag.press_and_be_heard(live).await;
+        let told = |body| match body {
+            Body::SetVoiceState(flags) => Some(flags),
+            _ => None,
+        };
+        let (id, _) = peer.expect(told).await;
+        peer.ok(id, None).await;
     }
-    assert!(Flag::Mute.shown(&live));
-    let first = asked_to_mute(&mut peer).await;
-    peer.refuse(first, StatusCode::PermissionDenied).await;
-    // The engine asks for the next, and hears nothing about it or the last.
-    asked_to_mute(&mut peer).await;
-    live.until("the mute lifted, and why", |state| {
-        !state.me.muted && !state.toasts.is_empty()
+}
+
+/// The window goes by the engine again as soon as the session has the last
+/// press, not when the server has answered it. Unmuted, which ends the deafening
+/// too, and none of it answered: the engine sends the changes of the flags one
+/// after the other, and puts the mute back when its end is refused. A window
+/// that waited for the answers would go on showing a microphone that is open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unmute_the_server_refuses_is_taken_back_in_the_window_too() {
+    let (_server, live, mut peer) = in_the_lobby().await;
+    mute_and_deafen(&live, &mut peer).await;
+    Flag::Mute.press_and_be_heard(&live).await;
+    let unmute = asked_to_mute(&mut peer).await;
+    peer.refuse(unmute, StatusCode::PermissionDenied).await;
+    // The engine asks for the other, and hears nothing about it.
+    live.until("the mute back, and why", |state| {
+        state.me.muted && !state.toasts.is_empty()
     })
     .await;
-    assert!(!Flag::Mute.held(&live));
-    assert!(!live.core.is_idle(), "the other presses wait for an answer");
+    assert!(Flag::Mute.held(&live));
+    assert!(!Flag::Deafen.shown(&live));
+    assert!(!live.core.is_idle(), "the other press waits for an answer");
+}
+
+/// A mute needs nobody's leave: the window goes on showing it, and says of no
+/// refusal that it failed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_mute_the_server_refuses_stands_in_the_window_and_is_no_failure() {
+    let (_server, live, mut peer) = in_the_lobby().await;
+    Flag::Mute.press_and_be_heard(&live).await;
+    for _ in 0..2 {
+        let told = asked_to_mute(&mut peer).await;
+        peer.refuse(told, StatusCode::PermissionDenied).await;
+    }
+    have_the_sessions_read(&live, &mut peer, 70).await;
+    live.settled().await;
+    assert!(Flag::Mute.held(&live));
+    assert!(Flag::Mute.shown(&live));
+    assert!(live.state().toasts.is_empty());
 }
 
 /// The next request, which changes the user's mute.

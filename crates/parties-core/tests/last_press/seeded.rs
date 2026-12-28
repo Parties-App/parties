@@ -71,7 +71,8 @@ fn run_number(number: u64) -> Run {
 pub struct Voice {
     devices: VirtualBackend,
     /// A second of the tone. It holds whole periods, so that the next one
-    /// goes on where it ends.
+    /// goes on where it ends. All that is said would be too much to work out
+    /// here: that takes a worker of the runtime from the sessions for long.
     second: Vec<f32>,
     /// How much of the second was said last.
     said: AtomicUsize,
@@ -103,10 +104,13 @@ impl Voice {
     }
 }
 
-/// A user who gives up on a request soon, and who talks.
-pub fn talks(seed: u8) -> (Client, Voice) {
+/// How long a client waits for an answer that gives up on a request soon.
+pub const SOON: Duration = Duration::from_millis(200);
+
+/// A user who talks, and whose client waits so long for an answer.
+pub fn talks(seed: u8, patience: Duration) -> (Client, Voice) {
     let mut config = support::config();
-    config.request_timeout = Duration::from_millis(200);
+    config.request_timeout = patience;
     let devices = VirtualBackend::null();
     let client = Client::with_audio(seed, config, devices.clone());
     let audio = client.engine.audio();

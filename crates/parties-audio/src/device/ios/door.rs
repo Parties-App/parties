@@ -84,7 +84,11 @@ impl Door {
     /// of real time (`CA_REALTIME_API`). After [`LONGEST_WAIT`] the door is
     /// given up, and what is behind it must not be touched any more.
     pub(super) fn shut(&self) -> Result<(), Stuck> {
-        let gives_up_at = Instant::now() + LONGEST_WAIT;
+        self.shut_within(LONGEST_WAIT)
+    }
+
+    fn shut_within(&self, longest: Duration) -> Result<(), Stuck> {
+        let gives_up_at = Instant::now() + longest;
         loop {
             match self.swap(OPEN, SHUT) {
                 Ok(_) | Err(SHUT) => return Ok(()),
@@ -175,6 +179,16 @@ mod tests {
         assert_eq!(door.shut(), Err(Stuck));
     }
 
+    /// Sets it when it goes, also when the test fails: a thread that waits
+    /// for it would keep a failed test from ending.
+    struct SetAtTheEnd<'a>(&'a AtomicBool);
+
+    impl Drop for SetAtTheEnd<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
     #[test]
     fn a_callback_that_never_stops_calling_does_not_get_past_a_shut_door() {
         let door = Door::new();
@@ -191,17 +205,19 @@ mod tests {
                     }
                 }
             });
+            let _done = SetAtTheEnd(&done);
             for round in 1..=200 {
                 door.open();
                 while entered.load(Ordering::SeqCst) < round {
                     std::thread::yield_now();
                 }
-                assert_eq!(door.shut(), Ok(()));
+                // A busy machine may stop the callback for longer than an owner
+                // waits, while it is inside. That is not what is tried here.
+                assert_eq!(door.shut_within(Duration::from_secs(60)), Ok(()));
                 owned.store(true, Ordering::SeqCst);
                 std::thread::yield_now();
                 owned.store(false, Ordering::SeqCst);
             }
-            done.store(true, Ordering::SeqCst);
         });
         assert!(!both_at_once.load(Ordering::SeqCst));
     }

@@ -1,0 +1,54 @@
+name: Workspace
+description: >-
+  What a machine of GitHub needs before cargo compiles the workspace, with the dependencies that are compiled already.
+  The workspace has to be checked out.
+
+inputs:
+  system:
+    description: The name of the machine, under which its dependencies are kept.
+    required: true
+  token:
+    description: Reads the packages of the repository. Only the step that needs it gets it.
+    required: true
+
+outputs:
+  exact:
+    description: Whether what was pulled is of this Cargo.lock.
+    value: ${{ steps.deps.outputs.exact }}
+
+runs:
+  using: composite
+  steps:
+    # CMake builds Opus; the AV1 decoder of the client has parts in assembly.
+    - name: Libraries
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends cmake nasm
+    - shell: bash
+      run: rustup show
+    # The dependencies are compiled once for a Cargo.lock and kept in the
+    # packages of the repository. Without them the build only takes longer.
+    - uses: oras-project/setup-oras@v2
+    - name: Compiled dependencies
+      id: deps
+      continue-on-error: true
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+      shell: bash
+      run: bash .github/scripts/deps-cache.sh pull ${{ inputs.system }}
+    - name: Room after the pull
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: echo "::notice title=Room after the pull::$(df -Ph . | awk 'END { print $(NF-2), "free of", $(NF-4) }')"
+    # The assembly of the AV1 decoder, on x86 only. Linux has it already.
+    - name: Assembler
+      if: runner.os == 'macOS' && runner.arch == 'X64'
+      shell: bash
+      run: brew install nasm
+    # lurq 0.90 can keep a core busy on macOS: the script says when.
+    - name: lurq on macOS
+      if: runner.os == 'macOS'
+      shell: bash
+      run: sh packaging/macos/patch-lurq.sh

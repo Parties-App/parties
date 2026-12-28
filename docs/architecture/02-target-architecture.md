@@ -183,7 +183,7 @@ policy (see [11](11-quality-and-release.md)).
 | File dialogs | `GetOpenFileNameA` | `rfd`; on Linux the portal of the desktop, or `zenity` ([19](19-linux-client.md) section 3) | Fixes the Apple attachment gap |
 | Secret storage | Plain SQLite | `keyring-core` with a store crate per system (DPAPI, Keychain, Android's Keystore); `secret-service` for the keyring of a Linux desktop | |
 | Updates | Custom WinHTTP, Sparkle | `parties-update` with `ureq` on rustls on Windows; the same is proposed for macOS and built. See [11](11-quality-and-release.md) | D-17 |
-| Tests | Hand-rolled programs | `cargo nextest`, `proptest`, `cargo-fuzz`, `insta` | |
+| Tests | Hand-rolled programs | `cargo test`, `proptest`, `cargo-fuzz`, `insta` | |
 
 ## 5. Server runtime model
 

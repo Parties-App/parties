@@ -56,7 +56,7 @@ Cloudflare. It takes Depot from a checkout with its submodule, with the tools it
 PARTIES_DEPOT=<folder of the checkout> python3 .github/scripts/test_depot.py
 ```
 
-The job `depot` of `.github/workflows/rust.yml` does the same with one commit of Depot, `DEPOT_COMMIT` there. **Raise it
+The job `depot` of `.github/workflows/release-scripts.yml` does the same with one commit of Depot, `DEPOT_COMMIT` there. **Raise it
 with every deployment of Depot:** the job knows that commit alone. With an old one it stays green while the branches,
 or anything else, differ from what is deployed. The job also compiles today's `parties-update` for WebAssembly, because
 Depot brings the one of its own submodule.

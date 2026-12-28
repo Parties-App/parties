@@ -416,7 +416,7 @@ fn layer(
             panel
                 .entering(motion, Enter::Dialog)
                 .leaving(motion, Exit::Dialog)
-                .on_mouse_down(move |event: MouseEvent| inside.press_in_dialog(&event))
+                .on_mouse_down_passive(move |event: MouseEvent| inside.press_in_dialog(&event))
                 // A press inside the dialog is not a press on the scrim.
                 .on_click(|event: MouseEvent| event.stop_propagation()),
         )

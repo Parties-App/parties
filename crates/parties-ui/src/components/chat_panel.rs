@@ -134,8 +134,12 @@ impl Component for ChatPanel {
             let picker = Stack::new()
                 .id(format!("emoji-popup-{opening}"))
                 .size(width, height)
-                .child(ctx.mount_keyed::<EmojiPickerView>(
-                    &format!("emoji-picker-{opening}"),
+                // Declared, so that it is mounted after the header: as a
+                // keyed component goes, the toolkit makes those without a key
+                // that were mounted after it anew. The press that closes the
+                // picker would find another button on its release.
+                .child(Element::component_keyed::<EmojiPickerView>(
+                    format!("emoji-picker-{opening}"),
                     model.clone(),
                 ));
             let popup = match target {
@@ -313,7 +317,7 @@ pub(crate) fn header_topic(tokens: &Tokens, id: &str, topic: &str) -> Row {
 /// A header button that opens a list: lit while its list is open.
 fn header_list(tokens: &Tokens, model: &ShellModel, button: Button, open: bool) -> Button {
     let toggles = model.press_on_chat_drawer();
-    let button = button.on_mouse_down(move |event: MouseEvent| {
+    let button = button.on_mouse_down_passive(move |event: MouseEvent| {
         if event.button == MouseButton::Left {
             toggles();
         }

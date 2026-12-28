@@ -2105,9 +2105,22 @@ most of them in lurq itself:
 | Windows 11 snap layouts on the maximise button | The flyout needs non-client hit testing, which lurq does not do; the window buttons are ordinary elements | Upstream, or in the Windows shell |
 | Draw-call batching | The chat window takes 251 to 301 draw calls, about one per quad, icon and picture | Texts that follow one another now share a draw (see "Text rendering" below): 316 to 280 on this window. The rest are quads, icons and pictures that sit between the texts; batching those is the next step, upstream |
 
-`parties-ui` builds against lurq 0.88 from crates.io (0.61 until
-2026-12-21, 0.85 until 2026-12-25; the move to 0.88 needed no change in the
-crate). Moving to 0.61 from the clone of lurq's master that the first
+`parties-ui` builds against lurq 0.90 from crates.io (0.61 until
+2026-12-21, 0.85 until 2026-12-25, 0.88 until 2026-12-28; the move to 0.88
+needed no change in the crate). Three rules of 0.90 did. Its layers lie in the
+order they opened and no longer in that of the tree, so what lies over the
+sheets of a phone opens again with every sheet (`sheets::over_the_sheet`). And a
+click is only for an element that was there when the button went down: what the
+press rebuilds is not clicked. The press that closed the emoji picker made the
+buttons of the chat's header anew, because the toolkit loses the components
+without a key that were mounted after a keyed one that goes; the picker is
+mounted after them now. And the title bar of the toolkit moves and maximises the
+window only by a press that nothing in it took: what listens with `on_mouse_down`
+takes it, what only hears of it listens with `on_mouse_down_passive`, as our bar
+does. One thing is new
+for the user: a text field gets the keyboard by a press of the right or the
+middle button too.
+Moving to 0.61 from the clone of lurq's master that the first
 window was developed on needed no change in the crate, and the captures of
 the window stayed the same within 1/255 on both renderers. The move to 0.85
 took the pictures to `lurq::ui::Picture` (`components/picture.rs`, the old
@@ -2801,7 +2814,7 @@ drawn on top of the bound of the streams that are watched (`shown_streams`). The
 picture there is that of `SelfState::voice_user`: the voice may be in another
 party than the one in front, which knows the user by another number. It is a
 mirror for the user alone, by a transform of the element that draws it
-(`Transform2D::scale(-1.0, 1.0)`): what is sent is not touched. lurq 0.88.0 draws
+(`Transform2D::scale(-1.0, 1.0)`): what is sent is not touched. lurq draws
 a live picture turned over and cuts it at the corners of what it lies in (read in
 its source, and seen in the quads of the tests; not looked at on a phone).
 

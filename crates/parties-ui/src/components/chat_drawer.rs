@@ -94,7 +94,7 @@ pub(crate) fn drawer_layer(
             .flex_shrink(1.0)
             .entering(tokens.motion, Enter::MenuBelow)
             // A press inside the panel is not a press beside it.
-            .on_mouse_down(move |_| on_list()),
+            .on_mouse_down_passive(move |_| on_list()),
         );
     Column::new()
         .key("chat-drawer-layer")

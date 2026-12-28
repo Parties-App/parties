@@ -60,7 +60,7 @@ parties-update = { path = "../parties-update" }
 # the tabs and the stacked pages of the phone, `markdown` has the texts with
 # links in them: no text is read as Markdown (`components/message_text.rs`).
 # It adds `pulldown-cmark` (MIT).
-lurq = { version = "0.88", default-features = false, features = ["canvas", "image", "markdown", "router"] }
+lurq = { version = "0.90", default-features = false, features = ["canvas", "image", "markdown", "router"] }
 # Phosphor icons as SVG source strings (MIT). Only the icons named in
 # `components/icon.rs` end up in the binary.
 phosphor-svgs = "0.5"

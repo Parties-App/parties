@@ -10,7 +10,7 @@
 //!
 //! What the toolkit measured does not go with the field. A hidden PIN is
 //! laid out as its mask. One that is shown with the eye is laid out as it
-//! is, and lurq 0.88.0 keeps laid out texts, by their text, for the whole
+//! is, and lurq 0.90.0 keeps laid out texts, by their text, for the whole
 //! window: `layout_text_input`
 //! (`src/layout/layout_engine/input_layout.rs`) asks the glyph engine
 //! (`caret_positions`, `src/app/glyph_engine.rs`), whose cache

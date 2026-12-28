@@ -116,7 +116,7 @@ impl Component for Shell {
                 left.pointer_left();
                 left.end_hold();
             })
-            .on_mouse_down(move |event: MouseEvent| {
+            .on_mouse_down_passive(move |event: MouseEvent| {
                 press.pressed_beside_opened(&event);
                 press.press_on_view(&event);
             })

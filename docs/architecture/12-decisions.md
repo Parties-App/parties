@@ -1052,7 +1052,7 @@ non-goals of [02](02-target-architecture.md) section 1.
 
 **Decided by the owner (2026-12-23):** until lurq has that support, the Android client is built on our fork of lurq, pinned to a
 commit. The other clients stay on the lurq of crates.io, so `apps/parties-android` is a workspace of its own.
-lurq 0.88.0 (2026-12-25) has all of it, and the client is built on that; the fork is not used any more.
+lurq has all of it since 0.88.0 (2026-12-25), and the client is built on the lurq of crates.io; the fork is not used any more.
 
 **Proposed, and not agreed yet:** voice, chat and watching streams in version one; Android 10 and later; an APK in the release before
 Google Play. Steps, reasons and questions are in [20](20-android-client.md).

@@ -141,7 +141,7 @@ jobs:
           CHANNELS: ${{ steps.plan.outputs.channels }}
         run: python3 .github/scripts/depot.py say-taken-back "$RUNNER_TEMP/plan"
       # The scripts of the later jobs. What needs Depot itself is tried in
-      # rust.yml, and the one for Windows below.
+      # release-scripts.yml, and the one for Windows below.
       - run: |
           bash .github/scripts/test-client-release.sh
           bash .github/scripts/test-handover.sh

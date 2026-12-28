@@ -14,14 +14,14 @@ document sets the bar for that.
 | Formatting | `cargo fmt --check` | Any diff |
 | Lints | `cargo clippy`, workspace lint table | Any warning; `unsafe` outside the allowed crates; `unwrap`/`expect` on network-derived data in server and protocol crates |
 | Dependencies | `cargo deny` | A licence outside the allow-list, a known advisory, a duplicate or banned crate, a non-registry source |
-| Tests | `cargo nextest` on Windows, macOS, Linux | Any failure |
+| Tests | `.github/scripts/run_tests.py` on Windows, macOS, Linux, after the merge: section 1.2 | A program that fails among others and again alone |
 | Schema | Breaking-change check on the `.proto` files | A field number is reused or a type changes |
 | UI rules | `xtask check-ui` | A component sets font properties directly, or a string is not in a resource file |
 | iOS | Build check for device and simulator targets | Does not compile |
-| Android | The job `android` of `rust.yml`: clippy for a phone, the release build of the library and of the package, `apps/parties-android/check_apk.py` | A warning; it does not build; the library names a folder of the computer it was built on, a call that logs what is typed is left, or a name that native code looks up is gone. Its tests that need no phone have a job of their own on Windows, `android-tests`. Written 2026-12-25, **not run on GitHub yet** ([20](20-android-client.md), section 6) |
+| Android | The job `android` of `android.yml`: clippy for a phone, the release build of the library and of the package, `apps/parties-android/check_apk.py` | A warning; it does not build; the library names a folder of the computer it was built on, a call that logs what is typed is left, or a name that native code looks up is gone. Its tests that need no phone have a job of their own on Windows, `android-tests`. Written 2026-12-25, **not run on GitHub yet** ([20](20-android-client.md), section 6) |
 | Docs | Link check on `docs/` | Broken link |
 
-CI runs the whole suite on every platform it can. On Linux that is all but
+CI runs the whole suite on `main`, on every platform it can. On Linux that is all but
 the runner of the end-to-end tests, the installer of Windows and the clients
 of the phones; the desktop client is in it, although it is not released there
 ([19](19-linux-client.md)).
@@ -31,6 +31,9 @@ On the machine of a developer or an agent the gate is
 touches, and of the tests only those it adds or alters. The whole suite is
 CI's: it takes ten minutes and more, and runs locally only when somebody
 wants it to.
+
+A merge does not wait for the whole suite. Before it come the gate, the tests of the change, a review and the quick
+checks of section 1.2; what the whole suite finds on `main` is corrected there.
 
 ### 1.1 Builds that do not start from nothing
 
@@ -66,9 +69,9 @@ wants it to.
   container registry, `ghcr.io/<owner>/parties-rust-deps`, one tag for each
   system and state of `Cargo.lock`, `vendor/` and the profiles in `Cargo.toml`
   (`.github/scripts/deps-cache.sh`). The cache of the actions holds 10 GB for a repository, which the four systems
-  outgrow. Only builds of this repository write it; a
-  pull request from a fork reads it. The packages of the client are built
-  without it (section 5.7): a pull request can write to it.
+  outgrow. Only the runs on `main` write it; pull
+  requests read it. The packages of the client are built
+  without it (section 5.7): a branch of this repository can bring a workflow that writes to it.
   - **Once clippy finds nothing, only what clippy and the build of the tests use is kept.** A `Cargo.lock` that has
     no set yet begins with the last one of the month. The features of shared crates differ, so much is compiled
     anew beside it, and both sets were kept: the next `Cargo.lock` began with two. Now
@@ -76,7 +79,7 @@ wants it to.
     `deps`, `build` and `.fingerprint`. When clippy finds something, or the script does not understand the answer, it
     removes nothing, the page of the run says so, and both sets are kept. The next run of that `Cargo.lock` in which
     cargo answers removes the other set and replaces what is kept; after an exact match nothing is kept otherwise.
-    Two branches with one `Cargo.lock` that turn on different features of a crate replace each other's set while both are open.
+    A pull request with a new `Cargo.lock` compiles what is new in it at each push, until it is merged.
     The layout of those folders is cargo's own affair, and version 1.100 changed it, so look there when
     `rust-toolchain.toml` is raised. The test of the script does the same with the cargo named there.
   - **Room on Ubuntu.** That job also removes what the image brings and nothing in it uses: the SDK of Android, .NET,
@@ -84,6 +87,52 @@ wants it to.
     `Cargo.lock`'s set (run 52220288146). That two sets were the cause was read from the times of the steps and from
     the script; the disk was not measured. Since then the page of a run says what is free after the pull, after the
     removal and after the tests.
+
+### 1.2 What runs on GitHub, and when
+
+Decided by the owner on 2026-12-28, because the tests took more than an hour for every pull request and once more after
+its merge, and on a day with many merges none of the runs on `main` came to its end.
+
+| Workflow | A pull request | `main`, after a merge |
+|---|---|---|
+| `rust.yml` | Format, limits, and clippy on Windows, Ubuntu and a Mac with a processor of Intel | Clippy and the whole suite on Windows, Ubuntu and both kinds of Mac |
+| `android.yml` | When it changes `apps/parties-android` or a file that is for Android alone. A part for Android in a file of all systems is compiled first on `main`, or by the gate where there is an NDK | As `rust.yml` |
+| `release-scripts.yml` | When it changes `.github/scripts`, `parties-release` or `parties-update` | When a crate or one of these changed |
+| `supply-chain.yml` | When it changes a dependency | The same, and once a day |
+
+- **Clippy covers the code for macOS,** which nobody compiles on a PC. The Mac is one of Intel, because GitHub has one
+  free sooner: for one of Apple's own a job waits up to an hour, or is given up.
+- **On `main` nothing that has begun is cancelled.** Of the runs that wait for a system only the newest stays. Each
+  system has a queue of its own, so one that waits for its Mac does not hold up the others, and a commit may be tested
+  on one system and replaced on another by the commit after it. The page of such a run says "cancelled".
+- **Two test programs run at a time** (`run_tests.py`). `cargo test` runs one after the other. The script asks cargo
+  for the programs, so no list has to be kept, and leaves the tests in the documentation to cargo. A program that is not
+  done after 40 minutes is ended, and what it said is shown.
+- **A program that fails runs once more, alone,** after all others. When it passes then, the run is green and its page
+  has the warning "Passed only alone" with the names of the tests. One that was ended for its time is not tried again. A
+  second try is a fault to correct, in the test or in the product: read the page of a green run too.
+
+Measured on GitHub on 2026-12-28, once each but the first column (the step of the tests alone, in minutes; run
+52294647115, commit 7ec102b4):
+
+| | One at a time, `cargo test`, three or four runs of that day | Two at a time | Four at a time |
+|---|---|---|---|
+| Windows | 37 to 43 | 29 | 26 and 7 of second tries, had not one test hung |
+| Ubuntu | 25 to 34 | 18 | 16 |
+| Mac, Intel | 59 to 62 | not known yet | 45, of it 5 of second tries |
+| Mac, Apple | 34, one run | not known: GitHub had no machine | not known |
+
+- **Four at a time is quicker and not good.** The tests compute more than they wait: on Ubuntu 55 minutes of processor
+  time on four processors, so 14 minutes are the least. Those that keep time with a clock (sound, pictures, repeats)
+  then get too little of it. Among others failed, and passed alone: with four 2 programs on Ubuntu, 12 on Windows with the one that hung, 9 on
+  the Mac; with two none on Ubuntu and 2 on Windows. `stream_windows_apart` failed on Windows also alone, for a
+  screen of 1024 x 768, and was corrected since.
+- **`cargo nextest` was tried and does not start:** it asks each program for a list of its tests, and the programs of
+  `parties-desktop` without the usual harness (`harness = false`) do not answer as it expects.
+- **Nothing is lost:** the names in the log of the Ubuntu run are those of `cargo test` at an earlier commit (16f3c27b),
+  but for the tests that were added, moved or removed between the two.
+- The longest are `keyboard.rs` (6 minutes on Windows, with two at a time) and `cache.rs` (5). Whoever wants the suite
+  faster begins there, or with `parties-ui` and `parties-core`, whose programs are three quarters of the time on Ubuntu.
 
 ## 2. Test strategy
 
@@ -918,9 +967,9 @@ them alone.
 | `client-release.sh` | Variables that are missing or are not what they should be, and branches Depot does not take (`test-client-release.sh`, which the workflow runs too) |
 | What is typed: wrong versions and channels, with markup and the characters of a shell, numbers Windows does not take, a lower version, one that is out elsewhere, 0 for one that is not out | The release command and `depot.py` (`apps/parties-release/src/plan/tests.rs`, `test_depot.py`) |
 | `set_version.py`: only the versions of our own crates change, with either end of lines; `cargo --locked` takes the result, and refuses it without the change of the lock file; the number for Android rises with the version, a version that has none is written with 0, and the next good one replaces that | On Windows, with the files of the repository and with a small workspace beside one like the Android client's (`test_set_version.py`, which the workflow runs too) |
-| `depot.py`, `sign-release.sh`: a release from its plan to the look back; more users, taking back, fetching; a job that ends half way, a server that fails now and then, a second try; one that ended between two channels; a red run that is tried again after the release was taken back, and a run for `stable` that waits while `beta` is taken back; a feature that was deleted since, and its name used again; a taking back that was planned between the two channels of another run; whether a version is still offered; another run that was quicker, by days or by seconds; a wrong key; a cache with the old manifest, also for ever; other bytes behind the manifest | On Windows, with Depot itself in the local runtime of Cloudflare, tokens that were made for the test and stand-ins for the packages (`test_depot.py`, which the job `depot` of `rust.yml` runs too) |
-| `depot.py look-again`: a share that another run changed since, on both channels and on one; a version that was taken back, a higher one, other packages; a run that was started for its share | On Windows, with stand-ins for the feed and the release command (`test_look_again.py`, which the workflow and `rust.yml` run too). The same is written for Depot itself in `test_depot.py` and was not run yet |
-| `github_release.py`: each kind of release with the files of client and server, those for Linux too, the text of the page, each package missing in turn, uploads that fail, a second and a third try, files of another build, a tag by hand, a refused tag, an older release after a higher one, and the look at the tag on `main` and on another branch | On Windows, with a stand-in for the API made after its documentation (`test_github_release.py`, which the workflow and `rust.yml` run too) |
+| `depot.py`, `sign-release.sh`: a release from its plan to the look back; more users, taking back, fetching; a job that ends half way, a server that fails now and then, a second try; one that ended between two channels; a red run that is tried again after the release was taken back, and a run for `stable` that waits while `beta` is taken back; a feature that was deleted since, and its name used again; a taking back that was planned between the two channels of another run; whether a version is still offered; another run that was quicker, by days or by seconds; a wrong key; a cache with the old manifest, also for ever; other bytes behind the manifest | On Windows, with Depot itself in the local runtime of Cloudflare, tokens that were made for the test and stand-ins for the packages (`test_depot.py`, which the job `depot` of `release-scripts.yml` runs too) |
+| `depot.py look-again`: a share that another run changed since, on both channels and on one; a version that was taken back, a higher one, other packages; a run that was started for its share | On Windows, with stand-ins for the feed and the release command (`test_look_again.py`, which the workflow and `release-scripts.yml` run too). The same is written for Depot itself in `test_depot.py` and was not run yet |
+| `github_release.py`: each kind of release with the files of client and server, those for Linux too, the text of the page, each package missing in turn, uploads that fail, a second and a third try, files of another build, a tag by hand, a refused tag, an older release after a higher one, and the look at the tag on `main` and on another branch | On Windows, with a stand-in for the API made after its documentation (`test_github_release.py`, which the workflow and `release-scripts.yml` run too) |
 | `gather-packages.sh`, `client-says.sh`: the right packages, a changed one, one more, one less, one for Linux on its way to Depot, clients that differ in their data | On Windows, with made-up files (`test-gather-packages.sh`, which the workflow runs too) |
 | `handover.sh`: the right files, a changed one, one more, one less, another name, an empty folder, nothing there, no digest, a part of one | On Windows and on the MacBook (`.github/scripts/test-handover.sh`, which the workflow runs too, on Linux) |
 | The two stages of the installer | On a Windows PC, once, with a made-up version, feed and publisher and without a signature: the second refuses the programs while a publisher is named, packs them without one, and `parties-release manifest` and `verify` take the result. The installer was not started |

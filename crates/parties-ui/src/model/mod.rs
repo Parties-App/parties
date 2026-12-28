@@ -25,6 +25,7 @@ mod key_pin;
 mod key_problem;
 mod key_reader;
 mod key_steps;
+mod key_touch;
 mod layer;
 mod licences;
 mod list;
@@ -39,6 +40,7 @@ mod notice;
 mod onboarding;
 mod own_camera;
 mod party_admin;
+mod party_pages;
 mod party_profile;
 mod paste;
 pub mod permission_copy;
@@ -49,6 +51,7 @@ mod picture_viewer;
 mod pop_out;
 mod profile_card;
 mod prompt;
+mod reports;
 mod room;
 mod secret;
 mod settings;
@@ -59,6 +62,8 @@ mod text_channel;
 mod updates;
 mod watching;
 
+#[cfg(feature = "live")]
+pub(crate) use self::key_touch::in_a_sentence;
 pub(crate) use self::text_channel::counted;
 pub use self::{
     account::{KeyEntry, KeyKind, Keys, OwnPictureMenu, PartyName, Profile},
@@ -99,6 +104,7 @@ pub use self::{
     key_problem::{KEY_INTERFACE_NEEDED, KeyAsker, KeyFault, KeyProblem},
     key_reader::{KeyReader, Unread},
     key_steps::{KeyReplug, KeyStep, PinAsked, SHOWN_ATTEMPTS, SHOWN_KEYS},
+    key_touch::{KeyRequest, KeyRequestLine, KeyTouch, MissingKey, TouchPhase},
     layer::{Dialog, Layer, Popup, WayOut, shown_once},
     licences::{Inset, LicenceBlock, LicenceBook, LicencePart, LicenceText, Licences, SetWords},
     list::{ListField, ListOption, OpenList},
@@ -116,22 +122,28 @@ pub use self::{
     },
     own_camera::{CameraSide, OwnCamera, OwnPicture},
     party_admin::{
-        Access, AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog,
-        AuditPart, Ban, ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus,
-        EffectiveCheck, JoinCodeRow, JoinCodes, JoinPolicy, MemberFilter, MemberKey, MemberRow,
-        NewJoinCode, OverrideState, PartyAdmin, PartyMembers, PartySettingsPage, PartyStats, Role,
-        RoleColor, RoleHolder, RoleId, RoleKind, Roles,
+        AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog, AuditPart, Ban,
+        ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus, EffectiveCheck,
+        JoinCodeRow, JoinCodes, JoinPolicy, MemberFilter, MemberKey, MemberRow, NewJoinCode,
+        OverrideState, PartyAdmin, PartyMembers, PartyStats, Role, RoleColor, RoleHolder, RoleId,
+        RoleKind, Roles,
     },
+    party_pages::{Access, PartySettingsPage},
     party_profile::{PartyProfile, ProfileChange, ProfileProblem},
     paste::{MAX_PASTED_PICTURE_BYTES, MAX_PASTED_PICTURE_SIDE, Pasted, PastedPicture},
     picker::{PickMark, PickPurpose, PickRow, Picker},
     picture::{Avatar, Picture},
     picture_crop::{CropRegion, PictureCrop},
     picture_viewer::{FullPicture, PicturePage, PictureStep, PictureViewer},
-    pop_out::{Edge, PopOutPlace, Proportions},
+    pop_out::{Desk, Edge, Monitor, Opening, PopOutPlace, Proportions, Surroundings},
     profile_card::ProfileCard,
     prompt::{
         Confirm, ConfirmAction, CreateChannel, JoinQr, Nickname, NicknameOf, Prompt, RenameChannel,
+    },
+    reports::{
+        KeptMessage, MessageNow, OpenedReport, ReportActions, ReportDialog, ReportList,
+        ReportOutcome, ReportReason, ReportRow, ReportSubject, Reports, ReportsState,
+        SettledReport, count_of_note, fitting_note,
     },
     secret::{Secret, SecretOnShow},
     settings::{
@@ -177,6 +189,10 @@ id_type!(
 id_type!(
     /// A chat message.
     MessageId
+);
+id_type!(
+    /// A report of a message or of a person, in the party in view.
+    ReportId
 );
 
 /// Everything the main window shows.
@@ -231,6 +247,10 @@ pub struct ShellState {
     /// What the party's settings show and edit.
     pub party_admin: PartyAdmin,
     pub voice_rooms: Vec<VoiceRoom>,
+    /// The voice room the user is in while that is one of another party than
+    /// the one in front, whose rooms are the ones above. The windows of streams
+    /// stay with it ([`SelfState::room_of_voice`]).
+    pub voice_elsewhere: Option<VoiceRoom>,
     pub text_channels: Vec<TextChannel>,
     pub selected_channel: ChannelId,
     /// What the middle panel of a party shows.
@@ -260,6 +280,8 @@ pub struct ShellState {
     pub prompt: Option<Prompt>,
     /// A dialog about a key, while it is open.
     pub key_dialog: Option<KeyDialog>,
+    /// The card that asks for the touch of a key the party in view lacks.
+    pub key_request: Option<KeyRequest>,
     /// The "Share your screen" dialog, while it is open.
     pub share: Option<SharePicker>,
     /// The camera menu, while it is open: which camera to turn on.

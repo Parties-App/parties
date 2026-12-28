@@ -199,17 +199,15 @@ impl WatchedStreams {
         self.full_screen = None;
     }
 
-    /// Moves `stream` to a window of its own. There is one such window: what
-    /// was in it goes back to its place on the canvas. The main window gives
-    /// up what lay on the picture it no longer draws.
+    /// Moves `stream` to a window of its own, and no other: each stays where
+    /// it is, on the canvas or in its window. The main window gives up what lay
+    /// on the picture it no longer draws.
     pub fn pop_out(&mut self, stream: StreamOf) {
-        if !self.contains(stream) {
+        let Some(watched) = self.get_mut(stream) else {
             return;
-        }
-        for watched in &mut self.streams {
-            watched.popped_out = watched.shared() == stream;
-            watched.diagnostics &= !watched.popped_out;
-        }
+        };
+        watched.popped_out = true;
+        watched.diagnostics = false;
         self.full_screen = self.full_screen.filter(|full| *full != stream);
     }
 

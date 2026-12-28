@@ -18,7 +18,7 @@ mod live_support;
 use core::time::Duration;
 use std::sync::Arc;
 
-use common::{Harness, strip};
+use common::{Harness, own_window::Desk, strip};
 use live_support::video::*;
 use live_support::{Live, POLL, Setup, soon, sound};
 use parties_audio::device::virtual_device::VirtualBackend;
@@ -329,5 +329,59 @@ async fn the_buttons_of_the_strip_watch_one_add_one_and_leave_one() {
     pressed((viewer, &mut window), first, "button", &[]).await;
     receives(viewer, &[]).await;
     assert!(!window.exists("stream-strip") && window.exists("streams-grid"));
+    three.stop().await;
+}
+
+/// Two of three streams are in windows of their own: each gets its pictures,
+/// and goes on when the other closes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn streams_in_windows_of_their_own_go_on_beside_each_other_and_after_one_closed() {
+    let three = three(110).await;
+    let [first, second] = three.shared();
+    let (mila, viewer) = (&three.stage.mila, &three.stage.jonas);
+    start_camera(mila).await;
+    let camera = (first.0, StreamSource::Camera);
+    let is_shared = |state: &ShellState| stream_of(state, camera.0, camera.1).is_some();
+    viewer
+        .until("the camera beside the shares", is_shared)
+        .await;
+    let mut desk = Desk::new(Harness::on_model(viewer.model.clone(), false));
+
+    viewer.dispatch(Command::WatchStream(second.0, second.1));
+    for stream in [first, camera] {
+        viewer.dispatch(Command::AddStream(stream));
+        viewer.dispatch(Command::PopOutStream(stream));
+    }
+    let apart = |count: usize| move |state: &ShellState| state.watching.apart().count() == count;
+    viewer.until("two in windows of their own", apart(2)).await;
+    receives(viewer, &[first, second, camera]).await;
+    for stream in [first, second, camera] {
+        moves(viewer, stream, "one of three").await;
+    }
+    hears(&three.speakers, (true, true)).await;
+    desk.pass();
+    assert_eq!(desk.streams(), [first, camera]);
+    for window in &mut desk.windows {
+        window.pass();
+        assert_eq!(window.pictures(), 1, "{:?}", window.stream);
+    }
+
+    // The main window goes elsewhere: what it draws is not received, and the
+    // windows go on.
+    viewer.dispatch(Command::ShowChat);
+    receives(viewer, &[first, camera]).await;
+    moves(viewer, first, "in its window").await;
+    moves(viewer, camera, "in its window").await;
+
+    // One is closed: it is received no more, and the other is as it was.
+    let kept = surface(&viewer.model, camera.0, camera.1).await;
+    desk.of(first).click_control("pop-out-close");
+    viewer.until("one window", apart(1)).await;
+    desk.pass();
+    assert_eq!((desk.streams(), desk.opened), (vec![camera], 2));
+    receives(viewer, &[camera]).await;
+    hears(&three.speakers, (false, true)).await;
+    assert_moving(&numbers(&kept, 4).await, "the one that stayed");
+    assert_eq!(desk.of(camera).pictures(), 1);
     three.stop().await;
 }

@@ -150,11 +150,25 @@ pub fn restart(
     transport: ServerConfig,
     claim: Option<JoinCode>,
 ) -> TestServer {
+    let loopback = "127.0.0.1:0".parse().expect("an address");
+    listen_on(loopback, dir, world, key, limits, transport, claim)
+}
+
+/// [`restart`], listening on `listen` instead of the IPv4 loopback address.
+pub fn listen_on(
+    listen: SocketAddr,
+    dir: &Path,
+    world: World,
+    key: Arc<SigningKey>,
+    limits: NetLimits,
+    transport: ServerConfig,
+    claim: Option<JoinCode>,
+) -> TestServer {
     let server = Server::start(
         world,
         Arc::clone(&key),
         NetConfig {
-            listen: vec!["127.0.0.1:0".parse().expect("an address")],
+            listen: vec![listen],
             transport,
             limits,
             files_dir: dir.join("files"),

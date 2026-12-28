@@ -12,35 +12,32 @@ use lurq::{
 };
 
 use super::{
-    avatar::party_picture,
     control::{Grouped, HasMenu, Named, Off, Role, Said, control, hangs},
     count_badge,
     icon::{Icon, icon},
     icon_button,
     member_hold::DIM,
     menu_below,
+    party_menu::{MENU_OFFSET, party_header, party_menu},
     room_block::room_block,
     room_members::OwnRename,
-    surface::{FILL, glass, scrollbar, surfaced},
+    surface::{FILL, glass, scrollbar},
     tokens,
 };
 use crate::{
-    commands::{AdminCommand, Command},
-    model::{AdminChannel, CenterView, PartyHeader, RoomId, TextChannel},
+    commands::Command,
+    model::{AdminChannel, CenterView, RoomId, TextChannel},
     msg,
-    theme::{Animated, TextRole, Tokens, motion, tokens::RADIUS_CONTROL, typography::text},
+    theme::{Animated, TextRole, Tokens, motion, typography::text},
     view_model::{RoomsPlace, ShellModel},
 };
 
 /// Height of a room or channel row.
 pub(super) const ROW: f32 = 32.0;
-/// The party menu: its width, its rows, and where it hangs from its
-/// button (to the right of the button's right edge, below its bottom).
-const MENU_WIDTH: f32 = 262.0;
+/// A menu of the party, of a channel or of a message: its rows.
 pub(crate) const MENU_ROW: f32 = 34.0;
 pub(crate) const MENU_PADDING: f32 = 6.0;
 pub(crate) const MENU_RULE: f32 = 9.0;
-const MENU_OFFSET: (f32, f32) = (26.0, 16.0);
 /// Width of the menu of a channel.
 const CHANNEL_MENU_WIDTH: f32 = 212.0;
 
@@ -191,69 +188,7 @@ impl Component for ChannelList {
     }
 }
 
-fn party_header(
-    tokens: &Tokens,
-    model: &ShellModel,
-    party: &PartyHeader,
-    menu: &ElementRef,
-) -> Row {
-    let mut name_row = Row::new()
-        .spacing(6.0)
-        .align_items(Alignment::Center)
-        .child(text(TextRole::Title, tokens.text, &party.name));
-    if party.locked {
-        name_row = name_row.child(icon(Icon::Lock, 12.0, tokens.text_muted));
-    }
-    Row::new()
-        .id("party-header")
-        .width(FILL)
-        .padding_custom(Padding::new().top(6.0).right(4.0).bottom(10.0).left(8.0))
-        .spacing(10.0)
-        .align_items(Alignment::Center)
-        .child(
-            surfaced!(
-                Row::new()
-                    .size(36.0, 36.0)
-                    .align_items(Alignment::Center)
-                    .justify(Justify::Center),
-                tokens.tile_party
-            )
-            .child(match &party.picture {
-                Some(picture) => party_picture(picture, 36.0, tokens.tile_party.radius)
-                    .id("party-picture")
-                    .into(),
-                None => Element::from(icon(Icon::of_party(party.icon), 18.0, tokens.text)),
-            }),
-        )
-        .child(
-            Column::new()
-                .flex(1.0)
-                .spacing(1.0)
-                .child(name_row)
-                .child(text(
-                    TextRole::Caption,
-                    tokens.text_muted,
-                    &msg::channels_online(party.online, party.capacity),
-                )),
-        )
-        .child(
-            icon_button(
-                tokens,
-                Icon::More,
-                18.0,
-                tokens.text_muted,
-                (28.0, 28.0),
-                RADIUS_CONTROL,
-                tokens.row_hover.fill,
-            )
-            .id("party-menu")
-            .ref_element(menu.clone())
-            .on_click(model.command(Command::TogglePartyMenu))
-            .named(msg::control_party_menu()),
-        )
-}
-
-/// A row of the party menu. Choosing it closes the menu.
+/// A row of such a menu. Choosing it closes the menu.
 pub(crate) fn menu_row(
     tokens: &Tokens,
     model: &ShellModel,
@@ -287,82 +222,6 @@ pub(crate) fn menu_row(
         })
         .child(icon(glyph, 16.0, icon_color))
         .child(text(TextRole::Label, label_color, label).flex(1.0))
-}
-
-/// The menu of the party: a join code, its settings, its address, and
-/// the way out. A join code and the settings are there only for whom the
-/// permissions allow them; an owner cannot leave, so their menu ends
-/// before that.
-fn party_menu(tokens: &Tokens, model: &ShellModel, party: &PartyHeader) -> Stack {
-    let mut rows = Column::new()
-        .width(FILL)
-        .padding(MENU_PADDING)
-        .menu_arrows();
-    let mut height = MENU_PADDING * 2.0;
-    if party.access.create_codes {
-        rows = rows.child(menu_row(
-            tokens,
-            model,
-            (
-                "party-menu-code",
-                Icon::Ticket,
-                msg::party_menu_create_join_code(),
-            ),
-            Command::CreatePartyJoinCode,
-            false,
-        ));
-        height += MENU_ROW;
-    }
-    if let Some(page) = party.access.pages.first() {
-        rows = rows.child(menu_row(
-            tokens,
-            model,
-            (
-                "party-menu-settings",
-                Icon::Settings,
-                msg::party_menu_settings(),
-            ),
-            Command::ShowPartySettings(*page),
-            false,
-        ));
-        height += MENU_ROW;
-    }
-    rows = rows.child(menu_row(
-        tokens,
-        model,
-        (
-            "party-menu-address",
-            Icon::Copy,
-            msg::party_menu_copy_address(),
-        ),
-        Command::Admin(AdminCommand::CopyPartyAddress),
-        false,
-    ));
-    height += MENU_ROW;
-    if !party.owned {
-        rows = rows
-            .child(
-                Row::new()
-                    .width(FILL)
-                    .height(MENU_RULE)
-                    .padding_custom(Padding::new().top(4.0).right(4.0).left(4.0))
-                    .child(Rect::new(FILL, 1.0).background(tokens.hairline)),
-            )
-            .child(menu_row(
-                tokens,
-                model,
-                ("party-menu-leave", Icon::Leave, msg::party_menu_leave()),
-                Command::AskLeaveParty,
-                true,
-            ));
-        height += MENU_RULE + MENU_ROW;
-    }
-    // A popup is measured without a height limit, so the glass needs its
-    // height spelled out.
-    glass(&tokens.menu, rows)
-        .id("party-menu-list")
-        .width(MENU_WIDTH)
-        .height(height)
 }
 
 /// The title of a group of channels, and the button that adds one where

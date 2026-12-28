@@ -17,11 +17,11 @@ use crate::{
     commands::{AdminCommand, Command},
     model::{
         AdminChannel, Avatar, BackupPhrase, CenterView, ChannelId, Chat, CheckedPhrase, Confirm,
-        Corner, CreateIdentity, HardwareKeyName, History, HotkeyClash, JoinDialog, JoinHolds,
-        JoinServer, KeyDialog, KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname,
-        NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, Presence,
-        Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShellState, StorageSettings,
-        StreamSource, Streams, Toast, ToastKind, UserId, View, VoiceBlockMenu, Watching,
+        Corner, CreateIdentity, History, HotkeyClash, JoinDialog, JoinHolds, JoinServer, KeyDialog,
+        KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname, NicknameOf, Onboarding,
+        PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, Presence, Prompt, RestoreMethod,
+        RoomId, RoomMember, RoomRef, Secret, ShellState, StorageSettings, StreamSource, Streams,
+        Toast, ToastKind, UserId, View, VoiceBlockMenu, Watching,
     },
     msg,
 };
@@ -329,23 +329,14 @@ impl FixtureCore {
                 ));
             }
             Command::EditPartyName(party) => ask_own_name(state, party),
-            Command::AddPasskey => state.key_dialog = Some(KeyDialog::PasskeyIntro),
-            // A fixture has no key to insert and touch: the dialog opens on
-            // its last step, with the name the key reports.
-            Command::AddHardwareKey => {
-                state.key_dialog = Some(KeyDialog::NameHardwareKey(HardwareKeyName {
-                    name: "YubiKey 5C NFC".to_owned(),
-                }));
-            }
-            Command::KeyDialogAccept => keys::key_dialog_accept(state),
-            // Another key, this device, the recovery phrase: each is a flow
-            // of its own that starts where this dialog ends.
-            Command::KeyDialogAlternative | Command::KeyDialogCancel => state.key_dialog = None,
-            Command::SetPinShown(shown) => {
-                if let Some(dialog) = &mut state.key_dialog {
-                    dialog.show_pin(shown);
-                }
-            }
+            Command::AddPasskey
+            | Command::AddHardwareKey
+            | Command::LinkKey(_)
+            | Command::PutOffKeyLink
+            | Command::KeyDialogAccept
+            | Command::KeyDialogAlternative
+            | Command::KeyDialogCancel
+            | Command::SetPinShown(_) => keys::apply(state, &command),
             Command::SetInputMode(mode) => state.voice.input_mode = mode,
             Command::SetNoiseSuppression(on) => state.voice.noise_suppression = on,
             Command::SetEchoCancellation(on) => state.voice.echo_cancellation = on,
@@ -472,12 +463,11 @@ impl FixtureCore {
                 }
             }
             Command::ClosePartySettings => state.party_settings = None,
-            Command::Admin(command) => {
-                self.admin.handle(state, command);
-                self.admin.refresh_card(state);
-            }
+            Command::Admin(command) => self.admin.command(state, command),
+            Command::Reports(command) => reports::handle(state, command),
         }
         self.middle.follow(state);
+        reports::follow(state);
         // The diagnostics follow what is open now: the card of the stream
         // with its button, the overlay with its switch.
         super::diagnostics::sync(state);
@@ -1007,6 +997,7 @@ pub(super) mod moves;
 mod own_picture;
 mod own_voice;
 mod pictures;
+mod reports;
 mod streams;
 #[cfg(test)]
 mod tests;

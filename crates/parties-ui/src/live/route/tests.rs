@@ -24,6 +24,7 @@ use crate::model::{
 };
 use crate::theme::LightId;
 
+mod connecting;
 mod profile;
 mod removal;
 mod voice;
@@ -105,93 +106,6 @@ fn opening_a_connected_party_brings_it_to_the_front() {
         Command::ShowView(View::Party(PartyId(2))),
     );
     assert_eq!(view.view, View::Party(PartyId(2)));
-}
-
-#[test]
-fn opening_a_party_without_a_session_connects_first() {
-    let sources = sources(vec![(1, "Night Shift", None)]);
-    let mut view = ViewState::new(true, "Mila");
-
-    let effects = go(
-        &mut view,
-        &sources,
-        Command::ShowView(View::Party(PartyId(1))),
-    );
-    assert_eq!(effects, [Effect::Connect { party: 1 }]);
-    assert_eq!(view.view, View::Home, "the window waits where it is");
-    assert!(view.connecting.contains(&1));
-    // A second click does not start a second connect.
-    assert!(
-        go(
-            &mut view,
-            &sources,
-            Command::ShowView(View::Party(PartyId(1)))
-        )
-        .is_empty()
-    );
-    // A party that is not in the list is nothing to connect to.
-    assert!(
-        go(
-            &mut view,
-            &sources,
-            Command::ShowView(View::Party(PartyId(9)))
-        )
-        .is_empty()
-    );
-
-    // The session is there: the window enters.
-    let connected = sources_connected();
-    let more = settle(
-        &mut view,
-        &connected,
-        Outcome::Connect {
-            party: 1,
-            result: Connected::Session { party: Some(1) },
-        },
-        NOW,
-    );
-    assert!(more.is_empty());
-    assert_eq!(view.view, View::Party(PartyId(1)));
-    assert_eq!(view.front, Some(1));
-    assert!(view.connecting.is_empty());
-}
-
-fn sources_connected() -> Sources {
-    one_party()
-}
-
-#[test]
-fn a_connect_that_fails_says_why_and_dims_the_party() {
-    let sources = sources(vec![(1, "Night Shift", None)]);
-    let mut view = ViewState::new(true, "Mila");
-    go(&mut view, &sources, Command::RetryParty(PartyId(1)));
-    assert!(view.connecting.contains(&1));
-
-    settle(
-        &mut view,
-        &sources,
-        Outcome::Connect {
-            party: 1,
-            result: Connected::Failed("Nothing answers at that address.".to_owned()),
-        },
-        NOW,
-    );
-    assert!(view.connecting.is_empty());
-    assert!(view.unreachable.contains(&1));
-    assert_eq!(
-        texts(&view),
-        [(
-            "Could not connect to Night Shift. Nothing answers at that address.",
-            ToastKind::Failed
-        )]
-    );
-    assert_eq!(view.view, View::Home);
-    // Trying again forgets the failure.
-    assert_eq!(
-        go(&mut view, &sources, Command::RetryParty(PartyId(1))),
-        [Effect::Connect { party: 1 }]
-    );
-    assert!(view.unreachable.is_empty());
 }
 
 #[test]

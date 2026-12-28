@@ -9,14 +9,14 @@ use common::{
     phone::{Phone, SIZE},
     room::lose,
 };
-use lurq::app::events::TouchPhase;
+use lurq::{app::events::TouchPhase, layout::quad::QuadContent};
 use parties_ui::{
     Command,
-    commands::AdminCommand,
+    commands::{AdminCommand, ReportCommand},
     components::icon::Icon,
     model::{
-        Confirm, ConfirmAction, MemberActions, ProfileCard, Prompt, RoleId, ShellState, UserId,
-        View,
+        Confirm, ConfirmAction, MemberActions, ProfileCard, Prompt, ReportSubject, RoleId,
+        ShellState, UserId, View,
     },
     theme::{
         Tokens,
@@ -29,9 +29,11 @@ const VOLUME: &str = "phone-member-volume";
 const MUTE: &str = "phone-member-mute";
 const SERVER_MUTE: &str = "phone-member-server-mute";
 const KICK: &str = "phone-member-kick";
+const BAN: &str = "phone-member-ban";
+const REPORT: &str = "phone-member-report";
 const ACTS: &str = "phone-member-acts";
 /// What can be pressed in it, from the top down.
-const PARTS: [&str; 5] = [VOLUME, MUTE, ACTS, SERVER_MUTE, KICK];
+const PARTS: [&str; 7] = [VOLUME, MUTE, REPORT, ACTS, SERVER_MUTE, KICK, BAN];
 
 fn tokens(phone: &Phone) -> Tokens {
     Tokens::for_light(phone.window.model.light())
@@ -81,27 +83,42 @@ fn each_row_stands_under_its_condition() {
         "Volume for you",
         "100%",
         "Mute for me",
+        "Report",
         "Server mute",
         "Kick",
+        "Ban",
     ] {
         assert!(words.iter().any(|here| here == text), "{text} in {words:?}");
     }
     assert!(!phone.exists("phone-member-key"), "the party told no key");
     // Nothing of what is left out.
-    for text in ["Ban", "Message", "Roles", "Nickname"] {
+    for text in ["Message", "Roles", "Nickname"] {
         assert!(!words.iter().any(|here| here == text), "{text}");
     }
-    let can = |mute, kick| MemberActions { mute, kick, ..none };
+    let can = |mute, kick, ban| MemberActions {
+        mute,
+        kick,
+        ban,
+        ..none
+    };
     for (actions, expected) in [
-        (can(true, false), &[VOLUME, MUTE, ACTS, SERVER_MUTE][..]),
-        (can(false, true), &[VOLUME, MUTE, ACTS, KICK]),
+        (
+            can(true, false, false),
+            &[VOLUME, MUTE, REPORT, ACTS, SERVER_MUTE][..],
+        ),
+        (can(false, true, false), &[VOLUME, MUTE, REPORT, ACTS, KICK]),
+        (can(false, false, true), &[VOLUME, MUTE, REPORT, ACTS, BAN]),
         // There is no empty group.
-        (can(false, false), &[VOLUME, MUTE]),
+        (can(false, false, false), &[VOLUME, MUTE, REPORT]),
     ] {
         edit(&mut phone, |card| card.actions = actions);
         assert_eq!(parts(&mut phone), expected);
     }
-    // Oneself is neither turned down nor muted.
+    // A server without reports is offered none.
+    phone.change(|state| state.party.access.takes_reports = false);
+    assert_eq!(parts(&mut phone), [VOLUME, MUTE]);
+    phone.change(|state| state.party.access.takes_reports = true);
+    // Oneself is neither turned down nor muted, nor reported.
     edit(&mut phone, |card| card.is_self = true);
     assert_eq!(parts(&mut phone), [] as [&str; 0]);
     assert!(phone.exists("phone-member-name"));
@@ -219,11 +236,11 @@ fn the_volume_is_set_without_a_finger_too() {
     assert_eq!(volume(&phone), 0);
     // Then the rest, from the top down.
     let mut order = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..5 {
         phone.window.key("Tab");
         order.extend(phone.window.focused());
     }
-    assert_eq!(order, [MUTE, SERVER_MUTE, KICK]);
+    assert_eq!(order, [MUTE, REPORT, SERVER_MUTE, KICK, BAN]);
 }
 
 #[test]
@@ -253,15 +270,17 @@ fn a_member_who_is_not_heard_cannot_be_turned_up() {
 }
 
 #[test]
-fn a_moderator_mutes_at_once_and_is_asked_before_a_kick() {
+fn a_moderator_mutes_at_once_and_is_asked_before_a_kick_and_a_ban() {
     let mut phone = sheet(|_| {});
     let tokens = tokens(&phone);
     assert!(is_surface(&mut phone, ACTS, tokens.control, RADIUS_BLOCK));
-    for id in [SERVER_MUTE, KICK] {
+    for id in [SERVER_MUTE, KICK, BAN] {
         assert_eq!(phone.in_sheet(id).3, 56.0);
     }
-    assert!(has_icon(&mut phone, KICK, Icon::Kick, tokens.danger_label));
-    assert_eq!(ink(&mut phone, KICK), [tokens.danger_label]);
+    for (id, sign) in [(KICK, Icon::Kick), (BAN, Icon::Ban)] {
+        assert!(has_icon(&mut phone, id, sign, tokens.danger_label));
+        assert_eq!(ink(&mut phone, id), [tokens.danger_label]);
+    }
     // The whole row is the target.
     phone.slow_core();
     let (x, y, _, height) = phone.in_sheet(SERVER_MUTE);
@@ -276,9 +295,59 @@ fn a_moderator_mutes_at_once_and_is_asked_before_a_kick() {
     let kicks = Command::Admin(AdminCommand::KickMember(UserId(2)));
     assert_eq!(phone.sent(), [kicks]);
     assert!(phone.exists(SHEET), "nothing happened yet");
+    phone.tap_in_sheet(BAN);
+    let bans = Command::Admin(AdminCommand::BanMember(UserId(2)));
+    assert_eq!(phone.sent(), [bans]);
     phone.change(ask_to_kick);
     assert!(!phone.exists(SHEET) && phone.exists("sheet"));
     assert_eq!(texts(&phone, "sheet")[0], "Kick Member 2?");
+}
+
+/// The question is the one of the desktop, in a sheet of its own. The core of
+/// the fixtures knows the second member by the name of theirs.
+#[test]
+fn a_ban_is_carried_out_only_once_it_is_agreed_to() {
+    let mut phone = open(party_of(list(1..=20, [])), SIZE);
+    phone.press("phone-member-2");
+    phone.sent();
+    phone.tap_in_sheet(BAN);
+    assert!(!phone.exists(SHEET) && phone.exists("phone-question"));
+    let words = texts(&phone, "sheet");
+    assert_eq!(words[0], "Ban IceTroll?");
+    assert_eq!(&words[words.len() - 2..], ["Ban", "Cancel"]);
+    phone.tap_in_sheet("phone-question-cancel");
+    let is_there = |phone: &Phone| {
+        let members = phone.window.model.party_admin().members;
+        members.rows.iter().any(|row| row.user == UserId(2))
+    };
+    assert!(is_there(&phone));
+    phone.press("phone-member-2");
+    phone.tap_in_sheet(BAN);
+    phone.sent();
+    phone.tap_in_sheet("phone-question-accept");
+    assert_eq!(phone.sent(), [Command::AcceptPrompt]);
+    assert!(!phone.exists("sheet"));
+    assert!(!is_there(&phone), "they are not in the party any more");
+}
+
+#[test]
+fn a_report_of_a_member_takes_the_place_of_their_sheet() {
+    let mut phone = open(party_of(list(1..=20, [])), SIZE);
+    phone.press("phone-member-2");
+    phone.sent();
+    assert_eq!(phone.in_sheet(REPORT).3, 52.0);
+    // Its sign stands over those of the group under it.
+    let mut sign = |id| {
+        let quads = painted_in(&mut phone, id).into_iter();
+        let mut signs = quads.filter(|quad| matches!(quad.content, QuadContent::Svg { .. }));
+        signs.next().expect("a sign").x
+    };
+    assert_eq!(sign(REPORT), sign(KICK));
+    phone.tap_in_sheet(REPORT);
+    let ask = ReportCommand::Ask(ReportSubject::Member(UserId(2)));
+    assert_eq!(phone.sent(), [Command::Reports(ask)]);
+    assert!(!phone.exists(SHEET) && phone.exists("phone-report-sheet"));
+    assert_eq!(texts(&phone, "sheet")[0], "Report IceTroll");
 }
 
 fn ask_to_kick(state: &mut ShellState) {
@@ -466,7 +535,7 @@ fn a_party_that_is_lost_takes_the_sheet_and_leaves_what_is_the_users_own() {
     phone.change(|state| state.profile_card = Some(card(2)));
     assert!(phone.exists(SHEET));
     assert_eq!(phone.sent(), []);
-    for id in [SERVER_MUTE, KICK] {
+    for id in [REPORT, SERVER_MUTE, KICK, BAN] {
         assert!(phone.window.has_class(id, "dim"), "{id}");
         phone.tap_in_sheet(id);
     }

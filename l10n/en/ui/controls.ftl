@@ -94,7 +94,8 @@ control-leave-fullscreen = Leave full screen
 control-canvas = Streams you watch
 
 # The small pictures under the streams that are watched, one for each stream
-# of the room.
+# of the room. Also the title of the window a stream has for itself, which the
+# taskbar shows.
 # $member (String) - the name of a member
 control-strip-screen = Screen of { $member }
 # $member (String) - the name of a member

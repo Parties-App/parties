@@ -48,7 +48,7 @@ impl World {
     /// in the order they are first named, at most `limit`. When the database
     /// fails there are none: the failure is in the outcome, and what the
     /// names were for is still worth sending.
-    fn former_members(
+    pub(super) fn former_members(
         &mut self,
         ids: impl Iterator<Item = u64>,
         limit: usize,

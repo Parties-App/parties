@@ -278,6 +278,10 @@ it. It never changes; there is no rotation, also not after a ban. A field
 of any other length than 32 bytes reads as no key, and a client keeps
 nothing on disk of a server that gives none.
 
+For a member with `ManageReports`, `Ready` also says how many open reports
+there are for them to read (`open_reports`); for everybody else it is 0
+([07](07-server-management.md) section 12).
+
 A snapshot that does not fit one control frame is sent as several `Ready`
 frames in a row, at most 16; every frame but the last has `more` set. The
 client appends the repeated fields in the order received; every other field
@@ -305,8 +309,8 @@ channel.
 | Session | `UpdateProfile`, `SetPresence`, `LinkReport`, `ListKeys`, `LinkKey`, `UnlinkKey`, `LeaveServer` |
 | Voice | `JoinVoice`, `LeaveVoice`, `SetVoiceState`, `PublishTrack`, `UpdateTrack`, `UnpublishTrack`, `Subscribe`, `Unsubscribe` |
 | Chat | `SendMessage`, `EditMessage`, `DeleteMessage`, `AddReaction`, `RemoveReaction`, `PinMessage`, `UnpinMessage`, `AckRead`, `Typing`, `BeginUpload` |
-| Bulk (own stream) | `FetchHistory`, `SearchMessages`, `FetchPins`, `ListMembers`, `ListBans`, `ListJoinCodes`, `FetchAuditLog`, `FetchPicture`, `FetchTrackPreview` |
-| Moderation | `KickMember`, `BanMember`, `UnbanMember`, `TimeoutMember`, `SetNickname`, `ServerMute`, `ServerDeafen`, `MoveMember`, `DisconnectMember`, `RemovePicture` |
+| Bulk (own stream) | `FetchHistory`, `SearchMessages`, `FetchPins`, `ListMembers`, `ListBans`, `ListJoinCodes`, `FetchAuditLog`, `ListReports`, `FetchPicture`, `FetchTrackPreview` |
+| Moderation | `KickMember`, `BanMember`, `UnbanMember`, `TimeoutMember`, `SetNickname`, `ServerMute`, `ServerDeafen`, `MoveMember`, `DisconnectMember`, `RemovePicture`, `SubmitReport`, `SettleReport` |
 | Structure | `CreateChannel`, `UpdateChannel`, `DeleteChannel`, `ReorderChannels`, `SetOverwrite`, `DeleteOverwrite`, `SyncChannelPermissions` |
 | Roles | `CreateRole`, `UpdateRole`, `DeleteRole`, `ReorderRoles`, `AssignRole`, `RevokeRole` |
 | Server | `UpdateServerSettings`, `CreateJoinCode`, `RevokeJoinCode`, `FetchServerStats`, `ListSessions` |
@@ -352,6 +356,14 @@ request names a time span in seconds, counted by the server's clock (a
 timeout, a ban, the lifetime of a join code), never an instant of the
 client's clock.
 
+`SubmitReport`, `ListReports` and `SettleReport` are the reports of members to
+the administrators; [07](07-server-management.md) section 12 has their rules.
+They and the event `ReportsChanged` belong to the feature `reports`
+(section 11). Reporting what one has reported already is `OK` and changes
+nothing. Every bound on reports answers `LIMIT_EXCEEDED` and not
+`RATE_LIMITED`, because a client puts off everything of a rate class for the
+latter, and waiting does not help here.
+
 ### 5.5 Event catalogue
 
 `ServerUpdated`, `ChannelCreated`, `ChannelUpdated`, `ChannelDeleted`,
@@ -361,7 +373,9 @@ client's clock.
 `SubscriberChanged`, `FramesRefused`
 (section 6.3; to the publisher of the track only), `MessageCreated`,
 `MessageUpdated`, `MessageDeleted`, `ReactionChanged`, `TypingStarted`,
-`PermissionsUpdated`, `JoinCodeChanged`, `Removed` (kick, ban or
+`PermissionsUpdated`, `JoinCodeChanged`, `ReportsChanged` (the number of open
+reports a session may read; to the sessions for which it is another one, and
+only to clients that name the feature `reports`), `Removed` (kick, ban or
 `LeaveServer`, sent just before the server closes the connection).
 
 ### 5.6 Chat
@@ -395,7 +409,7 @@ without one. It travels beside the ids, in a field `former_members` of id and
 name:
 
 - of the pages of `FetchHistory`, `SearchMessages`, `FetchPins`, `ListBans`,
-  `ListJoinCodes` and `FetchAuditLog`;
+  `ListJoinCodes`, `FetchAuditLog` and `ListReports`;
 - of the events `MessageCreated`, `MessageUpdated` (in the edit) and
   `JoinCodeChanged`;
 - of the results of `SendMessage` and `EditMessage`.
@@ -787,7 +801,7 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Reorder buffer per video track | 240 frames and 8 MiB; a missing frame is waited for at most 1.5 s; 64 aborted frames remembered |
 | Playout queue per video track | 64 frames; a frame is delayed at most 300 ms, from 3 s of transit history |
 | Message | 10 attachments, 20 different reaction emoji, 50 mentioned members and roles; 50 pins per channel |
-| Bulk pages (default / maximum) | History 50 / 100, search 25 / 50, members 100 / 200, bans 50 / 100, join codes 50 / 100, audit log 50 / 100; 100 members by id; 16 pictures |
+| Bulk pages (default / maximum) | History 50 / 100, search 25 / 50, members 100 / 200, bans 50 / 100, join codes 50 / 100, audit log 50 / 100, reports 25 / 50; 100 members by id; 16 pictures |
 | Names of former members | 512 in a page, 128 in an event or a result on the control stream. A client drops what a page has beyond that |
 | Search | 16 words, counted as the index counts them: a repeated word once, `a-b` as two, `a-a-a` as three. More is refused as invalid. A search runs for at most 1 s: then it is answered with what it found and `reached_end = false`, or with `LIMIT_EXCEEDED` when that is nothing |
 | Preview of a video track | A PNG of at most 640 by 360 pixels and 384 KiB; sent every 60 s, accepted at most every 20 s per track |
@@ -796,6 +810,7 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Uploads per member | 10 under way or finished and not yet sent |
 | Timeout of a member | At most 28 days |
 | Uses of one join code | At most 1000 |
+| Reports | Of one member 10 within 10 minutes and 20 open ones; 200 open ones of all who are no longer members; 2000 on a server; a settled one is kept for 30 days (`parties_proto::limits`; [07](07-server-management.md) section 12) |
 | Join code, as text | At most 292 characters; 1024 characters as pasted, with white space and line breaks |
 | Local token | 32 bytes |
 
@@ -881,6 +896,7 @@ on the server (`parties_proto::text`); the rules of
 | Topic | NFC, trimmed | 0–1024, one line | The same |
 | Server description | Every CR LF and every lone CR becomes a line feed, then NFC, trimmed | 0–1024, line feeds counted, on at most 32 lines | The same but U+000A |
 | Reason of an administrative request | NFC, trimmed | 0–512, one line | The same |
+| Note of a report | Line ends as in the server description, then NFC, trimmed | 0–500, line feeds counted | U+0000 |
 | Label of a join code or of a key | NFC, trimmed | 0–64 | The same |
 | Search query | NFC, trimmed | 1–256 | The same |
 | File name | Path separators and forbidden characters removed, then NFC, trimmed | 1–255 | Nothing is refused but an empty or overlong result |
@@ -984,7 +1000,11 @@ start at `0x100`, so a code means the same wherever it appears.
   never sends a message the other side did not advertise support for. The
   negotiated minor version is the lower of the two. A feature is named by a
   string of at most 32 lower-case ASCII letters, digits and hyphens, and a
-  list holds at most 64 names; 2.0 defines no feature.
+  list holds at most 64 names. The features there are:
+
+  | Feature | What it adds |
+  |---|---|
+  | `reports` | `SubmitReport`, `ListReports`, `SettleReport`, the event `ReportsChanged` and `Ready.open_reports`. The first servers and clients of 2.0 (up to 2.0.0-beta.4) do not know it: such a client is never sent the event, and to such a server a client offers no reports |
 - Protobuf field numbers are never reused; removed fields are reserved. CI
   runs a breaking-change check on the schema. Both hold from the release of
   2.0.0: before it nothing shipped, and what development removed is not

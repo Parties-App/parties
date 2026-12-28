@@ -294,6 +294,7 @@ Each button:
 - The words change in place, so the button "Stop watching" is under the pointer that came for "Watching".
 - **"Watch" is disabled** in one case only: all 8 are in windows of their own, so there is nothing to replace. It gives the same reason.
 - "Bring it back" is never disabled: the stream is counted already.
+- "Bring it back" and "Bring them back" show the room of the stream when the main window is on Home, on Settings or on another party.
 - The button does not say "Leave": beside the room that would read as leaving the room.
 - Right button and menu key: the card of the owner, as today.
 
@@ -307,6 +308,12 @@ primary button.
 | Title | This stream is in its own window | 2 streams are in their own windows |
 | Hint | It stays on top of your other windows. | They stay on top of your other windows. |
 | Button | Bring it back | Bring them back |
+
+**The windows themselves** look as they do with one: the picture and the two buttons, nothing else. There may be one for each
+stream. One that opens while others are open lies on none of them: above, 12 apart, then a new column to the left, inside the main
+window; with no room left 32 down and right of the last one. Of the main window only the part on the working area of its screen
+counts, and where that is too small for a window the whole working area does, so that a window always opens in reach. Its title is
+the words of the tile in the strip ("Screen of Ivan").
 
 ## Behaviour
 

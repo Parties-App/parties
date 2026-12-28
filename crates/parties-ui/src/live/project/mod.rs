@@ -18,11 +18,13 @@ mod me;
 mod moves;
 mod party;
 mod party_rules;
+mod reports;
 mod share_limit;
 mod share_note;
 mod sound;
 mod updates;
 mod video;
+mod voices;
 
 use parties_core::{CacheUsage, ConnectionState, DeviceError, DeviceProblem, DeviceState, Reach};
 use parties_proto::v2::ChannelKind;
@@ -33,12 +35,13 @@ pub(in crate::live) use self::admin::{
 };
 pub(in crate::live) use self::app::stored_switch;
 pub(in crate::live) use self::chat::{
-    EVERYONE_TEXT, ImagePolicy, chat_permissions, composed, delivered_file, download_of,
-    is_picture, mention_rows, picture_beside, preview_candidate, preview_files, reply_draft,
-    selected_channel, shown_reactions, shown_text, why_not_attach, why_not_sent,
+    EVERYONE_TEXT, ImagePolicy, author_name, chat_permissions, composed, delivered_file,
+    download_of, is_picture, mention_rows, picture_beside, preview_candidate, preview_files,
+    reply_draft, selected_channel, shown_reactions, shown_text, why_not_attach, why_not_sent,
 };
 pub(in crate::live) use self::moves::{rooms_of, rooms_to_choose, take_into};
 use self::party::PartyView;
+pub(in crate::live) use self::reports::report_excerpt;
 pub(in crate::live) use self::share_note::{NoteBasis, note_basis};
 pub(in crate::live) use self::sound::{sensitivity_db, sound_ways, volume_percent};
 pub(in crate::live) use self::video::{codec_choice, picker_resolution, stream_source};
@@ -106,6 +109,8 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         party_settings: party.as_ref().and_then(PartyView::settings_page),
         party_admin: admin::party_admin(party.as_ref(), view, now_ms),
         voice_rooms: party.as_ref().map_or_else(Vec::new, PartyView::voice_rooms),
+        voice_elsewhere: me::elsewhere(party.as_ref(), voice.as_ref())
+            .and_then(PartyView::room_of_voice),
         text_channels: party
             .as_ref()
             .map_or_else(Vec::new, PartyView::text_channels),
@@ -136,6 +141,7 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         party_menu_open: view.party_menu_open && party.is_some(),
         prompt: view.prompt.clone(),
         key_dialog: view.key_dialog.clone(),
+        key_request: keys::request(sources, view, shown),
         // What the Stream menu opens is for the room of the user's voice.
         share: voice.as_ref().and_then(PartyView::share_picker),
         camera_menu: voice.as_ref().and_then(PartyView::camera_menu),

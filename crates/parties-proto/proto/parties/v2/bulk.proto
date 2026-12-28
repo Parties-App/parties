@@ -181,12 +181,38 @@ message JoinCodePage {
 }
 
 // ---------------------------------------------------------------------------
+// Reports (docs/architecture/07-server-management.md section 12)
+// ---------------------------------------------------------------------------
+
+// Lists reports: the open ones, or the settled ones. Needs `ManageReports`.
+// Reports about the member who asks are left out, unless that member is the
+// owner of the server.
+message ListReports {
+  // Continues a listing: only reports made before this one. 0 starts at the
+  // newest.
+  uint64 before_id = 1;
+  // How many reports at most. Default 25, maximum 50.
+  uint32 limit = 2;
+  // The settled reports instead of the open ones.
+  bool settled = 3;
+}
+
+// Reports, newest first.
+message ReportPage {
+  repeated Report reports = 1;
+  // There is no older report in the listing.
+  bool reached_end = 2;
+  // The names of those its reports name who are no longer members.
+  repeated FormerMember former_members = 3;
+}
+
+// ---------------------------------------------------------------------------
 // Audit log (docs/architecture/07-server-management.md section 6)
 // ---------------------------------------------------------------------------
 
 // What an audit entry records. The numbers are grouped: 1 to 9 the server,
 // 10 to 19 channels, 20 to 29 roles, 30 to 49 members, 50 to 59 messages, 60
-// to 69 join codes.
+// to 69 join codes, 70 to 79 reports.
 enum AuditAction {
   AUDIT_ACTION_UNSPECIFIED = 0;
 
@@ -239,6 +265,10 @@ enum AuditAction {
   // A burst of wrong join credentials locked an address out
   // (docs/architecture/04-connection-security.md section 6.1).
   AUDIT_ACTION_JOIN_LOCKOUT = 63;
+
+  // Someone settled a report; the change says how. The entry names neither
+  // the reporter, nor the person reported, nor what the report quotes.
+  AUDIT_ACTION_REPORT_SETTLED = 70;
 }
 
 // What kind of thing an audit entry is about.
@@ -251,16 +281,17 @@ enum AuditTargetKind {
   AUDIT_TARGET_KIND_MESSAGE = 5;
   AUDIT_TARGET_KIND_JOIN_CODE = 6;
   AUDIT_TARGET_KIND_BAN = 7;
+  AUDIT_TARGET_KIND_REPORT = 8;
 }
 
 // What an audit entry is about.
 message AuditTarget {
   AuditTargetKind kind = 1;
-  // The id of the channel, role, member, message, join code or ban; 0 for
-  // the server.
+  // The id of the channel, role, member, message, join code, ban or report; 0
+  // for the server.
   uint64 id = 2;
   // The name the target had when the entry was written, so that the entry
-  // still reads after the target is gone. Empty for a message.
+  // still reads after the target is gone. Empty for a message and a report.
   string name = 3;
 }
 

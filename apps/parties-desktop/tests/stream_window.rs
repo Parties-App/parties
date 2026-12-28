@@ -1,6 +1,7 @@
 //! The window of a popped-out stream keeps its proportions while an edge is
 //! dragged, on macOS: `os::macos::stream_window` against windows of the
-//! system. On Windows the tests are beside the code (`os/windows/win32.rs`).
+//! system. On Windows the tests are beside the code
+//! (`os/windows/win32/stream_window.rs`).
 //!
 //! AppKit gives windows to the main thread only, and the test harness runs
 //! no test there, so this program has a `main` of its own. It takes the
@@ -54,7 +55,7 @@ mod on_a_mac {
         NSDate, NSDefaultRunLoopMode, NSNotification, NSPoint, NSProcessInfo, NSRect, NSSize,
     };
     use parties_desktop::os;
-    use parties_desktop::os::macos::stream_window::hold_shape;
+    use parties_desktop::os::macos::stream_window::{held, hold_shape};
     use parties_ui::model::{PopOutPlace, Proportions};
     use parties_ui::window::NativeWindow;
 
@@ -370,6 +371,49 @@ mod on_a_mac {
         assert_fits(size, (4.0, 3.0), "the second window");
     }
 
+    fn each_window_keeps_its_own_proportions_while_others_are_held(main: MainThreadMarker) {
+        let corner = ((1.0, 0.0), (160.0, -40.0));
+        let first = Unseen::new(BARE, main);
+        hold(&first, Proportions::WIDE);
+        let second = Unseen::new(BARE, main);
+        hold(&second, Proportions::of(640, 480));
+        for _ in 0..2 {
+            let size = first.dragged(corner.0, corner.1);
+            assert_fits(size, (16.0, 9.0), "the first window");
+            let size = second.dragged(corner.0, corner.1);
+            assert_fits(size, (4.0, 3.0), "the second window");
+        }
+        // The second closes, and another is held in its place.
+        drop(second);
+        let size = first.dragged(corner.0, corner.1);
+        assert_fits(size, (16.0, 9.0), "the first after another closed");
+        let third = Unseen::new(BARE, main);
+        hold(&third, Proportions::of(1080, 1920));
+        let size = first.dragged(corner.0, corner.1);
+        assert_fits(size, (16.0, 9.0), "the first beside a third");
+    }
+
+    fn what_is_kept_for_a_window_goes_as_it_closes(main: MainThreadMarker) {
+        assert_eq!(held(), 0, "the checks before closed theirs");
+        let first = Unseen::new(BARE, main);
+        let second = Unseen::new(BARE, main);
+        let other = Unseen::new(BARE, main);
+        hold(&first, Proportions::WIDE);
+        hold(&second, Proportions::of(640, 480));
+        // Held again for another picture, it is one window still.
+        hold(&second, Proportions::WIDE);
+        assert_eq!(held(), 2);
+        drop(other);
+        assert_eq!(held(), 2, "a window nobody holds closed");
+        // Closed and not gone: AppKit may keep it for a while.
+        second.window.close();
+        assert_eq!(held(), 1, "nothing waits for the next that is held");
+        let size = first.dragged((1.0, 0.0), (160.0, -40.0));
+        assert_fits(size, (16.0, 9.0), "the one that stays");
+        drop(first);
+        assert_eq!(held(), 0);
+    }
+
     fn a_window_that_is_gone_is_not_held(main: MainThreadMarker) {
         let hold = |number| hold_shape(number, Proportions::WIDE, 240, 3840);
         assert!(!hold(0), "no window");
@@ -380,6 +424,42 @@ mod on_a_mac {
             window.number()
         });
         assert!(!hold(gone), "closed and gone");
+    }
+
+    /// What the shell tells of the screens is what AppKit says, measured from
+    /// the other end.
+    fn the_screens_are_told_with_what_the_menu_bar_leaves(main: MainThreadMarker) {
+        let ask = os::stream_windows().screens.expect("macOS has it");
+        let told = ask().expect("on the main thread");
+        let screens = NSScreen::screens(main);
+        assert_eq!(told.monitors.len(), screens.len());
+        // The first of AppKit's is the main one, with its corner at 0, 0.
+        let height = screens.objectAtIndex(0).frame().size.height;
+        for screen in &screens {
+            let of = |rect: NSRect| {
+                let top = height - rect.origin.y - rect.size.height;
+                [rect.origin.x, top, rect.size.width, rect.size.height]
+            };
+            let expected = [of(screen.frame()), of(screen.visibleFrame())];
+            let is_near = |place: PopOutPlace, points: [f64; 4]| {
+                let place = [
+                    f64::from(place.x),
+                    f64::from(place.y),
+                    f64::from(place.width),
+                    f64::from(place.height),
+                ];
+                let mut sides = place.iter().zip(points);
+                sides.all(|(told, expected)| (told - expected).abs() <= ROUNDING)
+            };
+            let mut monitors = told.monitors.iter();
+            let found =
+                monitors.any(|it| is_near(it.whole, expected[0]) && is_near(it.work, expected[1]));
+            assert!(found, "{expected:?} is not in {told:?}");
+        }
+        let primary = told.monitors.iter().filter(|monitor| monitor.is_primary);
+        assert_eq!(primary.count(), 1);
+        let worked_on = NSScreen::mainScreen(main).expect("there is a screen");
+        assert_eq!(f64::from(told.pixels), worked_on.backingScaleFactor());
     }
 
     /// How long all the checks together may take. A drag that AppKit never
@@ -403,7 +483,7 @@ mod on_a_mac {
     type Check = fn(MainThreadMarker);
 
     pub fn run() -> ExitCode {
-        let all: [(&str, Check); 5] = [
+        let all: [(&str, Check); 8] = [
             (
                 "every_edge_keeps_the_proportions_until_they_change",
                 every_edge_keeps_the_proportions_until_they_change,
@@ -418,8 +498,20 @@ mod on_a_mac {
             ),
             ("no_other_window_is_held", no_other_window_is_held),
             (
+                "each_window_keeps_its_own_proportions_while_others_are_held",
+                each_window_keeps_its_own_proportions_while_others_are_held,
+            ),
+            (
+                "what_is_kept_for_a_window_goes_as_it_closes",
+                what_is_kept_for_a_window_goes_as_it_closes,
+            ),
+            (
                 "a_window_that_is_gone_is_not_held",
                 a_window_that_is_gone_is_not_held,
+            ),
+            (
+                "the_screens_are_told_with_what_the_menu_bar_leaves",
+                the_screens_are_told_with_what_the_menu_bar_leaves,
             ),
         ];
         let asked = Asked::of(std::env::args().skip(1));

@@ -17,9 +17,9 @@ use super::super::source::{PartyData, Sources};
 use super::super::view::{StreamOf, ViewState};
 use super::video::video_kind;
 use super::wishes::room_on_show;
-use super::{front, voice};
+use super::{front, show_party, voice};
 use crate::commands::Command;
-use crate::model::{CenterView, StreamName, StreamView, UserId};
+use crate::model::{CenterView, PartyId, StreamName, StreamView, UserId, View};
 
 /// Routes a command about a watched stream.
 pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> {
@@ -49,8 +49,18 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
             }
         }
         Command::PopOutStream(name) => with(name, |stream| view.watched.pop_out(stream)),
-        Command::ReturnStream(name) => with(name, |stream| view.watched.bring_back(stream)),
-        Command::ReturnStreams => view.watched.bring_all_back(),
+        Command::ReturnStream(name) => with(name, |stream| {
+            if view.watched.get(stream).is_some_and(|it| it.popped_out) {
+                come_to_the_room(view, sources);
+                view.watched.bring_back(stream);
+            }
+        }),
+        Command::ReturnStreams => {
+            if view.watched.iter().any(|it| it.popped_out) {
+                come_to_the_room(view, sources);
+                view.watched.bring_all_back();
+            }
+        }
         Command::SetStreamCameraShown(name, shown) => {
             with(name, |stream| view.watched.show_camera(stream, shown));
         }
@@ -98,6 +108,23 @@ pub(in crate::live) fn stream_of((UserId(owner), source): StreamName) -> Option<
 fn with(name: StreamName, act: impl FnOnce(StreamOf)) {
     if let Some(stream) = stream_of(name) {
         act(stream);
+    }
+}
+
+/// A stream comes back from its own window. On Home, on Settings and on another
+/// party than that of its room there is no canvas for it to come to, and the
+/// user would hear what no window shows: the room comes into view. That is the
+/// way a press on the switcher goes, and a page of the settings of that party
+/// that was left open under Home or Settings closes as it does on the way back
+/// to a room (`Place::way`).
+fn come_to_the_room(view: &mut ViewState, sources: &Sources) {
+    let Some((party, _)) = voice(view, sources) else {
+        return;
+    };
+    if view.view != View::Party(PartyId(party)) {
+        show_party(view, party);
+        view.party_settings = None;
+        view.center = CenterView::Room;
     }
 }
 

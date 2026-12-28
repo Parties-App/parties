@@ -4,11 +4,13 @@
 //! of it from another thread is not done, and says so with its answer.
 
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSEventType};
+use objc2_app_kit::{NSApplication, NSEventType, NSScreen};
 use objc2_core_graphics::{
     CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGMainDisplayID,
 };
-use objc2_foundation::{NSBundle, NSLocale, NSProcessInfo};
+use objc2_foundation::{NSBundle, NSLocale, NSProcessInfo, NSRect};
+use parties_ui::model::{Monitor, PopOutPlace};
+use parties_ui::window::Screens;
 
 use super::native;
 use crate::services::{LinkHandler, ServiceError};
@@ -92,6 +94,62 @@ impl Screen {
         let (x, y) = (f64::from(x) / self.scale, f64::from(y) / self.scale);
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }
+
+    /// The main one: the others are laid out around its top left corner.
+    fn is_primary(&self) -> bool {
+        self.x == 0.0 && self.y == 0.0
+    }
+
+    /// This screen for the windows of streams. AppKit measures up from the
+    /// bottom of the main screen, which is `main_height` high, and tells of each
+    /// screen where it is (`frame`) and what the menu bar and the Dock leave of
+    /// it (`visible`). One it does not know is taken whole.
+    fn monitor(&self, areas: &[(NSRect, NSRect)], main_height: f64) -> Monitor {
+        let place = |[left, top, right, bottom]: [f64; 4]| PopOutPlace {
+            x: left.round() as i32,
+            y: top.round() as i32,
+            width: (right - left).round() as u32,
+            height: (bottom - top).round() as u32,
+        };
+        let from_the_top = |rect: &NSRect| {
+            let (left, up) = (rect.origin.x, rect.origin.y);
+            let top = main_height - (up + rect.size.height);
+            place([left, top, left + rect.size.width, main_height - up])
+        };
+        let (right, bottom) = (self.x + self.width, self.y + self.height);
+        let whole = place([self.x, self.y, right, bottom]);
+        let mut areas = areas.iter();
+        let own = areas.find(|(frame, _)| from_the_top(frame) == whole);
+        Monitor {
+            whole,
+            work: own.map_or(whole, |(_, visible)| from_the_top(visible)),
+            // They are laid out in points, which are logical pixels.
+            scale: 1.0,
+            is_primary: self.is_primary(),
+        }
+    }
+}
+
+/// The screens as they are now, for the windows of streams. On the main thread;
+/// `None` elsewhere.
+#[must_use]
+pub fn screens_of_the_windows() -> Option<Screens> {
+    let main = MainThreadMarker::new()?;
+    let areas: Vec<(NSRect, NSRect)> = NSScreen::screens(main)
+        .iter()
+        .map(|screen| (screen.frame(), screen.visibleFrame()))
+        .collect();
+    let screens = screens();
+    let main_height = screens.iter().find(|screen| screen.is_primary())?.height;
+    let monitors = screens.iter();
+    let monitors = monitors.map(|screen| screen.monitor(&areas, main_height));
+    // The toolkit makes points of the place of a new window by the scaling of
+    // the screen the user works on (winit 0.30, `window_delegate.rs`).
+    let worked_on = NSScreen::mainScreen(main);
+    Some(Screens {
+        monitors: monitors.collect(),
+        pixels: worked_on.map_or(1.0, |screen| screen.backingScaleFactor() as f32),
+    })
 }
 
 /// Whether a place the window had, in pixels, is on a screen that is there
@@ -144,29 +202,67 @@ impl LinkHandler for BundleLinks {
 
 #[cfg(test)]
 mod tests {
+    use objc2_foundation::{NSPoint, NSSize};
+
     use super::*;
+
+    /// A laptop's own screen, and one without small pixels to its left.
+    const OWN: Screen = Screen {
+        x: 0.0,
+        y: 0.0,
+        width: 1512.0,
+        height: 982.0,
+        scale: 2.0,
+    };
+    const LEFT: Screen = Screen {
+        x: -1920.0,
+        y: -98.0,
+        width: 1920.0,
+        height: 1080.0,
+        scale: 1.0,
+    };
 
     #[test]
     fn a_place_is_found_on_the_screen_it_was_on() {
-        // A laptop's own screen, and one without small pixels to its left.
-        let own = Screen {
-            x: 0.0,
-            y: 0.0,
-            width: 1512.0,
-            height: 982.0,
-            scale: 2.0,
-        };
-        let left = Screen {
-            x: -1920.0,
-            y: -98.0,
-            width: 1920.0,
-            height: 1080.0,
-            scale: 1.0,
-        };
+        let (own, left) = (OWN, LEFT);
         assert!(own.has(0, 0) && own.has(3023, 1963));
         assert!(!own.has(3024, 0) && !own.has(0, 1964) && !own.has(-1, 0));
         assert!(left.has(-1920, -98) && left.has(-1, 981));
         assert!(!left.has(0, 0) && !left.has(-1921, 0));
+    }
+
+    #[test]
+    fn the_menu_bar_and_the_dock_are_no_part_of_the_working_area() {
+        let rect = |x: f64, y: f64, width: f64, height: f64| {
+            NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+        };
+        let place = |x, y, width, height| PopOutPlace {
+            x,
+            y,
+            width,
+            height,
+        };
+        // Up from the bottom of the laptop's screen. Its menu bar is 38 high
+        // and the Dock 70; the other screen has a menu bar of 25.
+        let areas = [
+            (
+                rect(0.0, 0.0, 1512.0, 982.0),
+                rect(0.0, 70.0, 1512.0, 874.0),
+            ),
+            (
+                rect(-1920.0, 0.0, 1920.0, 1080.0),
+                rect(-1920.0, 0.0, 1920.0, 1055.0),
+            ),
+        ];
+        let own = OWN.monitor(&areas, OWN.height);
+        assert_eq!(own.whole, place(0, 0, 1512, 982));
+        assert_eq!(own.work, place(0, 38, 1512, 874));
+        let left = LEFT.monitor(&areas, OWN.height);
+        assert_eq!(left.whole, place(-1920, -98, 1920, 1080));
+        assert_eq!(left.work, place(-1920, -73, 1920, 1055));
+        assert_eq!((own.is_primary, left.is_primary), (true, false));
+        // One that AppKit does not tell of.
+        assert_eq!(LEFT.monitor(&areas[..1], OWN.height).work, left.whole);
     }
 
     #[test]

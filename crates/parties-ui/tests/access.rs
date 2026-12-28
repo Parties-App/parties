@@ -22,6 +22,7 @@ fn moderator(page: PartySettingsPage) -> ShellState {
         create_codes: false,
         manage_channels: false,
         refused: Vec::new(),
+        ..Access::none()
     };
     for row in &mut state.party_admin.members.rows {
         row.actions = if row.user == UserId(5) {

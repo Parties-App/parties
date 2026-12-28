@@ -7,6 +7,7 @@ use parties_proto::v2::{self, ChannelKind, TrackKind};
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::text;
 use super::super::view::ViewState;
+use super::voices::{Voice, Voices};
 use super::{capacity, locked, online_count, video};
 use crate::model::{
     Access, AdminChannel, Avatar, CameraMenu, ChannelId, Member, MemberActions, MemberGroup,
@@ -86,7 +87,7 @@ impl<'a> PartyView<'a> {
     /// party refused.
     fn access(&self) -> Access {
         let data = self.data;
-        let refused = self
+        let mut refused: Vec<PartySettingsPage> = self
             .view
             .admin
             .pages
@@ -103,11 +104,18 @@ impl<'a> PartyView<'a> {
                 .collect()
             })
             .unwrap_or_default();
+        let reads = data.reads_reports();
+        let reports = self.view.admin.reports.page.as_ref();
+        if reports.is_some_and(|page| page.party == self.party && page.refused) {
+            refused.push(PartySettingsPage::Reports);
+        }
         Access {
             pages: data.settings_pages(),
             create_codes: data.may(Permissions::CREATE_JOIN_CODES),
             manage_channels: data.may(Permissions::MANAGE_CHANNELS),
             refused,
+            takes_reports: data.reports.taken,
+            open_reports: if reads { data.reports.open } else { 0 },
         }
     }
 
@@ -123,71 +131,58 @@ impl<'a> PartyView<'a> {
             .or(pages.first().copied())
     }
 
-    /// The user's own mute and deafen flags are the session's intent: they
-    /// are theirs before the server has said so.
-    fn activity(&self, state: &v2::VoiceState, sharing: bool) -> RoomActivity {
-        let data = self.data;
-        let own = state.session_id == data.server_session_id;
-        let member = data.member(state.user_id);
-        let deafened = if own {
-            data.voice.deafened
-        } else {
-            state.self_deafened
-        } || member.is_some_and(|member| member.server_deafened);
-        let muted = if own {
-            data.voice.muted
-        } else {
-            state.self_muted
-        } || member.is_some_and(|member| member.server_muted);
-        if deafened {
-            RoomActivity::Deafened
-        } else if muted {
-            RoomActivity::Muted
-        } else if data.is_speaking(state.user_id) {
-            RoomActivity::Speaking
-        } else if sharing {
-            RoomActivity::SharingScreen
-        } else {
-            RoomActivity::Listening
+    fn activity(&self, user: u64, voice: Voice, sharing: bool) -> RoomActivity {
+        match voice {
+            Voice::Deafened => RoomActivity::Deafened,
+            Voice::Muted => RoomActivity::Muted,
+            Voice::Open if self.data.is_speaking(user) => RoomActivity::Speaking,
+            Voice::Open if sharing => RoomActivity::SharingScreen,
+            Voice::Open => RoomActivity::Listening,
         }
     }
 
     pub fn voice_rooms(&self) -> Vec<VoiceRoom> {
+        let voices = Voices::of(self.data);
+        let rooms = self.data.channels_of(ChannelKind::Voice).into_iter();
+        rooms.map(|room| self.voice_room(room, &voices)).collect()
+    }
+
+    /// The voice room the user is in, with who is there and what they share.
+    pub fn room_of_voice(&self) -> Option<VoiceRoom> {
+        self.own_room()
+            .map(|room| self.voice_room(room, &Voices::of(self.data)))
+    }
+
+    fn voice_room(&self, room: &v2::Channel, voices: &Voices) -> VoiceRoom {
         let data = self.data;
-        data.channels_of(ChannelKind::Voice)
-            .into_iter()
-            .map(|room| {
-                let streams = video::room_streams(data, room.id);
-                let mut members: Vec<RoomMember> = Vec::new();
-                for state in data.voice_states.values() {
-                    if state.channel_id != room.id
-                        || members
-                            .iter()
-                            .any(|member| member.user == UserId(state.user_id))
-                    {
-                        continue;
-                    }
-                    let name = data.member_name(state.user_id).to_owned();
-                    let sharing = streams.iter().any(|stream| {
-                        stream.owner == UserId(state.user_id)
-                            && stream.source == StreamSource::Screen
-                    });
-                    members.push(RoomMember {
-                        user: UserId(state.user_id),
-                        avatar: data.avatar(state.user_id, &name),
-                        name,
-                        activity: self.activity(state, sharing),
-                    });
-                }
-                VoiceRoom {
-                    id: RoomId(room.id),
-                    name: room.name.clone(),
-                    topic: room.topic.clone(),
-                    members,
-                    streams,
-                }
-            })
-            .collect()
+        let streams = video::room_streams(data, room.id);
+        let mut members: Vec<RoomMember> = Vec::new();
+        for state in data.voice_states.values() {
+            if state.channel_id != room.id
+                || members
+                    .iter()
+                    .any(|member| member.user == UserId(state.user_id))
+            {
+                continue;
+            }
+            let name = data.member_name(state.user_id).to_owned();
+            let sharing = streams.iter().any(|stream| {
+                stream.owner == UserId(state.user_id) && stream.source == StreamSource::Screen
+            });
+            members.push(RoomMember {
+                user: UserId(state.user_id),
+                avatar: data.avatar(state.user_id, &name),
+                name,
+                activity: self.activity(state.user_id, voices.of_user(state.user_id), sharing),
+            });
+        }
+        VoiceRoom {
+            id: RoomId(room.id),
+            name: room.name.clone(),
+            topic: room.topic.clone(),
+            members,
+            streams,
+        }
     }
 
     pub fn text_channels(&self) -> Vec<TextChannel> {

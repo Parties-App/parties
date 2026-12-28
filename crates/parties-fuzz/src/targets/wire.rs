@@ -319,7 +319,7 @@ fn bulk_answer(data: &[u8]) -> Reached {
     let pictures = v2::FetchPicture {
         sha512: vec![hash; usize::from(kind >> 4) + 1],
     };
-    let body = match kind % 9 {
+    let body = match kind % 10 {
         0 => Body::FetchHistory(v2::FetchHistory::default()),
         1 => Body::SearchMessages(v2::SearchMessages::default()),
         2 => Body::FetchPins(v2::FetchPins::default()),
@@ -328,7 +328,8 @@ fn bulk_answer(data: &[u8]) -> Reached {
         5 => Body::ListJoinCodes(v2::ListJoinCodes::default()),
         6 => Body::FetchAuditLog(v2::FetchAuditLog::default()),
         7 => Body::FetchPicture(pictures.clone()),
-        _ => Body::FetchTrackPreview(v2::FetchTrackPreview::default()),
+        8 => Body::FetchTrackPreview(v2::FetchTrackPreview::default()),
+        _ => Body::ListReports(v2::ListReports::default()),
     };
     let request = ClientFrame {
         request_id: 1,
@@ -348,7 +349,7 @@ fn bulk_answer(data: &[u8]) -> Reached {
         };
         answer.request_id = 1;
         if let Err(error) = collector.push(answer) {
-            return Reached::at((kind % 9, discriminant(&error)));
+            return Reached::at((kind % 10, discriminant(&error)));
         }
         frames += 1;
     }
@@ -401,7 +402,7 @@ fn bulk_answer(data: &[u8]) -> Reached {
         Some(page) => {
             // What was put together can be sent again.
             let split = bulk::split(1, page);
-            Reached::at((kind % 9, frames.min(4), split.is_ok()))
+            Reached::at((kind % 10, frames.min(4), split.is_ok()))
         }
         None => Reached::at("failed"),
     }

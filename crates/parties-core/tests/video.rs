@@ -1363,6 +1363,7 @@ async fn a_refused_share_lowers_its_rate(path: Path, [server, owner, member]: [u
         Some(clamp)
     );
     let frames = mila.watch(track).await;
+    let shown = Shown::watch(&frames);
     for frame in pictures(&frames, 10).await {
         check_picture(&frame, SIZE);
     }
@@ -1376,7 +1377,6 @@ async fn a_refused_share_lowers_its_rate(path: Path, [server, owner, member]: [u
 
     // 1500 kbit/s leave, and after about two seconds the server's budget
     // is spent: it refuses a frame.
-    let shown = Shown::watch(&frames);
     let limited = || party.server.server.probe().video_limited[LIMITED_BITRATE];
     soon(async {
         while limited() == 0 {

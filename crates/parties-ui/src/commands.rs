@@ -6,10 +6,11 @@
 //! applying a new state to the view model.
 
 mod admin;
+mod reports;
 
 use parties_update::FeatureName;
 
-pub use self::admin::AdminCommand;
+pub use self::{admin::AdminCommand, reports::ReportCommand};
 use crate::{
     model::{
         AdminChannel, AppSwitch, ChannelId, CodecChoice, Corner, HotkeyAction, InputMode, KeyChord,
@@ -160,11 +161,11 @@ pub enum Command {
     /// How loud the user hears the sound of a watched stream, in percent.
     SetStreamVolume(StreamName, i32),
     /// Move a watched stream to a window of its own: a small one that stays
-    /// above the others. The one that was in such a window goes back to its
-    /// place on the canvas.
+    /// above the others. Those that are in such windows stay there.
     PopOutStream(StreamName),
     /// Put a stream that is in a window of its own back into the main window,
-    /// where it stood among the others.
+    /// where it stood among the others. On Home, on Settings and on another
+    /// party than that of its room, the main window goes to that room.
     ReturnStream(StreamName),
     /// Put every stream that is in a window of its own back there.
     ReturnStreams,
@@ -244,6 +245,12 @@ pub enum Command {
     EditPartyName(PartyId),
     /// Remove one of the user's keys, by its id.
     RemoveKey(u32),
+    /// Ask for one touch of a hardware key, by its id, and link it to every
+    /// connected party that lacks it. Nothing while a key is being asked.
+    LinkKey(u32),
+    /// "Later": no party asks for a key until the next start. Nothing is
+    /// saved.
+    PutOffKeyLink,
     AddPasskey,
     AddHardwareKey,
     ShowRecoveryPhrase,
@@ -476,7 +483,9 @@ pub enum Command {
     /// Take the way around the dialog offers: another key, this device, the
     /// recovery phrase.
     KeyDialogAlternative,
-    /// Close the dialog about a key and change nothing.
+    /// Close the dialog about a key and change nothing. It ends the request
+    /// to a key that is under way, also one without a dialog in this window:
+    /// the card and the row of a key that is asked for a touch send it.
     KeyDialogCancel,
     /// Show the PIN as it is typed, or hide it again.
     SetPinShown(bool),
@@ -503,6 +512,8 @@ pub enum Command {
     ReadLicences,
     /// Something the settings of the party ask for.
     Admin(AdminCommand),
+    /// Something about reporting, or about what was reported.
+    Reports(ReportCommand),
 }
 
 impl Command {

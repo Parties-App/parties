@@ -15,6 +15,8 @@
 //! | `session`, `voice`, `chat`, `moderation`, `structure`, `roles`, `server` | The handlers of the request areas |
 //! | `bulk` | The requests that read a lot and are answered as pages |
 //! | `removal` | What the end of a membership takes with it |
+//! | `reports` | The reports of members to the administrators |
+//! | `seed` | What a new server starts with |
 //! | `former` | The names of former members beside what names them |
 //! | `audit` | Making the entries of the audit log |
 //! | `routes` | Building the routing table and the address bans |
@@ -35,9 +37,11 @@ mod chat;
 mod former;
 mod moderation;
 mod removal;
+mod reports;
 mod roles;
 mod routes;
 mod search;
+mod seed;
 mod server;
 mod session;
 mod structure;
@@ -49,7 +53,7 @@ use std::sync::Arc;
 
 use parties_identity::PublicKey;
 use parties_identity::handshake::Exporter;
-use parties_perm::{ChannelId, Permissions, Role, RoleId, ServerDefaults, Timestamp, UserId};
+use parties_perm::{ChannelId, Permissions, RoleId, Timestamp, UserId};
 use parties_proto::bytes::Bytes;
 use parties_proto::codes::CloseCode;
 use parties_proto::ids::{AttachmentId, JoinCodeId, MessageId, SessionId, TrackId};
@@ -65,16 +69,17 @@ pub use self::server::{MIN_IDENTITY_LEVEL_UNSUPPORTED, NO_PUBLIC_ADDRESS};
 pub use self::session::CONFIGURED_OWNER_KEY;
 
 use self::access::{Authorized, Reject, Reply, field};
+use self::seed::seed;
 use self::view::{Outbox, SessionView};
 use crate::audit::{AuditAction, AuditChanges, AuditEntry, AuditTarget};
 use crate::bounds::{JOIN_CODE_RETENTION_MS, PRESENCE_OFFLINE_GRACE_MS};
 use crate::gate::{is_administrative, requirement, served_by_connection};
 use crate::ids::{IdGenerator, TrackIds};
 use crate::model::{
-    ChannelKind, ChannelState, Durable, JoinCodeStatus, MemberState, PendingUpload,
-    PictureCacheKey, PictureHash, RoleState,
+    Durable, JoinCodeStatus, MemberState, PendingUpload, PictureCacheKey, PictureHash, RoleState,
 };
 use crate::outcome::{BulkHandled, Handled, HelloInfo, Outcome, SessionClose};
+use crate::reports::ReportBook;
 use crate::routing::{RoutingTable, TrackKind};
 use crate::settings::{QueryVisibility, Settings, WorldConfig};
 use crate::storage::{OwnerKeyMarks, Storage, StorageError, Tx};
@@ -136,6 +141,9 @@ struct Session {
     /// (`World::admit_local`): its member is in `World::local` while it
     /// lasts.
     local: bool,
+    /// The number of open reports the session was told; `None` for a client
+    /// that does not name the feature.
+    told_reports: Option<u32>,
     /// What the session has been told.
     view: SessionView,
 }
@@ -326,6 +334,8 @@ pub struct World {
     deadline: Option<Option<Timestamp>>,
     /// The join codes whose expiry has been announced.
     expiry_announced: BTreeSet<JoinCodeId>,
+    /// The reports, but for what they say, which only the database holds.
+    reports: ReportBook,
     /// The newest message of every channel that has one.
     last_messages: BTreeMap<ChannelId, MessageId>,
     /// The uploads an upload stream carries right now, with the session
@@ -344,6 +354,8 @@ pub struct World {
     /// Channels whose content changed together with someone's permissions.
     /// Who is told is settled when the views are reconciled.
     changed_channels: Vec<ChannelId>,
+    /// A report came, was settled or went.
+    reports_changed: bool,
     routing_dirty: bool,
     new_routing: Option<Arc<RoutingTable>>,
     removed_attachments: Vec<AttachmentId>,
@@ -415,6 +427,7 @@ impl World {
             .map(|code| code.id)
             .collect();
         let last_messages = storage.last_message_ids()?;
+        let reports = storage.report_book()?;
 
         let mut world = Self {
             routing: Arc::new(RoutingTable::empty(d.settings.speaker_limit)),
@@ -441,6 +454,7 @@ impl World {
             advanced_to: Timestamp(0),
             deadline: None,
             expiry_announced,
+            reports,
             last_messages,
             carried: BTreeMap::new(),
             retention_due: now,
@@ -449,6 +463,7 @@ impl World {
             closes: Vec::new(),
             perm_dirty: None,
             changed_channels: Vec::new(),
+            reports_changed: false,
             routing_dirty: false,
             new_routing: None,
             removed_attachments: Vec::new(),
@@ -939,6 +954,8 @@ impl World {
             Body::MoveMember(request) => self.move_member(auth, request, reason),
             Body::DisconnectMember(request) => self.disconnect_member(auth, request, reason),
             Body::RemovePicture(request) => self.remove_picture(auth, request, reason),
+            Body::SubmitReport(request) => self.submit_report(auth, &request),
+            Body::SettleReport(request) => self.settle_report(auth, request, reason),
 
             Body::CreateChannel(request) => self.create_channel(auth, &request, reason),
             Body::UpdateChannel(request) => self.update_channel(auth, &request, reason),
@@ -972,9 +989,8 @@ impl World {
             | Body::ListJoinCodes(_)
             | Body::FetchAuditLog(_)
             | Body::FetchPicture(_)
-            | Body::FetchTrackPreview(_) => {
-                Err(Reject::invalid("this request travels on a bulk stream"))
-            }
+            | Body::FetchTrackPreview(_)
+            | Body::ListReports(_) => Err(Reject::invalid("this request travels on a bulk stream")),
         }
     }
 
@@ -996,7 +1012,8 @@ impl World {
             Body::ListMembers(request) => self.list_members(&request),
             Body::ListBans(request) => Ok(self.list_bans(&request)),
             Body::ListJoinCodes(request) => Ok(self.list_join_codes(auth, &request)),
-            Body::FetchAuditLog(request) => self.fetch_audit_log(&request),
+            Body::FetchAuditLog(request) => self.fetch_audit_log(auth, &request),
+            Body::ListReports(request) => self.list_reports(auth, request),
             Body::FetchPicture(request) => self.fetch_picture(&request),
             Body::FetchTrackPreview(request) => self.fetch_track_preview(auth, request),
             _ => Err(Reject::invalid(
@@ -1043,11 +1060,16 @@ impl World {
     /// with the state as it is now.
     fn settle(&mut self) {
         let changed = core::mem::take(&mut self.changed_channels);
+        let mut reports_changed = core::mem::take(&mut self.reports_changed);
         if let Some((members, channels)) = self.perm_dirty.take() {
+            reports_changed = true;
             self.reconcile(&members, &channels, &changed);
             self.routing_dirty = true;
         } else {
             self.emit_channels_updated(&changed);
+        }
+        if reports_changed {
+            self.tell_open_reports();
         }
         if self.routing_dirty {
             self.routing_dirty = false;
@@ -1264,6 +1286,9 @@ impl World {
                 consider(at);
             }
         }
+        if let Some(at) = self.reports.next_expiry() {
+            consider(at);
+        }
         if self.has_retention() {
             consider(self.retention_due);
         }
@@ -1341,6 +1366,7 @@ impl World {
 
         self.expire_bans();
         self.expire_join_codes();
+        self.expire_reports();
         self.expire_uploads();
         if self.has_retention() && self.retention_due <= now {
             self.run_retention();
@@ -1407,98 +1433,6 @@ fn hello_info(settings: &Settings) -> HelloInfo {
         },
         join: settings.join_requirements(),
     }
-}
-
-/// Creates a new server in an empty database: the roles and the new-member
-/// policy of the preset
-/// (`docs/architecture/05-permissions-and-roles.md` section 9), the default
-/// settings, and one text and one voice channel.
-fn seed(
-    storage: &mut Storage,
-    config: &WorldConfig,
-    ids: &mut IdGenerator,
-    now: Timestamp,
-) -> Result<Durable, StorageError> {
-    let defaults = ServerDefaults::new(config.preset);
-    let mut roles = BTreeMap::new();
-    for template in defaults.roles() {
-        let id = RoleId(ids.next(now));
-        roles.insert(
-            id,
-            RoleState {
-                role: Role {
-                    id,
-                    position: template.position,
-                    permissions: template.permissions,
-                    limits: template.limits,
-                },
-                revision: 1,
-                name: template.name.to_owned(),
-                color: 0,
-                hoisted: template.position != 0,
-                mentionable: false,
-                requires_hardware_key: false,
-                created_at: now,
-            },
-        );
-    }
-    let mut channels = BTreeMap::new();
-    for (position, (kind, name)) in [
-        (ChannelKind::Text, "general"),
-        (ChannelKind::Voice, "General"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let id = ChannelId(ids.next(now));
-        channels.insert(
-            id,
-            ChannelState {
-                id,
-                revision: 1,
-                kind,
-                parent: None,
-                position: u32::try_from(position).unwrap_or(0),
-                name: name.to_owned(),
-                topic: String::new(),
-                overwrites: Vec::new(),
-                user_limit: 0,
-                limit_caps: parties_perm::RoleLimits::UNLIMITED,
-                slow_mode_seconds: 0,
-                created_at: now,
-            },
-        );
-    }
-    let mut settings = Settings::new_server(defaults.new_members);
-    // The text channel is where a new member lands, and where the server
-    // says that they joined.
-    settings.default_channel = channels
-        .values()
-        .find(|channel| channel.kind == ChannelKind::Text)
-        .map(|channel| channel.id);
-    let d = Durable {
-        settings,
-        owner: None,
-        roles,
-        channels,
-        members: BTreeMap::new(),
-        join_codes: BTreeMap::new(),
-        bans: BTreeMap::new(),
-        pictures: BTreeMap::new(),
-        uploads: BTreeMap::new(),
-        owner_code: None,
-    };
-    storage.write(|tx| {
-        tx.put_settings(&d.settings)?;
-        tx.put_owner(None)?;
-        let roles: Vec<&RoleState> = d.roles.values().collect();
-        tx.put_roles(&roles)?;
-        for channel in d.channels.values() {
-            tx.put_channel(channel)?;
-        }
-        Ok(())
-    })?;
-    Ok(d)
 }
 
 /// Whether a mask a peer sent is a permission mask: bit 63 is never set.

@@ -3,8 +3,11 @@
 
 use super::{OwnPage, Place, Shown, Tab, commands, follow, start};
 use crate::{
-    commands::Command,
-    model::{CenterView, Dialog, Layer, PartyId, Popup, SettingsPage, UserId, View},
+    commands::{Command, ReportCommand},
+    model::{
+        CenterView, Dialog, Layer, PartyId, PartySettingsPage, Popup, ReportId, SettingsPage,
+        UserId, View,
+    },
 };
 
 const FRONT: PartyId = PartyId(1);
@@ -16,6 +19,8 @@ const CHAT: Shown = Shown {
     party: Some(FRONT),
     center: CenterView::Chat,
     settings_page: SettingsPage::VoiceAndAudio,
+    party_settings: None,
+    report: None,
     room_of: Some(FRONT),
 };
 
@@ -27,6 +32,12 @@ const ROOM: Shown = Shown {
 const LISTS: Shown = Shown {
     center: CenterView::Lists,
     ..CHAT
+};
+
+/// The page of the reports is open.
+const REPORTS: Shown = Shown {
+    party_settings: Some(PartySettingsPage::Reports),
+    ..LISTS
 };
 
 const HOME: Shown = Shown {
@@ -41,6 +52,7 @@ const SETTINGS: Shown = Shown {
 
 const PARTY_VIEW: View = View::Party(FRONT);
 const PARTY: Command = Command::ShowView(PARTY_VIEW);
+const SHOW_REPORTS: Command = Command::ShowPartySettings(PartySettingsPage::Reports);
 
 fn told(place: Place, shown: &Shown) -> Vec<Command> {
     commands(place, shown.party, shown)
@@ -81,6 +93,42 @@ fn a_list_of_a_party_is_the_party_without_its_chat() {
 }
 
 #[test]
+fn the_reports_are_the_party_with_that_page_of_its_settings() {
+    for place in [Place::Reports, Place::Report] {
+        assert_eq!(told(place, &REPORTS), [], "{place:?}");
+        assert_eq!(told(place, &LISTS), [SHOW_REPORTS], "{place:?}");
+        assert_eq!(told(place, &CHAT), [Command::ShowLists, SHOW_REPORTS]);
+        // The view closes the settings of the party, so it is said first.
+        for shown in [HOME, SETTINGS] {
+            assert_eq!(told(place, &shown), [PARTY, SHOW_REPORTS], "{place:?}");
+        }
+    }
+    assert_eq!(told(Place::Party, &REPORTS), [Command::ClosePartySettings]);
+    assert_eq!(
+        told(Place::Channel, &REPORTS),
+        [Command::ClosePartySettings, Command::ShowChat]
+    );
+    let another = Shown {
+        party_settings: Some(PartySettingsPage::Bans),
+        ..LISTS
+    };
+    assert_eq!(told(Place::Reports, &another), [SHOW_REPORTS]);
+}
+
+#[test]
+fn the_list_under_a_report_has_it_closed() {
+    let opened = Shown {
+        report: Some(ReportId(9)),
+        ..REPORTS
+    };
+    assert_eq!(told(Place::Report, &opened), []);
+    let close = Command::Reports(ReportCommand::Show(None));
+    assert_eq!(told(Place::Reports, &opened), [close]);
+    // With the page of the reports the one that is opened goes as well.
+    assert_eq!(told(Place::Party, &opened), [Command::ClosePartySettings]);
+}
+
+#[test]
 fn a_channel_is_the_party_with_its_chat() {
     assert_eq!(told(Place::Channel, &CHAT), []);
     for shown in [LISTS, ROOM] {
@@ -106,11 +154,16 @@ fn the_room_and_its_members_are_the_party_with_its_room() {
 /// What the state shows once it did `command`.
 fn after(mut shown: Shown, command: &Command) -> Shown {
     match command {
-        Command::ShowView(view) => shown.view = *view,
+        Command::ShowView(view) => {
+            shown.view = *view;
+            shown.party_settings = None;
+        }
         Command::ShowRoom => shown.center = CenterView::Room,
         Command::ShowChat => shown.center = CenterView::Chat,
         Command::ShowLists => shown.center = CenterView::Lists,
         Command::ShowSettingsPage(page) => shown.settings_page = *page,
+        Command::ShowPartySettings(page) => shown.party_settings = Some(*page),
+        Command::ClosePartySettings => shown.party_settings = None,
         other => panic!("{other:?} moves nothing the phone shows"),
     }
     shown
@@ -153,6 +206,7 @@ fn no_step_between_two_places_passes_through_the_page_that_listens() {
                 view: from.view(Some(FRONT)),
                 center: from.center(Some(FRONT), Some(FRONT)),
                 settings_page: from.settings_page().unwrap_or(settings_page),
+                party_settings: from.party_settings(),
                 ..HOME
             };
             assert_eq!(told(from, &start), [], "in step at {from:?}");
@@ -256,6 +310,8 @@ fn a_party_that_comes_to_the_front_shows_its_page() {
     for place in [
         Place::Party,
         Place::PartyMembers,
+        Place::Reports,
+        Place::Report,
         Place::Room,
         Place::RoomMembers,
         Place::Channels,
@@ -351,6 +407,8 @@ fn a_layer_of_a_page_is_seen_from_that_page_only() {
         let undrawn = [
             Layer::HotkeyCapture,
             Layer::ProfileCard(UserId(1)),
+            // Its page is left as a page.
+            Layer::Report,
             Layer::Dialog(Dialog::Key),
         ];
         assert!(undrawn.iter().all(|layer| !place.shows(*layer)));
@@ -368,6 +426,15 @@ fn a_page_is_over_those_of_its_tab_that_lead_to_it() {
     assert_eq!(
         over(Place::PartyMembers),
         [Place::YourParties, Place::Party]
+    );
+    assert_eq!(
+        over(Place::Report),
+        [
+            Place::YourParties,
+            Place::Party,
+            Place::PartyMembers,
+            Place::Reports
+        ]
     );
     assert_eq!(over(Place::RoomMembers), [Place::Room]);
     assert_eq!(over(Place::Own(OwnPage::Voice)), [Place::You]);

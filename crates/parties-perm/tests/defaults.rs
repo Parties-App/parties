@@ -156,6 +156,26 @@ fn the_community_preset_tightens_everyone_and_restricts_new_members() {
     assert_eq!(community.admin, friends.admin);
 }
 
+#[test]
+fn no_preset_lets_everyone_read_reports() {
+    for preset in [Preset::Friends, Preset::Community] {
+        let defaults = ServerDefaults::new(preset);
+        assert!(
+            !defaults
+                .everyone
+                .permissions
+                .contains(Permissions::MANAGE_REPORTS)
+        );
+        // Who administers has it as they have everything.
+        assert!(
+            defaults
+                .admin
+                .permissions
+                .contains(Permissions::ADMINISTRATOR)
+        );
+    }
+}
+
 /// The default server, instantiated the way the server crate will do it.
 struct NewServer {
     everyone: Role,

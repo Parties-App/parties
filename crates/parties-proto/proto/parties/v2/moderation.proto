@@ -1,16 +1,18 @@
-// Area "Moderation": kick, ban, timeout, nicknames, and the voice
-// moderation of a member
+// Area "Moderation": kick, ban, timeout, nicknames, the voice moderation of
+// a member, and reports
 // (docs/architecture/03-protocol-v2.md sections 5.4 and 5.5,
 // docs/architecture/05-permissions-and-roles.md sections 5 and 8).
 //
-// Every request here that names another member needs that member to rank
-// strictly below the actor (rule H5), and writes an audit entry with the
-// `reason` of its `ClientFrame`. Durations are given in seconds and counted
-// by the server's clock, so that a client's clock never matters.
+// Every request here that names another member, except `SubmitReport`, needs
+// that member to rank strictly below the actor (rule H5), and writes an audit
+// entry with the `reason` of its `ClientFrame`. Durations are given in seconds
+// and counted by the server's clock, so that a client's clock never matters.
 
 syntax = "proto3";
 
 package parties.v2;
+
+import "parties/v2/chat.proto";
 
 // ---------------------------------------------------------------------------
 // State
@@ -128,8 +130,106 @@ message DisconnectMember {
 }
 
 // ---------------------------------------------------------------------------
+// Reports (docs/architecture/07-server-management.md section 12)
+//
+// The feature "reports" (docs/architecture/03-protocol-v2.md section 11): a
+// side that does not name it gets none of this.
+// ---------------------------------------------------------------------------
+
+// Why somebody reports a message or a member.
+enum ReportReason {
+  REPORT_REASON_UNSPECIFIED = 0;
+  // Spam or advertising.
+  REPORT_REASON_SPAM = 1;
+  // Insults or threats.
+  REPORT_REASON_INSULTS = 2;
+  // Sexual or violent content.
+  REPORT_REASON_EXPLICIT = 3;
+  // Something else; the note says what.
+  REPORT_REASON_OTHER = 4;
+}
+
+// Reports a message or a member to those who may read reports. Every member
+// may. A report of what the reporter has an open report about already changes
+// nothing and is no error. The person reported is never told.
+message SubmitReport {
+  oneof subject {
+    // A message the member can read: needs `ViewChannel` and
+    // `ReadMessageHistory` in its channel. Not one's own, and not one the
+    // server wrote.
+    uint64 message_id = 1;
+    // A member of the party, not oneself.
+    uint64 user_id = 2;
+  }
+  ReportReason reason = 3;
+  // What the reporter adds, at most 500 characters; may be empty.
+  string note = 4;
+}
+
+// What became of a report.
+enum ReportState {
+  REPORT_STATE_UNSPECIFIED = 0;
+  // Nobody has settled it.
+  REPORT_STATE_OPEN = 1;
+  // Settled: something was done about it.
+  REPORT_STATE_DEALT_WITH = 2;
+  // Settled: there was nothing to do.
+  REPORT_STATE_DISMISSED = 3;
+}
+
+// Settles an open report. Needs `ManageReports`. A report that was settled
+// already is a `CONFLICT`. It does nothing else: deleting the message or
+// removing the person are requests of their own.
+message SettleReport {
+  uint64 report_id = 1;
+  // `DEALT_WITH` or `DISMISSED`.
+  ReportState outcome = 2;
+}
+
+// The message a report is about, as it was when the report was made.
+message ReportedMessage {
+  // The message and its channel; both 0 for a reader who may not see the
+  // channel, and when the channel is gone.
+  uint64 message_id = 1;
+  uint64 channel_id = 2;
+  string text = 3;
+  // The names of the attachments. The files are not kept.
+  repeated string attachment_names = 4;
+  // Whom the text mentions.
+  Mentions mentions = 5;
+  // The message was deleted since. Not said to a reader who may not see the
+  // channel.
+  bool deleted = 6;
+}
+
+// A report, as those who may read reports see it.
+message Report {
+  // Time-sortable, so it also says when the report was made.
+  uint64 id = 1;
+  // Who made it.
+  uint64 reporter_id = 2;
+  // Whom it is about: the author of the message, or the member.
+  uint64 user_id = 3;
+  ReportReason reason = 4;
+  string note = 5;
+  // Not set when the report is about the person and no message.
+  ReportedMessage message = 6;
+  ReportState state = 7;
+  // Settled: by whom, and when.
+  uint64 settled_by = 8;
+  uint64 settled_at_ms = 9;
+}
+
+// ---------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------
+
+// How many open reports the receiving member may read now. Sent whenever it
+// changes, also to 0 when they lose `ManageReports`; `Ready` has the number
+// a session starts with.
+message ReportsChanged {
+  uint32 open = 1;
+}
 
 // Why a member was removed.
 enum RemovalKind {

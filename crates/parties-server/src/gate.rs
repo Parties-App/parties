@@ -26,6 +26,7 @@
 
 use parties_perm::{ChannelId, Denied, Hierarchy, Permissions, RoleId, Rule, UserId};
 use parties_proto::ids::MessageId;
+use parties_proto::v2::submit_report::Subject;
 use parties_proto::v2::{self, HierarchyRule, Status, StatusCode, client_frame::Body};
 
 pub use parties_proto::request::{Area, RequestKind};
@@ -40,7 +41,8 @@ pub use parties_proto::request::{Area, RequestKind};
 /// Two requests are administrative only when they act on someone else, as
 /// the wire schema's audit actions say: `SetNickname` (one's own nickname
 /// is not logged) and `DeleteMessage` (one's own message is not). A request
-/// that changes nothing writes nothing.
+/// that changes nothing writes nothing. `SubmitReport` is not administrative:
+/// any member may report, and the log does not say who did.
 #[must_use]
 pub const fn is_administrative(kind: RequestKind) -> bool {
     match kind {
@@ -49,7 +51,7 @@ pub const fn is_administrative(kind: RequestKind) -> bool {
         | RequestKind::CreateJoinCode
         | RequestKind::RevokeJoinCode
         | RequestKind::LeaveServer => true,
-        RequestKind::FetchServerStats => false,
+        RequestKind::FetchServerStats | RequestKind::SubmitReport => false,
         _ => matches!(
             kind.area(),
             Area::Moderation | Area::Structure | Area::Roles
@@ -207,6 +209,8 @@ const READ_CHAT: Permissions = Permissions::VIEW_CHANNEL.union(Permissions::READ
 /// | `RemovePicture` | Server | `ManageNicknames`, H5 | |
 /// | `ServerMute`, `ServerDeafen`, `DisconnectMember` | The member's voice channels | `MuteMembers`, `DeafenMembers`, `DisconnectMembers`; H5 | |
 /// | `MoveMember` | The member's voice channels | `MoveMembers`, H5 | `ViewChannel` and `Connect` in the destination, for the actor and for the member |
+/// | `SubmitReport` | Channel of the message, or server for a member | `ViewChannel`, `ReadMessageHistory` for a message; none for a member | Not oneself, not what the server wrote; the bounds on reports |
+/// | `SettleReport`, `ListReports` | Server | `ManageReports` | A report about the member who asks does not exist for them, unless they are the owner |
 /// | `CreateChannel` | Parent category, or server | `ManageChannels` | The overwrites it carries: what `SetOverwrite` needs, but for masks of `ViewChannel` alone, which leave the other bits of the category's |
 /// | `ReorderChannels` | Parent category, or server | `ManageChannels` | |
 /// | `UpdateChannel`, `DeleteChannel` | Channel | `ManageChannels` | Moving: `ManageChannels` in the destination too |
@@ -328,6 +332,12 @@ pub fn requirement(body: &Body) -> Requirement {
         Body::RemovePicture(request) => {
             server(K::RemovePicture, Permissions::MANAGE_NICKNAMES).over(request.user_id)
         }
+        Body::SubmitReport(request) => match request.subject {
+            Some(Subject::MessageId(id)) => message(K::SubmitReport, id, READ_CHAT),
+            // Without a subject the handler refuses it as malformed.
+            Some(Subject::UserId(_)) | None => server(K::SubmitReport, Permissions::EMPTY),
+        },
+        Body::SettleReport(_) => server(K::SettleReport, Permissions::MANAGE_REPORTS),
 
         Body::CreateChannel(request) => at(
             K::CreateChannel,
@@ -396,6 +406,7 @@ pub fn requirement(body: &Body) -> Requirement {
         Body::ListBans(_) => server(K::ListBans, Permissions::BAN_MEMBERS),
         Body::ListJoinCodes(_) => server(K::ListJoinCodes, Permissions::EMPTY),
         Body::FetchAuditLog(_) => server(K::FetchAuditLog, Permissions::VIEW_AUDIT_LOG),
+        Body::ListReports(_) => server(K::ListReports, Permissions::MANAGE_REPORTS),
         Body::FetchPicture(_) => server(K::FetchPicture, Permissions::EMPTY),
         // Who may watch a track may fetch its preview: the gate of
         // `Subscribe`.
@@ -467,8 +478,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_catalogue_has_sixty_one_requests_and_the_bulk_ones_are_never_audited() {
-        assert_eq!(RequestKind::ALL.len(), 61);
+    fn the_catalogue_has_sixty_four_requests_and_the_bulk_ones_are_never_audited() {
+        assert_eq!(RequestKind::ALL.len(), 64);
         for &kind in RequestKind::ALL {
             if kind.is_bulk() {
                 assert!(!is_administrative(kind), "{}", kind.name());
@@ -477,7 +488,14 @@ mod tests {
                 kind.area(),
                 Area::Structure | Area::Roles | Area::Moderation
             ) {
-                assert!(is_administrative(kind), "{}", kind.name());
+                // A report is not an act of administration, and the log
+                // does not name who made it.
+                assert_eq!(
+                    is_administrative(kind),
+                    kind != RequestKind::SubmitReport,
+                    "{}",
+                    kind.name()
+                );
             }
             if matches!(kind.area(), Area::Session | Area::Voice) {
                 assert_eq!(

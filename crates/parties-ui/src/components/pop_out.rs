@@ -1,13 +1,15 @@
 //! The window of a stream that was popped out: the stream alone, with
 //! nothing around it.
 //!
-//! [`PopOut`] is the root of that window. It draws the picture of the
-//! stream on show (`stream_picture`) and nothing of the room: no camera
-//! in a corner, no strip of people, no bar. Two controls are there while
-//! the pointer is over the window, and leave when it leaves: one puts the
-//! stream back into the main window ([`Command::ReturnStream`]), one
-//! closes it ([`Command::CloseStream`]). The picture moves the window
-//! when it is dragged, and the edges change its size.
+//! [`PopOut`] is the root of that window. It belongs to one stream by its name
+//! ([`PopOutProps::stream`]) and never shows another; several streams have a
+//! window each. It draws the picture of the stream (`stream_picture`) and
+//! nothing of the room: no camera in a corner, no strip of people, no bar. Two
+//! controls are there while the pointer is over the window, and leave when it
+//! leaves; a finger brings them with its first tap, for a while. One puts the
+//! stream back into the main window ([`Command::ReturnStream`]), one closes it
+//! ([`Command::LeaveStream`]). The picture moves the window when it is dragged,
+//! and the edges change its size.
 //!
 //! For the keyboard, once the window has it: Tab brings the controls and
 //! goes to the first of them, the arrows move the window, and with Shift
@@ -17,9 +19,9 @@
 //! neither and is the model's: the stream is in its own window for as long
 //! as the state says so ([`StreamView::popped_out`]). When it no longer
 //! does (the stream ended, the room was left, the user put it back or
-//! closed it) the component closes its window. It remembers where the
-//! window is ([`ShellModel::set_pop_out_place`]) and keeps it in the shape
-//! of its picture when that shape changes ([`PopOutPlace::fitted`]).
+//! closed it) the window closes ([`OwnWindow::follow`]). It remembers where the
+//! window is ([`OwnWindow::is_at`]) and keeps it in the shape of its picture
+//! when that shape changes ([`PopOutPlace::fitted`]).
 //!
 //! It opens above the other windows and without the keyboard focus
 //! (`window::open_pop_out`); from then on a press on it may give it the
@@ -35,82 +37,61 @@ use std::sync::{
 use lurq::{
     app::{
         component::Component,
-        ctx::{Ctx, FrameCallback},
-        events::{KeyboardEvent, MouseButton, MouseEvent},
-        window::{WindowHandle, WindowIcon, WindowResizeDirection},
+        ctx::{Ctx, FrameCallback, Timeout},
+        events::{KeyboardEvent, MouseButton, MouseEvent, PointerKind},
+        window::{WindowHandle, WindowIcon},
     },
     components::{Row, Stack},
     core::{ElementRef, Signal},
     layout::{Alignment, layout_kind::Justify},
-    node::{CursorIcon, Element, color::Color},
-    raw_window_handle::RawWindowHandle,
+    node::{CursorIcon, Element},
 };
 
 use super::{
     control::{Named, arrow, control},
     icon::{Icon, icon},
+    press_shield::{PressShield, PressShieldProps},
     stream_view::problem,
     surface::{FILL, surfaced},
     swallow_press,
 };
 use crate::{
     commands::Command,
-    model::{Edge, PopOutPlace, Proportions, RoomStream, StreamName, StreamView},
+    model::{PopOutPlace, Proportions, RoomStream, StreamName, StreamView},
     msg,
     theme::{Animated, Enter, Exit, Motion, Surface, Tokens, tokens::RADIUS_CONTROL},
-    view_model::ShellModel,
+    view_model::{
+        ShellModel,
+        watched::{OwnWindow, STAYS_OPEN},
+    },
 };
 
+mod edges;
+mod native;
 mod picture;
+mod title;
 
-use self::picture::{PopOutPicture, PopOutPictureProps};
+pub(crate) use self::native::native;
+#[cfg(feature = "window")]
+pub(crate) use self::title::title_in;
+pub use native::{HoldShape, NativeWindow};
 
-/// The title of the window: what the taskbar shows.
-pub fn title() -> &'static str {
-    msg::pop_out_title()
-}
+use self::{
+    edges::resize_zones,
+    picture::{PopOutPicture, PopOutPictureProps},
+};
 
-/// How wide the zone along each edge is that changes the size of the
-/// window, in logical pixels; a corner is a square of twice that.
-const EDGE: f32 = 6.0;
 /// Side of a control, and its distance from the edges of the window.
 const CONTROL: f32 = 30.0;
 const CONTROL_INSET: f32 = 10.0;
 
-/// A window as the system knows it: on Windows its `HWND`, as the number it
-/// is; under X11 the number the server gave it; on macOS the address of the
-/// `NSView` it draws into, to find the window by and not to be followed.
-pub type NativeWindow = isize;
-
-/// The system's handle of `window`; `None` before the system has made the
-/// window, once it is closed, and on a system whose windows have no such
-/// number.
-pub(crate) fn native(window: &WindowHandle) -> Option<NativeWindow> {
-    number_of(window.raw_window_handle()?)
-}
-
-fn number_of(handle: RawWindowHandle) -> Option<NativeWindow> {
-    match handle {
-        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
-        RawWindowHandle::Xlib(handle) => NativeWindow::try_from(handle.window).ok(),
-        RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr() as NativeWindow),
-        _ => None,
-    }
-}
-
-/// Keeps the window in `Proportions` while one of its edges is dragged, as
-/// only the platform can. Called on the window's thread as the window draws
-/// its first frame, and again when the proportions of the picture change.
-/// The window is `None` until the system has made it: `false` then, and it
-/// is called again in the next frame.
-pub type HoldShape = Arc<dyn Fn(Option<NativeWindow>, Proportions) -> bool + Send + Sync>;
-
 /// What the window of a popped-out stream is mounted with.
 #[derive(Clone)]
 pub struct PopOutProps {
-    /// The state of the main window: the stream it says is in a window of
-    /// its own is the one this window draws.
+    /// The state of the main window.
     pub model: ShellModel,
+    /// The stream this window is of. It shows that one or closes.
+    pub stream: StreamName,
     /// The platform's part; without it a drag of an edge gives the picture
     /// bars.
     pub hold_shape: Option<HoldShape>,
@@ -120,11 +101,12 @@ pub struct PopOutProps {
 }
 
 impl PopOutProps {
-    /// A window on `model` that the platform does nothing for: what a
+    /// A window of `stream` that the platform does nothing for: what a
     /// fixture and a test mount.
-    pub fn plain(model: ShellModel) -> Self {
+    pub fn plain(model: ShellModel, stream: StreamName) -> Self {
         Self {
             model,
+            stream,
             hold_shape: None,
             icon: None,
         }
@@ -136,6 +118,7 @@ impl PopOutProps {
 impl PartialEq for PopOutProps {
     fn eq(&self, other: &Self) -> bool {
         self.model == other.model
+            && self.stream == other.stream
             && self.icon == other.icon
             && match (&self.hold_shape, &other.hold_shape) {
                 (Some(mine), Some(theirs)) => Arc::ptr_eq(mine, theirs),
@@ -149,8 +132,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Where `window` is, and how large.
-fn place_of(window: &WindowHandle) -> PopOutPlace {
+/// Where `window` is, and how large, in the pixels of its screen.
+pub(crate) fn place_of(window: &WindowHandle) -> PopOutPlace {
     let info = window.info();
     PopOutPlace {
         x: info.x,
@@ -169,6 +152,7 @@ fn show_controls(controls: &Signal<bool>, on: bool) {
 
 /// The root of the window of a popped-out stream.
 pub struct PopOut {
+    own: OwnWindow,
     /// Whether the two controls are shown: the pointer is over the window,
     /// or the keyboard on one of them.
     controls: Signal<bool>,
@@ -179,6 +163,9 @@ pub struct PopOut {
     enters: Arc<AtomicBool>,
     /// The keyboard is on one of them.
     keyboard: Arc<AtomicBool>,
+    /// A finger brought them. It is gone by then, and they go after a while.
+    tapped: Arc<AtomicBool>,
+    closes: Timeout,
     /// The proportions the window was last brought into.
     fitted: Arc<Mutex<Option<Proportions>>>,
     /// Tells the platform the proportions, in the next frames until it has
@@ -208,13 +195,17 @@ impl Component for PopOut {
         // that is the control that closes the stream. The request itself
         // is dropped, which keeps the window; it goes when the state says
         // that the stream is no longer here.
+        let PopOutProps { model, stream, .. } = props;
         window.on_close_requested({
-            let model = props.model.clone();
-            move |_request| {
-                if let Some(stream) = model.popped_out_untracked() {
-                    model.dispatch(Command::LeaveStream(stream));
-                }
-            }
+            let model = model.clone();
+            move |_request| model.dispatch(Command::LeaveStream(stream))
+        });
+        // Heard as the state says so and not once the window is drawn: one that
+        // is minimised is not.
+        let own = OwnWindow::new(model.clone(), stream, window.clone());
+        ctx.watch(&model.watching_signal(), {
+            let own = own.clone();
+            move |watching| own.follow(watching)
         });
         // It is made as a window that never takes the focus, and the
         // toolkit then shows it without giving it that. From there on a
@@ -224,11 +215,25 @@ impl Component for PopOut {
         if props.icon.is_some() {
             window.set_icon(props.icon);
         }
+        let (keyboard, tapped) = (Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
+        let closes = ctx.create_timeout(STAYS_OPEN, {
+            let (keyboard, tapped) = (Arc::clone(&keyboard), Arc::clone(&tapped));
+            let controls = controls.clone();
+            move || {
+                let by_finger = tapped.swap(false, Ordering::AcqRel);
+                if by_finger && !keyboard.load(Ordering::Acquire) {
+                    show_controls(&controls, false);
+                }
+            }
+        });
         Self {
+            own,
             controls,
             bar: ElementRef::new(),
             enters: Arc::default(),
-            keyboard: Arc::default(),
+            keyboard,
+            tapped,
+            closes,
             fitted,
             hold,
         }
@@ -254,64 +259,81 @@ impl Component for PopOut {
         ctx.provide_if_changed(tokens);
         let window = ctx.window();
 
-        let rooms = model.voice_rooms();
-        let watched = model.popped_out().first().and_then(|name| {
-            let me = model.me();
-            let own = me.room_here()?;
-            let room = rooms.iter().find(|room| room.id == own.id)?;
-            Some((room.stream(*name)?.clone(), model.watched(*name)?))
-        });
-        let Some((stream, view)) = watched else {
-            // The stream ended, the room was left, or the user put the
-            // stream back or closed it: the window goes with it. What is
-            // drawn until the toolkit has closed it is marked as closed.
-            window.close();
-            return Stack::new()
+        let empty = || {
+            Stack::new()
                 .id("pop-out")
-                .class("closed")
                 .width(FILL)
                 .height(FILL)
-                .background(tokens.well.fill);
+                .background(tokens.well.fill)
+        };
+        // It may have changed between the opening of the window and now.
+        model
+            .watching_signal()
+            .with(|watching| self.own.follow(watching));
+        if self.own.closes() {
+            // What is drawn until the toolkit has closed it is marked as
+            // closed.
+            return empty().class("closed");
+        }
+        // The party in front may be another one than that of the room.
+        let (room, me) = model.room_of_voice();
+        let stream = room.as_ref().and_then(|room| room.stream(props.stream));
+        let (Some(stream), Some(view)) = (stream, model.watched(props.stream)) else {
+            // The room and what is watched are told one after the other: the
+            // window goes with what is watched.
+            return empty();
         };
 
-        self.keep_place(&model, &window);
-        self.keep_shape(&model, &window, &stream);
+        window.set_title(title::title(room.as_ref(), me, props.stream));
+        self.own.has_keyboard(window.info().is_focused);
+        self.keep_place(&window);
+        self.keep_shape(&model, &window, stream);
 
         let (width, height) = (window.logical_width(), window.logical_height());
-        let mut root = Stack::new()
-            .id("pop-out")
-            .width(FILL)
-            .height(FILL)
-            .background(tokens.well.fill)
+        let mut root = empty()
             .clip()
             // The controls fade as they come and go.
             .keeps_leaving()
             .cursor(CursorIcon::Move)
-            // The picture is what the window is moved by.
+            // The picture is what the window is moved by. The first tap of a
+            // finger brings the controls: it lands before they are there, and
+            // presses none of them.
             .on_mouse_down({
+                let (own, controls) = (self.own.clone(), self.controls.clone());
+                let (tapped, closes) = (Arc::clone(&self.tapped), self.closes.clone());
                 let window = window.clone();
                 move |event: MouseEvent| {
                     if event.button == MouseButton::Left {
+                        if !own.pointer_hovers() && event.pointer_kind != PointerKind::Mouse {
+                            tapped.store(true, Ordering::Release);
+                            show_controls(&controls, true);
+                            closes.restart();
+                        }
                         window.start_drag();
                         event.prevent_default();
                     }
                 }
             })
             // The controls are there for as long as the pointer is over
-            // the window. A move counts as well as the entering: a window
-            // that opens under the pointer is never entered.
-            .on_mouse_enter({
-                let controls = self.controls.clone();
-                move || show_controls(&controls, true)
-            })
+            // the window. That is told by a move and not by the entering: a
+            // window that opens under the pointer is never entered.
             .on_mouse_move({
-                let controls = self.controls.clone();
-                move |_: MouseEvent| show_controls(&controls, true)
+                let (own, controls) = (self.own.clone(), self.controls.clone());
+                let tapped = Arc::clone(&self.tapped);
+                move |event: MouseEvent| {
+                    if own.pointer_moved(&event) {
+                        tapped.store(false, Ordering::Release);
+                        show_controls(&controls, true);
+                    }
+                }
             })
             .on_mouse_leave({
                 let (controls, keyboard) = (self.controls.clone(), Arc::clone(&self.keyboard));
+                let (own, tapped) = (self.own.clone(), Arc::clone(&self.tapped));
                 move || {
-                    if !keyboard.load(Ordering::Acquire) {
+                    own.pointer_left();
+                    let stays = keyboard.load(Ordering::Acquire) || tapped.load(Ordering::Acquire);
+                    if !stays {
                         show_controls(&controls, false);
                     }
                 }
@@ -319,8 +341,12 @@ impl Component for PopOut {
             .on_key_down({
                 let (controls, enters) = (self.controls.clone(), Arc::clone(&self.enters));
                 let (window, fitted) = (window.clone(), Arc::clone(&self.fitted));
+                let own = self.own.clone();
                 move |event: KeyboardEvent| {
-                    if event.key == "Tab" && !controls.get_untracked() {
+                    if own.has_pressed(&event) {
+                        event.prevent_default();
+                        event.stop_propagation();
+                    } else if event.key == "Tab" && !controls.get_untracked() {
                         event.prevent_default();
                         enters.store(true, Ordering::Release);
                         controls.set(true);
@@ -337,8 +363,12 @@ impl Component for PopOut {
                         }
                     }
                 }
+            })
+            .on_key_up({
+                let own = self.own.clone();
+                move |event: KeyboardEvent| own.key_let_go(&event)
             });
-        root = root.child(content(&tokens, &model, &stream, &view));
+        root = root.child(content(&tokens, &model, stream, &view));
         for zone in resize_zones(&window, width, height) {
             root = root.child(zone);
         }
@@ -349,7 +379,7 @@ impl Component for PopOut {
             let (came, left) = (Arc::clone(&self.keyboard), Arc::clone(&self.keyboard));
             let shown = self.controls.clone();
             root = root.child(
-                controls(&tokens, &model, view.name(), width)
+                controls(&tokens, &self.own, view.name(), width)
                     .ref_element(self.bar.clone())
                     .on_focus(move || came.store(true, Ordering::Release))
                     .on_blur(move || {
@@ -358,25 +388,25 @@ impl Component for PopOut {
                     }),
             );
         }
-        root
+        root.child(Element::component::<PressShield>(PressShieldProps {
+            model,
+            window: self.own.name(),
+        }))
     }
 }
 
 impl PopOut {
-    /// Remembers where the window is, for the next one to open there.
-    fn keep_place(&self, model: &ShellModel, window: &WindowHandle) {
+    /// Remembers where the window is: that of its stream opens there again, and
+    /// the next one of another.
+    fn keep_place(&self, window: &WindowHandle) {
         let info = window.info();
         // Before the system has made the window it is nowhere, and a
         // window that is minimised says nothing of where it is.
         if info.is_minimized || info.resolved_width < 1.0 || info.resolved_height < 1.0 {
             return;
         }
-        // A window nobody placed (a fixture draws this component in a
-        // window of its own making) has no place to remember.
-        if model.pop_out_place().is_none() {
-            return;
-        }
-        model.set_pop_out_place(place_of(window));
+        let place = place_of(window).on_the_desk(info.scale_factor);
+        self.own.is_at(place);
     }
 
     /// Brings the window into the proportions of its picture when they are
@@ -394,11 +424,7 @@ impl PopOut {
         if width == 0 || height == 0 {
             return;
         }
-        let proportions = model
-            .stream_surface(stream.owner, stream.source)
-            .map_or_else(Proportions::default, |image| {
-                Proportions::of(image.width(), image.height())
-            });
+        let proportions = model.proportions_of((stream.owner, stream.source));
         let changed = {
             let mut fitted = lock(&self.fitted);
             let changed = *fitted != Some(proportions);
@@ -436,7 +462,7 @@ fn content(tokens: &Tokens, model: &ShellModel, stream: &RoomStream, view: &Stre
 
 /// The two controls, at the top right: back into the main window, and
 /// close.
-fn controls(tokens: &Tokens, model: &ShellModel, stream: StreamName, width: f32) -> Row {
+fn controls(tokens: &Tokens, own: &OwnWindow, stream: StreamName, width: f32) -> Row {
     let button = |id: &'static str, name: &str, glyph: Icon, command: Command| {
         let hover = tokens.control_hover.fill;
         surfaced!(
@@ -448,7 +474,7 @@ fn controls(tokens: &Tokens, model: &ShellModel, stream: StreamName, width: f32)
                 .hover_tint(hover)
                 // A press on a control does not move the window.
                 .on_mouse_down(swallow_press)
-                .on_click(model.command(command))
+                .on_click(own.changes_watching(command))
                 .child(icon(glyph, 15.0, tokens.text)),
             Surface {
                 radius: RADIUS_CONTROL,
@@ -481,97 +507,4 @@ fn controls(tokens: &Tokens, model: &ShellModel, stream: StreamName, width: f32)
             Icon::Close,
             Command::LeaveStream(stream),
         ))
-}
-
-/// What a drag of each edge of the window is to the toolkit.
-const fn direction(edge: Edge) -> WindowResizeDirection {
-    match edge {
-        Edge::Left => WindowResizeDirection::West,
-        Edge::Right => WindowResizeDirection::East,
-        Edge::Top => WindowResizeDirection::North,
-        Edge::Bottom => WindowResizeDirection::South,
-        Edge::TopLeft => WindowResizeDirection::NorthWest,
-        Edge::TopRight => WindowResizeDirection::NorthEast,
-        Edge::BottomLeft => WindowResizeDirection::SouthWest,
-        Edge::BottomRight => WindowResizeDirection::SouthEast,
-    }
-}
-
-const fn cursor(edge: Edge) -> CursorIcon {
-    match edge {
-        Edge::Left => CursorIcon::WResize,
-        Edge::Right => CursorIcon::EResize,
-        Edge::Top => CursorIcon::NResize,
-        Edge::Bottom => CursorIcon::SResize,
-        Edge::TopLeft => CursorIcon::NwResize,
-        Edge::TopRight => CursorIcon::NeResize,
-        Edge::BottomLeft => CursorIcon::SwResize,
-        Edge::BottomRight => CursorIcon::SeResize,
-    }
-}
-
-/// The zones along the edges and in the corners of a window of `width` by
-/// `height` that change its size: a press starts the system's own resize,
-/// which the platform keeps in proportion.
-fn resize_zones(window: &WindowHandle, width: f32, height: f32) -> Vec<Element> {
-    let corner = EDGE * 2.0;
-    let along = |length: f32| (length - corner * 2.0).max(0.0);
-    Edge::ALL
-        .into_iter()
-        .map(|edge| {
-            let (x, y, wide, high) = match edge {
-                Edge::Left => (0.0, corner, EDGE, along(height)),
-                Edge::Right => (width - EDGE, corner, EDGE, along(height)),
-                Edge::Top => (corner, 0.0, along(width), EDGE),
-                Edge::Bottom => (corner, height - EDGE, along(width), EDGE),
-                Edge::TopLeft => (0.0, 0.0, corner, corner),
-                Edge::TopRight => (width - corner, 0.0, corner, corner),
-                Edge::BottomLeft => (0.0, height - corner, corner, corner),
-                Edge::BottomRight => (width - corner, height - corner, corner, corner),
-            };
-            let window = window.clone();
-            Row::new()
-                .id(format!("pop-out-edge-{edge:?}").to_lowercase())
-                .absolute(x.max(0.0), y.max(0.0), wide, high)
-                .background(Color::new(0, 0, 0, 0))
-                .cursor(cursor(edge))
-                .on_mouse_down(move |event: MouseEvent| {
-                    if event.button == MouseButton::Left {
-                        window.start_resize(direction(edge));
-                        event.prevent_default();
-                        event.stop_immediate_propagation();
-                    }
-                })
-                .into()
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use core::num::NonZeroIsize;
-    use core::ptr::NonNull;
-
-    use lurq::raw_window_handle::{
-        AppKitWindowHandle, RawWindowHandle, WaylandWindowHandle, Win32WindowHandle,
-        XlibWindowHandle,
-    };
-
-    use super::number_of;
-
-    #[test]
-    fn a_window_has_the_number_its_system_knows_it_by() {
-        let window = NonZeroIsize::new(0x1234).expect("not zero");
-        let windows = RawWindowHandle::Win32(Win32WindowHandle::new(window));
-        assert_eq!(number_of(windows), Some(0x1234));
-        // macOS: the view the window draws into.
-        let view = NonNull::from(&windows);
-        let macos = RawWindowHandle::AppKit(AppKitWindowHandle::new(view.cast()));
-        assert_eq!(number_of(macos), Some(view.as_ptr() as isize));
-        let x11 = RawWindowHandle::Xlib(XlibWindowHandle::new(7));
-        assert_eq!(number_of(x11), Some(7));
-        // A window there has no number.
-        let wayland = RawWindowHandle::Wayland(WaylandWindowHandle::new(view.cast()));
-        assert_eq!(number_of(wayland), None);
-    }
 }

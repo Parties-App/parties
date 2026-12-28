@@ -21,6 +21,7 @@ use crate::{
     },
     theme::{
         TextRole, Tokens, motion,
+        tokens::RADIUS_BLOCK,
         typography::{paragraph, text},
     },
 };
@@ -91,6 +92,15 @@ pub(super) fn grows(tokens: &Tokens, least: f32) -> Button {
         .height(Dimension::Auto)
         .min_height(least)
         .padding_vertical(GAP)
+}
+
+/// A row that takes something away, or somebody: what a moderator does.
+pub(super) fn takes_away(tokens: &Tokens, (sign, name): (Icon, &str), least: f32) -> Button {
+    let danger = tokens.danger_label;
+    grows(tokens, least)
+        .rounded(RADIUS_BLOCK)
+        .child(icon(sign, ICON, danger))
+        .child(words(tokens, (name, danger), None))
 }
 
 /// A row that is `on` or not, as a whole, after `sign` if it has one.

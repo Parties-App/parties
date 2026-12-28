@@ -110,9 +110,14 @@ impl ViewState {
                 Effect::AskKey { request, .. } if self.keys.request() == Some(*request) => {
                     self.end_key_request();
                 }
+                Effect::LinkKeys {
+                    connected: Some(party),
+                    ..
+                } => self.keys.touches.linking_ended(*party),
                 Effect::RemoveKey { key } => {
                     self.keys.removing.retain(|removing| removing != key);
                 }
+                Effect::Reports(ask) => self.report_not_asked(ask),
                 _ => {}
             }
         }

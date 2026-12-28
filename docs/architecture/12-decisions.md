@@ -1200,11 +1200,15 @@ can go to a window of its own.
 there is no reordering. All of them are heard together. One at a time fills the whole screen: the others are heard on, and
 their pictures are not received. The layout rule is that of [the spec](../design/specs/multi-streams.md). A stream is
 received as it is sent, however small its cell is. The strip has the buttons "Watch", "Add" and "Stop
-watching". Until the next step is built, one stream at a time has a window of its own.
+watching".
+**Built the same way (2026-12-28):** each of the eight may have a window of its own, all of them at once. A window opens where
+that of its stream was, else where the last one was, and beside those that are open. The places are kept while the client
+runs, and not for the next start.
 
 **Costs:** each stream has a decoder and its pictures: 9.3 MB for 1920 x 1080, 108 MB for eight of them with eight
 cameras (calculated). Eight hardware decoders at once were not tried.
-**Where:** [08](08-client-design.md) section 6.4, `model::arrange`, `route::stream_wishes`, `live::view::WatchedStreams`.
+**Where:** [08](08-client-design.md) section 6.4, `model::arrange`, `route::stream_wishes`, `live::view::WatchedStreams`,
+`view_model::watched::own_windows`, `model::pop_out::beside`.
 
 ### D-52 — A phone is heard at the ear, and with a stream or one's own camera on the loudspeaker
 **Decided by the owner (2026-12-27):** without a headset a phone plays a voice room at the ear, as in a telephone call; a finger that rests
@@ -1245,8 +1249,27 @@ ours with two invitations, one of them an administrator's.
 
 **What follows:** the project sees no report and answers none. The reviewer is told why the two things Apple's guideline 1.2 names, a filter and
 blocking, are not there; Apple may still insist.
-**Not built yet:** the reports.
-**Where:** [app-store](../app-store/README.md), [18](18-ios-client.md) section 5.
+**State:** the protocol, the server, the desktop client and the phones have reports (2026-12-27, the feature `reports`). The pages of the
+phones were not tried on a phone yet.
+**Proposed, not yet the owner's word:** the four reasons, the note of 500 characters, the 30 days a settled report is kept, the 200 open
+reports a server keeps of people who are no longer members, a permission of its own
+(`ManageReports`) that no role but Admin has on a new server, and that a report about somebody is shown to that person only when they own the server.
+**Where:** [07](07-server-management.md) section 12, [03](03-protocol-v2.md) sections 5.4 and 11; [app-store](../app-store/README.md),
+[18](18-ios-client.md) section 5.
+
+### D-55 — The client asks for one touch of a hardware key that a party lacks
+**Decided by the owner (2026-12-27):** a hardware key that was added while a party was away is linked there with one touch, and the client asks for it.
+Of the drawn places the owner picked a card above the voice block, in the left panel of the party.
+
+**Why it needs a touch:** the secret of a hardware key is held in memory for the run it was added in (D-26). After a restart a party that connects
+later cannot get the key without the key being touched again. Until now nothing said so, and the key was not linked there for good.
+**What follows:** nothing is asked of the key before "Link key" is pressed. One touch links it to every connected party that lacks it, and gives the
+secret to this run, so parties that connect later get it silently. The row of the key on the Keys page says which parties lack it and offers the same. Nothing
+new is stored. The phones do not ask: they offer no hardware key.
+**Confirmed by the owner (2026-12-28):** "Later" puts the question off until the next start, for every party and every key.
+**Not verified:** the card was not seen on a screen, nor tried with a real key.
+**Where:** [13](13-profiles-access-and-hardware-keys.md) section 6.4, [the spec](../design/specs/hardware-key-touch.md),
+`crates/parties-core/src/key_touch.rs` (the rule).
 
 ## 2. Questions for the project owner
 

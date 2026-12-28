@@ -141,7 +141,7 @@ impl WindowControl for SystemWindow {
     fn on_screen(&self, x: i32, y: i32) -> bool {
         #[cfg(windows)]
         {
-            windows::win32::point_on_monitor(x, y)
+            windows::win32::monitors::point_on_monitor(x, y)
         }
         #[cfg(target_os = "macos")]
         {

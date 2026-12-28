@@ -34,6 +34,9 @@ const TIGHT: f32 = 700.0;
 /// half: what it says needs that, and the tabs do not.
 const HALVES: f32 = 600.0;
 const BESIDE_TABS: f32 = 1.25;
+/// Texts of this many times their size and more leave no room for two of them
+/// beside each other.
+const LARGE_TEXTS: f32 = 1.4;
 /// The most notices a low window draws at once.
 const NOTICES_LOW: usize = 1;
 
@@ -54,6 +57,9 @@ pub(super) struct Frame {
     pub(super) keyboard_up: bool,
     /// Turned sideways: what stood under each other stands side by side.
     pub(super) low: bool,
+    /// How many times as high a part is for a larger text of the system, where
+    /// its height is said and does not follow from its texts.
+    pub(super) grown: f32,
 }
 
 impl Frame {
@@ -63,6 +69,7 @@ impl Frame {
         let window = ctx.window();
         let (width, height) = (window.logical_width(), window.logical_height());
         let safe = window.info().safe_area;
+        let grown = ctx.theme().text_scale().max(1.0);
         Self {
             width,
             height,
@@ -73,6 +80,7 @@ impl Frame {
             bottom: safe.bottom,
             keyboard_up: safe.keyboard > 0.0,
             low: height < LOW,
+            grown,
         }
     }
 
@@ -119,6 +127,11 @@ impl Frame {
     /// Whether what is high has to give some of its room away.
     pub(super) const fn is_tight(&self) -> bool {
         self.height < TIGHT
+    }
+
+    /// Whether a name stands over what it names, and not beside it.
+    pub(super) const fn has_large_texts(&self) -> bool {
+        self.grown >= LARGE_TEXTS
     }
 
     /// Space left over the highest sheet.

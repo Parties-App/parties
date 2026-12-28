@@ -289,6 +289,9 @@ sound-error-encoder = The sound could not be encoded on this device.
 # $party (String) - the name of the party
 failed-remove-key = Could not remove the key from { $party }.
 
+# $party (String) - the name of the party
+failed-link-key = Could not link the key to { $party }.
+
 picture-file-unknown = That file is not a picture this client can read.
 
 # What is wrong with a join code the user typed or pasted.
@@ -332,6 +335,7 @@ failed-load-members = Could not load the members.
 failed-load-codes = Could not load the join codes.
 failed-load-bans = Could not load the bans.
 failed-load-audit = Could not load the audit log.
+failed-load-reports = Could not load the reports.
 name-not-usable = That name cannot be used: it is too long or has a character that is not allowed.
 key-not-derived = The key could not be derived.
 key-already-added = This key is already one of your keys.
@@ -344,6 +348,8 @@ failed-load-older = Could not load older messages.
 failed-go-newest = Could not go to the newest messages.
 failed-send-again = Could not send the message again.
 failed-delete-message = Could not delete the message.
+failed-send-report = Could not send the report.
+failed-settle-report = Could not settle the report.
 failed-react = Could not react to the message.
 failed-pin = Could not pin the message.
 failed-unpin = Could not unpin the message.

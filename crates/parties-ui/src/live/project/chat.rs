@@ -118,12 +118,26 @@ pub(in crate::live) fn author_name(data: &PartyData, user_id: u64) -> String {
 /// session does not mirror, and anything that only looks like one, stays
 /// as it was written.
 pub(in crate::live) fn shown_text(text: &str, data: &PartyData) -> String {
-    named_places(text, data).0
+    shown_text_by(text, data, |id| data.member_name(id).to_owned())
+}
+
+/// [`shown_text`] where `member` says what a member is called, for whoever
+/// knows more of them than the session does. An empty name is none.
+pub(super) fn shown_text_by(
+    text: &str,
+    data: &PartyData,
+    member: impl Fn(u64) -> String,
+) -> String {
+    named_places(text, data, member).0
 }
 
 /// [`shown_text`], and who each place it gave a name stands for, in the
 /// order of the text.
-fn named_places(text: &str, data: &PartyData) -> (String, Vec<(MentionTarget, String)>) {
+fn named_places(
+    text: &str,
+    data: &PartyData,
+    member: impl Fn(u64) -> String,
+) -> (String, Vec<(MentionTarget, String)>) {
     let mut shown = String::with_capacity(text.len());
     let mut places = Vec::new();
     let mut rest = text;
@@ -136,11 +150,11 @@ fn named_places(text: &str, data: &PartyData) -> (String, Vec<(MentionTarget, St
                 Some(role) => {
                     let id: u64 = role.parse().ok()?;
                     let role = data.roles.get(id)?;
-                    (MentionTarget::Role(RoleId(id)), role.name.as_str())
+                    (MentionTarget::Role(RoleId(id)), role.name.clone())
                 }
                 None => {
                     let id: u64 = inside.parse().ok()?;
-                    (MentionTarget::Member(UserId(id)), data.member_name(id))
+                    (MentionTarget::Member(UserId(id)), member(id))
                 }
             };
             (!name.is_empty()).then_some((target, name, end + 1))
@@ -149,7 +163,7 @@ fn named_places(text: &str, data: &PartyData) -> (String, Vec<(MentionTarget, St
             Some((target, name, len)) => {
                 let from = shown.len();
                 shown.push('@');
-                shown.push_str(name);
+                shown.push_str(&name);
                 places.push((target, shown[from..].to_owned()));
                 rest = &mention[len..];
             }
@@ -169,7 +183,7 @@ fn named_places(text: &str, data: &PartyData) -> (String, Vec<(MentionTarget, St
 /// members. A place whose member the message did not list is kept as a
 /// place and notifies nobody, as before.
 pub(in crate::live) fn composed(message: &ChatMessage, data: &PartyData) -> Draft {
-    let (text, places) = named_places(&message.text, data);
+    let (text, places) = named_places(&message.text, data, |id| data.member_name(id).to_owned());
     let mut picked: Vec<Picked> = Vec::new();
     for (target, name) in places {
         let notify = match target {

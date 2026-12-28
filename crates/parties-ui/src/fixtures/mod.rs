@@ -18,7 +18,10 @@ mod music;
 mod notices;
 mod own_picture;
 mod party_admin;
+mod party_pages;
 mod people;
+mod reports;
+mod rooms;
 mod strip;
 mod voice;
 
@@ -33,13 +36,15 @@ pub use self::{
     chat_behind::glass_chat_behind,
     core::{FIXTURE_JOIN_CODE, FixtureCore, REFUSED_JOIN_CODE, WRONG_PIN},
     hotkeys::{push_to_talk_without_a_key, without_shortcuts},
-    keys::{KEY_DIALOGS, glass_key_dialog},
+    keys::{KEY_DIALOGS, KEY_REQUESTS, glass_key_dialog, glass_key_missing, glass_key_request},
     long_names::with_long_names,
     music::{glass_music, glass_music_menu},
     notices::glass_notices,
     own_picture::sample_picture,
     party_admin::{ROLE_ADMIN, ROLE_EVERYONE, ROLE_MEMBER, ROLE_MODERATOR, ROLE_OWNER},
+    party_pages::glass_party_settings,
     people::{glass_people, glass_quiet_members},
+    reports::{REPORT_IVAN, REPORT_MAKS, REPORT_SETTLED, glass_report_dialog, glass_reports},
     strip::glass_strip,
     voice::{glass_room, going_in, going_in_elsewhere, unheard},
 };
@@ -48,13 +53,12 @@ use crate::{
     model::{
         Access, AppSwitch, Avatar, BackupPhrase, CameraChoice, CameraInset, CameraMenu, CenterView,
         ChannelId, CodecChoice, Corner, CreateIdentity, Home, IdentityCard, InputMode, JoinDialog,
-        JoinHolds, JoinServer, KeyHome, KeyLinkState, KeyStorage, Member, MemberGroup, MemberList,
-        MemberMoves, MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon,
-        PartyId, PartyLink, PartyLinkLine, PartyName, PartyProfile, PartySettingsPage, PartyTab,
-        Picture, Presence, Profile, RestoreIdentity, RoomActivity, RoomId, RoomMember, RoomPreview,
-        RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker, ShareSource,
-        ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher, TextChannel,
-        TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceRoom, VoiceSettings, Watching,
+        JoinHolds, JoinServer, KeyHome, KeyStorage, Member, MemberGroup, MemberList, MemberMoves,
+        MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink,
+        PartyName, PartyProfile, PartyTab, Picture, Presence, Profile, RestoreIdentity, RoomId,
+        RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker,
+        ShareSource, ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher,
+        TextChannel, TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceSettings, Watching,
     },
     theme::LightId,
 };
@@ -133,12 +137,6 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
     let oleg = Avatar::monogram("Oleg");
     let kai = Avatar::monogram("Kai");
 
-    let room_member = |id: u64, name: &str, avatar: &Avatar, activity| RoomMember {
-        user: UserId(id),
-        name: name.to_owned(),
-        avatar: avatar.clone(),
-        activity,
-    };
     let member = |id: u64, name: &str, avatar: &Avatar, presence, status: &str| Member {
         user: UserId(id),
         name: name.to_owned(),
@@ -303,53 +301,20 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
             picture: None,
             locked: true,
             owned: true,
-            access: Access::all(),
+            access: Access {
+                open_reports: 3,
+                ..Access::all()
+            },
             online: 12,
             capacity: 64,
         },
         party_settings: None,
         party_admin: party_admin::party_admin(pictures),
-        voice_rooms: vec![
-            VoiceRoom {
-                id: ROOM_GENERAL,
-                name: "General".to_owned(),
-                topic: "Hang out, no agenda. Streams welcome.".to_owned(),
-                streams: vec![RoomStream {
-                    owner: UserId(4),
-                    source: StreamSource::Screen,
-                    quality: "1440p, 60 fps, AV1".to_owned(),
-                    watching: Some(3),
-                    note: String::new(),
-                    sound: false,
-                    preview: pictures.load("graphite-scoreboard.png"),
-                    preview_before: None,
-                }],
-                members: vec![
-                    room_member(1, "tuxick", &tuxick, RoomActivity::Listening),
-                    room_member(2, "IceTroll", &ice_troll, RoomActivity::Speaking),
-                    room_member(4, "ivan", &ivan, RoomActivity::SharingScreen),
-                    room_member(3, "Sara", &sara, RoomActivity::Listening),
-                    room_member(5, "Maks", &maks, RoomActivity::Muted),
-                ],
-            },
-            VoiceRoom {
-                id: ROOM_LATE_NIGHT,
-                name: "Late night".to_owned(),
-                topic: "For the ones who are still up.".to_owned(),
-                streams: Vec::new(),
-                members: vec![
-                    room_member(6, "Maya", &maya, RoomActivity::Listening),
-                    room_member(7, "Liam", &liam, RoomActivity::Deafened),
-                ],
-            },
-            VoiceRoom {
-                id: ROOM_QUIET_FOCUS,
-                name: "Quiet focus".to_owned(),
-                topic: "Microphones off, heads down.".to_owned(),
-                streams: Vec::new(),
-                members: Vec::new(),
-            },
-        ],
+        voice_rooms: rooms::voice_rooms(
+            pictures.load("graphite-scoreboard.png"),
+            [&tuxick, &ice_troll, &ivan, &sara, &maks, &maya, &liam],
+        ),
+        voice_elsewhere: None,
         text_channels: vec![
             text_channel(CHANNEL_GENERAL, "general", false),
             text_channel(CHANNEL_CLIPS, "clips-and-links", false),
@@ -467,6 +432,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
         party_menu_open: false,
         prompt: None,
         key_dialog: None,
+        key_request: None,
         share: None,
         camera_menu: None,
         music_menu: None,
@@ -773,35 +739,6 @@ pub fn glass_settings(pictures: &Pictures, page: SettingsPage) -> ShellState {
     state
 }
 
-/// The settings of the party, as their frames of the Glass design draw
-/// them: on `page`, with what each frame has open.
-pub fn glass_party_settings(pictures: &Pictures, page: PartySettingsPage) -> ShellState {
-    let mut state = glass_shell(pictures);
-    state.party_settings = Some(page);
-    let admin = &mut state.party_admin;
-    match page {
-        // The Roles frame: Ban members turned on for Moderator, not saved.
-        PartySettingsPage::Roles => {
-            admin.roles.draft.permissions |= parties_perm::Permissions::BAN_MEMBERS;
-        }
-        // The Members frame: the menu of Maks is open.
-        PartySettingsPage::Members => admin.members.menu = Some(UserId(5)),
-        // The Join codes frame: a code was just created.
-        PartySettingsPage::JoinCodes => {
-            admin.join_codes.created = Some(party_admin::new_join_code(
-                7,
-                ROLE_MEMBER,
-                party_admin::FIXTURE_NEW_CODE,
-            ));
-        }
-        PartySettingsPage::Overview
-        | PartySettingsPage::Channels
-        | PartySettingsPage::Bans
-        | PartySettingsPage::AuditLog => {}
-    }
-    state
-}
-
 /// The fingerprint of the fixture's identity, as Settings shows it.
 pub const FIXTURE_FINGERPRINT: &str = "5E:7A:91:C2:4D:3F:08:B1";
 
@@ -842,22 +779,6 @@ pub fn glass_backup(pictures: &Pictures) -> ShellState {
         in_passkey: false,
     }));
     state
-}
-
-/// The parties a new passkey is linked to, as its frame draws them.
-pub(crate) fn passkey_links() -> Vec<PartyLinkLine> {
-    [
-        ("Night Shift", KeyLinkState::Linked),
-        ("Cinema Sunday", KeyLinkState::Linked),
-        ("Basement LAN", KeyLinkState::Linking),
-        ("Old Guild", KeyLinkState::Later),
-    ]
-    .into_iter()
-    .map(|(party, state)| PartyLinkLine {
-        party: party.to_owned(),
-        state,
-    })
-    .collect()
 }
 
 /// The "Adjust your picture" dialog of the Glass design over the Profile

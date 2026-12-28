@@ -23,6 +23,7 @@ use super::{
     diagnostics::DiagnosticsOverlay,
     dialog::DialogLayer,
     home::Home,
+    key_request::PanelFoot,
     list_popup::ListLayer,
     member_hold::HeldMember,
     member_list::MemberList,
@@ -30,6 +31,7 @@ use super::{
     onboarding::OnboardingView,
     party_settings::PartySettings,
     picture_viewer::ViewerLayer,
+    press_shield::{PressShield, PressShieldProps},
     profile_card::ProfileCardLayer,
     room_stage::RoomStage,
     settings::Settings,
@@ -37,7 +39,6 @@ use super::{
     surface::{FILL, glass},
     swapped, swapped_as,
     title_bar::TitleBar,
-    voice_block::VoiceBlock,
     window_root::{LetGo, WindowLook, backdrop},
 };
 use crate::{
@@ -47,7 +48,7 @@ use crate::{
         metrics::{PANEL_GAP, PANEL_PADDING, RESIZE_ZONE, SIDE_PANEL_WIDTH, TITLE_BAR_HEIGHT},
         motion::SIDE_PANEL_SLOT,
     },
-    view_model::{KeyOutcome, ShellModel},
+    view_model::{KeyOutcome, ShellModel, watched::InWindow},
 };
 
 const TRANSPARENT: Color = Color::new(0, 0, 0, 0);
@@ -117,6 +118,9 @@ impl Component for Shell {
                 left.end_hold();
             })
             .on_mouse_down_passive(move |event: MouseEvent| {
+                if press.follows_a_press_elsewhere(&event) {
+                    return;
+                }
                 press.pressed_beside_opened(&event);
                 press.press_on_view(&event);
             })
@@ -182,7 +186,15 @@ impl Component for Shell {
             root
         };
         // Whoever the pointer holds is over all of it, with the pointer.
-        root.child(ctx.mount_keyed::<HeldMember>("held-member-host", model))
+        let root = root.child(ctx.mount_keyed::<HeldMember>("held-member-host", model.clone()));
+        // And over that, for half a second, what a press in another window left.
+        root.child(ctx.mount_keyed::<PressShield>(
+            "press-shield-host",
+            PressShieldProps {
+                model,
+                window: InWindow::Main,
+            },
+        ))
     }
 }
 
@@ -219,6 +231,8 @@ fn layer_key(model: &ShellModel, event: &KeyboardEvent) {
     let on_a_button = event.focus_takes_enter && !event.text_input_focused;
     let outcome = match event.key.as_str() {
         "Escape" => model.escape(),
+        // A new line in the field, which the toolkit makes.
+        "Enter" if event.text_input_focused && model.snapshot().enter_is_typed() => return,
         "Enter" if !(on_a_button || event.shift || event.ctrl || event.alt || event.meta) => {
             model.enter()
         }
@@ -309,7 +323,8 @@ fn chrome(ctx: &mut Ctx, model: &ShellModel, body: Element) -> Element {
         .mount(ctx)
 }
 
-/// A party: the channels and the voice block, the chat, and the members.
+/// A party: the channels, with the voice block and what asks for a key under
+/// them, the chat, and the members.
 fn party_view(ctx: &mut Ctx, tokens: &Tokens, model: &ShellModel) -> Row {
     let left = glass(
         &tokens.panel,
@@ -319,7 +334,7 @@ fn party_view(ctx: &mut Ctx, tokens: &Tokens, model: &ShellModel) -> Row {
             .padding(PANEL_PADDING)
             .spacing(PANEL_PADDING)
             .child(ctx.mount::<ChannelList>(model.clone()))
-            .child(ctx.mount::<VoiceBlock>(model.clone())),
+            .child(ctx.mount::<PanelFoot>(model.clone())),
     )
     .id("left-panel")
     .width(SIDE_PANEL_WIDTH)

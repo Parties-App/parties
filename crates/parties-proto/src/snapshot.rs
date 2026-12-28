@@ -132,6 +132,7 @@ fn merge(snapshot: &mut Ready, part: Ready) {
         member_count,
         read_states,
         picture_cache_key,
+        open_reports,
     } = part;
 
     // Fields sent in one frame only: a frame that sets one supplies it.
@@ -164,6 +165,9 @@ fn merge(snapshot: &mut Ready, part: Ready) {
     }
     if !picture_cache_key.is_empty() {
         snapshot.picture_cache_key = picture_cache_key;
+    }
+    if open_reports != 0 {
+        snapshot.open_reports = open_reports;
     }
 
     // Repeated fields: appended in the order received.
@@ -303,6 +307,7 @@ impl ReadyFrames {
             member_count,
             read_states,
             picture_cache_key,
+            open_reports,
         } = snapshot;
 
         // The fields that are sent once open the first frame.
@@ -317,6 +322,7 @@ impl ReadyFrames {
             members_partial,
             member_count,
             picture_cache_key,
+            open_reports,
             ..Ready::default()
         };
         let mut packer = Packer::new(head, budget)?;

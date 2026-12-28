@@ -48,6 +48,7 @@ fn the_right_button_on_a_member_opens_their_card_next_to_the_panel() {
     for id in [
         "profile-card-volume",
         "profile-card-mute",
+        "profile-card-report",
         "profile-card-server-mute",
         "profile-card-kick",
         "profile-card-ban",

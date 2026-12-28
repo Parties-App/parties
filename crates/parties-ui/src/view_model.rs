@@ -25,10 +25,10 @@ use crate::{
     model::{
         AdminChannel, AppSettings, CameraMenu, CenterView, ChannelId, Chat, ChatDrawer,
         CreateIdentity, Diagnostics, Dialog, EmojiGroup, EmojiPicker, EmojiTarget, Home, Hotkeys,
-        IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyDialog, Keys, Layer, ListField,
-        MemberList, MemberMoves, MentionPicker, MessageId, MusicHeard, MusicMenu, Onboarding,
-        OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage, PictureCrop,
-        PopOutPlace, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
+        IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyDialog, KeyRequest, Keys, Layer,
+        ListField, MemberList, MemberMoves, MentionPicker, MessageId, MusicHeard, MusicMenu,
+        Onboarding, OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage,
+        PictureCrop, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
         RestoreIdentity, SelfState, SettingsPage, SharePicker, ShellState, StorageSettings,
         Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View, VoiceBlockMenu,
         VoiceRoom, VoiceSettings, WayOut, emoji,
@@ -143,6 +143,7 @@ struct Signals {
     /// input owns it, and what is typed as a PIN is not here at all
     /// ([`key_fields`]).
     key_dialog: Signal<Option<KeyDialog>>,
+    key_request: Signal<Option<KeyRequest>>,
     key_dialog_text: Signal<String>,
     /// The picture being adjusted; its zoom and its middle are stale
     /// here, the slider and the drag own them.
@@ -371,10 +372,6 @@ struct Inner {
     handler: CommandHandler,
     /// What the list of each field hangs from, by [`ListField::index`].
     list_anchors: [ElementRef; ListField::ALL.len()],
-    /// Where the window of a popped-out stream was last, for as long as
-    /// the client runs. Not part of the state: the window on the screen
-    /// is the shell's, and nothing is drawn from this.
-    pop_out_place: Mutex<Option<PopOutPlace>>,
     /// The text field of the composer: the emoji picker puts what is
     /// picked where its caret is.
     composer: TextInputController,
@@ -453,6 +450,7 @@ impl ShellModel {
     pub fn with_handler(mut state: ShellState, handler: CommandHandler) -> Self {
         let chat_pictures = chat_pictures::ChatPictures::of(&mut state.chat);
         let key_fields = key_fields::KeyFields::new(state.key_dialog.as_ref());
+        let watched = watched::WatchedPlace::new(&state);
         let signals = Signals {
             light: Signal::new(state.light),
             backdrop_blur: Signal::new(state.backdrop_blur),
@@ -555,6 +553,7 @@ impl ShellModel {
                     .to_owned(),
             ),
             key_dialog: Signal::new(state.key_dialog),
+            key_request: Signal::new(state.key_request),
             crop_zoom: Signal::new(
                 state
                     .crop
@@ -579,7 +578,6 @@ impl ShellModel {
                 signals,
                 handler,
                 list_anchors: std::array::from_fn(|_| ElementRef::new()),
-                pop_out_place: Mutex::new(None),
                 composer: TextInputController::new(),
                 emoji_anchor: ElementRef::new(),
                 emoji_openings: AtomicU64::new(0),
@@ -593,7 +591,7 @@ impl ShellModel {
                 key_fields,
                 people: people::PeoplePlace::new(),
                 holding: holding::Holding::new(),
-                watched: watched::WatchedPlace::new(state.watching),
+                watched,
                 stream_pictures: stream_surfaces::StreamPictures::new(),
                 chat_pictures,
                 platform: platform::Platform::new(Abilities::default()),
@@ -759,6 +757,7 @@ impl ShellModel {
                 signals.member_menu_open.get_untracked(),
             ),
             voice_rooms: signals.voice_rooms.get_untracked(),
+            voice_elsewhere: self.inner.watched.elsewhere(&signals.me),
             text_channels: signals.text_channels.get_untracked(),
             selected_channel: signals.selected_channel.get_untracked(),
             center: signals.center.get_untracked(),
@@ -800,6 +799,7 @@ impl ShellModel {
             music_menu: signals.music_menu.get_untracked(),
             music_heard: self.music_heard_now(),
             key_dialog: self.key_dialog_now(false),
+            key_request: signals.key_request.get_untracked(),
             crop: crop_now(
                 signals.crop.get_untracked(),
                 signals.crop_zoom.get_untracked(),
@@ -910,11 +910,13 @@ impl ShellModel {
         }
         set_if_changed(&signals.party_admin, state.party_admin);
         set_if_changed(&signals.member_menu_open, menu_open);
+        let watched = &self.inner.watched;
+        watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        self.inner.watched.take(state.watching, None);
+        watched.take(state.watching, None);
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         if let Some(query) = search_text(&state.chat) {
@@ -973,6 +975,7 @@ impl ShellModel {
         }
         self.inner.key_fields.follow(state.key_dialog.as_ref());
         set_if_changed(&signals.key_dialog, state.key_dialog);
+        set_if_changed(&signals.key_request, state.key_request);
         if let Some(crop) = &state.crop {
             set_if_changed(&signals.crop_zoom, crop.zoom);
             set_if_changed(&signals.crop_center, crop.center);
@@ -1042,19 +1045,14 @@ impl ShellModel {
         self.inner.signals.onboarding_name.clone()
     }
 
-    /// What is typed into the boxes of the recovery phrase. The text input
-    /// over them edits it in place.
-    pub fn onboarding_phrase_signal(&self) -> Signal<String> {
-        self.inner.signals.onboarding_phrase.clone()
-    }
-
     /// The rows of "Your parties" on Home.
     pub fn home_parties(&self) -> Vec<PartyCard> {
         self.inner.signals.home_parties.get()
     }
 
-    pub fn identity(&self) -> IdentityCard {
-        self.inner.signals.identity.get()
+    /// What the Hotkeys page shows.
+    pub fn hotkeys(&self) -> Hotkeys {
+        self.inner.signals.hotkeys.get()
     }
 
     /// The page Settings is on.
@@ -1074,11 +1072,6 @@ impl ShellModel {
 
     pub fn party(&self) -> PartyHeader {
         self.inner.signals.party.get()
-    }
-
-    /// The page of the party's settings that is open, if any.
-    pub fn party_settings(&self) -> Option<PartySettingsPage> {
-        self.inner.signals.party_settings.get()
     }
 
     /// The party's settings, with the texts their fields hold right now.
@@ -1118,26 +1111,6 @@ impl ShellModel {
     /// What the middle panel of a party shows.
     pub fn center(&self) -> CenterView {
         self.inner.signals.center.get()
-    }
-
-    /// Where the window of a popped-out stream was when it last moved or
-    /// changed its size: a new one opens there. `None` until one was
-    /// open. Kept for as long as the client runs.
-    pub fn pop_out_place(&self) -> Option<PopOutPlace> {
-        *self
-            .inner
-            .pop_out_place
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Remembers where the window of a popped-out stream is.
-    pub fn set_pop_out_place(&self, place: PopOutPlace) {
-        *self
-            .inner
-            .pop_out_place
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(place);
     }
 
     /// The diagnostics that are on show: the cards of the watched streams,
@@ -1244,16 +1217,6 @@ impl ShellModel {
     /// The display name field. The text input edits it in place.
     pub fn display_name_signal(&self) -> Signal<String> {
         self.inner.signals.display_name.clone()
-    }
-
-    /// What the Keys page shows.
-    pub fn keys(&self) -> Keys {
-        self.inner.signals.keys.get()
-    }
-
-    /// What the Hotkeys page shows.
-    pub fn hotkeys(&self) -> Hotkeys {
-        self.inner.signals.hotkeys.get()
     }
 
     /// What the App and notifications page shows, with the volume its
@@ -2000,13 +1963,13 @@ impl ShellModel {
         set_if_changed(&signals.party, state.party);
         set_if_changed(&signals.party_settings, state.party_settings);
         set_if_changed(&signals.party_admin, state.party_admin);
+        let watched = &self.inner.watched;
+        watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        self.inner
-            .watched
-            .take(state.watching, Some(&base.watching));
+        watched.take(state.watching, Some(&base.watching));
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         let pictures = &self.inner.chat_pictures;
@@ -2030,6 +1993,7 @@ impl ShellModel {
         self.set_music_heard(state.music_heard, Some(&base.music_heard));
         self.inner.key_fields.follow(state.key_dialog.as_ref());
         set_if_changed(&signals.key_dialog, state.key_dialog);
+        set_if_changed(&signals.key_request, state.key_request);
         set_if_changed(&signals.crop, state.crop);
         set_if_changed(&signals.open_list, state.open_list);
         set_if_changed(&signals.diagnostics, state.diagnostics);
@@ -2059,12 +2023,15 @@ impl ShellModel {
 
 mod changed;
 mod chat_pictures;
+mod connection;
 mod first_run;
 mod history;
 mod holding;
 mod key_fields;
+mod keys;
 mod members;
 mod menus;
+mod party_pages;
 mod people;
 mod platform;
 mod secret_on_show;

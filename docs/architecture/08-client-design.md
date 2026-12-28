@@ -151,6 +151,12 @@ somebody looks. What the documents left open and the crate settles:
   in one place (`PartyData::member_name`): the directory first, then these.
   Where neither has one it says "Former member", or "Unknown member" while
   the session mirrors only a part of a large directory.
+- **Reports.** The mirror holds whether the server takes reports (the feature
+  `reports`) and how many open ones the member may read
+  (`SessionState::reports`); `Change::Reports` says when the number is another.
+  The reports themselves are pages a view fetches with `ListReports`, again
+  when the number changes. The texts and the lists in them are cut like the
+  others.
 - **One voice room at a time.** "One session at a time owning the
   microphone" is taken to its end: the user is in one voice room across all
   servers, and the session whose room that is sends the microphone and plays
@@ -308,6 +314,26 @@ somebody looks. What the documents left open and the crate settles:
   the last one has arrived, or was dropped, the window takes the engine's word
   (`EngineState::muted`, `deafened`) and does not wait for the server: the end
   of a mute that is taken back is taken back in the window too.
+- **Whoever a list shows as muted or deafened is not heard.** A
+  user may have several sessions in voice: a computer and a phone, or one whose
+  client ended without a goodbye beside the one that came back. The server
+  keeps the dead one, with its flags, until it has heard nothing from it for
+  the idle timeout ([03](03-protocol-v2.md) section 1), and nothing tells it
+  from one that lives. So a member is shown as open as the most open of their
+  sessions, in whichever room that one is; as deafened only when all of them
+  are; and in doubt as not muted: who mutes a second session beside a dead one
+  that was open is shown as open until the server gives that one up. A
+  moderator's mute is of the member and closes every session. Their deafen
+  stops only what the member receives ([05](05-permissions-and-roles.md)
+  section 8): one who is open is heard and shown as open all the same, and one
+  who is muted is shown as deafened. The user's own client tells them of
+  either (`SelfState::server_deafened`).
+  The rule is `live/project/voices.rs`, for every list of the window and the
+  phone. The user's own buttons, sounds and call show the flags of their own
+  client (`SelfState::muted`), whatever another session of theirs does, so on a
+  muted computer beside an open phone the button says "muted" and the row in
+  the list does not. `partiesctl` lists the sessions one by one, each with its
+  own flags.
 - **The devices are open only in a voice room**, as in 1.x, or while the
   settings page asks for the input meter or one of its two tests (section
   4). Outside of that the audio worker has no thread and no device is
@@ -2315,6 +2341,22 @@ key over USB is not there yet:** on a Mac the core has no authenticator, the
 client offers no hardware keys, and these steps open in tests and in the
 fixtures only.
 
+**A key that a party lacks** (the look is in
+[the spec](../design/specs/hardware-key-touch.md), what it is for in D-55 and in
+[13](13-profiles-access-and-hardware-keys.md) section 6.4). A card stands above the voice
+block, in the foot of the left panel (`components/key_request.rs`), while the
+party in view lacks a hardware key of the user: "Link key" sends `LinkKey`,
+"Later" sends `PutOffKeyLink`, and "Cancel", while the key is asked for,
+`KeyDialogCancel`. The row of the key on the Keys page
+(`components/settings_account/key_row.rs`) names the parties that lack it and
+has the same button. Which key and which parties is the rule of
+`parties_core::key_touch`; the core of the window keeps what came of each touch
+(`KeyRequests::touches`) for as long as it runs, and saves nothing. Where the
+system asks, no dialog opens in the window; where the window asks, the steps
+above do, with the task "Link". A button that becomes another one where it was
+pressed takes no press for 480 ms after that, and a key that is held down
+presses it once (`components/key_button.rs`).
+
 Choosing a key file needs the system's file dialog. The "Screen" and "Camera" rows of the Stream menu open "Share your
 screen" before anything goes out: screens, windows and cameras in tabs, the
 source to share, and how (resolution, frame rate, codec and whose sound);
@@ -2901,6 +2943,25 @@ the page of last time for a moment. The host of the window says whether it is
 seen: a phone application calls `LiveCore::set_shown(false)` when it goes to
 the background and `set_shown(true)` when it comes back.
 
+Reporting has a sheet on a phone, `phone/report_sheet.rs`, and whoever may
+read reports has two pages in the tab "Parties" (`phone/reports.rs`,
+`phone/report.rs`, `docs/design/specs/reports.md`): the list, opened from the
+menu of the party, and one report over it. The page of the list is told to the
+state as the page of the reports in the settings of the party; that is what
+the core loads on. The page of one report follows the state: it is there
+while `Reports::shown` is, and goes when the report closes, whoever closed it
+(`phone/navigation/reports.rs`). So "back" and a swipe first put a sheet
+away, then close the report, then the list. "Go to message" closes the report
+and leads to the tab "Chat" when the chat is at the message. The tab "Parties"
+then shows the list where it was: the core had let go of it, but the page
+keeps what it showed and as many rows are loaded again (section 6.4). Both
+pages go when the right to read reports does. What the
+desktop does with kick, ban and delete is the same `Command` here, and the
+question before it is the sheet every question of a phone has
+(`phone/question.rs`). There is no page of the bans on a phone.
+What scrolls in a sheet ends under its grabber (`under_grabber` in
+`phone/sheet_parts.rs`): nothing passes through the grabber.
+
 The licences of what others made (`phone/licences/`, section 10a of that
 document) come from one file that the host hands over
 (`LiveOptions::licences`). Without it `AppSettings::licences` is `None`, "About"
@@ -3044,7 +3105,7 @@ has four parts, three of them pure:
 
 | Part | What it is |
 |---|---|
-| View state | What only the window knows and no server does: the party in front (the engine holds several sessions, the window shows one), the page, open menus and dialogs, drafts, filters, notices. Plain data. It also keeps the pages the bulk requests of the party settings brought, since nothing else holds them |
+| View state | What only the window knows and no server does: the party in front (the engine holds several sessions, the window shows one), the page, open menus and dialogs, drafts, filters, notices. Plain data. It also keeps the pages the bulk requests of the party settings brought, since nothing else holds them. When another party comes to the front, which one that was being connected does by itself at any moment, what was about the party before it is put away. A question about this device, or about a party it names, stays open (`Prompt::stands_alone`) |
 | Projection | A function from the rows of the client database, the state of every session, the audio of the engine and the view state to a `ShellState`. No I/O, the time is an argument, every list has one order that does not depend on the order rows arrived in |
 | Routing | A function from the view state and a command to a changed view state and a list of effects (a request, a bulk request, a connect, the answer to a trust prompt, a write to the client database, a setting of the engine's audio). What a list offers and what a dialog that picks people or roles lists is decided here too, from the same sources. The outcome of an effect comes back through a second function that changes the view state: a dialog opens, a notice says why a request was refused |
 | Driver | The only part that waits. It owns the engine, runs the effects, follows the engine's list of sessions, the snapshot of each session and the engine's audio, and gives the view model a new projection |
@@ -3259,6 +3320,55 @@ has four parts, three of them pure:
   a key that stands beside a menu entry never reaches the window. The entry
   therefore has no key beside it (`window/menu.rs`), and Cmd+V comes to the
   window as a key. Not tried on a Mac.
+- **Reporting, and the page of the reports** ([07](07-server-management.md)
+  section 12; drawn in
+  [the specification](../design/specs/reports.md)). "Report" is in the menu of
+  a message, on the card of a member and in the menu of a member, where
+  `Access::reports_message` and `Access::reports_member` say so: the server has
+  the feature, and it is a sent message of somebody else, or somebody else.
+  The page is one of the settings of the party. Everything about it is a
+  `ReportCommand`, but for the dialog itself, which is a `Prompt` and is sent
+  and closed like the others (`AcceptPrompt`, `CancelPrompt`).
+  The core keeps reports only while the page is in front (`ReportsPage`).
+  Leaving it, another party, a lost connection and the loss of the right to
+  read them drop them all. The lists are asked for when the page opens and
+  when the number of open reports is another than it was when they were last
+  asked for: nothing polls, and there is one such call at a time. A list that
+  is loaded again keeps as many rows as it had, up to the bound of every page
+  (`MAX_PAGE_ROWS`); a list that is full offers no older ones. When the number
+  changed while the lists were on their way they are asked for once more. Of a
+  party the session mirrors in part, the people the reports and the kept texts
+  name are looked up with the lists, up to `MAX_REPORT_PEOPLE` in one load. The
+  page holds no more of them than `MAX_REPORT_PAGE_PEOPLE`, whatever "Load
+  older" brings: those who came first stay, the others are "Unknown member".
+  Lists that did not load again stay as they were (`Reports::stale`). Nothing
+  asks again by itself, so the page says so over them and has "Try again".
+  Coming back to the page, and after a connection that was lost, the lists load
+  from nothing, but as many rows of each as the page had (`ReportsView::left`,
+  within the same bound). Until they are there the window shows those it showed
+  last of that party (`components/kept_reports.rs`): dimmed, and without taking
+  a press, because the core holds none of them; after 600 ms it says that it
+  loads, on a phone in the panel over lists that did not load where there is
+  one, and on neither window while the connection is lost. When they do not come, the old ones go and the page says so. The
+  window lets go of them at once when the user may not read reports any more,
+  or is in another party or in none: when that comes back, the page begins with
+  "Loading".
+  Every dialog and every opened page has a number, which its calls carry
+  (`ReportsView::next_number`). An answer for one that was closed changes
+  nothing in the one that is there now; what the user has to know of it, that
+  a report was sent or a message was not deleted, comes as a notice.
+  "Go to message" and "Delete message" need nothing that is loaded: a report
+  holds the ids of the message and of its channel. The window leaves the page
+  only when the chat is at the message. If it is not there any more, the page
+  stays and a notice says so. If the user left the page first, the chat that was
+  opened for it is closed again, but not while another such way leads into the
+  same chat (`Ways` in `live/driver/reports/ways.rs`). When somebody else
+  settled a report first, the core reads that report again and says who it was and as what.
+  That notice is one of something done, not of a failure.
+  Both windows have all of this (2026-12-27); what is of the phone alone is
+  in section 6.2. Tried in the windows of the examples on made-up reports and,
+  without a window, against a real server (`tests/live_reports.rs`). Not tried on
+  a phone.
 - **Files and dialogs.** The paths of files to attach, of the picture to
   choose and of where to save a download come from a hook the shell gives,
   called on a thread that may block; without it those commands do nothing.
@@ -3794,33 +3904,90 @@ has four parts, three of them pure:
   picture and resized by its edges in the proportions of the picture;
   two controls come while the pointer is over it, one that puts the
   stream back into the main window and one that closes it, which stops
-  the watching. One stream at a time has such a window: another one brings
-  the first back to the canvas, to the place among the others it had
-  (`WatchedStreams::pop_out`). Meanwhile the stream has no cell on the
-  canvas, is still one of the eight, and is watched once. When no other is
-  watched, the canvas says where it is, with
-  the way back. A stream that is opened from the room meanwhile comes on the
-  canvas, and the window keeps the one it has. Its own window is on the screen
+  the watching. Each of the watched streams may have such a window, and the
+  others stay where they are (`WatchedStreams::pop_out`). Meanwhile the
+  stream has no cell on the
+  canvas, is still one of the eight, keeps its place among them, and is
+  watched once. When nothing is left on
+  the canvas, it says how many are in windows of their own, with
+  the way back for all of them. A stream that is opened from the room
+  meanwhile comes on the canvas. Its own window is on the screen
   for as long as it is open, so its pictures are taken whatever the main
   window shows, the tray included; how it comes to draw them is under
   "Pictures" below. The window leaves with the stream:
-  when it ends and when the room is left. What is decided is in the state (`StreamView::popped_out`) and
+  when it ends and when the room is left. It is of the room of the user's
+  voice and stays while another party is in front: that room is then in
+  the state beside the rooms of that party (`ShellState::voice_elsewhere`),
+  with who the user is in it (`SelfState::voice_user`), and the picture,
+  the controls and the title are drawn from it. The view model holds the
+  two as one value (`WatchedPlace::room`), because the driver writes the
+  state from its own thread, one signal after the other: a window drawn
+  between the rooms of the new party and the user of the old one would be
+  empty. A stream brought back while the main window is on Home,
+  on Settings or on another party brings its room into it, for there is no
+  other canvas for it (`route/watched.rs`); in the party of that room the
+  middle stays what it was. It leaves the page as the switcher does.
+  What is decided is in the state (`StreamView::popped_out`) and
   tested there; the root of the main window opens the second window
-  when the state says so (`window::follow_pop_out`), and that window
-  closes itself when it no longer does. Where it was is remembered while
-  the client runs, and a first one opens inside the bottom right corner
-  of the main window. The toolkit opens it at its place, above the other
+  when the state says so (`window::follow_pop_outs`), and that window
+  closes itself when it no longer does. A window belongs to one stream by
+  its name (`PopOutProps::stream`) and shows no other: what happens to one
+  leaves the others as they are. The view model keeps which streams have
+  one (`view_model/watched/own_windows.rs`), so that a stream that comes
+  back and goes out again at once has exactly one.
+  Where the window of a stream was is remembered for as long as the stream
+  is watched, and where the last one was while
+  the client runs. A window opens where a hand reaches it
+  (`model/pop_out/desk.rs`): the area for it is the part of the main window
+  that lies on the working area (without the taskbar, the Dock and the menu
+  bar) of the monitor with the most of the main window; that whole working
+  area if a first window has no room in the part; and that of the primary
+  monitor while the main window is on none or hidden. A first one opens
+  inside the bottom right corner of the area, and so does one whose
+  remembered place has less than 64 logical pixels each way on a screen.
+  One that would open on another opens beside it (`PopOutPlace::beside`):
+  above it, then in a new column to the left, 12 apart, inside the area,
+  and when that is full 32 down and right of the last one. The toolkit
+  names the screens but not their working areas, so the platform shell is
+  asked as a window opens (`window::AskScreens`), on Windows in pixels and
+  on macOS in points, which are one row of numbers for all its screens. On
+  Linux the toolkit's screens are taken whole, and where it names none, as
+  under Wayland, the main window is the area.
+  The title of a window is whose stream it is, in the words of the strip,
+  for the taskbar to tell them apart; the name of a member is cut to the
+  length a name may have and has no control characters
+  (`components/pop_out/title.rs`). A press that closes or opens such a window
+  leaves its second half to whatever lies there then: one guard for all the
+  windows drops it (`view_model/watched/presses.rs`, `press_shield.rs`).
+  The windows go with the main one: when it closes and the client ends, all
+  end, and when it closes to the tray they stay. Quitting is the same close,
+  from the tray, the menu or the keyboard. There is no "sign out": leaving the
+  party of the voice, taking it off the list and "Use another identity" end
+  its connection, and the windows close with the streams that end with it.
+  On Windows the toolkit takes no window away as its loop ends, the main one
+  neither: they are gone once the process is. If the system makes no
+  window for a stream the toolkit ends the client (0.90,
+  `winit_shell.rs`: `create_window(…).unwrap()`); that is its to change.
+  The toolkit opens it at its place, above the other
   windows and without giving it the keyboard focus
   (`WindowOptions::always_on_top`, `no_activate`, `position`); once it
   is open, a press on it is a press on any window and may give it the
   focus. A resize by an edge keeps no proportions in the toolkit, so
   that one thing is the platform shell's (`window::HoldShape`). On
-  Windows (`apps/parties-desktop/src/os/windows/win32.rs`) a second
+  Windows (`apps/parties-desktop/src/os/windows/win32/stream_window.rs`) a second
   window procedure answers `WM_SIZING` in the proportions of the
-  picture. **Not seen in a window** there: built, and tested as far as a
-  tree without a window and a message-only window go. On macOS
+  picture. The client's own windows were checked there on a desktop that is
+  never on the screen (`tests/stream_windows_apart.rs`): where and how large
+  they open, also with most of the main window off the screen, that none
+  lies on another, the shape of each, one that closes and opens again, that
+  they stay while the main window is hidden and do not hold the client once
+  it closes. **Not tried by hand**: an edge under a mouse, and monitors of
+  different scaling. On macOS
   (`src/os/macos/stream_window.rs`) AppKit keeps the proportions, and
   the shell tells them to it again at every step of a drag (section 7).
+  On both each window is held to its own proportions, and what is kept for
+  it goes as it closes: on Windows with `WM_NCDESTROY`, on macOS with
+  `NSWindowWillCloseNotification`.
 - **The pictures of a stream that is not in view are not taken; the
   stream stays watched.** The wish for a stream has two parts
   (`route::stream_wishes`). It is watched for as long as the user has it
@@ -4483,7 +4650,7 @@ lurq has two means and both are used. A *transition* follows a value a
 render changed and can turn round at any moment, so everything with two
 states uses one. A *keyframe animation* plays when an element is mounted
 or, as its exit, when it is removed; the keyframes are registered in the
-tree (`theme::motion::install`, called for the main window and for the
+tree (`theme::motion::install`, called for the main window and for each
 window of a popped-out stream).
 
 Where each applies:
@@ -4796,7 +4963,7 @@ stop without a name.
 | | Enter, Space | The picture on the whole screen |
 | A stream on the whole screen | Tab | Shows its bar and goes to the first control |
 | The camera over a stream that is alone or on the whole screen | Arrows | To another corner |
-| A popped-out stream | Tab | Shows its controls |
+| A popped-out stream, each window for itself | Tab | Shows its controls |
 | | Arrows, Shift+arrows | Move the window; change its size |
 | Channels and roles in the party's settings | Move up, Move down | In the menu of a channel, and beside the name of a role: what dragging does |
 | While talking | The shortcuts of Settings > Hotkeys | Work whatever has the keyboard |
@@ -4851,6 +5018,19 @@ and would have to grow with it: with nothing else changed, texts leave
 their boxes or are cut short on 39 of the 85 fixture screens at 125% (13
 at 100%, those with the longest names a party admits) and on every screen
 at 200%.
+On a phone the sheet that reports and the two pages of the reports are made
+for it up to 200%: what has a height that is said grows by `Frame::grown`, and
+from 140% on (`Frame::has_large_texts`) a name stands over what it names, the
+time of a report under the name of its row, and the title of the settled ones
+has two lines. The row of a report of yesterday then says only the day,
+without the clock, and a time that is still too long for its line ends in "…".
+The heads, the voice strip and the tabs around them do not grow and cut their
+second line.
+The field for the note has no height of its own, only a least one and a number
+of rows, on the desktop too (`components/note_field.rs`): in a multi-line input
+of a given height lurq 0.88 bounds the lines that wrapped by that height, so it
+does not follow the caret below them (read in its source and seen in tests,
+`phone_report_sheet.rs` and `reports_dialog.rs`).
 
 ## 7. Platform shells
 
@@ -4870,7 +5050,7 @@ at 200%.
 `apps/parties-desktop` is the Windows column, and of
 the macOS column what `src/os/macos` has: the menu bar icon, the keys, the
 links, the start at sign-in, the notifications, the keychain and the
-proportions of a popped-out stream. Linux has the tray, the links, the
+proportions of the popped-out streams. Linux has the tray, the links, the
 start at sign-in, the notifications, the keyring, what keeps the
 computer awake, and the keys, where an X server gives them:
 [19](19-linux-client.md) sections 2 and 2.4. The
@@ -4933,7 +5113,7 @@ check of a `parties://` link and its wait for the end of the first run
     second. The toolkit also answers the end of the session with "not
     now" before it closes, so the user may have to sign out twice; that
     is its to change.
-  - *The window of a popped-out stream* keeps its proportions through
+  - *The window of each popped-out stream* keeps its proportions through
     `contentAspectRatio`, `contentMinSize` and `contentMaxSize`, which are
     about the picture and leave a title bar out. AppKit forgets the first
     of them whenever the toolkit's window sets its steps of resizing or
@@ -4953,7 +5133,12 @@ check of a `parties://` link and its wait for the end of the first run
     points inside of it. The zones the window draws for its edges are six
     points wide and start nothing themselves on macOS, where the toolkit
     has no way to: by the code, a press on their inner half does nothing,
-    under a pointer that says it would.
+    under a pointer that says it would. Several such windows at once were
+    held there by the same tests (2026-12-28, `tests/stream_window.rs`):
+    each kept its own proportions while others were held and closed.
+    What is kept for a window went as it closed, by a test of the same file,
+    run there the same day. **Not tried**: several of them under a real
+    mouse.
   - *The Dock.* Going to the client, in the Dock or from the keyboard,
     brings a window back that was closed to the menu bar.
   - *The icon in the menu bar* is made once the event loop runs, because
@@ -4971,7 +5156,7 @@ check of a `parties://` link and its wait for the end of the first run
     X server has (`src/os/linux/keys/table.rs`). Both go by the place of a
     key and not by what the layout prints on it.
 - **Every window has the icon of the program.** On Windows the main window
-  and the one of a popped-out stream answer with the icon in the resources
+  and those of popped-out streams answer with the icon in the resources
   of `parties.exe` from before they are first shown, small and big, in the
   sizes for the scaling of the monitor each is on; when that changes, the
   icon follows. The toolkit takes the icon off a window as it makes it, and
@@ -4989,7 +5174,14 @@ check of a `parties://` link and its wait for the end of the first run
   until the user sets one, in a new installation and in one whose user never
   chose any; a shortcut that was taken away is the same as one never set, and
   neither has a row in the database. Push to talk and push to mute are
-  watched only in their input mode. A capture for the page
+  watched only in their input mode. Push to mute mutes a user who is not muted,
+  and when it goes up it lifts that mute and no other (`shell/key_mute.rs`):
+  a mute or an unmute by the button, the tray, a shortcut or a moderator while
+  the key is down takes the mute from the key, which then lifts nothing. It
+  does not turn on the sound of a user who is deafened by then either: they
+  stay muted, also when they were deafened and not muted before the key went
+  down. Nor does a client that stops while the key is down lift anything. A
+  capture for the page
   ends when the page or the view changes, when the window loses the focus
   and after ten seconds; keys another action has are not taken from it:
   the page asks which of the two keeps them. A shortcut can be taken away on

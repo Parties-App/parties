@@ -35,7 +35,7 @@ pub struct Mentions {
 }
 
 impl Mentions {
-    fn to_json(&self) -> String {
+    pub(super) fn to_json(&self) -> String {
         let mut object = serde_json::Map::new();
         if !self.users.is_empty() {
             let users: Vec<serde_json::Value> = self.users.iter().map(|id| id.0.into()).collect();

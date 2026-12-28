@@ -10,12 +10,13 @@ mod common;
 use common::{
     Harness,
     canvas::Bounds,
+    dice::Dice,
     on_cell,
     presses::{
         At, BAR, BRING_BACK, Does, SIZES, Shows, at_rest, begin, end, key_down, key_up,
         keyboard_on, leave, own_diagnostics, picture_at, press_here, room_tile, said_at,
         said_by_the_keyboard, share_too, shared, tab_to, tap, tapped_at, tile, turn_to, under,
-        watched, window,
+        watched, window_moving,
     },
     strip,
 };
@@ -32,25 +33,6 @@ const STEPS: usize = 90;
 
 /// How often each kind of press has to happen in a window.
 const LEAST: usize = 1;
-
-struct Dice(u64);
-
-impl Dice {
-    fn next(&mut self, below: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        usize::try_from(self.0 >> 33).expect("31 bits") % below
-    }
-
-    fn part(&mut self) -> f32 {
-        0.05 + self.next(90) as f32 / 100.0
-    }
-
-    fn one_of<T: Copy>(&mut self, of: &[T]) -> T {
-        of[self.next(of.len())]
-    }
-}
 
 /// How often each did something, so that the test is about something.
 #[derive(Debug, Default)]
@@ -93,10 +75,10 @@ fn apart(one: At, other: At) -> f32 {
 }
 
 impl Play {
-    fn new(seed: u64, streams: usize, size: (u32, u32)) -> Self {
-        let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    fn new(seed: u64, streams: usize, size: (u32, u32), moving: bool) -> Self {
+        let mut dice = Dice::new(seed);
         let on_canvas: Vec<usize> = (0..dice.next(4)).collect();
-        let mut shell = window(streams, &on_canvas, size);
+        let mut shell = window_moving(streams, &on_canvas, size, moving);
         let shares = dice.next(2) == 0;
         if shares {
             share_too(&mut shell);
@@ -104,7 +86,8 @@ impl Play {
         Self {
             shell,
             log: vec![format!(
-                "seed {seed}, {streams} streams at {size:?}, the user shares: {shares}"
+                "seed {seed}, {streams} streams at {size:?}, moving: {moving}, the user shares: \
+                 {shares}"
             )],
             dice,
             ended: Vec::new(),
@@ -551,13 +534,19 @@ impl Play {
     }
 }
 
-/// Plays in a window of `size` on a room with `streams` streams.
-fn play(streams: usize, size: (u32, u32)) {
+/// Plays in a window of `size` on a room with `streams` streams. In one that is
+/// `moving` a press comes while what the one before did still moves and fades,
+/// now and then: whoever plays is quicker than the window.
+fn play(streams: usize, size: (u32, u32), moving: bool) {
     let mut counts = Counts::default();
     for seed in 1..=SEEDS {
-        let mut play = Play::new(seed * 10 + streams as u64, streams, size);
+        let mut play = Play::new(seed * 10 + streams as u64, streams, size, moving);
         for _ in 0..STEPS {
             play.step(&mut counts);
+            if moving {
+                let millis = play.dice.one_of(&[0, 20, 60, 150, 500]);
+                play.shell.advance(millis);
+            }
         }
     }
     let Counts {
@@ -573,20 +562,25 @@ fn play(streams: usize, size: (u32, u32)) {
 
 #[test]
 fn a_press_does_what_its_button_said_with_three_streams() {
-    play(3, SIZES[0]);
+    play(3, SIZES[0], false);
 }
 
 #[test]
 fn a_press_does_what_its_button_said_with_five_streams_in_a_small_window() {
-    play(5, SIZES[1]);
+    play(5, SIZES[1], false);
 }
 
 #[test]
 fn a_press_does_what_its_button_said_with_six_streams() {
-    play(6, SIZES[0]);
+    play(6, SIZES[0], false);
 }
 
 #[test]
 fn a_press_does_what_its_button_said_with_eight_streams_in_a_small_window() {
-    play(8, SIZES[1]);
+    play(8, SIZES[1], false);
+}
+
+#[test]
+fn a_press_does_what_its_button_said_while_the_streams_still_move() {
+    play(5, SIZES[0], true);
 }

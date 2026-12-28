@@ -20,20 +20,17 @@
 //! after the window came back from it. [`own_place`] asks the window.
 
 use core::cell::RefCell;
-use core::ptr;
 
 use parties_ui::window::{AskFullScreen, NativeWindow};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
-};
+
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetWindowLongPtrW, IsIconic, NCCALCSIZE_PARAMS, WM_NCCALCSIZE, WM_NCDESTROY,
     WM_WINDOWPOSCHANGED, WS_CAPTION,
 };
 
-use super::{is_on_screen, window_rect};
+use super::{is_on_screen, monitors::monitor_at, window_rect};
 
 /// The number `in_full_screen` is known by among the procedures of a window.
 const FULL_SCREEN_SUBCLASS: usize = 0x5041_524D;
@@ -86,32 +83,6 @@ fn drawn_in(style: u32, asked: RECT, monitor: RECT) -> Option<RECT> {
         && asked.right >= monitor.right
         && asked.bottom >= monitor.bottom;
     (!has_caption(style) && covers).then_some(monitor)
-}
-
-/// The monitor a window at `place` is on, or the most of it; `None` when it
-/// is on none.
-fn monitor_at(place: &RECT) -> Option<RECT> {
-    const EMPTY: RECT = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        rcMonitor: EMPTY,
-        rcWork: EMPTY,
-        dwFlags: 0,
-    };
-    // SAFETY: the first call reads one `RECT` through a reference and
-    // answers null when no monitor is there. The second writes one
-    // `MONITORINFO`, whose size it is told in the structure, and fails when
-    // there is no such monitor (any more).
-    let known = unsafe {
-        let monitor = MonitorFromRect(ptr::from_ref(place), MONITOR_DEFAULTTONULL);
-        !monitor.is_null() && GetMonitorInfoW(monitor, &raw mut info) != 0
-    };
-    known.then_some(info.rcMonitor)
 }
 
 /// The procedure [`change`] puts in front of the window's own: it answers

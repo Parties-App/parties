@@ -1,7 +1,7 @@
 //! The user as the window shows them: their name and picture, the voice
 //! room they are in, and what holds their microphone or their sound off.
 
-use super::{Avatar, OwnCamera, PartyId, Presence, RoomId, SoundWay, Streams, UserId};
+use super::{Avatar, OwnCamera, PartyId, Presence, RoomId, SoundWay, Streams, UserId, VoiceRoom};
 use crate::msg;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +75,20 @@ impl SelfState {
     /// front: the one its room list marks and its middle shows.
     pub fn room_here(&self) -> Option<&RoomRef> {
         self.room.as_ref().filter(|room| room.party.is_none())
+    }
+
+    /// The voice room the user is in, whichever party is in front: one of the
+    /// `rooms` of that, or the one `elsewhere`. The watched streams are of this
+    /// room, and [`Self::voice_user`] is who the user is in it.
+    pub fn room_of_voice<'a>(
+        &self,
+        rooms: &'a [VoiceRoom],
+        elsewhere: Option<&'a VoiceRoom>,
+    ) -> Option<&'a VoiceRoom> {
+        match self.room_here() {
+            Some(own) => rooms.iter().find(|room| room.id == own.id),
+            None => elsewhere,
+        }
     }
 
     /// The way the sound goes now, where that is known.

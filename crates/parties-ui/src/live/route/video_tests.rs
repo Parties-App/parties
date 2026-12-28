@@ -10,6 +10,7 @@ use parties_perm::Permissions;
 use parties_store::settings as stored;
 
 use self::corner::{CAMERA_OF_JONAS, inset, screen_and_camera};
+use self::elsewhere::voice_elsewhere;
 use super::super::effect::{Outcome, ShownStream, StreamKey};
 use super::super::project::project;
 use super::super::source::SessionKey;
@@ -25,6 +26,7 @@ use crate::model::{
 };
 
 mod corner;
+mod elsewhere;
 mod left_room;
 mod several;
 mod stills;
@@ -755,22 +757,6 @@ fn a_share_that_ended_by_itself_is_said_with_its_reason() {
         said(VideoKind::Camera, ShareEnd::Limit(LimitKind::MaxVideoFps)),
         "Your camera was turned off. Your roles allow no frame rate to share with."
     );
-}
-
-/// Two parties: Night Shift (1) in front, and the user's voice in the
-/// Lobby of Cinema Sunday (2), sharing a screen there.
-fn voice_elsewhere() -> Sources {
-    let mut sources = sources(vec![
-        (1, "Night Shift", Some(party_data("Night Shift"))),
-        (2, "Cinema Sunday", Some(party_data("Cinema Sunday"))),
-    ]);
-    in_lobby(
-        &mut sources.sessions[1].data,
-        vec![(VideoKind::Screen, 9)],
-        Vec::new(),
-    );
-    sources.microphone = Some(SessionKey(2));
-    sources
 }
 
 #[test]

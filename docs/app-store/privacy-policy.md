@@ -1,9 +1,9 @@
 # Privacy policy of Parties
 
 This policy is for the Parties applications for iPhone, Android, Windows, macOS and Linux and for the website parties.app.
-"We" is the developer named on the page of Parties in the App Store. Write to support@parties.app with any question about it.
+"We" is [NAME], the publisher of Parties. Write to support@parties.app with any question about it.
 
-Last changed: [DATE]
+Last changed: 28 December 2026
 
 ## In short
 
@@ -32,7 +32,11 @@ The connection is encrypted. The server itself can read the messages it keeps, s
 
 ## Reports
 
-You can report a message or a person. The report goes to the administrators of that server and not to us. It says who reported, whom or what, why, and what the message said. It keeps the text of the message even if the message is changed or deleted later, so that they can decide. A report is deleted at the latest 30 days after it was dealt with.
+You can report a message or a person. The report stays on that server and does not come to us. It holds who reported, whom or what, the reason and the note you gave, and the time. Of a message it also holds the channel, the text, the names of its files and whom it mentions, but not the files. All this stays in the report even if the message is changed or deleted later, so that nobody can undo a report by deleting.
+
+The owner and the administrators of the server read the reports, and so does everybody they gave the right to manage them. Whoever runs the server can also read them in its database. The person a report is about is not told of it, unless they own the server.
+
+A report is deleted 30 days after it was dealt with, or earlier when the server holds too many. A report that nobody has dealt with has no time limit. A backup of the server keeps the reports that were in it, for as long as whoever runs the server keeps the backup.
 
 ## Microphone, camera, photos and notifications
 
@@ -46,18 +50,30 @@ On phones and on a Mac the system asks you before Parties can use them, and you 
 
 The App Store, TestFlight and Google Play are services of Apple and Google with policies of their own.
 
+## How long, where and why
+
+- **Crash reports** are kept at Sentry in Frankfurt, Germany, and are deleted there after 90 days at the latest. We use them to find and repair what fails, and for nothing else.
+- **Visits and updates.** We keep no record of who opened this website or asked for an update. Cloudflare handles your network address to answer you and to keep off attacks. How long it keeps its own records is in its privacy policy, and GitHub has one for the downloads that come from there.
+- **Mail to us** is passed on by Cloudflare to our mailbox. We delete it when your question is settled, unless a law tells us to keep it.
+
+Sentry, Cloudflare and GitHub are companies in the USA, so data may be handled there too. For that Sentry and Cloudflare are bound by the EU-U.S. Data Privacy Framework or by the standard contractual clauses of the European Commission.
+
+Where the General Data Protection Regulation (GDPR) of the European Union applies, we rely on our legitimate interests, Article 6(1)(f): that Parties works and failures get repaired, that the website and the updates reach you safely, and that we can answer you. For a server we run it is Article 6(1)(b): we do what you asked for when you joined.
+
+You do not have to give us any of this. Without crash reports Parties works just the same. No decision about you is made by a machine.
+
 ## Servers we run
 
-If we run a server ourselves, for example one to try Parties out, everything under "What goes to the server you joined" applies to us. We use it to run that server and for nothing else.
+If we run a server ourselves, for example one to try Parties out, everything under "What goes to the server you joined" and "Reports" applies to us. We use it to run that server and for nothing else.
 
 ## Deleting
 
-- **From a server:** leave the party in the application. The server then deletes your membership with your keys, your picture and your roles. What you wrote stays with the name you had, so that others can still read the conversation: messages with their files, and reactions. Delete them before you leave, or ask the person who runs the server. The log of what moderators and administrators did keeps its entries too, and if you were banned, the ban keeps the public part of your key.
+- **From a server:** leave the party in the application. The server then deletes your membership with your keys, your picture and your roles. What you wrote stays with the name you had, so that others can still read the conversation: messages with their files, and reactions. Delete them before you leave, or ask the person who runs the server. The log of what moderators and administrators did keeps its entries too, reports by you or about you stay for as long as "Reports" says, and if you were banned, the ban keeps the public part of your key.
 - **From your device:** delete the application. iOS may keep the entry with the key in the keychain of the device. No other device can take it from a backup.
 
 ## Your rights
 
-You may ask what we have about you, and have it corrected or deleted. As we have no accounts, this is usually only what you wrote to us. You can also complain to the data protection authority of your country.
+You may ask what we have about you and get a copy of it, have it corrected or deleted, or have us stop using it for a while. You may also object to our using it. Write to support@parties.app. As we have no accounts, this is usually only what you wrote to us: a crash report does not say whose it is, so we cannot find yours. To send no more of them, turn off "Send crash reports" in the settings. You can also complain to the data protection authority of your country.
 
 ## Children
 

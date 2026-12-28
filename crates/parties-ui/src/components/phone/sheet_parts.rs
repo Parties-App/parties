@@ -5,7 +5,7 @@ use lurq::{
     app::events::MouseEvent,
     components::{Button, Column, Rect, Row},
     layout::Alignment,
-    node::color::Color,
+    node::{Element, color::Color},
 };
 
 use super::{
@@ -29,7 +29,12 @@ use crate::{
 
 /// Space above the content of a sheet, and between its parts and at its
 /// sides.
-pub(super) const TOP: f32 = 24.0;
+const TOP: f32 = 24.0;
+/// What of [`TOP`] scrolls with the content: the room for what hangs over it,
+/// as the ring around a picture does. The rest stays, so that nothing passes
+/// under the grabber.
+pub(super) const SCROLLED_TOP: f32 = 4.0;
+const STILL_TOP: f32 = TOP - SCROLLED_TOP;
 pub(super) const SPACE: f32 = 16.0;
 /// Height of a row of a group, and of the line between two of them.
 pub(super) const GROUP_ROW: f32 = 52.0;
@@ -46,10 +51,21 @@ pub(super) fn sheet(frame: &Frame) -> Column {
 pub(super) fn sheet_over(frame: &Frame, hangs: f32) -> Column {
     Column::new()
         .width(FILL)
-        .padding_top(TOP)
+        .padding_top(SCROLLED_TOP)
         .padding_horizontal(SPACE)
         .padding_bottom(under(frame).max(hangs))
         .spacing(SPACE)
+}
+
+/// `body`, the content of a sheet or what scrolls it, under the part of the
+/// upper margin that stays.
+pub(super) fn under_grabber(body: impl Into<Element>) -> Column {
+    Column::new().width(FILL).padding_top(STILL_TOP).child(body)
+}
+
+/// How high a sheet lets its body get.
+pub(super) fn body_room(frame: &Frame) -> f32 {
+    frame.sheet() - STILL_TOP
 }
 
 /// The space under the content: the toolkit keeps every sheet clear of the

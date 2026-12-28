@@ -18,6 +18,7 @@ mod chat;
 mod join;
 mod key;
 mod lists;
+mod reports;
 mod request;
 mod sound;
 mod voice;
@@ -25,8 +26,12 @@ mod voice;
 pub use self::answer::{Answer, SettingsSave, Then};
 pub use self::chat::{Attached, ChatAsk, ChatCall, ChatDone, Draft, NotAttached};
 pub use self::join::{JoinTarget, Looked, Lookup};
-pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId};
+pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, NotLinked};
 pub use self::lists::{Page, PageKind, Rows};
+pub use self::reports::{
+    LoadedReports, ReportAnswer, ReportAsk, ReportCall, ReportDone, ReportRows, SettledBy,
+    wire_outcome,
+};
 pub use self::request::PartyRequest;
 pub use self::sound::RoomSound;
 pub use self::voice::{JoinEnd, RoomJoin};
@@ -123,8 +128,12 @@ pub enum Effect {
     /// End a request to a key, whatever it waits for.
     CancelKey { request: KeyRequestId },
     /// The client is signed in to a party: link the keys of the identity it does
-    /// not hold yet.
-    LinkKeys { session: SessionKey },
+    /// not hold yet, those whose secrets are at hand. `connected` is
+    /// its record, where it has one.
+    LinkKeys {
+        session: SessionKey,
+        connected: Option<u64>,
+    },
     /// Give a key of the identity another name.
     NameKey { key: u32, name: String },
     /// Take a key of the identity away: unlink it from every party it is
@@ -209,6 +218,8 @@ pub enum Effect {
     /// Something of the chat of a channel. Boxed: a call of the chat is
     /// several times the size of the other effects.
     Chat(Box<ChatAsk>),
+    /// Something about reports.
+    Reports(Box<ReportAsk>),
     /// Ask the shell for a picture file and read it, to adjust it.
     ChoosePicture,
     /// Ask the shell for a photo the user takes now and read it, to adjust it.
@@ -464,6 +475,12 @@ pub enum Outcome {
     },
     /// How far each party is with a key of the identity that was added.
     KeyLinks { key: u32, links: Vec<PartyLinkLine> },
+    /// The keys at hand were linked without a touch: when a key was added, or
+    /// when `connected` signed in, whose linking is over then.
+    LinkedSilently {
+        connected: Option<u64>,
+        answers: Vec<LinkAnswer>,
+    },
     /// This key of the identity is gone from every party and from this
     /// device, or the sentence that says why it is not.
     KeyRemoved(u32, Result<(), String>),
@@ -483,6 +500,8 @@ pub enum Outcome {
     RecoveryPhrase(Result<Secret<Vec<String>>, String>),
     /// A call of the chat of a channel ended.
     Chat { chat: ChatKey, done: ChatDone },
+    /// A call about reports ended.
+    Reports(Box<ReportAnswer>),
     /// The shell handed over a picture file with its size in pixels, the
     /// user chose none (`Ok(None)`), or the file could not be read, as a
     /// sentence.

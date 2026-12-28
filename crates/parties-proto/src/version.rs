@@ -20,9 +20,14 @@ pub const PROTOCOL_MINOR: u32 = 0;
 /// The UDP port a server listens on unless configured otherwise.
 pub const DEFAULT_PORT: u16 = 7800;
 
+/// Members report messages and people, and those with `ManageReports` read
+/// and settle the reports
+/// (`docs/architecture/07-server-management.md` section 12).
+pub const FEATURE_REPORTS: &str = "reports";
+
 /// The optional features this crate knows, as the names sent in
-/// `Hello.features` and `HelloAck.features`. Protocol 2.0 defines none.
-pub const FEATURES: &[&str] = &[];
+/// `Hello.features` and `HelloAck.features`.
+pub const FEATURES: &[&str] = &[FEATURE_REPORTS];
 
 /// The minor version a connection uses: the lower of the two sides'.
 #[must_use]

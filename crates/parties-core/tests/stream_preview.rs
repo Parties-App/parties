@@ -10,36 +10,31 @@
 //! shortened, on the sharing client and in the server's own minimum.
 //!
 //! These run in real time. They wait for what they check and bound every
-//! wait generously; the one that compares two runs of a share takes the
-//! machine alone ([`ALONE`]).
+//! wait generously; the one that compares runs of a share
+//! ([`encoder_input`]) has the machine alone ([`CALM`]).
 
+#[path = "stream_preview/encoder_input.rs"]
+mod encoder_input;
 mod support;
 
 use core::time::Duration;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
 
-use parties_core::video::{Codec, Scale, SyntheticSources};
+use parties_core::video::{Codec, Scale};
 use parties_core::{
     Connect, RequestError, ServerRef, SessionHandle, SessionId, SessionReader, SessionState,
     ShareKind, SharePhase, ShareSettings, ShareSource, StreamPreview, SyntheticPattern,
     VideoControl, VideoCounters, VideoHost,
-};
-use parties_encdec::backends::openh264::{OpenH264DecoderFactory, OpenH264EncoderFactory};
-use parties_encdec::{
-    Backend, CodecSet, CreateError, EncodeError, EncodedFrame, EncoderConfig, EncoderFactory,
-    EncoderInfo, GpuFrame, Platform, Registry, VideoEncoder,
 };
 use parties_proto::limits::{
     MAX_TRACK_PREVIEW_HEIGHT, MAX_TRACK_PREVIEW_LEN, MAX_TRACK_PREVIEW_WIDTH,
 };
 use parties_proto::v2::{self, ChannelKind};
 use parties_server::net::limits::NetLimits;
-use parties_video::Codecs;
-use parties_video::source::synthetic::{read_index, render};
 use support::real::RealServer;
 use support::{Client, soon, wait_for};
+use tokio::sync::RwLock;
 
 /// The interval of the previews of the shares in these tests, in place of
 /// the minute.
@@ -48,10 +43,10 @@ const INTERVAL: Duration = Duration::from_millis(400);
 /// The least time the test server wants between two previews of a track.
 const SERVER_MIN_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Takes the machine alone: the test that times two runs of a share
-/// against each other measures the machine, not the previews, when others
-/// run beside it.
-static ALONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// The test that times runs of a share against each other measures the
+/// machine, not the previews, when others run beside it. It waits until they
+/// are over, and they, which run beside each other, until it is.
+static CALM: RwLock<()> = RwLock::const_new(());
 
 struct Seat {
     client: Client,
@@ -280,6 +275,7 @@ fn size_of(preview: &StreamPreview) -> (u32, u32) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn who_does_not_watch_a_stream_gets_its_preview_and_each_new_one() {
+    let _calm = CALM.read().await;
     let (party, mut mila) = Party::start(230, Client::with_video(101, host(INTERVAL))).await;
     let mut jonas = party.member(102, "Jonas").await;
     let mut ada = party.member(103, "Ada").await;
@@ -381,6 +377,7 @@ async fn who_does_not_watch_a_stream_gets_its_preview_and_each_new_one() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_camera_has_a_preview_as_a_screen_has_and_a_large_one_is_made_small() {
+    let _calm = CALM.read().await;
     let (party, mut mila) = Party::start(231, Client::with_video(104, host(INTERVAL))).await;
     let mut jonas = party.member(105, "Jonas").await;
     mila.join(party.room).await;
@@ -413,6 +410,7 @@ async fn a_camera_has_a_preview_as_a_screen_has_and_a_large_one_is_made_small() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_preview_is_fetched_only_while_its_stream_is_shown() {
+    let _calm = CALM.read().await;
     let (party, mut mila) = Party::start(232, Client::with_video(106, host(INTERVAL))).await;
     let mut jonas = party.member(107, "Jonas").await;
     mila.join(party.room).await;
@@ -477,187 +475,9 @@ async fn a_preview_is_fetched_only_while_its_stream_is_shown() {
     party.server.shutdown().await;
 }
 
-// ---------------------------------------------------------------------
-// What the encoder is given, with and without previews
-// ---------------------------------------------------------------------
-
-/// What the encoders of a [`WatchedFactory`] were given.
-#[derive(Debug, Default)]
-struct Given {
-    /// When each picture came in, and the number its pattern drew.
-    pictures: Mutex<Vec<(Instant, u32)>>,
-    /// Pictures that were not the pattern of their number, bit for bit.
-    altered: AtomicU64,
-}
-
-/// Makes OpenH264 encoders that note every picture they are given.
-struct WatchedFactory {
-    given: Arc<Given>,
-}
-
-impl EncoderFactory for WatchedFactory {
-    fn backend(&self) -> Backend {
-        Backend::Nvenc
-    }
-
-    fn codecs(&self) -> Option<CodecSet> {
-        Some(CodecSet::of(Codec::H264))
-    }
-
-    fn create(
-        &self,
-        config: &EncoderConfig,
-        codec: Codec,
-    ) -> Result<Box<dyn VideoEncoder>, CreateError> {
-        Ok(Box::new(WatchedEncoder {
-            inner: OpenH264EncoderFactory.create(config, codec)?,
-            given: Arc::clone(&self.given),
-        }))
-    }
-}
-
-struct WatchedEncoder {
-    inner: Box<dyn VideoEncoder>,
-    given: Arc<Given>,
-}
-
-impl VideoEncoder for WatchedEncoder {
-    fn encode(
-        &mut self,
-        frame: &GpuFrame,
-        force_keyframe: bool,
-    ) -> Result<Option<EncodedFrame>, EncodeError> {
-        let now = Instant::now();
-        let picture = frame.as_i420();
-        let index = picture.and_then(read_index);
-        let whole = picture.zip(index).is_some_and(|(picture, index)| {
-            render(index, picture.width(), picture.height()).is_ok_and(|drawn| drawn == *picture)
-        });
-        if !whole {
-            self.given.altered.fetch_add(1, Ordering::SeqCst);
-        }
-        self.given
-            .pictures
-            .lock()
-            .expect("not poisoned")
-            .push((now, index.unwrap_or(u32::MAX)));
-        self.inner.encode(frame, force_keyframe)
-    }
-
-    fn set_bitrate(&mut self, bits_per_second: u32) {
-        self.inner.set_bitrate(bits_per_second);
-    }
-
-    fn needs_reinit(&self) -> bool {
-        self.inner.needs_reinit()
-    }
-
-    fn info(&self) -> EncoderInfo {
-        EncoderInfo {
-            backend: Backend::Nvenc,
-            ..self.inner.info()
-        }
-    }
-}
-
-/// A host of test patterns whose encoder notes what it is given, with
-/// previews every `interval`.
-fn watched_host(interval: Duration) -> (VideoHost, Arc<Given>) {
-    let given = Arc::new(Given::default());
-    let mut primary = Registry::new(Platform::Windows);
-    primary
-        .register_encoder(Box::new(WatchedFactory {
-            given: Arc::clone(&given),
-        }))
-        .expect("the vendor backend is in the chain");
-    primary
-        .register_decoder(Box::new(OpenH264DecoderFactory))
-        .expect("OpenH264 is in the chain");
-    let host = VideoHost::new(
-        Codecs::new(Arc::new(primary), Arc::new(Registry::with_software())),
-        CodecSet::of(Codec::H264),
-        SyntheticSources,
-    )
-    .with_preview_interval(interval);
-    (host, given)
-}
-
-/// How many pictures a run of [`shared_for`] waits for, and from which
-/// one on they are timed: the first ones come while the share starts.
-const RUN_PICTURES: usize = 100;
-const RUN_FROM: usize = 10;
-
-/// What a run of a share gave its encoder.
-struct Run {
-    /// How long the pictures from [`RUN_FROM`] to [`RUN_PICTURES`] took.
-    took: Duration,
-    /// Pictures the source made that the encoder was not given, among
-    /// those.
-    skipped: u32,
-    /// Pictures that were not what the source drew.
-    altered: u64,
-    /// Previews the server took meanwhile.
-    previews: u64,
-}
-
-/// Shares a pattern with previews every `interval` until its encoder was
-/// given [`RUN_PICTURES`] pictures.
-async fn shared_for(seed: u8, client: u8, interval: Duration) -> Run {
-    let (host, given) = watched_host(interval);
-    let (party, mut mila) = Party::start(seed, Client::with_video(client, host)).await;
-    mila.join(party.room).await;
-    mila.share(ShareKind::Screen, (320, 180)).await;
-    soon(async {
-        while given.pictures.lock().expect("not poisoned").len() < RUN_PICTURES {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await;
-    let pictures: Vec<(Instant, u32)> =
-        given.pictures.lock().expect("not poisoned")[RUN_FROM..RUN_PICTURES].to_vec();
-    let previews = mila.counters().previews_sent;
-    let altered = given.altered.load(Ordering::SeqCst);
-    party.server.shutdown().await;
-    let (first, last) = (pictures[0], pictures[pictures.len() - 1]);
-    let made = last.1.wrapping_sub(first.1) + 1;
-    Run {
-        took: last.0.duration_since(first.0),
-        skipped: made.saturating_sub(u32::try_from(pictures.len()).unwrap_or(u32::MAX)),
-        altered,
-        previews,
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn previews_change_neither_the_frame_rate_nor_what_the_encoder_is_given() {
-    let _alone = ALONE.lock().await;
-    // One preview, at the start, and none after it.
-    let without = shared_for(233, 108, Duration::from_secs(3600)).await;
-    // As many as a share can make: one after the other.
-    let with = shared_for(234, 109, Duration::from_millis(1)).await;
-
-    assert_eq!(without.previews, 1, "the one of the start");
-    assert!(with.previews >= 5, "{} previews", with.previews);
-    // Every picture reached the encoder as the source drew it.
-    assert_eq!((without.altered, with.altered), (0, 0));
-    // Ninety pictures at thirty a second take three seconds, with or
-    // without previews: the capture waits for none of them.
-    assert!(
-        with.took <= without.took.mul_f64(1.15) + Duration::from_millis(150),
-        "with previews {:?}, without {:?}",
-        with.took,
-        without.took
-    );
-    assert!(
-        with.skipped <= without.skipped + 3,
-        "pictures the encoder was not given: {} with previews, {} without",
-        with.skipped,
-        without.skipped
-    );
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_server_takes_no_preview_sooner_than_it_says_and_the_share_goes_on() {
+    let _calm = CALM.read().await;
     // A server that takes a preview of a track every ten seconds, and a
     // client that is set to send one every 300 ms.
     let server = RealServer::start_with_limits(

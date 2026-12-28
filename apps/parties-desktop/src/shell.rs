@@ -84,6 +84,7 @@ use crate::services::{
 use crate::updates::{UpdateSetup, Updater};
 
 mod actions;
+mod key_mute;
 mod outside;
 mod place;
 mod told;
@@ -93,6 +94,7 @@ mod unsaved;
 mod updating;
 
 use actions::{Unavailable, shown, stored};
+use key_mute::KeyMute;
 pub use place::WindowPlace;
 use tray::TrayState;
 pub use ui_queue::{MAX_UI_JOBS, UiQueue};
@@ -215,8 +217,8 @@ struct Inner {
     /// A `SetHotkey` the shell itself is sending: it is not the user
     /// taking a shortcut away.
     showing_hotkeys: AtomicBool,
-    /// Push to mute muted the user, and lifts it when the key goes up.
-    push_muted: AtomicBool,
+    /// What push to mute muted, and lifts when the key goes up.
+    key_mute: KeyMute,
     /// Where the window was when the client last ran.
     stored_place: Option<WindowState>,
     place: Arc<WindowPlace>,
@@ -266,6 +268,7 @@ impl Inner {
     /// Every command of the user, before the window's core routes it. On
     /// the window's thread: nothing here waits.
     fn observe(self: &Arc<Self>, command: &Command) {
+        self.key_mute.sees(command);
         match command {
             Command::OpenLogsFolder => self.open_logs(),
             Command::SaveRecoveryPhrase => self.save_phrase(),
@@ -603,21 +606,6 @@ impl Inner {
         model.dispatch(command);
     }
 
-    /// The push-to-mute key went down or up. On the window's thread. It
-    /// mutes a user who is not muted, and lifts only what it muted.
-    fn push_to_mute(&self, down: bool) {
-        let Some(model) = self.model() else { return };
-        let muted = model.me().muted;
-        if down {
-            if !muted {
-                self.push_muted.store(true, Ordering::Release);
-                model.dispatch(Command::ToggleMute);
-            }
-        } else if self.push_muted.swap(false, Ordering::AcqRel) && muted {
-            model.dispatch(Command::ToggleMute);
-        }
-    }
-
     // ----- The whole screen -----
 
     /// The stream on show is to fill the screen, or to go back into the
@@ -653,6 +641,7 @@ impl Inner {
     /// waits, a job for the window's thread looks whether the first run is
     /// over, from a task of its own.
     fn turn_ended(self: &Arc<Self>) {
+        self.key_mute.follow(self.model());
         let language = parties_l10n::language();
         if core::mem::replace(&mut *lock(&self.language), language) != language {
             // The names of the keys are the shell's. The job wakes the
@@ -899,7 +888,7 @@ impl Shell {
             tray: TrayState::default(),
             outside_link: OutsideLink::default(),
             showing_hotkeys: AtomicBool::new(false),
-            push_muted: AtomicBool::new(false),
+            key_mute: KeyMute::default(),
             stored_place,
             place: Arc::new(WindowPlace::new(stored_place)),
             stopping: AtomicBool::new(false),

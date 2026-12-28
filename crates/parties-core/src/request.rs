@@ -12,14 +12,14 @@
 //!
 //! | Area | Requests with a type here |
 //! |---|---|
-//! | Session | All six |
+//! | Session | All seven |
 //! | Voice | All eight |
-//! | Moderation | All ten |
+//! | Moderation | All twelve |
 //! | Structure | All seven |
 //! | Roles | All six |
 //! | Server | All five |
 //! | Chat | All ten |
-//! | Bulk | All eight |
+//! | Bulk | All ten |
 //!
 //! Every request of the protocol has a type here. The chat has calls of
 //! its own on top of them ([`SessionHandle`](crate::SessionHandle)): they
@@ -183,6 +183,8 @@ request!(ServerDeafen);
 request!(MoveMember);
 request!(DisconnectMember);
 request!(RemovePicture);
+request!(SubmitReport);
+request!(SettleReport);
 
 // Structure.
 request!(CreateChannel => v2::Channel, in channel);
@@ -229,6 +231,7 @@ bulk_request!(ListMembers => v2::MemberPage);
 bulk_request!(ListBans => v2::BanPage);
 bulk_request!(ListJoinCodes => v2::JoinCodePage);
 bulk_request!(FetchAuditLog => v2::AuditPage);
+bulk_request!(ListReports => v2::ReportPage);
 
 /// The requests that have a type in this module, for the test that holds
 /// the module to the request table.
@@ -239,12 +242,13 @@ const TYPED: &[RequestKind] = {
         CreateRole, DeleteChannel, DeleteMessage, DeleteOverwrite, DeleteRole, DisconnectMember,
         EditMessage, FetchAuditLog, FetchHistory, FetchPicture, FetchPins, FetchServerStats,
         FetchTrackPreview, JoinVoice, KickMember, LeaveServer, LeaveVoice, LinkKey, LinkReport,
-        ListBans, ListJoinCodes, ListKeys, ListMembers, MoveMember, PinMessage, PublishTrack,
-        RemovePicture, RemoveReaction, ReorderChannels, ReorderRoles, RevokeJoinCode, RevokeRole,
-        SearchMessages, SendMessage, ServerDeafen, ServerMute, SetNickname, SetOverwrite,
-        SetPresence, SetVoiceState, Subscribe, SyncChannelPermissions, TimeoutMember, Typing,
-        UnbanMember, UnlinkKey, UnpinMessage, UnpublishTrack, Unsubscribe, UpdateChannel,
-        UpdateProfile, UpdateRole, UpdateServerSettings, UpdateTrack,
+        ListBans, ListJoinCodes, ListKeys, ListMembers, ListReports, MoveMember, PinMessage,
+        PublishTrack, RemovePicture, RemoveReaction, ReorderChannels, ReorderRoles, RevokeJoinCode,
+        RevokeRole, SearchMessages, SendMessage, ServerDeafen, ServerMute, SetNickname,
+        SetOverwrite, SetPresence, SetVoiceState, SettleReport, SubmitReport, Subscribe,
+        SyncChannelPermissions, TimeoutMember, Typing, UnbanMember, UnlinkKey, UnpinMessage,
+        UnpublishTrack, Unsubscribe, UpdateChannel, UpdateProfile, UpdateRole,
+        UpdateServerSettings, UpdateTrack,
     };
     &[
         <SendMessage as Request>::KIND,
@@ -287,6 +291,8 @@ const TYPED: &[RequestKind] = {
         <MoveMember as Request>::KIND,
         <DisconnectMember as Request>::KIND,
         <RemovePicture as Request>::KIND,
+        <SubmitReport as Request>::KIND,
+        <SettleReport as Request>::KIND,
         <CreateChannel as Request>::KIND,
         <UpdateChannel as Request>::KIND,
         <DeleteChannel as Request>::KIND,
@@ -308,6 +314,7 @@ const TYPED: &[RequestKind] = {
         <ListBans as BulkRequest>::KIND,
         <ListJoinCodes as BulkRequest>::KIND,
         <FetchAuditLog as BulkRequest>::KIND,
+        <ListReports as BulkRequest>::KIND,
     ]
 };
 
@@ -351,6 +358,7 @@ mod tests {
                     | RequestKind::ListBans
                     | RequestKind::ListJoinCodes
                     | RequestKind::FetchAuditLog
+                    | RequestKind::ListReports
             );
             assert_eq!(kind.is_bulk(), bulk, "{}", kind.name());
         }

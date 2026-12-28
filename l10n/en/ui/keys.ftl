@@ -282,3 +282,91 @@ copied-phrase = Recovery phrase copied
 copied-fingerprint = Fingerprint copied
 copied-party-key = Party key copied
 key-removed = Key removed
+
+## A hardware key that a party does not know: a card in the left panel asks for
+## one touch of it, and its row in the list of keys says so.
+
+# The first of { $more } + 1 parties, or the first four of them: "Night Shift and 2 more".
+# $party (String) - a name, or several
+# $more (Number) - how many are not named
+key-touch-parties-more = { $party } and { $more } more
+
+# The title of the card, on one line: a long name ends in an ellipsis.
+# $party (String) - the party in view
+key-touch-title = Link your key to { $party }
+
+# Under the title: how many other parties the same touch links.
+# $count (Number) - one at least
+key-touch-more = { $count ->
+    [one] and { $count } more party
+   *[other] and { $count } more parties
+}
+
+# Under the title: which key, when the user has several.
+# $key (String) - the name of the key
+key-touch-key = “{ $key }”
+
+# After the name of the key, on the same line. Tight.
+# $count (Number) - one at least
+key-touch-key-more = { $count ->
+    [one] · { $count } more party
+   *[other] · { $count } more parties
+}
+
+# The whole of the card, as its tooltip.
+# $key (String) - the name of the key
+# $parties (String) - one party or several: "Night Shift and Raiders"
+key-touch-whole = Link “{ $key }” to { $parties }
+
+# The buttons of the card, half its width each. Tight, about 13 letters; so are "Cancel" and "Try again" there.
+key-touch-later = Later
+
+key-touch-link = Link key
+
+# The title of the card while the dialog of Windows is open.
+key-touch-windows-asks = Windows is asking for your key
+
+# The same where Parties asks for the key itself.
+key-touch-waiting = Waiting for your key
+
+# The title of the card after a try that came to nothing.
+# $party (String) - the party in view
+key-touch-failed = Not linked to { $party }
+
+# $key (String) - the name of the key
+key-touch-failed-line = Plug in and touch “{ $key }”.
+
+# The whole of the card then, as its tooltip.
+# $key (String) - the name of the key
+# $parties (String) - one party or several
+key-touch-failed-whole = “{ $key }” is not linked to { $parties }. Plug it in and touch it.
+
+# A notice.
+# $key (String) - the name of the key
+# $parties (String) - one party or several
+key-touch-linked = “{ $key }” is linked to { $parties }.
+
+# Added to the notice.
+# $party (String) - the one party that is offline
+key-touch-linked-later = { $party } is offline and links next time.
+
+# Added to the notice.
+# $count (Number) - two at least
+key-touch-linked-later-many = { $count ->
+    [one] { $count } more party is offline and links next time.
+   *[other] { $count } more parties are offline and link next time.
+}
+
+# In the row of the key.
+# $parties (String) - one party or several
+key-missing = Not linked to { $parties } yet. One touch of the key links it.
+
+# $parties (String) - one party or several
+key-missing-failed = Not linked to { $parties }. Plug in this key and touch it.
+
+# $parties (String) - one party or several, all offline
+key-missing-offline = Not linked to { $parties } yet. It can be linked while you are connected there.
+
+# The note under "Plug in your security key" on a Mac.
+# $parties (String) - one party or several
+key-touch-dialog-note = It links your key to { $parties }.

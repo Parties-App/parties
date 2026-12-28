@@ -54,6 +54,10 @@ harness = false
 name = "window_icon"
 harness = false
 
+[[test]]
+name = "stream_windows_apart"
+harness = false
+
 [features]
 default = ["av1-asm"]
 # The assembly routines of the software AV1 decoder. Without them a
@@ -196,7 +200,7 @@ tauri-winrt-notification = "0.7"
 # languages and whether this is a bundle;
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDate", "NSError", "NSGeometry", "NSLocale", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "block2", "objc2-core-foundation"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation"] }
 # the keys that are down, and the screens;
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDirectDisplay", "CGError", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
 # the notifications of the system, and the callbacks they answer through;
@@ -239,8 +243,9 @@ rusqlite = { version = "0.42", default-features = false }
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]
-# The desktops of their own the tests of full screen and of the windows' icon
-# put their windows on, and the client the second of them starts.
+# The desktops of their own the tests of full screen, of the windows' icon and
+# of the streams' windows put their windows on, and the client the second of
+# them starts.
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -253,5 +258,5 @@ parties-l10n = { path = "../../crates/parties-l10n", features = ["pseudo"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # What the test of the stream's window makes its windows and its drags with.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics", "NSScreen"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSRunLoop"] }

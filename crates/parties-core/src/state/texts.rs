@@ -23,12 +23,14 @@ use parties_proto::v2::{
 };
 use parties_transport::handshake::client::ServerGreeting;
 
+use super::reports::cut_report;
+
 /// The longest address or version a server says of itself, in characters:
 /// that of a host name with its port. The protocol names no bound.
 const MAX_HOST_TEXT_CHARS: usize = 260;
 
 /// Cuts `text` to its first `max` characters.
-fn cut(text: &mut String, max: usize) {
+pub(super) fn cut(text: &mut String, max: usize) {
     if let Some((end, _)) = text.char_indices().nth(max) {
         text.truncate(end);
     }
@@ -73,6 +75,7 @@ pub(super) fn of_event(mut body: Body) -> Body {
         | Body::TrackPreviewChanged(_)
         | Body::SubscriberChanged(_)
         | Body::FramesRefused(_)
+        | Body::ReportsChanged(_)
         | Body::MessageCreated(_)
         | Body::MessageUpdated(_)
         | Body::MessageDeleted(_)
@@ -114,6 +117,7 @@ pub(crate) fn of_result(response: &mut Response) {
             labels.for_each(|label| cut(label, MAX_LABEL_CHARS));
         }
         Payload::FetchAuditLog(page) => page.entries.iter_mut().for_each(audit_entry),
+        Payload::ListReports(page) => page.reports.iter_mut().for_each(cut_report),
         Payload::FetchServerStats(stats) => server_stats(stats),
         // Without a text, or with those of messages.
         Payload::UpdateProfile(_)

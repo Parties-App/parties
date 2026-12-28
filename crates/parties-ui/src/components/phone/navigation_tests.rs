@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// A phone on `state`, and the commands it sent since. Nobody answers them.
-fn phone(state: ShellState) -> (Navigation, Arc<Mutex<Vec<Command>>>) {
+pub(super) fn phone(state: ShellState) -> (Navigation, Arc<Mutex<Vec<Command>>>) {
     let sent: Arc<Mutex<Vec<Command>>> = Arc::default();
     let list = Arc::clone(&sent);
     let model = ShellModel::with_handler(
@@ -25,11 +25,11 @@ fn phone(state: ShellState) -> (Navigation, Arc<Mutex<Vec<Command>>>) {
     (Navigation::new(model, pages::routes), sent)
 }
 
-fn take(sent: &Mutex<Vec<Command>>) -> Vec<Command> {
+pub(super) fn take(sent: &Mutex<Vec<Command>>) -> Vec<Command> {
     std::mem::take(&mut *sent.lock().unwrap())
 }
 
-fn party() -> ShellState {
+pub(super) fn party() -> ShellState {
     fixtures::glass_shell(&Pictures::none())
 }
 

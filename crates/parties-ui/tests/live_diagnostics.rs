@@ -32,6 +32,7 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use live_support::real::RealServer;
+use live_support::relay::through;
 use live_support::sound::tone;
 use live_support::video::{first_card, show_card};
 use live_support::{Live, Setup};
@@ -101,20 +102,6 @@ fn host() -> VideoHost {
         CodecSet::of(Codec::Av1).with(Codec::H264),
         SmallPattern,
     )
-}
-
-/// `link` with the address of `relay` in place of the one it names: the
-/// server's own, or the relay of whoever made the link.
-fn through(link: &JoinLink, relay: &ImpairedRelay) -> String {
-    let uri = link.to_uri();
-    let rest = uri
-        .as_str()
-        .strip_prefix("parties://")
-        .expect("a join link starts with its scheme");
-    let end = rest
-        .find(['/', '#'])
-        .expect("a join link has a path or a key after its address");
-    format!("parties://{}{}", relay.front_addr(), &rest[end..])
 }
 
 /// A server with its owner Mila and a member Jonas in its voice room, each

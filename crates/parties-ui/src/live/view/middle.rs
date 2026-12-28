@@ -1,7 +1,7 @@
 //! What the middle of the window shows of the party in front.
 
 use super::ViewState;
-use crate::model::{CenterView, SettingsPage, View};
+use crate::model::{CenterView, Prompt, SettingsPage, View};
 
 impl ViewState {
     /// Whether the window is on this page of Settings.
@@ -38,7 +38,10 @@ impl ViewState {
         self.party_settings = None;
         self.center = self.fallback_center;
         self.renaming = None;
-        self.prompt = None;
+        // A party that was being connected comes to the front by itself, at
+        // any moment: a question that is not about the party in front stays
+        // under the user's hand.
+        self.prompt = self.prompt.take().filter(Prompt::stands_alone);
         // The streams on the canvas belong to the room of the party they
         // were watched in, and go with it. One in a window of its own
         // stays: it follows the room the user is in, whichever party is in
@@ -51,5 +54,6 @@ impl ViewState {
         let admin = core::mem::take(&mut self.admin);
         self.admin.pages = admin.pages;
         self.admin.saves = admin.saves;
+        self.admin.reports = admin.reports.without_a_party();
     }
 }

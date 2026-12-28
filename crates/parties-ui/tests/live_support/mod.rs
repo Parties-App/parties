@@ -19,6 +19,8 @@
 //! well, is a socket that is asked the server query and answers it the way
 //! a test tells it.
 //!
+//! [`deaf_key::DeafKey`] is a key that answers when the test says so.
+//!
 //! The client is a [`Live`]: an engine with a database and a keystore in
 //! memory, behind a `LiveCore`. A test drives it through
 //! `ShellModel::dispatch` and reads `ShellModel::snapshot`.
@@ -31,9 +33,11 @@
 #![allow(dead_code)]
 
 pub mod client;
+pub mod deaf_key;
 mod patience;
 pub mod query;
 pub mod real;
+pub mod relay;
 pub mod room;
 pub mod sound;
 mod streams;

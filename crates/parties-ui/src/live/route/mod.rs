@@ -38,6 +38,7 @@ mod picks;
 mod pictures;
 mod profile;
 mod reading;
+mod reports;
 mod rooms;
 mod settle;
 mod share_behind;
@@ -422,7 +423,7 @@ fn move_channel(
 }
 
 /// Goes through with the small dialog.
-fn accept_prompt(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
+fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
     let Some(prompt) = view.prompt.take() else {
         return Vec::new();
     };
@@ -431,7 +432,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
         Prompt::Nickname(nickname) => return set_nickname(view, sources, nickname),
         // The code was shown; closing the dialog is all that is left.
         Prompt::JoinCode(code) if code.is_made() => return Vec::new(),
-        Prompt::JoinQr(_) => return Vec::new(),
+        Prompt::Report(report) => return reports::send(view, sources, report),
         // A party of the list, connected or not.
         Prompt::Confirm(Confirm {
             action: ConfirmAction::ForgetParty(PartyId(party)),
@@ -529,7 +530,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
         // One request makes the code the dialog asked about. The dialog
         // opens again with the code once the party made it.
         Prompt::JoinCode(code) => vec![make_code(party, session, &code, Then::ShowCodeInPrompt)],
-        Prompt::JoinQr(_) | Prompt::Nickname(_) => Vec::new(),
+        Prompt::JoinQr(_) | Prompt::Nickname(_) | Prompt::Report(_) => Vec::new(),
         Prompt::Pick(picker) => picks::accept(view, party, session, picker),
         Prompt::Confirm(confirm) => match confirm.action {
             ConfirmAction::LeaveParty => {
@@ -579,6 +580,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
                 None => Vec::new(),
             },
             ConfirmAction::DeleteMessage(message) => chat::delete(view, sources, message.0),
+            ConfirmAction::DeleteReported(id) => reports::delete_message(view, session, id, now_ms),
         },
     }
 }
@@ -1005,10 +1007,7 @@ pub fn route(
             view.toasts.retain(|entry| entry.toast.id != id);
             Vec::new()
         }
-        Command::CancelPrompt => {
-            view.prompt = None;
-            Vec::new()
-        }
+        Command::CancelPrompt => reports::cancel_prompt(view),
         Command::SetPromptPrivate(private) => {
             if let Some(Prompt::CreateChannel(create)) = &mut view.prompt {
                 create.private = private;
@@ -1020,7 +1019,7 @@ pub fn route(
         | Command::AskRenameChannel(_)
         | Command::AskDeleteChannel(_)
         | Command::AskLeaveParty => ask_prompt(view, sources, &command),
-        Command::AcceptPrompt => accept_prompt(view, sources),
+        Command::AcceptPrompt => accept_prompt(view, sources, now_ms),
         // "Do not disturb" is a state of the client: kept, and told to
         // every party it connects to from now on.
         Command::SetPresence(presence) => {
@@ -1123,24 +1122,15 @@ pub fn route(
             settings.app.recent_emoji =
                 crate::model::emoji::picked(core::mem::take(&mut settings.app.recent_emoji), &emoji);
         }),
-        Command::AddPasskey => {
-            keys::introduce_passkey(view, sources);
-            Vec::new()
-        }
-        Command::AddHardwareKey => keys::add_hardware_key(view, sources, now_ms),
-        Command::KeyDialogAccept => keys::accept_key_dialog(view, sources, now_ms),
-        Command::KeyDialogAlternative => keys::key_dialog_alternative(view, now_ms),
-        Command::KeyDialogCancel => keys::cancel_key(view, now_ms),
-        Command::RemoveKey(key) => {
-            keys::ask_remove_key(view, sources, key);
-            Vec::new()
-        }
-        Command::SetPinShown(shown) => {
-            if let Some(dialog) = &mut view.key_dialog {
-                dialog.show_pin(shown);
-            }
-            Vec::new()
-        }
+        Command::AddPasskey
+        | Command::AddHardwareKey
+        | Command::LinkKey(_)
+        | Command::PutOffKeyLink
+        | Command::KeyDialogAccept
+        | Command::KeyDialogAlternative
+        | Command::KeyDialogCancel
+        | Command::RemoveKey(_)
+        | Command::SetPinShown(_) => keys::route(view, sources, &command, now_ms),
         Command::SetInputMode(mode) => set_audio(sources, |audio| {
             audio.input_mode = match mode {
                 InputMode::VoiceActivity => stored::InputMode::VoiceActivity,
@@ -1256,6 +1246,7 @@ pub fn route(
             Vec::new()
         }
         Command::Admin(command) => admin::route(view, sources, command, now_ms),
+        Command::Reports(command) => reports::route(view, sources, command, now_ms),
 
         // Sharing, the share dialog and the stream on show.
         Command::ChooseShare(_)
@@ -1332,6 +1323,8 @@ mod key_list_tests;
 mod key_step_tests;
 #[cfg(test)]
 mod key_tests;
+#[cfg(test)]
+mod key_touch_tests;
 #[cfg(test)]
 mod lookup_tests;
 #[cfg(test)]

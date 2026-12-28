@@ -433,7 +433,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
             .then(|| -> parties_ui::window::OnGpuMemory { Arc::new(log_memory) }),
         // A stream that is popped out gets a window of its own, which
         // keeps the proportions of the stream.
-        hold_shape: os::hold_shape(),
+        stream_windows: os::stream_windows(),
         change_full_screen: os::change_full_screen(),
         #[cfg(feature = "mcp")]
         mcp,

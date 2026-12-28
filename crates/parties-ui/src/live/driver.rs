@@ -46,7 +46,7 @@
 //! without a command, so a lurq effect that reads it tells the task, as
 //! one tells it that the user types in the chat. No turn runs for a
 //! keystroke. The task waits until the field has been left alone for
-//! [`LOOKUP_STILL`], lets one turn take its text, and asks the engine
+//! [`LOOKUP_STILL`](super::limits::LOOKUP_STILL), lets one turn take its text, and asks the engine
 //! about the party the turn then wants; a keystroke meanwhile ends the
 //! query. A join link with a code does not wait: its turn runs at once and
 //! fills the boxes of the code. Nothing of a query outlives its wish: the
@@ -134,8 +134,8 @@ use super::effect::{
     PageKind, ShownStream, StreamKey,
 };
 use super::limits::{
-    DIAGNOSTICS_SAMPLE_INTERVAL, DIAGNOSTICS_SETTLE, LINK_REPORT_TIMEOUT, LOOKUP_STILL,
-    MAX_DEFERRED_COMMANDS, MAX_SHOWN_PICTURES, PICTURE_ASK_INTERVAL, TYPING_NOTICE_INTERVAL,
+    DIAGNOSTICS_SAMPLE_INTERVAL, DIAGNOSTICS_SETTLE, LINK_REPORT_TIMEOUT, MAX_DEFERRED_COMMANDS,
+    MAX_SHOWN_PICTURES, PICTURE_ASK_INTERVAL, TYPING_NOTICE_INTERVAL,
 };
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
@@ -178,6 +178,7 @@ mod outside;
 mod pictures;
 mod presses;
 mod previews;
+mod reports;
 mod requests;
 mod run;
 mod sharing;
@@ -417,6 +418,8 @@ pub(super) struct Shared {
     /// The chat the window shows: the one that is to be open in the
     /// engine. The latest wish wins.
     chat_wanted: watch::Sender<Option<ChatKey>>,
+    /// The ways to the messages of reports.
+    ways: Mutex<reports::Ways>,
     /// The user typed, and the engine has not been told for a while.
     typing: Notify,
     /// When the engine was last told that the user types, in milliseconds
@@ -575,6 +578,7 @@ impl Shared {
             presses: Mutex::default(),
             effects_owed: AtomicUsize::new(0),
             chat_wanted: watch::Sender::new(None),
+            ways: Mutex::default(),
             typing: Notify::new(),
             typed_at: AtomicU64::new(0),
             started: Instant::now(),
@@ -835,14 +839,14 @@ impl Shared {
         let kept = pages_upkeep(&mut core.view, &core.sources);
         write_through(&mut core.sources, &kept);
         effects.extend(kept);
-        // What the engine keeps on disk: read by every turn, which costs
-        // two looks at numbers in memory, and never the disk. A change of
-        // it starts a turn of its own only while its page is in view.
+        // What the engine keeps on disk: two looks at numbers in memory, and
+        // never the disk. A change of it starts a turn only while its page is
+        // in view. That is said before the look, so none is missed between.
+        self.kept_shown
+            .store(kept_in_view(&core.view), Ordering::Release);
         if let Some(engine) = self.engine() {
             core.sources.kept = engine.picture_cache().usage();
         }
-        self.kept_shown
-            .store(kept_in_view(&core.view), Ordering::Release);
         // The chat on show: what the window remembers of it, how far the
         // user has read, and which chat the engine is to have open.
         effects.extend(chat_upkeep(&mut core.view, &core.sources));
@@ -1386,20 +1390,6 @@ impl Shared {
         // nothing: only asking the party waits for the field to be still.
         self.link_arrived.store(true, Ordering::Release);
         self.address_changed.notify_one();
-    }
-
-    /// How much longer the address field has to be left alone before the
-    /// party it names is asked about; `None` once it has been still for
-    /// [`LOOKUP_STILL`].
-    fn address_unsettled(&self) -> Option<Duration> {
-        let at = self.address_at.load(Ordering::Acquire);
-        if at == 0 {
-            return None;
-        }
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX - 1) + 1;
-        let needed = u64::try_from(LOOKUP_STILL.as_millis()).unwrap_or(u64::MAX);
-        let still = now.saturating_sub(at);
-        (still < needed).then(|| Duration::from_millis(needed - still))
     }
 
     /// The handle of a session.
@@ -2199,13 +2189,11 @@ impl Shared {
             // The turn that asked for them carried them out
             // ([`KeyRequests::hear`](keys::KeyRequests::hear)).
             Effect::AnswerKey { .. } | Effect::CancelKey { .. } => None,
-            Effect::LinkKeys { session } => {
-                if let Some(session) = Self::session_id(&engine, session) {
-                    self.link_pending(&engine, session).await;
-                    // "Your keys" says where each key is linked.
-                    self.reload_rows(model, false).await;
-                }
-                None
+            Effect::LinkKeys { session, connected } => {
+                let answers = self.link_pending(&engine, session).await;
+                // "Your keys" says where each key is linked.
+                self.reload_rows(model, false).await;
+                Some(Outcome::LinkedSilently { connected, answers })
             }
             Effect::NameKey { key, name } => {
                 let named = self
@@ -2263,6 +2251,7 @@ impl Shared {
             Effect::Copy { text, said } => self.copy(&text, said),
             Effect::OpenLink { address } => self.open_link(model, address).await,
             Effect::Chat(ask) => self.chat(model, &engine, *ask).await,
+            Effect::Reports(ask) => self.reports(&engine, *ask).await,
             Effect::ChoosePicture => self.choose_picture().await,
             Effect::TakePicture => self.take_picture(&engine).await,
             Effect::SavePicture(crop) => self.save_picture(model, &engine, crop).await,
@@ -2270,12 +2259,7 @@ impl Shared {
                 self.save_party_picture(&engine, session, crop).await
             }
             Effect::RemovePartyPicture { session } => {
-                let handle = Self::handle(&engine, session)?;
-                let removed = handle
-                    .remove_server_picture()
-                    .await
-                    .map_err(|error| text::picture_error_text(&error));
-                Some(Outcome::PartyPictureRemoved(removed))
+                self.remove_party_picture(&engine, session).await
             }
             Effect::RemovePicture => {
                 let removed = engine

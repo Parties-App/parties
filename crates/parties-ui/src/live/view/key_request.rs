@@ -6,10 +6,13 @@
 //! the key: each step it tells is another dialog, and time says something
 //! too, when no key is seen.
 
+use parties_core::key_touch::{Asking, KeyFacts, KeyTouches};
+
 use super::ViewState;
 use crate::live::authenticator::Authenticator;
 use crate::live::effect::KeyRequestId;
 use crate::live::limits::{KEY_LOOKING, KEY_UNSEEN};
+use crate::live::source::Sources;
 use crate::model::{KeyAsker, KeyDialog, KeyKind, KeyOffer, KeyStep, KeyTask, KeyWait, TypedPin};
 
 /// What the window knows of keys that are not on this device.
@@ -27,6 +30,12 @@ pub struct KeyRequests {
     /// The keys being removed. Each is here once, until the driver says
     /// what came of it.
     pub removing: Vec<u32>,
+    /// What became of the touches that link a key to the parties that lack
+    /// it.
+    pub touches: KeyTouches,
+    /// The parties the key that is asked for is linked to, for the dialog
+    /// that asks to plug it in.
+    pub links_to: String,
     /// The request that is under way.
     under_way: Option<UnderWay>,
     /// The id of the last request that was begun.
@@ -60,13 +69,15 @@ fn due(now_ms: i64, after: core::time::Duration) -> Option<i64> {
 impl KeyRequests {
     /// A system whose own dialogs ask for keys of every kind: what a core
     /// is before it was told about its authenticator.
-    pub const fn of_the_system() -> Self {
+    pub fn of_the_system() -> Self {
         Self {
             offer: KeyOffer::ALL,
             asker: KeyAsker::System,
             typed: None,
             linking: None,
             removing: Vec::new(),
+            touches: KeyTouches::default(),
+            links_to: String::new(),
             under_way: None,
             last: KeyRequestId::NONE,
             openings: 0,
@@ -95,6 +106,36 @@ impl KeyRequests {
         }
     }
 
+    /// What is asked for right now, as the rule of the touches counts it.
+    pub fn asking(&self) -> Asking {
+        match self.under_way.map(|under_way| under_way.task) {
+            None => Asking::Nothing,
+            Some(KeyTask::Link(key)) => Asking::Touch(key),
+            Some(_) => Asking::Other,
+        }
+    }
+
+    /// What the rule of the touches goes by. `connected` is
+    /// [`connected_parties`].
+    pub fn facts<'a>(&'a self, sources: &'a Sources, connected: &'a [u64]) -> KeyFacts<'a> {
+        let identity = sources.client.identity.as_ref();
+        KeyFacts {
+            hardware_keys: self.offer.hardware_keys,
+            keys: identity.map_or(&[], |identity| &identity.touch_keys),
+            connected,
+            asking: self.asking(),
+            removing: &self.removing,
+        }
+    }
+
+    /// Whether the request under way shows no dialog in this window: a key
+    /// that is to be linked, where the system asks, or once it was touched.
+    /// What is open then is about something else.
+    pub fn has_no_dialog(&self) -> bool {
+        let to_be_linked = matches!(self.asking(), Asking::Touch(_));
+        to_be_linked && (self.asker == KeyAsker::System || self.is_kept())
+    }
+
     /// When the dialog says something else if nothing happens until then.
     pub fn next_due(&self) -> Option<i64> {
         self.under_way?.due_ms
@@ -105,10 +146,8 @@ impl KeyRequests {
         self.under_way.map(|under_way| under_way.id)
     }
 
-    /// The key answered `request`: whether the answer may be stored, which
-    /// it may not once the user ended the request. After a yes there is
-    /// nothing left to end.
-    pub fn keep_answer(&mut self, request: KeyRequestId) -> bool {
+    /// Whether `request` may still be answered; it is, then.
+    fn keep_answer(&mut self, request: KeyRequestId) -> bool {
         match &mut self.under_way {
             Some(under_way) if under_way.id == request => {
                 under_way.kept = true;
@@ -122,6 +161,15 @@ impl KeyRequests {
     pub fn is_kept(&self) -> bool {
         self.under_way.is_some_and(|under_way| under_way.kept)
     }
+}
+
+/// The parties the client is signed in to.
+pub fn connected_parties(sources: &Sources) -> Vec<u64> {
+    let connected = sources
+        .sessions
+        .iter()
+        .filter(|session| session.data.connection.is_connected());
+    connected.filter_map(|session| session.party).collect()
 }
 
 impl ViewState {
@@ -138,6 +186,8 @@ impl ViewState {
         let id = self.keys.last.next();
         self.keys.last = id;
         let (dialog, due_ms) = match self.keys.asker {
+            // The card that asks for the key to be linked waits itself.
+            KeyAsker::System if matches!(task, KeyTask::Link(_)) => (None, None),
             KeyAsker::System => (Some(KeyDialog::Waiting(KeyWait::of(kind, task))), None),
             KeyAsker::Window => (None, due(now_ms, KEY_LOOKING)),
         };
@@ -153,9 +203,24 @@ impl ViewState {
         id
     }
 
+    /// The key answered `request`: whether the answer may be stored, which
+    /// it may not once the user ended the request. After a yes there is
+    /// nothing left to end.
+    ///
+    /// Of a key that is to be linked the dialog closes then: the parties take
+    /// their time, and the card says what is waited for.
+    pub fn keep_key_answer(&mut self, request: KeyRequestId) -> bool {
+        let had_dialog = !self.keys.has_no_dialog();
+        let kept = self.keys.keep_answer(request);
+        if kept && had_dialog && self.keys.has_no_dialog() {
+            self.key_dialog = None;
+        }
+        kept
+    }
+
     /// The key is at `step`: the dialog says so, where the window asks.
     pub fn key_step(&mut self, step: KeyStep, now_ms: i64) {
-        if self.keys.asker == KeyAsker::System {
+        if self.keys.asker == KeyAsker::System || self.keys.has_no_dialog() {
             return;
         }
         let Some(request) = &mut self.keys.under_way else {
@@ -170,7 +235,11 @@ impl ViewState {
         if matches!(step, KeyStep::Pin { .. } | KeyStep::NewPin { .. }) {
             self.keys.openings = self.keys.openings.wrapping_add(1);
         }
-        self.key_dialog = Some(KeyDialog::of_step(kind, task, step, self.keys.openings));
+        let mut dialog = KeyDialog::of_step(kind, task, step, self.keys.openings);
+        if let (KeyTask::Link(_), KeyStep::PlugIn { taken_out: false }) = (task, step) {
+            dialog.links_to(&self.keys.links_to);
+        }
+        self.key_dialog = Some(dialog);
     }
 
     /// Time passed: a key nobody saw is asked for, and one that is still
@@ -193,8 +262,9 @@ impl ViewState {
     /// The request is over, however it ended: the dialog that was open for
     /// it closes. Returns the request, when there was one.
     pub fn end_key_request(&mut self) -> Option<UnderWay> {
+        let has_dialog = !self.keys.has_no_dialog();
         let ended = self.keys.under_way.take();
-        if ended.is_some() {
+        if ended.is_some() && has_dialog {
             self.key_dialog = None;
         }
         ended

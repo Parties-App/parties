@@ -23,8 +23,10 @@
 //! executable that owns the data directory; [`Storage::pending_migrations`]
 //! tells it whether one is due.
 
+mod audit;
 mod chat;
 mod former;
+mod reports;
 mod schema;
 mod search;
 
@@ -38,19 +40,20 @@ use parties_perm::{
     ChannelId, NewMemberPolicy, Overwrite, OverwriteTarget, Permissions, Role, RoleId, Timestamp,
     UserId,
 };
-use parties_proto::ids::{AuditEntryId, JoinCodeId};
+use parties_proto::ids::JoinCodeId;
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use thiserror::Error;
 
+pub use audit::AuditQuery;
 pub use chat::{
     Anchor, History, Mentions, MessageHead, NewMessage, ReplyRef, SearchQuery, StoredAttachment,
     StoredFile, StoredMessage, StoredReaction, SystemNotice, first_id_at,
 };
+pub(crate) use reports::{ReportedMessage, Settlement, StoredReport};
 pub use schema::{MIGRATIONS, Migration, SCHEMA_VERSION};
 pub use search::{SearchError, SearchHits, Searcher};
 
-use crate::audit::{AuditAction, AuditEntry, AuditTarget, changes_from_json, changes_to_json};
 use crate::bounds::STORAGE_BUSY_TIMEOUT_MS;
 use crate::ids::BanId;
 use crate::model::{
@@ -150,30 +153,6 @@ const OWNER_KEY_SEEN: &str = "owner_key_seen";
 /// key `owner reset` set aside: 32 bytes. While the configuration names
 /// this key it names nobody ([`crate::World::open`]).
 const OWNER_KEY_SET_ASIDE: &str = "owner_key_set_aside";
-
-/// What `FetchAuditLog` asks for
-/// (`docs/architecture/07-server-management.md` section 6).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AuditQuery {
-    /// Only entries older than this one. The page is then newest first.
-    pub before: Option<AuditEntryId>,
-    /// Only entries newer than this one. The page is then oldest first.
-    pub after: Option<AuditEntryId>,
-    /// Only entries of this actor.
-    pub actor: Option<UserId>,
-    /// Only entries of this action.
-    pub action: Option<AuditAction>,
-    /// Only entries about targets of this kind, as its wire number.
-    pub target_kind: Option<i32>,
-    /// Only entries about the target with this id, of the kind above.
-    pub target_id: Option<u64>,
-    /// Only entries written at or after this instant.
-    pub since: Option<Timestamp>,
-    /// Only entries written before this instant.
-    pub until: Option<Timestamp>,
-    /// How many entries at most.
-    pub limit: usize,
-}
 
 /// The integer SQLite stores for an unsigned 64-bit value. Identifiers stay
 /// below 2^63 until 2095 and masks never set bit 63, so the value is not
@@ -482,6 +461,7 @@ impl Storage {
             "audit_log",
             "messages",
             "attachments",
+            "reports",
         ] {
             let value: Option<i64> =
                 self.connection
@@ -894,112 +874,6 @@ impl Storage {
             None => None,
         };
         Ok((rows.into_settings()?, owner, owner_code))
-    }
-
-    /// The newest entries of the audit log, newest first, at most `limit`.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Corrupt`] when an entry cannot be read.
-    pub fn audit_log(&self, limit: usize) -> Result<Vec<AuditEntry>, StorageError> {
-        Ok(self
-            .audit_page(&AuditQuery {
-                limit,
-                ..AuditQuery::default()
-            })?
-            .0)
-    }
-
-    /// A page of the audit log: the entries that match, newest first, or
-    /// oldest first after `query.after`; and whether there is no further
-    /// entry in that direction.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Corrupt`] when an entry cannot be read.
-    pub fn audit_page(&self, query: &AuditQuery) -> Result<(Vec<AuditEntry>, bool), StorageError> {
-        const TABLE: &str = "audit_log";
-        let mut conditions: Vec<String> = Vec::new();
-        let mut values: Vec<Value> = Vec::new();
-        let mut condition = |text: &str, value: Value| {
-            values.push(value);
-            conditions.push(text.replace('?', &format!("?{}", values.len())));
-        };
-        if let Some(before) = query.before {
-            condition("id < ?", Value::Integer(stored(before.0)));
-        }
-        if let Some(after) = query.after {
-            condition("id > ?", Value::Integer(stored(after.0)));
-        }
-        if let Some(actor) = query.actor {
-            condition("actor_id = ?", Value::Integer(stored(actor.0)));
-        }
-        if let Some(action) = query.action {
-            condition("action = ?", Value::Integer((action as i32).into()));
-        }
-        if let Some(kind) = query.target_kind {
-            condition("target_kind = ?", Value::Integer(kind.into()));
-        }
-        if let Some(id) = query.target_id {
-            condition("target_id = ?", Value::Integer(stored(id)));
-        }
-        // An identifier carries the instant it was assigned at.
-        if let Some(since) = query.since {
-            condition("id >= ?", Value::Integer(stored(first_id_at(since))));
-        }
-        if let Some(until) = query.until {
-            condition("id < ?", Value::Integer(stored(first_id_at(until))));
-        }
-        let filter = if conditions.is_empty() {
-            String::new()
-        } else {
-            format!("WHERE {}", conditions.join(" AND "))
-        };
-        let order = if query.after.is_some() { "ASC" } else { "DESC" };
-        // One more than asked for says whether there is more.
-        let limit = i64::try_from(query.limit.saturating_add(1)).unwrap_or(i64::MAX);
-        let sql = format!(
-            "SELECT id, actor_id, action, target_kind, target_id, target_name, changes, reason \
-             FROM audit_log {filter} ORDER BY id {order} LIMIT {limit}"
-        );
-        let mut statement = self.connection.prepare(&sql)?;
-        let mut rows = statement.query(params_from_iter(values))?;
-        let mut entries = Vec::new();
-        while let Some(row) = rows.next()? {
-            let actor: Option<i64> = row.get(1)?;
-            let action: i32 = row.get(2)?;
-            let kind: i32 = row.get(3)?;
-            let changes: String = row.get(6)?;
-            entries.push(AuditEntry {
-                id: AuditEntryId(loaded(row.get(0)?)),
-                actor: actor.map(|actor| UserId(loaded(actor))),
-                action: AuditAction::try_from(action)
-                    .ok()
-                    .filter(|action| *action != AuditAction::Unspecified)
-                    .ok_or_else(|| corrupt(TABLE, "action is unknown"))?,
-                target: AuditTarget::from_wire(kind, loaded(row.get(4)?))
-                    .ok_or_else(|| corrupt(TABLE, "target_kind is unknown"))?,
-                target_name: row.get(5)?,
-                changes: changes_from_json(&changes)
-                    .ok_or_else(|| corrupt(TABLE, "changes is not a list of changes"))?,
-                reason: row.get(7)?,
-            });
-        }
-        let reached_end = entries.len() <= query.limit;
-        entries.truncate(query.limit);
-        Ok((entries, reached_end))
-    }
-
-    /// How many entries the audit log has.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Sqlite`] when SQLite fails.
-    pub fn audit_len(&self) -> Result<u64, StorageError> {
-        let count: i64 =
-            self.connection
-                .query_row("SELECT COUNT(*) FROM audit_log", [], |row| row.get(0))?;
-        Ok(loaded(count))
     }
 
     /// Whether the database passes SQLite's own checks: the integrity check
@@ -1666,42 +1540,6 @@ impl Tx<'_> {
             [hash.as_bytes().as_slice()],
         )?;
         Ok(())
-    }
-
-    /// Appends an entry to the audit log.
-    pub(crate) fn audit(&self, entry: &AuditEntry) -> Result<(), StorageError> {
-        let (kind, target) = entry.target.to_wire();
-        self.tx
-            .prepare_cached(
-                "INSERT INTO audit_log (id, actor_id, action, target_kind, target_id, \
-                 target_name, changes, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            )?
-            .execute(params![
-                stored(entry.id.0),
-                entry.actor.map(|actor| stored(actor.0)),
-                entry.action as i32,
-                kind as i32,
-                stored(target),
-                entry.target_name,
-                changes_to_json(&entry.changes),
-                entry.reason,
-            ])?;
-        Ok(())
-    }
-
-    /// Removes the audit entries older than `before`, at most `limit`, the
-    /// oldest first: the retention setting, the only thing that ever
-    /// removes one. Says how many went.
-    pub(crate) fn delete_audit_before(
-        &self,
-        before: u64,
-        limit: usize,
-    ) -> Result<usize, StorageError> {
-        let sql = format!(
-            "DELETE FROM audit_log WHERE id IN \
-             (SELECT id FROM audit_log WHERE id < ?1 ORDER BY id LIMIT {limit})"
-        );
-        Ok(self.tx.execute(&sql, [stored(before)])?)
     }
 }
 

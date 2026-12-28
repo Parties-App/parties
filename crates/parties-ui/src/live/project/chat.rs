@@ -209,7 +209,11 @@ pub(in crate::live) fn composed(message: &ChatMessage, data: &PartyData) -> Draf
             notify: true,
         });
     }
-    Draft { text, picked }
+    Draft {
+        text,
+        picked,
+        uploads: Vec::new(),
+    }
 }
 
 /// The start of a message, as a line that quotes it shows it.

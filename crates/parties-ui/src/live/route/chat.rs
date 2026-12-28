@@ -170,6 +170,7 @@ fn send(view: &mut ViewState, chat: ChatKey, data: &PartyData, window: &ChatData
         let draft = Draft {
             text: shown,
             picked: core::mem::take(&mut view.picked),
+            uploads: Vec::new(),
         };
         view.editing = None;
         view.draft.clear();
@@ -210,15 +211,17 @@ fn send(view: &mut ViewState, chat: ChatKey, data: &PartyData, window: &ChatData
     }
     // Files alone are a message; a file still on its way holds it back,
     // and so does one that is no upload yet.
-    let with_files = !window.uploads.is_empty();
-    if (text.is_empty() && !with_files) || !attach::all_there(view, data, window) {
+    let uploads = view.going_out.left_of(chat, &window.uploads);
+    if (text.is_empty() && uploads.is_empty()) || !attach::all_there(view, data, window) {
         return Vec::new();
     }
+    view.going_out.went(chat, &window.uploads);
     view.draft.clear();
     view.mention = None;
     let draft = Draft {
         text: shown,
         picked: core::mem::take(&mut view.picked),
+        uploads,
     };
     let reply_to = view.replying.take().map(|reply| reply.message.0);
     view.highlighted = None;
@@ -234,7 +237,6 @@ fn send(view: &mut ViewState, chat: ChatKey, data: &PartyData, window: &ChatData
             mentions,
             draft,
             reply_to,
-            uploads: window.uploads.clone(),
             // The user's message belongs at the end of the chat: a window
             // that was moved back in time goes there first.
             latest_first: window.has_newer,
@@ -408,9 +410,7 @@ pub(super) fn route(
             }) {
                 // The text with names where it mentions somebody, as the
                 // chat shows it; what goes back names the same members.
-                let draft = composed(row, data);
-                view.draft = draft.text;
-                view.picked = draft.picked;
+                view.takes_back(composed(row, data));
                 view.mention = None;
                 view.editing = Some(message);
                 view.replying = None;
@@ -582,11 +582,11 @@ pub(super) fn settle(
                     |session| why_not_sent(&session.data, chat.channel, &error, now_ms),
                 );
             view.failed(sentences(msg::message_not_sent(), &why), now_ms);
+            view.going_out.came_back(chat, &draft.uploads);
             // What was written is not lost: it goes back to the composer,
             // unless the user has written something else meanwhile.
             if idle {
-                view.draft = draft.text;
-                view.picked = draft.picked;
+                view.takes_back(draft);
                 if view.replying.is_none()
                     && let Some((_, session, Some(window))) = shown(view, sources)
                     && let Some(row) = reply_to.and_then(|id| window.message(id))
@@ -605,8 +605,7 @@ pub(super) fn settle(
                 now_ms,
             );
             if idle {
-                view.draft = draft.text;
-                view.picked = draft.picked;
+                view.takes_back(draft);
                 view.editing = Some(message);
                 view.replying = None;
             }

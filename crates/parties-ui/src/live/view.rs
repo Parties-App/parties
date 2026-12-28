@@ -18,6 +18,7 @@ mod attaching;
 mod camera;
 mod chat;
 mod chat_seen;
+mod going_out;
 mod handles;
 mod join;
 mod key_request;
@@ -46,6 +47,7 @@ pub use self::attaching::{Attaching, AttachingRows};
 pub use self::camera::{CameraList, CameraPick, CameraTarget};
 pub use self::chat::{Drawer, KeptDraft};
 pub use self::chat_seen::{ChatSeen, Fetching};
+pub use self::going_out::GoingOut;
 pub use self::handles::Handles;
 pub use self::join::{JoinAttempts, JoinLine};
 pub use self::key_request::{KeyRequests, UnderWay, connected_parties};
@@ -281,6 +283,8 @@ pub struct ViewState {
     /// What was pasted or chosen for the message being written and is no
     /// upload yet.
     pub attaching: AttachingRows,
+    /// The files that went out with a message the engine may not have yet.
+    pub going_out: GoingOut,
     /// The pinned messages of the chat, newest first, as the party listed
     /// them when the list was opened; `None` until it answered.
     pub chat_pins: Option<Vec<ChatMessage>>,
@@ -476,6 +480,7 @@ impl ViewState {
             mention: None,
             picked: Vec::new(),
             attaching: AttachingRows::default(),
+            going_out: GoingOut::default(),
             chat_pins: None,
             chat_found: None,
             chat_seen: None,

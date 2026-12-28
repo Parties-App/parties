@@ -50,7 +50,11 @@ pwsh scripts/check-limits.ps1                                      # only the li
 ```
 
 - **Do not run the test suite after every change.** Run the gate, and of the tests only those the change adds or
-  alters, by name. GitHub runs the whole suite on every platform after a push; read its result.
+  alters, by name.
+- GitHub gives a pull request only what is quick: format, limits and clippy. The whole suite runs on `main`, on all four
+  systems, after the merge; a merge does not wait for it, and what it finds is corrected then
+  ([11-quality-and-release.md](docs/architecture/11-quality-and-release.md), section 1.2). So a green pull request does
+  not say that its tests passed there.
 - The whole suite runs locally only when the owner asks for it.
 - `parties-e2e` runs only when the owner asks for it.
 - A step that was skipped or not run is not a step that passed: say which it was.

@@ -97,8 +97,9 @@ be taken, say in the final report that the visual match was not verified.
 1. Run `pwsh scripts/gate.ps1` yourself, with the change's own tests. Do not run the whole suite. Do not report on the strength of an agent's claim.
 2. Report to the user: what changed (files), the verdict and how many rounds it took, the gate summary, any step
    that was skipped or could not be verified, minors left open, and anything agents noticed outside the scope.
-3. Commit the finished change on the branch of the work and push it there, never to `main`. Read what GitHub's run of
-   the whole suite says and fix what it finds.
+3. Commit the finished change on the branch of the work and push it there, never to `main`. Read what
+   GitHub's quick checks of the pull request (format, limits, clippy) say and fix what they find. The whole suite runs
+   on `main` after the merge: say in the report that it has not run yet.
 4. Remove the worktrees, branches and build directories the loop made.
 
 ## Rules for the orchestrator

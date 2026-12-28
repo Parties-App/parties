@@ -1,6 +1,6 @@
 //! The saves of the party settings that are under way.
 
-use crate::live::effect::{Effect, SettingsSave, Then};
+use crate::live::effect::{ChatCall, Effect, SettingsSave, Then};
 use crate::live::source::Sources;
 use crate::live::view::ViewState;
 use crate::model::Licences;
@@ -118,6 +118,11 @@ impl ViewState {
                     self.keys.removing.retain(|removing| removing != key);
                 }
                 Effect::Reports(ask) => self.report_not_asked(ask),
+                Effect::Chat(ask) => {
+                    if let ChatCall::Send { draft, .. } = &ask.call {
+                        self.going_out.came_back(ask.chat, &draft.uploads);
+                    }
+                }
                 _ => {}
             }
         }

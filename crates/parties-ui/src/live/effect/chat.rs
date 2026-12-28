@@ -39,7 +39,6 @@ pub enum ChatCall {
         /// What the composer held, for when the party does not take it.
         draft: Draft,
         reply_to: Option<u64>,
-        uploads: Vec<u64>,
         latest_first: bool,
     },
     /// Replace the text of one of the user's messages. The mentions are
@@ -126,11 +125,14 @@ impl ChatCall {
 }
 
 /// What the composer held when a message went out: its text as the user
-/// saw it, and the mentions that were taken from the list for it.
+/// saw it, the mentions that were taken from the list for it, and the files
+/// that go out with it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Draft {
     pub text: String,
     pub picked: Vec<Picked>,
+    /// The uploads that went out with no message before, by their number.
+    pub uploads: Vec<u64>,
 }
 
 /// What a call of the chat led to, where the window has something to do

@@ -1244,8 +1244,13 @@ ours with two invitations, one of them an administrator's.
 
 **What follows:** the project sees no report and answers none. The reviewer is told why the two things Apple's guideline 1.2 names, a filter and
 blocking, are not there; Apple may still insist.
-**Not built yet:** the reports.
-**Where:** [app-store](../app-store/README.md), [18](18-ios-client.md) section 5.
+**State:** the protocol, the server, the desktop client and the phones have reports (2026-12-27, the feature `reports`). The pages of the
+phones were not tried on a phone yet.
+**Proposed, not yet the owner's word:** the four reasons, the note of 500 characters, the 30 days a settled report is kept, the 200 open
+reports a server keeps of people who are no longer members, a permission of its own
+(`ManageReports`) that no role but Admin has on a new server, and that a report about somebody is shown to that person only when they own the server.
+**Where:** [07](07-server-management.md) section 12, [03](03-protocol-v2.md) sections 5.4 and 11; [app-store](../app-store/README.md),
+[18](18-ios-client.md) section 5.
 
 ### D-55 — The client asks for one touch of a hardware key that a party lacks
 **Decided by the owner (2026-12-27):** a hardware key that was added while a party was away is linked there with one touch, and the client asks for it.

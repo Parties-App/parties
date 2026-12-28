@@ -1246,6 +1246,101 @@ pub struct DisconnectMember {
     #[prost(uint64, tag = "2")]
     pub session_id: u64,
 }
+/// Reports a message or a member to those who may read reports. Every member
+/// may. A report of what the reporter has an open report about already changes
+/// nothing and is no error. The person reported is never told.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubmitReport {
+    #[prost(enumeration = "ReportReason", tag = "3")]
+    pub reason: i32,
+    /// What the reporter adds, at most 500 characters; may be empty.
+    #[prost(string, tag = "4")]
+    pub note: ::prost::alloc::string::String,
+    #[prost(oneof = "submit_report::Subject", tags = "1, 2")]
+    pub subject: ::core::option::Option<submit_report::Subject>,
+}
+/// Nested message and enum types in `SubmitReport`.
+pub mod submit_report {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Subject {
+        /// A message the member can read: needs `ViewChannel` and
+        /// `ReadMessageHistory` in its channel. Not one's own, and not one the
+        /// server wrote.
+        #[prost(uint64, tag = "1")]
+        MessageId(u64),
+        /// A member of the party, not oneself.
+        #[prost(uint64, tag = "2")]
+        UserId(u64),
+    }
+}
+/// Settles an open report. Needs `ManageReports`. A report that was settled
+/// already is a `CONFLICT`. It does nothing else: deleting the message or
+/// removing the person are requests of their own.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SettleReport {
+    #[prost(uint64, tag = "1")]
+    pub report_id: u64,
+    /// `DEALT_WITH` or `DISMISSED`.
+    #[prost(enumeration = "ReportState", tag = "2")]
+    pub outcome: i32,
+}
+/// The message a report is about, as it was when the report was made.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReportedMessage {
+    /// The message and its channel; both 0 for a reader who may not see the
+    /// channel, and when the channel is gone.
+    #[prost(uint64, tag = "1")]
+    pub message_id: u64,
+    #[prost(uint64, tag = "2")]
+    pub channel_id: u64,
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+    /// The names of the attachments. The files are not kept.
+    #[prost(string, repeated, tag = "4")]
+    pub attachment_names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Whom the text mentions.
+    #[prost(message, optional, tag = "5")]
+    pub mentions: ::core::option::Option<Mentions>,
+    /// The message was deleted since. Not said to a reader who may not see the
+    /// channel.
+    #[prost(bool, tag = "6")]
+    pub deleted: bool,
+}
+/// A report, as those who may read reports see it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Report {
+    /// Time-sortable, so it also says when the report was made.
+    #[prost(uint64, tag = "1")]
+    pub id: u64,
+    /// Who made it.
+    #[prost(uint64, tag = "2")]
+    pub reporter_id: u64,
+    /// Whom it is about: the author of the message, or the member.
+    #[prost(uint64, tag = "3")]
+    pub user_id: u64,
+    #[prost(enumeration = "ReportReason", tag = "4")]
+    pub reason: i32,
+    #[prost(string, tag = "5")]
+    pub note: ::prost::alloc::string::String,
+    /// Not set when the report is about the person and no message.
+    #[prost(message, optional, tag = "6")]
+    pub message: ::core::option::Option<ReportedMessage>,
+    #[prost(enumeration = "ReportState", tag = "7")]
+    pub state: i32,
+    /// Settled: by whom, and when.
+    #[prost(uint64, tag = "8")]
+    pub settled_by: u64,
+    #[prost(uint64, tag = "9")]
+    pub settled_at_ms: u64,
+}
+/// How many open reports the receiving member may read now. Sent whenever it
+/// changes, also to 0 when they lose `ManageReports`; `Ready` has the number
+/// a session starts with.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReportsChanged {
+    #[prost(uint32, tag = "1")]
+    pub open: u32,
+}
 /// The receiving member was removed from the server. Sent to each of their
 /// sessions just before the server closes the connection. The other members
 /// receive `MemberLeft`.
@@ -1259,6 +1354,82 @@ pub struct Removed {
     /// Banned: when the ban ends; 0 when it does not.
     #[prost(uint64, tag = "3")]
     pub ban_expires_at_ms: u64,
+}
+/// Why somebody reports a message or a member.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReportReason {
+    Unspecified = 0,
+    /// Spam or advertising.
+    Spam = 1,
+    /// Insults or threats.
+    Insults = 2,
+    /// Sexual or violent content.
+    Explicit = 3,
+    /// Something else; the note says what.
+    Other = 4,
+}
+impl ReportReason {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REPORT_REASON_UNSPECIFIED",
+            Self::Spam => "REPORT_REASON_SPAM",
+            Self::Insults => "REPORT_REASON_INSULTS",
+            Self::Explicit => "REPORT_REASON_EXPLICIT",
+            Self::Other => "REPORT_REASON_OTHER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REPORT_REASON_UNSPECIFIED" => Some(Self::Unspecified),
+            "REPORT_REASON_SPAM" => Some(Self::Spam),
+            "REPORT_REASON_INSULTS" => Some(Self::Insults),
+            "REPORT_REASON_EXPLICIT" => Some(Self::Explicit),
+            "REPORT_REASON_OTHER" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
+/// What became of a report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReportState {
+    Unspecified = 0,
+    /// Nobody has settled it.
+    Open = 1,
+    /// Settled: something was done about it.
+    DealtWith = 2,
+    /// Settled: there was nothing to do.
+    Dismissed = 3,
+}
+impl ReportState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "REPORT_STATE_UNSPECIFIED",
+            Self::Open => "REPORT_STATE_OPEN",
+            Self::DealtWith => "REPORT_STATE_DEALT_WITH",
+            Self::Dismissed => "REPORT_STATE_DISMISSED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REPORT_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "REPORT_STATE_OPEN" => Some(Self::Open),
+            "REPORT_STATE_DEALT_WITH" => Some(Self::DealtWith),
+            "REPORT_STATE_DISMISSED" => Some(Self::Dismissed),
+            _ => None,
+        }
+    }
 }
 /// Why a member was removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -1771,17 +1942,45 @@ pub struct JoinCodePage {
     #[prost(message, repeated, tag = "3")]
     pub former_members: ::prost::alloc::vec::Vec<FormerMember>,
 }
+/// Lists reports: the open ones, or the settled ones. Needs `ManageReports`.
+/// Reports about the member who asks are left out, unless that member is the
+/// owner of the server.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListReports {
+    /// Continues a listing: only reports made before this one. 0 starts at the
+    /// newest.
+    #[prost(uint64, tag = "1")]
+    pub before_id: u64,
+    /// How many reports at most. Default 25, maximum 50.
+    #[prost(uint32, tag = "2")]
+    pub limit: u32,
+    /// The settled reports instead of the open ones.
+    #[prost(bool, tag = "3")]
+    pub settled: bool,
+}
+/// Reports, newest first.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReportPage {
+    #[prost(message, repeated, tag = "1")]
+    pub reports: ::prost::alloc::vec::Vec<Report>,
+    /// There is no older report in the listing.
+    #[prost(bool, tag = "2")]
+    pub reached_end: bool,
+    /// The names of those its reports name who are no longer members.
+    #[prost(message, repeated, tag = "3")]
+    pub former_members: ::prost::alloc::vec::Vec<FormerMember>,
+}
 /// What an audit entry is about.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AuditTarget {
     #[prost(enumeration = "AuditTargetKind", tag = "1")]
     pub kind: i32,
-    /// The id of the channel, role, member, message, join code or ban; 0 for
-    /// the server.
+    /// The id of the channel, role, member, message, join code, ban or report; 0
+    /// for the server.
     #[prost(uint64, tag = "2")]
     pub id: u64,
     /// The name the target had when the entry was written, so that the entry
-    /// still reads after the target is gone. Empty for a message.
+    /// still reads after the target is gone. Empty for a message and a report.
     #[prost(string, tag = "3")]
     pub name: ::prost::alloc::string::String,
 }
@@ -1946,7 +2145,7 @@ pub struct TrackPreviewPage {
 }
 /// What an audit entry records. The numbers are grouped: 1 to 9 the server,
 /// 10 to 19 channels, 20 to 29 roles, 30 to 49 members, 50 to 59 messages, 60
-/// to 69 join codes.
+/// to 69 join codes, 70 to 79 reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum AuditAction {
@@ -1995,6 +2194,9 @@ pub enum AuditAction {
     /// A burst of wrong join credentials locked an address out
     /// (docs/architecture/04-connection-security.md section 6.1).
     JoinLockout = 63,
+    /// Someone settled a report; the change says how. The entry names neither
+    /// the reporter, nor the person reported, nor what the report quotes.
+    ReportSettled = 70,
 }
 impl AuditAction {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2038,6 +2240,7 @@ impl AuditAction {
             Self::JoinCodeRedeemed => "AUDIT_ACTION_JOIN_CODE_REDEEMED",
             Self::JoinCodeRevoked => "AUDIT_ACTION_JOIN_CODE_REVOKED",
             Self::JoinLockout => "AUDIT_ACTION_JOIN_LOCKOUT",
+            Self::ReportSettled => "AUDIT_ACTION_REPORT_SETTLED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2080,6 +2283,7 @@ impl AuditAction {
             "AUDIT_ACTION_JOIN_CODE_REDEEMED" => Some(Self::JoinCodeRedeemed),
             "AUDIT_ACTION_JOIN_CODE_REVOKED" => Some(Self::JoinCodeRevoked),
             "AUDIT_ACTION_JOIN_LOCKOUT" => Some(Self::JoinLockout),
+            "AUDIT_ACTION_REPORT_SETTLED" => Some(Self::ReportSettled),
             _ => None,
         }
     }
@@ -2096,6 +2300,7 @@ pub enum AuditTargetKind {
     Message = 5,
     JoinCode = 6,
     Ban = 7,
+    Report = 8,
 }
 impl AuditTargetKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2112,6 +2317,7 @@ impl AuditTargetKind {
             Self::Message => "AUDIT_TARGET_KIND_MESSAGE",
             Self::JoinCode => "AUDIT_TARGET_KIND_JOIN_CODE",
             Self::Ban => "AUDIT_TARGET_KIND_BAN",
+            Self::Report => "AUDIT_TARGET_KIND_REPORT",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2125,6 +2331,7 @@ impl AuditTargetKind {
             "AUDIT_TARGET_KIND_MESSAGE" => Some(Self::Message),
             "AUDIT_TARGET_KIND_JOIN_CODE" => Some(Self::JoinCode),
             "AUDIT_TARGET_KIND_BAN" => Some(Self::Ban),
+            "AUDIT_TARGET_KIND_REPORT" => Some(Self::Report),
             _ => None,
         }
     }
@@ -2750,7 +2957,7 @@ pub struct ClientFrame {
     pub reason: ::prost::alloc::string::String,
     #[prost(
         oneof = "client_frame::Body",
-        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232"
+        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233"
     )]
     pub body: ::core::option::Option<client_frame::Body>,
 }
@@ -2832,6 +3039,10 @@ pub mod client_frame {
         DisconnectMember(super::DisconnectMember),
         #[prost(message, tag = "105")]
         RemovePicture(super::RemovePicture),
+        #[prost(message, tag = "106")]
+        SubmitReport(super::SubmitReport),
+        #[prost(message, tag = "107")]
+        SettleReport(super::SettleReport),
         /// Structure, 128 to 159.
         #[prost(message, tag = "128")]
         CreateChannel(super::CreateChannel),
@@ -2888,6 +3099,8 @@ pub mod client_frame {
         FetchPicture(super::FetchPicture),
         #[prost(message, tag = "232")]
         FetchTrackPreview(super::FetchTrackPreview),
+        #[prost(message, tag = "233")]
+        ListReports(super::ListReports),
     }
 }
 /// One frame from the server: the response to a request, or an event.
@@ -2938,7 +3151,7 @@ pub struct Response {
     /// The typed result, for the requests that have one.
     #[prost(
         oneof = "response::Payload",
-        tags = "16, 18, 19, 35, 64, 65, 73, 97, 128, 129, 132, 133, 134, 160, 161, 192, 193, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232"
+        tags = "16, 18, 19, 35, 64, 65, 73, 97, 128, 129, 132, 133, 134, 160, 161, 192, 193, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233"
     )]
     pub payload: ::core::option::Option<response::Payload>,
 }
@@ -3009,6 +3222,8 @@ pub mod response {
         FetchPicture(super::PicturePage),
         #[prost(message, tag = "232")]
         FetchTrackPreview(super::TrackPreviewPage),
+        #[prost(message, tag = "233")]
+        ListReports(super::ReportPage),
     }
 }
 /// A change of state, sent to every session that may see it.
@@ -3021,7 +3236,7 @@ pub struct Event {
     pub seq: u64,
     #[prost(
         oneof = "event::Body",
-        tags = "16, 17, 18, 19, 20, 32, 33, 34, 35, 36, 37, 38, 64, 65, 66, 67, 68, 96, 128, 129, 130, 160, 161, 162, 192, 193"
+        tags = "16, 17, 18, 19, 20, 32, 33, 34, 35, 36, 37, 38, 64, 65, 66, 67, 68, 96, 97, 128, 129, 130, 160, 161, 162, 192, 193"
     )]
     pub body: ::core::option::Option<event::Body>,
 }
@@ -3069,6 +3284,8 @@ pub mod event {
         /// Moderation, 96 to 127.
         #[prost(message, tag = "96")]
         Removed(super::Removed),
+        #[prost(message, tag = "97")]
+        ReportsChanged(super::ReportsChanged),
         /// Structure, 128 to 159.
         #[prost(message, tag = "128")]
         ChannelCreated(super::ChannelCreated),
@@ -3463,6 +3680,11 @@ pub struct Ready {
     /// server that gives none: its client keeps nothing of it on disk.
     #[prost(bytes = "bytes", tag = "18")]
     pub picture_cache_key: ::prost::bytes::Bytes,
+    /// How many open reports the member may read. 0 without `ManageReports`, and
+    /// for a client that does not name the feature "reports"
+    /// (docs/architecture/07-server-management.md section 12).
+    #[prost(uint32, tag = "19")]
+    pub open_reports: u32,
 }
 /// Why a login was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use super::{PartyPages, ProfileDraft, Saves};
+use parties_proto::v2;
+
+use super::{PartyPages, ProfileDraft, ReportsView, Saves};
 use crate::model::{
     AdminChannel, AuditFilter, CodeFilter, MemberFilter, NewJoinCode, Role, RoleId,
 };
@@ -41,6 +43,7 @@ pub struct AdminView {
     /// The rows the bulk requests brought, by party.
     pub pages: BTreeMap<u64, PartyPages>,
     pub saves: Saves,
+    pub reports: ReportsView,
 }
 
 impl Default for AdminView {
@@ -64,6 +67,19 @@ impl Default for AdminView {
             effective_member: None,
             pages: BTreeMap::new(),
             saves: Saves::default(),
+            reports: ReportsView::default(),
         }
+    }
+}
+
+impl AdminView {
+    /// A member of `party` whom the session does not mirror, as a list of
+    /// the settings brought them.
+    pub fn listed_member(&self, party: u64, user: u64) -> Option<&v2::Member> {
+        let listed = self.pages.get(&party);
+        let listed = listed.and_then(|pages| pages.members.get(&user));
+        let reports = self.reports.page.as_ref();
+        let reports = reports.filter(|page| page.party == party);
+        listed.or_else(|| reports.and_then(|page| page.people.get(&user)))
     }
 }

@@ -40,6 +40,7 @@ enum parties.v2.AuditAction
   61 AUDIT_ACTION_JOIN_CODE_REDEEMED
   62 AUDIT_ACTION_JOIN_CODE_REVOKED
   63 AUDIT_ACTION_JOIN_LOCKOUT
+  70 AUDIT_ACTION_REPORT_SETTLED
 
 enum parties.v2.AuditTargetKind
   0 AUDIT_TARGET_KIND_UNSPECIFIED
@@ -50,6 +51,7 @@ enum parties.v2.AuditTargetKind
   5 AUDIT_TARGET_KIND_MESSAGE
   6 AUDIT_TARGET_KIND_JOIN_CODE
   7 AUDIT_TARGET_KIND_BAN
+  8 AUDIT_TARGET_KIND_REPORT
 
 enum parties.v2.AuthRefusalReason
   0 AUTH_REFUSAL_REASON_UNSPECIFIED
@@ -134,6 +136,19 @@ enum parties.v2.RemovalKind
   1 REMOVAL_KIND_KICKED
   2 REMOVAL_KIND_BANNED
   3 REMOVAL_KIND_LEFT
+
+enum parties.v2.ReportReason
+  0 REPORT_REASON_UNSPECIFIED
+  1 REPORT_REASON_SPAM
+  2 REPORT_REASON_INSULTS
+  3 REPORT_REASON_EXPLICIT
+  4 REPORT_REASON_OTHER
+
+enum parties.v2.ReportState
+  0 REPORT_STATE_UNSPECIFIED
+  1 REPORT_STATE_OPEN
+  2 REPORT_STATE_DEALT_WITH
+  3 REPORT_STATE_DISMISSED
 
 enum parties.v2.StatusCode
   0 STATUS_CODE_OK
@@ -337,6 +352,8 @@ message parties.v2.ClientFrame
   103 move_member: message parties.v2.MoveMember (oneof body)
   104 disconnect_member: message parties.v2.DisconnectMember (oneof body)
   105 remove_picture: message parties.v2.RemovePicture (oneof body)
+  106 submit_report: message parties.v2.SubmitReport (oneof body)
+  107 settle_report: message parties.v2.SettleReport (oneof body)
   128 create_channel: message parties.v2.CreateChannel (oneof body)
   129 update_channel: message parties.v2.UpdateChannel (oneof body)
   130 delete_channel: message parties.v2.DeleteChannel (oneof body)
@@ -363,6 +380,7 @@ message parties.v2.ClientFrame
   230 fetch_audit_log: message parties.v2.FetchAuditLog (oneof body)
   231 fetch_picture: message parties.v2.FetchPicture (oneof body)
   232 fetch_track_preview: message parties.v2.FetchTrackPreview (oneof body)
+  233 list_reports: message parties.v2.ListReports (oneof body)
   reserved 197
   reserved name list_sessions
 
@@ -456,6 +474,7 @@ message parties.v2.Event
   67 reaction_changed: message parties.v2.ReactionChanged (oneof body)
   68 typing_started: message parties.v2.TypingStarted (oneof body)
   96 removed: message parties.v2.Removed (oneof body)
+  97 reports_changed: message parties.v2.ReportsChanged (oneof body)
   128 channel_created: message parties.v2.ChannelCreated (oneof body)
   129 channel_updated: message parties.v2.ChannelUpdated (oneof body)
   130 channel_deleted: message parties.v2.ChannelDeleted (oneof body)
@@ -645,6 +664,11 @@ message parties.v2.ListMembers
   4 role_id: uint64
   5 user_ids: repeated uint64
 
+message parties.v2.ListReports
+  1 before_id: uint64
+  2 limit: uint32
+  3 settled: bool
+
 message parties.v2.Member
   1 user_id: uint64
   2 display_name: string
@@ -821,6 +845,7 @@ message parties.v2.Ready
   16 member_count: uint32
   17 read_states: repeated message parties.v2.ReadState
   18 picture_cache_key: bytes
+  19 open_reports: uint32
 
 message parties.v2.RemovePicture
   1 user_id: uint64
@@ -848,6 +873,33 @@ message parties.v2.ReplyReference
   3 excerpt: string
   4 deleted: bool
   5 has_attachments: bool
+
+message parties.v2.Report
+  1 id: uint64
+  2 reporter_id: uint64
+  3 user_id: uint64
+  4 reason: enum parties.v2.ReportReason
+  5 note: string
+  6 message: message parties.v2.ReportedMessage
+  7 state: enum parties.v2.ReportState
+  8 settled_by: uint64
+  9 settled_at_ms: uint64
+
+message parties.v2.ReportPage
+  1 reports: repeated message parties.v2.Report
+  2 reached_end: bool
+  3 former_members: repeated message parties.v2.FormerMember
+
+message parties.v2.ReportedMessage
+  1 message_id: uint64
+  2 channel_id: uint64
+  3 text: string
+  4 attachment_names: repeated string
+  5 mentions: message parties.v2.Mentions
+  6 deleted: bool
+
+message parties.v2.ReportsChanged
+  1 open: uint32
 
 message parties.v2.Response
   1 request_id: uint32
@@ -879,6 +931,7 @@ message parties.v2.Response
   230 fetch_audit_log: message parties.v2.AuditPage (oneof payload)
   231 fetch_picture: message parties.v2.PicturePage (oneof payload)
   232 fetch_track_preview: message parties.v2.TrackPreviewPage (oneof payload)
+  233 list_reports: message parties.v2.ReportPage (oneof payload)
   reserved 197
   reserved name list_sessions
 
@@ -1006,12 +1059,22 @@ message parties.v2.SetVoiceState
   1 self_muted: optional bool
   2 self_deafened: optional bool
 
+message parties.v2.SettleReport
+  1 report_id: uint64
+  2 outcome: enum parties.v2.ReportState
+
 message parties.v2.Status
   1 code: enum parties.v2.StatusCode
   2 message: string
   3 retry_after_ms: uint32
   4 missing_permissions: uint64
   5 rule: enum parties.v2.HierarchyRule
+
+message parties.v2.SubmitReport
+  1 message_id: uint64 (oneof subject)
+  2 user_id: uint64 (oneof subject)
+  3 reason: enum parties.v2.ReportReason
+  4 note: string
 
 message parties.v2.Subscribe
   1 track_id: uint32

@@ -65,8 +65,8 @@ fn a_right_press_opens_the_menu_of_a_message() {
     // but it can be pinned and deleted.
     let menu = shell.bounds("message-menu");
     assert_eq!(menu.2, 224.0);
-    // Six rows, a rule and "Delete": "Add reaction" is one of them.
-    assert!(close(menu.3, 12.0 + 6.0 * 34.0 + 9.0 + 34.0));
+    // Seven rows, a rule and "Delete": "Add reaction" is one of them.
+    assert!(close(menu.3, 12.0 + 7.0 * 34.0 + 9.0 + 34.0));
     assert!(shell.exists("message-menu-react"));
     assert!(!shell.exists("message-menu-edit"));
     assert!(shell.exists("message-menu-pin"));
@@ -240,7 +240,7 @@ fn a_message_is_pinned_where_the_user_may() {
     right_press(&mut shell, "message-4");
     assert!(!shell.exists("message-menu-pin"));
     assert!(!shell.exists("message-menu-delete"));
-    assert!(close(shell.bounds("message-menu").3, 12.0 + 5.0 * 34.0));
+    assert!(close(shell.bounds("message-menu").3, 12.0 + 6.0 * 34.0));
 }
 
 #[test]

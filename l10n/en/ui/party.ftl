@@ -13,6 +13,17 @@ channels-online = { $online } of { $capacity } online
 party-menu-create-join-code = Create a join code
 
 party-menu-settings = Party settings
+
+# The page with what members reported.
+party-menu-reports = Reports
+
+# Read aloud by a screen reader, with the button that opens the menu.
+# $count (Number) - the reports nobody has settled yet
+party-more-reports = { $count ->
+    [one] One open report
+   *[other] { $count } open reports
+}
+
 party-menu-copy-address = Copy address
 party-menu-leave = Leave party
 
@@ -71,8 +82,18 @@ member-since = Member since
 member-key = Key
 member-fingerprint = Fingerprint
 member-joined-with = Joined with
+
+# A button, whether the member is muted for the user alone. Tight: about 12
+# letters, half of the card.
 member-muted-for-me = Muted for me
+
+# The same button while they are not.
 member-mute-for-me = Mute for me
+
+# Tell the administrators of the party about the member. A button beside the
+# one above.
+member-report = Report
+
 member-volume = Volume for you
 
 # On the card of a member who shares music: how loud their music is, apart

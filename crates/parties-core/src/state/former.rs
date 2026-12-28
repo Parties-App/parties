@@ -115,6 +115,7 @@ impl SessionState {
             Some(Payload::ListBans(page)) => &page.former_members,
             Some(Payload::ListJoinCodes(page)) => &page.former_members,
             Some(Payload::FetchAuditLog(page)) => &page.former_members,
+            Some(Payload::ListReports(page)) => &page.former_members,
             Some(Payload::SendMessage(result) | Payload::EditMessage(result)) => {
                 &result.former_members
             }

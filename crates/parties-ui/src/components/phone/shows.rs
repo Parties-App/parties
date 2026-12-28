@@ -5,8 +5,8 @@ use super::{member, party_menu::has_rows, sound_ways, whole::Whole};
 use crate::{
     model::{
         Confirm, Dialog, EmojiTarget, KeyDialog, Layer, ListField, Message, MessageId, NewJoinCode,
-        OpenList, OwnCamera, OwnPictureMenu, PartyCard, PartyHeader, Popup, Prompt, Secret,
-        SettingsPage, View,
+        OpenList, OwnCamera, OwnPictureMenu, PartyCard, PartyHeader, Popup, Prompt, ReportDialog,
+        Secret, SettingsPage, View,
     },
     view_model::ShellModel,
 };
@@ -38,6 +38,8 @@ pub(super) enum Shows {
     Camera(String, OwnCamera),
     /// Where the user's picture comes from, or why the camera takes none.
     OwnPicture(OwnPictureMenu),
+    /// The report of a message or of a person, before it is sent.
+    Report(Box<ReportDialog>),
     /// The words that bring the key of the user back.
     Phrase(Secret<Vec<String>>),
 }
@@ -47,6 +49,7 @@ impl Shows {
     pub(super) fn of(model: &ShellModel) -> Option<Self> {
         match model.prompt() {
             Some(Prompt::Confirm(question)) => return Some(Self::Question(question)),
+            Some(Prompt::Report(report)) => return Some(Self::Report(Box::new(report))),
             Some(Prompt::JoinCode(code)) if code.is_made() => return Some(Self::Code(code)),
             Some(Prompt::JoinCode(code)) => {
                 return Some(Self::NewCode(code, open_choice(model)));
@@ -112,6 +115,7 @@ impl Shows {
             Self::Camera(..) => "camera",
             Self::OwnPicture(OwnPictureMenu::CameraRefused) => "own-picture-refused",
             Self::OwnPicture(_) => "own-picture",
+            Self::Report(_) => "report",
             Self::Phrase(_) => "phrase",
         };
         name.to_owned()
@@ -121,7 +125,9 @@ impl Shows {
     /// they are no part of the state.
     const fn layer(&self) -> Option<Layer> {
         Some(match self {
-            Self::Question(_) | Self::NewCode(..) | Self::Code(_) => Layer::Dialog(Dialog::Prompt),
+            Self::Question(_) | Self::NewCode(..) | Self::Code(_) | Self::Report(_) => {
+                Layer::Dialog(Dialog::Prompt)
+            }
             Self::PartyMenu(_) => Layer::Popup(Popup::PartyMenu),
             Self::ListedParty(_) => Layer::Popup(Popup::HomeMenu),
             Self::Message(..) => Layer::Popup(Popup::MessageMenu),
@@ -148,9 +154,14 @@ impl Shows {
         model.leave(&state, layer);
     }
 
-    /// Whether a finger may put it away: a code is not shown twice.
-    pub(super) const fn may_go(&self) -> bool {
-        !matches!(self, Self::Code(_))
+    /// Whether a finger may put it away: a code is not shown twice, and a
+    /// report that is on its way may be refused and is not to be lost.
+    pub(super) fn may_go(&self) -> bool {
+        match self {
+            Self::Code(_) => false,
+            Self::Report(report) => !report.sending,
+            _ => true,
+        }
     }
 
     /// Whether the content starts at its top over `before`.

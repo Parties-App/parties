@@ -18,6 +18,7 @@ mod chat;
 mod join;
 mod key;
 mod lists;
+mod reports;
 mod request;
 mod sound;
 mod voice;
@@ -27,6 +28,10 @@ pub use self::chat::{Attached, ChatAsk, ChatCall, ChatDone, Draft, NotAttached};
 pub use self::join::{JoinTarget, Looked, Lookup};
 pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, NotLinked};
 pub use self::lists::{Page, PageKind, Rows};
+pub use self::reports::{
+    LoadedReports, ReportAnswer, ReportAsk, ReportCall, ReportDone, ReportRows, SettledBy,
+    wire_outcome,
+};
 pub use self::request::PartyRequest;
 pub use self::sound::RoomSound;
 pub use self::voice::{JoinEnd, RoomJoin};
@@ -213,6 +218,8 @@ pub enum Effect {
     /// Something of the chat of a channel. Boxed: a call of the chat is
     /// several times the size of the other effects.
     Chat(Box<ChatAsk>),
+    /// Something about reports.
+    Reports(Box<ReportAsk>),
     /// Ask the shell for a picture file and read it, to adjust it.
     ChoosePicture,
     /// Ask the shell for a photo the user takes now and read it, to adjust it.
@@ -493,6 +500,8 @@ pub enum Outcome {
     RecoveryPhrase(Result<Secret<Vec<String>>, String>),
     /// A call of the chat of a channel ended.
     Chat { chat: ChatKey, done: ChatDone },
+    /// A call about reports ended.
+    Reports(Box<ReportAnswer>),
     /// The shell handed over a picture file with its size in pixels, the
     /// user chose none (`Ok(None)`), or the file could not be read, as a
     /// sentence.

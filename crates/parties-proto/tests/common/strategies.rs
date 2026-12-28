@@ -8,6 +8,7 @@
 //! deeply that generating a snapshot overflows the stack of a test thread
 //! in a debug build.
 
+mod moderation;
 mod pages;
 
 use bytes::Bytes;
@@ -17,16 +18,15 @@ use parties_proto::media::{
     VideoFrameHeader, VideoLayer, VideoStreamHeader,
 };
 use parties_proto::v2::{
-    AddReaction, AssignRole, Attachment, BanMember, BeginUpload, Channel, ChannelPermissions,
-    ClientFrame, CreateJoinCode, EditMessage, Event, FetchAuditLog, FetchHistory, FetchPicture,
-    JoinVoice, LimitCaps, ListMembers, Member, MemberJoinedNotice, Mentions, Message,
-    MessageCreated, MessageEdit, MessageResult, MessageUpdated, NewMemberPolicy, Overwrite,
-    PermissionsUpdated, PresenceUpdated, PublishTrack, PublishTrackResult, Reaction,
-    ReactionChanged, ReadState, Ready, Removed, ReplyReference, Response, Role, RoleLimits,
-    RoleResult, RoleUpdated, SearchMessages, SendMessage, ServerFrame, ServerSettings, SetNickname,
-    SetOverwrite, SetVoiceState, Status, Subscribe, SystemNotice, TimeoutMember, Track,
-    UpdateChannel, UpdateProfile, UpdateRole, VoiceState, VoiceStateUpdated, client_frame, event,
-    fetch_audit_log, fetch_history, overwrite, response, system_notice,
+    AddReaction, AssignRole, Attachment, BeginUpload, Channel, ChannelPermissions, ClientFrame,
+    CreateJoinCode, EditMessage, Event, FetchAuditLog, FetchHistory, FetchPicture, JoinVoice,
+    LimitCaps, ListMembers, Member, MemberJoinedNotice, Mentions, Message, MessageCreated,
+    MessageEdit, MessageResult, MessageUpdated, NewMemberPolicy, Overwrite, PermissionsUpdated,
+    PresenceUpdated, PublishTrack, PublishTrackResult, Reaction, ReactionChanged, ReadState, Ready,
+    Removed, ReplyReference, Response, Role, RoleLimits, RoleResult, RoleUpdated, SearchMessages,
+    SendMessage, ServerFrame, ServerSettings, SetOverwrite, SetVoiceState, Status, Subscribe,
+    SystemNotice, Track, UpdateChannel, UpdateProfile, UpdateRole, VoiceState, VoiceStateUpdated,
+    client_frame, event, fetch_audit_log, fetch_history, overwrite, response, system_notice,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -34,6 +34,7 @@ use proptest::prelude::*;
 use proptest::strategy::Union;
 use proptest::test_runner::FileFailurePersistence;
 
+pub use moderation::*;
 pub use pages::*;
 
 /// The configuration of every property test: at least `cases` cases (the
@@ -444,6 +445,7 @@ pub fn ready() -> BoxedStrategy<Ready> {
                 Just(Bytes::new()),
                 vec(any::<u8>(), 32).prop_map(Bytes::from)
             ],
+            any::<u32>(),
         ),
     )
         .prop_map(
@@ -451,7 +453,7 @@ pub fn ready() -> BoxedStrategy<Ready> {
                 (seq, settings, owner_id, everyone_role_id, me),
                 (roles, channels, server_permissions, channel_permissions, limits),
                 (voice_states, tracks, members),
-                (members_partial, member_count, read_states, picture_cache_key),
+                (members_partial, member_count, read_states, picture_cache_key, open_reports),
             )| Ready {
                 more: false,
                 seq,
@@ -471,6 +473,7 @@ pub fn ready() -> BoxedStrategy<Ready> {
                 member_count,
                 read_states,
                 picture_cache_key,
+                open_reports,
             },
         )
         .boxed()
@@ -779,31 +782,6 @@ fn chat_request() -> BoxedStrategy<client_frame::Body> {
     Union::new([send, edit, react, upload]).boxed()
 }
 
-fn moderation_request() -> BoxedStrategy<client_frame::Body> {
-    let ban = (id(), any::<u32>())
-        .prop_map(|(user_id, duration_seconds)| {
-            client_frame::Body::BanMember(BanMember {
-                user_id,
-                duration_seconds,
-            })
-        })
-        .boxed();
-    let timeout = (id(), any::<u32>())
-        .prop_map(|(user_id, duration_seconds)| {
-            client_frame::Body::TimeoutMember(TimeoutMember {
-                user_id,
-                duration_seconds,
-            })
-        })
-        .boxed();
-    let nickname = (id(), text(32))
-        .prop_map(|(user_id, nickname)| {
-            client_frame::Body::SetNickname(SetNickname { user_id, nickname })
-        })
-        .boxed();
-    Union::new([ban, timeout, nickname]).boxed()
-}
-
 /// A request that travels on a bulk stream.
 pub fn bulk_request() -> BoxedStrategy<client_frame::Body> {
     let anchor = option::of(prop_oneof![
@@ -871,7 +849,7 @@ pub fn bulk_request() -> BoxedStrategy<client_frame::Body> {
     let pictures = vec(blob(64), 0..20)
         .prop_map(|sha512| client_frame::Body::FetchPicture(FetchPicture { sha512 }))
         .boxed();
-    Union::new([history, search, members, audit, pictures]).boxed()
+    Union::new([history, search, members, audit, pictures, list_reports()]).boxed()
 }
 
 /// A request of any area.
@@ -994,6 +972,7 @@ pub fn server_frame() -> BoxedStrategy<ServerFrame> {
                 ban_expires_at_ms,
             })
         }),
+        reports_changed(),
     ];
     let event = (any::<u64>(), option::of(body)).prop_map(|(seq, body)| Event { seq, body });
     prop_oneof![

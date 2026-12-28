@@ -26,7 +26,7 @@
 //!   design, then made-up ones), to see the list with many: 7, 12, 40. It
 //!   implies `--view home`.
 //! - `--party-page <name>`: open the settings of the party on a page:
-//!   overview, channels, roles, members, join-codes, bans or audit-log, each
+//!   overview, channels, roles, members, join-codes, reports, bans or audit-log, each
 //!   as its frame of the design draws it.
 //! - `--menu stream|presence`: start with that menu open above the voice block.
 //! - `--open party-menu|channel-menu|profile|create-room|create-channel|rename|join-code-ask|join-code|kick`:
@@ -40,7 +40,7 @@
 //!   user's own screen share over the tiles of the room, or the overlay
 //!   that shows the session as a whole. The overlay goes with any view.
 //! - `--open sound-off|do-not-disturb|no-shortcuts|no-talk-key|keys-not-on-linux|keys-off|no-talk-not-on-linux|no-talk-off`: a state of Settings.
-//! - `--open updates-<state>|canvas-<n>[-mixed]`: a client with an updater (`fixtures::app::show_updates`); n streams on the canvas.
+//! - `--open updates-<state>|report[-<state>]|reports-<state>|canvas-<n>[-mixed]`: an updater, the reports, n streams on the canvas.
 //! - `--record <dir>`: record frames of the window into `<dir>` and
 //!   exit: `frame-00.png` and so on, and `sheet.png`, all of them side by
 //!   side in the order they were drawn, with a bar under each that says

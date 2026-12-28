@@ -900,7 +900,7 @@ fn audit_commands() -> Grammar {
             option(
                 "target",
                 "KIND[:ID]",
-                "Only entries about this target: server, channel, role, member, message, join_code or ban, with or without an id",
+                "Only entries about this target: server, channel, role, member, message, join_code, ban or report, with or without an id",
             )
             .value_parser(values::audit_target),
         )

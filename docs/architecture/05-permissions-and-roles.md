@@ -80,6 +80,7 @@ stay or be removed.
 | 11 | `ManageNicknames` | S | Change others' nicknames |
 | 12 | `ManageExpressions` | S | Manage custom emoji and soundboard clips |
 | 13 | `ApproveMembers` | S | Approve or reject join requests |
+| 14 | `ManageReports` | S | Read and settle the reports of members ([07](07-server-management.md) section 12) |
 
 ### Text
 
@@ -120,7 +121,7 @@ stay or be removed.
 |---|---|---|---|
 | 62 | `Administrator` | S | Every permission, in every channel; overwrites do not apply |
 
-Bits 14–15, 25–31, 34, 46–61 are reserved. Unknown bits are stored and passed
+Bits 15, 25–31, 34, 46–61 are reserved. Unknown bits are stored and passed
 through unchanged, so an older client can edit a role without erasing bits a
 newer server understands. In resolution and under rule H4 a reserved bit
 behaves like a scope-C bit: overwrites apply to it, and a member can change
@@ -386,7 +387,9 @@ the code, which also knows the voice channel of a session),
 | `ServerMute` | Target's voice channel | `MuteMembers` | H5 |
 | `MoveMember` | Source and destination channel | `MoveMembers` in the source; `ViewChannel` and `Connect` in the destination, for whoever moves and for who is moved. The user limit of the destination is not counted (`parties_perm::check_move_into`) | H5 |
 | `UpdateServerSettings` | Server | `ManageServer` | |
-| `FetchAuditLog` | Server | `ViewAuditLog` | |
+| `FetchAuditLog` | Server | `ViewAuditLog` | That a report was settled is shown to others than the owner only while the report is kept, and never when it is about the member who asks ([07](07-server-management.md) section 12) |
+| `SubmitReport` | Channel of message; server for a member | `ViewChannel`, `ReadMessageHistory` for a message; none for a member | Not oneself, not what the server wrote |
+| `ListReports`, `SettleReport` | Server | `ManageReports` | A report about the member who asks does not exist for them, whatever they hold, unless they are the owner |
 
 ### 7.3 Visibility
 
@@ -466,6 +469,10 @@ entry: actor, action, target, before and after values, optional reason.
 A role's mask holds only what the role adds: every member also has
 `@everyone`, so Moderator does not repeat its bits. `@everyone` carries the
 default limits of section 6; Moderator and Admin set no limit.
+
+No role but Admin reads reports on a new server: `ManageReports` is in the
+mask of neither `@everyone` nor Moderator, and an administrator gives it to
+the role that is to have it.
 
 The new-member setting (section 4) starts as follows:
 

@@ -433,7 +433,7 @@ fn a_database_of_version_one_opens_and_keeps_its_data() {
     // The file as version 1 left it.
     let connection = rusqlite::Connection::open(&file.0).expect("the file");
     connection
-        .execute_batch("DROP TABLE former_members; PRAGMA user_version = 1;")
+        .execute_batch("DROP TABLE reports; DROP TABLE former_members; PRAGMA user_version = 1;")
         .expect("version 1");
     let first = rusqlite::Connection::open_in_memory().expect("a database");
     first.execute_batch(MIGRATIONS[0].sql).expect("version 1");
@@ -441,7 +441,7 @@ fn a_database_of_version_one_opens_and_keeps_its_data() {
     drop(connection);
 
     let mut storage = Storage::open(&file.0).expect("the file opens");
-    assert_eq!(storage.pending_migrations().expect("pending").len(), 1);
+    assert_eq!(storage.pending_migrations().expect("pending").len(), 2);
     assert_eq!(storage.migrate().expect("migrates"), SCHEMA_VERSION);
     assert!(storage.is_consistent().expect("checks run"));
     assert_eq!(storage.load().expect("loads").as_ref(), Some(&before));

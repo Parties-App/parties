@@ -11,6 +11,7 @@
 //! transport measures.
 
 use parties_identity::{LinkStatement, PublicKey, Signature};
+use parties_perm::{Timestamp, UserId};
 use parties_proto::codes::CloseCode;
 use parties_proto::ids::SessionId;
 use parties_proto::text;
@@ -242,5 +243,24 @@ impl World {
             self.close_session(session, CloseCode::SessionReplaced);
         }
         Ok(None)
+    }
+
+    /// The session limit of a member: the oldest sessions make room for the
+    /// new one.
+    pub(super) fn end_excess_sessions(&mut self, user: UserId, new: SessionId) {
+        let limit = usize::try_from(self.d.settings.max_sessions_per_member).unwrap_or(usize::MAX);
+        if limit == 0 {
+            return;
+        }
+        let mut held = self.sessions_of(user);
+        held.sort_by_key(|id| {
+            self.sessions
+                .get(id)
+                .map_or((Timestamp(0), *id), |session| (session.connected_at, *id))
+        });
+        let excess = held.len().saturating_sub(limit);
+        for old in held.into_iter().filter(|id| *id != new).take(excess) {
+            self.close_session(old, CloseCode::SessionReplaced);
+        }
     }
 }

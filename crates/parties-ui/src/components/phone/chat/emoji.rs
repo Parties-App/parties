@@ -25,7 +25,7 @@ use crate::{
             frame::{Frame, GAP, ICON, MARGIN, TARGET},
             long_list::{LongList, in_columns, no_bar},
             panel::nothing,
-            sheet_parts::{SPACE, sheet},
+            sheet_parts::{SPACE, body_room, sheet},
             sheets::hides_bar,
         },
         surface::{FILL, surfaced},
@@ -63,7 +63,7 @@ pub(in crate::components::phone) fn emoji_sheet(
 ) -> Element {
     let Some(picker) = model.emoji() else {
         // On its way out after a pick.
-        return Column::new().width(FILL).height(frame.sheet()).into();
+        return Column::new().width(FILL).height(body_room(frame)).into();
     };
     let is_here = lost_in_front(model).is_none();
     let shown = picker.shown();
@@ -96,7 +96,7 @@ pub(in crate::components::phone) fn emoji_sheet(
     };
     sheet(frame)
         .id("phone-emoji-sheet")
-        .height(frame.sheet())
+        .height(body_room(frame))
         .spacing(MARGIN)
         .child(search(tokens, model, first, scroll))
         .child(groups(tokens, model, group, scroll))

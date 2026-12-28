@@ -32,7 +32,6 @@ use super::{
     panel::{FIRST_PANEL, GROUP_TITLE, middle, on_its_way, panel, panels, says},
     rows::row,
     sheet_parts::SPACE,
-    waits::Wait,
 };
 use crate::{
     commands::Command,
@@ -41,6 +40,7 @@ use crate::{
         icon::{Icon, icon},
         surface::FILL,
         tokens,
+        waits::Wait,
     },
     l10n::APP,
     model::{LicenceBook, LicencePart, Licences},

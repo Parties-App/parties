@@ -38,10 +38,10 @@ use super::super::source::{ChatData, PartyData, SessionSource, Sources};
 use super::super::text;
 use super::super::view::{Drawer, ViewState};
 use super::mentions::{kept_mentions, mention, with_mentions, written};
-use super::{attach, confirm, copy, front, pictures, reading};
+use super::{attach, copy, front, pictures, reading};
 use crate::commands::Command;
 use crate::l10n::sentences;
-use crate::model::{CenterView, ConfirmAction, MessageId};
+use crate::model::{CenterView, Confirm, ConfirmAction, MessageId, Prompt};
 use crate::msg;
 
 /// The chat the window shows: the text channel selected in the party in
@@ -477,12 +477,9 @@ pub(super) fn route(
                 row.system.is_none()
                     && (row.author_id == data.user_id || may(Permissions::MANAGE_MESSAGES))
             }) {
-                view.prompt = Some(confirm(
+                view.prompt = Some(Prompt::Confirm(Confirm::delete_message(
                     ConfirmAction::DeleteMessage(MessageId(message)),
-                    msg::delete_message_title().to_owned(),
-                    msg::delete_message_body(),
-                    msg::common_delete(),
-                ));
+                )));
             }
             Vec::new()
         }

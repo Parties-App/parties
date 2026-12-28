@@ -8,7 +8,7 @@
 use parties_perm::Permissions;
 
 use super::{
-    Avatar, ChannelId, MemberActions, PartyProfile, Presence, RoomId, Secret, UserId,
+    Avatar, ChannelId, MemberActions, PartyProfile, Presence, Reports, RoomId, Secret, UserId,
     permission_copy::copy_of,
 };
 use crate::msg;
@@ -16,78 +16,6 @@ use crate::msg;
 /// A role of the party in view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RoleId(pub u64);
-
-/// The pages of the party settings, in the order of their navigation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum PartySettingsPage {
-    #[default]
-    Overview,
-    Channels,
-    Roles,
-    Members,
-    JoinCodes,
-    Bans,
-    AuditLog,
-}
-
-impl PartySettingsPage {
-    pub const ALL: [PartySettingsPage; 7] = [
-        Self::Overview,
-        Self::Channels,
-        Self::Roles,
-        Self::Members,
-        Self::JoinCodes,
-        Self::Bans,
-        Self::AuditLog,
-    ];
-
-    /// The name in the navigation.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Overview => msg::party_page_overview(),
-            Self::Channels => msg::party_page_channels(),
-            Self::Roles => msg::party_page_roles(),
-            Self::Members => msg::party_page_members(),
-            Self::JoinCodes => msg::party_page_codes(),
-            Self::Bans => msg::party_page_bans(),
-            Self::AuditLog => msg::party_page_audit(),
-        }
-    }
-
-    /// The title of the page. The audit log lists the bans under it.
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::AuditLog => msg::party_page_audit_title(),
-            _ => self.label(),
-        }
-    }
-
-    /// The line under the title.
-    pub fn summary(self) -> &'static str {
-        match self {
-            Self::Overview => msg::party_page_overview_summary(),
-            Self::Channels => msg::party_page_channels_summary(),
-            Self::Roles => msg::party_page_roles_summary(),
-            Self::Members => msg::party_page_members_summary(),
-            Self::JoinCodes => msg::party_page_codes_summary(),
-            Self::Bans => msg::party_page_bans_summary(),
-            Self::AuditLog => msg::party_page_audit_summary(),
-        }
-    }
-
-    /// A short name for element ids: "join-codes".
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::Overview => "overview",
-            Self::Channels => "channels",
-            Self::Roles => "roles",
-            Self::Members => "members",
-            Self::JoinCodes => "join-codes",
-            Self::Bans => "bans",
-            Self::AuditLog => "audit-log",
-        }
-    }
-}
 
 /// What the party settings show and edit.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +43,8 @@ pub struct PartyAdmin {
     pub audit: AuditLog,
     pub bans: Vec<Ban>,
     pub channels: ChannelSettings,
+    /// What members reported. Empty unless its page is open.
+    pub reports: Reports,
 }
 
 // --- Overview ---
@@ -457,53 +387,6 @@ pub struct MemberRow {
     pub server_muted: bool,
     /// What the user may do to them.
     pub actions: MemberActions,
-}
-
-/// What the user may see and do in the settings of the party in view, as
-/// the session mirrors the permissions: a page without its permission is
-/// not offered, and a list the party refused says so.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Access {
-    /// The pages the user may open, in the order of the navigation. None:
-    /// the party menu offers no settings.
-    pub pages: Vec<PartySettingsPage>,
-    /// Whether the user may create join codes.
-    pub create_codes: bool,
-    /// Whether the user may add, rename, move and delete channels.
-    pub manage_channels: bool,
-    /// The pages whose list the party refused to send.
-    pub refused: Vec<PartySettingsPage>,
-}
-
-impl Access {
-    /// Every page and every action, nothing refused: an owner's.
-    pub fn all() -> Self {
-        Self {
-            pages: PartySettingsPage::ALL.to_vec(),
-            create_codes: true,
-            manage_channels: true,
-            refused: Vec::new(),
-        }
-    }
-
-    /// Nothing: a member without a permission of the settings.
-    pub const fn none() -> Self {
-        Self {
-            pages: Vec::new(),
-            create_codes: false,
-            manage_channels: false,
-            refused: Vec::new(),
-        }
-    }
-
-    pub fn opens(&self, page: PartySettingsPage) -> bool {
-        self.pages.contains(&page)
-    }
-
-    /// Whether the party refused the list of `page`.
-    pub fn refused(&self, page: PartySettingsPage) -> bool {
-        self.refused.contains(&page)
-    }
 }
 
 /// Where a member keeps the key they sign in with.
@@ -973,17 +856,6 @@ pub struct EffectiveCheck {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_page_has_its_own_slug() {
-        let mut slugs: Vec<_> = PartySettingsPage::ALL
-            .iter()
-            .map(|page| page.slug())
-            .collect();
-        slugs.sort_unstable();
-        slugs.dedup();
-        assert_eq!(slugs.len(), PartySettingsPage::ALL.len());
-    }
 
     #[test]
     fn an_override_holds_one_state_per_permission() {

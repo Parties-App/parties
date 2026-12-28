@@ -4,11 +4,12 @@
 mod common;
 
 use common::{
-    close,
+    SCREEN, close,
     looks::{SIZES, has_icon, is_surface},
     phone::{Phone, SIZE},
     room::{
-        IVAN, PARTS, SARA, acts, crowd, fill, is_apart, live, surface, tap, videos, with_camera,
+        IVAN, PARTS, SARA, acts, crowd, fill, is_apart, live, surface, tap, videos, view,
+        with_camera,
     },
 };
 use lurq::app::events::MouseButton;
@@ -39,7 +40,7 @@ fn the_camera_of_who_shares_lies_in_its_corner() {
     let stage = phone.bounds("phone-stage");
     for corner in Corner::ALL {
         phone.change(|state| {
-            state.stream_view.as_mut().unwrap().camera = Some(CameraInset {
+            view(state).camera = Some(CameraInset {
                 hidden: false,
                 corner,
             });
@@ -105,7 +106,10 @@ fn a_finger_takes_the_camera_to_another_corner() {
 
     let to = (stage.0 + 40.0, stage.1 + 40.0);
     phone.swipe(from, to);
-    assert_eq!(phone.sent(), [Command::MoveStreamCamera(Corner::TopLeft)]);
+    assert_eq!(
+        phone.sent(),
+        [Command::MoveStreamCamera(SCREEN, Corner::TopLeft)]
+    );
     let (x, y, ..) = inset(&mut phone);
     assert_eq!((x, y), (stage.0 + 8.0, stage.1 + 8.0));
     assert!(
@@ -123,7 +127,10 @@ fn a_finger_on_the_camera_does_not_scroll_the_page() {
     let people = phone.bounds("phone-people");
     let from = (x + width / 2.0, y + height / 2.0);
     phone.swipe(from, (from.0, from.1 - 100.0));
-    assert_eq!(phone.sent(), [Command::MoveStreamCamera(Corner::TopRight)]);
+    assert_eq!(
+        phone.sent(),
+        [Command::MoveStreamCamera(SCREEN, Corner::TopRight)]
+    );
     assert_eq!(phone.bounds("phone-people"), people);
 }
 
@@ -132,7 +139,7 @@ fn a_finger_that_rests_on_the_camera_puts_it_away_and_a_button_brings_it_back() 
     let mut phone = open(with_camera());
     assert!(!phone.exists("phone-stream-camera"));
     phone.long_press("phone-camera-inset");
-    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(false)]);
+    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(SCREEN, false)]);
     assert!(!phone.exists("phone-camera-inset"));
     let owner = phone.bounds("phone-stream-owner");
     let button = phone.bounds("phone-stream-camera");
@@ -140,7 +147,7 @@ fn a_finger_that_rests_on_the_camera_puts_it_away_and_a_button_brings_it_back() 
     assert!(close(button.0, owner.0 + owner.2 + 8.0));
     assert!(close(button.1 + button.3, owner.1 + owner.3));
     phone.press("phone-stream-camera");
-    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(true)]);
+    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(SCREEN, true)]);
     assert!(phone.exists("phone-camera-inset"));
 }
 
@@ -152,7 +159,7 @@ fn the_camera_lies_clear_of_the_parts() {
         for corner in Corner::ALL {
             let mut state = with_camera();
             acts(&mut state, SARA, RoomActivity::Speaking);
-            let camera = state.stream_view.as_mut().unwrap().camera.as_mut();
+            let camera = view(&mut state).camera.as_mut();
             camera.unwrap().corner = corner;
             let mut phone = fill(state, size);
             let small = phone.bounds("phone-camera-inset");
@@ -173,13 +180,16 @@ fn the_camera_is_moved_put_away_and_brought_back() {
     let (x, y, width, height) = phone.bounds("phone-camera-inset");
     phone.swipe((x + width / 2.0, y + height / 2.0), (60.0, 200.0));
     // The picture under it did not take the swipe as its own.
-    assert_eq!(phone.sent(), [Command::MoveStreamCamera(Corner::TopLeft)]);
+    assert_eq!(
+        phone.sent(),
+        [Command::MoveStreamCamera(SCREEN, Corner::TopLeft)]
+    );
     phone.long_press("phone-camera-inset");
-    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(false)]);
+    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(SCREEN, false)]);
     assert!(!phone.exists("phone-camera-inset"));
     tap(&mut phone, (195.0, 420.0));
     phone.window.click("phone-stream-camera");
-    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(true)]);
+    assert_eq!(phone.sent(), [Command::SetStreamCameraShown(SCREEN, true)]);
     assert!(phone.exists("phone-camera-inset"));
 }
 
@@ -196,8 +206,8 @@ fn a_camera_taken_away_in_a_drag_comes_back_in_its_corner() {
     assert_ne!(phone.bounds("phone-camera-inset").0, x);
     let camera = |phone: &mut Phone, is_there: bool| {
         phone.begin(|state| {
-            let kept = with_camera().stream_view.unwrap().camera;
-            state.stream_view.as_mut().unwrap().camera = kept.filter(|_| is_there);
+            let kept = view(&mut with_camera()).camera;
+            view(state).camera = kept.filter(|_| is_there);
         });
     };
     camera(&mut phone, false);

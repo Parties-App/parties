@@ -2,7 +2,7 @@
 
 use parties_store::settings as stored;
 
-use super::{front, save, video};
+use super::{front, save};
 use crate::live::effect::Effect;
 use crate::live::project::{mbps, sensitivity_db, volume_percent};
 use crate::live::source::Sources;
@@ -45,8 +45,6 @@ pub fn slider_settings(sources: &Sources, view: &ViewState, owned: &Owned) -> Ve
             volume: volume.clamp(0, crate::model::ProfileCard::VOLUME_MAX) as f32 / 100.0,
         });
     }
-    // The slider of the stream on show: how loud its sound is.
-    effects.extend(video::stream_volume(sources, view, owned.stream_volume));
     effects.extend(save(sources, |settings| {
         // The slider holds whole Mbps; the bitrate on record changes only
         // when the slider says something else than it shows.

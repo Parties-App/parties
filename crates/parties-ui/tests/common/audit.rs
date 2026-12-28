@@ -23,7 +23,7 @@ const TEXT_VERTICAL_TOLERANCE: f32 = 2.7;
 /// it reaches under the lower edge, for a finger that pulls it up.
 const BACKDROPS: [&str; 4] = ["backdrop", "dialog-scrim", "phone-page-backdrop", "sheet"];
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f32,
     pub y: f32,
@@ -72,7 +72,7 @@ pub struct Node {
     /// The window says that there is nothing here to act on now.
     inert: bool,
     /// Inside something that scrolls.
-    scrolls: bool,
+    pub scrolls: bool,
     /// The start of a text that is shown whole somewhere else: it ends in
     /// an ellipsis by design (`typography::excerpt`).
     excerpt: bool,
@@ -331,6 +331,17 @@ pub fn takes_a_value(nodes: &[Node], index: usize) -> bool {
                 && nodes[slider].rect.holds(pressed.middle())
                 && around(nodes, slider).any(|node| node.node == pressed.node)
         })
+}
+
+/// The same of a press at `at` on the element `pressed` of the window as it
+/// is now. What is no longer in it left its place to what is there.
+pub fn is_on_a_value(nodes: &[Node], pressed: NodeId, at: (f32, f32)) -> bool {
+    match nodes.iter().position(|node| node.node == pressed) {
+        Some(index) => takes_a_value(nodes, index),
+        None => nodes
+            .iter()
+            .any(|node| node.tag == "Slider" && !node.dropped && node.rect.holds(at)),
+    }
 }
 
 /// Everything `tree` has laid out, an element before what is in it.

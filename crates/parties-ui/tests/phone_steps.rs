@@ -75,7 +75,7 @@ fn a_watched_stream_stays_when_the_room_is_opened_again() {
     phone.press("phone-tab-room");
     phone.press("phone-tab-room");
     assert_eq!(phone.sent(), []);
-    assert!(phone.window.model.snapshot().stream_view.is_some());
+    assert!(!phone.window.model.snapshot().watching.is_empty());
 }
 
 #[test]

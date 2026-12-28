@@ -3,7 +3,8 @@
 
 use lurq::{app::events::TouchPhase, layout::quad::QuadContent, node::color::Color};
 use parties_ui::{
-    model::{ShellState, StreamView},
+    Command,
+    model::{ShellState, StreamName, StreamView},
     theme::Tokens,
 };
 
@@ -58,8 +59,24 @@ pub fn is_folded(phone: &mut Phone) -> bool {
     !phone.exists(OPEN) && phone.exists(BUTTON)
 }
 
+/// The stream the phone shows.
 pub fn view(phone: &Phone) -> StreamView {
-    phone.window.model.stream_view().expect("a stream")
+    phone.window.model.stream_of_phone().expect("a stream")
+}
+
+/// Whether the stream has the phone for itself.
+pub fn fills(phone: &Phone) -> bool {
+    phone.window.model.full_screen().is_some()
+}
+
+/// What was sent since the last call, which is nothing but how loud `stream`
+/// is to be.
+pub fn volumes(phone: &mut Phone, stream: StreamName) -> Vec<i32> {
+    let volume = |command| match command {
+        Command::SetStreamVolume(name, percent) if name == stream => percent,
+        other => panic!("{other:?}"),
+    };
+    phone.sent().into_iter().map(volume).collect()
 }
 
 pub fn finger(phone: &mut Phone, phase: TouchPhase, at: Area, share: f32) {

@@ -32,10 +32,10 @@
 //! | The chat that is open | One: the newest wish wins, an older one is never queued |
 //! | Pictures held for the window | [`MAX_SHOWN_PICTURES`] |
 //! | Pictures of the images of messages | Asked for: `MAX_SHOWN_PREVIEWS`, the newest images of the chat on show. Held: `MAX_HELD_PREVIEWS` copies of at most `MAX_PREVIEW_PICTURE_BYTES` each (`PREVIEW_PICTURES_BYTES` together); the ones that were on show longest ago go first. Decoded: one file at a time, on the blocking pool (all in `limits`) |
-//! | The stream that is watched | One: the newest wish wins, an older one is never queued |
+//! | The streams that are watched | `MAX_SHOWN_STREAMS` (in `limits`), each with a task ([`watching`]): the newest wish wins, an older one is never queued |
 //! | The full picture of the viewer | One: the latest wish wins, and the one before it is let go. Fetched and decoded within the bounds of the small copies; held as its pixels in four bytes each, and in halves of its size down to `SMALLEST_FULL_SIDE`, which is a third more (all in `limits`) |
 //! | Stills of the streams on the tiles | Asked for: `MAX_SHOWN_STILLS` (in `limits`), the streams whose tiles are drawn, in the room or in the strip; the newest wish wins. Held: a copy of each still the engine holds for the session, which is bounded there (`parties_core::limits::MAX_HELD_STREAM_PREVIEWS`, and one for each own share), and of the one it took the place of: two PNGs a stream, of at most 384 KiB each |
-//! | Surfaces of the streams on show | `MAX_SHOWN_STREAMS` (in `limits`): one per stream of the list a turn gives, which is that long at most. Each holds one picture of the toolkit and the buffers it recycles |
+//! | Surfaces of the streams on show | `MAX_SHOWN_STREAMS` (in `limits`): one per stream of the list a turn gives, which is that long at most, and one longer on a phone that films. Each holds one picture of the toolkit and the buffers it recycles; what that costs is said there |
 //! | Freezes of the watched streams | A window per stream the statistics of a session list, each of `MAX_FREEZE_MARKS` marks at most |
 //! | The party the join dialog asks about | One: the newest wish wins, a query for an older one is dropped. How many queries a minute, and how many at once, is the engine's bound |
 //!
@@ -57,26 +57,12 @@
 //! ([`follow_queries`]) starts a turn when it changed, and the engine asks
 //! them only while a turn has told it that Home is on show.
 //!
-//! # The stream on show
+//! # The watched streams
 //!
-//! Which stream is watched is a wish too ([`keep_stream`]), for the reason
+//! Which streams are watched is a wish too ([`keep_streams`]), for the reason
 //! the chat is one: asking and giving back are two calls that must not
-//! overtake each other. The wish has two parts. The stream on show is
-//! watched for as long as it is on show, and its sound is played all that
-//! time. Its pictures follow what the window shows: for a stream whose
-//! room left the middle of the window, or whose window left the screen,
-//! the engine is told to take no pictures (it then asks the party for
-//! the sound alone), and to take them again when the room is back. The
-//! task says which stream it reads pictures of; they are read only while
-//! that is the stream, so the last picture from before a pause is never
-//! drawn as the first one after it.
-//!
-//! One second stream is watched next to it, and only one: the camera of
-//! the member whose screen is on show, while it is drawn as a small
-//! picture in a corner of that screen. It is a wish of its own with a
-//! task of its own ([`keep_camera`]): watched while the picture is drawn,
-//! given back when it is not. A camera has no sound, so there is nothing
-//! to keep of it in between.
+//! overtake each other. What is wanted, and of which the pictures, is said
+//! in `route::wishes`; how it is followed, in [`watching`].
 //!
 //! The pictures of the streams on show have a task of their own
 //! ([`keep_pictures`]): it copies each new picture of the engine's slots
@@ -154,13 +140,12 @@ use super::limits::{
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
 use super::route::{
-    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_said, camera_wish,
-    capture_upkeep, chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen,
-    join_upkeep, kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep,
-    phone_camera_upkeep, route, sessions_changed, settle, shown_streams, slider_settings,
-    stats_in_view, stream_upkeep, stream_wish, updates_told, wanted_chat, wanted_full,
-    wanted_lookup, wanted_previews, wanted_stills, watch_effect, watch_steps, watching_upkeep,
-    write_through,
+    DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_said, capture_upkeep,
+    chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen, join_upkeep,
+    kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, phone_camera_upkeep, route,
+    sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_of,
+    stream_upkeep, stream_wishes, updates_told, wanted_chat, wanted_full, wanted_lookup,
+    wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
 };
 use super::source::{
     AudioData, ClientData, Pictures, SessionKey, SessionRead, SessionSource, Sources, Still,
@@ -173,7 +158,7 @@ use super::video::{FreezeBook, UndecodableBook};
 use super::view::{Owned, ViewState};
 use super::{ApplyOn, LiveOptions};
 use crate::commands::Command;
-use crate::model::Picture;
+use crate::model::{Picture, StreamName};
 use crate::view_model::{FullPixels, ShareThumbnail, ShellModel, StreamSurface};
 use crate::{l10n, msg};
 use lurq::images::ImageData;
@@ -203,6 +188,7 @@ mod thumbnails;
 mod trust;
 mod updates;
 mod voice;
+mod watching;
 
 use self::full_picture::keep_viewer;
 use self::lookup::keep_lookup;
@@ -214,6 +200,8 @@ pub(super) use self::tasks::start_tasks;
 pub use self::thumbnails::ThumbnailCounters;
 use self::thumbnails::{WantedThumbnail, keep_thumbnails};
 use self::trust::TrustSlot;
+pub(super) use self::watching::watch_camera_cells;
+use self::watching::{AskedStreams, follow_camera_cells, keep_streams};
 
 /// Writes the display name the user typed at the first run.
 fn set_display_name(store: &mut Store, name: String) -> Result<(), String> {
@@ -254,15 +242,6 @@ pub(super) struct Core {
     pub full_screen: bool,
 }
 
-/// The stream the engine is asked for on behalf of the window, and which
-/// time of asking this is: a stream that was given back and asked for
-/// again is the same stream of another round, with another picture slot.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Asked {
-    stream: Option<StreamKey>,
-    round: u64,
-}
-
 /// What a turn does with the state it made.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Apply {
@@ -299,6 +278,8 @@ pub(super) enum Input {
     Attended(bool),
     /// The window is on the screen, or it is not any more.
     Shown(bool),
+    /// The window drew the cells of these streams large enough for a camera.
+    CameraCells(Vec<StreamName>),
     /// What the updater of the shell does or found.
     Updates(Told),
     /// What the saved parties answered to the server query changed: the
@@ -462,24 +443,14 @@ pub(super) struct Shared {
     upload_pictures: Mutex<UploadPictures>,
     /// What bounds the attaching, and what is still wanted of it.
     attaching: attach::Attaching,
-    /// The stream the window shows full size: the one that is to be
-    /// watched in the engine, and whether its pictures are wanted. The
-    /// latest wish wins.
-    stream_wanted: watch::Sender<Option<StreamWish>>,
-    /// The stream whose pictures the engine is asked for right now: set
-    /// by the task that follows the wish, once the stream that was
-    /// watched before has been given back. The pictures of a watched
-    /// stream are read only while it is the one named here, and only
-    /// from the picture slot of the round named here: a stream whose
-    /// pictures were off and are on again has a new slot.
-    stream_asked: watch::Sender<Asked>,
-    /// The camera that is to be watched next to the stream on show: the
-    /// one of the member whose screen that is, while its small picture is
-    /// drawn. The latest wish wins.
-    camera_wanted: watch::Sender<Option<StreamKey>>,
-    /// The camera the engine is asked for right now, as `stream_asked`
-    /// says it for the stream on show.
-    camera_asked: watch::Sender<Asked>,
+    /// The streams that are to be watched in the engine, and of which the
+    /// pictures are wanted. The latest wish wins.
+    streams_wanted: watch::Sender<Vec<StreamWish>>,
+    /// The streams whose pictures the engine is asked for right now, by the
+    /// tasks that follow the wish.
+    streams_asked: watch::Sender<AskedStreams>,
+    /// The streams whose cells the window drew large enough for a camera.
+    camera_cells: watch::Sender<Vec<StreamName>>,
     /// The streams the window draws pictures of right now.
     streams_shown: watch::Sender<Vec<ShownStream>>,
     /// The streams whose tiles show a still right now: the engine is
@@ -615,10 +586,9 @@ impl Shared {
             preview_arrived: Notify::new(),
             upload_pictures: Mutex::default(),
             attaching: attach::Attaching::default(),
-            stream_wanted: watch::Sender::new(None),
-            stream_asked: watch::Sender::new(Asked::default()),
-            camera_wanted: watch::Sender::new(None),
-            camera_asked: watch::Sender::new(Asked::default()),
+            streams_wanted: watch::Sender::new(Vec::new()),
+            streams_asked: watch::Sender::new(AskedStreams::default()),
+            camera_cells: watch::Sender::new(Vec::new()),
             streams_shown: watch::Sender::new(Vec::new()),
             stills_wanted: watch::Sender::new(Vec::new()),
             thumbnails_wanted: watch::Sender::new(None),
@@ -825,6 +795,11 @@ impl Shared {
                 core.view.window_shown(shown, now_ms);
                 Vec::new()
             }
+            Input::CameraCells(cells) => {
+                let cells = cells.into_iter().filter_map(stream_of);
+                core.view.watched.take_camera_cells(cells.collect());
+                Vec::new()
+            }
             Input::Updates(told) => updates_told(&mut core.view, &core.sources, told, now_ms),
             Input::Reach => {
                 if let Some(engine) = self.engine() {
@@ -901,27 +876,19 @@ impl Shared {
             }
             changed
         });
-        // The stream on show: it leaves with its room, it is the one
-        // stream the engine watches for the window, and its pictures are
-        // received and copied only while the room is in view. Its sound
-        // goes on meanwhile.
+        // The watched streams: they leave with their room, and the pictures
+        // of each are received and copied only while they are drawn. Its
+        // sound goes on meanwhile.
         stream_upkeep(&mut core.view, &core.sources);
         effects.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
         effects.extend(watching_upkeep(&mut core.view, &core.sources));
         moves_upkeep(&mut core.view, &core.sources, now_ms);
-        let wanted = stream_wish(&core.view, &core.sources);
-        self.stream_wanted.send_if_modified(|watched| {
+        let wanted = stream_wishes(&core.view, &core.sources);
+        self.streams_wanted.send_if_modified(|watched| {
             let changed = *watched != wanted;
-            *watched = wanted;
-            changed
-        });
-        // The camera of the member whose screen is on show, while it is a
-        // small picture in a corner of the screen: the one second stream
-        // the window watches, and only while that picture is drawn.
-        let wanted = camera_wish(&core.view, &core.sources);
-        self.camera_wanted.send_if_modified(|watched| {
-            let changed = *watched != wanted;
-            *watched = wanted;
+            if changed {
+                *watched = wanted;
+            }
             changed
         });
         // The whole screen is the shell's to give: it is told when the
@@ -1381,6 +1348,19 @@ impl Shared {
         }
         self.typed_at.store(now, Ordering::Release);
         self.typing.notify_one();
+    }
+
+    /// The window laid its canvas out: these cells are large enough for a
+    /// camera. Called by whoever wrote it, on their thread, so it only wakes
+    /// the task that has a turn take it.
+    pub(super) fn cells_drawn(&self, cells: &[StreamName]) {
+        self.camera_cells.send_if_modified(|known| {
+            let changed = known != cells;
+            if changed {
+                *known = cells.to_vec();
+            }
+            changed
+        });
     }
 
     /// The address field of the join dialog was written. Called by whoever
@@ -2551,183 +2531,6 @@ async fn follow_queries(shared: Arc<Shared>, model: ShellModel) {
         tokio::select! {
             _ = stopped.changed() => break,
             _ = queries.changed() => shared.background(&model, Input::Reach),
-        }
-    }
-}
-
-/// Keeps the stream the window shows full size watched in the engine, and
-/// no other: it gives back the stream that was watched and asks for the
-/// one that is wanted, always the latest wish ([`watch_steps`]). And it
-/// keeps the pictures of that stream on only while somebody can see them:
-/// off, the stream stays watched and its sound goes on.
-async fn keep_stream(shared: Arc<Shared>, model: ShellModel) {
-    let mut wanted = shared.stream_wanted.subscribe();
-    let mut stopped = shared.stopped();
-    // The stream that was last asked for, watched or not.
-    let mut asked: Option<StreamKey> = None;
-    // Whether the engine takes its pictures: it does from the moment a
-    // stream is asked for, until it is told otherwise.
-    let mut pictures = false;
-    'follow: loop {
-        if *stopped.borrow() {
-            break;
-        }
-        let wish = *wanted.borrow_and_update();
-        // A wish that left and came back before this looked is the stream
-        // that is asked for already: nothing is given back and asked for
-        // again.
-        let (give_back, ask) = watch_steps(asked, wish.map(|wish| wish.stream));
-        if let Some(old) = give_back {
-            asked = None;
-            pictures = false;
-            // No picture of it is read from here on: what its slot holds
-            // is the last picture of a stream nobody watches.
-            shared.stream_asked.send_modify(|asked| asked.stream = None);
-            shared.unwatch(old).await;
-        }
-        // The stream that stays: its pictures go when nobody can see
-        // them, and come back in a new slot when somebody can.
-        if let (None, Some(stream), Some(wish)) = (ask, asked, wish)
-            && wish.pictures != pictures
-        {
-            pictures = wish.pictures;
-            if pictures {
-                shared.set_pictures(stream, true).await;
-                shared.stream_asked.send_modify(|asked| {
-                    asked.stream = Some(stream);
-                    asked.round += 1;
-                });
-            } else {
-                // No picture is read from here on: what the slot holds is
-                // the last picture from before, and the slot goes.
-                shared.stream_asked.send_modify(|asked| asked.stream = None);
-                shared.set_pictures(stream, false).await;
-            }
-        }
-        if let Some(stream) = ask {
-            asked = Some(stream);
-            pictures = true;
-            // Given back, the stream that was watched has no slot any
-            // more: the pictures read from now on are of this
-            // subscription.
-            shared.stream_asked.send_modify(|asked| {
-                asked.stream = Some(stream);
-                asked.round += 1;
-            });
-            // The party confirms a subscription. A wish that changes
-            // meanwhile is not kept waiting: the engine goes on asking,
-            // and the next round gives the stream back. A wish that left
-            // and is this stream again goes on waiting for its answer.
-            let watching = shared.watch(stream);
-            tokio::pin!(watching);
-            let watched = loop {
-                tokio::select! {
-                    _ = stopped.changed() => break 'follow,
-                    changed = wanted.changed() => {
-                        if changed.is_err() {
-                            break 'follow;
-                        }
-                        if wanted.borrow().map(|wish| wish.stream) != Some(stream) {
-                            continue 'follow;
-                        }
-                    }
-                    watched = &mut watching => break watched,
-                }
-            };
-            if let Err(error) = watched {
-                shared.background(
-                    &model,
-                    Input::Outcome(Outcome::WatchRefused { stream, error }),
-                );
-            }
-            // A stream that was refused stays asked for until the wish
-            // changes: nothing is tried again in a loop.
-        }
-        // What the wish became while this worked is looked at now: the
-        // room may have left the view while the party confirmed.
-        let now = *wanted.borrow();
-        if now.map(|wish| wish.stream) != asked || now.is_some_and(|wish| wish.pictures != pictures)
-        {
-            continue;
-        }
-        tokio::select! {
-            _ = stopped.changed() => break,
-            changed = wanted.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-            }
-        }
-    }
-}
-
-/// Keeps the camera that goes with the stream on show watched in the
-/// engine while its small picture is drawn, and not otherwise: the camera
-/// of the member whose screen is on show
-/// ([`camera_wish`](super::route::camera_wish)). It is the one stream the
-/// window watches next to the stream on show.
-///
-/// The wish is to watch or not: a camera has no sound, so nothing of it
-/// is kept while its picture is not drawn, and the engine and the party
-/// are told to stop sending it. A camera that cannot be watched (the
-/// party refused, the stream just ended) simply has no picture: the
-/// screen it belongs to is what the user opened, and stays.
-async fn keep_camera(shared: Arc<Shared>) {
-    let mut wanted = shared.camera_wanted.subscribe();
-    let mut stopped = shared.stopped();
-    // The camera that was last asked for, watched or not.
-    let mut asked: Option<StreamKey> = None;
-    'follow: loop {
-        if *stopped.borrow() {
-            break;
-        }
-        let wish = *wanted.borrow_and_update();
-        let (give_back, ask) = watch_steps(asked, wish);
-        if let Some(old) = give_back {
-            asked = None;
-            // No picture of it is read from here on.
-            shared.camera_asked.send_modify(|asked| asked.stream = None);
-            shared.unwatch(old).await;
-        }
-        if let Some(stream) = ask {
-            asked = Some(stream);
-            shared.camera_asked.send_modify(|asked| {
-                asked.stream = Some(stream);
-                asked.round += 1;
-            });
-            // The party confirms a subscription. A wish that changes
-            // meanwhile is not kept waiting: the next round gives the
-            // camera back.
-            let watching = shared.watch(stream);
-            tokio::pin!(watching);
-            loop {
-                tokio::select! {
-                    _ = stopped.changed() => break 'follow,
-                    changed = wanted.changed() => {
-                        if changed.is_err() {
-                            break 'follow;
-                        }
-                        if *wanted.borrow() != Some(stream) {
-                            continue 'follow;
-                        }
-                    }
-                    // Refused or not, it stays asked for until the wish
-                    // changes: nothing is tried again in a loop, and
-                    // nothing is said.
-                    _ = &mut watching => break,
-                }
-            }
-        }
-        if *wanted.borrow() != asked {
-            continue;
-        }
-        tokio::select! {
-            _ = stopped.changed() => break,
-            changed = wanted.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-            }
         }
     }
 }

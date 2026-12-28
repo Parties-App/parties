@@ -271,7 +271,7 @@ impl Component for PhoneShell {
                     event.pass_on();
                 }
             })
-            .on_mouse_down(move |event: MouseEvent| press.pressed(&event))
+            .on_mouse_down_passive(move |event: MouseEvent| press.pressed(&event))
             .child(steps)
             .child(backdrop(&tokens.backdrop, frame.width, frame.height))
             .child(self.hearing.page(view))
@@ -281,10 +281,10 @@ impl Component for PhoneShell {
                     .absolute(0.0, 0.0, 0.0, 0.0)
                     .child(ctx.mount_keyed::<Sheets>("sheets", navigation.clone())),
             )
-            // After the sheets: of two layers over the window, the one that
-            // comes later is over the other.
+            // After the sheets: of the layers that open together, the one that
+            // comes later is over the others (see `sheets::over_the_sheet`).
             .child(ctx.mount_keyed::<JustCame>("just-came", navigation.clone()))
-            .child(ctx.mount_keyed::<Notices>("notices", model.clone()))
+            .child(ctx.mount_keyed::<Notices>("notices", navigation.clone()))
             .child(ctx.mount_keyed::<LetGo>("let-go", model))
     }
 }

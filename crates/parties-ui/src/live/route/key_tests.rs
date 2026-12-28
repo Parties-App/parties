@@ -7,8 +7,8 @@ use super::super::effect::{KeyAsk, KeyOutcome, Outcome};
 use super::super::testing::{NOW, asks, came, one_party, sources};
 use super::*;
 use crate::model::{
-    HardwareKeyName, KeyFault, KeyLinkState, KeyProblem, KeyWait, PartyLinkLine, RestoreMethod,
-    ToastKind,
+    HardwareKeyName, KeyFault, KeyHome, KeyLinkState, KeyProblem, KeyWait, PartyLinkLine,
+    RestoreMethod, ToastKind,
 };
 
 fn go(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> {

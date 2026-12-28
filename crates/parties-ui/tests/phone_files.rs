@@ -181,3 +181,16 @@ fn the_reason_lies_over_a_sheet_and_stays_when_it_goes() {
     is_over_everything(&mut phone);
     assert!(phone.exists("sheet"), "only the notice was pressed");
 }
+
+/// What has just come hears no tap for a moment. The notice does.
+#[test]
+fn a_notice_is_pressed_while_a_sheet_comes_and_while_it_goes() {
+    let mut phone = Phone::new(fixtures::glass_shell(&Pictures::none()));
+    phone.press("phone-tab-parties");
+    for is_open in [true, false, true] {
+        phone.change(refuse);
+        phone.begin(|state| state.party_menu_open = is_open);
+        is_over_everything(&mut phone);
+        assert_eq!(phone.exists("sheet"), is_open);
+    }
+}

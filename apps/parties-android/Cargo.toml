@@ -69,7 +69,7 @@ thiserror = { version = "2", default-features = false, features = ["std"] }
 jni = "0.22"
 # How the window draws the buffers of the decoder. `parties-ui` chooses its
 # features.
-lurq = { version = "0.88", default-features = false }
+lurq = { version = "0.90", default-features = false }
 
 [build-dependencies]
 # Makes a function of each message in `l10n/`, and checks the files.

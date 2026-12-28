@@ -72,9 +72,9 @@
 //!
 //! A slider has no command: what it holds is kept by the next turn,
 //! whatever starts it, and by [`LiveCore::stop`]. The sensitivity, the
-//! output volume, the volume of a member and the volume of the stream on
-//! show go to the engine; the bitrate of a share goes to the client
-//! database, for the next share.
+//! output volume and the volume of a member go to the engine; the bitrate
+//! of a share goes to the client database, for the next share. That of the
+//! volume of a stream has one, to name it ([`Command::SetStreamVolume`]).
 //!
 //! A host that wants every write of a signal on the window's thread starts
 //! the core with [`ApplyOn::Pump`] and calls [`LiveCore::pump`] there
@@ -303,82 +303,75 @@
 //!   what its publisher announced ("720p, H.264", or "Starting" until it
 //!   has), and for the user's own streams how many watch. Every other room
 //!   lists who shares what, from the tracks of the party.
-//! - **One stream is watched**: the one the user opened, which fills the
-//!   room in place of its tiles ([`route::stream_wish`]). Like the chat
-//!   that is open it is a wish the driver follows, not an effect in the
-//!   queue: the latest wish wins, and a stream that left the show is given
-//!   back. The engine would watch sixteen; the window shows one, and with
-//!   it one pair (the next point). The user's own stream is never
-//!   watched: its pictures are what was captured. A stream is named by
-//!   who shares it and what it is ([`Command::WatchStream`]): the screen
-//!   and the camera of one member are two streams, each with its tile.
+//! - **Up to eight streams are watched**
+//!   ([`MAX_WATCHED`](crate::model::MAX_WATCHED)): the ones the user
+//!   opened, which fill the room in place of its tiles. Like the chat that
+//!   is open they are a wish the driver follows, not effects in the queue
+//!   ([`route::stream_wishes`]). The user's own streams are never watched:
+//!   their pictures are what was captured. A stream is named by who shares
+//!   it and what it is: the screen and the camera of one member are two
+//!   streams. [`Command::WatchStream`] puts one in the place of all that is
+//!   on the canvas, [`Command::AddStream`] adds one, and
+//!   [`Command::LeaveStream`] leaves one ([`view::WatchedStreams`]).
 //! - **A stream is watched as it is sent.** There is no transcoding and
 //!   no choice of quality for a viewer: the stream view has no such
 //!   control, the model no such field, and no command asks for one. What
 //!   a stream is sent as is the choice of the one who shares it.
-//! - **The camera of who shares the screen on show is a small picture in
-//!   a corner of it** ([`StreamView::camera`](crate::model::StreamView::camera)),
-//!   for a member who shares a screen and has a camera on. It is the one
-//!   pair of streams the window watches at once
-//!   ([`route::camera_wish`]): the screen as the stream on show, the
-//!   camera as a second wish with a task of its own. The camera is
-//!   watched only while its picture is drawn: not while the user put it
-//!   away ([`Command::SetStreamCameraShown`]), the room is out of view,
-//!   the window is in the tray, or the stream is in a window of its own.
+//! - **The camera of who shares a watched screen is a small picture in a
+//!   corner of it** ([`StreamView::camera`](crate::model::StreamView::camera)),
+//!   for a member who has a camera on that is not watched itself. To the
+//!   engine it is one stream more, watched only while its picture is drawn:
+//!   not while the user put it away ([`Command::SetStreamCameraShown`]),
+//!   the room is out of view, the window is in the tray, the cell of the
+//!   screen is too small for it (which the window says,
+//!   [`ShellModel::camera_cells_signal`]), or the stream is in a window of
+//!   its own.
 //!   A camera has no sound, so nothing of it is kept in between. The
 //!   picture is dragged in the window (the toolkit's drag, the model's
 //!   arithmetic: [`InsetFrame`](crate::model::InsetFrame)) and goes to
 //!   the nearest corner when it is let go
-//!   ([`Command::MoveStreamCamera`]); the corner is the window's, for
-//!   every stream, while the client runs ([`ViewState::camera_corner`]),
+//!   ([`Command::MoveStreamCamera`]); each stream has its corner, the next
+//!   one begins with the corner that was chosen last, while the client runs
 //!   and in no database. The user's own screen shows their own camera
 //!   the same way, from what was captured: nothing is watched for it.
 //! - **A stream can be popped out** ([`Command::PopOutStream`]): the
-//!   state says that the stream on show is in a window of its own
+//!   state says that this stream is in a window of its own
 //!   ([`StreamView::popped_out`](crate::model::StreamView::popped_out)),
 //!   the window layer opens a second window that draws it alone
 //!   ([`PopOut`](crate::PopOut)), and the main window says where the
 //!   stream is and brings it back ([`Command::ReturnStream`]). It is
-//!   still the one stream on show: watched once. Its own window is on
-//!   the screen for as long as it is open, so its pictures are taken
-//!   whatever the main window shows, the tray included; the camera of
-//!   its owner is not drawn there and so not watched. The window closes
+//!   still one of the watched streams, and keeps its place among them. One
+//!   at a time has such a window. Its pictures are taken while it is open,
+//!   whatever the main window shows, the tray included; the camera of its
+//!   owner is not drawn there and so not watched. The window closes
 //!   when the state no longer says so: the user closed it
-//!   ([`Command::CloseStream`], which stops the watching), put the stream
+//!   ([`Command::LeaveStream`], which stops the watching), put the stream
 //!   back, the stream ended, the room was left. It stays when another
 //!   party comes in front or the row of its room is pressed again: it is
 //!   a stream of the room the user's voice is in (`route::voice`).
 //!   Where the window was is remembered while the client runs
 //!   ([`ShellModel::pop_out_place`]).
 //! - **Watching is the user's choice; the view decides only about the
-//!   pictures.** The stream on show is watched until the user closes it,
-//!   leaves the room, or the stream ends, and its sound is played all
-//!   that time. Its pictures are taken while its room is what the middle
-//!   of the window draws, in a window that is on the screen
-//!   ([`LiveCore::set_shown`], [`route::wanted_stream`]), and not
-//!   otherwise: in a text channel, in the settings of the party, on Home,
-//!   in Settings, during the first run, in the tray, minimised. A window
-//!   behind another one is on the screen. Without its pictures a stream
-//!   is not decoded and the party sends no frame of it, only its sound;
-//!   one that has no sound, or that the user muted, costs the party
-//!   nothing either. A stream in a window of its own is the exception:
-//!   that window is always on the screen. The stream stays the one on show
-//!   ([`ViewState::stream`]), so its pictures are asked for again when
-//!   the user comes back, and start with a keyframe. Until its first
-//!   picture the stream has none: the pictures of a watched stream are
-//!   read only from the slot that is asked for now, never from the one
-//!   from before they went.
-//! - **The sound of the stream on show** is set of the engine, for the
+//!   pictures.** A stream is watched until the user closes it, leaves the
+//!   room, or the stream ends, and its sound is played all that time. Its
+//!   pictures are taken only while they are drawn where somebody can see
+//!   them (the table of [`route::stream_wishes`]). Without its pictures a
+//!   stream is not decoded and the party sends no frame of it, only its
+//!   sound; one that has no sound, or that the user muted, costs the party
+//!   nothing either. They start with a keyframe when they are asked for
+//!   again, and are read only from the slot that is asked for now, never
+//!   from the one from before they went.
+//! - **The sound of a watched stream** is set of the engine, for the
 //!   member who shares it and apart from that member's voice: the slider
-//!   of the bar (0 to 200 %) and its speaker, which mutes the stream for
-//!   the user ([`Command::SetStreamMuted`]). Both are heard at once and
-//!   kept for that member. A stream without sound the user hears
-//!   has them dimmed ([`StreamView::has_sound`](crate::model::StreamView::has_sound)),
+//!   of its bar (0 to 200 %, [`Command::SetStreamVolume`]) and its speaker,
+//!   which mutes it for the user ([`Command::SetStreamMuted`]). Both are
+//!   heard at once and kept for that member. A stream without sound has
+//!   them dimmed ([`StreamView::has_sound`](crate::model::StreamView::has_sound)),
 //!   a tile says whether its stream has sound
 //!   ([`RoomStream::sound`](crate::model::RoomStream::sound)), and a share
 //!   of the user that was to have sound and has none says so on its tile.
 //! - **A frame is not state.** A task of the driver copies the pictures of
-//!   the streams on show (the stream that is watched, or else the user's
+//!   the streams on show (the ones that are watched, or else the user's
 //!   own shares on their tiles) from the picture slots of the engine into
 //!   pictures of the toolkit: one copy for a picture in memory, none for
 //!   one a hardware decoder left on the graphics card ([`video`]). The view
@@ -405,7 +398,7 @@
 //! - **The whole screen** is a wish of the window the shell carries out
 //!   ([`Command::SetStreamFullscreen`], [`route::full_screen`],
 //!   [`LiveOptions::full_screen`]): the view model draws the stream alone
-//!   ([`ShellModel::stream_fullscreen`]), and the shell makes the window
+//!   ([`ShellModel::full_screen`]), and the shell makes the window
 //!   as large as its screen and brings it back. It ends with the stream:
 //!   when it ends, when the user is moved, when the room is left, and
 //!   when something else takes the middle of the window.
@@ -530,7 +523,7 @@
 //!   the last 5 min" of `StreamStats` are counted by the driver from every
 //!   sample, shown or not ([`video::FreezeWindow`]): the engine counts
 //!   them from the start of a stream.
-//! - **Nothing outlives its room.** The stream on show, the share dialog,
+//! - **Nothing outlives its room.** The watched streams, the share dialog,
 //!   the surfaces and the last picture in them leave with the room, the
 //!   connection, the party in front and the core
 //!   ([`route::stream_upkeep`]). After a reconnect nothing is watched
@@ -538,7 +531,7 @@
 //!
 //! # Diagnostics
 //!
-//! Three views show numbers: the card of the stream in the stream view,
+//! Three views show numbers: the cards of the watched streams,
 //! the card of a share of the user over the tiles of the room, and the
 //! overlay that shows the session as a whole
 //! (`08-client-design.md` sections 6.4 and 9).
@@ -795,6 +788,8 @@ pub struct LiveCore {
     /// Watches the address field of the join dialog for as long as the
     /// core lives.
     _address: Watch,
+    /// Watches which cells of the canvas have room for a camera.
+    _camera_cells: Watch,
 }
 
 impl core::fmt::Debug for LiveCore {
@@ -860,15 +855,15 @@ impl LiveCore {
             Watch::new(move || shared.typed(draft.with(String::is_empty)))
         };
         // So is the field of the join dialog, which the user types or
-        // pastes a join code into. lurq runs this
-        // whenever the field was written, on the thread that wrote it; it
-        // compares two texts and wakes the task that asks about the
-        // address.
+        // pastes a join code into. lurq runs this whenever it was written, on
+        // that thread; it compares two texts and wakes the task that asks
+        // about the address.
         let address = {
             let address = model.join_code_dialog_signal();
             let shared = Arc::clone(&shared);
             Watch::new(move || address.with(|text: &String| shared.address_typed(text)))
         };
+        let camera_cells = driver::watch_camera_cells(&shared, &model);
         Ok(Self {
             shared,
             model,
@@ -876,6 +871,7 @@ impl LiveCore {
             tasks,
             _typing: typing,
             _address: address,
+            _camera_cells: camera_cells,
         })
     }
 

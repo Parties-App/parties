@@ -30,8 +30,8 @@ use crate::{
         OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage, PictureCrop,
         PopOutPlace, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
         RestoreIdentity, SelfState, SettingsPage, SharePicker, ShellState, StorageSettings,
-        StreamView, Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View,
-        VoiceBlockMenu, VoiceRoom, VoiceSettings, WayOut, emoji,
+        Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View, VoiceBlockMenu,
+        VoiceRoom, VoiceSettings, WayOut, emoji,
     },
     theme::LightId,
 };
@@ -92,9 +92,6 @@ struct Signals {
     text_channels: Signal<Vec<TextChannel>>,
     selected_channel: Signal<ChannelId>,
     center: Signal<CenterView>,
-    /// The watched stream; its volume is stale here, the slider owns it.
-    stream_view: Signal<Option<StreamView>>,
-    stream_volume: Signal<i32>,
     /// The chat; whether the menu of one of its messages is still open
     /// is in `message_menu_open`: a popup closes by writing `false`.
     chat: Signal<Chat>,
@@ -168,14 +165,6 @@ struct Signals {
     /// pictures of the streams
     /// ([`ShellModel::set_camera_preview_surface`]).
     camera_preview_surface: Signal<Option<ImageData>>,
-    /// Where the small picture of a camera is while it is dragged over
-    /// its stream: its top left corner in the stream's area. `None` while
-    /// it rests in its corner. Not part of the state: the drag is the
-    /// toolkit's until it ends.
-    camera_drag: Signal<Option<(f32, f32)>>,
-    /// Width and height of the area the watched stream is drawn in, as it
-    /// was last laid out: (0, 0) before that. Not part of the state.
-    stream_area_size: Signal<(f32, f32)>,
     /// The emoji the user picked last.
     recent_emoji: Signal<Vec<String>>,
     /// The emoji picker, and whether it is still open: a popup closes by
@@ -382,9 +371,6 @@ struct Inner {
     handler: CommandHandler,
     /// What the list of each field hangs from, by [`ListField::index`].
     list_anchors: [ElementRef; ListField::ALL.len()],
-    /// The area the watched stream is drawn in: the drag of the camera's
-    /// small picture reads its size.
-    stream_area: ElementRef,
     /// Where the window of a popped-out stream was last, for as long as
     /// the client runs. Not part of the state: the window on the screen
     /// is the shell's, and nothing is drawn from this.
@@ -414,6 +400,7 @@ struct Inner {
     key_fields: key_fields::KeyFields,
     people: people::PeoplePlace,
     holding: holding::Holding,
+    watched: watched::WatchedPlace,
     stream_pictures: stream_surfaces::StreamPictures,
     chat_pictures: chat_pictures::ChatPictures,
     platform: platform::Platform,
@@ -434,17 +421,6 @@ impl PartialEq for ShellModel {
 impl std::fmt::Debug for ShellModel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ShellModel").finish_non_exhaustive()
-    }
-}
-
-/// A drag of the camera's small picture ends with the picture: when the
-/// stream on show has none to draw (the camera ended, the user put it
-/// away, another stream came), where the drag had it is forgotten.
-fn end_camera_drag(signals: &Signals, view: Option<&StreamView>) {
-    let drawn =
-        view.is_some_and(|view| !view.popped_out && view.camera.is_some_and(|inset| !inset.hidden));
-    if !drawn {
-        set_if_changed(&signals.camera_drag, None);
     }
 }
 
@@ -533,8 +509,6 @@ impl ShellModel {
             text_channels: Signal::new(state.text_channels),
             selected_channel: Signal::new(state.selected_channel),
             center: Signal::new(state.center),
-            stream_volume: Signal::new(state.stream_view.as_ref().map_or(100, |view| view.volume)),
-            stream_view: Signal::new(state.stream_view),
             message_menu_open: Signal::new(state.chat.menu.is_some()),
             composer_mode: Signal::new(ComposerMode::of(&state.chat)),
             uploads: Signal::new(state.chat.uploads.clone()),
@@ -594,27 +568,17 @@ impl ShellModel {
             diagnostics: Signal::new(state.diagnostics),
             share_thumbnails: Signal::new(Vec::new()),
             camera_preview_surface: Signal::new(None),
-            camera_drag: Signal::new(None),
-            stream_area_size: Signal::new((0.0, 0.0)),
             recent_emoji: Signal::new(state.recent_emoji),
             emoji: Signal::new(None),
             emoji_open: Signal::new(false),
             emoji_search: Signal::new(String::new()),
             composer_focus: Signal::new(0),
         };
-        // The toolkit says when the area of the stream was laid out anew;
-        // what is drawn by its size is drawn again then.
-        let stream_area = ElementRef::new();
-        stream_area.observe_rect({
-            let size = signals.stream_area_size.clone();
-            move |rect| set_if_changed(&size, (rect.width, rect.height))
-        });
         Self {
             inner: Arc::new(Inner {
                 signals,
                 handler,
                 list_anchors: std::array::from_fn(|_| ElementRef::new()),
-                stream_area,
                 pop_out_place: Mutex::new(None),
                 composer: TextInputController::new(),
                 emoji_anchor: ElementRef::new(),
@@ -629,6 +593,7 @@ impl ShellModel {
                 key_fields,
                 people: people::PeoplePlace::new(),
                 holding: holding::Holding::new(),
+                watched: watched::WatchedPlace::new(state.watching),
                 stream_pictures: stream_surfaces::StreamPictures::new(),
                 chat_pictures,
                 platform: platform::Platform::new(Abilities::default()),
@@ -797,10 +762,7 @@ impl ShellModel {
             text_channels: signals.text_channels.get_untracked(),
             selected_channel: signals.selected_channel.get_untracked(),
             center: signals.center.get_untracked(),
-            stream_view: signals.stream_view.get_untracked().map(|view| StreamView {
-                volume: signals.stream_volume.get_untracked(),
-                ..view
-            }),
+            watching: self.inner.watched.now(),
             chat,
             draft: signals.draft.get_untracked(),
             mention: signals.mention.get_untracked(),
@@ -952,11 +914,7 @@ impl ShellModel {
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        if let Some(view) = &state.stream_view {
-            set_if_changed(&signals.stream_volume, view.volume);
-        }
-        end_camera_drag(signals, state.stream_view.as_ref());
-        set_if_changed(&signals.stream_view, state.stream_view);
+        self.inner.watched.take(state.watching, None);
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         if let Some(query) = search_text(&state.chat) {
@@ -1162,58 +1120,6 @@ impl ShellModel {
         self.inner.signals.center.get()
     }
 
-    /// The watched stream, with the volume its slider holds right now.
-    pub fn stream_view(&self) -> Option<StreamView> {
-        let signals = &self.inner.signals;
-        signals.stream_view.get().map(|view| StreamView {
-            volume: signals.stream_volume.get(),
-            ..view
-        })
-    }
-
-    /// Whether the window draws the watched stream alone, over all of
-    /// itself: the stream is to fill the screen, and its room is what the
-    /// middle of the window shows. A view that reads it is drawn again
-    /// when any of that changes.
-    pub fn stream_fullscreen(&self) -> bool {
-        let signals = &self.inner.signals;
-        signals
-            .stream_view
-            .with(|view: &Option<StreamView>| view.as_ref().is_some_and(|view| view.fullscreen))
-            && !self.onboarding_shown()
-            && matches!(signals.switcher.get().view, View::Party(_))
-            && signals.party_settings.get().is_none()
-            && signals.center.get() == CenterView::Room
-    }
-
-    /// Whether the watched stream is in a window of its own. A view that
-    /// reads it is drawn again when the stream on show changes.
-    pub fn stream_popped_out(&self) -> bool {
-        self.inner
-            .signals
-            .stream_view
-            .with(|view: &Option<StreamView>| view.as_ref().is_some_and(|view| view.popped_out))
-    }
-
-    /// The area the watched stream is drawn in, for the stream view to
-    /// mark: the toolkit then says how large it is.
-    pub fn stream_area(&self) -> ElementRef {
-        self.inner.stream_area.clone()
-    }
-
-    /// Width and height of that area as it was last laid out, in logical
-    /// pixels; (0, 0) until it was. A view that reads it is drawn again
-    /// when the area changes its size.
-    pub fn stream_area_size(&self) -> (f32, f32) {
-        self.inner.signals.stream_area_size.get()
-    }
-
-    /// Where the camera's small picture is while it is dragged; the drag
-    /// edits it in place, and writes `None` when it ends.
-    pub fn camera_drag_signal(&self) -> Signal<Option<(f32, f32)>> {
-        self.inner.signals.camera_drag.clone()
-    }
-
     /// Where the window of a popped-out stream was when it last moved or
     /// changed its size: a new one opens there. `None` until one was
     /// open. Kept for as long as the client runs.
@@ -1234,7 +1140,7 @@ impl ShellModel {
             .unwrap_or_else(PoisonError::into_inner) = Some(place);
     }
 
-    /// The diagnostics that are on show: the card of the watched stream,
+    /// The diagnostics that are on show: the cards of the watched streams,
     /// the card of a share of the user, the overlay.
     pub fn diagnostics(&self) -> Diagnostics {
         self.inner.signals.diagnostics.get()
@@ -1246,12 +1152,6 @@ impl ShellModel {
             .signals
             .diagnostics
             .with(|diagnostics| diagnostics.overlay.is_some())
-    }
-
-    /// The volume of the watched stream in percent. The slider edits it in
-    /// place.
-    pub fn stream_volume_signal(&self) -> Signal<i32> {
-        self.inner.signals.stream_volume.clone()
     }
 
     pub fn chat(&self) -> Chat {
@@ -2004,13 +1904,6 @@ impl ShellModel {
                 let kept = text == before;
                 set_unless_kept(signal, text, kept);
             });
-        if let Some(view) = &state.stream_view {
-            let kept = base
-                .stream_view
-                .as_ref()
-                .is_some_and(|before| before.volume == view.volume);
-            set_unless_kept(&signals.stream_volume, view.volume, kept);
-        }
         set_unless_kept(
             &signals.draft,
             state.draft.clone(),
@@ -2111,8 +2004,9 @@ impl ShellModel {
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        end_camera_drag(signals, state.stream_view.as_ref());
-        set_if_changed(&signals.stream_view, state.stream_view);
+        self.inner
+            .watched
+            .take(state.watching, Some(&base.watching));
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         let pictures = &self.inner.chat_pictures;
@@ -2178,6 +2072,7 @@ mod share_pictures;
 mod stream_surfaces;
 mod updates;
 mod voice_menus;
+pub mod watched;
 
 pub(crate) use self::changed::set_if_changed;
 pub use self::chat_pictures::FullPixels;

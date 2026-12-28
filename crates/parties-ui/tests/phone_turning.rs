@@ -4,6 +4,7 @@
 mod common;
 
 use common::{
+    SCREEN,
     looks::safe_area,
     phone::Phone,
     room::{IVAN, lose, quiet, shared, watched},
@@ -12,8 +13,8 @@ use parties_ui::{Command, model::ShellState, model::StreamSource};
 
 const UPRIGHT: (u32, u32) = (390, 844);
 const SIDEWAYS: (u32, u32) = (844, 390);
-const FILL: Command = Command::SetStreamFullscreen(true);
-const SHRINK: Command = Command::SetStreamFullscreen(false);
+const FILL: Command = Command::SetStreamFullscreen(Some(SCREEN));
+const SHRINK: Command = Command::SetStreamFullscreen(None);
 
 /// A phone held upright on the page of the room.
 fn room(state: ShellState) -> Phone {

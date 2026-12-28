@@ -1,7 +1,7 @@
 //! Fixture data of the strip under a stream that is watched: a room by how
 //! many streams and how many people it has.
 
-use super::{Pictures, ROOM_GENERAL, glass_people, stream_stats, stream_stills};
+use super::{Pictures, ROOM_GENERAL, glass_people, stream_stills, watched_stream};
 use crate::model::{Picture, RoomStream, ShellState, StreamSource, StreamView};
 
 /// The voice room with `streams` streams, the first of them on show, and
@@ -37,18 +37,10 @@ pub fn glass_strip(pictures: &Pictures, streams: usize, people: usize) -> ShellS
             preview_before: None,
         })
         .collect();
-    state.stream_view = room.streams.first().map(|first| StreamView {
-        owner: first.owner,
-        source: first.source,
+    let first = room.streams.first().map(|first| StreamView {
         volume: 70,
-        has_sound: true,
-        muted: false,
-        diagnostics_open: false,
-        fullscreen: false,
-        problem: String::new(),
-        camera: None,
-        popped_out: false,
-        stats: stream_stats(),
+        ..watched_stream(first.owner, first.source)
     });
+    state.watching.streams = first.into_iter().collect();
     state
 }

@@ -577,8 +577,11 @@ fn a_computer_hears_everything_where_its_settings_say() {
     };
     let mut user = User::in_the_lobby();
     user.stay.listed(&list);
-    user.opens_a_stream();
-    assert_eq!(user.stay.wish(), None);
+    // One after the other, as a window with several of them tells it.
+    for _ in 0..3 {
+        user.opens_a_stream();
+        assert_eq!(user.stay.wish(), None);
+    }
     list.devices.push(DeviceInfo::new(HEADSET, "Headset"));
     list.default = Some(DeviceId::new(HEADSET));
     user.stay.listed(&list);

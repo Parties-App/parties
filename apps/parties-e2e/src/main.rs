@@ -25,6 +25,7 @@ mod scenarios;
 mod screen;
 mod timing;
 mod tree;
+mod watched;
 mod world;
 
 use std::path::{Path, PathBuf};

@@ -12,7 +12,8 @@ use crate::model::SoundWay;
 pub struct SoundView {
     /// The devices of the menu as it opened, in their order.
     opened_with: Vec<String>,
-    pub watched: WatchedStream,
+    /// What of the watching the sound follows.
+    pub followed: FollowedBySound,
 }
 
 impl SoundView {
@@ -35,42 +36,43 @@ impl SoundView {
 /// A stream of somebody else that the user watches: by who shares it and what
 /// it is, and not by its track, which may be another one after a hiccup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Watched {
+pub struct SessionStream {
     pub session: SessionKey,
     pub owner: u64,
     pub kind: VideoKind,
 }
 
-/// Turns the stream on show into what the user did about it, for the engine:
-/// a phone at the ear is heard on its loudspeaker while they watch.
+/// The stream the sound of a room follows. It turns the one a phone shows into
+/// what the user did about it, for the engine: a phone at the ear is heard on
+/// its loudspeaker while they watch.
 ///
-/// Only the user puts a stream on show, so one that is there and was not is
+/// Only the user puts a stream there, so one that is there and was not is
 /// one they opened, or another than before. One that is gone was left, or it
 /// ended, unless the connection of its session is lost and comes back by
 /// itself: that is neither, and nothing is said until it is back. A client
 /// that is back watches nothing by itself, so the watching is over then.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WatchedStream {
+pub enum FollowedBySound {
     #[default]
     Nothing,
-    Watching(Watched),
+    Watching(SessionStream),
     /// It went with the connection of this session.
     BrokenOff(SessionKey),
 }
 
-impl WatchedStream {
+impl FollowedBySound {
     /// The user watches `now`; `comes_back` says of a session that its
     /// connection is lost and comes back by itself. What the engine is told.
     pub fn follow(
         &mut self,
-        now: Option<Watched>,
+        now: Option<SessionStream>,
         comes_back: impl Fn(SessionKey) -> bool,
     ) -> Option<RoomSound> {
         let (next, told) = match (*self, now) {
             (Self::Watching(before), Some(now)) if before == now => return None,
             (_, Some(now)) => (Self::Watching(now), Some(RoomSound::StreamOpened)),
             (Self::Nothing, None) => return None,
-            (Self::Watching(Watched { session, .. }) | Self::BrokenOff(session), None) => {
+            (Self::Watching(SessionStream { session, .. }) | Self::BrokenOff(session), None) => {
                 if comes_back(session) {
                     (Self::BrokenOff(session), None)
                 } else {
@@ -89,8 +91,8 @@ mod tests {
 
     const NIGHT: SessionKey = SessionKey(1);
 
-    fn stream(owner: u64) -> Option<Watched> {
-        Some(Watched {
+    fn stream(owner: u64) -> Option<SessionStream> {
+        Some(SessionStream {
             session: NIGHT,
             owner,
             kind: VideoKind::Screen,
@@ -99,8 +101,8 @@ mod tests {
 
     #[test]
     fn a_stream_that_comes_on_show_was_opened_and_one_that_goes_was_closed() {
-        let mut watched = WatchedStream::default();
-        let mut follow = |now| watched.follow(now, |_| false);
+        let mut followed = FollowedBySound::default();
+        let mut follow = |now| followed.follow(now, |_| false);
         assert_eq!(follow(None), None);
         assert_eq!(follow(stream(1)), Some(RoomSound::StreamOpened));
         assert_eq!(follow(stream(1)), None, "it goes on");
@@ -111,20 +113,20 @@ mod tests {
 
     #[test]
     fn a_lost_connection_is_neither_an_end_nor_an_opening() {
-        let mut watched = WatchedStream::default();
-        watched.follow(stream(1), |_| false);
+        let mut followed = FollowedBySound::default();
+        followed.follow(stream(1), |_| false);
         // The stream is gone with the connection, for as long as that takes.
         for _ in 0..3 {
-            assert_eq!(watched.follow(None, |session| session == NIGHT), None);
+            assert_eq!(followed.follow(None, |session| session == NIGHT), None);
         }
         // It is back, and nothing is watched: that is over now.
-        let told = watched.follow(None, |_| false);
+        let told = followed.follow(None, |_| false);
         assert_eq!(told, Some(RoomSound::StreamClosed));
 
         // Or it is opened again before anybody looked: by the user.
-        watched.follow(stream(1), |_| false);
-        watched.follow(None, |_| true);
-        let told = watched.follow(stream(1), |_| false);
+        followed.follow(stream(1), |_| false);
+        followed.follow(None, |_| true);
+        let told = followed.follow(stream(1), |_| false);
         assert_eq!(told, Some(RoomSound::StreamOpened));
     }
 }

@@ -598,33 +598,33 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
     let me = model.snapshot().me.user;
     model.dispatch(Command::WatchStream(me, model::StreamSource::Camera));
     shows(&model, "the camera on show", |state| {
-        state.stream_view.is_some()
+        !state.watching.is_empty()
     })
     .await;
     assert!(!fakes.window.full_screen(), "a stream opens in the window");
-    model.dispatch(Command::SetStreamFullscreen(true));
+    let camera = Some((me, model::StreamSource::Camera));
+    model.dispatch(Command::SetStreamFullscreen(camera));
     until("the window on the whole screen", || {
         fakes.window.full_screen()
     })
     .await;
-    assert!(model.stream_fullscreen());
+    assert!(model.full_screen().is_some());
     // What the window reports of itself now is the screen's corner and
     // the screen's size: not where the window is to open the next time.
     shell.window_moved(0, 0);
     shell.window_resized(1920, 1080);
     // Escape, or the button of the bar: back into the window. The stream
     // stays on show.
-    model.dispatch(Command::SetStreamFullscreen(false));
+    model.dispatch(Command::SetStreamFullscreen(None));
     until("the window back from the whole screen", || {
         !fakes.window.full_screen()
     })
     .await;
-    assert!(!model.stream_fullscreen());
-    assert!(model.snapshot().stream_view.is_some());
+    assert!(model.full_screen().is_none() && !model.watching().is_empty());
     assert_eq!(fakes.window.full_screen_changes(), 2, "told once each way");
     // Once more, and this time the camera goes off while it fills the
     // screen: the window comes back without a command about the screen.
-    model.dispatch(Command::SetStreamFullscreen(true));
+    model.dispatch(Command::SetStreamFullscreen(camera));
     until("the window on the whole screen again", || {
         fakes.window.full_screen()
     })
@@ -639,7 +639,7 @@ async fn a_first_run_a_voice_room_and_a_second_run() {
         !fakes.window.full_screen()
     })
     .await;
-    assert!(model.snapshot().stream_view.is_none());
+    assert!(model.snapshot().watching.is_empty());
     assert_eq!(fakes.window.full_screen_changes(), 4);
 
     // ----- 4. Someone else comes into the room -----

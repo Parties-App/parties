@@ -12,10 +12,15 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::{
-    audit::{audit, cut_short, nodes, owner},
+    Harness,
+    audit::{audit, cut_short, is_in, nodes, owner},
     screens::{SIZES, drawn, screens},
 };
 use parties_l10n::{Language, pseudo};
+use parties_ui::{
+    fixtures::{self, Pictures},
+    model::{StreamSource, UserId},
+};
 
 /// `LAYOUT_ONLY` names the screens to look at (a part of a name).
 fn wanted(name: &str) -> bool {
@@ -375,4 +380,55 @@ fn every_screen_has_room_for_longer_texts() {
         report.len(),
         report.join("\n")
     );
+}
+
+/// What the middle of a tile in the strip says, and its buttons, which are
+/// there only under the pointer: where the words need the room the icons go,
+/// and no word loses its end.
+#[test]
+fn the_middle_of_a_tile_in_the_strip_loses_its_icons_before_its_words() {
+    parties_l10n::set_language(Language::PSEUDO);
+    // The first of three streams is watched, here or in its own window, and
+    // the third is on the canvas.
+    let state = |apart: bool| {
+        let mut state = fixtures::glass_strip(&Pictures::none(), 3, 1);
+        let watched = &mut state.watching.streams;
+        let mut third = watched[0].clone();
+        (third.owner, third.source) = (UserId(3), StreamSource::Camera);
+        watched[0].popped_out = apart;
+        watched.push(third);
+        state
+    };
+    for (tile, apart, buttons) in [
+        ("strip-stream-2-screen", false, vec!["button"]),
+        ("strip-stream-2-screen", true, vec!["button"]),
+        ("strip-stream-4-screen", false, vec!["button", "add"]),
+    ] {
+        let mut shell = Harness::with(state(apart));
+        let (x, y, width, height) = shell.bounds(tile);
+        for pointed_at in [false, true] {
+            if pointed_at {
+                shell.move_to((x + width / 2.0, y + height * 0.9));
+            }
+            let nodes = nodes(&shell.tree);
+            let on_tile = |index: &usize| is_in(&nodes, *index, tile);
+            let cut = cut_short(&shell.tree, &nodes).into_iter().filter(on_tile);
+            let cut: Vec<_> = cut.map(|index| &nodes[index].text).collect();
+            assert!(cut.is_empty(), "{tile}, pointed at: {pointed_at}: {cut:?}");
+        }
+        for which in &buttons {
+            let button = shell.bounds(&format!("{tile}-{which}"));
+            let inside = button.0 >= x + 8.0 && button.0 + button.2 <= x + width - 8.0;
+            assert!(inside, "{tile}-{which}: {button:?} in {x} and {width}");
+        }
+        // The two beside each other need more than there is.
+        let nodes = nodes(&shell.tree);
+        let icons = (0..nodes.len()).filter(|index| nodes[*index].tag == "Svg");
+        let mut on_a_button = icons.filter(|index| {
+            let mut of = buttons.iter().map(|which| format!("{tile}-{which}"));
+            of.any(|button| is_in(&nodes, *index, &button))
+        });
+        let went = on_a_button.any(|index| nodes[index].dropped);
+        assert_eq!(went, buttons.len() == 2, "{tile}");
+    }
 }

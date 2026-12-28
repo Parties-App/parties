@@ -13,7 +13,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{Harness, close};
+use common::{Harness, SCREEN, close};
 use lurq::app::{App, Tree, events::MouseButton};
 use lurq::images::StreamingImage;
 use lurq::layout::quad::QuadContent;
@@ -118,11 +118,8 @@ fn pictures(tree: &Tree) -> usize {
 }
 
 fn popped_out(shell: &Harness) -> bool {
-    shell
-        .model
-        .snapshot()
-        .stream_view
-        .is_some_and(|view| view.popped_out)
+    let watching = shell.model.snapshot().watching;
+    watching.streams.iter().any(|view| view.popped_out)
 }
 
 /// A live picture of `width` by `height` for the stream `source` of ivan.
@@ -142,14 +139,14 @@ fn the_button_of_the_bar_moves_the_stream_to_a_window_of_its_own() {
         .model
         .set_stream_surfaces(vec![surface(StreamSource::Screen, 320, 180)]);
     shell.pass();
-    assert!(!popped_out(&shell) && !shell.model.stream_popped_out());
+    assert!(!popped_out(&shell) && shell.model.popped_out().is_empty());
     assert_eq!(pictures(&shell.tree), 1, "the stream, in the main window");
 
     shell.click("stream-pop-out");
-    assert!(popped_out(&shell) && shell.model.stream_popped_out());
+    assert!(popped_out(&shell) && !shell.model.popped_out().is_empty());
     // The stream is still the one on show: it is watched once, and the
     // main window says where it is instead of drawing it a second time.
-    let view = shell.model.snapshot().stream_view.expect("still on show");
+    let view = shell.first_watched();
     assert_eq!((view.owner, view.source), (UserId(4), StreamSource::Screen));
     assert_eq!(
         shell.text("stream-popped-out-line"),
@@ -164,7 +161,7 @@ fn the_button_of_the_bar_moves_the_stream_to_a_window_of_its_own() {
     }
     assert!(shell.exists("strip-person-1"));
     // The place of the stream keeps its size, with the way back in it.
-    let area = shell.bounds("stream-view");
+    let area = shell.bounds("stream-canvas");
     let back = shell.bounds("stream-return");
     assert!(back.0 > area.0 && back.0 + back.2 < area.0 + area.2);
     assert!(back.1 > area.1 && back.1 + back.3 < area.1 + area.3);
@@ -181,7 +178,11 @@ fn the_button_of_the_bar_moves_the_stream_to_a_window_of_its_own() {
     // The way back.
     shell.click("stream-return");
     assert!(!popped_out(&shell));
-    assert!(shell.exists("stream-bar") && shell.exists("stream-live-4-screen"));
+    assert!(shell.exists("stream-live-4-screen"));
+    // The pointer went to that button, and to nothing in the bar.
+    assert!(!shell.exists("stream-bar"));
+    shell.over_stream();
+    assert!(shell.exists("stream-bar"));
     assert_eq!(pictures(&shell.tree), 1);
     // Its window has nothing left to draw: it closes.
     window.pass();
@@ -229,19 +230,19 @@ fn a_new_picture_draws_the_window_of_the_stream_again_and_nothing_else() {
 fn a_stream_cannot_be_popped_out_and_on_the_whole_screen_at_once() {
     let mut shell = Harness::stream();
     shell.click("stream-fullscreen");
-    assert!(shell.model.stream_fullscreen());
+    assert!(shell.model.full_screen().is_some());
     // The bar of a stream on the whole screen has no such button.
     assert!(!shell.exists("stream-pop-out"));
     // The command takes the stream out of the whole screen.
-    shell.model.dispatch(Command::PopOutStream);
+    shell.model.dispatch(Command::PopOutStream(SCREEN));
     shell.pass();
-    assert!(popped_out(&shell) && !shell.model.stream_fullscreen());
+    assert!(popped_out(&shell) && !shell.model.full_screen().is_some());
     assert!(shell.exists("title-bar"));
     // Nothing is popped out when nothing is on show.
     let room = Harness::room();
-    room.model.dispatch(Command::PopOutStream);
-    assert_eq!(room.model.snapshot().stream_view, None);
-    assert!(!room.model.stream_popped_out());
+    room.model.dispatch(Command::PopOutStream(SCREEN));
+    assert!(room.model.snapshot().watching.is_empty());
+    assert!(room.model.popped_out().is_empty());
 }
 
 #[test]
@@ -311,9 +312,9 @@ fn the_control_of_the_window_puts_the_stream_back_into_the_main_window() {
     shell.pass();
     assert!(!popped_out(&shell));
     // The stream is where it was, still watched, and drawn once again.
-    assert!(shell.model.snapshot().stream_view.is_some());
+    assert!(!shell.model.snapshot().watching.is_empty());
     assert!(!shell.exists("stream-popped-out-line"));
-    assert!(shell.exists("stream-bar"));
+    assert!(shell.exists("stream-live-4-screen"));
     assert_eq!((pictures(&shell.tree), window.pictures()), (1, 0));
     assert!(window.closed());
 }
@@ -325,8 +326,8 @@ fn the_close_control_stops_watching_the_stream() {
     window.hover();
     window.click("pop-out-close");
     shell.pass();
-    assert_eq!(shell.model.snapshot().stream_view, None);
-    assert!(!shell.model.stream_popped_out());
+    assert!(shell.model.snapshot().watching.is_empty());
+    assert!(shell.model.popped_out().is_empty());
     // The room shows its tiles again; the window draws nothing.
     assert!(!shell.exists("stream-view"));
     assert!(shell.exists("stage-stream-4"));
@@ -353,7 +354,7 @@ fn a_stream_that_ends_while_it_is_popped_out_takes_its_window_with_it() {
     shell.model.set_stream_surfaces(Vec::new());
     shell.pass();
     window.pass();
-    assert!(!shell.model.stream_popped_out());
+    assert!(shell.model.popped_out().is_empty());
     assert_eq!(window.pictures(), 0);
     assert!(window.closed(), "the window closes with its stream");
     // The main window is on the room, without a stream and without the
@@ -367,14 +368,14 @@ fn a_stream_that_ends_while_it_is_popped_out_takes_its_window_with_it() {
     shell.model.dispatch(Command::LeaveRoom);
     shell.pass();
     window.pass();
-    assert_eq!(shell.model.snapshot().stream_view, None);
+    assert!(shell.model.snapshot().watching.is_empty());
     assert!(window.closed());
 }
 
 /// The stream frame with ivan's camera next to his screen, popped out.
 fn popped_out_with_a_camera() -> ShellState {
     let mut state = fixtures::glass_stream_camera(&Pictures::none());
-    state.stream_view.as_mut().expect("the stream").popped_out = true;
+    state.watching.streams[0].popped_out = true;
     state
 }
 
@@ -399,16 +400,17 @@ fn the_window_shows_the_screen_without_the_camera_and_the_camera_alone() {
     assert_eq!(pictures(&shell.tree), 0);
 
     // Back in the main window, the camera is in its corner again.
-    shell.model.dispatch(Command::ReturnStream);
+    shell.model.dispatch(Command::ReturnStream(SCREEN));
     shell.pass();
     shell.pass();
     assert!(shell.exists("stream-camera"));
 
-    // The camera opened as the stream on show goes to the window alone.
+    // The camera watched as a stream of its own goes to the window alone.
     shell
         .model
         .dispatch(Command::WatchStream(UserId(4), StreamSource::Camera));
-    shell.model.dispatch(Command::PopOutStream);
+    let camera = (UserId(4), StreamSource::Camera);
+    shell.model.dispatch(Command::PopOutStream(camera));
     shell.pass();
     let mut window = Window::on(&shell.model);
     assert!(window.exists("stream-live-4-camera"));
@@ -417,7 +419,7 @@ fn the_window_shows_the_screen_without_the_camera_and_the_camera_alone() {
 }
 
 #[test]
-fn another_stream_opened_from_the_room_takes_the_window_over() {
+fn another_stream_opened_from_the_room_comes_beside_the_window() {
     // Sara shares a screen too.
     let mut state = fixtures::glass_pop_out(&Pictures::none());
     let room = &mut state.voice_rooms[0];
@@ -432,11 +434,12 @@ fn another_stream_opened_from_the_room_takes_the_window_over() {
         .dispatch(Command::WatchStream(UserId(3), StreamSource::Screen));
     shell.pass();
     window.pass();
-    let view = shell.model.snapshot().stream_view.expect("on show");
-    assert_eq!(view.owner, UserId(3));
-    // It comes on show as the one before was: in the window of its own.
-    assert!(view.popped_out);
-    assert!(shell.exists("stream-popped-out-line"));
+    // It comes on the canvas, and the window keeps the stream it has.
+    let sara = (UserId(3), StreamSource::Screen);
+    assert_eq!(shell.model.canvas(), [sara]);
+    assert_eq!(shell.model.popped_out(), [SCREEN]);
+    assert!(!shell.exists("stream-popped-out-line"));
+    assert!(window.exists("pop-out"));
 }
 
 #[test]
@@ -472,13 +475,7 @@ fn the_window_can_be_moved_by_its_picture_and_resized_by_every_edge() {
     // start to move the window, and it does what the control is for.
     window.hover();
     window.click("pop-out-return");
-    assert!(
-        !shell
-            .model
-            .snapshot()
-            .stream_view
-            .is_some_and(|view| view.popped_out)
-    );
+    assert!(!popped_out(&shell));
 }
 
 #[test]
@@ -587,11 +584,11 @@ fn the_place_of_the_window_is_remembered_while_the_client_runs() {
     assert_eq!(shell.model.pop_out_place(), Some(moved));
     // The stream goes back into the main window, and its window with it:
     // the place stays for the next one.
-    shell.model.dispatch(Command::ReturnStream);
+    shell.model.dispatch(Command::ReturnStream(SCREEN));
     window.pass();
     assert_eq!(shell.model.pop_out_place(), Some(moved));
     // The next window opens there.
-    shell.model.dispatch(Command::PopOutStream);
+    shell.model.dispatch(Command::PopOutStream(SCREEN));
     let _next = Window::on(&shell.model);
     assert_eq!(
         shell.model.pop_out_place().map(|place| (place.x, place.y)),

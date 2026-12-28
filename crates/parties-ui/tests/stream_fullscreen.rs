@@ -11,11 +11,11 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{HEIGHT, Harness, WIDTH};
-use lurq::{layout::quad::QuadContent, node::CursorIcon};
+use common::{HEIGHT, Harness, SCREEN, WIDTH};
+use lurq::{app::events::MouseButton, layout::quad::QuadContent, node::CursorIcon};
 use parties_ui::{
     Command,
-    components::stream_fullscreen::{FULLSCREEN_BAR_LINGER, PARKING_REST},
+    components::stream_view::{FULLSCREEN_BAR_LINGER, PARKING_REST},
     fixtures::{self, Pictures},
     model::{StreamSource, UserId},
 };
@@ -39,11 +39,7 @@ fn fullscreen() -> Harness {
 }
 
 fn on_whole_screen(shell: &Harness) -> bool {
-    shell
-        .model
-        .snapshot()
-        .stream_view
-        .is_some_and(|view| view.fullscreen)
+    shell.model.snapshot().watching.full_screen.is_some()
 }
 
 /// Lets the time of the bar pass.
@@ -145,9 +141,10 @@ fn what_lies_on_the_stream_leaves_when_the_pointer_stops_and_comes_back_when_it_
     shell.pass();
     assert!(shell.exists("stream-bar"));
 
-    // In the window the bar never leaves.
+    // In the window the bar stays under a pointer that stands still.
     shell.click("stream-fullscreen");
     assert!(!on_whole_screen(&shell));
+    shell.over_stream();
     linger(&mut shell);
     assert!(shell.exists("stream-bar") && shell.exists("stream-view-owner"));
 }
@@ -163,6 +160,7 @@ fn escape_and_the_button_of_the_bar_go_back_into_the_window() {
     // The stream is still on show, where it was before, with the window
     // around it.
     assert_eq!(shell.bounds("stream-view"), windowed);
+    shell.over_stream();
     for id in WINDOWED {
         assert!(shell.exists(id), "{id} is back");
     }
@@ -170,7 +168,7 @@ fn escape_and_the_button_of_the_bar_go_back_into_the_window() {
     // the room, which the user stays in.
     press_escape(&mut shell);
     let state = shell.model.snapshot();
-    assert!(state.stream_view.is_none());
+    assert!(state.watching.is_empty());
     assert!(state.me.room.is_some());
     assert!(shell.exists("room"));
 
@@ -210,7 +208,7 @@ fn leaving_the_stream_leaves_the_whole_screen() {
     let mut shell = fullscreen();
     shell.model.dispatch(Command::LeaveRoom);
     shell.pass();
-    assert_eq!(shell.model.snapshot().stream_view, None);
+    assert!(shell.model.snapshot().watching.is_empty());
     assert!(shell.exists("title-bar") && shell.exists("left-panel"));
     assert!(!shell.exists("stream-view"));
 
@@ -220,7 +218,7 @@ fn leaving_the_stream_leaves_the_whole_screen() {
     for room in &mut state.voice_rooms {
         room.streams.clear();
     }
-    state.stream_view = None;
+    state.watching = Default::default();
     shell.model.apply(state);
     shell.pass();
     assert!(shell.exists("title-bar") && shell.exists("room-panel"));
@@ -252,17 +250,16 @@ fn another_stream_of_the_same_member_keeps_the_whole_screen() {
             });
         }
     }
-    let mut shell = Harness::with(state);
+    let mut shell = Harness::watching(state);
     shell.click("stream-fullscreen");
     shell
         .model
         .dispatch(Command::WatchStream(UserId(4), StreamSource::Camera));
     shell.pass();
-    let view = shell.model.snapshot().stream_view.expect("on show");
-    assert_eq!(
-        (view.owner, view.source, view.fullscreen),
-        (UserId(4), StreamSource::Camera, true)
-    );
+    let camera = (UserId(4), StreamSource::Camera);
+    let watching = shell.model.snapshot().watching;
+    assert_eq!(watching.streams.len(), 1);
+    assert_eq!(watching.full_screen, Some(camera));
     assert_eq!(
         shell.bounds("stream-view"),
         (0.0, 0.0, WIDTH as f32, HEIGHT as f32)
@@ -462,9 +459,11 @@ fn a_hidden_pointer_is_hidden_over_what_stays_on_the_stream() {
     // The small picture of the camera and the card of the diagnostics have
     // pointers of their own, and stay when the bar has left.
     let mut state = fixtures::glass_stream_camera(&Pictures::none());
-    state.stream_view.as_mut().expect("the stream").fullscreen = true;
+    state.watching.full_screen = Some(SCREEN);
     let mut shell = Harness::with(state);
-    shell.model.dispatch(Command::SetStreamDiagnostics(true));
+    shell
+        .model
+        .dispatch(Command::SetStreamDiagnostics(SCREEN, true));
     shell.pass();
     shell.pass();
     for (id, own) in [
@@ -494,8 +493,43 @@ fn a_hidden_pointer_is_hidden_over_what_stays_on_the_stream() {
 }
 
 #[test]
+fn a_press_on_the_slider_keeps_the_bar_no_longer_than_it_lasts() {
+    for key in [None, Some("v"), Some("F8"), Some("ArrowRight")] {
+        // The keyboard may have been in the bar before the press.
+        for tab_first in [false, true] {
+            let at = format!("{key:?}, Tab first: {tab_first}");
+            let mut shell = fullscreen();
+            if tab_first {
+                linger(&mut shell);
+                shell.key("Tab");
+                linger(&mut shell);
+                assert!(shell.exists("stream-bar"), "{at}: Tab brought it");
+            }
+            let place = shell.hold_the_slider();
+            if let Some(key) = key {
+                shell.key(key);
+            }
+            linger(&mut shell);
+            assert!(shell.exists("stream-bar"), "{at}: held");
+            shell.tree.mouse_up(place.0, place.1, MouseButton::Left);
+            shell.pass();
+            linger(&mut shell);
+            assert!(!shell.exists("stream-bar"), "{at}: let go");
+
+            // Nor does it stay once the pointer moved again.
+            shell.move_to((700.0, 400.0));
+            assert!(shell.exists("stream-bar"), "{at}: moved");
+            linger(&mut shell);
+            assert!(!shell.exists("stream-bar"), "{at}: moved and rests");
+        }
+    }
+}
+
+#[test]
 fn what_lies_on_the_stream_fades_out_and_in() {
     let mut shell = Harness::moving(fixtures::glass_stream(&Pictures::none()));
+    shell.settle();
+    shell.over_stream();
     shell.click("stream-fullscreen");
     assert!(on_whole_screen(&shell));
     shell.settle();

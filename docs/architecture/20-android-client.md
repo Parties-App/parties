@@ -170,7 +170,7 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
 - **From the first page Back leaves the screen as the Home button does** (`MainActivity.toBackground`, `moveTaskToBack`): the activity does
   not end, and a call goes on. A finger from the edge that lurq takes for a way back does not do it; with the gestures of the
   system such a finger is the system's Back, and comes as the key (run).
-- **A key that is held is one step.** Android repeats it, and lurq does not tell a repeat from a press, so the activity drops the repeats (run).
+- **A key that is held is one step.** Android repeats it, and lurq goes a step back for each repeat, so the activity drops the repeats (run).
 - **While the keyboard is up Back sends it away** (run in spike 003 with the inputs of the trial), and the system gives us no key for it
   (assumed). Should one reach the window all the same, the layout sends the keyboard away and moves no page.
 - **The icons in the bars are light for good**, set in the theme of the activity: all eight lights of the window are dark. That theme is a
@@ -183,7 +183,7 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
   AndroidX 1.9.0 calls `WindowInsetsController` from Android 11 on, and only Android 10 gets the old flags. Before Android 15 a window without the
   status bar reaches beside the hole only when it asks for it, so the theme does (`windowLayoutInDisplayCutoutMode`, `shortEdges`; not tried).
 - **The screen stays lit while the page of the room has a watched stream**, filled or not (run: the flag of the window; that a screen does not go
-  dark was not waited for). There is no signal for it: it is read from what the window shows (`ShellModel::stream_view`, the page and
+  dark was not waited for). There is no signal for it: it is read from what the window shows (`ShellModel::stream_of_phone`, the page and
   the room), after each turn. It stays lit on every page while the user's own camera is on, also before they send it (tested without a phone). The computer stays awake for a watched stream behind a chat too; a phone does not, for there is no picture.
 - **The window says whether somebody sees it** (`MainActivity.windowSeen`, `Attention` in `orders.rs` of `parties-phone`), and only the last word counts, also
   one from before the client was there. *On the screen* is `onStart` to `onStop`: off it no pictures are decoded and no saved party is asked. *The user is

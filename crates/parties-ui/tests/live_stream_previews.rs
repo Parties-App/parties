@@ -239,7 +239,7 @@ async fn a_stream_nobody_opened_shows_its_preview_and_each_new_one() {
     assert!(took < Duration::from_secs(5), "soon: {took:?}");
     // As large as the pattern: a small picture is not scaled up.
     assert_eq!(size_of(&first), SCREEN);
-    assert_eq!(jonas.state().stream_view, None, "nothing is watched");
+    assert!(jonas.state().watching.is_empty(), "nothing is watched");
     assert!(jonas.model.stream_surfaces().is_empty(), "nothing is live");
     assert_eq!(decoded(jonas), Vec::<u64>::new(), "nothing is decoded");
     // The tile draws it: all over its box, cut to the shape of the box.
@@ -357,7 +357,7 @@ async fn a_camera_has_a_preview_as_a_screen_has() {
     // the stills of both go on, that of the watched one too.
     jonas.dispatch(Command::WatchStream(mila_id, StreamSource::Screen));
     let state = jonas
-        .until("the stream on show", |state| state.stream_view.is_some())
+        .until("the stream on show", |state| !state.watching.is_empty())
         .await;
     for (source, size) in [
         (StreamSource::Camera, CAMERA),

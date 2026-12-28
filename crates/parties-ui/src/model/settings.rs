@@ -7,6 +7,7 @@
 mod app;
 
 pub use self::app::{AppSettings, AppSwitch};
+use super::Hotkeys;
 use crate::msg;
 
 /// The pages of Settings, in the order of its navigation.
@@ -67,13 +68,15 @@ impl SettingsPage {
         }
     }
 
-    /// The line under the title of the page.
-    pub fn summary(self) -> &'static str {
+    /// The line under the title of the page. That of the shortcuts asks for a
+    /// click only where there is something to click on.
+    pub fn summary(self, hotkeys: &Hotkeys) -> &'static str {
         match self {
             Self::Profile => msg::settings_profile_summary(),
             Self::Keys => msg::settings_keys_summary(),
             Self::VoiceAndAudio => msg::settings_voice_summary(),
             Self::VideoAndSharing => msg::settings_video_summary(),
+            Self::Hotkeys if hotkeys.unread().is_some() => msg::settings_hotkeys_summary_short(),
             Self::Hotkeys => msg::settings_hotkeys_summary(),
             Self::AppAndNotifications => msg::settings_app_summary(),
             Self::Appearance => msg::settings_appearance_summary(),

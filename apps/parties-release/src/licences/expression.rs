@@ -179,6 +179,14 @@ const MARKS: &[Marks] = &[
         ],
         &[],
     ),
+    (
+        "Unlicense",
+        &[
+            "this is free and unencumbered software released into the public domain",
+            "dedicate any and all copyright interest",
+        ],
+        &[],
+    ),
     ("BSL-1.0", &["boost software license - version 1.0"], &[]),
     ("CC0-1.0", &["cc0 1.0 universal"], &[]),
     ("MPL-2.0", &["mozilla public license version 2.0"], &[]),
@@ -252,6 +260,7 @@ mod tests {
     fn a_text_is_told_from_a_sentence_about_it() {
         assert!(recognise("MIT OR Apache-2.0").is_empty());
         assert!(recognise("Licensed under the Apache License, Version 2.0").is_empty());
+        assert!(recognise("It is free and unencumbered software").is_empty());
         let only = |licence| BTreeSet::from([licence]);
         assert_eq!(
             recognise(include_str!("../../licences/MIT.txt")),

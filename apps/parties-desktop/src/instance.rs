@@ -37,11 +37,11 @@
 //! client itself, for [`TAKEOVER_TIMEOUT`] at most; after that it says why
 //! it could not start rather than end as if it had handed over.
 //!
-//! On macOS the pipe is a socket in the temporary directory of the user,
-//! which no other account can enter, and the first client is the one that
-//! holds the lock of a file beside it: the system lets the lock go with
-//! the process, also after a crash, which leaves the socket behind. Both
-//! ends ask the system for the account of the other.
+//! On macOS the pipe is a socket in the temporary directory of the user, on
+//! Linux in their directory of the session, or else of their data, which no
+//! other account can enter. The first client is the one that holds the lock of
+//! a file beside it: the system lets the lock go with the process, also after
+//! a crash. Both ends ask the system for the account of the other.
 
 use std::io;
 use std::time::Duration;

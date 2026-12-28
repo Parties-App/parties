@@ -69,6 +69,21 @@ wants it to.
   outgrow. Only builds of this repository write it; a
   pull request from a fork reads it. The packages of the client are built
   without it (section 5.7): a pull request can write to it.
+  - **Once clippy finds nothing, only what clippy and the build of the tests use is kept.** A `Cargo.lock` that has
+    no set yet begins with the last one of the month. The features of shared crates differ, so much is compiled
+    anew beside it, and both sets were kept: the next `Cargo.lock` began with two. Now
+    `.github/scripts/unused_deps.py` asks cargo after the build which files it uses and removes the other ones from
+    `deps`, `build` and `.fingerprint`. When clippy finds something, or the script does not understand the answer, it
+    removes nothing, the page of the run says so, and both sets are kept. The next run of that `Cargo.lock` in which
+    cargo answers removes the other set and replaces what is kept; after an exact match nothing is kept otherwise.
+    Two branches with one `Cargo.lock` that turn on different features of a crate replace each other's set while both are open.
+    The layout of those folders is cargo's own affair, and version 1.100 changed it, so look there when
+    `rust-toolchain.toml` is raised. The test of the script does the same with the cargo named there.
+  - **Room on Ubuntu.** That job also removes what the image brings and nothing in it uses: the SDK of Android, .NET,
+    Haskell, Swift and CodeQL. Its disk was full once while the tests ran, after a pull of another
+    `Cargo.lock`'s set (run 52220288146). That two sets were the cause was read from the times of the steps and from
+    the script; the disk was not measured. Since then the page of a run says what is free after the pull, after the
+    removal and after the tests.
 
 ## 2. Test strategy
 
@@ -477,9 +492,9 @@ that made it is over, its image included. Taking back does not wait. The image n
 
 Every package carries `LICENSE` (the `.deb` as its `copyright` file) and
 `THIRD-PARTY-NOTICES.txt`; the bills of materials are among the results, in
-the checksums too. The container image has one library of Debian beside the
-programs where `partiesctl` is linked to it, which is so on arm64 and not on x86-64: `libasound`, under the
-LGPL 2.1. Its notice, the licence and the address of its source package are in `/usr/share/doc/libasound2`.
+the checksums too. Until 2026-12-27 the container image had ALSA's library of Debian (LGPL 2.1) beside the programs
+on arm64. Nothing of ours is linked to it any more ([spike 021](../spikes/021-voice-on-linux.md)); an image without it
+was not built yet.
 
 Still missing from the table above: a signature of the packages for Linux and of the image. The actions are named
 by version as in the other workflows, not pinned by commit as section 4 asks.

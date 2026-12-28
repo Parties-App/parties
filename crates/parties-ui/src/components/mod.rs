@@ -153,6 +153,7 @@ pub mod settings;
 pub mod settings_account;
 pub mod settings_app;
 pub mod settings_hotkeys;
+mod settings_input_mode;
 mod settings_notice;
 pub mod settings_storage;
 pub mod settings_video;

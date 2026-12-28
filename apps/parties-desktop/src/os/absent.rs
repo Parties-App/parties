@@ -4,7 +4,10 @@ use std::path::Path;
 
 use parties_audio::sounds::Cue;
 
-use crate::services::{Autostart, CueSink, LinkHandler, Notification, Notifier, ServiceError};
+use crate::policy::Awake;
+use crate::services::{
+    Autostart, CueSink, LinkHandler, Notification, Notifier, ServiceError, Wakefulness,
+};
 use crate::updates::{Installer, MayEnd, StartError, Update};
 
 /// Cues that are not played: `--audio none`.
@@ -61,6 +64,12 @@ impl Notifier for Unsupported {
     }
 }
 
+impl Wakefulness for Unsupported {
+    fn stay(&self, _awake: Awake) -> Result<(), ServiceError> {
+        Err(ServiceError::Unsupported)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,6 +82,10 @@ mod tests {
             Err(ServiceError::Unsupported)
         );
         assert_eq!(Unsupported.register(), Err(ServiceError::Unsupported));
+        assert_eq!(
+            Unsupported.stay(Awake::System),
+            Err(ServiceError::Unsupported)
+        );
         let notification = Notification {
             title: String::new(),
             body: String::new(),

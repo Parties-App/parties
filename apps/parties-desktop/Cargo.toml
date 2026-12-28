@@ -16,7 +16,8 @@ publish.workspace = true
 # Win32 calls in
 # `src/os/windows/win32.rs`, the only module that allows `unsafe` there, with
 # those below it in the folder `win32/`. On macOS it is
-# `src/os/macos/native.rs`, with a handful too. So the
+# `src/os/macos/native.rs`, with a handful too, and on Linux one block in
+# `src/os/linux/display.rs`, which changes the environment. So the
 # crate cannot take the workspace table, which forbids it. Its own table
 # denies `unsafe` everywhere else, keeps the rest of the workspace rules, and
 # adds the ones that keep `unsafe` honest.
@@ -80,7 +81,7 @@ parties-core = { path = "../../crates/parties-core", features = ["denoise"] }
 # The client database, the keystore trait and its operating-system
 # implementation.
 parties-store = { path = "../../crates/parties-store" }
-# The audio devices of the machine (cpal), the synthetic ones, the cues, and
+# The audio devices of the machine, the synthetic ones, the cues, and
 # the capture of the system's sound for a share.
 parties-audio = { path = "../../crates/parties-audio" }
 # The seam between a share and its sound, which `share_sound` joins that
@@ -147,6 +148,15 @@ tray-icon = { version = "0.21", default-features = false }
 # (`libdbus-1.so.3`) when a dialog is first asked for: a system without it
 # still starts the client. The other choices link GTK.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+# The monitors of the X server, and whether there is one (MIT OR
+# Apache-2.0). The version is one the workspace already resolves to.
+x11rb = { version = "0.13", default-features = false, features = ["randr"] }
+# The notifications of the desktop, over D-Bus (MIT), on the runtime of this
+# client: the other choice brings an executor of its own.
+zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
+# The icon in the tray and its menu, over the same D-Bus and on the same
+# runtime (Unlicense, which `deny.toml` allows for this crate alone).
+ksni = { version = "0.4", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Win32 calls of `src/os/windows/win32.rs` (MIT OR Apache-2.0): the
@@ -228,6 +238,14 @@ tempfile = "3"
 # The desktops of their own the tests of full screen and of the windows' icon
 # put their windows on, and the client the second of them starts.
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Reads what the server of notifications gets that a test plays (MIT OR
+# Apache-2.0), over a connection without a bus between the two (`p2p`).
+futures-util = { version = "0.3", default-features = false }
+zbus = { version = "6.9", default-features = false, features = ["p2p"] }
+# A second language, for the menu of the tray to change to.
+parties-l10n = { path = "../../crates/parties-l10n", features = ["pseudo"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # What the test of the stream's window makes its windows and its drags with.

@@ -24,6 +24,7 @@
 //! | [`policy`] | Close to tray or quit, start hidden, who may register with the system |
 //! | [`instance`] | One client per data directory; a second start hands its link over |
 //! | [`crash_reports`] | Whether and where crashes are reported |
+//! | [`failed_start`] | What the user is told when the client could not start |
 //!
 //! What a phone's shell needs as well is in `parties-shell`: what the shell
 //! follows of the engine and when that is a cue or a notification, the
@@ -66,15 +67,17 @@
 //! below it, the passkeys and security keys of the system
 //! ([`os::windows::win32::webauthn`]), who signed an executable
 //! ([`os::windows::win32::authenticode`]) and the window that fills its
-//! monitor in full screen ([`os::windows::win32::full_screen`]). Every
-//! other module is checked to hold none (`unsafe_code = "deny"` in the
-//! crate's lint table).
+//! monitor in full screen ([`os::windows::win32::full_screen`]). On Linux
+//! one block of `os::linux::display` takes two variables out of the
+//! environment. Every other module is checked to hold none
+//! (`unsafe_code = "deny"` in the crate's lint table).
 
 pub mod cli;
 pub mod crash_reports;
 pub mod cues;
 #[cfg(feature = "mcp")]
 pub mod driven;
+pub mod failed_start;
 pub mod forget;
 pub mod hotkeys;
 pub mod instance;

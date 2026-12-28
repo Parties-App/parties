@@ -16,6 +16,8 @@ settings-appearance-summary = Pick the light behind the glass. It sets the backd
 settings-app-summary = How Parties behaves on this computer.
 settings-video-summary = Camera and screen share defaults. You can still change them each time you start sharing.
 settings-hotkeys-summary = Shortcuts for the things you do mid-conversation. Click one to choose its keys.
+# The same page where there is nothing to click on.
+settings-hotkeys-summary-short = Shortcuts for the things you do mid-conversation.
 settings-profile-summary = Your picture and name. They follow you to every party you join.
 settings-keys-summary = Your identity is a key, not a password. Manage the keys that sign you in.
 settings-storage-summary = What Parties keeps on this computer, and how much room it may take.
@@ -139,6 +141,11 @@ app-build = Build
 
 app-build-hint = Include it when you report a problem.
 hotkeys-title = Shortcuts
+# In the place of the shortcuts, in a client that reads no keys.
+hotkeys-not-on-linux = Shortcuts do not work on Linux yet. Until they do, use the buttons in the window, and let your voice open the microphone.
+# "--no-hotkeys" is what the user typed, or has in the entry they start
+# Parties with.
+hotkeys-off = Shortcuts are off for this run, because Parties was started with --no-hotkeys. The keys you have chosen are kept.
 # A button: takes every shortcut away.
 hotkeys-clear = Clear all
 
@@ -300,11 +307,21 @@ voice-activity = Voice activity
 voice-push-to-talk = Push to talk
 voice-activity-hint = Transmits when you speak.
 voice-push-to-talk-hint = Transmits while you hold a key.
+# In the place of that line, where "Push to talk" cannot be chosen.
+voice-push-to-talk-not-on-linux = Not available on Linux yet.
+voice-push-to-talk-off = Off for this run.
 
 # Under the two choices, with the button after it, and in the voice block. The
 # user chose "Push to talk" and set no key for it.
 voice-no-talk-key = Push to talk has no key yet, so nobody hears you.
 voice-choose-key = Choose key
+
+# In the same two places. The user chose "Push to talk" in an earlier run, and
+# this one reads no keys.
+voice-no-talk-not-on-linux = Push to talk does not work on Linux yet, so nobody hears you.
+voice-no-talk-off = Push to talk is off for this run, so nobody hears you.
+# The button after either of them: takes the mode "Voice activity".
+voice-use-activity = Use voice activity
 
 # One of four choices side by side. Tight.
 video-codec-automatic = Automatic

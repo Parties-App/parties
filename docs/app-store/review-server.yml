@@ -58,7 +58,7 @@ services:
     entrypoint: ["/bin/sh", "-euc"]
     command:
       - |
-        list="$$DATA/review-invitations.txt"
+        list="$$DATA/review-codes.txt"
         if [ -f "$$list" ]; then cat "$$list"; exit 0; fi
         umask 077
         mkdir -p /tmp/lib
@@ -66,13 +66,22 @@ services:
         export LD_LIBRARY_PATH=/tmp/lib
         key="$$DATA/review-admin.key"
         [ -f "$$key" ] || "$$CTL" identity new "$$key" >/dev/null
-        ctl() { "$$CTL" --local --server-data "$$DATA" --identity "$$key" --display-name "Server setup" "$$@"; }
+        # The server names [::1], which a container without IPv6 does not have. Its socket hears 127.0.0.1 as well.
+        mkdir -p /tmp/local
+        sed 's/\[::1\]/127.0.0.1/' "$$DATA/local-token.txt" > /tmp/local/local-token.txt
+        ctl() { "$$CTL" --local --server-data /tmp/local --identity "$$key" --display-name "Server setup" "$$@"; }
         ctl settings set name "Parties Demo" max_join_code_lifetime_seconds 180d >/dev/null
-        role=$$(ctl role list | sed -n 's/^\([0-9][0-9]*\)  *[0-9]*  *Admin .*/\1/p')
-        [ -n "$$role" ]
+        # A code grants a role only while the member who made it could give it. So "Server setup" becomes an Admin,
+        # and the code is for a role below that which may do everything as well.
+        role() { ctl role list | sed -n "s/^\([0-9][0-9]*\)  *[0-9]*  *$$1 .*/\1/p"; }
+        setup=$$(ctl member list | sed -n 's/^\([0-9][0-9]*\)  *Server setup .*/\1/p')
+        ctl role assign "$$(role Admin)" "$$setup" >/dev/null
+        [ -n "$$(role Reviewer)" ] || ctl role create Reviewer --permissions Administrator >/dev/null
+        reviewer=$$(role Reviewer)
+        [ -n "$$reviewer" ]
         code() { ctl --json joincode create --uses 50 --lifetime 180d "$$@" | sed -n 's/.*"code":"\([^"]*\)".*/\1/p'; }
         member=$$(code --label "App review, member")
-        admin=$$(code --label "App review, administrator" --role "$$role")
+        admin=$$(code --label "App review, administrator" --role "$$reviewer")
         [ -n "$$member" ]
         [ -n "$$admin" ]
         printf 'Member:        %s\nAdministrator: %s\n' "$$member" "$$admin" > "$$list"

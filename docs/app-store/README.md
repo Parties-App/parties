@@ -65,10 +65,16 @@ None of this holds up TestFlight with testers of our own. For the first build th
 
 **The server for the reviewer** is a second one beside the owner's: `review-server.yml`, a stack for Portainer or `docker compose`, with the address and the port as variables. The log of its container
 `parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The first join code makes the owner its owner. They write a few messages there, so that
-there is something to report: nobody can report themself. The steps inside were tried on Windows against a local server on 2026-12-28; the stack itself was not started yet. The server has to be of a version
-that takes reports. The address and the codes go into App Store Connect only, never into the repository.
+there is something to report: nobody can report themself. It runs since 2026-12-28, with the server of 2.0.0-beta.5. Both codes were tried
+from outside with `partiesctl`: they let in, and the one of the administrator gives the role "Reviewer", with which a member was removed. For reports the server has to be of a later version. Two things came up:
 
-**For the reviewer**: the field "Notes" (limit 4000 characters), entered once the server is there. The owner asked on 2026-12-28 that it says how to make an identity, where to connect and how to invite a second user.
+- A code grants a role only while the member who made it could give it. The first code of the administrator let in and gave nothing; the stack now makes its own member an Admin and the code for a role below.
+- `partiesctl --local` did not reach the server in the container: the server names `[::1]` in `local-token.txt` when it listens on one socket for both families, and a container without IPv6 has no such
+  address. The stack goes around it; the server is not corrected yet.
+
+The address and the codes go into App Store Connect only, never into the repository.
+
+**For the reviewer**: the field "Notes" (limit 4000 characters), entered with the two codes on 2026-12-28. The owner asked on 2026-12-28 that it says how to make an identity, where to connect and how to invite a second user.
 The names of the buttons are those of the English texts in `l10n/`; the way was read in the code and not walked on a phone with this server.
 
 > Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service. There is no directory of servers and no way to find strangers.
@@ -121,7 +127,7 @@ copyright, category, the five pictures of 1206 × 2622 (the store uses them for 
   relative à un moyen de cryptologie"), with a commercial brochure, a technical one and a signed statement; its notice names an attestation at the end, and no time. **Filed on 2026-12-28** for version 2.0.0 under the
   name of the store, with 23 December 2026, the day of the first beta, as the date of release; no answer yet. The attestation goes to App Store Connect, and only then is France switched on.
 - **Macs:** not available there, because the application for macOS is on our website only.
-- **Still open:** name and telephone of the contact, the notes for the reviewer with the codes, and whether the
+- **Still open:** whether the
   account is a trader in the sense of the Digital Services Act of the EU. Build 3 (of 90a3f3df) is chosen. For it the owner
   had the question about encryption answered: standard algorithms in addition to those of the system, and not distributed in France. With France switched on the answer changes.
 

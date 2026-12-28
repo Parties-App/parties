@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     commands::Command,
-    model::{PopOutPlace, StreamName, Watching},
+    model::{ScaledPlace, StreamName, Watching},
     view_model::ShellModel,
 };
 
@@ -73,7 +73,7 @@ impl OwnWindow {
     }
 
     /// It is at `place` now.
-    pub(crate) fn is_at(&self, place: PopOutPlace) {
+    pub(crate) fn is_at(&self, place: ScaledPlace) {
         if !self.closes() {
             self.model.own_window_is_at(self.stream, place);
         }

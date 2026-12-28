@@ -168,6 +168,22 @@ fn windows_open_beside_each_other_and_where_they_were() {
     assert!(!overlap(one, other), "{one:?} {other:?}");
 }
 
+/// The main window is on a screen of 100 %.
+#[test]
+fn the_next_window_is_as_wide_as_the_last_one_was_on_a_sharper_screen() {
+    let (mut desk, named) = desk(2, &[0]);
+    // It is dragged there, and the system doubles its pixels.
+    let tree = &mut desk.of(named[0]).tree;
+    tree.set_scale_factor(2.0);
+    tree.resize(1280, 720);
+    tree.set_window_position(4000, 300);
+    desk.pass();
+    let kept = desk.shell.model.place_of_own_window(named[0]);
+    assert_eq!(kept, Some(desk.of(named[0]).place()));
+    desk.send(Command::PopOutStream(named[1]));
+    assert_eq!(desk.of(named[1]).place().width, 640);
+}
+
 #[test]
 fn no_place_is_kept_of_a_stream_nobody_watches() {
     let (mut desk, named) = desk(3, &[0, 1]);

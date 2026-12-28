@@ -34,7 +34,7 @@ import time
 # run waiting. Only the time depends on this list, not what is run.
 FIRST = ("keyboard", "cache", "glyph_atlas", "stream_sound", "last_press", "share_behind", "translated", "contrast")
 # Far above the longest one. It ends what hangs, so that the others are heard.
-LONGEST = 30 * 60
+LONGEST = 20 * 60
 RESULT = re.compile(r"^test result: .*?(\d+) passed; (\d+) failed; (\d+) ignored", re.MULTILINE)
 FAILED = re.compile(r"^test (.+?) \.\.\. .*FAILED", re.MULTILINE)
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")

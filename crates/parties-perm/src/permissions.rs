@@ -14,7 +14,7 @@ use core::ops::{
 /// editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PermissionGroup {
-    /// Server structure, membership and moderation (bits 0 to 13).
+    /// Server structure, membership and moderation (bits 0 to 14).
     General,
     /// Text chat (bits 16 to 24).
     Text,
@@ -122,6 +122,7 @@ catalogue! {
     11, MANAGE_NICKNAMES, "ManageNicknames", General, Server, "Change others' nicknames";
     12, MANAGE_EXPRESSIONS, "ManageExpressions", General, Server, "Manage custom emoji and soundboard clips";
     13, APPROVE_MEMBERS, "ApproveMembers", General, Server, "Approve or reject join requests";
+    14, MANAGE_REPORTS, "ManageReports", General, Server, "Read and settle the reports of members";
     // Text
     16, SEND_MESSAGES, "SendMessages", Text, Channel, "Post messages";
     17, READ_MESSAGE_HISTORY, "ReadMessageHistory", Text, Channel, "Read earlier messages, search, download attachments";
@@ -190,7 +191,7 @@ impl Permissions {
     /// Every permission the catalogue defines.
     pub const KNOWN: Self = Self(mask_of_scope(true) | mask_of_scope(false));
 
-    /// The reserved bits (14 to 15, 25 to 31, 34, 46 to 61). They are stored
+    /// The reserved bits (15, 25 to 31, 34, 46 to 61). They are stored
     /// and passed through unchanged. Bit 34 was "use voice activity", which
     /// nothing enforced; it is not given out again.
     pub const RESERVED: Self = Self(Self::ALL.0 & !Self::KNOWN.0);

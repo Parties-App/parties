@@ -15,6 +15,7 @@
 //! | Server description | [`description`] | NFC, trimmed, line breaks as U+000A | 0 to 1024, on 1 to 32 lines | the same but U+000A |
 //! | Reason | [`reason`] | NFC, trimmed | 0 to 512 | the same |
 //! | Label of a join code or key | [`label`] | NFC, trimmed | 0 to 64 | the same |
+//! | Note of a report | [`report_note`] | NFC, trimmed, line breaks as U+000A | 0 to 500 | U+0000 |
 //! | Search query | [`search_query`] | NFC, trimmed | 1 to 256 | the same |
 //! | File name | [`file_name`] | NFC, cleaned, trimmed | 1 to 255 | removed: the same, `/` and `\` |
 //! | Message | [`message`] | as sent | up to the server's setting | U+0000 |
@@ -57,7 +58,8 @@ use crate::limits::{
     DEFAULT_MAX_MESSAGE_CHARS, MAX_DESCRIPTION_CHARS, MAX_DESCRIPTION_LINES,
     MAX_DISPLAY_NAME_CHARS, MAX_FILE_NAME_CHARS, MAX_LABEL_CHARS, MAX_MEDIA_TYPE_LEN,
     MAX_MESSAGE_CHARS_CEILING, MAX_NAME_CHARS, MAX_REACTION_EMOJI_LEN, MAX_REASON_CHARS,
-    MAX_SEARCH_QUERY_CHARS, MAX_TOPIC_CHARS, MIN_DISPLAY_NAME_CHARS, MIN_NAME_CHARS,
+    MAX_REPORT_NOTE_CHARS, MAX_SEARCH_QUERY_CHARS, MAX_TOPIC_CHARS, MIN_DISPLAY_NAME_CHARS,
+    MIN_NAME_CHARS,
 };
 
 /// Why a text is refused.
@@ -278,8 +280,9 @@ pub fn topic(input: &str) -> Result<Cow<'_, str>, TextError> {
     name_like(input, 0, MAX_TOPIC_CHARS)
 }
 
-/// The normal form of a description: NFC, trimmed, and every line break
-/// U+000A. What [`description`] checks and counts, for a text it may refuse.
+/// The normal form of a description, and of the note of a report: NFC,
+/// trimmed, and every line break U+000A. What [`description`] and
+/// [`report_note`] check and count, for a text they may refuse.
 pub fn normal_description(input: &str) -> Cow<'_, str> {
     if input.contains('\r') {
         let broken = input.replace("\r\n", "\n").replace('\r', "\n");
@@ -320,6 +323,24 @@ pub fn description(input: &str) -> Result<Cow<'_, str>, TextError> {
 /// As [`topic`].
 pub fn reason(input: &str) -> Result<Cow<'_, str>, TextError> {
     name_like(input, 0, MAX_REASON_CHARS)
+}
+
+/// The note of a report: at most 500 characters; it may be empty. Like a
+/// message it may hold any character but U+0000: it is something a member
+/// says, with emoji, and not the name of anything.
+///
+/// # Errors
+///
+/// A [`TextError`] when the note is too long or holds U+0000.
+pub fn report_note(input: &str) -> Result<Cow<'_, str>, TextError> {
+    let text = normal_description(input);
+    checked(
+        &text,
+        |character| character == '\0',
+        0,
+        MAX_REPORT_NOTE_CHARS,
+    )?;
+    Ok(text)
 }
 
 /// The label of a join code or of an account key: at most 64 characters;

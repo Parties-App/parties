@@ -10,7 +10,7 @@ use parties_ui::{
     },
 };
 
-use super::{held::Pose, licences, viewer};
+use super::{held::Pose, licences, reports::Reported, viewer};
 
 /// The keys of two parties that are none.
 const KEY: &str = "amber vessel orbit lunar candle river";
@@ -80,10 +80,11 @@ pub enum View {
     FirstStart,
     Backup,
     Restore,
+    Reported(Reported),
 }
 
 impl View {
-    pub const ALL: [Self; 60] = [
+    const ALL: [Self; 60] = [
         Self::Parties,
         Self::NoParties,
         Self::Party,
@@ -145,6 +146,12 @@ impl View {
         Self::Backup,
         Self::Restore,
     ];
+
+    /// Every view, those of the reports last.
+    pub fn all() -> Vec<Self> {
+        let reports = Reported::ALL.map(Self::Reported);
+        Self::ALL.into_iter().chain(reports).collect()
+    }
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -208,6 +215,7 @@ impl View {
             Self::FirstStart => "first-start",
             Self::Backup => "backup",
             Self::Restore => "restore",
+            Self::Reported(view) => view.name(),
         }
     }
 
@@ -218,6 +226,9 @@ impl View {
                 state.home.parties.clear();
             }
             return state;
+        }
+        if let Self::Reported(view) = self {
+            return view.state(pictures);
         }
         let state = self.getting_in(pictures);
         let state = state.or_else(|| self.in_licences().then(|| licences::read(pictures)));
@@ -419,6 +430,7 @@ impl View {
                 "phone-licence-own",
             ],
             Self::Join => &["phone-join"],
+            Self::Reported(view) => view.presses(),
             _ => &[],
         }
     }
@@ -428,6 +440,7 @@ impl View {
         match self {
             Self::ChatSheet => Some(Command::OpenMessageMenu(MESSAGE_SARA)),
             Self::Sound | Self::SoundFilled => Some(Command::OpenSoundMenu),
+            Self::Reported(view) => view.sends(),
             _ => None,
         }
     }
@@ -482,11 +495,15 @@ impl View {
             Self::FirstStart => "phone-first-start",
             Self::Backup => "phone-write-down",
             Self::Restore => "phone-restore",
+            Self::Reported(view) => view.shows(),
         }
     }
 
     /// Whether what it shows is on a sheet: over any other view there is none.
     pub const fn is_sheet(self) -> bool {
+        if let Self::Reported(view) = self {
+            return view.is_sheet();
+        }
         matches!(
             self,
             Self::PartyMenu
@@ -509,6 +526,7 @@ impl View {
             Self::ChatWriting | Self::GoingInWriting | Self::UnheardWriting | Self::Join => {
                 Pose::Writing
             }
+            Self::Reported(view) => view.pose(),
             _ => Pose::Upright,
         }
     }

@@ -19,14 +19,14 @@ const RING_ICON: f32 = 1.2;
 
 /// Tells when something has lasted for a while.
 #[derive(Clone)]
-pub(super) struct Wait {
+pub(crate) struct Wait {
     is_long: Signal<bool>,
     long: Timeout,
 }
 
 impl Wait {
     /// `after` is how long it may last without a word.
-    pub(super) fn new(ctx: &mut Ctx, after: Duration) -> Self {
+    pub(crate) fn new(ctx: &mut Ctx, after: Duration) -> Self {
         let is_long = ctx.signal(false);
         let say = is_long.clone();
         let long = ctx.create_timeout(after, move || say.set(true));
@@ -34,7 +34,7 @@ impl Wait {
     }
 
     /// Goes on with whether it `lasts`. Whether to say so.
-    pub(super) fn follow(&self, lasts: bool) -> bool {
+    pub(crate) fn follow(&self, lasts: bool) -> bool {
         let is_long = self.is_long.get();
         if !lasts {
             self.long.cancel();
@@ -50,13 +50,13 @@ impl Wait {
     }
 
     /// Whether to say so, as of the last time. A render that asks follows it.
-    pub(super) fn is_long(&self) -> bool {
+    pub(crate) fn is_long(&self) -> bool {
         self.is_long.get()
     }
 }
 
 /// A ring as wide as `side`, of which a part is lit and goes round.
-pub(super) fn turning_ring(tokens: &Tokens, side: f32) -> Stack {
+pub(crate) fn turning_ring(tokens: &Tokens, side: f32) -> Stack {
     let track = Rect::new(side, side)
         .rounded(side / 2.0)
         .border_inside(RING_LINE, tokens.switch_track);

@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use parties_core::{NamedKey, QueryFailure};
 
 use super::super::effect::{Looked, Lookup, Outcome};
+use super::super::limits::LOOKUP_STILL;
 use super::{Input, Shared};
 use crate::view_model::ShellModel;
 
@@ -16,6 +18,22 @@ fn looked(lookup: &Lookup, found: Looked) -> Input {
         address: lookup.text.clone(),
         found,
     })
+}
+
+impl Shared {
+    /// How much longer the address field has to be left alone before the
+    /// party it names is asked about; `None` once it has been still for
+    /// [`LOOKUP_STILL`].
+    fn address_unsettled(&self) -> Option<Duration> {
+        let at = self.address_at.load(Ordering::Acquire);
+        if at == 0 {
+            return None;
+        }
+        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX - 1) + 1;
+        let needed = u64::try_from(LOOKUP_STILL.as_millis()).unwrap_or(u64::MAX);
+        let still = now.saturating_sub(at);
+        (still < needed).then(|| Duration::from_millis(needed - still))
+    }
 }
 
 /// Asks the engine how the party is that the join dialog names, and no

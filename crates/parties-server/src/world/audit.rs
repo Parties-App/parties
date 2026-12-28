@@ -88,7 +88,7 @@ impl World {
                 .get(&id)
                 .map(|ban| ban.display_name.clone())
                 .unwrap_or_default(),
-            AuditTarget::Message(_) => String::new(),
+            AuditTarget::Message(_) | AuditTarget::Report(_) => String::new(),
         }
     }
 }

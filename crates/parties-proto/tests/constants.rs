@@ -214,10 +214,7 @@ fn the_minor_version_is_the_lower_of_the_two() {
 
 #[test]
 fn features_are_the_ones_both_sides_name() {
-    assert!(
-        version::FEATURES.is_empty(),
-        "2.0 defines no optional feature"
-    );
+    assert_eq!(version::FEATURES, ["reports"]);
     for feature in version::FEATURES {
         assert!(version::is_valid_feature_name(feature), "{feature}");
     }
@@ -370,6 +367,8 @@ const REQUESTS: &[(RequestKind, u32, Area, RateClass)] = &[
     (RequestKind::MoveMember,             103, Area::Moderation, RateClass::Admin),
     (RequestKind::DisconnectMember,       104, Area::Moderation, RateClass::Admin),
     (RequestKind::RemovePicture,          105, Area::Moderation, RateClass::Admin),
+    (RequestKind::SubmitReport,           106, Area::Moderation, RateClass::Admin),
+    (RequestKind::SettleReport,           107, Area::Moderation, RateClass::Admin),
     (RequestKind::CreateChannel,          128, Area::Structure,  RateClass::Admin),
     (RequestKind::UpdateChannel,          129, Area::Structure,  RateClass::Admin),
     (RequestKind::DeleteChannel,          130, Area::Structure,  RateClass::Admin),
@@ -396,12 +395,13 @@ const REQUESTS: &[(RequestKind, u32, Area, RateClass)] = &[
     (RequestKind::FetchAuditLog,          230, Area::Bulk,       RateClass::Pages),
     (RequestKind::FetchPicture,           231, Area::Bulk,       RateClass::Pages),
     (RequestKind::FetchTrackPreview,      232, Area::Bulk,       RateClass::Pages),
+    (RequestKind::ListReports,            233, Area::Bulk,       RateClass::Pages),
 ];
 
 #[test]
 fn every_request_has_its_number_and_its_rate_class() {
     assert_eq!(RequestKind::ALL.len(), REQUESTS.len());
-    assert_eq!(REQUESTS.len(), 61);
+    assert_eq!(REQUESTS.len(), 64);
     for (&(kind, number, area, class), listed) in REQUESTS.iter().zip(RequestKind::ALL) {
         assert_eq!(*listed, kind);
         assert_eq!(kind.field_number(), number, "{kind:?}");

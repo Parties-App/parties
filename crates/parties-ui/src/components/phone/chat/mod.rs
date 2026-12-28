@@ -44,10 +44,9 @@ use super::{
     frame::{Frame, GAP},
     navigation::Navigation,
     panel::{middle, on_its_way, panel, panels},
-    waits::Wait,
 };
 use crate::{
-    components::{surface::FILL, tokens},
+    components::{surface::FILL, tokens, waits::Wait},
     model::{Chat, FilesComing},
     msg,
     theme::{Tokens, tokens::RADIUS_PANEL},

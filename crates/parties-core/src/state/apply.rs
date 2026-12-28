@@ -12,10 +12,9 @@
 use std::sync::Arc;
 
 use parties_perm::Permissions;
-use parties_proto::v2::{self, Member, Message, ReadState, RemovalKind as WireRemovalKind};
+use parties_proto::v2::{self, Member, Message, ReadState};
 
 use super::change::{Change, Row};
-use super::connection::{Removal, RemovalKind};
 use super::table::TableFull;
 use super::{SessionState, perms};
 use crate::chat::validate::Reader;
@@ -126,18 +125,8 @@ impl SessionState {
                 }
             }
 
-            Body::Removed(removed) => {
-                self.removal = Some(Removal {
-                    kind: match WireRemovalKind::try_from(removed.kind) {
-                        Ok(WireRemovalKind::Kicked) => RemovalKind::Kicked,
-                        Ok(WireRemovalKind::Banned) => RemovalKind::Banned,
-                        Ok(WireRemovalKind::Left) => RemovalKind::Left,
-                        Ok(WireRemovalKind::Unspecified) | Err(_) => RemovalKind::Other,
-                    },
-                    reason: removed.reason,
-                    ban_expires_at_ms: removed.ban_expires_at_ms,
-                });
-            }
+            Body::Removed(removed) => self.removal = Some(removed.into()),
+            Body::ReportsChanged(changed) => self.reports_changed(changed, changes),
 
             Body::ChannelCreated(v2::ChannelCreated {
                 channel: Some(channel),
@@ -371,6 +360,7 @@ mod tests {
     };
     use parties_store::PartyAddress;
 
+    use super::super::connection::{Removal, RemovalKind};
     use super::*;
 
     const ME: u64 = 7;
@@ -957,7 +947,7 @@ mod tests {
         let changes = apply(
             &mut state,
             Body::Removed(v2::Removed {
-                kind: WireRemovalKind::Banned as i32,
+                kind: v2::RemovalKind::Banned as i32,
                 reason: "spam".to_owned(),
                 ban_expires_at_ms: 99,
             }),

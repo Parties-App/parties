@@ -127,7 +127,7 @@ impl Outbox {
 
     /// Adds one event for these sessions. An event nobody may see is not
     /// an event.
-    fn push(&mut self, body: Body, mut recipients: Vec<SessionId>) {
+    pub(super) fn push(&mut self, body: Body, mut recipients: Vec<SessionId>) {
         if recipients.is_empty() {
             return;
         }
@@ -1166,8 +1166,8 @@ impl World {
             members_partial: partial,
             member_count: u32::try_from(member_count).unwrap_or(u32::MAX),
             read_states: self.read_states(me, &view)?,
-            // Put in where a login is accepted, and nowhere else.
-            picture_cache_key: Vec::new().into(),
+            picture_cache_key: Vec::new().into(), // Put in at a sign-in, and nowhere else.
+            open_reports: self.open_reports_of(me),
         };
         Ok((ready, view))
     }

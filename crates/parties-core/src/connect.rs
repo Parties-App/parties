@@ -43,15 +43,16 @@ use tokio::sync::{broadcast, mpsc, watch};
 
 use self::record::record;
 use crate::audio::keep;
-use crate::cache::seal::{CacheSecret, ServerFolder};
+use crate::cache::seal::ServerFolder;
 use crate::chat::ChatDiagnostics;
 use crate::engine::{SessionId, SessionSummary, Shared};
 use crate::error::{ConnectError, KeyChange, NamedKey};
 use crate::limits::{CHANGE_STREAM_CAPACITY, COMMAND_QUEUE_CAPACITY, MAX_SESSIONS};
 use crate::session::link::{self, Credentials, JoinSecret, LinkError, SignedIn};
+use crate::session::task::snapshot::first_state;
 use crate::session::task::{Outputs, SessionTask};
 use crate::session::{ChannelBinding, SessionHandle, SessionReader};
-use crate::state::{SessionState, VoiceDiagnostics};
+use crate::state::VoiceDiagnostics;
 
 /// Which server to connect to, and what the caller brings along.
 #[derive(Clone)]
@@ -503,12 +504,7 @@ fn start(
     (party, members): (PartyId, BTreeMap<u64, MemberAudio>),
     once: bool,
 ) -> Result<SessionId, ConnectError> {
-    // The state a caller reads the moment `connect` returns is the
-    // server's snapshot, not an empty one.
-    let mut ready = core::mem::take(&mut session.ready);
-    // The cache key is the task's to hold, and no part of the state.
-    let cache_key = CacheSecret::take(&mut ready);
-    let state = SessionState::new(server_key, address, Some(party), ready, &session.accepted);
+    let (state, cache_key) = first_state(&mut session, server_key, address, party);
     // When the engine is full or already has this server, the session is
     // dropped here, which closes its connection with `NORMAL`.
     let (id, task) = shared.register(&server_key, |id| {

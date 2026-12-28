@@ -14,8 +14,9 @@ use common::{
 };
 use parties_ui::{
     Command,
+    commands::ReportCommand,
     components::icon::Icon,
-    model::{ChatItem, EmojiGroup, MessageId, Prompt, Reaction, ShellState},
+    model::{ChatItem, EmojiGroup, MessageId, Prompt, Reaction, ReportSubject, ShellState},
     theme::{Tokens, tokens::RADIUS_CONTROL},
     view_model::Abilities,
 };
@@ -61,6 +62,7 @@ fn tap_row(phone: &mut Phone, row: &str) {
 #[test]
 fn a_message_offers_what_the_user_may_do_with_it() {
     let nobody = |state: &mut ShellState| state.chat.can_moderate = false;
+    let unreported = |state: &mut ShellState| state.party.access.takes_reports = false;
     let mine = |state: &mut ShellState| {
         for item in &mut state.chat.items {
             if let ChatItem::Message(entry) = item {
@@ -69,11 +71,16 @@ fn a_message_offers_what_the_user_may_do_with_it() {
         }
     };
     let phone = sheet_of(REACTED, nobody);
-    assert_eq!(rows(&phone), ["reply", "copy"], "of another");
+    assert_eq!(rows(&phone), ["reply", "copy", "report"], "of another");
+    let phone = sheet_of(REACTED, |state| {
+        nobody(state);
+        unreported(state);
+    });
+    assert_eq!(rows(&phone), ["reply", "copy"], "a server without reports");
     let phone = sheet_of(REACTED, |_| {});
     assert_eq!(
         rows(&phone),
-        ["reply", "copy", "pin", "delete"],
+        ["reply", "copy", "pin", "report", "delete"],
         "a moderator"
     );
     let phone = sheet_of(REACTED, |state| {
@@ -87,7 +94,8 @@ fn a_message_offers_what_the_user_may_do_with_it() {
     });
     assert_eq!(rows(&phone), ["copy", "pin", "delete"], "who may not write");
     let phone = sheet_where(REACTED, false, |_| {});
-    assert_eq!(rows(&phone), ["reply", "pin", "delete"], "no clipboard");
+    let expected = ["reply", "pin", "report", "delete"];
+    assert_eq!(rows(&phone), expected, "no clipboard");
 }
 
 #[test]
@@ -102,7 +110,14 @@ fn how_far_a_message_got_says_what_it_offers() {
     let phone = sheet_of(IMAGES, |_| {});
     assert_eq!(
         rows(&phone),
-        ["reply", "pin", "download-71", "download-72", "delete"]
+        [
+            "reply",
+            "pin",
+            "report",
+            "download-71",
+            "download-72",
+            "delete"
+        ]
     );
     // Files on their way or here already have nothing to be taken.
     let phone = sheet_of(FILES, |state| state.chat.can_moderate = false);
@@ -146,6 +161,20 @@ fn each_row_does_what_it_says_and_the_sheet_goes() {
         phone.window.focused().as_deref(),
         Some("phone-composer-input")
     );
+}
+
+#[test]
+fn a_message_is_reported_in_a_sheet_of_its_own() {
+    let mut phone = sheet_of(REACTED, |_| {});
+    let row = format!("{MENU}report");
+    assert_eq!(phone.in_sheet(&row).3, 52.0);
+    let sign = Tokens::for_light(phone.window.model.light()).text_secondary;
+    assert!(has_icon(&mut phone, &row, Icon::Report, sign));
+    tap_row(&mut phone, "report");
+    let ask = ReportCommand::Ask(ReportSubject::Message(MessageId(REACTED)));
+    assert_eq!(phone.sent(), [Command::CloseMenus, Command::Reports(ask)]);
+    assert!(!phone.exists(SHEET) && phone.exists("phone-report-sheet"));
+    assert_eq!(texts(&phone, "sheet")[0], "Report this message");
 }
 
 #[test]

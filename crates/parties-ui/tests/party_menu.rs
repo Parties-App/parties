@@ -46,12 +46,12 @@ fn the_party_menu_hangs_under_the_header() {
     assert_eq!(menu.2, 262.0);
     assert!(close(menu.0, 28.0));
     assert!(close(menu.1, button.1 + button.3 + 16.0));
-    for row in ["code", "settings", "address"] {
+    for row in ["code", "reports", "settings", "address"] {
         assert!(shell.exists(&format!("party-menu-{row}")));
     }
     // The user owns this party, and an owner cannot leave.
     assert!(!shell.exists("party-menu-leave"));
-    assert_eq!(menu.3, 12.0 + 3.0 * 34.0);
+    assert_eq!(menu.3, 12.0 + 4.0 * 34.0);
 
     // A press outside closes it.
     shell.tree.mouse_down(700.0, 500.0, MouseButton::Left);
@@ -91,7 +91,7 @@ fn the_menu_leads_to_the_settings() {
 fn a_member_leaves_the_party_after_a_question() {
     let mut shell = as_a_member();
     shell.click("party-menu");
-    assert_eq!(shell.bounds("party-menu-list").3, 12.0 + 4.0 * 34.0 + 9.0);
+    assert_eq!(shell.bounds("party-menu-list").3, 12.0 + 5.0 * 34.0 + 9.0);
     shell.click("party-menu-leave");
     let state = shell.model.snapshot();
     assert!(!state.party_menu_open);

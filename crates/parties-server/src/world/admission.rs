@@ -87,6 +87,7 @@ use parties_transport::handshake::server::AdmissionRequest;
 use sha2::{Digest, Sha256};
 
 use super::access::Perm;
+use super::reports::told_at_sign_in;
 use super::{Online, Scope, Session, World};
 use crate::audit::{AuditAction, AuditChanges, AuditTarget};
 use crate::bounds::{MAX_MEMBERS, RESERVED_SESSIONS};
@@ -494,11 +495,13 @@ impl World {
                 return Err(Refusal::ServerFull);
             }
         };
+        let told_reports = told_at_sign_in(&ready, &request.hello.features);
         // The cache key goes to a session that signed in, here and nowhere
         // else: a refusal, the server query and [`World::snapshot`] do not
         // carry it.
         let ready = v2::Ready {
             picture_cache_key: self.cache_key.expose().to_vec().into(),
+            open_reports: told_reports.unwrap_or(0),
             ..ready
         };
         let Ok(ready) = ReadyFrames::split(ready) else {
@@ -630,6 +633,7 @@ impl World {
                 wanted_picture: wanted,
                 wanted_server_picture: None,
                 local,
+                told_reports,
                 view,
             },
         );
@@ -675,20 +679,7 @@ impl World {
             }
         }
 
-        // The session limit of the member: the oldest sessions make room.
-        let limit = usize::try_from(self.d.settings.max_sessions_per_member).unwrap_or(usize::MAX);
-        if limit > 0 {
-            let mut held = self.sessions_of(user);
-            held.sort_by_key(|id| {
-                self.sessions
-                    .get(id)
-                    .map_or((Timestamp(0), *id), |session| (session.connected_at, *id))
-            });
-            let excess = held.len().saturating_sub(limit);
-            for old in held.into_iter().filter(|id| *id != session).take(excess) {
-                self.close_session(old, CloseCode::SessionReplaced);
-            }
-        }
+        self.end_excess_sessions(user, session);
 
         Ok((
             v2::AuthOk {

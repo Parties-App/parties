@@ -19,8 +19,8 @@ use super::super::view::{PartyPages, ViewState, WatchedStream};
 use super::share_behind::tell_shares_behind;
 use super::signed_in::signed_in;
 use super::{
-    card, chat, devices, join, licences, lookup, own_picture, phone_camera, show_party, trust,
-    video, wishes::opened_as,
+    card, chat, devices, join, licences, lookup, own_picture, phone_camera, reports, show_party,
+    trust, video, wishes::opened_as,
 };
 use crate::l10n::sentences;
 use crate::model::{
@@ -357,6 +357,7 @@ pub fn settle(
             Vec::new()
         }
         Outcome::Chat { chat, done } => chat::settle(view, sources, chat, done, now_ms),
+        Outcome::Reports(answer) => reports::settle(view, sources, *answer, now_ms),
         Outcome::PictureChosen(chosen) => own_picture::chosen(view, chosen, now_ms),
         Outcome::NoPhoto(why) => own_picture::no_photo(view, why, now_ms),
         Outcome::PictureSaved(saved) => {

@@ -20,11 +20,13 @@
 //! this one instead.
 
 mod rates;
+mod reports;
 mod text;
 
 use core::time::Duration;
 
 pub use self::rates::*;
+pub use self::reports::*;
 pub use self::text::*;
 
 const KIB: usize = 1024;

@@ -9,7 +9,8 @@
 //!   [`join_dialog`]: "Join a party", which Home opens. [`trust_dialog`]:
 //!   the check of a party's key, which follows it. [`prompts`]: the small
 //!   dialogs of a party (a new channel, a new name, a join code, a
-//!   question). [`share_picker`]: "Share your screen". [`camera_menu`]:
+//!   question). [`report_dialog`]: a report to the administrators.
+//!   [`share_picker`]: "Share your screen". [`camera_menu`]:
 //!   which camera to turn on. [`music_menu`]: what to share as music, and
 //!   the tile of music in the room. [`key_dialog`]: a
 //!   passkey or a hardware key being made, asked for or named.
@@ -20,7 +21,8 @@
 //!   [`settings_hotkeys`], [`settings_app`], [`settings_storage`].
 //!   `settings_notice`: a warning in a card, with the button that does
 //!   something about it.
-//! - [`channel_list`]: party header, voice rooms, text channels.
+//! - [`channel_list`]: voice rooms and text channels, under the header and
+//!   the menu of the party ([`party_menu`]).
 //!   [`room_block`]: a voice room with its people. [`room_members`]: their
 //!   rows.
 //! - [`voice_block`] and [`voice_menus`]: the profile and voice block with
@@ -51,15 +53,21 @@
 //! - [`notices`]: the banner of a reconnect and the short notices, over the
 //!   view.
 //! - [`party_settings`]: the settings of a party, shown in place of its
-//!   channels and chat; its navigation and the Overview page, whose
-//!   Profile card is [`party_profile`]. [`unsaved_bar`]: the bar of the
-//!   pages that are saved with a button. The other
-//!   pages: [`party_channels`], [`party_roles`], [`party_members`] (with
-//!   [`member_name`]), [`party_codes`], [`party_audit`].
+//!   channels and chat; its navigation and its pages. [`party_overview`]:
+//!   the first of them, whose Profile card is [`party_profile`].
+//!   [`unsaved_bar`]: the bar of the pages that are saved with a button. The
+//!   other pages: [`party_channels`], [`party_roles`], [`party_members`]
+//!   (with [`member_name`] and [`member_menu`]), [`party_codes`],
+//!   [`party_reports`] (with [`party_report`], the one that is opened),
+//!   [`party_audit`]. [`open_reports`]: how many reports wait, wherever the
+//!   way to them is. `kept_reports`: what of them is shown while they load
+//!   anew, and `note_field`: the field for the note of a report, both on the
+//!   desktop and the phone.
 //! - [`phone`]: the other root, for a screen held in the hand; tabs with
 //!   stacked pages in place of panels side by side.
 //! - [`surface`], [`avatar`], [`icon`]: the pieces they are built from.
-//!   [`slider`]: the one slider of the window.
+//!   [`slider`]: the one slider of the window. [`waits`]: how a page says
+//!   that something lasts.
 //!   [`control`]: what every button, row and card that can be pressed is
 //!   made from, for the mouse and the keyboard alike.
 //!
@@ -93,6 +101,7 @@ pub mod file_name;
 pub mod home;
 pub mod icon;
 pub mod join_dialog;
+mod kept_reports;
 mod key_button;
 pub mod key_dialog;
 mod key_request;
@@ -101,6 +110,7 @@ mod link_place;
 pub mod list_popup;
 mod member_hold;
 pub mod member_list;
+mod member_menu;
 mod member_name;
 pub(crate) mod mentions;
 pub(crate) mod message_facts;
@@ -108,13 +118,19 @@ pub mod message_list;
 mod message_text;
 mod move_to_room;
 pub mod music_menu;
+mod note_field;
 pub mod notices;
 pub mod onboarding;
+pub(crate) mod open_reports;
 pub mod party_audit;
 pub mod party_channels;
 pub mod party_codes;
 pub mod party_members;
+mod party_menu;
+mod party_overview;
 mod party_profile;
+mod party_report;
+mod party_reports;
 pub mod party_roles;
 pub mod party_settings;
 mod person_tile;
@@ -129,6 +145,7 @@ pub mod pop_out;
 pub mod profile_card;
 pub mod prompts;
 pub mod qr;
+mod report_dialog;
 mod room_block;
 mod room_members;
 pub mod room_stage;
@@ -159,6 +176,7 @@ mod unsaved_bar;
 pub mod updates_card;
 pub mod voice_block;
 pub mod voice_menus;
+pub(crate) mod waits;
 pub(crate) mod window_root;
 
 use std::{

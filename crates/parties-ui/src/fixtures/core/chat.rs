@@ -192,12 +192,8 @@ pub(super) fn ask_delete(state: &mut ShellState, message: MessageId) {
     if !state.chat.can_delete(message) {
         return;
     }
-    state.prompt = Some(Prompt::Confirm(Confirm {
-        action: ConfirmAction::DeleteMessage(message),
-        title: msg::delete_message_title().to_owned(),
-        body: msg::delete_message_body().to_owned(),
-        accept: msg::common_delete().to_owned(),
-    }));
+    let question = Confirm::delete_message(ConfirmAction::DeleteMessage(message));
+    state.prompt = Some(Prompt::Confirm(question));
 }
 
 /// Deletes a message for good. What the composer was doing with it ends.

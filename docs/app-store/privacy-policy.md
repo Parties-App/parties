@@ -1,9 +1,9 @@
 # Privacy policy of Parties
 
 This policy is for the Parties applications for iPhone, Android, Windows, macOS and Linux and for the website parties.app.
-"We" is the developer named on the page of Parties in the App Store. Write to support@parties.app with any question about it.
+"We" is [NAME], the publisher of Parties. Write to support@parties.app with any question about it.
 
-Last changed: [DATE]
+Last changed: 27 December 2026
 
 ## In short
 
@@ -46,6 +46,18 @@ On phones and on a Mac the system asks you before Parties can use them, and you 
 
 The App Store, TestFlight and Google Play are services of Apple and Google with policies of their own.
 
+## How long, where and why
+
+- **Crash reports** are kept at Sentry in Frankfurt, Germany, and are deleted there after 90 days at the latest. We use them to find and repair what fails, and for nothing else.
+- **Visits and updates.** We keep no record of who opened this website or asked for an update. Cloudflare handles your network address to answer you and to keep off attacks. How long it keeps its own records is in its privacy policy, and GitHub has one for the downloads that come from there.
+- **Mail to us** is passed on by Cloudflare to our mailbox. We delete it when your question is settled, unless a law tells us to keep it.
+
+Sentry, Cloudflare and GitHub are companies in the USA, so data may be handled there too. For that Sentry and Cloudflare are bound by the EU-U.S. Data Privacy Framework or by the standard contractual clauses of the European Commission.
+
+Where the General Data Protection Regulation (GDPR) of the European Union applies, we rely on our legitimate interests, Article 6(1)(f): that Parties works and failures get repaired, that the website and the updates reach you safely, and that we can answer you. For a server we run it is Article 6(1)(b): we do what you asked for when you joined.
+
+You do not have to give us any of this. Without crash reports Parties works just the same. No decision about you is made by a machine.
+
 ## Servers we run
 
 If we run a server ourselves, for example one to try Parties out, everything under "What goes to the server you joined" applies to us. We use it to run that server and for nothing else.
@@ -57,7 +69,7 @@ If we run a server ourselves, for example one to try Parties out, everything und
 
 ## Your rights
 
-You may ask what we have about you, and have it corrected or deleted. As we have no accounts, this is usually only what you wrote to us. You can also complain to the data protection authority of your country.
+You may ask what we have about you and get a copy of it, have it corrected or deleted, or have us stop using it for a while. You may also object to our using it. Write to support@parties.app. As we have no accounts, this is usually only what you wrote to us: a crash report does not say whose it is, so we cannot find yours. To send no more of them, turn off "Send crash reports" in the settings. You can also complain to the data protection authority of your country.
 
 ## Children
 

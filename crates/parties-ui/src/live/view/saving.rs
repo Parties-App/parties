@@ -117,6 +117,7 @@ impl ViewState {
                 Effect::RemoveKey { key } => {
                     self.keys.removing.retain(|removing| removing != key);
                 }
+                Effect::Reports(ask) => self.report_not_asked(ask),
                 _ => {}
             }
         }

@@ -118,19 +118,29 @@ fn viewing(state: ShellState, full: FullPicture) -> ShellState {
     state
 }
 
-/// Every screen, dialog, menu and page the fixtures draw.
+/// Every screen, dialog, menu and page the fixtures draw. They come from a
+/// function each kind: a state is large, and what a function makes of them
+/// lies on its stack all at once.
 pub fn screens() -> Vec<Screen> {
+    let mut all = before_a_party();
+    all.extend(rooms_and_streams());
+    all.extend(menus_and_dialogs());
+    all.extend(pages());
+    all.extend(reports());
+    all.extend(with_long_names());
+    all
+}
+
+/// The first run, Home, the join dialog, and the states of single settings.
+fn before_a_party() -> Vec<Screen> {
     let none = Pictures::none();
-    let party = || fixtures::glass_shell(&none);
-    let room = || fixtures::glass_room(&none);
-    let admin = |page| fixtures::glass_party_settings(&none, page);
     let settings = |page| fixtures::glass_settings(&none, page);
     let updates = |what: &str| {
         let page = settings(SettingsPage::AppAndNotifications);
         let state = fixtures::app::with_updates(page, what).expect("a state of the updates");
         screen(&format!("updates, {what}"), state)
     };
-    let mut all = vec![
+    vec![
         screen("links in messages", fixtures::glass_links(&none)),
         screen(
             "the sound off",
@@ -171,6 +181,15 @@ pub fn screens() -> Vec<Screen> {
             fixtures::glass_home(&none),
             [Command::JoinWithCode],
         ),
+    ]
+}
+
+/// What a party is asked about before it opens, its chat and its rooms.
+fn rooms_and_streams() -> Vec<Screen> {
+    let none = Pictures::none();
+    let party = || fixtures::glass_shell(&none);
+    let room = || fixtures::glass_room(&none);
+    vec![
         screen("trust", fixtures::glass_trust(&none)),
         screen("key changed", fixtures::glass_key_changed(&none)),
         screen("notices", fixtures::glass_notices(&none)),
@@ -201,6 +220,17 @@ pub fn screens() -> Vec<Screen> {
             fixtures::glass_share_diagnostics(&none),
         ),
         screen("overlay", fixtures::glass_overlay(&none)),
+    ]
+}
+
+/// What lies over a view.
+fn menus_and_dialogs() -> Vec<Screen> {
+    let none = Pictures::none();
+    let party = || fixtures::glass_shell(&none);
+    let room = || fixtures::glass_room(&none);
+    let admin = |page| fixtures::glass_party_settings(&none, page);
+    let settings = |page| fixtures::glass_settings(&none, page);
+    vec![
         opened("party menu", party(), [Command::TogglePartyMenu]),
         opened(
             "channel menu",
@@ -330,7 +360,16 @@ pub fn screens() -> Vec<Screen> {
                 4,
             )))],
         ),
-    ];
+    ]
+}
+
+/// Every page of the settings and of those of a party, and every dialog
+/// about a key.
+fn pages() -> Vec<Screen> {
+    let none = Pictures::none();
+    let admin = |page| fixtures::glass_party_settings(&none, page);
+    let settings = |page| fixtures::glass_settings(&none, page);
+    let mut all = Vec::new();
     for page in SettingsPage::ALL {
         all.push(screen(
             &format!("settings / {}", page.slug()),
@@ -359,43 +398,68 @@ pub fn screens() -> Vec<Screen> {
             all.push(long(screen(&format!("{what} / {name}"), state)));
         }
     }
-    // The same screens with the longest names a party admits.
-    all.extend(
-        [
-            screen("home", fixtures::glass_home_with(&none, 12)),
-            screen("party", party()),
-            screen("room", room()),
-            screen("streams", fixtures::glass_streams(&none)),
-            screen("stream", fixtures::glass_stream(&none)),
-            screen("stream with a camera", fixtures::glass_stream_camera(&none)),
-            screen("streams in the strip", fixtures::glass_strip(&none, 3, 2)),
-            screen("share", fixtures::glass_share(&none)),
-            opened("party menu", party(), [Command::TogglePartyMenu]),
-            opened(
-                "profile card",
-                party(),
-                [Command::ToggleProfileCard(UserId(2))],
-            ),
-            opened("pinned", party(), [Command::TogglePinned]),
-            screen("picture viewer", viewing(party(), FullPicture::Ready)),
-            screen("settings / profile", settings(SettingsPage::Profile)),
-            screen(
-                "party settings / overview",
-                admin(PartySettingsPage::Overview),
-            ),
-            screen(
-                "party settings / members",
-                admin(PartySettingsPage::Members),
-            ),
-            screen("party settings / roles", admin(PartySettingsPage::Roles)),
-            screen(
-                "party settings / channels",
-                admin(PartySettingsPage::Channels),
-            ),
-        ]
-        .map(long),
-    );
     all
+}
+
+/// The dialog that reports, and the page with a report opened.
+fn reports() -> Vec<Screen> {
+    let none = Pictures::none();
+    let mut all = Vec::new();
+    for (name, shown) in [
+        ("a report of a message", fixtures::REPORT_MAKS),
+        ("a report of a person", fixtures::REPORT_IVAN),
+        ("a settled report", fixtures::REPORT_SETTLED),
+    ] {
+        all.push(screen(name, fixtures::glass_reports(&none, Some(shown))));
+    }
+    for (name, about_message) in [("report a message", true), ("report a person", false)] {
+        let dialog = fixtures::glass_report_dialog(&none, about_message);
+        all.push(screen(name, dialog));
+    }
+    all
+}
+
+/// Some of the same screens with the longest names a party admits.
+fn with_long_names() -> Vec<Screen> {
+    let none = Pictures::none();
+    let party = || fixtures::glass_shell(&none);
+    let room = || fixtures::glass_room(&none);
+    let admin = |page| fixtures::glass_party_settings(&none, page);
+    let settings = |page| fixtures::glass_settings(&none, page);
+    [
+        screen("home", fixtures::glass_home_with(&none, 12)),
+        screen("party", party()),
+        screen("room", room()),
+        screen("streams", fixtures::glass_streams(&none)),
+        screen("stream", fixtures::glass_stream(&none)),
+        screen("stream with a camera", fixtures::glass_stream_camera(&none)),
+        screen("streams in the strip", fixtures::glass_strip(&none, 3, 2)),
+        screen("share", fixtures::glass_share(&none)),
+        opened("party menu", party(), [Command::TogglePartyMenu]),
+        opened(
+            "profile card",
+            party(),
+            [Command::ToggleProfileCard(UserId(2))],
+        ),
+        opened("pinned", party(), [Command::TogglePinned]),
+        screen("picture viewer", viewing(party(), FullPicture::Ready)),
+        screen("settings / profile", settings(SettingsPage::Profile)),
+        screen(
+            "party settings / overview",
+            admin(PartySettingsPage::Overview),
+        ),
+        screen(
+            "party settings / members",
+            admin(PartySettingsPage::Members),
+        ),
+        screen("party settings / roles", admin(PartySettingsPage::Roles)),
+        screen(
+            "party settings / channels",
+            admin(PartySettingsPage::Channels),
+        ),
+    ]
+    .map(long)
+    .into()
 }
 
 /// The state of the window on `screen`.

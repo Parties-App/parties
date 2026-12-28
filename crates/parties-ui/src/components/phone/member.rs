@@ -15,20 +15,20 @@ use self::music::MusicVolume;
 use super::{
     buttons::{able, wide_button},
     connection_lost::lost_in_front,
-    frame::{Frame, ICON},
-    setting_rows::{grows, ruled, switch_row, words},
-    sheet_parts::{SPACE, sheet_over},
+    frame::{Frame, MARGIN},
+    setting_rows::{ruled, switch_row, takes_away},
+    sheet_parts::{SPACE, group_row, grouped, leads_on, sheet_over},
     slider::{deaf_slider, slider_that, tick_unchanged},
 };
 use crate::{
-    commands::{AdminCommand, Command},
+    commands::{AdminCommand, Command, ReportCommand},
     components::{
         avatar::{AvatarLook, avatar},
         control::Said,
-        icon::{Icon, icon},
+        icon::Icon,
         surface::{FILL, surfaced},
     },
-    model::{MusicHeard, Presence, ProfileCard},
+    model::{MusicHeard, Presence, ProfileCard, ReportSubject},
     msg,
     theme::{
         Animated, Surface, TextRole, Tokens,
@@ -129,6 +129,10 @@ pub(super) fn member_sheet(
             content = content.child(music.key(volumes.music.key()));
         }
         let can_act = lost_in_front(model).is_none();
+        if model.party().access.reports_member(card.is_self) {
+            let row = grouped(tokens, [report(tokens, model, card, can_act)]);
+            content = content.child(row.key("report"));
+        }
         let acts = acts(tokens, model, card, can_act);
         if !acts.is_empty() {
             let group = surfaced!(
@@ -243,6 +247,18 @@ fn mute(tokens: &Tokens, model: &ShellModel, is_muted: bool) -> Button {
         .on_click(model.command(Command::SetMutedForMe(!is_muted)))
 }
 
+/// Tells the administrators about them: the sheet of that takes the place of
+/// this one.
+fn report(tokens: &Tokens, model: &ShellModel, card: &ProfileCard, can_act: bool) -> Button {
+    let sign = Some((Icon::Report, tokens.text_secondary));
+    let row = group_row(tokens, sign, tokens.text, msg::member_report());
+    // The signs of the group under it begin there.
+    let row = row.padding_horizontal(MARGIN);
+    let row = leads_on(tokens, row, None).id("phone-member-report");
+    let ask = ReportCommand::Ask(ReportSubject::Member(card.user));
+    able(row, can_act, model.command(Command::Reports(ask)))
+}
+
 /// What the user may do to them, which the party has to hear: `can_act` is
 /// whether it does.
 fn acts(tokens: &Tokens, model: &ShellModel, card: &ProfileCard, can_act: bool) -> Vec<Element> {
@@ -256,16 +272,18 @@ fn acts(tokens: &Tokens, model: &ShellModel, card: &ProfileCard, can_act: bool) 
         let mutes = AdminCommand::SetServerMute(card.user, !is_muted);
         acts.push(able(row, can_act, model.admin(mutes)).into());
     }
+    // Both ask first: the question takes the place of this sheet.
     if card.actions.kick {
-        let danger = tokens.danger_label;
-        let row = grows(tokens, ACT)
-            .id("phone-member-kick")
-            .rounded(RADIUS_BLOCK)
-            .child(icon(Icon::Kick, ICON, danger))
-            .child(words(tokens, (msg::member_kick(), danger), None));
-        // It asks first: the question takes the place of this sheet.
         let kicks = AdminCommand::KickMember(card.user);
+        let row = takes_away(tokens, (Icon::Kick, msg::member_kick()), ACT);
+        let row = row.id("phone-member-kick");
         acts.push(able(row, can_act, model.admin(kicks)).into());
+    }
+    if card.actions.ban {
+        let bans = AdminCommand::BanMember(card.user);
+        let row = takes_away(tokens, (Icon::Ban, msg::member_ban()), ACT);
+        let row = row.id("phone-member-ban");
+        acts.push(able(row, can_act, model.admin(bans)).into());
     }
     acts
 }

@@ -109,13 +109,10 @@ pub(super) fn apply(state: &mut ShellState, command: Command, camera_corner: &mu
         // The window on the screen is the shell's; the state says that the
         // stream is in one of its own.
         Command::PopOutStream(name) => {
-            if state.watching.get(name).is_none() {
-                return;
-            }
-            for view in &mut state.watching.streams {
-                view.popped_out = view.name() == name;
-                view.diagnostics_open &= !view.popped_out;
-            }
+            with(state, name, |view| {
+                view.popped_out = true;
+                view.diagnostics_open = false;
+            });
             state.watching.retain(|_| true);
         }
         Command::ReturnStream(name) => with(state, name, |view| view.popped_out = false),

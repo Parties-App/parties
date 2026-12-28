@@ -906,7 +906,7 @@ pub fn stream_windows(world: &mut World) -> Res<()> {
                 .is_ok();
             world
                 .report
-                .check("closing its window brings the stream back", back, "");
+                .check("closing its window stops watching the stream", back, "");
             if !back {
                 let _ = b.click_if_there(&on_screen_of(a_user, "stream-pop-out"));
             }

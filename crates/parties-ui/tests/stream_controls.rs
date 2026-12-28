@@ -74,7 +74,7 @@ fn no_view_of_a_stream_has_a_choice_of_quality() {
     theme::install(&mut app);
     let mut tree = common::tree_for(&app, false);
     tree.resize(480, 270);
-    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(shell.model.clone()));
+    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(shell.model.clone(), SCREEN));
     tree.pass_headless(&mut app);
     tree.mouse_move(200.0, 150.0);
     tree.pass_headless(&mut app);
@@ -200,7 +200,7 @@ fn the_controls_of_a_popped_out_stream_come_with_tab() {
     let mut tree = common::tree_for(&app, false);
     let model = ShellModel::new(fixtures::glass_pop_out(&Pictures::none()));
     tree.resize(480, 270);
-    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(model));
+    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(model, SCREEN));
     tree.pass_headless(&mut app);
     let mut press = |key: &str| {
         tree.key_down(key.to_owned(), key.to_owned(), false, false, false);

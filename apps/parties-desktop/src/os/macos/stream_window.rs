@@ -1,4 +1,4 @@
-//! The window of a popped-out stream, kept in the proportions of its
+//! The windows of popped-out streams, each kept in the proportions of its
 //! picture while the user drags an edge of it.
 //!
 //! AppKit does this itself for a window that has a `contentAspectRatio`, a
@@ -17,6 +17,8 @@
 //! each time a window is held
 //! (`docs/spikes/002-macos-window-proportions.md`).
 //!
+//! What is kept for a window goes as that closes ([`held`]).
+//!
 //! The sizes of the model are pixels, those of AppKit points: they are
 //! brought together with the scale of the screen the window is on, each
 //! time, because the window may have changed screens.
@@ -30,7 +32,7 @@ use objc2_foundation::NSSize;
 use parties_ui::model::Proportions;
 use parties_ui::window::NativeWindow;
 
-use super::native::{Observer, on_resizing};
+use super::native::{Observer, on_closing, on_resizing};
 
 /// What a drag of an edge of the stream's window is held to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,17 +74,26 @@ impl Shape {
     }
 }
 
-/// The window that is held.
+/// A window that is held.
 struct Held {
     /// Not kept alive by this: closed, it is gone.
     window: Weak<NSWindow>,
     shape: Shape,
     _resizing: [Observer; 3],
+    _closing: Observer,
+}
+
+impl Held {
+    /// Whether it is of `window`. One that is gone is none.
+    fn is_of(&self, window: &NSWindow) -> bool {
+        let held = self.window.load();
+        held.is_some_and(|held| core::ptr::eq(Retained::as_ptr(&held), window))
+    }
 }
 
 thread_local! {
-    /// The one window that is held, on the thread of the windows.
-    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+    /// The windows that are held, each once, on the thread of the windows.
+    static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The window that draws into `view`, if it is one of this client. The
@@ -104,20 +115,37 @@ fn window_of(view: NativeWindow, main: MainThreadMarker) -> Option<Retained<NSWi
 /// The size of `window` changes, or is about to: the toolkit may have made
 /// it forget its shape.
 fn hold_again(window: &NSWindow) {
-    let shape = HELD.with_borrow(|held| {
-        let held = held.as_ref()?;
-        let same = core::ptr::eq(Retained::as_ptr(&held.window.load()?), window);
-        same.then_some(held.shape)
+    let shape = HELD.with_borrow(|all| {
+        let held = all.iter().find(|held| held.is_of(window))?;
+        Some(held.shape)
     });
     if let Some(shape) = shape {
         shape.give_to(window);
     }
 }
 
+/// `window` closes: nothing is kept for it any more, its observers included.
+fn let_go(window: &NSWindow) {
+    drop(taken(|held| held.is_of(window)));
+}
+
+/// The held windows `which` names, taken from [`HELD`]. They are for dropping
+/// once nothing is borrowed: that takes their observers down.
+fn taken(which: impl Fn(&Held) -> bool) -> Vec<Held> {
+    HELD.with_borrow_mut(|all| all.extract_if(.., |held| which(held)).collect())
+}
+
+/// How many windows of this thread are held.
+#[must_use]
+pub fn held() -> usize {
+    HELD.with_borrow(Vec::len)
+}
+
 /// Holds the window of a popped-out stream in shape: a drag of one of its
 /// edges is held to `proportions` and to a picture between `narrowest` and
 /// `widest` pixels wide. Call it on the main thread, and again when the
-/// proportions change. Returns whether the window is held.
+/// proportions change. Returns whether the window is held; the others that are
+/// held go on as they were.
 pub fn hold_shape(
     window: NativeWindow,
     proportions: Proportions,
@@ -135,8 +163,11 @@ pub fn hold_shape(
         window: Weak::from_retained(&window),
         shape,
         _resizing: on_resizing(hold_again),
+        _closing: on_closing(let_go),
     };
-    drop(HELD.replace(Some(held)));
+    // Its observers come after those of the window itself again.
+    drop(taken(|held| held.is_of(&window)));
+    HELD.with_borrow_mut(|all| all.push(held));
     shape.give_to(&window);
     true
 }

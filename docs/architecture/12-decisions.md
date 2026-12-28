@@ -1199,11 +1199,15 @@ can go to a window of its own.
 there is no reordering. All of them are heard together. One at a time fills the whole screen: the others are heard on, and
 their pictures are not received. The layout rule is that of [the spec](../design/specs/multi-streams.md). A stream is
 received as it is sent, however small its cell is. The strip has the buttons "Watch", "Add" and "Stop
-watching". Until the next step is built, one stream at a time has a window of its own.
+watching".
+**Built the same way (2026-12-28):** each of the eight may have a window of its own, all of them at once. A window opens where
+that of its stream was, else where the last one was, and beside those that are open. The places are kept while the client
+runs, and not for the next start.
 
 **Costs:** each stream has a decoder and its pictures: 9.3 MB for 1920 x 1080, 108 MB for eight of them with eight
 cameras (calculated). Eight hardware decoders at once were not tried.
-**Where:** [08](08-client-design.md) section 6.4, `model::arrange`, `route::stream_wishes`, `live::view::WatchedStreams`.
+**Where:** [08](08-client-design.md) section 6.4, `model::arrange`, `route::stream_wishes`, `live::view::WatchedStreams`,
+`view_model::watched::own_windows`, `model::pop_out::beside`.
 
 ### D-52 — A phone is heard at the ear, and with a stream or one's own camera on the loudspeaker
 **Decided by the owner (2026-12-27):** without a headset a phone plays a voice room at the ear, as in a telephone call; a finger that rests

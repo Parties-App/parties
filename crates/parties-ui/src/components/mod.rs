@@ -142,6 +142,7 @@ mod picture_menu;
 pub mod picture_viewer;
 mod picture_viewing;
 pub mod pop_out;
+mod press_shield;
 pub mod profile_card;
 pub mod prompts;
 pub mod qr;

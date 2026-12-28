@@ -28,7 +28,7 @@ use crate::{
         IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyDialog, KeyRequest, Keys, Layer,
         ListField, MemberList, MemberMoves, MentionPicker, MessageId, MusicHeard, MusicMenu,
         Onboarding, OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage,
-        PictureCrop, PopOutPlace, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
+        PictureCrop, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
         RestoreIdentity, SelfState, SettingsPage, SharePicker, ShellState, StorageSettings,
         Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View, VoiceBlockMenu,
         VoiceRoom, VoiceSettings, WayOut, emoji,
@@ -372,10 +372,6 @@ struct Inner {
     handler: CommandHandler,
     /// What the list of each field hangs from, by [`ListField::index`].
     list_anchors: [ElementRef; ListField::ALL.len()],
-    /// Where the window of a popped-out stream was last, for as long as
-    /// the client runs. Not part of the state: the window on the screen
-    /// is the shell's, and nothing is drawn from this.
-    pop_out_place: Mutex<Option<PopOutPlace>>,
     /// The text field of the composer: the emoji picker puts what is
     /// picked where its caret is.
     composer: TextInputController,
@@ -454,6 +450,7 @@ impl ShellModel {
     pub fn with_handler(mut state: ShellState, handler: CommandHandler) -> Self {
         let chat_pictures = chat_pictures::ChatPictures::of(&mut state.chat);
         let key_fields = key_fields::KeyFields::new(state.key_dialog.as_ref());
+        let watched = watched::WatchedPlace::new(&state);
         let signals = Signals {
             light: Signal::new(state.light),
             backdrop_blur: Signal::new(state.backdrop_blur),
@@ -581,7 +578,6 @@ impl ShellModel {
                 signals,
                 handler,
                 list_anchors: std::array::from_fn(|_| ElementRef::new()),
-                pop_out_place: Mutex::new(None),
                 composer: TextInputController::new(),
                 emoji_anchor: ElementRef::new(),
                 emoji_openings: AtomicU64::new(0),
@@ -595,7 +591,7 @@ impl ShellModel {
                 key_fields,
                 people: people::PeoplePlace::new(),
                 holding: holding::Holding::new(),
-                watched: watched::WatchedPlace::new(state.watching),
+                watched,
                 stream_pictures: stream_surfaces::StreamPictures::new(),
                 chat_pictures,
                 platform: platform::Platform::new(Abilities::default()),
@@ -761,6 +757,7 @@ impl ShellModel {
                 signals.member_menu_open.get_untracked(),
             ),
             voice_rooms: signals.voice_rooms.get_untracked(),
+            voice_elsewhere: self.inner.watched.elsewhere(&signals.me),
             text_channels: signals.text_channels.get_untracked(),
             selected_channel: signals.selected_channel.get_untracked(),
             center: signals.center.get_untracked(),
@@ -913,11 +910,13 @@ impl ShellModel {
         }
         set_if_changed(&signals.party_admin, state.party_admin);
         set_if_changed(&signals.member_menu_open, menu_open);
+        let watched = &self.inner.watched;
+        watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        self.inner.watched.take(state.watching, None);
+        watched.take(state.watching, None);
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         if let Some(query) = search_text(&state.chat) {
@@ -1112,26 +1111,6 @@ impl ShellModel {
     /// What the middle panel of a party shows.
     pub fn center(&self) -> CenterView {
         self.inner.signals.center.get()
-    }
-
-    /// Where the window of a popped-out stream was when it last moved or
-    /// changed its size: a new one opens there. `None` until one was
-    /// open. Kept for as long as the client runs.
-    pub fn pop_out_place(&self) -> Option<PopOutPlace> {
-        *self
-            .inner
-            .pop_out_place
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Remembers where the window of a popped-out stream is.
-    pub fn set_pop_out_place(&self, place: PopOutPlace) {
-        *self
-            .inner
-            .pop_out_place
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(place);
     }
 
     /// The diagnostics that are on show: the cards of the watched streams,
@@ -1984,13 +1963,13 @@ impl ShellModel {
         set_if_changed(&signals.party, state.party);
         set_if_changed(&signals.party_settings, state.party_settings);
         set_if_changed(&signals.party_admin, state.party_admin);
+        let watched = &self.inner.watched;
+        watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        self.inner
-            .watched
-            .take(state.watching, Some(&base.watching));
+        watched.take(state.watching, Some(&base.watching));
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         let pictures = &self.inner.chat_pictures;

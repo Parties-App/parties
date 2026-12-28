@@ -205,6 +205,40 @@ fn a_bar_that_a_tap_brought_goes_again() {
     }
 }
 
+/// The tap that sends a stream away lifts off a picture that still fades: it
+/// opens nothing there, or the bar would be open without anybody at it once the
+/// stream is back.
+#[test]
+fn a_stream_that_a_tap_sent_away_comes_back_with_its_bar_away() {
+    let ways = [
+        (
+            "stream-back",
+            Command::AddStream as fn(StreamName) -> Command,
+        ),
+        ("stream-pop-out", Command::ReturnStream),
+    ];
+    // Back while the picture still fades, and long after.
+    for ((what, back), later) in ways.into_iter().flat_map(|way| [(way, 20), (way, 1000)]) {
+        for others in [vec![0, 1], vec![0, 1, 2, 3]] {
+            let mut shell = window_moving(5, &others, SIZES[0], true);
+            let stream = shared(&shell)[0];
+            let picture = strip::point(&mut shell, &on_cell("stream-view", stream), MIDDLE);
+            tap(&mut shell, picture);
+            settle(&mut shell);
+            let at = strip::point(&mut shell, &on_cell(what, stream), MIDDLE);
+            tap(&mut shell, at);
+            assert!(!shell.model.canvas().contains(&stream), "{what}");
+            shell.advance(later);
+            shell.model.dispatch(back(stream));
+            at_rest(&mut shell);
+            settle(&mut shell);
+            assert!(shell.model.canvas().contains(&stream), "{what}");
+            let bar = on_cell("stream-bar", stream);
+            assert!(!shell.exists(&bar), "{what}: the bar is open");
+        }
+    }
+}
+
 /// With nothing on the canvas there is nothing to put away.
 #[test]
 fn with_nothing_on_the_canvas_the_first_tap_watches() {

@@ -89,12 +89,12 @@ impl Pointer {
         }
     }
 
-    fn hovers(&self) -> bool {
+    pub(super) fn hovers(&self) -> bool {
         self.hovers.load(Ordering::Relaxed)
     }
 
     /// The pointer is reported at `at`.
-    fn moved_to(&self, kind: PointerKind, at: (f32, f32)) {
+    pub(super) fn moved_to(&self, kind: PointerKind, at: (f32, f32)) {
         let hovers = match kind {
             PointerKind::Mouse => true,
             // One that comes to tap says so with a move too, and only with one.
@@ -109,6 +109,15 @@ impl Pointer {
             set_if_changed(&self.waits, Waits::No);
             self.pressed(false);
             *lock(&self.picture) = None;
+        }
+    }
+
+    /// It left the window, or the finger and the pen the screen.
+    pub(super) fn left(&self) {
+        *lock(&self.last) = None;
+        // A mouse that comes back hovers from the start.
+        if lock(&self.pen).take().is_some() {
+            self.hovers.store(false, Ordering::Relaxed);
         }
     }
 
@@ -149,20 +158,15 @@ impl ShellModel {
     /// hovers. One that went elsewhere means what it presses next.
     pub(crate) fn pointer_moved(&self, event: &MouseEvent) -> bool {
         let watched = &self.inner.watched;
-        watched.presses.pointer_moved(event);
+        self.pointer_of_main_moved(event);
         let pointer = &watched.pointer;
         pointer.moved_to(event.pointer_kind, (event.x, event.y));
         pointer.hovers()
     }
 
-    /// The pointer left the window, or the finger and the pen the screen.
+    /// [`Pointer::left`] of the main window.
     pub(crate) fn pointer_left(&self) {
-        let pointer = &self.inner.watched.pointer;
-        *lock(&pointer.last) = None;
-        // A mouse that comes back hovers from the start.
-        if lock(&pointer.pen).take().is_some() {
-            pointer.hovers.store(false, Ordering::Relaxed);
-        }
+        self.inner.watched.pointer.left();
     }
 
     /// Whether there is a pointer that hovers.

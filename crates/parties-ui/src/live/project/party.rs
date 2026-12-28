@@ -142,46 +142,47 @@ impl<'a> PartyView<'a> {
     }
 
     pub fn voice_rooms(&self) -> Vec<VoiceRoom> {
+        let voices = Voices::of(self.data);
+        let rooms = self.data.channels_of(ChannelKind::Voice).into_iter();
+        rooms.map(|room| self.voice_room(room, &voices)).collect()
+    }
+
+    /// The voice room the user is in, with who is there and what they share.
+    pub fn room_of_voice(&self) -> Option<VoiceRoom> {
+        self.own_room()
+            .map(|room| self.voice_room(room, &Voices::of(self.data)))
+    }
+
+    fn voice_room(&self, room: &v2::Channel, voices: &Voices) -> VoiceRoom {
         let data = self.data;
-        let voices = Voices::of(data);
-        data.channels_of(ChannelKind::Voice)
-            .into_iter()
-            .map(|room| {
-                let streams = video::room_streams(data, room.id);
-                let mut members: Vec<RoomMember> = Vec::new();
-                for state in data.voice_states.values() {
-                    if state.channel_id != room.id
-                        || members
-                            .iter()
-                            .any(|member| member.user == UserId(state.user_id))
-                    {
-                        continue;
-                    }
-                    let name = data.member_name(state.user_id).to_owned();
-                    let sharing = streams.iter().any(|stream| {
-                        stream.owner == UserId(state.user_id)
-                            && stream.source == StreamSource::Screen
-                    });
-                    members.push(RoomMember {
-                        user: UserId(state.user_id),
-                        avatar: data.avatar(state.user_id, &name),
-                        name,
-                        activity: self.activity(
-                            state.user_id,
-                            voices.of_user(state.user_id),
-                            sharing,
-                        ),
-                    });
-                }
-                VoiceRoom {
-                    id: RoomId(room.id),
-                    name: room.name.clone(),
-                    topic: room.topic.clone(),
-                    members,
-                    streams,
-                }
-            })
-            .collect()
+        let streams = video::room_streams(data, room.id);
+        let mut members: Vec<RoomMember> = Vec::new();
+        for state in data.voice_states.values() {
+            if state.channel_id != room.id
+                || members
+                    .iter()
+                    .any(|member| member.user == UserId(state.user_id))
+            {
+                continue;
+            }
+            let name = data.member_name(state.user_id).to_owned();
+            let sharing = streams.iter().any(|stream| {
+                stream.owner == UserId(state.user_id) && stream.source == StreamSource::Screen
+            });
+            members.push(RoomMember {
+                user: UserId(state.user_id),
+                avatar: data.avatar(state.user_id, &name),
+                name,
+                activity: self.activity(state.user_id, voices.of_user(state.user_id), sharing),
+            });
+        }
+        VoiceRoom {
+            id: RoomId(room.id),
+            name: room.name.clone(),
+            topic: room.topic.clone(),
+            members,
+            streams,
+        }
     }
 
     pub fn text_channels(&self) -> Vec<TextChannel> {

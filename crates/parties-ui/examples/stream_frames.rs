@@ -138,7 +138,6 @@ fn parse_options() -> Options {
 /// The shell, with the window of the stream that is popped out, as the
 /// application has them, and an end to the run.
 struct Harness {
-    pop_out_open: AtomicBool,
     _timeouts: Vec<Timeout>,
 }
 
@@ -166,14 +165,13 @@ impl Component for Harness {
             timeouts.push(hide);
         }
         Self {
-            pop_out_open: AtomicBool::new(false),
             _timeouts: timeouts,
         }
     }
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let model = ctx.props::<HarnessProps>().model.clone();
-        window::follow_pop_out(ctx, &model, None, &self.pop_out_open);
+        window::follow_pop_outs(ctx, &model, &window::StreamWindows::default(), false);
         ctx.mount::<Shell>(model)
     }
 }

@@ -133,7 +133,7 @@ pub use self::{
     picture::{Avatar, Picture},
     picture_crop::{CropRegion, PictureCrop},
     picture_viewer::{FullPicture, PicturePage, PictureStep, PictureViewer},
-    pop_out::{Edge, PopOutPlace, Proportions},
+    pop_out::{Desk, Edge, Monitor, Opening, PopOutPlace, Proportions, Surroundings},
     profile_card::ProfileCard,
     prompt::{
         Confirm, ConfirmAction, CreateChannel, JoinQr, Nickname, NicknameOf, Prompt, RenameChannel,
@@ -245,6 +245,10 @@ pub struct ShellState {
     /// What the party's settings show and edit.
     pub party_admin: PartyAdmin,
     pub voice_rooms: Vec<VoiceRoom>,
+    /// The voice room the user is in while that is one of another party than
+    /// the one in front, whose rooms are the ones above. The windows of streams
+    /// stay with it ([`SelfState::room_of_voice`]).
+    pub voice_elsewhere: Option<VoiceRoom>,
     pub text_channels: Vec<TextChannel>,
     pub selected_channel: ChannelId,
     /// What the middle panel of a party shows.

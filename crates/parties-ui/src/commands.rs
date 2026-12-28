@@ -161,11 +161,11 @@ pub enum Command {
     /// How loud the user hears the sound of a watched stream, in percent.
     SetStreamVolume(StreamName, i32),
     /// Move a watched stream to a window of its own: a small one that stays
-    /// above the others. The one that was in such a window goes back to its
-    /// place on the canvas.
+    /// above the others. Those that are in such windows stay there.
     PopOutStream(StreamName),
     /// Put a stream that is in a window of its own back into the main window,
-    /// where it stood among the others.
+    /// where it stood among the others. On Home, on Settings and on another
+    /// party than that of its room, the main window goes to that room.
     ReturnStream(StreamName),
     /// Put every stream that is in a window of its own back there.
     ReturnStreams,

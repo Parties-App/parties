@@ -140,7 +140,7 @@ fn only_a_desktop_opens_a_window_for_a_stream() {
     let place = |form| {
         let window = Window::new(form, fixtures::glass_pop_out(&Pictures::none()));
         assert_eq!(window.model.popped_out().len(), 1);
-        window.model.pop_out_place()
+        window.model.last_own_window()
     };
     assert!(place(Form::Desktop).is_some());
     assert_eq!(place(Form::Phone), None);

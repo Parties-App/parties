@@ -3904,33 +3904,90 @@ has four parts, three of them pure:
   picture and resized by its edges in the proportions of the picture;
   two controls come while the pointer is over it, one that puts the
   stream back into the main window and one that closes it, which stops
-  the watching. One stream at a time has such a window: another one brings
-  the first back to the canvas, to the place among the others it had
-  (`WatchedStreams::pop_out`). Meanwhile the stream has no cell on the
-  canvas, is still one of the eight, and is watched once. When no other is
-  watched, the canvas says where it is, with
-  the way back. A stream that is opened from the room meanwhile comes on the
-  canvas, and the window keeps the one it has. Its own window is on the screen
+  the watching. Each of the watched streams may have such a window, and the
+  others stay where they are (`WatchedStreams::pop_out`). Meanwhile the
+  stream has no cell on the
+  canvas, is still one of the eight, keeps its place among them, and is
+  watched once. When nothing is left on
+  the canvas, it says how many are in windows of their own, with
+  the way back for all of them. A stream that is opened from the room
+  meanwhile comes on the canvas. Its own window is on the screen
   for as long as it is open, so its pictures are taken whatever the main
   window shows, the tray included; how it comes to draw them is under
   "Pictures" below. The window leaves with the stream:
-  when it ends and when the room is left. What is decided is in the state (`StreamView::popped_out`) and
+  when it ends and when the room is left. It is of the room of the user's
+  voice and stays while another party is in front: that room is then in
+  the state beside the rooms of that party (`ShellState::voice_elsewhere`),
+  with who the user is in it (`SelfState::voice_user`), and the picture,
+  the controls and the title are drawn from it. The view model holds the
+  two as one value (`WatchedPlace::room`), because the driver writes the
+  state from its own thread, one signal after the other: a window drawn
+  between the rooms of the new party and the user of the old one would be
+  empty. A stream brought back while the main window is on Home,
+  on Settings or on another party brings its room into it, for there is no
+  other canvas for it (`route/watched.rs`); in the party of that room the
+  middle stays what it was. It leaves the page as the switcher does.
+  What is decided is in the state (`StreamView::popped_out`) and
   tested there; the root of the main window opens the second window
-  when the state says so (`window::follow_pop_out`), and that window
-  closes itself when it no longer does. Where it was is remembered while
-  the client runs, and a first one opens inside the bottom right corner
-  of the main window. The toolkit opens it at its place, above the other
+  when the state says so (`window::follow_pop_outs`), and that window
+  closes itself when it no longer does. A window belongs to one stream by
+  its name (`PopOutProps::stream`) and shows no other: what happens to one
+  leaves the others as they are. The view model keeps which streams have
+  one (`view_model/watched/own_windows.rs`), so that a stream that comes
+  back and goes out again at once has exactly one.
+  Where the window of a stream was is remembered for as long as the stream
+  is watched, and where the last one was while
+  the client runs. A window opens where a hand reaches it
+  (`model/pop_out/desk.rs`): the area for it is the part of the main window
+  that lies on the working area (without the taskbar, the Dock and the menu
+  bar) of the monitor with the most of the main window; that whole working
+  area if a first window has no room in the part; and that of the primary
+  monitor while the main window is on none or hidden. A first one opens
+  inside the bottom right corner of the area, and so does one whose
+  remembered place has less than 64 logical pixels each way on a screen.
+  One that would open on another opens beside it (`PopOutPlace::beside`):
+  above it, then in a new column to the left, 12 apart, inside the area,
+  and when that is full 32 down and right of the last one. The toolkit
+  names the screens but not their working areas, so the platform shell is
+  asked as a window opens (`window::AskScreens`), on Windows in pixels and
+  on macOS in points, which are one row of numbers for all its screens. On
+  Linux the toolkit's screens are taken whole, and where it names none, as
+  under Wayland, the main window is the area.
+  The title of a window is whose stream it is, in the words of the strip,
+  for the taskbar to tell them apart; the name of a member is cut to the
+  length a name may have and has no control characters
+  (`components/pop_out/title.rs`). A press that closes or opens such a window
+  leaves its second half to whatever lies there then: one guard for all the
+  windows drops it (`view_model/watched/presses.rs`, `press_shield.rs`).
+  The windows go with the main one: when it closes and the client ends, all
+  end, and when it closes to the tray they stay. Quitting is the same close,
+  from the tray, the menu or the keyboard. There is no "sign out": leaving the
+  party of the voice, taking it off the list and "Use another identity" end
+  its connection, and the windows close with the streams that end with it.
+  On Windows the toolkit takes no window away as its loop ends, the main one
+  neither: they are gone once the process is. If the system makes no
+  window for a stream the toolkit ends the client (0.90,
+  `winit_shell.rs`: `create_window(…).unwrap()`); that is its to change.
+  The toolkit opens it at its place, above the other
   windows and without giving it the keyboard focus
   (`WindowOptions::always_on_top`, `no_activate`, `position`); once it
   is open, a press on it is a press on any window and may give it the
   focus. A resize by an edge keeps no proportions in the toolkit, so
   that one thing is the platform shell's (`window::HoldShape`). On
-  Windows (`apps/parties-desktop/src/os/windows/win32.rs`) a second
+  Windows (`apps/parties-desktop/src/os/windows/win32/stream_window.rs`) a second
   window procedure answers `WM_SIZING` in the proportions of the
-  picture. **Not seen in a window** there: built, and tested as far as a
-  tree without a window and a message-only window go. On macOS
+  picture. The client's own windows were checked there on a desktop that is
+  never on the screen (`tests/stream_windows_apart.rs`): where and how large
+  they open, also with most of the main window off the screen, that none
+  lies on another, the shape of each, one that closes and opens again, that
+  they stay while the main window is hidden and do not hold the client once
+  it closes. **Not tried by hand**: an edge under a mouse, and monitors of
+  different scaling. On macOS
   (`src/os/macos/stream_window.rs`) AppKit keeps the proportions, and
   the shell tells them to it again at every step of a drag (section 7).
+  On both each window is held to its own proportions, and what is kept for
+  it goes as it closes: on Windows with `WM_NCDESTROY`, on macOS with
+  `NSWindowWillCloseNotification`.
 - **The pictures of a stream that is not in view are not taken; the
   stream stays watched.** The wish for a stream has two parts
   (`route::stream_wishes`). It is watched for as long as the user has it
@@ -4593,7 +4650,7 @@ lurq has two means and both are used. A *transition* follows a value a
 render changed and can turn round at any moment, so everything with two
 states uses one. A *keyframe animation* plays when an element is mounted
 or, as its exit, when it is removed; the keyframes are registered in the
-tree (`theme::motion::install`, called for the main window and for the
+tree (`theme::motion::install`, called for the main window and for each
 window of a popped-out stream).
 
 Where each applies:
@@ -4906,7 +4963,7 @@ stop without a name.
 | | Enter, Space | The picture on the whole screen |
 | A stream on the whole screen | Tab | Shows its bar and goes to the first control |
 | The camera over a stream that is alone or on the whole screen | Arrows | To another corner |
-| A popped-out stream | Tab | Shows its controls |
+| A popped-out stream, each window for itself | Tab | Shows its controls |
 | | Arrows, Shift+arrows | Move the window; change its size |
 | Channels and roles in the party's settings | Move up, Move down | In the menu of a channel, and beside the name of a role: what dragging does |
 | While talking | The shortcuts of Settings > Hotkeys | Work whatever has the keyboard |
@@ -4993,7 +5050,7 @@ does not follow the caret below them (read in its source and seen in tests,
 `apps/parties-desktop` is the Windows column, and of
 the macOS column what `src/os/macos` has: the menu bar icon, the keys, the
 links, the start at sign-in, the notifications, the keychain and the
-proportions of a popped-out stream. Linux has the tray, the links, the
+proportions of the popped-out streams. Linux has the tray, the links, the
 start at sign-in, the notifications, the keyring and what keeps the
 computer awake, and no keys yet: [19](19-linux-client.md) section 2. The
 window, its lights and the pages up to the settings were looked at on a Mac
@@ -5055,7 +5112,7 @@ check of a `parties://` link and its wait for the end of the first run
     second. The toolkit also answers the end of the session with "not
     now" before it closes, so the user may have to sign out twice; that
     is its to change.
-  - *The window of a popped-out stream* keeps its proportions through
+  - *The window of each popped-out stream* keeps its proportions through
     `contentAspectRatio`, `contentMinSize` and `contentMaxSize`, which are
     about the picture and leave a title bar out. AppKit forgets the first
     of them whenever the toolkit's window sets its steps of resizing or
@@ -5075,7 +5132,12 @@ check of a `parties://` link and its wait for the end of the first run
     points inside of it. The zones the window draws for its edges are six
     points wide and start nothing themselves on macOS, where the toolkit
     has no way to: by the code, a press on their inner half does nothing,
-    under a pointer that says it would.
+    under a pointer that says it would. Several such windows at once were
+    held there by the same tests (2026-12-28, `tests/stream_window.rs`):
+    each kept its own proportions while others were held and closed.
+    What is kept for a window went as it closed, by a test of the same file,
+    run there the same day. **Not tried**: several of them under a real
+    mouse.
   - *The Dock.* Going to the client, in the Dock or from the keyboard,
     brings a window back that was closed to the menu bar.
   - *The icon in the menu bar* is made once the event loop runs, because
@@ -5090,7 +5152,7 @@ check of a `parties://` link and its wait for the end of the first run
     names and the check for a shortcut in the window are the same code;
     one table says which key of a Mac has which.
 - **Every window has the icon of the program.** On Windows the main window
-  and the one of a popped-out stream answer with the icon in the resources
+  and those of popped-out streams answer with the icon in the resources
   of `parties.exe` from before they are first shown, small and big, in the
   sizes for the scaling of the monitor each is on; when that changes, the
   icon follows. The toolkit takes the icon off a window as it makes it, and

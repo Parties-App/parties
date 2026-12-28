@@ -33,9 +33,11 @@ use parties_audio::device::SystemBackend;
 use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
 use parties_ui::model::Unread;
-use parties_ui::window::HoldShape;
+#[cfg(windows)]
+use parties_ui::window::Screens;
 #[cfg(not(target_os = "linux"))]
 use parties_ui::window::open_url;
+use parties_ui::window::{AskScreens, HoldShape, StreamWindows};
 
 use crate::cues::{CueDevices, CueOutput};
 #[cfg(any(windows, target_os = "macos"))]
@@ -210,7 +212,7 @@ impl TimeZone for SystemZone {
     }
 }
 
-/// Keeps the window of a popped-out stream in the proportions of its
+/// Keeps the windows of popped-out streams, each in the proportions of its
 /// picture while one of its edges is dragged, which the toolkit cannot.
 /// `None` on a system that has no such thing yet.
 #[must_use]
@@ -221,7 +223,7 @@ pub fn hold_shape() -> Option<HoldShape> {
         use macos::stream_window as shell;
         use parties_ui::model::PopOutPlace;
         #[cfg(windows)]
-        use windows::win32 as shell;
+        use windows::win32::stream_window as shell;
         Some(Arc::new(|window, proportions| {
             window.is_some_and(|window| {
                 if !shell::hold_shape(
@@ -239,6 +241,28 @@ pub fn hold_shape() -> Option<HoldShape> {
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
+    }
+}
+
+/// What the system does for the windows of popped-out streams: it holds each in
+/// shape ([`hold_shape`]) and says where the screens are and how much of them
+/// the taskbar, or the Dock and the menu bar, leaves.
+#[must_use]
+pub fn stream_windows() -> StreamWindows {
+    #[cfg(windows)]
+    let screens: Option<AskScreens> = Some(Arc::new(|| {
+        Some(Screens {
+            monitors: windows::win32::monitors::monitors(),
+            pixels: 1.0,
+        })
+    }));
+    #[cfg(target_os = "macos")]
+    let screens: Option<AskScreens> = Some(Arc::new(macos::app::screens_of_the_windows));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let screens: Option<AskScreens> = None;
+    StreamWindows {
+        hold_shape: hold_shape(),
+        screens,
     }
 }
 

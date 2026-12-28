@@ -18,7 +18,7 @@ impl Two {
     /// A user in the lobby of the first server who talks all the time, and
     /// whose client waits so long for an answer.
     async fn talking_in_the_lobby(seed: u8, patience: Duration) -> Self {
-        let two = Self::with(seed, seeded::talks(seed, patience)).await;
+        let two = Self::with_a_talker(seed, patience).await;
         let two = two.let_into_the_lobby().await;
         two.is_heard().await;
         two

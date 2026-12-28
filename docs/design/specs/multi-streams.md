@@ -308,6 +308,10 @@ primary button.
 | Hint | It stays on top of your other windows. | They stay on top of your other windows. |
 | Button | Bring it back | Bring them back |
 
+**The windows themselves** look as they do with one: the picture and the two buttons, nothing else. There may be one for each
+stream. One that opens while others are open lies on none of them: above, 12 apart, then a new column to the left, inside the main
+window; with no room left 32 down and right of the last one. Its title is the words of the tile in the strip ("Screen of Ivan").
+
 ## Behaviour
 
 **Pointer**

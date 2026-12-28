@@ -30,6 +30,7 @@ use super::{
     onboarding::OnboardingView,
     party_settings::PartySettings,
     picture_viewer::ViewerLayer,
+    press_shield::{PressShield, PressShieldProps},
     profile_card::ProfileCardLayer,
     room_stage::RoomStage,
     settings::Settings,
@@ -47,7 +48,7 @@ use crate::{
         metrics::{PANEL_GAP, PANEL_PADDING, RESIZE_ZONE, SIDE_PANEL_WIDTH, TITLE_BAR_HEIGHT},
         motion::SIDE_PANEL_SLOT,
     },
-    view_model::{KeyOutcome, ShellModel},
+    view_model::{KeyOutcome, ShellModel, watched::InWindow},
 };
 
 const TRANSPARENT: Color = Color::new(0, 0, 0, 0);
@@ -117,6 +118,9 @@ impl Component for Shell {
                 left.end_hold();
             })
             .on_mouse_down_passive(move |event: MouseEvent| {
+                if press.follows_a_press_elsewhere(&event) {
+                    return;
+                }
                 press.pressed_beside_opened(&event);
                 press.press_on_view(&event);
             })
@@ -182,7 +186,15 @@ impl Component for Shell {
             root
         };
         // Whoever the pointer holds is over all of it, with the pointer.
-        root.child(ctx.mount_keyed::<HeldMember>("held-member-host", model))
+        let root = root.child(ctx.mount_keyed::<HeldMember>("held-member-host", model.clone()));
+        // And over that, for half a second, what a press in another window left.
+        root.child(ctx.mount_keyed::<PressShield>(
+            "press-shield-host",
+            PressShieldProps {
+                model,
+                window: InWindow::Main,
+            },
+        ))
     }
 }
 

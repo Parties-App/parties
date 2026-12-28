@@ -10,25 +10,23 @@
 //!
 //! # The window of a popped-out stream
 //!
-//! A stream that was popped out ([`ShellModel::popped_out`]) gets a
-//! second window of the same application: small, without a frame, drawing
-//! [`PopOut`] on the same view model. The root of the main window opens
-//! it when the state says that a stream is in a window of its own, once
-//! for each time it says so; the window closes itself when the state no
-//! longer does. It opens where the last one was while the client runs
-//! ([`ShellModel::pop_out_place`]), and the first time inside the bottom
-//! right corner of the main window ([`PopOutPlace::first`]). It opens
-//! complete, as the main window does ([`open_complete`], in
-//! [`mount_pop_out`]).
+//! Each stream that was popped out ([`ShellModel::popped_out`]) has a window of
+//! its own of the same application: small, without a frame, drawing [`PopOut`]
+//! of that stream on the same view model. The root of the main window opens it
+//! when the state says that the stream is in one, once for each time it says so
+//! ([`follow_pop_outs`]); the window closes itself when the state no longer
+//! does. Where it opens is said in [`ShellModel::open_own_windows`]: where it
+//! was before, and on no other of these windows. It opens complete, as the main
+//! window does ([`open_complete`], in [`mount_pop_out`]).
 //!
-//! That window is always above the others and is shown without taking the
+//! These windows are always above the others and are shown without taking the
 //! keyboard focus, which stays with the program the user is in: a game, or
 //! the main window. One thing the toolkit cannot do is the platform
 //! shell's ([`HoldShape`]): its resize by an edge does not keep
-//! proportions. Without it the window takes any shape its edges are
+//! proportions. Without it a window takes any shape its edges are
 //! dragged to.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -71,7 +69,7 @@ use crate::{
     PopOut, Shell, ShellModel,
     components::pop_out::{self, PopOutProps},
     l10n,
-    model::{PopOutPlace, Proportions},
+    model::PopOutPlace,
     theme,
     theme::metrics::{WINDOW_HEIGHT, WINDOW_WIDTH},
 };
@@ -150,71 +148,43 @@ pub fn run(model: ShellModel) {
     run_with(model, StartOptions::default());
 }
 
-/// Opens the window of a popped-out stream when the state says that a
-/// stream is in one, once for each time it says so. The root of the main
-/// window calls it from its `render`, which is then drawn again when a
-/// stream is popped out; `open` is the root's own, false to begin with.
-/// The window closes itself.
+/// Opens a window for each stream that is to be in one of its own and has none
+/// ([`ShellModel::open_own_windows`]). The root of the main window calls it from
+/// its `render`, which is then drawn again when a stream is popped out and when
+/// one of these windows closes. They close themselves.
 ///
 /// [`run`] and [`run_with`] do this themselves; it is here for a root of
 /// another making, such as the example's.
-pub fn follow_pop_out(
-    ctx: &mut Ctx,
-    model: &ShellModel,
-    hold_shape: Option<&HoldShape>,
-    open: &AtomicBool,
-) {
-    if model.popped_out().is_empty() {
-        open.store(false, Ordering::Release);
-    } else if !open.swap(true, Ordering::AcqRel) {
-        open_pop_out(ctx, model, hold_shape);
+pub fn follow_pop_outs(ctx: &mut Ctx, model: &ShellModel, hold_shape: Option<&HoldShape>) {
+    let main = ctx.window().info();
+    // The toolkit tells how large a screen is and not what of it the taskbar
+    // leaves: the windows stay over the main one.
+    let over = PopOutPlace {
+        x: main.x,
+        y: main.y,
+        width: main.resolved_width.round().max(0.0) as u32,
+        height: main.resolved_height.round().max(0.0) as u32,
+    };
+    for (stream, place) in model.open_own_windows(over, main.scale_factor) {
+        let props = PopOutProps {
+            model: model.clone(),
+            stream,
+            hold_shape: hold_shape.cloned(),
+        };
+        open_pop_out(ctx, props, place, main.scale_factor.max(0.1));
     }
 }
 
-/// Asks for the window of the stream that was popped out: where the last
-/// one was, or for the first one inside the bottom right corner of the
-/// main window, whose root calls this. It opens above the other windows and
-/// leaves the focus where it is.
-fn open_pop_out(ctx: &mut Ctx, model: &ShellModel, hold_shape: Option<&HoldShape>) {
-    let main = ctx.window().info();
-    let scale = main.scale_factor.max(0.1);
-    let scaled = |logical: u32| (logical as f32 * scale).round().max(1.0) as u32;
-    // In the proportions of the picture, where there is one already.
-    let proportions = model
-        .popped_out()
-        .first()
-        .and_then(|(owner, source)| model.stream_surface(*owner, *source))
-        .map_or_else(Proportions::default, |image| {
-            Proportions::of(image.width(), image.height())
-        });
-    let place = model.pop_out_place().map_or_else(
-        || {
-            PopOutPlace::first(
-                PopOutPlace {
-                    x: main.x,
-                    y: main.y,
-                    width: main.resolved_width.round().max(0.0) as u32,
-                    height: main.resolved_height.round().max(0.0) as u32,
-                },
-                proportions,
-                scaled(PopOutPlace::WIDTH),
-                scaled(PopOutPlace::INSET),
-            )
-        },
-        // Where the last one was, as wide as it was, in the shape of
-        // what is shown now.
-        |last| last.fitted(proportions),
-    );
-    model.set_pop_out_place(place);
-    let props = PopOutProps {
-        model: model.clone(),
-        hold_shape: hold_shape.cloned(),
-    };
+/// Asks for the window of a stream that was popped out, at `place`, on a screen
+/// of `scale`. It opens above the other windows and leaves the focus where it
+/// is.
+fn open_pop_out(ctx: &Ctx, props: PopOutProps, place: PopOutPlace, scale: f32) {
     // The toolkit takes the size in logical pixels.
     let logical = |physical: u32| (physical as f32 / scale).round().max(1.0) as u32;
     let size = (logical(place.width), logical(place.height));
+    let title = pop_out::title_in(&props.model.snapshot(), props.stream);
     ctx.window_opener().open_with(
-        WindowOptions::new(pop_out::title(), size.0, size.1)
+        WindowOptions::new(title, size.0, size.1)
             .undecorated()
             .always_on_top()
             .no_activate()
@@ -235,6 +205,9 @@ fn open_pop_out(ctx: &mut Ctx, model: &ShellModel, hold_shape: Option<&HoldShape
 /// settles on.
 pub fn mount_pop_out(app: &mut App, tree: &mut Tree, props: PopOutProps, size: (u32, u32)) {
     theme::motion::install(tree);
+    // Mounting draws once already. In the size a tree is made with that would
+    // ask the system for another window than the one that was placed.
+    tree.resize(size.0, size.1);
     tree.mount_root::<PopOut>(app, props);
     open_complete(tree, app, Some(size));
 }
@@ -352,16 +325,13 @@ impl PartialEq for HostedProps {
 
 /// The application, with what a host hangs on the window: a timer of no length
 /// that runs the host's work on the window's thread, and the answer to a
-/// close. On a desktop it also opens the window of a stream that was popped
+/// close. On a desktop it also opens the windows of the streams that were popped
 /// out.
 struct Hosted {
     /// Kept so that the timer lives as long as the window.
     _wake: Timeout,
     /// Kept so that the toolkit's own words follow the language.
     _speaks: Effect,
-    /// A window was asked for the stream that is popped out now: it is
-    /// asked for once each time a stream is popped out.
-    pop_out_open: AtomicBool,
 }
 
 impl Component for Hosted {
@@ -407,7 +377,6 @@ impl Component for Hosted {
         Self {
             _wake: timer,
             _speaks: speaks,
-            pop_out_open: AtomicBool::new(false),
         }
     }
 
@@ -416,12 +385,7 @@ impl Component for Hosted {
         if props.form == Form::Phone {
             return form::phone(ctx, props.model, props.on_back);
         }
-        follow_pop_out(
-            ctx,
-            &props.model,
-            props.hold_shape.as_ref(),
-            &self.pop_out_open,
-        );
+        follow_pop_outs(ctx, &props.model, props.hold_shape.as_ref());
         ctx.mount::<Shell>(props.model)
     }
 }

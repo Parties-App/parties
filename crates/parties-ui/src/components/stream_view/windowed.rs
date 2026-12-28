@@ -287,7 +287,7 @@ impl Component for StreamInWindow {
         let [over, moves, off, rests] = std::array::from_fn(|_| self.pointer.clone());
         let [entered, moved, tapped, opened] = std::array::from_fn(|_| model.clone());
         let (drawn_at, closes) = (props.place.clone(), self.closes.clone());
-        let (taps, opens) = (Arc::clone(&self.opens), Arc::clone(&self.opens));
+        let (taps, opens, of) = (Arc::clone(&self.opens), Arc::clone(&self.opens), *name);
         let line = (!view.problem.is_empty()).then(|| {
             // Nothing is beside a line nobody knows the size of yet.
             let size = self.line_size.get();
@@ -336,8 +336,11 @@ impl Component for StreamInWindow {
             .on_mouse_leave(move || {
                 set_if_changed(&off, false);
                 // A bar that came before the click of this very tap would
-                // take it.
-                if opens.swap(false, Ordering::Relaxed) {
+                // take it. The tap that sent the stream away leaves a picture
+                // that only fades: a bar that opened there would be open when
+                // the stream is back, with nothing to close it.
+                let by_tap = opens.swap(false, Ordering::Relaxed);
+                if by_tap && opened.canvas().contains(&of) {
                     opened.open(own, &drawn_at);
                     closes.restart();
                 }

@@ -606,15 +606,15 @@ fn a_window_opens_complete() {
 #[cfg(feature = "window")]
 #[test]
 fn the_window_of_a_popped_out_stream_opens_complete() {
-    // What the shell mounts into the tree of that window before the window
-    // is made (`window::mount_pop_out`): laid out at the size it opens
-    // with, and nothing on its way in at its first frame.
+    // What the shell mounts before the window is made: laid out at the size
+    // it opens with, and nothing on its way in at its first frame.
     let mut app = lurq::app::App::new();
     theme::install(&mut app);
     app.theme().set_reduced_motion(Some(false));
     let mut tree = window::tree();
     let model = ShellModel::new(fixtures::glass_pop_out(&Pictures::none()));
-    window::mount_pop_out(&mut app, &mut tree, PopOutProps::plain(model), (480, 270));
+    let props = PopOutProps::plain(model, common::SCREEN);
+    window::mount_pop_out(&mut app, &mut tree, props, (480, 270));
     // The first frame the window draws, at the wall clock.
     tree.pass_headless(&mut app);
     assert!(!tree.has_active_timeline(), "nothing is on its way in");

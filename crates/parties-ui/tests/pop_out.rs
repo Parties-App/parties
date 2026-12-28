@@ -13,109 +13,18 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{Harness, SCREEN, close};
-use lurq::app::{App, Tree, events::MouseButton};
+use common::{
+    Harness, SCREEN, close,
+    own_window::{MAIN, SIZE, Window, pictures},
+};
 use lurq::images::StreamingImage;
-use lurq::layout::quad::QuadContent;
 use parties_ui::{
-    Command, PopOut, ShellModel,
+    Command,
     components::pop_out::{HoldShape, PopOutProps},
     fixtures::{self, Pictures},
     model::{PopOutPlace, Proportions, ShellState, StreamSource, UserId},
-    theme,
     view_model::StreamSurface,
 };
-
-/// The size the second window has in these tests, in pixels.
-const SIZE: (u32, u32) = (480, 270);
-
-/// The window of a popped-out stream, without a window: its tree.
-struct Window {
-    app: App,
-    tree: Tree,
-}
-
-impl Window {
-    /// A second window on `model`, as the shell mounts it.
-    fn on(model: &ShellModel) -> Self {
-        Self::with(PopOutProps::plain(model.clone()))
-    }
-
-    fn with(props: PopOutProps) -> Self {
-        let mut app = App::new();
-        theme::install(&mut app);
-        let mut tree = Tree::new();
-        // Told where the window opens, before anything is mounted.
-        if let Some(place) = props.model.pop_out_place() {
-            tree.set_window_position(place.x, place.y);
-        }
-        // As the window gives it to the views; and as still as a window
-        // can be, so that what a pass lays out is where it stays.
-        theme::motion::install(&mut tree);
-        app.theme().set_reduced_motion(Some(true));
-        tree.resize(SIZE.0, SIZE.1);
-        tree.mount_root::<PopOut>(&mut app, props);
-        let mut window = Self { app, tree };
-        window.pass();
-        window
-    }
-
-    fn pass(&mut self) {
-        self.tree.pass_headless(&mut self.app);
-    }
-
-    fn exists(&mut self, id: &str) -> bool {
-        self.tree.get_element_by_id(id).is_some()
-    }
-
-    /// Whether the window has asked the toolkit to close it: it does so
-    /// in the one place that draws it empty and marked as closed. The
-    /// request itself goes to a window these tests do not have.
-    fn closed(&mut self) -> bool {
-        self.tree
-            .get_element_by_id("pop-out")
-            .is_some_and(|root| root.has_class("closed"))
-            && !self.exists("pop-out-picture")
-            && !self.exists("pop-out-controls")
-    }
-
-    fn bounds(&mut self, id: &str) -> (f32, f32, f32, f32) {
-        let bounds = self
-            .tree
-            .get_element_by_id_mut(id)
-            .unwrap_or_else(|| panic!("no element with id {id}"))
-            .bounds()
-            .unwrap_or_else(|| panic!("element {id} is not laid out"));
-        (bounds.x, bounds.y, bounds.width, bounds.height)
-    }
-
-    /// The pointer comes over the window.
-    fn hover(&mut self) {
-        self.tree.mouse_move(200.0, 150.0);
-        self.pass();
-    }
-
-    fn click(&mut self, id: &str) {
-        let (x, y, width, height) = self.bounds(id);
-        let (x, y) = (x + width / 2.0, y + height / 2.0);
-        self.tree.mouse_move(x, y);
-        self.tree.mouse_down(x, y, MouseButton::Left);
-        self.tree.mouse_up(x, y, MouseButton::Left);
-        self.pass();
-    }
-
-    /// How many live pictures the window paints.
-    fn pictures(&self) -> usize {
-        pictures(&self.tree)
-    }
-}
-
-fn pictures(tree: &Tree) -> usize {
-    tree.painted_quads()
-        .into_iter()
-        .filter(|quad| matches!(quad.content, QuadContent::Video { .. }))
-        .count()
-}
 
 fn popped_out(shell: &Harness) -> bool {
     let watching = shell.model.snapshot().watching;
@@ -203,15 +112,10 @@ fn a_new_picture_draws_the_window_of_the_stream_again_and_nothing_else() {
     let mut window = Window::on(&shell.model);
     assert!(!window.tree.needs_redraw() && !shell.tree.needs_redraw());
 
-    // A render of the whole window writes where it is over the remembered
-    // place: another one stays while only the picture is rendered.
-    let elsewhere = PopOutPlace {
-        x: 7000,
-        y: 0,
-        width: 1,
-        height: 1,
-    };
-    shell.model.set_pop_out_place(elsewhere);
+    // A render of the whole window gives it its title: another one stays while
+    // only the picture is rendered.
+    let title = window.title();
+    window.tree.window().handle().set_title("another");
     for grey in 0..3 {
         image.set_nv12(pixels(grey));
         shell.model.announce_pictures(1);
@@ -221,9 +125,9 @@ fn a_new_picture_draws_the_window_of_the_stream_again_and_nothing_else() {
         assert!(!window.tree.needs_redraw(), "at rest after {grey}");
         assert!(!window.tree.has_active_timeline(), "still after {grey}");
     }
-    assert_eq!(shell.model.pop_out_place(), Some(elsewhere));
+    assert_eq!(window.title(), "another");
     window.hover();
-    assert_ne!(shell.model.pop_out_place(), Some(elsewhere));
+    assert_eq!(window.title(), title);
 }
 
 #[test]
@@ -492,10 +396,11 @@ fn the_platform_is_told_the_proportions_of_the_picture_until_it_holds_the_window
             told.len() >= 3
         })
     };
-    let mut window = Window::with(PopOutProps {
+    let props = PopOutProps {
         hold_shape: Some(hold_shape),
-        ..PopOutProps::plain(shell.model.clone())
-    });
+        ..PopOutProps::plain(shell.model.clone(), SCREEN)
+    };
+    let mut window = Window::with(props, None);
     let told = move || told.lock().expect("a list").clone();
     for _ in 0..6 {
         window.pass();
@@ -523,75 +428,56 @@ fn the_platform_is_told_the_proportions_of_the_picture_until_it_holds_the_window
 #[test]
 fn the_place_of_the_window_is_remembered_while_the_client_runs() {
     let shell = Harness::with(fixtures::glass_pop_out(&Pictures::none()));
+    let model = &shell.model;
     // Nothing before a window was open.
-    assert_eq!(shell.model.pop_out_place(), None);
-    // A window nobody placed (this tree) remembers nothing.
-    let mut window = Window::on(&shell.model);
+    assert_eq!(model.last_own_window(), None);
+    // A window nobody opened for the stream (this tree) remembers nothing.
+    let mut window = Window::on(model);
     window.pass();
-    assert_eq!(shell.model.pop_out_place(), None);
+    assert_eq!(model.last_own_window(), None);
+    drop(window);
 
-    // The shell places a first window inside the corner of the main one,
-    // and the window remembers where it then is.
-    let main = PopOutPlace {
-        x: 100,
-        y: 50,
-        width: common::WIDTH,
-        height: common::HEIGHT,
-    };
+    // The first is placed inside the corner of the main window.
     let first = PopOutPlace::first(
-        main,
+        MAIN,
         Proportions::default(),
         PopOutPlace::WIDTH,
         PopOutPlace::INSET,
     );
-    assert_eq!(
-        first,
-        PopOutPlace {
-            x: 100 + 1440 - 480 - 24,
-            y: 50 + 900 - 270 - 24,
-            width: 480,
-            height: 270,
-        }
-    );
-    shell.model.set_pop_out_place(first);
-    assert_eq!(shell.model.pop_out_place(), Some(first));
+    let corner = PopOutPlace {
+        x: 1440 - 480 - 24,
+        y: 900 - 270 - 24,
+        width: 480,
+        height: 270,
+    };
+    assert_eq!(first, corner);
+    let mut window = Window::opened(model).remove(0);
+    assert_eq!(window.place(), first);
     // Clones of the model are one model: the other window sees it.
-    assert_eq!(shell.model.clone().pop_out_place(), Some(first));
+    assert_eq!(model.clone().last_own_window(), Some(first));
 
-    // The window opens there, and where it is, is what is remembered.
-    let mut window = Window::on(&shell.model);
-    window.pass();
-    assert_eq!(shell.model.pop_out_place(), Some(first));
     // The user drags it elsewhere, and makes it larger.
     window.tree.set_window_position(40, -700);
     window.pass();
-    assert_eq!(
-        shell.model.pop_out_place(),
-        Some(PopOutPlace {
-            x: 40,
-            y: -700,
-            ..first
-        })
-    );
+    let dragged = PopOutPlace {
+        x: 40,
+        y: -700,
+        ..first
+    };
+    assert_eq!(model.last_own_window(), Some(dragged));
     window.tree.resize(640, 360);
     window.pass();
     let moved = PopOutPlace {
-        x: 40,
-        y: -700,
         width: 640,
         height: 360,
+        ..dragged
     };
-    assert_eq!(shell.model.pop_out_place(), Some(moved));
+    assert_eq!(model.place_of_own_window(SCREEN), Some(moved));
     // The stream goes back into the main window, and its window with it:
-    // the place stays for the next one.
-    shell.model.dispatch(Command::ReturnStream(SCREEN));
+    // the place stays for the next one, which opens there.
+    model.dispatch(Command::ReturnStream(SCREEN));
     window.pass();
-    assert_eq!(shell.model.pop_out_place(), Some(moved));
-    // The next window opens there.
-    shell.model.dispatch(Command::PopOutStream(SCREEN));
-    let _next = Window::on(&shell.model);
-    assert_eq!(
-        shell.model.pop_out_place().map(|place| (place.x, place.y)),
-        Some((moved.x, moved.y))
-    );
+    assert!(window.closed() && Window::opened(model).is_empty());
+    model.dispatch(Command::PopOutStream(SCREEN));
+    assert_eq!(Window::opened(model).remove(0).place(), moved);
 }

@@ -98,14 +98,32 @@ fn a_stream_that_is_not_on_the_canvas_takes_the_whole_screen_from_no_other() {
 }
 
 #[test]
+fn a_stream_that_goes_out_leaves_the_others_where_they_are() {
+    let (mut core, mut state, shared) = at_home(4);
+    for name in &shared {
+        core.handle(&mut state, Command::AddStream(*name));
+    }
+    let apart = |state: &ShellState| -> Vec<StreamName> {
+        state.watching.apart().map(StreamView::name).collect()
+    };
+    core.handle(&mut state, Command::PopOutStream(shared[2]));
+    core.handle(&mut state, Command::PopOutStream(shared[0]));
+    assert_eq!(apart(&state), [shared[0], shared[2]]);
+    assert_eq!(canvas(&state), [shared[1], shared[3]]);
+    core.handle(&mut state, Command::ReturnStream(shared[2]));
+    assert_eq!(apart(&state), [shared[0]]);
+    assert_eq!(canvas(&state), shared[1..]);
+}
+
+#[test]
 fn with_eight_in_windows_of_their_own_no_other_is_watched_until_they_come_back() {
     let (mut core, mut state, shared) = at_home(MAX_WATCHED + 1);
     let (ninth, eight) = shared.split_last().expect("nine");
     for name in eight {
         core.handle(&mut state, Command::AddStream(*name));
     }
-    for view in &mut state.watching.streams {
-        view.popped_out = true;
+    for name in eight {
+        core.handle(&mut state, Command::PopOutStream(*name));
     }
     for command in [
         Command::WatchStream(ninth.0, ninth.1),

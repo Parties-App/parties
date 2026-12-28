@@ -53,6 +53,10 @@ harness = false
 name = "window_icon"
 harness = false
 
+[[test]]
+name = "stream_windows_apart"
+harness = false
+
 [features]
 default = ["av1-asm"]
 # The assembly routines of the software AV1 decoder. Without them a
@@ -225,8 +229,9 @@ tokio = { version = "1.44", default-features = false, features = ["io-util", "ma
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]
-# The desktops of their own the tests of full screen and of the windows' icon
-# put their windows on, and the client the second of them starts.
+# The desktops of their own the tests of full screen, of the windows' icon and
+# of the streams' windows put their windows on, and the client the second of
+# them starts.
 windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

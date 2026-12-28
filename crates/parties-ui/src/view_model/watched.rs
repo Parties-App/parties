@@ -16,11 +16,15 @@ use crate::model::{CenterView, StreamName, StreamView, View, Watching};
 
 pub(crate) mod keyboard;
 mod opened;
+mod own_window;
+mod own_windows;
 mod pointer;
 mod presses;
 
 pub(crate) use opened::Opened;
+pub(crate) use own_window::OwnWindow;
 pub(crate) use pointer::{Drawn, Stood};
+pub(crate) use presses::InWindow;
 pub use presses::{SAME_PLACE, SAME_PLACE_OF_A_FINGER, SECOND_PRESS, STAYS_OPEN};
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -71,6 +75,7 @@ pub(super) struct WatchedPlace {
     presses: presses::Presses,
     pointer: pointer::Pointer,
     by_tap: opened::ByTap,
+    own_windows: own_windows::OwnWindows,
 }
 
 impl WatchedPlace {
@@ -84,9 +89,10 @@ impl WatchedPlace {
             room_tiles: Mutex::default(),
             by_key: Mutex::default(),
             keyboard: keyboard::Keyboard::new(),
-            presses: presses::Presses::default(),
+            presses: presses::Presses::new(),
             pointer: pointer::Pointer::new(),
             by_tap: opened::ByTap::new(),
+            own_windows: own_windows::OwnWindows::new(),
         }
     }
 
@@ -123,6 +129,7 @@ impl WatchedPlace {
     /// `watching` was not changed by the owner of the state: its slider may
     /// have moved on since, and keeps what it holds.
     pub(super) fn take(&self, watching: Watching, base: Option<&Watching>) {
+        self.own_windows.keep(&watching);
         let streams: Vec<(Held, &StreamView)> = {
             let mut held = self.held();
             held.retain(|name, _| watching.get(*name).is_some());
@@ -209,12 +216,6 @@ impl ShellModel {
     pub fn popped_out(&self) -> Vec<StreamName> {
         let apart = |watching: &Watching| watching.apart().map(StreamView::name).collect();
         self.inner.watched.watching.with(apart)
-    }
-
-    /// The first of them, as the window of it asks when it is closed.
-    pub(crate) fn popped_out_untracked(&self) -> Option<StreamName> {
-        let first = |watching: &Watching| watching.apart().map(StreamView::name).next();
-        self.inner.watched.watching.with_untracked(first)
     }
 
     /// The stream the window draws alone, over all of itself: it is to fill

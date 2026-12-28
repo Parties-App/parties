@@ -384,7 +384,7 @@ fn a_camera_is_received_once_and_only_where_there_is_room_for_it() {
 }
 
 #[test]
-fn one_stream_at_a_time_has_a_window_of_its_own_and_keeps_its_place() {
+fn streams_go_to_windows_of_their_own_beside_each_other_and_keep_their_places() {
     let sources = two_sharers();
     let mut view = both(&sources);
     go(&mut view, &sources, Command::AddStream(OWN));
@@ -395,34 +395,50 @@ fn one_stream_at_a_time_has_a_window_of_its_own_and_keeps_its_place() {
     };
     go(&mut view, &sources, Command::PopOutStream(SCREEN));
     assert_eq!(apart(&view), [JONAS]);
-    // Another one goes out: the first is back where it was.
+    // Another one goes out: the first stays in its window.
     go(&mut view, &sources, Command::PopOutStream(HIS));
-    assert_eq!(apart(&view), [MARC]);
-    assert_eq!(names(&view), order);
-    go(&mut view, &sources, Command::ReturnStream(HIS));
-    assert!(apart(&view).is_empty());
+    assert_eq!(apart(&view), [JONAS, MARC]);
     assert_eq!(names(&view), order);
 
-    // Seen in its window while the main one shows a chat; the others are
-    // heard.
-    go(&mut view, &sources, Command::PopOutStream(HIS));
+    // Both are seen in their windows while the main one shows a chat.
     go(&mut view, &sources, Command::ShowChat);
+    assert_eq!(asked(&view, &sources), [(5, true), (6, true)]);
+    // And while it is in the tray.
+    let mut in_tray = view.clone();
+    in_tray.shown = false;
+    stream_upkeep(&mut in_tray, &sources);
+    assert_eq!(apart(&in_tray), [JONAS, MARC]);
+    assert_eq!(asked(&in_tray, &sources), [(5, true), (6, true)]);
+    // One that comes back is heard only, and the other goes on.
+    go(&mut view, &sources, Command::ReturnStream(SCREEN));
+    assert_eq!(apart(&view), [MARC]);
     assert_eq!(asked(&view, &sources), [(5, false), (6, true)]);
+    go(&mut view, &sources, Command::PopOutStream(SCREEN));
+
+    // One that is closed leaves alone, and so does one that ends.
+    let mut closed = view.clone();
+    go(&mut closed, &sources, Command::LeaveStream(HIS));
+    assert_eq!(apart(&closed), [JONAS]);
+    assert_eq!(asked(&closed, &sources), [(5, true)]);
+    let left = room(vec![(VideoKind::Screen, 7)], vec![with_sound(6, MARC)]);
+    stream_upkeep(&mut view, &left);
+    assert_eq!(apart(&view), [MARC]);
+    assert_eq!(asked(&view, &left), [(6, true)]);
 }
 
 #[test]
 fn what_ends_one_stream_ends_that_one_and_what_ends_the_room_ends_all() {
     let sources = two_sharers();
-    let three = |out: Option<StreamName>| {
+    let three = |out: &[StreamName]| {
         let mut view = both(&sources);
         go(&mut view, &sources, Command::AddStream(OWN));
-        if let Some(name) = out {
-            go(&mut view, &sources, Command::PopOutStream(name));
+        for name in out {
+            go(&mut view, &sources, Command::PopOutStream(*name));
         }
         view
     };
     // Jonas stops sharing.
-    let mut view = three(None);
+    let mut view = three(&[]);
     let left = room(vec![(VideoKind::Screen, 7)], vec![with_sound(6, MARC)]);
     stream_upkeep(&mut view, &left);
     let rest = [(MARC, VideoKind::Screen), (ME, VideoKind::Screen)];
@@ -432,13 +448,13 @@ fn what_ends_one_stream_ends_that_one_and_what_ends_the_room_ends_all() {
         stream: SCREEN_OF_JONAS,
         error: VideoError::TooManyWatched,
     };
-    let mut view = three(None);
+    let mut view = three(&[]);
     settle(&mut view, &sources, refused, NOW);
     assert_eq!(names(&view), rest);
     assert_eq!(view.toasts.len(), 1);
 
-    // The connection, the room: all of them, one in its own window too.
-    for out in [None, Some(HIS)] {
+    // The connection, the room: all of them, those in windows too.
+    for out in [&[][..], &[HIS], &[HIS, SCREEN]] {
         let mut lost = sources.clone();
         data(&mut lost).connection = ConnectionState::Reconnecting {
             attempt: 1,
@@ -455,10 +471,11 @@ fn what_ends_one_stream_ends_that_one_and_what_ends_the_room_ends_all() {
         go(&mut view, &sources, Command::LeaveRoom);
         assert!(view.watched.is_empty());
     }
-    // Another party in front leaves the canvas, and the window stays.
-    let mut view = three(Some(HIS));
+    // Another party in front leaves the canvas, and the windows stay.
+    let mut view = three(&[HIS, SCREEN]);
     view.leave_party_view();
-    assert_eq!(names(&view), [(MARC, VideoKind::Screen)]);
+    let apart = [(JONAS, VideoKind::Screen), (MARC, VideoKind::Screen)];
+    assert_eq!(names(&view), apart);
 }
 
 #[test]

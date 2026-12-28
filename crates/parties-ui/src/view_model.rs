@@ -28,10 +28,10 @@ use crate::{
         IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyDialog, Keys, Layer, ListField,
         MemberList, MemberMoves, MentionPicker, MessageId, MusicHeard, MusicMenu, Onboarding,
         OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage, PictureCrop,
-        PopOutPlace, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
-        RestoreIdentity, SelfState, SettingsPage, SharePicker, ShellState, StorageSettings,
-        Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View, VoiceBlockMenu,
-        VoiceRoom, VoiceSettings, WayOut, emoji,
+        Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft, RestoreIdentity, SelfState,
+        SettingsPage, SharePicker, ShellState, StorageSettings, Switcher, TextChannel, Toast,
+        TrustDialog, Upload, VideoSettings, View, VoiceBlockMenu, VoiceRoom, VoiceSettings, WayOut,
+        emoji,
     },
     theme::LightId,
 };
@@ -371,10 +371,7 @@ struct Inner {
     handler: CommandHandler,
     /// What the list of each field hangs from, by [`ListField::index`].
     list_anchors: [ElementRef; ListField::ALL.len()],
-    /// Where the window of a popped-out stream was last, for as long as
-    /// the client runs. Not part of the state: the window on the screen
-    /// is the shell's, and nothing is drawn from this.
-    pop_out_place: Mutex<Option<PopOutPlace>>,
+
     /// The text field of the composer: the emoji picker puts what is
     /// picked where its caret is.
     composer: TextInputController,
@@ -579,7 +576,7 @@ impl ShellModel {
                 signals,
                 handler,
                 list_anchors: std::array::from_fn(|_| ElementRef::new()),
-                pop_out_place: Mutex::new(None),
+
                 composer: TextInputController::new(),
                 emoji_anchor: ElementRef::new(),
                 emoji_openings: AtomicU64::new(0),
@@ -1118,26 +1115,6 @@ impl ShellModel {
     /// What the middle panel of a party shows.
     pub fn center(&self) -> CenterView {
         self.inner.signals.center.get()
-    }
-
-    /// Where the window of a popped-out stream was when it last moved or
-    /// changed its size: a new one opens there. `None` until one was
-    /// open. Kept for as long as the client runs.
-    pub fn pop_out_place(&self) -> Option<PopOutPlace> {
-        *self
-            .inner
-            .pop_out_place
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Remembers where the window of a popped-out stream is.
-    pub fn set_pop_out_place(&self, place: PopOutPlace) {
-        *self
-            .inner
-            .pop_out_place
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(place);
     }
 
     /// The diagnostics that are on show: the cards of the watched streams,

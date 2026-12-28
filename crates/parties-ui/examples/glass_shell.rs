@@ -152,8 +152,6 @@ struct HarnessProps {
 struct Harness {
     _timeouts: Vec<Timeout>,
     _intervals: Vec<Interval>,
-    /// Whether the window of a popped-out stream was asked for.
-    pop_out_open: std::sync::atomic::AtomicBool,
 }
 
 impl Component for Harness {
@@ -215,18 +213,17 @@ impl Component for Harness {
         Self {
             _timeouts: timeouts,
             _intervals: intervals,
-            pop_out_open: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let props = ctx.props::<HarnessProps>().clone();
-        if props.pop_out {
-            return ctx.mount::<PopOut>(PopOutProps::plain(props.model));
+        let apart = props.model.popped_out();
+        if let (true, Some(stream)) = (props.pop_out, apart.first()) {
+            return ctx.mount::<PopOut>(PopOutProps::plain(props.model, *stream));
         }
-        // A stream that is popped out gets its window; nothing here keeps
-        // that in the proportions of the stream.
-        window::follow_pop_out(ctx, &props.model, None, &self.pop_out_open);
+        // Nothing here keeps these windows in the proportions of the streams.
+        window::follow_pop_outs(ctx, &props.model, None);
         ctx.mount::<Shell>(props.model)
     }
 }
@@ -1086,6 +1083,9 @@ fn main() {
             .map(|started| started.id);
         (profiling, session)
     });
+    // The windows of its streams, which open with the first pass of this one.
+    let (x, y) = options.position.unwrap_or_default();
+    tree.set_window_position(x, y);
     tree.mount_root::<Harness>(
         &mut app,
         HarnessProps {

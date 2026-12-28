@@ -13,7 +13,7 @@ use crate::{
     model::StreamName,
     view_model::{
         ShellModel,
-        watched::{Stood, in_its_place},
+        watched::{Opened, Stood, in_its_place},
     },
 };
 
@@ -236,6 +236,10 @@ impl Pictures {
                 model.wait_for_a_move();
             }
         }
+        // The clock that would close it goes with its picture.
+        model.close_opened(
+            |open| matches!(open, Opened::Picture(stream) if !streams.contains(&stream)),
+        );
         let came = self.drawn_once.swap(true, Ordering::Relaxed);
         let known = |stream: StreamName| drawn.iter().find(|picture| picture.stream == stream);
         let now: Vec<_> = streams

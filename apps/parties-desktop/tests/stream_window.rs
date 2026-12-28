@@ -1,6 +1,7 @@
 //! The window of a popped-out stream keeps its proportions while an edge is
 //! dragged, on macOS: `os::macos::stream_window` against windows of the
-//! system. On Windows the tests are beside the code (`os/windows/win32.rs`).
+//! system. On Windows the tests are beside the code
+//! (`os/windows/win32/stream_window.rs`).
 //!
 //! AppKit gives windows to the main thread only, and the test harness runs
 //! no test there, so this program has a `main` of its own. It takes the
@@ -370,6 +371,28 @@ mod on_a_mac {
         assert_fits(size, (4.0, 3.0), "the second window");
     }
 
+    fn each_window_keeps_its_own_proportions_while_others_are_held(main: MainThreadMarker) {
+        let corner = ((1.0, 0.0), (160.0, -40.0));
+        let first = Unseen::new(BARE, main);
+        hold(&first, Proportions::WIDE);
+        let second = Unseen::new(BARE, main);
+        hold(&second, Proportions::of(640, 480));
+        for _ in 0..2 {
+            let size = first.dragged(corner.0, corner.1);
+            assert_fits(size, (16.0, 9.0), "the first window");
+            let size = second.dragged(corner.0, corner.1);
+            assert_fits(size, (4.0, 3.0), "the second window");
+        }
+        // The second closes, and another is held in its place.
+        drop(second);
+        let size = first.dragged(corner.0, corner.1);
+        assert_fits(size, (16.0, 9.0), "the first after another closed");
+        let third = Unseen::new(BARE, main);
+        hold(&third, Proportions::of(1080, 1920));
+        let size = first.dragged(corner.0, corner.1);
+        assert_fits(size, (16.0, 9.0), "the first beside a third");
+    }
+
     fn a_window_that_is_gone_is_not_held(main: MainThreadMarker) {
         let hold = |number| hold_shape(number, Proportions::WIDE, 240, 3840);
         assert!(!hold(0), "no window");
@@ -403,7 +426,7 @@ mod on_a_mac {
     type Check = fn(MainThreadMarker);
 
     pub fn run() -> ExitCode {
-        let all: [(&str, Check); 5] = [
+        let all: [(&str, Check); 6] = [
             (
                 "every_edge_keeps_the_proportions_until_they_change",
                 every_edge_keeps_the_proportions_until_they_change,
@@ -417,6 +440,10 @@ mod on_a_mac {
                 a_title_bar_is_no_part_of_the_picture,
             ),
             ("no_other_window_is_held", no_other_window_is_held),
+            (
+                "each_window_keeps_its_own_proportions_while_others_are_held",
+                each_window_keeps_its_own_proportions_while_others_are_held,
+            ),
             (
                 "a_window_that_is_gone_is_not_held",
                 a_window_that_is_gone_is_not_held,

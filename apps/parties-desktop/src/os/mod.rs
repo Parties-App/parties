@@ -320,7 +320,7 @@ impl WindowControl for SystemWindow {
     }
 }
 
-/// Keeps the window of a popped-out stream in the proportions of its
+/// Keeps the windows of popped-out streams, each in the proportions of its
 /// picture while one of its edges is dragged, which the toolkit cannot.
 /// `None` on a system that has no such thing yet.
 #[must_use]
@@ -331,7 +331,7 @@ pub fn hold_shape() -> Option<HoldShape> {
         use macos::stream_window as shell;
         use parties_ui::model::PopOutPlace;
         #[cfg(windows)]
-        use windows::win32 as shell;
+        use windows::win32::stream_window as shell;
         Some(Arc::new(|window, proportions| {
             window.is_some_and(|window| {
                 if !shell::hold_shape(

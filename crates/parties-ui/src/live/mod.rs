@@ -340,8 +340,8 @@
 //!   the window layer opens a second window that draws it alone
 //!   ([`PopOut`](crate::PopOut)), and the main window says where the
 //!   stream is and brings it back ([`Command::ReturnStream`]). It is
-//!   still one of the watched streams, and keeps its place among them. One
-//!   at a time has such a window. Its pictures are taken while it is open,
+//!   still one of the watched streams, and keeps its place among them; each
+//!   of these may have a window. Its pictures are taken while it is open,
 //!   whatever the main window shows, the tray included; the camera of its
 //!   owner is not drawn there and so not watched. The window closes
 //!   when the state no longer says so: the user closed it
@@ -349,8 +349,8 @@
 //!   back, the stream ended, the room was left. It stays when another
 //!   party comes in front or the row of its room is pressed again: it is
 //!   a stream of the room the user's voice is in (`route::voice`).
-//!   Where the window was is remembered while the client runs
-//!   ([`ShellModel::pop_out_place`]).
+//!   Where each window was is remembered while its stream is watched, and the
+//!   last one while the client runs ([`ShellModel::open_own_windows`]).
 //! - **Watching is the user's choice; the view decides only about the
 //!   pictures.** A stream is watched until the user closes it, leaves the
 //!   room, or the stream ends, and its sound is played all that time. Its
@@ -685,7 +685,7 @@
 //! | The diagnostics of several sessions at once | The overlay is about one: the session whose room is played, else the party in front | A choice of the session in the overlay |
 //! | What echo cancellation and automatic gain do while they run (the delay found, the gain applied) | The overlay says whether each is on | Numbers of the audio worker the engine does not publish |
 //! | The proportions of the window of a popped-out stream while an edge is dragged | Without the host's `window::HoldShape` the window takes any shape, and the picture gets bars. The desktop shell on Windows and macOS keeps them | An aspect ratio for a window in the toolkit |
-//! | The place of the window of a popped-out stream, the corner of the camera's small picture and whether it was put away, in the next run | Remembered while the client runs; a new run starts from the bottom right corner | Rows in the client database |
+//! | The place of the window of a popped-out stream, the corner of the camera's small picture and whether it was put away, in the next run | Remembered while the stream is watched and the client runs; a new run starts from the bottom right corner | Rows in the client database |
 //! | A preview in the camera menu | None: the menu lists names. The Video and sharing page previews a camera | A place for the picture in the menu; the engine has the preview |
 //! | `SetStreamFullscreen` without [`LiveOptions::full_screen`] | The window draws the stream alone, at the size the window has | Nothing in the window: the window on the screen is the shell's |
 //! | Music after a reconnect, and on a client whose host captures no sound (every system but Windows today) | Not started again: a notice says that it stopped. Without a capture the music menu opens and "Share music" says "This device cannot capture what it plays." | Nothing for the first (decided so: `08-client-design.md` section 5.7); a capture of what the system plays on the other systems |

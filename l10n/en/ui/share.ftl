@@ -33,7 +33,9 @@ music-stop = Stop
 music-sharing-muted = Sharing music, muted for you
 music-sharing = Sharing music
 
-# The title of the window of a stream that was popped out: the taskbar shows it.
+# The title of the window of a stream that was popped out, where nobody knows
+# whose stream it is: the taskbar shows it. Else the title is that of the
+# small picture of the stream (control-strip-screen and the ones beside it).
 pop-out-title = Parties stream
 
 # On a stream. Tight: the words around the number go first where there is no room.

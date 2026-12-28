@@ -89,13 +89,33 @@ fn a_stream_has_its_place_back_when_it_comes_out_of_its_window() {
     let mut watched = watching(4);
     watched.pop_out(screen(2));
     assert_eq!(canvas(&watched), [1, 3, 4]);
-    // One at a time is in a window of its own.
+    // The one that is out already stays there.
     watched.pop_out(screen(3));
-    assert_eq!(canvas(&watched), [1, 2, 4]);
+    assert_eq!(canvas(&watched), [1, 4]);
+    watched.pop_out(screen(3));
+    assert_eq!(canvas(&watched), [1, 4]);
+    watched.bring_back(screen(2));
+    assert_eq!(canvas(&watched), [1, 2, 4], "the other stays out");
     watched.bring_back(screen(3));
     assert_eq!(canvas(&watched), [1, 2, 3, 4]);
     watched.pop_out(screen(99));
     assert_eq!(canvas(&watched), [1, 2, 3, 4]);
+}
+
+#[test]
+fn a_stream_that_goes_out_takes_only_its_own_from_the_canvas() {
+    let mut watched = watching(3);
+    for owner in [1, 2] {
+        watched.show_diagnostics(screen(owner), true);
+    }
+    watched.fill_screen(screen(3));
+    watched.pop_out(screen(1));
+    let open = |watched: &WatchedStreams| -> Vec<u64> {
+        let open = watched.iter().filter(|stream| stream.diagnostics);
+        open.map(|stream| stream.owner).collect()
+    };
+    assert_eq!(open(&watched), [2]);
+    assert_eq!(watched.full_screen(), Some(screen(3)));
 }
 
 #[test]

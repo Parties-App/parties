@@ -4,7 +4,12 @@
 //! Nothing here opens a window. The window itself is the shell's
 //! (`crate::window`); what it must compute is here, where it can be
 //! tested: the place a first window gets, the size that fits a picture,
-//! and what a drag of an edge may make of the window.
+//! and what a drag of an edge may make of the window; where one opens
+//! beside others is in [`beside`].
+
+mod beside;
+
+pub use beside::Surroundings;
 
 /// The proportions of a picture: its width to its height.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,7 +130,8 @@ impl Edge {
 
 /// A rectangle of the screen in physical pixels: the top left corner and
 /// the size of what a window draws. The window of a popped-out stream is
-/// remembered as one for as long as the client runs.
+/// remembered as one for as long as its stream is watched, and the last one
+/// for as long as the client runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PopOutPlace {
     pub x: i32,

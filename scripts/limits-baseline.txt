@@ -2,7 +2,7 @@
 1509 0 apps/parties-desktop/src/driven.rs
 1286 0 apps/parties-desktop/src/hotkeys.rs
 854 0 apps/parties-desktop/src/instance.rs
-1240 0 apps/parties-desktop/src/os/windows/win32.rs
+886 0 apps/parties-desktop/src/os/windows/win32.rs
 755 0 apps/parties-desktop/src/os/windows/win32/webauthn.rs
 1256 0 apps/parties-desktop/src/shell.rs
 856 0 apps/parties-desktop/tests/wiring.rs
@@ -228,7 +228,7 @@
 1045 0 crates/parties-ui/src/mcp/sheet.rs
 1080 0 crates/parties-ui/src/model/party_admin.rs
 677 0 crates/parties-ui/src/theme/motion.rs
-2145 0 crates/parties-ui/src/view_model.rs
+2122 0 crates/parties-ui/src/view_model.rs
 647 0 crates/parties-ui/tests/chat.rs
 626 0 crates/parties-ui/tests/lists.rs
 1571 0 crates/parties-ui/tests/live_chat.rs

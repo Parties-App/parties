@@ -56,11 +56,12 @@ None of this holds up TestFlight with testers of our own. For the first build th
 | Question | Draft |
 |---|---|
 | Category | Social Networking |
-| Privacy: does the developer collect data? | By Apple's definition data is collected when the developer or a partner whose code is in the application can reach it for longer than a request takes. Voice, messages and names go to the server the user chose, which is not ours. Apple's page does not name this case, so the answer "Data Not Collected" is the owner's to give |
+| Privacy: does the developer collect data? | By Apple's definition data is collected when the developer or a partner whose code is in the application can reach it for longer than a request takes. Voice, messages and names go to the server the user chose, which is not ours. Apple's page does not name this case, so the answer was the owner's to give: "Data Not Collected", published on 2026-12-28 |
 | The same, with crash reports | The iPhone client sends none today. Once it does, "Crash Data" has to be declared, and `PrivacyInfo.xcprivacy` changed with it |
 | The same, with a public party of ours | Then we do keep what is said there in writing. It has to be in the privacy policy, and it may change the answer above |
 | Tracking | No |
-| Age | Users write to each other without a filter, so the lowest age is not to be expected. The questions are the owner's to answer |
+| Age | 13+, the owner's answer of 2026-12-28. "Yes" stands at content of users and at messages, "no" at everything else. From that Apple calculates 4+; it was raised, because the chat has no filter and the privacy policy says that Parties is not for children under 13 |
+| Content rights | "No, it does not contain, show, or access third-party content", the owner's answer of 2026-12-28. We put none in; what users send each other is theirs. Apple's guidelines do not name this case |
 
 **The server for the reviewer** is a second one beside the owner's: `review-server.yml`, a stack for Portainer or `docker compose`, with the address and the port as variables. The log of its container
 `parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The first join code makes the owner its owner. They write a few messages there, so that
@@ -100,7 +101,7 @@ copyright, category, the five pictures of 1206 × 2622 (the store uses them for 
   relative à un moyen de cryptologie"), with a commercial brochure, a technical one and a signed statement; its notice names an attestation at the end, and no time. **Filed on 2026-12-28** for version 2.0.0 under the
   name of the store, with 23 December 2026, the day of the first beta, as the date of release; no answer yet. The attestation goes to App Store Connect, and only then is France switched on.
 - **Macs:** not available there, because the application for macOS is on our website only.
-- **Still open:** name and telephone of the contact, the notes for the reviewer with the codes, content rights, age, "App Privacy", and whether the
+- **Still open:** name and telephone of the contact, the notes for the reviewer with the codes, and whether the
   account is a trader in the sense of the Digital Services Act of the EU. Build 3 (of 90a3f3df) is chosen. For it the owner
   had the question about encryption answered: standard algorithms in addition to those of the system, and not distributed in France. With France switched on the answer changes.
 

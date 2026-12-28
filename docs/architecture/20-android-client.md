@@ -680,7 +680,7 @@ The translator runs our code for ARM, but the system and the graphics are those 
   that semantic versioning gives it, before its release. **There is no number beyond 20.99.99**, nor beyond the 999th test version, nor for a test
   version without a count behind a dot (`2.1.0-video-3`). The script writes 0 then. The other systems are released as always; the plugin of
   Gradle refuses to pack it. Two features (names of our own, `2.1.0-video.3`) may get the same number: nobody goes from one to the other by an update.
-- **On GitHub** the job `android` of `rust.yml` lints, builds and packs for arm64 and runs the script; it names the NDK it takes and fails when the image has
+- **On GitHub** the job `android` of `android.yml` lints, builds and packs for arm64 and runs the script; it names the NDK it takes and fails when the image has
   another. It keeps nothing. The tests of the crate have a job of their own on Windows, `android-tests`, and `cargo deny` reads the second lock file. Gradle looks for grave
   faults in a release build by itself (`lintVital`). That takes about 100 MB of libraries of Google's, was left out here, and runs on GitHub for the first
   time.

@@ -1,0 +1,107 @@
+name: Release scripts
+
+# The scripts in .github/scripts and what they call.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - ".github/workflows/release-scripts.yml"
+      - ".github/scripts/**"
+      - "apps/parties-release/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/release-scripts.yml"
+      - ".github/scripts/**"
+      - "apps/parties-release/**"
+      - "crates/parties-update/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-scripts-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Without debug information the build fits on the disk of a Windows runner.
+  # A panic names its file and line all the same.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    # With `pipefail`, on every system.
+    shell: bash
+
+jobs:
+  # What client-packages.yml publishes a release with, tried against Depot
+  # itself (docs/architecture/17-depot.md) in the local runtime of Cloudflare.
+  # Nothing goes to Cloudflare here.
+  depot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Which Depot: the one that is deployed, or this job proves nothing about
+      # it. After every deployment put its commit here, all 40 digits. The page
+      # of the run in https://github.com/Parties-App/depot has it.
+      DEPOT_COMMIT: "69e554232ebc50e1b5a7274f202fb1f5fcb75bd0"
+      # Where the scripts look for it.
+      PARTIES_DEPOT: ${{ github.workspace }}/depot
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # What stands in for GitHub and for the feed is on this machine.
+      - name: Scripts that need no Depot
+        id: pages
+        run: |
+          {
+            python3 .github/scripts/test_github_release.py
+            python3 .github/scripts/test_look_again.py
+            python3 .github/scripts/test_run_tests.py
+            python3 .github/scripts/test_server_image.py
+            python3 .github/scripts/test_unused_deps.py
+          } 2>&1 | tee "$RUNNER_TEMP/depot.log"
+      # `submodules` and not `recursive`: it needs a crate of this repository,
+      # and nothing of its submodules.
+      - uses: actions/checkout@v6
+        with:
+          repository: Parties-App/depot
+          ref: ${{ env.DEPOT_COMMIT }}
+          path: depot
+          submodules: true
+          persist-credentials: false
+      - run: rustup show
+      # With the toolchain that Depot names, which may be another one.
+      - run: rustup show && rustup target add wasm32-unknown-unknown
+        working-directory: depot
+      # Depot below brings the `parties-update` of its own submodule. This is the
+      # one of this commit, which it gets the next time that one is raised.
+      - name: The rules of the feed for WebAssembly
+        id: rules
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check -p parties-update --target wasm32-unknown-unknown --locked 2>&1 | tee "$RUNNER_TEMP/depot.log"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # In the versions its build.mjs asks for: it says so when they are others.
+      - name: Tools
+        run: |
+          cargo install worker-build --version 0.9.0 --locked
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          npm ci --prefix depot
+      - name: Scripts of the release
+        id: scripts
+        run: python3 .github/scripts/test_depot.py 2>&1 | tee "$RUNNER_TEMP/depot.log"
+      - name: What the tests found
+        if: ${{ failure() && (steps.pages.outcome == 'failure' || steps.rules.outcome == 'failure' || steps.scripts.outcome == 'failure') }}
+        run: python3 .github/scripts/annotate.py Release "$RUNNER_TEMP/depot.log"

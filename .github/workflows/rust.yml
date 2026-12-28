@@ -1,10 +1,11 @@
 name: Rust
 
-# The Cargo workspace (docs/architecture).
+# The Cargo workspace (docs/architecture). A pull request gets what is quick:
+# the format, the limits and clippy. The tests run on `main`, after the merge
+# (docs/architecture/11-quality-and-release.md, section 1).
 
 on:
   push:
-    # A branch is built through its pull request.
     branches: [main]
     paths:
       - "Cargo.toml"
@@ -16,6 +17,7 @@ on:
       - "l10n/**"
       - "vendor/**"
       - ".github/workflows/rust.yml"
+      - ".github/actions/**"
       - ".github/scripts/**"
       - "scripts/**"
   pull_request:
@@ -30,14 +32,17 @@ on:
       - "l10n/**"
       - "vendor/**"
       - ".github/workflows/rust.yml"
+      - ".github/actions/**"
       - ".github/scripts/**"
       - "scripts/**"
 
 permissions:
   contents: read
 
+# A new commit of a pull request replaces the run of the last one. On `main`
+# nothing is cancelled here: `check` says there who waits for whom.
 concurrency:
-  group: rust-${{ github.ref }}
+  group: rust-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -64,7 +69,52 @@ jobs:
       - run: cargo fmt --check --manifest-path apps/parties-android/Cargo.toml
       - run: pwsh scripts/check-limits.ps1
 
+  # Also the code for macOS, which nobody compiles on a PC. A machine with a
+  # processor of Intel is free sooner than one of Apple's own.
+  clippy:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            packages: --workspace
+          # `parties-setup` installs on Windows only.
+          - os: macos-15-intel
+            packages: --workspace --exclude parties-setup
+          # As in `check`.
+          - os: ubuntu-latest
+            packages: --workspace --exclude parties-phone --exclude parties-ios --exclude parties-e2e --exclude parties-setup --exclude parties-fuzz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # It only reads the compiled dependencies. `check` keeps them: a set
+    # without what the tests need would look complete to it.
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace
+        with:
+          system: ${{ matrix.os }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Clippy
+        id: clippy
+        run: cargo clippy ${{ matrix.packages }} --all-targets --locked --keep-going -- -D warnings 2>&1 | tee "$RUNNER_TEMP/clippy.log"
+      - name: What clippy found
+        if: ${{ failure() && steps.clippy.outcome == 'failure' }}
+        run: python3 .github/scripts/annotate.py Clippy "$RUNNER_TEMP/clippy.log"
+
+  # The whole suite. For each system the run that has begun ends, and of those
+  # that wait only the newest stays: a day with many merges would otherwise end
+  # none. They are apart, for one of them can wait an hour for its machine.
   check:
+    if: github.event_name == 'push'
+    concurrency:
+      group: rust-check-${{ matrix.os }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -95,13 +145,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      # CMake builds Opus; the AV1 decoder of the client has parts in assembly.
-      - name: Libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake nasm
-      - run: rustup show
       # For two sets of compiled dependencies: the one that is pulled may be of
       # another Cargo.lock. The image brings these, as its scripts say
       # (github.com/actions/runner-images, images/ubuntu/scripts/build), and
@@ -110,26 +153,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /usr/share/swift "$RUNNER_TOOL_CACHE/CodeQL"
-      # The dependencies are compiled once for a Cargo.lock and kept in the
-      # packages of the repository. Without them the build only takes longer.
-      - uses: oras-project/setup-oras@v2
-      - name: Compiled dependencies
-        id: deps
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash .github/scripts/deps-cache.sh pull ${{ matrix.os }}
-      - name: Room after the pull
-        if: ${{ !cancelled() }}
-        run: echo "::notice title=Room after the pull::$(df -Ph . | awk 'END { print $(NF-2), "free of", $(NF-4) }')"
-      # The assembly of the AV1 decoder, on x86 only. Linux has it already.
-      - name: Assembler
-        if: matrix.os == 'macos-15-intel'
-        run: brew install nasm
-      # lurq 0.90 can keep a core busy on macOS: the script says when.
-      - name: lurq on macOS
-        if: runner.os == 'macOS'
-        run: sh packaging/macos/patch-lurq.sh
+      - uses: ./.github/actions/workspace
+        id: workspace
+        with:
+          system: ${{ matrix.os }}
+          token: ${{ secrets.GITHUB_TOKEN }}
       # The tests of the server come from many loopback addresses; only
       # 127.0.0.1 exists on macOS.
       - name: Loopback addresses
@@ -173,18 +201,19 @@ jobs:
         run: echo "::notice title=Room after dropping::$(df -Ph . | awk 'END { print $(NF-2), "free of", $(NF-4) }')"
       # Before the tests, so that a test that fails or hangs does not cost the
       # next run its dependencies. After an exact match only when something was
-      # dropped, which every later run would pull again otherwise. A fork may
-      # read them and not write.
+      # dropped, which every later run would pull again otherwise.
       - name: Keep the compiled dependencies
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (steps.deps.outputs.exact != 'true' || steps.drop.outputs.removed == 'true') && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (steps.workspace.outputs.exact != 'true' || steps.drop.outputs.removed == 'true') }}
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/deps-cache.sh push ${{ matrix.os }}
+      # As many programs at a time as there are processors. One that fails runs
+      # once more, alone, and the page of the run names it when it passes then.
       - name: Test
         if: ${{ !cancelled() }}
         id: test
-        run: cargo test ${{ matrix.packages }} --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log"
+        run: python3 .github/scripts/run_tests.py --failures "$RUNNER_TEMP/test.log" ${{ matrix.packages }} --locked
       # Writes to the credential store of the user, so nobody's own run does
       # it unasked.
       - name: Keystore of the system
@@ -200,151 +229,14 @@ jobs:
         run: echo "::notice title=Room after the tests::$(df -Ph . | awk 'END { print $(NF-2), "free of", $(NF-4) }')"
       - name: What the tests found
         if: ${{ failure() && (steps.build.outcome == 'failure' || steps.test.outcome == 'failure' || steps.keystore.outcome == 'failure' || steps.fuzz.outcome == 'failure') }}
-        run: python3 .github/scripts/annotate.py Test "$RUNNER_TEMP/$([ -f "$RUNNER_TEMP/test.log" ] && echo test.log || echo build.log)"
-
-  # The client for Android as it goes into a release: linted, built, packed and
-  # looked into. The package is not signed and goes nowhere, and no phone runs
-  # it. Its tests run in the job below.
-  android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      # The one it is developed with (docs/architecture/20-android-client.md,
-      # section 7). When the image has another one, take that here and there.
-      NDK: "30.0.16248370"
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      # Both are on the image, beside others.
-      - name: NDK and Java
-        run: |
-          if [ ! -d "$ANDROID_HOME/ndk/$NDK" ]; then
-            echo "::error title=NDK::The image has no NDK $NDK. It has: $(ls "$ANDROID_HOME/ndk" | xargs)"
-            exit 1
-          fi
-          if [ ! -d "${JAVA_HOME_21_X64:-}" ]; then
-            echo "::error title=Java::The image has no Java 21"
-            exit 1
-          fi
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-      - run: rustup show
-      - run: rustup target add aarch64-linux-android
-      - name: Clippy
-        id: clippy
-        run: pwsh apps/parties-android/build.ps1 -Lint 2>&1 | tee "$RUNNER_TEMP/android.log"
-      # Also when clippy found something: one run says all there is to fix.
-      - name: Library
-        if: ${{ !cancelled() }}
-        id: library
-        run: pwsh apps/parties-android/build.ps1 2>&1 | tee -a "$RUNNER_TEMP/android.log"
-      # Gradle by the version in the repository: the wrapper fetches it and
-      # compares its digest. It has parties-release make the licences first
-      # (host/app/licences.gradle).
-      - name: Package
-        id: package
-        if: ${{ !cancelled() && steps.library.outcome == 'success' }}
-        working-directory: apps/parties-android/host
-        run: |
-          {
-            ./gradlew --no-daemon --console=plain :app:assembleRelease
-            python3 ../check_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
-          } 2>&1 | tee "$RUNNER_TEMP/package.log"
-      - name: What clippy and the build found
-        if: ${{ failure() && (steps.clippy.outcome == 'failure' || steps.library.outcome == 'failure') }}
-        run: python3 .github/scripts/annotate.py Android "$RUNNER_TEMP/android.log"
-      # From a log of its own: a warning of the build would hide what Gradle says.
-      - name: What packing found
-        if: ${{ failure() && steps.package.outcome == 'failure' }}
-        run: python3 .github/scripts/annotate.py Package "$RUNNER_TEMP/package.log"
-
-  # What of the client for Android needs no phone. It is a workspace of its own
-  # and compiles lurq and wgpu anew, for which the job for Windows has no time.
-  android-tests:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - run: rustup show
-      - name: Test
-        id: test
-        run: cargo test --manifest-path apps/parties-android/Cargo.toml --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log"
-      - name: What the tests found
-        if: ${{ failure() && steps.test.outcome == 'failure' }}
-        run: python3 .github/scripts/annotate.py Android "$RUNNER_TEMP/test.log"
-
-  # What client-packages.yml publishes a release with, tried against Depot
-  # itself (docs/architecture/17-depot.md) in the local runtime of Cloudflare.
-  # Nothing goes to Cloudflare here.
-  depot:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # Which Depot: the one that is deployed, or this job proves nothing about
-      # it. After every deployment put its commit here, all 40 digits. The page
-      # of the run in https://github.com/Parties-App/depot has it.
-      DEPOT_COMMIT: "69e554232ebc50e1b5a7274f202fb1f5fcb75bd0"
-      # Where the scripts look for it.
-      PARTIES_DEPOT: ${{ github.workspace }}/depot
-      WRANGLER_SEND_METRICS: "false"
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      # What stands in for GitHub and for the feed is on this machine.
-      - name: Scripts that need no Depot
-        id: pages
-        run: |
-          {
-            python3 .github/scripts/test_github_release.py
-            python3 .github/scripts/test_look_again.py
-            python3 .github/scripts/test_server_image.py
-            python3 .github/scripts/test_unused_deps.py
-          } 2>&1 | tee "$RUNNER_TEMP/depot.log"
-      # `submodules` and not `recursive`: it needs a crate of this repository,
-      # and nothing of its submodules.
-      - uses: actions/checkout@v6
-        with:
-          repository: Parties-App/depot
-          ref: ${{ env.DEPOT_COMMIT }}
-          path: depot
-          submodules: true
-          persist-credentials: false
-      - run: rustup show
-      # With the toolchain that Depot names, which may be another one.
-      - run: rustup show && rustup target add wasm32-unknown-unknown
-        working-directory: depot
-      # Depot below brings the `parties-update` of its own submodule. This is the
-      # one of this commit, which it gets the next time that one is raised.
-      - name: The rules of the feed for WebAssembly
-        id: rules
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo check -p parties-update --target wasm32-unknown-unknown --locked 2>&1 | tee "$RUNNER_TEMP/depot.log"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      # In the versions its build.mjs asks for: it says so when they are others.
-      - name: Tools
-        run: |
-          cargo install worker-build --version 0.9.0 --locked
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
-          npm ci --prefix depot
-      - name: Scripts of the release
-        id: scripts
-        run: python3 .github/scripts/test_depot.py 2>&1 | tee "$RUNNER_TEMP/depot.log"
-      - name: What the tests found
-        if: ${{ failure() && (steps.pages.outcome == 'failure' || steps.rules.outcome == 'failure' || steps.scripts.outcome == 'failure') }}
-        run: python3 .github/scripts/annotate.py Release "$RUNNER_TEMP/depot.log"
+        run: python3 .github/scripts/annotate.py Test "$RUNNER_TEMP/${{ steps.build.outcome == 'failure' && 'build' || 'test' }}.log"
 
   # Five states of the dependencies for each of the four systems. A set that is
-  # replaced counts as well: its old version stays, without a tag.
+  # replaced counts as well: its old version stays, without a tag. Also when
+  # `check` was replaced by a newer one on some system.
   prune:
     needs: check
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:

@@ -175,6 +175,18 @@ fn a_main_window_that_is_hidden_leaves_the_primary_screen() {
         ..desk(place(-1700, -900, LARGE), &[LEFT_ABOVE, FULL_HD])
     };
     assert_eq!(opens(&hidden), (1920 - 504, 1040 - 294, 480, 1.0));
+
+    // The scale is the one of the primary screen then, not of the main window.
+    let sharper = Monitor {
+        scale: 2.0,
+        ..LEFT_ABOVE
+    };
+    let monitors = [sharper, FULL_HD];
+    let hidden = Desk {
+        main_is_shown: false,
+        ..desk(place(-1700, -900, LARGE), &monitors)
+    };
+    assert_eq!(opens(&hidden), (1920 - 504, 1040 - 294, 480, 1.0));
 }
 
 #[test]

@@ -21,6 +21,8 @@ pub mod own_camera;
 pub mod people;
 pub mod phone;
 pub mod phone_chat;
+pub mod phone_reports;
+pub mod reports_page;
 pub mod room;
 pub mod screens;
 pub mod strip;

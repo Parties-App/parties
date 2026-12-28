@@ -133,8 +133,7 @@ fn take_rows(page: &mut ReportsPage, settled: bool, rows: ReportRows) {
         people,
     } = rows;
     bound_reports(&mut rows, &mut has_older);
-    page.people
-        .extend(people.into_iter().map(|person| (person.user_id, person)));
+    page.take_people(people);
     let list = page.list(settled);
     list.rows = rows;
     list.has_older = has_older;
@@ -154,6 +153,7 @@ fn loaded(
     let notice = match result {
         Ok(found) => {
             page.state = ReportsState::Ready;
+            page.stale = false;
             page.refused = false;
             let alone = found.shown;
             page.people.clear();
@@ -170,13 +170,12 @@ fn loaded(
             };
             None
         }
-        // A list that is there stays, and the notice says that it is old.
-        Err(error) if page.state == ReportsState::Ready => {
-            Some(text::refused(msg::failed_load_reports(), &error))
-        }
-        Err(_) => {
-            page.state = ReportsState::Failed;
-            None
+        Err(error) => {
+            page.not_loaded();
+            // The page says it in place of its lists. Beside old ones a
+            // notice says why.
+            page.stale
+                .then(|| text::refused(msg::failed_load_reports(), &error))
         }
     };
     if let Some(notice) = notice {

@@ -8,8 +8,9 @@
 //! of open reports is another than when it last asked, one load at a time:
 //! once more when the number was another while they were on their way.
 //! It asks again for as much as it holds, so that the place in the list
-//! stays. Nothing is held of it while it is not in front, while the party
-//! cannot be reached, or once the user may not read the reports.
+//! stays. While it is not in front, while the party cannot be reached, or
+//! once the user may not read the reports, nothing is held of it but how much
+//! that was: it asks for as much again when it is back.
 
 use parties_core::ChatError;
 use parties_perm::Permissions;
@@ -74,7 +75,10 @@ pub(super) fn route(
     };
     match command {
         ReportCommand::Load if !page.loading => {
-            page.state = ReportsState::Loading;
+            // Lists that are there stay until the new ones come.
+            if page.state != ReportsState::Ready {
+                page.state = ReportsState::Loading;
+            }
             load(page, data)
         }
         ReportCommand::LoadOlder { settled } => load_older(page, settled),
@@ -217,14 +221,15 @@ pub(super) fn cancel_prompt(view: &mut ViewState) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Asks for both lists, as many reports as are loaded.
+/// Asks for both lists, as many reports as are or were loaded.
 fn load(page: &mut ReportsPage, data: &PartyData) -> Vec<Effect> {
     page.loading = true;
     page.behind = false;
     page.asked_for = data.reports.open;
+    let (open, settled) = page.held();
     let load = ReportCall::Load {
-        open: page.open.rows.len(),
-        settled: page.settled.rows.len(),
+        open,
+        settled,
         shown: page.shown.as_ref().map(|shown| shown.id),
     };
     call(page, load)
@@ -315,17 +320,14 @@ pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
         dialog.connected = connected;
     }
     let Some((party, session)) = in_front(view, sources) else {
-        view.admin.reports.page = None;
+        view.admin.reports.leave_page();
         return Vec::new();
     };
     let reports = &mut view.admin.reports;
     let is_there = |page: &ReportsPage| page.party == party && page.session == session.key;
     if !reports.page.as_ref().is_some_and(is_there) {
-        let number = reports.next_number();
-        let page = reports
-            .page
-            .insert(ReportsPage::new(number, party, session.key));
-        return load(page, &session.data);
+        reports.leave_page();
+        return load(reports.open_page(party, session.key), &session.data);
     }
     let Some(page) = &mut reports.page else {
         return Vec::new();

@@ -32,6 +32,8 @@ const OVER: [&str; 3] = [
     "phone-member-mute",
 ];
 const ACTS: &str = "phone-member-acts";
+/// Under it: what anybody may do, over what a moderator may.
+const REPORT: &str = "phone-member-report";
 
 fn tokens(phone: &Phone) -> Tokens {
     Tokens::for_light(phone.window.model.light())
@@ -91,12 +93,14 @@ fn slide(phone: &mut Phone, from: f32, to: f32) {
 fn the_row_is_there_while_the_user_hears_the_music() {
     let mut phone = sheet();
     assert_eq!(texts(&phone, ROW), ["Music volume", "100%"]);
-    // Between the user's own mute and what a moderator may do.
+    // Between the user's own mute and what is done about the member.
     let (_, y, width, _) = phone.in_sheet(ROW);
     let mute = phone.in_sheet("phone-member-mute");
     assert_eq!((y, width), (mute.1 + mute.3 + 16.0, mute.2));
     let row = phone.in_sheet(ROW);
-    assert_eq!(phone.in_sheet(ACTS).1, row.1 + row.3 + 16.0);
+    let report = phone.in_sheet(REPORT);
+    assert_eq!(report.1, row.1 + row.3 + 16.0);
+    assert_eq!(phone.in_sheet(ACTS).1, report.1 + report.3 + 16.0);
 
     let music = |state: &mut ShellState| share_music(state, OWNER);
     type Change = fn(&mut ShellState);
@@ -330,7 +334,7 @@ fn keys_go_from_the_top_down_and_set_it() {
             assert_eq!(phone.sent(), [Command::SetMusicVolume(OWNER, 101)]);
         }
     }
-    assert_eq!(order, [VOLUME, MUTE, "phone-member-server-mute"]);
+    assert_eq!(order, [VOLUME, MUTE, REPORT]);
 }
 
 #[test]

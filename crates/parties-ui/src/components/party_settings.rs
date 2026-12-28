@@ -9,10 +9,7 @@ use lurq::{
     app::{component::Component, ctx::Ctx},
     components::{Button, Column, Rect, Row, ScrollVertical, Spacer, Stack},
     core::ElementRef,
-    layout::{
-        Alignment,
-        layout_kind::{Justify, ScrollState},
-    },
+    layout::{Alignment, layout_kind::Justify},
     node::{Element, color::Color, padding::Padding},
 };
 
@@ -22,7 +19,7 @@ use super::{
     icon::{Icon, icon},
     open_reports::open_count,
     party_audit, party_channels, party_codes, party_members, party_overview, party_profile,
-    party_reports::{PartyReports, ReportsProps},
+    party_reports::{PartyReports, ReportsPlace, ReportsProps},
     party_roles,
     surface::{FILL, glass, scrollbar, surfaced},
     swapped, tokens,
@@ -206,8 +203,8 @@ pub(crate) fn primary_button(
 pub(crate) struct PartySettings {
     /// The button the menu of a member hangs from, on the Members page.
     member_menu: ElementRef,
-    /// Where the page of the reports is scrolled.
-    reports_scroll: ScrollState,
+    /// What is kept of the page of the reports.
+    reports: ReportsPlace,
 }
 
 impl Component for PartySettings {
@@ -216,7 +213,7 @@ impl Component for PartySettings {
     fn create(_ctx: &mut Ctx) -> Self {
         Self {
             member_menu: ElementRef::new(),
-            reports_scroll: ScrollState::new(),
+            reports: ReportsPlace::default(),
         }
     }
 
@@ -224,6 +221,7 @@ impl Component for PartySettings {
         let tokens = tokens(ctx);
         let model = ctx.props::<ShellModel>().clone();
         let page = model.party_settings().unwrap_or_default();
+        self.reports.follow(&model);
 
         let navigation = glass(
             &tokens.panel,
@@ -280,7 +278,7 @@ impl Component for PartySettings {
                 content = content.child(party_codes::page(&tokens, &model, &admin));
             }
             PartySettingsPage::Reports => {
-                let props = ReportsProps::new(model.clone(), self.reports_scroll.clone());
+                let props = ReportsProps::new(model.clone(), self.reports.clone());
                 content = content.child(ctx.mount::<PartyReports>(props));
             }
             PartySettingsPage::Bans => {
@@ -320,7 +318,7 @@ impl Component for PartySettings {
             .width(FILL)
             .height(FILL);
         if page == PartySettingsPage::Reports {
-            scroll = scroll.with_scroll_state(self.reports_scroll.clone());
+            scroll = scroll.with_scroll_state(self.reports.scroll.clone());
         }
         let mut page_column = Column::new().flex(1.0).height(FILL).keeps_leaving().child(
             Stack::new().width(FILL).flex(1.0).child(swapped(
@@ -503,7 +501,14 @@ fn nav_row(
         .child(icon(page_icon(page), 16.0, icon_color))
         .child(text(TextRole::Label, label_color, page.label()).flex(1.0));
     let count = (page == PartySettingsPage::Reports)
-        .then(|| open_count(tokens, "party-settings-reports-count", access))
+        .then(|| {
+            open_count(
+                tokens,
+                TextRole::CaptionStrong,
+                "party-settings-reports-count",
+                access,
+            )
+        })
         .flatten();
     let row = match count {
         Some(count) => row.child(count),

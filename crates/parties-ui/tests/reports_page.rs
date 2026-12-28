@@ -3,30 +3,20 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
-
-use common::{Harness, close};
+use common::{
+    Harness, close,
+    reports_page::{page, reports, with_reports},
+};
 use lurq::app::events::ScrollPhase;
 use parties_ui::{
-    fixtures::{self, Pictures, REPORT_IVAN, REPORT_MAKS, REPORT_SETTLED},
+    fixtures::{REPORT_IVAN, REPORT_MAKS, REPORT_SETTLED},
     model::{
         ConfirmAction, MessageNow, OpenedReport, PartySettingsPage, Prompt, ReportActions,
-        ReportId, Reports, ReportsState, ShellState, UserId,
+        ReportId, ShellState, UserId,
     },
 };
 
 const MAKS: UserId = UserId(5);
-
-/// The page with a report opened, in a window of the size of the design.
-fn page(shown: Option<ReportId>) -> ShellState {
-    fixtures::glass_reports(&Pictures::none(), shown)
-}
-
-fn with_reports(change: impl FnOnce(&mut Reports)) -> Harness {
-    let mut state = page(None);
-    change(&mut state.party_admin.reports);
-    Harness::with(state)
-}
 
 /// The page with the report of Maks opened, and changed.
 fn opened(change: impl FnOnce(&mut OpenedReport)) -> Harness {
@@ -34,10 +24,6 @@ fn opened(change: impl FnOnce(&mut OpenedReport)) -> Harness {
     let shown = state.party_admin.reports.shown.as_mut();
     change(shown.expect("the report is opened"));
     Harness::with(state)
-}
-
-fn reports(shell: &Harness) -> Reports {
-    shell.model.snapshot().party_admin.reports
 }
 
 fn shown(shell: &Harness) -> Option<ReportId> {
@@ -98,31 +84,6 @@ fn without_reports_the_page_says_so() {
     let mut shell = Harness::with(state);
     assert!(shell.exists("reports-none-open") && shell.exists("reports-settled"));
     assert!(!shell.exists("reports-open-count"));
-}
-
-#[test]
-fn loading_is_said_only_after_a_while() {
-    let mut state = page(None);
-    state.party_admin.reports = Reports::default();
-    let mut shell = Harness::with(state);
-    assert!(!shell.exists("reports-loading"));
-    assert!(!shell.exists("reports-open") && !shell.exists("reports-none"));
-    let later = Instant::now() + Duration::from_millis(600);
-    shell.tree.tick_timers_at(later);
-    shell.pass();
-    assert!(shell.exists("reports-loading"));
-}
-
-#[test]
-fn lists_that_did_not_load_can_be_tried_again() {
-    let mut shell = with_reports(|reports| reports.state = ReportsState::Failed);
-    assert!(shell.exists("reports-failed") && shell.exists("reports-retry"));
-    assert!(!shell.exists("reports-open"));
-    // The way on stands under the sentence, not at the far edge.
-    let words = shell.bounds("reports-failed-text");
-    let retry = shell.bounds("reports-retry");
-    assert_eq!(retry.0, words.0);
-    assert!(retry.1 >= words.1 + words.3 && retry.2 < 200.0);
 }
 
 #[test]

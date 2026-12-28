@@ -60,7 +60,9 @@
 //!   (with [`member_name`] and [`member_menu`]), [`party_codes`],
 //!   [`party_reports`] (with [`party_report`], the one that is opened),
 //!   [`party_audit`]. [`open_reports`]: how many reports wait, wherever the
-//!   way to them is.
+//!   way to them is. `kept_reports`: what of them is shown while they load
+//!   anew, and `note_field`: the field for the note of a report, both on the
+//!   desktop and the phone.
 //! - [`phone`]: the other root, for a screen held in the hand; tabs with
 //!   stacked pages in place of panels side by side.
 //! - [`surface`], [`avatar`], [`icon`]: the pieces they are built from.
@@ -99,6 +101,7 @@ pub mod file_name;
 pub mod home;
 pub mod icon;
 pub mod join_dialog;
+mod kept_reports;
 pub mod key_dialog;
 mod link_focus;
 mod link_place;
@@ -113,6 +116,7 @@ pub mod message_list;
 mod message_text;
 mod move_to_room;
 pub mod music_menu;
+mod note_field;
 pub mod notices;
 pub mod onboarding;
 pub(crate) mod open_reports;

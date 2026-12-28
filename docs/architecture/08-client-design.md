@@ -2823,6 +2823,25 @@ the page of last time for a moment. The host of the window says whether it is
 seen: a phone application calls `LiveCore::set_shown(false)` when it goes to
 the background and `set_shown(true)` when it comes back.
 
+Reporting has a sheet on a phone, `phone/report_sheet.rs`, and whoever may
+read reports has two pages in the tab "Parties" (`phone/reports.rs`,
+`phone/report.rs`, `docs/design/specs/reports.md`): the list, opened from the
+menu of the party, and one report over it. The page of the list is told to the
+state as the page of the reports in the settings of the party; that is what
+the core loads on. The page of one report follows the state: it is there
+while `Reports::shown` is, and goes when the report closes, whoever closed it
+(`phone/navigation/reports.rs`). So "back" and a swipe first put a sheet
+away, then close the report, then the list. "Go to message" closes the report
+and leads to the tab "Chat" when the chat is at the message. The tab "Parties"
+then shows the list where it was: the core had let go of it, but the page
+keeps what it showed and as many rows are loaded again (section 6.4). Both
+pages go when the right to read reports does. What the
+desktop does with kick, ban and delete is the same `Command` here, and the
+question before it is the sheet every question of a phone has
+(`phone/question.rs`). There is no page of the bans on a phone.
+What scrolls in a sheet ends under its grabber (`under_grabber` in
+`phone/sheet_parts.rs`): nothing passes through the grabber.
+
 The licences of what others made (`phone/licences/`, section 10a of that
 document) come from one file that the host hands over
 (`LiveOptions::licences`). Without it `AppSettings::licences` is `None`, "About"
@@ -3199,7 +3218,21 @@ has four parts, three of them pure:
   (`MAX_PAGE_ROWS`); a list that is full offers no older ones. When the number
   changed while the lists were on their way they are asked for once more. Of a
   party the session mirrors in part, the people the reports and the kept texts
-  name are looked up with the lists, up to `MAX_REPORT_PEOPLE`.
+  name are looked up with the lists, up to `MAX_REPORT_PEOPLE` in one load. The
+  page holds no more of them than `MAX_REPORT_PAGE_PEOPLE`, whatever "Load
+  older" brings: those who came first stay, the others are "Unknown member".
+  Lists that did not load again stay as they were (`Reports::stale`). Nothing
+  asks again by itself, so the page says so over them and has "Try again".
+  Coming back to the page, and after a connection that was lost, the lists load
+  from nothing, but as many rows of each as the page had (`ReportsView::left`,
+  within the same bound). Until they are there the window shows those it showed
+  last of that party (`components/kept_reports.rs`): dimmed, and without taking
+  a press, because the core holds none of them; after 600 ms it says that it
+  loads, on a phone in the panel over lists that did not load where there is
+  one, and on neither window while the connection is lost. When they do not come, the old ones go and the page says so. The
+  window lets go of them at once when the user may not read reports any more,
+  or is in another party or in none: when that comes back, the page begins with
+  "Loading".
   Every dialog and every opened page has a number, which its calls carry
   (`ReportsView::next_number`). An answer for one that was closed changes
   nothing in the one that is there now; what the user has to know of it, that
@@ -3208,11 +3241,13 @@ has four parts, three of them pure:
   holds the ids of the message and of its channel. The window leaves the page
   only when the chat is at the message. If it is not there any more, the page
   stays and a notice says so. If the user left the page first, the chat that was
-  opened for it is closed again. When somebody else settled a report first, the
-  core reads that report again and says who it was and as what.
-  The window for the desktop has all of this (2026-12-27); the phone has none
-  of it yet. Tried in the window of the example on made-up reports and, without a
-  window, against a real server (`tests/live_reports.rs`).
+  opened for it is closed again, but not while another such way leads into the
+  same chat (`Ways` in `live/driver/reports/ways.rs`). When somebody else
+  settled a report first, the core reads that report again and says who it was and as what.
+  Both windows have all of this (2026-12-27); what is of the phone alone is
+  in section 6.2. Tried in the windows of the examples on made-up reports and,
+  without a window, against a real server (`tests/live_reports.rs`). Not tried on
+  a phone.
 - **Files and dialogs.** The paths of files to attach, of the picture to
   choose and of where to save a download come from a hook the shell gives,
   called on a thread that may block; without it those commands do nothing.
@@ -4564,6 +4599,17 @@ and would have to grow with it: with nothing else changed, texts leave
 their boxes or are cut short on 39 of the 85 fixture screens at 125% (13
 at 100%, those with the longest names a party admits) and on every screen
 at 200%.
+On a phone the sheet that reports and the two pages of the reports are made
+for it up to 200%: what has a height that is said grows by `Frame::grown`, and
+from 140% on (`Frame::has_large_texts`) a name stands over what it names, the
+time of a report under the name of its row, and the title of the settled ones
+has two lines. The heads, the voice strip and the tabs around them do not grow
+and cut their second line.
+The field for the note has no height of its own, only a least one and a number
+of rows, on the desktop too (`components/note_field.rs`): in a multi-line input
+of a given height lurq 0.88 bounds the lines that wrapped by that height, so it
+does not follow the caret below them (read in its source and seen in tests,
+`phone_report_sheet.rs` and `reports_dialog.rs`).
 
 ## 7. Platform shells
 

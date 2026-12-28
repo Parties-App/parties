@@ -43,6 +43,8 @@
 //!   a sheet shows.
 //! - [`question`], [`party_menu`], [`join_code`], [`sound_ways`]: what the
 //!   sheets show, made from [`sheet_parts`] and [`field`].
+//! - [`reports`], [`report`]: what members reported, for who may read it, and
+//!   [`report_sheet`], which reports a message or somebody.
 //! - [`buttons`]: the shapes of button they all have.
 //!
 //! Nothing here knows an operating system. It reads how much of the window
@@ -87,6 +89,9 @@ mod phrase;
 mod picture;
 mod places;
 mod question;
+mod report;
+mod report_sheet;
+mod reports;
 mod ring;
 mod room;
 mod rows;

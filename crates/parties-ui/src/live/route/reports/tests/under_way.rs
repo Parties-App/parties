@@ -2,7 +2,7 @@
 //! how much of the answers is held.
 
 use super::*;
-use crate::live::limits::MAX_PAGE_ROWS;
+use crate::live::limits::{MAX_PAGE_ROWS, MAX_REPORT_PAGE_PEOPLE};
 
 /// The queue of the driver had no room for `ask`.
 fn dropped(view: &mut ViewState, ask: &ReportAsk) {
@@ -93,6 +93,76 @@ fn older_reports_and_an_outcome_the_queue_had_no_room_for_can_be_asked_again() {
     }
 }
 
+/// The old lists stay under a way to ask again, which nothing else does
+/// until the number changes.
+#[test]
+fn a_page_that_could_not_be_loaded_again_is_old_until_it_is() {
+    let mut sources = reading();
+    let (mut view, _) = page_with_reports(&sources);
+    assert!(!page(&view, &sources).stale);
+    data(&mut sources).reports.open = 3;
+    let ask = one(finish_turn(&mut view, &sources));
+    assert!(page(&view, &sources).loading);
+    let failed = ReportDone::Loaded {
+        shown: Some(21),
+        result: Err(RequestError::TimedOut),
+    };
+    answer(&mut view, &sources, &ask, failed);
+    assert_eq!(finish_turn(&mut view, &sources), [], "not in a loop");
+    let old = page(&view, &sources);
+    assert!(old.stale && !old.loading);
+
+    // Trying again keeps the lists and the opened report where they are,
+    // whether it gets as far as the party or not.
+    let again = one(report(&mut view, &sources, ReportCommand::Load));
+    let waits = page(&view, &sources);
+    assert_eq!(waits.state, ReportsState::Ready);
+    assert!(waits.stale && waits.loading && waits.shows(ReportId(21)));
+    assert_eq!(report(&mut view, &sources, ReportCommand::Load), []);
+    dropped(&mut view, &again);
+    assert!(page(&view, &sources).stale);
+    let again = one(report(&mut view, &sources, ReportCommand::Load));
+    let open = vec![wire(22, false), wire(21, true), wire(20, false)];
+    answer(&mut view, &sources, &again, loaded(open, Vec::new()));
+    let now = page(&view, &sources);
+    assert!(!now.stale && !now.loading);
+    assert_eq!(ids(&now.open), [22, 21, 20]);
+}
+
+/// Every "Load older" brings people of its own.
+#[test]
+fn the_page_holds_no_more_people_than_its_bound() {
+    let mut sources = reading();
+    data(&mut sources).members_partial = true;
+    let (mut view, load) = page_with_reports(&sources);
+    let done = ReportDone::Loaded {
+        shown: None,
+        result: Ok(LoadedReports {
+            open: rows(vec![wire(5000, false)], true),
+            ..LoadedReports::default()
+        }),
+    };
+    answer(&mut view, &sources, &load, done);
+    let mut users = 1000..;
+    for before in [5000, 4999, 4998, 4997, 4996] {
+        let older = ReportCommand::LoadOlder { settled: false };
+        let ask = one(report(&mut view, &sources, older));
+        let mut found = rows(vec![wire(before - 1, false)], true);
+        let people = users.by_ref().take(1000);
+        found.people = people.map(|user| member(user, "Somebody")).collect();
+        let done = ReportDone::Older {
+            settled: false,
+            before,
+            result: Ok(found),
+        };
+        answer(&mut view, &sources, &ask, done);
+    }
+    let people = &view.admin.reports.page.as_ref().expect("the page").people;
+    assert_eq!(people.len(), MAX_REPORT_PAGE_PEOPLE);
+    // Those who came first stay.
+    assert_eq!(people.keys().next(), Some(&1000));
+}
+
 /// Settled and reported anew while the lists are on their way: what comes
 /// has the number that was asked for, and is from before both.
 #[test]
@@ -175,4 +245,51 @@ fn the_kept_text_names_whom_it_mentions() {
     let kept = opened_report(&view, &sources).message.expect("the copy");
     assert_eq!(kept.text, named);
     assert_eq!(page(&view, &sources).open.rows[0].excerpt, named);
+}
+
+#[test]
+fn a_page_that_is_come_back_to_asks_for_as_much_as_it_had() {
+    let mut sources = reading();
+    let open_page = || Command::ShowPartySettings(PartySettingsPage::Reports);
+    let load = |open, settled| ReportCall::Load {
+        open,
+        settled,
+        shown: None,
+    };
+    let mut view = on_party(&sources);
+    let first = one(go(&mut view, &sources, open_page()));
+    assert_eq!(first.call, load(0, 0));
+    let settled = vec![settled_by(wire(19, false), ADA)];
+    let open = (20..60).rev().map(|id| wire(id, false)).collect();
+    answer(&mut view, &sources, &first, loaded(open, settled));
+
+    // Left again before the answer it still asks for as much.
+    for _ in 0..2 {
+        go(&mut view, &sources, Command::ClosePartySettings);
+        let back = one(go(&mut view, &sources, open_page()));
+        assert_eq!(back.call, load(40, 1));
+        assert!(page(&view, &sources).is_empty(), "nothing else is kept");
+    }
+    // Nor does one that could not be loaded forget it, or a lost connection.
+    let connected = data(&mut sources).connection.clone();
+    data(&mut sources).connection = parties_core::ConnectionState::Reconnecting {
+        attempt: 1,
+        retry_in: std::time::Duration::ZERO,
+    };
+    assert_eq!(finish_turn(&mut view, &sources), []);
+    data(&mut sources).connection = connected;
+    let back = one(finish_turn(&mut view, &sources));
+    assert_eq!(back.call, load(40, 1));
+    let failed = ReportDone::Loaded {
+        shown: None,
+        result: Err(RequestError::TimedOut),
+    };
+    answer(&mut view, &sources, &back, failed);
+    let again = one(report(&mut view, &sources, ReportCommand::Load));
+    assert_eq!(again.call, load(40, 1));
+    // From then on it is what the page has.
+    let open = vec![wire(60, false)];
+    answer(&mut view, &sources, &again, loaded(open, Vec::new()));
+    let again = one(report(&mut view, &sources, ReportCommand::Load));
+    assert_eq!(again.call, load(1, 0));
 }

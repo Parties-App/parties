@@ -76,6 +76,10 @@ reports-open = Open
 reports-settled = Settled
 
 reports-kept = Settled reports are removed after 30 days.
+
+# The two in one line, over the settled reports on a phone.
+reports-settled-phone = Settled, removed after 30 days
+
 reports-loading = Loading reports…
 reports-none = No reports
 reports-none-hint = When a member reports a message or a person, it appears here.

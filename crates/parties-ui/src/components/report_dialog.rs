@@ -3,7 +3,7 @@
 //! it.
 
 use lurq::{
-    app::events::{KeyboardEvent, TextInputEvent},
+    app::events::KeyboardEvent,
     components::{Button, Column, Row, Spacer, Stack},
     layout::{Alignment, layout_kind::Justify},
 };
@@ -12,6 +12,7 @@ use super::{
     avatar::{AvatarLook, avatar},
     control::{Grouped, INERT, Off, Role, Said, Waits, control},
     icon::{Icon, icon},
+    note_field::note_field,
     party_settings::{BUTTON, plain_button, primary_button},
     prompts,
     settings_voice::radio_mark,
@@ -19,12 +20,12 @@ use super::{
 };
 use crate::{
     commands::{Command, ReportCommand},
-    model::{ReportDialog, ReportReason, count_of_note, fitting_note},
+    model::{ReportDialog, ReportReason, count_of_note},
     msg,
     theme::{
         Animated, TextRole, Tokens,
         tokens::RADIUS_CHIP,
-        typography::{paragraph, text, text_area},
+        typography::{paragraph, text},
     },
     view_model::ShellModel,
 };
@@ -48,7 +49,11 @@ const REASON: f32 = 36.0;
 const REASONS: f32 = REASON * ReportReason::ALL.len() as f32;
 /// How far a reason under the pointer reaches past the texts around it.
 const REASON_REACH: f32 = 8.0;
+/// The field for the note, the whole lines there are in it, and the space
+/// around its text.
 const NOTE: f32 = 72.0;
+const NOTE_LINES: u16 = 2;
+const NOTE_PADDING: (f32, f32) = (9.0, 12.0);
 /// A line of the sentences under the field.
 const SENTENCE: f32 = 17.0;
 /// What nothing can be changed of while the report is on its way.
@@ -228,44 +233,20 @@ fn note(tokens: &Tokens, model: &ShellModel, report: &ReportDialog) -> Column {
         Row::new()
             .id("report-note")
             .width(FILL)
-            .height(NOTE)
-            .padding_vertical(9.0)
-            .padding_horizontal(12.0),
+            .padding_vertical(NOTE_PADDING.0)
+            .padding_horizontal(NOTE_PADDING.1),
         tokens.field
     )
     .child(
-        text_area(TextRole::Body, tokens.text, tokens.text_muted, written)
+        note_field(tokens, written, NOTE - 2.0 * NOTE_PADDING.0, NOTE_LINES)
             .id("report-note-input")
-            .called(msg::report_note())
-            .placeholder(msg::report_note_hint())
-            .caret_color(tokens.accent)
-            .selection_color(tokens.accent_line)
-            .disabled(report.sending)
-            .on_input(holds_a_note)
-            .flex(1.0)
-            .height(FILL),
+            .disabled(report.sending),
     );
     Column::new()
         .width(FILL)
         .child(head)
         .child(Spacer::new().height(6.0))
         .child(field)
-}
-
-/// A note takes no more than a report holds. What is typed into a full one
-/// is not taken; of a longer text that is put in, as much as there is room
-/// for.
-pub(crate) fn holds_a_note(event: TextInputEvent) {
-    let Some(fitting) = fitting_note(&event.new_value) else {
-        return;
-    };
-    event.prevent_default();
-    let before = event.value.get_untracked();
-    // Only an addition at the end: anything else would push out words that
-    // are there.
-    if fitting.len() > before.len() && fitting.starts_with(&before) {
-        event.value.set(fitting);
-    }
 }
 
 fn ways_out(tokens: &Tokens, model: &ShellModel, report: &ReportDialog) -> Row {

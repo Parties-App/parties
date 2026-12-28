@@ -203,6 +203,9 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
   offers words for both, and may learn them. Android has a flag against it (`IME_FLAG_NO_PERSONALIZED_LEARNING`), which is not set yet. The
   phrase was also seen in the list of recent applications; what is done against that is below, under "A secret on the screen".
   **Not tried: restoring a key from its phrase, a picture.**
+- **Reports** (2026-12-27): the sheet that reports, the list and one report are pages of the shared layout ([08](08-client-design.md) section 6.2).
+  Tested without a window; **not tried in the emulator or on a phone**: Back over the sheet, the report and the list in this order, and the
+  keyboard over the note.
 
 ### Voice
 

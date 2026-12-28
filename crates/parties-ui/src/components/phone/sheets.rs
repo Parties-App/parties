@@ -33,6 +33,8 @@ use super::{
     own_picture_sheet::own_picture_sheet,
     party_menu::{listed_party, party_menu},
     question::asks,
+    report_sheet::report_sheet,
+    sheet_parts::{body_room, under_grabber},
     shows::{Shows, close_empty_menus},
     sound_ways::{Landed, sound_ways},
     you::phrase_sheet,
@@ -61,7 +63,7 @@ pub(super) struct Sheets {
     gone: Signal<u32>,
     /// What a sheet that is higher than its place scrolls by.
     list: LongList,
-    /// What of a new join code gets the focus.
+    /// What of a new join code gets the focus, and the note of a report.
     targets: Targets,
     /// Where the finger is that chooses how the room is heard.
     landed: Landed,
@@ -237,7 +239,8 @@ impl Sheets {
         let content = match shows {
             // Its search stays where it is, and the emoji under it scroll.
             Shows::Emoji(_) => {
-                return emoji_sheet(tokens, frame, model, &self.list, MAX_WIDTH);
+                let sheet = emoji_sheet(tokens, frame, model, &self.list, MAX_WIDTH);
+                return under_grabber(sheet).into();
             }
             Shows::Message(entry, moderates) => {
                 message_sheet(tokens, frame, model, entry, *moderates)
@@ -251,7 +254,7 @@ impl Sheets {
                 join_code::draft(tokens, frame, navigation, code, &self.targets)
             }
             Shows::Code(code) => join_code::made(tokens, frame, model, code),
-            Shows::PartyMenu(party) => party_menu(tokens, frame, model, party),
+            Shows::PartyMenu(party) => party_menu(tokens, frame, navigation, party),
             Shows::ListedParty(party) => listed_party(tokens, frame, model, party),
             Shows::SoundWays(shown) => {
                 let rows = (&self.targets.chosen, &self.landed);
@@ -272,10 +275,13 @@ impl Sheets {
                     }))
             }
             Shows::OwnPicture(menu) => own_picture_sheet(tokens, frame, model, *menu),
+            Shows::Report(report) => {
+                report_sheet(tokens, frame, navigation, report, &self.targets.note)
+            }
             Shows::Phrase(words) => phrase_sheet(tokens, frame, model, words),
         };
         let content = hides_bar(self.list.scrolls(tokens, content));
-        content.max_height(frame.sheet()).into()
+        under_grabber(content.max_height(body_room(frame))).into()
     }
 }
 

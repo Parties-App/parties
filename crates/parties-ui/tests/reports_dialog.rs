@@ -5,14 +5,18 @@ mod common;
 use std::sync::Arc;
 
 use common::Harness;
-use lurq::app::{
-    ClipboardReader,
-    events::{ClipboardContent, ScrollPhase},
+use lurq::{
+    app::{
+        ClipboardReader,
+        events::{ClipboardContent, ScrollPhase},
+    },
+    layout::quad::QuadContent,
 };
 use parties_proto::limits::MAX_REPORT_NOTE_CHARS;
 use parties_ui::{
     fixtures::{self, Pictures},
     model::{Prompt, ReportDialog, ReportReason, ShellState, ToastKind},
+    theme::Tokens,
 };
 
 fn state(about_message: bool, change: impl FnOnce(&mut ReportDialog)) -> ShellState {
@@ -293,5 +297,44 @@ fn it_stands_where_the_dialogs_stand() {
         let (_, top, _, height) = shell.bounds("prompt");
         let middle = top + height / 2.0 + 20.0;
         assert!((middle - 450.0).abs() <= 1.0, "{top} {height}");
+    }
+}
+
+/// Where the caret stands, from its upper to its lower end.
+fn caret(shell: &Harness) -> (f32, f32) {
+    let accent = Tokens::for_light(shell.model.light()).accent;
+    let quads = shell.tree.painted_quads();
+    let caret = quads.iter().find(|quad| {
+        let is_lit = matches!(quad.content, QuadContent::Rect { color, .. } if color == accent);
+        is_lit && quad.width <= 3.0 && quad.height > 10.0
+    });
+    let caret = caret.expect("the caret is painted");
+    (caret.y, caret.y + caret.height)
+}
+
+/// Also in a line that no Enter began, in the lowest window and at the size
+/// of the design.
+#[test]
+fn the_line_that_is_written_is_always_in_view() {
+    for size in [(1020, 640), (1440, 900)] {
+        let mut shell = Harness::with(state(true, |_| {}));
+        shell.tree.resize(size.0, size.1);
+        shell.pass();
+        let (field, dialog) = (shell.bounds("report-note"), shell.bounds("prompt"));
+        assert_eq!(field.3, 72.0, "as it is drawn");
+        shell.click("report-note-input");
+        let written = "the same song again and again until long after midnight";
+        for word in written.split_inclusive(' ').cycle().take(30) {
+            types(&mut shell, word);
+            let (from, to) = caret(&shell);
+            let is_inside = from >= field.1 && to <= field.1 + field.3;
+            assert!(is_inside, "{size:?}: {from}..{to} in {field:?}");
+        }
+        shell.key("Enter");
+        let (from, to) = caret(&shell);
+        assert!(from >= field.1 && to <= field.1 + field.3, "{size:?}");
+        // Nothing grew with the text.
+        let now = (shell.bounds("report-note"), shell.bounds("prompt"));
+        assert_eq!(now, (field, dialog), "{size:?}");
     }
 }

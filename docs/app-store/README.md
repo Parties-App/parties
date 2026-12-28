@@ -11,7 +11,7 @@ runs a server decides there. Members can report to them.
 
 | What | Rule | State |
 |---|---|---|
-| Reporting a message or a person | Guideline 1.2 | To be built: a report goes to the administrators of the server |
+| Reporting a message or a person | Guideline 1.2 | Built on 2026-12-27, for iPhone and Android alike: a report goes to the administrators of the server. Not tried on a phone yet |
 | Blocking a person, and a filter | Guideline 1.2 | Not done, by the decision above. What stands in their place: a server is entered by invitation alone, its administrators remove and ban, and everybody can turn a person's voice off for themself. **Apple may still insist**: the rule names both, and an answer to the reviewer is in section 3 |
 | A published contact | Guideline 1.2, and the support URL is required | `support@parties.app`, named by the owner on 2026-12-27. Mail to it arrives (reported by the owner the same day). It stands in the policy and in the foot of parties.app once the site is deployed again |
 | Deleting an account in the application | Guideline 5.1.1(v) | There is no account (D-54). "Leave party" already has a server delete the membership with key, picture and roles, and deleting the application deletes the rest. Apple's page counts accounts that are made automatically and says nothing of a key on the device, so the reviewer is told |
@@ -71,10 +71,10 @@ None of this holds up TestFlight with testers of our own. For the first build th
 > Administrator: (code)
 >
 > Voice: tap a room; iOS asks for the microphone. Voice goes on behind a locked screen while you are in a room and ends when you leave it.
-> Content of users (1.2): hold a message or tap a person and choose "Report". The administrator of the server sees the report under "Reports", and can delete the message, remove the person or ban them. A member can turn the voice of any person off for themself. A server can be entered by invitation only.
+> Content of users (1.2): hold a message or tap a person and choose "Report". The administrator of the server opens the party, taps the button with three dots and then "Reports". There they can delete the message ("Delete message"), remove the person ("Kick") or ban them ("Ban"). A member can turn the voice of any person off for themself: tap the person and choose "Mute for me". A server can be entered by invitation only.
 > Accounts (5.1.1): Parties has none. A key is made on the device and is never registered with us. "Leave party" deletes the membership from a server, with key, picture and roles; deleting the application deletes the rest.
 
-What it says of reports is true only once they are built.
+What it says of reports is true of a build that has them, and of a server that takes them: with an older server there is no "Report".
 
 ## 4. The pictures
 

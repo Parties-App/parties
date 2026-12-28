@@ -6,9 +6,9 @@ use crate::{
     commands::ReportCommand,
     fixtures::reports::show,
     model::{
-        CenterView, Confirm, ConfirmAction, Delivery, MessageId, MessageNow, Prompt, ReportActions,
-        ReportDialog, ReportId, ReportOutcome, ReportSubject, SettledReport, ShellState, ToastKind,
-        UserId,
+        CenterView, Confirm, ConfirmAction, Delivery, MessageId, MessageNow, PartySettingsPage,
+        Prompt, ReportActions, ReportDialog, ReportId, ReportOutcome, ReportSubject, ReportsState,
+        SettledReport, ShellState, ToastKind, UserId,
     },
     msg,
 };
@@ -24,7 +24,11 @@ pub(super) fn handle(state: &mut ShellState, command: ReportCommand) {
             }
         }
         // The lists of a fixture are there, and there is nothing older.
-        ReportCommand::Load => {}
+        ReportCommand::Load => {
+            let page = &mut state.party_admin.reports;
+            page.state = ReportsState::Ready;
+            page.stale = false;
+        }
         ReportCommand::LoadOlder { settled } => {
             let page = &mut state.party_admin.reports;
             if settled {
@@ -145,9 +149,12 @@ fn settle(state: &mut ShellState, report: ReportId, outcome: ReportOutcome) {
     access.open_reports = access.open_reports.saturating_sub(1);
 }
 
-/// The opened report after the party changed under it: the person may be
-/// gone.
+/// The opened report after something changed around it: the page may be left,
+/// and the person gone.
 pub(super) fn follow(state: &mut ShellState) {
+    if state.party_settings != Some(PartySettingsPage::Reports) {
+        state.party_admin.reports.shown = None;
+    }
     let members = &state.party_admin.members.rows;
     if let Some(shown) = &mut state.party_admin.reports.shown
         && !members.iter().any(|row| row.user == shown.user)

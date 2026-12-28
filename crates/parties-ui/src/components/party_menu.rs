@@ -15,7 +15,7 @@ use super::{
     control::{Grouped, Named},
     icon::{Icon, icon},
     icon_button,
-    open_reports::{open_count, with_dot},
+    open_reports::{Dot, open_count, with_dot},
     surface::{FILL, glass, surfaced},
 };
 use crate::{
@@ -30,6 +30,12 @@ use crate::{
 /// the button's right edge, below its bottom).
 const MENU_WIDTH: f32 = 262.0;
 pub(super) const MENU_OFFSET: (f32, f32) = (26.0, 16.0);
+/// The dot at the corner of its button.
+const DOT: Dot = Dot {
+    left: 20.0,
+    top: 0.0,
+    side: 8.0,
+};
 
 /// The party in front, and the button of its menu.
 pub(super) fn party_header(
@@ -80,6 +86,7 @@ pub(super) fn party_header(
         .child(with_dot(
             tokens,
             party.access.open_reports,
+            DOT,
             icon_button(
                 tokens,
                 Icon::More,
@@ -132,7 +139,12 @@ pub(super) fn party_menu(tokens: &Tokens, model: &ShellModel, party: &PartyHeade
             Command::ShowPartySettings(PartySettingsPage::Reports),
             false,
         );
-        let count = open_count(tokens, "party-menu-reports-count", &party.access);
+        let count = open_count(
+            tokens,
+            TextRole::CaptionStrong,
+            "party-menu-reports-count",
+            &party.access,
+        );
         rows = rows.child(match count {
             Some(count) => row.child(count),
             None => row,

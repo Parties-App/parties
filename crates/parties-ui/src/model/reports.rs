@@ -165,6 +165,11 @@ impl ReportOutcome {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reports {
     pub state: ReportsState,
+    /// The lists are there, and could not be loaded again when something
+    /// changed: they are old.
+    pub stale: bool,
+    /// They are on their way, whether or not there are any on show.
+    pub loading: bool,
     /// Newest first, as the other list.
     pub open: ReportList,
     pub settled: ReportList,

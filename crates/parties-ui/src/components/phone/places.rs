@@ -13,6 +13,7 @@
 //! | Your parties | `Home` | `Lists` |
 //! | a party, its members | `Party(id)` | `Lists` |
 //! | the room, its members | `Party(id)` | `Room`; `Lists` while the user is in none of the party |
+//! | the reports, one of them | `Party(id)`, with `party_settings` | `Lists` |
 //! | the channels, the members from a channel | `Party(id)` | `Lists` |
 //! | a channel | `Party(id)` | `Chat` |
 //! | the user, a page of theirs, the licences, one of them | `Settings`, with `settings_page` | `Lists` |
@@ -26,13 +27,15 @@
 //! changes, and the room or the chat after it. The page of the settings is
 //! said before the view too: the state begins with the one that listens to
 //! the microphone, and keeps the last one while another view is on show.
+//! The reports are the one page of the settings of a party a phone has. It is
+//! said after the view, which closes those settings.
 //! [`commands`] reads the table from the left, [`follow`] and [`start`] from
 //! the right. No page sends these commands on its own.
 
 use super::own_pages::OwnPage;
 use crate::{
-    commands::Command,
-    model::{CenterView, Dialog, Layer, PartyId, SettingsPage, View},
+    commands::{Command, ReportCommand},
+    model::{CenterView, Dialog, Layer, PartyId, PartySettingsPage, ReportId, SettingsPage, View},
 };
 
 /// The four tabs, in the order they stand in.
@@ -76,6 +79,10 @@ pub(super) enum Place {
     Party,
     /// Its members, opened from the page of the party.
     PartyMembers,
+    /// What members of the party reported, for who may read it.
+    Reports,
+    /// One report, opened from there.
+    Report,
     /// The voice room the user is in.
     Room,
     /// The members of the party, opened from the room.
@@ -102,6 +109,8 @@ impl Place {
             Self::YourParties,
             Self::Party,
             Self::PartyMembers,
+            Self::Reports,
+            Self::Report,
             Self::Room,
             Self::RoomMembers,
             Self::Channels,
@@ -116,7 +125,9 @@ impl Place {
 
     pub(super) const fn tab(self) -> Tab {
         match self {
-            Self::YourParties | Self::Party | Self::PartyMembers => Tab::Parties,
+            Self::YourParties | Self::Party | Self::PartyMembers | Self::Reports | Self::Report => {
+                Tab::Parties
+            }
             Self::Room | Self::RoomMembers => Tab::Room,
             Self::Channels | Self::Channel | Self::ChannelMembers => Tab::Chat,
             Self::You | Self::Own(_) | Self::Licences | Self::Licence => Tab::You,
@@ -139,8 +150,8 @@ impl Place {
     /// Whether the page is one that opens over `other`.
     pub(super) fn is_over(self, other: Self) -> bool {
         let depth = |place: Self| match place {
-            Self::PartyMembers | Self::ChannelMembers | Self::Licences => 2,
-            Self::Licence => 3,
+            Self::PartyMembers | Self::Reports | Self::ChannelMembers | Self::Licences => 2,
+            Self::Report | Self::Licence => 3,
             place => u8::from(!place.is_root()),
         };
         self.tab() == other.tab() && depth(self) > depth(other)
@@ -152,6 +163,8 @@ impl Place {
             Self::YourParties | Self::Room | Self::Channels | Self::You => "/",
             Self::Party => "/party",
             Self::PartyMembers | Self::RoomMembers | Self::ChannelMembers => "/members",
+            Self::Reports => "/reports",
+            Self::Report => "/report",
             Self::Channel => "/channel",
             Self::Own(page) => page.path(),
             Self::Licences => "/licences",
@@ -178,7 +191,11 @@ impl Place {
             Layer::Stream => matches!(self, Self::Room),
             // A phone has no shortcuts, and the card of a member and what is
             // said about a key are sheets: one that is none is not seen.
-            Layer::HotkeyCapture | Layer::ProfileCard(_) | Layer::Dialog(Dialog::Key) => false,
+            // A report is a page, and is left as one.
+            Layer::HotkeyCapture
+            | Layer::ProfileCard(_)
+            | Layer::Report
+            | Layer::Dialog(Dialog::Key) => false,
             _ => true,
         }
     }
@@ -222,6 +239,14 @@ impl Place {
             _ => None,
         }
     }
+
+    /// The table: the page of the settings of the party in front.
+    const fn party_settings(self) -> Option<PartySettingsPage> {
+        match self {
+            Self::Reports | Self::Report => Some(PartySettingsPage::Reports),
+            _ => None,
+        }
+    }
 }
 
 /// What the state says the window shows.
@@ -232,6 +257,10 @@ pub(super) struct Shown {
     pub(super) party: Option<PartyId>,
     pub(super) center: CenterView,
     pub(super) settings_page: SettingsPage,
+    /// The page of the settings of the party that is open, and the report that
+    /// is opened on it.
+    pub(super) party_settings: Option<PartySettingsPage>,
+    pub(super) report: Option<ReportId>,
     /// The party whose voice room the user is in, or on the way into.
     pub(super) room_of: Option<PartyId>,
 }
@@ -246,6 +275,10 @@ pub(super) fn commands(place: Place, party: Option<PartyId>, shown: &Shown) -> V
         commands.push(Command::ShowLists);
         on_show = CenterView::Lists;
     }
+    let party_settings = party.and(place.party_settings());
+    if party_settings.is_none() && shown.party_settings.is_some() {
+        commands.push(Command::ClosePartySettings);
+    }
     if let Some(page) = place
         .settings_page()
         .filter(|page| shown.settings_page != *page)
@@ -254,6 +287,16 @@ pub(super) fn commands(place: Place, party: Option<PartyId>, shown: &Shown) -> V
     }
     if shown.view != view {
         commands.push(Command::ShowView(view));
+    }
+    match party_settings {
+        Some(page) if shown.party_settings != Some(page) || shown.view != view => {
+            commands.push(Command::ShowPartySettings(page));
+        }
+        // The page over the list is gone, and its report with it.
+        Some(_) if place != Place::Report && shown.report.is_some() => {
+            commands.push(Command::Reports(ReportCommand::Show(None)));
+        }
+        _ => {}
     }
     // The room sent while it is shown closes the watched stream.
     match center {

@@ -13,10 +13,13 @@ use super::super::effect::{
 use super::super::limits::{MAX_PAGE_ROWS, MAX_REPORT_PEOPLE};
 use super::super::source::SessionKey;
 use super::super::view::bound_reports;
-use super::Shared;
+use super::{Shared, lock};
 
 #[cfg(test)]
 mod tests;
+mod ways;
+
+pub(super) use self::ways::Ways;
 
 impl Shared {
     /// Runs a call about reports. One about a session that is gone has
@@ -67,12 +70,14 @@ impl Shared {
             ReportCall::GoTo { channel, message } => {
                 let (opened, result) = match there() {
                     Ok(handle) => {
+                        let chat = (ask.session, channel);
                         let was_open = handle.state().chats.get(channel).is_some();
+                        let opened = lock(&self.ways).begin(chat, !was_open);
                         let went = go_to(handle, channel, message).await;
-                        if went.is_err() && !was_open {
+                        if lock(&self.ways).end(chat, went.is_ok()) {
                             self.leave_chat(handle, ask.session, channel).await;
                         }
-                        (!was_open, went)
+                        (opened, went)
                     }
                     Err(error) => (false, Err(ChatError::Request(error))),
                 };
@@ -84,7 +89,8 @@ impl Shared {
                 }
             }
             ReportCall::LeaveChat { channel } => {
-                if let Some(handle) = &handle {
+                let nobody_waits = lock(&self.ways).leave((ask.session, channel));
+                if let Some(handle) = handle.as_ref().filter(|_| nobody_waits) {
                     self.leave_chat(handle, ask.session, channel).await;
                 }
                 return None;

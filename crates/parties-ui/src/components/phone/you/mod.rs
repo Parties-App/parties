@@ -11,7 +11,7 @@ mod voice;
 
 use lurq::{
     app::{component::Component, ctx::Ctx},
-    components::{Button, Column, Row, ScrollVertical},
+    components::{Button, Column, Row},
     layout::{Alignment, layout_kind::Justify, text_style::TextAlign},
     node::{CursorIcon, Element, dimension::Dimension},
 };
@@ -19,10 +19,9 @@ use lurq::{
 pub(super) use self::keys::phrase_sheet;
 use super::{
     frame::{Frame, GAP, ICON, TARGET},
-    long_list::indicator,
     navigation::Navigation,
     own_pages::OwnPage,
-    panel::{middle, panel, panels},
+    panel::{panel, panels, scrolls},
     places::Place,
     rows::{dot, row},
     setting_rows::{leads_to, rows_panel},
@@ -102,15 +101,6 @@ impl Component for You {
             .child(rows_panel(&tokens, rows).id("phone-you-rows"));
         scrolls(&tokens, &frame, page)
     }
-}
-
-/// The content of a page of the user, which scrolls where it is higher than
-/// its place.
-fn scrolls(tokens: &Tokens, frame: &Frame, page: Column) -> Column {
-    let scrolls = ScrollVertical::new(middle(frame, page))
-        .scrollbar(indicator(tokens))
-        .size(FILL, FILL);
-    Column::new().size(FILL, FILL).child(scrolls)
 }
 
 /// Mounts `page` of the user.

@@ -53,11 +53,30 @@
 //!   over the space of the keyboard, `join-found` with the party of its code,
 //!   `trust` and `key-changed` about the key of a party, and `first-start`,
 //!   `backup` and `restore` of the first run.
+//!   `report-sheet` is the sheet that reports a message, just opened,
+//!   `report-sheet-refused` one about a person that was refused,
+//!   `report-sheet-writing` over the space of the keyboard, and
+//!   `report-sheet-sending` on its way. `reports` are those of a party,
+//!   `reports-none`, `reports-loading` and `reports-old` the list without one,
+//!   on its way, and after it did not load again; `report` is one about a
+//!   message, `report-person` about somebody, `report-settled` one that
+//!   was settled and whose message is gone, and `report-ban` the question over
+//!   one. `report-sheet-end` is the sheet scrolled to its end and
+//!   `report-sheet-long-name` that about somebody with a long name;
+//!   `reports-further` the list scrolled to the reports of other days,
+//!   `reports-none-open` with settled ones alone, `reports-anew` an old one
+//!   while it loads anew and `reports-failed` one that never came;
+//!   `report-settling` is a report whose outcome is on its way,
+//!   `report-long-name` one with long names, a hidden channel and somebody who
+//!   left, and `report-long-name-end` its end; `report-notice-sent` and
+//!   `report-notice-settled` are the two notices.
 //! - `--size <width>x<height>`: the window in logical pixels (390x844 when
 //!   omitted).
 //! - `--safe-area <top>x<bottom>`: what the system covers at the upper and
 //!   the lower edge (47x34 when omitted). On its side the phone keeps the
 //!   upper one at both sides.
+//! - `--text-scale <number>`: every text so many times as large, as the
+//!   system of a phone may be told to.
 //!
 //! The mouse is a finger ([`App::emulate`]). A picture is in physical
 //! pixels, and its corners are square.
@@ -94,6 +113,8 @@ mod drawing;
 mod held;
 #[path = "phone_shell/licences.rs"]
 mod licences;
+#[path = "phone_shell/reports.rs"]
+mod reports;
 #[path = "phone_shell/viewer.rs"]
 mod viewer;
 #[path = "phone_shell/views.rs"]
@@ -172,6 +193,14 @@ fn press(tree: &mut Tree, (x, y): (f32, f32)) {
     tree.mouse_down(x, y, MouseButton::Left);
     tree.mouse_up(x, y, MouseButton::Left);
     tree.mouse_leave_window();
+    tree.request_redraw();
+}
+
+/// Presses `id` in the sheet, which is not where it is laid out.
+fn press_in_sheet(tree: &mut Tree, id: &str) {
+    if let Some(mut element) = tree.get_element_by_id_mut(id) {
+        element.click();
+    }
     tree.request_redraw();
 }
 
@@ -314,7 +343,11 @@ impl Walk {
             let Some(at) = wait.rests(tree, id) else {
                 return self.go_on(number, wait, id, |wait| Step::Press(number, pressed, wait));
             };
-            press(tree, at);
+            if is_there(tree, "sheet") {
+                press_in_sheet(tree, id);
+            } else {
+                press(tree, at);
+            }
             return Step::Press(number, pressed + 1, Wait::from_now(tree));
         }
         // What the last press led to is drawn before anything rests on it.
@@ -328,6 +361,9 @@ impl Walk {
         }
         viewer::open(&self.model, view);
         licences::open(&self.model, view);
+        if let View::Reported(reported) = view {
+            reported.open(&self.model, tree);
+        }
         if view.pose() != Pose::Upright {
             self.held.hold(tree, window, view.pose());
         }
@@ -418,15 +454,18 @@ struct Options {
     capture: Option<PathBuf>,
     views: Vec<View>,
     held: Held,
+    text_scale: Option<f32>,
     position: (i32, i32),
 }
 
 fn usage(problem: &str) -> ! {
-    let views = View::ALL.map(View::name).join("|");
+    let names: Vec<_> = View::all().into_iter().map(View::name).collect();
+    let views = names.join("|");
     eprintln!("{problem}");
     eprintln!(
         "usage: phone_shell --position <x>,<y> [--capture <folder>] [--view {views}[,...]] \
-         [--size <width>x<height>] [--safe-area <top>x<bottom>]"
+         [--size <width>x<height>] [--safe-area <top>x<bottom>] \
+         [--text-scale <number>]"
     );
     std::process::exit(2);
 }
@@ -436,11 +475,12 @@ fn parse_options() -> Options {
     let mut position = None;
     let mut options = Options {
         capture: None,
-        views: View::ALL.to_vec(),
+        views: View::all(),
         held: Held {
             size: phone.size,
             safe_area: (phone.safe_area.top, phone.safe_area.bottom),
         },
+        text_scale: None,
         position: (0, 0),
     };
     let mut args = std::env::args().skip(1);
@@ -452,7 +492,7 @@ fn parse_options() -> Options {
             "--capture" => options.capture = Some(PathBuf::from(value)),
             "--view" => {
                 let named = |name: &str| {
-                    let view = View::ALL.into_iter().find(|view| view.name() == name);
+                    let view = View::all().into_iter().find(|view| view.name() == name);
                     view.unwrap_or_else(|| usage(&format!("unknown view {name}")))
                 };
                 options.views = value.split(',').map(|name| named(name.trim())).collect();
@@ -464,6 +504,10 @@ fn parse_options() -> Options {
             "--safe-area" => {
                 options.held.safe_area = capture::pair(&value, 'x')
                     .unwrap_or_else(|| usage("--safe-area takes <top>x<bottom>"));
+            }
+            "--text-scale" => {
+                let scale = value.parse().ok();
+                options.text_scale = scale.or_else(|| usage("--text-scale takes a number"));
             }
             "--position" => {
                 position = capture::pair(&value, ',').or_else(|| usage("--position takes <x>,<y>"));
@@ -489,6 +533,11 @@ fn main() {
 
     let mut app = App::new();
     theme::install_for_phone(&mut app);
+    if let Some(scale) = options.text_scale {
+        // The system of this machine has a size of its own.
+        app.theme().set_follows_system(false);
+        app.theme().set_text_scale(scale);
+    }
     let safe_area = options.held.safe_area();
     app.emulate(Device {
         size: options.held.size,

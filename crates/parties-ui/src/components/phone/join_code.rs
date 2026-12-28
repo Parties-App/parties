@@ -18,7 +18,9 @@ use super::{
     long_list::{LongList, placed},
     navigation::Navigation,
     rows::first,
-    sheet_parts::{GROUP_ROW, RULE, SPACE, TOP, group, group_row, grouped, leads_on, rule, sheet},
+    sheet_parts::{
+        GROUP_ROW, RULE, SCROLLED_TOP, SPACE, group, group_row, grouped, leads_on, rule, sheet,
+    },
 };
 use crate::{
     commands::{AdminCommand, Command},
@@ -40,7 +42,8 @@ use crate::{
 /// What of a new code gets the focus.
 #[derive(Default)]
 pub(super) struct Targets {
-    /// The field for who it is for.
+    /// The field for who it is for. The one field of any sheet: it stays over
+    /// the keyboard.
     pub(super) note: ElementRef,
     role: ElementRef,
     expires: ElementRef,
@@ -217,7 +220,7 @@ pub(super) fn choice(
         ((index, option), height)
     });
     let rows = placed(rows, 0.0);
-    let around = (TOP + TARGET + SPACE, frame.height);
+    let around = (SCROLLED_TOP + TARGET + SPACE, frame.height);
     let is_chosen = |option: &ListOption| option.selected;
     let chosen_at = list.options.iter().position(is_chosen).unwrap_or(0);
     let options = scrolled.list_with(

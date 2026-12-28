@@ -134,6 +134,12 @@ impl Access {
         self.pages.contains(&page)
     }
 
+    /// Whether the user may read what members reported.
+    pub fn reads_reports(&self) -> bool {
+        let page = PartySettingsPage::Reports;
+        self.opens(page) && !self.refused(page)
+    }
+
     /// Whether the party refused the list of `page`.
     pub fn refused(&self, page: PartySettingsPage) -> bool {
         self.refused.contains(&page)

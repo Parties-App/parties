@@ -102,6 +102,8 @@ pub(super) fn reports(party: &PartyView<'_>) -> Reports {
     let shown = Shown { party, page };
     Reports {
         state: page.state,
+        stale: page.stale,
+        loading: page.loading,
         open: shown.list(&page.open),
         settled: shown.list(&page.settled),
         shown: page.shown.as_ref().map(|report| shown.opened(report)),

@@ -14,7 +14,8 @@ use parties_ui::{
     commands::AdminCommand,
     fixtures::{self, NIGHT_SHIFT, Pictures},
     model::{
-        ListField, NewJoinCode, Prompt, Reconnecting, Role, RoleId, RoleKind, ShellState, Toast,
+        ListField, NewJoinCode, PartySettingsPage, Prompt, Reconnecting, Role, RoleId, RoleKind,
+        ShellState, Toast,
     },
     theme::tokens::RADIUS_CONTROL,
     view_model::Abilities,
@@ -27,6 +28,12 @@ fn party() -> ShellState {
     let mut state = fixtures::glass_shell(&Pictures::none());
     state.party.owned = false;
     state
+}
+
+/// Nobody who may read the reports.
+fn unread(state: &mut ShellState) {
+    let pages = &mut state.party.access.pages;
+    pages.retain(|page| *page != PartySettingsPage::Reports);
 }
 
 /// The sheet that asks about a new code.
@@ -71,6 +78,7 @@ fn the_menu_has_what_the_user_may_do_and_the_device_can() {
             ..Abilities::ALL
         });
         phone.change(|state| {
+            unread(state);
             state.party.access.create_codes = creates;
             state.party.owned = owned;
         });
@@ -167,6 +175,7 @@ fn no_code_is_made_while_the_party_is_lost() {
 #[test]
 fn a_menu_without_rows_is_closed_in_the_state_too() {
     let nothing_to_do = |state: &mut ShellState| {
+        unread(state);
         state.party.access.create_codes = false;
         state.party.owned = true;
     };

@@ -8,7 +8,7 @@ use parties_proto::v2;
 
 use super::ViewState;
 use crate::live::effect::{ReportAsk, ReportCall};
-use crate::live::limits::MAX_PAGE_ROWS;
+use crate::live::limits::{MAX_PAGE_ROWS, MAX_REPORT_PAGE_PEOPLE};
 use crate::live::source::SessionKey;
 use crate::model::{Prompt, ReportsState};
 use crate::msg;
@@ -24,6 +24,17 @@ pub struct ReportsView {
     /// The page. Nothing is held while it is not in front, and nothing
     /// after the right to read it is gone.
     pub page: Option<ReportsPage>,
+    /// How many reports the page had when it was left, for when it is come
+    /// back to.
+    left: Option<Left>,
+}
+
+/// How much was loaded of a page that is not in front any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Left {
+    party: u64,
+    /// Of the open and of the settled reports.
+    rows: (usize, usize),
 }
 
 impl ReportsView {
@@ -39,6 +50,28 @@ impl ReportsView {
             last: self.last,
             ..Self::default()
         }
+    }
+
+    /// The page is not in front any more. Nothing is kept of it but how much
+    /// it had.
+    pub fn leave_page(&mut self) {
+        if let Some(page) = self.page.take() {
+            self.left = Some(Left {
+                party: page.party,
+                rows: page.held(),
+            });
+        }
+    }
+
+    /// Opens the page of `party` anew. It asks for as much as it had when it
+    /// was left.
+    pub fn open_page(&mut self, party: u64, session: SessionKey) -> &mut ReportsPage {
+        let number = self.next_number();
+        let mut page = ReportsPage::new(number, party, session);
+        if let Some(left) = self.left.take().filter(|left| left.party == party) {
+            page.had = left.rows;
+        }
+        self.page.insert(page)
     }
 
     /// The page with this number, while it is the one that is open.
@@ -66,11 +99,7 @@ impl ViewState {
         };
         match ask.call {
             ReportCall::Load { .. } => {
-                page.loading = false;
-                // A list that is there stays.
-                if page.state == ReportsState::Loading {
-                    page.state = ReportsState::Failed;
-                }
+                page.not_loaded();
             }
             ReportCall::Older { settled, .. } => page.list(settled).loading_older = false,
             ReportCall::Settle { report, .. } => {
@@ -94,6 +123,8 @@ pub struct ReportsPage {
     /// Whether there is something to show; a list that is there stays while
     /// it is loaded again.
     pub state: ReportsState,
+    /// The lists could not be loaded again: those that are there are old.
+    pub stale: bool,
     /// The party refused the lists: the user may not see them.
     pub refused: bool,
     /// How many reports were open when the lists were last asked for.
@@ -105,11 +136,14 @@ pub struct ReportsPage {
     pub behind: bool,
     pub open: ListedReports,
     pub settled: ListedReports,
+    /// How many open and settled reports there were when the page was left.
+    pub had: (usize, usize),
     /// The report that is opened: a copy of its own, for when its row goes.
     pub shown: Option<v2::Report>,
     /// The reports whose outcome is on its way to the party.
     pub settling: BTreeSet<u64>,
-    /// People the reports name whom the session does not mirror, by id.
+    /// People the reports name whom the session does not mirror, by id: at
+    /// most [`MAX_REPORT_PAGE_PEOPLE`].
     pub people: BTreeMap<u64, v2::Member>,
 }
 
@@ -120,12 +154,14 @@ impl ReportsPage {
             party,
             session,
             state: ReportsState::Loading,
+            stale: false,
             refused: false,
             asked_for: 0,
             loading: false,
             behind: false,
             open: ListedReports::default(),
             settled: ListedReports::default(),
+            had: (0, 0),
             shown: None,
             settling: BTreeSet::new(),
             people: BTreeMap::new(),
@@ -137,6 +173,37 @@ impl ReportsPage {
             &mut self.settled
         } else {
             &mut self.open
+        }
+    }
+
+    /// How many open and settled reports there are, or were before the lists
+    /// were let go of.
+    pub fn held(&self) -> (usize, usize) {
+        if self.state == ReportsState::Ready {
+            (self.open.rows.len(), self.settled.rows.len())
+        } else {
+            self.had
+        }
+    }
+
+    /// The lists did not come. Those that are there stay, and are old.
+    pub fn not_loaded(&mut self) {
+        self.loading = false;
+        if self.state == ReportsState::Ready {
+            self.stale = true;
+        } else {
+            self.state = ReportsState::Failed;
+        }
+    }
+
+    /// Keeps `people` to name them, as far as there is room.
+    pub fn take_people(&mut self, people: Vec<v2::Member>) {
+        for person in people {
+            if self.people.len() < MAX_REPORT_PAGE_PEOPLE
+                || self.people.contains_key(&person.user_id)
+            {
+                self.people.insert(person.user_id, person);
+            }
         }
     }
 

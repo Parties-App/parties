@@ -150,6 +150,8 @@ pub(super) fn reports(pictures: &Pictures) -> Reports {
         loading_older: false,
     };
     Reports {
+        stale: false,
+        loading: false,
         state: ReportsState::Ready,
         open: list(&open, false),
         settled: list(&settled, true),

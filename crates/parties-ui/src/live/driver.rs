@@ -46,7 +46,7 @@
 //! without a command, so a lurq effect that reads it tells the task, as
 //! one tells it that the user types in the chat. No turn runs for a
 //! keystroke. The task waits until the field has been left alone for
-//! [`LOOKUP_STILL`], lets one turn take its text, and asks the engine
+//! [`LOOKUP_STILL`](super::limits::LOOKUP_STILL), lets one turn take its text, and asks the engine
 //! about the party the turn then wants; a keystroke meanwhile ends the
 //! query. A join link with a code does not wait: its turn runs at once and
 //! fills the boxes of the code. Nothing of a query outlives its wish: the
@@ -148,8 +148,8 @@ use super::effect::{
     PageKind, ShownStream, StreamKey,
 };
 use super::limits::{
-    DIAGNOSTICS_SAMPLE_INTERVAL, DIAGNOSTICS_SETTLE, LINK_REPORT_TIMEOUT, LOOKUP_STILL,
-    MAX_DEFERRED_COMMANDS, MAX_SHOWN_PICTURES, PICTURE_ASK_INTERVAL, TYPING_NOTICE_INTERVAL,
+    DIAGNOSTICS_SAMPLE_INTERVAL, DIAGNOSTICS_SETTLE, LINK_REPORT_TIMEOUT, MAX_DEFERRED_COMMANDS,
+    MAX_SHOWN_PICTURES, PICTURE_ASK_INTERVAL, TYPING_NOTICE_INTERVAL,
 };
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
@@ -437,6 +437,8 @@ pub(super) struct Shared {
     /// The chat the window shows: the one that is to be open in the
     /// engine. The latest wish wins.
     chat_wanted: watch::Sender<Option<ChatKey>>,
+    /// The ways to the messages of reports.
+    ways: Mutex<reports::Ways>,
     /// The user typed, and the engine has not been told for a while.
     typing: Notify,
     /// When the engine was last told that the user types, in milliseconds
@@ -605,6 +607,7 @@ impl Shared {
             presses: Mutex::default(),
             effects_owed: AtomicUsize::new(0),
             chat_wanted: watch::Sender::new(None),
+            ways: Mutex::default(),
             typing: Notify::new(),
             typed_at: AtomicU64::new(0),
             started: Instant::now(),
@@ -1407,20 +1410,6 @@ impl Shared {
         // nothing: only asking the party waits for the field to be still.
         self.link_arrived.store(true, Ordering::Release);
         self.address_changed.notify_one();
-    }
-
-    /// How much longer the address field has to be left alone before the
-    /// party it names is asked about; `None` once it has been still for
-    /// [`LOOKUP_STILL`].
-    fn address_unsettled(&self) -> Option<Duration> {
-        let at = self.address_at.load(Ordering::Acquire);
-        if at == 0 {
-            return None;
-        }
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX - 1) + 1;
-        let needed = u64::try_from(LOOKUP_STILL.as_millis()).unwrap_or(u64::MAX);
-        let still = now.saturating_sub(at);
-        (still < needed).then(|| Duration::from_millis(needed - still))
     }
 
     /// The handle of a session.

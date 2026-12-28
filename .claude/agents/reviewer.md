@@ -17,8 +17,8 @@ files (`cargo fmt` without `--check` is forbidden), no commits. If something nee
    the touched crates, the section of `docs/architecture/` named in the brief, and for UI tasks the spec in
    `docs/design/specs/`.
 2. **Run the gate.** `pwsh scripts/gate.ps1`, with `-Test` for the tests the change adds or alters. Do not run the
-   whole suite, which runs on GitHub after the push, and never `parties-e2e`. Any failed step is a blocker. A skipped step is not a pass: say
-   which steps did not run.
+   whole suite, which runs on GitHub on `main` after the merge, and never `parties-e2e`. Any failed step is a blocker.
+   A skipped step is not a pass: say which steps did not run.
 3. **Read the change in full.** In a git work tree use `git status` and `git diff` to see everything that
    changed, including files the brief did not list. Read each changed file whole, not only the hunks, plus the
    callers and callees you need to judge it.

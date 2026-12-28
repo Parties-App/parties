@@ -100,7 +100,8 @@ struct Key {
     name: String,
     /// Its place on the keyboard, where the system says it.
     code: String,
-    window: InWindow,
+    /// The window it went down in; `None` once that is gone.
+    window: Option<InWindow>,
 }
 
 impl Key {
@@ -108,7 +109,7 @@ impl Key {
         Self {
             name: event.key.clone(),
             code: event.code.clone(),
-            window,
+            window: Some(window),
         }
     }
 
@@ -212,9 +213,16 @@ impl Presses {
         known.unwrap_or(Standing::unknown(window))
     }
 
-    /// `window` closes: where it was is nothing to anybody.
+    /// `window` closes: where it was is nothing to anybody. It hears no key come
+    /// up any more, and another window of its stream begins with none of its
+    /// keys: they are dropped only where the system repeats them.
     pub(super) fn is_gone(&self, window: InWindow) {
         lock(&self.standing).remove(&window);
+        let mut counted = lock(&self.counted);
+        let Counted { keys, down, .. } = &mut *counted;
+        for key in keys.iter_mut().chain(down) {
+            key.window.take_if(|of| *of == window);
+        }
     }
 
     /// `event` counts, a press in `window` that `leads` somewhere: it is what
@@ -297,8 +305,10 @@ impl Presses {
     /// up.
     pub(super) fn let_go_of_keys(&self, window: InWindow) {
         let mut counted = lock(&self.counted);
-        counted.down.take_if(|down| down.window == window);
-        counted.keys.retain(|pressed| pressed.window != window);
+        counted.down.take_if(|down| down.window == Some(window));
+        counted
+            .keys
+            .retain(|pressed| pressed.window != Some(window));
     }
 }
 

@@ -1,8 +1,9 @@
 //! Several streams in windows of their own on Windows, as the system has them:
 //! each opens in the shape and the size it was placed for, on none of the
 //! others, keeps the proportions of its own picture while an edge is dragged,
-//! and goes with its stream while the others stay what and where they are. The
-//! windows are the client's own, made by the toolkit.
+//! and goes with its stream while the others stay what and where they are. All
+//! stay while the main one is in the tray, and end with it. The windows are the
+//! client's own, made by the toolkit.
 //!
 //! The toolkit runs its loop on the main thread only, where the test harness
 //! runs nothing, so this program has a `main` of its own.
@@ -287,6 +288,19 @@ mod on_windows {
             for index in 0..3 {
                 self.sets_apart(index, false);
             }
+            self.stay_beside_the_tray();
+        }
+
+        /// The main window goes to the tray and comes back: the windows of two
+        /// streams stay what and where they are, and are left open.
+        fn stay_beside_the_tray(&mut self) {
+            self.sets_apart(0, true);
+            self.sets_apart(2, true);
+            self.host.hide();
+            assert!(!self.on_its_thread(|main| look(main).shown));
+            assert_eq!(self.settled(2), self.open);
+            self.host.show(false);
+            assert_eq!(self.settled(2), self.open);
         }
     }
 
@@ -331,6 +345,9 @@ mod on_windows {
                         let went = catch_unwind(AssertUnwindSafe(|| stand.holds()));
                         *told.lock().unwrap_or_else(PoisonError::into_inner) = went.is_ok();
                         host.close();
+                        std::thread::sleep(TO_ANSWER);
+                        eprintln!("the main window closed, and the others held the client");
+                        std::process::exit(1);
                     });
                 })),
                 on_wake: Some(Arc::new(move || {
@@ -340,6 +357,8 @@ mod on_windows {
                 ..StartOptions::default()
             },
         );
+        // The loop of all the windows is over, though two of the others were
+        // open when the main one closed: the client ends, and they with it.
         let held = held.lock().unwrap_or_else(PoisonError::into_inner);
         *held
     }

@@ -89,6 +89,7 @@ struct Signals {
     /// stored settings say whose; a popup closes by writing `false` here.
     member_menu_open: Signal<bool>,
     voice_rooms: Signal<Vec<VoiceRoom>>,
+    voice_elsewhere: Signal<Option<VoiceRoom>>,
     text_channels: Signal<Vec<TextChannel>>,
     selected_channel: Signal<ChannelId>,
     center: Signal<CenterView>,
@@ -372,7 +373,6 @@ struct Inner {
     handler: CommandHandler,
     /// What the list of each field hangs from, by [`ListField::index`].
     list_anchors: [ElementRef; ListField::ALL.len()],
-
     /// The text field of the composer: the emoji picker puts what is
     /// picked where its caret is.
     composer: TextInputController,
@@ -504,6 +504,7 @@ impl ShellModel {
             member_menu_open: Signal::new(state.party_admin.members.menu.is_some()),
             party_admin: Signal::new(state.party_admin),
             voice_rooms: Signal::new(state.voice_rooms),
+            voice_elsewhere: Signal::new(state.voice_elsewhere),
             text_channels: Signal::new(state.text_channels),
             selected_channel: Signal::new(state.selected_channel),
             center: Signal::new(state.center),
@@ -578,7 +579,6 @@ impl ShellModel {
                 signals,
                 handler,
                 list_anchors: std::array::from_fn(|_| ElementRef::new()),
-
                 composer: TextInputController::new(),
                 emoji_anchor: ElementRef::new(),
                 emoji_openings: AtomicU64::new(0),
@@ -758,6 +758,7 @@ impl ShellModel {
                 signals.member_menu_open.get_untracked(),
             ),
             voice_rooms: signals.voice_rooms.get_untracked(),
+            voice_elsewhere: signals.voice_elsewhere.get_untracked(),
             text_channels: signals.text_channels.get_untracked(),
             selected_channel: signals.selected_channel.get_untracked(),
             center: signals.center.get_untracked(),
@@ -911,6 +912,7 @@ impl ShellModel {
         set_if_changed(&signals.party_admin, state.party_admin);
         set_if_changed(&signals.member_menu_open, menu_open);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
+        set_if_changed(&signals.voice_elsewhere, state.voice_elsewhere);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
@@ -1967,6 +1969,7 @@ impl ShellModel {
         set_if_changed(&signals.party_settings, state.party_settings);
         set_if_changed(&signals.party_admin, state.party_admin);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
+        set_if_changed(&signals.voice_elsewhere, state.voice_elsewhere);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);

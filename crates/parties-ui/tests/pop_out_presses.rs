@@ -233,6 +233,46 @@ fn a_key_that_came_up_unheard_presses_at_once_the_next_time() {
     assert!(watching.get(named[1]).expect("a stream").muted);
 }
 
+/// The same where the stream has a window again: that one begins with no key of
+/// the one before, but for what the system repeats while it is held.
+#[test]
+fn the_next_window_of_a_stream_begins_with_no_key_of_the_one_before() {
+    let (mut desk, named) = desk(4, &[0]);
+    let tab_to_its_controls = |desk: &mut Desk| {
+        let window = desk.of(named[0]);
+        let tree = &mut window.tree;
+        tree.key_down("Tab".into(), "Tab".into(), false, false, false);
+        tree.key_up("Tab".into(), "Tab".into(), false, false, false);
+        window.pass();
+        assert!(window.exists("pop-out-controls"));
+    };
+    let enter = |desk: &mut Desk, repeated: bool| {
+        let window = desk.of(named[0]);
+        let (key, code) = ("Enter".to_owned(), "Enter".to_owned());
+        if repeated {
+            let tree = &mut window.tree;
+            tree.key_repeat(key, code, false, false, false, false);
+        } else {
+            window.tree.key_down(key, code, false, false, false);
+        }
+        window.pass();
+        desk.pass();
+    };
+    tab_to_its_controls(&mut desk);
+    enter(&mut desk, false);
+    assert!(desk.windows.is_empty());
+    strip::later(&mut desk.shell);
+    desk.send(Command::PopOutStream(named[0]));
+    tab_to_its_controls(&mut desk);
+    for _ in 0..3 {
+        enter(&mut desk, true);
+        assert_eq!(desk.streams(), [named[0]], "a key that is held");
+    }
+    // It came up in another program, and goes down again here.
+    enter(&mut desk, false);
+    assert!(desk.windows.is_empty());
+}
+
 /// A finger points at nothing: its first tap in a window brings the controls,
 /// the next presses, and neither reaches what lies under it.
 #[test]

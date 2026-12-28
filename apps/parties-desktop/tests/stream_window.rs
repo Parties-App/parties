@@ -55,7 +55,7 @@ mod on_a_mac {
         NSDate, NSDefaultRunLoopMode, NSNotification, NSPoint, NSProcessInfo, NSRect, NSSize,
     };
     use parties_desktop::os;
-    use parties_desktop::os::macos::stream_window::hold_shape;
+    use parties_desktop::os::macos::stream_window::{held, hold_shape};
     use parties_ui::model::{PopOutPlace, Proportions};
     use parties_ui::window::NativeWindow;
 
@@ -393,6 +393,27 @@ mod on_a_mac {
         assert_fits(size, (16.0, 9.0), "the first beside a third");
     }
 
+    fn what_is_kept_for_a_window_goes_as_it_closes(main: MainThreadMarker) {
+        assert_eq!(held(), 0, "the checks before closed theirs");
+        let first = Unseen::new(BARE, main);
+        let second = Unseen::new(BARE, main);
+        let other = Unseen::new(BARE, main);
+        hold(&first, Proportions::WIDE);
+        hold(&second, Proportions::of(640, 480));
+        // Held again for another picture, it is one window still.
+        hold(&second, Proportions::WIDE);
+        assert_eq!(held(), 2);
+        drop(other);
+        assert_eq!(held(), 2, "a window nobody holds closed");
+        // Closed and not gone: AppKit may keep it for a while.
+        second.window.close();
+        assert_eq!(held(), 1, "nothing waits for the next that is held");
+        let size = first.dragged((1.0, 0.0), (160.0, -40.0));
+        assert_fits(size, (16.0, 9.0), "the one that stays");
+        drop(first);
+        assert_eq!(held(), 0);
+    }
+
     fn a_window_that_is_gone_is_not_held(main: MainThreadMarker) {
         let hold = |number| hold_shape(number, Proportions::WIDE, 240, 3840);
         assert!(!hold(0), "no window");
@@ -426,7 +447,7 @@ mod on_a_mac {
     type Check = fn(MainThreadMarker);
 
     pub fn run() -> ExitCode {
-        let all: [(&str, Check); 6] = [
+        let all: [(&str, Check); 7] = [
             (
                 "every_edge_keeps_the_proportions_until_they_change",
                 every_edge_keeps_the_proportions_until_they_change,
@@ -443,6 +464,10 @@ mod on_a_mac {
             (
                 "each_window_keeps_its_own_proportions_while_others_are_held",
                 each_window_keeps_its_own_proportions_while_others_are_held,
+            ),
+            (
+                "what_is_kept_for_a_window_goes_as_it_closes",
+                what_is_kept_for_a_window_goes_as_it_closes,
             ),
             (
                 "a_window_that_is_gone_is_not_held",

@@ -3818,7 +3818,13 @@ has four parts, three of them pure:
   for as long as it is open, so its pictures are taken whatever the main
   window shows, the tray included; how it comes to draw them is under
   "Pictures" below. The window leaves with the stream:
-  when it ends and when the room is left. What is decided is in the state (`StreamView::popped_out`) and
+  when it ends and when the room is left. It is of the room of the user's
+  voice and stays while another party is in front: that room is then in
+  the state beside the rooms of that party (`ShellState::voice_elsewhere`),
+  with who the user is in it (`SelfState::voice_user`), and the picture,
+  the controls and the title are drawn from it. A stream brought back
+  meanwhile brings its room into the main window, for there is no other
+  canvas for it (`route/watched.rs`). What is decided is in the state (`StreamView::popped_out`) and
   tested there; the root of the main window opens the second window
   when the state says so (`window::follow_pop_outs`), and that window
   closes itself when it no longer does. A window belongs to one stream by
@@ -3841,7 +3847,12 @@ has four parts, three of them pure:
   leaves its second half to whatever lies there then: one guard for all the
   windows drops it (`view_model/watched/presses.rs`, `press_shield.rs`).
   The windows go with the main one: when it closes and the client ends, all
-  end, and when it closes to the tray they stay. If the system makes no
+  end, and when it closes to the tray they stay. Quitting is the same close,
+  from the tray, the menu or the keyboard. There is no "sign out": leaving the
+  party of the voice, taking it off the list and "Use another identity" end
+  its connection, and the windows close with the streams that end with it.
+  On Windows the toolkit takes no window away as its loop ends, the main one
+  neither: they are gone once the process is. If the system makes no
   window for a stream the toolkit ends the client (0.90,
   `winit_shell.rs`: `create_window(…).unwrap()`); that is its to change.
   The toolkit opens it at its place, above the other
@@ -3855,11 +3866,13 @@ has four parts, three of them pure:
   picture. The client's own windows were checked there on a desktop that is
   never on the screen (`tests/stream_windows_apart.rs`): where and how large
   they open, that none lies on another, the shape of each, one that closes
-  and opens again. **Not tried by hand**: an edge under a mouse. On macOS
+  and opens again, that they stay while the main window is hidden and do not
+  hold the client once it closes. **Not tried by hand**: an edge under a mouse. On macOS
   (`src/os/macos/stream_window.rs`) AppKit keeps the proportions, and
   the shell tells them to it again at every step of a drag (section 7).
   On both each window is held to its own proportions, and what is kept for
-  it goes with it.
+  it goes as it closes: on Windows with `WM_NCDESTROY`, on macOS with
+  `NSWindowWillCloseNotification`.
 - **The pictures of a stream that is not in view are not taken; the
   stream stays watched.** The wish for a stream has two parts
   (`route::stream_wishes`). It is watched for as long as the user has it
@@ -4984,8 +4997,12 @@ check of a `parties://` link and its wait for the end of the first run
     points inside of it. The zones the window draws for its edges are six
     points wide and start nothing themselves on macOS, where the toolkit
     has no way to: by the code, a press on their inner half does nothing,
-    under a pointer that says it would. Several such windows at once are
-    written and **not compiled or tried** on a Mac.
+    under a pointer that says it would. Several such windows at once were
+    held there by the same tests (2026-12-28, `tests/stream_window.rs`):
+    each kept its own proportions while others were held and closed.
+    **Not run there yet**: that what is kept for a window goes as it closes,
+    which is written and has a test. **Not tried**: several of them under a
+    real mouse.
   - *The Dock.* Going to the client, in the Dock or from the keyboard,
     brings a window back that was closed to the menu bar.
   - *The icon in the menu bar* is made once the event loop runs, because

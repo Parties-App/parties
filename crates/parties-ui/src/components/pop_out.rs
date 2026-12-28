@@ -267,18 +267,16 @@ impl Component for PopOut {
             // closed.
             return empty().class("closed");
         }
-        let rooms = model.voice_rooms();
-        let me = model.me();
-        let room = me.room_here();
-        let room = room.and_then(|own| rooms.iter().find(|room| room.id == own.id));
-        let stream = room.and_then(|room| room.stream(props.stream));
+        // The party in front may be another one than that of the room.
+        let (room, me) = model.room_of_voice();
+        let stream = room.as_ref().and_then(|room| room.stream(props.stream));
         let (Some(stream), Some(view)) = (stream, model.watched(props.stream)) else {
             // The room and what is watched are told one after the other: the
             // window goes with what is watched.
             return empty();
         };
 
-        window.set_title(title::title(room, me.user, props.stream));
+        window.set_title(title::title(room.as_ref(), me, props.stream));
         self.own.has_keyboard(window.info().is_focused);
         self.keep_place(&window);
         self.keep_shape(&model, &window, stream);

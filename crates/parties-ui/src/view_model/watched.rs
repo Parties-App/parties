@@ -12,7 +12,7 @@ use std::{
 use lurq::core::{ElementRef, Signal};
 
 use super::{ShellModel, set_if_changed};
-use crate::model::{CenterView, StreamName, StreamView, View, Watching};
+use crate::model::{CenterView, StreamName, StreamView, UserId, View, VoiceRoom, Watching};
 
 pub(crate) mod keyboard;
 mod opened;
@@ -189,6 +189,15 @@ impl ShellModel {
             .with(|watching| watching.get(name).cloned())?;
         let volume = place.held_of(name).volume.get();
         Some(StreamView { volume, ..view })
+    }
+
+    /// The voice room the watched streams are of, whichever party is in front,
+    /// and who the user is there ([`SelfState::room_of_voice`]).
+    pub(crate) fn room_of_voice(&self) -> (Option<VoiceRoom>, UserId) {
+        let (rooms, me) = (self.voice_rooms(), self.me());
+        let elsewhere = self.inner.signals.voice_elsewhere.get();
+        let room = me.room_of_voice(&rooms, elsewhere.as_ref()).cloned();
+        (room, me.voice_user)
     }
 
     /// The streams the main window draws, in their order.

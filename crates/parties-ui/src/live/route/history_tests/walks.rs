@@ -110,6 +110,8 @@ struct Walk {
     first: Place,
     /// The most windows of streams that were open at once.
     most_apart: usize,
+    /// How often one of several windows went by itself.
+    one_went: usize,
 }
 
 /// What went wrong, if anything did.
@@ -135,6 +137,7 @@ impl Walk {
             view,
             first,
             most_apart: 0,
+            one_went: 0,
         }
     }
 
@@ -144,18 +147,20 @@ impl Walk {
         apart.map(WatchedStream::shared).collect()
     }
 
-    /// One of the streams that are watched, if any is.
-    fn one_watched(&mut self) -> Option<Shared> {
-        let watched = self.view.watched.iter().map(WatchedStream::shared);
-        let watched: Vec<Shared> = watched.collect();
-        (!watched.is_empty()).then(|| self.dice.one_of(&watched))
+    /// One of the watched streams, on the canvas or in a window of its own as
+    /// `apart` says, if any is there.
+    fn one_watched(&mut self, apart: bool) -> Option<Shared> {
+        let watched = self.view.watched.iter();
+        let there = watched.filter(|it| it.popped_out == apart);
+        let there: Vec<Shared> = there.map(WatchedStream::shared).collect();
+        (!there.is_empty()).then(|| self.dice.one_of(&there))
     }
 
     fn next_step(&mut self) -> Step {
         let stream = self.dice.one_of(&self.pool);
         let name = name(stream);
         let watch = Command::WatchStream(name.0, name.1);
-        Step::Do(match self.dice.below(37) {
+        Step::Do(match self.dice.below(46) {
             0..=2 => watch,
             3..=8 => Command::AddStream(name),
             9 | 10 => Command::LeaveStream(name),
@@ -171,11 +176,13 @@ impl Walk {
                 View::Settings,
                 View::Party(FILMS),
             ])),
-            21 | 22 => Command::ShowView(View::Party(NIGHT)),
-            23..=25 => Command::GoBack,
-            26 | 27 => Command::GoForward,
-            28..=30 => return Step::Toggles(stream),
-            31..=35 => Command::PopOutStream(self.one_watched().map_or(name, self::name)),
+            21..=25 => Command::ShowView(View::Party(NIGHT)),
+            26..=28 => Command::GoBack,
+            29 | 30 => Command::GoForward,
+            31..=33 => return Step::Toggles(stream),
+            34..=40 => Command::PopOutStream(self.one_watched(false).map_or(name, self::name)),
+            41 | 42 => Command::ReturnStream(self.one_watched(true).map_or(name, self::name)),
+            43 | 44 => Command::LeaveStream(self.one_watched(true).map_or(name, self::name)),
             _ => return Step::IsIn(self.dice.one_of(&[None, Some(LOBBY), Some(DEN)])),
         })
     }
@@ -189,6 +196,7 @@ impl Walk {
         self.goes(step)?;
         let after = self.apart();
         self.most_apart = self.most_apart.max(after.len());
+        self.one_went += usize::from(!after.is_empty() && after.len() + 1 == before.len());
         // A window goes with what is about its stream or its room, and with
         // nothing else: the canvas and its history have no part in it.
         let closes = |stream: Shared| match &taken {
@@ -197,9 +205,10 @@ impl Walk {
             Step::Toggles(of) => *of == stream,
             Step::IsIn(_) => true,
         };
-        let lost = before.into_iter().find(|it| !after.contains(it));
-        check(lost.is_none_or(closes), || {
-            format!("{taken:?} closed the window of {lost:?}")
+        let lost = before.into_iter().filter(|it| !after.contains(it));
+        let wrongly: Vec<Shared> = lost.filter(|it| !closes(*it)).collect();
+        check(wrongly.is_empty(), || {
+            format!("{taken:?} closed the windows of {wrongly:?}")
         })
     }
 
@@ -342,7 +351,7 @@ impl Walk {
 
 #[test]
 fn whatever_came_before_back_and_forward_lead_somewhere_and_are_recorded_as_shown() {
-    let mut most_apart = 0;
+    let (mut most_apart, mut one_went) = (0, 0);
     for seed in 0..WALKS {
         let mut walk = Walk::new(seed);
         let mut steps = Vec::new();
@@ -358,6 +367,12 @@ fn whatever_came_before_back_and_forward_lead_somewhere_and_are_recorded_as_show
             panic!("seed {seed}: {wrong}\nafter\n{}", steps.join("\n"));
         }
         most_apart = most_apart.max(walk.most_apart);
+        one_went += walk.one_went;
     }
     assert!(most_apart > 2, "{most_apart} windows at once at most");
+    // Else nothing is said of what happens to the others then.
+    assert!(
+        one_went > 20,
+        "one of several windows went {one_went} times"
+    );
 }

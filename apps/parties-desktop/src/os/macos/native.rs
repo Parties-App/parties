@@ -10,6 +10,8 @@
 //! - **The resizing of a window** (`NSWindowDidResizeNotification`, and the
 //!   ends of a drag of an edge), where the window of a popped-out stream is
 //!   told its proportions again ([`on_resizing`]).
+//! - **The closing of a window** (`NSWindowWillCloseNotification`), with which
+//!   what was kept for it goes ([`on_closing`]).
 //! - **Staying awake** during a call (`NSProcessInfo`'s activities), which
 //!   also keeps the system from slowing a client down that has no window
 //!   on the screen ([`StayAwake`]).
@@ -33,7 +35,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{
     NSApplicationDidBecomeActiveNotification, NSWindow, NSWindowDidEndLiveResizeNotification,
-    NSWindowDidResizeNotification, NSWindowWillStartLiveResizeNotification,
+    NSWindowDidResizeNotification, NSWindowWillCloseNotification,
+    NSWindowWillStartLiveResizeNotification,
 };
 use objc2_core_graphics::{CGDirectDisplayID, CGError, CGGetActiveDisplayList};
 use objc2_foundation::{
@@ -139,14 +142,26 @@ pub fn on_resizing(then: fn(&NSWindow)) -> [Observer; 3] {
             NSWindowDidEndLiveResizeNotification,
         ]
     };
-    names.map(|name| {
-        Observer(observe(name, move |notification| {
-            let window = notification.object();
-            if let Some(window) = window.as_deref().and_then(|it| it.downcast_ref()) {
-                then(window);
-            }
-        }))
-    })
+    names.map(|name| on_window(name, then))
+}
+
+/// Calls `then` with each window of the client that is about to close, on the
+/// main thread. `then` may take the observer back that called it.
+#[must_use = "the windows are watched for as long as the observer lives"]
+pub fn on_closing(then: fn(&NSWindow)) -> Observer {
+    // SAFETY: a constant of AppKit, set before the program starts and never
+    // changed.
+    on_window(unsafe { NSWindowWillCloseNotification }, then)
+}
+
+/// Calls `then` with the window each notification called `name` is about.
+fn on_window(name: &NSNotificationName, then: fn(&NSWindow)) -> Observer {
+    Observer(observe(name, move |notification| {
+        let window = notification.object();
+        if let Some(window) = window.as_deref().and_then(|it| it.downcast_ref()) {
+            then(window);
+        }
+    }))
 }
 
 /// The computer stays awake for as long as this lives.

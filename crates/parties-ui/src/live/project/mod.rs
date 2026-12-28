@@ -106,6 +106,8 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         party_settings: party.as_ref().and_then(PartyView::settings_page),
         party_admin: admin::party_admin(party.as_ref(), view, now_ms),
         voice_rooms: party.as_ref().map_or_else(Vec::new, PartyView::voice_rooms),
+        voice_elsewhere: me::elsewhere(party.as_ref(), voice.as_ref())
+            .and_then(PartyView::room_of_voice),
         text_channels: party
             .as_ref()
             .map_or_else(Vec::new, PartyView::text_channels),

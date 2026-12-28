@@ -18,7 +18,7 @@ use parties_proto::limits::MAX_DISPLAY_NAME_CHARS;
 use parties_ui::{
     Command,
     fixtures::{self, MIXED, Pictures},
-    model::{MAX_WATCHED, PopOutPlace, StreamName},
+    model::{MAX_WATCHED, PopOutPlace, StreamName, UserId},
 };
 
 /// A main window with `streams` streams, those at `apart` in windows of their
@@ -299,4 +299,55 @@ fn there_is_one_window_for_each_stream_that_is_out_whatever_happened() {
         }
     }
     assert!(most > 2, "{most} at once");
+}
+
+/// What the window is told once another party comes in front: the rooms of that
+/// one and who the user is there, and apart from these the room the voice stays
+/// in (`live::project`). `user` is who has the number of the user there.
+fn another_party_comes_in_front(desk: &mut Desk, user: UserId) {
+    let mut state = desk.shell.model.snapshot();
+    let own = state.me.room.as_mut().expect("the user is in a room");
+    own.party = Some("Cinema Sunday".to_owned());
+    let own = own.id;
+    let rooms = std::mem::take(&mut state.voice_rooms);
+    state.voice_elsewhere = rooms.into_iter().find(|room| room.id == own);
+    state.me.user = user;
+    state.watching.retain(|view| view.popped_out);
+    desk.shell.model.apply(state);
+    desk.pass();
+}
+
+#[test]
+fn the_windows_go_on_with_another_party_in_front() {
+    let (mut desk, named) = desk(3, &[0, 1]);
+    let apart = [named[0], named[1]];
+    let titles = |desk: &mut Desk| apart.map(|stream| desk.of(stream).title());
+    let before = titles(&mut desk);
+    assert_ne!(before[0], before[1]);
+    another_party_comes_in_front(&mut desk, named[0].0);
+    assert_eq!(desk.streams(), apart);
+    assert_eq!(titles(&mut desk), before, "whose stream it is");
+    each_shows_its_own(&mut desk, &named);
+    for stream in apart {
+        let window = desk.of(stream);
+        assert!(!window.exists("pop-out-controls"));
+        window
+            .tree
+            .key_down("Tab".into(), "Tab".into(), false, false, false);
+        window.pass();
+        assert!(window.exists("pop-out-controls"), "by the keyboard");
+        window.hover();
+        assert!(window.exists("pop-out-controls"), "by the pointer");
+    }
+    // The picture is what a window is moved by, and its edges size it.
+    let place = desk.of(named[0]).place();
+    assert_eq!(
+        desk.shell.model.place_of_own_window(named[0]),
+        Some(place),
+        "where it is, is kept"
+    );
+    desk.of(named[1]).click_control("pop-out-close");
+    desk.pass();
+    assert_eq!(desk.streams(), [named[0]]);
+    each_shows_its_own(&mut desk, &named);
 }

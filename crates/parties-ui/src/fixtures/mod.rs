@@ -19,6 +19,7 @@ mod notices;
 mod own_picture;
 mod party_admin;
 mod people;
+mod rooms;
 mod strip;
 mod voice;
 
@@ -51,10 +52,10 @@ use crate::{
         JoinHolds, JoinServer, KeyHome, KeyStorage, Member, MemberGroup, MemberList, MemberMoves,
         MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink,
         PartyName, PartyProfile, PartySettingsPage, PartyTab, Picture, Presence, Profile,
-        RestoreIdentity, RoomActivity, RoomId, RoomMember, RoomPreview, RoomRef, RoomStream,
-        SelfState, SettingsPage, ShareKind, SharePicker, ShareSource, ShellState, StorageSettings,
-        StreamSource, StreamStats, StreamView, Switcher, TextChannel, TrustDialog, TrustKind,
-        UserId, VideoSettings, View, VoiceRoom, VoiceSettings, Watching,
+        RestoreIdentity, RoomId, RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage,
+        ShareKind, SharePicker, ShareSource, ShellState, StorageSettings, StreamSource,
+        StreamStats, StreamView, Switcher, TextChannel, TrustDialog, TrustKind, UserId,
+        VideoSettings, View, VoiceSettings, Watching,
     },
     theme::LightId,
 };
@@ -133,12 +134,6 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
     let oleg = Avatar::monogram("Oleg");
     let kai = Avatar::monogram("Kai");
 
-    let room_member = |id: u64, name: &str, avatar: &Avatar, activity| RoomMember {
-        user: UserId(id),
-        name: name.to_owned(),
-        avatar: avatar.clone(),
-        activity,
-    };
     let member = |id: u64, name: &str, avatar: &Avatar, presence, status: &str| Member {
         user: UserId(id),
         name: name.to_owned(),
@@ -309,47 +304,11 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
         },
         party_settings: None,
         party_admin: party_admin::party_admin(pictures),
-        voice_rooms: vec![
-            VoiceRoom {
-                id: ROOM_GENERAL,
-                name: "General".to_owned(),
-                topic: "Hang out, no agenda. Streams welcome.".to_owned(),
-                streams: vec![RoomStream {
-                    owner: UserId(4),
-                    source: StreamSource::Screen,
-                    quality: "1440p, 60 fps, AV1".to_owned(),
-                    watching: Some(3),
-                    note: String::new(),
-                    sound: false,
-                    preview: pictures.load("graphite-scoreboard.png"),
-                    preview_before: None,
-                }],
-                members: vec![
-                    room_member(1, "tuxick", &tuxick, RoomActivity::Listening),
-                    room_member(2, "IceTroll", &ice_troll, RoomActivity::Speaking),
-                    room_member(4, "ivan", &ivan, RoomActivity::SharingScreen),
-                    room_member(3, "Sara", &sara, RoomActivity::Listening),
-                    room_member(5, "Maks", &maks, RoomActivity::Muted),
-                ],
-            },
-            VoiceRoom {
-                id: ROOM_LATE_NIGHT,
-                name: "Late night".to_owned(),
-                topic: "For the ones who are still up.".to_owned(),
-                streams: Vec::new(),
-                members: vec![
-                    room_member(6, "Maya", &maya, RoomActivity::Listening),
-                    room_member(7, "Liam", &liam, RoomActivity::Deafened),
-                ],
-            },
-            VoiceRoom {
-                id: ROOM_QUIET_FOCUS,
-                name: "Quiet focus".to_owned(),
-                topic: "Microphones off, heads down.".to_owned(),
-                streams: Vec::new(),
-                members: Vec::new(),
-            },
-        ],
+        voice_rooms: rooms::voice_rooms(
+            pictures.load("graphite-scoreboard.png"),
+            [&tuxick, &ice_troll, &ivan, &sara, &maks, &maya, &liam],
+        ),
+        voice_elsewhere: None,
         text_channels: vec![
             text_channel(CHANNEL_GENERAL, "general", false),
             text_channel(CHANNEL_CLIPS, "clips-and-links", false),

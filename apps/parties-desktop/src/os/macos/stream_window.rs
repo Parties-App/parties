@@ -17,6 +17,8 @@
 //! each time a window is held
 //! (`docs/spikes/002-macos-window-proportions.md`).
 //!
+//! What is kept for a window goes as that closes ([`held`]).
+//!
 //! The sizes of the model are pixels, those of AppKit points: they are
 //! brought together with the scale of the screen the window is on, each
 //! time, because the window may have changed screens.
@@ -30,7 +32,7 @@ use objc2_foundation::NSSize;
 use parties_ui::model::Proportions;
 use parties_ui::window::NativeWindow;
 
-use super::native::{Observer, on_resizing};
+use super::native::{Observer, on_closing, on_resizing};
 
 /// What a drag of an edge of the stream's window is held to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +80,7 @@ struct Held {
     window: Weak<NSWindow>,
     shape: Shape,
     _resizing: [Observer; 3],
+    _closing: Observer,
 }
 
 impl Held {
@@ -89,8 +92,7 @@ impl Held {
 }
 
 thread_local! {
-    /// The windows that are held, each once, on the thread of the windows. The
-    /// ones that are gone leave with the next that is held.
+    /// The windows that are held, each once, on the thread of the windows.
     static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -122,6 +124,23 @@ fn hold_again(window: &NSWindow) {
     }
 }
 
+/// `window` closes: nothing is kept for it any more, its observers included.
+fn let_go(window: &NSWindow) {
+    drop(taken(|held| held.is_of(window)));
+}
+
+/// The held windows `which` names, taken from [`HELD`]. They are for dropping
+/// once nothing is borrowed: that takes their observers down.
+fn taken(which: impl Fn(&Held) -> bool) -> Vec<Held> {
+    HELD.with_borrow_mut(|all| all.extract_if(.., |held| which(held)).collect())
+}
+
+/// How many windows of this thread are held.
+#[must_use]
+pub fn held() -> usize {
+    HELD.with_borrow(Vec::len)
+}
+
 /// Holds the window of a popped-out stream in shape: a drag of one of its
 /// edges is held to `proportions` and to a picture between `narrowest` and
 /// `widest` pixels wide. Call it on the main thread, and again when the
@@ -144,16 +163,11 @@ pub fn hold_shape(
         window: Weak::from_retained(&window),
         shape,
         _resizing: on_resizing(hold_again),
+        _closing: on_closing(let_go),
     };
-    // Dropped once nothing is borrowed: that takes their observers down.
-    let gone: Vec<Held> = HELD.with_borrow_mut(|all| {
-        let stays = |held: &Held| held.window.load().is_some() && !held.is_of(&window);
-        let (kept, gone) = std::mem::take(all).into_iter().partition(stays);
-        *all = kept;
-        all.push(held);
-        gone
-    });
-    drop(gone);
+    // Its observers come after those of the window itself again.
+    drop(taken(|held| held.is_of(&window)));
+    HELD.with_borrow_mut(|all| all.push(held));
     shape.give_to(&window);
     true
 }

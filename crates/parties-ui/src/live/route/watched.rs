@@ -17,7 +17,7 @@ use super::super::source::{PartyData, Sources};
 use super::super::view::{StreamOf, ViewState};
 use super::video::video_kind;
 use super::wishes::room_on_show;
-use super::{front, voice};
+use super::{front, show_party, voice};
 use crate::commands::Command;
 use crate::model::{CenterView, StreamName, StreamView, UserId};
 
@@ -49,8 +49,18 @@ pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -
             }
         }
         Command::PopOutStream(name) => with(name, |stream| view.watched.pop_out(stream)),
-        Command::ReturnStream(name) => with(name, |stream| view.watched.bring_back(stream)),
-        Command::ReturnStreams => view.watched.bring_all_back(),
+        Command::ReturnStream(name) => with(name, |stream| {
+            if view.watched.get(stream).is_some_and(|it| it.popped_out) {
+                come_to_the_room(view, sources);
+                view.watched.bring_back(stream);
+            }
+        }),
+        Command::ReturnStreams => {
+            if view.watched.iter().any(|it| it.popped_out) {
+                come_to_the_room(view, sources);
+                view.watched.bring_all_back();
+            }
+        }
         Command::SetStreamCameraShown(name, shown) => {
             with(name, |stream| view.watched.show_camera(stream, shown));
         }
@@ -98,6 +108,16 @@ pub(in crate::live) fn stream_of((UserId(owner), source): StreamName) -> Option<
 fn with(name: StreamName, act: impl FnOnce(StreamOf)) {
     if let Some(stream) = stream_of(name) {
         act(stream);
+    }
+}
+
+/// A stream comes back from its own window. With another party in front than
+/// that of its room there is no canvas for it to come to, and the user would
+/// hear what no window shows: the room comes into view.
+fn come_to_the_room(view: &mut ViewState, sources: &Sources) {
+    if let Some((party, _)) = voice(view, sources).filter(|(party, _)| view.front != Some(*party)) {
+        show_party(view, party);
+        view.center = CenterView::Room;
     }
 }
 

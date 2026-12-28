@@ -15,13 +15,13 @@ use crate::{
 /// The title of the window of `stream` in `state`, for a window that opens.
 #[cfg(feature = "window")]
 pub(crate) fn title_in(state: &ShellState, stream: StreamName) -> String {
-    let own = state.me.room_here();
-    let room = own.and_then(|own| state.voice_rooms.iter().find(|room| room.id == own.id));
-    title(room, state.me.user, stream)
+    let elsewhere = state.voice_elsewhere.as_ref();
+    let room = state.me.room_of_voice(&state.voice_rooms, elsewhere);
+    title(room, state.me.voice_user, stream)
 }
 
 /// The title of the window of `stream`, which is shared into `room`. `me` is
-/// the user.
+/// the user as the party of that room knows them.
 pub(super) fn title(room: Option<&VoiceRoom>, me: UserId, (owner, source): StreamName) -> String {
     let members = room.map_or(&[][..], |room| &room.members);
     let member = members.iter().find(|member| member.user == owner);

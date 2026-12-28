@@ -64,8 +64,8 @@ None of this holds up TestFlight with testers of our own. For the first build th
 | Content rights | "No, it does not contain, show, or access third-party content", the owner's answer of 2026-12-28. We put none in; what users send each other is theirs. Apple's guidelines do not name this case |
 
 **The server for the reviewer** is a second one beside the owner's: `review-server.yml`, a stack for Portainer or `docker compose`, with the address and the port as variables. The log of its container
-`parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The first join code makes the owner its owner. They write a few messages there, so that
-there is something to report: nobody can report themself. It runs since 2026-12-28, with the server of 2.0.0-beta.5. Both codes were tried
+`parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The server has no owner and needs none. Nothing is
+prepared in it: the reviewer gets both codes and tries everything alone (the owner, 2026-12-28). It runs since 2026-12-28, with the server of 2.0.0-beta.5. Both codes were tried
 from outside with `partiesctl`: they let in, and the one of the administrator gives the role "Reviewer", with which a member was removed. For reports the server has to be of a later version. Two things came up:
 
 - A code grants a role only while the member who made it could give it. The first code of the administrator let in and gave nothing; the stack now makes its own member an Admin and the code for a role below.
@@ -85,21 +85,20 @@ The names of the buttons are those of the English texts in `l10n/`; the way was 
 > Open Parties, type any name and tap "Continue". The app makes a key on the device; there is no sign-up. It then shows a recovery phrase of 12 words: tap "I wrote it down", then "Continue".
 >
 > 2. CONNECT TO OUR SERVER
-> On the tab "Parties" tap "Join with a code", paste this code and tap "Join". The code contains the address of the server.
+> There are two join codes, so that you can see both sides:
 > Administrator: (code)
-> This code gives you the rights of an administrator, so you can see everything, moderation included.
->
-> 3. INVITE A SECOND USER
-> Voice and chat are best seen with two devices. Open "Parties Demo", tap the button with three dots at the top, then "Create a join code", "Create code" and "Copy code". The code lets one new person in, once. Send it to the second device, create an identity there as in step 1 and join with the code as in step 2.
-> If you prefer a ready code for the second device, use this one:
 > Member: (code)
+> On the tab "Parties" tap "Join with a code", paste a code and tap "Join". The code contains the address of the server. With two devices use one code on each. With one device use the administrator's: it can do everything a member can, and moderation.
+>
+> 3. INVITE A SECOND USER YOURSELF
+> Open "Parties Demo", tap the button with three dots at the top, then "Create a join code", "Create code" and "Copy code". This code lets one new person in, once. Send it to another device, create an identity there as in step 1 and join as in step 2.
 >
 > 4. TRY IT
 > Voice: on both devices tap the voice room "General". iOS asks for the microphone. You hear each other; keep the devices apart or use headphones to avoid an echo. Voice goes on behind a locked screen while you are in a room, and ends when you leave it. This is why the app uses the background modes for audio and VoIP.
 > Chat: tap the text channel "general" and write a message.
 >
 > USER-GENERATED CONTENT (guideline 1.2)
-> Report: hold a message, or tap a person, and choose "Report". Administrators find it under the button with three dots, "Reports". There they can delete the message, remove the person ("Kick") or ban them ("Ban"). Any member can silence a person for themself: tap the person and choose "Mute for me". A server can be entered by invitation only.
+> Report: hold a message, or tap a person, and choose "Report". To try it, write a message on one device and report it on the other: nobody can report themself. Administrators find it under the button with three dots, "Reports". There they can delete the message, remove the person ("Kick") or ban them ("Ban"). Any member can silence a person for themself: tap the person and choose "Mute for me". A server can be entered by invitation only.
 >
 > ACCOUNTS (guideline 5.1.1)
 > Parties has no accounts. The key stays on the device and is never registered with us. "Leave party", under the button with three dots, deletes the membership from the server, with key, picture and roles. Deleting the app deletes its data; iOS may keep the entry with the key in the keychain of the device.

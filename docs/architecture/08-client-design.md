@@ -5046,7 +5046,8 @@ check of a `parties://` link and its wait for the end of the first run
   - *push to mute* stays, without the server hearing of anything, until a
     reading shows its key up. That of a capture does too, so the mute ends
     with the key there as well. It also ends with its own shortcut: taken
-    away, given other keys, or not watched in the new input mode;
+    away, given other keys, or not watched in the new input mode; and when
+    the client stops reading the keys, as it quits;
   - *a toggle* does not fire again for the same press;
   - *push to talk* closes: at once for a change and a capture, after its
     release delay in silence. It opens again as it opens at first, by its

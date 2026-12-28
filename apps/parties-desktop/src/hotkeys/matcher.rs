@@ -14,8 +14,9 @@
 //! - *a toggle* is not armed again before such a reading: it would fire a
 //!   second time for one press.
 //!
-//! What ends the two that stay besides is their own shortcut going: taken
-//! away, given other keys, or not watched in the input mode.
+//! What ends the two that stay besides is their own shortcut going (taken
+//! away, given other keys, or not watched in the input mode) and the end of
+//! the service.
 
 use std::time::{Duration, Instant};
 
@@ -198,11 +199,10 @@ impl Matcher {
     }
 
     /// Ends what is held: the keys are no longer read. A microphone that push
-    /// to talk holds open is closed, a push to mute is lifted unless it was
-    /// only kept.
+    /// to talk holds open is closed, a push to mute is lifted.
     pub fn release(&mut self, events: &mut Vec<HotkeyEvent>) {
         for (binding, hold) in self.bindings.iter().zip(&mut self.holds) {
-            if *hold != Hold::Down {
+            if *hold == Hold::Up {
                 continue;
             }
             *hold = Hold::Up;

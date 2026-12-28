@@ -89,12 +89,14 @@ mod place;
 mod told;
 mod tray;
 mod ui_queue;
+mod unsaved;
 mod updating;
 
 use actions::{Unavailable, shown, stored};
 pub use place::WindowPlace;
 use tray::TrayState;
 pub use ui_queue::{MAX_UI_JOBS, UiQueue};
+use unsaved::UnsavedShortcuts;
 
 /// The longest file that is read as a key file. A recovery phrase is a
 /// few dozen bytes.
@@ -196,6 +198,7 @@ struct Inner {
     model: OnceLock<ShellModel>,
     ui: Arc<UiQueue>,
     shortcuts: Mutex<Shortcuts>,
+    unsaved_shortcuts: UnsavedShortcuts,
     /// The thread that reads the keys; `None` without shortcuts.
     hotkeys: Mutex<Option<HotkeyService>>,
     /// The capture of a shortcut under way: for which action, and since
@@ -420,18 +423,7 @@ impl Inner {
     /// The shortcuts changed: they are watched for and written.
     fn shortcuts_changed(self: &Arc<Self>) {
         self.register();
-        let settings = lock(&self.shortcuts).settings.clone();
-        let Some(core) = self.core() else { return };
-        let inner = Arc::clone(self);
-        self.runtime.spawn(async move {
-            let saved = core
-                .with_store(move |store| store.set_hotkey_settings(&settings))
-                .await;
-            if let Some(Err(error)) = saved {
-                tracing::warn!(%error, "the shortcuts could not be saved");
-                inner.notice(true, msg::shortcuts_not_saved());
-            }
-        });
+        self.save_shortcuts();
     }
 
     fn chord(&self, action: HotkeyAction) -> Option<Chord> {
@@ -899,6 +891,7 @@ impl Shell {
                     settings.voice.push_to_talk_release_ms,
                 )),
             }),
+            unsaved_shortcuts: UnsavedShortcuts::default(),
             hotkeys: Mutex::new(None),
             capture: Mutex::new(None),
             clash: Mutex::new(None),

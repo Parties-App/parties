@@ -11,8 +11,8 @@ use parties_store::settings::{Chord, HotkeyAction, Key, Modifiers};
 use parties_ui::Command;
 use parties_ui::model::{self, KeyReader, RoomId, SettingsPage, View};
 use support::{
-    CTRL_SHIFT, POLL, STEP, TestServer, Wire, capture_shortcut, choose_shortcuts, join_party,
-    make_identity, settled, setup, shown_keys, shows, soon, start, until,
+    CTRL_SHIFT, TestServer, Wire, capture_shortcut, choose_shortcuts, join_party, make_identity,
+    settled, setup, shown_keys, shows, soon, start, stored, until,
 };
 
 /// Lets go of every key, and gives the thread that reads the keys the
@@ -25,25 +25,6 @@ async fn let_go(fakes: &Fakes) {
 /// Gives the thread that reads the keys the time to do what it must not.
 async fn pause() {
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-}
-
-/// Waits until the database holds `wanted` for `action`.
-async fn stored(shell: &Shell, action: HotkeyAction, wanted: Option<&Chord>) {
-    let core = shell.core().expect("running");
-    let deadline = tokio::time::Instant::now() + STEP;
-    loop {
-        let settings = soon(core.with_store(|store| store.hotkey_settings().expect("readable")))
-            .await
-            .expect("the core is running");
-        if settings.chord(action) == wanted {
-            return;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the database never held {wanted:?} for {action:?}"
-        );
-        tokio::time::sleep(POLL).await;
-    }
 }
 
 /// Waits until a capture has seen the keys as they are now: the first of
@@ -328,7 +309,7 @@ async fn what_the_client_cannot_do_has_no_row_and_keeps_its_keys_out_of_force() 
     })
     .await;
     assert!(!has_row());
-    // Written before the next change is: each change writes on its own.
+    // On record first: what is read below is then what "Clear all" left.
     let ctrl_shift_m = Chord::new(CTRL_SHIFT, &[Key::Code(0x4D)]).expect("a chord");
     stored(&shell, HotkeyAction::ToggleMute, Some(&ctrl_shift_m)).await;
     model.dispatch(Command::ClearHotkeys);

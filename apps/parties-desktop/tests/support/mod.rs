@@ -247,6 +247,25 @@ pub fn choose_shortcuts(data: &Path, chosen: &[(HotkeyAction, Modifiers, Key)]) 
     store.set_hotkey_settings(&hotkeys).expect("written");
 }
 
+/// Waits until the database holds `wanted` for `action`.
+pub async fn stored(shell: &Shell, action: HotkeyAction, wanted: Option<&Chord>) {
+    let core = shell.core().expect("running");
+    let deadline = tokio::time::Instant::now() + STEP;
+    loop {
+        let settings = soon(core.with_store(|store| store.hotkey_settings().expect("readable")))
+            .await
+            .expect("the core is running");
+        if settings.chord(action) == wanted {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the database never held {wanted:?} for {action:?}"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+}
+
 /// The keys the Hotkeys page shows for an action.
 pub fn shown_keys(shell: &Shell, action: model::HotkeyAction) -> Option<String> {
     shell

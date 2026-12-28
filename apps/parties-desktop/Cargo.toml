@@ -232,6 +232,9 @@ parties-server = { path = "../../crates/parties-server" }
 parties-proto = { path = "../../crates/parties-proto" }
 # The worker threads the two ends run on.
 tokio = { version = "1.44", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+# The client database seen from outside (MIT): what the client does when a
+# write fails. Which SQLite it is, `parties-store` says.
+rusqlite = { version = "0.42", default-features = false }
 # A directory per test for the data directory and the server's data.
 tempfile = "3"
 

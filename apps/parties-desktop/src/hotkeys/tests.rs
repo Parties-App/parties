@@ -444,6 +444,25 @@ fn a_held_push_to_mute_outlasts_a_capture_and_ends_with_its_key_in_one() {
 }
 
 #[test]
+fn a_stop_lifts_a_push_to_mute_that_nobody_followed() {
+    for silent in [false, true] {
+        let (service, keys, received) = service();
+        service.set_bindings(vec![on(HotkeyAction::PushToMute, V)], Duration::ZERO);
+        keys.hold(Modifiers::NONE, &[V]);
+        assert_eq!(received.recv_timeout(STEP), Ok(MUTED));
+        if silent {
+            keys.fall_silent(true);
+        } else {
+            service.capture(Some(HotkeyAction::ToggleDeafen));
+        }
+        seen(&keys);
+        service.stop();
+        let ended: Vec<_> = received.try_iter().collect();
+        assert_eq!(ended, [LIFTED], "silent: {silent}");
+    }
+}
+
+#[test]
 fn taking_the_last_shortcut_away_releases_what_is_held() {
     let (service, keys, received) = service();
     let talk = Binding {

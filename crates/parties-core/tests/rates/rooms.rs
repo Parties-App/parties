@@ -226,6 +226,48 @@ async fn the_room_kept_for_the_voice_has_a_bound() {
     assert!(more.await.is_err(), "no other is refused");
 }
 
+/// There is no room even in that: the user is muted all the same, and the
+/// server is told when there is. Nothing of the flags is under way meanwhile:
+/// what waits is asked for another room, which the server refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mute_there_is_no_room_for_stands_and_is_told_later() {
+    let mut party = Party::in_the_lobby().await;
+    let mut requests = tokio::task::JoinSet::new();
+    for _ in 0..=MAX_IN_FLIGHT_REQUESTS + VOICE_REQUEST_RESERVE {
+        let handle = party.handle.clone();
+        let join = v2::JoinVoice {
+            channel_id: STAGE,
+            ..Default::default()
+        };
+        requests.spawn(async move { handle.request(join).await });
+    }
+    let refused = soon(requests.join_next()).await.expect("one");
+    assert_eq!(refused.expect("runs"), Err(RequestError::Busy));
+
+    assert_eq!(soon(party.handle.set_muted(true)).await, Ok(()));
+    assert!(party.handle.state().voice.muted);
+    // More rounds of the session than it has tries: no try is lost in them.
+    for _ in 0..10 {
+        let asked = soon(party.handle.request(v2::SetVoiceState::default()));
+        assert_eq!(asked.await, Err(RequestError::Busy));
+    }
+    let told = async {
+        loop {
+            let next = party.peer.request().await;
+            match next.body {
+                Some(Body::JoinVoice(_)) => {
+                    let id = next.request_id;
+                    party.peer.refuse(id, StatusCode::PermissionDenied).await;
+                }
+                Some(Body::SetVoiceState(flags)) => break flags.self_muted,
+                other => panic!("another request: {other:?}"),
+            }
+        }
+    };
+    assert_eq!(soon(told).await, Some(true));
+    assert!(party.handle.state().voice.muted);
+}
+
 /// A typing notice is not made again: who asked for it hears why.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_typing_notice_that_is_dropped_says_so() {

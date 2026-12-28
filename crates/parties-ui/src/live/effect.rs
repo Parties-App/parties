@@ -442,7 +442,7 @@ pub enum Outcome {
     },
     /// A join ended, whatever became of it.
     JoinVoice(JoinEnd),
-    /// A voice request (leave, mute, deafen) was refused.
+    /// A voice request (leave, unmute, undeafen) was refused.
     VoiceRefused { failed: String, error: RequestError },
     /// The identity was made; these are the words of its recovery phrase.
     IdentityCreated { words: Secret<Vec<String>> },

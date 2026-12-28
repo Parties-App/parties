@@ -3,7 +3,7 @@
 This policy is for the Parties applications for iPhone, Android, Windows, macOS and Linux and for the website parties.app.
 "We" is [NAME], the publisher of Parties. Write to support@parties.app with any question about it.
 
-Last changed: 27 December 2026
+Last changed: 28 December 2026
 
 ## In short
 
@@ -32,7 +32,11 @@ The connection is encrypted. The server itself can read the messages it keeps, s
 
 ## Reports
 
-You can report a message or a person. The report goes to the administrators of that server and not to us. It says who reported, whom or what, why, and what the message said. It keeps the text of the message even if the message is changed or deleted later, so that they can decide. A report is deleted at the latest 30 days after it was dealt with.
+You can report a message or a person. The report stays on that server and does not come to us. It holds who reported, whom or what, the reason and the note you gave, and the time. Of a message it also holds the channel, the text, the names of its files and whom it mentions, but not the files. All this stays in the report even if the message is changed or deleted later, so that nobody can undo a report by deleting.
+
+The owner and the administrators of the server read the reports, and so does everybody they gave the right to manage them. Whoever runs the server can also read them in its database. The person a report is about is not told of it, unless they own the server.
+
+A report is deleted 30 days after it was dealt with, or earlier when the server holds too many. A report that nobody has dealt with has no time limit. A backup of the server keeps the reports that were in it, for as long as whoever runs the server keeps the backup.
 
 ## Microphone, camera, photos and notifications
 
@@ -60,11 +64,11 @@ You do not have to give us any of this. Without crash reports Parties works just
 
 ## Servers we run
 
-If we run a server ourselves, for example one to try Parties out, everything under "What goes to the server you joined" applies to us. We use it to run that server and for nothing else.
+If we run a server ourselves, for example one to try Parties out, everything under "What goes to the server you joined" and "Reports" applies to us. We use it to run that server and for nothing else.
 
 ## Deleting
 
-- **From a server:** leave the party in the application. The server then deletes your membership with your keys, your picture and your roles. What you wrote stays with the name you had, so that others can still read the conversation: messages with their files, and reactions. Delete them before you leave, or ask the person who runs the server. The log of what moderators and administrators did keeps its entries too, and if you were banned, the ban keeps the public part of your key.
+- **From a server:** leave the party in the application. The server then deletes your membership with your keys, your picture and your roles. What you wrote stays with the name you had, so that others can still read the conversation: messages with their files, and reactions. Delete them before you leave, or ask the person who runs the server. The log of what moderators and administrators did keeps its entries too, reports by you or about you stay for as long as "Reports" says, and if you were banned, the ban keeps the public part of your key.
 - **From your device:** delete the application. iOS may keep the entry with the key in the keychain of the device. No other device can take it from a backup.
 
 ## Your rights

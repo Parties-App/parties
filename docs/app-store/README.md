@@ -1,8 +1,8 @@
 # Parties for iPhone in the App Store
 
 What the release of the iPhone client needs outside of the code: the texts of its page, the answers App Store Connect asks for and what is
-still missing. How a build gets there is in [18](../architecture/18-ios-client.md), "To TestFlight". Everything here is a **draft**: the owner
-enters it, answers the declarations and presses the button.
+still missing. How a build gets there is in [18](../architecture/18-ios-client.md), "To TestFlight". The page was filled in App Store Connect on
+2026-12-28 as a draft (section 5). The owner answers the declarations and presses the button.
 
 ## 1. What Apple asks for, and what we do
 
@@ -15,7 +15,7 @@ runs a server decides there. Members can report to them.
 | Blocking a person, and a filter | Guideline 1.2 | Not done, by the decision above. What stands in their place: a server is entered by invitation alone, its administrators remove and ban, and everybody can turn a person's voice off for themself. **Apple may still insist**: the rule names both, and an answer to the reviewer is in section 3 |
 | A published contact | Guideline 1.2, and the support URL is required | `support@parties.app`, named by the owner on 2026-12-27. Mail to it arrives (reported by the owner the same day). It stands in the policy and in the foot of parties.app once the site is deployed again |
 | Deleting an account in the application | Guideline 5.1.1(v) | There is no account (D-54). "Leave party" already has a server delete the membership with key, picture and roles, and deleting the application deletes the rest. Apple's page counts accounts that are made automatically and says nothing of a key on the device, so the reviewer is told |
-| A privacy policy at a public address | Required | [Written](privacy-policy.md). It goes to parties.app; the plain text for App Store Connect is [privacy-policy.txt](privacy-policy.txt). Online at `https://parties.app/privacy` since 2026-12-27, there without "Reports" until they are released. The page names the publisher; here `[NAME]` stands in its place, because this repository names no people. No lawyer has read it. What it says of others is read and not tried: Sentry in Frankfurt (the address in the released server), 90 days (Sentry's table), and the rules for data in the USA. It has to change when crash reports go elsewhere, when we begin to keep a log, or when a phone sends reports |
+| A privacy policy at a public address | Required | [Written](privacy-policy.md). It goes to parties.app; the plain text for App Store Connect is [privacy-policy.txt](privacy-policy.txt). Online at `https://parties.app/privacy` since 2026-12-27, there without "Reports" until they are released. The page gets its section "Reports" with the release of the server that has them, before the application goes to review. It names the publisher; here `[NAME]` stands in its place, because this repository names no people. No lawyer has read it. What it says of others is read and not tried: Sentry in Frankfurt (the address in the released server), 90 days (Sentry's table), and the rules for data in the USA. It has to change when crash reports go elsewhere, when we begin to keep a log, or when a phone sends reports |
 | A server the reviewer can enter | Guideline 2.1 | To be set up on a server of the owner, on a port of its own and with a version that has the reports. Two invitations: a member's and an administrator's, each for more than one use and valid for as long as a review may take |
 | The declaration about encryption, and France yes or no | [18](../architecture/18-ios-client.md) section 5 | The owner's |
 | Pictures for the page | At least one of an iPhone | Section 4 |
@@ -26,7 +26,7 @@ None of this holds up TestFlight with testers of our own. For the first build th
 
 | Field | Limit | Text |
 |---|---|---|
-| Name | 30 characters | Parties |
+| Name | 30 characters | Parties: Voice & Chat (the owner's choice of 2026-12-28; "Parties" alone is taken in the store). On the phone it stays Parties |
 | Subtitle | 30 characters | Voice rooms for your friends |
 | Promotional text | 170 characters | Walk into a voice room, watch a friend's screen and chat, on a server that belongs to one of you. |
 | Keywords | 100 bytes | voice,chat,rooms,friends,talk,group,call,screen,stream,watch,gaming,server,private,self-hosted |
@@ -90,7 +90,20 @@ of the website and made up. The phone, its clock and its battery are drawn.
 Apple asks for 1206 × 2622 or 1179 × 2556 (the usual iPhone) and for one of the large sizes, 1320 × 2868 among them: PNG or JPEG without transparency, one to ten for a size. The design is
 1320 × 2868; the other size is the same picture made smaller. The files themselves are not in the repository. The design has to be drawn anew when these screens change.
 
-## 5. What this rests on
+## 5. What App Store Connect has
+
+Entered on 2026-12-28 and saved, nothing sent to review: the name "Parties: Voice & Chat" (the owner's choice; "Parties" alone is taken), subtitle, promotional text, description, keywords, support and marketing address (`https://parties.app`), version 2.0.0,
+copyright, category, the five pictures of 1206 × 2622 (the store uses them for every iPhone), the address of the policy, the price 0, and the release right after the approval (the owner's choice).
+
+- **Countries:** 173. Mainland China is left out, where Apple asks for a security assessment and a declaration about generated content. France is left out until its declaration about encryption is
+  accepted; the owner wants both: the release without France, and the declaration started at once (2026-12-28). A private person files it online with the ANSSI (`demarche.numerique.gouv.fr`, "Déclaration
+  relative à un moyen de cryptologie"), with a commercial brochure, a technical one and a signed statement; its notice names an attestation at the end, and no time. The two brochures and the answers are written,
+  in French and outside of the repository. **Not filed yet.**
+- **Macs:** not available there, because the application for macOS is on our website only.
+- **Still open:** the build, name and telephone of the contact, the notes for the reviewer with the codes, content rights, age, "App Privacy", the declaration about encryption, and whether the
+  account is a trader in the sense of the Digital Services Act of the EU. Build 1 stands as "Missing Compliance" until the question about encryption is answered.
+
+## 6. What this rests on
 
 Apple's pages, read on 2026-12-27 through a summary, so each limit is to be checked where it is entered: the review guidelines, "Offering account deletion in your app", "App privacy details", and the reference of App Store
-Connect for the page, the pictures and TestFlight. Nothing of this was entered anywhere.
+Connect for the page, the pictures and TestFlight. The limits of the fields in section 2 are those App Store Connect counted on 2026-12-28.

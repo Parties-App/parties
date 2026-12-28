@@ -2111,7 +2111,7 @@ without a key that were mounted after a keyed one that goes; the picker is
 mounted after them now. And the title bar of the toolkit moves and maximises the
 window only by a press that nothing in it took: what listens with `on_mouse_down`
 takes it, what only hears of it listens with `on_mouse_down_passive`, as our bar
-and all else does that notes a press and leaves it to others. One thing is new
+does. One thing is new
 for the user: a text field gets the keyboard by a press of the right or the
 middle button too.
 Moving to 0.61 from the clone of lurq's master that the first

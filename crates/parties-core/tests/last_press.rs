@@ -11,6 +11,8 @@ mod lost;
 mod seeded;
 #[path = "last_press/site.rs"]
 mod site;
+#[path = "last_press/stands.rs"]
+mod stands;
 mod support;
 #[path = "last_press/wishes.rs"]
 mod wishes;
@@ -123,7 +125,7 @@ impl Two {
     }
 
     async fn with_a_talker(seed: u8) -> Self {
-        let mut two = Self::with(seed, seeded::talks(seed)).await;
+        let mut two = Self::with(seed, seeded::talks(seed, seeded::SOON)).await;
         two.talks = true;
         two
     }

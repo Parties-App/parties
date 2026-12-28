@@ -66,6 +66,7 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until, timeout};
 
 use super::chat::ChatHub;
+use super::flags::ServerFlags;
 use super::inline::InlineJobs;
 use super::link::{self, Credentials};
 use super::media::Media;
@@ -73,7 +74,7 @@ use super::pictures::PictureJobs;
 use super::requests::Asked;
 use super::transfers::Transfers;
 use super::video::{SessionVideo, codec_set};
-use super::wire::{Answer, Effect, Flags, Job, Live, Wire, after};
+use super::wire::{Answer, Effect, Job, Live, Wire, after};
 use super::wish::Wish;
 use super::{ChannelBinding, Command};
 use crate::cache::DiskCache;
@@ -230,15 +231,14 @@ pub(crate) struct SessionTask {
     /// The voice of the session on the media plane.
     pub(super) media: Media,
     /// Something the voice depends on changed since it was last brought
-    /// in line: the microphone moved, a track was answered, a tick passed,
-    /// a stream is watched or no longer watched.
+    /// in line: the microphone moved, the user pressed mute, a tick passed,
+    /// a track was answered, a stream is watched or no longer watched.
     pub(super) media_stale: bool,
     /// The state of the engine: it says which session has the microphone.
     pub(super) engine: watch::Receiver<Arc<EngineState>>,
     diagnostics: watch::Sender<VoiceDiagnostics>,
-    /// The mute and deafen of the user as the server has them, once it has
-    /// carried out what it was told.
-    pub(super) flags_told: Flags,
+    /// The mute and deafen of the user as the server has them.
+    pub(super) server_flags: ServerFlags,
     /// The voice room the user wants to be in.
     pub(super) wish: Wish,
     /// The last press about the voice room that this session took.
@@ -335,7 +335,7 @@ impl SessionTask {
             media_stale: true,
             engine,
             diagnostics,
-            flags_told: Flags::default(),
+            server_flags: ServerFlags::new(),
             wish: Wish::new(),
             press: Press::default(),
             departure: Departure::default(),
@@ -859,7 +859,7 @@ impl SessionTask {
                 // The audio worker has encoded packets. Only the session
                 // that has the microphone waits for this.
                 () = audio.packets_ready(), if self.media.drains() => {
-                    self.media.pump(&live.connection, audio, self.state.server_session_id);
+                    self.send_voice(&mut live);
                 }
                 _ = ticker.tick(), if self.media.in_room() || self.media.speaking_pending() => {
                     self.media.tick();
@@ -1000,7 +1000,7 @@ impl SessionTask {
     /// of the microphone, when any of them changed in this round, and
     /// asks for the microphone's track when the session is in a voice
     /// room without one.
-    fn sync_media(&mut self, live: &mut Live) {
+    pub(super) fn sync_media(&mut self, live: &mut Live) {
         self.follow_destination(live);
         if !self.media_stale && self.batch.is_empty() {
             return;

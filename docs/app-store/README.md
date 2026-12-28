@@ -126,8 +126,9 @@ copyright, category, the five pictures of 1206 × 2622 (the store uses them for 
   relative à un moyen de cryptologie"), with a commercial brochure, a technical one and a signed statement; its notice names an attestation at the end, and no time. **Filed on 2026-12-28** for version 2.0.0 under the
   name of the store, with 23 December 2026, the day of the first beta, as the date of release; no answer yet. The attestation goes to App Store Connect, and only then is France switched on.
 - **Macs:** not available there, because the application for macOS is on our website only.
-- **Still open:** whether the
-  account is a trader in the sense of the Digital Services Act of the EU. Build 3 (of 90a3f3df) is chosen. For it the owner
+- **Digital Services Act of the EU:** the owner answered on 2026-12-28 whether the account is a trader; App Store Connect shows it as active for
+  27 countries.
+- **Build and encryption:** build 3 (of 90a3f3df) is chosen. For it the owner
   had the question about encryption answered: standard algorithms in addition to those of the system, and not distributed in France. With France switched on the answer changes.
 
 ## 6. What this rests on

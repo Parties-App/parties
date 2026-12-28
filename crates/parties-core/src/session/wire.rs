@@ -27,7 +27,9 @@ use super::pictures::{OwnPicture, PictureReply};
 use crate::chat::MessageKey;
 use crate::engine::EngineState;
 use crate::error::RequestError;
-use crate::limits::{MAX_BULK_STREAMS, MAX_UNANSWERED_PER_CLASS};
+use crate::limits::{
+    MAX_BULK_STREAMS, MAX_IN_FLIGHT_REQUESTS, MAX_UNANSWERED_PER_CLASS, VOICE_REQUEST_RESERVE,
+};
 use crate::state::VoiceIntent;
 use crate::transfer::TransferId;
 use crate::video::ShareKind;
@@ -85,23 +87,23 @@ impl Effect {
     }
 }
 
-/// A press of mute or deafen as the server is told of it.
-pub(super) struct ToldPress {
+/// A press that ends a mute or a deafening, as the server is asked for it.
+pub(super) struct AskedPress {
     pub(super) number: PressNumber,
     /// The room the user was in.
     pub(super) room: u64,
-    /// What the server is told of each flag. A request that waited says what
-    /// the flags are when it goes, which may be by a later press.
-    pub(super) muted: Option<bool>,
-    pub(super) deafened: Option<bool>,
+    /// Whether the server is told that a flag is off. A request that waited
+    /// says what the flags are when it goes, and the user may have turned them
+    /// on again since.
+    pub(super) turns_off: bool,
 }
 
 /// Who waits for a response.
 pub(super) enum Answer {
     /// A caller of `request` or of `fetch`.
     Caller(Reply<Response>),
-    /// A caller of `set_muted` or `set_deafened`.
-    Flags { reply: Reply<()>, press: ToldPress },
+    /// A caller of `set_muted` or `set_deafened` who turned a flag off.
+    Flags { reply: Reply<()>, press: AskedPress },
     /// The session itself: the rejoin of a voice channel after a
     /// reconnect.
     Rejoin(u64),
@@ -179,16 +181,6 @@ impl Answer {
 pub(super) struct Flags {
     pub(super) muted: bool,
     pub(super) deafened: bool,
-}
-
-impl Flags {
-    /// The same but for the flags that are given.
-    pub(super) fn with(self, muted: Option<bool>, deafened: Option<bool>) -> Self {
-        Self {
-            muted: muted.unwrap_or(self.muted),
-            deafened: deafened.unwrap_or(self.deafened),
-        }
-    }
 }
 
 impl From<&VoiceIntent> for Flags {
@@ -389,6 +381,20 @@ impl Wire {
         sent.chain(waiting.filter(|job| !job.is_bulk()))
             .map(|job| 1 + job.replaced.len())
             .sum()
+    }
+
+    /// Whether there is no room even for a word of the user about their own
+    /// voice.
+    pub(super) fn is_full_for_the_voice(&self) -> bool {
+        self.unanswered() >= MAX_IN_FLIGHT_REQUESTS + VOICE_REQUEST_RESERVE
+    }
+
+    /// Whether a change of the user's flags is not answered yet, or waits to
+    /// be sent.
+    pub(super) fn changes_flags(&self) -> bool {
+        let sent = self.pending.values().map(|pending| &pending.entry.job);
+        let mut all = sent.chain(self.lanes.iter().map(|entry| &entry.job));
+        all.any(|job| job.kind == RequestKind::SetVoiceState)
     }
 
     /// How many bulk requests wait.

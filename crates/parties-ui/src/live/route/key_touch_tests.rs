@@ -384,6 +384,50 @@ fn nothing_is_said_of_a_party_that_was_lost() {
     assert_eq!(card(&view, &sources), None);
 }
 
+/// A party left the list while another was still asked. It has no name any
+/// more, so neither what it took nor what it refused is said.
+#[test]
+fn nothing_is_said_of_a_party_that_left_the_list() {
+    let said_after = |left: &[u64], answers: Vec<LinkAnswer>| {
+        let (mut view, mut sources) = window(KeyAsker::System, &[DESK]);
+        link(&mut view, &sources, DESK);
+        let is_left = |party: u64| left.contains(&party);
+        sources.client.parties.retain(|party| !is_left(party.id));
+        sources
+            .sessions
+            .retain(|session| !session.party.is_some_and(is_left));
+        let identity = sources.client.identity.as_mut().expect("an identity");
+        identity.touch_keys[0]
+            .lacking
+            .retain(|party| !is_left(*party));
+        linked(&mut view, &mut sources, answers);
+        notices(&view)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let took = |party| answer(party, Ok(()));
+    let refuses = |party| answer(party, Err(refused()));
+    assert_eq!(
+        said_after(
+            &[NIGHT_SHIFT, ATTIC],
+            vec![took(NIGHT_SHIFT), took(RAIDERS)]
+        ),
+        ["\u{201c}Key 2\u{201d} is linked to Raiders."]
+    );
+    assert_eq!(
+        said_after(
+            &[NIGHT_SHIFT, ATTIC],
+            vec![refuses(NIGHT_SHIFT), took(RAIDERS)]
+        ),
+        ["\u{201c}Key 2\u{201d} is linked to Raiders."]
+    );
+    // Nobody is left to speak of.
+    let everyone = [NIGHT_SHIFT, RAIDERS];
+    let answers = vec![took(NIGHT_SHIFT), refuses(RAIDERS)];
+    assert!(said_after(&everyone, answers).is_empty());
+}
+
 /// The key was touched while the user pressed "Cancel": there is nothing to
 /// end any more.
 #[test]

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use live_support::deaf_key::DeafKey;
 use live_support::real::TempDir;
-use live_support::{Live, POLL, Peer, STEP, Setup, TestServer, config, snapshot};
+use live_support::{Live, POLL, Peer, STEP, Setup, TestServer, config, member, snapshot};
 use parties_core::EngineConfig;
 use parties_proto::codes::CloseCode;
 use parties_proto::v2::client_frame::Body;
@@ -237,12 +237,7 @@ async fn a_cancel_leaves_the_card_and_later_takes_it_away() {
     live.dispatch(Command::PutOffKeyLink);
     live.until("no card", |state| state.key_request.is_none())
         .await;
-    peers.remove(0).close(CloseCode::ServerShutdown);
-    live.until("the banner", |state| state.reconnecting.is_some())
-        .await;
-    let _peer = server.peer().await;
-    live.until("the connection", |state| state.reconnecting.is_none())
-        .await;
+    let _peer = reconnect(&live, &mut server, peers.remove(0)).await;
     live.settled().await;
     let state = live.state();
     assert_eq!(state.key_request, None);
@@ -300,6 +295,22 @@ async fn links_on_record(live: &Live) -> usize {
     .await
 }
 
+/// The connection breaks and there is a new one, which the window shows: a
+/// member it did not have before is there.
+async fn reconnect(live: &Live, server: &mut TestServer, peer: Peer) -> Peer {
+    const NEW: &str = "Zoe";
+    server.script(|script| script.ready.members.push(member(9, NEW)));
+    peer.close(CloseCode::ServerShutdown);
+    let peer = server.peer().await;
+    live.until("what the new connection brought", |state| {
+        let mut groups = state.members.groups.iter();
+        let has_new = groups.any(|group| group.members.iter().any(|member| member.name == NEW));
+        has_new && state.reconnecting.is_none()
+    })
+    .await;
+    peer
+}
+
 /// The party was asked for nothing until now: a presence that is chosen is the
 /// next thing it hears.
 async fn nothing_before(live: &Live, peer: &mut Peer, presence: Presence) {
@@ -335,12 +346,8 @@ async fn cross(asks_in_window: bool) {
     assert!(state.toasts.is_empty());
 
     nothing_before(&live, &mut peers[0], Presence::Idle).await;
-    peers.remove(0).close(CloseCode::ServerShutdown);
-    let mut peer = server.peer().await;
-    live.until("the card again", |state| {
-        state.reconnecting.is_none() && state.key_request.is_some()
-    })
-    .await;
+    let mut peer = reconnect(&live, &mut server, peers.remove(0)).await;
+    card(&live).await;
     live.settled().await;
     nothing_before(&live, &mut peer, Presence::DoNotDisturb).await;
     assert_eq!(live.state().key_request, before);

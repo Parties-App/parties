@@ -85,7 +85,8 @@ fn remember(view: &mut ViewState, answers: &[LinkAnswer]) {
 
 /// The key was touched: which parties took it, which of them did not, and
 /// which get it later. Of a party whose connection is gone nothing is said:
-/// the key is at hand now, and it is asked again as it connects.
+/// the key is at hand now, and it is asked again as it connects. Nor of one
+/// that left the list while others were still asked: it has no name any more.
 fn key_linked(
     view: &mut ViewState,
     sources: &Sources,
@@ -98,8 +99,11 @@ fn key_linked(
     };
     view.keys.touches.touched(key);
     remember(view, answers);
-    let took: Vec<_> = answers
-        .iter()
+    let of_the_list = || {
+        let is_known = |answer: &&LinkAnswer| sources.party(answer.party).is_some();
+        answers.iter().filter(is_known)
+    };
+    let took: Vec<_> = of_the_list()
         .filter(|answer| answer.came.is_ok())
         .map(|answer| sources.party_name(answer.party))
         .collect();
@@ -130,7 +134,7 @@ fn key_linked(
             now_ms,
         );
     }
-    for answer in answers {
+    for answer in of_the_list() {
         if let Err(NotLinked::Failed(error)) = &answer.came {
             let failed = msg::failed_link_key(&sources.party_name(answer.party));
             view.failed(text::refused(&failed, error), now_ms);

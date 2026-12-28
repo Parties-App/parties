@@ -609,7 +609,8 @@ What is missing, drafts of the page and of the answers are in [app-store](../app
 - Apple does not say whether our case is YES or NO, nor anything of open source or of a difference between internal and external testers.
 
 **It is a declaration of the owner, so the key is not there**, and they answer in App Store Connect. Once they have, it may go into `apps/parties-ios/res/Info.plist`,
-which is its only place. To leave France out at first is their choice too.
+which is its only place. The first release
+goes without France, and the declaration there is started at once (2026-12-28, `docs/app-store/README.md` section 5).
 
 ## 6. Questions for the owner
 

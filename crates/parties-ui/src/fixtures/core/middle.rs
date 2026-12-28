@@ -1,6 +1,7 @@
 //! What the middle of the window shows, and what takes the place of a room
 //! that is left.
 
+use super::streams;
 use crate::model::{CenterView, ShellState};
 
 /// What stands in the middle where nothing else is asked for: the chat, and
@@ -17,13 +18,13 @@ impl Middle {
     }
 
     /// The room of the user, if they are in one. Where it is there already,
-    /// it goes back from the stream to its tiles.
+    /// it goes back from the streams to its tiles.
     pub(super) fn show_room(&self, state: &mut ShellState) {
         if state.me.room.is_none() {
             return;
         }
         if state.center == CenterView::Room {
-            state.stream_view = None;
+            streams::leave_canvas(state);
         }
         state.center = CenterView::Room;
     }

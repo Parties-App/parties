@@ -6,7 +6,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use common::Harness;
+use common::{Harness, SCREEN};
 use lurq::app::{App, events::MouseButton};
 use parties_ui::{
     Command, PopOut, ShellModel,
@@ -28,20 +28,19 @@ const QUALITY_IDS: [&str; 4] = [
 fn views() -> Vec<(&'static str, ShellState)> {
     let pictures = Pictures::none();
     let mut whole_screen = fixtures::glass_stream(&pictures);
-    whole_screen
-        .stream_view
-        .as_mut()
-        .expect("a stream")
-        .fullscreen = true;
+    whole_screen.watching.full_screen = Some(SCREEN);
     let mut own = fixtures::glass_streams(&pictures);
-    own.stream_view = fixtures::glass_stream(&pictures)
-        .stream_view
+    own.watching.streams = fixtures::glass_stream(&pictures)
+        .watching
+        .streams
+        .into_iter()
         .map(|view| StreamView {
             owner: own.me.user,
             source: StreamSource::Camera,
             has_sound: false,
             ..view
-        });
+        })
+        .collect();
     vec![
         ("the room", fixtures::glass_room(&pictures)),
         ("the grid of streams", fixtures::glass_streams(&pictures)),
@@ -63,7 +62,7 @@ fn views() -> Vec<(&'static str, ShellState)> {
 fn no_view_of_a_stream_has_a_choice_of_quality() {
     for (name, state) in views() {
         let mut shell = Harness::with(state);
-        shell.pass();
+        shell.over_any_stream();
         for id in QUALITY_IDS {
             assert!(!shell.exists(id), "{id} in {name}");
         }
@@ -96,7 +95,6 @@ fn the_stream_on_show_holds_no_quality() {
         has_sound: true,
         muted: false,
         diagnostics_open: false,
-        fullscreen: false,
         problem: String::new(),
         camera: Some(CameraInset {
             hidden: false,
@@ -156,6 +154,7 @@ fn kind(command: &Command) -> String {
 fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
     let state = fixtures::glass_stream_camera(&Pictures::none());
     let (mut shell, sent) = recorded(state.clone());
+    shell.over_stream();
     let bar = shell.bounds("stream-bar");
     let y = bar.1 + bar.3 / 2.0;
     // A press every few pixels along the whole bar reaches every control
@@ -164,8 +163,7 @@ fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
     while x < bar.0 + bar.2 {
         shell.model.apply(state.clone());
         shell.pass();
-        shell.pass();
-        shell.tree.mouse_move(x, y);
+        shell.move_to((x, y));
         shell.tree.mouse_down(x, y, MouseButton::Left);
         shell.tree.mouse_up(x, y, MouseButton::Left);
         shell.pass();
@@ -180,16 +178,37 @@ fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
     assert_eq!(
         kinds,
         [
-            "CloseStream",
+            "LeaveStream",
             "PopOutStream",
             "SetStreamCameraShown",
             "SetStreamDiagnostics",
             "SetStreamFullscreen",
             "SetStreamMuted",
+            "SetStreamVolume",
         ]
     );
     for command in sent.lock().expect("a list").iter() {
         let said = format!("{command:?}").to_lowercase();
         assert!(!said.contains("quality"), "{said}");
     }
+}
+
+#[test]
+fn the_controls_of_a_popped_out_stream_come_with_tab() {
+    let mut app = App::new();
+    theme::install(&mut app);
+    let mut tree = common::tree_for(&app, false);
+    let model = ShellModel::new(fixtures::glass_pop_out(&Pictures::none()));
+    tree.resize(480, 270);
+    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(model));
+    tree.pass_headless(&mut app);
+    let mut press = |key: &str| {
+        tree.key_down(key.to_owned(), key.to_owned(), false, false, false);
+        tree.pass_headless(&mut app);
+        tree.pass_headless(&mut app);
+        tree.focused_element()
+            .and_then(|element| element.id().map(str::to_owned))
+    };
+    assert_eq!(press("Tab").as_deref(), Some("pop-out-return"));
+    assert_eq!(press("Tab").as_deref(), Some("pop-out-close"));
 }

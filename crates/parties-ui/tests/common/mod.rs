@@ -11,6 +11,7 @@
 
 pub mod at_rest;
 pub mod audit;
+pub mod canvas;
 pub mod chat;
 pub mod entrance;
 pub mod key;
@@ -21,6 +22,7 @@ pub mod own_camera;
 pub mod people;
 pub mod phone;
 pub mod phone_chat;
+pub mod presses;
 pub mod room;
 pub mod screens;
 pub mod strip;
@@ -37,12 +39,23 @@ use lurq::{
 use parties_ui::{
     Shell, ShellModel,
     fixtures::{self, Pictures},
-    model::{PartySettingsPage, SettingsPage, ShellState},
+    model::{
+        PartySettingsPage, SettingsPage, ShellState, StreamName, StreamSource, StreamView, UserId,
+    },
     theme,
 };
 
 pub const WIDTH: u32 = 1440;
 pub const HEIGHT: u32 = 900;
+
+/// The stream the fixtures begin with: Ivan's screen.
+pub const SCREEN: StreamName = (UserId(4), StreamSource::Screen);
+
+/// What lies on the picture of a stream in the window: its name ends in
+/// whose stream it is.
+pub fn on_cell(what: &str, (owner, source): StreamName) -> String {
+    format!("{what}-{}-{}", owner.0, source.slug())
+}
 
 pub struct Harness {
     pub app: App,
@@ -51,6 +64,48 @@ pub struct Harness {
     /// The time the animations of a moving window are drawn at; `None`
     /// for a still one, which goes by the wall clock.
     clock: Option<Instant>,
+}
+
+/// Brings the pointer over the picture of the stream `tree` shows; says
+/// whether it shows one.
+pub fn over_stream(app: &mut App, tree: &mut Tree) -> bool {
+    let area = named(tree, "stream-view").and_then(|id| tree.get_element_by_id_mut(&id)?.bounds());
+    if let Some(area) = &area {
+        tree.mouse_move(area.x + area.width * 0.4, area.y + area.height * 0.6);
+        tree.pass_headless(app);
+    }
+    area.is_some()
+}
+
+/// What a test means by `id`, by its name in the tree. What lies on a
+/// watched stream goes by its plain name in these tests: on the whole screen
+/// it has that name, in the window that of the first cell which has one
+/// ([`on_cell`]). What got no room is not there: nothing of it is drawn.
+fn named(tree: &Tree, id: &str) -> Option<String> {
+    let nodes = audit::nodes(tree);
+    let mut drawn = nodes.iter().filter(|node| !node.dropped);
+    let mut of_cell = None;
+    let exact = drawn.any(|node| {
+        let name = node.id.as_deref().unwrap_or_default();
+        if of_cell.is_none() && without_cell(name) == id {
+            of_cell = Some(name.to_owned());
+        }
+        name == id
+    });
+    if exact { Some(id.to_owned()) } else { of_cell }
+}
+
+/// `name` without whose stream it is about: "stream-volume-4-screen-slider"
+/// is "stream-volume-slider".
+fn without_cell(name: &str) -> String {
+    let mut parts: Vec<&str> = name.split('-').collect();
+    let whose = parts
+        .windows(2)
+        .position(|pair| pair[0].parse::<u64>().is_ok() && ["screen", "camera"].contains(&pair[1]));
+    if let Some(at) = whose.filter(|_| name.starts_with("stream-")) {
+        parts.drain(at..at + 2);
+    }
+    parts.join("-")
 }
 
 /// A tree for the views, as the window gives it to them: with the
@@ -80,9 +135,35 @@ impl Harness {
     }
 
     /// The window on a watched stream, as the stream frame of the design
-    /// draws it.
+    /// draws it: with the pointer over the picture, which brings who shares
+    /// it and the bar of controls.
     pub fn stream() -> Self {
-        Self::with(fixtures::glass_stream(&Pictures::none()))
+        Self::watching(fixtures::glass_stream(&Pictures::none()))
+    }
+
+    /// The window on `state`, in which a stream is watched, with the pointer
+    /// over its picture.
+    pub fn watching(state: ShellState) -> Self {
+        let mut harness = Self::with(state);
+        harness.over_stream();
+        harness
+    }
+
+    /// Brings the pointer over the picture of the watched stream.
+    pub fn over_stream(&mut self) {
+        let there = over_stream(&mut self.app, &mut self.tree);
+        assert!(there, "no stream is watched");
+    }
+
+    /// The same where the window may show no stream.
+    pub fn over_any_stream(&mut self) {
+        over_stream(&mut self.app, &mut self.tree);
+    }
+
+    /// Brings the pointer to a point of the window.
+    pub fn move_to(&mut self, (x, y): (f32, f32)) {
+        self.tree.mouse_move(x, y);
+        self.pass();
     }
 
     /// The window with the join dialog open, as its frame of the design
@@ -114,12 +195,17 @@ impl Harness {
 
     /// The window on `model`, which a test made with a handler of its own.
     pub fn on_model(model: ShellModel, moving: bool) -> Self {
+        Self::on_model_in(model, moving, (WIDTH, HEIGHT))
+    }
+
+    /// The same in a window that never had another size than `size`.
+    pub fn on_model_in(model: ShellModel, moving: bool, size: (u32, u32)) -> Self {
         let mut app = App::new();
         theme::install(&mut app);
         let mut tree = tree_for(&app, moving);
         let clock = moving.then(Instant::now);
         tree.set_animation_clock(clock);
-        tree.resize(WIDTH, HEIGHT);
+        tree.resize(size.0, size.1);
         tree.mount_root::<Shell>(&mut app, model.clone());
         let mut harness = Self {
             app,
@@ -134,6 +220,12 @@ impl Harness {
             harness.settle();
         }
         harness
+    }
+
+    /// The first stream that is watched, as the state has it.
+    pub fn first_watched(&self) -> StreamView {
+        let mut watching = self.model.snapshot().watching;
+        watching.streams.remove(0)
     }
 
     pub fn pass(&mut self) {
@@ -163,9 +255,10 @@ impl Harness {
 
     /// The bounds of the element with `id`: x, y, width, height.
     pub fn bounds(&mut self, id: &str) -> (f32, f32, f32, f32) {
+        let name = self.name(id);
         let bounds = self
             .tree
-            .get_element_by_id_mut(id)
+            .get_element_by_id_mut(&name)
             .unwrap_or_else(|| panic!("no element with id {id}"))
             .bounds()
             .unwrap_or_else(|| panic!("element {id} is not laid out"));
@@ -173,23 +266,25 @@ impl Harness {
     }
 
     pub fn exists(&mut self, id: &str) -> bool {
-        self.tree.get_element_by_id(id).is_some()
+        named(&self.tree, id).is_some()
+    }
+
+    /// The name in the tree of what a test means by `id` ([`named`]).
+    pub fn name(&self, id: &str) -> String {
+        named(&self.tree, id).unwrap_or_else(|| panic!("no element with id {id}"))
     }
 
     pub fn has_class(&mut self, id: &str, class: &str) -> bool {
-        self.tree
-            .get_element_by_id(id)
-            .unwrap_or_else(|| panic!("no element with id {id}"))
-            .has_class(class)
+        let name = self.name(id);
+        let element = self.tree.get_element_by_id(&name);
+        element.is_some_and(|element| element.has_class(class))
     }
 
     pub fn text(&mut self, id: &str) -> String {
-        self.tree
-            .get_element_by_id(id)
-            .unwrap_or_else(|| panic!("no element with id {id}"))
-            .text_content()
-            .unwrap_or_default()
-            .to_owned()
+        let name = self.name(id);
+        let element = self.tree.get_element_by_id(&name);
+        let text = element.and_then(|element| element.text_content().map(str::to_owned));
+        text.unwrap_or_default()
     }
 
     /// A press of `key`, by its name, and what the window makes of it.
@@ -207,12 +302,12 @@ impl Harness {
     }
 
     /// The id of the element that has the keyboard, or of the nearest one
-    /// around it that has an id.
+    /// around it that has an id, without whose stream it is on.
     pub fn focused(&self) -> Option<String> {
         let focused = self.tree.focused_element()?.node_id();
         let nodes = audit::nodes(&self.tree);
         let index = nodes.iter().position(|node| node.node == focused)?;
-        Some(audit::name(&nodes, index))
+        Some(without_cell(&audit::name(&nodes, index)))
     }
 
     /// Whether the ring of the keyboard shows.
@@ -223,6 +318,17 @@ impl Harness {
     /// A left click in the middle of the element, through hit testing.
     pub fn click(&mut self, id: &str) {
         self.press(id, 0.5, MouseButton::Left);
+    }
+
+    /// Takes hold of the slider of a watched stream's volume, in its middle.
+    /// Returns where the pointer is.
+    pub fn hold_the_slider(&mut self) -> (f32, f32) {
+        let (x, y, width, height) = self.bounds("stream-volume-slider");
+        let at = (x + width / 2.0, y + height / 2.0);
+        self.move_to(at);
+        self.tree.mouse_down(at.0, at.1, MouseButton::Left);
+        self.pass();
+        at
     }
 
     /// A left click on nothing: the gap between the left panel of a party

@@ -5,7 +5,7 @@
 use crate::model::{
     AppSwitch, CenterView, Diagnostics, FreezeKind, FreezeLine, GRAPH_FULL, GRAPH_SAMPLES, Graph,
     Health, Overlay, Reading, ReadingGroup, RoomStream, ShareCard, ShellState, SpeakerRow,
-    StreamCard, StreamLine, StreamSource, UserId,
+    StreamCard, StreamLine, StreamSource, UserId, WatchedCard, Watching,
 };
 use crate::msg;
 
@@ -156,6 +156,7 @@ pub fn stream_card() -> StreamCard {
         ],
         health: Health::Fair,
         summary: msg::freezes_last_minute(1, "840 ms"),
+        recent_freezes: Some(1),
         freezes: vec![FreezeLine {
             text: [
                 msg::freeze_ago(12),
@@ -279,6 +280,7 @@ pub fn share_card() -> StreamCard {
         ],
         health: Health::Good,
         summary: msg::share_limit_none().to_owned(),
+        recent_freezes: None,
         freezes: Vec::new(),
     }
 }
@@ -452,23 +454,28 @@ pub fn overlay() -> Overlay {
 }
 
 /// Brings the diagnostics in line with what the state says is open: the
-/// card of the watched stream with its button, the card of a share while
+/// cards of the watched streams with their buttons, the card of a share while
 /// the user shares it and watches nothing, the overlay with its switch.
 pub(crate) fn sync(state: &mut ShellState) {
     let me = state.me.user;
     let shown = &mut state.diagnostics;
-    match &state.stream_view {
-        Some(view) if view.diagnostics_open => {
-            let own = view.owner == me;
-            if shown.stream.as_ref().is_none_or(|card| card.own != own) {
-                shown.stream = Some(if own { share_card() } else { stream_card() });
-            }
-        }
-        _ => shown.stream = None,
-    }
+    let full_screen = state.watching.full_screen;
+    let open = state
+        .watching
+        .on_canvas()
+        .filter(|view| view.diagnostics_open && full_screen.is_none_or(|name| name == view.name()));
+    let cards = open.map(|view| WatchedCard {
+        stream: view.name(),
+        card: if view.owner == me {
+            share_card()
+        } else {
+            stream_card()
+        },
+    });
+    shown.streams = cards.collect();
     let sharing =
         |source: StreamSource| state.me.room.is_some() && state.me.streams.is_live(source);
-    if state.stream_view.is_some()
+    if !state.watching.is_empty()
         || shown
             .share
             .as_ref()
@@ -504,7 +511,7 @@ pub fn open_share(state: &mut ShellState) {
         return;
     };
     state.center = CenterView::Room;
-    state.stream_view = None;
+    state.watching = Watching::default();
     state.me.streams.set(StreamSource::Screen, true);
     if let Some(room) = state.voice_rooms.iter_mut().find(|room| room.id == own)
         && !room

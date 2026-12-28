@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Harness, all_close, close};
+use common::{Harness, SCREEN, all_close, close};
 use lurq::app::events::MouseButton;
 use lurq::images::StreamingImage;
 use parties_ui::{
@@ -1746,11 +1746,7 @@ fn watch_opens_the_stream_and_the_room_row_goes_back_to_the_tiles() {
     assert!(!shell.exists("stream-view"));
 
     shell.click("stage-stream-4-watch");
-    let view = shell
-        .model
-        .snapshot()
-        .stream_view
-        .expect("a stream is watched");
+    let view = shell.first_watched();
     assert_eq!(view.owner.0, 4);
     assert!(shell.exists("stream-view"));
     // A stream opens without its diagnostics.
@@ -1758,7 +1754,7 @@ fn watch_opens_the_stream_and_the_room_row_goes_back_to_the_tiles() {
 
     // The room the user is in, clicked while it is in view: back to tiles.
     shell.click("room-1");
-    assert_eq!(shell.model.snapshot().stream_view, None);
+    assert!(shell.model.snapshot().watching.is_empty());
     assert!(shell.exists("stage-stream-4"));
     assert!(!shell.exists("stream-view"));
 
@@ -1767,7 +1763,7 @@ fn watch_opens_the_stream_and_the_room_row_goes_back_to_the_tiles() {
     shell.click("stage-stream-4-expand");
     assert!(shell.exists("stream-view"));
     shell.click("leave-button");
-    assert_eq!(shell.model.snapshot().stream_view, None);
+    assert!(shell.model.snapshot().watching.is_empty());
 }
 
 #[test]
@@ -1783,15 +1779,12 @@ fn the_diagnostics_card_and_the_volume_follow_their_controls() {
     shell.click("stream-diagnostics-toggle");
     assert!(shell.exists("stream-diagnostics"));
 
-    shell.model.stream_volume_signal().set(30);
+    shell.model.stream_volume_signal(SCREEN).set(30);
     shell.pass();
     assert_eq!(shell.text("stream-volume-value"), "30%");
-    assert_eq!(
-        shell.model.snapshot().stream_view.map(|view| view.volume),
-        Some(30)
-    );
+    assert_eq!(shell.first_watched().volume, 30);
     // The slider goes up to twice the sound as it was sent, as a voice's.
-    shell.model.stream_volume_signal().set(180);
+    shell.model.stream_volume_signal(SCREEN).set(180);
     shell.pass();
     assert_eq!(shell.text("stream-volume-value"), "180%");
 }
@@ -1806,32 +1799,23 @@ fn the_speaker_of_the_stream_bar_mutes_the_stream_and_a_silent_stream_has_it_dim
 
     shell.click("stream-mute");
     assert!(shell.has_class("stream-mute", "on"));
-    assert_eq!(
-        shell.model.snapshot().stream_view.map(|view| view.muted),
-        Some(true)
-    );
+    assert!(shell.first_watched().muted);
     // Muted, the slider keeps what it stands at.
     assert_eq!(shell.text("stream-volume-value"), "70%");
     shell.click("stream-mute");
     assert!(!shell.has_class("stream-mute", "on"));
-    assert_eq!(
-        shell.model.snapshot().stream_view.map(|view| view.muted),
-        Some(false)
-    );
+    assert!(!shell.first_watched().muted);
 
     // A stream without sound the user hears: the three are dimmed, and a
     // click on the speaker changes nothing.
     let mut state = fixtures::glass_stream(&Pictures::none());
-    if let Some(view) = &mut state.stream_view {
+    if let Some(view) = state.watching.streams.first_mut() {
         view.has_sound = false;
     }
-    let mut silent = Harness::with(state);
+    let mut silent = Harness::watching(state);
     assert!(silent.has_class("stream-sound", "inert"));
     silent.click("stream-mute");
-    assert_eq!(
-        silent.model.snapshot().stream_view.map(|view| view.muted),
-        Some(false)
-    );
+    assert!(!silent.first_watched().muted);
     assert!(!silent.has_class("stream-mute", "on"));
 }
 

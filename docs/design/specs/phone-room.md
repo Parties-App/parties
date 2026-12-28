@@ -55,14 +55,14 @@ battery and mobile data.
 **The number of watchers** of the drawing (a name and "3 watching") is shown only where `watching` is known. A party tells it to
 the one who shares and to nobody else, so on the phone the chip has the name alone.
 
-**Which stream is on the stage**: the watched one (`stream_view`); else the first screen, else the first camera, in the
+**Which stream is on the stage**: the watched one (`ShellModel::stream_of_phone()`, the first of the canvas); else the first screen, else the first camera, in the
 order of `streams`. **Several streams** (**not drawn**): under the stage a row that scrolls sideways, height 76, spacing 8,
 one still for each other screen, 120 x 68, `RADIUS_CONTROL`, with the chip of its owner (name `Micro`, height 20, 4 from
 the corner). A tap watches that one, which takes the stage. Cameras are not in the row: each is on the tile of its person (section 2), so
-that nothing is seen twice. One picture is live at a time: `ShellState` has one
-`stream_view`, and stills of the others are not renewed while one is watched.
+that nothing is seen twice. One picture is live at a time: the window
+knows several watched streams, the phone draws `stream_of_phone()`, and stills of the others are not renewed while one is watched.
 
-**The camera of the one who shares**: when `stream_view.camera` is some, it is an inset of 27 % of the width, 16 : 9,
+**The camera of the one who shares**: when `camera` of the watched stream is some, it is an inset of 27 % of the width, 16 : 9,
 `RADIUS_CONTROL`, in the corner the inset names. It is never lower than 44, so that a finger gets hold of it. It keeps 8 to the left and
 the upper edge, 60 to the right and 44 to the lower one: `Close`, `Fullscreen` and the chip stay free in every corner. While the stream has
 sound it keeps **60 to the lower edge**, in every corner, so that neither `phone-stream-volume` nor the open slider touches it (F31, F32); on the
@@ -297,7 +297,7 @@ All from `phone-frame.md`, and:
 | muted, closed (F28) | `SpeakerOff`; nothing else says it, no colour of danger: it is the user's own choice about one stream |
 | muted, open (F29) | `SpeakerOff`; filled part and value `text_muted`; the knob stays where it was and can be moved: it says how loud the stream is once it is heard again. Moving it does not end the mute, as on the desktop |
 | 0 % and not muted | `Speaker`, the knob at the left end |
-| picture on its way, or `stream_view.problem` | the same as with a picture: the sound may be there before it |
+| picture on its way, or a `problem` of the stream | the same as with a picture: the sound may be there before it |
 | the volume of the phone itself | not shown and not changed; its keys turn everything at once |
 | the user's own sound is off (`me.deafened`) | the same as heard: this part follows the stream alone |
 
@@ -320,7 +320,7 @@ All from `phone-frame.md`, and:
 |---|---|
 | no still yet | `well`, `Sharing` 28 `text_faint` in the middle, "Watch" under it |
 | watched, no picture yet | the last still at 0.5, and `phone-stream-starting` `Caption` in the middle |
-| `stream_view.problem` | that sentence, `Detail` `text`, centred, at most 280 wide, on `overlay_panel`; the picture that was last there stays behind it |
+| a `problem` of the stream | that sentence, `Detail` `text`, centred, at most 280 wide, on `overlay_panel`; the picture that was last there stays behind it |
 | the stream ends | the stage goes by `Exit::Fade` and the people move up; a filled phone goes back to the room; a notice of the engine says it where there is one |
 
 ## Behaviour
@@ -355,8 +355,8 @@ volume; it is heard at once. A tap alone sets nothing: the toolkit lets a finger
 
 **Whose volume it is.** The open part belongs to the stream on the stage, by its owner and its source: it is mounted under that key, so another stream
 begins with it closed and with its own value. Nothing here may read "the" volume of the window without naming the stream where a name can be given:
-the branch `multi-streams` gives `Command::SetStreamMuted` and `stream_volume_signal` the name of a stream (read there, not merged here), because the
-desktop will watch several. The phone goes on showing one, `OwnRoom::on_stage`, and hands on that one's name.
+`Command::SetStreamVolume`, `Command::SetStreamMuted` and `stream_volume_signal` take the name of a stream, because the desktop
+watches several. The phone goes on showing one, `OwnRoom::on_stage`, and hands on that one's name.
 
 **The camera** (section 6).
 
@@ -395,7 +395,7 @@ desktop will watch several. The phone goes on showing one, `OwnRoom::on_stage`, 
   `phone-turn-camera`. The preview is a picture called `phone-camera-only-you`; the own picture on the tile belongs to the tile and has no name.
 
 **A party that is lost** has nothing to watch: the stage is not drawn, "back" does not close it, and a stream that filled the phone goes
-back to the room (`SetStreamFullscreen(false)`). It does not fill the phone again by itself when the party is back. Nor does "back" close a
+back to the room (`SetStreamFullscreen(None)`). It does not fill the phone again by itself when the party is back. Nor does "back" close a
 stream whose owner has left the room, in the moment before the state lets go of it.
 
 **Turning.** The window is told of it (`AppEvent::Rotated`, and its size). One rule: *when the window becomes wider than high
@@ -481,11 +481,11 @@ buttons need over each other. The controls never.
 |---|---|
 | Watch a stream or a camera | `WatchStream(owner, source)` |
 | Close the watched stream | `CloseStream` |
-| Fill, shrink, turn | `SetStreamFullscreen(true)`, `SetStreamFullscreen(false)` |
+| Fill, shrink, turn | `SetStreamFullscreen(Some(stream))`, `SetStreamFullscreen(None)` |
 | Open or fold up the volume | view only |
-| Move the volume | `stream_volume_signal()`, which `StageSound` alone writes: each time it is open the slider has a value of its own, so that a finger left on it sets nothing later; the engine is told by the existing rule (`route/video.rs`) |
-| The speaker beside the slider | `SetStreamMuted(!muted)` |
-| Hide, show, move the camera inset | `SetStreamCameraShown(bool)`, `MoveStreamCamera(corner)` |
+| Move the volume | `stream_volume_signal(stream)` and `SetStreamVolume(stream, percent)`, which `StageSound` alone writes and sends: each time it is open the slider has a value of its own, so that a finger left on it sets nothing later |
+| The speaker beside the slider | `SetStreamMuted(stream, !muted)` |
+| Hide, show, move the camera inset | `SetStreamCameraShown(stream, bool)`, `MoveStreamCamera(stream, corner)` |
 | Tap a person's tile, long press on a camera's tile | `ToggleProfileCard(user)` |
 | Tap one's own tile | nothing: it is no press target |
 | Mute the music of somebody | `SetMusicMuted(user, bool)` |
@@ -500,10 +500,10 @@ buttons need over each other. The controls never.
 | Members | view only |
 | Parts over the picture, zoom | view only |
 
-`SetStreamFullscreen(true)` also asks the shell for the whole screen (`LiveOptions::full_screen`); on a phone the shell
+`SetStreamFullscreen(Some(stream))` also asks the shell for the whole screen (`LiveOptions::full_screen`); on a phone the shell
 hides the system's bars for it, if it can.
 
-**State shown**: `voice_rooms` (the one of `me.room`), `stream_view` (with `volume`, `muted`, `has_sound`), `stream_surface(owner, source)`, `me` (`muted`, `deafened`,
+**State shown**: `voice_rooms` (the one of `me.room`), `stream_of_phone()` (with `volume`, `muted`, `has_sound`), `stream_surface(owner, source)`, `me` (`muted`, `deafened`,
 `server_*`, `going_into`, `room.unheard`), `music_heard(owner)`, `reconnecting`. For the camera: `me.streams.camera`, `camera_menu`, `camera_preview_surface`.
 
 **The camera needs of the state and the platform** (new): that this phone can send a camera; front, back or unknown for each `CameraChoice` (unknown ones
@@ -563,6 +563,6 @@ upright filled picture, as described.
 2. **The phone's own camera**: answered by the owner on 2026-12-26, a sheet with the own picture before, the own tile after (section 6). It turns between
    front and back in both.
 3. **The volume of a stream** and its mute: answered by the owner on 2026-12-26, a button on the picture that opens a slider (section 5).
-4. **Several live pictures at once** are named in step 7 of `docs/architecture/18-ios-client.md`; `ShellState` has one
-   `stream_view`. Version one shows one live picture and stills.
+4. **Several live pictures at once** are named in step 7 of `docs/architecture/18-ios-client.md`; the window
+   can watch several, the phone draws `stream_of_phone()`. Version one shows one live picture and stills.
 5. **The room the user is going into**: answered by `SelfState::going_into`.

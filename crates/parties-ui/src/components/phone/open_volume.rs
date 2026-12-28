@@ -12,18 +12,18 @@ use lurq::core::Signal;
 
 use super::{
     connection_lost::lost_in_front,
-    own_room::{OwnRoom, StreamKey, is_filled},
+    own_room::{OwnRoom, is_filled},
     places::Place,
     stage_sound::StageSound,
     whole::Whole,
 };
-use crate::view_model::ShellModel;
+use crate::{model::StreamName, view_model::ShellModel};
 
 /// One time the volume was opened. What a finger does is about that time
 /// alone: the next one may be about the same stream and is another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Opening {
-    pub(super) stream: StreamKey,
+    pub(super) stream: StreamName,
     /// Over the picture that fills the phone, and not on the stage.
     pub(super) is_filled: bool,
     pub(super) number: u32,
@@ -48,7 +48,7 @@ impl OpenVolume {
         }
     }
 
-    pub(super) fn open(&self, stream: StreamKey, is_filled: bool) {
+    pub(super) fn open(&self, stream: StreamName, is_filled: bool) {
         self.by_back.store(false, Ordering::Relaxed);
         self.now.set(Some(Opening {
             stream,
@@ -64,7 +64,7 @@ impl OpenVolume {
 
     /// What is open of `stream` on the stage, or over it where it fills the
     /// phone. A render that asks follows it.
-    pub(super) fn of(&self, stream: StreamKey, is_filled: bool) -> Option<Opening> {
+    pub(super) fn of(&self, stream: StreamName, is_filled: bool) -> Option<Opening> {
         self.now()
             .filter(|open| (open.stream, open.is_filled) == (stream, is_filled))
     }

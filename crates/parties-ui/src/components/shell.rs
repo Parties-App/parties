@@ -13,6 +13,7 @@ use lurq::{
         ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePlacement, ResizeHandlePolicy, Row,
         Stack, WindowChrome, WindowChromeMode, WindowChromeProps,
     },
+    layout::layout_kind::ShrinkLimit,
     node::{Element, color::Color},
 };
 
@@ -32,7 +33,7 @@ use super::{
     profile_card::ProfileCardLayer,
     room_stage::RoomStage,
     settings::Settings,
-    stream_fullscreen::StreamFullscreen,
+    stream_view::StreamFullscreen,
     surface::{FILL, glass},
     swapped, swapped_as,
     title_bar::TitleBar,
@@ -59,7 +60,8 @@ pub struct Shell {
 impl Component for Shell {
     type Props = ShellModel;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
+        ctx.props::<ShellModel>().clone().time_presses(ctx);
         Self {
             look: WindowLook::of_desktop(),
         }
@@ -77,10 +79,6 @@ impl Component for Shell {
             window.logical_height(),
         );
 
-        // A stream on the whole screen is all the window draws: no title
-        // bar, no panels, nothing to drag or resize the window by. What the
-        // window says or asks still lies over it.
-        //
         // The root has the one handler for Escape and for Enter on a
         // dialog. The toolkit gives a key to the handlers from the root
         // down, so this one is asked before any field's.
@@ -90,12 +88,22 @@ impl Component for Shell {
         let (let_go, left) = (model.clone(), model.clone());
         let (back, forward) = (model.clone(), model.clone());
         let backdrop = backdrop
+            .ref_element(model.window_area())
             .on_key_down(move |event: KeyboardEvent| {
+                if keys.has_pressed(&event) {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    return;
+                }
                 layer_key(&keys, &event);
                 paste_key(&keys, &pastes_in, &event);
             })
-            .on_key_up(move |event: KeyboardEvent| released.follow_features_key(&event, false))
+            .on_key_up(move |event: KeyboardEvent| {
+                released.key_let_go(&event);
+                released.follow_features_key(&event, false);
+            })
             .on_mouse_move(move |event: MouseEvent| {
+                moved.pointer_moved(&event);
                 moved.features_key_under(&event);
                 moved.hold_moved((event.x, event.y));
             })
@@ -105,40 +113,41 @@ impl Component for Shell {
                 }
             })
             .on_mouse_leave(move || {
+                left.pointer_left();
                 left.end_hold();
             })
-            .on_mouse_down(move |event: MouseEvent| press.press_on_view(&event))
+            .on_mouse_down(move |event: MouseEvent| {
+                press.pressed_beside_opened(&event);
+                press.press_on_view(&event);
+            })
             // The side buttons of the mouse and the keys of the system for
             // it: the toolkit knows them, and asks here from everywhere.
             .on_history_back(move |event: HistoryEvent| back.navigates(&event))
             .on_history_forward(move |event: HistoryEvent| forward.navigates(&event));
-        let root = if model.stream_fullscreen() {
-            backdrop.child(ctx.mount::<StreamFullscreen>(model.clone()))
+        // The first run takes the place of every view. A view comes in
+        // over the one it replaces, which fades out under it.
+        let (key, body): (String, Element) = if model.onboarding_shown() {
+            (
+                "first-run".to_owned(),
+                ctx.mount::<OnboardingView>(model.clone()),
+            )
         } else {
-            // The first run takes the place of every view. A view comes in
-            // over the one it replaces, which fades out under it.
-            let (key, body): (String, Element) = if model.onboarding_shown() {
-                (
-                    "first-run".to_owned(),
-                    ctx.mount::<OnboardingView>(model.clone()),
-                )
-            } else {
-                match model.switcher().view {
-                    View::Home => ("home".to_owned(), ctx.mount::<Home>(model.clone())),
-                    View::Settings => ("settings".to_owned(), ctx.mount::<Settings>(model.clone())),
-                    View::Party(party) if model.party_settings().is_some() => (
-                        format!("party-settings-{}", party.0),
-                        ctx.mount::<PartySettings>(model.clone()),
-                    ),
-                    View::Party(party) => (
-                        format!("party-{}", party.0),
-                        party_view(ctx, &tokens, &model).into(),
-                    ),
-                }
-            };
-            let body = swapped(motion, &key, Enter::View, body);
-            backdrop.child(chrome(ctx, &model, body.into()))
+            match model.switcher().view {
+                View::Home => ("home".to_owned(), ctx.mount::<Home>(model.clone())),
+                View::Settings => ("settings".to_owned(), ctx.mount::<Settings>(model.clone())),
+                View::Party(party) if model.party_settings().is_some() => (
+                    format!("party-settings-{}", party.0),
+                    ctx.mount::<PartySettings>(model.clone()),
+                ),
+                View::Party(party) => (
+                    format!("party-{}", party.0),
+                    party_view(ctx, &tokens, &model).into(),
+                ),
+            }
         };
+        let body = swapped(motion, &key, Enter::View, body);
+        let panels = chrome(ctx, &model, body.into());
+        let root = backdrop.child(beside_full_screen(ctx, &model, panels));
         // The diagnostics overlay lies over the view and under everything
         // the window says or asks.
         let root =
@@ -237,6 +246,39 @@ fn paste_key(model: &ShellModel, window: &WindowHandle, event: &KeyboardEvent) {
     event.prevent_default();
     model.focus_composer();
     window.edit(EditCommand::Paste);
+}
+
+/// `panels`, the title bar and the view under it; or a stream on the whole
+/// screen, which is all the window draws then: no title bar, no panels,
+/// nothing to drag or resize the window by. What the window says or asks
+/// lies over either.
+///
+/// The panels give way to the stream and are not taken down: they get no
+/// room, so nothing of them is drawn or takes the pointer or the keyboard.
+/// The pictures of the canvas are the same ones when they come back.
+fn beside_full_screen(ctx: &mut Ctx, model: &ShellModel, panels: Element) -> Row {
+    let stream = model.full_screen();
+    let panels = Row::new()
+        .key("panels")
+        .width(FILL)
+        .height(FILL)
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::Drop)
+        .inert(stream.is_some())
+        .child(panels);
+    let row = Row::new().width(FILL).height(FILL).child(panels);
+    if stream.is_none() {
+        return row;
+    }
+    let stream = ctx.mount_keyed::<StreamFullscreen>("full-screen", model.clone());
+    row.child(
+        Row::new()
+            .key("full-screen-place")
+            .width(FILL)
+            .height(FILL)
+            .flex_shrink(0.0)
+            .child(stream),
+    )
 }
 
 /// The window's own frame around `body`: lurq's chrome supplies the drag

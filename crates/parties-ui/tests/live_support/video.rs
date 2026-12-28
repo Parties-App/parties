@@ -18,7 +18,8 @@ use parties_encdec::convert::nv12_to_i420;
 use parties_encdec::{Codec, CodecSet};
 use parties_identity::JoinLink;
 use parties_ui::model::{
-    Prompt, RoomId, RoomStream, ShellState, StreamSource, ToastKind, UserId, View,
+    Diagnostics, Prompt, RoomId, RoomStream, ShellState, StreamCard, StreamName, StreamSource,
+    ToastKind, UserId, View,
 };
 use parties_ui::view_model::StreamSurface;
 use parties_ui::{Command, ShellModel};
@@ -212,6 +213,21 @@ impl Stage {
 pub fn own_room(state: &ShellState) -> Option<&parties_ui::model::VoiceRoom> {
     let own = state.me.room.as_ref()?;
     state.voice_rooms.iter().find(|room| room.id == own.id)
+}
+
+/// The name of the screen `owner` shares.
+pub const fn screen_of(owner: UserId) -> StreamName {
+    (owner, StreamSource::Screen)
+}
+
+/// Opens the diagnostics card of the screen `owner` shares, or closes it.
+pub fn show_card(live: &Live, owner: UserId, open: bool) {
+    live.dispatch(Command::SetStreamDiagnostics(screen_of(owner), open));
+}
+
+/// The card of the first watched stream that has one open.
+pub fn first_card(shown: &Diagnostics) -> Option<&StreamCard> {
+    shown.streams.first().map(|open| &open.card)
 }
 
 /// The stream `owner` shares into the room the user is in.

@@ -5,8 +5,8 @@
 use super::connection_lost::lost_in_front;
 use crate::{
     model::{
-        RoomActivity, RoomMember, RoomRef, RoomStream, SelfState, StreamSource, StreamView, UserId,
-        VoiceRoom,
+        RoomActivity, RoomMember, RoomRef, RoomStream, SelfState, StreamName, StreamSource,
+        StreamView, UserId, VoiceRoom,
     },
     view_model::ShellModel,
 };
@@ -48,7 +48,7 @@ impl OwnRoom {
             room,
             me: me.user,
             is_ahead,
-            view: model.stream_view().filter(|_| !is_ahead),
+            view: model.stream_of_phone().filter(|_| !is_ahead),
         })
     }
 
@@ -88,7 +88,7 @@ impl OwnRoom {
         let view = self.view.as_ref()?;
         let (stream, owner) = self
             .pictures()
-            .find(|(stream, _)| (stream.owner, stream.source) == (view.owner, view.source))?;
+            .find(|(stream, _)| key_of(stream) == view.name())?;
         Some(Watched {
             stream,
             owner,
@@ -151,10 +151,8 @@ pub(super) struct Watched<'a> {
     pub(super) view: &'a StreamView,
 }
 
-/// What tells one stream of a room from another: who shares it, and what.
-pub(super) type StreamKey = (UserId, StreamSource);
-
-pub(super) const fn key_of(stream: &RoomStream) -> StreamKey {
+/// What tells one stream of a room from another.
+pub(super) const fn key_of(stream: &RoomStream) -> StreamName {
     (stream.owner, stream.source)
 }
 
@@ -167,7 +165,7 @@ pub(super) fn can_fill(model: &ShellModel) -> bool {
 
 /// Whether the watched stream has the phone for itself.
 pub(super) fn is_filled(model: &ShellModel) -> bool {
-    model.stream_fullscreen() && can_fill(model)
+    model.full_screen().is_some() && can_fill(model)
 }
 
 #[cfg(test)]

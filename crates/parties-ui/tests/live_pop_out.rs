@@ -67,19 +67,19 @@ async fn each_picture_of_a_popped_out_stream_is_announced_and_nothing_else_is() 
     assert_eq!(jonas.model.pictures_drawn(), 0, "nothing is on show");
 
     jonas.dispatch(Command::WatchStream(mila_id, StreamSource::Screen));
-    jonas.dispatch(Command::PopOutStream);
+    jonas.dispatch(Command::PopOutStream(screen_of(mila_id)));
     surface(&jonas.model, mila_id, StreamSource::Screen).await;
     announced(jonas, 10).await;
 
     // The stream stays on show, out of view: its pictures are not taken.
-    jonas.dispatch(Command::ReturnStream);
+    jonas.dispatch(Command::ReturnStream(screen_of(mila_id)));
     jonas.dispatch(Command::ShowChat);
     quiet(jonas).await;
-    assert!(jonas.state().stream_view.is_some());
+    assert!(!jonas.state().watching.is_empty());
 
     // In its window they come again, whatever the main window shows; and
     // then the stream ends.
-    jonas.dispatch(Command::PopOutStream);
+    jonas.dispatch(Command::PopOutStream(screen_of(mila_id)));
     announced(jonas, 10).await;
     mila.dispatch(Command::ChooseShare(StreamSource::Screen));
     quiet(jonas).await;

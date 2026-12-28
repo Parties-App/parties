@@ -9,7 +9,7 @@ use common::{
     phone::{Phone, SAFE, SIZE},
     room::{
         IVAN, PARTS, SARA, TROLL, acts, at_once, fill, live, parts, room, seen, surface, tap,
-        videos, watched, with_camera,
+        videos, view, watched, with_camera,
     },
 };
 use lurq::{
@@ -329,7 +329,7 @@ fn tab_brings_the_parts_back_and_goes_to_the_first() {
         let first = Some("phone-stream-shrink");
         assert_eq!(phone.window.focused().as_deref(), first);
         phone.window.key("Enter");
-        assert_eq!(phone.sent(), [Command::SetStreamFullscreen(false)]);
+        assert_eq!(phone.sent(), [Command::SetStreamFullscreen(None)]);
     }
 }
 
@@ -447,7 +447,7 @@ fn a_filled_stream_fits_every_window() {
             let mut state = with_camera();
             state.me.muted = true;
             acts(&mut state, SARA, RoomActivity::Speaking);
-            state.stream_view.as_mut().unwrap().problem =
+            view(&mut state).problem =
                 "The stream does not arrive. Try again in a moment.".to_owned();
             if is_long {
                 state = fixtures::with_long_names(state);

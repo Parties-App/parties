@@ -517,7 +517,7 @@ impl View {
 /// Somebody watches a stream in the room.
 fn watching(pictures: &Pictures) -> ShellState {
     let mut state = fixtures::glass_stream_previews(pictures);
-    state.stream_view = fixtures::glass_stream_camera(pictures).stream_view;
+    state.watching = fixtures::glass_stream_camera(pictures).watching;
     state
 }
 

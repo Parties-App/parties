@@ -4,19 +4,20 @@
 mod common;
 
 use common::{
+    SCREEN,
     looks::{has_icon, ink, safe_area},
     phone::{Phone, SIZE},
-    room::{PARTS, SARA, crowd, fill, parts, tap, watched},
+    room::{self, PARTS, SARA, crowd, fill, parts, tap, watched},
     volume::{
-        BEFORE, BESIDE, BUTTON, MUTE, OPEN, SLIDER, VALUE, both, filled_part, finger, is_folded,
-        on_stage, open, slide, tokens, view,
+        BEFORE, BESIDE, BUTTON, MUTE, OPEN, SLIDER, VALUE, both, filled_part, fills, finger,
+        is_folded, on_stage, open, slide, tokens, view, volumes,
     },
 };
 use lurq::app::events::{NavigationCommand, TouchPhase};
 use parties_ui::{
     Command,
     components::icon::Icon,
-    model::{ShellState, StreamView},
+    model::{ShellState, StreamName, StreamSource, StreamView, Watching},
 };
 
 // --- What it sets ---
@@ -39,14 +40,53 @@ fn a_finger_sets_the_volume_and_each_step_is_heard_at_once() {
         }
         finger(&mut phone, TouchPhase::End, at, 0.7);
         assert!(steps.is_sorted(), "{steps:?}");
+        steps.insert(0, BEFORE);
         steps.dedup();
         assert!(steps.len() > 15, "{steps:?}");
+        assert_eq!(volumes(&mut phone, SCREEN), steps[1..], "each is said once");
         assert!((105..=125).contains(&view(&phone).volume), "{steps:?}");
         // All the way there is no more than the most.
         slide(&mut phone, 0.1, 1.5);
         assert_eq!(view(&phone).volume, StreamView::VOLUME_MAX);
-        assert_eq!(phone.sent(), [], "it is no command");
+        let said = volumes(&mut phone, SCREEN);
+        assert_eq!(said.last(), Some(&StreamView::VOLUME_MAX));
     }
+}
+
+#[test]
+fn the_volume_moves_under_the_finger_while_the_core_is_slow() {
+    for (mut phone, _) in both(&watched(), SIZE) {
+        open(&mut phone);
+        phone.slow_core();
+        slide(&mut phone, 0.3, 0.6);
+        let louder = view(&phone).volume;
+        assert!(louder > BEFORE + 10, "{louder}");
+        assert_eq!(phone.window.text(VALUE), format!("{louder}%"));
+        assert_eq!(volumes(&mut phone, SCREEN).last(), Some(&louder));
+        // The answers come, and it stays where the finger left it.
+        while phone.answer_at_once(1) > 0 {}
+        assert_eq!(view(&phone).volume, louder);
+    }
+}
+
+#[test]
+fn each_stream_has_a_volume_of_its_own() {
+    let mut phone = on_stage(watched(), SIZE);
+    open(&mut phone);
+    slide(&mut phone, 0.3, 0.6);
+    let louder = view(&phone).volume;
+    phone.sent();
+    phone.press("phone-still-3-screen");
+    let hers = (SARA, StreamSource::Screen);
+    assert_eq!(phone.sent(), [Command::WatchStream(hers.0, hers.1)]);
+    assert_eq!(view(&phone).name(), hers);
+    assert!(view(&phone).volume < louder, "{louder}");
+    open(&mut phone);
+    slide(&mut phone, 0.3, 0.8);
+    let now = view(&phone).volume;
+    assert_eq!(volumes(&mut phone, hers).last(), Some(&now));
+    phone.window.click(MUTE);
+    assert_eq!(phone.sent(), [Command::SetStreamMuted(hers, true)]);
 }
 
 #[test]
@@ -56,21 +96,22 @@ fn the_stream_is_muted_and_keeps_its_volume() {
         open(&mut phone);
         phone.window.click(MUTE);
         phone.advance(300);
-        assert_eq!(phone.sent(), [Command::SetStreamMuted(true)]);
+        assert_eq!(phone.sent(), [Command::SetStreamMuted(SCREEN, true)]);
         assert!(has_icon(&mut phone, MUTE, Icon::SpeakerOff, tokens.text));
         assert_eq!(phone.window.text(VALUE), "70%");
         assert_eq!(ink(&mut phone, VALUE), [tokens.text_muted]);
         assert_eq!(filled_part(&mut phone), tokens.text_muted);
         // It says how loud the stream is once it is heard again.
         slide(&mut phone, 0.3, 0.6);
-        assert!(view(&phone).muted && view(&phone).volume > 100);
-        assert_eq!(phone.sent(), []);
+        let louder = view(&phone).volume;
+        assert!(view(&phone).muted && louder > 100);
+        assert_eq!(volumes(&mut phone, SCREEN).last(), Some(&louder));
         phone.advance(3100);
         phone.advance(400);
         assert!(has_icon(&mut phone, BUTTON, Icon::SpeakerOff, tokens.text));
         open(&mut phone);
         phone.window.click(MUTE);
-        assert_eq!(phone.sent(), [Command::SetStreamMuted(false)]);
+        assert_eq!(phone.sent(), [Command::SetStreamMuted(SCREEN, false)]);
     }
 }
 
@@ -134,7 +175,7 @@ fn a_tap_beside_it_folds_it_up_and_does_nothing_else() {
         tap(&mut phone, BESIDE);
         assert!(is_folded(&mut phone));
         assert_eq!(phone.sent(), []);
-        assert!(view(&phone).fullscreen == is_filled);
+        assert!(fills(&phone) == is_filled);
         if is_filled {
             assert_eq!(parts(&mut phone), PARTS);
             tap(&mut phone, BESIDE);
@@ -153,15 +194,20 @@ fn it_goes_with_what_it_belongs_to() {
     type Change = fn(&mut ShellState);
     let changes: [(&str, bool, Change); 4] = [
         ("the sound is gone", false, |state| {
-            state.stream_view.as_mut().unwrap().has_sound = false;
+            room::view(state).has_sound = false;
         }),
         ("another stream", true, |state| {
-            state.stream_view.as_mut().unwrap().owner = SARA;
+            room::view(state).owner = SARA;
+            let hers: StreamName = (SARA, StreamSource::Screen);
+            let screen = &mut state.watching.full_screen;
+            *screen = screen.map(|_| hers);
         }),
-        ("no stream", false, |state| state.stream_view = None),
+        ("no stream", false, |state| {
+            state.watching = Watching::default();
+        }),
         ("filled or shrunk", true, |state| {
-            let view = state.stream_view.as_mut().unwrap();
-            view.fullscreen = !view.fullscreen;
+            let screen = &mut state.watching.full_screen;
+            *screen = screen.is_none().then_some(SCREEN);
         }),
     ];
     for (what, keeps_button, change) in changes {
@@ -172,6 +218,7 @@ fn it_goes_with_what_it_belongs_to() {
             finger(&mut phone, TouchPhase::Move, at, 0.6);
             let louder = view(&phone).volume;
             assert!(louder > BEFORE + 10, "{louder}");
+            assert_eq!(volumes(&mut phone, SCREEN).last(), Some(&louder));
             phone.begin(change);
             assert!(!phone.exists(OPEN), "{what}");
             let has_button = phone.exists(BUTTON);
@@ -189,7 +236,8 @@ fn it_goes_with_what_it_belongs_to() {
                 }
             }
             finger(&mut phone, TouchPhase::End, at, 0.9);
-            if let Some(view) = phone.window.model.stream_view() {
+            assert_eq!(phone.sent(), [], "{what}");
+            if let Some(view) = phone.window.model.stream_of_phone() {
                 assert_eq!(view.volume, louder, "{what}");
             }
         }
@@ -214,7 +262,7 @@ fn a_finger_on_it_moves_neither_the_picture_nor_the_page() {
     let (x, y, width, height) = phone.bounds(SLIDER);
     let from = (x + width / 2.0, y + height / 2.0);
     phone.swipe(from, (from.0, from.1 + 300.0));
-    assert!(view(&phone).fullscreen);
+    assert!(fills(&phone));
     assert_eq!(phone.sent(), []);
 
     let mut state = watched();
@@ -239,20 +287,21 @@ fn it_opens_on_a_stream_that_came_over_the_members() {
     assert!(!phone.exists("phone-stage"));
     phone.window.tree.resize(844, 390);
     phone.safe_area(safe_area((844, 390)));
-    assert!(view(&phone).fullscreen);
+    assert!(fills(&phone));
     phone.sent();
     tap(&mut phone, BESIDE);
     open(&mut phone);
     slide(&mut phone, 0.4, 0.6);
     assert!(view(&phone).volume > BEFORE + 10);
+    phone.sent();
     phone.window.click(MUTE);
     phone.advance(300);
-    assert_eq!(phone.sent(), [Command::SetStreamMuted(true)]);
+    assert_eq!(phone.sent(), [Command::SetStreamMuted(SCREEN, true)]);
     assert!(phone.exists(OPEN));
     // "Back" folds it up here too, and the stream stays.
     phone.window.tree.run_navigation(NavigationCommand::Back);
     phone.advance(300);
-    assert!(is_folded(&mut phone) && view(&phone).fullscreen);
+    assert!(is_folded(&mut phone) && fills(&phone));
 }
 
 // --- Where there is none ---
@@ -260,15 +309,15 @@ fn it_opens_on_a_stream_that_came_over_the_members() {
 #[test]
 fn a_stream_without_sound_has_no_volume() {
     let mut silent = watched();
-    silent.stream_view.as_mut().unwrap().has_sound = false;
+    room::view(&mut silent).has_sound = false;
     for (mut phone, is_filled) in both(&silent, SIZE) {
         assert!(!phone.exists(BUTTON), "filled: {is_filled}");
-        phone.begin(|state| state.stream_view.as_mut().unwrap().has_sound = true);
+        phone.begin(|state| room::view(state).has_sound = true);
         phone.advance(500);
         assert!(phone.exists(BUTTON), "it comes when the party tells of it");
     }
     let mut phone = on_stage(watched(), SIZE);
-    phone.change(|state| state.stream_view = None);
+    phone.change(|state| state.watching = Watching::default());
     assert!(!phone.exists(BUTTON), "nothing is watched");
 }
 
@@ -283,13 +332,14 @@ fn the_keyboard_opens_it_moves_it_and_keeps_it() {
         assert_eq!(phone.window.focused().as_deref(), Some(SLIDER));
         phone.window.key("ArrowRight");
         assert_eq!(view(&phone).volume, BEFORE + 1);
+        assert_eq!(volumes(&mut phone, SCREEN), [BEFORE + 1]);
         phone.advance(4000);
         phone.advance(4000);
         assert!(phone.exists(OPEN), "the keyboard is in it");
         phone.window.keys("Tab", true);
         assert_eq!(phone.window.focused().as_deref(), Some(MUTE));
         phone.window.key("Enter");
-        assert_eq!(phone.sent(), [Command::SetStreamMuted(true)]);
+        assert_eq!(phone.sent(), [Command::SetStreamMuted(SCREEN, true)]);
         phone.advance(4000);
         assert!(phone.exists(OPEN));
         phone.window.key("Tab");
@@ -326,10 +376,10 @@ fn escape_and_the_way_back_fold_it_up_before_the_stream_goes() {
             assert!(is_folded(&mut phone));
             assert_eq!(phone.window.focused().as_deref(), Some(BUTTON));
             assert_eq!(phone.sent(), []);
-            assert_eq!(view(&phone).fullscreen, is_filled);
+            assert_eq!(fills(&phone), is_filled);
             back(&mut phone);
             let next = if is_filled {
-                Command::SetStreamFullscreen(false)
+                Command::SetStreamFullscreen(None)
             } else {
                 Command::CloseStream
             };

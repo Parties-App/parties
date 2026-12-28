@@ -6,6 +6,7 @@
 
 mod account;
 mod camera;
+mod canvas;
 mod chat;
 mod chat_drawer;
 mod chat_end;
@@ -54,11 +55,16 @@ mod sound_way;
 mod streams;
 mod text_channel;
 mod updates;
+mod watching;
 
 pub(crate) use self::text_channel::counted;
 pub use self::{
     account::{KeyEntry, KeyKind, Keys, OwnPictureMenu, PartyName, Profile},
     camera::{CameraChoice, CameraMenu},
+    canvas::{
+        Arrangement, CANVAS_GAP, CanvasLayout, Cell, Lines, UNKNOWN_RATIO, arrange, nearest,
+        picture_ratio,
+    },
     chat::{
         Attachment, Chat, ChatItem, Delivery, FilesComing, Message, Reaction, ReplyDraft,
         ReplyReference, SystemLine, SystemPart, Transfer, Upload,
@@ -68,11 +74,11 @@ pub use self::{
     cover::{PicturePart, cover},
     diagnostics::{
         Diagnostics, FreezeKind, FreezeLine, GRAPH_FULL, GRAPH_SAMPLES, Graph, Health, Overlay,
-        Reading, ReadingGroup, ShareCard, SpeakerRow, StreamCard, StreamLine, UNKNOWN,
+        Reading, ReadingGroup, ShareCard, SpeakerRow, StreamCard, StreamLine, UNKNOWN, WatchedCard,
     },
     emoji::{EmojiChoice, EmojiGroup, EmojiPicker, EmojiTarget},
     file_kind::FileKind,
-    history::{Direction, History, MAX_PLACES, PartyPlace, Place},
+    history::{CanvasPlace, Direction, History, MAX_PLACES, PartyPlace, Place},
     home::{
         Home, IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyStorage, PartyCard, PartyLink,
         RoomPreview, TrustDialog, TrustKind,
@@ -133,6 +139,7 @@ pub use self::{
     streams::{StreamSource, Streams},
     text_channel::TextChannel,
     updates::{FeatureList, FeatureRow, UpdateChannel, UpdateState, Updates},
+    watching::{MAX_WATCHED, StreamName, StreamStats, StreamView, Watching, has_room_beside},
 };
 use parties_l10n::Language;
 
@@ -224,9 +231,9 @@ pub struct ShellState {
     pub selected_channel: ChannelId,
     /// What the middle panel of a party shows.
     pub center: CenterView,
-    /// The stream the user watches, if any. The voice room shows it in
-    /// place of its tiles.
-    pub stream_view: Option<StreamView>,
+    /// The streams the user watches. The voice room shows them in place of
+    /// its tiles.
+    pub watching: Watching,
     pub chat: Chat,
     /// The text in the composer.
     pub draft: String,
@@ -376,69 +383,6 @@ pub struct VoiceRoom {
     pub members: Vec<RoomMember>,
     /// What is being shared into the room.
     pub streams: Vec<RoomStream>,
-}
-
-/// The stream the user watches, and how.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StreamView {
-    /// Who shares it: the stream is a [`RoomStream`] of the user's room.
-    pub owner: UserId,
-    /// What it is: the screen or the camera of its owner, who may share
-    /// both.
-    pub source: StreamSource,
-    /// How loud its sound plays, in percent: 0 to
-    /// [`StreamView::VOLUME_MAX`], 100 as it was sent.
-    pub volume: i32,
-    /// Whether the stream has sound the user can hear: a screen or a
-    /// window somebody else shares with its sound. Without it the volume
-    /// and the mute have nothing to act on.
-    pub has_sound: bool,
-    /// The user muted the sound of this stream for themselves.
-    pub muted: bool,
-    /// The diagnostics card is open.
-    pub diagnostics_open: bool,
-    /// The stream fills the whole screen: the window draws nothing but the
-    /// stream, and the shell has made it as large as its monitor.
-    pub fullscreen: bool,
-    /// Why the stream has no picture right now, ready to show in its
-    /// place: "This device cannot decode H.265 right now. The stream will
-    /// switch." Empty while nothing is wrong.
-    pub problem: String,
-    /// The camera of the stream's owner, as a small picture in a corner of
-    /// the stream: there while the stream is their screen and they have a
-    /// camera on as well.
-    pub camera: Option<CameraInset>,
-    /// The stream is in a window of its own: the main window says so where
-    /// the stream would be, and draws no picture of it.
-    pub popped_out: bool,
-    pub stats: StreamStats,
-}
-
-impl StreamView {
-    /// The loudest the sound of a stream plays, in percent: twice as it
-    /// was sent, as for a member's voice.
-    pub const VOLUME_MAX: i32 = 200;
-}
-
-/// The numbers of a stream as it arrives, ready to show.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StreamStats {
-    pub fps: u32,
-    /// "8.2 Mbps", "3 ms", "0.0 %", "2.1 ms", "24 ms".
-    pub bitrate: String,
-    pub jitter: String,
-    pub loss: String,
-    pub decode: String,
-    pub rtt: String,
-    /// How the pictures keep time with the sound of the stream: "+3 ms"
-    /// for pictures that come 3 ms after their sound, "-12 ms" for ones
-    /// that come before it. Empty for a stream whose pictures follow no
-    /// sound (it has none, it is muted, nothing is played): the card then
-    /// has no such row.
-    pub sync: String,
-    /// What is known of recent freezes: "2 freezes in the last 5 min". Empty
-    /// when there were none.
-    pub freezes: String,
 }
 
 /// From this many streams with a picture on, the strip under a stream has a

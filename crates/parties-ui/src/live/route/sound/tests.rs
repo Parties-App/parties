@@ -154,8 +154,8 @@ fn the_engine_hears_of_a_stream_once_as_it_is_opened_and_once_as_it_is_left() {
     assert_eq!(told(&mut view, &sources, screen.clone()), opened);
     // Filled, shrunk, looked away from, and a second press on its tile.
     for command in [
-        Command::SetStreamFullscreen(true),
-        Command::SetStreamFullscreen(false),
+        Command::SetStreamFullscreen(Some((UserId(JONAS), StreamSource::Screen))),
+        Command::SetStreamFullscreen(None),
         Command::ShowChat,
         Command::ShowView(View::Home),
         screen,
@@ -186,12 +186,43 @@ fn the_engine_hears_of_a_stream_once_as_it_is_opened_and_once_as_it_is_left() {
     assert_eq!(turn(&mut view, &sources), None);
 }
 
+/// What the first of several is says nothing of a phone, which has never two.
+/// On a computer the engine is told all of this and moves nothing: none of its
+/// devices is an ear (`a_computer_hears_everything_where_its_settings_say` of
+/// `parties-core`).
+#[test]
+fn at_a_desk_the_first_stream_of_the_canvas_is_what_the_engine_hears_of() {
+    let (mut view, mut sources) = phone();
+    for device in &mut sources.audio.output.devices {
+        device.kind = None;
+    }
+    let screen = (UserId(JONAS), StreamSource::Screen);
+    let camera = (UserId(JONAS), StreamSource::Camera);
+    let opened = Some(RoomSound::StreamOpened);
+    let closed = Some(RoomSound::StreamClosed);
+    for (command, expected) in [
+        (Command::AddStream(screen), opened.clone()),
+        (Command::AddStream(camera), None),
+        (Command::SetStreamFullscreen(Some(camera)), None),
+        // The one behind it is the first now, and was not.
+        (Command::LeaveStream(screen), opened.clone()),
+        (Command::AddStream(screen), None),
+        (Command::PopOutStream(screen), None),
+        (Command::LeaveStream(camera), closed.clone()),
+        (Command::ReturnStream(screen), opened),
+        (Command::CloseStream, closed),
+    ] {
+        let what = format!("{command:?}");
+        assert_eq!(told(&mut view, &sources, command), expected, "{what}");
+    }
+}
+
 #[test]
 fn nobody_opens_their_own_stream() {
     let (mut view, sources) = phone();
     let own = watch(ME, StreamSource::Camera);
     assert_eq!(told(&mut view, &sources, own), None);
-    assert!(view.stream.is_some());
+    assert!(!view.watched.is_empty());
 }
 
 #[test]

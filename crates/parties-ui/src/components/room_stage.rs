@@ -26,6 +26,7 @@
 use lurq::{
     app::{component::Component, ctx::Ctx},
     components::{Button, Column, Grid, Rect, Row, Spacer, Stack},
+    core::ElementRef,
     layout::{
         Alignment,
         layout_kind::{Justify, ShrinkLimit},
@@ -43,8 +44,8 @@ use super::{
     icon_button,
     person_tile::{LEAST_HEIGHT, person_id, person_tile},
     stage_grid::{in_the_middle, row_height, width_of, with_a_stream},
+    stream_canvas::canvas_and_strip,
     stream_picture::stream_picture,
-    stream_view::stream_view,
     surface::{FILL, surfaced},
     tokens,
 };
@@ -60,6 +61,12 @@ use crate::{
     },
     view_model::{CardSide, ShellModel},
 };
+
+mod follows;
+mod live_line;
+
+use follows::Follows;
+use live_line::live_line;
 
 /// Height of the room header, as the chat header.
 const HEADER: f32 = 52.0;
@@ -154,14 +161,16 @@ pub(crate) struct RoomStage {
     /// The tiles the room was first drawn with: the ones that come later
     /// (somebody joins, somebody starts to share) come in with a motion.
     arrivals: Arrivals<RoomId, String>,
+    follows: Follows,
 }
 
 impl Component for RoomStage {
     type Props = ShellModel;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
         Self {
             arrivals: Arrivals::new(),
+            follows: Follows::new(ctx),
         }
     }
 
@@ -196,21 +205,16 @@ impl Component for RoomStage {
             )
         };
 
-        // A stream that is watched takes the place of the tiles.
-        let watched = model.stream_view().and_then(|view| {
-            room.streams
-                .iter()
-                .find(|stream| stream.owner == view.owner && stream.source == view.source)
-                .map(|stream| (stream, view))
-        });
+        // Streams that are watched take the place of the tiles.
+        let watched = [model.canvas(), model.popped_out()].concat();
+        let watched = watched.into_iter().any(|name| room.stream(name).is_some());
+        self.follows.draws(room, watched);
         let body: Element = match watched {
-            Some((stream, view)) => {
-                stream_view(&tokens, &model, room, stream, &view, (me.user, size)).into()
-            }
-            None if room.streams.len() >= GRID_FROM => {
+            true => canvas_and_strip(&model, room, (me.user, size)).into(),
+            false if room.streams.len() >= GRID_FROM => {
                 streams_grid(&tokens, &model, room, me.user, size.1)
             }
-            None => {
+            false => {
                 let tiles = tiles(room);
                 let name = |tile: &Tile<'_>| match tile {
                     Tile::Person(member) => person_id(member),
@@ -255,7 +259,13 @@ impl Component for RoomStage {
                                 .column_span(STREAM_SPAN)
                         }
                     };
-                    let built = built.opens_card(&model, tile.user(), CardSide::Tile);
+                    let place = match tile {
+                        Tile::Person(_) => ElementRef::new(),
+                        Tile::Stream(stream, _) => {
+                            model.tile_in_room((stream.owner, stream.source))
+                        }
+                    };
+                    let built = built.opens_card_as(&model, tile.user(), CardSide::Tile, place);
                     grid = grid.child(if opened_with.contains(&name(tile)) {
                         built
                     } else {
@@ -270,13 +280,13 @@ impl Component for RoomStage {
         stage.child(super::diagnostics::over_stage(
             &tokens,
             &model,
-            Column::new()
-                .width(FILL)
-                .height(FILL)
-                .padding(PADDING)
-                .child(body),
+            self.follows.around(watched).padding(PADDING).child(body),
             stage_size,
         ))
+    }
+
+    fn after_layout(&self) {
+        self.follows.laid_out();
     }
 }
 
@@ -485,7 +495,7 @@ fn stream_tile(
         .width(FILL)
         .flex(1.0)
         .background(tokens.well.fill);
-    if let Some(shown) = stream_picture(model, stream) {
+    if let Some(shown) = stream_picture(model, "stream", stream) {
         picture = picture.child(shown);
     }
     let picture = picture
@@ -507,7 +517,7 @@ fn stream_tile(
                             tokens.control_hover.fill,
                         )
                         .id(format!("{id}-expand"))
-                        .on_click(model.command(watch.clone())),
+                        .on_click(model.changes_watching(watch.clone())),
                         Surface {
                             radius: RADIUS_CHIP,
                             ..tokens.overlay_chip
@@ -582,7 +592,7 @@ fn stream_tile(
             .spacing(8.0)
             .align_items(Alignment::Center)
             .rounded(RADIUS_CONTROL)
-            .on_click(model.command(watch))
+            .on_click(model.changes_watching(watch))
             .child(icon(Icon::Screen, 14.0, tokens.on_accent))
             .child(fixed(
                 TextRole::LabelStrong,
@@ -604,31 +614,6 @@ fn stream_tile(
 
 // --- The grid of streams ---
 
-/// "2 screens and 2 cameras live": what the header says while the stage
-/// shows streams. `None` below that.
-fn live_line(room: &VoiceRoom) -> Option<String> {
-    if room.streams.len() < GRID_FROM {
-        return None;
-    }
-    let count = |source: StreamSource, said: fn(usize) -> String| {
-        let count = room
-            .streams
-            .iter()
-            .filter(|stream| stream.source == source)
-            .count();
-        (count > 0).then(|| said(count))
-    };
-    let parts: Vec<String> = [
-        count(StreamSource::Screen, msg::room_live_screens),
-        count(StreamSource::Camera, msg::room_live_cameras),
-        count(StreamSource::Music, msg::room_live_music),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    (!parts.is_empty()).then(|| msg::room_live(&crate::l10n::list(&parts)))
-}
-
 /// One stream of the grid. A click watches it full size; the user's own
 /// camera is only shown. `id` is [`tile_id`].
 fn grid_tile(
@@ -645,7 +630,7 @@ fn grid_tile(
         .width(FILL)
         .flex(1.0)
         .background(tokens.well.fill);
-    if let Some(shown) = stream_picture(model, stream) {
+    if let Some(shown) = stream_picture(model, "stream", stream) {
         picture = picture.child(shown);
     }
     // What the stream is, at the top left of its picture.
@@ -775,7 +760,8 @@ fn grid_tile(
     let tile = if is_self {
         still()
     } else {
-        control(tokens).on_click(model.command(Command::WatchStream(stream.owner, stream.source)))
+        let watch = Command::WatchStream(stream.owner, stream.source);
+        control(tokens).on_click(model.changes_watching(watch))
     };
     let tile = surfaced!(tile.id(id).clip(), surface).child(content);
     if speaking {
@@ -817,13 +803,9 @@ fn streams_grid(
                     .opens_card(model, owner.user, CardSide::Tile),
             )
         } else {
-            Element::from(
-                grid_tile(tokens, model, &id, stream, owner, owner.user == me).opens_card(
-                    model,
-                    owner.user,
-                    CardSide::Tile,
-                ),
-            )
+            let place = model.tile_in_room((stream.owner, stream.source));
+            let tile = grid_tile(tokens, model, &id, stream, owner, owner.user == me);
+            Element::from(tile.opens_card_as(model, owner.user, CardSide::Tile, place))
         });
     }
     in_the_middle(tokens, grid, vec![row; rows], height)

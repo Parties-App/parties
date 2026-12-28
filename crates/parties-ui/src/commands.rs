@@ -14,7 +14,7 @@ use crate::{
     model::{
         AdminChannel, AppSwitch, ChannelId, CodecChoice, Corner, HotkeyAction, InputMode, KeyChord,
         KeyHome, ListField, MentionQuery, MessageId, PartyId, PartySettingsPage, Pasted,
-        PictureStep, Presence, RestoreMethod, RoomId, Secret, SettingsPage, ShareKind,
+        PictureStep, Presence, RestoreMethod, RoomId, Secret, SettingsPage, ShareKind, StreamName,
         StreamSource, UpdateChannel, UserId, View,
     },
     theme::LightId,
@@ -141,33 +141,45 @@ pub enum Command {
     /// Show neither: a phone has only lists of the party in front. The chat
     /// is not looked at from then on, and does not come back by itself.
     ShowLists,
-    /// Watch a stream of the user's room: the screen or the camera of the
-    /// member who shares it. A member may share both.
+    /// Watch only this stream of the user's room: the screen or the camera of
+    /// the member who shares it, who may share both. It takes the place of
+    /// all that is on the canvas. Streams in windows of their own stay.
     WatchStream(UserId, StreamSource),
-    /// Open or close the diagnostics card of the watched stream.
-    SetStreamDiagnostics(bool),
+    /// Watch this stream beside the others, at the end of the canvas. With
+    /// [`MAX_WATCHED`](crate::model::MAX_WATCHED) streams nothing is added.
+    AddStream(StreamName),
+    /// Stop watching this one stream, on the canvas or in its own window.
+    LeaveStream(StreamName),
+    /// Open or close the diagnostics card of a watched stream.
+    SetStreamDiagnostics(StreamName, bool),
     /// Open the diagnostics card of a share of the user over the room
     /// (the screen or the camera), or close the one that is open.
     SetShareDiagnostics(Option<StreamSource>),
-    /// Do not hear the sound of the watched stream, or hear it again.
-    SetStreamMuted(bool),
-    /// Move the watched stream to a window of its own: a small one that
-    /// stays above the others. The main window says where the stream is.
-    PopOutStream,
-    /// Put the stream that is in a window of its own back into the main
-    /// window.
-    ReturnStream,
-    /// Stop watching the stream on show: the control that closes its own
-    /// window. The room shows its tiles again.
+    /// Do not hear the sound of a watched stream, or hear it again.
+    SetStreamMuted(StreamName, bool),
+    /// How loud the user hears the sound of a watched stream, in percent.
+    SetStreamVolume(StreamName, i32),
+    /// Move a watched stream to a window of its own: a small one that stays
+    /// above the others. The one that was in such a window goes back to its
+    /// place on the canvas.
+    PopOutStream(StreamName),
+    /// Put a stream that is in a window of its own back into the main window,
+    /// where it stood among the others.
+    ReturnStream(StreamName),
+    /// Put every stream that is in a window of its own back there.
+    ReturnStreams,
+    /// Stop watching every stream on the canvas. The room shows its tiles
+    /// again. A stream in a window of its own stays.
     CloseStream,
-    /// Show the camera of the member whose screen is watched as a small
-    /// picture on the stream, or put it away.
-    SetStreamCameraShown(bool),
+    /// Show the camera of the member whose screen this is as a small picture
+    /// on the stream, or put it away.
+    SetStreamCameraShown(StreamName, bool),
     /// Let that small picture rest in a corner of the stream: where a drag
     /// let it go.
-    MoveStreamCamera(Corner),
-    /// Show the watched stream on the whole screen, or back in the window.
-    SetStreamFullscreen(bool),
+    MoveStreamCamera(StreamName, Corner),
+    /// Show a stream of the canvas on the whole screen, or with none go back
+    /// into the window. A stream that is not on the canvas changes nothing.
+    SetStreamFullscreen(Option<StreamName>),
     ToggleMute,
     /// Mute the user, or lift their mute. For who decided by a state that may
     /// be of a moment ago: said twice it is the same, and a toggle is not.

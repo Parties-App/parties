@@ -21,7 +21,7 @@ use crate::{
         JoinServer, KeyDialog, KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname,
         NicknameOf, Onboarding, PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, Presence,
         Prompt, RestoreMethod, RoomId, RoomMember, RoomRef, Secret, ShellState, StorageSettings,
-        StreamSource, Streams, Toast, ToastKind, UserId, View, VoiceBlockMenu,
+        StreamSource, Streams, Toast, ToastKind, UserId, View, VoiceBlockMenu, Watching,
     },
     msg,
 };
@@ -80,7 +80,7 @@ impl FixtureCore {
                 let after = state.me.room.as_ref().map(|own| own.id);
                 // A stream stays in the room it was shared into.
                 if before != after {
-                    state.stream_view = None;
+                    state.watching = Watching::default();
                 }
                 // A room that was joined, or clicked again, comes into view.
                 if after.is_some() {
@@ -91,64 +91,21 @@ impl FixtureCore {
             Command::ShowRoom => self.middle.show_room(state),
             Command::ShowChat => state.center = CenterView::Chat,
             Command::ShowLists => self.middle.show_lists(state),
-            Command::WatchStream(owner, source) => {
-                streams::watch(state, owner, source, self.camera_corner);
-            }
-            Command::SetStreamDiagnostics(open) => {
-                if let Some(view) = &mut state.stream_view {
-                    view.diagnostics_open = open;
-                }
-            }
             Command::SetShareDiagnostics(source) => super::diagnostics::set_share(state, source),
-            Command::SetStreamMuted(muted) => {
-                if let Some(view) = &mut state.stream_view {
-                    view.muted = muted && view.has_sound;
-                }
-            }
-            // The window draws the stream alone; making the window as
-            // large as its screen is the shell's.
-            Command::SetStreamFullscreen(on) => {
-                let in_view = state.center == CenterView::Room
-                    && matches!(state.switcher.view, crate::model::View::Party(_))
-                    && state.party_settings.is_none();
-                if let Some(view) = &mut state.stream_view {
-                    view.fullscreen = on && in_view;
-                }
-            }
-            // The window on the screen is the shell's; the state says that
-            // the stream is in one of its own.
-            Command::PopOutStream => {
-                if let Some(view) = &mut state.stream_view {
-                    view.popped_out = true;
-                    view.fullscreen = false;
-                    view.diagnostics_open = false;
-                }
-            }
-            Command::ReturnStream => {
-                if let Some(view) = &mut state.stream_view {
-                    view.popped_out = false;
-                }
-            }
-            Command::CloseStream => state.stream_view = None,
-            Command::SetStreamCameraShown(shown) => {
-                if let Some(inset) = state
-                    .stream_view
-                    .as_mut()
-                    .and_then(|view| view.camera.as_mut())
-                {
-                    inset.hidden = !shown;
-                }
-            }
-            Command::MoveStreamCamera(corner) => {
-                // The corner is remembered for every stream that comes.
-                self.camera_corner = corner;
-                if let Some(inset) = state
-                    .stream_view
-                    .as_mut()
-                    .and_then(|view| view.camera.as_mut())
-                {
-                    inset.corner = corner;
-                }
+            Command::WatchStream(..)
+            | Command::AddStream(_)
+            | Command::LeaveStream(_)
+            | Command::CloseStream
+            | Command::SetStreamDiagnostics(..)
+            | Command::SetStreamMuted(..)
+            | Command::SetStreamVolume(..)
+            | Command::SetStreamFullscreen(_)
+            | Command::PopOutStream(_)
+            | Command::ReturnStream(_)
+            | Command::ReturnStreams
+            | Command::SetStreamCameraShown(..)
+            | Command::MoveStreamCamera(..) => {
+                streams::apply(state, command, &mut self.camera_corner);
             }
             Command::ToggleMute => set_muted(state, !state.me.muted),
             Command::SetMuted(muted) => set_muted(state, muted),
@@ -808,7 +765,7 @@ fn join_room(state: &mut ShellState, room: RoomId) {
 fn leave_room(state: &mut ShellState) {
     remove_from_rooms(state);
     (state.me.room, state.me.going_into) = (None, None);
-    state.stream_view = None;
+    state.watching = Watching::default();
     // Leaving a room ends whatever was being shared into it.
     state.me.streams = Streams::default();
     state.camera_menu = None;

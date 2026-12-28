@@ -3,11 +3,18 @@
 
 use super::super::effect::Effect;
 use super::super::view::ViewState;
-use super::{ask_key, first_step};
+use super::ask_key;
 use crate::model::{
-    CheckedPhrase, KeyHome, KeyKind, KeyTask, Onboarding, PHRASE_WORDS, RestoreMethod, Secret, View,
+    CheckedPhrase, CreateIdentity, KeyHome, KeyKind, KeyTask, Onboarding, PHRASE_WORDS,
+    RestoreMethod, Secret, View,
 };
 use crate::msg;
+
+/// The first step of the first run. The key lives on this device until
+/// the user chooses another home for it.
+pub fn first_step() -> Onboarding {
+    Onboarding::Create(CreateIdentity::new(String::new(), KeyHome::Device))
+}
 
 /// "Continue" of the first step.
 pub(super) fn create(view: &mut ViewState, now_ms: i64) -> Vec<Effect> {

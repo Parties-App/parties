@@ -23,11 +23,11 @@ use super::super::diagnostics::{DiagnosticsBook, Sample, SessionSample, ShownPic
 use super::super::source::Sources;
 use super::super::testing::{JONAS, ME, NOW, data, in_lobby, one_party, share, stream};
 use super::super::video::PictureSource;
-use super::super::view::{StreamOnShow, ViewState};
+use super::super::view::ViewState;
 use super::project;
 use crate::model::{
-    CenterView, Diagnostics, FreezeKind, Health, PartyId, Reading, ReadingGroup, StreamSource,
-    UNKNOWN, View,
+    CenterView, Diagnostics, FreezeKind, Health, PartyId, Reading, ReadingGroup, StreamCard,
+    StreamSource, UNKNOWN, UserId, View, WatchedCard,
 };
 
 /// The session of the tests, as the engine numbers it.
@@ -334,11 +334,15 @@ fn sampled_twice(mut sources: Sources) -> Sources {
 /// The window with the card of Jonas' stream open.
 fn watching() -> ViewState {
     let mut view = on_party();
-    view.stream = Some(StreamOnShow {
-        diagnostics: true,
-        ..StreamOnShow::new(JONAS, VideoKind::Screen)
-    });
+    view.watched.watch_only((JONAS, VideoKind::Screen));
+    view.watched
+        .show_diagnostics((JONAS, VideoKind::Screen), true);
     view
+}
+
+fn the_card(shown: Diagnostics) -> StreamCard {
+    let first = shown.streams.into_iter().next();
+    first.expect("the card is open").card
 }
 
 fn rows(group: &ReadingGroup) -> Vec<(&str, &str, &str)> {
@@ -373,7 +377,7 @@ fn the_card_of_a_watched_stream_shows_every_value_of_its_sample() {
     let sources = sampled_twice(room());
     let shown = project(&sources, &watching(), NOW).diagnostics;
     assert!(shown.share.is_none() && shown.overlay.is_none());
-    let card = shown.stream.expect("the card is open");
+    let card = the_card(shown);
     assert!(!card.own);
     let titles: Vec<_> = card.groups.iter().map(|group| group.title).collect();
     assert_eq!(titles, ["Picture", "Sound", "Timing", "Network"]);
@@ -488,10 +492,7 @@ fn the_counts_of_a_stream_never_say_more_was_made_than_arrived() {
     }
     let mut sources = room();
     sources.diagnostics = Arc::new(book.record(ahead));
-    let card = project(&sources, &watching(), NOW)
-        .diagnostics
-        .stream
-        .expect("the card is open");
+    let card = the_card(project(&sources, &watching(), NOW).diagnostics);
     let count = |key: &str| card.value("picture", key).parse::<u64>().expect(key);
     assert_eq!(count("received"), 663);
     assert_eq!(count("decoded"), 663);
@@ -510,10 +511,7 @@ fn a_stream_that_is_frozen_says_for_how_long() {
     }
     let mut sources = room();
     sources.diagnostics = Arc::new(book.record(frozen));
-    let card = project(&sources, &watching(), NOW)
-        .diagnostics
-        .stream
-        .expect("the card is open");
+    let card = the_card(project(&sources, &watching(), NOW).diagnostics);
     assert_eq!(card.health, Health::Bad);
     assert_eq!(
         card.summary,
@@ -527,10 +525,7 @@ fn a_stream_that_is_frozen_says_for_how_long() {
 fn before_the_first_sample_every_reading_is_a_dash_and_never_a_zero() {
     // The card is open and nothing was sampled yet.
     let sources = room();
-    let card = project(&sources, &watching(), NOW)
-        .diagnostics
-        .stream
-        .expect("the card is open");
+    let card = the_card(project(&sources, &watching(), NOW).diagnostics);
     for group in &card.groups {
         for row in &group.rows {
             // What the room says of the stream is known without a sample:
@@ -616,10 +611,7 @@ fn a_stream_without_sound_has_no_sound_and_no_sync() {
         .sound
         .following = false;
     sources.diagnostics = Arc::new(book.record(silent));
-    let card = project(&sources, &watching(), NOW)
-        .diagnostics
-        .stream
-        .expect("the card is open");
+    let card = the_card(project(&sources, &watching(), NOW).diagnostics);
     assert!(card.group("sound").is_none());
     assert_eq!(card.value("timing", "sync"), UNKNOWN);
     // One sample: nothing was compared yet, but what the sample holds is
@@ -639,7 +631,7 @@ fn the_card_of_a_share_shows_what_is_captured_encoded_and_sent() {
     let mut view = on_party();
     view.share_diagnostics = Some(VideoKind::Screen);
     let shown = project(&sources, &view, NOW).diagnostics;
-    assert!(shown.stream.is_none() && shown.overlay.is_none());
+    assert!(shown.streams.is_empty() && shown.overlay.is_none());
     let share = shown.share.expect("the card of the share is open");
     assert_eq!(share.source, StreamSource::Screen);
     let card = share.card;
@@ -741,12 +733,14 @@ fn the_card_of_a_share_shows_what_is_captured_encoded_and_sent() {
     // card over the tiles gives way to it.
     let mut view = on_party();
     view.share_diagnostics = Some(VideoKind::Screen);
-    view.stream = Some(StreamOnShow {
-        diagnostics: true,
-        ..StreamOnShow::new(ME, VideoKind::Screen)
-    });
+    view.watched.watch_only((ME, VideoKind::Screen));
+    view.watched.show_diagnostics((ME, VideoKind::Screen), true);
     let shown = project(&sources, &view, NOW).diagnostics;
-    assert_eq!(shown.stream, Some(card));
+    let own = WatchedCard {
+        stream: (UserId(ME), StreamSource::Screen),
+        card,
+    };
+    assert_eq!(shown.streams, [own]);
     assert!(shown.share.is_none());
 }
 
@@ -897,7 +891,7 @@ fn the_overlay_shows_the_session_as_a_whole() {
     let mut view = on_party();
     view.center = CenterView::Chat;
     let shown = project(&sources, &view, NOW).diagnostics;
-    assert!(shown.stream.is_none() && shown.share.is_none());
+    assert!(shown.streams.is_empty() && shown.share.is_none());
     let overlay = shown.overlay.expect("the overlay is on");
     assert_eq!(
         rows(&overlay.connection),

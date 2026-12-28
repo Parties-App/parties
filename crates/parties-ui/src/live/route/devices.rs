@@ -1,6 +1,7 @@
-//! The devices outside a room: the two tests of the Voice and audio page,
-//! and the camera of the Video and sharing page. And what the window says
-//! of a sound device that is not as the user chose ([`audio_changed`]).
+//! The devices outside a room: the two tests and the meter of the Voice and
+//! audio page, and the camera of the Video and sharing page. And what the
+//! window says of a sound device that is not as the user chose
+//! ([`audio_changed`]).
 //!
 //! - **The microphone test** is the engine's: the user hears their own
 //!   microphone on the output device, through the chain a room hears.
@@ -40,6 +41,14 @@ use crate::msg;
 /// and its preview may run only then.
 pub fn video_page_in_view(view: &ViewState) -> bool {
     view.shows_settings(SettingsPage::VideoAndSharing)
+}
+
+/// The input meter runs while the Voice and audio page is in view. `was`
+/// is whether it ran before the turn; the effect turns it on or off when
+/// the page came into view or left it.
+pub fn meter_effect(was: bool, view: &ViewState) -> Option<Effect> {
+    let now = meter_in_view(view);
+    (now != was).then_some(Effect::SetMonitoring(now))
 }
 
 /// The camera the Video and sharing page is about, once the engine has

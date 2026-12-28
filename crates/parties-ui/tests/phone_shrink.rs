@@ -4,12 +4,17 @@
 mod common;
 
 use common::{
+    SCREEN,
     looks::{restless, safe_area},
     phone::{Phone, SIZE},
     room::{IVAN, at_once, crowd, fill, lose, quiet, room, watched},
 };
 use lurq::{app::events::ScrollPhase, layout::quad::QuadContent};
-use parties_ui::{Command, model::ShellState, theme::Tokens};
+use parties_ui::{
+    Command,
+    model::{ShellState, Watching},
+    theme::Tokens,
+};
 
 const WIDE: (u32, u32) = (844, 390);
 
@@ -30,7 +35,7 @@ fn a_swipe_down_the_button_and_back_all_shrink_it() {
     for way in ways {
         let mut phone = fill(watched(), SIZE);
         way(&mut phone);
-        assert_eq!(phone.sent(), [Command::SetStreamFullscreen(false)]);
+        assert_eq!(phone.sent(), [Command::SetStreamFullscreen(None)]);
         assert!(!phone.exists("phone-stream-ground"));
         // The stream is watched on.
         assert!(phone.exists("phone-stream-close"));
@@ -50,7 +55,7 @@ fn the_button_on_the_stage_fills_the_phone_with_a_fade() {
     phone.sent();
     let stage = phone.bounds("phone-stage");
     phone.window.click("phone-stream-fill");
-    assert_eq!(phone.sent(), [Command::SetStreamFullscreen(true)]);
+    assert_eq!(phone.sent(), [Command::SetStreamFullscreen(Some(SCREEN))]);
     phone.advance(100);
     // It fades where it is: nothing of it moves.
     let ground = phone.bounds("phone-stream-ground");
@@ -89,14 +94,14 @@ fn a_filled_phone_goes_back_to_the_room_with_its_stream() {
         // The stream is over.
         |state| {
             room(state).streams.clear();
-            state.stream_view = None;
+            state.watching = Watching::default();
         },
         // Who shares left the room, which is heard of first.
         |state| room(state).members.retain(|person| person.user != IVAN),
         // The user was put out of the room.
         |state| {
             state.me.room = None;
-            state.stream_view = None;
+            state.watching = Watching::default();
         },
     ];
     for (number, end) in ends.into_iter().enumerate() {
@@ -116,7 +121,7 @@ fn a_filled_phone_goes_back_to_the_room_with_its_stream() {
             !phone.exists("phone-controls"),
             "{number}: still in the room"
         );
-        let left = [Command::CloseStream, Command::SetStreamFullscreen(false)];
+        let left = [Command::CloseStream, Command::SetStreamFullscreen(None)];
         let sent = phone.sent();
         assert!(
             !sent.iter().any(|command| left.contains(command)),
@@ -190,7 +195,7 @@ fn a_stream_that_came_after_the_room_was_opened_shrinks_without_a_motion() {
     assert!(moves(&mut phone), "it comes in with a motion");
     phone.settle();
     phone.press("phone-stream-fill");
-    phone.begin(|state| state.stream_view.as_mut().unwrap().fullscreen = false);
+    phone.begin(|state| state.watching.full_screen = None);
     assert!(!moves(&mut phone));
 
     let mut phone = comes();
@@ -204,7 +209,7 @@ fn a_stream_that_came_after_the_room_was_opened_shrinks_without_a_motion() {
 fn a_lost_party_takes_its_stream_from_the_whole_phone() {
     let mut phone = fill(watched(), SIZE);
     lose(&mut phone);
-    assert_eq!(phone.sent(), [Command::SetStreamFullscreen(false)]);
+    assert_eq!(phone.sent(), [Command::SetStreamFullscreen(None)]);
     assert!(!phone.exists("phone-stream-ground"));
     assert!(phone.exists("phone-connection-lost"));
     // It does not come back over the page by itself.

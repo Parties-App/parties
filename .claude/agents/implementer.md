@@ -39,7 +39,8 @@ instead of choosing a side.
 ## Getting the gate green
 
 Run `pwsh scripts/gate.ps1`, with `-Test '<arguments of cargo test>'` for the tests you added or altered and no
-others: the whole suite runs on GitHub after the push. Never run `parties-e2e`. Fix what the gate reports. Fix the cause. These are not fixes:
+others: the whole suite runs on GitHub, on `main` after the merge. Never run `parties-e2e`. Fix what the gate reports.
+Fix the cause. These are not fixes:
 
 - adding `#[allow(...)]`, `#[rustfmt::skip]` or `#[ignore]` to make a check pass;
 - deleting, weakening or loosening a test;

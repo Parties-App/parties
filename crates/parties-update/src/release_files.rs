@@ -186,6 +186,10 @@ mod tests {
             ".cdx.json",
             "parties-2.0-x86_64-pc-windows-msvc.cdx.json",
             "parties-x86_64-pc-windows-msvc.cdx.json",
+            // The packages for Linux are on the page "Releases" alone.
+            "Parties-2.0.1-linux-x86_64.AppImage",
+            "Parties-2.0.1-linux-x86_64.deb",
+            "Parties-2.0.1-linux-x86_64.rpm",
             "parties-2.0.1-x86_64-unknown-linux-gnu.cdx.json",
             "parties-2.0.1-x86_64-pc-windows-msvc.cdx.json.exe",
             "Parties-2.0.1-windows-x86_64-setup.exe.txt",

@@ -1,30 +1,70 @@
 name: Client packages for Linux
 
 # The client as an AppImage, a .deb and an .rpm (docs/architecture/19-linux-client.md,
-# section 6): builds them and tries each on the systems it is for. Started by
-# hand. It has no secret and publishes nothing, and no release takes anything
-# from it yet: the packages stay as an artifact for a week.
+# section 6). It builds them, tries each on the systems it is for, and publishes
+# nothing.
+#
+# | Who starts it | What it does |
+# |---|---|
+# | client-packages.yml, with a version that is built | All of it. That workflow publishes nothing at all when a job here fails |
+# | A push that changes how the packages are made | The same with a made-up version |
+#
+# As in client-packages.yml no job here has a secret, but for the address of the
+# crash reports, which anybody finds in the program; a push has not even that, and
+# a client without it is built all the same. The packages are not signed. Whoever
+# takes them from the artifact compares them first (handover.sh). They stay for as
+# long as a release may wait for its approval, and its jobs can be tried again.
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       version:
-        description: "The version in the packages"
+        description: "The version, as the release command read it"
         type: string
         required: true
-        default: "0.0.0-beta.1"
+      channels:
+        description: "Its channels. The client is made for the first one, which its crash reports name"
+        type: string
+        required: true
+    secrets:
+      SENTRY_DSN_LINUX:
+        required: false
+    outputs:
+      # Good only when the whole workflow is: the packages are tried after this.
+      packages:
+        description: "The digest of the files in the artifact handover-client-linux-packages"
+        value: ${{ jobs.packages.outputs.digest }}
+      data:
+        description: "The number of the data the client opens"
+        value: ${{ jobs.packages.outputs.data }}
+      symbols:
+        description: "The digest of the debug files, in handover-symbols-client-linux"
+        value: ${{ jobs.packages.outputs.symbols }}
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/client-linux-packages.yml"
+      - ".github/scripts/client-says.sh"
+      - ".github/scripts/handover.sh"
+      - ".github/scripts/set_version.py"
+      - "apps/parties-desktop/Cargo.toml"
+      - "packaging/client/linux/**"
+      - "packaging/server/linux/debug-files.sh"
 
 permissions:
   contents: read
 
+# In a run of client-packages.yml `github` is that run. A release has a group of
+# its own, so that nothing ends it and it waits for nothing.
 concurrency:
-  group: client-linux-packages-${{ github.ref }}
-  cancel-in-progress: true
+  group: client-linux-packages-${{ inputs.version && github.run_id || github.ref }}
+  cancel-in-progress: ${{ !inputs.version }}
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  VERSION: ${{ inputs.version }}
+  # A test version for a push: the packages have to take one.
+  VERSION: ${{ inputs.version || '0.0.0-beta.1' }}
 
 defaults:
   run:
@@ -40,6 +80,10 @@ jobs:
     container: rust:1.97.1-bookworm
     env:
       RUSTUP_TOOLCHAIN: 1.97.1
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+      data: ${{ steps.says.outputs.data }}
+      symbols: ${{ steps.symbols.outputs.digest }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -50,26 +94,54 @@ jobs:
           apt-get install -y --no-install-recommends cmake nasm python3 patchelf desktop-file-utils \
             libxcursor1 libxi6 libxkbcommon-x11-0
       - run: python3 .github/scripts/set_version.py "$VERSION"
-      # With debug information, which packages.sh takes out again.
+      # With debug information, which packages.sh takes out again. The feed is
+      # there for the name of the channel in a crash report: nothing on Linux
+      # updates itself from it yet.
       - name: Build
         env:
+          PARTIES_SENTRY_DSN: ${{ inputs.version && secrets.SENTRY_DSN_LINUX || '' }}
+          PARTIES_UPDATE_FEED: ${{ inputs.version && vars.PARTIES_UPDATE_FEED || '' }}
+          PARTIES_UPDATE_KEY: ${{ inputs.version && vars.PARTIES_UPDATE_KEY || '' }}
+          CHANNELS: ${{ inputs.channels }}
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
           RUSTFLAGS: -C link-arg=-Wl,--build-id=sha1
-        run: cargo build --release --locked -p parties-desktop
+        run: PARTIES_UPDATE_CHANNEL="${CHANNELS%% *}" cargo build --release --locked -p parties-desktop
+      - id: says
+        run: bash .github/scripts/client-says.sh target/release/parties data
+      # The licences of what is compiled in, for the packages, and a software
+      # bill of materials, to publish beside them.
       - name: Licences
-        run: cargo run --locked -p parties-release -- licences client --out target/licences
+        run: |
+          mkdir -p dist
+          cargo run --locked -p parties-release -- licences client --out target/licences
+          cp target/licences/*.cdx.json dist/
       - name: Packaging tools
         run: |
           cargo install cargo-deb --version 3.8.0 --locked
           cargo install cargo-generate-rpm --version 0.21.1 --locked
       - name: Packages
         run: bash packaging/client/linux/packages.sh "$VERSION" dist
+      - id: digest
+        run: bash .github/scripts/handover.sh digest digest dist
       - uses: actions/upload-artifact@v7
         with:
-          name: client-linux-packages
+          name: handover-client-linux-packages
           path: dist/
           if-no-files-found: error
-          retention-days: 7
+          overwrite: true
+          retention-days: 30
+      # A release without its debug files is still one.
+      - id: symbols
+        continue-on-error: true
+        run: bash .github/scripts/handover.sh digest digest symbols
+      - uses: actions/upload-artifact@v7
+        if: steps.symbols.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: handover-symbols-client-linux
+          path: symbols/
+          overwrite: true
+          retention-days: 1
 
   # As somebody gets it: installed where nothing of it was, started, removed.
   # The container has no sound device, no screen and no FUSE, so the AppImage
@@ -88,8 +160,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container: ${{ matrix.system }}
-    env:
-      PACKAGE: /packages/Parties-${{ inputs.version }}-linux-x86_64.${{ matrix.package }}
     steps:
       # The image has no git, which the checkout asks for first.
       - if: matrix.package == 'rpm'
@@ -99,10 +169,24 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: client-linux-packages
+          name: handover-client-linux-packages
           path: /packages
-      # The artifact does not keep the right to run a file.
-      - run: chmod +x /packages/*.AppImage
+      - name: What was handed over
+        env:
+          DIGEST: ${{ needs.packages.outputs.digest }}
+          KIND: ${{ matrix.package }}
+        run: |
+          bash .github/scripts/handover.sh check "$DIGEST" /packages
+          # An artifact keeps no permissions of files.
+          chmod +x /packages/*.AppImage
+          echo "PACKAGE=/packages/Parties-$VERSION-linux-x86_64.$KIND" >> "$GITHUB_ENV"
+      # The one GitHub gives a container belongs to another user, and /root of
+      # Fedora may not be written to. The keyring of the trial has given up the
+      # right to do so all the same.
+      - name: A home for the user of the trial
+        run: |
+          mkdir /home/trial
+          echo "HOME=/home/trial" >> "$GITHUB_ENV"
       - run: bash packaging/client/linux/try.sh install "$PACKAGE"
       - run: bash packaging/client/linux/try.sh run "$PACKAGE" /pictures
       - if: matrix.package != 'AppImage'
@@ -118,4 +202,5 @@ jobs:
           name: client-linux-${{ steps.name.outputs.name }}-${{ matrix.package }}
           path: /pictures/
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 7

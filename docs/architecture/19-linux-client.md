@@ -2,8 +2,8 @@
 
 > Status: plan, 2026-12-27. The owner asked for the client and answered section 9 (D-44); the rest here is proposed.
 > The window was tried on virtual displays in Linux ([spike 004](../spikes/004-lurq-on-linux.md)). The client compiles there
-> (section 3) and was tried there on such displays, with silent devices and test patterns. Its packages are made and not published
-> (section 6). "Read" is from sources on disk, "run" says what ran,
+> (section 3) and was tried there on such displays, with silent devices and test patterns. Its packages belong to the release since
+> 2026-12-28 (section 6), and no release was made since. "Read" is from sources on disk, "run" says what ran,
 > "reported" is from the web, "assumed" is neither.
 
 ## 1. In short
@@ -581,7 +581,8 @@ A spike decides between the first two. Until then a share (L6) is H.264 made on 
 **Sharing is not offered.** Nothing captures a screen, a window, a camera or the sound of the system here, so the client has no Stream button, no
 page Video and sharing in the settings and no shortcut for a share, and no command begins one
 ([08](08-client-design.md) section 6.4, "A client that captures nothing offers no share"). One list says it, `UNAVAILABLE_ACTIONS` in
-`apps/parties-desktop/src/platform.rs`: with the capture of L6 its lines go. Test patterns are shared only by a client started with
+`apps/parties-desktop/src/platform.rs`: the two lines about screens and windows go with L6, the one about the camera with L8. Whichever comes first
+brings the whole Stream menu back, so from then on its rows have to be chosen one by one. Test patterns are shared only by a client started with
 `--video patterns` or `--video none`, and by the driven one. **Seen** on the virtual display below, without and with `--video none`.
 
 **Watching works, as far as it was tried (run, 2026-12-28).** Ubuntu 24.04 in WSL 2, Xvfb with openbox, no graphics card: Mesa's software
@@ -619,10 +620,12 @@ or 4K, several streams at once in a release build, the sound of a stream, a slow
 
 **Decided (D-44):** the three forms and their order. **Proposed:** x86-64 only. AppImage first, since it alone has updates from Depot (D-41) at once; `.deb` and `.rpm` with it,
 as they cost little, telling of a new version without installing it; Flatpak later. Built on Debian 12 like the server.
+In the first beta none of the three updates itself or tells of a new version (step L8).
 
 ### 6.1 What is made
 
-The three packages are **made and tried, and not published**. `packaging/client/linux/packages.sh <version>` makes them out of one build of
+The three packages go onto the page "Releases" with every release, and not into Depot ([11](11-quality-and-release.md) section 5.9).
+**No release was made with them yet.** `packaging/client/linux/packages.sh <version>` makes them out of one build of
 `parties`, which it says how to make: `Parties-<version>-linux-x86_64.AppImage`, `.deb` and `.rpm`. Test versions are numbered as in the
 packages of the server ([11](11-quality-and-release.md) section 5.3), and the debug information is taken out by the same script.
 The package is called `parties`: neither Debian (12, 13, unstable), Ubuntu 24.04 nor Fedora 45 has a package or a program of that name (looked up on
@@ -670,9 +673,8 @@ desktop files the client wrote (section 2.2), which a desktop passes over.
 nothing of updates: only a client that an installer put in its place has one, and what tells so is the record of the installer for Windows
 (`parties_update::desktop::is_installed`). Nothing had to be changed for that. If one had an updater all the same, no manifest names its platform, "other".
 
-**For the release**, which does not take them yet: the names of the files, the platform `linux-x86_64` and its target are unknown to
-`parties_update::release_files`, and `parties-release -- licences client` still writes a bill of materials for the installer of Windows beside
-that of the client. An update of the AppImage needs a platform name, a rule for what counts as an installed AppImage (`APPIMAGE`) and an installer
+The names of the files, the platform `linux-x86_64` and its target are unknown to `parties_update::release_files`, and so to Depot. An
+update of the AppImage needs a platform name, a rule for what counts as an installed AppImage (`APPIMAGE`) and an installer
 that replaces one file; the packages, a word that there is a new version.
 
 ### 6.2 What was tried
@@ -687,6 +689,18 @@ run with these files:
 | `.deb` | 35.1 MB | Debian 12 and 13, Ubuntu 24.04 and 26.04 | Installed with `apt` and only what the package asks for; every library above is there. `gio open parties://...` starts the client through the desktop file of the package, with the link; a second link starts no second client. Its entry in the menu starts it too. Pictures of the window. After the removal no file or folder of that name is left, and the data is |
 | `.rpm` | 37.5 MB | Fedora 45, its container image unpacked | The same with `dnf` |
 | AppImage | 45.7 MB | Debian 12 and Ubuntu 24.04 | Started unpacked (`--appimage-extract-and-run`) and mounted, without `libfuse2`. `libXcursor`, `libXi`, `libxkbcommon`, `libxkbcommon-x11` and `libxcb-xkb` were not in the system, and the client had those of the AppImage open. It names the AppImage for links |
+
+**Run again the same day, for the job on GitHub,** with the same files in new systems (Debian 12, Ubuntu 24.04, Fedora 45) and as root, which the job is too:
+
+| `HOME` | What came of it |
+|---|---|
+| A folder of another user, as the containers of GitHub have | The keyring of the trial cannot write there and ends, and the client is never started. `try.sh` now stops with that reason |
+| `/root` | Good in Debian and Ubuntu. In Fedora the same failure: its `/root` may not be written to |
+| A folder made for it, which the job does | All five: installed, started, and removed without a rest |
+
+Then the steps of the job that builds were done by hand in a Debian 12 with only what `packages.sh` names: a version, a channel, a feed and an
+address for crash reports, all made up. The client named its version and its data, there was one bill of materials, and the packages went
+through the same five trials.
 
 Besides, once, in Ubuntu 24.04 with openbox: an identity made in the window after a link had started the client. The join form then opened with that link in
 it. "Join" was not pressed. And a build with a made-up feed, 25 seconds from `/usr/bin` and as an AppImage runs it: no word of updates in the log. The
@@ -704,9 +718,7 @@ an older version; openSUSE; an AppImage in a system without the C++ library; the
 
 - The notifications may name the desktop file of a package (`desktop-entry`). They do not yet.
 - The entry of the AppImage in the menu.
-- The page "Releases", updates from Depot, a repository for the packages, signatures of them.
-
-Neither the release workflow nor Depot changes before the owner agrees. Depot was not read for how it takes a new platform.
+- Updates from Depot, a repository for the packages, signatures of them. Depot was not read for how it takes a new platform.
 
 ## 7. Steps
 
@@ -717,12 +729,12 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
 | L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk through the X server are **written and tried on virtual displays** (section 2.4); the portal for Wayland sessions is **not begun**. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them in a virtual Ubuntu |
-| L4 | AppImage, `.deb` and `.rpm`: **made and tried on virtual displays**, not published (section 6). Joining them to the release is **not begun** | Installed and removed on clean systems of each family |
+| L4 | AppImage, `.deb` and `.rpm`: **made and tried on virtual displays**, and **written into the release**, which was not run since (section 6) | Installed and removed on clean systems of each family |
 | L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 021](../spikes/021-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
-| L5 | Watching streams, from memory: **works with test streams on a virtual display** (section 5.5). A stream of the client for Windows and one on a graphics card are **not tried** | A stream of Windows seen on Linux, with processor use measured |
+| L5 | Watching streams, from memory: **works with test streams on a virtual display** (section 5.5). The first beta has that. A stream of the client for Windows and one on a graphics card are **not tried**: they come after it | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |
 | L7 | Hardware encoders and decoders: the spike, then the backend | The same share with figures beside those of Windows |
-| L8 | Cameras; updates from Depot; the release, on the owner's word | An update that installs itself |
+| L8 | Cameras; updates of the AppImage from Depot; a release that is no beta, on the owner's word | An update that installs itself |
 
 L4 comes before video on purpose: people can try voice and chat early. Global shortcuts in Wayland
 sessions through the portal come after the packages: the client is to reach users first.
@@ -748,4 +760,4 @@ sessions through the portal come after the packages: the client is to reach user
 | 3 | Which distributions have to work? | **Answered 2026-12-27:** Ubuntu 24.04 and newer, Debian 12 and newer, current Fedora. Others are welcome and not promised |
 | 4 | Is a window under XWayland good enough for the first version? | **Answered 2026-12-27:** yes; the trial agrees (section 4.2) |
 | 5 | Which packages? | **Answered 2026-12-27:** AppImage with updates from Depot, `.deb` and `.rpm` beside it, Flatpak later |
-| 6 | May a first version go out with voice, chat and watching, before sharing with hardware encoders? | **Answered 2026-12-27:** yes, as a beta |
+| 6 | May a first version go out with voice, chat and watching, before sharing with hardware encoders? | **Answered 2026-12-27 and 28:** yes, as a beta, as soon as the packages are in the release, and without waiting for anything else (D-44) |

@@ -36,7 +36,7 @@ made() {
     done
 }
 gather() {
-    WINDOWS=$sums_windows ARM64=$sums_arm64 X86_64=$sums_x86_64 DATA=${data-"4 4 4"} \
+    WINDOWS=$sums_windows ARM64=$sums_arm64 X86_64=$sums_x86_64 DATA=${data-"4 4 4 4"} \
         bash "$here/gather-packages.sh" "$work/packages"
 }
 
@@ -49,12 +49,17 @@ expect refused "a changed package" gather
 made
 echo x > "$work/packages/another.exe"
 expect refused "one more file" gather
+for name in Parties-2.1.0-linux-x86_64.{AppImage,deb,rpm} parties-2.1.0-x86_64-unknown-linux-gnu.cdx.json; do
+    made
+    echo x > "$work/packages/$name"
+    expect refused "$name on its way to Depot" gather
+done
 made
 rm "$work/packages/Parties-2.1.0-macos-x86_64.dmg"
 expect refused "one less" gather
 made
 VERSION=2.1.1 expect refused "another version" gather
-for data in "4 4 5" "4 5 4" "5 4 4" "4 4" "" "x x x" "4 4 4 4"; do expect refused "the data '$data'" gather; done
+for data in "4 4 4 5" "4 4 5 4" "4 5 4 4" "5 4 4 4" "4 4 4" "" "x x x x" "4 4 4 4 4"; do expect refused "the data '$data'" gather; done
 
 client() {
     printf '#!/usr/bin/env bash\nif [ "$1" = --version ]; then printf "%s"; else printf "%s"; fi\n' "$1" "$2" > "$work/client"

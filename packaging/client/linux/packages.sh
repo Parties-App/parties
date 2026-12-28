@@ -8,7 +8,8 @@
 # It builds nothing. In Debian 12, whose C library is the oldest the packages
 # are for, from the root of the repository:
 #
-#   apt-get install cmake nasm python3 patchelf desktop-file-utils libxcursor1 libxi6 libxkbcommon-x11-0
+#   apt-get install build-essential curl file cmake nasm python3 patchelf desktop-file-utils \
+#     libxcursor1 libxi6 libxkbcommon-x11-0
 #   cargo install cargo-deb --version 3.8.0 --locked
 #   cargo install cargo-generate-rpm --version 0.21.1 --locked
 #   python3 .github/scripts/set_version.py <version>

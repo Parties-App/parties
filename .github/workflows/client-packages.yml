@@ -12,13 +12,15 @@ name: Release
 # | What | Where it goes |
 # |---|---|
 # | The client: a signed installer for Windows, a signed and notarised disk image for each kind of Mac | Into Depot, where the clients update themselves from |
-# | The client and the server, under one tag, v<version> | Onto the page "Releases" |
+# | The client, for Linux too, and the server, under one tag, v<version> | Onto the page "Releases" |
 # | The image of the server | Into the registry of images |
 #
 # Nothing goes out before all of it is built: the packages of the server and its
-# image too, which the job `server` makes (server-packages.yml). The exception is
-# a feature, a client for whoever wants to try something: it goes into Depot
-# alone, and has no server.
+# image too, which the job `server` makes (server-packages.yml), and those of the
+# client for Linux, from the job `linux` (client-linux-packages.yml). The exception
+# is a feature, a client for whoever wants to try something: it goes into Depot
+# alone, and has no server. Its packages for Linux are built and tried, and stay
+# with the run.
 #
 # | What was typed | What happens |
 # |---|---|
@@ -558,6 +560,22 @@ jobs:
           overwrite: true
 
   # -------------------------------------------------------------------------
+  # Linux: three packages out of one build, each tried on the systems it is for.
+  # They have no signature. Nothing of them goes into Depot, which knows no
+  # client for Linux: a new version is installed by hand.
+  # -------------------------------------------------------------------------
+
+  linux:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    uses: ./.github/workflows/client-linux-packages.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      channels: ${{ needs.version.outputs.channels }}
+    secrets:
+      SENTRY_DSN_LINUX: ${{ secrets.SENTRY_DSN_LINUX }}
+
+  # -------------------------------------------------------------------------
   # The server of the same version, beside the client. A feature has none, and
   # the one of a version that is out was built with its client.
   # -------------------------------------------------------------------------
@@ -584,7 +602,7 @@ jobs:
   # -------------------------------------------------------------------------
 
   symbols:
-    needs: [version, windows-programs, macos-client, server]
+    needs: [version, windows-programs, macos-client, linux, server]
     if: "!cancelled() && needs.version.outputs.build == 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -603,15 +621,18 @@ jobs:
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
           SENTRY_PROJECT_WINDOWS: ${{ secrets.SENTRY_PROJECT_WINDOWS }}
           SENTRY_PROJECT_MACOS: ${{ secrets.SENTRY_PROJECT_MACOS }}
+          SENTRY_PROJECT_LINUX: ${{ secrets.SENTRY_PROJECT_LINUX }}
           SENTRY_PROJECT_SERVER: ${{ secrets.SENTRY_PROJECT_SERVER }}
           # Only to say that one is missing or is no address.
           SENTRY_DSN_WINDOWS: ${{ secrets.SENTRY_DSN_WINDOWS }}
           SENTRY_DSN_MACOS: ${{ secrets.SENTRY_DSN_MACOS }}
+          SENTRY_DSN_LINUX: ${{ secrets.SENTRY_DSN_LINUX }}
           SENTRY_DSN_SERVER: ${{ secrets.SENTRY_DSN_SERVER }}
           FILES: |
             client-windows SENTRY_PROJECT_WINDOWS ${{ needs.windows-programs.outputs.symbols }}
             client-macos-arm64 SENTRY_PROJECT_MACOS ${{ needs.macos-client.outputs.symbols-arm64 }}
             client-macos-x86_64 SENTRY_PROJECT_MACOS ${{ needs.macos-client.outputs.symbols-x86_64 }}
+            client-linux SENTRY_PROJECT_LINUX ${{ needs.linux.outputs.symbols }}
             server-linux-x86_64 SENTRY_PROJECT_SERVER ${{ needs.server.outputs.symbols-linux-x86_64 }}
             server-linux-arm64 SENTRY_PROJECT_SERVER ${{ needs.server.outputs.symbols-linux-arm64 }}
             server-image-x86_64 SENTRY_PROJECT_SERVER ${{ needs.server.outputs.symbols-image-x86_64 }}
@@ -626,13 +647,15 @@ jobs:
   # -------------------------------------------------------------------------
 
   packages:
-    needs: [version, windows-programs, windows, macos-client, macos, server]
+    needs: [version, windows-programs, windows, macos-client, macos, linux, server]
     # What builds is left out for a version that is out, the server for a
     # feature, and nothing at all is needed to take one back. `server` is a
-    # success when all of its packages and both images are.
+    # success when all of its packages and both images are, and `linux` when each
+    # of its packages was tried.
     if: >-
       !cancelled() && needs.version.result == 'success' && needs.version.outputs.rollout != '0' &&
       (needs.version.outputs.build == 'false' || (needs.windows.result == 'success' && needs.macos.result == 'success' &&
+      needs.linux.result == 'success' &&
       (needs.server.result == 'success' || !(inputs.channel == 'stable' || inputs.channel == 'beta'))))
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -663,8 +686,19 @@ jobs:
             ${{ needs.windows-programs.outputs.data }}
             ${{ needs.macos-client.outputs.data-arm64 }}
             ${{ needs.macos-client.outputs.data-x86_64 }}
+            ${{ needs.linux.outputs.data }}
         run: bash .github/scripts/gather-packages.sh "$RUNNER_TEMP/packages"
-      # In a folder of their own: the other one goes into Depot.
+      # In folders of their own: the other one goes into Depot.
+      - uses: actions/download-artifact@v7
+        if: needs.version.outputs.build == 'true'
+        with:
+          name: handover-client-linux-packages
+          path: ${{ runner.temp }}/linux-packages
+      - name: What was handed over of the client for Linux
+        if: needs.version.outputs.build == 'true'
+        env:
+          DIGEST: ${{ needs.linux.outputs.packages }}
+        run: bash .github/scripts/handover.sh check "$DIGEST" "$RUNNER_TEMP/linux-packages"
       - uses: actions/download-artifact@v7
         if: needs.server.result == 'success'
         with:
@@ -688,7 +722,8 @@ jobs:
           bash .github/scripts/handover.sh check "$DIGEST" "$RUNNER_TEMP/server-packages"
           bash .github/scripts/handover.sh check "$X86_64" "$RUNNER_TEMP/images/parties-server-image-x86_64.tar"
           bash .github/scripts/handover.sh check "$ARM64" "$RUNNER_TEMP/images/parties-server-image-arm64.tar"
-          python3 .github/scripts/github_release.py check "$RUNNER_TEMP/packages" "$RUNNER_TEMP/server-packages"
+          python3 .github/scripts/github_release.py check "$RUNNER_TEMP/packages" "$RUNNER_TEMP/linux-packages" \
+            "$RUNNER_TEMP/server-packages"
       - uses: actions/download-artifact@v7
         if: needs.version.outputs.build == 'false'
         with:
@@ -724,8 +759,11 @@ jobs:
           HAS_SERVER: ${{ needs.server.result == 'success' }}
         run: |
           folders=("$RUNNER_TEMP/packages") artifacts="\`handover-packages\`"
+          if [ "$BUILD" = true ]; then
+            folders+=("$RUNNER_TEMP/linux-packages") artifacts+=", \`handover-client-linux-packages\`"
+          fi
           if [ "$HAS_SERVER" = true ]; then
-            folders+=("$RUNNER_TEMP/server-packages") artifacts+=" and \`handover-server-packages\`"
+            folders+=("$RUNNER_TEMP/server-packages") artifacts+=", \`handover-server-packages\`"
           fi
           {
             if [ "$BUILD" = true ]; then
@@ -741,6 +779,11 @@ jobs:
               echo "- The server goes out with it, as packages and as an image. Both images are built and tried"
             else
               echo "- The client alone, in Depot: this run changes no server and no page \"Releases\""
+            fi
+            if [ "$BUILD" = true ] && [ "$HAS_SERVER" = true ]; then
+              echo "- The client for Linux goes onto the page \"Releases\" alone, without a signature. Its packages are tried"
+            elif [ "$BUILD" = true ]; then
+              echo "- The client for Linux is built and tried, and goes nowhere: its packages are in the artifact alone"
             fi
             echo
             echo "Try the packages from $artifacts below, and then agree to the job \`publish\`."
@@ -867,7 +910,7 @@ jobs:
   # -------------------------------------------------------------------------
 
   github:
-    needs: [version, packages, server, publish]
+    needs: [version, packages, linux, server, publish]
     if: "!cancelled() && needs.server.result == 'success' && needs.publish.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -894,20 +937,29 @@ jobs:
       - uses: actions/download-artifact@v7
         if: steps.depot.outputs.offered == 'true'
         with:
+          name: handover-client-linux-packages
+          path: ${{ runner.temp }}/linux-packages
+      - uses: actions/download-artifact@v7
+        if: steps.depot.outputs.offered == 'true'
+        with:
           name: handover-server-packages
           path: ${{ runner.temp }}/server-packages
       - if: steps.depot.outputs.offered == 'true'
         env:
           CLIENT: ${{ needs.packages.outputs.digest }}
+          LINUX: ${{ needs.linux.outputs.packages }}
           SERVER: ${{ needs.server.outputs.packages }}
         run: |
           bash .github/scripts/handover.sh check "$CLIENT" "$RUNNER_TEMP/packages"
+          bash .github/scripts/handover.sh check "$LINUX" "$RUNNER_TEMP/linux-packages"
           bash .github/scripts/handover.sh check "$SERVER" "$RUNNER_TEMP/server-packages"
       - if: steps.depot.outputs.offered == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           NEWEST: ${{ steps.depot.outputs.newest }}
-        run: python3 .github/scripts/github_release.py publish "$RUNNER_TEMP/packages" "$RUNNER_TEMP/server-packages"
+        run: |
+          python3 .github/scripts/github_release.py publish "$RUNNER_TEMP/packages" "$RUNNER_TEMP/linux-packages" \
+            "$RUNNER_TEMP/server-packages"
 
   server-image:
     needs: [version, server, publish]

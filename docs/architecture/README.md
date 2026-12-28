@@ -1,6 +1,6 @@
 # How Parties is built, and why
 
-Parties is a client for Windows and macOS, a server for Windows and Linux, and `partiesctl`, which manages a server from
+Parties is a client for Windows and macOS, and as a beta for Linux, a server for Windows and Linux, and `partiesctl`, which manages a server from
 a terminal. All of it is Rust. These documents say what was decided, how the parts work, and what was measured or tried.
 
 New here? Read [02](02-target-architecture.md) for the shape of the whole, then the document about the part you want to change.

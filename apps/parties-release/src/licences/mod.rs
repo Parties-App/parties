@@ -120,8 +120,8 @@ impl Product {
     #[must_use]
     pub fn title(self, target: &str) -> &'static str {
         match self {
-            Self::Client if is_apple(target) => "the Parties client",
-            Self::Client => "the Parties client and its installer",
+            Self::Client if has_an_installer(target) => "the Parties client and its installer",
+            Self::Client => "the Parties client",
             Self::Server => "the Parties server and partiesctl",
             Self::Android => "the Parties client for Android",
             Self::Ios => "the Parties client for iOS",
@@ -148,8 +148,7 @@ impl Product {
             binary: "parties",
         }];
         match self {
-            // On a Mac the user puts the client in its place themselves.
-            Self::Client if is_apple(target) => &[DESKTOP],
+            Self::Client if !has_an_installer(target) => &[DESKTOP],
             Self::Client => &[
                 DESKTOP,
                 &[Program {
@@ -179,9 +178,10 @@ impl Product {
     }
 }
 
-/// Whether programs for `target` run on a system of Apple's.
-fn is_apple(target: &str) -> bool {
-    target.contains("-apple-")
+/// Whether the client for `target` comes with an installer of ours. On a Mac
+/// the user puts it in its place, on Linux the system does or nobody.
+fn has_an_installer(target: &str) -> bool {
+    target.contains("-windows-")
 }
 
 /// The files of a product, not written yet.

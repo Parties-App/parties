@@ -37,10 +37,15 @@ of_the_system=(
     libpthread.so.0 librt.so.1 libstdc++.so.6 libX11.so.6 libxcb.so.1
 )
 
-# fetch <address> <SHA-256> <file>: once, and looked at every time
+# fetch <address> <SHA-256> <file>: once, and again when what is there is another
+# file. Nothing gets the name before it was looked at.
 fetch() {
-    [ -e "$3" ] || curl -fsSL --retry 3 -o "$3" "$1"
-    echo "$2  $3" | sha256sum --check --quiet
+    if echo "$2  $3" | sha256sum --check --status 2> /dev/null; then
+        return
+    fi
+    curl -fsSL --retry 3 -o "$3.part" "$1"
+    echo "$2  $3.part" | sha256sum --check --quiet
+    mv "$3.part" "$3"
 }
 
 needs() {

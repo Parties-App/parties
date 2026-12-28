@@ -9,7 +9,8 @@
 # In Debian 12, Ubuntu 24.04 and Fedora. `run` starts the client as a user
 # does, with the sound and the keyring of the system: never where somebody
 # works. Its window is on an X server without a screen. `HOME` is the same for
-# all three.
+# all three, and whoever runs them can write there without the rights of root:
+# the keyring has to.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -32,11 +33,14 @@ fail() {
     exit 1
 }
 
+command -v find > /dev/null || fail "find is not installed, and nothing would look for what is left behind"
+
 has_library() {
     ldconfig -p | grep -F "$1 (libc6,x86-64" > /dev/null
 }
 
-# What carries our name outside of the folders of this trial and of the user.
+# What carries our name outside of the folders of this trial and of the user. Put
+# it into a variable first: only so an error of `find` ends the script.
 ours() {
     find / -xdev \( -path /proc -o -path "$HOME" -o -path "$here" -o -path "${package%/*}" \) -prune \
         -o -iname '*parties*' -print
@@ -60,7 +64,9 @@ tools() {
 
 install_it() {
     export DEBIAN_FRONTEND=noninteractive
-    [ -z "$(ours)" ] || fail "something of the client is here already: $(ours)"
+    local found
+    found="$(ours)"
+    [ -z "$found" ] || fail "something of the client is here already: $found"
     case $kind in
         deb)
             apt-get update -qq
@@ -97,6 +103,11 @@ install_it() {
 }
 
 # ----- run -----
+
+# without_rights <command>...: as root, without what lets root do anything
+without_rights() {
+    setpriv --inh-caps=-all --bounding-set=-all "$@"
+}
 
 client() {
     pgrep -x parties || true
@@ -168,8 +179,7 @@ session() {
     # cannot give the rights of root up. A copy asks for nothing, and here it
     # has nothing to give up.
     cp "$keyring/usr/bin/gnome-keyring-daemon" /tmp/keyring-daemon
-    printf trial | setpriv --inh-caps=-all --bounding-set=-all \
-        /tmp/keyring-daemon --unlock --components=secrets > /dev/null
+    printf trial | without_rights /tmp/keyring-daemon --unlock --components=secrets > /dev/null
     # The client does not start without it, and it is on the bus a moment later.
     gdbus wait --session --timeout 20 org.freedesktop.secrets
     if [ "$kind" != AppImage ]; then
@@ -186,6 +196,9 @@ session() {
 
 run_it() {
     mkdir -p "$pictures" "$HOME" /tmp/.X11-unix
+    # In a container job of GitHub it is of somebody else, and in Fedora nobody
+    # may write to /root.
+    without_rights test -w "$HOME" || fail "the keyring could not write to HOME, $HOME"
     unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
     Xvfb ":$display" -screen 0 1600x1000x24 -nolisten tcp > "$pictures/xvfb.log" 2>&1 &
     trap 'kill %1' EXIT
@@ -196,12 +209,14 @@ run_it() {
 # ----- remove -----
 
 remove_it() {
+    local found
     case $kind in
         deb) DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq parties ;;
         rpm) dnf remove -y -q parties ;;
         *) fail "an AppImage is not installed" ;;
     esac
-    [ -z "$(ours)" ] || fail "this was left behind: $(ours)"
+    found="$(ours)"
+    [ -z "$found" ] || fail "this was left behind: $found"
     [ -d "$HOME/.local/share/Parties" ] || fail "the data of the user is gone"
     [ -f "$HOME/.local/share/applications/org.parties.client.links.desktop" ] ||
         fail "the file of the client in the folder of the user is gone"

@@ -330,7 +330,7 @@ fn an_identity_that_is_being_made_is_entered_even_after_a_cancel() {
     let mut view = first_run(KeyHome::HardwareKey);
     go(&mut view, &sources, Command::CreateIdentity);
     let request = view.keys.request().expect("the key is asked");
-    assert!(view.keys.keep_answer(request));
+    assert!(view.keep_key_answer(request));
     assert!(go(&mut view, &sources, Command::KeyDialogCancel).is_empty());
     assert!(matches!(view.key_dialog, Some(KeyDialog::Waiting(_))));
     came(&mut view, &sources, KeyOutcome::Created { words: None });

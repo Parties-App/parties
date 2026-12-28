@@ -33,7 +33,7 @@ pub use self::{
     chat_behind::glass_chat_behind,
     core::{FIXTURE_JOIN_CODE, FixtureCore, REFUSED_JOIN_CODE, WRONG_PIN},
     hotkeys::{push_to_talk_without_a_key, without_shortcuts},
-    keys::{KEY_DIALOGS, glass_key_dialog},
+    keys::{KEY_DIALOGS, KEY_REQUESTS, glass_key_dialog, glass_key_missing, glass_key_request},
     long_names::with_long_names,
     music::{glass_music, glass_music_menu},
     notices::glass_notices,
@@ -48,13 +48,13 @@ use crate::{
     model::{
         Access, AppSwitch, Avatar, BackupPhrase, CameraChoice, CameraInset, CameraMenu, CenterView,
         ChannelId, CodecChoice, Corner, CreateIdentity, Home, IdentityCard, InputMode, JoinDialog,
-        JoinHolds, JoinServer, KeyHome, KeyLinkState, KeyStorage, Member, MemberGroup, MemberList,
-        MemberMoves, MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon,
-        PartyId, PartyLink, PartyLinkLine, PartyName, PartyProfile, PartySettingsPage, PartyTab,
-        Picture, Presence, Profile, RestoreIdentity, RoomActivity, RoomId, RoomMember, RoomPreview,
-        RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker, ShareSource,
-        ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher, TextChannel,
-        TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceRoom, VoiceSettings, Watching,
+        JoinHolds, JoinServer, KeyHome, KeyStorage, Member, MemberGroup, MemberList, MemberMoves,
+        MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink,
+        PartyName, PartyProfile, PartySettingsPage, PartyTab, Picture, Presence, Profile,
+        RestoreIdentity, RoomActivity, RoomId, RoomMember, RoomPreview, RoomRef, RoomStream,
+        SelfState, SettingsPage, ShareKind, SharePicker, ShareSource, ShellState, StorageSettings,
+        StreamSource, StreamStats, StreamView, Switcher, TextChannel, TrustDialog, TrustKind,
+        UserId, VideoSettings, View, VoiceRoom, VoiceSettings, Watching,
     },
     theme::LightId,
 };
@@ -467,6 +467,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
         party_menu_open: false,
         prompt: None,
         key_dialog: None,
+        key_request: None,
         share: None,
         camera_menu: None,
         music_menu: None,
@@ -842,22 +843,6 @@ pub fn glass_backup(pictures: &Pictures) -> ShellState {
         in_passkey: false,
     }));
     state
-}
-
-/// The parties a new passkey is linked to, as its frame draws them.
-pub(crate) fn passkey_links() -> Vec<PartyLinkLine> {
-    [
-        ("Night Shift", KeyLinkState::Linked),
-        ("Cinema Sunday", KeyLinkState::Linked),
-        ("Basement LAN", KeyLinkState::Linking),
-        ("Old Guild", KeyLinkState::Later),
-    ]
-    .into_iter()
-    .map(|(party, state)| PartyLinkLine {
-        party: party.to_owned(),
-        state,
-    })
-    .collect()
 }
 
 /// The "Adjust your picture" dialog of the Glass design over the Profile

@@ -1247,6 +1247,19 @@ blocking, are not there; Apple may still insist.
 **Not built yet:** the reports.
 **Where:** [app-store](../app-store/README.md), [18](18-ios-client.md) section 5.
 
+### D-55 — The client asks for one touch of a hardware key that a party lacks
+**Decided by the owner (2026-12-27):** a hardware key that was added while a party was away is linked there with one touch, and the client asks for it.
+Of the drawn places the owner picked a card above the voice block, in the left panel of the party.
+
+**Why it needs a touch:** the secret of a hardware key is held in memory for the run it was added in (D-26). After a restart a party that connects
+later cannot get the key without the key being touched again. Until now nothing said so, and the key was not linked there for good.
+**What follows:** nothing is asked of the key before "Link key" is pressed. One touch links it to every connected party that lacks it, and gives the
+secret to this run, so parties that connect later get it silently. The row of the key on the Keys page says which parties lack it and offers the same. Nothing
+new is stored. The phones do not ask: they offer no hardware key.
+**Proposed, not confirmed by the owner:** "Later" puts the question off until the next start, for every party and every key.
+**Where:** [13](13-profiles-access-and-hardware-keys.md) section 6.4, [the spec](../design/specs/hardware-key-touch.md),
+`crates/parties-core/src/key_touch.rs` (the rule).
+
 ## 2. Questions for the project owner
 
 | # | Question | Why it matters |

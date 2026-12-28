@@ -244,6 +244,12 @@ pub enum Command {
     EditPartyName(PartyId),
     /// Remove one of the user's keys, by its id.
     RemoveKey(u32),
+    /// Ask for one touch of a hardware key, by its id, and link it to every
+    /// connected party that lacks it. Nothing while a key is being asked.
+    LinkKey(u32),
+    /// "Later": no party asks for a key until the next start. Nothing is
+    /// saved.
+    PutOffKeyLink,
     AddPasskey,
     AddHardwareKey,
     ShowRecoveryPhrase,
@@ -475,7 +481,9 @@ pub enum Command {
     /// Take the way around the dialog offers: another key, this device, the
     /// recovery phrase.
     KeyDialogAlternative,
-    /// Close the dialog about a key and change nothing.
+    /// Close the dialog about a key and change nothing. It ends the request
+    /// to a key that is under way, also one without a dialog in this window:
+    /// the card and the row of a key that is asked for a touch send it.
     KeyDialogCancel,
     /// Show the PIN as it is typed, or hide it again.
     SetPinShown(bool),

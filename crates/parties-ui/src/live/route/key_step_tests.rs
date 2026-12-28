@@ -8,7 +8,7 @@ use parties_identity::pin::Pin;
 use super::super::authenticator::{
     Authenticator, AuthenticatorError, FakeAuthenticator, KeyFailure, ScriptedAuthenticator,
 };
-use super::super::effect::{Effect, KeyAsk, KeyOutcome, KeyRequestId, Outcome};
+use super::super::effect::{Effect, KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, Outcome};
 use super::super::project::project;
 use super::super::source::Sources;
 use super::super::testing::{NOW, asks, came, one_party, sources};
@@ -362,6 +362,11 @@ fn everything_late() -> Vec<KeyOutcome> {
             links: Vec::new(),
         },
         KeyOutcome::Words(vec!["word".to_owned()].into()),
+        KeyOutcome::Linked(vec![LinkAnswer {
+            key: 2,
+            party: 1,
+            came: Ok(()),
+        }]),
         failed(AuthenticatorError::Cancelled),
         failed(AuthenticatorError::Timeout),
         KeyOutcome::Failed(KeyFailure::WrongKey),
@@ -411,15 +416,15 @@ fn an_answer_is_kept_or_cancelled_and_never_both() {
     let (mut view, sources) = adding(KeyStep::Touch { second: true });
     let first = asked(&view);
     go(&mut view, &sources, Command::KeyDialogCancel);
-    assert!(!view.keys.keep_answer(first));
+    assert!(!view.keep_key_answer(first));
     assert_eq!(notices(&view), ["Cancelled. No key was added."]);
 
     go(&mut view, &sources, Command::AddHardwareKey);
     // Nor is the answer to the first kept while the second is asked.
-    assert!(!view.keys.keep_answer(first));
+    assert!(!view.keep_key_answer(first));
     told(&mut view, &sources, KeyStep::Touch { second: true });
     let second = asked(&view);
-    assert!(view.keys.keep_answer(second));
+    assert!(view.keep_key_answer(second));
     let before = view.key_dialog.clone();
     assert!(go(&mut view, &sources, Command::KeyDialogCancel).is_empty());
     assert_eq!((&view.key_dialog, notices(&view).len()), (&before, 1));

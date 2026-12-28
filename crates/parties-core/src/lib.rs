@@ -30,6 +30,7 @@
 //! | [`diagnostics`] | 08, 6.4 and 9 | [`DiagnosticsControl`], which is [`Engine::diagnostics`]: what is sampled only while a diagnostics view is on show. [`SessionDiagnostics`]: the connection of a session and the counts of its audio tracks |
 //! | [`request`] | 03, 5.1, 5.4 and 7 | [`Request`] and [`BulkRequest`]: every request of the protocol with its typed result |
 //! | [`query`] | 03, 8; 04, 2 | [`QueryControl`], which is [`Engine::queries`]: how the saved parties are that the engine is not connected to, while somebody looks at them ([`QueryState`], [`Reach`]), and one-off queries for an address the user named ([`Lookups`]). [`QueryPolicy`]: its times |
+//! | [`key_touch`] | 13, 6.4 | [`KeyTouches`](key_touch::KeyTouches): which hardware key a party is missing, and whether a touch may be asked for, as a pure state machine |
 //! | [`reconnect`] | 08, 2; 03, 10 | [`Reconnect`]: backoff and flap guard as a pure state machine, keyed off close codes |
 //! | [`platform`] | 08, 2 | [`PlatformServices`]: the seam to the shell, with the audio devices and the video host |
 //! | [`error`] | 02, 7 | [`RequestError`] (the status codes, typed), [`ConnectError`] |
@@ -428,6 +429,7 @@ pub mod error;
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub mod fuzzing;
+pub mod key_touch;
 pub mod limits;
 pub mod pictures;
 pub mod platform;

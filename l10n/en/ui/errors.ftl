@@ -289,6 +289,9 @@ sound-error-encoder = The sound could not be encoded on this device.
 # $party (String) - the name of the party
 failed-remove-key = Could not remove the key from { $party }.
 
+# $party (String) - the name of the party
+failed-link-key = Could not link the key to { $party }.
+
 picture-file-unknown = That file is not a picture this client can read.
 
 # What is wrong with a join code the user typed or pasted.

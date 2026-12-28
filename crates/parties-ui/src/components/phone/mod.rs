@@ -271,7 +271,7 @@ impl Component for PhoneShell {
                     event.pass_on();
                 }
             })
-            .on_mouse_down(move |event: MouseEvent| press.pressed(&event))
+            .on_mouse_down_passive(move |event: MouseEvent| press.pressed(&event))
             .child(steps)
             .child(backdrop(&tokens.backdrop, frame.width, frame.height))
             .child(self.hearing.page(view))

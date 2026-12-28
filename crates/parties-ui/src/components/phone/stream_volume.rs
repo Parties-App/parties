@@ -395,7 +395,7 @@ impl StreamVolume {
         row.on_touch_start(move |_: TouchEvent| lands.update(|count| *count += 1))
             .on_touch_end(move |_: TouchEvent| less(&lifts))
             .on_touch_cancel(move |_: TouchEvent| less(&lost))
-            .on_mouse_down(move |_: MouseEvent| waits())
+            .on_mouse_down_passive(move |_: MouseEvent| waits())
             .on_key_down(move |event: KeyboardEvent| {
                 if event.focus_within {
                     types.set(true);

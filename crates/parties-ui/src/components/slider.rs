@@ -73,7 +73,7 @@ pub(crate) fn slider_held(
     let track = track(tokens, (id, name), value, range)
         .tab_stop(stops)
         .on_change(move |value, _| changed(value.round() as i32))
-        .on_mouse_down(move |event: MouseEvent| {
+        .on_mouse_down_passive(move |event: MouseEvent| {
             if event.button == MouseButton::Left {
                 held(true);
             }

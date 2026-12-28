@@ -204,7 +204,7 @@ fn scrims(tokens: &Tokens, model: &ShellModel) -> [Rect; 2] {
             .id("viewer-scrim")
             .absolute(0.0, TITLE_BAR_HEIGHT, FILL, FILL)
             .background(tokens.viewer_scrim)
-            .on_mouse_down(move |_: MouseEvent| scrim.press_on_scrim())
+            .on_mouse_down_passive(move |_: MouseEvent| scrim.press_on_scrim())
             .on_click(move |event: MouseEvent| {
                 if beside.scrim_leaves() {
                     closes(&beside, &event);

@@ -317,7 +317,7 @@ pub(crate) fn header_topic(tokens: &Tokens, id: &str, topic: &str) -> Row {
 /// A header button that opens a list: lit while its list is open.
 fn header_list(tokens: &Tokens, model: &ShellModel, button: Button, open: bool) -> Button {
     let toggles = model.press_on_chat_drawer();
-    let button = button.on_mouse_down(move |event: MouseEvent| {
+    let button = button.on_mouse_down_passive(move |event: MouseEvent| {
         if event.button == MouseButton::Left {
             toggles();
         }

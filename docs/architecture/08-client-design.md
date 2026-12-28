@@ -2101,14 +2101,19 @@ most of them in lurq itself:
 
 `parties-ui` builds against lurq 0.90 from crates.io (0.61 until
 2026-12-21, 0.85 until 2026-12-25, 0.88 until 2026-12-28; the move to 0.88
-needed no change in the crate). Two rules of 0.90 did. Its layers lie in the
+needed no change in the crate). Three rules of 0.90 did. Its layers lie in the
 order they opened and no longer in that of the tree, so what lies over the
 sheets of a phone opens again with every sheet (`sheets::over_the_sheet`). And a
 click is only for an element that was there when the button went down: what the
 press rebuilds is not clicked. The press that closed the emoji picker made the
 buttons of the chat's header anew, because the toolkit loses the components
 without a key that were mounted after a keyed one that goes; the picker is
-mounted after them now.
+mounted after them now. And the title bar of the toolkit moves and maximises the
+window only by a press that nothing in it took: what listens with `on_mouse_down`
+takes it, what only hears of it listens with `on_mouse_down_passive`, as our bar
+and all else does that notes a press and leaves it to others. One thing is new
+for the user: a text field gets the keyboard by a press of the right or the
+middle button too.
 Moving to 0.61 from the clone of lurq's master that the first
 window was developed on needed no change in the crate, and the captures of
 the window stayed the same within 1/255 on both renderers. The move to 0.85

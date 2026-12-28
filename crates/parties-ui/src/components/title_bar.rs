@@ -86,7 +86,9 @@ impl Component for TitleBar {
             .height(TITLE_BAR_HEIGHT)
             .padding_horizontal(8.0)
             .align_items(Alignment::Center)
-            .on_mouse_down(move |event: MouseEvent| pressed.press_on_title_bar(&event));
+            // Only heard: a press the bar took would neither move the window
+            // nor maximise it, which is the chrome's to do around it.
+            .on_mouse_down_passive(move |event: MouseEvent| pressed.press_on_title_bar(&event));
         if WINDOW_BUTTONS_LEFT && !window.is_full_screen {
             bar = bar
                 .child(Spacer::new().width(LIGHTS_INSET))

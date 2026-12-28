@@ -159,6 +159,25 @@ fn a_new_line_has_the_caret_at_its_start() {
     }
 }
 
+/// The chrome moves the window by such a press, and keeps it from the toolkit.
+/// It leaves a press alone that something in the bar takes, and then the bar is
+/// a place like any other: the keyboard goes.
+#[test]
+fn a_press_on_the_bare_title_bar_is_for_the_window_and_leaves_the_caret() {
+    let mut shell = fresh();
+    shell.click("composer-input");
+    type_text(&mut shell, "one");
+    // Beside the controls, and in the gap between two of the switcher.
+    let (x, y, width, height) = shell.bounds("title-bar");
+    let (home, .., side, _) = shell.bounds("switch-home");
+    for x in [x + width * 0.7, home + side + 1.0] {
+        shell.click_at((x, y + height / 2.0));
+        assert!(in_composer(&shell), "{x}");
+    }
+    type_text(&mut shell, "two");
+    assert_eq!(state(&shell).draft, "onetwo");
+}
+
 #[test]
 fn the_send_button_leaves_the_caret_in_the_field() {
     let mut shell = fresh();

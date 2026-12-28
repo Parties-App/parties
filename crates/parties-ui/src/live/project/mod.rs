@@ -23,6 +23,7 @@ mod share_note;
 mod sound;
 mod updates;
 mod video;
+mod voices;
 
 use parties_core::{CacheUsage, ConnectionState, DeviceError, DeviceProblem, DeviceState, Reach};
 use parties_proto::v2::ChannelKind;

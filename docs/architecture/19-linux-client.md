@@ -702,6 +702,14 @@ Then the steps of the job that builds were done by hand in a Debian 12 with only
 address for crash reports, all made up. The client named its version and its data, there was one bill of materials, and the packages went
 through the same five trials.
 
+**The first run on GitHub** (52342759929, 2026-12-28): the AppImage passed in both systems. The `.deb` in Debian 12 and Ubuntu 24.04 and the `.rpm` in Fedora were
+installed, a link started the client and its window was drawn, and then the trial said that a second link had started a second client. The first process
+of such a container is `tail`, which never asks after the processes it is left with, so one that has ended stays in the list. Repeated in new systems of the
+three with a first process of that kind, the old script stopped with the same words in each: the second start had ended, and `try.sh` counted it. That it was
+so on GitHub is concluded from this; the log there does not name the processes. The script counts only those that run now, and names what it saw when it
+fails. It goes through to the removal in all three, and stops when a second client is really started beside the first (that one in Debian only).
+**It was not run on GitHub since.**
+
 Besides, once, in Ubuntu 24.04 with openbox: an identity made in the window after a link had started the client. The join form then opened with that link in
 it. "Join" was not pressed. And a build with a made-up feed, 25 seconds from `/usr/bin` and as an AppImage runs it: no word of updates in the log. The
 same program beside a record of the installer for Windows asked the feed at once, so the build had one.
@@ -711,8 +719,7 @@ That a plain installation, with what is recommended, finds all its packages was 
 not carried out.
 
 **Not tried:** a real desktop, so neither how the menu shows the entry and the icon, nor its window under the icon of the package; a real driver; installing over
-an older version; openSUSE; an AppImage in a system without the C++ library; the job for GitHub that does the same
-(`client-linux-packages.yml`: [11](11-quality-and-release.md) section 5.9).
+an older version; openSUSE; an AppImage in a system without the C++ library.
 
 ### 6.3 What the first part left open
 

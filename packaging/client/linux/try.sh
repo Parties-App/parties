@@ -109,14 +109,22 @@ without_rights() {
     setpriv --inh-caps=-all --bounding-set=-all "$@"
 }
 
+# Those that run. One that has ended stays in the list of processes until its
+# parent asks after it, and the first process of a container of GitHub, which
+# is the parent of what a desktop starts, never asks.
 client() {
-    pgrep -x parties || true
+    pgrep -x --runstates D,R,S,T parties || true
+}
+
+# For the message of a failure: with those that ended, which have a Z.
+processes() {
+    ps -C parties -o pid=,ppid=,stat=,args= || echo none
 }
 
 # look <name of the picture>: until the window is there
 look() {
     python3 "$here/look.py" "$display" parties "$pictures/$1.png" || fail "$1: there is no window"
-    [ "$(client | wc -l)" = 1 ] || fail "$1: there is not one client: $(client)"
+    [ "$(client | wc -l)" = 1 ] || fail "$1: there is not one client: $(processes)"
 }
 
 end_the_client() {
@@ -125,7 +133,7 @@ end_the_client() {
         [ -n "$(client)" ] || return 0
         sleep 1
     done
-    fail "the client does not end"
+    fail "the client does not end: $(processes)"
 }
 
 # The program that opens links after a start, as the client wrote it.
@@ -152,7 +160,7 @@ run_package() {
     names_itself /usr/bin/parties
     gio open "$link"
     sleep 5
-    [ "$(client)" = "$first" ] || fail "a second link started a second client"
+    [ "$(client)" = "$first" ] || fail "it was client $first, and after a second link it is: $(processes)"
     end_the_client
     gio launch "$desktop_file"
     look menu

@@ -1049,9 +1049,10 @@ of there: `gather-packages.sh` refuses a file for Linux in that folder, the mani
 The client is built with the feed and the channel of the release, so that its crash reports name the channel. **It does not update itself all the same,**
 the AppImage neither ([19](19-linux-client.md), section 6.1 and step L8): the text of the release says that a new version is installed by hand.
 
-**Not run on GitHub yet.** The scripts were run by hand in root file systems of the same distributions ([19](19-linux-client.md), section 6.2). The containers of GitHub have
-a home folder that belongs to another user than root, where the keyring of the trial cannot write; the jobs that try make one of their own, and `try.sh` says so
-when it is given one it cannot use.
+**Run once on GitHub** (52342759929, 2026-12-28, commit bac5276d): the packages were made and both trials of the AppImage passed, those of the `.deb` and the
+`.rpm` did not. As far as a repetition by hand can tell, the fault was in the trial and not in the packages: it counted a client that had ended
+([19](19-linux-client.md), section 6.2). Corrected, and not run there since. The containers of GitHub have a home folder that belongs to another user than
+root, where the keyring of the trial cannot write; the jobs that try make one of their own, and `try.sh` says so when it is given one it cannot use.
 
 ## 6. Update channel
 

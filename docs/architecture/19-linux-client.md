@@ -41,17 +41,15 @@ What `parties-desktop` has for Linux is in `src/os/linux`: the clipboard (sectio
 (section 2.2), the tray, who has the focus, what keeps the computer awake, the languages, the memory and the icon of the windows
 (section 2.3). The file dialogs are those of the portal, or of `zenity` where there is none.
 
-**Shortcuts and push to talk are not in this version**, and the client says so: `Services::keys` is the reason instead of a source of
-keys. The Hotkeys page is one sentence, "Shortcuts do not work on Linux yet", with the way around it. "Push to talk" is drawn on the
-page "Voice and audio" and cannot be chosen. A user whose settings hold it all the same reads there and in the voice block
-that nobody hears them, with a button on the page that takes "Voice activity"; the client does not change the mode by itself
-([08](08-client-design.md) section 7, "Nobody reads the keys"). On Windows and macOS the same pages show for
-`--no-hotkeys`, with that reason; on Linux "not yet" counts before it.
+**Shortcuts and push to talk** work through the X server (section 2.4), and the pages say where the keys are heard. In an X11 session that is
+everywhere. In a Wayland session it is the client's own window: the X server there learns of a key only while one of its windows has the
+keyboard, and the page "Hotkeys" and "Voice and audio" say so. Without an X server no key is read, and those pages say "not on your system
+yet", with the way around it ([08](08-client-design.md) section 7, "Nobody reads the keys").
 
 | Service | Proposed on Linux |
 |---|---|
 | Tray | **Done.** `StatusNotifierItem` over D-Bus with `ksni`, without GTK. GNOME shows such icons only with an extension; without one a close quits: section 2.3 |
-| Global shortcuts, push to talk | **Not in this version**, as said above. Proposed: in an X11 session the keys are polled as on Windows. In a Wayland session the portal `GlobalShortcuts` (reported: it tells press and release; KDE and Hyprland have it, GNOME's state is not settled). There the user picks the keys in a dialog of the system, so our page changes |
+| Global shortcuts, push to talk | **Through the X server, tried on virtual displays**: section 2.4. **Proposed, not begun:** for a Wayland session the portal `GlobalShortcuts` (reported: it tells press and release; KDE and Hyprland have it, GNOME's state is not settled). There the user picks the keys in a dialog of the system, so our page changes |
 | Notifications | **Done.** `org.freedesktop.Notifications`: section 2.2 |
 | A start that fails | **Done.** A notification says why: section 2.2 |
 | Start at sign-in | **Done.** A file in `~/.config/autostart`: section 2.2 |
@@ -320,12 +318,73 @@ the virtual devices of PipeWire 1.0.5.
   short breaks, on a computer that other builds kept at full load; the logs say that the speakers ran dry. Not repeated on an idle one.
 - The logs have no error. They warn of the breaks, of nobody to ask for staying awake (there was neither a portal nor `logind`), and of
   what Xvfb lacks.
-- The Hotkeys page and "Voice and audio" say that shortcuts and push to talk do not work on Linux yet; the button there takes "Voice activity".
+- The client of that day read no keys. Its Hotkeys page and "Voice and audio" said so, and the button there took "Voice activity". What reads
+  them now is in section 2.4.
 
 **Not tried:** a real desktop, so neither Plasma nor GNOME with its extension, nor a lock of the screen; a real portal or power
 manager; whether a computer stays awake. After a lock, GNOME may give the window that came back the focus before the extension
 returns, and it would stay then. A watcher that takes more than 2 seconds to answer counts as gone until its next signal, or for 30
 seconds.
+
+### 2.4 The keys
+
+`src/os/linux/keys.rs` asks the X server for the state of its keyboard and mouse, every 8 ms while a shortcut is in force or one is being chosen,
+and never otherwise. The connection is one of its own, made at the first question. The crate is the `x11rb` the client had already.
+
+- **The keys** come from `QueryKeymap`, by their place: the letter Q of an American keyboard is Q whatever the layout prints there, as on a Mac.
+  The numbers are those of the X.Org keyboards (`/usr/share/X11/xkb/keycodes/evdev`). Every key the pages have a name for is there, up to F24; two
+  pairs are one key here (Enter and = of the number pad). A server that numbers its keys in another way, as some remote ones may, gives wrong
+  names.
+- **The modifiers** are those the layout makes, held and not locked: somebody who swapped two of them is understood. Alt is Mod1 and Super Mod4,
+  as X.Org's layouts have it. AltGr is none.
+- **The buttons of the mouse** come from `XIQueryPointer` of XInput 2, as they are after the user's own order of the buttons. `QueryPointer` of the
+  core protocol has bits for the first five, of which four and five are the wheel; the side buttons are 8 and 9 (read in the X server). Without
+  XInput 2 it is asked all the same, the side buttons are not read, and the log says so (tested against a
+  server made for the test, not run against a real one).
+- **A server that is slow or gone.** `x11rb` waits for an answer without a limit. So a thread of its own asks, and is waited for 250 ms. An
+  answer that comes later is thrown away. After an error or a lost connection the next try is 5 seconds later. The log has one line when it
+  begins and one when it is over.
+- **No answer is not "no key is down".** A window manager that holds the server for half a second is enough for one. The source then says that
+  it does not know (`KeySource::read` gives `None`), and nothing opens a microphone on that:
+  - *push to talk* closes as if its key went up, with its release delay, and opens again only as it opens at first;
+  - *push to mute* stays in force until an answer shows its key up, also when the server is gone for good. The user is muted then as by the
+    button, so the button "Mic" in the window opens the microphone. So does taking the shortcut away. With the input mode "Push to talk"
+    the mute ends too, and that mode keeps the microphone closed;
+  - *a toggle* does not fire again for the same press: an answer has to show one of its keys up first, whatever its modifiers do;
+  - *the choice of keys on the page* skips such a reading. If a key of the chord went up meanwhile, the user presses the keys again: what was
+    seen of them may be half.
+- **Events.** The server sends some to every client unasked, as that the layout changed. Nobody here wants them and the library keeps them all,
+  so they are taken out after each reading.
+- **Where the keys are heard** is decided once at the start (`display.rs`), from what section 4.2 chose and `XDG_SESSION_TYPE`. Everywhere is said
+  only where the session calls itself `x11`. An X server started by hand from a terminal has `tty` there, or nothing: the keys are heard
+  everywhere in it all the same, and the page promises less than that.
+- **What has a row.** Screen, window and camera cannot be shared on Linux, so their three shortcuts have none.
+- **A program that grabs the keyboard**, as some games do, changes who gets the events and not this state (run once, below).
+
+**What was run** on 2026-12-28: Ubuntu 24.04 in WSL 2, a debug build of the client, a server and three clients, virtual sound devices, keys and
+buttons pressed through XTEST. No real keyboard or mouse, and no desktop with GNOME or KDE. That the microphone was open was seen twice: in the
+sound another client played, which was recorded, and in the word under the name in a third client.
+
+| Where | What was done | What was seen |
+|---|---|---|
+| X11 session: Xvfb and openbox, another window with the keyboard | Push to talk on V, held for 4 s, release delay 300 ms | "Speaking" after the press, "Listening" after the release and its delay; the sound the same |
+| the same | V while another program had grabbed the keyboard | The same |
+| the same | Push to talk on the first side button | The same; the second side button and the wheel did nothing |
+| the same | Mute on Ctrl+Shift+M, pressed briefly and held for 4 s (the other window got the auto-repeat) | One change for each press; M alone does nothing |
+| the same | Super+M chosen on the page "Hotkeys", then pressed with the other window in front | The page shows "Super + M", and the mute changes |
+| the same | The client killed while the button is held | The others stop hearing the user; the next start is silent |
+| the same | Another client grabs the X server (`XGrabServer`) for 400 ms while Ctrl+Shift+M is held, once and three times | One change for each press; two lines in the log for each grab |
+| the same | The same twice, and once for 3 s, while V is held as push to mute with the input mode "Voice activity" | "Muted" from the press to the release, without a gap |
+| the same | The same for 400 ms while V is held as push to talk | The microphone closes, and opens again after the answer |
+| the same | The X server stopped for 3 s while V is held, then goes on | The microphone closes, and opens again when the server answers; two lines in the log |
+| the same | The X server killed while V is held | The microphone closes, and the client ends too: "X connection broken", exit code 1 |
+| Wayland session: Weston 13 and Xwayland 23.2.6, the client in front | V held | The microphone opens and closes |
+| the same, a Wayland window in front | V, and Super+M | Nothing: the X server is not told |
+| the same | V held while a Wayland window comes to the front | The microphone closes when that window takes the keyboard |
+| Weston without Xwayland | The two pages opened | "Shortcuts do not work on your system yet", and at push to talk that nobody hears the user |
+
+While V was watched, the thread that compares the shortcuts took 1.7 % of a processor core and the one that asks the server 3.5 % (debug build,
+measured once). With no shortcut set the second one is not started.
 
 ## 3. What kept the client from compiling
 
@@ -374,6 +433,7 @@ The rest is read.
 | Files dropped into the window | Yes | **No**: winit sends no such event |
 | Moving and resizing a window without a frame | Yes | Yes |
 | Knowing that nobody can see the window | Yes, when fully covered | Never told |
+| Keys and side buttons while another window has the keyboard | Yes, by asking the X server (run, section 2.4) | **No**, and XWayland is not told of them either (keys run in Weston, side buttons not run) |
 | Copy and paste | Yes; without our mend copied text is lost at once | Only through XWayland |
 | Sharp at 125% | Yes in an X11 session, blurred under XWayland | Yes |
 | Going on while nobody sees the window | Yes | **No**: the interface freezes, see below |
@@ -413,8 +473,9 @@ The pointer was that of the X server, played through XTEST; place and size were 
 ### 4.2 What this suggests
 
 **Decided (D-44): the window of the first version runs under X11, which is XWayland in a Wayland session.** Desktops that
-dropped their X11 session keep XWayland (reported for GNOME 50). Capture, shortcuts and notifications go over D-Bus and do
-not care. The price is a slightly blurred window at scales such as 125% ([picture](../spikes/assets/004/scale-125.png)).
+dropped their X11 session keep XWayland (reported for GNOME 50). Capture and notifications go over D-Bus and do not care, nor will
+shortcuts through the portal; those of today need the X server (section 2.4).
+The price is a slightly blurred window at scales such as 125% ([picture](../spikes/assets/004/scale-125.png)).
 
 **How (run in a headless Weston):** the first thing `main` does on Linux is to ask the X server of `DISPLAY` for a
 connection. If it gets one, it takes `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` out of the environment of the process, while
@@ -552,7 +613,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 |---|---|---|
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
-| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk are **not in this version**; the pages say so (section 2). D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them on a real Linux desktop |
+| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk through the X server are **written and tried on virtual displays** (section 2.4); the portal for Wayland sessions is **not begun**. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them in a virtual Ubuntu |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
 | L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 021](../spikes/021-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
@@ -560,14 +621,17 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 | L7 | Hardware encoders and decoders: the spike, then the backend | The same share with figures beside those of Windows |
 | L8 | Cameras; updates from Depot; the release, on the owner's word | An update that installs itself |
 
-L4 comes before video on purpose: people can try voice and chat early. Global shortcuts on GNOME may stay open after L3.
+L4 comes before video on purpose: people can try voice and chat early. Global shortcuts in Wayland
+sessions through the portal come after the packages: the client is to reach users first.
 
 ## 8. Risks
 
 | Risk | What is done |
 |---|---|
 | lurq breaks on Linux with any release, and nobody but us notices | The Ubuntu job compiles the client, lints it and runs its tests, which lay the window out and draw nothing. Whether it still draws is tried by hand in a virtual display with every new lurq: no job does that yet |
-| Push to talk does not work in this version, and later may not in games on some Wayland desktops | The page of the shortcuts says that they do not work on Linux yet and points to voice activity. The same is planned for such a desktop |
+| In a Wayland session push to talk is heard only while the client is in front, so not in a game; with the portal that may stay so on some desktops | The pages say so with every key that is set and point to voice activity. Whether the portal ends it is tried after the packages (L4) |
+| Another X server, layout or tool behaves in another way than Xvfb and Weston: nothing of this ran on a desktop with GNOME or KDE, or with a real keyboard and mouse | The page promises "everywhere" only in a session that calls itself X11. No trial on a real desktop comes before the release (section 9, question 2): users will tell |
+| An X server inside another session (gamescope, Xephyr) may have `XDG_SESSION_TYPE=x11` around it and still not hear every key; the page would promise too much there. Not checked | None yet. To look at when somebody runs the client in one |
 | No keystore on a bare window manager | The client ends, says so in a notification too and does not write the key in the clear on its own (section 2.1) |
 | The D-Bus session ends while a file dialog of the portal is open: the client ends at once with it, exit code 1 (run). The D-Bus library does that, and `rfd` 0.18.0 does not switch it off | Proposed: live with it, as such a session seldom ends before the desktop does. The setting belongs into `rfd` |
 | Drivers differ more than on Windows | The software codecs stay the fallback; a backend that fails is left out, as on Windows |
@@ -577,7 +641,7 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 | # | Question | Proposed |
 |---|---|---|
 | 1 | Where may the trial run? | **Answered:** in a separate Ubuntu in WSL 2, removed afterwards. Done |
-| 2 | Is there a real Linux desktop for L3 and later, and with which graphics card? | Open; L3 is written meanwhile. Without one, voice, scaling, the portals and hardware video stay untried. A live system on a USB stick would do |
+| 2 | Is there a real Linux desktop for L3 and later, and with which graphics card? | **Answered 2026-12-28:** no, and the client is released without such a trial; what users report is corrected. Voice, scaling, the portals and hardware video stay untried there, and the text of the release says so |
 | 3 | Which distributions have to work? | **Answered 2026-12-27:** Ubuntu 24.04 and newer, Debian 12 and newer, current Fedora. Others are welcome and not promised |
 | 4 | Is a window under XWayland good enough for the first version? | **Answered 2026-12-27:** yes; the trial agrees (section 4.2) |
 | 5 | Which packages? | **Answered 2026-12-27:** AppImage with updates from Depot, `.deb` and `.rpm` beside it, Flatpak later |

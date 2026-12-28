@@ -34,7 +34,7 @@ use std::sync::Arc;
 use parties_audio::sounds::Cue;
 pub use parties_shell::facts::Notification;
 use parties_ui::live::authenticator::Authenticator;
-use parties_ui::model::{KeyReader, Unread};
+use parties_ui::model::{HotkeyAction, KeyReader, Unread};
 
 use crate::hotkeys::KeySource;
 use crate::policy::Awake;
@@ -271,14 +271,17 @@ pub struct Services {
     /// The passkeys and the security keys of the system; `None` on a
     /// system that has none, where the window says so.
     pub authenticator: Option<Arc<dyn Authenticator>>,
+    /// What this client cannot do on its system
+    /// ([`crate::platform::UNAVAILABLE_ACTIONS`]): it has no shortcut.
+    pub unavailable_actions: &'static [HotkeyAction],
 }
 
 impl Services {
     /// Who reads the keys of the shortcuts.
     pub(crate) fn key_reader(&self) -> KeyReader {
-        match self.keys {
-            Ok(_) => KeyReader::Everywhere,
-            Err(why) => KeyReader::Nobody(why),
+        match &self.keys {
+            Ok(keys) => keys.reader(),
+            Err(why) => KeyReader::Nobody(*why),
         }
     }
 

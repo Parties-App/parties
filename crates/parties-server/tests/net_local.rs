@@ -213,6 +213,37 @@ async fn a_token_of_an_earlier_run_and_a_token_in_another_field_admit_nobody() {
     soon(server.server.shutdown()).await.expect("stopped");
 }
 
+/// Linux makes `::` a dual-stack socket by default. Windows does not, and its
+/// firewall may ask about a program that listens on every address.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dual_stack_server_admits_the_local_token_over_ipv4_loopback() {
+    let dir = TempDir::new("local-dual-stack");
+    let key = std::sync::Arc::new(wire::key(200));
+    let mut server = wire::listen_on(
+        "[::]:0".parse().expect("an address"),
+        dir.path(),
+        wire::open_world(dir.path(), &key),
+        key,
+        test_limits(),
+        wire::transport(),
+        None,
+    );
+    let port = server.address.port();
+    let loopback = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    assert_eq!(server.server.loopback_address(), Some(loopback));
+
+    // The server sees the client at `::ffff:127.0.0.1`: loopback all the same.
+    server.address = loopback;
+    let token = offer(&server);
+    let operator = sign_in(&server, 9, local(token.expose()))
+        .await
+        .expect("admitted");
+    assert!(is_local(&server, &operator).await);
+    drop(operator);
+    soon(server.server.shutdown()).await.expect("stopped");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_member_who_presents_a_wrong_local_token_is_refused_not_admitted_as_a_member() {
     let dir = TempDir::new("local-member");

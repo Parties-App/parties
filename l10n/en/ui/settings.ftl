@@ -142,7 +142,7 @@ app-build = Build
 app-build-hint = Include it when you report a problem.
 hotkeys-title = Shortcuts
 # In the place of the shortcuts, in a client that reads no keys.
-hotkeys-not-on-linux = Shortcuts do not work on Linux yet. Until they do, use the buttons in the window, and let your voice open the microphone.
+hotkeys-not-on-system = Shortcuts do not work on your system yet. Until they do, use the buttons in the window, and let your voice open the microphone.
 # "--no-hotkeys" is what the user typed, or has in the entry they start
 # Parties with.
 hotkeys-off = Shortcuts are off for this run, because Parties was started with --no-hotkeys. The keys you have chosen are kept.
@@ -167,6 +167,8 @@ hotkeys-taken = { $keys } is already taken by another app, so { $action } may no
 # page of the settings of macOS, under its name there.
 hotkeys-held-back-mac = Shortcuts work only while Parties is in front. To use them in other apps, allow Parties under Input Monitoring in System Settings.
 hotkeys-allow = Allow
+# In the same place, without a button: the system lets the user change nothing.
+hotkeys-held-back-linux = Shortcuts work while Parties is in front. In other apps and games they often do not, because your system does not pass the keys on.
 
 # Two buttons follow, with the titles of the two actions.
 # $keys (String) - a shortcut: "Ctrl + Shift + M"
@@ -308,7 +310,7 @@ voice-push-to-talk = Push to talk
 voice-activity-hint = Transmits when you speak.
 voice-push-to-talk-hint = Transmits while you hold a key.
 # In the place of that line, where "Push to talk" cannot be chosen.
-voice-push-to-talk-not-on-linux = Not available on Linux yet.
+voice-push-to-talk-not-on-system = Not available on your system yet.
 voice-push-to-talk-off = Off for this run.
 
 # Under the two choices, with the button after it, and in the voice block. The
@@ -316,11 +318,17 @@ voice-push-to-talk-off = Off for this run.
 voice-no-talk-key = Push to talk has no key yet, so nobody hears you.
 voice-choose-key = Choose key
 
+# Under the two choices, with the button "voice-use-activity" after it, on a
+# system that passes keys on to the window in front alone. The user chose "Push
+# to talk", with a key and without one.
+voice-key-in-front = In other apps and games your key often does not work, and nobody hears you.
+voice-no-key-in-front = Push to talk has no key yet, so nobody hears you. In other apps and games a key often does not work.
+
 # In the same two places. The user chose "Push to talk" in an earlier run, and
 # this one reads no keys.
-voice-no-talk-not-on-linux = Push to talk does not work on Linux yet, so nobody hears you.
+voice-no-talk-not-on-system = Push to talk does not work on your system yet, so nobody hears you.
 voice-no-talk-off = Push to talk is off for this run, so nobody hears you.
-# The button after either of them: takes the mode "Voice activity".
+# The button after all of them: takes the mode "Voice activity".
 voice-use-activity = Use voice activity
 
 # One of four choices side by side. Tight.

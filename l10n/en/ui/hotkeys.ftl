@@ -13,6 +13,8 @@ key-alt-mac = Option
 key-meta = Win
 # The key in its place on the keyboard of a Mac.
 key-meta-mac = Cmd
+# The same key on Linux, as its desktops call it.
+key-meta-linux = Super
 
 ## The mouse
 

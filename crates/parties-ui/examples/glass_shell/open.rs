@@ -6,8 +6,13 @@ use std::path::Path;
 use parties_ui::{
     Command, ShellModel,
     commands::AdminCommand,
-    fixtures::{self, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT},
-    model::{AdminChannel, AppSwitch, ListField, Pasted, StreamSource, Unread, Unseen, UserId},
+    fixtures::{
+        self, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT,
+        hotkeys::{on_linux, push_to_talk_on_linux},
+    },
+    model::{
+        AdminChannel, AppSwitch, KeyReader, ListField, Pasted, StreamSource, Unread, Unseen, UserId,
+    },
 };
 
 use crate::usage;
@@ -187,10 +192,17 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         "no-talk-key" => model.apply(fixtures::push_to_talk_without_a_key(model.snapshot())),
         // The same pages in a client that reads no keys, and the voice page of
         // a user who chose push to talk before.
-        "keys-not-on-linux" => keys_unread(model, false, Unread::NotOnThisSystem),
+        "keys-not-on-system" => keys_unread(model, false, Unread::NotOnThisSystem),
         "keys-off" => keys_unread(model, false, Unread::OffForThisRun),
-        "no-talk-not-on-linux" => keys_unread(model, true, Unread::NotOnThisSystem),
+        "no-talk-not-on-system" => keys_unread(model, true, Unread::NotOnThisSystem),
         "no-talk-off" => keys_unread(model, true, Unread::OffForThisRun),
+        // The page of the shortcuts on Linux, where they are heard everywhere and
+        // in front only, and the voice page of somebody who chose push to talk
+        // where a key is heard in front only, with a key and without.
+        "keys-on-linux" => model.apply(on_linux(model.snapshot(), KeyReader::Everywhere)),
+        "keys-in-front" => model.apply(on_linux(model.snapshot(), KeyReader::InFrontForGood)),
+        "talks-in-front" => talks_in_front(model, true),
+        "no-talk-in-front" => talks_in_front(model, false),
         // "key-unlock", "key-pin" and the others: a dialog about a key.
         key if key.starts_with("key-") => {
             let name = &key["key-".len()..];
@@ -214,11 +226,19 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              quiet-members, newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
              share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, \
-             keys-not-on-linux, keys-off, no-talk-not-on-linux, no-talk-off, key-<name>, \
+             keys-not-on-system, keys-off, no-talk-not-on-system, no-talk-off, keys-on-linux, keys-in-front, \
+             talks-in-front, no-talk-in-front, key-<name>, \
              report[-person|-ready|-sending|-refused[-long]] or \
              reports-<message|person|settled|deleted|hidden|long|settling|loading|failed|none|none-open|refused>"
         )),
     }
+}
+
+/// The window on show where a key is heard in front only, of a user who chose
+/// push to talk.
+fn talks_in_front(model: &ShellModel, has_key: bool) {
+    let reader = KeyReader::InFrontForGood;
+    model.apply(push_to_talk_on_linux(model.snapshot(), reader, has_key));
 }
 
 /// The window on show in a client that reads no keys, for the reason `why`.

@@ -83,18 +83,22 @@ use crate::services::{
 };
 use crate::updates::{UpdateSetup, Updater};
 
+mod actions;
 mod key_mute;
 mod outside;
 mod place;
 mod told;
 mod tray;
 mod ui_queue;
+mod unsaved;
 mod updating;
 
+use actions::{Unavailable, shown, stored};
 use key_mute::KeyMute;
 pub use place::WindowPlace;
 use tray::TrayState;
 pub use ui_queue::{MAX_UI_JOBS, UiQueue};
+use unsaved::UnsavedShortcuts;
 
 /// The longest file that is read as a key file. A recovery phrase is a
 /// few dozen bytes.
@@ -196,6 +200,7 @@ struct Inner {
     model: OnceLock<ShellModel>,
     ui: Arc<UiQueue>,
     shortcuts: Mutex<Shortcuts>,
+    unsaved_shortcuts: UnsavedShortcuts,
     /// The thread that reads the keys; `None` without shortcuts.
     hotkeys: Mutex<Option<HotkeyService>>,
     /// The capture of a shortcut under way: for which action, and since
@@ -204,6 +209,7 @@ struct Inner {
     /// A chord captured for an action that another action has, while the
     /// page asks which keeps it: the action, the other, the chord.
     clash: Mutex<Option<(HotkeyAction, HotkeyAction, Chord)>>,
+    unavailable: Unavailable,
     tray: TrayState,
     /// A link that waits for an identity: the join dialog cannot open
     /// before the user has one.
@@ -226,34 +232,6 @@ struct Inner {
     follower: Mutex<Option<JoinHandle<()>>>,
     /// The task that tells `live` whether somebody looks at the window.
     attention: Mutex<Option<JoinHandle<()>>>,
-}
-
-/// The action of the Hotkeys page as the database names it.
-const fn stored(action: model::HotkeyAction) -> HotkeyAction {
-    match action {
-        model::HotkeyAction::PushToTalk => HotkeyAction::PushToTalk,
-        model::HotkeyAction::ToggleMute => HotkeyAction::ToggleMute,
-        model::HotkeyAction::ToggleDeafen => HotkeyAction::ToggleDeafen,
-        model::HotkeyAction::ToggleScreenShare => HotkeyAction::ToggleScreenShare,
-        model::HotkeyAction::ShareActiveWindow => HotkeyAction::ShareActiveWindow,
-        model::HotkeyAction::ToggleCamera => HotkeyAction::ToggleCamera,
-        model::HotkeyAction::DiagnosticsOverlay => HotkeyAction::DiagnosticsOverlay,
-        model::HotkeyAction::PushToMute => HotkeyAction::PushToMute,
-    }
-}
-
-/// The action of the database as the Hotkeys page names it.
-const fn shown(action: HotkeyAction) -> model::HotkeyAction {
-    match action {
-        HotkeyAction::PushToTalk => model::HotkeyAction::PushToTalk,
-        HotkeyAction::ToggleMute => model::HotkeyAction::ToggleMute,
-        HotkeyAction::ToggleDeafen => model::HotkeyAction::ToggleDeafen,
-        HotkeyAction::ToggleScreenShare => model::HotkeyAction::ToggleScreenShare,
-        HotkeyAction::ShareActiveWindow => model::HotkeyAction::ShareActiveWindow,
-        HotkeyAction::ToggleCamera => model::HotkeyAction::ToggleCamera,
-        HotkeyAction::DiagnosticsOverlay => model::HotkeyAction::DiagnosticsOverlay,
-        HotkeyAction::PushToMute => model::HotkeyAction::PushToMute,
-    }
 }
 
 impl Inner {
@@ -308,7 +286,7 @@ impl Inner {
             Command::ClearHotkeys => {
                 *lock(&self.clash) = None;
                 self.capture(None);
-                lock(&self.shortcuts).settings.clear();
+                (self.unavailable).clear_the_others(&mut lock(&self.shortcuts).settings);
                 self.shortcuts_changed();
             }
             Command::SetInputMode(mode) => {
@@ -424,13 +402,14 @@ impl Inner {
 
     /// Tells the thread that reads the keys what to watch for.
     fn register(&self) {
-        let (bindings, release_delay) = {
+        let (mut bindings, release_delay) = {
             let shortcuts = lock(&self.shortcuts);
             (
                 hotkeys::registered(&shortcuts.settings, shortcuts.input_mode),
                 shortcuts.release_delay,
             )
         };
+        bindings.retain(|binding| !self.unavailable.has(binding.action));
         if let Some(service) = &*lock(&self.hotkeys) {
             service.set_bindings(bindings, release_delay);
         }
@@ -447,18 +426,7 @@ impl Inner {
     /// The shortcuts changed: they are watched for and written.
     fn shortcuts_changed(self: &Arc<Self>) {
         self.register();
-        let settings = lock(&self.shortcuts).settings.clone();
-        let Some(core) = self.core() else { return };
-        let inner = Arc::clone(self);
-        self.runtime.spawn(async move {
-            let saved = core
-                .with_store(move |store| store.set_hotkey_settings(&settings))
-                .await;
-            if let Some(Err(error)) = saved {
-                tracing::warn!(%error, "the shortcuts could not be saved");
-                inner.notice(true, msg::shortcuts_not_saved());
-            }
-        });
+        self.save_shortcuts();
     }
 
     fn chord(&self, action: HotkeyAction) -> Option<Chord> {
@@ -485,10 +453,10 @@ impl Inner {
     fn show_hotkey(&self, action: HotkeyAction) {
         let Some(model) = self.model() else { return };
         let keys = self.chord(action).as_ref().map(hotkeys::shown);
-        let on_page = model
-            .hotkeys()
-            .shortcut(shown(action))
-            .and_then(|shortcut| shortcut.keys.clone());
+        let Some(on_page) = (model.hotkeys().shortcut(shown(action))).map(|row| row.keys.clone())
+        else {
+            return;
+        };
         let capturing = model.hotkeys().capturing == Some(shown(action));
         if keys != on_page || capturing {
             self.showing_hotkeys.store(true, Ordering::Release);
@@ -536,7 +504,8 @@ impl Inner {
     /// The thread that reads the keys took a chord. On the window's thread.
     /// The chord is the answer only while the capture still stands: the
     /// window shows it, is in front, and the time is not up. A chord that
-    /// another action has is not taken from it: the page asks.
+    /// another action has is not taken from it: the page asks. One that has
+    /// no row on the page is not asked about, and gives it up.
     fn captured(self: &Arc<Self>, action: HotkeyAction, chord: Chord) {
         let Some(model) = self.model() else { return };
         let started = lock(&self.capture).take();
@@ -552,9 +521,15 @@ impl Inner {
             return;
         }
         let holder = hotkeys::holder_of(&lock(&self.shortcuts).settings, action, &chord);
-        match holder {
+        match holder.filter(|holder| !self.unavailable.has(*holder)) {
             None => {
-                lock(&self.shortcuts).settings.set(action, Some(chord));
+                {
+                    let settings = &mut lock(&self.shortcuts).settings;
+                    if let Some(without_a_row) = holder {
+                        settings.set(without_a_row, None);
+                    }
+                    settings.set(action, Some(chord));
+                }
                 self.shortcuts_changed();
                 self.show_hotkey(action);
                 self.ask_for_keys(false);
@@ -878,6 +853,7 @@ impl Shell {
             installer,
             languages,
             authenticator,
+            unavailable_actions,
         } = services;
         let inner = Arc::new(Inner {
             runtime: runtime.clone(),
@@ -904,9 +880,11 @@ impl Shell {
                     settings.voice.push_to_talk_release_ms,
                 )),
             }),
+            unsaved_shortcuts: UnsavedShortcuts::default(),
             hotkeys: Mutex::new(None),
             capture: Mutex::new(None),
             clash: Mutex::new(None),
+            unavailable: Unavailable(unavailable_actions),
             tray: TrayState::default(),
             outside_link: OutsideLink::default(),
             showing_hotkeys: AtomicBool::new(false),
@@ -928,6 +906,7 @@ impl Shell {
 
         let options = LiveOptions {
             key_reader,
+            unavailable_actions,
             languages,
             // Its dialogs belong to the main window.
             authenticator,
@@ -1157,7 +1136,7 @@ impl Shell {
         }
         let hotkeys = lock(&inner.hotkeys).take();
         if let Some(service) = hotkeys {
-            // Joins a thread that sleeps a few milliseconds at most.
+            // Joins a thread that sleeps a few milliseconds, or waits up to 250 for an X server.
             service.stop();
         }
         let follower = lock(&inner.follower).take();

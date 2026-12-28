@@ -17,6 +17,7 @@ use parties_core::audio::{AudioHost, AudioHostFactory};
 use parties_core::{PlatformServices, VideoHost};
 use parties_store::{KEYSTORE_SERVICE, Keystore, KeystoreError, OsKeystore};
 use parties_transport::handshake::client::ClientInfo;
+use parties_ui::model::HotkeyAction;
 
 use crate::keystore_file::FileKeystore;
 use crate::share_sound::SystemStreamAudio;
@@ -165,12 +166,26 @@ fn system_video() -> VideoHost {
     on_the_card(VideoHost::system())
 }
 
+/// What this client cannot do on its system, as far as the other systems have
+/// a shortcut for it: it follows from what [`system_video`] captures.
+#[cfg(any(windows, target_os = "macos"))]
+pub const UNAVAILABLE_ACTIONS: &[HotkeyAction] = &[];
+
 /// The video of the machine, where this shell has no capture yet: test
 /// patterns, and the codecs of the machine.
 #[cfg(not(any(windows, target_os = "macos")))]
 fn system_video() -> VideoHost {
     on_the_card(VideoHost::patterns())
 }
+
+/// What this client cannot do on its system, as far as the other systems have
+/// a shortcut for it: nothing here captures a screen, a window or a camera.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub const UNAVAILABLE_ACTIONS: &[HotkeyAction] = &[
+    HotkeyAction::ToggleScreenShare,
+    HotkeyAction::ShareActiveWindow,
+    HotkeyAction::ToggleCamera,
+];
 
 /// `host`, whose hardware decoders leave their pictures on the card the
 /// window draws with, where the toolkit draws them there.

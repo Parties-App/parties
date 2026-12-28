@@ -313,8 +313,9 @@ pub enum LocalAccessError {
 /// A [`LocalAccessError`]; the server accepts no local token then.
 pub fn offer_local_access(server: &Server, dir: &DataDir) -> Result<PathBuf, LocalAccessError> {
     server.set_local_access(None);
-    let address =
-        local::loopback_address(&server.local_addrs()).ok_or(LocalAccessError::NoLoopback)?;
+    let address = server
+        .loopback_address()
+        .ok_or(LocalAccessError::NoLoopback)?;
     let token = LocalToken::generate()?;
     let text = local::file_text(address, server.public_key(), &token);
     dir.write_local_token(&text)?;

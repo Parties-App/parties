@@ -40,9 +40,9 @@ use parties_ui::window::open_url;
 use parties_ui::window::{AskScreens, HoldShape, StreamWindows};
 
 use crate::cues::{CueDevices, CueOutput};
-#[cfg(any(windows, target_os = "macos"))]
 use crate::hotkeys::KeySource;
 use crate::l10n::msg;
+use crate::platform::UNAVAILABLE_ACTIONS;
 #[cfg(any(windows, target_os = "macos"))]
 use crate::policy::Awake;
 #[cfg(any(windows, target_os = "macos"))]
@@ -304,7 +304,6 @@ pub fn languages() -> Vec<String> {
 }
 
 /// The keys as `source` reads them, unless this run leaves them alone.
-#[cfg(any(windows, target_os = "macos"))]
 fn read_by(
     options: &SystemOptions,
     source: impl KeySource + 'static,
@@ -386,7 +385,8 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         } else {
             Arc::new(NoNotifications)
         };
-        (Err(Unread::NotOnThisSystem), autostart, links, notifier)
+        let keys = linux::keys().and_then(|source| read_by(options, source));
+        (keys, autostart, links, notifier)
     };
 
     // Nothing of the system is loaded or asked here: the first request
@@ -434,6 +434,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         installer,
         languages: languages(),
         authenticator,
+        unavailable_actions: UNAVAILABLE_ACTIONS,
     };
     (services, window)
 }
@@ -454,7 +455,6 @@ mod tests {
         assert_eq!(SystemZone.offset_seconds(i64::MIN), 0);
     }
 
-    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn a_run_that_leaves_the_keys_alone_says_so() {
         let read = |hotkeys| {

@@ -15,9 +15,11 @@
 //! each program started later would get too. Taking them out in one place,
 //! while there is one thread, is less.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::process::Command;
 use std::sync::OnceLock;
+
+use parties_ui::model::{KeyReader, Unread};
 
 /// The display of the Wayland session.
 const WAYLAND_DISPLAY: &str = "WAYLAND_DISPLAY";
@@ -45,6 +47,24 @@ enum Choice {
 }
 
 impl Choice {
+    /// Where the keys of the shortcuts are heard in a session of this `kind`,
+    /// which is `XDG_SESSION_TYPE`.
+    ///
+    /// The X server of a Wayland session hears a key only while one of its
+    /// windows has the keyboard. Only where the session says of itself that it
+    /// is an X11 one is there no such thing in between; one that says nothing
+    /// or something else (`tty`, for an X server started by hand) may be
+    /// either, and the page then promises less than it could.
+    fn key_reader(self, kind: Option<&OsStr>) -> KeyReader {
+        match self {
+            Self::X11 if kind == Some(OsStr::new("x11")) => KeyReader::Everywhere,
+            Self::X11 | Self::XWayland => KeyReader::InFrontForGood,
+            Self::WaylandAlone | Self::WaylandAsThreadsRun => {
+                KeyReader::Nobody(Unread::NotOnThisSystem)
+            }
+        }
+    }
+
     /// Whether the window can be hidden and shown again: a client of a
     /// Wayland compositor cannot do that to its window.
     fn can_hide(self) -> bool {
@@ -103,6 +123,18 @@ pub fn window_can_hide() -> bool {
     CHOICE.get().copied().is_some_and(Choice::can_hide)
 }
 
+/// Where the keys of the shortcuts are heard, by what [`prefer_x11`] decided
+/// and what the session says of itself. A program that did not ask it knows of
+/// no session, and promises nothing.
+#[must_use]
+pub fn key_reader() -> KeyReader {
+    let kind = std::env::var_os("XDG_SESSION_TYPE");
+    match CHOICE.get() {
+        Some(choice) => choice.key_reader(kind.as_deref()),
+        None => KeyReader::InFrontForGood,
+    }
+}
+
 /// How many threads this process has; `None` if the system does not say.
 fn threads() -> Option<usize> {
     Some(std::fs::read_dir("/proc/self/task").ok()?.count())
@@ -149,8 +181,6 @@ fn with_display<'a>(command: &'a mut Command, taken: Option<&OsString>) -> &'a m
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-
     use super::*;
 
     #[test]
@@ -198,6 +228,33 @@ mod tests {
         assert!(Choice::X11.can_hide() && Choice::XWayland.can_hide());
         assert!(!Choice::WaylandAlone.can_hide());
         assert!(!Choice::WaylandAsThreadsRun.can_hide());
+    }
+
+    #[test]
+    fn the_keys_are_heard_everywhere_only_in_a_session_that_says_it_is_x11() {
+        let nobody = KeyReader::Nobody(Unread::NotOnThisSystem);
+        let in_front = KeyReader::InFrontForGood;
+        for (kind, x11) in [
+            (Some("x11"), KeyReader::Everywhere),
+            // `DISPLAY` led to the X server of a Wayland session whose other
+            // variable did not come along.
+            (Some("wayland"), in_front),
+            // Nobody knows.
+            (Some("tty"), in_front),
+            (Some("X11 "), in_front),
+            (Some(""), in_front),
+            (None, in_front),
+        ] {
+            for (choice, reader) in [
+                (Choice::X11, x11),
+                (Choice::XWayland, in_front),
+                (Choice::WaylandAlone, nobody),
+                (Choice::WaylandAsThreadsRun, nobody),
+            ] {
+                let kind = kind.map(OsStr::new);
+                assert_eq!(choice.key_reader(kind), reader, "{choice:?} {kind:?}");
+            }
+        }
     }
 
     #[test]

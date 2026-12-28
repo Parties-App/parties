@@ -268,7 +268,7 @@ status`, given the first join code of section 2, does.
 | | |
 |---|---|
 | What | 32 bytes from the operating system's generator, made at every start of the server once it listens. The server keeps a hash of it in memory and stores nothing: after a restart the token of the run before matches nothing |
-| Where | `<data_dir>/local-token.txt`, text: `address = <loopback address and port>`, `server_key = <the server's identity key>`, `token = <64 hex digits>`. It is written whole under another name and moved into place |
+| Where | `<data_dir>/local-token.txt`, text: `address = <loopback address and port>`, `server_key = <the server's identity key>`, `token = <64 hex digits>`. It is written whole under another name and moved into place. The address is `127.0.0.1` wherever the server hears IPv4, also through one dual-stack socket on `::`: a container without IPv6 has no `::1`. A server on IPv6 alone is named by `[::1]` |
 | Who may read it | The account the server runs as, as the database: mode `0600` on Unix; on Windows an access list of its own for that account, `SYSTEM` and `Administrators`, nothing inherited. Restricted before the token is written. **If the restriction cannot be applied, the file is not written**, the server accepts no local token, and its log says "local access is off" and why |
 | When it goes | At a clean stop, first of all. After a stop that was not clean, at the next start, before anything else |
 | When there is none | The server listens on no address a client on the host reaches over loopback (a loopback address, or `0.0.0.0` or `::`), or the file could not be written. The server runs without local access and says so |

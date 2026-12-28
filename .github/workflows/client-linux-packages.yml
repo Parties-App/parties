@@ -1,0 +1,121 @@
+name: Client packages for Linux
+
+# The client as an AppImage, a .deb and an .rpm (docs/architecture/19-linux-client.md,
+# section 6): builds them and tries each on the systems it is for. Started by
+# hand. It has no secret and publishes nothing, and no release takes anything
+# from it yet: the packages stay as an artifact for a week.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The version in the packages"
+        type: string
+        required: true
+        default: "0.0.0-beta.1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-linux-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  VERSION: ${{ inputs.version }}
+
+defaults:
+  run:
+    # With `pipefail`, on every system.
+    shell: bash
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    # The oldest C library the packages are for: Debian 12. The version is the
+    # one of rust-toolchain.toml.
+    container: rust:1.97.1-bookworm
+    env:
+      RUSTUP_TOOLCHAIN: 1.97.1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # NASM for the AV1 decoder. The libraries go into the AppImage.
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake nasm python3 patchelf desktop-file-utils \
+            libxcursor1 libxi6 libxkbcommon-x11-0
+      - run: python3 .github/scripts/set_version.py "$VERSION"
+      # With debug information, which packages.sh takes out again.
+      - name: Build
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          RUSTFLAGS: -C link-arg=-Wl,--build-id=sha1
+        run: cargo build --release --locked -p parties-desktop
+      - name: Licences
+        run: cargo run --locked -p parties-release -- licences client --out target/licences
+      - name: Packaging tools
+        run: |
+          cargo install cargo-deb --version 3.8.0 --locked
+          cargo install cargo-generate-rpm --version 0.21.1 --locked
+      - name: Packages
+        run: bash packaging/client/linux/packages.sh "$VERSION" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-linux-packages
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # As somebody gets it: installed where nothing of it was, started, removed.
+  # The container has no sound device, no screen and no FUSE, so the AppImage
+  # is tried unpacked.
+  try:
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: "debian:12", package: deb }
+          - { system: "ubuntu:24.04", package: deb }
+          - { system: "fedora:latest", package: rpm }
+          - { system: "debian:12", package: AppImage }
+          - { system: "ubuntu:24.04", package: AppImage }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ${{ matrix.system }}
+    env:
+      PACKAGE: /packages/Parties-${{ inputs.version }}-linux-x86_64.${{ matrix.package }}
+    steps:
+      # The image has no git, which the checkout asks for first.
+      - if: matrix.package == 'rpm'
+        run: dnf install -y git-core
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: client-linux-packages
+          path: /packages
+      # The artifact does not keep the right to run a file.
+      - run: chmod +x /packages/*.AppImage
+      - run: bash packaging/client/linux/try.sh install "$PACKAGE"
+      - run: bash packaging/client/linux/try.sh run "$PACKAGE" /pictures
+      - if: matrix.package != 'AppImage'
+        run: bash packaging/client/linux/try.sh remove "$PACKAGE"
+      - id: name
+        if: always()
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: echo "name=${SYSTEM/:/-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: client-linux-${{ steps.name.outputs.name }}-${{ matrix.package }}
+          path: /pictures/
+          if-no-files-found: ignore
+          retention-days: 7

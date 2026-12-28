@@ -317,6 +317,34 @@ fn another_party_comes_in_front(desk: &mut Desk, user: UserId) {
     desk.pass();
 }
 
+/// The client writes what changed on a thread of its own, one signal after the
+/// other, and a window may be drawn after any of them.
+#[test]
+fn no_window_is_empty_while_another_party_comes_in_front() {
+    let (mut desk, named) = desk(3, &[0, 1]);
+    let here = desk.shell.model.snapshot();
+    another_party_comes_in_front(&mut desk, named[0].0);
+    let elsewhere = desk.shell.model.snapshot();
+    let model = desk.shell.model.clone();
+    let mut drawn = 0;
+    std::thread::scope(|scope| {
+        let turns = scope.spawn(move || {
+            for _ in 0..400 {
+                model.apply(here.clone());
+                model.apply(elsewhere.clone());
+            }
+        });
+        while !turns.is_finished() {
+            for window in &mut desk.windows {
+                window.pass();
+                assert_eq!(window.pictures(), 1, "{:?}", window.stream);
+            }
+            drawn += 1;
+        }
+    });
+    assert!(drawn > 1, "the windows were drawn meanwhile");
+}
+
 #[test]
 fn the_windows_go_on_with_another_party_in_front() {
     let (mut desk, named) = desk(3, &[0, 1]);

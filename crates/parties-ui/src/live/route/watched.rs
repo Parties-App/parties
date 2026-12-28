@@ -19,7 +19,7 @@ use super::video::video_kind;
 use super::wishes::room_on_show;
 use super::{front, show_party, voice};
 use crate::commands::Command;
-use crate::model::{CenterView, StreamName, StreamView, UserId};
+use crate::model::{CenterView, PartyId, StreamName, StreamView, UserId, View};
 
 /// Routes a command about a watched stream.
 pub(super) fn route(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> {
@@ -111,12 +111,19 @@ fn with(name: StreamName, act: impl FnOnce(StreamOf)) {
     }
 }
 
-/// A stream comes back from its own window. With another party in front than
-/// that of its room there is no canvas for it to come to, and the user would
-/// hear what no window shows: the room comes into view.
+/// A stream comes back from its own window. On Home, on Settings and on another
+/// party than that of its room there is no canvas for it to come to, and the
+/// user would hear what no window shows: the room comes into view. That is the
+/// way a press on the switcher goes, and a page of the settings of that party
+/// that was left open under Home or Settings closes as it does on the way back
+/// to a room (`Place::way`).
 fn come_to_the_room(view: &mut ViewState, sources: &Sources) {
-    if let Some((party, _)) = voice(view, sources).filter(|(party, _)| view.front != Some(*party)) {
+    let Some((party, _)) = voice(view, sources) else {
+        return;
+    };
+    if view.view != View::Party(PartyId(party)) {
         show_party(view, party);
+        view.party_settings = None;
         view.center = CenterView::Room;
     }
 }

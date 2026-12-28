@@ -89,7 +89,6 @@ struct Signals {
     /// stored settings say whose; a popup closes by writing `false` here.
     member_menu_open: Signal<bool>,
     voice_rooms: Signal<Vec<VoiceRoom>>,
-    voice_elsewhere: Signal<Option<VoiceRoom>>,
     text_channels: Signal<Vec<TextChannel>>,
     selected_channel: Signal<ChannelId>,
     center: Signal<CenterView>,
@@ -451,6 +450,7 @@ impl ShellModel {
     pub fn with_handler(mut state: ShellState, handler: CommandHandler) -> Self {
         let chat_pictures = chat_pictures::ChatPictures::of(&mut state.chat);
         let key_fields = key_fields::KeyFields::new(state.key_dialog.as_ref());
+        let watched = watched::WatchedPlace::new(&state);
         let signals = Signals {
             light: Signal::new(state.light),
             backdrop_blur: Signal::new(state.backdrop_blur),
@@ -504,7 +504,6 @@ impl ShellModel {
             member_menu_open: Signal::new(state.party_admin.members.menu.is_some()),
             party_admin: Signal::new(state.party_admin),
             voice_rooms: Signal::new(state.voice_rooms),
-            voice_elsewhere: Signal::new(state.voice_elsewhere),
             text_channels: Signal::new(state.text_channels),
             selected_channel: Signal::new(state.selected_channel),
             center: Signal::new(state.center),
@@ -592,7 +591,7 @@ impl ShellModel {
                 key_fields,
                 people: people::PeoplePlace::new(),
                 holding: holding::Holding::new(),
-                watched: watched::WatchedPlace::new(state.watching),
+                watched,
                 stream_pictures: stream_surfaces::StreamPictures::new(),
                 chat_pictures,
                 platform: platform::Platform::new(Abilities::default()),
@@ -758,7 +757,7 @@ impl ShellModel {
                 signals.member_menu_open.get_untracked(),
             ),
             voice_rooms: signals.voice_rooms.get_untracked(),
-            voice_elsewhere: signals.voice_elsewhere.get_untracked(),
+            voice_elsewhere: self.inner.watched.elsewhere(&signals.me),
             text_channels: signals.text_channels.get_untracked(),
             selected_channel: signals.selected_channel.get_untracked(),
             center: signals.center.get_untracked(),
@@ -911,12 +910,13 @@ impl ShellModel {
         }
         set_if_changed(&signals.party_admin, state.party_admin);
         set_if_changed(&signals.member_menu_open, menu_open);
+        let watched = &self.inner.watched;
+        watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
-        set_if_changed(&signals.voice_elsewhere, state.voice_elsewhere);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        self.inner.watched.take(state.watching, None);
+        watched.take(state.watching, None);
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         if let Some(query) = search_text(&state.chat) {
@@ -1968,14 +1968,13 @@ impl ShellModel {
         set_if_changed(&signals.party, state.party);
         set_if_changed(&signals.party_settings, state.party_settings);
         set_if_changed(&signals.party_admin, state.party_admin);
+        let watched = &self.inner.watched;
+        watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
-        set_if_changed(&signals.voice_elsewhere, state.voice_elsewhere);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
         set_if_changed(&signals.center, state.center);
-        self.inner
-            .watched
-            .take(state.watching, Some(&base.watching));
+        watched.take(state.watching, Some(&base.watching));
         set_if_changed(&signals.composer_mode, ComposerMode::of(&state.chat));
         set_if_changed(&signals.uploads, state.chat.uploads.clone());
         let pictures = &self.inner.chat_pictures;

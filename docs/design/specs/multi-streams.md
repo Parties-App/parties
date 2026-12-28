@@ -294,6 +294,7 @@ Each button:
 - The words change in place, so the button "Stop watching" is under the pointer that came for "Watching".
 - **"Watch" is disabled** in one case only: all 8 are in windows of their own, so there is nothing to replace. It gives the same reason.
 - "Bring it back" is never disabled: the stream is counted already.
+- "Bring it back" and "Bring them back" show the room of the stream when the main window is on Home, on Settings or on another party.
 - The button does not say "Leave": beside the room that would read as leaving the room.
 - Right button and menu key: the card of the owner, as today.
 

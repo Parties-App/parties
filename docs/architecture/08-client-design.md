@@ -3822,9 +3822,15 @@ has four parts, three of them pure:
   voice and stays while another party is in front: that room is then in
   the state beside the rooms of that party (`ShellState::voice_elsewhere`),
   with who the user is in it (`SelfState::voice_user`), and the picture,
-  the controls and the title are drawn from it. A stream brought back
-  meanwhile brings its room into the main window, for there is no other
-  canvas for it (`route/watched.rs`). What is decided is in the state (`StreamView::popped_out`) and
+  the controls and the title are drawn from it. The view model holds the
+  two as one value (`WatchedPlace::room`), because the driver writes the
+  state from its own thread, one signal after the other: a window drawn
+  between the rooms of the new party and the user of the old one would be
+  empty. A stream brought back while the main window is on Home,
+  on Settings or on another party brings its room into it, for there is no
+  other canvas for it (`route/watched.rs`); in the party of that room the
+  middle stays what it was. It leaves the page as the switcher does.
+  What is decided is in the state (`StreamView::popped_out`) and
   tested there; the root of the main window opens the second window
   when the state says so (`window::follow_pop_outs`), and that window
   closes itself when it no longer does. A window belongs to one stream by
@@ -5000,9 +5006,9 @@ check of a `parties://` link and its wait for the end of the first run
     under a pointer that says it would. Several such windows at once were
     held there by the same tests (2026-12-28, `tests/stream_window.rs`):
     each kept its own proportions while others were held and closed.
-    **Not run there yet**: that what is kept for a window goes as it closes,
-    which is written and has a test. **Not tried**: several of them under a
-    real mouse.
+    What is kept for a window went as it closed, by a test of the same file,
+    run there the same day. **Not tried**: several of them under a real
+    mouse.
   - *The Dock.* Going to the client, in the Dock or from the keyboard,
     brings a window back that was closed to the menu bar.
   - *The icon in the menu bar* is made once the event loop runs, because

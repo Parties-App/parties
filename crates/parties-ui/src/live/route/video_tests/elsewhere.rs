@@ -115,6 +115,70 @@ fn a_stream_that_comes_back_brings_its_room_into_view() {
     assert_eq!(places(&view), (vec![], vec![JONAS]));
 }
 
+/// `page` is where the main window shows no party. Bringing back shows the
+/// room from there, whichever party was in front before it and whatever was
+/// open in that.
+fn bringing_back_shows_the_room_from(page: View) {
+    let sources = sources_of_two();
+    for (front, settings) in [(NIGHT_SHIFT, false), (CINEMA, false), (CINEMA, true)] {
+        for (command, back) in [
+            (Command::ReturnStream(HIS), vec![MARC]),
+            (Command::ReturnStreams, vec![JONAS, MARC]),
+        ] {
+            let mut view = both_apart(&sources);
+            go(&mut view, &sources, Command::ShowView(View::Party(front)));
+            go(&mut view, &sources, Command::ShowChat);
+            if settings {
+                view.party_settings = Some(PartySettingsPage::Overview);
+            }
+            go(&mut view, &sources, Command::ShowView(page));
+            // The user is there, and the party stays in front behind it.
+            assert_eq!((view.front, view.view), (Some(front.0), page));
+            go(&mut view, &sources, command);
+            let state = project(&sources, &view, NOW);
+            assert_eq!(state.switcher.view, View::Party(CINEMA), "{front:?}");
+            assert_eq!(view.party_settings, None, "{front:?}");
+            assert_eq!(state.center, CenterView::Room, "{front:?}");
+            assert_eq!(places(&view).1, back);
+        }
+    }
+}
+
+#[test]
+fn a_stream_brought_back_from_home_shows_its_room() {
+    bringing_back_shows_the_room_from(View::Home);
+}
+
+#[test]
+fn a_stream_brought_back_from_settings_shows_its_room() {
+    bringing_back_shows_the_room_from(View::Settings);
+}
+
+/// Bringing back leaves a page as a press on the switcher does: a name typed
+/// on Settings and not saved, and a dialog of the window, stay.
+#[test]
+fn what_is_typed_on_settings_is_kept_as_by_the_switcher() {
+    let sources = sources_of_two();
+    let mut typed = both_apart(&sources);
+    go(&mut typed, &sources, Command::ShowView(View::Party(CINEMA)));
+    go(&mut typed, &sources, Command::ShowView(View::Settings));
+    "Not saved".clone_into(&mut typed.display_name);
+    go(&mut typed, &sources, Command::UseAnotherIdentity);
+    assert!(typed.prompt.is_some());
+    let kept = |view: &ViewState| (view.display_name.clone(), view.prompt.clone());
+
+    let mut switched = typed.clone();
+    let party = Command::ShowView(View::Party(CINEMA));
+    let effects = go(&mut switched, &sources, party);
+    assert_eq!(effects, []);
+    let mut brought = typed.clone();
+    let effects = go(&mut brought, &sources, Command::ReturnStream(HIS));
+    assert_eq!(effects, []);
+    assert_eq!(brought.view, switched.view);
+    assert_eq!(kept(&switched), kept(&typed));
+    assert_eq!(kept(&brought), kept(&typed));
+}
+
 /// The client has no "sign out". What takes the user out of the party of their
 /// voice, or off this device, takes the connection, and all the windows with it.
 #[test]

@@ -163,8 +163,8 @@ pub enum Command {
     /// above the others. Those that are in such windows stay there.
     PopOutStream(StreamName),
     /// Put a stream that is in a window of its own back into the main window,
-    /// where it stood among the others. With another party in front than that
-    /// of its room, the main window goes to that room.
+    /// where it stood among the others. On Home, on Settings and on another
+    /// party than that of its room, the main window goes to that room.
     ReturnStream(StreamName),
     /// Put every stream that is in a window of its own back there.
     ReturnStreams,

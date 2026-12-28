@@ -12,7 +12,9 @@ use std::{
 use lurq::core::{ElementRef, Signal};
 
 use super::{ShellModel, set_if_changed};
-use crate::model::{CenterView, StreamName, StreamView, UserId, View, VoiceRoom, Watching};
+use crate::model::{
+    CenterView, SelfState, ShellState, StreamName, StreamView, UserId, View, VoiceRoom, Watching,
+};
 
 pub(crate) mod keyboard;
 mod opened;
@@ -50,6 +52,26 @@ impl Held {
     }
 }
 
+/// What a window of its own draws a stream from. It is one value: a window can
+/// be drawn between any two that are written, and the rooms of one party with
+/// the user of another have no room in them.
+#[derive(Clone, PartialEq)]
+struct RoomOfVoice {
+    /// The voice room the watched streams are of, whichever party is in front.
+    room: Option<VoiceRoom>,
+    /// Who the user is in it.
+    me: UserId,
+}
+
+impl RoomOfVoice {
+    fn of(me: &SelfState, rooms: &[VoiceRoom], elsewhere: Option<&VoiceRoom>) -> Self {
+        Self {
+            room: me.room_of_voice(rooms, elsewhere).cloned(),
+            me: me.voice_user,
+        }
+    }
+}
+
 /// A key pressed a button that changes what is watched. That may take the
 /// button away: the keyboard goes on where the stream is then.
 struct ByKey {
@@ -62,6 +84,7 @@ struct ByKey {
 pub(super) struct WatchedPlace {
     /// The streams; their volumes are stale here, the sliders own them.
     watching: Signal<Watching>,
+    room: Signal<RoomOfVoice>,
     /// One for each watched stream, and none for others.
     held: Mutex<HashMap<StreamName, Held>>,
     /// The streams whose cells were laid out large enough for a camera. Not
@@ -79,12 +102,15 @@ pub(super) struct WatchedPlace {
 }
 
 impl WatchedPlace {
-    pub(super) fn new(watching: Watching) -> Self {
-        let held = watching.streams.iter();
+    pub(super) fn new(state: &ShellState) -> Self {
+        let elsewhere = state.voice_elsewhere.as_ref();
+        let room = RoomOfVoice::of(&state.me, &state.voice_rooms, elsewhere);
+        let held = state.watching.streams.iter();
         let held = held.map(|view| (view.name(), Held::new(view.volume)));
         Self {
             held: Mutex::new(held.collect()),
-            watching: Signal::new(watching),
+            watching: Signal::new(state.watching.clone()),
+            room: Signal::new(room),
             camera_cells: Signal::new(Vec::new()),
             room_tiles: Mutex::default(),
             by_key: Mutex::default(),
@@ -123,6 +149,27 @@ impl WatchedPlace {
     pub(super) fn full_screen_untracked(&self) -> bool {
         self.watching
             .with_untracked(|watching| watching.full_screen.is_some())
+    }
+
+    /// The room of the user's voice where it is of another party than the one
+    /// in front, in which the user is `me`. Else it is among the rooms of that.
+    pub(super) fn elsewhere(&self, me: &Signal<SelfState>) -> Option<VoiceRoom> {
+        if me.with_untracked(|me| me.room_here().is_some()) {
+            return None;
+        }
+        self.room.with_untracked(|it| it.room.clone())
+    }
+
+    /// Takes the room the watched streams are of: one of the `rooms` of the
+    /// party in front, or the one `elsewhere`.
+    pub(super) fn take_room(
+        &self,
+        me: &SelfState,
+        rooms: &[VoiceRoom],
+        elsewhere: Option<VoiceRoom>,
+    ) {
+        let room = RoomOfVoice::of(me, rooms, elsewhere.as_ref());
+        set_if_changed(&self.room, room);
     }
 
     /// Takes the watched streams. A volume that is in `base` as it is in
@@ -194,10 +241,8 @@ impl ShellModel {
     /// The voice room the watched streams are of, whichever party is in front,
     /// and who the user is there ([`SelfState::room_of_voice`]).
     pub(crate) fn room_of_voice(&self) -> (Option<VoiceRoom>, UserId) {
-        let (rooms, me) = (self.voice_rooms(), self.me());
-        let elsewhere = self.inner.signals.voice_elsewhere.get();
-        let room = me.room_of_voice(&rooms, elsewhere.as_ref()).cloned();
-        (room, me.voice_user)
+        let RoomOfVoice { room, me } = self.inner.watched.room.get();
+        (room, me)
     }
 
     /// The streams the main window draws, in their order.

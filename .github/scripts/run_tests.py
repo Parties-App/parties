@@ -10,7 +10,8 @@ cargo itself, as one more program.
 
 A program that fails runs once more when all others are done, alone. If it
 passes then, the run is green and says so by name, in a warning on its page: a
-test that a busy machine breaks is still to be corrected.
+test that a busy machine breaks is still to be corrected. One that hangs is
+ended and not tried again, for that would take as long once more.
 
 What the programs say goes to the output, each in one piece when it ends. With
 `--failures` what failed for good is added to that file as well, for annotate.py.
@@ -53,6 +54,7 @@ class Outcome:
     passed: bool
     said: str
     seconds: float
+    hung: bool = False
 
     def counts(self):
         """Tests that passed, failed and were ignored."""
@@ -101,7 +103,11 @@ def environment(program):
     given = dict(os.environ, CARGO_MANIFEST_DIR=program.folder)
     places = [os.path.dirname(program.command[0]), *rust_libraries()]
     name = {"win32": "PATH", "darwin": "DYLD_FALLBACK_LIBRARY_PATH"}.get(sys.platform, "LD_LIBRARY_PATH")
-    given[name] = os.pathsep.join([*places, *filter(None, [given.get(name)])])
+    before = given.get(name)
+    if not before and sys.platform == "darwin":
+        # Where dyld looks when nothing is set, by its manual.
+        before = "/usr/local/lib:/usr/lib"
+    given[name] = os.pathsep.join([*places, *filter(None, [before])])
     return given
 
 
@@ -136,15 +142,18 @@ def run(program, longest=LONGEST):
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
+        hung = False
         try:
             code = process.wait(longest)
             note = f"error: {program.name} ended with {code}\n" if code else ""
         except subprocess.TimeoutExpired:
             end(process)
-            code, note = 1, f"error: {program.name} was not done after {longest} s and was ended\n"
+            code, hung, note = 1, True, f"error: {program.name} was not done after {longest} s and was ended\n"
         said.seek(0)
         text = COLOUR.sub("", said.read().decode("utf-8", "replace")).replace("\r\n", "\n")
-    return Outcome(program, code == 0, text + note, time.monotonic() - began)
+    if note and not text.endswith("\n"):
+        text += "\n"
+    return Outcome(program, code == 0, text + note, time.monotonic() - began, hung)
 
 
 def show(outcome):
@@ -162,26 +171,29 @@ def run_all(programs, at_once):
 
 
 def run_again(outcomes):
-    """The outcomes after each program that failed ran once more, alone."""
-    settled = []
+    """The outcomes after each program that failed ran once more, alone, and how many passed then."""
+    settled, named = [], []
     for outcome in outcomes:
-        if not outcome.passed:
+        if not outcome.passed and not outcome.hung:
             print(f"== {outcome.program.name} failed among others and runs once more, alone", flush=True)
             again = run(outcome.program)
             show(again)
             if again.passed:
                 tests = ", ".join(FAILED.findall(outcome.said)) or "no test by name"
-                print(f"::warning title=Passed only alone::{outcome.program.name}: {tests}", flush=True)
+                named.append(f"{outcome.program.name}: {tests}")
             outcome = again
         settled.append(outcome)
-    return settled
+    if named:
+        # One for all of them: GitHub shows ten of a step.
+        print(f"::warning title=Passed only alone::{'%0A'.join(named)}", flush=True)
+    return settled, len(named)
 
 
-def report(outcomes, at_once, seconds, failures):
+def report(outcomes, only_alone, how, failures):
     failed = [outcome for outcome in outcomes if not outcome.passed]
     passed, broken, ignored = map(sum, zip(*(outcome.counts() for outcome in outcomes)))
-    told = f"{len(outcomes)} programs, {len(failed)} failed; {passed} tests passed, {broken} failed, {ignored} ignored"
-    print(f"::notice title=Tests::{told}; {at_once} programs at a time, {seconds / 60:.1f} min", flush=True)
+    programs = f"{len(outcomes)} programs, {len(failed)} failed, {only_alone} passed only alone"
+    print(f"::notice title=Tests::{programs}; {passed} tests passed, {broken} failed, {ignored} ignored; {how}", flush=True)
     for outcome in failed:
         print(f"error: failed: {outcome.program.name}")
     if failures and failed:
@@ -199,8 +211,9 @@ def main():
     programs = ask_cargo(arguments)
     documentation = Program("tests in the documentation", ("cargo", "test", *arguments, "--doc", "--no-fail-fast"), os.getcwd())
     began = time.monotonic()
-    outcomes = run_again(run_all([documentation, *in_order(programs)], options.at_once))
-    return report(outcomes, options.at_once, time.monotonic() - began, options.failures)
+    outcomes, only_alone = run_again(run_all([documentation, *in_order(programs)], options.at_once))
+    how = f"{options.at_once} programs at a time, {(time.monotonic() - began) / 60:.1f} min"
+    return report(outcomes, only_alone, how, options.failures)
 
 
 if __name__ == "__main__":

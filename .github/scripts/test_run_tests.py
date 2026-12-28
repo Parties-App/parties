@@ -79,7 +79,7 @@ class Runs(unittest.TestCase):
         code, said, failures = self.run_it()
         self.assertEqual((code, failures), (0, ""), said)
         # The libraries, the tool, `place` and `bare`, and the documentation.
-        self.assertIn("6 programs, 0 failed; 4 tests passed, 0 failed, 1 ignored", said)
+        self.assertIn("6 programs, 0 failed, 0 passed only alone; 4 tests passed, 0 failed, 1 ignored", said)
         whole = subprocess.run(["cargo", "test", "--workspace"], capture_output=True, encoding="utf-8", check=True)
         ran = lambda text: sorted(line for line in text.split("\n") if line.startswith("test ") and " ... " in line)
         self.assertEqual(ran(said), ran(whole.stdout))
@@ -89,12 +89,13 @@ class Runs(unittest.TestCase):
         code, said, failures = self.run_it()
         self.assertEqual((code, failures), (0, ""), said)
         self.assertIn("::warning title=Passed only alone::one tests/shaky.rs: second_time_lucky\n", said)
+        self.assertIn("7 programs, 0 failed, 1 passed only alone", said)
 
     def test_what_fails_twice_fails_the_run(self):
         self.write("one/tests/broken.rs", BROKEN)
         code, said, failures = self.run_it()
         self.assertEqual(code, 1)
-        self.assertIn("7 programs, 1 failed; 4 tests passed, 1 failed, 1 ignored", said)
+        self.assertIn("7 programs, 1 failed, 0 passed only alone; 4 tests passed, 1 failed, 1 ignored", said)
         self.assertIn("error: failed: one tests/broken.rs\n", said)
         self.assertNotIn("Passed only alone", said)
         self.assertIn("what it says", failures)
@@ -113,12 +114,13 @@ class Runs(unittest.TestCase):
         self.assertNotIn(ended.exception.code, (0, None))
 
     def test_what_hangs_is_ended_with_what_it_said(self):
-        waits = "import time; print('began', flush=True); time.sleep(60)"
+        waits = "import time; print('began', end='', flush=True); time.sleep(60)"
         outcome = run_tests.run(run_tests.Program("waits", (sys.executable, "-c", waits), os.getcwd()), longest=3)
         self.assertFalse(outcome.passed)
-        self.assertIn("began\n", outcome.said)
-        self.assertIn("error: waits was not done after 3 s", outcome.said)
+        self.assertIn("began\nerror: waits was not done after 3 s", outcome.said)
         self.assertLess(outcome.seconds, 30)
+        with mock.patch.object(run_tests, "run", side_effect=AssertionError("it runs again")):
+            self.assertEqual(run_tests.run_again([outcome]), ([outcome], 0))
 
     def test_the_long_ones_begin(self):
         named = [run_tests.Program(f"ui tests/{name}.rs", (), "") for name in ("a", "cache", "b", "keyboard")]

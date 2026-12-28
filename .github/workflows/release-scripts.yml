@@ -13,6 +13,7 @@ on:
       - ".github/workflows/release-scripts.yml"
       - ".github/scripts/**"
       - "apps/parties-release/**"
+      - "apps/parties-setup/**"
   pull_request:
     branches: [main]
     paths:

@@ -3,7 +3,7 @@
 .SYNOPSIS
   The quality gate of a change: limits, formatting and lints of the packages it touches.
 .DESCRIPTION
-  Tests are not part of it. The full suite runs on GitHub after a push; here only the tests a change adds or
+  Tests are not part of it. The full suite runs on GitHub after the merge; here only the tests a change adds or
   changes are run, and only when they are named with -Test.
 
   parties-android is a workspace of its own and is linted for Android, which needs ANDROID_NDK_HOME. Without it
@@ -80,7 +80,7 @@ foreach ($run in $Test) {
     }
   }
 }
-if (-not $Test) { $summary += 'not run tests: none named; GitHub runs them all after the push' }
+if (-not $Test) { $summary += 'not run tests: none named; GitHub runs them all after the merge' }
 
 Write-Host "`nGATE"
 $summary | ForEach-Object { Write-Host "  $_" }

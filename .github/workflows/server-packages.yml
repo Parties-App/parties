@@ -80,7 +80,7 @@ permissions:
 # its own, so that nothing ends it and it waits for nothing.
 concurrency:
   group: server-packages-${{ inputs.version && github.run_id || github.ref }}
-  cancel-in-progress: ${{ !inputs.version }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always

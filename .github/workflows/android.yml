@@ -25,9 +25,12 @@ on:
     branches: [main]
     paths:
       - "apps/parties-android/**"
+      - "crates/**/aaudio*"
       - "crates/**/android.rs"
       - "crates/**/media_codec*"
       - "crates/**/media_codec/**"
+      - "l10n/*/android.ftl"
+      - "vendor/jni-sys/**"
       - ".github/workflows/android.yml"
 
 permissions:

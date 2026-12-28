@@ -208,12 +208,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/deps-cache.sh push ${{ matrix.os }}
-      # As many programs at a time as there are processors. One that fails runs
-      # once more, alone, and the page of the run names it when it passes then.
+      # Two programs at a time: with four, a dozen of those that keep time with
+      # a clock failed on Windows. One that fails runs once more, alone, and the
+      # page of the run names it when it passes then.
       - name: Test
         if: ${{ !cancelled() }}
         id: test
-        run: python3 .github/scripts/run_tests.py --failures "$RUNNER_TEMP/test.log" ${{ matrix.packages }} --locked
+        run: python3 .github/scripts/run_tests.py --at-once 2 --failures "$RUNNER_TEMP/test.log" ${{ matrix.packages }} --locked
       # Writes to the credential store of the user, so nobody's own run does
       # it unasked.
       - name: Keystore of the system

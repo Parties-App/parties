@@ -96,7 +96,7 @@ its merge, and on a day with many merges none of the runs on `main` came to its 
 | Workflow | A pull request | `main`, after a merge |
 |---|---|---|
 | `rust.yml` | Format, limits, and clippy on Windows, Ubuntu and a Mac with a processor of Intel | Clippy and the whole suite on Windows, Ubuntu and both kinds of Mac |
-| `android.yml` | When it changes `apps/parties-android` or a file that is for Android alone | Always |
+| `android.yml` | When it changes `apps/parties-android` or a file that is for Android alone. A part for Android in a file of all systems is compiled first on `main`, or by the gate where there is an NDK | As `rust.yml` |
 | `release-scripts.yml` | When it changes `.github/scripts`, `parties-release` or `parties-update` | When a crate or one of these changed |
 | `supply-chain.yml` | When it changes a dependency | The same, and once a day |
 
@@ -105,11 +105,12 @@ its merge, and on a day with many merges none of the runs on `main` came to its 
 - **On `main` nothing that has begun is cancelled.** Of the runs that wait for a system only the newest stays. Each
   system has a queue of its own, so one that waits for its Mac does not hold up the others, and a commit may be tested
   on one system and replaced on another by the commit after it. The page of such a run says "cancelled".
-- **Several test programs run at a time** (`run_tests.py`). `cargo test` runs one after the other. The script asks cargo
+- **Two test programs run at a time** (`run_tests.py`). `cargo test` runs one after the other. The script asks cargo
   for the programs, so no list has to be kept, and leaves the tests in the documentation to cargo. A program that is not
   done after 20 minutes is ended, and what it said is shown.
 - **A program that fails runs once more, alone,** after all others. When it passes then, the run is green and its page
-  has the warning "Passed only alone" with the names of the tests. That is a fault to correct, in the test or in the
+  has the warning "Passed only alone" with the names of the tests. One that was ended for its time is not tried again. A
+  second try is a fault to correct, in the test or in the
   product: read the page of a green run too.
 
 @@MEASURED@@
@@ -945,7 +946,7 @@ them alone.
 | `client-release.sh` | Variables that are missing or are not what they should be, and branches Depot does not take (`test-client-release.sh`, which the workflow runs too) |
 | What is typed: wrong versions and channels, with markup and the characters of a shell, numbers Windows does not take, a lower version, one that is out elsewhere, 0 for one that is not out | The release command and `depot.py` (`apps/parties-release/src/plan/tests.rs`, `test_depot.py`) |
 | `set_version.py`: only the versions of our own crates change, with either end of lines; `cargo --locked` takes the result, and refuses it without the change of the lock file; the number for Android rises with the version, a version that has none is written with 0, and the next good one replaces that | On Windows, with the files of the repository and with a small workspace beside one like the Android client's (`test_set_version.py`, which the workflow runs too) |
-| `depot.py`, `sign-release.sh`: a release from its plan to the look back; more users, taking back, fetching; a job that ends half way, a server that fails now and then, a second try; one that ended between two channels; a red run that is tried again after the release was taken back, and a run for `stable` that waits while `beta` is taken back; a feature that was deleted since, and its name used again; a taking back that was planned between the two channels of another run; whether a version is still offered; another run that was quicker, by days or by seconds; a wrong key; a cache with the old manifest, also for ever; other bytes behind the manifest | On Windows, with Depot itself in the local runtime of Cloudflare, tokens that were made for the test and stand-ins for the packages (`test_depot.py`, which the job `depot` of `rust.yml` runs too) |
+| `depot.py`, `sign-release.sh`: a release from its plan to the look back; more users, taking back, fetching; a job that ends half way, a server that fails now and then, a second try; one that ended between two channels; a red run that is tried again after the release was taken back, and a run for `stable` that waits while `beta` is taken back; a feature that was deleted since, and its name used again; a taking back that was planned between the two channels of another run; whether a version is still offered; another run that was quicker, by days or by seconds; a wrong key; a cache with the old manifest, also for ever; other bytes behind the manifest | On Windows, with Depot itself in the local runtime of Cloudflare, tokens that were made for the test and stand-ins for the packages (`test_depot.py`, which the job `depot` of `release-scripts.yml` runs too) |
 | `depot.py look-again`: a share that another run changed since, on both channels and on one; a version that was taken back, a higher one, other packages; a run that was started for its share | On Windows, with stand-ins for the feed and the release command (`test_look_again.py`, which the workflow and `release-scripts.yml` run too). The same is written for Depot itself in `test_depot.py` and was not run yet |
 | `github_release.py`: each kind of release with the files of client and server, the text of the page, each package missing in turn, uploads that fail, a second and a third try, files of another build, a tag by hand, a refused tag, an older release after a higher one, and the look at the tag on `main` and on another branch | On Windows, with a stand-in for the API made after its documentation (`test_github_release.py`, which the workflow and `release-scripts.yml` run too) |
 | `gather-packages.sh`, `client-says.sh`: the right packages, a changed one, one more, one less, clients that differ in their data | On Windows, with made-up files (`test-gather-packages.sh`, which the workflow runs too) |

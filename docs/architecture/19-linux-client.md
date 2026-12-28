@@ -613,7 +613,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 |---|---|---|
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
-| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk through the X server are **written and tried on virtual displays** (section 2.4); the portal for Wayland sessions is **not begun**. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them on a real Linux desktop |
+| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk through the X server are **written and tried on virtual displays** (section 2.4); the portal for Wayland sessions is **not begun**. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them in a virtual Ubuntu |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
 | L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 021](../spikes/021-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
@@ -621,15 +621,16 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 | L7 | Hardware encoders and decoders: the spike, then the backend | The same share with figures beside those of Windows |
 | L8 | Cameras; updates from Depot; the release, on the owner's word | An update that installs itself |
 
-L4 comes before video on purpose: people can try voice and chat early. Global shortcuts in Wayland sessions stay open after L3 until the portal is tried.
+L4 comes before video on purpose: people can try voice and chat early. Global shortcuts in Wayland
+sessions through the portal come after the packages: the client is to reach users first.
 
 ## 8. Risks
 
 | Risk | What is done |
 |---|---|
 | lurq breaks on Linux with any release, and nobody but us notices | The Ubuntu job compiles the client, lints it and runs its tests, which lay the window out and draw nothing. Whether it still draws is tried by hand in a virtual display with every new lurq: no job does that yet |
-| In a Wayland session push to talk is heard only while the client is in front, so not in a game; with the portal that may stay so on some desktops | The pages say so with every key that is set and point to voice activity. Whether the portal ends it is the next piece of L3 |
-| Another X server, layout or tool behaves in another way than Xvfb and Weston: nothing of this ran on a desktop with GNOME or KDE, or with a real keyboard and mouse | The page promises "everywhere" only in a session that calls itself X11. The trial on a real desktop (L3) has to press the keys in a game |
+| In a Wayland session push to talk is heard only while the client is in front, so not in a game; with the portal that may stay so on some desktops | The pages say so with every key that is set and point to voice activity. Whether the portal ends it is tried after the packages (L4) |
+| Another X server, layout or tool behaves in another way than Xvfb and Weston: nothing of this ran on a desktop with GNOME or KDE, or with a real keyboard and mouse | The page promises "everywhere" only in a session that calls itself X11. No trial on a real desktop comes before the release (section 9, question 2): users will tell |
 | An X server inside another session (gamescope, Xephyr) may have `XDG_SESSION_TYPE=x11` around it and still not hear every key; the page would promise too much there. Not checked | None yet. To look at when somebody runs the client in one |
 | No keystore on a bare window manager | The client ends, says so in a notification too and does not write the key in the clear on its own (section 2.1) |
 | The D-Bus session ends while a file dialog of the portal is open: the client ends at once with it, exit code 1 (run). The D-Bus library does that, and `rfd` 0.18.0 does not switch it off | Proposed: live with it, as such a session seldom ends before the desktop does. The setting belongs into `rfd` |
@@ -640,7 +641,7 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 | # | Question | Proposed |
 |---|---|---|
 | 1 | Where may the trial run? | **Answered:** in a separate Ubuntu in WSL 2, removed afterwards. Done |
-| 2 | Is there a real Linux desktop for L3 and later, and with which graphics card? | Open; L3 is written meanwhile. Without one, voice, scaling, the portals and hardware video stay untried. A live system on a USB stick would do |
+| 2 | Is there a real Linux desktop for L3 and later, and with which graphics card? | **Answered 2026-12-28:** no, and the client is released without such a trial; what users report is corrected. Voice, scaling, the portals and hardware video stay untried there, and the text of the release says so |
 | 3 | Which distributions have to work? | **Answered 2026-12-27:** Ubuntu 24.04 and newer, Debian 12 and newer, current Fedora. Others are welcome and not promised |
 | 4 | Is a window under XWayland good enough for the first version? | **Answered 2026-12-27:** yes; the trial agrees (section 4.2) |
 | 5 | Which packages? | **Answered 2026-12-27:** AppImage with updates from Depot, `.deb` and `.rpm` beside it, Flatpak later |

@@ -330,9 +330,19 @@ mod on_windows {
             self.assert_keep_their_shapes(&[(0, &first), (1, &second), (2, &third)]);
             assert_eq!(self.sets_apart(1, false), second);
             self.assert_keep_their_shapes(&[(0, &first), (2, &third)]);
-            // It opens again where it was, and only once.
+            // It opens again where it was, and only once. On a small screen it
+            // lay on another one: then it may open elsewhere, as large as it was.
             let again = self.sets_apart(1, true);
-            assert_eq!((again.title, again.client), (second.title, second.client));
+            assert_eq!((&again.title, again.size()), (&second.title, second.size()));
+            if [&first, &third]
+                .iter()
+                .any(|it| lie_on(it.client, second.client))
+            {
+                println!("it lay on another: whether it opens where it was was not looked at");
+                self.assert_opened(1, &again);
+            } else {
+                assert_eq!(again.client, second.client);
+            }
             for index in 0..3 {
                 self.sets_apart(index, false);
             }

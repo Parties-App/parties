@@ -361,7 +361,8 @@ and takes Wayland where `WAYLAND_DISPLAY` is set. lurq offers no switch.
 
 ### 4.1 X11 and Wayland
 
-Hiding, the place of the window, staying above others under X11, and the last row were run; the rest is read.
+Hiding, the place of the window, staying above others and moving and resizing it under X11, and the last row were run.
+The rest is read.
 
 | What the client needs | X11 | Wayland |
 |---|---|---|
@@ -388,6 +389,26 @@ lets us choose, ended that with Mesa's software driver. Real drivers were not tr
 
 **The clipboard (run):** lurq opens a clipboard for each copy and closes it, and under X11 the text goes with it. The client
 keeps one open of its own on Linux for as long as it runs (`src/os/linux/clipboard.rs`), and copies through it.
+
+**The title bar and streams with lurq 0.90.0 (run, 2026-12-28, Ubuntu 24.04 in WSL 2, Xvfb with openbox 3.6.1, software renderer).**
+The pointer was that of the X server, played through XTEST; place and size were read from the X server before and after.
+
+- A drag of an empty place moves the window by exactly the drag: the first one right after the start, the first one while another program
+  has the focus, later and quick ones, with a dialog open, and after the window was maximised and minimised. A press on Home, Settings
+  or a party does its own and moves nothing; nor does a double press on the last two, or a drag that starts on Home. The three buttons
+  work, and so do all four edges and two corners. With a menu open a press on the bar closes it, and a drag that begins there also moves
+  the window.
+- **Open: a double press on the bar does nothing.** lurq keeps the first press in what it builds with the frame
+  (`src/components/window_chrome.rs`, line 502), so a frame that was built again in between has forgotten it. Openbox takes the focus for
+  as long as it moves a window, which a press alone begins, and our frame is built again at every change of the focus, since `Shell` and
+  `WindowLook` follow all of the window. With a copy of lurq that asks for the number of the press (`click_count`) instead, `glass_shell`
+  was maximised by one double press and restored by the next. The button of the bar maximises. Other window managers were not tried.
+- **Open: a press that is let go very soon may keep the window on the pointer** until the next click. lurq asks for the move at the press,
+  not at the first motion (line 533), and when the button is up before the window manager gets to it, no release ends the move. On a
+  computer that was busy with other work: 8 of 8 presses of 0 ms, 4 of 8 of 5 and of 20 ms, none of 8 of 50 ms.
+- A client joined, entered a room and watched a test stream, then two at once on the canvas. One of them went into a window of its own:
+  that is moved by its picture and resized by its edge and corner. It does not keep the proportions of the stream, as it does on Windows
+  and macOS, so the picture gets bars.
 
 ### 4.2 What this suggests
 

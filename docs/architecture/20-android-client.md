@@ -170,7 +170,7 @@ Tested on Windows without a window (`crates/parties-ui/tests/phone_window.rs`) a
 - **From the first page Back leaves the screen as the Home button does** (`MainActivity.toBackground`, `moveTaskToBack`): the activity does
   not end, and a call goes on. A finger from the edge that lurq takes for a way back does not do it; with the gestures of the
   system such a finger is the system's Back, and comes as the key (run).
-- **A key that is held is one step.** Android repeats it, and lurq does not tell a repeat from a press, so the activity drops the repeats (run).
+- **A key that is held is one step.** Android repeats it, and lurq goes a step back for each repeat, so the activity drops the repeats (run).
 - **While the keyboard is up Back sends it away** (run in spike 003 with the inputs of the trial), and the system gives us no key for it
   (assumed). Should one reach the window all the same, the layout sends the keyboard away and moves no page.
 - **The icons in the bars are light for good**, set in the theme of the activity: all eight lights of the window are dark. That theme is a

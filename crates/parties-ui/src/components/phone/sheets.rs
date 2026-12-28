@@ -14,7 +14,7 @@ use std::{
 use lurq::{
     app::{
         component::Component,
-        ctx::{Ctx, Timeout},
+        ctx::{Ctx, Overlay, Timeout},
         window::WindowHandle,
     },
     components::{Column, ScrollVertical, Sheet, SheetDetent, SheetNode, SheetProps, SheetStyle},
@@ -83,6 +83,15 @@ struct Stage {
     frame: Option<Frame>,
     /// The sliders of its member.
     volumes: Volumes,
+}
+
+/// `layer`, to lie over the sheet that is up. The toolkit lays its layers in
+/// the order they opened, whatever their order in the tree, and knows one by
+/// the element that declares it: that is another one for every sheet, so the
+/// layer opens again after the sheet did. What it holds stays by its own key.
+pub(super) fn over_the_sheet(navigation: &Navigation, layer: Overlay) -> Element {
+    let sheet = navigation.sheet_up().unwrap_or_default();
+    Element::from(layer).key(format!("over-{sheet}"))
 }
 
 impl Component for Sheets {

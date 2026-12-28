@@ -134,8 +134,12 @@ impl Component for ChatPanel {
             let picker = Stack::new()
                 .id(format!("emoji-popup-{opening}"))
                 .size(width, height)
-                .child(ctx.mount_keyed::<EmojiPickerView>(
-                    &format!("emoji-picker-{opening}"),
+                // Declared, so that it is mounted after the header: as a
+                // keyed component goes, the toolkit makes those without a key
+                // that were mounted after it anew. The press that closes the
+                // picker would find another button on its release.
+                .child(Element::component_keyed::<EmojiPickerView>(
+                    format!("emoji-picker-{opening}"),
                     model.clone(),
                 ));
             let popup = match target {

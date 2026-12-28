@@ -788,7 +788,7 @@ call comes a `KeyTalk`, the talk with the user while the call runs:
     emptied, which frees them.
   - A PIN that was shown with the eye was laid out as it is, and lurq keeps
     laid out texts, by their text, for the whole window and not for the field
-    (read in lurq 0.88.0: `src/layout/layout_engine/input_layout.rs` asks
+    (read in lurq 0.90.0: `src/layout/layout_engine/input_layout.rs` asks
     `caret_positions` of `src/app/glyph_engine.rs`). Its text cache
     (`src/app/glyph_engine/text_cache.rs`) looks for unused entries only once
     it holds 1024, and it keeps short texts shaped besides, up to 4 MiB

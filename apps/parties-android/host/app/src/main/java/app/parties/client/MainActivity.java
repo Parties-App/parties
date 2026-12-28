@@ -321,7 +321,7 @@ public class MainActivity extends GameActivity {
     return true;
   }
 
-  /** One press of Back is one step back however long it is held: the window does not tell a repeated key from a new one. */
+  /** One press of Back is one step back however long it is held: the window would take one more for each repeat of the key. */
   @Override
   public boolean onKeyDown(int key, KeyEvent event) {
     return key == KeyEvent.KEYCODE_BACK && event.getRepeatCount() > 0 || super.onKeyDown(key, event);

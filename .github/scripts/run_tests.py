@@ -34,8 +34,9 @@ import time
 # The ones that take minutes, by name: a long one that begins last keeps the
 # run waiting. Only the time depends on this list, not what is run.
 FIRST = ("keyboard", "cache", "glyph_atlas", "stream_sound", "last_press", "share_behind", "translated", "contrast")
-# Far above the longest one. It ends what hangs, so that the others are heard.
-LONGEST = 20 * 60
+# Above the longest one: `keyboard` took 25 minutes on a Mac of Intel with four
+# at a time. It ends what hangs, so that the others are heard.
+LONGEST = 40 * 60
 RESULT = re.compile(r"^test result: .*?(\d+) passed; (\d+) failed; (\d+) ignored", re.MULTILINE)
 FAILED = re.compile(r"^test (.+?) \.\.\. .*FAILED", re.MULTILINE)
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")

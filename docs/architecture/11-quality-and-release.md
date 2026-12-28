@@ -107,13 +107,32 @@ its merge, and on a day with many merges none of the runs on `main` came to its 
   on one system and replaced on another by the commit after it. The page of such a run says "cancelled".
 - **Two test programs run at a time** (`run_tests.py`). `cargo test` runs one after the other. The script asks cargo
   for the programs, so no list has to be kept, and leaves the tests in the documentation to cargo. A program that is not
-  done after 20 minutes is ended, and what it said is shown.
+  done after 40 minutes is ended, and what it said is shown.
 - **A program that fails runs once more, alone,** after all others. When it passes then, the run is green and its page
   has the warning "Passed only alone" with the names of the tests. One that was ended for its time is not tried again. A
-  second try is a fault to correct, in the test or in the
-  product: read the page of a green run too.
+  second try is a fault to correct, in the test or in the product: read the page of a green run too.
 
-@@MEASURED@@
+Measured on GitHub on 2026-12-28, once each but the first column (the step of the tests alone, in minutes; run
+52294647115, commit 7ec102b4):
+
+| | One at a time, `cargo test`, three or four runs of that day | Two at a time | Four at a time |
+|---|---|---|---|
+| Windows | 37 to 43 | 29 | 26 and 7 of second tries, had not one test hung |
+| Ubuntu | 25 to 34 | 18 | 16 |
+| Mac, Intel | 59 to 62 | not known yet | 45, of it 5 of second tries |
+| Mac, Apple | 34, one run | not known: GitHub had no machine | not known |
+
+- **Four at a time is quicker and not good.** The tests compute more than they wait: on Ubuntu 55 minutes of processor
+  time on four processors, so 14 minutes are the least. Those that keep time with a clock (sound, pictures, repeats)
+  then get too little of it. Among others failed, and passed alone: with four 2 programs on Ubuntu, 12 on Windows with the one that hung, 9 on
+  the Mac; with two none on Ubuntu and 2 on Windows. `stream_windows_apart` failed on Windows also alone, for a
+  screen of 1024 x 768, and was corrected since.
+- **`cargo nextest` was tried and does not start:** it asks each program for a list of its tests, and the programs of
+  `parties-desktop` without the usual harness (`harness = false`) do not answer as it expects.
+- **Nothing is lost:** the names in the log of the Ubuntu run are those of `cargo test` at an earlier commit (16f3c27b),
+  but for the tests that were added, moved or removed between the two.
+- The longest are `keyboard.rs` (6 minutes on Windows, with two at a time) and `cache.rs` (5). Whoever wants the suite
+  faster begins there, or with `parties-ui` and `parties-core`, whose programs are three quarters of the time on Ubuntu.
 
 ## 2. Test strategy
 

@@ -1261,7 +1261,8 @@ later cannot get the key without the key being touched again. Until now nothing 
 **What follows:** nothing is asked of the key before "Link key" is pressed. One touch links it to every connected party that lacks it, and gives the
 secret to this run, so parties that connect later get it silently. The row of the key on the Keys page says which parties lack it and offers the same. Nothing
 new is stored. The phones do not ask: they offer no hardware key.
-**Proposed, not confirmed by the owner:** "Later" puts the question off until the next start, for every party and every key.
+**Confirmed by the owner (2026-12-28):** "Later" puts the question off until the next start, for every party and every key.
+**Not verified:** the card was not seen on a screen, nor tried with a real key.
 **Where:** [13](13-profiles-access-and-hardware-keys.md) section 6.4, [the spec](../design/specs/hardware-key-touch.md),
 `crates/parties-core/src/key_touch.rs` (the rule).
 

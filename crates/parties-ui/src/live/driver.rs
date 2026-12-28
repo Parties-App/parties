@@ -839,14 +839,14 @@ impl Shared {
         let kept = pages_upkeep(&mut core.view, &core.sources);
         write_through(&mut core.sources, &kept);
         effects.extend(kept);
-        // What the engine keeps on disk: read by every turn, which costs
-        // two looks at numbers in memory, and never the disk. A change of
-        // it starts a turn of its own only while its page is in view.
+        // What the engine keeps on disk: two looks at numbers in memory, and
+        // never the disk. A change of it starts a turn only while its page is
+        // in view. That is said before the look, so none is missed between.
+        self.kept_shown
+            .store(kept_in_view(&core.view), Ordering::Release);
         if let Some(engine) = self.engine() {
             core.sources.kept = engine.picture_cache().usage();
         }
-        self.kept_shown
-            .store(kept_in_view(&core.view), Ordering::Release);
         // The chat on show: what the window remembers of it, how far the
         // user has read, and which chat the engine is to have open.
         effects.extend(chat_upkeep(&mut core.view, &core.sources));

@@ -109,8 +109,11 @@ without_rights() {
     setpriv --inh-caps=-all --bounding-set=-all "$@"
 }
 
+# Those that run. One that has ended stays in the list of processes until its
+# parent asks after it, and the first process of a container of GitHub, which
+# is the parent of what a desktop starts, never asks.
 client() {
-    pgrep -x parties || true
+    pgrep -x --runstates D,R,S,T parties || true
 }
 
 # look <name of the picture>: until the window is there
@@ -152,7 +155,7 @@ run_package() {
     names_itself /usr/bin/parties
     gio open "$link"
     sleep 5
-    [ "$(client)" = "$first" ] || fail "a second link started a second client"
+    [ "$(client)" = "$first" ] || fail "it was client $first, and after a second link it is: $(ps -C parties -o pid=,ppid=,stat=,args=)"
     end_the_client
     gio launch "$desktop_file"
     look menu

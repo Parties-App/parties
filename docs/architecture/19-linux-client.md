@@ -698,6 +698,13 @@ run with these files:
 | `/root` | Good in Debian and Ubuntu. In Fedora the same failure: its `/root` may not be written to |
 | A folder made for it, which the job does | All five: installed, started, and removed without a rest |
 
+**The first run on GitHub** (52342759929, 2026-12-28): the AppImage passed in both systems. The `.deb` in Debian 12 and Ubuntu 24.04 and the `.rpm` in Fedora were
+installed, a link started the client and its window was drawn, and then the trial said that a second link had started a second client. It had not: the
+second start gave its link to the first and ended. The first process of such a container is `tail`, which never asks after the processes it is left with, so one that has ended
+stays in the list, and `try.sh` counted it. It counts only those that run now. Repeated in new systems of the three,
+with a first process that asks after nobody: the old script stops with the same words in each, the corrected one goes through to the removal, and stops
+when a second client is really started beside the first (that one in Debian only). **The corrected one was not run on GitHub yet.**
+
 Then the steps of the job that builds were done by hand in a Debian 12 with only what `packages.sh` names: a version, a channel, a feed and an
 address for crash reports, all made up. The client named its version and its data, there was one bill of materials, and the packages went
 through the same five trials.
@@ -711,8 +718,7 @@ That a plain installation, with what is recommended, finds all its packages was 
 not carried out.
 
 **Not tried:** a real desktop, so neither how the menu shows the entry and the icon, nor its window under the icon of the package; a real driver; installing over
-an older version; openSUSE; an AppImage in a system without the C++ library; the job for GitHub that does the same
-(`client-linux-packages.yml`: [11](11-quality-and-release.md) section 5.9).
+an older version; openSUSE; an AppImage in a system without the C++ library.
 
 ### 6.3 What the first part left open
 

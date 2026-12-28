@@ -25,7 +25,7 @@ use parties_transport::Refusal;
 
 use crate::l10n::{decimal, number, sentences};
 use crate::model::permission_copy::copy_of;
-use crate::model::{KeyKind, KeyStorage, KeyTask};
+use crate::model::{KeyKind, KeyStorage};
 use crate::msg;
 
 mod capture;
@@ -195,18 +195,6 @@ pub fn phrase_error_text(error: PhraseError) -> String {
         PhraseError::Checksum | PhraseError::EntropyLength { .. } => {
             msg::phrase_checksum().to_owned()
         }
-    }
-}
-
-/// The notice for a request to a passkey or a hardware key that the user
-/// ended in the dialog of the system: what was not done for it.
-pub fn key_cancelled(task: KeyTask) -> &'static str {
-    match task {
-        KeyTask::Create => msg::key_cancelled_create(),
-        KeyTask::Restore => msg::key_cancelled_restore(),
-        KeyTask::Unlock => msg::key_cancelled_unlock(),
-        KeyTask::Add => msg::key_cancelled_add(),
-        KeyTask::Reveal => msg::key_cancelled_reveal(),
     }
 }
 

@@ -151,6 +151,7 @@ impl Shared {
             KeyAsk::Restore { kind } => self.restore_key_identity(model, kind, &request).await,
             KeyAsk::Unlock { kind } => self.unlock_key(model, kind, &request).await,
             KeyAsk::Reveal => self.reveal_from_passkey(&request).await,
+            KeyAsk::Link { key } => self.link_by_touch(model, key, &request).await,
             KeyAsk::Add { kind } => {
                 let stored = self.add_key(model, kind, &request).await;
                 stored.map(|stored| {
@@ -175,7 +176,7 @@ impl Shared {
     /// nothing is stored, or it is too late to end it.
     pub(super) fn may_keep(&self, request: &Request) -> Result<(), AuthenticatorError> {
         // Also a client that is being closed ends its talks.
-        if !request.talk.ended() && lock(&self.core).view.keys.keep_answer(request.id) {
+        if !request.talk.ended() && lock(&self.core).view.keep_key_answer(request.id) {
             Ok(())
         } else {
             Err(AuthenticatorError::Cancelled)

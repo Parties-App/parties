@@ -387,6 +387,17 @@ fn pages() -> Vec<Screen> {
             all.push(screen(&format!("key dialog / {name}"), state));
         }
     }
+    for name in fixtures::KEY_REQUESTS {
+        let states = [
+            ("key request", fixtures::glass_key_request(&none, name)),
+            ("key missing", fixtures::glass_key_missing(&none, name)),
+        ];
+        for (what, state) in states {
+            let state = state.expect("a state of the key");
+            all.push(screen(&format!("{what} / {name}"), state.clone()));
+            all.push(long(screen(&format!("{what} / {name}"), state)));
+        }
+    }
     all
 }
 

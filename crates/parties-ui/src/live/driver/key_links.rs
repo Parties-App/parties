@@ -3,14 +3,16 @@
 
 use std::sync::Arc;
 
-use parties_core::{Engine, RequestError, SessionId};
+use parties_core::{Engine, EngineState, RequestError, SessionId};
 use parties_identity::key_link::LinkStatement;
 use parties_proto::bytes::Bytes;
 use parties_proto::v2;
 use parties_store::StoreError;
+use tokio::task::JoinSet;
 
-use super::super::effect::{KeyOutcome, Outcome};
+use super::super::effect::{KeyOutcome, LinkAnswer, NotLinked, Outcome};
 use super::super::limits::MAX_LINK_LINES;
+use super::super::source::{SessionKey, party_id};
 use super::super::text;
 use super::{Input, Shared};
 use crate::model::{KeyLinkState, PartyLinkLine};
@@ -89,6 +91,38 @@ const fn changed_nothing(error: &RequestError) -> bool {
         )
 }
 
+/// Whether a request failed because there is no connection to the party any
+/// more.
+const fn is_connection_lost(error: &RequestError) -> bool {
+    matches!(
+        error,
+        RequestError::NotConnected | RequestError::Disconnected | RequestError::NoSuchSession
+    )
+}
+
+/// What a party said of a key, as the window knows the two.
+fn link_answer(
+    key: parties_store::KeyId,
+    party: parties_store::PartyId,
+    came: Result<(), NotLinked>,
+) -> LinkAnswer {
+    LinkAnswer {
+        key: u32::try_from(key.get()).unwrap_or(0),
+        party: party_id(party).unwrap_or(0),
+        came,
+    }
+}
+
+/// The session of a party of the list, while it is connected.
+fn connected_session(state: &EngineState, party: parties_store::PartyId) -> Option<SessionId> {
+    state
+        .sessions
+        .iter()
+        .find(|session| session.party == Some(party))
+        .filter(|session| session.connection.is_connected())
+        .map(|session| session.id)
+}
+
 impl Shared {
     /// The parties a key that was just stored is to be linked to: now
     /// where they are connected, and later where not.
@@ -102,12 +136,7 @@ impl Shared {
         let parties = parties
             .into_iter()
             .map(|party| {
-                let session = summaries
-                    .sessions
-                    .iter()
-                    .find(|session| session.party == Some(party.id))
-                    .filter(|session| session.connection.is_connected())
-                    .map(|session| session.id);
+                let session = connected_session(&summaries, party.id);
                 ToLink {
                     party: party.id,
                     name: party.name,
@@ -129,14 +158,17 @@ impl Shared {
         let Some(engine) = self.engine() else {
             return;
         };
+        let mut answers = Vec::new();
         for index in 0..added.parties.len() {
             let to_link = &added.parties[index];
             let Some(session) = to_link.session else {
                 continue;
             };
-            let linked = self
+            let answer = self
                 .link_key(&engine, session, to_link.party, added.key)
                 .await;
+            let linked = answer.came.is_ok();
+            answers.push(answer);
             added.parties[index].state = if linked {
                 KeyLinkState::Linked
             } else {
@@ -150,36 +182,49 @@ impl Shared {
         }
         // The rows of "Your keys" follow what was linked.
         self.reload_rows(model, false).await;
+        let silently = Outcome::LinkedSilently {
+            connected: None,
+            answers,
+        };
+        self.background(model, Input::Outcome(silently));
     }
 
-    /// Links one key of the identity to the account of a session:
-    /// `LinkKey`, with the proof the new key makes over this connection
-    /// (document 13, section 6.4). Whether the party holds the key now.
-    ///
-    /// The party is on record before it is asked. An answer that never
-    /// comes (the connection breaks, the client ends) leaves it there as
-    /// one that may hold the key: a removal tells it, and the next
-    /// connection asks it again.
+    /// [`ask_to_take`](Self::ask_to_take) of one party. A removal waits for
+    /// the answer, and what it removed is not linked any more.
     async fn link_key(
         self: &Arc<Self>,
         engine: &Engine,
         session: SessionId,
         party: parties_store::PartyId,
         key: parties_store::KeyId,
-    ) -> bool {
-        // A removal waits for the answer, and what it removed is not
-        // linked any more.
+    ) -> LinkAnswer {
         let _linking = self.keys.linking.lock().await;
-        let Some(handle) = engine.session(session) else {
-            return false;
-        };
+        let came = self.ask_to_take(engine, session, party, key).await;
+        link_answer(key, party, came)
+    }
+
+    /// Links one key of the identity to the account of a session:
+    /// `LinkKey`, with the proof the new key makes over this connection
+    /// (document 13, section 6.4). The caller holds
+    /// [`KeyRequests::linking`](super::keys::KeyRequests::linking).
+    ///
+    /// The party is on record before it is asked. An answer that never
+    /// comes (the connection breaks, the client ends) leaves it there as
+    /// one that may hold the key: a removal tells it, and the next
+    /// connection asks it again.
+    async fn ask_to_take(
+        self: &Arc<Self>,
+        engine: &Engine,
+        session: SessionId,
+        party: parties_store::PartyId,
+        key: parties_store::KeyId,
+    ) -> Result<(), NotLinked> {
+        let handle = engine.session(session).ok_or(NotLinked::Lost)?;
         let server_key = handle.reader().snapshot().server_key;
         // The connection the proof is made for. One that was replaced by
         // the time the request arrives makes a proof the party refuses,
         // and the key is linked the next time.
-        let Some(exporter) = handle.channel_binding() else {
-            return false;
-        };
+        let exporter = handle.channel_binding().ok_or(NotLinked::Lost)?;
         let platform = Arc::clone(&self.platform);
         let ask = engine
             .with_store(move |store| -> Option<Ask> {
@@ -202,20 +247,28 @@ impl Shared {
             })
             .await
             .flatten();
-        let Some(Ask { request, first }) = ask else {
-            return false;
-        };
+        // The database has nothing to ask with: the next connection tries
+        // again.
+        let Ask { request, first } = ask.ok_or(NotLinked::Lost)?;
         let asked_for = request.key.clone();
-        let holds = match engine.request(session, request).await {
-            Ok(()) => Some(true),
+        let answer = engine.request(session, request).await;
+        let (holds, came) = match answer {
+            Ok(()) => (Some(true), Ok(())),
             // Some account has the key already. It is this one when an
             // earlier answer was lost.
-            Err(RequestError::Conflict { .. }) => engine
-                .request(session, v2::ListKeys {})
-                .await
-                .ok()
-                .map(|list| list.keys.iter().any(|held| held.key == asked_for)),
-            Err(error) => (first && changed_nothing(&error)).then_some(false),
+            Err(conflict @ RequestError::Conflict { .. }) => {
+                match engine.request(session, v2::ListKeys {}).await {
+                    Ok(list) if list.keys.iter().any(|held| held.key == asked_for) => {
+                        (Some(true), Ok(()))
+                    }
+                    Ok(_) => (Some(false), Err(conflict)),
+                    Err(error) => (None, Err(error)),
+                }
+            }
+            Err(error) => {
+                let not_held = first && changed_nothing(&error);
+                (not_held.then_some(false), Err(error))
+            }
         };
         let platform = Arc::clone(&self.platform);
         let _ = engine
@@ -225,21 +278,69 @@ impl Shared {
                 None => Ok(()),
             })
             .await;
-        holds == Some(true)
+        came.map_err(|error| {
+            if is_connection_lost(&error) {
+                NotLinked::Lost
+            } else {
+                NotLinked::Failed(error)
+            }
+        })
+    }
+
+    /// The key was touched, and its secret is at hand: every connected party
+    /// that lacks it is asked to take it, all at the same time. A party that
+    /// does not answer holds up what waits for this, a removal for one, for
+    /// as long as one request may take, however many such parties there are.
+    /// Their number is bounded by the sessions of the engine. The answers
+    /// are in the order of the parties.
+    pub(super) async fn link_touched(
+        self: &Arc<Self>,
+        model: &ShellModel,
+        engine: &Arc<Engine>,
+        key: parties_store::KeyId,
+    ) -> Vec<LinkAnswer> {
+        let linking = self.keys.linking.lock().await;
+        let lacking = engine
+            .with_store(move |store| store.parties_without_key(key))
+            .await
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let summaries = engine.state().engine();
+        let mut asked = JoinSet::new();
+        for (place, party) in lacking.into_iter().enumerate() {
+            if let Some(session) = connected_session(&summaries, party) {
+                let (shared, engine) = (Arc::clone(self), Arc::clone(engine));
+                asked.spawn(async move {
+                    let came = shared.ask_to_take(&engine, session, party, key).await;
+                    (place, link_answer(key, party, came))
+                });
+            }
+        }
+        let mut answers = Vec::with_capacity(asked.len());
+        while let Some(answer) = asked.join_next().await {
+            answers.extend(answer);
+        }
+        drop(linking);
+        answers.sort_by_key(|(place, _)| *place);
+        self.reload_rows(model, false).await;
+        answers.into_iter().map(|(_, answer)| answer).collect()
     }
 
     /// A party connected: the keys of the identity it does not hold yet
     /// are linked to it, those whose secret is at hand. Mostly there is
-    /// none, and this reads two rows.
-    pub(super) async fn link_pending(self: &Arc<Self>, engine: &Engine, session: SessionId) {
-        let Some(party) = engine
-            .state()
-            .engine()
-            .session(session)
-            .and_then(|summary| summary.party)
-        else {
-            return;
+    /// none, and this reads the rows of the keys and of their links and
+    /// nothing of the keystore.
+    pub(super) async fn link_pending(
+        self: &Arc<Self>,
+        engine: &Engine,
+        session: SessionKey,
+    ) -> Vec<LinkAnswer> {
+        let summary = Self::session_id(engine, session)
+            .and_then(|session| Some((session, engine.state().engine().session(session)?.party?)));
+        let Some((session, party)) = summary else {
+            return Vec::new();
         };
+        let platform = Arc::clone(&self.platform);
         let pending = engine
             .with_store(move |store| -> Option<Vec<parties_store::KeyId>> {
                 let identity = store.identity().ok()??;
@@ -255,6 +356,7 @@ impl Shared {
                                 .key_links(key.id)
                                 .is_ok_and(|links| links.iter().all(|link| link.party != party))
                         })
+                        .filter(|key| store.secret(platform.keystore(), key.id).is_ok())
                         .map(|key| key.id)
                         .collect(),
                 )
@@ -262,9 +364,11 @@ impl Shared {
             .await
             .flatten()
             .unwrap_or_default();
+        let mut answers = Vec::new();
         for key in pending {
-            self.link_key(engine, session, party, key).await;
+            answers.push(self.link_key(engine, session, party, key).await);
         }
+        answers
     }
 
     /// "Remove" of a key: every party that holds it, or may hold it, is
@@ -318,14 +422,7 @@ impl Shared {
             .map_err(|error| text::remove_key_error_text(&error))?;
         let (record, links) = held;
         let summaries = engine.state().engine();
-        let session_of = |party: parties_store::PartyId| {
-            summaries
-                .sessions
-                .iter()
-                .find(|session| session.party == Some(party))
-                .filter(|session| session.connection.is_connected())
-                .map(|session| session.id)
-        };
+        let session_of = |party| connected_session(&summaries, party);
         // Nothing is unlinked anywhere unless it can be unlinked
         // everywhere.
         if let Some((_, name)) = links.iter().find(|(party, _)| session_of(*party).is_none()) {

@@ -358,6 +358,7 @@ pub fn sources(parties: Vec<(u64, &str, Option<PartyData>)>) -> Sources {
                 secret_missing: false,
                 storage: KeyStorage::Device,
                 keys: Vec::new(),
+                touch_keys: Vec::new(),
             }),
             parties: records,
             settings,

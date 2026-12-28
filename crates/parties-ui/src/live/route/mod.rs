@@ -1122,24 +1122,15 @@ pub fn route(
             settings.app.recent_emoji =
                 crate::model::emoji::picked(core::mem::take(&mut settings.app.recent_emoji), &emoji);
         }),
-        Command::AddPasskey => {
-            keys::introduce_passkey(view, sources);
-            Vec::new()
-        }
-        Command::AddHardwareKey => keys::add_hardware_key(view, sources, now_ms),
-        Command::KeyDialogAccept => keys::accept_key_dialog(view, sources, now_ms),
-        Command::KeyDialogAlternative => keys::key_dialog_alternative(view, now_ms),
-        Command::KeyDialogCancel => keys::cancel_key(view, now_ms),
-        Command::RemoveKey(key) => {
-            keys::ask_remove_key(view, sources, key);
-            Vec::new()
-        }
-        Command::SetPinShown(shown) => {
-            if let Some(dialog) = &mut view.key_dialog {
-                dialog.show_pin(shown);
-            }
-            Vec::new()
-        }
+        Command::AddPasskey
+        | Command::AddHardwareKey
+        | Command::LinkKey(_)
+        | Command::PutOffKeyLink
+        | Command::KeyDialogAccept
+        | Command::KeyDialogAlternative
+        | Command::KeyDialogCancel
+        | Command::RemoveKey(_)
+        | Command::SetPinShown(_) => keys::route(view, sources, &command, now_ms),
         Command::SetInputMode(mode) => set_audio(sources, |audio| {
             audio.input_mode = match mode {
                 InputMode::VoiceActivity => stored::InputMode::VoiceActivity,
@@ -1332,6 +1323,8 @@ mod key_list_tests;
 mod key_step_tests;
 #[cfg(test)]
 mod key_tests;
+#[cfg(test)]
+mod key_touch_tests;
 #[cfg(test)]
 mod lookup_tests;
 #[cfg(test)]

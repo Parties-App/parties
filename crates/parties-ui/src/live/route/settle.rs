@@ -288,9 +288,7 @@ pub fn settle(
         Outcome::IdentityRestored => {
             keys::identity_in_use(view, sources);
             // The phrase was faster than a key that is still being asked.
-            let asked = view.end_key_request();
-            let ended = asked.map(|asked| Effect::CancelKey { request: asked.id });
-            ended.into_iter().collect()
+            keys::nothing_to_ask_for(view)
         }
         Outcome::Key { request, came } => {
             keys::key_came(view, sources, request, came, now_ms);
@@ -298,6 +296,10 @@ pub fn settle(
         }
         Outcome::KeyLinks { key, links } => {
             keys::key_links(view, key, links);
+            Vec::new()
+        }
+        Outcome::LinkedSilently { connected, answers } => {
+            keys::linked_silently(view, connected, &answers);
             Vec::new()
         }
         Outcome::KeyRemoved(key, removed) => {
@@ -314,7 +316,8 @@ pub fn settle(
         }
         Outcome::IdentityRemoved(Ok(())) => {
             super::first_run::again(view);
-            Vec::new()
+            // A key that was to be linked is a key of nobody now.
+            keys::nothing_to_ask_for(view)
         }
         Outcome::IdentityRemoved(Err(text)) => {
             view.failed(text, now_ms);
@@ -518,7 +521,7 @@ pub fn sessions_changed(
     after: &Sources,
     now_ms: i64,
 ) -> Vec<Effect> {
-    let mut effects = signed_in(before, after);
+    let mut effects = signed_in(view, before, after);
     card::forget_gone_member(view, after);
     tell_shares_behind(view, before, after, now_ms);
     for session in &after.sessions {

@@ -47,6 +47,8 @@ const SAMPLES: &[&str] = &[
     "Cinema Sunday",
     "Old Guild",
     "Basement LAN",
+    "Raiders",
+    "Attic",
     "Raid Night",
     "Study Hall",
     "Synth Lab",
@@ -318,6 +320,9 @@ const TIGHT: &[&str] = &[
     "stream-diagnostics-",
     // One line of a bar or a column that has no second one.
     "ban-",
+    // The two buttons that share the width of the left panel.
+    "key-request-dismiss",
+    "key-request-link",
     "leave-button",
     "sound-button",
     "new-code-expires",

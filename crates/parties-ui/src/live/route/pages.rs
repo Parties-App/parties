@@ -17,10 +17,12 @@ pub fn capture_upkeep(view: &mut ViewState, before: (View, SettingsPage)) {
 
 /// The microphone test and the camera preview end with their page, and the
 /// cameras are asked for when theirs comes into view; so are the updates.
-/// The fields of a party's profile follow the party, and the page of the
-/// reports what there is to read.
+/// The fields of a party's profile follow the party, the page of the reports
+/// what there is to read, and what is remembered of the touches of a key the
+/// keys.
 pub fn pages_upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     profile::upkeep(view, sources);
+    super::keys::upkeep(view, sources);
     let mut effects = devices_upkeep(view, sources);
     effects.extend(updates_upkeep(view, sources));
     effects.extend(reports::upkeep(view, sources));

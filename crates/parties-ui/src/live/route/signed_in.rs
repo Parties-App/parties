@@ -5,12 +5,17 @@ use parties_proto::v2;
 
 use super::super::effect::{Effect, PartyRequest, Then};
 use super::super::source::{SessionSource, Sources};
+use super::super::view::ViewState;
 use super::ask;
 use crate::msg;
 
 /// The effects for the sessions that are signed in now and were not
 /// `before`.
-pub(super) fn signed_in(before: &[SessionSource], after: &Sources) -> Vec<Effect> {
+pub(super) fn signed_in(
+    view: &mut ViewState,
+    before: &[SessionSource],
+    after: &Sources,
+) -> Vec<Effect> {
     let mut effects = Vec::new();
     let has_connected = |session: &SessionSource| {
         let is_connected = |of: &SessionSource| of.data.connection.is_connected();
@@ -51,7 +56,12 @@ pub(super) fn signed_in(before: &[SessionSource], after: &Sources) -> Vec<Effect
             if has_connected(session) {
                 effects.push(Effect::LinkKeys {
                     session: session.key,
+                    connected: session.party,
                 });
+                // No touch is asked for there before it is over.
+                if let Some(party) = session.party {
+                    view.keys.touches.linking_began(party);
+                }
             }
         }
     }

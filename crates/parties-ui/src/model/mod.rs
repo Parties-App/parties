@@ -23,6 +23,7 @@ mod key_offer;
 mod key_pin;
 mod key_problem;
 mod key_steps;
+mod key_touch;
 mod layer;
 mod licences;
 mod list;
@@ -59,6 +60,8 @@ mod text_channel;
 mod updates;
 mod watching;
 
+#[cfg(feature = "live")]
+pub(crate) use self::key_touch::in_a_sentence;
 pub(crate) use self::text_channel::counted;
 pub use self::{
     account::{KeyEntry, KeyKind, Keys, OwnPictureMenu, PartyName, Profile},
@@ -97,6 +100,7 @@ pub use self::{
     },
     key_problem::{KEY_INTERFACE_NEEDED, KeyAsker, KeyFault, KeyProblem},
     key_steps::{KeyReplug, KeyStep, PinAsked, SHOWN_ATTEMPTS, SHOWN_KEYS},
+    key_touch::{KeyRequest, KeyRequestLine, KeyTouch, MissingKey, TouchPhase},
     layer::{Dialog, Layer, Popup, WayOut, shown_once},
     licences::{Inset, LicenceBlock, LicenceBook, LicencePart, LicenceText, Licences, SetWords},
     list::{ListField, ListOption, OpenList},
@@ -268,6 +272,8 @@ pub struct ShellState {
     pub prompt: Option<Prompt>,
     /// A dialog about a key, while it is open.
     pub key_dialog: Option<KeyDialog>,
+    /// The card that asks for the touch of a key the party in view lacks.
+    pub key_request: Option<KeyRequest>,
     /// The "Share your screen" dialog, while it is open.
     pub share: Option<SharePicker>,
     /// The camera menu, while it is open: which camera to turn on.

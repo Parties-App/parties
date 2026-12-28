@@ -10,7 +10,7 @@
 //! shortened, on the sharing client and in the server's own minimum.
 //!
 //! These run in real time. They wait for what they check and bound every
-//! wait generously; the one that compares two runs of a share
+//! wait generously; the one that compares runs of a share
 //! ([`encoder_input`]) has the machine alone ([`CALM`]).
 
 #[path = "stream_preview/encoder_input.rs"]
@@ -43,7 +43,7 @@ const INTERVAL: Duration = Duration::from_millis(400);
 /// The least time the test server wants between two previews of a track.
 const SERVER_MIN_INTERVAL: Duration = Duration::from_millis(50);
 
-/// The test that times two runs of a share against each other measures the
+/// The test that times runs of a share against each other measures the
 /// machine, not the previews, when others run beside it. It waits until they
 /// are over, and they, which run beside each other, until it is.
 static CALM: RwLock<()> = RwLock::const_new(());

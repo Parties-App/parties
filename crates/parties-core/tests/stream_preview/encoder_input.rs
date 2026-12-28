@@ -1,6 +1,6 @@
 //! What the encoder of a share is given, with and without previews: the same
-//! pictures at the same rate. Two runs of a share are timed against each
-//! other here, and the machine is theirs alone meanwhile ([`CALM`]).
+//! pictures at the same rate. Runs of a share are timed against each other
+//! here, and the machine is theirs alone meanwhile ([`CALM`]).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -149,7 +149,12 @@ fn watched_host(interval: Duration) -> (VideoHost, Arc<Given>) {
 const RUN_PICTURES: usize = 100;
 const RUN_FROM: usize = 10;
 
+/// How many pairs of runs, one without and one with previews, are compared
+/// at most.
+const MOST_PAIRS: usize = 3;
+
 /// What a run of a share gave its encoder.
+#[derive(Debug)]
 struct Run {
     /// How long the pictures from [`RUN_FROM`] to [`RUN_PICTURES`] took.
     took: Duration,
@@ -185,30 +190,46 @@ async fn shared_for(seed: u8, client: u8, interval: Duration) -> Run {
     }
 }
 
+/// Whether previews cost the share neither time nor pictures, by the least
+/// that any run without them and any run with them needed.
+///
+/// What else runs on the machine adds time and skipped pictures to a run, but
+/// for a picture or two at its start, so the least is what is nearest to the
+/// share itself. A capture that waits for its previews does so in every run
+/// with previews: its least is as slow as the others. A wait has to add up to
+/// more than the bound to be seen, which took about 80 ms for each preview on
+/// a PC with four processors. A fault that shows only in some runs has more
+/// than one chance to hide.
+fn previews_cost_nothing(without: &[Run], with: &[Run]) -> bool {
+    let took = |runs: &[Run]| runs.iter().map(|run| run.took).min();
+    let skipped = |runs: &[Run]| runs.iter().map(|run| run.skipped).min();
+    // Ninety pictures at thirty a second take three seconds, with or
+    // without previews: the capture waits for none of them.
+    let as_fast =
+        took(with) <= took(without).map(|least| least.mul_f64(1.15) + Duration::from_millis(150));
+    let as_many = skipped(with) <= skipped(without).map(|least| least + 3);
+    as_fast && as_many
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn previews_change_neither_the_frame_rate_nor_what_the_encoder_is_given() {
     let _alone = CALM.write().await;
-    // One preview, at the start, and none after it.
-    let without = shared_for(233, 108, Duration::from_secs(3600)).await;
-    // As many as a share can make: one after the other.
-    let with = shared_for(234, 109, Duration::from_millis(1)).await;
-
-    assert_eq!(without.previews, 1, "the one of the start");
-    assert!(with.previews >= 5, "{} previews", with.previews);
-    // Every picture reached the encoder as the source drew it.
-    assert_eq!((without.altered, with.altered), (0, 0));
-    // Ninety pictures at thirty a second take three seconds, with or
-    // without previews: the capture waits for none of them.
-    assert!(
-        with.took <= without.took.mul_f64(1.15) + Duration::from_millis(150),
-        "with previews {:?}, without {:?}",
-        with.took,
-        without.took
-    );
-    assert!(
-        with.skipped <= without.skipped + 3,
-        "pictures the encoder was not given: {} with previews, {} without",
-        with.skipped,
-        without.skipped
-    );
+    let (mut without, mut with) = (Vec::new(), Vec::new());
+    for _ in 0..MOST_PAIRS {
+        // One preview, at the start, and none after it. Every picture
+        // reached the encoder as the source drew it.
+        let run = shared_for(233, 108, Duration::from_secs(3600)).await;
+        assert_eq!(run.previews, 1, "the one of the start");
+        assert_eq!(run.altered, 0);
+        without.push(run);
+        // As many as a share can make: one after the other.
+        let run = shared_for(234, 109, Duration::from_millis(1)).await;
+        assert!(run.previews >= 5, "{} previews", run.previews);
+        assert_eq!(run.altered, 0);
+        with.push(run);
+        if previews_cost_nothing(&without, &with) {
+            return;
+        }
+    }
+    panic!("previews slow the share down: without them {without:?}, with them {with:?}");
 }

@@ -27,6 +27,7 @@ use parties_proto::v2::{Response, StatusCode, client_frame::Body};
 use parties_transport::FrameWriteError;
 use tokio::time::{Instant, timeout};
 
+use super::flags::turns_off;
 use super::lanes::Entry;
 use super::rooms::replace;
 use super::task::SessionTask;
@@ -37,7 +38,7 @@ use super::{Command, Reply, SessionHandle};
 use crate::error::RequestError;
 use crate::limits::{
     MAX_IN_FLIGHT_REQUESTS, MAX_QUEUED_BULK_REQUESTS, MAX_REQUEST_OUTBOX_BYTES,
-    MESSAGE_RATE_WAIT_MAX, VOICE_REQUEST_RESERVE,
+    MESSAGE_RATE_WAIT_MAX,
 };
 use crate::request::Request;
 use crate::state::texts;
@@ -75,7 +76,8 @@ impl SessionHandle {
         request: R,
         reason: &str,
     ) -> Result<R::Response, RequestError> {
-        let flags_press = self.number_press()?;
+        // What it says of the flags counts once the server has carried it out.
+        let flags_press = self.number_press(None, None)?;
         let body = request.into_body();
         let reason = reason.to_owned();
         let asked = |reply| {
@@ -119,7 +121,7 @@ impl SessionTask {
         let full = if job.is_bulk() {
             live.wire.bulk_waiting() >= MAX_QUEUED_BULK_REQUESTS
         } else if job.is_of_the_voice() {
-            live.wire.unanswered() >= MAX_IN_FLIGHT_REQUESTS + VOICE_REQUEST_RESERVE
+            live.wire.is_full_for_the_voice()
         } else {
             live.wire.unanswered() >= MAX_IN_FLIGHT_REQUESTS
                 || live.control.pending_len() >= MAX_REQUEST_OUTBOX_BYTES
@@ -270,24 +272,20 @@ impl SessionTask {
 
     /// A request that waited says what the user's flags are now, not what
     /// they were when it was asked for.
-    fn bring_flags_up_to_date(&mut self, job: &mut Job) {
+    fn bring_flags_up_to_date(&self, job: &mut Job) {
         let flags = Flags::from(&self.state.voice);
         let changed = flags != job.flags;
         job.flags = flags;
         match &mut job.frame.body {
-            Some(Body::JoinVoice(join)) => {
-                if changed {
-                    join.self_muted = flags.muted;
-                    join.self_deafened = flags.deafened;
-                }
-                self.flags_told = flags;
+            Some(Body::JoinVoice(join)) if changed => {
+                join.self_muted = flags.muted;
+                join.self_deafened = flags.deafened;
             }
             Some(Body::SetVoiceState(told)) if !matches!(job.answer, Answer::Caller(_)) => {
                 told.self_muted = told.self_muted.map(|_| flags.muted);
                 told.self_deafened = told.self_deafened.map(|_| flags.deafened);
-                self.flags_told = self.flags_told.with(told.self_muted, told.self_deafened);
                 if let Answer::Flags { press, .. } = &mut job.answer {
-                    (press.muted, press.deafened) = (told.self_muted, told.self_deafened);
+                    press.turns_off = turns_off(told.self_muted, told.self_deafened);
                 }
             }
             _ => {}
@@ -389,6 +387,7 @@ impl SessionTask {
         } else {
             live.wire.lanes.passed(entry.job.class(), now);
         }
+        self.note_flags(&entry.job, refused.as_ref());
         let result = match refused {
             Some(error) => Err(error),
             None => {
@@ -464,8 +463,7 @@ impl SessionTask {
                     self.media_stale = true;
                     self.wish.unanswered(&entry.job);
                 }
-                // The server may have carried it out.
-                self.note_told_flags(&entry.job);
+                self.note_flags(&entry.job, Some(&RequestError::TimedOut));
                 self.finish(entry.job, Err(RequestError::TimedOut));
             }
         }

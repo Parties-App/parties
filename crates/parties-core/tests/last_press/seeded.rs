@@ -64,10 +64,13 @@ fn run_number(number: u64) -> Run {
     (start, silent, steps)
 }
 
-/// The user talks all the time, and gives up on a request soon.
-pub fn talks(seed: u8) -> Client {
+/// How long a client waits for an answer that gives up on a request soon.
+pub const SOON: Duration = Duration::from_millis(200);
+
+/// The user talks all the time, and waits so long for an answer.
+pub fn talks(seed: u8, patience: Duration) -> Client {
     let mut config = support::config();
-    config.request_timeout = Duration::from_millis(200);
+    config.request_timeout = patience;
     let devices = VirtualBackend::null();
     let client = Client::with_audio(seed, config, devices.clone());
     let audio = client.engine.audio();

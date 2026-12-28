@@ -99,22 +99,29 @@ impl Shared {
     }
 
     /// The user presses mute or deafen: the number says which press is the
-    /// later one, whenever the sessions come to them.
-    pub(crate) fn flags_pressed(&self) -> PressNumber {
-        lock(&self.flags).pressed()
+    /// later one, whenever the sessions come to them. What it turns on is on
+    /// when this returns.
+    pub(crate) fn flags_pressed(&self, muted: Option<bool>, deafened: Option<bool>) -> PressNumber {
+        self.with_flags(|flags| flags.pressed(muted, deafened))
+    }
+
+    /// The last press of mute or deafen, whether its session has come to it or
+    /// not.
+    pub(crate) fn last_flags_press(&self) -> PressNumber {
+        lock(&self.flags).last_press()
     }
 
     /// A session comes to a press of mute or deafen, which is for every
-    /// session. Returns what of it no later press has overtaken: mute and
-    /// deafen. Whoever has a part left says what became of the press.
+    /// session. Returns whether it turns a flag off that no later press has
+    /// set: whoever hears so says what became of the press.
     pub(crate) fn take_flags_press(
         &self,
         id: SessionId,
         number: PressNumber,
         muted: Option<bool>,
         deafened: Option<bool>,
-    ) -> (Option<bool>, Option<bool>) {
-        self.with_flags(|flags| flags.press(id, number, muted, deafened))
+    ) -> bool {
+        self.with_flags(|flags| flags.take(id, number, muted, deafened))
     }
 
     /// A press stands: the server carried it out, is not asked, or did not
@@ -128,14 +135,10 @@ impl Shared {
         self.with_flags(|flags| flags.settle_all_of(id));
     }
 
-    /// A press was not sent in time: the flags are what is left without it.
-    pub(crate) fn give_flags_up(&self, number: PressNumber) {
-        self.with_flags(|flags| flags.give_up(number));
-    }
-
-    /// The server refused a press: the flags are what is left without it.
-    pub(crate) fn refuse_flags(&self, number: PressNumber) {
-        self.with_flags(|flags| flags.refuse(number));
+    /// The server refused a press, or it was not sent in time: the flags are
+    /// what is left without it.
+    pub(crate) fn take_flags_back(&self, number: PressNumber) {
+        self.with_flags(|flags| flags.take_back(number));
     }
 }
 
@@ -168,5 +171,11 @@ impl Engine {
     #[must_use]
     pub fn microphone_owner(&self) -> Option<SessionId> {
         self.shared.microphone_owner()
+    }
+
+    /// What the tests of a session make its task with.
+    #[cfg(test)]
+    pub(crate) fn shared(&self) -> Arc<Shared> {
+        Arc::clone(&self.shared)
     }
 }

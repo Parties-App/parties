@@ -75,6 +75,8 @@ struct Seen {
     has_track: AtomicBool,
     /// When the last sound of the user came.
     sound_at: Mutex<Option<Instant>>,
+    /// How many datagrams of it came.
+    sounds: AtomicUsize,
 }
 
 /// What a test does to the connection of the session.
@@ -167,6 +169,16 @@ impl Site {
     /// When the last sound of the user came.
     pub fn sound_at(&self) -> Option<Instant> {
         *self.seen.sound_at.lock().expect("the time")
+    }
+
+    /// How many datagrams with sound of the user came.
+    pub fn sounds(&self) -> usize {
+        self.seen.sounds.load(Ordering::Acquire)
+    }
+
+    /// Whether the user's microphone has a track in the room they are in.
+    pub fn has_track(&self) -> bool {
+        self.seen.has_track.load(Ordering::Acquire)
     }
 
     /// Waits until the server was told that the user is muted, and deafened,
@@ -309,6 +321,7 @@ async fn connected(
             datagram = connection.read_datagram() => {
                 if datagram.is_ok() {
                     *seen.sound_at.lock().expect("the time") = Some(Instant::now());
+                    seen.sounds.fetch_add(1, Ordering::AcqRel);
                 }
             }
             request = timeout(Duration::from_millis(10), peer.request()) => {

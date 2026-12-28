@@ -90,7 +90,6 @@
 781 0 crates/parties-core/tests/music.rs
 670 0 crates/parties-core/tests/names.rs
 879 0 crates/parties-core/tests/query.rs
-709 0 crates/parties-core/tests/stream_preview.rs
 1499 0 crates/parties-core/tests/stream_sound.rs
 1594 0 crates/parties-core/tests/support/chat.rs
 688 0 crates/parties-core/tests/support/mod.rs

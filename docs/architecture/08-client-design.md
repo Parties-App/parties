@@ -314,6 +314,26 @@ somebody looks. What the documents left open and the crate settles:
   the last one has arrived, or was dropped, the window takes the engine's word
   (`EngineState::muted`, `deafened`) and does not wait for the server: the end
   of a mute that is taken back is taken back in the window too.
+- **Whoever a list shows as muted or deafened is not heard.** A
+  user may have several sessions in voice: a computer and a phone, or one whose
+  client ended without a goodbye beside the one that came back. The server
+  keeps the dead one, with its flags, until it has heard nothing from it for
+  the idle timeout ([03](03-protocol-v2.md) section 1), and nothing tells it
+  from one that lives. So a member is shown as open as the most open of their
+  sessions, in whichever room that one is; as deafened only when all of them
+  are; and in doubt as not muted: who mutes a second session beside a dead one
+  that was open is shown as open until the server gives that one up. A
+  moderator's mute is of the member and closes every session. Their deafen
+  stops only what the member receives ([05](05-permissions-and-roles.md)
+  section 8): one who is open is heard and shown as open all the same, and one
+  who is muted is shown as deafened. The user's own client tells them of
+  either (`SelfState::server_deafened`).
+  The rule is `live/project/voices.rs`, for every list of the window and the
+  phone. The user's own buttons, sounds and call show the flags of their own
+  client (`SelfState::muted`), whatever another session of theirs does, so on a
+  muted computer beside an open phone the button says "muted" and the row in
+  the list does not. `partiesctl` lists the sessions one by one, each with its
+  own flags.
 - **The devices are open only in a voice room**, as in 1.x, or while the
   settings page asks for the input meter or one of its two tests (section
   4). Outside of that the audio worker has no thread and no device is
@@ -5088,7 +5108,14 @@ check of a `parties://` link and its wait for the end of the first run
   until the user sets one, in a new installation and in one whose user never
   chose any; a shortcut that was taken away is the same as one never set, and
   neither has a row in the database. Push to talk and push to mute are
-  watched only in their input mode. A capture for the page
+  watched only in their input mode. Push to mute mutes a user who is not muted,
+  and when it goes up it lifts that mute and no other (`shell/key_mute.rs`):
+  a mute or an unmute by the button, the tray, a shortcut or a moderator while
+  the key is down takes the mute from the key, which then lifts nothing. It
+  does not turn on the sound of a user who is deafened by then either: they
+  stay muted, also when they were deafened and not muted before the key went
+  down. Nor does a client that stops while the key is down lift anything. A
+  capture for the page
   ends when the page or the view changes, when the window loses the focus
   and after ten seconds; keys another action has are not taken from it:
   the page asks which of the two keeps them. A shortcut can be taken away on

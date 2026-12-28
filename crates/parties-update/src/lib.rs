@@ -74,6 +74,8 @@ pub mod features;
 pub mod feed;
 pub mod hex;
 pub mod key;
+#[cfg(target_os = "linux")]
+mod linux;
 pub mod mac;
 pub mod made_for;
 pub mod manifest;

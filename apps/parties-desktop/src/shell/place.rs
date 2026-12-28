@@ -143,6 +143,9 @@ mod tests {
         fn is_visible(&self) -> bool {
             false
         }
+        fn is_hidden(&self) -> bool {
+            false
+        }
         fn own_place(&self, _reported: (i32, i32)) -> Option<(i32, i32)> {
             *lock(&self.own)
         }

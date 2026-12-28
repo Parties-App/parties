@@ -65,8 +65,7 @@ servers of people you trust, or run your own.
 ## Build it
 
 You need [Rust](https://rustup.rs) (the version is pinned in `rust-toolchain.toml`), CMake and a C compiler. The application
-also needs [nasm](https://nasm.us) on Windows and on a Mac with an Intel processor, and the server `libasound2-dev` and
-`pkg-config` on Linux.
+also needs [nasm](https://nasm.us) on Windows and on a Mac with an Intel processor.
 
 ```sh
 sh packaging/macos/patch-lurq.sh           # on a Mac only, once

@@ -18,7 +18,7 @@ use parties_server::net::Server;
 use parties_store::MemoryKeystore;
 use parties_ui::Command;
 use parties_ui::live::FileRequest;
-use parties_ui::model::{Attachment, ShellState, StorageSettings, Transfer, View};
+use parties_ui::model::{Attachment, SettingsPage, ShellState, StorageSettings, Transfer, View};
 use tokio::runtime::Runtime;
 
 /// Two pictures of the fixtures of the window.
@@ -69,6 +69,16 @@ fn sends(client: &Client, photos: &Photos, name: &'static str) {
         model.dispatch(Command::SendDraft);
         draws(&model.snapshot(), name).then_some(())
     });
+}
+
+/// Goes to the Storage page and waits until it says that a picture is kept.
+/// The file is written after the window drew the picture, and the window hears
+/// of it only while that page is in view.
+fn says_a_picture_is_kept(client: &Client) {
+    let model = client.model();
+    model.dispatch(Command::ShowView(View::Settings));
+    model.dispatch(Command::ShowSettingsPage(SettingsPage::Storage));
+    shows(client, "a kept picture", |state| state.storage.can_clear);
 }
 
 /// How many files the server was sent and has sent.
@@ -156,7 +166,7 @@ fn a_picture_is_on_the_phone_at_the_next_start() {
     assert!(!phone.pictures.parent().expect("it has one").exists());
 
     sends(&client, &photos, FIRST);
-    shows(&client, "a kept picture", |state| state.storage.can_clear);
+    says_a_picture_is_kept(&client);
     assert_eq!(pictures_in(&phone.pictures), 1);
     client.stop();
 
@@ -179,9 +189,11 @@ fn a_folder_the_phone_deletes_under_the_client_is_filled_again() {
 
     let (client, party) = phone.first_run(&photos, &link);
     sends(&client, &photos, FIRST);
-    shows(&client, "a kept picture", |state| state.storage.can_clear);
+    says_a_picture_is_kept(&client);
     fs::remove_dir_all(phone.pictures.parent().expect("it has one")).expect("it goes");
 
+    client.model().dispatch(Command::ShowView(party));
+    open_the_chat(&client);
     sends(&client, &photos, SECOND);
     soon("the second picture in the folder", || {
         (pictures_in(&phone.pictures) == 1).then_some(())

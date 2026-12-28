@@ -161,6 +161,16 @@ pub struct Options {
     pub link: Option<String>,
 }
 
+impl Options {
+    /// Whether the desktop tells the user when this start fails. Not when it
+    /// is to show nothing, nor when a program asked for something and reads
+    /// the outcome itself.
+    #[must_use]
+    pub const fn tells_a_failure(&self) -> bool {
+        !(self.no_notifications || self.mcp || self.forget_identity)
+    }
+}
+
 /// The link stays out of logs and test output.
 impl core::fmt::Debug for Options {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

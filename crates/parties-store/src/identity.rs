@@ -689,7 +689,7 @@ impl Store {
     /// # Errors
     ///
     /// [`StoreError::Keystore`] when an entry cannot be removed; the key
-    /// records are then all still there.
+    /// records are then all still there, and calling this again is safe.
     pub fn remove_identity(&mut self, keystore: &dyn Keystore) -> Result<(), StoreError> {
         let transaction = self.conn.transaction()?;
         let public_keys: Vec<Vec<u8>> = {

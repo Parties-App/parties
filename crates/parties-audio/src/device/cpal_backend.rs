@@ -44,6 +44,7 @@ use super::{
     DeviceList, Direction, PlaybackStream, StreamHealth, StreamStatus, callback, ring_capacity,
 };
 use crate::constants::SAMPLE_RATE;
+use crate::priority::RaisePriority;
 use crate::ring::{SampleConsumer, SampleProducer, sample_ring};
 
 /// A format a device offers, reduced to what the choice depends on.
@@ -110,24 +111,6 @@ fn device_error(error: &cpal::Error, device: &DeviceId) -> DeviceError {
         cpal::ErrorKind::PermissionDenied => DeviceError::NotAllowed,
         cpal::ErrorKind::UnsupportedConfig => DeviceError::UnsupportedFormat(error.to_string()),
         _ => DeviceError::Backend(error.to_string()),
-    }
-}
-
-/// Raises the priority of the thread it is first called on, once.
-struct RaisePriority {
-    done: bool,
-}
-
-impl RaisePriority {
-    const fn new() -> Self {
-        Self { done: false }
-    }
-
-    fn once(&mut self) {
-        if !self.done {
-            self.done = true;
-            crate::priority::raise_device_callback();
-        }
     }
 }
 

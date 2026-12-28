@@ -740,9 +740,11 @@ somebody looks. What the documents left open and the crate settles:
   Off, a session's task waits on one more channel that does not fire and
   the audio worker reads one flag a step; section 9 lists what each of
   them costs. The memory of the process is the platform's to say
-  (`PlatformServices::process_memory`); the default says nothing, and
-  the desktop client on Windows says its private working set (what the
-  task manager shows for a program).
+  (`PlatformServices::process_memory`); the default says nothing. The
+  desktop client says its private working set on Windows (what the task
+  manager shows for a program), its physical footprint on macOS (what the
+  Activity Monitor shows), and on Linux what it wrote to and shares with
+  nobody ([19](19-linux-client.md) section 2.3).
 
 - **The server query asks two things, and only while somebody asks.**
   ([03](03-protocol-v2.md) section 8.) The saved parties the engine has no
@@ -863,6 +865,7 @@ Platform specifics:
 |---|---|---|
 | Windows | WASAPI shared mode | Software chain (decision D-16): AEC3 through a port to Rust (decision D-32), DeepFilterNet3 (decision D-47), the gain above |
 | macOS | CoreAudio | Software chain by default; the system voice-processing unit as an option |
+| Linux | PipeWire or PulseAudio through the protocol of PulseAudio, a backend of our own (`parties_audio::device::pulse_backend`, on Linux alone). Run on virtual devices, not on real ones: [19](19-linux-client.md) section 5.1 | Software chain, as on Windows |
 | iOS | The voice-processing I/O unit and `AVAudioSession` (play-and-record, voice chat mode), a backend of our own (`parties_audio::device::ios`, on iOS alone). Built, not run: [18](18-ios-client.md) section 2 | The system unit, expected to be far better than a software canceller on a phone speaker and cheaper on battery. The software suppressor still runs beside it unless the user turns it off |
 | Android | AAudio for a call, a backend of our own (`parties_audio::device::aaudio_backend`, on Android alone); the mode, the device and the permission through Java (`device::call`). Run in an emulator, not on a phone: [20](20-android-client.md) section 4 | The one of the system, which the voice preset asks for; the software canceller can be turned on |
 
@@ -3102,7 +3105,7 @@ has four parts, three of them pure:
 
 | Part | What it is |
 |---|---|
-| View state | What only the window knows and no server does: the party in front (the engine holds several sessions, the window shows one), the page, open menus and dialogs, drafts, filters, notices. Plain data. It also keeps the pages the bulk requests of the party settings brought, since nothing else holds them |
+| View state | What only the window knows and no server does: the party in front (the engine holds several sessions, the window shows one), the page, open menus and dialogs, drafts, filters, notices. Plain data. It also keeps the pages the bulk requests of the party settings brought, since nothing else holds them. When another party comes to the front, which one that was being connected does by itself at any moment, what was about the party before it is put away. A question about this device, or about a party it names, stays open (`Prompt::stands_alone`) |
 | Projection | A function from the rows of the client database, the state of every session, the audio of the engine and the view state to a `ShellState`. No I/O, the time is an argument, every list has one order that does not depend on the order rows arrived in |
 | Routing | A function from the view state and a command to a changed view state and a list of effects (a request, a bulk request, a connect, the answer to a trust prompt, a write to the client database, a setting of the engine's audio). What a list offers and what a dialog that picks people or roles lists is decided here too, from the same sources. The outcome of an effect comes back through a second function that changes the view state: a dialog opens, a notice says why a request was refused |
 | Driver | The only part that waits. It owns the engine, runs the effects, follows the engine's list of sessions, the snapshot of each session and the engine's audio, and gives the view model a new projection |
@@ -4926,6 +4929,8 @@ that is a shortcut does not lead back: any chord with it, push to talk or
 push to mute while it is the chosen mode, whether in a room or not, and
 every button while a shortcut is being chosen. In a new installation no
 button is one, and both side buttons lead. The keys lead back always.
+Where nobody reads the keys (section 7) no shortcut is in force, and every
+key and button does what it does without one.
 
 **Names.** A control that shows no text is called by a message of
 `l10n/en/ui/controls.ftl`, which its tooltip shows after a rest of the
@@ -4985,10 +4990,12 @@ does not follow the caret below them (read in its source and seen in tests,
 | Secrets | DPAPI-backed credential | Login keychain | Keychain |
 | Passkeys and hardware keys | System WebAuthn interface (`webauthn.dll`) | Hardware keys: over USB, asked by the client's own dialogs (the USB part is not written yet). Passkeys: later, through AuthenticationServices; the bundle is associated with the product's domain | AuthenticationServices; associated domain |
 
-`apps/parties-desktop` is the Windows column, without sleep inhibit, and of
+`apps/parties-desktop` is the Windows column, and of
 the macOS column what `src/os/macos` has: the menu bar icon, the keys, the
 links, the start at sign-in, the notifications, the keychain and the
-proportions of a popped-out stream. The
+proportions of a popped-out stream. Linux has the tray, the links, the
+start at sign-in, the notifications, the keyring and what keeps the
+computer awake, and no keys yet: [19](19-linux-client.md) section 2. The
 window, its lights and the pages up to the settings were looked at on a Mac
 once (2026-12-22); the menu bar icon, the Dock, the keys, the links, the
 notifications and the microphone were not yet. The updater of both is
@@ -5019,7 +5026,8 @@ check of a `parties://` link and its wait for the end of the first run
   with a second account: the tests run as one user. On macOS the pipe is a
   socket in the user's temporary directory, and the first client is the one
   that holds the lock of a file beside it, so a crash leaves nothing in the
-  way of the next start.
+  way of the next start. Linux does the same in another directory
+  ([19](19-linux-client.md) section 2).
 - **Only the installed client registers with the system.** The autostart
   entry (the per-user `Run` key), the `parties://` handler and the name of
   the notifications are written by a client on the default data directory
@@ -5028,7 +5036,9 @@ check of a `parties://` link and its wait for the end of the first run
   start, and none where the file is not there, and uninstalling removes the
   entry. The handler passes the link as the only argument of
   `--open-link`, and a command line with that option and anything else is
-  refused: a link is text of a web page.
+  refused: a link is text of a web page. On Linux the entry and the handler
+  are two desktop files of the user
+  ([19](19-linux-client.md) section 2.2).
 - **What macOS does in its own way.**
   - *A bundle.* The microphone, the notifications and the links belong to
     `Parties.app`, by the identifier and the `Info.plist` of it
@@ -5123,6 +5133,20 @@ check of a `parties://` link and its wait for the end of the first run
   block has the same sentence under its buttons, where it says that a
   moderator muted the user, while they are in a room and not muted. Both go
   when the key is set or the mode changes (`Hotkeys::never_talks`).
+- **Nobody reads the keys.** `Hotkeys::reader` says who does: the client
+  everywhere, only while it is in front (a Mac without Input Monitoring), or
+  nobody, and then why: the client has no code for it on this system, or it
+  was started with `--no-hotkeys`. A driven client (`--mcp`) reads no keys
+  whatever its command line said, and gives the same reason as that option.
+  The shell says so before the window opens (`LiveOptions::key_reader`), and
+  nothing in a run changes it. The Hotkeys page is one sentence then, with
+  nothing to press. "Push to talk" is drawn on "Voice and audio" and cannot
+  be chosen, and its line says why. Whoever chose it in an earlier run reads
+  there and in the voice block that nobody hears them, and the button on the
+  page takes "Voice activity". The client never changes the mode by itself:
+  the microphone would begin to open by voice without a word. The shortcuts
+  stay in the database as they are. A capture that is asked for all the same
+  ends at once.
 - **Links from outside.** Wherever a link comes from (an argument, a second
   start, an event of the system), it is checked as a join link, at most
   `MAX_LINK_LEN` bytes long, and put into the join dialog. While the first

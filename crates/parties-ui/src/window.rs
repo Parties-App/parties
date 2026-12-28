@@ -209,6 +209,7 @@ fn open_pop_out(ctx: &mut Ctx, model: &ShellModel, hold_shape: Option<&HoldShape
     let props = PopOutProps {
         model: model.clone(),
         hold_shape: hold_shape.cloned(),
+        icon: ctx.window().icon(),
     };
     // The toolkit takes the size in logical pixels.
     let logical = |physical: u32| (physical as f32 / scale).round().max(1.0) as u32;

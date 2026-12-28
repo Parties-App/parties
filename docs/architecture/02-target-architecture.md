@@ -97,11 +97,11 @@ xtask/                     packaging of the other products, iOS archive, schema 
 | `parties-identity` | ed25519-dalek, sha2, hkdf, hmac, pbkdf2, argon2, zeroize | Forbidden | Secrets are `Zeroize` types that do not implement `Debug`. Holds the handshake labels and proofs; depends on no workspace crate |
 | `parties-transport` | quinn, rustls, rcgen, tokio, `parties-proto`, `parties-identity` | Forbidden | The only crate of the product that names the QUIC library |
 | `parties-media` | `parties-proto` | Forbidden | Ports of `common/src/video_*`, `datagram_backlog.h` |
-| `parties-audio` | cpal, on Android ndk and on iOS objc2 instead, opus, DSP crates, `parties-proto` | Allowed where no dependency wraps the system (`system_capture/windows.rs`: WASAPI process loopback; `system_capture/macos.rs`: ScreenCaptureKit; on macOS and iOS real time for the worker and the permission for the microphone; on iOS the voice-processing unit and the audio session, `device/ios/unit.rs`, `lanes.rs`, `av_session.rs`; on Android the buffer AAudio gives a callback, `device/aaudio_backend.rs`); denied elsewhere | Real-time rules in section 6. Holds the port of the voice mixer and of its jitter buffers, next to the decoders they drive, and the capture of the system's sound for a share |
+| `parties-audio` | cpal, on Linux pulseaudio, on Android ndk and on iOS objc2 instead, opus, DSP crates, `parties-proto` | Allowed where no dependency wraps the system (`system_capture/windows.rs`: WASAPI process loopback; `system_capture/macos.rs`: ScreenCaptureKit; on macOS and iOS real time for the worker and the permission for the microphone; on iOS the voice-processing unit and the audio session, `device/ios/unit.rs`, `lanes.rs`, `av_session.rs`; on Android the buffer AAudio gives a callback, `device/aaudio_backend.rs`); denied elsewhere | Real-time rules in section 6. Holds the port of the voice mixer and of its jitter buffers, next to the decoders they drive, and the capture of the system's sound for a share |
 | `parties-amf`, `parties-nvcodec` | Vendor headers, loaded at run time | Allowed | Thin, complete, reusable outside Parties; each owns its handles through RAII types. Decision D-12 |
 | `parties-encdec` | `parties-proto`, the two wrappers, windows, objc2-*, on Android ndk, software decoders | Allowed | Port of `encdec/`: same factory order, fallbacks and rate control |
 | `parties-video` | `parties-encdec`, wgpu, windows, objc2-* | Allowed | Capture and pipelines; see [08](08-client-design.md) |
-| `parties-store` | rusqlite, keyring | Forbidden | |
+| `parties-store` | rusqlite, the store crates of the keyring project, `secret-service` on Linux | Forbidden | |
 | `parties-core` | all client crates except UI | Forbidden | Headless-capable |
 | `parties-ui` | `parties-core`, lurq; beside the core, what the core's own interface names: `parties-store`, `parties-identity`, `parties-proto`, `parties-perm`, `parties-transport` (the reasons of a refusal only), tokio, `image` (the codecs lurq draws pictures with, to cut and encode the user's own picture) | Forbidden | Decision D-04. Everything but lurq and `parties-perm` is behind the feature `live`: without it the crate is the window on fixture data |
 | `parties-shell` | `parties-ui` (`live`, without its window), `parties-core`; `parties-audio`, `parties-store`, `parties-identity`, `parties-proto`, `parties-l10n`, tokio | Forbidden | The rules every shell needs and no system: which cue and which notification a change in a party is, the check of a link from outside and its wait for the end of the first run, the name a file is saved under. Calls into a system stay in the applications. `parties-desktop` and `parties-phone` use it |
@@ -109,7 +109,7 @@ xtask/                     packaging of the other products, iOS archive, schema 
 | `parties-l10n` | fluent-bundle, unic-langid | Forbidden | Shared by the window, the shells and the installer. Decision D-40 |
 | `parties-l10n-build` | fluent-syntax | Forbidden | A build dependency only; reads `l10n/` |
 | `parties-resources-build` | None | Forbidden | A build dependency; a test of each program reads the executable back with it. [11](11-quality-and-release.md) section 5.5 |
-| `parties-update` | ed25519-dalek, sha2, flate2, semver; `ureq` behind the feature `https` | Forbidden | What a release is, shared by the client, its installer, the release command and Depot, the service the updates come from, which has a repository of its own ([17](17-depot.md)). Depends on no workspace crate. Decision D-17 |
+| `parties-update` | ed25519-dalek, sha2, flate2, semver; `ureq` behind the feature `https`; rustix on Linux | Forbidden | What a release is, shared by the client, its installer, the release command and Depot, the service the updates come from, which has a repository of its own ([17](17-depot.md)). Depends on no workspace crate. Decision D-17 |
 | `parties-crash` | crash-handler, ureq, rustls, serde_json, windows-sys, libc, mach2 | Allowed (the handler of a crash, the walk over the stack, what the system says of its modules) | What went wrong and what of it is sent. Used by `parties-video`, `parties-ui`, `parties-desktop` and `parties-serverd`; depends on no workspace crate and knows no window. Decision D-48, [11](11-quality-and-release.md) section 8 |
 | `parties-server` | transport, proto, perm, identity, media, rusqlite | Forbidden | |
 | `parties-testkit` | core, server, transport, media; quinn and rustls for the transport spike | Forbidden | Names the QUIC library next to `parties-transport` to choose the congestion controller and read the connection's statistics, until that crate exposes both (decision D-02) |
@@ -170,7 +170,7 @@ policy (see [11](11-quality-and-release.md)).
 | Logging | spdlog | `tracing` + `tracing-subscriber` | Structured fields, per-module levels |
 | Crash reports | sentry-native, sentry-cocoa | `parties-crash`: `crash-handler` for what is not a panic, `ureq` on the workspace's rustls to send | D-48. Not the `sentry` crate, whose reports are put together in many places, and no minidump, which holds the stack |
 | Profiling | Tracy | `tracing-tracy` (opt-in feature) | |
-| Audio devices | miniaudio | `cpal`; custom VoiceProcessingIO backend on iOS; custom AAudio backend on Android | D-16, [18](18-ios-client.md), [20](20-android-client.md) |
+| Audio devices | miniaudio | `cpal` on Windows and macOS; custom VoiceProcessingIO backend on iOS; custom AAudio backend on Android; on Linux a custom backend on `pulseaudio`, a crate that speaks the protocol of the sound servers | D-16, [18](18-ios-client.md), [19](19-linux-client.md), [20](20-android-client.md) |
 | Opus | libopus | libopus through `opus` | The one C dependency that stays for certain. The crate builds libopus 1.5 from bundled sources with CMake and a C compiler. Built with `cl.exe` on Windows, that build was found to fall back to a scratch buffer shared by all threads; with `clang-cl` (`CC=clang-cl`) it does not. `parties-audio` holds a process-wide lock around libopus so that it is right either way: see its `codec` module |
 | Noise suppression | RNNoise | DeepFilterNet3 (`parties_audio::deep_filter`): its model in the repository, run by `tract`, a network runtime in Rust; the signal part is ours | Decision D-47. `nnnoiseless`, the Rust port of RNNoise, stays for one thing: its opinion on whether a block is speech |
 | Echo cancellation | speexdsp | WebRTC audio processing on desktop, VoiceProcessingIO on Apple | D-16; D-32 proposes the port of it to Rust, `sonora`, which `parties-audio` uses |
@@ -181,7 +181,7 @@ policy (see [11](11-quality-and-release.md)).
 | UI | RmlUi (RML/RCSS) | lurq | D-04 |
 | Tray, menus, hotkeys | Win32, AppKit | `tray-icon` with `muda`, not on Linux ([19](19-linux-client.md)); shortcuts by polling the state of the keys | A registered hotkey (`global-hotkey`) gives neither a bare key nor its release; see [08](08-client-design.md) section 7 |
 | File dialogs | `GetOpenFileNameA` | `rfd`; on Linux the portal of the desktop, or `zenity` ([19](19-linux-client.md) section 3) | Fixes the Apple attachment gap |
-| Secret storage | Plain SQLite | `keyring` (DPAPI / Keychain) | |
+| Secret storage | Plain SQLite | `keyring-core` with a store crate per system (DPAPI, Keychain, Android's Keystore); `secret-service` for the keyring of a Linux desktop | |
 | Updates | Custom WinHTTP, Sparkle | `parties-update` with `ureq` on rustls on Windows; the same is proposed for macOS and built. See [11](11-quality-and-release.md) | D-17 |
 | Tests | Hand-rolled programs | `cargo nextest`, `proptest`, `cargo-fuzz`, `insta` | |
 
@@ -234,7 +234,7 @@ Details: [06-server-design.md](06-server-design.md).
 |---|---|---|
 | UI thread | Windows, UI toolkit state | Never blocks on I/O; receives state snapshots, sends commands |
 | Tokio runtime (2–4 workers) | Connections, session state machines, timers | One `Session` task per server connection is the single writer for that session's state |
-| Audio device callbacks | Device buffers | No allocation, no locks, no syscalls; exchange samples through lock-free ring buffers only |
+| Audio device callbacks | Device buffers | No allocation, no locks, no syscalls; exchange samples through lock-free ring buffers only. On Linux this holds for our part of the callbacks alone: they run on a thread of the crate `pulseaudio`, which holds its mutex around them, writes the socket itself, and clears 1 MiB of its buffer before each read, twice or more each time it wakes ([19](19-linux-client.md) section 5.1) |
 | Audio worker | AEC, noise suppression, VAD, Opus encode/decode, mixing | Real-time priority; moved out of the device callback (today DSP runs inside it) |
 | Capture threads | Screen, window, camera | Deliver GPU frames to the encoder through a bounded "latest frame wins" slot |
 | Encoder thread per published track | Encoder session | Consults the send controller before encoding |

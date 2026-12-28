@@ -28,7 +28,7 @@
 //! | [`sounds`] | The cues |
 //! | [`ring`] | The lock-free queues between callbacks, worker and network |
 //! | [`resample`] | Sample-rate conversion at the device edge |
-//! | [`device`] | Devices behind a trait: `cpal`, AAudio on Android, the voice-processing unit on iOS, a null and a loopback device, switching |
+//! | [`device`] | Devices behind a trait: `cpal`, the sound server on Linux, AAudio on Android, the voice-processing unit on iOS, a null and a loopback device, switching |
 //! | [`worker`] | The audio worker that drives the chains from the devices |
 //! | [`stream_clock`] | Which moment of each watched stream is heard right now: what its pictures are timed by |
 //! | [`diagnostics`] | What the jitter buffers did, per source, copied for a diagnostics view while somebody looks |
@@ -44,8 +44,8 @@
 //! - **Device callbacks only move samples.** A callback copies between the
 //!   device and a ring and bumps atomics: no allocation, no lock, no
 //!   system call (`docs/architecture/02-target-architecture.md` section
-//!   6). `device::cpal_backend` lists the two exceptions outside steady
-//!   state.
+//!   6). `device::cpal_backend` and `device::pulse_backend` say where that
+//!   does not hold.
 //! - **One worker does the rest.** [`worker::AudioWorker`] is the only thread
 //!   that touches the chains, so nothing in them is locked.
 //! - **Per-frame work does not allocate** in this crate

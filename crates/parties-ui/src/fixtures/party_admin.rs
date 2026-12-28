@@ -80,6 +80,7 @@ pub(crate) fn party_admin(pictures: &Pictures) -> PartyAdmin {
         audit: audit(pictures),
         bans: bans(),
         channels: channels(pictures),
+        reports: super::reports::reports(pictures),
     }
 }
 

@@ -24,6 +24,8 @@
 
 // Not `mod common`: this test must build whenever the library does, so that
 // the files can be regenerated before fixtures are adapted to a new schema.
+#[path = "schema/catalogue.rs"]
+mod catalogue;
 #[path = "schema/model.rs"]
 mod model;
 
@@ -32,6 +34,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use catalogue::{EVENTS, REQUESTS};
 use model::{Item, Schema, breaking_changes};
 use parties_proto::request::{Area, RequestKind};
 use parties_proto::stream::StreamType;
@@ -450,110 +453,6 @@ fn the_envelope_keeps_its_first_fields_for_itself() {
     }
 }
 
-/// The requests of `docs/architecture/03-protocol-v2.md` section 5.4, as the
-/// names of their fields in `ClientFrame`: all of them but `ListSessions`.
-const REQUESTS: &[&str] = &[
-    // Session
-    "update_profile",
-    "set_presence",
-    "link_report",
-    "list_keys",
-    "link_key",
-    "unlink_key",
-    "leave_server",
-    // Voice
-    "join_voice",
-    "leave_voice",
-    "set_voice_state",
-    "publish_track",
-    "update_track",
-    "unpublish_track",
-    "subscribe",
-    "unsubscribe",
-    // Structure
-    "create_channel",
-    "update_channel",
-    "delete_channel",
-    "reorder_channels",
-    "set_overwrite",
-    "delete_overwrite",
-    "sync_channel_permissions",
-    // Roles
-    "create_role",
-    "update_role",
-    "delete_role",
-    "reorder_roles",
-    "assign_role",
-    "revoke_role",
-    // Server
-    "update_server_settings",
-    "create_join_code",
-    "revoke_join_code",
-    "fetch_server_stats",
-    // Chat
-    "send_message",
-    "edit_message",
-    "delete_message",
-    "add_reaction",
-    "remove_reaction",
-    "pin_message",
-    "unpin_message",
-    "ack_read",
-    "typing",
-    "begin_upload",
-    // Moderation
-    "kick_member",
-    "ban_member",
-    "unban_member",
-    "timeout_member",
-    "set_nickname",
-    "server_mute",
-    "server_deafen",
-    "move_member",
-    "disconnect_member",
-    "remove_picture",
-    // Bulk
-    "fetch_history",
-    "search_messages",
-    "fetch_pins",
-    "list_members",
-    "list_bans",
-    "list_join_codes",
-    "fetch_audit_log",
-    "fetch_picture",
-    "fetch_track_preview",
-];
-
-/// The events of section 5.5.
-const EVENTS: &[&str] = &[
-    "message_created",
-    "message_updated",
-    "message_deleted",
-    "reaction_changed",
-    "typing_started",
-    "removed",
-    "server_updated",
-    "channel_created",
-    "channel_updated",
-    "channel_deleted",
-    "role_created",
-    "role_updated",
-    "role_deleted",
-    "member_joined",
-    "member_updated",
-    "member_left",
-    "presence_updated",
-    "voice_state_updated",
-    "track_published",
-    "track_updated",
-    "track_unpublished",
-    "subscriber_changed",
-    "frames_refused",
-    "track_preview_changed",
-    "permissions_updated",
-    "join_code_changed",
-];
-
 #[test]
 fn the_catalogue_of_the_document_is_in_the_envelope() {
     for (message, oneof, expected) in [
@@ -570,8 +469,8 @@ fn the_catalogue_of_the_document_is_in_the_envelope() {
                 "{message} lacks {name}"
             );
         }
-        // A request or an event added to the schema is added to the list
-        // above, and to the document.
+        // A request or an event added to the schema is added to
+        // `schema/catalogue.rs`, and to the document.
         for name in &defined {
             assert!(
                 expected.contains(&name.as_str()),

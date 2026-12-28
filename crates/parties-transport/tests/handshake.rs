@@ -51,7 +51,7 @@ async fn a_full_handshake_ends_with_the_assembled_snapshot() {
     assert_eq!(greeting.server_key, server.key);
     assert_eq!(greeting.server_name, "Friday Night");
     assert_eq!(greeting.protocol_minor, 0);
-    assert!(greeting.features.is_empty());
+    assert_eq!(greeting.features, parties_proto::version::FEATURES);
     assert_eq!(greeting.join.policy(), JoinPolicy::Open);
     assert_eq!(greeted.attempts_left(), MAX_AUTH_ATTEMPTS);
 

@@ -215,4 +215,8 @@ message Ready {
   // in a snapshot only, so only to a session that signed in. Empty from a
   // server that gives none: its client keeps nothing of it on disk.
   bytes picture_cache_key = 18;
+  // How many open reports the member may read. 0 without `ManageReports`, and
+  // for a client that does not name the feature "reports"
+  // (docs/architecture/07-server-management.md section 12).
+  uint32 open_reports = 19;
 }

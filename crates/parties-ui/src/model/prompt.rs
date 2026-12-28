@@ -1,7 +1,10 @@
 //! The small dialogs of a party: a few fields, a code shown once, or a
 //! question before something that cannot be taken back.
 
-use super::{AdminChannel, KeyKind, MessageId, NewJoinCode, PartyId, Picker, Secret, UserId};
+use super::{
+    AdminChannel, KeyKind, MessageId, NewJoinCode, PartyId, Picker, ReportDialog, ReportId, Secret,
+    UserId,
+};
 use crate::msg;
 
 /// A small dialog over the window. One is open at a time.
@@ -21,6 +24,8 @@ pub enum Prompt {
     Nickname(Nickname),
     /// A join link as a QR code, for a phone to scan.
     JoinQr(JoinQr),
+    /// "Report this message", or a person.
+    Report(ReportDialog),
 }
 
 impl Prompt {
@@ -34,6 +39,7 @@ impl Prompt {
             Self::Pick(picker) if picker.searchable() => Some(&picker.search),
             // The note of a join code that is not made yet.
             Self::JoinCode(code) if !code.is_made() => Some(&code.note),
+            Self::Report(report) => Some(&report.note),
             Self::JoinCode(_) | Self::Confirm(_) | Self::Pick(_) | Self::JoinQr(_) => None,
         }
     }
@@ -46,6 +52,7 @@ impl Prompt {
             Self::Nickname(nickname) => nickname.name = name,
             Self::Pick(picker) if picker.searchable() => picker.search = name,
             Self::JoinCode(code) if !code.is_made() => code.note = name,
+            Self::Report(report) => report.set_note(name),
             Self::JoinCode(_) | Self::Confirm(_) | Self::Pick(_) | Self::JoinQr(_) => {}
         }
     }
@@ -191,6 +198,16 @@ impl Confirm {
         }
     }
 
+    /// "Delete message": there is no way back for one.
+    pub fn delete_message(action: ConfirmAction) -> Self {
+        Self {
+            action,
+            title: msg::delete_message_title().to_owned(),
+            body: msg::delete_message_body().to_owned(),
+            accept: msg::common_delete().to_owned(),
+        }
+    }
+
     /// "Use another identity": the key leaves this device, and with it
     /// every membership unless its recovery phrase is kept.
     pub fn use_another_identity() -> Self {
@@ -235,4 +252,6 @@ pub enum ConfirmAction {
     DeleteChannel(AdminChannel),
     /// Delete a message of the chat in view.
     DeleteMessage(MessageId),
+    /// Delete the message an opened report is about, wherever it is.
+    DeleteReported(ReportId),
 }

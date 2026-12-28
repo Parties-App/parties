@@ -8,7 +8,7 @@ use lurq::{
 };
 
 use crate::{
-    commands::Command,
+    commands::{Command, ReportCommand},
     components::{
         control::{Said, control},
         emoji_picker::cell_id,
@@ -18,11 +18,11 @@ use crate::{
             buttons::able,
             connection_lost::lost_in_front,
             frame::{Frame, TARGET},
-            sheet_parts::{chosen, group_row, grouped, sheet},
+            sheet_parts::{chosen, group_row, grouped, leads_on, sheet},
         },
         surface::FILL,
     },
-    model::{Attachment, Delivery, Message, Reaction, emoji::name_of},
+    model::{Attachment, Delivery, Message, Reaction, ReportSubject, emoji::name_of},
     msg,
     theme::{
         TextRole, Tokens,
@@ -221,6 +221,14 @@ fn rows(
             Command::TogglePin(id),
             is_here,
         ));
+    }
+    if model.party().access.reports_message(entry) {
+        let sign = Some((Icon::Report, tokens.text_secondary));
+        let report = group_row(tokens, sign, tokens.text, msg::message_menu_report());
+        let report = leads_on(tokens, report, None).id("phone-message-menu-report");
+        let ask = ReportCommand::Ask(ReportSubject::Message(id));
+        let ask = chosen(model, Command::Reports(ask));
+        rows.push(able(report, is_here, ask));
     }
     if is_sent {
         for file in &entry.attachments {

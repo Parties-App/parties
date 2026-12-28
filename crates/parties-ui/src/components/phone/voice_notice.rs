@@ -16,13 +16,13 @@ use lurq::{
 use super::{
     controls::HELD,
     frame::{BAR_HEIGHT, Frame, GAP, MARGIN, TARGET},
-    waits::{Wait, turning_ring},
 };
 use crate::{
     components::{
         control::{Role, Said},
         icon::{Icon, icon},
         surface::{FILL, glass},
+        waits::{Wait, turning_ring},
     },
     model::{GoingInto, PartyId, RoomId, RoomRef, SelfState},
     msg,

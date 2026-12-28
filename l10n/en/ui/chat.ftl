@@ -57,6 +57,10 @@ message-menu-open-link = Open link
 message-menu-edit = Edit
 message-menu-unpin = Unpin
 message-menu-pin = Pin
+
+# Tell the administrators of the party about the message.
+message-menu-report = Report
+
 message-menu-delete = Delete message
 
 # $name (String) - the person who types

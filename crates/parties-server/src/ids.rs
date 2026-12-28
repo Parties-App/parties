@@ -88,6 +88,10 @@ impl fmt::Display for BanId {
     }
 }
 
+/// Identifies a report. Time-sortable, like the identifiers of the protocol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ReportId(pub u64);
+
 /// Assigns track identifiers.
 ///
 /// A track id is the only identifier on the media plane, where it travels as

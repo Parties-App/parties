@@ -7,7 +7,7 @@
     "Reserved bits are stored and passed through unchanged."
   ],
   "all": "0x7fffffffffffffff",
-  "reserved_bits": [14, 15, 25, 26, 27, 28, 29, 30, 31, 34, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61],
+  "reserved_bits": [15, 25, 26, 27, 28, 29, 30, 31, 34, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61],
   "permissions": [
     { "name": "ViewChannel", "bit": 0, "group": "General", "scope": "C" },
     { "name": "ManageChannels", "bit": 1, "group": "General", "scope": "C" },
@@ -23,6 +23,7 @@
     { "name": "ManageNicknames", "bit": 11, "group": "General", "scope": "S" },
     { "name": "ManageExpressions", "bit": 12, "group": "General", "scope": "S" },
     { "name": "ApproveMembers", "bit": 13, "group": "General", "scope": "S" },
+    { "name": "ManageReports", "bit": 14, "group": "General", "scope": "S" },
     { "name": "SendMessages", "bit": 16, "group": "Text", "scope": "C" },
     { "name": "ReadMessageHistory", "bit": 17, "group": "Text", "scope": "C" },
     { "name": "AttachFiles", "bit": 18, "group": "Text", "scope": "C" },

@@ -30,9 +30,7 @@ pub(super) fn name_of(view: &ViewState, data: &PartyData, party: u64, user: u64)
     match data.member_name(user) {
         "" => view
             .admin
-            .pages
-            .get(&party)
-            .and_then(|pages| pages.members.get(&user))
+            .listed_member(party, user)
             .map(|member| PartyData::name_of(member).to_owned())
             .unwrap_or_else(|| msg::member_unnamed().to_owned()),
         name => name.to_owned(),

@@ -33,7 +33,11 @@ const UNDER: f32 = 0.5;
 /// The loss `place` speaks of, if any: that of the party in front, on the
 /// pages that show what is in it.
 pub(super) fn lost_at(place: Place, navigation: &Navigation) -> Option<Reconnecting> {
-    if !matches!(place, Place::Party | Place::Room | Place::Channel) {
+    let shows_what_is_in_it = matches!(
+        place,
+        Place::Party | Place::Reports | Place::Report | Place::Room | Place::Channel
+    );
+    if !shows_what_is_in_it {
         return None;
     }
     lost_in_front(navigation.model())
@@ -41,9 +45,7 @@ pub(super) fn lost_at(place: Place, navigation: &Navigation) -> Option<Reconnect
 
 /// The loss of the party in front, while the client tries to get back to it.
 pub(super) fn lost_in_front(model: &ShellModel) -> Option<Reconnecting> {
-    let lost = model.reconnecting()?;
-    let party = model.switcher().connected?;
-    lost.is_of(party).then_some(lost)
+    model.lost_in_front()
 }
 
 /// `page`, which is the content of `place`, as it is, or, while its party is

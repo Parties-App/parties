@@ -1074,11 +1074,6 @@ impl ShellModel {
         self.inner.signals.party.get()
     }
 
-    /// The page of the party's settings that is open, if any.
-    pub fn party_settings(&self) -> Option<PartySettingsPage> {
-        self.inner.signals.party_settings.get()
-    }
-
     /// The party's settings, with the texts their fields hold right now.
     pub fn party_admin(&self) -> PartyAdmin {
         let signals = &self.inner.signals;
@@ -2028,6 +2023,7 @@ impl ShellModel {
 
 mod changed;
 mod chat_pictures;
+mod connection;
 mod first_run;
 mod history;
 mod holding;
@@ -2035,6 +2031,7 @@ mod key_fields;
 mod keys;
 mod members;
 mod menus;
+mod party_pages;
 mod people;
 mod platform;
 mod secret_on_show;

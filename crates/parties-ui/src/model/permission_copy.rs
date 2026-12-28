@@ -128,6 +128,11 @@ const GENERAL: &[PermissionCopy] = &[
         msg::permission_view_audit_log,
         msg::permission_view_audit_log_hint,
     ),
+    PermissionCopy::new(
+        Permissions::MANAGE_REPORTS,
+        msg::permission_manage_reports,
+        msg::permission_manage_reports_hint,
+    ),
 ];
 
 const MEMBERSHIP: &[PermissionCopy] = &[

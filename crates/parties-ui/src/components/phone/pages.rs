@@ -33,6 +33,8 @@ use super::{
     party::Party,
     party_menu,
     places::{Place, Tab},
+    report::ReportPage,
+    reports::ReportsPage,
     room::Room,
     voice_notice::VoiceNotice,
     voice_strip::{is_lost, mic_button},
@@ -195,6 +197,8 @@ impl Head {
             Place::PartyMembers | Place::RoomMembers | Place::ChannelMembers => {
                 Self::page(msg::control_members()).line(people_line(model))
             }
+            Place::Reports => Self::page(msg::reports_title()).line(model.party().name),
+            Place::Report => Self::page(msg::report_one()).line(model.party().name),
             Place::Room => {
                 let me = model.me();
                 let room = room_shown(&me);
@@ -384,6 +388,8 @@ impl Page {
             Place::PartyMembers | Place::RoomMembers | Place::ChannelMembers => {
                 ctx.mount::<Members>(navigation.clone())
             }
+            Place::Reports => ctx.mount::<ReportsPage>(navigation.clone()),
+            Place::Report => ctx.mount::<ReportPage>(navigation.clone()),
             Place::You => ctx.mount::<You>(navigation.clone()),
             Place::Own(page) => you::page(ctx, page, navigation),
             Place::Licences => ctx.mount::<LicenceList>(navigation.clone()),
@@ -408,6 +414,8 @@ const fn page_id(place: Place) -> &'static str {
         Place::YourParties => "phone-parties",
         Place::Party => "phone-party",
         Place::PartyMembers | Place::RoomMembers | Place::ChannelMembers => "phone-members",
+        Place::Reports => "phone-reports",
+        Place::Report => "phone-report",
         Place::Room => "phone-room",
         Place::Channels => "phone-channels",
         Place::Channel => "phone-chat",
@@ -472,7 +480,9 @@ fn head_row(
         let button = icon_target(tokens, plain, Icon::More)
             .id("phone-party-more")
             .on_click(navigation.model().command(Command::TogglePartyMenu));
-        row = row.child(button.named(msg::control_party_menu()));
+        let button = button.named(msg::control_party_menu());
+        let party = navigation.model().party();
+        row = row.child(party_menu::with_reports(tokens, &party, button));
     }
     row
 }

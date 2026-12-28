@@ -27,10 +27,10 @@ use super::{
     surface::{FILL, glass, scrollbar, surfaced},
 };
 use crate::{
-    commands::Command,
+    commands::{Command, ReportCommand},
     model::{
-        Chat, ChatItem, Delivery, Message, MessageId, Reaction, ReplyReference, SystemLine,
-        SystemPart,
+        Chat, ChatItem, Delivery, Message, MessageId, Reaction, ReplyReference, ReportSubject,
+        SystemLine, SystemPart,
     },
     msg,
     theme::{
@@ -432,7 +432,7 @@ fn add_reaction_row(tokens: &Tokens, model: &ShellModel, message: MessageId) -> 
 }
 
 /// The menu of a message: answer it, react, copy it, and for those who
-/// may: change it, pin it, delete it.
+/// may: change it, pin it, report it, delete it.
 pub(crate) fn message_menu(
     tokens: &Tokens,
     model: &ShellModel,
@@ -506,6 +506,21 @@ pub(crate) fn message_menu(
             model,
             ("message-menu-pin", Icon::Pin, label),
             Command::TogglePin(id),
+            false,
+        ));
+        height += MENU_ROW;
+    }
+    if model.party().access.reports_message(entry) {
+        let report = ReportCommand::Ask(ReportSubject::Message(id));
+        rows = rows.child(menu_row(
+            tokens,
+            model,
+            (
+                "message-menu-report",
+                Icon::Report,
+                msg::message_menu_report(),
+            ),
+            Command::Reports(report),
             false,
         ));
         height += MENU_ROW;

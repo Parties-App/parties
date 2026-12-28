@@ -32,6 +32,8 @@ use crate::{
     view_model::{KeyOutcome, ShellModel},
 };
 
+mod reports;
+
 /// The tabs with their pages. Clones are the same phone.
 #[derive(Clone)]
 pub(super) struct Navigation {
@@ -52,6 +54,8 @@ pub(super) struct Navigation {
     /// What tells the sheet that is up from any other, once it was brought up:
     /// one that takes the place of another waits until that is gone.
     sheet: Signal<Option<String>>,
+    /// What was on show of the reports then.
+    reports: Arc<Mutex<reports::Seen>>,
     /// Whether the party in front was lost then.
     lost: Arc<AtomicBool>,
     joining: Arc<Joining>,
@@ -99,6 +103,7 @@ impl Navigation {
             channel: Arc::default(),
             whole: Arc::default(),
             sheet: Signal::new(None),
+            reports: Arc::default(),
             lost: Arc::default(),
             joining: Arc::default(),
             volume: OpenVolume::new(),
@@ -389,6 +394,8 @@ impl Navigation {
             party: switcher.connected,
             center: self.model.center(),
             settings_page: self.model.settings_page(),
+            party_settings: self.model.party_settings(),
+            report: self.model.opened_report(),
             room_of: room.map(|room| room.party_id),
         }
     }
@@ -496,6 +503,7 @@ impl Navigation {
     pub(super) fn follow(&self) {
         self.follow_whole();
         self.follow_shown();
+        self.follow_reports();
         self.follow_join();
         self.follow_sheets();
         self.volume.follow(&self.model, self.place());
@@ -543,11 +551,10 @@ impl Navigation {
     fn leave_pages_of_a_party(&self, none_left: bool) {
         self.to_root(Tab::Room);
         self.to_root(Tab::Chat);
-        let parties = self.router(Tab::Parties);
         if none_left {
             self.to_root(Tab::Parties);
-        } else if parties.path().get_untracked() == Place::PartyMembers.path() {
-            parties.back();
+        } else {
+            self.to_party();
         }
     }
 }

@@ -18,7 +18,9 @@ mod music;
 mod notices;
 mod own_picture;
 mod party_admin;
+mod party_pages;
 mod people;
+mod reports;
 mod rooms;
 mod strip;
 mod voice;
@@ -40,7 +42,9 @@ pub use self::{
     notices::glass_notices,
     own_picture::sample_picture,
     party_admin::{ROLE_ADMIN, ROLE_EVERYONE, ROLE_MEMBER, ROLE_MODERATOR, ROLE_OWNER},
+    party_pages::glass_party_settings,
     people::{glass_people, glass_quiet_members},
+    reports::{REPORT_IVAN, REPORT_MAKS, REPORT_SETTLED, glass_report_dialog, glass_reports},
     strip::glass_strip,
     voice::{glass_room, going_in, going_in_elsewhere, unheard},
 };
@@ -51,11 +55,10 @@ use crate::{
         ChannelId, CodecChoice, Corner, CreateIdentity, Home, IdentityCard, InputMode, JoinDialog,
         JoinHolds, JoinServer, KeyHome, KeyStorage, Member, MemberGroup, MemberList, MemberMoves,
         MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink,
-        PartyName, PartyProfile, PartySettingsPage, PartyTab, Picture, Presence, Profile,
-        RestoreIdentity, RoomId, RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage,
-        ShareKind, SharePicker, ShareSource, ShellState, StorageSettings, StreamSource,
-        StreamStats, StreamView, Switcher, TextChannel, TrustDialog, TrustKind, UserId,
-        VideoSettings, View, VoiceSettings, Watching,
+        PartyName, PartyProfile, PartyTab, Picture, Presence, Profile, RestoreIdentity, RoomId,
+        RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker,
+        ShareSource, ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher,
+        TextChannel, TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceSettings, Watching,
     },
     theme::LightId,
 };
@@ -298,7 +301,10 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
             picture: None,
             locked: true,
             owned: true,
-            access: Access::all(),
+            access: Access {
+                open_reports: 3,
+                ..Access::all()
+            },
             online: 12,
             capacity: 64,
         },
@@ -730,35 +736,6 @@ pub fn glass_settings(pictures: &Pictures, page: SettingsPage) -> ShellState {
     let mut state = glass_shell(pictures);
     state.switcher.view = View::Settings;
     state.settings_page = page;
-    state
-}
-
-/// The settings of the party, as their frames of the Glass design draw
-/// them: on `page`, with what each frame has open.
-pub fn glass_party_settings(pictures: &Pictures, page: PartySettingsPage) -> ShellState {
-    let mut state = glass_shell(pictures);
-    state.party_settings = Some(page);
-    let admin = &mut state.party_admin;
-    match page {
-        // The Roles frame: Ban members turned on for Moderator, not saved.
-        PartySettingsPage::Roles => {
-            admin.roles.draft.permissions |= parties_perm::Permissions::BAN_MEMBERS;
-        }
-        // The Members frame: the menu of Maks is open.
-        PartySettingsPage::Members => admin.members.menu = Some(UserId(5)),
-        // The Join codes frame: a code was just created.
-        PartySettingsPage::JoinCodes => {
-            admin.join_codes.created = Some(party_admin::new_join_code(
-                7,
-                ROLE_MEMBER,
-                party_admin::FIXTURE_NEW_CODE,
-            ));
-        }
-        PartySettingsPage::Overview
-        | PartySettingsPage::Channels
-        | PartySettingsPage::Bans
-        | PartySettingsPage::AuditLog => {}
-    }
     state
 }
 

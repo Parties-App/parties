@@ -13,7 +13,7 @@
 //!
 //! | Module | Document, section | What it holds |
 //! |---|---|---|
-//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 60 requests, events, time |
+//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 64 requests, events, time |
 //! | [`gate`] | 05, 7.1 | [`gate::requirement`]: what every request needs, as one exhaustive `match` |
 //! | [`routing`] | 06, 5.3 | [`routing::RoutingTable`]: the immutable snapshot media forwarding reads |
 //! | [`outcome`] | 06, 5.2 | What a call hands back: events with their recipients, sessions to close, a new routing table, files to delete |
@@ -21,6 +21,7 @@
 //! | [`model`] | 06, 5.1 and 7.1 | [`model::Durable`]: what is in the database and in memory, as one value |
 //! | [`settings`] | 06, 8 | [`settings::Settings`] (runtime, in the database) and [`settings::WorldConfig`] (fixed by the host) |
 //! | [`audit`] | 07, 6 | The audit log: one entry for every administrative request that is carried out |
+//! | [`reports`] | 07, 12 | [`reports::ReportBook`]: who may report, who may read which report, and how many there are |
 //! | [`local`] | 07, 7 | The local token of `partiesctl --local`: made at every start, recognised from a loopback address only, a wrong one counted like a wrong join credential |
 //! | [`ids`] | 03, 5.2 | Time-sortable identifiers and track ids |
 //! | [`bounds`] | 02, 2 | The bounds of the world that are not part of the protocol, by name |
@@ -235,6 +236,7 @@ pub mod local;
 pub mod model;
 pub mod net;
 pub mod outcome;
+pub mod reports;
 pub mod routing;
 pub mod settings;
 pub mod storage;

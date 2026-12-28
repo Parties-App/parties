@@ -118,54 +118,22 @@ fn viewing(state: ShellState, full: FullPicture) -> ShellState {
     state
 }
 
-/// Every screen, dialog, menu and page the fixtures draw.
-///
-/// They are made in parts: a state has its place on the stack until all of its
-/// part are there, and the thread of a test has too little of it for every one
-/// at once.
+/// Every screen, dialog, menu and page the fixtures draw. They come from a
+/// function each kind: a state is large, and what a function makes of them
+/// lies on its stack all at once.
 pub fn screens() -> Vec<Screen> {
-    let none = Pictures::none();
-    let admin = |page| fixtures::glass_party_settings(&none, page);
-    let settings = |page| fixtures::glass_settings(&none, page);
-    let mut all = as_they_are();
-    all.extend(with_something_open());
-    for page in SettingsPage::ALL {
-        all.push(screen(
-            &format!("settings / {}", page.slug()),
-            settings(page),
-        ));
-    }
-    for page in PartySettingsPage::ALL {
-        all.push(screen(
-            &format!("party settings / {}", page.slug()),
-            admin(page),
-        ));
-    }
-    for name in fixtures::KEY_DIALOGS {
-        if let Some(state) = fixtures::glass_key_dialog(&none, name) {
-            all.push(screen(&format!("key dialog / {name}"), state));
-        }
-    }
-    for name in fixtures::KEY_REQUESTS {
-        let states = [
-            ("key request", fixtures::glass_key_request(&none, name)),
-            ("key missing", fixtures::glass_key_missing(&none, name)),
-        ];
-        for (what, state) in states {
-            let state = state.expect("a state of the key");
-            all.push(screen(&format!("{what} / {name}"), state.clone()));
-            all.push(long(screen(&format!("{what} / {name}"), state)));
-        }
-    }
-    all.extend(with_the_longest_names());
+    let mut all = before_a_party();
+    all.extend(rooms_and_streams());
+    all.extend(menus_and_dialogs());
+    all.extend(pages());
+    all.extend(reports());
+    all.extend(with_long_names());
     all
 }
 
-/// The screens as the fixtures make them.
-fn as_they_are() -> Vec<Screen> {
+/// The first run, Home, the join dialog, and the states of single settings.
+fn before_a_party() -> Vec<Screen> {
     let none = Pictures::none();
-    let party = || fixtures::glass_shell(&none);
-    let room = || fixtures::glass_room(&none);
     let settings = |page| fixtures::glass_settings(&none, page);
     let updates = |what: &str| {
         let page = settings(SettingsPage::AppAndNotifications);
@@ -213,6 +181,15 @@ fn as_they_are() -> Vec<Screen> {
             fixtures::glass_home(&none),
             [Command::JoinWithCode],
         ),
+    ]
+}
+
+/// What a party is asked about before it opens, its chat and its rooms.
+fn rooms_and_streams() -> Vec<Screen> {
+    let none = Pictures::none();
+    let party = || fixtures::glass_shell(&none);
+    let room = || fixtures::glass_room(&none);
+    vec![
         screen("trust", fixtures::glass_trust(&none)),
         screen("key changed", fixtures::glass_key_changed(&none)),
         screen("notices", fixtures::glass_notices(&none)),
@@ -246,8 +223,8 @@ fn as_they_are() -> Vec<Screen> {
     ]
 }
 
-/// The menus, dialogs and lists that a command opens on a screen.
-fn with_something_open() -> Vec<Screen> {
+/// What lies over a view.
+fn menus_and_dialogs() -> Vec<Screen> {
     let none = Pictures::none();
     let party = || fixtures::glass_shell(&none);
     let room = || fixtures::glass_room(&none);
@@ -386,16 +363,73 @@ fn with_something_open() -> Vec<Screen> {
     ]
 }
 
-/// Some of these with the longest names a party admits.
-fn with_the_longest_names() -> Vec<Screen> {
+/// Every page of the settings and of those of a party, and every dialog
+/// about a key.
+fn pages() -> Vec<Screen> {
+    let none = Pictures::none();
+    let admin = |page| fixtures::glass_party_settings(&none, page);
+    let settings = |page| fixtures::glass_settings(&none, page);
+    let mut all = Vec::new();
+    for page in SettingsPage::ALL {
+        all.push(screen(
+            &format!("settings / {}", page.slug()),
+            settings(page),
+        ));
+    }
+    for page in PartySettingsPage::ALL {
+        all.push(screen(
+            &format!("party settings / {}", page.slug()),
+            admin(page),
+        ));
+    }
+    for name in fixtures::KEY_DIALOGS {
+        if let Some(state) = fixtures::glass_key_dialog(&none, name) {
+            all.push(screen(&format!("key dialog / {name}"), state));
+        }
+    }
+    for name in fixtures::KEY_REQUESTS {
+        let states = [
+            ("key request", fixtures::glass_key_request(&none, name)),
+            ("key missing", fixtures::glass_key_missing(&none, name)),
+        ];
+        for (what, state) in states {
+            let state = state.expect("a state of the key");
+            all.push(screen(&format!("{what} / {name}"), state.clone()));
+            all.push(long(screen(&format!("{what} / {name}"), state)));
+        }
+    }
+    all
+}
+
+/// The dialog that reports, and the page with a report opened.
+fn reports() -> Vec<Screen> {
+    let none = Pictures::none();
+    let mut all = Vec::new();
+    for (name, shown) in [
+        ("a report of a message", fixtures::REPORT_MAKS),
+        ("a report of a person", fixtures::REPORT_IVAN),
+        ("a settled report", fixtures::REPORT_SETTLED),
+    ] {
+        all.push(screen(name, fixtures::glass_reports(&none, Some(shown))));
+    }
+    for (name, about_message) in [("report a message", true), ("report a person", false)] {
+        let dialog = fixtures::glass_report_dialog(&none, about_message);
+        all.push(screen(name, dialog));
+    }
+    all
+}
+
+/// Some of the same screens with the longest names a party admits.
+fn with_long_names() -> Vec<Screen> {
     let none = Pictures::none();
     let party = || fixtures::glass_shell(&none);
-    let settings = |page| fixtures::glass_settings(&none, page);
+    let room = || fixtures::glass_room(&none);
     let admin = |page| fixtures::glass_party_settings(&none, page);
+    let settings = |page| fixtures::glass_settings(&none, page);
     [
         screen("home", fixtures::glass_home_with(&none, 12)),
         screen("party", party()),
-        screen("room", fixtures::glass_room(&none)),
+        screen("room", room()),
         screen("streams", fixtures::glass_streams(&none)),
         screen("stream", fixtures::glass_stream(&none)),
         screen("stream with a camera", fixtures::glass_stream_camera(&none)),

@@ -19,24 +19,28 @@
 //! reach: every kind of request both carried out and refused.
 
 mod common;
-
-use std::collections::BTreeMap;
+#[path = "properties/coverage.rs"]
+mod coverage;
+#[path = "properties/reports.rs"]
+mod reports;
 
 use common::{
     Client, Harness, Login, OWNER_SEED, code, exporter, key, picture_bytes, public_key, secret_of,
     sha512,
 };
+use coverage::Coverage;
 use parties_identity::LinkStatement;
 use parties_perm::{ChannelId, Permissions, RoleId, Timestamp, UserId};
 use parties_proto::bytes::Bytes;
 use parties_proto::ids::SessionId;
+use parties_proto::v2::submit_report::Subject;
 use parties_proto::v2::{self, StatusCode, client_frame::Body, response::Payload};
-use parties_server::gate::{RequestKind, served_by_connection};
+use parties_server::gate::RequestKind;
 use parties_server::ids::BanId;
 use parties_server::world::BanRequest;
 use proptest::prelude::*;
-use proptest::strategy::ValueTree;
-use proptest::test_runner::{Config, TestRunner};
+use proptest::test_runner::Config;
+use reports::ReportRequest;
 
 /// The masks requests draw from: single bits, combinations, the bit that
 /// bypasses everything, a server-scope bit that an overwrite refuses.
@@ -54,7 +58,7 @@ const MASKS: [Permissions; 16] = [
     Permissions::MANAGE_ROLES.union(Permissions::MANAGE_CHANNELS),
     Permissions::MANAGE_SERVER,
     Permissions::CREATE_JOIN_CODES.union(Permissions::MANAGE_JOIN_CODES),
-    Permissions::KICK_MEMBERS,
+    Permissions::KICK_MEMBERS.union(Permissions::MANAGE_REPORTS),
     Permissions::ADMINISTRATOR,
     Permissions::BYPASS_USER_LIMIT.union(Permissions::SPEAK),
 ];
@@ -317,6 +321,7 @@ enum Request {
     FetchTrackPreview {
         track: u8,
     },
+    Report(ReportRequest),
 }
 
 #[derive(Clone, Debug)]
@@ -528,6 +533,7 @@ fn request() -> impl Strategy<Value = Request> {
         6 => chat,
         5 => moderation,
         3 => bulk,
+        2 => reports::requests().prop_map(Request::Report),
     ]
 }
 
@@ -560,15 +566,6 @@ fn op() -> impl Strategy<Value = Op> {
         1 => (any::<u8>(), 0u8..3).prop_map(|(pick, which)| Op::Picture { pick, which }),
         1 => Just(Op::Disown),
     ]
-}
-
-/// How often each kind of request was carried out and refused.
-#[derive(Default)]
-struct Coverage {
-    /// By the name of the request kind.
-    carried_out: BTreeMap<&'static str, u32>,
-    refused: BTreeMap<&'static str, u32>,
-    logins: (u32, u32),
 }
 
 /// Picks one of a list by an index of any size; `None` for an empty list.
@@ -867,6 +864,18 @@ impl Run {
             Request::SetPresence(presence) => Body::SetPresence(v2::SetPresence {
                 presence: i32::from(*presence),
             }),
+            Request::Report(request) => {
+                let subject = match request {
+                    ReportRequest::Message { message, .. } => {
+                        Some(Subject::MessageId(self.message(*message)))
+                    }
+                    ReportRequest::Member { member, .. } => {
+                        Some(Subject::UserId(self.member(*member)))
+                    }
+                    ReportRequest::Settle { .. } | ReportRequest::List { .. } => None,
+                };
+                request.body(&mut self.h, client, subject)
+            }
             Request::ListKeys => Body::ListKeys(v2::ListKeys {}),
             Request::LinkKey { spare, valid } => {
                 let spare = SPARE_SEEDS[usize::from(*spare)];
@@ -1852,60 +1861,4 @@ proptest! {
     ) {
         run(&ops);
     }
-}
-
-#[test]
-fn the_generator_reaches_every_kind_of_request_both_ways() {
-    let mut runner = TestRunner::deterministic();
-    let strategy = prop::collection::vec(op(), 80..120);
-    let mut carried_out: BTreeMap<&'static str, u32> = BTreeMap::new();
-    let mut refused: BTreeMap<&'static str, u32> = BTreeMap::new();
-    let mut logins = (0, 0);
-    for _ in 0..80 {
-        let ops = strategy
-            .new_tree(&mut runner)
-            .expect("a sequence")
-            .current();
-        let coverage = run(&ops);
-        for (kind, count) in coverage.carried_out {
-            *carried_out.entry(kind).or_default() += count;
-        }
-        for (kind, count) in coverage.refused {
-            *refused.entry(kind).or_default() += count;
-        }
-        logins.0 += coverage.logins.0;
-        logins.1 += coverage.logins.1;
-    }
-    assert!(
-        logins.0 > 20 && logins.1 > 5,
-        "logins admitted and refused: {logins:?}"
-    );
-    let mut missing = Vec::new();
-    for &kind in RequestKind::ALL {
-        if served_by_connection(kind) {
-            continue;
-        }
-        let name = kind.name();
-        let done = carried_out.get(name).copied().unwrap_or(0);
-        let not_done = refused.get(name).copied().unwrap_or(0);
-        if done == 0 {
-            missing.push(format!(
-                "{name} was never carried out (refused {not_done} times)"
-            ));
-        }
-        // These cannot be refused: they act on the session itself or list
-        // what the member may see, and nothing they carry can be wrong.
-        if matches!(
-            kind,
-            RequestKind::ListKeys | RequestKind::LeaveVoice | RequestKind::ListJoinCodes
-        ) {
-            continue;
-        }
-        if not_done == 0 {
-            missing.push(format!(
-                "{name} was never refused (carried out {done} times)"
-            ));
-        }
-    }
-    assert!(missing.is_empty(), "{missing:#?}");
 }

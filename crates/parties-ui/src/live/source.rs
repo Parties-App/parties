@@ -29,6 +29,7 @@
 //! ([`super::video`]).
 
 mod identity;
+mod pages;
 mod ranks;
 
 use core::time::Duration;
@@ -38,7 +39,7 @@ use std::sync::Arc;
 use parties_core::{
     AudioSettings, AudioState, CacheUsage, CameraPreviewState, Chat, ChatMessage, ConnectionState,
     DeviceState, EncoderSurvey, EngineState, FormerNames, MessageKey, Music, PictureHash,
-    QueryState, Reach, SessionState, SessionSummary, Share, ShareKind as VideoKind, Table,
+    QueryState, Reach, Reports, SessionState, SessionSummary, Share, ShareKind as VideoKind, Table,
     Transfer, TransferKind, TransferStatus, UserAudio, VideoDiagnostics, VideoStream, VoiceIntent,
 };
 use parties_identity::PublicKey;
@@ -50,7 +51,7 @@ use parties_store::{
 
 pub use self::identity::{IdentityData, StoredKey};
 use super::diagnostics::DiagnosticsData;
-use crate::model::{Avatar, PartyIcon, PartySettingsPage, Picture};
+use crate::model::{Avatar, PartyIcon, Picture};
 
 /// The profile pictures the engine has handed out, by their hash.
 pub type Pictures = Arc<BTreeMap<PictureHash, Picture>>;
@@ -547,6 +548,7 @@ pub struct PartyData {
     pub members_partial: bool,
     pub member_count: u32,
     pub former: FormerNames,
+    pub reports: Reports,
     pub voice_states: Table<u64, v2::VoiceState>,
     pub tracks: Table<u32, v2::Track>,
     /// The video streams of the voice room the user is in, by track id:
@@ -615,6 +617,7 @@ impl PartyData {
             members_partial: state.members_partial,
             member_count: state.member_count,
             former: state.former.clone(),
+            reports: state.reports,
             voice_states: state.voice_states.clone(),
             tracks: state.tracks.clone(),
             streams: state.streams.clone(),
@@ -787,32 +790,6 @@ impl PartyData {
     /// Whether the user is the owner of the party.
     pub fn owned(&self) -> bool {
         self.owner_id != 0 && self.owner_id == self.user_id
-    }
-
-    /// The pages of the party settings the user may open: each needs the
-    /// permission its changes need, or its list does.
-    pub fn settings_pages(&self) -> Vec<PartySettingsPage> {
-        let needs = |page: PartySettingsPage| match page {
-            PartySettingsPage::Overview => Permissions::MANAGE_SERVER,
-            PartySettingsPage::Channels => {
-                Permissions::MANAGE_CHANNELS.union(Permissions::MANAGE_ROLES)
-            }
-            PartySettingsPage::Roles => Permissions::MANAGE_ROLES,
-            PartySettingsPage::Members => Permissions::MANAGE_ROLES
-                .union(Permissions::MANAGE_NICKNAMES)
-                .union(Permissions::MUTE_MEMBERS)
-                .union(Permissions::KICK_MEMBERS)
-                .union(Permissions::BAN_MEMBERS),
-            PartySettingsPage::JoinCodes => {
-                Permissions::CREATE_JOIN_CODES.union(Permissions::MANAGE_JOIN_CODES)
-            }
-            PartySettingsPage::Bans => Permissions::BAN_MEMBERS,
-            PartySettingsPage::AuditLog => Permissions::VIEW_AUDIT_LOG,
-        };
-        PartySettingsPage::ALL
-            .into_iter()
-            .filter(|page| needs(*page).iter().any(|permission| self.may(permission)))
-            .collect()
     }
 
     /// The roles in the order the role list shows them: highest position

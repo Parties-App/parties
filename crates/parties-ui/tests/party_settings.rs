@@ -340,7 +340,7 @@ fn the_members_page_lists_everyone_with_the_menu_of_the_frame() {
     assert_eq!(menu.2, 200.0);
     assert!(close(menu.0 + menu.2, button.0 + button.2));
     assert!(close(menu.1, button.1 + button.3 + 6.0));
-    for row in ["roles", "nickname", "mute", "kick", "ban"] {
+    for row in ["roles", "nickname", "mute", "report", "kick", "ban"] {
         assert!(shell.exists(&format!("member-menu-{row}")));
     }
 }

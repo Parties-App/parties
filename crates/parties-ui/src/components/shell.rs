@@ -231,6 +231,8 @@ fn layer_key(model: &ShellModel, event: &KeyboardEvent) {
     let on_a_button = event.focus_takes_enter && !event.text_input_focused;
     let outcome = match event.key.as_str() {
         "Escape" => model.escape(),
+        // A new line in the field, which the toolkit makes.
+        "Enter" if event.text_input_focused && model.snapshot().enter_is_typed() => return,
         "Enter" if !(on_a_button || event.shift || event.ctrl || event.alt || event.meta) => {
             model.enter()
         }

@@ -1656,15 +1656,15 @@ fn the_settings_offer_only_the_pages_the_permissions_open() {
 
     // A moderator who may kick and see the log, nothing else.
     data(&mut sources).server_permissions = Permissions::KICK_MEMBERS | Permissions::VIEW_AUDIT_LOG;
-    assert_eq!(
-        access(&sources).pages,
-        [PartySettingsPage::Members, PartySettingsPage::AuditLog]
-    );
+    let two = [PartySettingsPage::Members, PartySettingsPage::AuditLog];
+    assert_eq!(access(&sources).pages, two);
     assert!(!access(&sources).create_codes);
     data(&mut sources).server_permissions = Permissions::CREATE_JOIN_CODES;
     assert_eq!(access(&sources).pages, [PartySettingsPage::JoinCodes]);
     assert!(access(&sources).create_codes);
-    // The owner sees everything.
+    // The owner sees everything, and the reports where there are any.
     data(&mut sources).owner_id = ME;
+    assert!(!access(&sources).opens(PartySettingsPage::Reports));
+    data(&mut sources).reports.taken = true;
     assert_eq!(access(&sources), Access::all());
 }

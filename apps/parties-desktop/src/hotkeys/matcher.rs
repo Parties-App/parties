@@ -1,20 +1,21 @@
 //! What the keys that are down mean to the shortcuts.
 //!
-//! # A reading that says nothing
+//! # While nobody follows the keys
 //!
-//! The system may not say what is down ([`super::KeySource::read`]). That is
-//! no key going up. Of a chord that was down then:
+//! The system may not say what is down ([`super::KeySource::read`]), a
+//! capture may have the keys, and other shortcuts may take the place of the
+//! ones that were watched. None of that is a key going up. Of a chord that was
+//! down then ([`Hold::Kept`]):
 //!
-//! - *push to talk* lets go, as if its key went up: nobody is heard on the
-//!   word of a system that is silent. It opens again as it opens at first;
+//! - *push to talk* lets go: nobody is heard by a key that nobody follows. It
+//!   opens again as it opens at first;
 //! - *push to mute* stays, for the same reason, until a reading shows one of
-//!   its keys up;
+//!   its keys up, which one for a capture does too;
 //! - *a toggle* is not armed again before such a reading: it would fire a
 //!   second time for one press.
 //!
-//! The two that stay also outlast a change of the other shortcuts and a
-//! capture ([`Hold::Unheard`]). What ends them besides is their own shortcut
-//! going: taken away, given other keys, or not watched in the input mode.
+//! What ends the two that stay besides is their own shortcut going: taken
+//! away, given other keys, or not watched in the input mode.
 
 use std::time::{Duration, Instant};
 
@@ -56,8 +57,9 @@ enum Hold {
     Up,
     /// It was down at the last reading.
     Down,
-    /// It was down when the system stopped saying what is. Never push to talk.
-    Unheard,
+    /// It was down when the keys were last followed, and no reading has shown
+    /// it up since. Never push to talk.
+    Kept,
 }
 
 /// Follows the keys and says what the shortcuts mean. Pure: the keys and
@@ -116,7 +118,7 @@ impl Matcher {
     }
 
     fn hear(&mut self, keys: &dyn KeyState, now: Instant, events: &mut Vec<HotkeyEvent>) {
-        self.lift_unheard(keys, events);
+        self.lift_kept(keys, events);
         let modifiers = keys.modifiers();
         for (binding, hold) in self.bindings.iter().zip(&mut self.holds) {
             let keys_down = all_down(keys, &binding.chord);
@@ -138,7 +140,7 @@ impl Matcher {
                     HotkeyAction::PushToTalk => self.released_at = Some(now),
                     _ => events.push(HotkeyEvent::PushToMute(is_down)),
                 }
-            } else if *hold != Hold::Unheard {
+            } else if *hold != Hold::Kept {
                 let is_down = toggle_down(keys_down, modifiers, &binding.chord);
                 if is_down && *hold == Hold::Up {
                     events.push(HotkeyEvent::Toggle(binding.action));
@@ -148,27 +150,45 @@ impl Matcher {
         }
     }
 
-    /// The system does not say what is down.
+    /// The system does not say what is down. Push to talk closes after its
+    /// release delay, as if its key went up.
     pub fn hear_nothing(&mut self, now: Instant) {
+        if self.keep_holds() {
+            self.released_at = Some(now);
+        }
+    }
+
+    /// The keys are for somebody else from now on: a capture, or the matcher
+    /// of other shortcuts. Push to talk closes at once.
+    pub fn look_away(&mut self, events: &mut Vec<HotkeyEvent>) {
+        self.keep_holds();
+        self.close(events);
+    }
+
+    /// Keeps what is down for when the keys are followed again, except push to
+    /// talk, which lets go. Returns whether that one was down.
+    fn keep_holds(&mut self) -> bool {
+        let mut talk_was_down = false;
         for (binding, hold) in self.bindings.iter().zip(&mut self.holds) {
             if *hold != Hold::Down {
                 continue;
             }
             if binding.action == HotkeyAction::PushToTalk {
                 *hold = Hold::Up;
-                self.released_at = Some(now);
+                talk_was_down = true;
             } else {
-                *hold = Hold::Unheard;
+                *hold = Hold::Kept;
             }
         }
+        talk_was_down
     }
 
-    /// Ends what was held on since the system fell silent, where `keys` show
-    /// that it was let go of. A reading that is not for the shortcuts, because
-    /// a capture has the keys, says that much.
-    pub fn lift_unheard(&mut self, keys: &dyn KeyState, events: &mut Vec<HotkeyEvent>) {
+    /// Ends what was kept where `keys` show that it was let go of. A reading
+    /// that is not for the shortcuts, because a capture has the keys, says
+    /// that much.
+    pub fn lift_kept(&mut self, keys: &dyn KeyState, events: &mut Vec<HotkeyEvent>) {
         for (binding, hold) in self.bindings.iter().zip(&mut self.holds) {
-            if *hold == Hold::Unheard && !all_down(keys, &binding.chord) {
+            if *hold == Hold::Kept && !all_down(keys, &binding.chord) {
                 *hold = Hold::Up;
                 if binding.action == HotkeyAction::PushToMute {
                     events.push(HotkeyEvent::PushToMute(false));
@@ -177,9 +197,9 @@ impl Matcher {
         }
     }
 
-    /// Ends what is held: the bindings are about to change, or the keys
-    /// are no longer watched. A microphone that push to talk holds open is
-    /// closed, a push to mute is lifted unless nobody knows of its key.
+    /// Ends what is held: the keys are no longer read. A microphone that push
+    /// to talk holds open is closed, a push to mute is lifted unless it was
+    /// only kept.
     pub fn release(&mut self, events: &mut Vec<HotkeyEvent>) {
         for (binding, hold) in self.bindings.iter().zip(&mut self.holds) {
             if *hold != Hold::Down {
@@ -190,6 +210,11 @@ impl Matcher {
                 events.push(HotkeyEvent::PushToMute(false));
             }
         }
+        self.close(events);
+    }
+
+    /// Closes the microphone that push to talk holds open.
+    fn close(&mut self, events: &mut Vec<HotkeyEvent>) {
         if self.talking {
             events.push(HotkeyEvent::Talking(false));
         }
@@ -197,18 +222,19 @@ impl Matcher {
         self.released_at = None;
     }
 
-    /// Watches for other shortcuts. What was held is released first; what
-    /// nobody knows of goes on if its shortcut is among the new ones.
+    /// Watches for other shortcuts. What was held goes on if its shortcut is
+    /// among them. Push to talk closes, and opens again at the next reading
+    /// that would open it at first.
     pub fn watch(
         &mut self,
         bindings: Vec<Binding>,
         release_delay: Duration,
         events: &mut Vec<HotkeyEvent>,
     ) {
-        self.release(events);
+        self.look_away(events);
         let before = core::mem::replace(self, Self::new(bindings, release_delay));
         for (binding, hold) in before.bindings.iter().zip(before.holds) {
-            if hold != Hold::Unheard {
+            if hold != Hold::Kept {
                 continue;
             }
             match self.bindings.iter().position(|other| other == binding) {

@@ -5038,11 +5038,20 @@ check of a `parties://` link and its wait for the end of the first run
   the microphone would begin to open by voice without a word. The shortcuts
   stay in the database as they are. A capture that is asked for all the same
   ends at once.
-- **A reading that says nothing.** A system may not say what is down for a
-  while (`KeySource::read` gives `None`; only the X server of Linux does).
-  That is no key going up: push to talk closes, push to mute stays, a toggle
-  does not fire twice for one press, and a capture waits
-  ([19](19-linux-client.md) section 2.4).
+- **What is held while nobody follows the keys.** Another shortcut is
+  changed, a capture has the keys, or the system does not say what is down
+  (`KeySource::read` gives `None`; only the X server of Linux does,
+  [19](19-linux-client.md) section 2.4). None of these is a key going up, and
+  none opens a microphone:
+  - *push to mute* stays, without the server hearing of anything, until a
+    reading shows its key up. That of a capture does too, so the mute ends
+    with the key there as well. It also ends with its own shortcut: taken
+    away, given other keys, or not watched in the new input mode;
+  - *a toggle* does not fire again for the same press;
+  - *push to talk* closes: at once for a change and a capture, after its
+    release delay in silence. It opens again as it opens at first, by its
+    whole chord with the modifiers. Somebody who holds that over a change is
+    heard again with the same reading.
 - **Links from outside.** Wherever a link comes from (an argument, a second
   start, an event of the system), it is checked as a join link, at most
   `MAX_LINK_LEN` bytes long, and put into the join dialog. While the first

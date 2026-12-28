@@ -36,6 +36,7 @@ pub mod admission;
 mod connection;
 pub mod files;
 pub mod limits;
+mod listening;
 pub mod media;
 pub mod metrics;
 pub mod outbox;
@@ -697,15 +698,6 @@ impl Server {
             world_done: Some(done_rx),
             world_thread: Some(world_thread),
         })
-    }
-
-    /// The addresses the server listens on.
-    #[must_use]
-    pub fn local_addrs(&self) -> Vec<SocketAddr> {
-        self.endpoints
-            .iter()
-            .filter_map(|endpoint| endpoint.local_addr().ok())
-            .collect()
     }
 
     /// The server's identity key.

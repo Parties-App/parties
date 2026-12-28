@@ -70,6 +70,20 @@ pub(crate) fn server(address: SocketAddr) -> io::Result<UdpSocket> {
     Ok(socket)
 }
 
+/// Whether `socket` is a dual-stack one: bound to the unspecified IPv6
+/// address and not limited to IPv6, so that it receives what is sent to the
+/// IPv4 addresses of the host too. Linux binds `::` this way by default,
+/// Windows does not. A system that does not say counts as one that does not.
+pub(crate) fn is_dual_stack(socket: &UdpSocket) -> bool {
+    let unspecified_v6 = socket
+        .local_addr()
+        .is_ok_and(|address| address.is_ipv6() && address.ip().is_unspecified());
+    unspecified_v6
+        && socket2::SockRef::from(socket)
+            .only_v6()
+            .is_ok_and(|only_v6| !only_v6)
+}
+
 /// A socket to connect from. An IPv6 one reaches IPv4 servers too, where the
 /// system allows that.
 pub(crate) fn client(address: SocketAddr) -> io::Result<UdpSocket> {
@@ -157,6 +171,35 @@ mod tests {
     fn a_socket_is_there_all_around_the_port_range() {
         for _ in 0..40_000 {
             drop(client(SocketAddr::from(([127, 0, 0, 1], 0))).expect("a socket"));
+        }
+    }
+
+    /// Not on Windows, whose firewall may ask about a program that listens on
+    /// every address.
+    #[test]
+    #[cfg(not(windows))]
+    fn a_dual_stack_socket_is_told_from_one_of_a_single_family() {
+        let any_v6 = |only_v6: bool| -> io::Result<UdpSocket> {
+            let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
+            socket.set_only_v6(only_v6)?;
+            let address: SocketAddr = "[::]:0".parse().expect("an address");
+            bind_with(address, |address| socket.bind(&address.into()))?;
+            Ok(socket.into())
+        };
+        // A system without IPv6 has no such sockets.
+        if let (Ok(both), Ok(v6)) = (any_v6(false), any_v6(true)) {
+            assert!(is_dual_stack(&both));
+            assert!(!is_dual_stack(&v6));
+        }
+    }
+
+    #[test]
+    fn a_socket_on_one_address_is_not_a_dual_stack_one() {
+        for address in ["127.0.0.1:0", "[::1]:0"] {
+            // A system without IPv6 has no such socket.
+            if let Ok(socket) = UdpSocket::bind(address) {
+                assert!(!is_dual_stack(&socket), "{address}");
+            }
         }
     }
 

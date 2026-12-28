@@ -3,6 +3,8 @@
 *.plist        text eol=lf
 # Read by Linux: a CR at the end of a line breaks the scripts and the unit
 packaging/server/** text eol=lf
+packaging/client/linux/** text eol=lf
+packaging/client/linux/icons/*.png binary
 # Compiled into the notices, which are the same wherever they are made
 apps/parties-release/licences/*.txt text eol=lf
 # Run on a Mac

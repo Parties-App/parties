@@ -2,7 +2,8 @@
 
 > Status: plan, 2026-12-27. The owner asked for the client and answered section 9 (D-44); the rest here is proposed.
 > The window was tried on virtual displays in Linux ([spike 004](../spikes/004-lurq-on-linux.md)). The client compiles there
-> (section 3) and was tried there on such displays, with silent devices and test patterns. "Read" is from sources on disk, "run" says what ran,
+> (section 3) and was tried there on such displays, with silent devices and test patterns. Its packages are made and not published
+> (section 6). "Read" is from sources on disk, "run" says what ran,
 > "reported" is from the web, "assumed" is neither.
 
 ## 1. In short
@@ -33,7 +34,7 @@ Read, unless it says otherwise.
 | `parties-ui`, `parties-shell` | Compile; in the Ubuntu job of `rust.yml` | A card for decoded pictures, texts that name things of Windows |
 | `parties-desktop` | Compiles; in that job too. The clipboard and the file dialogs are there | The services below |
 | `parties-crash` | Works, native crashes too, as the server needs it there | Nothing: a client built with an address would send reports |
-| `parties-update` | `PLATFORM` is "other", so no update is ever offered | A platform name and an installer: section 6 |
+| `parties-update` | No client on Linux counts as installed, so none has an updater; and `PLATFORM` is "other" | A platform name and an installer: section 6 |
 | `parties-setup` | Windows only, stays so | — |
 
 What `parties-desktop` has for Linux is in `src/os/linux`: the clipboard (section 4.1), the choice of the display server
@@ -136,7 +137,7 @@ the client would take the key for lost and not ask for the password.
   become spaces, and each text ends after 1000 characters.
 - A thread makes the calls, with 5 seconds for each. At most 8 notifications wait; one more is dropped with a line in the log.
 - Each brings the icon of the client as pixels (`image-data`), since a named one has to be installed. They have no `desktop-entry`
-  yet: that names an installed file, and comes with the packages (L4).
+  yet: that names an installed file, which only the packages bring (section 6).
 - The connection stays open while the client runs, because GNOME Shell takes the notifications of an application it knows away
   when its connection closes (read in 46). It knows it by its window or its desktop file.
 
@@ -147,7 +148,7 @@ everything else says what to try (`src/failed_start.rs`). It never repeats the e
 broken link among them: a web page could otherwise cause notifications.
 
 One failure is not told: when no window can be made, lurq panics and the client ends there (run without a display: exit 101, no
-notification). On a real desktop that is a missing `libxkbcommon-x11` (section 4.2).
+notification). On a real desktop that is a missing `libxkbcommon-x11` (section 4.2), which the packages see to.
 
 **Two desktop files** are written, both by a client that may register with the system
 ([08](08-client-design.md) section 7), and nothing else but one line:
@@ -178,11 +179,11 @@ neither file starts anything.
 package's file ours would take its entry out of the menu, or start the AppImage from it. So ours has a name of its own, which no
 package may use, and stays out of menus. What follows:
 
-- the entry of a package is there and starts what the package installed, whatever else was run before. The packages of L4 call it
+- the entry of a package is there and starts what the package installed, whatever else was run before. The packages (section 6) call it
   `org.parties.client.desktop` and give it `MimeType=x-scheme-handler/parties;`, so that links work before the first start;
 - links go to the client that was started last, as on Windows;
 - once that program is removed, a desktop passes over our file, by its `TryExec`, and takes the package's;
-- an AppImage has no entry in the menu yet. That is for L4, with its icon.
+- an AppImage has no entry in the menu yet: it carries the file and the icon, and nobody puts them where a desktop looks (section 6).
 
 **Run (2026-12-27, Ubuntu 24.04 in WSL 2, private session buses, a home of its own, a virtual display):**
 
@@ -206,7 +207,9 @@ package may use, and stays out of menus. What follows:
 - A `mimeapps.list` that is a link to nowhere stayed one, with a line in the log.
 - An AppImage was only played, with the two variables and a copy of the client in a folder of that name.
 
-**Not tried:** the join form a link opens, a real sign-in, a real AppImage, GNOME Shell, KDE, `dunst` and `xfce4-notifyd`; `xdg-open`, which is not in that Ubuntu.
+**Tried later, with the packages (section 6):** a real AppImage, and the join form a link opens.
+
+**Not tried:** a real sign-in, GNOME Shell, KDE, `dunst` and `xfce4-notifyd`; `xdg-open`, which is not in that Ubuntu.
 
 **Known gap (read in `xdg-utils` 1.2.1):** on a desktop it does not know, a bare window manager for one, `xdg-open` splits `Exec` at
 the spaces and takes no quotes away. An ordinary path stands bare and should work. A program whose path needs quotes is not found there,
@@ -281,7 +284,7 @@ as the code; the resident set and the proportional one of Linux count it.
 **The icon** (`src/os/linux/window_icon.rs`) is the picture of 128 pixels out of the icon of Windows, given to the window as `_NET_WM_ICON`,
 and to every stream that is popped out. The class (`WM_CLASS`) is `parties`: winit takes it from the name the client was started by. A
 desktop looks for a desktop file by that class first and takes its icon and name. Without one, as for an AppImage or an unpacked client, it
-has the picture of the window. What the packages have to do for it is in section 6.
+has the picture of the window. The packages bring that file: section 6.
 
 **Run (2026-12-27, Ubuntu 24.04 in WSL 2, Xvfb, private buses, a home of its own, debug builds):**
 
@@ -482,7 +485,7 @@ connection. If it gets one, it takes `WAYLAND_DISPLAY` and `WAYLAND_SOCKET` out 
 there is one thread (`src/os/linux/display.rs`). Programs the client starts for a link or a folder get `WAYLAND_DISPLAY`
 back, so that a browser opens under Wayland. `zenity`, where it stands in for the portal, does not. With Wayland alone, or
 with a `DISPLAY` nobody answers on, the window is made under Wayland. The log says which it is and why. Under X11 winit
-loads `libxkbcommon-x11` and panics where it is not installed (run), so the packages of L4 have to ask for it.
+loads `libxkbcommon-x11` and panics where it is not installed (run), so the packages ask for it and the AppImage carries it (section 6).
 
 `Mailbox` is set on Linux all the same, so that a Wayland window can be offered as an experiment. It becomes the default when lurq or winit can hide one.
 
@@ -577,31 +580,98 @@ be shown: the client tells the room what it decodes ([08](08-client-design.md) s
 
 | Form | Runs on | Who updates it | Costs |
 |---|---|---|---|
-| AppImage | Every distribution with a recent enough glibc | Our updater from Depot, as on a Mac: one signed file replaced by another | The client writes its own `.desktop` file. For links it does (section 2.2); the entry in the menu, with the icon, is missing |
-| `.deb`, `.rpm` | Debian, Ubuntu; Fedora, openSUSE | The system, from a repository we would have to run and sign; without one, by hand | The tools are in the server's workflow already |
+| AppImage | Every distribution with a recent enough glibc | Our updater from Depot, as on a Mac: one signed file replaced by another. **Not written** | The client writes its own `.desktop` file. For links it does (section 2.2); the entry in the menu, with the icon, is missing |
+| `.deb`, `.rpm` | Debian, Ubuntu; Fedora, openSUSE | The system, from a repository we would have to run and sign; without one, by hand | The tools are those of the server's packages |
 | Flatpak | Every distribution, through Flathub | Flathub, not Depot | A sandbox around shortcuts and devices, and a second way to release |
 
 **Decided (D-44):** the three forms and their order. **Proposed:** x86-64 only. AppImage first, since it alone has updates from Depot (D-41) at once; `.deb` and `.rpm` with it,
 as they cost little, telling of a new version without installing it; Flatpak later. Built on Debian 12 like the server.
 
-**The file dialogs need `libdbus-1-3`, with the portal of the desktop, or `zenity`** (section 3). No tool finds that by itself,
-as `rfd` opens the library while the client runs: the packages have to name it, the `.deb` as `libdbus-1-3 | zenity`.
-With the library alone, and neither a portal nor `zenity`, every dialog chooses nothing: it also recommends
-`xdg-desktop-portal | zenity`.
+### 6.1 What is made
 
-What L4 has to take care of:
+The three packages are **made and tried, and not published**. `packaging/client/linux/packages.sh <version>` makes them out of one build of
+`parties`, which it says how to make: `Parties-<version>-linux-x86_64.AppImage`, `.deb` and `.rpm`. Test versions are numbered as in the
+packages of the server ([11](11-quality-and-release.md) section 5.3), and the debug information is taken out by the same script.
+The package is called `parties`: neither Debian (12, 13, unstable), Ubuntu 24.04 nor Fedora 45 has a package or a program of that name (looked up on
+2026-12-28).
 
-- `org.parties.client.desktop` needs `StartupWMClass=parties`, so that a desktop finds it by the class of the windows, and the icon it
-  names. The class is the file name the client is started by: it stays `parties`, also in the AppImage, whose `AppRun` has to start it
-  under that name.
-- With that file there, the notifications may name it (`desktop-entry`).
-- Sound adds no library to what the packages ask for, only a sound server that speaks PulseAudio's protocol: `pipewire-pulse` or
-  `pulseaudio`. The packages may recommend one; the client also runs without.
-- The packages require `libxkbcommon-x11`, and the AppImage carries it or checks for it: without it no window opens, and nobody
-  is told (section 2.2).
-- If our `AppRun` sets `APPDIR` by itself, it must set or clear `APPIMAGE` with it. A client run from an unpacked AppImage in a
-  terminal that is itself an AppImage would otherwise have its own `APPDIR` and the `APPIMAGE` of the terminal, and both desktop
-  files would start the terminal.
+| In all three | Where |
+|---|---|
+| The program, under the name `parties` | `/usr/bin` |
+| `org.parties.client.desktop`, with `StartupWMClass=parties` and the scheme `parties` | `/usr/share/applications` |
+| The icon, 16 to 512 pixels and as a drawing, which `packaging/icons/make.py` makes | The theme `hicolor` |
+| `LICENSE` and the notices | `/usr/share/doc/parties`; in the `.rpm` `/usr/share/licenses/parties` |
+
+**What the packages ask for.** The tools find the C and C++ libraries. What the client opens while it runs is named by hand
+(`apps/parties-desktop/Cargo.toml`), from what a running client had open (`/proc/<pid>/maps`) and from the sources of `winit`, `wgpu` and `rfd`:
+
+| Library | For what |
+|---|---|
+| `libX11`, `libX11-xcb`, `libXcursor`, `libXi`, `libxkbcommon`, `libxkbcommon-x11` | The window. Without one of them there is none, and nobody is told (section 2.2) |
+| `libvulkan` | The renderer: the loader, which finds the driver. The driver is recommended |
+| `libdbus-1` | The file dialogs (section 3). The `.deb` takes `zenity` in its place |
+
+Recommended, so that a system may leave them out: a sound server that speaks PulseAudio's protocol, a portal or `zenity`, a keyring, `xdg-utils`
+and the certificates of the web. **A keyring is only recommended although the client does not start without one** (section 2.1): it
+says so in a notification, and a package cannot tell whether a KeePassXC or another program plays that part.
+
+**The AppImage** is of type 2 with the static runtime of the project, so nobody needs `libfuse2`. `appimagetool` 1.9.1 and the runtime 20251108 are
+pinned by their SHA-256 (`packaging/client/linux/appimage.sh`).
+
+- It carries `libXcursor`, `libXi`, `libxkbcommon`, `libxkbcommon-x11` and what those need (`libXext`, `libXfixes`, `libXrender`,
+  `libxcb-xkb`), each with its licence.
+- It leaves to the system what the
+  [exclude list](https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist) of the project names: the C and C++ libraries, `libX11`,
+  `libX11-xcb`, `libxcb`. Two are not on that list and are left out as well: `libvulkan`, whose loader belongs to the drivers, and
+  `libdbus-1`, which every desktop has and which would bring `libsystemd` along. The build ends when a library is in neither list.
+- The program finds them by a path in itself (`DT_RPATH`) and not by `LD_LIBRARY_PATH`, which the browser of a link would inherit.
+- `AppRun` starts `usr/bin/parties`, so the class of the windows stays. It sets `APPDIR` to its own folder, and takes `APPIMAGE` away when
+  that belongs to another AppImage: the client would otherwise have the desktop start that one.
+- It needs FUSE and `fusermount` (the package `fuse3`) to start by itself. Without them the runtime says so and names `--appimage-extract`;
+  with `--appimage-extract-and-run` it runs.
+
+**Leaving.** A package leaves nothing behind when it is removed. What stays is the user's: the data of the client, its key in the keyring, and the two
+desktop files the client wrote (section 2.2), which a desktop passes over.
+
+**Updates.** A build with a feed (`PARTIES_UPDATE_FEED`) has no updater on Linux, from a package or as an AppImage, and its window says
+nothing of updates: only a client that an installer put in its place has one, and what tells so is the record of the installer for Windows
+(`parties_update::desktop::is_installed`). Nothing had to be changed for that. If one had an updater all the same, no manifest names its platform, "other".
+
+**For the release**, which does not take them yet: the names of the files, the platform `linux-x86_64` and its target are unknown to
+`parties_update::release_files`, and `parties-release -- licences client` still writes a bill of materials for the installer of Windows beside
+that of the client. An update of the AppImage needs a platform name, a rule for what counts as an installed AppImage (`APPIMAGE`) and an installer
+that replaces one file; the packages, a word that there is a new version.
+
+### 6.2 What was tried
+
+**Run (2026-12-28, x86-64).** The program was built once, in Debian 12. Each system was a new folder inside a virtual Ubuntu 24.04 (WSL 2),
+with nothing in it but its smallest installation, and shared the kernel of that Ubuntu. No desktop, no real screen, sound device or graphics card:
+Xvfb, no window manager, the software driver of Mesa, GNOME Keyring unlocked by the script. `packaging/client/linux/try.sh` does all of it and was
+run with these files:
+
+| Package | Size | In | What was seen |
+|---|---|---|---|
+| `.deb` | 35.1 MB | Debian 12 and 13, Ubuntu 24.04 and 26.04 | Installed with `apt` and only what the package asks for; every library above is there. `gio open parties://...` starts the client through the desktop file of the package, with the link; a second link starts no second client. Its entry in the menu starts it too. Pictures of the window. After the removal no file or folder of that name is left, and the data is |
+| `.rpm` | 37.5 MB | Fedora 45, its container image unpacked | The same with `dnf` |
+| AppImage | 45.7 MB | Debian 12 and Ubuntu 24.04 | Started unpacked (`--appimage-extract-and-run`) and mounted, without `libfuse2`. `libXcursor`, `libXi`, `libxkbcommon`, `libxkbcommon-x11` and `libxcb-xkb` were not in the system, and the client had those of the AppImage open. It names the AppImage for links |
+
+Besides, once, in Ubuntu 24.04 with openbox: an identity made in the window after a link had started the client. The join form then opened with that link in
+it. "Join" was not pressed. And a build with a made-up feed, 25 seconds from `/usr/bin` and as an AppImage runs it: no word of updates in the log. The
+same program beside a record of the installer for Windows asked the feed at once, so the build had one.
+The unpacked AppImage, started with the `APPDIR` and `APPIMAGE` of another one, named its own program for links.
+
+That a plain installation, with what is recommended, finds all its packages was asked of `apt` and `dnf` in Debian 12, Ubuntu 24.04 and Fedora 45, and
+not carried out.
+
+**Not tried:** a real desktop, so neither how the menu shows the entry and the icon, nor its window under the icon of the package; a real driver; installing over
+an older version; openSUSE; an AppImage in a system without the C++ library; the job for GitHub that does the same
+(`client-linux-packages.yml`: [11](11-quality-and-release.md) section 5.9).
+
+### 6.3 What the first part left open
+
+- The notifications may name the desktop file of a package (`desktop-entry`). They do not yet.
+- The entry of the AppImage in the menu.
+- The page "Releases", updates from Depot, a repository for the packages, signatures of them.
 
 Neither the release workflow nor Depot changes before the owner agrees. Depot was not read for how it takes a new platform.
 
@@ -614,7 +684,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
 | L2 | The client compiles: **done** and tried in a virtual display. `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
 | L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk through the X server are **written and tried on virtual displays** (section 2.4); the portal for Wayland sessions is **not begun**. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them in a virtual Ubuntu |
-| L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
+| L4 | AppImage, `.deb` and `.rpm`: **made and tried on virtual displays**, not published (section 6). Joining them to the release is **not begun** | Installed and removed on clean systems of each family |
 | L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 021](../spikes/021-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |

@@ -203,6 +203,7 @@ and runs in every test run from then on.
 | Client | Windows | Per-user installer with auto-start option; today's zip is not enough for a public product | Authenticode, plus the release-key signature on the update manifest |
 | Client | macOS | Notarised DMG | Developer ID, hardened runtime, notarisation, update feed signature |
 | Client | iOS | App Store / TestFlight build | Apple distribution |
+| Client | Linux | AppImage, `.deb`, `.rpm`, for x86-64: made and tried, in no release yet (section 5.9) | Not decided |
 | Server | Linux | `.deb`, `.rpm`, container image, each for x86-64 and arm64 | Checksums. Signatures of the packages and the image are still to do |
 | Server | Windows | Zip with the executable, which installs itself as a service | Authenticode |
 | `partiesctl` | All server platforms | Shipped with the server | Same |
@@ -936,7 +937,7 @@ nothing of the code. The tables are kept apart and never shipped: whoever reads 
 | Windows | `parties.pdb`, `parties_server.pdb`: the linker writes them beside the program | The GUID in both |
 | macOS | `parties.dSYM` (`split-debuginfo=packed`); the client is stripped of them (`strip=debuginfo`) | The UUID in both |
 | iPhone | `parties-ios.dSYM`, by the same two settings, which `apps/parties-ios/build.sh` sets. It goes into the archive ([18](18-ios-client.md), "To TestFlight") and not to Sentry: no workflow builds it | The UUID in both |
-| Linux, packages and image | Taken out of the program by `packaging/server/linux/debug-files.sh`, which ends the build when the program still has any. That there are none to keep is a warning | The build ID, asked of the linker with `--build-id=sha1` |
+| Linux, packages of the server and of the client, and image | Taken out of the program by `packaging/server/linux/debug-files.sh`, which ends the build when the program still has any. That there are none to keep is a warning | The build ID, asked of the linker with `--build-id=sha1` |
 
 The jobs that build hand them over as artifacts `handover-symbols-*`, apart from everything that is packed. The job
 `symbols` of `client-packages.yml` compares them with the digests of those jobs and uploads them with `sentry-cli`, a
@@ -955,6 +956,17 @@ and keep the `.pdb` out of `target/x86_64-pc-windows-msvc/release`.
 
 **State 2026-12-24: written, never run.** The script that uploads is tried against a stand-in in every run
 (`test-upload-symbols.sh`).
+
+### 5.9 The packages of the Linux client
+
+`packaging/client/linux/packages.sh` makes an AppImage, a `.deb` and an `.rpm` out of one build, with the tools, the numbering of test versions and the
+way of taking the debug information out that the packages of the server have (section 5.3). `packaging/client/linux/try.sh` installs, starts and
+removes one of them in a system that is thrown away. What is in them, what they ask for and what was tried is in
+[19](19-linux-client.md), section 6.
+
+A job for GitHub is written and was **not run yet**: `.github/workflows/client-linux-packages.yml`, which reaches `main` apart from the rest. It builds in a Debian 12 container and tries the packages in Debian 12, Ubuntu 24.04
+and Fedora, in containers, with a picture of each window. It is started by hand, has no secret and publishes nothing. No other
+workflow knows of it, and no release has these files.
 
 ## 6. Update channel
 

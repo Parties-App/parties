@@ -1047,7 +1047,8 @@ keeps copied text. Two clients were tried on virtual displays: chat, a voice roo
 in the keyring of the desktop and its window is an X11 window in a Wayland session too; both were tried on virtual displays only. It
 shows notifications, starts at sign-in and opens `parties://` links, tried on private buses without a desktop. So were its tray and
 what keeps the computer awake during a call. Since 2026-12-28 it has shortcuts and push to talk through the X server, tried on
-virtual displays: everywhere in an X11 session, and in a Wayland session only while it is in front. It is not released there.
+virtual displays: everywhere in an X11 session, and in a Wayland session only while it is in front. The same day its AppImage, `.deb` and `.rpm`
+were made and tried on virtual displays. It is not released there.
 **Costs:** lurq does not support Linux, so faults of its window there are ours to find and to mend.
 
 ### D-45 — An Android client

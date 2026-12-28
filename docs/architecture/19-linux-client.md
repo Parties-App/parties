@@ -15,7 +15,8 @@
 - lurq says "Linux is not supported", and yet our window opens, draws and takes input there (run). On Wayland it cannot be
   hidden or placed, and freezes while nobody sees it. Under X11, XWayland included, it works, apart from copying text.
 - So the window runs under X11, with small mends of our own and no patch of lurq (section 4).
-- The long part is video: capture, hardware encoders and decoders have no Linux code at all.
+- The long part is video: capture, hardware encoders and decoders have no Linux code at all. Streams of others are shown all the same,
+  decoded on the processor; nothing can be shared, and the client offers no share (section 5.5).
 
 ## 2. What each crate lacks
 
@@ -573,8 +574,40 @@ V4L2, or the camera portal inside a sandbox.
 | VAAPI, and NVENC with our own wrapper | VAAPI is the older way on AMD and Intel; most of `parties-nvcodec` is written | Two backends; NVENC needs the captured picture brought into CUDA |
 | AMF | We have the wrapper | Assumed to need AMD's own driver package, which few install. Not planned |
 
-A spike decides between the first two. Until then a share is H.264 made on the processor, and H.265 streams of others cannot
-be shown: the client tells the room what it decodes ([08](08-client-design.md) section 5.3).
+A spike decides between the first two. Until then a share (L6) is H.264 made on the processor, and streams of others are decoded there.
+
+### 5.5 Streams in the first beta
+
+**Sharing is not offered.** Nothing captures a screen, a window, a camera or the sound of the system here, so the client has no Stream button, no
+page Video and sharing in the settings and no shortcut for a share, and no command begins one
+([08](08-client-design.md) section 6.4, "A client that captures nothing offers no share"). One list says it, `UNAVAILABLE_ACTIONS` in
+`apps/parties-desktop/src/platform.rs`: with the capture of L6 its lines go. Test patterns are shared only by a client started with
+`--video patterns` or `--video none`, and by the driven one. **Seen** on the virtual display below, without and with `--video none`.
+
+**Watching works, as far as it was tried (run, 2026-12-28).** Ubuntu 24.04 in WSL 2, Xvfb with openbox, no graphics card: Mesa's software
+driver drew. A second client in the same system shared 1920x1080 with 30 pictures a second, in H.264 from OpenH264 and in AV1 as a clip that
+`aomenc` had made. The client entered the room and pressed "Watch". No sound was shared.
+
+| Release build | H.264 | AV1 |
+|---|---|---|
+| Watched for | 88 s | 64 s |
+| Pictures shown, dropped, freezes | 2634, 0, none | 1921, 0, none |
+| One picture decoded, longest | 2.6 ms, 4.9 ms | 5.9 ms, 17.6 ms |
+| Processor use without the drawing, in one processor of 32 | about 60 % | about 95 % |
+| The drawing, which a graphics card would do: with the diagnostics open, closed | about 610 %, 410 % | about 630 %, 370 % |
+
+In a room without a stream the client took 14 % of one processor. The figures hold for this computer, whose processor is a fast one; the pictures were
+simple. In a debug build AV1 froze 32 times in a minute: its decoder takes 120 ms for a picture there.
+
+**H.265 cannot be shown**, and the client tells the room so ([08](08-client-design.md) section 5.3). What came of it:
+
+- A share that ran in H.265 went on in AV1 when the Linux client entered the room, before "Watch" was pressed. A share that was asked for in H.265
+  while it was there began in AV1.
+- A stream that comes in H.265 all the same shows "This device cannot decode H.265 right now. The stream will switch." in place of the
+  picture. For that a publisher was made to ignore what the room decodes.
+
+**Not tried:** a stream of the client for Windows or macOS, a real graphics card or screen, the window under XWayland with a stream, 60 pictures a second
+or 4K, several streams at once in a release build, the sound of a stream, a slow processor. That is what L5 is still for.
 
 ## 6. Packages and updates
 
@@ -686,7 +719,7 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 | L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk through the X server are **written and tried on virtual displays** (section 2.4); the portal for Wayland sessions is **not begun**. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them in a virtual Ubuntu |
 | L4 | AppImage, `.deb` and `.rpm`: **made and tried on virtual displays**, not published (section 6). Joining them to the release is **not begun** | Installed and removed on clean systems of each family |
 | L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 021](../spikes/021-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
-| L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
+| L5 | Watching streams, from memory: **works with test streams on a virtual display** (section 5.5). A stream of the client for Windows and one on a graphics card are **not tried** | A stream of Windows seen on Linux, with processor use measured |
 | L6 | Sharing a screen through the portal, encoded on the processor, then its sound | A Linux screen seen on Windows |
 | L7 | Hardware encoders and decoders: the spike, then the backend | The same share with figures beside those of Windows |
 | L8 | Cameras; updates from Depot; the release, on the owner's word | An update that installs itself |

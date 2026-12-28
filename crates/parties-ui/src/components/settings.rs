@@ -256,7 +256,7 @@ fn navigation(tokens: &Tokens, model: &ShellModel, current: SettingsPage) -> Col
         );
         for page in SettingsPage::ALL
             .into_iter()
-            .filter(|page| page.group() == group)
+            .filter(|page| page.group() == group && model.has_settings_page(*page))
         {
             list = list.child(nav_row(tokens, model, page, page == current));
         }

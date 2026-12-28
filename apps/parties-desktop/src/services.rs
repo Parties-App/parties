@@ -272,7 +272,8 @@ pub struct Services {
     /// system that has none, where the window says so.
     pub authenticator: Option<Arc<dyn Authenticator>>,
     /// What this client cannot do on its system
-    /// ([`crate::platform::UNAVAILABLE_ACTIONS`]): it has no shortcut.
+    /// ([`crate::platform::VideoChoice::unavailable_actions`]): it has no
+    /// shortcut, and with nothing to share the window offers no share.
     pub unavailable_actions: &'static [HotkeyAction],
 }
 

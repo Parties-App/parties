@@ -4227,7 +4227,7 @@ has four parts, three of them pure:
 - **Sharing.** A row of the Stream menu stops a share that runs. The
   "Screen" row otherwise opens the share dialog, for which the engine
   lists what there is: screens and windows, or the test pattern of a
-  client without capture devices. The dialog has those two tabs and
+  client that was started with them. The dialog has those two tabs and
   opens on the screens; the lists arrive after it has opened and do not
   move the tab while the tab has something to show. Every source is
   listed; past six the grid scrolls. A line under it says that the
@@ -4321,6 +4321,17 @@ has four parts, three of them pure:
   shows: a camera that does not open ("The camera could not be opened.
   Another app may be using it.") or is pulled out is said once, and a
   preview the engine ended for a share is shown as off.
+- **A client that captures nothing offers no share** (2026-12-28; Linux).
+  The same list that leaves a shortcut without a row says so
+  (`LiveOptions::unavailable_actions`): with neither a screen nor a camera
+  in it to share, `ShellModel::shares` is false. Then the voice block has no
+  Stream button and closes up, Settings have no page Video and sharing, and
+  no command opens a menu, a dialog or that page or begins a share
+  (`live::route::sharing`), however it comes. Music goes with them: such a
+  client captures no sound of the system either. One of the two, a screen or a
+  camera, is enough to keep all of it. A client that was started with test
+  patterns shares those: `--video patterns`, `--video none`, the driven client
+  and the tests. What others share is watched as everywhere.
 - **The encoder of the Video and sharing page.** The window asks the
   engine for the encoders of the machine once, when it starts (section
   5.6), and the page reads "Checking this PC" until the answer is there.
@@ -5200,7 +5211,7 @@ check of a `parties://` link and its wait for the end of the first run
   desktop of Linux that passes the keys on to the window in front alone the
   page says so too, always and without a button: there is nothing to allow.
   An action the client cannot do on its system has no row and is not in
-  force (`platform::UNAVAILABLE_ACTIONS`, beside what the client captures
+  force (`VideoChoice::unavailable_actions`, beside what the client captures
   there; on Linux the three that share). Keys the database holds for it
   stay, also after "Clear all"; only another action that is given the same
   keys takes them, without a question, as there is no row to ask about.

@@ -1,6 +1,7 @@
 [package]
 name = "parties-desktop"
-description = "The desktop client of Parties: voice, video, screen sharing and chat"
+# The first line of the `.deb` too, so it says what the client does everywhere.
+description = "The desktop client of Parties: voice and chat"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -276,9 +277,8 @@ maintainer = "The Parties project <https://github.com/Parties-App/parties/issues
 copyright = "2026 Yauhen Pahrabniak"
 license-file = ["../../LICENSE", "0"]
 extended-description = """\
-Voice, chat and screen sharing in parties that anybody can run on a server of
-their own. This is the client for the desktop, with a window under X11 or
-XWayland."""
+Voice and chat in parties that anybody can run on a server of their own. This
+is the client for the desktop, with a window under X11 or XWayland."""
 section = "net"
 priority = "optional"
 depends = "$auto, hicolor-icon-theme, libvulkan1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3 | zenity"
@@ -305,7 +305,7 @@ assets = [
 
 [package.metadata.generate-rpm]
 name = "parties"
-summary = "Voice, chat and screen sharing in parties that anybody can run"
+summary = "Voice and chat in parties that anybody can run"
 post_uninstall_script = "packaging/client/linux/postun.sh"
 assets = [
     { source = "target/release/parties", dest = "/usr/bin/parties", mode = "755" },

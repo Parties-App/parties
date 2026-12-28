@@ -2,11 +2,11 @@
 Type=Application
 Name=Parties
 GenericName=Voice and Text Chat
-Comment=Voice, chat and screen sharing with the people you choose
+Comment=Voice and chat with the people you choose
 Exec=parties %u
 Icon=org.parties.client
 Terminal=false
 Categories=Network;Chat;
-Keywords=voice;call;chat;stream;screen;
+Keywords=voice;call;chat;
 MimeType=x-scheme-handler/parties;
 StartupWMClass=parties

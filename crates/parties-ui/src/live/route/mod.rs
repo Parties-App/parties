@@ -42,6 +42,7 @@ mod reports;
 mod rooms;
 mod settle;
 mod share_behind;
+mod sharing;
 mod signed_in;
 mod sliders;
 mod sound;
@@ -801,6 +802,7 @@ pub fn route(
     now_ms: i64,
 ) -> Vec<Effect> {
     match command {
+        command if !view.shares && sharing::leads_to_a_share(&command) => Vec::new(),
         Command::GoBack => history::travel(view, sources, Direction::Back, now_ms),
         Command::GoForward => history::travel(view, sources, Direction::Forward, now_ms),
         Command::ShowView(View::Party(PartyId(party))) => {
@@ -840,10 +842,7 @@ pub fn route(
         Command::ToggleDeafen => mute::toggle_sound(view, sources),
         Command::OpenSoundMenu => sound::open_menu(view, sources),
         Command::HearRoomOn(device) => sound::hear_on(view, sources, device),
-        Command::ToggleStreamMenu => {
-            toggle_menu(view, VoiceBlockMenu::Stream);
-            Vec::new()
-        }
+        Command::ToggleStreamMenu => sharing::toggle_stream_menu(view),
         Command::TogglePresenceMenu => {
             toggle_menu(view, VoiceBlockMenu::Presence);
             Vec::new()

@@ -188,6 +188,8 @@ pub struct ViewState {
     pub members_panel_open: bool,
     /// The text channel open in each party.
     pub selected_channel: BTreeMap<u64, u64>,
+    /// Whether anything can be shared here ([`super::LiveOptions::unavailable_actions`]).
+    pub shares: bool,
     pub open_menu: Option<VoiceBlockMenu>,
     pub party_menu_open: bool,
     pub channel_menu: Option<AdminChannel>,
@@ -431,6 +433,7 @@ impl ViewState {
             fallback_center: CenterView::Chat,
             members_panel_open: true,
             selected_channel: BTreeMap::new(),
+            shares: true,
             open_menu: None,
             party_menu_open: false,
             channel_menu: None,

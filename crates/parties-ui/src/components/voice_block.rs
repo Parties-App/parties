@@ -114,22 +114,24 @@ impl Component for VoiceBlock {
                     .width(FILL),
             );
         }
-        block
-            .child(self.stream_button(&tokens, &model, &me))
-            // The profile line sits `PADDING` inside the block; the menu is as
-            // wide as the block and starts `MENU_GAP` above it.
-            .child(
-                hangs(
-                    ctx,
-                    &model,
-                    self.profile.clone(),
-                    model.presence_menu_signal(),
-                    menu_above(&tokens, presence_menu(&tokens, &model, me.presence)),
-                )
-                .placement(Placement::TopStart)
-                .offset(-PADDING, PADDING + MENU_GAP),
+        if model.shares() {
+            block = block.child(self.stream_button(&tokens, &model, &me));
+        }
+        // The profile line sits `PADDING` inside the block; the menu is as wide
+        // as the block and starts `MENU_GAP` above it.
+        block = block.child(
+            hangs(
+                ctx,
+                &model,
+                self.profile.clone(),
+                model.presence_menu_signal(),
+                menu_above(&tokens, presence_menu(&tokens, &model, me.presence)),
             )
-            .child(
+            .placement(Placement::TopStart)
+            .offset(-PADDING, PADDING + MENU_GAP),
+        );
+        if model.shares() {
+            block = block.child(
                 hangs(
                     ctx,
                     &model,
@@ -140,7 +142,9 @@ impl Component for VoiceBlock {
                 .placement(Placement::Top)
                 .match_anchor_width(true)
                 .offset(0.0, MENU_GAP),
-            )
+            );
+        }
+        block
     }
 }
 

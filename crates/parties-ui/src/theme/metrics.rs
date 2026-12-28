@@ -77,6 +77,12 @@ pub const TOAST_GAP: f32 = 8.0;
 /// ([`NoticeLines`](super::motion::NoticeLines)) both go by them.
 pub const TOAST_HEIGHTS: [f32; 4] = [44.0, 62.0, 80.0, 56.0];
 
+/// The space between the card that asks for a key and the voice block.
+pub const KEY_REQUEST_GAP: f32 = PANEL_PADDING;
+/// The heights of that card: with its title alone, and with a line under it
+/// ([`KeyRequestLines`](super::motion::KeyRequestLines)).
+pub const KEY_REQUEST_HEIGHTS: [f32; 2] = [82.0, 100.0];
+
 /// The size of the panel beside the side panel (the chat, the room, a
 /// page) in a window of `window` logical pixels, with the members panel
 /// beside it or without. What lies over that panel (a diagnostics card, a

@@ -124,6 +124,16 @@ impl KeyDialog {
     }
 }
 
+impl KeyDialog {
+    /// "Plug in your security key" for a key that is to be linked: the note
+    /// names `parties`.
+    pub fn links_to(&mut self, parties: &str) {
+        if let Self::Waiting(wait) = self {
+            wait.note = msg::key_touch_dialog_note(parties);
+        }
+    }
+}
+
 impl KeyWait {
     /// What the dialog says while the key waits for the user, at a step
     /// that asks for nothing to be typed.
@@ -193,6 +203,8 @@ fn plug_in_note(task: KeyTask) -> &'static str {
         KeyTask::Unlock => msg::key_wait_each_start(),
         KeyTask::Add => msg::key_wait_one_more_key(),
         KeyTask::Reveal => msg::key_wait_words_show(),
+        // Which parties it is for is not said here: [`KeyDialog::links_to`].
+        KeyTask::Link(_) => msg::key_touch_note(),
     }
 }
 

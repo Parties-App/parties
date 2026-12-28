@@ -136,6 +136,7 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         party_menu_open: view.party_menu_open && party.is_some(),
         prompt: view.prompt.clone(),
         key_dialog: view.key_dialog.clone(),
+        key_request: keys::request(sources, view, shown),
         // What the Stream menu opens is for the room of the user's voice.
         share: voice.as_ref().and_then(PartyView::share_picker),
         camera_menu: voice.as_ref().and_then(PartyView::camera_menu),

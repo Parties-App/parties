@@ -47,7 +47,7 @@ pub use self::chat::{Drawer, KeptDraft};
 pub use self::chat_seen::{ChatSeen, Fetching};
 pub use self::handles::Handles;
 pub use self::join::{JoinAttempts, JoinLine};
-pub use self::key_request::{KeyRequests, UnderWay};
+pub use self::key_request::{KeyRequests, UnderWay, connected_parties};
 pub use self::moving::{MoveNumber, MovingMembers, NotBegun};
 pub use self::notices::{MicrophoneAway, TimedToast};
 pub use self::own_camera::OwnCameraView;

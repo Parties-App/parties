@@ -1,8 +1,9 @@
 //! What every animation of the interface has to keep to.
 
+use super::keyframes::*;
 use super::*;
 
-const ENTERS: [Enter; 16] = [
+const ENTERS: [Enter; 19] = [
     Enter::Fade,
     Enter::Layer,
     Enter::Dialog,
@@ -17,10 +18,13 @@ const ENTERS: [Enter; 16] = [
     Enter::Notice(NoticeLines::Two),
     Enter::Notice(NoticeLines::Three),
     Enter::Notice(NoticeLines::Banner),
+    Enter::KeyRequest(KeyRequestLines::One),
+    Enter::KeyRequest(KeyRequestLines::Two),
+    Enter::KeyRequestCard,
     Enter::Sheet,
     Enter::StackedPage,
 ];
-const EXITS: [Exit; 15] = [
+const EXITS: [Exit; 17] = [
     Exit::Fade,
     Exit::Linger,
     Exit::Layer,
@@ -35,6 +39,8 @@ const EXITS: [Exit; 15] = [
     Exit::Row(ListRow::RoomMember),
     Exit::Row(ListRow::RoomMemberApart),
     Exit::Row(ListRow::Member),
+    Exit::KeyRequest(KeyRequestLines::One),
+    Exit::KeyRequest(KeyRequestLines::Two),
     Exit::Sheet,
 ];
 
@@ -52,7 +58,7 @@ fn every_keyframe_id_is_its_own() {
 
 #[test]
 fn every_animation_names_keyframes_the_tree_is_given() {
-    let known: Vec<KeyframesId> = all_keyframes()
+    let known: Vec<_> = all_keyframes()
         .iter()
         .map(|keyframes| keyframes.id)
         .collect();

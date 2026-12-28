@@ -459,8 +459,32 @@ than one key.
   it again and it is asked again.
 - Roles, bans and history belong to the account, not to a key.
 - There is no global account, so linking is per server. The client keeps the
-  list of the user's keys and offers to link the missing ones when it
-  connects to a server.
+  list of the user's keys and links the missing ones when it connects to a
+  server, those whose secret is at hand.
+- **A hardware key a party lacks is asked for one touch** (D-55). The secret of
+  a hardware key that was added is held for the run it was added in (6.7), so
+  a party that was away then does not get it silently after a restart. Which
+  key that is, whether it may be asked for, for which party first and what an
+  answer changes is one rule without a window,
+  `parties_core::key_touch`:
+  - the card above the voice block asks for the key that was added first of
+    those the party in view lacks, once the silent linking of that connection is
+    over and while the secret is not at hand;
+  - the touch gives the secret to this run (`Store::restore_secret`), and
+    every connected party that lacks the key is asked to take it, all at the
+    same time: one that does not answer does not keep the others from it. The
+    others get it silently as they connect in this run;
+  - only the credential on record is asked for, and what it gives must be the
+    key on record: another security key links nothing;
+  - "Later" puts the question off until the next start, for every key and
+    every party. A party that refused the key is not asked by the card again in
+    this run; the row of the key on the Keys page still offers it;
+  - "Cancel" of the client leaves everything as it was. What Windows ends is a
+    try that did not work, and the card says so. Where the key was touched and
+    this device could not keep its secret, a notice says that, and the card is
+    as before the press;
+  - nothing of this is stored, and a client that offers no hardware key, as the
+    phones, never asks.
 
 Question Q11 asks which model is wanted: the hardware key replaces the
 software key (strongest, needs a spare), or it is required in addition to it.
@@ -521,7 +545,8 @@ What follows, and where this is less than 6.1 promises:
 - **A second key.** "Add a hardware key" on an identity that has a key makes
   a second key of the account and links it as in 6.4. It is held for the run
   it was added in; a later run can sign in with it only on a device where it
-  is the key of the identity.
+  is the key of the identity, and asks for one touch to link it to a party
+  that was away (6.4).
 - **What "apart from the device" includes.** The system decides what it
   offers for the cross-platform attachment; besides USB and NFC keys that
   can be a phone. The structures the client is built against cannot narrow
@@ -715,11 +740,14 @@ try is the test):
   Windows to set one.
 - **The dialog belongs to the client's window** (its handle is passed), and
   the calls run off the window's thread. "Cancel" in the client ends the
-  request (`WebAuthNCancelCurrentOperation`).
+  request (`WebAuthNCancelCurrentOperation`). A key that is asked for so that
+  it can be linked (6.4) has no dialog in the client's window while the system asks:
+  the card and the row of the key say so, and have the "Cancel".
 - **What Windows does not report.** Its own dialog explains a missing key, a
   wrong PIN and a locked key, and then the call says only that the user
   closed the dialog. The client says "Cancelled" in that case and nothing
-  more specific. The codes that are told apart: a missing device, no
+  more specific; for a key that was to be linked, that it is not linked, and
+  to plug it in and touch it. The codes that are told apart: a missing device, no
   credential of this relying party on what answered, a credential the
   authenticator already holds, a full key, a key that cannot keep a
   discoverable credential or verify its user, a timeout (five minutes), and

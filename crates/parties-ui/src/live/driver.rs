@@ -2199,13 +2199,11 @@ impl Shared {
             // The turn that asked for them carried them out
             // ([`KeyRequests::hear`](keys::KeyRequests::hear)).
             Effect::AnswerKey { .. } | Effect::CancelKey { .. } => None,
-            Effect::LinkKeys { session } => {
-                if let Some(session) = Self::session_id(&engine, session) {
-                    self.link_pending(&engine, session).await;
-                    // "Your keys" says where each key is linked.
-                    self.reload_rows(model, false).await;
-                }
-                None
+            Effect::LinkKeys { session, connected } => {
+                let answers = self.link_pending(&engine, session).await;
+                // "Your keys" says where each key is linked.
+                self.reload_rows(model, false).await;
+                Some(Outcome::LinkedSilently { connected, answers })
             }
             Effect::NameKey { key, name } => {
                 let named = self

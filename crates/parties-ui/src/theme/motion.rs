@@ -32,17 +32,19 @@
 use std::time::Duration;
 
 use lurq::{
-    animation::{
-        AnimatableProperty, Animation, AnimationFillMode, Keyframes, KeyframesId, Transition,
-    },
+    animation::{Animation, AnimationFillMode, Transition},
     app::Tree,
-    node::{color::Color, transform::Transform2D},
+    node::color::Color,
 };
 
 pub use self::animated::Animated;
-use super::metrics::{LIST_ROW_SLOTS, PANEL_GAP, SIDE_PANEL_WIDTH, TOAST_GAP, TOAST_HEIGHTS};
+pub use self::heights::{KeyRequestLines, ListRow, NoticeLines};
+pub use self::keyframes::SIDE_PANEL_SLOT;
+use self::keyframes::{Frames, all_keyframes};
 
 pub(crate) mod animated;
+mod heights;
+mod keyframes;
 
 /// How long things take, in milliseconds. Four steps, and no others.
 ///
@@ -62,6 +64,11 @@ pub mod duration {
     /// fills the screen.
     pub const SLOWER: u64 = 480;
 }
+
+/// How long a button takes no press after its word changed where it was
+/// pressed: the second half of a double click would do the opposite of the
+/// first.
+pub const WORD_RESTS: Duration = Duration::from_millis(duration::SLOWER);
 
 /// The curves. A way in decelerates, a way out accelerates, and what moves
 /// between two states it can return from does both.
@@ -105,19 +112,6 @@ pub mod easing {
     };
 }
 
-/// Distances and scales of the movements, in logical pixels.
-mod travel {
-    /// A view or a dialog rises this far into place.
-    pub(super) const VIEW: f32 = 10.0;
-    /// A page, a row or a menu moves this far.
-    pub(super) const SMALL: f32 = 6.0;
-    /// A dialog and a menu grow from this scale; a tile from the second.
-    pub(super) const POP: f32 = 0.96;
-    pub(super) const TILE: f32 = 0.94;
-    /// A notice comes down from this far above its place.
-    pub(super) const NOTICE: f32 = 8.0;
-}
-
 /// How much the interface moves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Motion {
@@ -155,6 +149,12 @@ impl Motion {
             (Self::Full, Enter::Notice(lines)) => {
                 (Frames::NoticeIn(lines), duration::SLOW, easing::SPRING)
             }
+            (Self::Full, Enter::KeyRequest(lines)) => {
+                (Frames::KeyRequestIn(lines), duration::SLOW, easing::SPRING)
+            }
+            (Self::Full, Enter::KeyRequestCard) => {
+                (Frames::KeyRequestCardIn, duration::SLOW, easing::SPRING)
+            }
             // The toolkit carries these two itself, for as long as
             // [`Self::carried`] says.
             (Self::Full, Enter::Sheet | Enter::StackedPage) => return None,
@@ -167,9 +167,15 @@ impl Motion {
             (Self::Reduced, Enter::View | Enter::Page | Enter::Sheet | Enter::StackedPage) => {
                 (Frames::FadeIn, duration::FAST, easing::STANDARD)
             }
-            (Self::Reduced, Enter::Row | Enter::Tile | Enter::SidePanel | Enter::Notice(_)) => {
-                return None;
-            }
+            (
+                Self::Reduced,
+                Enter::Row
+                | Enter::Tile
+                | Enter::SidePanel
+                | Enter::Notice(_)
+                | Enter::KeyRequest(_)
+                | Enter::KeyRequestCard,
+            ) => return None,
         };
         let animation = Animation::new(frames.id())
             .duration_ms(duration)
@@ -180,7 +186,7 @@ impl Motion {
         // behind, and without that the layout would stay at the last
         // step before the end, a fraction of a pixel short.
         Some(match frames {
-            Frames::SidePanelIn | Frames::NoticeIn(_) => {
+            Frames::SidePanelIn | Frames::NoticeIn(_) | Frames::KeyRequestIn(_) => {
                 animation.fill_mode(AnimationFillMode::Forwards)
             }
             _ => animation,
@@ -204,6 +210,11 @@ impl Motion {
                 (Frames::NoticeOut(lines), duration::BASE, easing::STANDARD)
             }
             (Self::Full, Exit::Row(row)) => (Frames::RowOut(row), duration::SLOW, easing::STANDARD),
+            (Self::Full, Exit::KeyRequest(lines)) => (
+                Frames::KeyRequestOut(lines),
+                duration::SLOW,
+                easing::STANDARD,
+            ),
             // As it comes in: see [`Self::enter`].
             (Self::Full, Exit::Sheet) => return None,
             (
@@ -216,7 +227,10 @@ impl Motion {
                 | Exit::Sheet,
             ) => (Frames::FadeOut, duration::FAST, easing::STANDARD),
             (Self::Reduced, Exit::Linger) => (Frames::FadeOut, duration::FAST, easing::STANDARD),
-            (Self::Reduced, Exit::SidePanel | Exit::Notice(_) | Exit::Row(_)) => return None,
+            (
+                Self::Reduced,
+                Exit::SidePanel | Exit::Notice(_) | Exit::Row(_) | Exit::KeyRequest(_),
+            ) => return None,
         };
         Some(
             Animation::new(frames.id())
@@ -284,6 +298,11 @@ pub enum Enter {
     SidePanel,
     /// A notice of so many lines: it takes its height and comes down.
     Notice(NoticeLines),
+    /// The place of the card that asks for a key, of so many lines: it takes
+    /// its height from the list above.
+    KeyRequest(KeyRequestLines),
+    /// The card in that place: it comes up into it.
+    KeyRequestCard,
     /// A sheet: it comes up from the lower edge of the window
     /// ([`Motion::carried`]).
     Sheet,
@@ -313,279 +332,10 @@ pub enum Exit {
     /// A row of a list: it fades and gives its height back, and the rows
     /// under it move up.
     Row(ListRow),
+    /// The card that asks for a key, as [`Self::Row`].
+    KeyRequest(KeyRequestLines),
     /// A sheet: it goes down again ([`Motion::carried`]).
     Sheet,
-}
-
-/// The rows that leave a list by giving their place back: a keyframe needs
-/// the height it starts from, so only rows of a known height can.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ListRow {
-    /// A member under the voice room the user is in.
-    RoomMember,
-    /// A member under another voice room.
-    RoomMemberApart,
-    /// A row of the members panel.
-    Member,
-}
-
-impl ListRow {
-    const ALL: [Self; 3] = [Self::RoomMember, Self::RoomMemberApart, Self::Member];
-
-    /// What the row takes of its list, the gap that parts it from the
-    /// next one included.
-    pub const fn slot_height(self) -> f32 {
-        LIST_ROW_SLOTS[self as usize]
-    }
-}
-
-/// How many lines a notice has, which decides its height.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NoticeLines {
-    One,
-    Two,
-    Three,
-    /// The banner of a reconnect.
-    Banner,
-}
-
-impl NoticeLines {
-    const ALL: [Self; 4] = [Self::One, Self::Two, Self::Three, Self::Banner];
-
-    /// The height of the notice itself.
-    pub const fn height(self) -> f32 {
-        TOAST_HEIGHTS[self as usize]
-    }
-
-    /// The height of the notice with the gap under it: what its place in
-    /// the column takes.
-    pub const fn slot_height(self) -> f32 {
-        self.height() + TOAST_GAP
-    }
-}
-
-/// The keyframes the tree is given, by name.
-#[derive(Clone, Copy)]
-enum Frames {
-    FadeIn,
-    FadeOut,
-    RiseIn,
-    RiseSmallIn,
-    PopIn,
-    PopOut,
-    DropIn,
-    DropOut,
-    LiftIn,
-    LiftOut,
-    TileIn,
-    SidePanelIn,
-    SidePanelOut,
-    NoticeIn(NoticeLines),
-    NoticeOut(NoticeLines),
-    RowOut(ListRow),
-}
-
-/// The ids of this module's keyframes start here, clear of what a host
-/// might register for itself.
-const FIRST_ID: u16 = 0x5000;
-
-impl Frames {
-    const fn id(self) -> KeyframesId {
-        let offset = match self {
-            Self::FadeIn => 0,
-            Self::FadeOut => 1,
-            Self::RiseIn => 2,
-            Self::RiseSmallIn => 3,
-            Self::PopIn => 4,
-            Self::PopOut => 5,
-            Self::DropIn => 6,
-            Self::DropOut => 7,
-            Self::LiftIn => 8,
-            Self::LiftOut => 9,
-            Self::TileIn => 10,
-            Self::SidePanelIn => 11,
-            Self::SidePanelOut => 12,
-            Self::NoticeIn(lines) => 16 + lines as u16,
-            Self::NoticeOut(lines) => 24 + lines as u16,
-            Self::RowOut(row) => 32 + row as u16,
-        };
-        KeyframesId::new(FIRST_ID + offset)
-    }
-}
-
-/// A pose of an element: how visible, where, how large.
-#[derive(Clone, Copy)]
-struct Pose {
-    opacity: f32,
-    /// Moved by so much, in logical pixels.
-    shift: (f32, f32),
-    scale: f32,
-    width: Option<f32>,
-    height: Option<f32>,
-}
-
-/// The element as it rests.
-const REST: Pose = Pose {
-    opacity: 1.0,
-    shift: (0.0, 0.0),
-    scale: 1.0,
-    width: None,
-    height: None,
-};
-
-/// The element not there.
-const GONE: Pose = Pose {
-    opacity: 0.0,
-    ..REST
-};
-
-const fn shifted(pose: Pose, x: f32, y: f32) -> Pose {
-    Pose {
-        shift: (x, y),
-        ..pose
-    }
-}
-
-const fn scaled(pose: Pose, scale: f32) -> Pose {
-    Pose { scale, ..pose }
-}
-
-const fn wide(pose: Pose, width: f32) -> Pose {
-    Pose {
-        width: Some(width),
-        ..pose
-    }
-}
-
-const fn high(pose: Pose, height: f32) -> Pose {
-    Pose {
-        height: Some(height),
-        ..pose
-    }
-}
-
-/// Keyframes from `from` to `to`. A pose that moves or scales sets the
-/// transform in both frames, so the two interpolate.
-fn frames(id: KeyframesId, from: Pose, to: Pose) -> Keyframes {
-    frames_through(id, from, None, to)
-}
-
-/// Keyframes from `from` to `to`, by way of a pose at a part of the time.
-fn frames_through(
-    id: KeyframesId,
-    from: Pose,
-    between: Option<(f32, Pose)>,
-    to: Pose,
-) -> Keyframes {
-    let transformed = |pose: &Pose| pose.shift != (0.0, 0.0) || pose.scale != 1.0;
-    let moves = transformed(&from) || transformed(&to);
-    let frame = move |pose: Pose| {
-        move |frame: &mut lurq::animation::KeyframeBuilder| {
-            frame.set(AnimatableProperty::Opacity, pose.opacity);
-            if moves {
-                frame.set(
-                    AnimatableProperty::Transform,
-                    Transform2D::scale_uniform(pose.scale)
-                        .then(&Transform2D::translate(pose.shift.0, pose.shift.1)),
-                );
-            }
-            if let Some(width) = pose.width {
-                frame.set(AnimatableProperty::Width, width);
-            }
-            if let Some(height) = pose.height {
-                frame.set(AnimatableProperty::Height, height);
-            }
-        }
-    };
-    let keyframes = Keyframes::new(id).frame(0.0, frame(from));
-    match between {
-        Some((at, pose)) => keyframes.frame(at, frame(pose)),
-        None => keyframes,
-    }
-    .frame(1.0, frame(to))
-}
-
-/// The part of its way out at which a row of a list has faded and begins
-/// to give its place back: longer than a view or a panel takes to fade.
-const ROW_FADED: f32 = 0.45;
-
-/// The width the members panel takes with the gap that parts it from the
-/// panel beside it.
-pub const SIDE_PANEL_SLOT: f32 = SIDE_PANEL_WIDTH + PANEL_GAP;
-
-/// Every keyframe animation of the interface.
-fn all_keyframes() -> Vec<Keyframes> {
-    let pop = scaled(shifted(GONE, 0.0, travel::VIEW), travel::POP);
-    let mut all = vec![
-        frames(Frames::FadeIn.id(), GONE, REST),
-        frames(Frames::FadeOut.id(), REST, GONE),
-        frames(Frames::RiseIn.id(), shifted(GONE, 0.0, travel::VIEW), REST),
-        frames(
-            Frames::RiseSmallIn.id(),
-            shifted(GONE, 0.0, travel::SMALL),
-            REST,
-        ),
-        frames(Frames::PopIn.id(), pop, REST),
-        frames(Frames::PopOut.id(), REST, scaled(GONE, travel::POP)),
-        frames(
-            Frames::DropIn.id(),
-            scaled(shifted(GONE, 0.0, -travel::SMALL), travel::POP),
-            REST,
-        ),
-        frames(
-            Frames::DropOut.id(),
-            REST,
-            shifted(GONE, 0.0, -travel::SMALL / 2.0),
-        ),
-        frames(
-            Frames::LiftIn.id(),
-            scaled(shifted(GONE, 0.0, travel::SMALL), travel::POP),
-            REST,
-        ),
-        frames(
-            Frames::LiftOut.id(),
-            REST,
-            shifted(GONE, 0.0, travel::SMALL / 2.0),
-        ),
-        frames(Frames::TileIn.id(), scaled(GONE, travel::TILE), REST),
-        frames(
-            Frames::SidePanelIn.id(),
-            wide(GONE, 0.0),
-            wide(REST, SIDE_PANEL_SLOT),
-        ),
-        frames(
-            Frames::SidePanelOut.id(),
-            wide(REST, SIDE_PANEL_SLOT),
-            wide(GONE, 0.0),
-        ),
-    ];
-    for lines in NoticeLines::ALL {
-        let slot = lines.slot_height();
-        all.push(frames(
-            Frames::NoticeIn(lines).id(),
-            high(shifted(GONE, 0.0, -travel::NOTICE), 0.0),
-            high(REST, slot),
-        ));
-        all.push(frames(
-            Frames::NoticeOut(lines).id(),
-            high(REST, slot),
-            high(GONE, 0.0),
-        ));
-    }
-    for row in ListRow::ALL {
-        // The row fades in its place, and only then is the place given
-        // back. (When a panel or a view leaves, lurq plays the exits of
-        // all that is in it: a row that gave its place back from the
-        // first frame squeezed every list of a view on its way out. By
-        // the time these rows move, what holds them has faded.)
-        all.push(frames_through(
-            Frames::RowOut(row).id(),
-            high(REST, row.slot_height()),
-            Some((ROW_FADED, high(GONE, row.slot_height()))),
-            high(GONE, 0.0),
-        ));
-    }
-    all
 }
 
 /// Gives `tree` the keyframes of the interface. Call it for every tree the

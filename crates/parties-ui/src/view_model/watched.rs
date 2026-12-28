@@ -27,7 +27,7 @@ pub(crate) use pointer::{Drawn, Stood};
 pub(crate) use presses::InWindow;
 pub use presses::{SAME_PLACE, SAME_PLACE_OF_A_FINGER, SECOND_PRESS, STAYS_OPEN};
 
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

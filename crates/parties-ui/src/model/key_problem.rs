@@ -181,7 +181,7 @@ impl KeyProblem {
                     msg::key_try_reset_erases_all(),
                     msg::key_try_unchanged(),
                 ],
-                KeyTask::Restore | KeyTask::Unlock | KeyTask::Reveal => [
+                KeyTask::Restore | KeyTask::Unlock | KeyTask::Reveal | KeyTask::Link(_) => [
                     msg::key_try_maker_resets(),
                     msg::key_try_reset_erases_key(),
                     msg::key_try_spare(),
@@ -319,7 +319,9 @@ impl KeyProblem {
         match (self.task, self.passkey()) {
             (KeyTask::Create, _) => msg::key_around_device(),
             (KeyTask::Restore, _) | (KeyTask::Unlock, true) => msg::key_around_phrase(),
-            (KeyTask::Unlock, false) | (KeyTask::Add | KeyTask::Reveal, _) => msg::common_close(),
+            (KeyTask::Unlock, false) | (KeyTask::Add | KeyTask::Reveal | KeyTask::Link(_), _) => {
+                msg::common_close()
+            }
         }
     }
 }
@@ -345,12 +347,13 @@ mod tests {
         KeyFault::Failed { code: 0x8009_0027 },
     ];
     const KINDS: [KeyKind; 2] = [KeyKind::Passkey, KeyKind::HardwareKey];
-    const TASKS: [KeyTask; 5] = [
+    const TASKS: [KeyTask; 6] = [
         KeyTask::Create,
         KeyTask::Restore,
         KeyTask::Unlock,
         KeyTask::Add,
         KeyTask::Reveal,
+        KeyTask::Link(1),
     ];
 
     /// The dialog has one line for each text, at a fixed width: a text
@@ -512,6 +515,7 @@ mod tests {
             assert_eq!(way(kind, KeyTask::Create), "Keep it on this device");
             assert_eq!(way(kind, KeyTask::Restore), "Use recovery phrase instead");
             assert_eq!(way(kind, KeyTask::Add), "Close");
+            assert_eq!(way(kind, KeyTask::Link(1)), "Close");
         }
         assert_eq!(
             way(KeyKind::Passkey, KeyTask::Unlock),

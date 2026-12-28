@@ -289,6 +289,9 @@ sound-error-encoder = The sound could not be encoded on this device.
 # $party (String) - the name of the party
 failed-remove-key = Could not remove the key from { $party }.
 
+# $party (String) - the name of the party
+failed-link-key = Could not link the key to { $party }.
+
 picture-file-unknown = That file is not a picture this client can read.
 
 # What is wrong with a join code the user typed or pasted.
@@ -360,9 +363,7 @@ remove-key-connect-first = Connect to { $party } first: it takes this key, and h
 trust-too-late = The party is not waiting for an answer any more. Try again.
 failed-join-room = Could not join the room.
 failed-leave-room = Could not leave the room.
-failed-mute-you = Could not mute you.
 failed-unmute-you = Could not unmute you.
-failed-deafen-you = Could not deafen you.
 failed-undeafen-you = Could not undeafen you.
 volume-member-failed = The volume of this member could not be changed.
 mute-member-failed = This member could not be muted for you.

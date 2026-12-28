@@ -28,6 +28,7 @@
 //! all: a frame is not state, and has its own way to the screen
 //! ([`super::video`]).
 
+mod identity;
 mod ranks;
 
 use core::time::Duration;
@@ -40,20 +41,16 @@ use parties_core::{
     QueryState, Reach, SessionState, SessionSummary, Share, ShareKind as VideoKind, Table,
     Transfer, TransferKind, TransferStatus, UserAudio, VideoDiagnostics, VideoStream, VoiceIntent,
 };
-use parties_identity::{Fingerprint, PublicKey};
+use parties_identity::PublicKey;
 use parties_perm::{Permissions, RoleLimits};
 use parties_proto::v2::{self, ChannelKind};
 use parties_store::{
-    KeyHome, Keystore, PartyAddress, PartyIcon as StoredIcon, Settings, Store, StoreError,
-    Timestamp,
+    Keystore, PartyAddress, PartyIcon as StoredIcon, Settings, Store, StoreError, Timestamp,
 };
 
+pub use self::identity::{IdentityData, StoredKey};
 use super::diagnostics::DiagnosticsData;
-use crate::model::{
-    Avatar, KeyEntry, KeyKind, KeyStorage, Onboarding, PartyIcon, PartySettingsPage, Picture,
-    RestoreIdentity,
-};
-use crate::msg;
+use crate::model::{Avatar, PartyIcon, PartySettingsPage, Picture};
 
 /// The profile pictures the engine has handed out, by their hash.
 pub type Pictures = Arc<BTreeMap<PictureHash, Picture>>;
@@ -882,39 +879,7 @@ impl ClientData {
     ///
     /// A [`StoreError`] when a row cannot be read.
     pub fn load(store: &Store, keystore: &dyn Keystore) -> Result<Self, StoreError> {
-        let identity = store.identity()?.map(|identity| IdentityData {
-            fingerprint: identity.primary.fingerprint(),
-            // Whatever keeps the key brings it back: its phrase, its
-            // passkey, its hardware key.
-            secret_missing: matches!(
-                store.secret(keystore, identity.primary.id),
-                Err(StoreError::SecretMissing | StoreError::KeyLocked)
-            ),
-            storage: match identity.primary.home {
-                KeyHome::Device => KeyStorage::Device,
-                KeyHome::Passkey => KeyStorage::Passkey,
-                KeyHome::HardwareKey => KeyStorage::HardwareKey,
-            },
-            keys: identity
-                .keys()
-                .filter_map(|key| {
-                    let kind = match key.home {
-                        // The key of this device is the identity card, not
-                        // a row of the list.
-                        KeyHome::Device => return None,
-                        KeyHome::Passkey => KeyKind::Passkey,
-                        KeyHome::HardwareKey => KeyKind::HardwareKey,
-                    };
-                    Some(StoredKey {
-                        id: u32::try_from(key.id.get()).ok()?,
-                        kind,
-                        label: key.label.clone(),
-                        added_at_ms: key.added_at.unix_millis(),
-                        last_used_at_ms: key.last_used_at.map(Timestamp::unix_millis),
-                    })
-                })
-                .collect(),
-        });
+        let identity = IdentityData::load(store, keystore)?;
         let parties = store
             .parties()?
             .into_iter()
@@ -957,69 +922,6 @@ impl ClientData {
             settings: store.settings()?,
             picture,
         })
-    }
-}
-
-/// The identity, as the window shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IdentityData {
-    /// The fingerprint of the key the client signs in with; `None` for a
-    /// key whose fingerprint this version cannot compute (a credential
-    /// that signs inside its hardware key).
-    pub fingerprint: Option<Fingerprint>,
-    /// The key is not at hand: the keystore has no entry for a key that
-    /// lives on this device or in a passkey, or the hardware key was not
-    /// asked in this run of the client.
-    pub secret_missing: bool,
-    pub storage: KeyStorage,
-    /// The passkeys and hardware keys of the identity.
-    pub keys: Vec<StoredKey>,
-}
-
-/// One passkey or hardware key of the identity.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredKey {
-    pub id: u32,
-    pub kind: KeyKind,
-    pub label: String,
-    pub added_at_ms: i64,
-    pub last_used_at_ms: Option<i64>,
-}
-
-impl IdentityData {
-    /// The step the window opens with when the key is not at hand: what
-    /// keeps the key brings it back.
-    pub fn locked_step(&self) -> Option<Onboarding> {
-        if !self.secret_missing {
-            return None;
-        }
-        let fingerprint = self
-            .fingerprint
-            .as_ref()
-            .map(super::text::short_fingerprint)
-            .unwrap_or_default();
-        Some(Onboarding::Restore(match self.storage {
-            KeyStorage::Device => RestoreIdentity::missing(fingerprint),
-            KeyStorage::Passkey => RestoreIdentity::locked(fingerprint, KeyKind::Passkey),
-            KeyStorage::HardwareKey => RestoreIdentity::locked(fingerprint, KeyKind::HardwareKey),
-        }))
-    }
-}
-
-impl StoredKey {
-    /// The row of the Keys page for this key.
-    pub fn entry(&self, now_ms: i64) -> KeyEntry {
-        let added = super::text::date(self.added_at_ms);
-        let detail = match self.last_used_at_ms {
-            Some(used) => msg::key_added_used(&added, &super::text::ago(now_ms, used)),
-            None => msg::key_added(&added),
-        };
-        KeyEntry {
-            id: self.id,
-            kind: self.kind,
-            name: self.label.clone(),
-            detail,
-        }
     }
 }
 

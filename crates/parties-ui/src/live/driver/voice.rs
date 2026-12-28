@@ -43,8 +43,8 @@ impl Shared {
 
     /// Tells the engine of a press of mute or deafen. The press is on its way
     /// until the session has taken it, or never will, and not until the
-    /// server has answered: the engine puts a flag back that a server
-    /// refuses, and the window must not show a mute meanwhile that is none.
+    /// server has answered: from then on the window shows what the engine has,
+    /// which takes the end of a mute back when a server refuses it.
     pub(super) async fn set_flag(
         self: &Arc<Self>,
         model: &ShellModel,
@@ -65,15 +65,17 @@ impl Shared {
             // The window takes the engine's word for the flag again.
             self.refresh_sessions(model);
         }
+        if press.on {
+            // It stands, whatever the server says of it.
+            return None;
+        }
         let result = match taken? {
             Ok(taken) => taken.answered().await,
             Err(error) => Err(error),
         };
-        let failed = match (press.flag, press.on) {
-            (Flag::Mute, true) => msg::failed_mute_you(),
-            (Flag::Mute, false) => msg::failed_unmute_you(),
-            (Flag::Deafen, true) => msg::failed_deafen_you(),
-            (Flag::Deafen, false) => msg::failed_undeafen_you(),
+        let failed = match press.flag {
+            Flag::Mute => msg::failed_unmute_you(),
+            Flag::Deafen => msg::failed_undeafen_you(),
         };
         refused(failed, result)
     }

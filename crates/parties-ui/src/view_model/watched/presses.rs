@@ -475,6 +475,15 @@ impl ShellModel {
         presses.has_pressed(event, InWindow::Main)
     }
 
+    /// The key that made `event`, where one did, has had its press: it presses
+    /// nothing else until it is let go.
+    pub(crate) fn spend_key(&self, event: &MouseEvent) {
+        let mut counted = lock(&self.inner.watched.presses.counted);
+        if let Some(key) = counted.down.take_if(|_| event.from_keyboard) {
+            counted.keys.push(key);
+        }
+    }
+
     /// A key came up.
     pub(crate) fn key_let_go(&self, event: &KeyboardEvent) {
         self.inner.watched.presses.key_let_go(event);

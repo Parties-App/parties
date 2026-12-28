@@ -23,6 +23,7 @@ use super::{
     diagnostics::DiagnosticsOverlay,
     dialog::DialogLayer,
     home::Home,
+    key_request::PanelFoot,
     list_popup::ListLayer,
     member_hold::HeldMember,
     member_list::MemberList,
@@ -38,7 +39,6 @@ use super::{
     surface::{FILL, glass},
     swapped, swapped_as,
     title_bar::TitleBar,
-    voice_block::VoiceBlock,
     window_root::{LetGo, WindowLook, backdrop},
 };
 use crate::{
@@ -321,7 +321,8 @@ fn chrome(ctx: &mut Ctx, model: &ShellModel, body: Element) -> Element {
         .mount(ctx)
 }
 
-/// A party: the channels and the voice block, the chat, and the members.
+/// A party: the channels, with the voice block and what asks for a key under
+/// them, the chat, and the members.
 fn party_view(ctx: &mut Ctx, tokens: &Tokens, model: &ShellModel) -> Row {
     let left = glass(
         &tokens.panel,
@@ -331,7 +332,7 @@ fn party_view(ctx: &mut Ctx, tokens: &Tokens, model: &ShellModel) -> Row {
             .padding(PANEL_PADDING)
             .spacing(PANEL_PADDING)
             .child(ctx.mount::<ChannelList>(model.clone()))
-            .child(ctx.mount::<VoiceBlock>(model.clone())),
+            .child(ctx.mount::<PanelFoot>(model.clone())),
     )
     .id("left-panel")
     .width(SIDE_PANEL_WIDTH)

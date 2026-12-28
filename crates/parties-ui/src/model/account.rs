@@ -1,7 +1,7 @@
 //! The user's own pages of Settings: Profile (picture and names) and Keys
 //! (the keys that sign the user in).
 
-use super::{KeyOffer, PartyIcon, PartyId};
+use super::{KeyOffer, MissingKey, PartyIcon, PartyId};
 
 /// What the Profile page shows and edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +76,9 @@ pub struct KeyEntry {
     pub name: String,
     /// When it was added and what is known of its use, ready to show.
     pub detail: String,
+    /// The parties that lack it, where one does and a touch of it can
+    /// change that.
+    pub missing: Option<MissingKey>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +97,7 @@ mod tests {
             kind: KeyKind::Passkey,
             name: format!("Key {id}"),
             detail: String::new(),
+            missing: None,
         }
     }
 

@@ -8,6 +8,7 @@
 //! | [`clipboard`] | The clipboard, held open while the client runs |
 //! | [`display`] | X11 for the window wherever it is there, and the environment for the programs the client starts |
 //! | [`front`] | Who has the keyboard, and who gets it |
+//! | [`keys`] | The keys and the buttons of the mouse that are down, by the X server |
 //! | [`languages`] | The languages the user reads |
 //! | [`links`] | Opens `parties://` links with the client |
 //! | [`memory`] | The memory of the process |
@@ -24,6 +25,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use parties_ui::model::{KeyReader, Unread};
+
 use crate::os::Unsupported;
 use crate::services::{Autostart, LinkHandler, Notifier, Wakefulness};
 
@@ -35,6 +38,7 @@ mod desktop_entry;
 pub mod display;
 mod files;
 pub mod front;
+pub mod keys;
 pub mod languages;
 pub mod links;
 pub mod memory;
@@ -61,6 +65,25 @@ pub(super) fn registrations(
         Arc::new(autostart::AutostartFile::new(&config, &program)),
         Arc::new(links::SchemeHandler::new(&data, &config, &program)),
     )
+}
+
+/// The keys of the machine, as far as the session lets a program have them,
+/// or why it does not.
+pub(super) fn keys() -> Result<keys::SystemKeys, Unread> {
+    let reader = display::key_reader();
+    match reader {
+        KeyReader::Nobody(why) => {
+            tracing::info!("this session lets nobody read the keys: there is no X server to ask");
+            return Err(why);
+        }
+        KeyReader::Everywhere => {
+            tracing::info!("this session lets the client read the keys everywhere")
+        }
+        KeyReader::InFront | KeyReader::InFrontForGood => {
+            tracing::info!("this session lets the client read the keys only while it is in front");
+        }
+    }
+    Ok(keys::SystemKeys::new(reader))
 }
 
 /// The notifications of the desktop.

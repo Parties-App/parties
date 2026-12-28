@@ -1,5 +1,5 @@
 //! The shortcuts on fixture data: of a user who chose them, of one who did
-//! not, and in a client that reads no keys.
+//! not, in a client that reads no keys, and on Linux.
 
 use crate::model::{
     HotkeyAction, Hotkeys, InputMode, KeyChord, KeyName, KeyReader, ShellState, Unread,
@@ -48,6 +48,33 @@ pub fn with_keys_unread(mut state: ShellState, why: Unread) -> ShellState {
 pub fn push_to_talk_unread(state: ShellState, why: Unread) -> ShellState {
     let mut state = with_keys_unread(state, why);
     state.voice.input_mode = InputMode::PushToTalk;
+    state
+}
+
+/// `state` in a client on Linux whose keys are read as `reader` says. It can
+/// share nothing of the computer yet, so three actions have no row; and one
+/// shortcut has the key that is called otherwise there.
+pub fn on_linux(mut state: ShellState, reader: KeyReader) -> ShellState {
+    let hotkeys = &mut state.hotkeys;
+    hotkeys.reader = reader;
+    hotkeys.capturing = None;
+    hotkeys.leave_out(&[
+        HotkeyAction::ToggleScreenShare,
+        HotkeyAction::ShareActiveWindow,
+        HotkeyAction::ToggleCamera,
+    ]);
+    let keys = KeyChord::new([KeyName::Meta, KeyName::Printed('M')]);
+    hotkeys.set(HotkeyAction::ToggleMute, Some(keys));
+    state
+}
+
+/// The same of a user who chose push to talk, with a key or without one.
+pub fn push_to_talk_on_linux(state: ShellState, reader: KeyReader, has_key: bool) -> ShellState {
+    let mut state = on_linux(state, reader);
+    state.voice.input_mode = InputMode::PushToTalk;
+    if !has_key {
+        state.hotkeys.set(HotkeyAction::PushToTalk, None);
+    }
     state
 }
 

@@ -1,0 +1,364 @@
+use std::collections::BTreeSet;
+
+use parties_store::settings::Key;
+
+use super::*;
+
+/// Keys a test holds down.
+#[derive(Default)]
+struct Held {
+    modifiers: Modifiers,
+    keys: BTreeSet<u64>,
+}
+
+fn id(key: Key) -> u64 {
+    match key {
+        Key::Code(code) => u64::from(code),
+        Key::Mouse(button) => (1 << 40) | u64::from(button),
+    }
+}
+
+impl Held {
+    fn of(modifiers: Modifiers, keys: &[Key]) -> Self {
+        Self {
+            modifiers,
+            keys: keys.iter().copied().map(id).collect(),
+        }
+    }
+}
+
+impl KeyState for Held {
+    fn modifiers(&self) -> Modifiers {
+        self.modifiers
+    }
+
+    fn is_down(&self, key: Key) -> bool {
+        self.keys.contains(&id(key))
+    }
+
+    fn all_down(&self, _limit: usize) -> Vec<Key> {
+        Vec::new()
+    }
+}
+
+const V: Key = Key::Code(0x56);
+const G: Key = Key::Code(0x47);
+const M: Key = Key::Code(0x4D);
+
+fn chord(modifiers: Modifiers, keys: &[Key]) -> Chord {
+    Chord::new(modifiers, keys).expect("a chord")
+}
+
+fn step(matcher: &mut Matcher, held: &Held, now: Instant) -> Vec<HotkeyEvent> {
+    let mut events = Vec::new();
+    matcher.step(Some(held), now, &mut events);
+    events
+}
+
+/// A reading that says nothing.
+fn silence(matcher: &mut Matcher, now: Instant) -> Vec<HotkeyEvent> {
+    let mut events = Vec::new();
+    matcher.step(None, now, &mut events);
+    events
+}
+
+#[test]
+fn push_to_talk_survives_modifiers_and_closes_after_the_delay() {
+    let binding = Binding {
+        action: HotkeyAction::PushToTalk,
+        chord: chord(Modifiers::NONE, &[V]),
+    };
+    let mut matcher = Matcher::new(vec![binding], Duration::from_millis(200));
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+
+    assert_eq!(step(&mut matcher, &Held::default(), at(0)), []);
+    let talking = Held::of(Modifiers::NONE, &[V]);
+    assert_eq!(
+        step(&mut matcher, &talking, at(10)),
+        [HotkeyEvent::Talking(true)]
+    );
+    // Sprinting: Shift goes down and up while talking.
+    let sprinting = Held::of(Modifiers::SHIFT, &[V]);
+    assert_eq!(step(&mut matcher, &sprinting, at(20)), []);
+    assert_eq!(step(&mut matcher, &talking, at(30)), []);
+    // The key goes up: the microphone stays open for the delay.
+    assert_eq!(step(&mut matcher, &Held::default(), at(40)), []);
+    assert_eq!(step(&mut matcher, &Held::default(), at(239)), []);
+    assert_eq!(
+        step(&mut matcher, &Held::default(), at(240)),
+        [HotkeyEvent::Talking(false)]
+    );
+    assert_eq!(step(&mut matcher, &Held::default(), at(500)), []);
+}
+
+#[test]
+fn pressing_again_within_the_delay_keeps_the_microphone_open() {
+    let binding = Binding {
+        action: HotkeyAction::PushToTalk,
+        chord: chord(Modifiers::NONE, &[V]),
+    };
+    let mut matcher = Matcher::new(vec![binding], Duration::from_millis(200));
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    let down = Held::of(Modifiers::NONE, &[V]);
+    assert_eq!(
+        step(&mut matcher, &down, at(0)),
+        [HotkeyEvent::Talking(true)]
+    );
+    assert_eq!(step(&mut matcher, &Held::default(), at(10)), []);
+    assert_eq!(step(&mut matcher, &down, at(100)), []);
+    // Long after the first release: still open, the key is down.
+    assert_eq!(step(&mut matcher, &down, at(900)), []);
+    assert_eq!(step(&mut matcher, &Held::default(), at(910)), []);
+    assert_eq!(
+        step(&mut matcher, &Held::default(), at(1110)),
+        [HotkeyEvent::Talking(false)]
+    );
+}
+
+#[test]
+fn a_held_chord_needs_its_modifiers_to_engage_but_not_to_stay() {
+    let binding = Binding {
+        action: HotkeyAction::PushToTalk,
+        chord: chord(Modifiers::CTRL, &[V]),
+    };
+    let mut matcher = Matcher::new(vec![binding], Duration::ZERO);
+    let now = Instant::now();
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[V]), now),
+        []
+    );
+    assert_eq!(
+        step(
+            &mut matcher,
+            &Held::of(Modifiers::CTRL.with(Modifiers::SHIFT), &[V]),
+            now
+        ),
+        [HotkeyEvent::Talking(true)],
+        "more modifiers than asked for are fine"
+    );
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[V]), now),
+        [],
+        "Ctrl went up: still talking"
+    );
+    assert_eq!(
+        step(&mut matcher, &Held::default(), now),
+        [HotkeyEvent::Talking(false)]
+    );
+}
+
+#[test]
+fn a_toggle_fires_once_on_the_exact_chord() {
+    let bindings = vec![
+        Binding {
+            action: HotkeyAction::ToggleMute,
+            chord: chord(Modifiers::NONE, &[M]),
+        },
+        Binding {
+            action: HotkeyAction::ToggleDeafen,
+            chord: chord(Modifiers::CTRL, &[M]),
+        },
+    ];
+    let mut matcher = Matcher::new(bindings, Duration::ZERO);
+    let now = Instant::now();
+    // A capital M is not the plain M.
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::SHIFT, &[M]), now),
+        []
+    );
+    assert_eq!(step(&mut matcher, &Held::default(), now), []);
+    let plain = Held::of(Modifiers::NONE, &[M]);
+    assert_eq!(
+        step(&mut matcher, &plain, now),
+        [HotkeyEvent::Toggle(HotkeyAction::ToggleMute)]
+    );
+    assert_eq!(step(&mut matcher, &plain, now), [], "held: once");
+    assert_eq!(step(&mut matcher, &Held::default(), now), []);
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::CTRL, &[M]), now),
+        [HotkeyEvent::Toggle(HotkeyAction::ToggleDeafen)]
+    );
+}
+
+#[test]
+fn push_to_mute_says_down_and_up() {
+    let binding = Binding {
+        action: HotkeyAction::PushToMute,
+        chord: chord(Modifiers::NONE, &[G, V]),
+    };
+    let mut matcher = Matcher::new(vec![binding], Duration::ZERO);
+    let now = Instant::now();
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[G]), now),
+        [],
+        "half a chord is none"
+    );
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[G, V]), now),
+        [HotkeyEvent::PushToMute(true)]
+    );
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[V]), now),
+        [HotkeyEvent::PushToMute(false)]
+    );
+}
+
+#[test]
+fn releasing_closes_what_is_held() {
+    let bindings = vec![
+        Binding {
+            action: HotkeyAction::PushToTalk,
+            chord: chord(Modifiers::NONE, &[V]),
+        },
+        Binding {
+            action: HotkeyAction::PushToMute,
+            chord: chord(Modifiers::NONE, &[G]),
+        },
+    ];
+    let mut matcher = Matcher::new(bindings, Duration::from_secs(1));
+    let mut events = Vec::new();
+    matcher.step(
+        Some(&Held::of(Modifiers::NONE, &[V, G])),
+        Instant::now(),
+        &mut events,
+    );
+    events.clear();
+    matcher.release(&mut events);
+    assert_eq!(
+        events,
+        [HotkeyEvent::PushToMute(false), HotkeyEvent::Talking(false)]
+    );
+    events.clear();
+    matcher.release(&mut events);
+    assert!(events.is_empty(), "nothing is held any more");
+}
+
+/// A matcher of one shortcut, with no delay after push to talk.
+fn one(action: HotkeyAction, modifiers: Modifiers, key: Key) -> Matcher {
+    let chord = chord(modifiers, &[key]);
+    Matcher::new(vec![Binding { action, chord }], Duration::ZERO)
+}
+
+const CTRL_SHIFT: Modifiers = Modifiers::CTRL.with(Modifiers::SHIFT);
+
+#[test]
+fn silence_closes_push_to_talk_and_it_opens_as_it_does_at_first() {
+    let mut matcher = one(HotkeyAction::PushToTalk, Modifiers::CTRL, V);
+    let now = Instant::now();
+    let whole = Held::of(Modifiers::CTRL, &[V]);
+    assert_eq!(
+        step(&mut matcher, &whole, now),
+        [HotkeyEvent::Talking(true)]
+    );
+    assert_eq!(silence(&mut matcher, now), [HotkeyEvent::Talking(false)]);
+    assert_eq!(silence(&mut matcher, now), []);
+    // The key alone kept it open; it does not open it.
+    let key_alone = Held::of(Modifiers::NONE, &[V]);
+    assert_eq!(step(&mut matcher, &key_alone, now), []);
+    assert_eq!(
+        step(&mut matcher, &whole, now),
+        [HotkeyEvent::Talking(true)]
+    );
+}
+
+#[test]
+fn a_toggle_fires_once_for_a_hold_across_silence() {
+    let mut matcher = one(HotkeyAction::ToggleMute, CTRL_SHIFT, M);
+    let now = Instant::now();
+    let fired = [HotkeyEvent::Toggle(HotkeyAction::ToggleMute)];
+    let whole = Held::of(CTRL_SHIFT, &[M]);
+    assert_eq!(step(&mut matcher, &whole, now), fired);
+    assert_eq!(silence(&mut matcher, now), []);
+    assert_eq!(step(&mut matcher, &whole, now), []);
+    // The modifiers come and go; the key was never seen up.
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[M]), now),
+        []
+    );
+    assert_eq!(step(&mut matcher, &whole, now), []);
+    assert_eq!(step(&mut matcher, &Held::of(CTRL_SHIFT, &[]), now), []);
+    assert_eq!(step(&mut matcher, &whole, now), fired);
+}
+
+#[test]
+fn a_toggle_pressed_in_silence_fires_when_it_is_seen() {
+    let mut matcher = one(HotkeyAction::ToggleMute, Modifiers::NONE, M);
+    let now = Instant::now();
+    assert_eq!(step(&mut matcher, &Held::default(), now), []);
+    assert_eq!(silence(&mut matcher, now), []);
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[M]), now),
+        [HotkeyEvent::Toggle(HotkeyAction::ToggleMute)]
+    );
+}
+
+#[test]
+fn push_to_mute_outlasts_silence_until_its_key_is_seen_up() {
+    let mut matcher = one(HotkeyAction::PushToMute, Modifiers::CTRL, V);
+    let now = Instant::now();
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::CTRL, &[V]), now),
+        [HotkeyEvent::PushToMute(true)]
+    );
+    for later in 0..100 {
+        assert_eq!(silence(&mut matcher, now + Duration::from_secs(later)), []);
+    }
+    // Ctrl went up meanwhile, as it may without silence.
+    assert_eq!(
+        step(&mut matcher, &Held::of(Modifiers::NONE, &[V]), now),
+        []
+    );
+    assert_eq!(silence(&mut matcher, now), []);
+    assert_eq!(
+        step(&mut matcher, &Held::default(), now),
+        [HotkeyEvent::PushToMute(false)]
+    );
+}
+
+#[test]
+fn a_change_in_silence_ends_only_the_shortcut_it_takes_away() {
+    let of = |action, key| Binding {
+        action,
+        chord: chord(Modifiers::NONE, &[key]),
+    };
+    let mute = of(HotkeyAction::PushToMute, V);
+    let toggle = of(HotkeyAction::ToggleMute, M);
+    let both = Held::of(Modifiers::NONE, &[V, M]);
+    let now = Instant::now();
+    let mut matcher = Matcher::new(vec![toggle.clone(), mute.clone()], Duration::ZERO);
+    assert_eq!(step(&mut matcher, &both, now).len(), 2);
+    silence(&mut matcher, now);
+
+    // Another shortcut comes, a capture begins: neither knows of the keys.
+    let mut events = Vec::new();
+    let camera = of(HotkeyAction::ToggleCamera, G);
+    matcher.watch(
+        vec![mute, camera.clone(), toggle],
+        Duration::ZERO,
+        &mut events,
+    );
+    matcher.release(&mut events);
+    assert_eq!(events, []);
+    assert_eq!(step(&mut matcher, &both, now), []);
+
+    // What takes the shortcut away ends it.
+    silence(&mut matcher, now);
+    matcher.watch(vec![camera], Duration::ZERO, &mut events);
+    assert_eq!(events, [HotkeyEvent::PushToMute(false)]);
+}
+
+#[test]
+fn a_reading_for_a_capture_lifts_what_was_let_go_of_in_silence() {
+    let mut matcher = one(HotkeyAction::PushToMute, Modifiers::NONE, V);
+    let held = Held::of(Modifiers::NONE, &[V]);
+    let now = Instant::now();
+    step(&mut matcher, &held, now);
+    silence(&mut matcher, now);
+    let mut events = Vec::new();
+    matcher.lift_unheard(&held, &mut events);
+    assert_eq!(events, []);
+    matcher.lift_unheard(&Held::default(), &mut events);
+    assert_eq!(events, [HotkeyEvent::PushToMute(false)]);
+}

@@ -16,6 +16,7 @@ pub mod emoji;
 mod file_kind;
 mod history;
 mod home;
+mod hotkey_action;
 mod hotkeys;
 mod inset;
 mod key_dialog;
@@ -84,7 +85,8 @@ pub use self::{
         Home, IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyStorage, PartyCard, PartyLink,
         RoomPreview, TrustDialog, TrustKind,
     },
-    hotkeys::{HotkeyAction, HotkeyClash, Hotkeys, KeyChord, KeyName, Shortcut},
+    hotkey_action::HotkeyAction,
+    hotkeys::{HotkeyClash, Hotkeys, KeyChord, KeyName, Shortcut},
     inset::{CameraInset, Corner, InsetFrame, InsetMargins},
     key_dialog::{
         HardwareKeyName, KeyDialog, KeyLinkState, KeyTask, KeyWait, PartyLinkLine, WaitInstead,

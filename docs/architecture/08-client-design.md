@@ -4871,8 +4871,9 @@ at 200%.
 the macOS column what `src/os/macos` has: the menu bar icon, the keys, the
 links, the start at sign-in, the notifications, the keychain and the
 proportions of a popped-out stream. Linux has the tray, the links, the
-start at sign-in, the notifications, the keyring and what keeps the
-computer awake, and no keys yet: [19](19-linux-client.md) section 2. The
+start at sign-in, the notifications, the keyring, what keeps the
+computer awake, and the keys, where an X server gives them:
+[19](19-linux-client.md) sections 2 and 2.4. The
 window, its lights and the pages up to the settings were looked at on a Mac
 once (2026-12-22); the menu bar icon, the Dock, the keys, the links, the
 notifications and the microphone were not yet. The updater of both is
@@ -4962,10 +4963,13 @@ check of a `parties://` link and its wait for the end of the first run
     settings.
   - *The words.* A text that names a thing of Windows has a second one for
     the Mac, whose name ends in `-mac` (the menu bar for the tray, Option
-    and Cmd for Alt and Win, iCloud Keychain for Windows Hello).
-  - *The codes of the keys* are those of Windows on both systems, so the
+    and Cmd for Alt and Win, iCloud Keychain for Windows Hello). So does
+    one that names a thing of Linux, with `-linux` (Super for Win).
+  - *The codes of the keys* are those of Windows on every system, so the
     names and the check for a shortcut in the window are the same code;
-    one table says which key of a Mac has which.
+    one table says which key of a Mac has which, and another which key of an
+    X server has (`src/os/linux/keys/table.rs`). Both go by the place of a
+    key and not by what the layout prints on it.
 - **Every window has the icon of the program.** On Windows the main window
   and the one of a popped-out stream answer with the icon in the resources
   of `parties.exe` from before they are first shown, small and big, in the
@@ -4995,21 +4999,38 @@ check of a `parties://` link and its wait for the end of the first run
   system for nothing. On a Mac whose user has not allowed Input Monitoring
   the page says above the shortcuts, while one is in force, that they work
   only while the client is in front; its button makes the system ask, or
-  opens the page of System Settings for a user who refused before.
+  opens the page of System Settings for a user who refused before. On a
+  desktop of Linux that passes the keys on to the window in front alone the
+  page says so too, always and without a button: there is nothing to allow.
+  An action the client cannot do on its system has no row and is not in
+  force (`platform::UNAVAILABLE_ACTIONS`, beside what the client captures
+  there; on Linux the three that share). Keys the database holds for it
+  stay, also after "Clear all"; only another action that is given the same
+  keys takes them, without a question, as there is no row to ask about.
 - **Push to talk without a key.** It would be a microphone that silently
   never opens, so the page "Voice and audio" says so under the choice of the
   mode ("Push to talk has no key yet, so nobody hears you."), with a button
   that opens the Hotkeys page and starts the choice of the key. The voice
   block has the same sentence under its buttons, where it says that a
   moderator muted the user, while they are in a room and not muted. Both go
-  when the key is set or the mode changes (`Hotkeys::never_talks`).
-- **Nobody reads the keys.** `Hotkeys::reader` says who does: the client
-  everywhere, only while it is in front (a Mac without Input Monitoring), or
-  nobody, and then why: the client has no code for it on this system, or it
-  was started with `--no-hotkeys`. A driven client (`--mcp`) reads no keys
-  whatever its command line said, and gives the same reason as that option.
-  The shell says so before the window opens (`LiveOptions::key_reader`), and
-  nothing in a run changes it. The Hotkeys page is one sentence then, with
+  when the key is set or the mode changes (`Hotkeys::never_talks`). Where a
+  key is heard in front only, for good, the page says also with a key that
+  others often do not hear the user while another program is in front, and
+  its button takes "Voice activity", with a key and without. The voice block
+  is silent there once a key is set: in front it opens the microphone.
+- **Who reads the keys.** `Hotkeys::reader` says it, and the shell sets it
+  before the window opens (`LiveOptions::key_reader`):
+  - *everywhere*: the client hears its shortcuts while any program is in
+    front;
+  - *in front, until the user allows more*: a Mac without Input Monitoring.
+    The user's answer is the only thing that changes the reader in a run;
+  - *in front, for good*: some desktops of Linux ([19](19-linux-client.md)
+    section 2.4);
+  - *nobody*, and then why. The client has no way to read keys on this
+    system: a phone, or Linux without an X server. Or it was started with
+    `--no-hotkeys`; a driven client (`--mcp`) reads no keys whatever its
+    command line said, and gives the same reason.
+- **Nobody reads the keys.** The Hotkeys page is one sentence then, with
   nothing to press. "Push to talk" is drawn on "Voice and audio" and cannot
   be chosen, and its line says why. Whoever chose it in an earlier run reads
   there and in the voice block that nobody hears them, and the button on the
@@ -5017,6 +5038,11 @@ check of a `parties://` link and its wait for the end of the first run
   the microphone would begin to open by voice without a word. The shortcuts
   stay in the database as they are. A capture that is asked for all the same
   ends at once.
+- **A reading that says nothing.** A system may not say what is down for a
+  while (`KeySource::read` gives `None`; only the X server of Linux does).
+  That is no key going up: push to talk closes, push to mute stays, a toggle
+  does not fire twice for one press, and a capture waits
+  ([19](19-linux-client.md) section 2.4).
 - **Links from outside.** Wherever a link comes from (an argument, a second
   start, an event of the system), it is checked as a join link, at most
   `MAX_LINK_LEN` bytes long, and put into the join dialog. While the first

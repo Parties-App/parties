@@ -164,6 +164,20 @@ impl PopOutPlace {
     /// it. Where nothing lies it is `self`.
     #[must_use]
     pub fn beside(self, around: Surroundings<'_>) -> Self {
+        if self.is_free_of(around.open) {
+            self
+        } else {
+            self.within(around)
+        }
+    }
+
+    /// Whether it lies on none of `open`.
+    pub(super) fn is_free_of(self, open: &[Self]) -> bool {
+        open.iter().all(|other| self.is_apart_from(other, 0))
+    }
+
+    /// The free place in the area nearest to `self`, which is taken.
+    pub(super) fn within(self, around: Surroundings<'_>) -> Self {
         let Some(last) = around.open.last() else {
             return self;
         };
@@ -171,9 +185,6 @@ impl PopOutPlace {
             let mut open = around.open.iter();
             open.all(|other| place.is_apart_from(other, gap))
         };
-        if is_free(self, 0) {
-            return self;
-        }
         let window = self.no_larger_than(around.area);
         // With the gap where it fits, and without it before one lies on
         // another.

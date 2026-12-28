@@ -135,7 +135,7 @@ pub use self::{
     picture::{Avatar, Picture},
     picture_crop::{CropRegion, PictureCrop},
     picture_viewer::{FullPicture, PicturePage, PictureStep, PictureViewer},
-    pop_out::{Desk, Edge, Monitor, Opening, PopOutPlace, Proportions, Surroundings},
+    pop_out::{Desk, Edge, Monitor, PopOutPlace, Proportions, ScaledPlace, Surroundings},
     profile_card::ProfileCard,
     prompt::{
         Confirm, ConfirmAction, CreateChannel, JoinQr, Nickname, NicknameOf, Prompt, RenameChannel,

@@ -27,20 +27,31 @@ pub struct Monitor {
 #[derive(Clone, Copy, Debug)]
 pub struct Desk<'a> {
     pub main: PopOutPlace,
-    /// Of the screen the main window is on.
+    /// How many units a logical pixel has in the main window.
     pub scale: f32,
     /// Whether the main window is neither in the tray nor in the taskbar.
     pub main_is_shown: bool,
-    /// Empty where the system cannot say, as under Wayland. The main window is
-    /// then all there is to go by.
+    /// Empty where the system names none: the main window is then all there is
+    /// to go by. Wayland names them, none as the primary one, and their scales
+    /// are whole numbers where that of a window may be 1.5; it tells no window
+    /// where it is, so that only the sizes count there.
     pub monitors: &'a [Monitor],
 }
 
-/// Where a window opens, and how many units a logical pixel has there.
+/// Where a window is or opens, and how many units a logical pixel has in it:
+/// the size of one that opens elsewhere counts in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Opening {
+pub struct ScaledPlace {
     pub place: PopOutPlace,
     pub scale: f32,
+}
+
+impl ScaledPlace {
+    /// How wide it is where a logical pixel has `scale` units.
+    fn width_at(self, scale: f32) -> u32 {
+        let ratio = f64::from(scale.max(0.1)) / f64::from(self.scale.max(0.1));
+        (f64::from(self.place.width) * ratio).round().max(1.0) as u32
+    }
 }
 
 fn scaled(logical: u32, scale: f32) -> u32 {
@@ -88,44 +99,52 @@ impl Desk<'_> {
     /// Where a window in `proportions` opens, with the windows of other streams
     /// at `open`: where it was `before` if a hand still reaches that, else
     /// inside the bottom right corner of the [area](Self::area); and on no
-    /// other ([`PopOutPlace::beside`]).
+    /// other ([`PopOutPlace::beside`]). It has the logical width it had.
     #[must_use]
     pub fn opening(
         &self,
         proportions: Proportions,
-        before: Option<PopOutPlace>,
+        before: Option<ScaledPlace>,
         open: &[PopOutPlace],
-    ) -> Opening {
+    ) -> ScaledPlace {
+        // As wide as it was, in the shape of what is shown now.
+        let before = before.map(|it| ScaledPlace {
+            place: it.place.fitted(proportions),
+            ..it
+        });
+        let in_reach = before.filter(|it| self.is_in_reach(it.place));
+        if let Some(kept) = in_reach.filter(|it| it.place.is_free_of(open)) {
+            return kept;
+        }
         let on_screen = self.area(proportions);
-        let area = on_screen.unwrap_or(Opening {
+        let area = on_screen.unwrap_or(ScaledPlace {
             place: self.main,
             scale: self.scale,
         });
         let inset = scaled(PopOutPlace::INSET, area.scale);
         let inside = area.place.inset_by(inset);
-        // As wide as it was, in the shape of what is shown now.
-        let before = before.map(|place| place.fitted(proportions));
-        let alone = before.filter(|place| self.is_in_reach(*place));
-        let alone = alone.unwrap_or_else(|| {
-            let width = scaled(PopOutPlace::WIDTH, area.scale);
-            let width = before.map_or(width, |place| place.width);
-            let new = PopOutPlace::first(area.place, proportions, width, inset);
-            if on_screen.is_none() {
-                return new;
-            }
-            let width = new.no_larger_than(inside).width;
-            PopOutPlace::first(area.place, proportions, width, inset)
-        });
-        let place = alone.beside(Surroundings {
+        let width = scaled(PopOutPlace::WIDTH, area.scale);
+        let width = before.map_or(width, |it| it.width_at(area.scale));
+        let around = Surroundings {
             area: inside,
             open,
             gap: scaled(PopOutPlace::GAP, area.scale),
             step: scaled(PopOutPlace::STEP, area.scale),
-        });
-        let monitor = self.monitor_of(place);
-        Opening {
+        };
+        let place = if let Some(taken) = in_reach {
+            let wanted = PopOutPlace {
+                width,
+                ..taken.place
+            };
+            wanted.fitted(proportions).within(around)
+        } else {
+            let new = PopOutPlace::first(area.place, proportions, width, inset);
+            let width = on_screen.map_or(width, |_| new.no_larger_than(inside).width);
+            PopOutPlace::first(area.place, proportions, width, inset).beside(around)
+        };
+        ScaledPlace {
             place,
-            scale: monitor.map_or(area.scale, |monitor| monitor.scale),
+            scale: area.scale,
         }
     }
 
@@ -133,20 +152,28 @@ impl Desk<'_> {
     /// the working area of its monitor, or all of that area if a first window
     /// in `proportions` has no room in the part. A main window that is on no
     /// monitor leaves the primary one. `None` where nothing is known of them.
-    fn area(&self, proportions: Proportions) -> Option<Opening> {
+    fn area(&self, proportions: Proportions) -> Option<ScaledPlace> {
         let own = self.monitor_of(self.main).filter(|_| self.main_is_shown);
         let part = own.and_then(|monitor| {
             let part = self.main.common_with(monitor.work)?;
-            let inside = part.inset_by(scaled(PopOutPlace::INSET, monitor.scale));
-            let width = scaled(PopOutPlace::WIDTH, monitor.scale);
+            let inside = part.inset_by(scaled(PopOutPlace::INSET, self.scale));
+            let width = scaled(PopOutPlace::WIDTH, self.scale);
             let height = proportions.height_for(width);
             (inside.width >= width && inside.height >= height).then_some(part)
         });
-        let primary = || self.monitors.iter().find(|monitor| monitor.is_primary);
-        let monitor = own.or_else(primary)?;
-        Some(Opening {
-            place: part.unwrap_or(monitor.work),
-            scale: monitor.scale,
+        if let Some(monitor) = own {
+            // A window there has the scale of the main one, whatever that of
+            // the monitor is said to be.
+            return Some(ScaledPlace {
+                place: part.unwrap_or(monitor.work),
+                scale: self.scale,
+            });
+        }
+        let mut monitors = self.monitors.iter();
+        let primary = monitors.find(|monitor| monitor.is_primary)?;
+        Some(ScaledPlace {
+            place: primary.work,
+            scale: primary.scale,
         })
     }
 

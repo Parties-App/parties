@@ -11,7 +11,7 @@ mod beside;
 mod desk;
 
 pub use beside::Surroundings;
-pub use desk::{Desk, Monitor, Opening};
+pub use desk::{Desk, Monitor, ScaledPlace};
 
 /// The proportions of a picture: its width to its height.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

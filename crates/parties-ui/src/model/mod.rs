@@ -16,6 +16,7 @@ pub mod emoji;
 mod file_kind;
 mod history;
 mod home;
+mod hotkey_action;
 mod hotkeys;
 mod inset;
 mod key_dialog;
@@ -89,7 +90,8 @@ pub use self::{
         Home, IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyStorage, PartyCard, PartyLink,
         RoomPreview, TrustDialog, TrustKind,
     },
-    hotkeys::{HotkeyAction, HotkeyClash, Hotkeys, KeyChord, KeyName, Shortcut},
+    hotkey_action::HotkeyAction,
+    hotkeys::{HotkeyClash, Hotkeys, KeyChord, KeyName, Shortcut},
     inset::{CameraInset, Corner, InsetFrame, InsetMargins},
     key_dialog::{
         HardwareKeyName, KeyDialog, KeyLinkState, KeyTask, KeyWait, PartyLinkLine, WaitInstead,
@@ -133,7 +135,7 @@ pub use self::{
     picture::{Avatar, Picture},
     picture_crop::{CropRegion, PictureCrop},
     picture_viewer::{FullPicture, PicturePage, PictureStep, PictureViewer},
-    pop_out::{Desk, Edge, Monitor, Opening, PopOutPlace, Proportions, Surroundings},
+    pop_out::{Desk, Edge, Monitor, PopOutPlace, Proportions, ScaledPlace, Surroundings},
     profile_card::ProfileCard,
     prompt::{
         Confirm, ConfirmAction, CreateChannel, JoinQr, Nickname, NicknameOf, Prompt, RenameChannel,

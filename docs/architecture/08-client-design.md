@@ -3945,14 +3945,19 @@ has four parts, three of them pure:
   monitor while the main window is on none or hidden. A first one opens
   inside the bottom right corner of the area, and so does one whose
   remembered place has less than 64 logical pixels each way on a screen.
+  A place is remembered with the scaling of its window: one that opens
+  elsewhere has the logical width it had, but no more than the area has.
   One that would open on another opens beside it (`PopOutPlace::beside`):
   above it, then in a new column to the left, 12 apart, inside the area,
   and when that is full 32 down and right of the last one. The toolkit
   names the screens but not their working areas, so the platform shell is
   asked as a window opens (`window::AskScreens`), on Windows in pixels and
   on macOS in points, which are one row of numbers for all its screens. On
-  Linux the toolkit's screens are taken whole, and where it names none, as
-  under Wayland, the main window is the area.
+  Linux the toolkit's screens are taken whole, and where it names none the
+  main window is the area. Under Wayland it names them, none as the primary
+  one and with scales in whole numbers (winit 0.30, read in its code; not
+  tried). Windows may have fractional ones there and are not told where they
+  are: a size goes by the scale of the windows, and the compositor places them.
   The title of a window is whose stream it is, in the words of the strip,
   for the taskbar to tell them apart; the name of a member is cut to the
   length a name may have and has no control characters
@@ -5051,8 +5056,9 @@ does not follow the caret below them (read in its source and seen in tests,
 the macOS column what `src/os/macos` has: the menu bar icon, the keys, the
 links, the start at sign-in, the notifications, the keychain and the
 proportions of the popped-out streams. Linux has the tray, the links, the
-start at sign-in, the notifications, the keyring and what keeps the
-computer awake, and no keys yet: [19](19-linux-client.md) section 2. The
+start at sign-in, the notifications, the keyring, what keeps the
+computer awake, and the keys, where an X server gives them:
+[19](19-linux-client.md) sections 2 and 2.4. The
 window, its lights and the pages up to the settings were looked at on a Mac
 once (2026-12-22); the menu bar icon, the Dock, the keys, the links, the
 notifications and the microphone were not yet. The updater of both is
@@ -5147,10 +5153,13 @@ check of a `parties://` link and its wait for the end of the first run
     settings.
   - *The words.* A text that names a thing of Windows has a second one for
     the Mac, whose name ends in `-mac` (the menu bar for the tray, Option
-    and Cmd for Alt and Win, iCloud Keychain for Windows Hello).
-  - *The codes of the keys* are those of Windows on both systems, so the
+    and Cmd for Alt and Win, iCloud Keychain for Windows Hello). So does
+    one that names a thing of Linux, with `-linux` (Super for Win).
+  - *The codes of the keys* are those of Windows on every system, so the
     names and the check for a shortcut in the window are the same code;
-    one table says which key of a Mac has which.
+    one table says which key of a Mac has which, and another which key of an
+    X server has (`src/os/linux/keys/table.rs`). Both go by the place of a
+    key and not by what the layout prints on it.
 - **Every window has the icon of the program.** On Windows the main window
   and those of popped-out streams answer with the icon in the resources
   of `parties.exe` from before they are first shown, small and big, in the
@@ -5187,21 +5196,38 @@ check of a `parties://` link and its wait for the end of the first run
   system for nothing. On a Mac whose user has not allowed Input Monitoring
   the page says above the shortcuts, while one is in force, that they work
   only while the client is in front; its button makes the system ask, or
-  opens the page of System Settings for a user who refused before.
+  opens the page of System Settings for a user who refused before. On a
+  desktop of Linux that passes the keys on to the window in front alone the
+  page says so too, always and without a button: there is nothing to allow.
+  An action the client cannot do on its system has no row and is not in
+  force (`platform::UNAVAILABLE_ACTIONS`, beside what the client captures
+  there; on Linux the three that share). Keys the database holds for it
+  stay, also after "Clear all"; only another action that is given the same
+  keys takes them, without a question, as there is no row to ask about.
 - **Push to talk without a key.** It would be a microphone that silently
   never opens, so the page "Voice and audio" says so under the choice of the
   mode ("Push to talk has no key yet, so nobody hears you."), with a button
   that opens the Hotkeys page and starts the choice of the key. The voice
   block has the same sentence under its buttons, where it says that a
   moderator muted the user, while they are in a room and not muted. Both go
-  when the key is set or the mode changes (`Hotkeys::never_talks`).
-- **Nobody reads the keys.** `Hotkeys::reader` says who does: the client
-  everywhere, only while it is in front (a Mac without Input Monitoring), or
-  nobody, and then why: the client has no code for it on this system, or it
-  was started with `--no-hotkeys`. A driven client (`--mcp`) reads no keys
-  whatever its command line said, and gives the same reason as that option.
-  The shell says so before the window opens (`LiveOptions::key_reader`), and
-  nothing in a run changes it. The Hotkeys page is one sentence then, with
+  when the key is set or the mode changes (`Hotkeys::never_talks`). Where a
+  key is heard in front only, for good, the page says also with a key that
+  others often do not hear the user while another program is in front, and
+  its button takes "Voice activity", with a key and without. The voice block
+  is silent there once a key is set: in front it opens the microphone.
+- **Who reads the keys.** `Hotkeys::reader` says it, and the shell sets it
+  before the window opens (`LiveOptions::key_reader`):
+  - *everywhere*: the client hears its shortcuts while any program is in
+    front;
+  - *in front, until the user allows more*: a Mac without Input Monitoring.
+    The user's answer is the only thing that changes the reader in a run;
+  - *in front, for good*: some desktops of Linux ([19](19-linux-client.md)
+    section 2.4);
+  - *nobody*, and then why. The client has no way to read keys on this
+    system: a phone, or Linux without an X server. Or it was started with
+    `--no-hotkeys`; a driven client (`--mcp`) reads no keys whatever its
+    command line said, and gives the same reason.
+- **Nobody reads the keys.** The Hotkeys page is one sentence then, with
   nothing to press. "Push to talk" is drawn on "Voice and audio" and cannot
   be chosen, and its line says why. Whoever chose it in an earlier run reads
   there and in the voice block that nobody hears them, and the button on the
@@ -5209,6 +5235,20 @@ check of a `parties://` link and its wait for the end of the first run
   the microphone would begin to open by voice without a word. The shortcuts
   stay in the database as they are. A capture that is asked for all the same
   ends at once.
+- **What is held while nobody follows the keys.** Another shortcut is
+  changed, a capture has the keys, or the system does not say what is down
+  (`KeySource::read` gives `None`; only the X server of Linux does,
+  [19](19-linux-client.md) section 2.4). None of these is a key going up, and
+  none opens a microphone:
+  - *push to mute* stays, without the server hearing of anything, until a
+    reading shows its key up. That of a capture does too, so the mute ends
+    with the key there as well. It also ends with its own shortcut: taken
+    away, given other keys, or not watched in the new input mode;
+  - *a toggle* does not fire again for the same press;
+  - *push to talk* closes: at once for a change and a capture, after its
+    release delay in silence. It opens again as it opens at first, by its
+    whole chord with the modifiers. Somebody who holds that over a change is
+    heard again with the same reading.
 - **Links from outside.** Wherever a link comes from (an argument, a second
   start, an event of the system), it is checked as a join link, at most
   `MAX_LINK_LEN` bytes long, and put into the join dialog. While the first

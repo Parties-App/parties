@@ -288,7 +288,8 @@ pub enum Command {
         keys: KeyChord,
     },
     /// The shortcuts work only while the window is in front, or everywhere
-    /// again. The shell sends it.
+    /// again. The shell sends it; it changes nothing where that is known for
+    /// the whole run.
     SetHotkeysHeldBack(bool),
     /// Let the shortcuts work everywhere: the system asks, or shows where
     /// it keeps the answer.

@@ -20,15 +20,17 @@ use parties_ui::{
 
 const REASONS: [Unread; 2] = [Unread::NotOnThisSystem, Unread::OffForThisRun];
 
-const NOT_ON_LINUX: &str = "Shortcuts do not work on Linux yet. Until they do, use the buttons in \
-                            the window, and let your voice open the microphone.";
+const NOT_HERE: &str = "Shortcuts do not work on your system yet. Until they do, use the buttons \
+                        in the window, and let your voice open the microphone.";
 const OFF: &str = "Shortcuts are off for this run, because Parties was started with \
                    --no-hotkeys. The keys you have chosen are kept.";
 
 /// What a user is told whose microphone never opens.
 const fn nobody_hears(why: Unread) -> &'static str {
     match why {
-        Unread::NotOnThisSystem => "Push to talk does not work on Linux yet, so nobody hears you.",
+        Unread::NotOnThisSystem => {
+            "Push to talk does not work on your system yet, so nobody hears you."
+        }
         Unread::OffForThisRun => "Push to talk is off for this run, so nobody hears you.",
     }
 }
@@ -73,7 +75,7 @@ fn stops(shell: &mut Harness, keys: &[&str]) -> Vec<String> {
 #[test]
 fn the_page_of_the_shortcuts_is_one_sentence() {
     for (why, said) in [
-        (Unread::NotOnThisSystem, NOT_ON_LINUX),
+        (Unread::NotOnThisSystem, NOT_HERE),
         (Unread::OffForThisRun, OFF),
     ] {
         let mut shell = Harness::with(with_keys_unread(page(SettingsPage::Hotkeys), why));
@@ -118,7 +120,7 @@ fn the_page_of_the_shortcuts_is_one_sentence() {
 #[test]
 fn push_to_talk_says_why_and_takes_no_press() {
     for (why, said) in [
-        (Unread::NotOnThisSystem, "Not available on Linux yet."),
+        (Unread::NotOnThisSystem, "Not available on your system yet."),
         (Unread::OffForThisRun, "Off for this run."),
     ] {
         for mode in InputMode::ALL {

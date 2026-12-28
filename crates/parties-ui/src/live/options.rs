@@ -6,7 +6,7 @@ use super::{ChooseFiles, ReadLicences, authenticator, updates, video};
 use crate::Command;
 #[cfg(doc)]
 use crate::live::LiveCore;
-use crate::model::KeyReader;
+use crate::model::{HotkeyAction, KeyReader};
 use crate::view_model::Abilities;
 #[cfg(doc)]
 use crate::view_model::ShellModel;
@@ -67,6 +67,9 @@ pub struct LiveOptions {
     /// Where nobody does, the pages of the shortcuts and of the input mode say
     /// so from the first picture on.
     pub key_reader: KeyReader,
+    /// What this client cannot do on its system, as the host knows it at the
+    /// start: a shortcut for it has no row and is not in force.
+    pub unavailable_actions: &'static [HotkeyAction],
     /// Asks the user for files. The engine's platform has no file dialogs
     /// yet; without this nothing can be attached, saved or chosen as a
     /// picture, and the phone offers none of it
@@ -146,6 +149,7 @@ impl core::fmt::Debug for LiveOptions {
             .field("open_link", &self.open_link.is_some())
             .field("observe", &self.observe.is_some())
             .field("key_reader", &self.key_reader)
+            .field("unavailable_actions", &self.unavailable_actions)
             .field("files", &self.files.is_some())
             .field("notifies", &self.notifies)
             .field("sends_camera", &self.sends_camera)

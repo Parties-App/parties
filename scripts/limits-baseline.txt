@@ -4,7 +4,7 @@
 854 0 apps/parties-desktop/src/instance.rs
 1240 0 apps/parties-desktop/src/os/windows/win32.rs
 755 0 apps/parties-desktop/src/os/windows/win32/webauthn.rs
-1252 0 apps/parties-desktop/src/shell.rs
+1245 0 apps/parties-desktop/src/shell.rs
 856 0 apps/parties-desktop/tests/wiring.rs
 700 1 apps/parties-e2e/src/audit.rs
 1337 0 apps/parties-e2e/src/client.rs
@@ -225,7 +225,7 @@
 647 0 crates/parties-ui/tests/chat.rs
 626 0 crates/parties-ui/tests/lists.rs
 1571 0 crates/parties-ui/tests/live_chat.rs
-885 0 crates/parties-ui/tests/live_diagnostics.rs
+872 0 crates/parties-ui/tests/live_diagnostics.rs
 1645 0 crates/parties-ui/tests/live_engine.rs
 1061 0 crates/parties-ui/tests/live_keys.rs
 879 0 crates/parties-ui/tests/live_query.rs

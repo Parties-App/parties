@@ -208,6 +208,40 @@ async fn the_key_does_not_undeafen() {
     shows(&place.shell.model(), "deafened", |state| state.me.deafened).await;
     place.let_go_and_stay_muted("the end of the sound").await;
     assert!(place.shell.model().me().deafened);
+
+    // Deafened before the key went down: they stay muted too, also once they
+    // hear again.
+    place.press(Command::SetMuted(false));
+    place.is_muted(false, "unmuted by hand").await;
+    place.press(Command::ToggleDeafen);
+    assert!(place.shell.model().me().deafened);
+    place.hold().await;
+    place.let_go_and_stay_muted("the end of the sound").await;
+    assert!(place.shell.model().me().deafened);
+    place.press(Command::ToggleDeafen);
+    let me = place.shell.model().me();
+    assert!(me.muted && !me.deafened);
+    place.stop().await;
+}
+
+/// The keys are no longer read, and reported as up. The party is told nothing
+/// but that the user left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_stops_with_the_key_down_opens_no_microphone() {
+    let mut place = Place::in_the_room(228).await;
+    place.hold().await;
+    soon(place.shell.stop()).await;
+    let owner = place.owner.session.ready.owner_id;
+    let of_the_user = |event: &Event| match event {
+        Event::VoiceStateUpdated(update) => {
+            update.state.clone().filter(|state| state.user_id != owner)
+        }
+        _ => None,
+    };
+    let is_muted = |event: &Event| of_the_user(event).filter(|state| state.self_muted);
+    place.owner.event("muted by the key", is_muted).await;
+    let next = place.owner.event("what came then", of_the_user).await;
+    assert_eq!(next.channel_id, 0, "in the room: {next:?}");
     place.stop().await;
 }
 

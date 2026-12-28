@@ -37,6 +37,7 @@ pub mod deaf_key;
 mod patience;
 pub mod query;
 pub mod real;
+pub mod relay;
 pub mod room;
 pub mod sound;
 mod streams;

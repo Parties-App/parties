@@ -11,6 +11,7 @@
 mod live_support;
 
 use live_support::real::RealServer;
+use live_support::relay::through;
 use live_support::sound::tone;
 use live_support::video::{claim, invite, join};
 use live_support::{Live, Setup, soon};
@@ -103,15 +104,6 @@ async fn enters(live: &Live, room: RoomId) {
     .await;
 }
 
-/// `link` with the address of `relay` in place of the server's.
-fn through(link: &JoinLink, relay: &ImpairedRelay) -> JoinLink {
-    let uri = link.to_uri();
-    let (_, rest) = uri.as_str().split_once("//").expect("a scheme");
-    let end = rest.find(['/', '#']).expect("a key after the address");
-    let link = format!("parties://{}{}", relay.front_addr(), &rest[end..]);
-    link.parse().expect("a join link")
-}
-
 /// What the lists of the room say of a member, whom they name once.
 fn activity(state: &ShellState, user: UserId) -> Option<RoomActivity> {
     let mut rows = state.voice_rooms.first()?.members.iter();
@@ -134,7 +126,8 @@ async fn all_say(windows: &[&Live], user: UserId, wanted: RoomActivity) {
 async fn a_session_that_died_muted_does_not_mute_the_one_after_it() {
     let party = Party::start(41).await;
     let relay = ImpairedRelay::start(party.server.address, 41).expect("a relay");
-    let (gone, _) = party.ann_by(&through(&party.link, &relay)).await;
+    let by_relay = through(&party.link, &relay).parse().expect("a join link");
+    let (gone, _) = party.ann_by(&by_relay).await;
     let ann = gone.state().me.user;
     gone.dispatch(Command::SetMuted(true));
     all_say(&[&gone, &party.owner], ann, RoomActivity::Muted).await;

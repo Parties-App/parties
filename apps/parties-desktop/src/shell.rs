@@ -632,13 +632,6 @@ impl Inner {
         model.dispatch(command);
     }
 
-    /// The push-to-mute key went down or up. On the window's thread.
-    fn push_to_mute(&self, down: bool) {
-        if let Some(model) = self.model() {
-            self.key_mute.key(model, down);
-        }
-    }
-
     // ----- The whole screen -----
 
     /// The stream on show is to fill the screen, or to go back into the

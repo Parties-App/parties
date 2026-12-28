@@ -8,6 +8,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use parties_ui::{Command, ShellModel};
 
+use super::Inner;
+
 /// The claim of the key on the user's mute.
 #[derive(Debug, Default)]
 pub(super) struct KeyMute {
@@ -19,7 +21,7 @@ pub(super) struct KeyMute {
 impl KeyMute {
     /// The key went down or up. On the window's thread, where every other
     /// press is made too.
-    pub(super) fn key(&self, model: &ShellModel, down: bool) {
+    fn key(&self, model: &ShellModel, down: bool) {
         let me = model.me();
         if down {
             if !me.muted {
@@ -51,6 +53,20 @@ impl KeyMute {
         if self.claims.load(Ordering::Acquire) && model.is_some_and(|model| model.me().server_muted)
         {
             self.claims.store(false, Ordering::Release);
+        }
+    }
+}
+
+impl Inner {
+    /// The push-to-mute key went down or up. On the window's thread. A client
+    /// that stops reports every key as up, also one that is still down: that
+    /// lifts nothing, or the user would be on the air on the way out.
+    pub(super) fn push_to_mute(&self, down: bool) {
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
+        if let Some(model) = self.model() {
+            self.key_mute.key(model, down);
         }
     }
 }

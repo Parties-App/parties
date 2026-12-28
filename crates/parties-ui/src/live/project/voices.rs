@@ -19,7 +19,7 @@ use super::super::source::PartyData;
 pub(super) enum Voice {
     Open,
     Muted,
-    /// They hear nobody, and send nothing either.
+    /// They hear nobody, and nobody hears them.
     Deafened,
 }
 
@@ -54,9 +54,17 @@ impl Voices {
             *voice = session.min(*voice);
         }
         for (user, voice) in &mut of_user {
-            // What a moderator turned off is off in every session.
-            if let Some(member) = data.member(*user) {
-                *voice = Voice::of(member.server_muted, member.server_deafened).max(*voice);
+            // A moderator's flags are of the member, in every session.
+            let Some(member) = data.member(*user) else {
+                continue;
+            };
+            if member.server_muted {
+                *voice = Voice::Muted.max(*voice);
+            }
+            // Whom a moderator deafened may talk, and is heard: that alone
+            // closes no open voice.
+            if member.server_deafened && *voice != Voice::Open {
+                *voice = Voice::Deafened;
             }
         }
         Self(of_user)
@@ -126,13 +134,23 @@ mod tests {
     }
 
     #[test]
-    fn a_moderator_closes_every_session() {
-        let mut data = party(&[(71, JONAS, LOBBY, OPEN), (72, JONAS, LOBBY, OPEN)]);
-        for (flags, voice) in [(MUTED, Voice::Muted), (DEAFENED, Voice::Deafened)] {
+    fn a_moderators_mute_closes_every_session_and_their_deafen_none() {
+        const BOTH: (bool, bool) = (true, true);
+        for (sessions, moderator, voice) in [
+            ([OPEN, OPEN], MUTED, Voice::Muted),
+            ([OPEN, OPEN], DEAFENED, Voice::Open),
+            ([OPEN, OPEN], BOTH, Voice::Deafened),
+            ([MUTED, OPEN], DEAFENED, Voice::Open),
+            ([MUTED, MUTED], DEAFENED, Voice::Deafened),
+            ([DEAFENED, DEAFENED], MUTED, Voice::Deafened),
+        ] {
+            let [first, second] = sessions;
+            let mut data = party(&[(71, JONAS, LOBBY, first), (72, JONAS, LOBBY, second)]);
             let mut jonas = member(JONAS, "Jonas");
-            (jonas.server_muted, jonas.server_deafened) = flags;
+            (jonas.server_muted, jonas.server_deafened) = moderator;
             data.members = table(vec![jonas], |member| member.user_id);
-            assert_eq!(Voices::of(&data).of_user(JONAS), voice);
+            let shown = Voices::of(&data).of_user(JONAS);
+            assert_eq!(shown, voice, "{sessions:?} under {moderator:?}");
         }
     }
 }

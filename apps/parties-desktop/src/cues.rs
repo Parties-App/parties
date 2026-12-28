@@ -390,7 +390,10 @@ fn serve(
 
 /// Whether the device plays no more. Not every system says so for a stream
 /// whose device went, and nobody lists the devices for this thread. A stream
-/// that is [`StreamStatus::Invalidated`] goes on, on Windows and macOS.
+/// that is [`StreamStatus::Invalidated`] goes on, on Windows and macOS: the
+/// default device is another, or its rate changed. Windows gives the same
+/// status to a stream that ends, with `AUDCLNT_E_RESOURCES_INVALIDATED`; that
+/// one is left to [`STALLED`], since it calls back no more.
 fn is_gone(device: &mut Open, now: Instant) -> bool {
     let health = device.stream.stream.health();
     let callbacks = health.callbacks();

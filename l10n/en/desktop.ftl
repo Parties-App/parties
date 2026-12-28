@@ -37,8 +37,6 @@ key-file-unknown = That file does not hold a recovery phrase. Other key files ca
 autostart-own-data = This client has its own data directory, so it does not start with the system.
 autostart-refused = The system did not let Parties change whether it starts at sign-in.
 shortcuts-not-saved = The shortcuts could not be saved.
-# The client was started with --no-hotkeys.
-shortcuts-off = Shortcuts are turned off for this run.
 
 ## The client could not start
 ##

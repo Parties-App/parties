@@ -123,7 +123,7 @@ impl Component for Settings {
             .max_width(PAGE_MOST)
             .padding_custom(Padding::new().right(PANEL_GAP).bottom(PANEL_GAP))
             .spacing(PANEL_GAP)
-            .child(page_header(&tokens, page, page.summary()));
+            .child(page_header(&tokens, page, page.summary(&model.hotkeys())));
         match page {
             SettingsPage::VoiceAndAudio => {
                 for card in voice_cards(&tokens, &model) {

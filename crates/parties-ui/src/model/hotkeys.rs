@@ -2,7 +2,7 @@
 
 use lurq::app::events::KeyboardEvent;
 
-use super::InputMode;
+use super::{InputMode, KeyReader};
 use crate::{ON_A_MAC, msg};
 
 /// What the Hotkeys page shows.
@@ -17,10 +17,8 @@ pub struct Hotkeys {
     /// Keys were captured that another action has: the page asks which of
     /// the two keeps them.
     pub clash: Option<HotkeyClash>,
-    /// The system lets the shortcuts work only while the window is in
-    /// front, until its user allows more: a Mac. Known only of a time when a
-    /// shortcut was in force: nothing reads the keys without one.
-    pub held_back: bool,
+    /// Who reads the keys. What nobody reads is not in force.
+    pub reader: KeyReader,
 }
 
 /// Keys captured for one action that another action already has.
@@ -47,7 +45,7 @@ impl Hotkeys {
                 .collect(),
             capturing: None,
             clash: None,
-            held_back: false,
+            reader: KeyReader::default(),
         }
     }
 
@@ -55,7 +53,7 @@ impl Hotkeys {
     /// clash with them.
     pub fn clear(&mut self) {
         *self = Self {
-            held_back: self.held_back,
+            reader: self.reader,
             ..Self::none()
         };
     }
@@ -68,17 +66,19 @@ impl Hotkeys {
     /// Whether some action has a shortcut that does something while `mode`
     /// is the input mode.
     pub fn any_in_force(&self, mode: InputMode) -> bool {
+        let is_read = self.unread().is_none();
         self.shortcuts.iter().any(|entry| {
             let counts = entry.action.held_in().is_none_or(|own| own == mode);
-            counts && entry.keys.is_some()
+            is_read && counts && entry.keys.is_some()
         })
     }
 
     /// Whether the microphone never opens: `mode` waits for the key of push
-    /// to talk, and there is none.
+    /// to talk, and there is none, or nobody reads it.
     pub fn never_talks(&self, mode: InputMode) -> bool {
         let key = self.shortcut(HotkeyAction::PushToTalk);
-        mode == InputMode::PushToTalk && key.is_none_or(|entry| entry.keys.is_none())
+        let has_key = key.is_some_and(|entry| entry.keys.is_some());
+        mode == InputMode::PushToTalk && !(has_key && self.unread().is_none())
     }
 
     pub fn shortcut(&self, action: HotkeyAction) -> Option<&Shortcut> {
@@ -114,9 +114,10 @@ impl Hotkeys {
     /// Whether `key` belongs to a shortcut that is in force while the
     /// modifiers `with` are down.
     fn in_force(&self, key: KeyName, with: &[KeyName], talking: Option<InputMode>) -> bool {
+        let is_read = self.unread().is_none();
         self.shortcuts.iter().any(|shortcut| {
             let held = shortcut.action.held_in();
-            let in_force = held.is_none() || held == talking;
+            let in_force = is_read && (held.is_none() || held == talking);
             in_force
                 && shortcut.keys.as_ref().is_some_and(|chord| {
                     let (modifiers, keys) = chord.parts();
@@ -449,7 +450,7 @@ mod tests {
     #[test]
     fn clearing_takes_every_shortcut_and_what_was_asked_about_them() {
         let mut hotkeys = Hotkeys::none();
-        hotkeys.held_back = true;
+        hotkeys.reader = KeyReader::InFront;
         for action in HotkeyAction::ALL {
             hotkeys.set(action, ctrl_shift(KeyName::Function(3)));
         }
@@ -464,7 +465,7 @@ mod tests {
         hotkeys.clear();
         // What the system allows is not the user's to clear.
         let cleared = Hotkeys {
-            held_back: true,
+            reader: KeyReader::InFront,
             ..Hotkeys::none()
         };
         assert_eq!(hotkeys, cleared);

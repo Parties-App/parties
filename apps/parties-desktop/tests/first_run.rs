@@ -18,8 +18,11 @@ use parties_desktop::services::{Services, TrayEvent, WindowControl, fake::Fakes}
 use parties_desktop::shell::{Shell, StartError};
 use parties_store::settings::{HotkeyAction, Key, Modifiers};
 use parties_ui::Command;
-use parties_ui::model::{self, AppSwitch, Onboarding, RestoreMethod, ShellState};
-use support::{CTRL_SHIFT, choose_shortcuts, settled, setup, shows, soon, start, until};
+use parties_ui::model::{self, AppSwitch, Onboarding, RestoreMethod, ShellState, Unread};
+use support::{
+    CTRL_SHIFT, capture_shortcut, choose_shortcuts, settled, setup, shown_keys, shows, soon, start,
+    until,
+};
 
 /// Whether a notice with this text is on the window.
 fn says(state: &ShellState, text: &str) -> bool {
@@ -77,7 +80,7 @@ async fn a_trial_leaves_the_system_as_it_is() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn without_shortcuts_nothing_reads_the_keys() {
+async fn a_client_that_reads_no_keys_says_so_and_changes_nothing_that_was_chosen() {
     support::log_dir();
     let data = tempfile::tempdir().expect("a directory");
     choose_shortcuts(
@@ -88,39 +91,59 @@ async fn without_shortcuts_nothing_reads_the_keys() {
         ],
     );
     let fakes = Fakes::new();
-    // `--no-hotkeys`: the services come without a keyboard.
-    let services = Services {
-        keys: None,
-        ..fakes.services(0)
-    };
-    let shell = soon(Shell::start(setup(data.path(), false), services))
-        .await
-        .expect("the shell starts");
+    let shell = start(setup(data.path(), false), &fakes).await;
     let model = shell.model();
-    assert!(shell.hotkeys_idle());
-
-    // The Hotkeys page still shows the shortcuts, and a capture ends at
-    // once with a word about why: the page must not wait for keys nobody
-    // reads.
-    assert_eq!(
-        model
-            .hotkeys()
-            .shortcut(model::HotkeyAction::ToggleMute)
-            .and_then(|shortcut| shortcut.keys.as_ref().map(model::KeyChord::label))
-            .as_deref(),
-        Some("Ctrl + Shift + M")
-    );
-    model.dispatch(Command::CaptureHotkey(model::HotkeyAction::ToggleMute));
-    shows(&model, "the capture is over", |state| {
-        state.hotkeys.capturing.is_none() && says(state, "Shortcuts are turned off")
-    })
-    .await;
-    // Keys change nothing.
-    fakes.keys.hold(Modifiers::NONE, &[Key::Mouse(4)]);
+    assert_eq!(model.hotkeys().unread(), None);
     model.dispatch(Command::SetInputMode(model::InputMode::PushToTalk));
     settled(&shell).await;
-    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-    assert!(!shell.talking());
+    soon(shell.stop()).await;
+
+    for why in [Unread::OffForThisRun, Unread::NotOnThisSystem] {
+        let services = Services {
+            keys: Err(why),
+            ..fakes.services(0)
+        };
+        let shell = soon(Shell::start(setup(data.path(), false), services))
+            .await
+            .expect("the shell starts");
+        let model = shell.model();
+        // Before the window opens, so in its first picture too.
+        assert_eq!(model.hotkeys().unread(), Some(why));
+        let mode = model.voice().input_mode;
+        assert_eq!(mode, model::InputMode::PushToTalk, "as it was left");
+        assert!(model.hotkeys().never_talks(mode) && !model.hotkeys().any_in_force(mode));
+        assert!(shell.hotkeys_idle());
+
+        // A capture nobody can answer ends, and leaves no notice: no control
+        // asks for one.
+        capture_shortcut(&shell, model::HotkeyAction::ToggleMute);
+        assert_eq!(model.hotkeys().capturing, None);
+        assert!(!shell.capturing_shortcut());
+        assert_eq!(model.snapshot().toasts, []);
+
+        // Keys change nothing, and nothing changes the keys.
+        fakes.keys.hold(Modifiers::NONE, &[Key::Mouse(4)]);
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        fakes.keys.release();
+        assert!(!shell.talking());
+        let (mute, talk) = (
+            model::HotkeyAction::ToggleMute,
+            model::HotkeyAction::PushToTalk,
+        );
+        assert_eq!(
+            shown_keys(&shell, mute).as_deref(),
+            Some("Ctrl + Shift + M")
+        );
+        assert_eq!(shown_keys(&shell, talk).as_deref(), Some("Mouse 4"));
+        settled(&shell).await;
+        soon(shell.stop()).await;
+    }
+
+    // The next run that reads the keys has them all.
+    let shell = start(setup(data.path(), false), &fakes).await;
+    let model = shell.model();
+    assert!(!model.hotkeys().never_talks(model.voice().input_mode));
+    until("the keys are read", || !shell.hotkeys_idle()).await;
     soon(shell.stop()).await;
 }
 

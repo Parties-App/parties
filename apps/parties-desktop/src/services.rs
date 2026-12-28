@@ -34,6 +34,7 @@ use std::sync::Arc;
 use parties_audio::sounds::Cue;
 pub use parties_shell::facts::Notification;
 use parties_ui::live::authenticator::Authenticator;
+use parties_ui::model::{KeyReader, Unread};
 
 use crate::hotkeys::KeySource;
 use crate::policy::Awake;
@@ -242,8 +243,8 @@ pub struct Services {
     pub clipboard: Arc<dyn Clipboard>,
     /// The file dialogs.
     pub dialogs: Arc<dyn FileDialogs>,
-    /// The keys, for the global shortcuts; `None` runs without them.
-    pub keys: Option<Box<dyn KeySource>>,
+    /// The keys, for the global shortcuts, or why nobody reads them.
+    pub keys: Result<Box<dyn KeySource>, Unread>,
     /// The autostart entry.
     pub autostart: Arc<dyn Autostart>,
     /// The handler of `parties://` links.
@@ -272,12 +273,53 @@ pub struct Services {
     pub authenticator: Option<Arc<dyn Authenticator>>,
 }
 
+impl Services {
+    /// Who reads the keys of the shortcuts.
+    pub(crate) fn key_reader(&self) -> KeyReader {
+        match self.keys {
+            Ok(_) => KeyReader::Everywhere,
+            Err(why) => KeyReader::Nobody(why),
+        }
+    }
+
+    /// Leaves the keys alone in this run. A system on which nobody can read
+    /// them stays one.
+    pub fn read_no_keys(&mut self) {
+        if self.keys.is_ok() {
+            self.keys = Err(Unread::OffForThisRun);
+        }
+    }
+}
+
 impl core::fmt::Debug for Services {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Services")
-            .field("keys", &self.keys.is_some())
+            .field("key_reader", &self.key_reader())
             .finish_non_exhaustive()
     }
 }
 
 pub mod fake;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_system_without_keys_stays_one_when_they_are_left_alone() {
+        let mut services = fake::Fakes::new().services(0);
+        assert_eq!(services.key_reader(), KeyReader::Everywhere);
+        services.read_no_keys();
+        assert_eq!(
+            services.key_reader(),
+            KeyReader::Nobody(Unread::OffForThisRun)
+        );
+
+        services.keys = Err(Unread::NotOnThisSystem);
+        services.read_no_keys();
+        assert_eq!(
+            services.key_reader(),
+            KeyReader::Nobody(Unread::NotOnThisSystem)
+        );
+    }
+}

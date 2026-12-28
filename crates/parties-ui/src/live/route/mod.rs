@@ -1217,7 +1217,7 @@ pub fn route(
             Vec::new()
         }
         Command::SetHotkeysHeldBack(held_back) => {
-            view.hotkeys.held_back = held_back;
+            view.hotkeys.set_held_back(held_back);
             Vec::new()
         }
         // The shell asks the system, and tells what came of it.

@@ -4499,6 +4499,8 @@ that is a shortcut does not lead back: any chord with it, push to talk or
 push to mute while it is the chosen mode, whether in a room or not, and
 every button while a shortcut is being chosen. In a new installation no
 button is one, and both side buttons lead. The keys lead back always.
+Where nobody reads the keys (section 7) no shortcut is in force, and every
+key and button does what it does without one.
 
 **Names.** A control that shows no text is called by a message of
 `l10n/en/ui/controls.ftl`, which its tooltip shows after a rest of the
@@ -4681,6 +4683,20 @@ check of a `parties://` link and its wait for the end of the first run
   block has the same sentence under its buttons, where it says that a
   moderator muted the user, while they are in a room and not muted. Both go
   when the key is set or the mode changes (`Hotkeys::never_talks`).
+- **Nobody reads the keys.** `Hotkeys::reader` says who does: the client
+  everywhere, only while it is in front (a Mac without Input Monitoring), or
+  nobody, and then why: the client has no code for it on this system, or it
+  was started with `--no-hotkeys`. A driven client (`--mcp`) reads no keys
+  whatever its command line said, and gives the same reason as that option.
+  The shell says so before the window opens (`LiveOptions::key_reader`), and
+  nothing in a run changes it. The Hotkeys page is one sentence then, with
+  nothing to press. "Push to talk" is drawn on "Voice and audio" and cannot
+  be chosen, and its line says why. Whoever chose it in an earlier run reads
+  there and in the voice block that nobody hears them, and the button on the
+  page takes "Voice activity". The client never changes the mode by itself:
+  the microphone would begin to open by voice without a word. The shortcuts
+  stay in the database as they are. A capture that is asked for all the same
+  ends at once.
 - **Links from outside.** Wherever a link comes from (an argument, a second
   start, an event of the system), it is checked as a join link, at most
   `MAX_LINK_LEN` bytes long, and put into the join dialog. While the first

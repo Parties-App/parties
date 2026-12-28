@@ -10,7 +10,7 @@ mod chat;
 mod chat_behind;
 mod core;
 pub mod diagnostics;
-mod hotkeys;
+pub mod hotkeys;
 mod keys;
 mod long_names;
 mod music;

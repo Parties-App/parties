@@ -512,7 +512,7 @@ impl Fakes {
         Services {
             clipboard: self.clipboard.clone(),
             dialogs: self.dialogs.clone(),
-            keys: Some(Box::new(self.keys.clone())),
+            keys: Ok(Box::new(self.keys.clone())),
             autostart: self.autostart.clone(),
             links: self.links.clone(),
             notifier: self.notifier.clone(),

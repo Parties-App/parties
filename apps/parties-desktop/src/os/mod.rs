@@ -32,11 +32,14 @@ use std::sync::{Mutex, PoisonError};
 use parties_audio::device::SystemBackend;
 use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
+use parties_ui::model::Unread;
 use parties_ui::window::HoldShape;
 #[cfg(not(target_os = "linux"))]
 use parties_ui::window::open_url;
 
 use crate::cues::{CueDevices, CueOutput};
+#[cfg(any(windows, target_os = "macos"))]
+use crate::hotkeys::KeySource;
 use crate::l10n::msg;
 #[cfg(any(windows, target_os = "macos"))]
 use crate::policy::Awake;
@@ -276,6 +279,19 @@ pub fn languages() -> Vec<String> {
     return linux::languages::preferred_languages(|name| std::env::var(name).ok());
 }
 
+/// The keys as `source` reads them, unless this run leaves them alone.
+#[cfg(any(windows, target_os = "macos"))]
+fn read_by(
+    options: &SystemOptions,
+    source: impl KeySource + 'static,
+) -> Result<Box<dyn KeySource>, Unread> {
+    if options.hotkeys {
+        Ok(Box::new(source))
+    } else {
+        Err(Unread::OffForThisRun)
+    }
+}
+
 /// The services of the system, and the main window among them for `main`
 /// to attach the real one to.
 #[must_use]
@@ -300,9 +316,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
 
     #[cfg(windows)]
     let (keys, autostart, links, notifier) = {
-        let keys: Option<Box<dyn crate::hotkeys::KeySource>> = options
-            .hotkeys
-            .then(|| Box::new(windows::keys::SystemKeys) as _);
+        let keys = read_by(options, windows::keys::SystemKeys);
         let (autostart, links): (Arc<dyn Autostart>, Arc<dyn LinkHandler>) =
             match &options.executable {
                 Some(executable) => (
@@ -323,9 +337,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
     };
     #[cfg(target_os = "macos")]
     let (keys, autostart, links, notifier) = {
-        let keys: Option<Box<dyn crate::hotkeys::KeySource>> = options
-            .hotkeys
-            .then(|| Box::new(macos::keys::SystemKeys) as _);
+        let keys = read_by(options, macos::keys::SystemKeys);
         let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
         let autostart: Arc<dyn Autostart> = match (&options.executable, home) {
             (Some(executable), Some(home)) => Arc::new(macos::launch_agent::LaunchAgent::new(
@@ -350,7 +362,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         } else {
             Arc::new(NoNotifications)
         };
-        (None, autostart, links, notifier)
+        (Err(Unread::NotOnThisSystem), autostart, links, notifier)
     };
 
     // Nothing of the system is loaded or asked here: the first request
@@ -416,6 +428,23 @@ mod tests {
         assert!((-18 * 3600..=18 * 3600).contains(&offset), "{offset}");
         assert_eq!(SystemZone.offset_seconds(i64::MAX), 0);
         assert_eq!(SystemZone.offset_seconds(i64::MIN), 0);
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn a_run_that_leaves_the_keys_alone_says_so() {
+        let read = |hotkeys| {
+            let options = SystemOptions {
+                hotkeys,
+                sounds: false,
+                notifications: false,
+                may_register: false,
+                executable: None,
+            };
+            read_by(&options, crate::services::fake::FakeKeys::default()).err()
+        };
+        assert_eq!(read(true), None);
+        assert_eq!(read(false), Some(Unread::OffForThisRun));
     }
 
     #[cfg(any(windows, target_os = "macos"))]

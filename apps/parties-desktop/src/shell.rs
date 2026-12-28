@@ -472,10 +472,8 @@ impl Inner {
             None => false,
         };
         if !reading && action.is_some() {
-            // Nothing reads the keys in this run: the page must not wait
-            // for them.
+            // Nobody reads the keys: the window must not wait for them.
             self.send(Command::CancelHotkeyCapture);
-            self.notice(true, msg::shortcuts_off());
         }
     }
 
@@ -874,6 +872,7 @@ impl Shell {
         let audio = engine.audio();
         let state = engine.state();
 
+        let key_reader = services.key_reader();
         let Services {
             clipboard,
             dialogs,
@@ -939,6 +938,7 @@ impl Shell {
         })));
 
         let options = LiveOptions {
+            key_reader,
             languages,
             // Its dialogs belong to the main window.
             authenticator,
@@ -987,7 +987,7 @@ impl Shell {
         *lock(&inner.core) = Some(Arc::new(core));
 
         // The shortcuts: what the database holds is shown and watched for.
-        if let Some(keys) = keys {
+        if let Ok(keys) = keys {
             let sink: hotkeys::HotkeySink = {
                 let inner = Arc::downgrade(&inner);
                 Arc::new(move |signal| {

@@ -4,10 +4,13 @@ use lurq::app::{App, Tree};
 use parties_ui::{
     Command, Shell, ShellModel,
     commands::AdminCommand,
-    fixtures::{self, ATTACHMENT_SCOREBOARD, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT},
+    fixtures::{
+        self, ATTACHMENT_SCOREBOARD, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT,
+        hotkeys::{push_to_talk_unread, with_keys_unread},
+    },
     model::{
         AdminChannel, AppSwitch, FullPicture, ListField, PartySettingsPage, Pasted, SettingsPage,
-        ShellState, Unseen, UserId, VoiceBlockMenu,
+        ShellState, Unread, Unseen, UserId, VoiceBlockMenu,
     },
     theme::{
         self,
@@ -120,6 +123,31 @@ fn viewing(state: ShellState, full: FullPicture) -> ShellState {
 
 /// Every screen, dialog, menu and page the fixtures draw.
 pub fn screens() -> Vec<Screen> {
+    let mut all = screens_with_keys();
+    all.extend(screens_without_keys());
+    all
+}
+
+/// The pages of Settings that differ in a client that reads no keys. Apart
+/// from the others, whose function nearly fills the stack of a test already.
+fn screens_without_keys() -> Vec<Screen> {
+    let mut all = Vec::new();
+    for why in [Unread::NotOnThisSystem, Unread::OffForThisRun] {
+        let settings = |page| fixtures::glass_settings(&Pictures::none(), page);
+        all.push(screen(
+            &format!("no shortcuts, {why:?}"),
+            with_keys_unread(settings(SettingsPage::Hotkeys), why),
+        ));
+        all.push(screen(
+            &format!("no push to talk, {why:?}"),
+            push_to_talk_unread(settings(SettingsPage::VoiceAndAudio), why),
+        ));
+    }
+    all
+}
+
+/// The screens of a client that reads the keys of the shortcuts.
+fn screens_with_keys() -> Vec<Screen> {
     let none = Pictures::none();
     let party = || fixtures::glass_shell(&none);
     let room = || fixtures::glass_room(&none);

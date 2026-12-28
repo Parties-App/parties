@@ -39,13 +39,19 @@ Read, unless it says otherwise.
 What `parties-desktop` has for Linux is in `src/os/linux`: the clipboard (section 4.1), the choice of the display server
 (section 4.2), the monitors, what opens links and folders, the notifications, the start at sign-in and the handler of links
 (section 2.2), the tray, who has the focus, what keeps the computer awake, the languages, the memory and the icon of the windows
-(section 2.3). The file dialogs are those of the portal, or of `zenity` where there is none. The shortcuts, the only service
-left, answer nothing, and the client goes on.
+(section 2.3). The file dialogs are those of the portal, or of `zenity` where there is none.
+
+**Shortcuts and push to talk are not in this version**, and the client says so: `Services::keys` is the reason instead of a source of
+keys. The Hotkeys page is one sentence, "Shortcuts do not work on Linux yet", with the way around it. "Push to talk" is drawn on the
+page "Voice and audio" and cannot be chosen. A user whose settings hold it all the same reads there and in the voice block
+that nobody hears them, with a button on the page that takes "Voice activity"; the client does not change the mode by itself
+([08](08-client-design.md) section 7, "Nobody reads the keys"). On Windows and macOS the same pages show for
+`--no-hotkeys`, with that reason; on Linux "not yet" counts before it.
 
 | Service | Proposed on Linux |
 |---|---|
 | Tray | **Done.** `StatusNotifierItem` over D-Bus with `ksni`, without GTK. GNOME shows such icons only with an extension; without one a close quits: section 2.3 |
-| Global shortcuts, push to talk | In an X11 session the keys are polled as on Windows. In a Wayland session the portal `GlobalShortcuts` (reported: it tells press and release; KDE and Hyprland have it, GNOME's state is not settled). There the user picks the keys in a dialog of the system, so our page changes |
+| Global shortcuts, push to talk | **Not in this version**, as said above. Proposed: in an X11 session the keys are polled as on Windows. In a Wayland session the portal `GlobalShortcuts` (reported: it tells press and release; KDE and Hyprland have it, GNOME's state is not settled). There the user picks the keys in a dialog of the system, so our page changes |
 | Notifications | **Done.** `org.freedesktop.Notifications`: section 2.2 |
 | A start that fails | **Done.** A notification says why: section 2.2 |
 | Start at sign-in | **Done.** A file in `~/.config/autostart`: section 2.2 |
@@ -300,8 +306,21 @@ has the picture of the window. What the packages have to do for it is in section
 - `xprop` shows the class and the picture of 128 pixels for the main window and for a popped-out stream.
 - `gettext` 0.21 with catalogues of our own: the same rules for `LANGUAGE`, `C.UTF-8` and an entry `C` in the list included.
 
-These runs of the client, and those of sections 2.1 and 2.2, were with `zbus` 5, `ksni` 0.3.9 and `secret-service` 5.2.0. With `zbus` 6.9.0,
-`ksni` 0.4.0 and `secret-service` 6.0.0, later that day, the tests ran again, on private buses and with GNOME Keyring 46; the client did not.
+These runs of the client, and those of sections 2.1 and 2.2, were with `zbus` 5, `ksni` 0.3.9 and `secret-service` 5.2.0.
+
+**Run with `zbus` 6.9.0, `ksni` 0.4.0 and `secret-service` 6.0.0 (2026-12-28, the same Ubuntu, Xvfb under openbox, twice):** the tests, and
+two clients on a server on the loopback interface, with GNOME Keyring 46, a watcher and a server of notifications that scripts play, and
+the virtual devices of PipeWire 1.0.5.
+
+- Both keep their key in the keyring, unlocked before. The second start of each signs in with it, and the data directory holds no key.
+- One closes its window, and the icon stays. The other comes into its room: the notification "Ben joined General" arrives, with the icon.
+- A click on the icon shows the window. The watcher killed: the hidden window comes back. A new watcher: the icon is there again and the
+  window hidden. "Open Parties" shows it, "Quit" ends the client after 0.4 s with exit code 0. The other ends as its window is closed.
+- A tone into each microphone comes out of the speakers of the other at its pitch. It had up to 4 holes of 10 to 20 ms in 8 s and more
+  short breaks, on a computer that other builds kept at full load; the logs say that the speakers ran dry. Not repeated on an idle one.
+- The logs have no error. They warn of the breaks, of nobody to ask for staying awake (there was neither a portal nor `logind`), and of
+  what Xvfb lacks.
+- The Hotkeys page and "Voice and audio" say that shortcuts and push to talk do not work on Linux yet; the button there takes "Voice activity".
 
 **Not tried:** a real desktop, so neither Plasma nor GNOME with its extension, nor a lock of the screen; a real portal or power
 manager; whether a computer stays awake. After a lock, GNOME may give the window that came back the focus before the extension
@@ -511,8 +530,8 @@ Each ends with something to show, and each piece goes through `/dev-loop`.
 | # | Step | What is shown |
 |---|---|---|
 | L1 | Trial of lurq: **done** | [Spike 004](../spikes/004-lurq-on-linux.md) |
-| L2 | The client compiles: **done** and tried in a virtual display. The run on GitHub with the built-in font is still to be read; `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
-| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts. D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them on a real Linux desktop |
+| L2 | The client compiles: **done** and tried in a virtual display. `rust.yml` compiles `parties-ui` and `parties-desktop` on Ubuntu | A green job, and the client against test patterns and silent devices in a virtual display |
+| L3 | Shell and voice, in four parts. A, **written and tried on virtual displays**: keystore, one client, the window under X11 and its place, opening links and folders. B: notifications, a start that fails, `parties://` and the start at sign-in are **written and tried without a desktop** (section 2.2), and so are the tray, staying awake, languages, memory and the icon of the windows (section 2.3). C: shortcuts and push to talk are **not in this version**; the pages say so (section 2). D: voice and sounds are **written and tried on virtual devices** (section 5.1) | Two clients talk, one of them on a real Linux desktop |
 | L4 | AppImage, `.deb` and `.rpm`, not published | Installed and removed on clean systems of each family |
 | L3, left over | The buffer against jitter of the voice at its edge: with devices that take 512 frames, sound lost at the microphone may leave it there, and a few packets of every eight then come too late until the sender pauses. **Simulated, not traced in a live client** ([spike 021](../spikes/021-voice-on-linux.md), "Issues"). `JitterDepth::VOICE` never makes room again after late packets (`recenter_after_late`) | The simulation repeated against a recording of a live client, and a tone under load without holes that go on |
 | L5 | Watching streams, from memory | A stream of Windows seen on Linux, with processor use measured |
@@ -527,7 +546,7 @@ L4 comes before video on purpose: people can try voice and chat early. Global sh
 | Risk | What is done |
 |---|---|
 | lurq breaks on Linux with any release, and nobody but us notices | The Ubuntu job compiles the client, lints it and runs its tests, which lay the window out and draw nothing. Whether it still draws is tried by hand in a virtual display with every new lurq: no job does that yet |
-| Push to talk does not work in games on some Wayland desktops | Said on the page of the shortcuts, which then points to voice activation |
+| Push to talk does not work in this version, and later may not in games on some Wayland desktops | The page of the shortcuts says that they do not work on Linux yet and points to voice activity. The same is planned for such a desktop |
 | No keystore on a bare window manager | The client ends, says so in a notification too and does not write the key in the clear on its own (section 2.1) |
 | The D-Bus session ends while a file dialog of the portal is open: the client ends at once with it, exit code 1 (run). The D-Bus library does that, and `rfd` 0.18.0 does not switch it off | Proposed: live with it, as such a session seldom ends before the desktop does. The setting belongs into `rfd` |
 | Drivers differ more than on Windows | The software codecs stay the fallback; a backend that fails is left out, as on Windows |

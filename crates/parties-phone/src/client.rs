@@ -15,6 +15,7 @@ use parties_ui::live::video::CardOpener;
 use parties_ui::live::{
     ChooseFiles, FileRequest, LiveCore, LiveError, LiveOptions, Observer, ReadLicences,
 };
+use parties_ui::model::{KeyReader, Unread};
 use parties_ui::{Command, ShellModel};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc, watch};
@@ -277,6 +278,7 @@ impl Client {
             sends_camera,
             takes_photos,
             phone_camera: true,
+            key_reader: KeyReader::Nobody(Unread::NotOnThisSystem),
             observe: settings.map(|settings| {
                 Arc::new(move |command: &Command| {
                     if matches!(command, Command::OpenPhoneSettings) {

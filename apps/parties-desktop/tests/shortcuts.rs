@@ -255,7 +255,7 @@ async fn the_user_is_asked_for_the_keys_when_they_use_shortcuts() {
     model.dispatch(Command::SetInputMode(model::InputMode::PushToTalk));
     model.dispatch(Command::ClearHotkeys);
     pause().await;
-    assert!(!model.hotkeys().held_back);
+    assert!(!model.hotkeys().held_back());
     assert!(fakes.keys.asked().is_empty());
 
     // The first keys that are set: asked once, and the page says that they
@@ -266,7 +266,7 @@ async fn the_user_is_asked_for_the_keys_when_they_use_shortcuts() {
     answer(&fakes, Modifiers::ALT, Key::Code(0x47)).await;
     until("asked once", || fakes.keys.asked() == [false]).await;
     shows(&model, "the shortcuts are held back", |_| {
-        model.hotkeys().held_back
+        model.hotkeys().held_back()
     })
     .await;
 
@@ -283,10 +283,10 @@ async fn the_user_is_asked_for_the_keys_when_they_use_shortcuts() {
         fakes.keys.asked() == [false, false, true]
     })
     .await;
-    assert!(model.hotkeys().held_back, "nothing was allowed yet");
+    assert!(model.hotkeys().held_back(), "nothing was allowed yet");
     fakes.keys.hold_back(false);
     shows(&model, "the shortcuts work everywhere", |_| {
-        !model.hotkeys().held_back
+        !model.hotkeys().held_back()
     })
     .await;
     soon(shell.stop()).await;

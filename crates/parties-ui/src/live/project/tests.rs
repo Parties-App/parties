@@ -891,7 +891,7 @@ fn the_card_of_a_member_says_who_they_are_here() {
 fn what_has_no_source_is_neutral() {
     let sources = one_party();
     let state = project(&sources, &on_party(), NOW);
-    assert_eq!(state.stream_view, None);
+    assert!(state.watching.is_empty());
     assert_eq!(state.share, None);
     assert_eq!(state.me.streams, crate::model::Streams::default());
     assert_eq!(state.voice.input_level, 0.0);

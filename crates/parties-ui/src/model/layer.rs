@@ -310,11 +310,9 @@ impl ShellState {
                 layers.push(Layer::Replying);
             }
         }
-        if on_party
-            && self.center == CenterView::Room
-            && let Some(view) = self.stream_view.as_ref().filter(|view| !view.popped_out)
+        if on_party && self.center == CenterView::Room && self.watching.on_canvas().next().is_some()
         {
-            if view.fullscreen {
+            if self.watching.full_screen.is_some() {
                 layers.push(Layer::Fullscreen);
             }
             layers.push(Layer::Stream);
@@ -342,7 +340,7 @@ impl ShellState {
             Layer::ChatDrawer => WayOut::Command(Command::CloseChatDrawer),
             Layer::Editing => WayOut::Command(Command::CancelEdit),
             Layer::Replying => WayOut::Command(Command::CancelReply),
-            Layer::Fullscreen => WayOut::Command(Command::SetStreamFullscreen(false)),
+            Layer::Fullscreen => WayOut::Command(Command::SetStreamFullscreen(None)),
             Layer::Stream => WayOut::Command(Command::CloseStream),
         }
     }

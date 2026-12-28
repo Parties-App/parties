@@ -27,7 +27,7 @@ use crate::{
         surface::FILL,
         tokens,
     },
-    model::{Corner, InsetFrame, InsetMargins, StreamSource, UserId},
+    model::{Corner, InsetFrame, InsetMargins, StreamName, StreamSource},
     msg,
     theme::tokens::RADIUS_CONTROL,
     view_model::ShellModel,
@@ -36,9 +36,10 @@ use crate::{
 #[derive(Clone, PartialEq)]
 pub(super) struct CameraInsetProps {
     pub(super) model: ShellModel,
-    pub(super) owner: UserId,
+    /// The screen it lies on.
+    pub(super) stream: StreamName,
     pub(super) corner: Corner,
-    /// The picture it lies on, and how much of its width it takes.
+    /// The size of its picture, and how much of the width it takes.
     pub(super) area: (f32, f32),
     pub(super) share: f32,
     /// What it keeps to the edges at rest.
@@ -77,11 +78,12 @@ impl Component for CameraInset {
         let window = ctx.window();
         let props = ctx.props::<CameraInsetProps>().clone();
         let (frame, corner, model) = (props.frame(), props.corner, props.model);
+        let stream = props.stream;
         let rest = frame.rest(corner);
         let (x, y) = self.held.get().unwrap_or(rest);
         let (width, height) = frame.size;
 
-        let picture: Element = match model.stream_surface(props.owner, StreamSource::Camera) {
+        let picture: Element = match model.stream_surface(stream.0, StreamSource::Camera) {
             Some(live) => Video::new(live)
                 .cover()
                 .id("phone-camera-live")
@@ -98,13 +100,17 @@ impl Component for CameraInset {
             let model = model.clone();
             move |to: Corner| {
                 if to != corner {
-                    model.dispatch(Command::MoveStreamCamera(to));
+                    model.dispatch(Command::MoveStreamCamera(stream, to));
                 }
             }
         };
         let (by_key, by_finger) = (to_corner.clone(), to_corner);
         let (moving, ending) = (self.held.clone(), self.held.clone());
-        let put_away = rests(&model, &window, Command::SetStreamCameraShown(false));
+        let put_away = rests(
+            &model,
+            &window,
+            Command::SetStreamCameraShown(stream, false),
+        );
         let small = dragged(&tokens, Stack::new(), move |right, down| {
             by_key(corner.beside((right, down)));
         })

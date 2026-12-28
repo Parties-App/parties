@@ -159,7 +159,7 @@ pub mod share_picker;
 pub mod shell;
 mod slider;
 mod stage_grid;
-pub mod stream_fullscreen;
+mod stream_canvas;
 pub(crate) mod stream_picture;
 mod stream_still;
 pub mod stream_strip;

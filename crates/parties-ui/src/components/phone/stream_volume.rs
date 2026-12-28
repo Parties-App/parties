@@ -33,7 +33,7 @@ use crate::{
     components::{
         control::{Named, Said, control, stop},
         icon::{Icon, icon},
-        stream_fullscreen::FULLSCREEN_BAR_LINGER,
+        stream_view::FULLSCREEN_BAR_LINGER,
         surface::{FILL, surfaced},
         tokens,
     },

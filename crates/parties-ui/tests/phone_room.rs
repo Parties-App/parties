@@ -9,7 +9,7 @@ use common::{
     phone::Phone,
     room::{
         IVAN, SARA, acts, crowd, live, lose, quiet, room, seen, share_music, shared, surface,
-        videos, watched, with_camera,
+        videos, view, watched, with_camera,
     },
 };
 use lurq::{
@@ -20,7 +20,7 @@ use parties_ui::{
     Command,
     components::icon::Icon,
     fixtures,
-    model::{CameraInset, Corner, RoomActivity, ShellState, StreamSource},
+    model::{CameraInset, Corner, RoomActivity, ShellState, StreamSource, Watching},
     theme::{
         Tokens,
         tokens::{RADIUS_BLOCK, RADIUS_CHIP, RADIUS_CONTROL},
@@ -198,7 +198,7 @@ fn the_stage_and_its_parts_stand_where_they_are_drawn() {
 fn a_long_name_leaves_the_buttons_of_the_stage_alone() {
     for (has_sound, taken) in [(false, 68.0), (true, 120.0)] {
         let mut state = fixtures::with_long_names(watched());
-        state.stream_view.as_mut().unwrap().has_sound = has_sound;
+        view(&mut state).has_sound = has_sound;
         let mut phone = open(state);
         let (_, _, stage, _) = phone.bounds("phone-stage");
         let (_, _, owner, _) = phone.bounds("phone-stream-owner");
@@ -300,7 +300,7 @@ fn a_problem_is_said_over_the_picture_that_was_last_there() {
         &mut phone,
         vec![surface(IVAN, StreamSource::Screen, (320, 180))],
     );
-    phone.change(|state| state.stream_view.as_mut().unwrap().problem = said.to_owned());
+    phone.change(|state| view(state).problem = said.to_owned());
     assert_eq!(texts(&phone, "phone-stream-problem"), [said]);
     assert_eq!(videos(&phone).len(), 1);
     assert!(!phone.exists("phone-stream-starting"));
@@ -330,7 +330,7 @@ fn the_people_move_up_when_the_stream_ends() {
     let stage = phone.bounds("phone-stage").1;
     phone.change(|state| {
         room(state).streams.clear();
-        state.stream_view = None;
+        state.watching = Watching::default();
     });
     assert!(!phone.exists("phone-stage") && !phone.exists("phone-stills"));
     assert!(close(phone.bounds("phone-people").1, stage));
@@ -427,13 +427,12 @@ fn states() -> Vec<(&'static str, ShellState)> {
     share_music(&mut full, SARA);
     full.me.server_muted = true;
     let mut hidden = with_camera();
-    hidden.stream_view.as_mut().unwrap().camera = Some(CameraInset {
+    view(&mut hidden).camera = Some(CameraInset {
         hidden: true,
         corner: Corner::default(),
     });
     let mut problem = watched();
-    let view = problem.stream_view.as_mut().unwrap();
-    view.problem = "The stream does not arrive. Try again in a moment.".to_owned();
+    view(&mut problem).problem = "The stream does not arrive. Try again in a moment.".to_owned();
     let mut busy = quiet();
     crowd(&mut busy, 30);
     let mut alone = quiet();

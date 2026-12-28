@@ -13,7 +13,7 @@ use super::{
     frame::{GAP, ICON, TARGET},
     navigation::Navigation,
     over_picture::{chip, over_button, part, problem, sign_of, starting},
-    own_room::{OwnRoom, Watched},
+    own_room::{OwnRoom, Watched, key_of},
     stage_sound::StageSound,
     stream_volume::{StreamVolumeProps, volume_part},
 };
@@ -150,7 +150,7 @@ pub(super) fn watched_picture(
     still: impl FnOnce(Element) -> Element,
 ) -> Stack {
     let mut picture = Stack::new().size(FILL, FILL);
-    let shown = live_picture(model, watched.stream);
+    let shown = live_picture(model, "stream", watched.stream);
     let has_live = shown.is_some();
     if let Some(shown) = shown {
         picture = picture.child(live(shown));
@@ -192,7 +192,7 @@ fn with_parts(
         .named(msg::common_close());
     let fill = over_button(tokens, tokens.text, Icon::Fullscreen)
         .id("phone-stream-fill")
-        .on_click(model.command(Command::SetStreamFullscreen(true)))
+        .on_click(model.command(Command::SetStreamFullscreen(Some(view.name()))))
         .named(msg::control_fullscreen());
     let hidden = view.camera.is_some_and(|inset| inset.hidden);
     let picture = watched_picture(tokens, model, watched, |live| live, |still| still);
@@ -208,7 +208,7 @@ fn with_parts(
     if let Some(inset) = view.camera.filter(|inset| !inset.hidden) {
         let props = CameraInsetProps {
             model: model.clone(),
-            owner: stream.owner,
+            stream: view.name(),
             corner: inset.corner,
             area: size,
             share: CAMERA_SHARE,
@@ -284,7 +284,7 @@ fn owner_line(
     if camera_hidden {
         let camera = over_button(tokens, tokens.text, Icon::Camera)
             .id("phone-stream-camera")
-            .on_click(model.command(Command::SetStreamCameraShown(true)))
+            .on_click(model.command(Command::SetStreamCameraShown(key_of(stream), true)))
             .named(msg::control_show_camera());
         line = line.child(camera);
     }

@@ -15,12 +15,12 @@ use super::super::lists::lifetime_label;
 use super::super::project::role_color;
 use super::super::source::{PartyData, SessionSource, Sources};
 use super::super::text;
-use super::super::view::{PartyPages, ViewState};
+use super::super::view::{PartyPages, ViewState, WatchedStream};
 use super::share_behind::tell_shares_behind;
 use super::signed_in::signed_in;
 use super::{
     card, chat, devices, join, licences, lookup, own_picture, phone_camera, reports, show_party,
-    stream_on_show, trust, video,
+    trust, video, wishes::opened_as,
 };
 use crate::l10n::sentences;
 use crate::model::{
@@ -419,12 +419,12 @@ pub fn settle(
             Vec::new()
         }
         Outcome::WatchRefused { stream, error } => {
-            // The stream that was asked for is the one on show: it leaves,
-            // and the tiles of the room come back. Also when the user
-            // looked away meanwhile: it would be refused again on the way
-            // back.
-            if stream_on_show(view, sources) == Some(stream) {
-                view.stream = None;
+            // The stream that was asked for leaves, and with the last one
+            // the tiles of the room come back. Also when the user looked
+            // away meanwhile: it would be refused again on the way back.
+            let opened = opened_as(view, sources, stream).map(WatchedStream::shared);
+            if let Some(opened) = opened {
+                view.watched.leave(opened);
                 match error {
                     // The stream ended, or the room did: its tile is gone.
                     VideoError::Stopped | VideoError::NoSuchStream => {}

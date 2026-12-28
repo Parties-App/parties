@@ -75,10 +75,38 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
                 usage("--open strip-<streams>-<people> or strip-<streams>-<people>-popped");
             };
             let mut state = fixtures::glass_strip(&pictures(), streams, people);
-            if let (Some("popped"), Some(view)) = (parts.next(), &mut state.stream_view) {
+            if let (Some("popped"), Some(view)) = (parts.next(), state.watching.streams.first_mut())
+            {
                 view.popped_out = true;
             }
             model.apply(state);
+        }
+        // "canvas-3", "canvas-5-mixed": so many streams watched at once, all
+        // of the shape of a screen or each of another. "canvas-8-of-9": one
+        // more is shared. "canvas-3-apart-1": the last is in its own window.
+        canvas if canvas.starts_with("canvas-") => {
+            let parts: Vec<&str> = canvas.split('-').skip(1).collect();
+            let number = |text: &str| -> usize {
+                text.parse().unwrap_or_else(|_| {
+                    usage("--open canvas-<streams>[-mixed|-of-<shared>|-apart-<streams>]")
+                })
+            };
+            let count = number(parts[0]);
+            let (shared, apart, sizes) = match parts[1..] {
+                ["mixed"] => (count, 0, &fixtures::MIXED[..]),
+                ["of", shared] => (number(shared), 0, &fixtures::MIXED[..1]),
+                ["apart", apart] => (count, number(apart), &fixtures::MIXED[..1]),
+                [] => (count, 0, &fixtures::MIXED[..1]),
+                _ => (number(""), 0, &[][..]),
+            };
+            let mut state = fixtures::glass_canvas(&pictures(), shared);
+            state.watching.streams.truncate(count);
+            for view in state.watching.streams.iter_mut().rev().take(apart) {
+                view.popped_out = true;
+            }
+            let surfaces = fixtures::canvas_pictures(&state, sizes);
+            model.apply(state);
+            model.set_stream_surfaces(surfaces);
         }
         // Members of whom nothing is told under their names.
         "quiet-members" => model.apply(fixtures::glass_quiet_members(&pictures())),
@@ -133,7 +161,8 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         // The card of the stream the user watches: ivan's screen.
         "diagnostics" => {
             model.dispatch(Command::WatchStream(UserId(4), StreamSource::Screen));
-            model.dispatch(Command::SetStreamDiagnostics(true));
+            let screen = (UserId(4), StreamSource::Screen);
+            model.dispatch(Command::SetStreamDiagnostics(screen, true));
         }
         // The card of the user's own screen share, over the tiles.
         "share-diagnostics" => {
@@ -175,7 +204,8 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
             "unknown --open {other}: use party-menu, channel-menu, profile, create-room, create-channel, rename, \
              join-code-ask, join-code, kick, join, crop, phrase, qr, list, pick-holder, pick-roles, nickname, \
              message-menu, picture-menu[-corner], viewer[-<state>], music, music-card, people-<count>, \
-             people-<count>-music, strip-<streams>-<people>[-popped], quiet-members, newest-<count>, newest-quiet, \
+             people-<count>-music, strip-<streams>-<people>[-popped], canvas-<streams>[-mixed|-of-<shared>|-apart-<streams>], \
+             quiet-members, newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
              share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, key-<name>, \
              report[-person|-ready|-sending|-refused[-long]] or \

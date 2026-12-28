@@ -10,7 +10,8 @@ use crate::{model::RoomStream, view_model::ShellModel};
 /// has one ([`ShellModel::stream_surface`]), which shows whatever frame
 /// its owner drew into it last, else the still the room has of the stream
 /// ([`RoomStream::preview`]): the preview picture its owner sends for
-/// those who do not watch.
+/// those who do not watch. A stream may have its picture in two places at
+/// once: `place` begins the name of each.
 ///
 /// One rule sizes the live picture wherever it is drawn, on a tile of the
 /// room as in the stream view: the whole picture, as large as fits the
@@ -25,19 +26,27 @@ use crate::{model::RoomStream, view_model::ShellModel};
 /// window again when the picture has a frame it has not drawn, and takes the
 /// pixels the surface holds then. Nothing is built again for a frame there;
 /// the window of a popped-out stream has to ask (`pop_out::PopOutPicture`).
-pub(crate) fn stream_picture(model: &ShellModel, stream: &RoomStream) -> Option<Element> {
-    live_picture(model, stream).or_else(|| still_picture(stream))
+pub(crate) fn stream_picture(
+    model: &ShellModel,
+    place: &str,
+    stream: &RoomStream,
+) -> Option<Element> {
+    live_picture(model, place, stream).or_else(|| stream_still(place, stream))
 }
 
 /// The live picture of a stream, if it has one: the first rule of
 /// [`stream_picture`].
-pub(crate) fn live_picture(model: &ShellModel, stream: &RoomStream) -> Option<Element> {
+pub(crate) fn live_picture(
+    model: &ShellModel,
+    place: &str,
+    stream: &RoomStream,
+) -> Option<Element> {
     let live = model.stream_surface(stream.owner, stream.source)?;
     let slug = stream.source.slug();
     Some(
         Video::new(live)
             .contain()
-            .id(format!("stream-live-{}-{slug}", stream.owner.0))
+            .id(format!("{place}-live-{}-{slug}", stream.owner.0))
             .width(FILL)
             .height(FILL)
             .into(),

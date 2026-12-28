@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::client::{Client, NETWORK, Res, SOON};
 use crate::press::truthy;
 use crate::report::Outcome;
+use crate::watched::{first, on_screen_of};
 use crate::world::World;
 
 use super::settings::open_page;
@@ -133,10 +134,10 @@ pub fn closing(world: &mut World) -> Res<()> {
     let (a, b) = members(world)?;
     start_share(&a)?;
     watch(&b, a_user)?;
-    b.click("stream-pop-out")?;
+    b.click(&on_screen_of(a_user, "stream-pop-out"))?;
     let out = b
         .wait_state("the stream to be popped out", SOON, |state| {
-            state.at("stream_view.popped_out") == true
+            first(state)["popped_out"] == true
         })
         .is_ok();
     std::thread::sleep(Duration::from_millis(600));
@@ -145,7 +146,7 @@ pub fn closing(world: &mut World) -> Res<()> {
         request_close(&b, Some(&other));
         let back = b
             .wait_state("the stream to come back", SOON, |state| {
-                state.at("stream_view.popped_out") != true
+                first(state)["popped_out"] != true
             })
             .is_ok();
         std::thread::sleep(Duration::from_millis(400));
@@ -160,9 +161,9 @@ pub fn closing(world: &mut World) -> Res<()> {
         );
         calm(&b);
         watch(&b, a_user)?;
-        b.click("stream-pop-out")?;
+        b.click(&on_screen_of(a_user, "stream-pop-out"))?;
         b.wait_state("the stream to be popped out again", SOON, |state| {
-            state.at("stream_view.popped_out") == true
+            first(state)["popped_out"] == true
         })?;
         std::thread::sleep(Duration::from_millis(600));
         close_while(world, b, "that shows a stream in a window of its own")?;

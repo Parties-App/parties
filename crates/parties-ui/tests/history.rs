@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::Harness;
+use common::{Harness, SCREEN};
 use lurq::app::events::{MouseButton, NavigationCommand};
 use parties_ui::{
     Command,
@@ -139,7 +139,7 @@ fn every_kind_of_place_is_come_back_to() {
 fn a_watched_stream_is_a_place_until_the_room_is_left() {
     let mut shell = Harness::with(by_voice(fixtures::glass_stream(&Pictures::none())));
     let stream = place(&shell);
-    assert!(matches!(stream, Place::Party(_, PartyPlace::Stream(..))));
+    assert!(matches!(stream, Place::Party(_, PartyPlace::Canvas(_))));
     shell.click("channel-3");
     shell.press("title-bar", 0.7, BACK);
     assert_eq!(place(&shell), stream);
@@ -200,16 +200,14 @@ fn back_first_closes_what_lies_over_the_place() {
 #[test]
 fn back_leaves_the_whole_screen_and_stays_on_the_stream() {
     let mut shell = Harness::with(by_voice(fixtures::glass_stream(&Pictures::none())));
-    shell.model.dispatch(Command::SetStreamFullscreen(true));
+    shell
+        .model
+        .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
     shell.pass();
     let here = place(&shell);
     shell.press("backdrop", 0.5, BACK);
     assert_eq!(place(&shell), here);
-    assert!(
-        state(&shell)
-            .stream_view
-            .is_some_and(|view| !view.fullscreen)
-    );
+    assert!(!state(&shell).watching.is_empty() && state(&shell).watching.full_screen.is_none());
 }
 
 #[test]

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Harness, screens::SIZES};
+use common::{Harness, SCREEN, screens::SIZES};
 use parties_ui::{
     Command,
     fixtures::{self, Pictures, ROOM_GENERAL},
@@ -29,6 +29,7 @@ fn stays(
     for size in SIZES {
         shell.tree.resize(size.0, size.1);
         shell.pass();
+        shell.over_any_stream();
         let mut first = None;
         for &to in values {
             set(&shell, to);
@@ -65,7 +66,7 @@ fn the_volume_of_a_watched_stream() {
         Harness::stream(),
         ("stream-volume", Some("stream-volume-value")),
         &PERCENTS,
-        |shell, to| shell.model.stream_volume_signal().set(to),
+        |shell, to| shell.model.stream_volume_signal(SCREEN).set(to),
     );
 }
 
@@ -190,7 +191,7 @@ fn the_keys_move_every_slider() {
             "voice-output-volume" => shell.model.output_volume_signal(),
             "voice-sensitivity" => shell.model.sensitivity_signal(),
             "video-bitrate" => shell.model.share_bitrate_signal(),
-            "stream-volume" => shell.model.stream_volume_signal(),
+            "stream-volume" => shell.model.stream_volume_signal(SCREEN),
             "profile-card-volume" => shell.model.card_volume_signal(),
             _ => shell.model.crop_zoom_signal(),
         };

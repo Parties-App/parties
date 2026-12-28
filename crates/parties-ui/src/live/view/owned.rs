@@ -31,8 +31,6 @@ pub struct Owned {
     pub prompt_name: Option<String>,
     pub key_dialog_text: Option<String>,
     pub card_volume: Option<i32>,
-    /// The volume of the stream on show.
-    pub stream_volume: Option<i32>,
     pub sensitivity_db: i32,
     pub output_volume: i32,
     pub share_bitrate_mbps: i32,
@@ -86,7 +84,6 @@ impl Owned {
                 .and_then(KeyDialog::text)
                 .map(str::to_owned),
             card_volume: state.profile_card.as_ref().map(|card| card.volume),
-            stream_volume: state.stream_view.as_ref().map(|view| view.volume),
             sensitivity_db: state.voice.sensitivity_db,
             output_volume: state.voice.output_volume,
             share_bitrate_mbps: state.video.share_bitrate_mbps,
@@ -188,9 +185,6 @@ impl ViewState {
         {
             self.crop = Some(crop.at(zoom, center));
         }
-        // The slider of the stream on show holds what the engine has: a
-        // slider that moved is set of the engine
-        // (`route::slider_settings`), not kept here.
         if now.renaming != seen.renaming
             && let (Some(text), Some(shown)) = (&mut self.renaming, &now.renaming)
         {

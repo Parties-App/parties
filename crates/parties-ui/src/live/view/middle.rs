@@ -39,13 +39,11 @@ impl ViewState {
         self.center = self.fallback_center;
         self.renaming = None;
         self.prompt = None;
-        // A stream in the main window belongs to the room of the party it
-        // was watched in, and goes with it. One in a window of its own
+        // The streams on the canvas belong to the room of the party they
+        // were watched in, and go with it. One in a window of its own
         // stays: it follows the room the user is in, whichever party is in
         // front.
-        if self.stream.is_some_and(|shown| !shown.popped_out) {
-            self.stream = None;
-        }
+        self.watched.clear_canvas();
         self.share = None;
         self.camera = None;
         self.leave_chat();

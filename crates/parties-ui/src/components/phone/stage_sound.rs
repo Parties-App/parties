@@ -8,16 +8,16 @@ use lurq::app::{
 };
 
 use super::{
-    own_room::{OwnRoom, StreamKey, key_of},
+    own_room::{OwnRoom, key_of},
     voice_strip::felt,
 };
-use crate::{commands::Command, view_model::ShellModel};
+use crate::{commands::Command, model::StreamName, view_model::ShellModel};
 
 /// How the watched stream is heard, as it was when it was looked at.
 #[derive(Clone, PartialEq)]
 pub(super) struct StageSound {
     model: ShellModel,
-    pub(super) stream: StreamKey,
+    pub(super) stream: StreamName,
     /// In percent, up to [`StreamView::VOLUME_MAX`](crate::model::StreamView::VOLUME_MAX).
     pub(super) volume: i32,
     pub(super) is_muted: bool,
@@ -36,13 +36,13 @@ impl StageSound {
         })
     }
 
-    /// Makes the stream so loud, in percent, while it is on the stage: the
-    /// state has one volume, which is then that of another.
+    /// Makes the stream so loud, in percent. The phone shows it at once, and
+    /// does not wait for the answer.
     pub(super) fn set_volume(&self, percent: i32) {
-        let now = OwnRoom::of(&self.model).and_then(|own| Self::of(&self.model, &own));
-        if now.is_some_and(|now| now.stream == self.stream) {
-            self.model.stream_volume_signal().set(percent);
-        }
+        let volume = self.model.stream_volume_signal(self.stream);
+        volume.set(percent);
+        let sets = Command::SetStreamVolume(self.stream, percent);
+        self.model.dispatch(sets);
     }
 
     /// The handler of what mutes the stream, or lets it be heard again.
@@ -50,7 +50,7 @@ impl StageSound {
         &self,
         window: &WindowHandle,
     ) -> impl Fn(MouseEvent) + Send + Sync + 'static {
-        let mutes = Command::SetStreamMuted(!self.is_muted);
+        let mutes = Command::SetStreamMuted(self.stream, !self.is_muted);
         felt(&self.model, window, mutes, Haptic::Selection)
     }
 }

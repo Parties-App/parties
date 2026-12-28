@@ -18,6 +18,7 @@ use crate::press::{self, truthy};
 use crate::report::Outcome;
 use crate::screen::{self, Screen};
 use crate::tree::Layout;
+use crate::watched::{first, is_watching, on_screen_of, press_on_screen_of};
 use crate::world::World;
 
 use super::voice::{join_room, leave_room, user_of};
@@ -70,10 +71,10 @@ fn stop_share(client: &Client) -> Res<()> {
     Ok(())
 }
 
-/// Opens the stream of `owner` in the stream view of `viewer`.
+/// Opens the stream of `owner` in `viewer`, with the pointer over its picture.
 pub(super) fn watch(viewer: &Client, owner: u64) -> Res<()> {
-    if truthy(viewer.state()?.at("stream_view")) {
-        return Ok(());
+    if is_watching(&viewer.state()?) {
+        return press::settle_over_stream(viewer);
     }
     join_room(viewer)?;
     let button = format!("stage-stream-{owner}-watch");
@@ -81,13 +82,11 @@ pub(super) fn watch(viewer: &Client, owner: u64) -> Res<()> {
         layout.has(&button)
     })?;
     viewer.click(&button)?;
-    viewer.wait_state("the stream view", NETWORK, |state| {
-        truthy(state.at("stream_view"))
-    })?;
+    viewer.wait_state("the stream view", NETWORK, is_watching)?;
     viewer.wait_layout("the picture of the stream", NETWORK, |layout| {
         layout.has(&format!("stream-live-{owner}-screen"))
     })?;
-    Ok(())
+    press::settle_over_stream(viewer)
 }
 
 /// How a stream moved while it was looked at.
@@ -650,10 +649,7 @@ pub fn share(world: &mut World) -> Res<()> {
     world.report.add(
         "the other member watches the stream",
         Outcome::Pass,
-        format!(
-            "the stream view says {}",
-            b.state()?.at("stream_view.stats")
-        ),
+        format!("the stream view says {}", first(&b.state()?)["stats"]),
         None,
         &b.shot_or_none("stream-view"),
     );
@@ -736,16 +732,16 @@ pub fn share(world: &mut World) -> Res<()> {
             ..Screen::default()
         },
     )?;
-    let has_sound = b.state()?.at("stream_view.has_sound") == true;
+    let has_sound = first(&b.state()?)["has_sound"] == true;
     if has_sound {
-        let muted = press::press(&b, "stream-mute", "stream-mute", &Area::Window)?;
+        let muted = press_on_screen_of(&b, a_user, "stream-mute")?;
         world.report.check(
             "the stream can be muted",
-            muted.after.at("stream_view.muted") == true,
+            first(&muted.after)["muted"] == true,
             muted.effect(),
         );
         screen::discard(&muted.motion);
-        b.click("stream-mute")?;
+        b.click(&on_screen_of(a_user, "stream-mute"))?;
     } else {
         world.report.skip(
             "the sound of a stream: mute and volume",
@@ -753,23 +749,24 @@ pub fn share(world: &mut World) -> Res<()> {
         );
     }
     let watching_stream = |client: &Client| -> Res<()> { watch(client, a_user) };
+    let on_picture = |what| on_screen_of(a_user, what);
     screen::audit_controls(
         world,
         &b,
         &Screen {
             name: "stream view",
-            root: Some("stream-view"),
+            root: Some(&on_picture("stream-view")),
             // The next scenario opens the first two; the sound row is
             // inert without sound; "Back" leaves the stream, and has its
             // own step below.
             skip: &[
-                "stream-pop-out",
-                "stream-fullscreen",
-                "stream-mute",
-                "stream-volume",
-                "stream-back",
+                "stream-pop-out-*",
+                "stream-fullscreen-*",
+                "stream-mute-*",
+                "stream-volume-*",
+                "stream-back-*",
             ],
-            inert: &["stream-sound"],
+            inert: &["stream-sound-*"],
             ..Screen::default()
         },
         &watching_stream,
@@ -781,12 +778,13 @@ pub fn share(world: &mut World) -> Res<()> {
         world,
         &b,
         "the buttons of the bar over a watched stream",
-        &[("stream-fullscreen", "stream-bar")],
+        &[(&on_picture("stream-fullscreen"), &on_picture("stream-bar"))],
     )?;
 
     // Back to the room's stage without leaving the room: by Escape, and
     // by "Back" of the bar over the stream.
-    for (way, how) in [("Escape", "Escape"), ("stream-back", "\"Back\" of its bar")] {
+    let back = on_picture("stream-back");
+    for (way, how) in [("Escape", "Escape"), (&back, "\"Back\" of its bar")] {
         watch(&b, a_user)?;
         if way == "Escape" {
             b.escape()?;
@@ -795,7 +793,7 @@ pub fn share(world: &mut World) -> Res<()> {
         }
         let closed = b
             .wait_state("the stream view to close", SOON, |state| {
-                !truthy(state.at("stream_view"))
+                !is_watching(state)
             })
             .is_ok();
         let state = b.state()?;
@@ -845,10 +843,10 @@ pub fn stream_windows(world: &mut World) -> Res<()> {
     watch(&b, a_user)?;
 
     // A window of its own.
-    let popped = press::press(&b, "stream-pop-out", "stream-pop-out", &Area::Window)?;
+    let popped = press_on_screen_of(&b, a_user, "stream-pop-out")?;
     let out = b
         .wait_state("the stream to be popped out", SOON, |state| {
-            state.at("stream_view.popped_out") == true
+            first(state)["popped_out"] == true
         })
         .is_ok();
     world
@@ -903,14 +901,14 @@ pub fn stream_windows(world: &mut World) -> Res<()> {
             );
             let back = b
                 .wait_state("the stream to come back", SOON, |state| {
-                    state.at("stream_view.popped_out") != true
+                    first(state)["popped_out"] != true
                 })
                 .is_ok();
             world
                 .report
                 .check("closing its window brings the stream back", back, "");
             if !back {
-                let _ = b.click_if_there("stream-pop-out");
+                let _ = b.click_if_there(&on_screen_of(a_user, "stream-pop-out"));
             }
         }
     }
@@ -928,7 +926,7 @@ pub fn stream_windows(world: &mut World) -> Res<()> {
         return finish(&a, &b);
     };
     b.move_window(x, y)?;
-    let full = press::press(&b, "stream-fullscreen", "stream-fullscreen", &Area::Window)?;
+    let full = press_on_screen_of(&b, a_user, "stream-fullscreen")?;
     std::thread::sleep(Duration::from_millis(500));
     let state = b.state()?;
     if let Some(wrong) = b.strayed()? {
@@ -943,7 +941,7 @@ pub fn stream_windows(world: &mut World) -> Res<()> {
     }
     world.report.check(
         "the stream fills a screen",
-        state.at("stream_view.fullscreen") == true && b.main_window()?["full_screen"] == true,
+        truthy(state.at("watching.full_screen")) && b.main_window()?["full_screen"] == true,
         full.effect(),
     );
     screen::discard(&full.motion);
@@ -951,11 +949,11 @@ pub fn stream_windows(world: &mut World) -> Res<()> {
     b.escape()?;
     let normal = b
         .wait_state("the stream to leave the whole screen", SOON, |state| {
-            state.at("stream_view.fullscreen") != true
+            !truthy(state.at("watching.full_screen"))
         })
         .is_ok();
     // One layer for one key: the stream is still watched, in the window.
-    let watched = truthy(b.state()?.at("stream_view"));
+    let watched = is_watching(&b.state()?);
     world.report.check(
         "Escape leaves the whole screen, and the stream is still watched",
         normal && watched,
@@ -967,7 +965,7 @@ pub fn stream_windows(world: &mut World) -> Res<()> {
         b.escape()?;
         let left = b
             .wait_state("the stream view to close", SOON, |state| {
-                !truthy(state.at("stream_view"))
+                !is_watching(state)
             })
             .is_ok();
         world.report.check(

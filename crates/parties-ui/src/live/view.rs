@@ -33,7 +33,7 @@ mod rooms;
 mod saving;
 mod sound;
 mod start;
-mod stream;
+mod watched;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -57,14 +57,14 @@ pub use self::profile_draft::ProfileDraft;
 pub use self::reports::{ListedReports, ReportsPage, ReportsView, bound_reports};
 pub use self::rooms::{RoomPress, RoomPresses};
 pub use self::saving::Saves;
-pub use self::sound::{SoundView, Watched, WatchedStream};
-pub use self::stream::StreamOnShow;
+pub use self::sound::{FollowedBySound, SessionStream, SoundView};
+pub use self::watched::{StreamOf, WatchedStream, WatchedStreams};
 use super::effect::ChatKey;
 use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};
 use super::pictures::PicturesView;
 use super::updates::UpdatesView;
 use crate::model::{
-    AdminChannel, CenterView, Corner, History, Hotkeys, JoinDialog, KeyDialog, Licences, ListField,
+    AdminChannel, CenterView, History, Hotkeys, JoinDialog, KeyDialog, Licences, ListField,
     MentionQuery, MentionTarget, Onboarding, OwnPictureMenu, PartySettingsPage, PictureCrop,
     Prompt, ReplyDraft, Secret, SettingsPage, ShareKind, TrustDialog, View, VoiceBlockMenu,
 };
@@ -317,11 +317,10 @@ pub struct ViewState {
     pub reports_crashes: bool,
     /// The licences of what others made, where the host brings them along.
     pub licences: Option<Licences>,
-    /// The stream of the room that is on show full size: the one stream
-    /// the window watches, while its room is in view.
-    pub stream: Option<StreamOnShow>,
+    /// The streams of the room the user watches.
+    pub watched: WatchedStreams,
     /// The share of the user whose diagnostics card is open over the
-    /// tiles of the room. It closes when a stream takes the place of the
+    /// tiles of the room. It closes when streams take the place of the
     /// tiles, and with the share.
     pub share_diagnostics: Option<VideoKind>,
     /// The share dialog, while it is open.
@@ -335,10 +334,6 @@ pub struct ViewState {
     pub own_camera: OwnCameraView,
     /// The music menu, while it is open.
     pub music: Option<MusicPick>,
-    /// The corner the small picture of a camera rests in, on whichever
-    /// stream has one: where the user last let it go. Kept while the
-    /// client runs.
-    pub camera_corner: Corner,
     pub admin: AdminView,
 }
 
@@ -489,14 +484,13 @@ impl ViewState {
             updates: None,
             reports_crashes: parties_crash::is_available(),
             licences: None,
-            stream: None,
+            watched: WatchedStreams::default(),
             share_diagnostics: None,
             share: None,
             own_picture_menu: None,
             camera: None,
             own_camera: OwnCameraView::default(),
             music: None,
-            camera_corner: Corner::default(),
             admin: AdminView::default(),
         }
     }

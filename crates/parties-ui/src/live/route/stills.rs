@@ -6,10 +6,10 @@
 //!
 //! Two places have them, and never both at once:
 //!
-//! - *the tiles of the room*, while no stream is on show: of every stream of
+//! - *the tiles of the room*, while nothing is watched: of every stream of
 //!   others nobody opened. A stream the window watches has a live picture
 //!   there;
-//! - *the strip* under the stream on show, once the room has two streams and
+//! - *the strip* under the watched streams, once the room has two streams and
 //!   so something to switch to: of every stream of others, the one that is
 //!   watched too. No stream is watched for the strip.
 //!
@@ -23,7 +23,7 @@ use super::super::limits::MAX_SHOWN_STILLS;
 use super::super::source::Sources;
 use super::super::view::ViewState;
 use super::front;
-use super::video::room_in_view;
+use super::wishes::room_in_view;
 use crate::model::STRIP_TILES_FROM;
 
 /// The streams whose still the window draws right now, at most
@@ -50,10 +50,8 @@ pub fn wanted_stills(view: &ViewState, sources: &Sources) -> Vec<StreamKey> {
             tiles.push(stream);
         }
     }
-    let in_the_strip = view.stream.is_some();
-    let covered = view
-        .stream
-        .is_some_and(|shown| shown.fullscreen && !shown.popped_out);
+    let in_the_strip = !view.watched.is_empty();
+    let covered = view.watched.full_screen().is_some();
     if covered || (in_the_strip && tiles.len() < STRIP_TILES_FROM) {
         return Vec::new();
     }

@@ -1,6 +1,6 @@
 //! What a voice room says about the people in it.
 
-use super::{RoomMember, StreamSource, UserId, VoiceRoom};
+use super::{RoomMember, RoomStream, StreamName, StreamSource, UserId, VoiceRoom};
 
 impl VoiceRoom {
     /// Whether `user` shares music into the room.
@@ -8,6 +8,12 @@ impl VoiceRoom {
         self.streams
             .iter()
             .any(|stream| stream.owner == user && stream.source == StreamSource::Music)
+    }
+
+    /// A stream that is shared into the room.
+    pub fn stream(&self, (owner, source): StreamName) -> Option<&RoomStream> {
+        let mut streams = self.streams.iter();
+        streams.find(|stream| stream.owner == owner && stream.source == source)
     }
 
     /// Whether `user` shares anything into the room.

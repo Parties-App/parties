@@ -12,7 +12,7 @@ use crate::model::{
     Access, AdminChannel, Avatar, CameraMenu, ChannelId, Member, MemberActions, MemberGroup,
     MemberKey, MemberList, MusicHeard, MusicMenu, OwnCamera, PartyHeader, PartyIcon, PartyId,
     PartySettingsPage, Presence, ProfileCard, RoleId, RoomActivity, RoomId, RoomMember, RoomRef,
-    SelfState, SharePicker, StreamSource, StreamView, TextChannel, UserId, VoiceRoom,
+    SelfState, SharePicker, StreamSource, TextChannel, UserId, VoiceRoom, Watching,
 };
 use crate::msg;
 
@@ -424,12 +424,23 @@ impl<'a> PartyView<'a> {
         }
     }
 
-    /// The stream on show, while its owner shares into the user's room.
-    pub fn stream_view(&self) -> Option<StreamView> {
-        let shown = self.view.stream?;
-        // How the user hears the stream of the member who shares it.
-        let heard = self.sources.audio.stream(self.session, shown.owner);
-        video::stream_view(self.data, self.view, heard)
+    /// The watched streams, while their owners share into the user's room.
+    pub fn watching(&self) -> Watching {
+        let watched = &self.view.watched;
+        let streams = watched.iter().filter_map(|shown| {
+            // How the user hears the stream of the member who shares it.
+            let heard = self.sources.audio.stream(self.session, shown.owner);
+            video::stream_view(self.data, self.view, shown, heard)
+        });
+        let mut watching = Watching {
+            streams: streams.collect(),
+            full_screen: (watched.full_screen())
+                .map(|(owner, kind)| (UserId(owner), video::stream_source(kind))),
+            canvas: watched.canvas(),
+        };
+        // No longer shared, it fills no screen either.
+        watching.retain(|_| true);
+        watching
     }
 
     /// The share dialog, while it is open.

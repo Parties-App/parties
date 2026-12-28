@@ -1,9 +1,26 @@
-//! The tile of a stream in the strip under the one that is watched
+//! The tile of a stream in the strip under the ones that are watched
 //! ([`super::stream_strip`]): its still, what it is, who shares it, and
-//! whether it is the one on show. The whole tile is the control.
+//! whether it is watched.
+//!
+//! Under the pointer and the keyboard it has the buttons for the stream
+//! ([`buttons`]): "Watch" and "Add", "Stop watching" where the stream is
+//! watched, "Bring it back" where it is in a window of its own. A press beside
+//! them does nothing, for one that missed "Add" must not put the other
+//! streams away. While nothing is on the canvas there is nothing to put away,
+//! and the whole tile is "Watch".
+//!
+//! A finger brings the buttons with a tap on the tile, which presses none of
+//! them, and presses with the next ([`ShellModel::open`]). Which presses
+//! count is said in [`crate::view_model::watched`].
+
+use std::sync::{Mutex, PoisonError};
 
 use lurq::{
-    app::{component::Component, ctx::Ctx},
+    app::{
+        component::Component,
+        ctx::{Ctx, Timeout},
+        events::MouseEvent,
+    },
     components::{Row, Stack},
     core::{ElementRef, Signal},
     layout::{Alignment, layout_kind::Justify},
@@ -13,7 +30,7 @@ use lurq::{
 use super::{
     avatar::{AvatarLook, avatar},
     card_place::OpensCard,
-    control::{Said, control_around, stop_around},
+    control::{Named, Said},
     icon::{Icon, icon},
     room_stage::{badge, camera_badge, live_badge},
     stream_still::stream_still,
@@ -22,8 +39,7 @@ use super::{
     tokens,
 };
 use crate::{
-    commands::Command,
-    model::{RoomActivity, RoomMember, RoomStream, StreamSource, UserId},
+    model::{MAX_WATCHED, RoomActivity, RoomMember, RoomStream, StreamName, StreamSource},
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens,
@@ -31,25 +47,29 @@ use crate::{
         tokens::{RADIUS_CHIP, RADIUS_MENU},
         typography::{fixed, text},
     },
-    view_model::{CardSide, ShellModel},
+    view_model::{
+        CardSide, ShellModel, set_if_changed,
+        watched::{Opened, STAYS_OPEN},
+    },
 };
+
+mod buttons;
+
+use buttons::{Act, Stands, giving_way};
 
 /// How far the chips and the plate stand from the edge of the tile.
 const INSET: f32 = 8.0;
 /// The plate with who shares.
 const PLATE: f32 = 26.0;
-/// "Watch" and "Watching".
+/// The words and the buttons in the middle.
 const MIDDLE: f32 = 28.0;
-
-/// Who shares a stream, and what it is.
-pub(super) type StreamName = (UserId, StreamSource);
 
 /// The id of the tile of a stream: `strip-stream-4-screen`.
 pub(super) fn stream_id((owner, source): StreamName) -> String {
     format!("strip-stream-{}-{}", owner.0, source.slug())
 }
 
-/// Whether the stream of a tile is on show, and where.
+/// Whether the stream of a tile is watched, and where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shown {
     No,
@@ -57,22 +77,36 @@ pub(super) enum Shown {
     InItsOwnWindow,
 }
 
-impl Shown {
-    pub(super) const fn of(on_show: bool, popped_out: bool) -> Self {
-        match (on_show, popped_out) {
-            (false, _) => Self::No,
-            (true, false) => Self::Here,
-            (true, true) => Self::InItsOwnWindow,
+/// The places of a tile and of its buttons, and what the strip follows of
+/// it. The strip keeps them, always those of its stream, so that no two of
+/// them differ.
+#[derive(Clone)]
+pub(super) struct Kept {
+    pub(super) tile: ElementRef,
+    /// "Watch", "Stop watching" and "Bring it back" are one button.
+    pub(super) button: ElementRef,
+    pub(super) add: ElementRef,
+    /// The pointer is on the tile, whether or not it went there.
+    pub(super) hovered: Signal<bool>,
+}
+
+impl Kept {
+    pub(super) fn new() -> Self {
+        Self {
+            tile: ElementRef::new(),
+            button: ElementRef::new(),
+            add: ElementRef::new(),
+            hovered: Signal::new(false),
         }
+    }
+
+    /// Whether the keyboard is on one of the buttons.
+    pub(super) fn has_focus(&self) -> bool {
+        self.button.focus_signal().get_untracked() || self.add.focus_signal().get_untracked()
     }
 }
 
-/// The control of a tile, which the strip keeps: always the one of its
-/// stream, so that no two of them differ.
-#[derive(Clone)]
-pub(super) struct Control(pub(super) ElementRef);
-
-impl PartialEq for Control {
+impl PartialEq for Kept {
     fn eq(&self, _: &Self) -> bool {
         true
     }
@@ -85,57 +119,96 @@ pub(super) struct StreamTileProps {
     pub(super) owner: RoomMember,
     pub(super) is_self: bool,
     pub(super) shown: Shown,
-    pub(super) button: Control,
+    /// Streams are on the canvas: "Add" puts this one beside them, and only
+    /// the buttons answer a press.
+    pub(super) beside_others: bool,
+    /// Whether one more can be watched beside all the others, and beside
+    /// those in windows of their own alone.
+    pub(super) has_room: bool,
+    pub(super) has_room_on_canvas: bool,
+    /// The keyboard enters the strip here.
+    pub(super) is_entry: bool,
+    pub(super) kept: Kept,
 }
 
 pub(super) struct StreamTile {
-    hovered: Signal<bool>,
+    /// Closes the tile that a tap opened.
+    closes: Timeout,
+    /// The button the ring of the keyboard was on at the last render.
+    ringed: Mutex<Option<Act>>,
 }
 
 impl Component for StreamTile {
     type Props = StreamTileProps;
 
     fn create(ctx: &mut Ctx) -> Self {
+        let StreamTileProps { model, stream, .. } = ctx.props::<StreamTileProps>();
+        let (model, own) = (model.clone(), (stream.owner, stream.source));
         Self {
-            hovered: ctx.signal(false),
+            closes: ctx.create_timeout(STAYS_OPEN, move || {
+                model.close_opened(|open| open == Opened::Tile(own));
+            }),
+            ringed: Mutex::default(),
         }
     }
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
         let props = ctx.props::<StreamTileProps>().clone();
-        let StreamTileProps { model, stream, .. } = &props;
-        let id = stream_id((stream.owner, stream.source));
-        let on_show = props.shown != Shown::No;
-        let ringed = props.button.0.focus_visible();
-        let offered = !on_show && (self.hovered.get() || ringed);
+        let StreamTileProps {
+            model,
+            stream,
+            shown,
+            kept,
+            ..
+        } = &props;
+        let own = (stream.owner, stream.source);
+        let id = stream_id(own);
+        let on_show = *shown != Shown::No;
+        let act = match shown {
+            Shown::No => Act::Watch,
+            Shown::Here => Act::Stop,
+            Shown::InItsOwnWindow => Act::Return,
+        };
+        let can_add = !on_show && props.beside_others;
+        let ringed = self.follow_the_keyboard(ctx, kept, act, can_add);
+        // Each is read whatever the others say, for each to bring a render.
+        let (hovered, opened) = (
+            kept.hovered.get(),
+            model.opened() == Some(Opened::Tile(own)),
+        );
+        let pointed_at = !model.waits_for_a_move() && hovered;
+        let offered = pointed_at || opened || ringed.is_some();
+        let full = msg::strip_full(MAX_WATCHED);
+        let refused = (act == Act::Watch && !props.has_room_on_canvas).then_some(&*full);
+        // Nothing would be put away: the whole tile is "Watch".
+        let anywhere = !on_show && !props.beside_others && refused.is_none();
 
-        let tile = if on_show {
-            stop_around().cursor(CursorIcon::Default).class("on-show")
-        } else {
-            let watch = Command::WatchStream(stream.owner, stream.source);
-            control_around().on_click(model.command(watch))
-        };
-        let hovers = |to: bool| {
-            let hovered = self.hovered.clone();
-            move || {
-                if hovered.get_untracked() != to {
-                    hovered.set(to);
-                }
-            }
-        };
-        let tile = tile
+        let tile = Row::new()
             .id(id.clone())
             .width(FILL)
             .height(FILL)
             .rounded(RADIUS_MENU)
             .clip()
-            .background(tokens.well.fill)
-            .on_mouse_enter(hovers(true))
-            .on_mouse_leave(hovers(false))
-            .opens_card_as(model, stream.owner, CardSide::Tile, props.button.0.clone())
-            .shows_page(on_show)
-            .called(&name(&props));
+            .background(tokens.well.fill);
+        let mut tile = follow_the_pointer(tile, &props)
+            .opens_card_as(model, stream.owner, CardSide::Tile, kept.tile.clone())
+            .called(&stream_words(
+                &props.owner.name,
+                props.stream.source,
+                props.is_self,
+            ));
+        if on_show {
+            tile = tile.class("on-show");
+        }
+        if anywhere {
+            tile = tile
+                .cursor(CursorIcon::Pointer)
+                .pressable()
+                .on_click(press(&props, act));
+        } else {
+            tile = tile.on_click(self.opens(&props));
+        }
 
         let mut layers = Stack::new().width(FILL).height(FILL).keeps_leaving();
         if let Some(still) = stream_still("strip", stream) {
@@ -152,30 +225,46 @@ impl Component for StreamTile {
             );
         }
         layers = layers.child(chips(&tokens, stream));
-        let words = match props.shown {
-            Shown::No if offered => Some(("watch", watch(&tokens))),
+        let words = match shown {
+            _ if offered => None,
             Shown::No => None,
-            Shown::Here => Some((
-                "watching",
-                on_show_chip(&tokens, Icon::Watching, msg::strip_watching()),
-            )),
-            Shown::InItsOwnWindow => Some((
-                "own-window",
-                on_show_chip(&tokens, Icon::PopOut, msg::strip_own_window()),
-            )),
+            Shown::Here => Some(("watching", Icon::Watching, msg::strip_watching())),
+            Shown::InItsOwnWindow => Some(("own-window", Icon::PopOut, msg::strip_own_window())),
         };
-        if let Some((what, chip)) = words {
+        if let Some((what, glyph, words)) = words {
             layers = layers.child(
-                Row::new()
-                    .key(format!("{id}-{what}-place"))
-                    .absolute(0.0, 0.0, FILL, FILL)
-                    .align_items(Alignment::Center)
-                    .justify(Justify::Center)
+                middle(format!("{id}-{what}-place"))
                     .pointer_events_none()
                     .entering(tokens.motion, Enter::Fade)
                     .leaving(tokens.motion, Exit::Fade)
-                    .child(chip.id(format!("{id}-{what}"))),
+                    .child(on_show_chip(&tokens, glyph, words).id(format!("{id}-{what}"))),
             );
+        }
+
+        let mut buttons = middle(format!("{id}-buttons")).child(self.button(
+            &tokens,
+            &props,
+            (act, &kept.button),
+            Stands {
+                refused,
+                seen: offered,
+                ringed: ringed == Some(act),
+            },
+        ));
+        if can_add {
+            buttons = buttons.child(self.button(
+                &tokens,
+                &props,
+                (Act::Add, &kept.add),
+                Stands {
+                    refused: (!props.has_room).then_some(&*full),
+                    seen: offered,
+                    ringed: ringed == Some(Act::Add),
+                },
+            ));
+        }
+        if !offered || anywhere {
+            buttons = buttons.pointer_events_none();
         }
         let edge = if on_show {
             tokens.control_lit.border
@@ -186,19 +275,103 @@ impl Component for StreamTile {
         };
         tile.child(
             layers
+                .child(buttons)
                 .child(plate(&tokens, &id, &props.owner, props.is_self))
-                .child(edge_of(&tokens, &id, edge, ringed)),
+                .child(edge_of(&id, edge)),
         )
     }
 }
 
-/// What a screen reader calls the tile.
-fn name(props: &StreamTileProps) -> String {
-    let (owner, camera) = (
-        &props.owner.name,
-        props.stream.source == StreamSource::Camera,
-    );
-    match (props.is_self, camera) {
+impl StreamTile {
+    /// The answer to a tap beside the buttons, or on a tile that shows none:
+    /// the tile stays open for a while. A pointer that hovers has the buttons
+    /// already.
+    fn opens(&self, props: &StreamTileProps) -> impl Fn(MouseEvent) + Send + Sync + use<> {
+        let StreamTileProps { model, kept, .. } = props.clone();
+        let own = Opened::Tile((props.stream.owner, props.stream.source));
+        let closes = self.closes.clone();
+        move |event: MouseEvent| {
+            if model.tap_opens(&event, kept.hovered.get_untracked()) {
+                model.open(own, &kept.tile);
+                closes.restart();
+            }
+        }
+    }
+
+    /// The button of the tile the ring of the keyboard is on. The whole tile
+    /// comes into view with a button the ring comes to, and when "Add" goes
+    /// from under it, it goes to the other button.
+    fn follow_the_keyboard(&self, ctx: &Ctx, kept: &Kept, act: Act, can_add: bool) -> Option<Act> {
+        let (button, add) = (kept.button.focus_visible(), kept.add.focus_visible());
+        if add && !can_add {
+            ctx.focus_visible(&kept.button);
+        }
+        let now = match (button, add) {
+            (_, true) if can_add => Some(Act::Add),
+            (false, false) => None,
+            _ => Some(act),
+        };
+        let mut ringed = self.ringed.lock().unwrap_or_else(PoisonError::into_inner);
+        if core::mem::replace(&mut *ringed, now) != now && now.is_some() {
+            ctx.scroll_into_view(&kept.tile);
+        }
+        now
+    }
+
+    /// The button that does `act`, at `place`.
+    fn button(
+        &self,
+        tokens: &Tokens,
+        props: &StreamTileProps,
+        (act, place): (Act, &ElementRef),
+        stands: Stands<'_>,
+    ) -> Element {
+        let id = stream_id((props.stream.owner, props.stream.source));
+        let is_add = act == Act::Add;
+        let mut button = buttons::button(tokens, props, act, stands)
+            .id(format!("{id}-{}", if is_add { "add" } else { "button" }))
+            .ref_element(place.clone())
+            .focus_entry(props.is_entry && !is_add);
+        if stands.refused.is_none() {
+            button = button.on_click(press(props, act));
+        }
+        button.hinted(stands.refused.unwrap_or_default(), stands.refused.is_some())
+    }
+}
+
+/// Follows on `tile` whether the pointer points at it. The toolkit says that
+/// it entered after it said that it moved, and also where the tile came under
+/// it.
+fn follow_the_pointer(tile: Row, props: &StreamTileProps) -> Row {
+    let [over, moves, off] = std::array::from_fn(|_| props.kept.hovered.clone());
+    let [entered, moved] = std::array::from_fn(|_| props.model.clone());
+    tile.on_mouse_enter(move || set_if_changed(&over, entered.pointer_hovers()))
+        .on_mouse_move(move |event: MouseEvent| {
+            set_if_changed(&moves, moved.pointer_moved(&event));
+        })
+        .on_mouse_leave(move || set_if_changed(&off, false))
+}
+
+/// The answer to a press of what does `act`.
+fn press(props: &StreamTileProps, act: Act) -> impl Fn(MouseEvent) + Send + Sync + use<> {
+    let stream = (props.stream.owner, props.stream.source);
+    props.model.changes_watching(act.command(stream))
+}
+
+/// The middle of the tile, for the words and the buttons there.
+fn middle(key: String) -> Row {
+    Row::new()
+        .key(key)
+        .absolute(INSET, 0.0, STREAM - 2.0 * INSET, FILL)
+        .spacing(8.0)
+        .align_items(Alignment::Center)
+        .justify(Justify::Center)
+}
+
+/// What a screen reader calls the tile of `stream` or its picture on the
+/// canvas. `is_self` for one of the user.
+pub(super) fn stream_words(owner: &str, source: StreamSource, is_self: bool) -> String {
+    match (is_self, source == StreamSource::Camera) {
         (true, true) => msg::room_your_camera().to_owned(),
         (true, false) => msg::control_strip_your_screen().to_owned(),
         (false, true) => msg::control_strip_camera(owner),
@@ -222,24 +395,6 @@ fn chips(tokens: &Tokens, stream: &RoomStream) -> Row {
         .child(badge(tokens.overlay_chip, screen))
 }
 
-/// "Watch", under the pointer and the keyboard: the whole tile is the
-/// control.
-fn watch(tokens: &Tokens) -> Row {
-    Row::new()
-        .height(MIDDLE)
-        .padding_horizontal(12.0)
-        .spacing(8.0)
-        .align_items(Alignment::Center)
-        .rounded(RADIUS_CHIP)
-        .background(tokens.accent)
-        .child(icon(Icon::Screen, 14.0, tokens.on_accent))
-        .child(fixed(
-            TextRole::LabelStrong,
-            tokens.on_accent,
-            msg::room_watch(),
-        ))
-}
-
 /// That the stream is on show, in words.
 fn on_show_chip(tokens: &Tokens, glyph: Icon, words: &str) -> Row {
     surfaced!(
@@ -255,7 +410,7 @@ fn on_show_chip(tokens: &Tokens, glyph: Icon, words: &str) -> Row {
             radius: RADIUS_CHIP,
         }
     )
-    .child(icon(glyph, 14.0, tokens.accent))
+    .child(giving_way(glyph, tokens.accent))
     .child(text(TextRole::Label, tokens.accent_text, words))
 }
 
@@ -305,9 +460,8 @@ fn plate(tokens: &Tokens, id: &str, owner: &RoomMember, is_self: bool) -> Row {
         .child(plate)
 }
 
-/// The edge of the tile, over the picture that fills it, and the ring of
-/// the keyboard inside it.
-fn edge_of(tokens: &Tokens, id: &str, edge: Color, ringed: bool) -> Row {
+/// The edge of the tile, over the picture that fills it.
+fn edge_of(id: &str, edge: Color) -> Row {
     Row::new()
         .id(format!("{id}-edge"))
         .absolute(0.0, 0.0, FILL, FILL)
@@ -315,5 +469,4 @@ fn edge_of(tokens: &Tokens, id: &str, edge: Color, ringed: bool) -> Row {
         .rounded(RADIUS_MENU)
         .border_inside(1.0, edge)
         .transition(stroke())
-        .ringed_while(ringed, tokens.focus_ring)
 }

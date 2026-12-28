@@ -97,9 +97,13 @@ fn the_mark_beside_the_latency_stands_still_whatever_the_latency_is() {
 fn the_percent_of_a_watched_stream_has_figures_of_one_width() {
     let width = |volume: i32| {
         let mut state = fixtures::glass_stream(&Pictures::none());
-        let view: &mut StreamView = state.stream_view.as_mut().expect("a stream is watched");
+        let view: &mut StreamView = state
+            .watching
+            .streams
+            .first_mut()
+            .expect("a stream is watched");
         view.volume = volume;
-        let mut shell = Harness::with(state);
+        let mut shell = Harness::watching(state);
         assert_eq!(shell.text("stream-volume-value"), format!("{volume}%"));
         shell.bounds("stream-volume-value").2
     };

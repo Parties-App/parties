@@ -7,7 +7,7 @@ use common::{
     audit,
     looks::{SIZES, cut, has_icon, ink, is_surface, look, restless, safe_area},
     phone::{Phone, SIZE},
-    room::{fill, is_apart, tap, watched, with_camera},
+    room::{fill, is_apart, tap, view, watched, with_camera},
     volume::{
         Area, BESIDE, BUTTON, MUTE, OPEN, SLIDER, VALUE, both, filled_part, is_folded, is_seen,
         on_stage, open, right, slide, tokens,
@@ -206,7 +206,7 @@ fn it_fits_every_window_clear_of_everything() {
     for size in SIZES {
         for (text, is_away) in [(1.0, false), (1.0, true), (2.0, false), (2.0, true)] {
             let mut state = fixtures::with_long_names(with_camera());
-            let camera = state.stream_view.as_mut().unwrap().camera.as_mut();
+            let camera = view(&mut state).camera.as_mut();
             camera.unwrap().hidden = is_away;
             for (mut phone, is_filled) in both(&state, size) {
                 let what = format!("{size:?}, text {text}, camera away {is_away}, {is_filled}");
@@ -251,7 +251,7 @@ fn the_lowest_stage_has_room_for_it_and_none_for_the_name() {
     let mut held = with_camera();
     held.me.server_muted = true;
     let mut away = held.clone();
-    let camera = away.stream_view.as_mut().unwrap().camera.as_mut();
+    let camera = view(&mut away).camera.as_mut();
     camera.unwrap().hidden = true;
     let states = [
         ("nobody hears the user", fixtures::unheard(with_camera())),
@@ -274,7 +274,7 @@ fn the_lowest_stage_has_room_for_it_and_none_for_the_name() {
     }
     // Without the volume there is room for it.
     let mut silent = fixtures::unheard(watched());
-    silent.stream_view.as_mut().unwrap().has_sound = false;
+    view(&mut silent).has_sound = false;
     let mut phone = on_stage(silent, (640, 360));
     assert_eq!(phone.bounds("phone-stage").2, 199.0);
     assert!(phone.exists("phone-stream-owner"));
@@ -285,7 +285,7 @@ fn the_small_camera_is_clear_of_it_in_every_corner_and_does_not_move() {
     for size in [SIZE, (360, 640), (844, 390)] {
         for corner in Corner::ALL {
             let mut state = with_camera();
-            state.stream_view.as_mut().unwrap().camera = Some(CameraInset {
+            view(&mut state).camera = Some(CameraInset {
                 hidden: false,
                 corner,
             });
@@ -301,9 +301,9 @@ fn the_small_camera_is_clear_of_it_in_every_corner_and_does_not_move() {
     }
     // Without sound it has the lower edge for itself again, but for the name.
     let mut state = with_camera();
-    let view = state.stream_view.as_mut().unwrap();
-    view.has_sound = false;
-    view.camera = Some(CameraInset {
+    let stream = view(&mut state);
+    stream.has_sound = false;
+    stream.camera = Some(CameraInset {
         hidden: false,
         corner: Corner::BottomLeft,
     });

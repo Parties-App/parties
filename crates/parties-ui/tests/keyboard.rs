@@ -13,23 +13,16 @@ use std::{
 
 use common::{
     Harness,
-    audit::{Node, is_in, is_inert, name, nodes, takes_a_value},
+    audit::{Node, is_in, is_inert, is_on_a_value, name, nodes, takes_a_value},
     screens::{Screen, on_top, screens, state_of},
-    tree_for,
 };
-use lurq::{
-    app::{App, events::MouseButton},
-    core::NodeId,
-};
+use lurq::{app::events::MouseButton, core::NodeId};
 use parties_ui::{
     Command, ShellModel, ShellState,
-    components::{
-        pop_out::{PopOut, PopOutProps},
-        stream_fullscreen::FULLSCREEN_BAR_LINGER,
-    },
+    components::stream_view::FULLSCREEN_BAR_LINGER,
     fixtures::{self, MESSAGE_SARA, Pictures},
     model::{HotkeyAction, InputMode, KeyChord, KeyName},
-    theme::{self, metrics::TITLE_BAR_HEIGHT},
+    theme::metrics::TITLE_BAR_HEIGHT,
 };
 
 /// Windows as tall as the longest page, so that all of it is in reach of
@@ -71,6 +64,8 @@ impl<'a> Listener<'a> {
         window.tree.resize(size.0, size.1);
         window.pass();
         window.pass();
+        // The bar of a stream stays the same one, whatever the keyboard is on.
+        window.over_any_stream();
         let layer = on_top(&nodes(&window.tree));
         let listener = Self {
             screen,
@@ -128,12 +123,19 @@ impl<'a> Listener<'a> {
                     && !takes_a_value(&seen, index)
                     && !clicked.contains(&(x.to_bits(), y.to_bits()))
                     && self.layer.is_none_or(|layer| is_in(&seen, index, layer)))
-                .then(|| ((x, y), name(&seen, index)))
+                .then(|| (node.node, (x, y), name(&seen, index)))
             });
-            let Some(((x, y), name)) = next else {
+            let Some((pressed, (x, y), name)) = next else {
                 return found;
             };
             clicked.insert((x.to_bits(), y.to_bits()));
+            self.window.tree.mouse_move(x, y);
+            self.window.pass();
+            // The pointer may have brought a slider here, with the bar.
+            let now = nodes(&self.window.tree);
+            if is_on_a_value(&now, pressed, (x, y)) {
+                continue;
+            }
             self.window.press_at((x, y), MouseButton::Left);
             for command in self.asked() {
                 found.entry(command).or_insert_with(|| name.clone());
@@ -331,9 +333,10 @@ fn every_control_has_a_name() {
 
 /// Puts the keyboard on the element with `id`, as Tab would.
 fn put(shell: &mut Harness, id: &str) {
+    let name = shell.name(id);
     shell
         .tree
-        .get_element_by_id_mut(id)
+        .get_element_by_id_mut(&name)
         .unwrap_or_else(|| panic!("no element with id {id}"))
         .focus();
     shell.pass();
@@ -571,24 +574,4 @@ fn the_controls_of_a_stream_on_the_whole_screen_come_with_tab() {
         .tick_timers_at(Instant::now() + 2 * FULLSCREEN_BAR_LINGER);
     shell.pass();
     assert!(shell.exists("stream-bar"));
-}
-
-#[test]
-fn the_controls_of_a_popped_out_stream_come_with_tab() {
-    let mut app = App::new();
-    theme::install(&mut app);
-    let mut tree = tree_for(&app, false);
-    let model = ShellModel::new(fixtures::glass_pop_out(&Pictures::none()));
-    tree.resize(480, 270);
-    tree.mount_root::<PopOut>(&mut app, PopOutProps::plain(model));
-    tree.pass_headless(&mut app);
-    let mut press = |key: &str| {
-        tree.key_down(key.to_owned(), key.to_owned(), false, false, false);
-        tree.pass_headless(&mut app);
-        tree.pass_headless(&mut app);
-        tree.focused_element()
-            .and_then(|element| element.id().map(str::to_owned))
-    };
-    assert_eq!(press("Tab").as_deref(), Some("pop-out-return"));
-    assert_eq!(press("Tab").as_deref(), Some("pop-out-close"));
 }

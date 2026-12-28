@@ -45,7 +45,7 @@ impl Screen {
             && me.room_here().is_some();
         Self {
             hides_bars: fills,
-            stays_lit: fills || films || in_its_room && model.stream_view().is_some(),
+            stays_lit: fills || films || in_its_room && model.stream_of_phone().is_some(),
             dark_at_ear: is_heard_at_the_ear(&me) && !films,
         }
     }
@@ -167,7 +167,7 @@ mod tests {
             model.dispatch(command);
             watch.look();
             assert_eq!(told(&phone).await, [expected], "{what}");
-            assert!(model.stream_view().is_some() || what == "LeaveRoom");
+            assert!(model.stream_of_phone().is_some() || what == "LeaveRoom");
         }
         // Their own camera, wherever they look.
         model.dispatch(Command::ShowView(View::Home));

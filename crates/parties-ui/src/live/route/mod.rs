@@ -49,6 +49,8 @@ mod stills;
 mod trust;
 mod updates;
 mod video;
+mod watched;
+mod wishes;
 
 use parties_core::{AudioSettings, DeviceChoice, DeviceId};
 use parties_proto::v2::{self, ChannelKind};
@@ -58,8 +60,9 @@ use parties_store::settings as stored;
 pub use self::admin::moves_upkeep;
 pub use self::chat::{chat_changed, wanted_chat};
 pub use self::devices::{
-    audio_changed, chosen_camera, devices_upkeep, follow_preview, video_page_in_view,
+    audio_changed, chosen_camera, devices_upkeep, follow_preview, meter_effect, video_page_in_view,
 };
+pub use self::first_run::first_step;
 pub use self::history::note_place;
 use self::keys::ask_key;
 pub use self::lookup::{join_upkeep, parties_watched, wanted_lookup, watch_effect};
@@ -76,30 +79,26 @@ pub use self::sliders::slider_settings;
 pub use self::sound::watching_upkeep;
 pub use self::stills::wanted_stills;
 pub use self::updates::{updates_told, updates_upkeep};
-pub use self::video::{
-    DiagnosticsWish, StreamWish, camera_wish, diagnostics_in_view, full_screen, shown_streams,
-    stats_in_view, stream_on_show, stream_upkeep, stream_wish, wanted_stream, watch_steps,
+pub(super) use self::video::shown;
+pub use self::video::stream_upkeep;
+pub(super) use self::watched::{camera_of, heard, stream_of};
+pub use self::wishes::{
+    DiagnosticsWish, StreamWish, diagnostics_in_view, full_screen, shown_streams, stats_in_view,
+    stream_wishes,
 };
-pub(super) use self::video::{camera_on_show, heard, shown};
 use super::effect::{Ask, Effect, Page, PartyRequest, Then};
 use super::lists;
-use super::project::{channel_row, meter_in_view, stored_light, stored_switch, volume_percent};
+use super::project::{channel_row, stored_light, stored_switch, volume_percent};
 use super::source::{PartyData, SessionSource, Sources};
 use super::view::ViewState;
 use crate::commands::Command;
 use crate::model::{
     AdminChannel, CenterView, ChannelId, CodecChoice, Confirm, ConfirmAction, CreateChannel,
-    CreateIdentity, Direction, HotkeyClash, InputMode, KeyDialog, KeyHome, KeyKind, KeyStorage,
-    KeyTask, NewJoinCode, Onboarding, PartyId, PartySettingsPage, Presence, Prompt, RenameChannel,
-    RoleId, RoomId, SettingsPage, View, VoiceBlockMenu,
+    Direction, HotkeyClash, InputMode, KeyDialog, KeyKind, KeyStorage, KeyTask, NewJoinCode,
+    Onboarding, PartyId, PartySettingsPage, Presence, Prompt, RenameChannel, RoleId, RoomId,
+    SettingsPage, View, VoiceBlockMenu,
 };
 use crate::msg;
-
-/// The first step of the first run. The key lives on this device until
-/// the user chooses another home for it.
-pub fn first_step() -> Onboarding {
-    Onboarding::Create(CreateIdentity::new(String::new(), KeyHome::Device))
-}
 
 /// The party in front and its session.
 pub(super) fn front<'a>(
@@ -293,14 +292,6 @@ pub fn write_through(sources: &mut Sources, effects: &[Effect]) {
 /// A change of it starts a turn only then.
 pub fn kept_in_view(view: &ViewState) -> bool {
     view.shows_settings(SettingsPage::Storage)
-}
-
-/// The input meter runs while the Voice and audio page is in view. `was`
-/// is whether it ran before the turn; the effect turns it on or off when
-/// the page came into view or left it.
-pub fn meter_effect(was: bool, view: &ViewState) -> Option<Effect> {
-    let now = meter_in_view(view);
-    (now != was).then_some(Effect::SetMonitoring(now))
 }
 
 fn toggle_menu(view: &mut ViewState, menu: VoiceBlockMenu) {
@@ -1288,16 +1279,21 @@ pub fn route(
         | Command::CloseMusicMenu
         | Command::SetMusicMuted(..)
         | Command::SetMusicVolume(..)
-        | Command::WatchStream(..)
-        | Command::SetStreamDiagnostics(_)
-        | Command::SetShareDiagnostics(_)
-        | Command::SetStreamMuted(_)
+        | Command::SetShareDiagnostics(_) => video::route(view, sources, command, now_ms),
+
+        Command::WatchStream(..)
+        | Command::AddStream(_)
+        | Command::LeaveStream(_)
+        | Command::SetStreamDiagnostics(..)
+        | Command::SetStreamMuted(..)
+        | Command::SetStreamVolume(..)
         | Command::SetStreamFullscreen(_)
-        | Command::PopOutStream
-        | Command::ReturnStream
+        | Command::PopOutStream(_)
+        | Command::ReturnStream(_)
+        | Command::ReturnStreams
         | Command::CloseStream
-        | Command::SetStreamCameraShown(_)
-        | Command::MoveStreamCamera(_) => video::route(view, sources, command, now_ms),
+        | Command::SetStreamCameraShown(..)
+        | Command::MoveStreamCamera(..) => watched::route(view, sources, command),
 
         // No source yet: see the table in the documentation of `live`.
         //

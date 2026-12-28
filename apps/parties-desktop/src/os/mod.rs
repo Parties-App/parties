@@ -33,7 +33,7 @@ use parties_audio::device::SystemBackend;
 use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
 use parties_ui::model::Unread;
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 use parties_ui::window::Screens;
 #[cfg(not(target_os = "linux"))]
 use parties_ui::window::open_url;

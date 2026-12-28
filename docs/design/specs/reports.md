@@ -28,12 +28,16 @@ settles them. Desktop window and phone. An addition to what is built: no new sty
 | Reports / 390 | `va17sq` |
 | Reports / 320 | `qk00wr` |
 | States of the list / 390 | `xvex49` |
+| Reports, the old list loads anew / 390 | `4itaes` |
+| Reports, the old list did not load again / 390 | `bctau3` |
+| Reports, the whole of it at 200 % text / 390 | `78ue5c` |
 | One report / 390 | `5mv27y` |
 | One report, scrolled to the end / 390 | `v0lxbj` |
 | Ban, the question / 390 | `biwzkn` |
 | One report, settled / 390 | `gvxbzt` |
 | One report, the whole of it with long texts / 320 | `dllkex` |
 | One report, a person / 390 | `40vze6` |
+| One report, the whole of it at 200 % text / 390 | `66d5wi` |
 
 The chats, channel lists, tabs, the volume slider and the emoji of the sheets are drawn in outline, to show the place.
 They are no design of those parts: the application stays as it is there.
@@ -99,7 +103,7 @@ Column fill, gap 14
   Text title — HeadingLarge
   Row about, gap 12                                                       (only for a message)
     Avatar 40
-    Column fill, gap 2: name — CaptionStrong; excerpt — Caption, text_muted, two lines at most
+    Column fill, gap 2: name — CaptionStrong; excerpt — Caption, text_muted; each two lines at most
   Column reasons, fill, padding 0 16, radius block, control fill and line, hairlines between
     4 x Row at least 48: Text — Label, fill; Icon::Check 20 accent on the one taken
   Column, gap 6
@@ -184,6 +188,8 @@ One row, phone: `Row` fill x 80, gap 12.
 - The excerpt of a report about a person is the note. Without a note that line stays away, and the words stand in the
   middle of the row.
 - The time of a row is when the report was made, in open and in settled ones. The server lists both by it, newest first.
+- Times are said as elsewhere in the application: in a row "18:52", "Yesterday 22:14", "24 Dec 2026"; in a report
+  "Today 18:52", "Member since 12 Mar 2026", "IceTroll, Today 19:04".
 - The two parts are two listings, and each loads its own pages of 25.
 
 ### 5. One report
@@ -224,7 +230,7 @@ The same as the built client, theme Night. Names in the `.mazok` are those of th
 | scrim | 05070A at 60 % |
 | hairline | FFFFFF at 8 % |
 | menu / menu_line | 1D222A / FFFFFF at 14 % |
-| sheet | 12171F |
+| the ground of a sheet of the phone: `menu.opaque().fill_bottom` (in the `.mazok` `sheet`) | 191E26 |
 | overlay_panel | 0B0E13 at 92 % |
 | chip_mine fill / line | 8FDCFF at 12 % / 40 % |
 | radius panel / menu / block / control / chip / sheet / round | 20 / 16 / 14 / 12 / 8 / 28 / 999 |
@@ -262,14 +268,64 @@ Panels, blocks, buttons, fields and rows take the glass of the theme, as the pag
 
 | State | Desktop | Phone |
 |---|---|---|
-| Loading | "Loading reports…" in one card, after 600 ms | the same in the panel |
-| None at all | "No reports" and a line, in place of both cards | the same |
-| None open | card "Open" without a number, "Nothing is open." | the same under "Open" |
+| Loading | "Loading reports…" in one card, after 600 ms | the panel fills the page; after 600 ms the words in its middle, Body, text_muted |
+| None at all | "No reports" and a line, in place of both cards | a panel as high as its words, padding 28 20 20 20, aligned left: title HeadingLarge, line Body, text_secondary |
+| None open | card "Open" without a number, "Nothing is open." | the same under "Open", in a row of 48: Body, text_muted |
 | None settled | the card "Settled" is absent | that part is absent |
-| Failed | "The reports did not load.", "Try again" | the same |
+| Failed, with nothing to show | "The reports did not load.", "Try again" | a panel, padding 16, gap 12, aligned left: the sentence HeadingLarge, text; "Try again" 52 |
+| Old, loading anew | dimmed, takes nothing; see below | the same |
+| Old, did not load again | the list stays, over it the sentence and "Try again"; see below | the same |
 | More to load | "Load older" under the part; while it loads it is off | the same |
 | Loading more failed | a notice, the button is on again | the same |
 | The permission went | "You may not see this", as on the other pages | back to the party |
+
+#### The old list while it loads anew
+
+`4itaes`, and `8ru0lp` for the desktop. For whoever comes back from another tab or page, or after the connection was
+lost: the page shows the list it had, and the client holds nothing of it any more until it has loaded.
+
+| | Desktop | Phone |
+|---|---|---|
+| Dimmed from the start, 0.5 | what is in the cards "Open" and "Settled" | what is in the panel of the list |
+| Not dimmed | the glass of the cards, the page head, an opened report | the glass of the panel, the head of the page |
+| Taps and keys | nothing in the two cards takes them (`inert`), nor does "Load older" | the same for what is in the panel; it still scrolls: `inert` is on the content and not on the scroll |
+| After 600 ms | "Loading reports…" at the right end of the head of "Open": Caption, text_secondary, not dimmed | the same words float over the list |
+
+```text
+Phone, over the scroll and not in it: 12 under the upper edge of the panel, centred
+Row at least 36 high, padding 8 14, radius round, fill and line overlay_panel, takes no taps
+  Text "Loading reports…" — Control, text_secondary
+```
+
+- 0.5 is what a page has under "Connection lost" (`UNDER` in `connection_lost.rs`). While that stands over the page, the
+  page is dimmed once and not twice: the list itself stays at 1 until the connection is back.
+- The opacity goes there and back in 120 ms (`follows_state`), so a list that comes at once hardly flickers. The words
+  come and go with `Enter::Fade` and `Exit::Fade`. Nothing moves for them, and the place in the list stays.
+- The words are `reports-loading`, a status for a screen reader (`Role::Status`). There is no ring and no button.
+- An old page that said "No reports" is not dimmed: there is nothing to tap. After 600 ms it gives way to "Loading".
+- If it does not load, the page says "Failed", as when it never had a list.
+- **Not dimmed:** a list that loads again while the page is in front, because the number of open reports changed or "Try
+  again" was tapped. The client still holds it, and it can be used.
+
+Not verified: that `inert` on the content lets the phone still scroll. If it does not, the list stands still meanwhile.
+
+#### An old list that did not load again
+
+`bctau3`, and `8ru0lp` for the desktop. The list stays and can be used.
+
+```text
+Phone, one scroll around both panels, gap 12; at the end of the page the last one ends 8 over the bars
+  Panel, padding 16, gap 12: Text "The reports did not load." — Body, text_secondary; Button plain 52, Icon::Retry 20, "Try again"
+  Panel of the list, padding 8 16, as high as its rows
+Desktop, the page scrolls as it does today
+  Card, padding 24, gap 12, aligned left: the same text — Body, text_secondary; Button plain, Icon::Retry 14, "Try again"
+  Cards "Open" and "Settled"
+```
+
+- The first panel scrolls away with the list. Standing still, it would leave the list less than one row at 320 x 568 with
+  large texts.
+- It is an alert for a screen reader (`Role::Alert`). "Try again" is off, 0.4, while the list loads. Once it has loaded,
+  the panel goes.
 
 ### One report
 
@@ -324,10 +380,37 @@ Panels, blocks, buttons, fields and rows take the glass of the theme, as the pag
 - Window: 1020 x 640 and up. The dialog is about 540 high and fits at 640, where there is room for 556. With the refusal
   it is about 570, and more with long names: it scrolls there.
 - Phone: from 320 wide. At 320 x 568 the sheet scrolls and its buttons lie below the edge (`vpxp1d` shows the top).
-- **Text at 200 %:** only the sheet is drawn with it, because the sheets of the phone follow the size of the system
-  today. There a reason grows with its text and may take two lines, the buttons grow to 64, and the sheet scrolls. The
-  pages of the phone and the whole desktop do not follow it yet; that is not part of this work.
 - Phone: everything that is tapped is at least 44 high.
+- The note, at every size of text: the line with the caret is always in view.
+
+### Large texts on the phone
+
+The sheet and both pages follow the text size of the system; the desktop does not. Drawn at 200 %: `kk7b9u`, `78ue5c`,
+`66d5wi`. "Scale" is how many times as large the texts are. Pictures and signs keep their size.
+
+From a scale of 1.4 (`has_large_texts`) two texts no longer stand beside each other:
+
+| Part | From 1.4 | At 200 % |
+|---|---|---|
+| Row of the list | name, time, reason and excerpt under each other, gap 2, one line each; the time still Caption, text_muted. Height 74 x scale + 24 | 172 |
+| Title "Settled, removed after 30 days" | room for two lines: height 40 x scale + 12, and 8 over it | 92 and 8 |
+| Facts of a report | the name over the value, no gap between them, 8 between two facts | |
+| Head of the note | the count under "Note, if you like", aligned left | |
+| Field for the note | three whole lines: 18 + 66 x scale | 150 |
+
+At every scale:
+
+| Part | Rule | At 200 % |
+|---|---|---|
+| Row of the list, below 1.4 | as at 1, height 80 x scale | |
+| Field for the note, below 1.4 | height 72 x scale | |
+| "Open" and its number | height 32 x scale | 64 |
+| Wide buttons, "Load older" too | at least 52; 24 and their words, which may take a second line | 68 |
+| Reasons; "Delete message", "Kick", "Ban" | at least 48 and 52; 16 and their words, a reason may take a second line | 60 |
+| Excerpt and name on the sheet | still two lines at most | |
+
+The heads of the pages, the voice strip and the tabs cut their second line at this size on every page of the phone. That
+is known and not part of this work; the frames leave them out.
 
 ## Commands
 
@@ -473,14 +556,15 @@ from what `parties-ui` has.
 
 ## Checks
 
-Mazok's checks on `design/reports.mazok` at 1440, 1020, 390 and 320 and on its kit: **0 failed**, 6 warnings, 324
+Mazok's checks on `design/reports.mazok` at 1440, 1020, 390 and 320 and on its kit: **0 failed**, 6 warnings, 371
 waived with a reason in the file.
 
 - Warnings: two radii of the light washes are off the scale; four times a part that scrolls is reported as covering
   the head or the tabs.
-- Waived: texts cut by the edge of what scrolls; the contrast of what is switched off; and the contrast of many texts on
-  the light behind the pages of the phone. **Those last ones were not measured:** Mazok could not read the colour under
-  them. They stand on the same light as the texts of the pages that exist. Look at them on a device.
+- Waived: texts cut by the edge of what scrolls; the contrast of what is switched off, and of the old list while it
+  loads anew; and the contrast of many texts on the light behind the pages of the phone. **Those last ones were not
+  measured:** Mazok could not read the colour under them. They stand on the same light as the texts of the pages
+  that exist. Look at them on a device.
 - Mazok checked touch targets against 28 (pointer and keyboard). The 44 of the phone was kept by hand.
 - No code was run for this spec. That the parts fit the built window rests on its measures in the source.
 
@@ -492,3 +576,6 @@ The design works without an answer to them.
    from them are assumptions of the brief, not decisions of the owner.
 2. Bans can only be lifted on the desktop. If that is not enough once the phone can ban, it needs a page of the bans.
 3. After a ban, should the application offer to settle the report at once? Drawn: no, settling is a step of its own.
+
+Settled: on the desktop "None at all", "Loading" and "Failed" stay aligned left as built, like the pages of the phone.
+`8ru0lp` still draws them in the middle of the card.

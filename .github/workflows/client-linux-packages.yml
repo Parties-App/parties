@@ -58,7 +58,7 @@ permissions:
 # its own, so that nothing ends it and it waits for nothing.
 concurrency:
   group: client-linux-packages-${{ inputs.version && github.run_id || github.ref }}
-  cancel-in-progress: ${{ !inputs.version }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always

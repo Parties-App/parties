@@ -4,6 +4,9 @@
 //! id: an answer, a step or a failure may be on its way while the user ends
 //! the request and begins another, and must not be taken for the other's.
 
+use parties_core::RequestError;
+use parties_core::key_touch::PartyAnswer;
+
 use crate::live::authenticator::KeyFailure;
 use crate::model::{KeyKind, KeyStep, PartyLinkLine, Secret};
 
@@ -46,6 +49,9 @@ pub enum KeyAsk {
     Add { kind: KeyKind },
     /// The recovery phrase of an identity whose key is in a passkey.
     Reveal,
+    /// A touch of this hardware key of the identity, which gives its secret
+    /// to this run; then it is linked to every connected party that lacks it.
+    Link { key: u32 },
 }
 
 /// What came of a request, or how far it is.
@@ -65,6 +71,36 @@ pub enum KeyOutcome {
     Added { key: u32, links: Vec<PartyLinkLine> },
     /// The words of the recovery phrase.
     Words(Secret<Vec<String>>),
+    /// The key was touched, and the parties were asked to take it.
+    Linked(Vec<LinkAnswer>),
     /// The key did not do what it was asked for.
     Failed(KeyFailure),
+}
+
+/// What became of a key at a party that was asked to take it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkAnswer {
+    pub key: u32,
+    pub party: u64,
+    pub came: Result<(), NotLinked>,
+}
+
+/// Why a party is not known to hold a key it was asked to take.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotLinked {
+    /// The request failed: the party refused, or did not answer in time.
+    Failed(RequestError),
+    /// The connection to the party is gone: it is asked again with the next.
+    Lost,
+}
+
+impl LinkAnswer {
+    /// The answer as the rule of the touches counts it.
+    pub const fn counts_as(&self) -> PartyAnswer {
+        match &self.came {
+            Ok(()) => PartyAnswer::Took,
+            Err(NotLinked::Failed(error)) if error.is_refusal() => PartyAnswer::Refused,
+            Err(NotLinked::Failed(_) | NotLinked::Lost) => PartyAnswer::Nothing,
+        }
+    }
 }

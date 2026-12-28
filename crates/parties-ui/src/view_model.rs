@@ -25,10 +25,10 @@ use crate::{
     model::{
         AdminChannel, AppSettings, CameraMenu, CenterView, ChannelId, Chat, ChatDrawer,
         CreateIdentity, Diagnostics, Dialog, EmojiGroup, EmojiPicker, EmojiTarget, Home, Hotkeys,
-        IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyDialog, Keys, Layer, ListField,
-        MemberList, MemberMoves, MentionPicker, MessageId, MusicHeard, MusicMenu, Onboarding,
-        OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage, PictureCrop,
-        PopOutPlace, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
+        IdentityCard, JoinDialog, JoinHolds, JoinServer, KeyDialog, KeyRequest, Keys, Layer,
+        ListField, MemberList, MemberMoves, MentionPicker, MessageId, MusicHeard, MusicMenu,
+        Onboarding, OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage,
+        PictureCrop, PopOutPlace, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
         RestoreIdentity, SelfState, SettingsPage, SharePicker, ShellState, StorageSettings,
         Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View, VoiceBlockMenu,
         VoiceRoom, VoiceSettings, WayOut, emoji,
@@ -143,6 +143,7 @@ struct Signals {
     /// input owns it, and what is typed as a PIN is not here at all
     /// ([`key_fields`]).
     key_dialog: Signal<Option<KeyDialog>>,
+    key_request: Signal<Option<KeyRequest>>,
     key_dialog_text: Signal<String>,
     /// The picture being adjusted; its zoom and its middle are stale
     /// here, the slider and the drag own them.
@@ -555,6 +556,7 @@ impl ShellModel {
                     .to_owned(),
             ),
             key_dialog: Signal::new(state.key_dialog),
+            key_request: Signal::new(state.key_request),
             crop_zoom: Signal::new(
                 state
                     .crop
@@ -800,6 +802,7 @@ impl ShellModel {
             music_menu: signals.music_menu.get_untracked(),
             music_heard: self.music_heard_now(),
             key_dialog: self.key_dialog_now(false),
+            key_request: signals.key_request.get_untracked(),
             crop: crop_now(
                 signals.crop.get_untracked(),
                 signals.crop_zoom.get_untracked(),
@@ -973,6 +976,7 @@ impl ShellModel {
         }
         self.inner.key_fields.follow(state.key_dialog.as_ref());
         set_if_changed(&signals.key_dialog, state.key_dialog);
+        set_if_changed(&signals.key_request, state.key_request);
         if let Some(crop) = &state.crop {
             set_if_changed(&signals.crop_zoom, crop.zoom);
             set_if_changed(&signals.crop_center, crop.center);
@@ -1042,19 +1046,14 @@ impl ShellModel {
         self.inner.signals.onboarding_name.clone()
     }
 
-    /// What is typed into the boxes of the recovery phrase. The text input
-    /// over them edits it in place.
-    pub fn onboarding_phrase_signal(&self) -> Signal<String> {
-        self.inner.signals.onboarding_phrase.clone()
-    }
-
     /// The rows of "Your parties" on Home.
     pub fn home_parties(&self) -> Vec<PartyCard> {
         self.inner.signals.home_parties.get()
     }
 
-    pub fn identity(&self) -> IdentityCard {
-        self.inner.signals.identity.get()
+    /// What the Hotkeys page shows.
+    pub fn hotkeys(&self) -> Hotkeys {
+        self.inner.signals.hotkeys.get()
     }
 
     /// The page Settings is on.
@@ -1244,16 +1243,6 @@ impl ShellModel {
     /// The display name field. The text input edits it in place.
     pub fn display_name_signal(&self) -> Signal<String> {
         self.inner.signals.display_name.clone()
-    }
-
-    /// What the Keys page shows.
-    pub fn keys(&self) -> Keys {
-        self.inner.signals.keys.get()
-    }
-
-    /// What the Hotkeys page shows.
-    pub fn hotkeys(&self) -> Hotkeys {
-        self.inner.signals.hotkeys.get()
     }
 
     /// What the App and notifications page shows, with the volume its
@@ -2030,6 +2019,7 @@ impl ShellModel {
         self.set_music_heard(state.music_heard, Some(&base.music_heard));
         self.inner.key_fields.follow(state.key_dialog.as_ref());
         set_if_changed(&signals.key_dialog, state.key_dialog);
+        set_if_changed(&signals.key_request, state.key_request);
         set_if_changed(&signals.crop, state.crop);
         set_if_changed(&signals.open_list, state.open_list);
         set_if_changed(&signals.diagnostics, state.diagnostics);
@@ -2063,6 +2053,7 @@ mod first_run;
 mod history;
 mod holding;
 mod key_fields;
+mod keys;
 mod members;
 mod menus;
 mod people;

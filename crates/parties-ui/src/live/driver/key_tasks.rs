@@ -217,6 +217,54 @@ impl Shared {
         Ok(KeyOutcome::Restored)
     }
 
+    /// "Link key": one touch of a hardware key of the identity that a party
+    /// lacks. The credential on record is asked for by its id, so another
+    /// key does not answer, and what it gives must be that key. Its secret
+    /// is held for this run, and the connected parties are asked to take it.
+    pub(super) async fn link_by_touch(
+        self: &Arc<Self>,
+        model: &ShellModel,
+        key: u32,
+        request: &Request,
+    ) -> Came {
+        let engine = self.engine().ok_or_else(closing)?;
+        let record = engine
+            .with_store(move |store| -> Result<_, StoreError> {
+                let known = store.keys()?.into_iter().find(|record| {
+                    record.home == parties_store::KeyHome::HardwareKey
+                        && u32::try_from(record.id.get()) == Ok(key)
+                });
+                known.ok_or(StoreError::UnknownKey)
+            })
+            .await
+            .ok_or_else(closing)?
+            .map_err(|error| not_kept(&error))?;
+        let expected = record.fingerprint();
+        let answer = self
+            .ask_credential(KeyKind::HardwareKey, record.credential_id, request)
+            .await
+            .map_err(KeyFailure::Asked)?;
+        let (phrase, _) = passkey::unlock(answer.prf.expose(), expected.as_ref())
+            .map_err(|_| KeyFailure::WrongKey)?;
+        self.may_keep(request).map_err(KeyFailure::Asked)?;
+        let id = record.id;
+        let (result, seq, rows) = self
+            .with_rows(move |store, platform| {
+                let secret = IdentitySecret::from_phrase(phrase);
+                store.restore_secret(platform.keystore(), id, &secret)
+            })
+            .await
+            .ok_or_else(closing)?;
+        self.rows_changed(model, seq, rows, false);
+        result.map_err(|error| match error {
+            StoreError::KeyMismatch => KeyFailure::WrongKey,
+            other => not_kept(&other),
+        })?;
+        Ok(KeyOutcome::Linked(
+            self.link_touched(model, &engine, id).await,
+        ))
+    }
+
     /// "Show recovery phrase" of an identity whose key is in a passkey:
     /// the passkey is asked, as at an unlock, and the words are those of
     /// the key it gives, which must be the key of the identity.

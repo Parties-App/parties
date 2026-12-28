@@ -6,15 +6,18 @@
 //! add a passkey or a hardware key, show the recovery phrase) are not built
 //! yet: their buttons send their commands and nothing opens.
 
+mod key_row;
+
 use lurq::{
     components::{Button, Column, Rect, Row, Spacer, Stack},
     layout::Alignment,
     node::Element,
 };
 
+use self::key_row::{key_row, key_row_height};
 use super::{
     avatar::{AvatarLook, avatar},
-    control::{Named, Said, Waits, control, filled},
+    control::{Named, Said, control, filled},
     enter_does,
     icon::{Icon, icon},
     icon_button,
@@ -23,11 +26,10 @@ use super::{
     split,
     surface::{FILL, glass, surfaced},
     swapped,
-    unavailable::UNAVAILABLE,
 };
 use crate::{
     commands::Command,
-    model::{IdentityCard, KeyEntry, KeyKind, KeyStorage, Keys, PartyName, Profile, SelfState},
+    model::{IdentityCard, KeyStorage, Keys, PartyName, Profile, SelfState},
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens,
@@ -50,11 +52,10 @@ const HEAD_BUTTON: f32 = 34.0;
 /// Side of the user's picture on the Profile page, and the card around it.
 const PICTURE: f32 = 72.0;
 const PICTURE_CARD: f32 = PICTURE + 2.0 * CARD_PADDING;
-/// Height of a row of "Names in your parties" and of "Your keys".
+/// Height of a row of "Names in your parties".
 const NAME_ROW: f32 = 48.0;
 /// The least a name of that row keeps when the other one is long.
 const NAME_LEAST: f32 = 100.0;
-const KEY_ROW: f32 = 60.0;
 /// Height of the notice beside the keys.
 const NOTICE: f32 = 38.0;
 
@@ -72,7 +73,7 @@ fn button(tokens: &Tokens, label: &str) -> Button {
     .child(text(TextRole::Label, tokens.text, label))
 }
 
-/// A list inside a card: rows of `row_height` with a hairline between them.
+/// A list inside a card: rows with a hairline between them.
 fn boxed_list(tokens: &Tokens, id: &'static str, rows: Vec<Row>) -> Column {
     let mut list = surfaced!(Column::new().id(id).width(FILL), tokens.card);
     for (index, row) in rows.into_iter().enumerate() {
@@ -84,9 +85,10 @@ fn boxed_list(tokens: &Tokens, id: &'static str, rows: Vec<Row>) -> Column {
     list
 }
 
-/// The height of a [`boxed_list`] of `rows` rows.
-fn boxed_list_height(rows: usize, row_height: f32) -> f32 {
-    rows as f32 * row_height + rows.saturating_sub(1) as f32
+/// The height of a [`boxed_list`] of rows of these heights.
+fn boxed_list_height(rows: impl ExactSizeIterator<Item = f32>) -> f32 {
+    let lines = rows.len().saturating_sub(1) as f32;
+    rows.sum::<f32>() + lines
 }
 
 // --- Profile ---
@@ -284,7 +286,7 @@ fn name_card(tokens: &Tokens, model: &ShellModel, profile: &Profile) -> Stack {
         .iter()
         .map(|name| party_name_row(tokens, model, profile, name))
         .collect();
-    let list_height = boxed_list_height(rows.len(), NAME_ROW);
+    let list_height = boxed_list_height(rows.iter().map(|_| NAME_ROW));
     let names = Column::new()
         .child(field_label(tokens, msg::profile_party_names()))
         .child(Spacer::new().height(LABEL_GAP))
@@ -399,50 +401,6 @@ fn identity_card(tokens: &Tokens, model: &ShellModel, identity: &IdentityCard) -
     )
 }
 
-/// One key: what it is, when it was added, and the button that removes it,
-/// which waits while it does.
-fn key_row(tokens: &Tokens, model: &ShellModel, key: &KeyEntry, removing: bool) -> Row {
-    let glyph = match key.kind {
-        KeyKind::Passkey => Icon::Fingerprint,
-        KeyKind::HardwareKey => Icon::Key,
-    };
-    let remove = button(tokens, msg::common_remove()).id(format!("key-{}-remove", key.id));
-    let remove = if removing {
-        remove.opacity(UNAVAILABLE).waits()
-    } else {
-        remove.on_click(model.command(Command::RemoveKey(key.id)))
-    };
-    Row::new()
-        .id(format!("key-{}", key.id))
-        .width(FILL)
-        .min_height(KEY_ROW)
-        .padding_horizontal(12.0)
-        .padding_vertical(10.0)
-        .spacing(12.0)
-        .align_items(Alignment::Center)
-        .child(
-            surfaced!(
-                Row::new()
-                    .size(32.0, 32.0)
-                    .align_items(Alignment::Center)
-                    .justify(lurq::layout::layout_kind::Justify::Center),
-                Surface {
-                    radius: RADIUS_CHIP,
-                    ..tokens.card
-                }
-            )
-            .child(icon(glyph, 16.0, tokens.text_secondary)),
-        )
-        .child(
-            Column::new()
-                .flex(1.0)
-                .spacing(3.0)
-                .child(text(TextRole::Label, tokens.text, &key.name))
-                .child(paragraph(TextRole::Caption, tokens.text_muted, &key.detail).width(FILL)),
-        )
-        .child(remove)
-}
-
 /// "Your keys": the keys, the ways to add one, and the hardware key rule.
 fn keys_card(tokens: &Tokens, model: &ShellModel, keys: &Keys) -> Stack {
     let offer = keys.offer;
@@ -481,7 +439,7 @@ fn keys_card(tokens: &Tokens, model: &ShellModel, keys: &Keys) -> Stack {
         .iter()
         .map(|key| key_row(tokens, model, key, keys.removing.contains(&key.id)))
         .collect();
-    let list_height = boxed_list_height(rows.len(), KEY_ROW);
+    let list_height = boxed_list_height(keys.keys.iter().map(key_row_height));
     let rule = Column::new().child(
         surfaced!(
             Row::new()

@@ -1,10 +1,11 @@
 //! The keys of the user, and the dialogs about keys, one state each.
 
-use super::{Pictures, glass_home, passkey_links};
+use super::{Pictures, glass_home, glass_settings, glass_shell};
 use crate::{
     model::{
-        HardwareKeyName, KeyAsker, KeyDialog, KeyEntry, KeyFault, KeyKind, KeyOffer, KeyPin,
-        KeyProblem, KeyStep, KeyTask, KeyWait, Keys, PinAsked, ShellState, WaitInstead, WaitSign,
+        HardwareKeyName, KeyAsker, KeyDialog, KeyEntry, KeyFault, KeyKind, KeyLinkState, KeyOffer,
+        KeyPin, KeyProblem, KeyRequest, KeyStep, KeyTask, KeyTouch, KeyWait, Keys, MissingKey,
+        PartyLinkLine, PinAsked, SettingsPage, ShellState, TouchPhase, WaitInstead, WaitSign,
     },
     msg,
 };
@@ -18,6 +19,7 @@ pub(super) fn user_keys() -> Keys {
                 kind: KeyKind::Passkey,
                 name: "Passkey \u{b7} Windows Hello".to_owned(),
                 detail: "Added 11 Nov 2026 \u{b7} last used today".to_owned(),
+                missing: None,
             },
             KeyEntry {
                 id: 2,
@@ -25,17 +27,35 @@ pub(super) fn user_keys() -> Keys {
                 name: "Passkey \u{b7} iCloud Keychain".to_owned(),
                 detail: "Added 11 Nov 2026 on iPhone 17 Pro \u{b7} linked to 3 of 4 parties"
                     .to_owned(),
+                missing: None,
             },
             KeyEntry {
                 id: 3,
                 kind: KeyKind::HardwareKey,
                 name: "YubiKey 5C NFC".to_owned(),
                 detail: "Added 2 Nov 2026 \u{b7} last used yesterday".to_owned(),
+                missing: None,
             },
         ],
         offer: KeyOffer::ALL,
         removing: Vec::new(),
     }
+}
+
+/// The parties a new passkey is linked to, as its frame draws them.
+pub(crate) fn passkey_links() -> Vec<PartyLinkLine> {
+    [
+        ("Night Shift", KeyLinkState::Linked),
+        ("Cinema Sunday", KeyLinkState::Linked),
+        ("Basement LAN", KeyLinkState::Linking),
+        ("Old Guild", KeyLinkState::Later),
+    ]
+    .into_iter()
+    .map(|(party, state)| PartyLinkLine {
+        party: party.to_owned(),
+        state,
+    })
+    .collect()
 }
 
 /// The passkey being asked for, as its frame draws it.
@@ -128,5 +148,64 @@ pub fn glass_key_dialog(pictures: &Pictures, name: &str) -> Option<ShellState> {
     };
     let mut state = glass_home(pictures);
     state.key_dialog = Some(dialog);
+    Some(state)
+}
+
+/// The names [`glass_key_request`] and [`glass_key_missing`] know: the states
+/// of a hardware key that a party lacks
+/// (`docs/design/specs/hardware-key-touch.md`).
+pub const KEY_REQUESTS: [&str; 8] = [
+    "one", "more", "two-keys", "windows", "asking", "answered", "failed", "waits",
+];
+
+/// The touch of the key in a state of [`KEY_REQUESTS`].
+fn touch_of(name: &str) -> Option<KeyTouch> {
+    let phase = match name {
+        "one" | "more" | "two-keys" | "failed" => TouchPhase::Ready,
+        "windows" => TouchPhase::Asked(KeyAsker::System),
+        "asking" => TouchPhase::Asked(KeyAsker::Window),
+        "answered" => TouchPhase::Answered(KeyAsker::System),
+        "waits" => TouchPhase::Waits,
+        _ => return None,
+    };
+    Some(KeyTouch {
+        phase,
+        failed: name == "failed",
+    })
+}
+
+/// The party with the card that asks for the touch of a key it lacks, by the
+/// name of its state in [`KEY_REQUESTS`]. `None` for another name.
+pub fn glass_key_request(pictures: &Pictures, name: &str) -> Option<ShellState> {
+    let touch = touch_of(name)?;
+    let more: &[&str] = match name {
+        "more" | "two-keys" => &["Raiders", "Attic"],
+        _ => &[],
+    };
+    let mut state = glass_shell(pictures);
+    state.key_request = Some(KeyRequest {
+        key: 3,
+        name: "YubiKey 5C NFC".to_owned(),
+        party: state.party.name.clone(),
+        more: more.iter().map(|name| (*name).to_owned()).collect(),
+        several_keys: name == "two-keys",
+        touch,
+    });
+    Some(state)
+}
+
+/// The Keys page while a party lacks the hardware key, in the same states.
+pub fn glass_key_missing(pictures: &Pictures, name: &str) -> Option<ShellState> {
+    let touch = touch_of(name)?;
+    let mut state = glass_settings(pictures, SettingsPage::Keys);
+    state.keys.keys.last_mut()?.missing = Some(MissingKey {
+        connected: vec!["Night Shift".to_owned()],
+        offline: if name == "more" {
+            vec!["Raiders".to_owned()]
+        } else {
+            Vec::new()
+        },
+        touch,
+    });
     Some(state)
 }

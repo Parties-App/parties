@@ -34,6 +34,7 @@ pub fn other_keys() -> Vec<KeyEntry> {
         kind,
         name: name.to_owned(),
         detail: "Added 11 Nov 2026, last used today".to_owned(),
+        missing: None,
     };
     vec![
         key(3, KeyKind::Passkey, "Passkey of the laptop"),

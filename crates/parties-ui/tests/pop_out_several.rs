@@ -178,8 +178,10 @@ fn the_next_window_is_as_wide_as_the_last_one_was_on_a_sharper_screen() {
     tree.resize(1280, 720);
     tree.set_window_position(4000, 300);
     desk.pass();
+    // In points on a Mac, and in pixels elsewhere.
+    let there = desk.of(named[0]).place().on_the_desk(2.0);
     let kept = desk.shell.model.place_of_own_window(named[0]);
-    assert_eq!(kept, Some(desk.of(named[0]).place()));
+    assert_eq!(kept, Some(there));
     desk.send(Command::PopOutStream(named[1]));
     assert_eq!(desk.of(named[1]).place().width, 640);
 }

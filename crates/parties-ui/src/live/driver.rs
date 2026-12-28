@@ -1471,7 +1471,6 @@ impl Shared {
                 mentions,
                 draft,
                 reply_to,
-                uploads,
                 latest_first,
             } => {
                 if latest_first {
@@ -1479,10 +1478,11 @@ impl Shared {
                     // user's message at its end.
                     let _ = session.jump_to_latest(channel).await;
                 }
+                let uploads = draft.uploads.iter();
                 let message = NewMessage {
                     text,
                     reply_to,
-                    attachments: uploads.into_iter().filter_map(transfer_of).collect(),
+                    attachments: uploads.copied().filter_map(transfer_of).collect(),
                     // Who the composer's list of names was used for.
                     mentions,
                 };

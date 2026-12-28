@@ -120,7 +120,7 @@ fn reaction(emoji: &str, count: u32, me: bool) -> ChatReaction {
 fn written_as(text: &str) -> Draft {
     Draft {
         text: text.to_owned(),
-        picked: Vec::new(),
+        ..Draft::default()
     }
 }
 
@@ -485,12 +485,8 @@ fn the_draft_goes_out_as_a_message_an_answer_or_an_edit() {
         &ChatCall::Send {
             text: "hello there".to_owned(),
             mentions: v2::Mentions::default(),
-            draft: Draft {
-                text: "hello there".to_owned(),
-                picked: Vec::new(),
-            },
+            draft: written_as("hello there"),
             reply_to: None,
-            uploads: Vec::new(),
             latest_first: false,
         }
     );
@@ -1304,9 +1300,11 @@ fn files_are_attached_removed_and_saved_through_the_engine() {
         &ChatCall::Send {
             text: String::new(),
             mentions: v2::Mentions::default(),
-            draft: written_as(""),
+            draft: Draft {
+                uploads: vec![1, 3],
+                ..Draft::default()
+            },
             reply_to: None,
-            uploads: vec![1, 3],
             latest_first: false,
         }
     );

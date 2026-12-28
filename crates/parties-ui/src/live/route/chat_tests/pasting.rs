@@ -63,9 +63,44 @@ fn uploaded(sources: &mut Sources, id: u64) {
 fn sent_with(view: &mut ViewState, sources: &Sources) -> Option<Vec<u64>> {
     let effects = go(view, sources, Command::SendDraft);
     (!effects.is_empty()).then(|| match the_call(&effects) {
-        ChatCall::Send { uploads, .. } => uploads.clone(),
+        ChatCall::Send { draft, .. } => draft.uploads.clone(),
         other => panic!("a message was expected, not {other:?}"),
     })
+}
+
+#[test]
+fn a_second_press_does_not_send_the_files_again() {
+    let (mut sources, mut view) = talking(vec![message(1, JONAS, "hello")]);
+    uploaded(&mut sources, 7);
+    assert_eq!(sent_with(&mut view, &sources), Some(vec![7]));
+    // The engine has not taken it yet.
+    assert_eq!(sent_with(&mut view, &sources), None);
+    view.draft = "and a word".to_owned();
+    assert_eq!(sent_with(&mut view, &sources), Some(Vec::new()));
+    uploaded(&mut sources, 8);
+    assert_eq!(sent_with(&mut view, &sources), Some(vec![8]));
+
+    // The one with 7 was not taken: that is in the composer again, and the
+    // other one is still under way.
+    let done = ChatDone::NotSent {
+        draft: Draft {
+            uploads: vec![7],
+            ..Draft::default()
+        },
+        reply_to: None,
+        error: ChatError::TooManyUnsent,
+    };
+    settle(&mut view, &sources, Outcome::Chat { chat: KEY, done }, NOW);
+    assert_eq!(sent_with(&mut view, &sources), Some(vec![7]));
+}
+
+#[test]
+fn files_nobody_asked_the_engine_to_send_go_out_with_the_next_press() {
+    let (mut sources, mut view) = talking(vec![message(1, JONAS, "hello")]);
+    uploaded(&mut sources, 7);
+    let dropped = go(&mut view, &sources, Command::SendDraft);
+    view.not_asked(&dropped);
+    assert_eq!(sent_with(&mut view, &sources), Some(vec![7]));
 }
 
 /// A chat with a text in its composer and what `pasted` attaches on the way

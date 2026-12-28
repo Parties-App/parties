@@ -119,14 +119,33 @@ Measured on GitHub on 2026-12-28, once each but the first column (the step of th
 |---|---|---|---|
 | Windows | 37 to 43 | 29 | 26 and 7 of second tries, had not one test hung |
 | Ubuntu | 25 to 34 | 18 | 16 |
-| Mac, Intel | 59 to 62 | not known yet | 45, of it 5 of second tries |
+| Mac, Intel | 59 to 62 | 49 | 45, of it 5 of second tries |
 | Mac, Apple | 34, one run | not known: GitHub had no machine | not known |
 
+The first run on `main` in this order (52314798196, commit 50bfbfe9) beside the last one in the old order (52310514370,
+the merge before it), in minutes:
+
+| | Tests before | Tests now | Whole job before | Whole job now |
+|---|---|---|---|---|
+| Windows | 37 | 24 | 62 | 50 |
+| Ubuntu | 26 | 20 | 42 | 42: the setup took 6 more |
+| Mac, Intel | 64, cut off | 40 | 120, cut off at its limit | 87 |
+| Mac, Apple | no machine | no machine | | |
+
+The pull request before it (105) had its answer from Windows after 11 minutes and from Ubuntu after 23, of which GitHub
+took 16 to hand out the sources. The Mac waited 31 minutes for a machine and then took 18.
+
+- **Optimising `parties-ui` and `parties-core` for the tests gains next to nothing** (`opt-level = 1`, run 52303937133):
+  what the tests gain, the build loses. With three at a time, build and tests together took 47 minutes on Windows and 23
+  on Ubuntu; without it and with two at a time, 47 and 25.
 - **Four at a time is quicker and not good.** The tests compute more than they wait: on Ubuntu 55 minutes of processor
   time on four processors, so 14 minutes are the least. Those that keep time with a clock (sound, pictures, repeats)
-  then get too little of it. Among others failed, and passed alone: with four 2 programs on Ubuntu, 12 on Windows with the one that hung, 9 on
-  the Mac; with two none on Ubuntu and 2 on Windows. `stream_windows_apart` failed on Windows also alone, for a
-  screen of 1024 x 768, and was corrected since.
+  then get too little of it. With four, 2 programs on Ubuntu, 12 on Windows (with the one that hung) and 9 on the Mac
+  failed among others and passed alone.
+- **With two it still happens:** in the two runs above none on Ubuntu, 2 and 2 on Windows, 1 and 5 on the Mac. Three
+  programs failed alone too: `stream_windows_apart` on Windows, for a screen of 1024 x 768, and `pop_out_several` on the
+  Mac, for a place expected in pixels, both corrected since; and `last_press` on the Mac, once, which nobody has looked
+  into yet.
 - **`cargo nextest` was tried and does not start:** it asks each program for a list of its tests, and the programs of
   `parties-desktop` without the usual harness (`harness = false`) do not answer as it expects.
 - **Nothing is lost:** the names in the log of the Ubuntu run are those of `cargo test` at an earlier commit (16f3c27b),

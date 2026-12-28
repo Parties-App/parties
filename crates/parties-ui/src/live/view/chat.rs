@@ -2,7 +2,7 @@
 //! what it forgets.
 
 use super::{MAX_KEPT_DRAFTS, Picked, ViewState};
-use crate::live::effect::ChatKey;
+use crate::live::effect::{ChatKey, Draft};
 use crate::model::ReplyDraft;
 
 /// The lists that hang from the header of a chat.
@@ -74,5 +74,12 @@ impl ViewState {
         self.draft = kept.text;
         self.replying = kept.replying;
         self.picked = kept.picked;
+    }
+
+    /// The composer holds what was written before: a message that was not
+    /// taken, or one that is edited.
+    pub fn takes_back(&mut self, draft: Draft) {
+        self.draft = draft.text;
+        self.picked = draft.picked;
     }
 }

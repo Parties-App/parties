@@ -56,6 +56,22 @@ impl Prompt {
             Self::JoinCode(_) | Self::Confirm(_) | Self::Pick(_) | Self::JoinQr(_) => {}
         }
     }
+
+    /// Whether the answer to the dialog needs no party in front: it is about
+    /// this device, or about a party the dialog holds. Any other acts on the
+    /// party in front, or was opened from what the window shows of it.
+    pub const fn stands_alone(&self) -> bool {
+        match self {
+            Self::Confirm(confirm) => confirm.action.stands_alone(),
+            Self::Nickname(nickname) => matches!(nickname.of, NicknameOf::Own { .. }),
+            Self::CreateChannel(_)
+            | Self::RenameChannel(_)
+            | Self::JoinCode(_)
+            | Self::Pick(_)
+            | Self::JoinQr(_)
+            | Self::Report(_) => false,
+        }
+    }
 }
 
 /// What "Create a voice room" and "Create a text channel" hold.
@@ -254,4 +270,23 @@ pub enum ConfirmAction {
     DeleteMessage(MessageId),
     /// Delete the message an opened report is about, wherever it is.
     DeleteReported(ReportId),
+}
+
+impl ConfirmAction {
+    /// See [`Prompt::stands_alone`].
+    const fn stands_alone(self) -> bool {
+        match self {
+            Self::RestartToUpdate
+            | Self::RemoveIdentity
+            | Self::RemoveKey(_)
+            | Self::ForgetParty(_) => true,
+            Self::LeaveParty
+            | Self::Kick(_)
+            | Self::Ban(_)
+            | Self::DeleteRole
+            | Self::DeleteChannel(_)
+            | Self::DeleteMessage(_)
+            | Self::DeleteReported(_) => false,
+        }
+    }
 }

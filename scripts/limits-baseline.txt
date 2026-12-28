@@ -213,7 +213,7 @@
 708 0 crates/parties-ui/src/live/route/key_tests.rs
 629 0 crates/parties-ui/src/live/route/lookup_tests.rs
 1349 0 crates/parties-ui/src/live/route/mod.rs
-4008 0 crates/parties-ui/src/live/route/tests.rs
+3922 0 crates/parties-ui/src/live/route/tests.rs
 2921 0 crates/parties-ui/src/live/route/video_tests.rs
 883 0 crates/parties-ui/src/live/route/video.rs
 922 0 crates/parties-ui/src/live/source.rs

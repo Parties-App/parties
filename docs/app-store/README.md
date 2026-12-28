@@ -68,17 +68,37 @@ None of this holds up TestFlight with testers of our own. For the first build th
 there is something to report: nobody can report themself. The steps inside were tried on Windows against a local server on 2026-12-28; the stack itself was not started yet. The server has to be of a version
 that takes reports. The address and the codes go into App Store Connect only, never into the repository.
 
-**For the reviewer**, once the server is there:
+**For the reviewer**: the field "Notes" (limit 4000 characters), entered once the server is there. The owner asked on 2026-12-28 that it says how to make an identity, where to connect and how to invite a second user.
+The names of the buttons are those of the English texts in `l10n/`; the way was read in the code and not walked on a phone with this server.
 
-> Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service, and there is no directory of servers and no way to find strangers.
+> Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service. There is no directory of servers and no way to find strangers.
 >
-> We have set up a server for you. Tap "Join a party" and enter a code. With one device use the administrator's: it can do all a member can. With two devices use both, to see both sides:
-> Member: (code)
+> For this review we run a server of our own, "Parties Demo". It is online all the time. No user name or password is needed.
+>
+> 1. CREATE AN IDENTITY
+> Open Parties, type any name and tap "Continue". The app makes a key on the device; there is no sign-up. It then shows a recovery phrase of 12 words: tap "I wrote it down", then "Continue".
+>
+> 2. CONNECT TO OUR SERVER
+> On the tab "Parties" tap "Join with a code", paste this code and tap "Join". The code contains the address of the server.
 > Administrator: (code)
+> This code gives you the rights of an administrator, so you can see everything, moderation included.
 >
-> Voice: tap a room; iOS asks for the microphone. Voice goes on behind a locked screen while you are in a room and ends when you leave it.
-> Content of users (1.2): hold a message or tap a person and choose "Report". The administrator of the server opens the party, taps the button with three dots and then "Reports". There they can delete the message ("Delete message"), remove the person ("Kick") or ban them ("Ban"). A member can turn the voice of any person off for themself: tap the person and choose "Mute for me". A server can be entered by invitation only.
-> Accounts (5.1.1): Parties has none. A key is made on the device and is never registered with us. "Leave party" deletes the membership from a server, with key, picture and roles; deleting the application deletes the rest.
+> 3. INVITE A SECOND USER
+> Voice and chat are best seen with two devices. Open "Parties Demo", tap the button with three dots at the top, then "Create a join code", "Create code" and "Copy code". The code lets one new person in, once. Send it to the second device, create an identity there as in step 1 and join with the code as in step 2.
+> If you prefer a ready code for the second device, use this one:
+> Member: (code)
+>
+> 4. TRY IT
+> Voice: on both devices tap the voice room "General". iOS asks for the microphone. You hear each other; keep the devices apart or use headphones to avoid an echo. Voice goes on behind a locked screen while you are in a room, and ends when you leave it. This is why the app uses the background modes for audio and VoIP.
+> Chat: tap the text channel "general" and write a message.
+>
+> USER-GENERATED CONTENT (guideline 1.2)
+> Report: hold a message, or tap a person, and choose "Report". Administrators find it under the button with three dots, "Reports". There they can delete the message, remove the person ("Kick") or ban them ("Ban"). Any member can silence a person for themself: tap the person and choose "Mute for me". A server can be entered by invitation only.
+>
+> ACCOUNTS (guideline 5.1.1)
+> Parties has no accounts. The key stays on the device and is never registered with us. "Leave party", under the button with three dots, deletes the membership from the server, with key, picture and roles. Deleting the app deletes its data; iOS may keep the entry with the key in the keychain of the device.
+>
+> Questions: support@parties.app
 
 What it says of reports is true of a build that has them, and of a server that takes them: with an older server there is no "Report".
 

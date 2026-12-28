@@ -5,7 +5,9 @@
 
 mod live_support;
 
-use live_support::{Live, ME, Peer, TestServer, snapshot};
+use core::time::Duration;
+
+use live_support::{Live, ME, Peer, TestServer, snapshot, soon};
 use parties_perm::Permissions;
 use parties_proto::v2::client_frame::Body;
 use parties_proto::v2::response::Payload;
@@ -62,18 +64,40 @@ fn saving(state: &ShellState) -> (bool, bool) {
     )
 }
 
+/// Fills the queue of what the window asks for with lists the server does
+/// not send: each keeps its place.
+async fn fill_the_queue(live: &Live) {
+    // What is still under way would end meanwhile and leave a place.
+    live.settled().await;
+    // The runner takes as many as may run and one more, which waits for one
+    // of them to end. It does so while the test asks: the queue may be full
+    // for a moment and have places again.
+    let all = EFFECT_QUEUE_CAPACITY + MAX_EFFECTS_IN_FLIGHT + 1;
+    let mut queued = 0;
+    let ask = || {
+        live.dispatch(Command::ShowPartySettings(PartySettingsPage::Bans));
+        live.state().toasts.first().map(|refused| refused.id)
+    };
+    soon(async {
+        while queued < all {
+            if let Some(refused) = ask() {
+                live.dispatch(Command::DismissToast(refused));
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            } else {
+                queued += 1;
+            }
+        }
+    })
+    .await;
+    assert!(ask().is_some(), "the queue is full");
+}
+
 /// The queue of what the window asks for is full: the save is not made, the
 /// user is told, and the button is there to be pressed again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_save_that_finds_no_place_in_the_queue_is_not_under_way() {
     let (_server, live, _peer) = owner().await;
-    // Lists the server does not send: each keeps its place.
-    for _ in 0..=(EFFECT_QUEUE_CAPACITY + MAX_EFFECTS_IN_FLIGHT) / 2 {
-        for page in [PartySettingsPage::Bans, PartySettingsPage::JoinCodes] {
-            live.dispatch(Command::ShowPartySettings(page));
-        }
-    }
-    assert!(!live.state().toasts.is_empty(), "the queue is full");
+    fill_the_queue(&live).await;
 
     save_role(&live, "Guardian");
     let state = live.state();

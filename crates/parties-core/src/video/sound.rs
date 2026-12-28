@@ -419,15 +419,20 @@ mod tests {
             Arc::clone(&counters),
         )
         .expect("the encoder starts");
-        // Half a second, and nobody takes a packet.
+        // Nobody takes a packet. Sound comes for as long as the encoder needs
+        // to shed ten: what it does not fetch in time the capture drops. The
+        // minute only ends a test whose encoder does nothing.
+        let shed = || counters.shed.load(Ordering::Relaxed);
         let pcm = tone(24_000, 440.0, 440.0);
-        for piece in pcm.chunks(960) {
+        let given_up = std::time::Instant::now() + Duration::from_secs(60);
+        for piece in pcm.chunks(960).cycle().take_while(|_| shed() < 10) {
+            assert!(
+                std::time::Instant::now() < given_up,
+                "{} packets shed in a minute",
+                shed()
+            );
             sink.push(piece);
             std::thread::sleep(Duration::from_millis(1));
-        }
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while counters.shed.load(Ordering::Relaxed) < 10 && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(2));
         }
         drop(sender);
         // The queue holds its bound, the rest was dropped where it was
@@ -438,7 +443,6 @@ mod tests {
         }
         assert_eq!(seqs.len(), STREAM_AUDIO_SEND_QUEUE);
         assert!(seqs.iter().copied().eq(0..STREAM_AUDIO_SEND_QUEUE as u16));
-        assert!(counters.shed.load(Ordering::Relaxed) >= 10);
     }
 
     #[test]

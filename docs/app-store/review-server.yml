@@ -1,0 +1,83 @@
+# A second Parties server, for the reviewer of Apple. It has its own name, volumes and port and shares nothing with
+# the first one. Paste it into Portainer: Stacks, Add stack, name "parties-review".
+#
+# Set these two under "Environment variables":
+#   ADDRESS   the address the first server has, without a port
+#   PORT      a UDP port that is free and open from outside, for example 7801
+#
+# When it runs, the log of the container "parties-review-invitations" shows the two invitations, and the log of
+# "parties-review" the first join code, which makes you the owner. Deleting the stack and its volumes ends it all.
+name: parties-review
+
+services:
+  server:
+    image: ghcr.io/parties-app/parties-server:${TAG:-beta}
+    container_name: parties-review
+    restart: unless-stopped
+    ports:
+      - "${PORT:?set PORT}:7800/udp"
+    environment:
+      PARTIES_PUBLIC_ADDRESS: ${ADDRESS:?set ADDRESS}
+      PARTIES_PUBLIC_PORT: ${PORT:?set PORT}
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "/usr/bin/parties-server", "healthcheck"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+
+  # The image of the server has no shell. This one ends at once and leaves its programs in the volume "programs".
+  programs:
+    image: ghcr.io/parties-app/parties-server:${TAG:-beta}
+    container_name: parties-review-programs
+    restart: "no"
+    entrypoint: ["/usr/bin/partiesctl", "--version"]
+    volumes:
+      - programs:/usr
+
+  # Makes the two invitations once and shows the same ones at every later start.
+  invitations:
+    image: debian:12-slim
+    container_name: parties-review-invitations
+    restart: "no"
+    user: "65532:65532"
+    network_mode: "service:server"
+    depends_on:
+      server:
+        condition: service_healthy
+      programs:
+        condition: service_completed_successfully
+    volumes:
+      - data:/data
+      - programs:/parties:ro
+    environment:
+      CTL: /parties/bin/partiesctl
+      DATA: /data
+      HOME: /tmp
+    entrypoint: ["/bin/sh", "-euc"]
+    command:
+      - |
+        list="$$DATA/review-invitations.txt"
+        if [ -f "$$list" ]; then cat "$$list"; exit 0; fi
+        umask 077
+        mkdir -p /tmp/lib
+        cp /parties/lib/*-linux-gnu/libasound.so.2 /tmp/lib/ || true
+        export LD_LIBRARY_PATH=/tmp/lib
+        key="$$DATA/review-admin.key"
+        [ -f "$$key" ] || "$$CTL" identity new "$$key" >/dev/null
+        ctl() { "$$CTL" --local --server-data "$$DATA" --identity "$$key" --display-name "Server setup" "$$@"; }
+        ctl settings set name "Parties Demo" max_join_code_lifetime_seconds 180d >/dev/null
+        role=$$(ctl role list | sed -n 's/^\([0-9][0-9]*\)  *[0-9]*  *Admin .*/\1/p')
+        [ -n "$$role" ]
+        code() { ctl --json joincode create --uses 50 --lifetime 180d "$$@" | sed -n 's/.*"code":"\([^"]*\)".*/\1/p'; }
+        member=$$(code --label "App review, member")
+        admin=$$(code --label "App review, administrator" --role "$$role")
+        [ -n "$$member" ]
+        [ -n "$$admin" ]
+        printf 'Member:        %s\nAdministrator: %s\n' "$$member" "$$admin" > "$$list"
+        cat "$$list"
+
+volumes:
+  data:
+  programs:

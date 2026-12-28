@@ -62,11 +62,16 @@ None of this holds up TestFlight with testers of our own. For the first build th
 | Tracking | No |
 | Age | Users write to each other without a filter, so the lowest age is not to be expected. The questions are the owner's to answer |
 
+**The server for the reviewer** is a second one beside the owner's: `review-server.yml`, a stack for Portainer or `docker compose`, with the address and the port as variables. The log of its container
+`parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The first join code makes the owner its owner. They write a few messages there, so that
+there is something to report: nobody can report themself. The steps inside were tried on Windows against a local server on 2026-12-28; the stack itself was not started yet. The server has to be of a version
+that takes reports. The address and the codes go into App Store Connect only, never into the repository.
+
 **For the reviewer**, once the server is there:
 
 > Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service, and there is no directory of servers and no way to find strangers.
 >
-> We have set up a server for you. Tap "Join a party" and enter a code. Use both on two devices to see both sides:
+> We have set up a server for you. Tap "Join a party" and enter a code. With one device use the administrator's: it can do all a member can. With two devices use both, to see both sides:
 > Member: (code)
 > Administrator: (code)
 >

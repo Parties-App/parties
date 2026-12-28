@@ -39,7 +39,7 @@ pub trait PlatformServices: Send + Sync + 'static {
     /// engine calls the factory once, on the thread that owns the devices
     /// from then on. A shell returns the backend of the operating system
     /// ([`AudioHost::devices`] around
-    /// `parties_audio::device::cpal_backend::CpalBackend`).
+    /// `parties_audio::device::SystemBackend`).
     ///
     /// The default is a client without a sound card: a microphone that
     /// hears nothing and speakers nobody listens to

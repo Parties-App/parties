@@ -36,9 +36,8 @@ rusqlite = { version = "0.42", default-features = false, features = ["bundled"] 
 # The operating system's credential store, through the keyring project
 # (MIT OR Apache-2.0). `keyring-core` is its interface and
 # `windows-native-keyring-store` its Windows Credential Manager back end; the
-# all-in-one `keyring` crate of the same project would add the Secret Service
-# client of Linux and tells applications that pick their stores to use these
-# two instead. Without `search` the back end does not pull in `regex`.
+# all-in-one `keyring` crate of the same project tells applications that pick
+# their stores to use these two instead. Without `search` the back end does not pull in `regex`.
 [target.'cfg(windows)'.dependencies]
 keyring-core = "1"
 windows-native-keyring-store = { version = "1.1", default-features = false }
@@ -69,8 +68,28 @@ rusqlite = { version = "0.42", default-features = false }
 keyring-core = "1"
 apple-native-keyring-store = { version = "1", default-features = false, features = ["protected"] }
 
+# On Linux the store is the Secret Service of the desktop, reached over D-Bus
+# (all MIT OR Apache-2.0, `zbus` and `tokio` MIT). Not through the keyring
+# project: its crate for this service waits for a password without a way to
+# give up. `rt-tokio` is the runtime of this workspace, and `crypto-rust` is
+# for the encrypted session.
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "6", default-features = false, features = ["crypto-rust", "rt-tokio"] }
+# The connection under it: it is closed when a call is given up, and says
+# when the service is gone.
+zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
+futures-util = { version = "0.3", default-features = false }
+# The runtime of the thread that makes the calls.
+tokio = { version = "1.44", default-features = false, features = ["macros", "rt", "sync", "time"] }
+
 [dev-dependencies]
 # A directory per test for database files.
 tempfile = "3"
 # Names `ZeroizeOnDrop` in the test that secret types wipe themselves.
 zeroize = { version = "1.9", default-features = false }
+
+# The runtime the keystore is called from, as in the client (MIT).
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tokio = { version = "1.44", default-features = false, features = ["rt-multi-thread"] }
+# Plays the keyring the tests ask (MIT).
+zbus = { version = "6.9", default-features = false, features = ["service"] }

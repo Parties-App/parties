@@ -7,7 +7,7 @@ use parties_ui::{
     Command, ShellModel,
     commands::AdminCommand,
     fixtures::{self, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT},
-    model::{AdminChannel, AppSwitch, ListField, Pasted, StreamSource, Unseen, UserId},
+    model::{AdminChannel, AppSwitch, ListField, Pasted, StreamSource, Unread, Unseen, UserId},
 };
 
 use crate::usage;
@@ -185,6 +185,12 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         // chose push to talk without a key.
         "no-shortcuts" => model.apply(fixtures::without_shortcuts(model.snapshot())),
         "no-talk-key" => model.apply(fixtures::push_to_talk_without_a_key(model.snapshot())),
+        // The same pages in a client that reads no keys, and the voice page of
+        // a user who chose push to talk before.
+        "keys-not-on-linux" => keys_unread(model, false, Unread::NotOnThisSystem),
+        "keys-off" => keys_unread(model, false, Unread::OffForThisRun),
+        "no-talk-not-on-linux" => keys_unread(model, true, Unread::NotOnThisSystem),
+        "no-talk-off" => keys_unread(model, true, Unread::OffForThisRun),
         // "key-unlock", "key-pin" and the others: a dialog about a key.
         key if key.starts_with("key-") => {
             let name = &key["key-".len()..];
@@ -207,9 +213,20 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              people-<count>-music, strip-<streams>-<people>[-popped], canvas-<streams>[-mixed|-of-<shared>|-apart-<streams>], \
              quiet-members, newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
-             share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, key-<name>, \
+             share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, \
+             keys-not-on-linux, keys-off, no-talk-not-on-linux, no-talk-off, key-<name>, \
              report[-person|-ready|-sending|-refused[-long]] or \
              reports-<message|person|settled|deleted|hidden|long|settling|loading|failed|none|none-open|refused>"
         )),
     }
+}
+
+/// The window on show in a client that reads no keys, for the reason `why`.
+fn keys_unread(model: &ShellModel, push_to_talk: bool, why: Unread) {
+    let state = model.snapshot();
+    model.apply(if push_to_talk {
+        fixtures::hotkeys::push_to_talk_unread(state, why)
+    } else {
+        fixtures::hotkeys::with_keys_unread(state, why)
+    });
 }

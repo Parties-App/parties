@@ -427,6 +427,7 @@ and nothing else. All that is built is permissive, as this decision asks:
 |---|---|---|
 | `clipboard-win`, `error-code` | BSL-1.0 | The clipboard of the Windows client |
 | `to_method` | CC0-1.0 | `rav1d`, the AV1 decoder of the client |
+| `ksni` | Unlicense | The tray of the Linux client. 2026-12-27, decided by the owner, for this crate alone |
 | `target-lexicon` | Apache-2.0 WITH LLVM-exception | Nothing that is built, see below |
 | `option-ext` | MPL-2.0 (weak copyleft, for changes of its own files) | Nothing that is built, see below |
 
@@ -447,10 +448,8 @@ that work found on 2026-12-22, **for the owner to confirm**:
   notices name it. Which one was used is written nowhere.
 - **AV1.** The patent licence of the Alliance for Open Media asks to be given
   with every implementation, and is in the notices with the decoder.
-- **`libasound` in the container image** is under the LGPL 2.1. The image
-  names the source package at Debian; whether that is enough, or the project
-  must offer the source itself, is open. It goes away when `partiesctl` is
-  built without the audio devices, which it does not use.
+- **`libasound` in the container image** (LGPL 2.1) is settled: since
+  2026-12-27 nothing is linked to it and the image does not have it.
 - **The network of the noise suppression** (2026-12-24). DeepFilterNet3 is
   given under the MIT licence or the Apache licence 2.0, at our choice; the MIT
   text is in the repository beside the model and in the notices. `tract` and
@@ -1034,14 +1033,20 @@ Of the other questions of [18](18-ios-client.md) section 6 the identifier is ans
 **Decided by the owner (2026-12-23):** there will be a client for Linux, beside the ones for iOS and Android. This changes
 the non-goals of [02](02-target-architecture.md) section 1.
 
-**Proposed, and not agreed yet:** the order of work, the window under X11 and XWayland at first, the portals for capture and
-shortcuts, x86-64 only, and an AppImage with updates from Depot beside a `.deb` and an `.rpm`. Reasons and questions are in
+**Decided by the owner (2026-12-27):** the systems it has to work on are Ubuntu 24.04 and newer, Debian 12 and newer and the
+current Fedora; others are welcome and not promised. The window of the first version runs under X11, which is XWayland in a Wayland
+session. It comes as an AppImage with updates from Depot, with a `.deb` and an `.rpm` beside it, and as a Flatpak later. The first
+version is a beta with voice, chat and watching; sharing with hardware encoders comes after it.
+
+**Proposed, and not agreed yet:** the portals for capture and shortcuts, and x86-64 only. Reasons and questions are in
 [19](19-linux-client.md).
 
 **State:** surveyed. The window was tried on virtual displays ([spike 004](../spikes/004-lurq-on-linux.md)): it works under X11
 and XWayland apart from copying text, and has gaps under Wayland. The client compiles for Linux since the same day and
-keeps copied text. Two clients were tried on virtual displays: chat, a voice room and a test pattern. It is not released there, and
-starts only for a trial while there is no keystore.
+keeps copied text. Two clients were tried on virtual displays: chat, a voice room and a test pattern. Since 2026-12-27 it keeps its key
+in the keyring of the desktop and its window is an X11 window in a Wayland session too; both were tried on virtual displays only. It
+shows notifications, starts at sign-in and opens `parties://` links, tried on private buses without a desktop. So were its tray and
+what keeps the computer awake during a call. It is not released there, and has no shortcuts yet.
 **Costs:** lurq does not support Linux, so faults of its window there are ours to find and to mend.
 
 ### D-45 — An Android client
@@ -1260,7 +1265,8 @@ later cannot get the key without the key being touched again. Until now nothing 
 **What follows:** nothing is asked of the key before "Link key" is pressed. One touch links it to every connected party that lacks it, and gives the
 secret to this run, so parties that connect later get it silently. The row of the key on the Keys page says which parties lack it and offers the same. Nothing
 new is stored. The phones do not ask: they offer no hardware key.
-**Proposed, not confirmed by the owner:** "Later" puts the question off until the next start, for every party and every key.
+**Confirmed by the owner (2026-12-28):** "Later" puts the question off until the next start, for every party and every key.
+**Not verified:** the card was not seen on a screen, nor tried with a real key.
 **Where:** [13](13-profiles-access-and-hardware-keys.md) section 6.4, [the spec](../design/specs/hardware-key-touch.md),
 `crates/parties-core/src/key_touch.rs` (the rule).
 

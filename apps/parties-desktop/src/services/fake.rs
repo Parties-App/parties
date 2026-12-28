@@ -442,6 +442,10 @@ impl WindowControl for FakeWindow {
         self.visible.load(Ordering::Acquire)
     }
 
+    fn is_hidden(&self) -> bool {
+        !self.visible.load(Ordering::Acquire)
+    }
+
     fn own_place(&self, reported: (i32, i32)) -> Option<(i32, i32)> {
         Some(reported)
     }
@@ -508,7 +512,7 @@ impl Fakes {
         Services {
             clipboard: self.clipboard.clone(),
             dialogs: self.dialogs.clone(),
-            keys: Some(Box::new(self.keys.clone())),
+            keys: Ok(Box::new(self.keys.clone())),
             autostart: self.autostart.clone(),
             links: self.links.clone(),
             notifier: self.notifier.clone(),

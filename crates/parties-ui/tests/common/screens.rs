@@ -4,10 +4,13 @@ use lurq::app::{App, Tree};
 use parties_ui::{
     Command, Shell, ShellModel,
     commands::AdminCommand,
-    fixtures::{self, ATTACHMENT_SCOREBOARD, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT},
+    fixtures::{
+        self, ATTACHMENT_SCOREBOARD, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT,
+        hotkeys::{push_to_talk_unread, with_keys_unread},
+    },
     model::{
         AdminChannel, AppSwitch, FullPicture, ListField, PartySettingsPage, Pasted, SettingsPage,
-        ShellState, Unseen, UserId, VoiceBlockMenu,
+        ShellState, Unread, Unseen, UserId, VoiceBlockMenu,
     },
     theme::{
         self,
@@ -126,8 +129,26 @@ pub fn screens() -> Vec<Screen> {
     all.extend(rooms_and_streams());
     all.extend(menus_and_dialogs());
     all.extend(pages());
+    all.extend(without_keys());
     all.extend(reports());
     all.extend(with_long_names());
+    all
+}
+
+/// The pages of Settings that differ in a client that reads no keys.
+fn without_keys() -> Vec<Screen> {
+    let mut all = Vec::new();
+    for why in [Unread::NotOnThisSystem, Unread::OffForThisRun] {
+        let settings = |page| fixtures::glass_settings(&Pictures::none(), page);
+        all.push(screen(
+            &format!("no shortcuts, {why:?}"),
+            with_keys_unread(settings(SettingsPage::Hotkeys), why),
+        ));
+        all.push(screen(
+            &format!("no push to talk, {why:?}"),
+            push_to_talk_unread(settings(SettingsPage::VoiceAndAudio), why),
+        ));
+    }
     all
 }
 

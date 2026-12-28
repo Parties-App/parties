@@ -177,6 +177,7 @@ pub fn follow_pop_outs(ctx: &mut Ctx, model: &ShellModel, shell: &StreamWindows,
             model: model.clone(),
             stream,
             hold_shape: shell.hold_shape.clone(),
+            icon: window.icon(),
         };
         open_pop_out(ctx, props, opening, screens.pixels);
     }

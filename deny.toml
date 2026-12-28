@@ -51,6 +51,12 @@ allow = ["BSL-1.0"]
 name = "to_method"
 allow = ["CC0-1.0"]
 
+# The tray of the Linux client. Decided by the owner on 2026-12-27, for this
+# crate alone.
+[[licenses.exceptions]]
+name = "ksni"
+allow = ["Unlicense"]
+
 # The next two are in nothing that is built. `tray-icon` is not built for
 # Linux, but the check follows what it would need there all the same.
 [[licenses.exceptions]]

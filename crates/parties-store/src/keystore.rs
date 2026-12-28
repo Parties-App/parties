@@ -3,8 +3,8 @@
 //!
 //! A keystore is a small map from an entry name to secret bytes, kept by the
 //! operating system and protected by the user's sign-in: Windows Credential
-//! Manager, the Keychain on macOS and iOS. The client database never
-//! holds what goes in here.
+//! Manager, the Keychain on macOS and iOS, the keyring of the desktop on
+//! Linux. The client database never holds what goes in here.
 //!
 //! | Implementation | Keeps secrets | Used by |
 //! |---|---|---|
@@ -40,6 +40,17 @@ use crate::limits::{MAX_ENTRY_NAME_LEN, MAX_SECRET_LEN};
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(any(windows, target_os = "macos", target_os = "ios", target_os = "android"))]
+mod platform;
+
+#[cfg(target_os = "linux")]
+use linux::Inner;
+#[cfg(target_os = "linux")]
+pub use linux::stop_asking_the_user;
+#[cfg(not(target_os = "linux"))]
+use platform::Inner;
 
 /// The service name under which the client keeps its entries in the
 /// operating system's credential store.
@@ -53,6 +64,13 @@ pub enum KeystoreError {
     /// This platform has no credential store this crate can use yet.
     #[error("there is no keystore for this platform")]
     Unsupported,
+    /// The credential store of this platform is a program the user's desktop
+    /// brings, and none answered (Linux). The text is the platform's reason.
+    #[error(
+        "no keystore runs on this desktop, and the client does not keep a key without one: \
+         install and start GNOME Keyring or KDE Wallet ({0})"
+    )]
+    NoService(String),
     /// The credential store exists but cannot be used now: it is locked, or
     /// the process may not access it. The text is the platform's reason.
     #[error("the keystore cannot be accessed: {0}")]
@@ -88,6 +106,10 @@ pub trait Keystore: Send + Sync {
     ///
     /// # Errors
     ///
+    /// The entry may be there all the same after
+    /// [`KeystoreError::Platform`]: a store that is a program of its own can
+    /// end, or take too long, before it says that it is done.
+    ///
     /// [`KeystoreError::EntryName`], [`KeystoreError::SecretLength`], or
     /// what the platform reports.
     fn put(&self, entry: &str, secret: &[u8]) -> Result<(), KeystoreError>;
@@ -115,6 +137,9 @@ pub trait Keystore: Send + Sync {
     /// exist succeeds.
     ///
     /// # Errors
+    ///
+    /// After [`KeystoreError::Platform`] the entry may be gone all the same,
+    /// as with [`Keystore::put`]. To remove it again is safe.
     ///
     /// [`KeystoreError::EntryName`], or what the platform reports.
     fn remove(&self, entry: &str) -> Result<(), KeystoreError>;
@@ -321,6 +346,7 @@ impl fmt::Debug for MemoryKeystore {
 /// | macOS | The login keychain of the signed-in user: a generic password per entry, with the service and the entry as its service and account. It stays on this machine (iCloud does not carry that keychain), and another program is let in only when the user agrees | Implemented |
 /// | Android | A file of the application's own preferences, `shared_prefs/keyring-Parties.xml`. It has the name of an entry in the clear and its secret sealed with AES-GCM, under a key that Android's Keystore makes and does not hand out. The key asks for no unlock by the user | Implemented |
 /// | iOS | The Keychain: a generic password per entry, with the service and the entry as its service and account, in the application's own access group. It can be read once the user has unlocked the device after a start, also while the screen is locked later, and it stays on this device. The program must be signed with an application identifier | Implemented |
+/// | Linux | The keyring of the desktop, through the Secret Service (GNOME Keyring, KDE Wallet): an item per entry in the default keyring, with the service and the entry as its attributes, which are readable, and the secret as hexadecimal text. How it is encrypted, and when it is unlocked, is the keyring's; a locked one asks the user in a window of its own, and the call waits for the answer. Without such a program: [`KeystoreError::NoService`] | Implemented |
 /// | Others | | [`KeystoreError::Unsupported`] |
 ///
 /// What is held ([`Keystore::hold`]) never reaches the credential store: it
@@ -339,7 +365,8 @@ impl fmt::Debug for MemoryKeystore {
 ///
 /// `Debug` shows the service name only.
 pub struct OsKeystore {
-    inner: platform::Inner,
+    service: String,
+    inner: Inner,
     held: HeldSecrets,
 }
 
@@ -352,7 +379,8 @@ impl OsKeystore {
     ///
     /// [`KeystoreError::EntryName`] if `service` is not a valid name (the
     /// rule of [`check_entry_name`]), [`KeystoreError::Unsupported`] on a
-    /// platform without an implementation, or what the platform reports.
+    /// platform without an implementation, [`KeystoreError::NoService`] on a
+    /// desktop without a keyring, or what the platform reports.
     ///
     /// # Panics
     ///
@@ -361,7 +389,8 @@ impl OsKeystore {
     pub fn open(service: &str) -> Result<Self, KeystoreError> {
         check_entry_name(service)?;
         Ok(Self {
-            inner: platform::Inner::open(service)?,
+            service: service.to_owned(),
+            inner: Inner::open(service)?,
             held: HeldSecrets::new(),
         })
     }
@@ -396,166 +425,18 @@ impl Keystore for OsKeystore {
 impl fmt::Debug for OsKeystore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OsKeystore")
-            .field("service", &self.inner.service())
+            .field("service", &self.service)
             .finish()
     }
 }
 
-#[cfg(any(windows, target_os = "macos", target_os = "ios", target_os = "android"))]
-mod platform {
-    //! Windows Credential Manager, the login keychain of macOS, the
-    //! Keychain of iOS and the sealed file of Android, through the keyring
-    //! project.
-
-    #[cfg(any(windows, target_os = "ios"))]
-    use std::collections::HashMap;
-    use std::sync::Arc;
-
-    #[cfg(target_os = "android")]
-    use super::android::{Store, open_store};
-    #[cfg(target_os = "macos")]
-    use apple_native_keyring_store::keychain::Store;
-    #[cfg(target_os = "ios")]
-    use apple_native_keyring_store::protected::Store;
-
-    use keyring_core::api::CredentialStoreApi as _;
-    use keyring_core::{Entry, Error};
-    #[cfg(windows)]
-    use windows_native_keyring_store::Store;
-    use zeroize::{Zeroize as _, Zeroizing};
-
-    use super::KeystoreError;
-
-    pub(super) struct Inner {
-        store: Arc<Store>,
-        service: String,
-    }
-
-    impl Inner {
-        pub(super) fn open(service: &str) -> Result<Self, KeystoreError> {
-            #[cfg(not(target_os = "android"))]
-            let open_store = Store::new;
-            Ok(Self {
-                store: open_store().map_err(convert)?,
-                service: service.to_owned(),
-            })
-        }
-
-        pub(super) fn service(&self) -> &str {
-            &self.service
-        }
-
-        /// The credential of an entry. Nothing is read or written yet.
-        #[cfg(any(target_os = "macos", target_os = "android"))]
-        fn entry(&self, entry: &str) -> Result<Entry, KeystoreError> {
-            self.store
-                .build(&self.service, entry, None)
-                .map_err(convert)
-        }
-
-        /// The credential of an entry. Nothing is read or written yet.
-        #[cfg(target_os = "ios")]
-        fn entry(&self, entry: &str) -> Result<Entry, KeystoreError> {
-            // Every reconnect reads the key again, also behind a locked
-            // screen while the user is in a voice room. The default,
-            // `when-unlocked`, is for reading while the screen is unlocked
-            // only. `this-device-only` keeps the key out of what a backup
-            // brings to another device.
-            let modifiers =
-                HashMap::from([("access-policy", "after-first-unlock-this-device-only")]);
-            self.store
-                .build(&self.service, entry, Some(&modifiers))
-                .map_err(convert)
-        }
-
-        /// The credential of an entry. Nothing is read or written yet.
-        #[cfg(windows)]
-        fn entry(&self, entry: &str) -> Result<Entry, KeystoreError> {
-            // The name the credential has in Credential Manager.
-            let target = format!("{}:{entry}", self.service);
-            // `Local`: the credential stays on this machine. The default,
-            // `Enterprise`, would copy it to other machines of a domain
-            // with roaming profiles, where the database is not.
-            let modifiers = HashMap::from([("target", target.as_str()), ("persistence", "Local")]);
-            self.store
-                .build(&self.service, entry, Some(&modifiers))
-                .map_err(convert)
-        }
-
-        pub(super) fn put(&self, entry: &str, secret: &[u8]) -> Result<(), KeystoreError> {
-            self.entry(entry)?.set_secret(secret).map_err(convert)
-        }
-
-        pub(super) fn get(&self, entry: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeystoreError> {
-            match self.entry(entry)?.get_secret() {
-                Ok(secret) => Ok(Some(Zeroizing::new(secret))),
-                Err(Error::NoEntry) => Ok(None),
-                Err(error) => Err(convert(error)),
-            }
-        }
-
-        pub(super) fn remove(&self, entry: &str) -> Result<(), KeystoreError> {
-            match self.entry(entry)?.delete_credential() {
-                Ok(()) | Err(Error::NoEntry) => Ok(()),
-                Err(error) => Err(convert(error)),
-            }
-        }
-    }
-
-    /// Turns an error of the keyring library into one of this crate.
-    ///
-    /// Two of its variants carry the bytes that were read from the store.
-    /// They are wiped here and go no further, which is also why the
-    /// library's error is never kept as a source or formatted as a whole.
-    fn convert(error: Error) -> KeystoreError {
-        match error {
-            Error::NoStorageAccess(reason) => KeystoreError::NoAccess(reason.to_string()),
-            Error::PlatformFailure(reason) => KeystoreError::Platform(reason.to_string()),
-            Error::BadEncoding(mut bytes) | Error::BadDataFormat(mut bytes, _) => {
-                bytes.zeroize();
-                KeystoreError::Unreadable
-            }
-            Error::TooLong(what, limit) => {
-                KeystoreError::Platform(format!("{what} is over the limit of {limit}"))
-            }
-            Error::Invalid(what, reason) => KeystoreError::Platform(format!("{what} {reason}")),
-            Error::NoEntry => KeystoreError::Platform("the entry does not exist".to_owned()),
-            Error::Ambiguous(entries) => KeystoreError::Platform(format!(
-                "{} credentials have the name of the entry",
-                entries.len()
-            )),
-            Error::BadStoreFormat(reason) | Error::NotSupportedByStore(reason) => {
-                KeystoreError::Platform(reason)
-            }
-            Error::NoDefaultStore => KeystoreError::Unsupported,
-            // The library may add variants; none of them is known to carry
-            // a secret, and none is formatted here.
-            _ => KeystoreError::Platform("unknown failure".to_owned()),
-        }
-    }
-
-    #[cfg(all(test, target_os = "ios"))]
-    mod tests {
-        use apple_native_keyring_store::protected::{AccessPolicy, Cred};
-
-        use super::Inner;
-
-        #[test]
-        fn an_entry_asks_for_access_after_the_first_unlock_on_this_device_only() {
-            let keystore = Inner::open("parties-store-test").expect("the store");
-            let entry = keystore.entry("an-entry").expect("the entry");
-            let credential: &Cred = entry.as_any().downcast_ref().expect("a protected item");
-            assert_eq!(
-                credential.access_policy,
-                AccessPolicy::AfterFirstUnlockThisDeviceOnly
-            );
-            assert!(!credential.cloud_synchronize);
-            assert_eq!(credential.access_group, None);
-        }
-    }
-}
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "ios", target_os = "android")))]
+#[cfg(not(any(
+    windows,
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "android",
+    target_os = "linux"
+)))]
 mod platform {
     //! No credential store yet: the type has no value, so a keystore cannot
     //! be opened and nothing below is ever reached.
@@ -569,10 +450,6 @@ mod platform {
     impl Inner {
         pub(super) fn open(_service: &str) -> Result<Self, KeystoreError> {
             Err(KeystoreError::Unsupported)
-        }
-
-        pub(super) fn service(&self) -> &str {
-            match *self {}
         }
 
         pub(super) fn put(&self, _entry: &str, _secret: &[u8]) -> Result<(), KeystoreError> {

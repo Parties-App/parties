@@ -80,76 +80,16 @@ fn slider(world: &World, a: &Client, page: &str, id: &str, value: &str) -> Res<(
     Ok(())
 }
 
-/// "Clear all", which can be pressed only while a shortcut is set: a new
-/// client has none, and one without global shortcuts takes no keys.
+/// The shortcuts of a driven client, which reads no keys: a sentence that
+/// says why, and nothing to press.
 fn hotkeys_page(world: &World, a: &Client) -> Res<()> {
     open_page(a, "hotkeys")?;
-    if !a.layout()?.has("hotkeys-clear") {
-        world.report.fail(
-            "the hotkeys page has \"Clear all\"",
-            "there is no #hotkeys-clear",
-        );
-        return Ok(());
-    }
-    // A shortcut is taken from the keys that are pressed.
-    let field = "hotkey-toggle-mute";
-    if a.layout()?.has(field) {
-        let pressed = press::press(a, field, "hotkey-capture", &Area::Window)?;
-        screen::discard(&pressed.motion);
-        if truthy(pressed.after.at("hotkeys.capturing")) {
-            a.key("F9", &["ctrl", "shift"])?;
-            a.settle();
-            let keys = a.layout()?.text_in(&format!("{field}-keys"));
-            world.report.add(
-                "a shortcut is taken from the keys pressed into its field",
-                if keys.contains("F9") && !truthy(a.state()?.at("hotkeys.capturing")) {
-                    Outcome::Pass
-                } else {
-                    Outcome::Fail
-                },
-                format!("after Ctrl+Shift+F9 the field says \"{keys}\""),
-                None,
-                &a.shot_or_none("hotkey-captured"),
-            );
-            if truthy(a.state()?.at("hotkeys.capturing")) {
-                a.click_if_there(field)?;
-            }
-        } else {
-            world.report.skip(
-                "a shortcut is taken from the keys pressed into its field",
-                format!(
-                    "a press on the field did not start a capture in a client without global shortcuts \
-                     (--no-hotkeys); it said: {}",
-                    pressed.after.at("toasts")
-                ),
-            );
-        }
-    }
-
-    let set = |client: &Client| -> Res<bool> {
-        let layout = client.layout()?;
-        let shortcuts = layout.with_prefix("hotkey-");
-        Ok(shortcuts
-            .iter()
-            .filter_map(|node| node.id.as_deref())
-            .any(|id| id.ends_with("-unset")))
-    };
-    if set(a)? {
-        let clear = press::press(a, "hotkeys-clear", "hotkeys-clear", &Area::Window)?;
-        world.report.check_known(
-            "\"Clear all\" takes every shortcut away",
-            !set(a)?,
-            clear.effect(),
-            None,
-            std::slice::from_ref(&clear.motion.sheet),
-        );
-    }
+    let layout = a.layout()?;
+    let offers_none = !layout.has("hotkeys-clear") && layout.with_prefix("hotkey-").is_empty();
     world.report.check(
-        "\"Clear all\" cannot be pressed while no shortcut is set",
-        a.layout()?
-            .by_id("hotkeys-clear")
-            .is_some_and(|button| button.has_class("inert")),
-        "the button is inert while no action has keys",
+        "the hotkeys page of a client that reads no keys says why and offers no shortcut",
+        layout.has("hotkeys-not-read") && offers_none,
+        format!("it says \"{}\"", layout.text_in("hotkeys-not-read")),
     );
     Ok(())
 }
@@ -197,12 +137,10 @@ pub fn settings(world: &mut World) -> Res<()> {
             &Screen {
                 name: &name,
                 root: Some("settings-page"),
-                // Pressed below, where there is something to clear,
-                // and the tests of the audio and video pages, which
-                // have steps of their own below: a preview or a test
-                // left running would be in every recording after it.
+                // The tests of the audio and video pages have steps of
+                // their own below: a preview or a test left running
+                // would be in every recording after it.
                 skip: &[
-                    "hotkeys-clear",
                     "video-preview-toggle",
                     "voice-test-microphone",
                     "voice-test-output",

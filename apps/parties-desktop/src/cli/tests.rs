@@ -227,6 +227,17 @@ fn the_link_handler_passes_a_link_and_nothing_a_page_appended() {
 }
 
 #[test]
+fn a_start_that_fails_is_told_unless_nobody_wants_to_know() {
+    assert!(options(&[]).tells_a_failure());
+    assert!(options(&["--open-link", &link()]).tells_a_failure());
+    assert!(options(&["--autostart"]).tells_a_failure());
+    for quiet in ["--no-notifications", "--mcp", "--forget-identity"] {
+        let start = options(&[quiet, "--data-dir", "trial"]);
+        assert!(!start.tells_a_failure(), "{quiet}");
+    }
+}
+
+#[test]
 fn the_link_is_never_printed() {
     let options = options(&[&link()]);
     let printed = format!("{options:?}");

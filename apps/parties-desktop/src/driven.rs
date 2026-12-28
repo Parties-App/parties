@@ -810,7 +810,7 @@ pub fn install(services: &mut Services) -> (Arc<Driven>, McpOptions) {
     // The keys that are down on the machine are its user's, and so are
     // its speakers and its registry: whatever the command line said, a
     // driven client reads no key, plays no cue and registers nothing.
-    services.keys = None;
+    services.read_no_keys();
     services.cues = Arc::new(NoCues) as Arc<dyn CueSink>;
     services.autostart = Arc::new(Unsupported) as Arc<dyn Autostart>;
     services.links = Arc::new(Unsupported) as Arc<dyn LinkHandler>;
@@ -1215,7 +1215,7 @@ mod tests {
         let fakes = Fakes::new();
         let mut services = fakes.services(0);
         let (_driven, _options) = install(&mut services);
-        assert!(services.keys.is_none());
+        assert!(services.keys.is_err());
         services.cues.play(parties_audio::sounds::Cue::Mute, 1.0);
         assert!(fakes.cues.played().is_empty());
         assert!(services.autostart.set_enabled(true).is_err());

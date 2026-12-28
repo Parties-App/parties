@@ -7,7 +7,8 @@
 //! under the name then says which ("In Lounge \u{b7} Night Shift"). A
 //! button a moderator holds off is drawn off and does nothing, and a line
 //! under the controls says so. The same line says that push to talk has no
-//! key, to a user in a room who did not silence themselves.
+//! key, or that nobody reads it, to a user in a room who did not silence
+//! themselves.
 //!
 //! Two menus open upwards from it and are never open together: the
 //! presence menu (from the profile line) and the Stream menu (from the
@@ -68,9 +69,9 @@ pub(crate) struct VoiceBlock {
     profile: ElementRef,
     /// The Stream button: trigger and anchor of the Stream menu.
     stream: ElementRef,
-    /// Push to talk has no key. A value of its own, because the settings it
-    /// comes from hold the level of the microphone too.
-    no_talk_key: Memo<bool>,
+    /// Push to talk never opens the microphone. A value of its own, because
+    /// the settings it comes from hold the level of the microphone too.
+    never_talks: Memo<bool>,
 }
 
 impl Component for VoiceBlock {
@@ -81,7 +82,7 @@ impl Component for VoiceBlock {
         Self {
             profile: ElementRef::new(),
             stream: ElementRef::new(),
-            no_talk_key: ctx.memo(move || model.hotkeys().never_talks(model.voice().input_mode)),
+            never_talks: ctx.memo(move || model.hotkeys().never_talks(model.voice().input_mode)),
         }
     }
 
@@ -105,8 +106,8 @@ impl Component for VoiceBlock {
         if let Some(held) = me.held_by_moderator() {
             block = block
                 .child(text(TextRole::Caption, tokens.text_muted, held).id("held-by-moderator"));
-        } else if me.means_to_be_heard() && self.no_talk_key.get() {
-            let said = msg::voice_no_talk_key();
+        } else if me.means_to_be_heard() && self.never_talks.get() {
+            let said = model.hotkeys().no_talk_text();
             block = block.child(
                 paragraph(TextRole::Caption, tokens.text_muted, said)
                     .id("no-talk-key")

@@ -22,6 +22,7 @@ mod key_dialog;
 mod key_offer;
 mod key_pin;
 mod key_problem;
+mod key_reader;
 mod key_steps;
 mod key_touch;
 mod layer;
@@ -99,6 +100,7 @@ pub use self::{
         KeyPin, KeyReply, NewKeyPin, NewPinCheck, PinField, PinRow, TypedPin, typed_by_a_key,
     },
     key_problem::{KEY_INTERFACE_NEEDED, KeyAsker, KeyFault, KeyProblem},
+    key_reader::{KeyReader, Unread},
     key_steps::{KeyReplug, KeyStep, PinAsked, SHOWN_ATTEMPTS, SHOWN_KEYS},
     key_touch::{KeyRequest, KeyRequestLine, KeyTouch, MissingKey, TouchPhase},
     layer::{Dialog, Layer, Popup, WayOut, shown_once},

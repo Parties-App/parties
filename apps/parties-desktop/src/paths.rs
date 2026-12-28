@@ -9,6 +9,7 @@
 //! | `crash-reports/` | Crash reports that wait to be sent and what they are counted with (`parties-crash`). Not there while the user has them switched off, nor in a build that sends none |
 //! | `keystore/` | Identity keys, only with `--keystore file` |
 //! | `cache/pictures/` | The profile pictures and chat images the engine keeps so that it does not fetch them again (`parties_core::cache`), one folder for each party, each file sealed with a key that party gives at sign-in and that is never written here. Made when the first one is kept; safe to delete while the client does not run |
+//! | `parties-<hash>.sock`, `.lock` | What keeps a second client from starting, only on a Linux without a directory of the session (`parties_update::desktop::pipe_name`) |
 //!
 //! By default it is the per-user application data folder of the operating
 //! system, named by [`default_root`]. On Windows that is the *local* one

@@ -207,7 +207,6 @@ impl CuePlayer {
     }
 
     /// Stops every cue.
-    #[cfg(test)]
     pub fn stop_all(&mut self) {
         self.playing = [None; MAX_PLAYING_CUES];
     }

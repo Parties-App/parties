@@ -7,6 +7,8 @@
 //! [`fake`] for tests. A shell for macOS is another set of implementations
 //! and nothing else: the composition ([`crate::shell`]) does not change.
 //!
+//! What Linux has for each is in `crate::os::linux`.
+//!
 //! | Trait | What | Windows |
 //! |---|---|---|
 //! | [`Clipboard`] | Put a text on the clipboard | `arboard` |
@@ -32,6 +34,7 @@ use std::sync::Arc;
 use parties_audio::sounds::Cue;
 pub use parties_shell::facts::Notification;
 use parties_ui::live::authenticator::Authenticator;
+use parties_ui::model::{KeyReader, Unread};
 
 use crate::hotkeys::KeySource;
 use crate::policy::Awake;
@@ -93,7 +96,8 @@ pub trait FileDialogs: Send + Sync {
 /// Starting the client when the user signs in to the system. Per user,
 /// without elevation.
 pub trait Autostart: Send + Sync {
-    /// Whether the system starts the client at sign-in.
+    /// Whether this client's entry is there, also one the user switched off
+    /// in a tool of the system.
     ///
     /// # Errors
     ///
@@ -192,6 +196,10 @@ pub trait WindowControl: Send + Sync {
     /// whether or not it is in front. A window in the tray is not.
     fn is_visible(&self) -> bool;
 
+    /// Whether the window is hidden, so that nothing on the screen leads to
+    /// it. One that is only minimised is not.
+    fn is_hidden(&self) -> bool;
+
     /// Where the window is, which reported that it moved to `reported`: a
     /// report can be older than what happened since. `None` when that is no
     /// place of its own: it is minimised, or fills its monitor. A system
@@ -221,6 +229,12 @@ pub enum TrayEvent {
     ToggleDeafen,
     /// "Quit".
     Quit,
+    /// The icon went away while the client runs, and nothing brings a
+    /// hidden window back now. Linux alone reports this and the next: there
+    /// a program of the desktop shows the icon, and may end or start.
+    Gone,
+    /// The icon is there, at the start or again.
+    There,
 }
 
 /// Everything the shell asks of the system.
@@ -229,8 +243,8 @@ pub struct Services {
     pub clipboard: Arc<dyn Clipboard>,
     /// The file dialogs.
     pub dialogs: Arc<dyn FileDialogs>,
-    /// The keys, for the global shortcuts; `None` runs without them.
-    pub keys: Option<Box<dyn KeySource>>,
+    /// The keys, for the global shortcuts, or why nobody reads them.
+    pub keys: Result<Box<dyn KeySource>, Unread>,
     /// The autostart entry.
     pub autostart: Arc<dyn Autostart>,
     /// The handler of `parties://` links.
@@ -259,12 +273,53 @@ pub struct Services {
     pub authenticator: Option<Arc<dyn Authenticator>>,
 }
 
+impl Services {
+    /// Who reads the keys of the shortcuts.
+    pub(crate) fn key_reader(&self) -> KeyReader {
+        match self.keys {
+            Ok(_) => KeyReader::Everywhere,
+            Err(why) => KeyReader::Nobody(why),
+        }
+    }
+
+    /// Leaves the keys alone in this run. A system on which nobody can read
+    /// them stays one.
+    pub fn read_no_keys(&mut self) {
+        if self.keys.is_ok() {
+            self.keys = Err(Unread::OffForThisRun);
+        }
+    }
+}
+
 impl core::fmt::Debug for Services {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Services")
-            .field("keys", &self.keys.is_some())
+            .field("key_reader", &self.key_reader())
             .finish_non_exhaustive()
     }
 }
 
 pub mod fake;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_system_without_keys_stays_one_when_they_are_left_alone() {
+        let mut services = fake::Fakes::new().services(0);
+        assert_eq!(services.key_reader(), KeyReader::Everywhere);
+        services.read_no_keys();
+        assert_eq!(
+            services.key_reader(),
+            KeyReader::Nobody(Unread::OffForThisRun)
+        );
+
+        services.keys = Err(Unread::NotOnThisSystem);
+        services.read_no_keys();
+        assert_eq!(
+            services.key_reader(),
+            KeyReader::Nobody(Unread::NotOnThisSystem)
+        );
+    }
+}

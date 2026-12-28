@@ -5,8 +5,8 @@
 //! the time zone; on Windows and macOS the clipboard and the tray too); the
 //! rest is in [`windows`], the passkeys and security keys of the system among
 //! it (`windows::webauthn`; another system has none yet, and the window says
-//! so when one is asked for), in `macos`, and in `linux`, which has little
-//! yet. What a system lacks answers [`ServiceError::Unsupported`], which the
+//! so when one is asked for), in `macos`, and in `linux`, which does not have
+//! all of it yet. What a system lacks answers [`ServiceError::Unsupported`], which the
 //! shell logs and lives with.
 //!
 //! **Nearly nothing in this module has run in a test.** An item here reaches
@@ -14,7 +14,8 @@
 //! toast, the speakers), and the tests of this crate do not. What is pure
 //! in them (the commands of the registry, the mapping of keys, the menu's
 //! events, the picture of the icon) is tested next to it. The exceptions are
-//! three of macOS: what it starts at sign-in and how it installs an update,
+//! what Linux writes and what it says over D-Bus, whose other end their tests
+//! bring themselves; three of macOS: what it starts at sign-in and how it installs an update,
 //! which work on files, and their tests give them files of their own; and
 //! the window of a popped-out stream, whose test (`tests/stream_window.rs`)
 //! puts windows of its own on the desktop, wholly transparent. And two of
@@ -24,23 +25,31 @@
 //! for dialogs where there is no desktop.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+#[cfg(any(windows, target_os = "macos"))]
+use std::sync::{Mutex, PoisonError};
 
-use parties_audio::device::cpal_backend::CpalBackend;
+use parties_audio::device::SystemBackend;
 use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
-#[cfg(windows)]
-use parties_ui::window::NativeWindow;
+use parties_ui::model::Unread;
 #[cfg(any(windows, target_os = "macos"))]
 use parties_ui::window::Screens;
-use parties_ui::window::{AskScreens, ChangeFullScreen, HoldShape, Host, StreamWindows, open_url};
+#[cfg(not(target_os = "linux"))]
+use parties_ui::window::open_url;
+use parties_ui::window::{AskScreens, HoldShape, StreamWindows};
 
 use crate::cues::{CueDevices, CueOutput};
+#[cfg(any(windows, target_os = "macos"))]
+use crate::hotkeys::KeySource;
 use crate::l10n::msg;
+#[cfg(any(windows, target_os = "macos"))]
 use crate::policy::Awake;
+#[cfg(any(windows, target_os = "macos"))]
+use crate::services::{Autostart, LinkHandler, Wakefulness};
 use crate::services::{
-    Autostart, Browser, Clipboard, CueSink, FileDialogs, FileManager, LinkHandler, Notifier,
-    ServiceError, Services, TimeZone, Wakefulness, WindowControl,
+    Browser, Clipboard, CueSink, FileDialogs, FileManager, Notifier, ServiceError, Services,
+    TimeZone, WindowControl,
 };
 use crate::updates::Installer;
 
@@ -49,14 +58,17 @@ mod absent;
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+mod main_window;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod tray;
 #[cfg(target_os = "linux")]
 pub use linux::tray;
+mod tray_face;
 #[cfg(windows)]
 pub mod windows;
 
 pub use self::absent::{NoCues, NoNotifications, Unsupported};
+pub use self::main_window::{SystemWindow, change_full_screen};
 
 /// The clipboard of the system, through `arboard`. Linux has its own
 /// (`linux::clipboard`): there a text would be gone with the clipboard.
@@ -128,19 +140,19 @@ pub struct SystemFiles;
 
 impl FileManager for SystemFiles {
     fn open_folder(&self, path: &Path) -> Result<(), ServiceError> {
-        let program = if cfg!(windows) {
-            "explorer.exe"
-        } else if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
+        #[cfg(target_os = "linux")]
+        return linux::opener::open(path.as_os_str());
         // Started and left alone: the file manager is its own program.
-        std::process::Command::new(program)
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(ServiceError::failed)
+        #[cfg(not(target_os = "linux"))]
+        std::process::Command::new(if cfg!(windows) {
+            "explorer.exe"
+        } else {
+            "open"
+        })
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(ServiceError::failed)
     }
 }
 
@@ -152,14 +164,18 @@ impl Browser for SystemBrowser {
     fn open(&self, address: &str) -> Result<(), ServiceError> {
         #[cfg(windows)]
         let _apartment = native::apartment::Apartment::enter();
+        #[cfg(target_os = "linux")]
+        return linux::opener::open(address.as_ref());
+        #[cfg(not(target_os = "linux"))]
         open_url(address).map_err(ServiceError::failed)
     }
 }
 
-/// Keeps the computer awake as the system lets a program ask for it.
+/// Keeps the computer awake as the system lets a program ask for it. Linux
+/// has its own (`linux::awake`), which asks from a thread.
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Default)]
 pub struct SystemWakefulness {
-    #[cfg(any(windows, target_os = "macos"))]
     asked: Mutex<Option<native::StayAwake>>,
 }
 
@@ -168,8 +184,8 @@ use macos::native;
 #[cfg(windows)]
 use windows::win32 as native;
 
+#[cfg(any(windows, target_os = "macos"))]
 impl Wakefulness for SystemWakefulness {
-    #[cfg(any(windows, target_os = "macos"))]
     fn stay(&self, awake: Awake) -> Result<(), ServiceError> {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         // The new one is asked for before the old one ends.
@@ -180,11 +196,6 @@ impl Wakefulness for SystemWakefulness {
         };
         *asked = new;
         Ok(())
-    }
-
-    #[cfg(not(any(windows, target_os = "macos")))]
-    fn stay(&self, _awake: Awake) -> Result<(), ServiceError> {
-        Err(ServiceError::Unsupported)
     }
 }
 
@@ -198,127 +209,6 @@ impl TimeZone for SystemZone {
             .ok()
             .and_then(|instant| time::UtcOffset::local_offset_at(instant).ok())
             .map_or(0, time::UtcOffset::whole_seconds)
-    }
-}
-
-/// The main window: lurq's, plus what only the system can do to it.
-#[derive(Default)]
-pub struct SystemWindow {
-    /// The window, once its event loop is about to run.
-    host: Mutex<Option<Host>>,
-}
-
-impl core::fmt::Debug for SystemWindow {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SystemWindow").finish_non_exhaustive()
-    }
-}
-
-impl SystemWindow {
-    /// The window is about to open.
-    pub fn attach(&self, host: Host) {
-        *self.host.lock().unwrap_or_else(PoisonError::into_inner) = Some(host);
-    }
-
-    /// The system's handle of the window, while it is open.
-    #[cfg(windows)]
-    fn native(&self) -> Option<NativeWindow> {
-        self.host()?.native()
-    }
-
-    /// The window, once it is about to open.
-    fn host(&self) -> Option<Host> {
-        self.host
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-impl WindowControl for SystemWindow {
-    fn show(&self, activate: bool) {
-        let Some(host) = self.host() else { return };
-        host.show(activate);
-        // The toolkit has no command that brings a window to the front:
-        // the system is asked once the window is on the screen.
-        #[cfg(windows)]
-        if activate {
-            host.when_drawn(windows::win32::bring_to_front);
-        }
-        #[cfg(target_os = "macos")]
-        if activate {
-            macos::app::bring_to_front();
-        }
-    }
-
-    fn hide(&self) {
-        if let Some(host) = self.host() {
-            host.hide();
-        }
-    }
-
-    fn is_in_front(&self) -> bool {
-        #[cfg(windows)]
-        {
-            self.native().is_some_and(windows::win32::is_in_front)
-        }
-        #[cfg(not(windows))]
-        {
-            self.host().is_some_and(|host| host.is_focused())
-        }
-    }
-
-    fn is_visible(&self) -> bool {
-        #[cfg(windows)]
-        {
-            self.native().is_some_and(windows::win32::is_on_screen)
-        }
-        #[cfg(not(windows))]
-        {
-            self.host().is_some_and(|host| host.is_shown())
-        }
-    }
-
-    fn set_full_screen(&self, full_screen: bool, carried_out: Box<dyn Fn() + Send>) {
-        // lurq's borderless full screen on the monitor the window is on;
-        // leaving it puts the window back where the system remembers it.
-        if let Some(host) = self.host() {
-            host.set_full_screen_and(full_screen, move |_| carried_out());
-        }
-    }
-
-    fn own_place(&self, reported: (i32, i32)) -> Option<(i32, i32)> {
-        #[cfg(windows)]
-        {
-            self.native()
-                .map_or(Some(reported), windows::win32::full_screen::own_place)
-        }
-        #[cfg(not(windows))]
-        {
-            Some(reported)
-        }
-    }
-
-    fn on_screen(&self, x: i32, y: i32) -> bool {
-        #[cfg(windows)]
-        {
-            windows::win32::monitors::point_on_monitor(x, y)
-        }
-        #[cfg(target_os = "macos")]
-        {
-            macos::app::point_on_screen(x, y)
-        }
-        #[cfg(not(any(windows, target_os = "macos")))]
-        {
-            let _ = (x, y);
-            false
-        }
-    }
-
-    fn quit(&self) {
-        if let Some(host) = self.host() {
-            host.close();
-        }
     }
 }
 
@@ -376,25 +266,6 @@ pub fn stream_windows() -> StreamWindows {
     }
 }
 
-/// When the main window changes its full screen, and what has to be done to
-/// it so that it fills its monitor, where the toolkit falls short: on
-/// Windows.
-#[must_use]
-pub fn change_full_screen() -> Option<ChangeFullScreen> {
-    #[cfg(windows)]
-    {
-        Some(Arc::new(|window, ask| {
-            if !windows::win32::full_screen::change(window, ask) {
-                tracing::warn!("a maximised window may end at the taskbar in full screen");
-            }
-        }))
-    }
-    #[cfg(not(windows))]
-    {
-        None
-    }
-}
-
 /// Whether the client that runs `executable` is where an update can replace
 /// it. A copy started from a build directory or from an archive is not.
 #[must_use]
@@ -422,13 +293,27 @@ pub struct SystemOptions {
 }
 
 /// The languages the user set in the system, as tags, best first.
-fn languages() -> Vec<String> {
+#[must_use]
+pub fn languages() -> Vec<String> {
     #[cfg(windows)]
     return windows::win32::languages::preferred_languages();
     #[cfg(target_os = "macos")]
     return macos::app::preferred_languages();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    Vec::new()
+    #[cfg(target_os = "linux")]
+    return linux::languages::preferred_languages(|name| std::env::var(name).ok());
+}
+
+/// The keys as `source` reads them, unless this run leaves them alone.
+#[cfg(any(windows, target_os = "macos"))]
+fn read_by(
+    options: &SystemOptions,
+    source: impl KeySource + 'static,
+) -> Result<Box<dyn KeySource>, Unread> {
+    if options.hotkeys {
+        Ok(Box::new(source))
+    } else {
+        Err(Unread::OffForThisRun)
+    }
 }
 
 /// The services of the system, and the main window among them for `main`
@@ -440,7 +325,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         // The backend is made on the cue thread, which owns it from then
         // on; making it opens no device.
         match CueOutput::start(Box::new(|| CueDevices {
-            backend: Box::new(CpalBackend::new()),
+            backend: Box::new(SystemBackend::new()),
             pace: None,
         })) {
             Ok(output) => Arc::new(output),
@@ -455,9 +340,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
 
     #[cfg(windows)]
     let (keys, autostart, links, notifier) = {
-        let keys: Option<Box<dyn crate::hotkeys::KeySource>> = options
-            .hotkeys
-            .then(|| Box::new(windows::keys::SystemKeys) as _);
+        let keys = read_by(options, windows::keys::SystemKeys);
         let (autostart, links): (Arc<dyn Autostart>, Arc<dyn LinkHandler>) =
             match &options.executable {
                 Some(executable) => (
@@ -478,9 +361,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
     };
     #[cfg(target_os = "macos")]
     let (keys, autostart, links, notifier) = {
-        let keys: Option<Box<dyn crate::hotkeys::KeySource>> = options
-            .hotkeys
-            .then(|| Box::new(macos::keys::SystemKeys) as _);
+        let keys = read_by(options, macos::keys::SystemKeys);
         let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
         let autostart: Arc<dyn Autostart> = match (&options.executable, home) {
             (Some(executable), Some(home)) => Arc::new(macos::launch_agent::LaunchAgent::new(
@@ -497,12 +378,15 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         };
         (keys, autostart, links, notifier)
     };
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
     let (keys, autostart, links, notifier) = {
-        let autostart: Arc<dyn Autostart> = Arc::new(Unsupported);
-        let links: Arc<dyn LinkHandler> = Arc::new(Unsupported);
-        let notifier: Arc<dyn Notifier> = Arc::new(Unsupported);
-        (None, autostart, links, notifier)
+        let (autostart, links) = linux::registrations(options.executable.as_deref());
+        let notifier: Arc<dyn Notifier> = if options.notifications {
+            linux::notifier()
+        } else {
+            Arc::new(NoNotifications)
+        };
+        (Err(Unread::NotOnThisSystem), autostart, links, notifier)
     };
 
     // Nothing of the system is loaded or asked here: the first request
@@ -529,6 +413,11 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
     #[cfg(not(target_os = "linux"))]
     let clipboard: Arc<dyn Clipboard> = Arc::new(SystemClipboard);
 
+    #[cfg(target_os = "linux")]
+    let wakefulness = linux::wakefulness();
+    #[cfg(not(target_os = "linux"))]
+    let wakefulness = Arc::new(SystemWakefulness::default());
+
     let services = Services {
         clipboard,
         dialogs: Arc::new(SystemDialogs),
@@ -539,7 +428,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         cues,
         files: Arc::new(SystemFiles),
         browser: Arc::new(SystemBrowser),
-        wakefulness: Arc::new(SystemWakefulness::default()),
+        wakefulness,
         time_zone: Arc::new(SystemZone),
         window: Arc::clone(&window) as Arc<dyn WindowControl>,
         installer,
@@ -567,23 +456,27 @@ mod tests {
 
     #[cfg(any(windows, target_os = "macos"))]
     #[test]
+    fn a_run_that_leaves_the_keys_alone_says_so() {
+        let read = |hotkeys| {
+            let options = SystemOptions {
+                hotkeys,
+                sounds: false,
+                notifications: false,
+                may_register: false,
+                executable: None,
+            };
+            read_by(&options, crate::services::fake::FakeKeys::default()).err()
+        };
+        assert_eq!(read(true), None);
+        assert_eq!(read(false), Some(Unread::OffForThisRun));
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
     fn the_system_takes_every_wish_to_stay_awake() {
         let system = SystemWakefulness::default();
         for awake in [Awake::System, Awake::Screen, Awake::System, Awake::No] {
             assert_eq!(system.stay(awake), Ok(()), "{awake:?}");
         }
-    }
-
-    #[test]
-    fn a_window_that_never_opened_takes_every_call() {
-        // There is no window to show, hide or close.
-        let window = SystemWindow::default();
-        window.show(true);
-        window.hide();
-        window.quit();
-        // A window that is not there is not in front and not on the screen.
-        assert!(!window.is_in_front());
-        assert!(!window.is_visible());
-        assert_eq!(window.own_place((3, 4)), Some((3, 4)));
     }
 }

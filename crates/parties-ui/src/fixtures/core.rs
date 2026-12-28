@@ -12,7 +12,7 @@ use self::own_voice::{
     close_menus_of_the_room, hear_on, open_sound_menu, own_activity, set_muted, toggle_sound,
 };
 use self::{admin::AdminCore, middle::Middle};
-use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat};
+use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat, hotkeys};
 use crate::{
     commands::{AdminCommand, Command},
     model::{
@@ -347,10 +347,7 @@ impl FixtureCore {
             Command::SetCameraPreview(on) => state.video.camera_preview = on,
             Command::SetPreferredCodec(codec) => state.video.codec = codec,
             Command::SetShareAudio(on) => state.video.share_audio = on,
-            Command::CaptureHotkey(action) => {
-                state.hotkeys.capturing = Some(action);
-                state.hotkeys.clash = None;
-            }
+            Command::CaptureHotkey(action) => hotkeys::capture(&mut state.hotkeys, action),
             Command::HotkeyClash {
                 action,
                 holder,
@@ -376,9 +373,9 @@ impl FixtureCore {
             Command::CancelHotkeyCapture => state.hotkeys.capturing = None,
             Command::SetHotkey(action, keys) => state.hotkeys.set(action, keys),
             Command::ClearHotkeys => state.hotkeys.clear(),
-            Command::SetHotkeysHeldBack(held_back) => state.hotkeys.held_back = held_back,
+            Command::SetHotkeysHeldBack(held_back) => state.hotkeys.set_held_back(held_back),
             // The user of a fixture allows whatever they are asked.
-            Command::AllowHotkeysEverywhere => state.hotkeys.held_back = false,
+            Command::AllowHotkeysEverywhere => state.hotkeys.set_held_back(false),
             Command::SetAppSwitch(switch, on) => state.app.set(switch, on),
             Command::SetUpdateChannel(channel) => updates::choose_channel(state, channel),
             Command::CheckForUpdates => updates::check(state),

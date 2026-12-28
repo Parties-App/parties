@@ -39,7 +39,7 @@ use lurq::{
         component::Component,
         ctx::{Ctx, FrameCallback, Timeout},
         events::{KeyboardEvent, MouseButton, MouseEvent, PointerKind},
-        window::WindowHandle,
+        window::{WindowHandle, WindowIcon},
     },
     components::{Row, Stack},
     core::{ElementRef, Signal},
@@ -95,6 +95,9 @@ pub struct PopOutProps {
     /// The platform's part; without it a drag of an edge gives the picture
     /// bars.
     pub hold_shape: Option<HoldShape>,
+    /// The icon the host gave the main window; without one the system's
+    /// choice.
+    pub icon: Option<WindowIcon>,
 }
 
 impl PopOutProps {
@@ -105,6 +108,7 @@ impl PopOutProps {
             model,
             stream,
             hold_shape: None,
+            icon: None,
         }
     }
 }
@@ -115,6 +119,7 @@ impl PartialEq for PopOutProps {
     fn eq(&self, other: &Self) -> bool {
         self.model == other.model
             && self.stream == other.stream
+            && self.icon == other.icon
             && match (&self.hold_shape, &other.hold_shape) {
                 (Some(mine), Some(theirs)) => Arc::ptr_eq(mine, theirs),
                 (None, None) => true,
@@ -207,6 +212,9 @@ impl Component for PopOut {
         // press on it is a press on any window.
         window.set_no_activate(false);
         window.set_rounded_corners(true);
+        if props.icon.is_some() {
+            window.set_icon(props.icon);
+        }
         let (keyboard, tapped) = (Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
         let closes = ctx.create_timeout(STAYS_OPEN, {
             let (keyboard, tapped) = (Arc::clone(&keyboard), Arc::clone(&tapped));

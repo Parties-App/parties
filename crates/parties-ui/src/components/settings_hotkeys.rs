@@ -6,7 +6,8 @@
 //! that another action has are not taken from it unasked: the page asks
 //! which of the two keeps them. Reading the keys themselves is the work of the
 //! client core and its shell (the shortcuts work while the window is in the
-//! background); this page shows the state they report.
+//! background); this page shows the state they report. Where nobody reads them
+//! the card says why, and offers no shortcut.
 
 use lurq::{
     components::{Button, Column, Rect, Row, Spacer, Stack},
@@ -25,7 +26,7 @@ use super::{
 };
 use crate::{
     commands::Command,
-    model::{HotkeyAction, HotkeyClash, Hotkeys, Shortcut},
+    model::{HotkeyAction, HotkeyClash, Hotkeys, Shortcut, Unread},
     msg,
     theme::{
         Animated, Surface, TextRole, Tokens,
@@ -45,14 +46,20 @@ const DIVIDER_GAP: (f32, f32) = (9.0, 10.0);
 const NOTICE_GAP: f32 = 9.0;
 /// Width of the cross that takes a shortcut away.
 const UNSET: f32 = 24.0;
+/// Height of the sentence that stands in the place of the shortcuts, on one
+/// line.
+const NOT_READ: f32 = 17.0;
 
 /// The card of the page.
 pub(crate) fn hotkeys_card(tokens: &Tokens, model: &ShellModel) -> Stack {
     let hotkeys = model.hotkeys();
+    if let Some(why) = hotkeys.unread() {
+        return not_read_card(tokens, why);
+    }
     let mut list = Column::new().width(FILL);
     let mut height = 0.0;
     // Without a shortcut in force there is nothing the system holds back.
-    if hotkeys.held_back && hotkeys.any_in_force(model.voice().input_mode) {
+    if hotkeys.held_back() && hotkeys.any_in_force(model.voice().input_mode) {
         list = list
             .child(held_back_notice(tokens, model))
             .child(Spacer::new().height(DIVIDER_GAP.1));
@@ -97,6 +104,21 @@ pub(crate) fn hotkeys_card(tokens: &Tokens, model: &ShellModel) -> Stack {
         Some(clear_button(tokens, model, hotkeys.any_set()).into()),
         height,
         list,
+    )
+}
+
+/// The card where nobody reads the keys: one sentence, and nothing to press.
+fn not_read_card(tokens: &Tokens, why: Unread) -> Stack {
+    card(
+        tokens,
+        "settings-shortcuts",
+        msg::hotkeys_title(),
+        None,
+        None,
+        NOT_READ,
+        paragraph(TextRole::Detail, tokens.text_secondary, why.page_text())
+            .id("hotkeys-not-read")
+            .width(FILL),
     )
 }
 

@@ -2277,6 +2277,22 @@ key over USB is not there yet:** on a Mac the core has no authenticator, the
 client offers no hardware keys, and these steps open in tests and in the
 fixtures only.
 
+**A key that a party lacks** (the look is in
+[the spec](../design/specs/hardware-key-touch.md), what it is for in D-55 and in
+[13](13-profiles-access-and-hardware-keys.md) section 6.4). A card stands above the voice
+block, in the foot of the left panel (`components/key_request.rs`), while the
+party in view lacks a hardware key of the user: "Link key" sends `LinkKey`,
+"Later" sends `PutOffKeyLink`, and "Cancel", while the key is asked for,
+`KeyDialogCancel`. The row of the key on the Keys page
+(`components/settings_account/key_row.rs`) names the parties that lack it and
+has the same button. Which key and which parties is the rule of
+`parties_core::key_touch`; the core of the window keeps what came of each touch
+(`KeyRequests::touches`) for as long as it runs, and saves nothing. Where the
+system asks, no dialog opens in the window; where the window asks, the steps
+above do, with the task "Link". A button that becomes another one where it was
+pressed takes no press for 480 ms after that, and a key that is held down
+presses it once (`components/key_button.rs`).
+
 Choosing a key file needs the system's file dialog. The "Screen" and "Camera" rows of the Stream menu open "Share your
 screen" before anything goes out: screens, windows and cameras in tabs, the
 source to share, and how (resolution, frame rate, codec and whose sound);

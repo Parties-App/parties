@@ -49,14 +49,16 @@ fn a_party_that_is_back_is_given_the_keys_it_lacks() {
     assert_eq!(
         sessions_changed(&mut view, &away.sessions, &back, NOW),
         [Effect::LinkKeys {
-            session: SessionKey(1)
+            session: SessionKey(1),
+            connected: Some(1),
         }]
     );
     // A party that was joined since the key was added is given it too.
     assert_eq!(
         sessions_changed(&mut view, &[], &back, NOW),
         [Effect::LinkKeys {
-            session: SessionKey(1)
+            session: SessionKey(1),
+            connected: Some(1),
         }]
     );
     // Connected before and after: nothing is asked again.

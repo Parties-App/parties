@@ -68,6 +68,20 @@ pub fn with_long_names(mut state: ShellState) -> ShellState {
     for row in &mut state.party_admin.members.rows {
         row.name = name();
     }
+    for key in &mut state.keys.keys {
+        key.name = name();
+        for party in key
+            .missing
+            .iter_mut()
+            .flat_map(|missing| &mut missing.connected)
+        {
+            *party = PARTY.to_owned();
+        }
+    }
+    if let Some(request) = &mut state.key_request {
+        request.name = name();
+        request.party = PARTY.to_owned();
+    }
     for item in &mut state.chat.items {
         if let ChatItem::Message(message) = item {
             message.author = name();

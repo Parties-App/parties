@@ -147,6 +147,25 @@ pub enum KeyTask {
     /// "Show recovery phrase" of an identity in a passkey: the words are
     /// shown once the passkey verified its user and gave the key again.
     Reveal,
+    /// "Link key": this hardware key of the identity, by its id, is linked
+    /// to the parties that lack it.
+    Link(u32),
+}
+
+impl KeyTask {
+    /// The notice for a request to a passkey or a hardware key that the user
+    /// ended: what was not done for it. `None` where what asked for the key
+    /// is back as it was, and says enough.
+    pub fn cancelled(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Create => msg::key_cancelled_create(),
+            Self::Restore => msg::key_cancelled_restore(),
+            Self::Unlock => msg::key_cancelled_unlock(),
+            Self::Add => msg::key_cancelled_add(),
+            Self::Reveal => msg::key_cancelled_reveal(),
+            Self::Link(_) => return None,
+        })
+    }
 }
 
 impl KeyWait {
@@ -203,6 +222,11 @@ impl KeyWait {
                 msg::key_wait_touch(),
                 msg::key_wait_hardware_asked(),
                 msg::key_wait_words_show(),
+            ),
+            (_, KeyTask::Link(_)) => (
+                msg::key_wait_touch(),
+                msg::key_wait_hardware_asked(),
+                msg::key_touch_note(),
             ),
         };
         Self {

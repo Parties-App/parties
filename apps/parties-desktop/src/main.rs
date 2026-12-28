@@ -227,11 +227,17 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
     let executable = std::env::current_exe().ok();
     let may_register = policy::may_register(data.is_default(), options.no_autostart_change);
     let updates = UpdateSetup::of_this_build(executable.as_deref(), may_register);
+    let video = match options.video {
+        VideoArg::System => VideoChoice::System,
+        VideoArg::Patterns => VideoChoice::Patterns,
+        VideoArg::None => VideoChoice::Synthetic,
+    };
     #[cfg_attr(not(feature = "mcp"), expect(unused_mut, reason = "changed for --mcp"))]
     let (mut services, window) = os::system(&SystemOptions {
         hotkeys: !options.no_hotkeys,
         sounds: options.audio == AudioArg::System,
         notifications: !options.no_notifications,
+        video: video.clone(),
         may_register,
         executable,
     });
@@ -251,11 +257,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
             AudioArg::Speakers => AudioChoice::Speakers,
             AudioArg::None => AudioChoice::Silent,
         },
-        video: match options.video {
-            VideoArg::System => VideoChoice::System,
-            VideoArg::Patterns => VideoChoice::Patterns,
-            VideoArg::None => VideoChoice::Synthetic,
-        },
+        video,
         start: Start {
             by_system: options.autostart,
             with_link: options.link.is_some(),

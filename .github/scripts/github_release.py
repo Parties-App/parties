@@ -43,6 +43,11 @@ CLIENT = {
     "Parties-{version}-windows-x86_64-setup.exe": "Windows, on a PC with a 64-bit processor of Intel or AMD",
     "Parties-{version}-macos-arm64.dmg": "Mac with Apple silicon (M1 and later), macOS 13 or later",
     "Parties-{version}-macos-x86_64.dmg": "Mac with an Intel processor, macOS 13 or later",
+    "Parties-{version}-linux-x86_64.deb":
+        "Debian 12, Ubuntu 24.04 or later, with a 64-bit processor of Intel or AMD",
+    "Parties-{version}-linux-x86_64.rpm": "Fedora, with a 64-bit processor of Intel or AMD",
+    "Parties-{version}-linux-x86_64.AppImage":
+        "Debian and Ubuntu as above, as one file that is not installed",
 }
 SERVER = {
     "parties-server-{version}-windows-x86_64.zip":
@@ -62,8 +67,22 @@ NOTES = """\
 |---|---|
 {client}
 
-It updates itself from then on. **Version 1 and older does not update to version 2 by itself:** whoever has it
-downloads version 2 here and installs it by hand. Nothing is taken over from it.
+On Windows and on a Mac it updates itself from then on. On Linux you install a new version by hand: download it here.
+**Version 1 and older does not update to version 2 by itself:** whoever has it downloads version 2 here and installs it
+by hand. Nothing is taken over from it.
+
+### On Linux
+
+The application for Linux is a beta. You can talk, chat and watch streams. Sharing your screen or a camera is not there
+yet.
+
+- We tried it in a virtual Ubuntu, Debian and Fedora only: not on a real desktop, and with no real graphics card,
+  microphone or loudspeaker.
+- It keeps your key in the keyring of your desktop, and does not start without one: GNOME Keyring or KDE Wallet.
+- In a Wayland session the shortcuts work only while Parties is in front.
+- The AppImage needs the package `fuse3`, and your permission to run it as a program: that is in the properties of the
+  file.
+- Does something not work? [Tell us](https://github.com/{repository}/issues).
 
 ## The server
 

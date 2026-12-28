@@ -10,6 +10,7 @@ Make the icons of the client from the mark of the title bar:
     apps/parties-android/host/app/src/main/res/values/ic_launcher.xml
                                              Android, the mark and the colour behind it
     apps/parties-desktop/res/tray/*.rgba     the tray of Windows and the menu bar of macOS
+    packaging/client/linux/icons/*           Linux, 16 to 512 pixels and a drawing for any size
 
 Requirements:
     pip install pillow
@@ -34,6 +35,7 @@ ICNS = ROOT / "apps/parties-release/res/AppIcon.icns"
 IOS = ROOT / "apps/parties-ios/res/Assets.xcassets/AppIcon.appiconset/icon.png"
 ANDROID = ROOT / "apps/parties-android/host/app/src/main/res"
 TRAY = ROOT / "apps/parties-desktop/res/tray"
+LINUX = ROOT / "packaging/client/linux/icons"
 
 # `Tokens::accent` and `Tokens::on_accent` of the light Night.
 ACCENT = "#8FDCFF"
@@ -94,6 +96,11 @@ TRAY_DRAWINGS = {20: "mark-20.svg", 24: "mark-24.svg"}
 MENU_BAR_SIDE = 36
 MENU_BAR_MARK = 32 / 36
 
+# The sizes of the theme `hicolor` that desktops ask for, and the side the
+# drawing for all others is made at.
+LINUX_SIDES = (16, 22, 24, 32, 48, 64, 128, 256, 512)
+LINUX_DRAWING = 512
+
 # The mark in its drawing: the longer side, the middle, and how far from the
 # middle its farthest point is, which is on the round corner below on the left.
 MARK_SIDE = 218
@@ -130,8 +137,8 @@ def rendered(side, shapes):
     return large.reduce(OVERSAMPLING)
 
 
-def picture(side, margin=0, own=None):
-    """The icon as a picture of `side` pixels, `margin` of them free all around.
+def icon(side, margin=0, own=None):
+    """The shapes of the icon at `side` pixels, `margin` of them free all around.
 
     `own` names a drawing made for the pixels of exactly this picture.
     """
@@ -142,12 +149,16 @@ def picture(side, margin=0, own=None):
         mark = f'<g transform="scale({square / 16})">{drawing("mark-small.svg")}</g>'
     else:
         mark = whole_mark(square, 0.66)
-    return rendered(
-        side,
+    return (
         f'<g transform="translate({margin} {margin})">'
         f'<rect width="{square}" height="{square}" rx="{square * CORNER}" fill="{ACCENT}"/>'
-        f'<g fill="{ON_ACCENT}">{mark}</g></g>',
+        f'<g fill="{ON_ACCENT}">{mark}</g></g>'
     )
+
+
+def picture(side, margin=0, own=None):
+    """The icon as a picture."""
+    return rendered(side, icon(side, margin, own))
 
 
 def png(image):
@@ -277,6 +288,15 @@ def tray():
     return pictures
 
 
+def linux():
+    """The files of the icon theme by name: the pictures by their size, and the drawing."""
+    files = {f"{side}.png": png(picture(side)) for side in LINUX_SIDES}
+    side = LINUX_DRAWING
+    drawn = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}">{icon(side)}</svg>\n'
+    files["scalable.svg"] = drawn.encode()
+    return files
+
+
 if __name__ == "__main__":
     ICO.write_bytes(ico())
     ICNS.write_bytes(icns())
@@ -286,3 +306,6 @@ if __name__ == "__main__":
     TRAY.mkdir(parents=True, exist_ok=True)
     for name, image in tray().items():
         (TRAY / f"{name}.rgba").write_bytes(image.tobytes())
+    LINUX.mkdir(parents=True, exist_ok=True)
+    for name, data in linux().items():
+        (LINUX / name).write_bytes(data)

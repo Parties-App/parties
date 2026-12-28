@@ -143,14 +143,20 @@ def asset(number, name, body, state="uploaded"):
 
 
 class Page(unittest.TestCase):
-    """What a test of the page "Releases" begins with. CLIENT and SERVER are the
-    files of a release, with a place for the version."""
+    """What a test of the page "Releases" begins with. CLIENT, SERVER and LINUX,
+    the client for it, are the files of a release, with a place for the version."""
 
     CLIENT = (
         "Parties-{0}-windows-x86_64-setup.exe",
         "Parties-{0}-macos-arm64.dmg",
         "Parties-{0}-macos-x86_64.dmg",
         "parties-{0}-x86_64-pc-windows-msvc.cdx.json",
+    )
+    LINUX = (
+        "Parties-{0}-linux-x86_64.AppImage",
+        "Parties-{0}-linux-x86_64.deb",
+        "Parties-{0}-linux-x86_64.rpm",
+        "parties-{0}-x86_64-unknown-linux-gnu.cdx.json",
     )
     SERVER = (
         "parties-server-{0}-windows-x86_64.zip",
@@ -174,9 +180,9 @@ class Page(unittest.TestCase):
         self.newest = "true"
 
     def files(self, version, mark=""):
-        """The folder of the client and the one of the server."""
+        """The folder of the client, the one of the server and the one of the client for Linux."""
         folders = []
-        for product, names in (("client", self.CLIENT), ("server", self.SERVER)):
+        for product, names in (("client", self.CLIENT), ("server", self.SERVER), ("linux", self.LINUX)):
             folder = self.here / f"{product}-{version}{mark}"
             folder.mkdir()
             for name in names:
@@ -220,7 +226,7 @@ class Page(unittest.TestCase):
         digests = {
             path.name: hashlib.sha256(path.read_bytes()).hexdigest() for folder in folders for path in folder.iterdir()
         }
-        self.assertEqual(len(digests), len(self.CLIENT) + len(self.SERVER))
+        self.assertEqual(len(digests), len(self.CLIENT) + len(self.SERVER) + len(self.LINUX))
         # What `sha256sum -c` reads.
         sums = "".join(f"{digest}  {name}\n" for name, digest in sorted(digests.items()))
         digests["SHA256SUMS"] = hashlib.sha256(sums.encode()).hexdigest()

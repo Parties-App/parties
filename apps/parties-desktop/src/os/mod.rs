@@ -42,7 +42,7 @@ use parties_ui::window::{AskScreens, HoldShape, StreamWindows};
 use crate::cues::{CueDevices, CueOutput};
 use crate::hotkeys::KeySource;
 use crate::l10n::msg;
-use crate::platform::UNAVAILABLE_ACTIONS;
+use crate::platform::VideoChoice;
 #[cfg(any(windows, target_os = "macos"))]
 use crate::policy::Awake;
 #[cfg(any(windows, target_os = "macos"))]
@@ -285,6 +285,8 @@ pub struct SystemOptions {
     pub sounds: bool,
     /// Show notifications of the system.
     pub notifications: bool,
+    /// The video this client runs on: it says what cannot be shared.
+    pub video: VideoChoice,
     /// Whether this client may register itself with the system.
     pub may_register: bool,
     /// The executable the autostart entry and the link handler start;
@@ -434,7 +436,7 @@ pub fn system(options: &SystemOptions) -> (Services, Arc<SystemWindow>) {
         installer,
         languages: languages(),
         authenticator,
-        unavailable_actions: UNAVAILABLE_ACTIONS,
+        unavailable_actions: options.video.unavailable_actions(),
     };
     (services, window)
 }
@@ -462,6 +464,7 @@ mod tests {
                 hotkeys,
                 sounds: false,
                 notifications: false,
+                video: VideoChoice::Synthetic,
                 may_register: false,
                 executable: None,
             };

@@ -23,25 +23,12 @@ import tomllib
 import unittest
 import urllib.parse
 
-from local_depot import COMMIT, ROOT, Depot, Front, checkout
+import local_packages
+from local_depot import COMMIT, Depot, Front, checkout
+from local_packages import ENDS, named_in
 
 HERE = pathlib.Path(__file__).resolve().parent
 TYPED = ("VERSION", "CHANNEL", "CHANNELS", "ROLLOUT", "BUILD", "SEEN")
-ENDS = {
-    "windows-x86_64-setup.exe": "x86_64-pc-windows-msvc",
-    "macos-arm64.dmg": "aarch64-apple-darwin",
-    "macos-x86_64.dmg": "x86_64-apple-darwin",
-}
-
-
-def build():
-    """The release command, and what makes packages for a test."""
-    command = ["cargo", "build", "--locked", "-p", "parties-release", "--bins", "--examples"]
-    command += ["--message-format", "json-render-diagnostics"]
-    done = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True)
-    messages = [json.loads(line) for line in done.stdout.splitlines()]
-    programs = {one["target"]["name"]: one["executable"] for one in messages if one.get("executable")}
-    return programs["parties-release"], programs["stand_in_package"]
 
 
 class Branches(unittest.TestCase):
@@ -58,7 +45,7 @@ class Release(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.root = pathlib.Path(folder.name)
-        cls.command, cls.stand_in = build()
+        cls.command, cls.stand_in = local_packages.build()
         key = cls.root / "release.key"
         subprocess.run([cls.command, "keygen", key], check=True, capture_output=True)
         said = subprocess.run([cls.command, "public-key", key], check=True, capture_output=True, encoding="utf-8")
@@ -166,14 +153,7 @@ class Release(unittest.TestCase):
 
     def packages(self, version, channel, folder="packages"):
         """What the building jobs hand over."""
-        packages = self.here / folder
-        packages.mkdir()
-        for end, target in ENDS.items():
-            package = packages / f"Parties-{version}-{end}"
-            subprocess.run([self.stand_in, package, channel], check=True)
-            (packages / f"parties-{version}-{target}.cdx.json").write_text("{}", encoding="ascii")
-        (packages / f"parties-setup-{version}-{ENDS['windows-x86_64-setup.exe']}.cdx.json").write_text("{}")
-        return packages
+        return local_packages.make(self.stand_in, self.here / folder, version, channel)
 
     def sign(self, packages, plan, data="4", key=None):
         # A manifest says the second it was signed in, and Depot takes one of
@@ -220,6 +200,7 @@ class Release(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIn(b"\nrollout 10\n", manifest)
             self.assertIn(b"\ndata 4\n", manifest)
+            self.assertCountEqual(named_in(manifest), [f"Parties-2.0.1-{end}" for end in ENDS])
             for file in packages.iterdir():
                 self.assertEqual(self.served(f"{channel}/{file.name}"), (200, file.read_bytes()))
         # The tokens are for the Depot that is asked, and every request has one:
@@ -249,6 +230,18 @@ class Release(unittest.TestCase):
         self.publish(plan)
         for channel in ("stable", "beta"):
             self.assertIn(b"\nrollout 0\n", self.served(f"{channel}/manifest")[1])
+
+    def test_a_package_for_linux_is_in_no_manifest_and_not_in_depot(self):
+        # They have a folder of their own. This one got into the other.
+        plan = self.works(self.plan("2.0.1", "linux"))
+        packages = self.packages("2.0.1", "linux")
+        stray = packages / "Parties-2.0.1-linux-x86_64.AppImage"
+        stray.write_bytes(b"a package")
+        self.works(self.sign(packages, plan))
+        manifest = (self.here / "plan/feed/linux/manifest").read_bytes()
+        self.assertCountEqual(named_in(manifest), [f"Parties-2.0.1-{end}" for end in ENDS])
+        self.refused(self.script("upload", packages, CHANNELS="linux"), f"linux/{stray.name}: Depot answered 4")
+        self.assertEqual(self.served(f"linux/{stray.name}")[0], 404)
 
     def test_a_try_that_ended_half_way_is_finished(self):
         first = self.works(self.plan("2.0.1", "half-way", "20"))

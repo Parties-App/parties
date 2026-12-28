@@ -1,6 +1,7 @@
 [package]
 name = "parties-desktop"
-description = "The Parties 2.0 client executable for the desktop (Windows, macOS, and Linux in the making): puts the engine, the client database, the audio devices and the window together, and gives them the operating system."
+# The first line of the `.deb` too, so it says what the client does everywhere.
+description = "The desktop client of Parties: voice and chat"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -260,3 +261,87 @@ parties-l10n = { path = "../../crates/parties-l10n", features = ["pseudo"] }
 # What the test of the stream's window makes its windows and its drags with.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSRunLoop"] }
+
+# The packages of the client for Linux. packaging/client/linux/packages.sh makes
+# them and the AppImage, from a program that is built already, and says what is
+# made before it. Paths are relative to this file, but for the script of the
+# .rpm, which is relative to the directory the tool runs in.
+#
+# No tool finds the libraries the client opens while it runs: those of X11
+# (winit), libvulkan (wgpu) and libdbus-1 (the file dialogs, which take zenity
+# where it is missing). They are named here, and packaging/client/linux/try.sh
+# looks for them.
+[package.metadata.deb]
+name = "parties"
+maintainer = "The Parties project <https://github.com/Parties-App/parties/issues>"
+copyright = "2026 Yauhen Pahrabniak"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Voice and chat in parties that anybody can run on a server of their own. This
+is the client for the desktop, with a window under X11 or XWayland."""
+section = "net"
+priority = "optional"
+depends = "$auto, hicolor-icon-theme, libvulkan1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3 | zenity"
+# In this order: a sound server; the dialogs and what keeps the computer awake;
+# where the key of the user is kept, without which the client does not start;
+# what opens links; and the certificates that connections of the web are
+# checked with. libvulkan1 recommends the drivers.
+recommends = "pipewire-pulse | pulseaudio, xdg-desktop-portal | zenity, gnome-keyring | kwallet6 | libkf5wallet-bin | keepassxc, xdg-utils, ca-certificates"
+assets = [
+    ["target/release/parties", "usr/bin/", "755"],
+    ["../../packaging/client/linux/org.parties.client.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/client/linux/icons/16.png", "usr/share/icons/hicolor/16x16/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/22.png", "usr/share/icons/hicolor/22x22/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/24.png", "usr/share/icons/hicolor/24x24/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/32.png", "usr/share/icons/hicolor/32x32/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/48.png", "usr/share/icons/hicolor/48x48/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/64.png", "usr/share/icons/hicolor/64x64/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/128.png", "usr/share/icons/hicolor/128x128/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/256.png", "usr/share/icons/hicolor/256x256/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/512.png", "usr/share/icons/hicolor/512x512/apps/org.parties.client.png", "644"],
+    ["../../packaging/client/linux/icons/scalable.svg", "usr/share/icons/hicolor/scalable/apps/org.parties.client.svg", "644"],
+    ["../../target/licences/THIRD-PARTY-NOTICES.txt", "usr/share/doc/parties/", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "parties"
+summary = "Voice and chat in parties that anybody can run"
+post_uninstall_script = "packaging/client/linux/postun.sh"
+assets = [
+    { source = "target/release/parties", dest = "/usr/bin/parties", mode = "755" },
+    { source = "../../packaging/client/linux/org.parties.client.desktop", dest = "/usr/share/applications/org.parties.client.desktop", mode = "644" },
+    { source = "../../packaging/client/linux/icons/16.png", dest = "/usr/share/icons/hicolor/16x16/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/22.png", dest = "/usr/share/icons/hicolor/22x22/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/24.png", dest = "/usr/share/icons/hicolor/24x24/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/32.png", dest = "/usr/share/icons/hicolor/32x32/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/48.png", dest = "/usr/share/icons/hicolor/48x48/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/64.png", dest = "/usr/share/icons/hicolor/64x64/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/128.png", dest = "/usr/share/icons/hicolor/128x128/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/256.png", dest = "/usr/share/icons/hicolor/256x256/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/512.png", dest = "/usr/share/icons/hicolor/512x512/apps/org.parties.client.png", mode = "644" },
+    { source = "../../packaging/client/linux/icons/scalable.svg", dest = "/usr/share/icons/hicolor/scalable/apps/org.parties.client.svg", mode = "644" },
+    { source = "../../LICENSE", dest = "/usr/share/licenses/parties/LICENSE", mode = "644" },
+    { source = "../../target/licences/THIRD-PARTY-NOTICES.txt", dest = "/usr/share/licenses/parties/THIRD-PARTY-NOTICES.txt", mode = "644" },
+]
+
+# By the names of the libraries, which are the same in every distribution with
+# this kind of package.
+[package.metadata.generate-rpm.requires]
+hicolor-icon-theme = "*"
+"libX11.so.6()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
+"libvulkan.so.1()(64bit)" = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libdbus-1.so.3()(64bit)" = "*"
+
+# As for the .deb.
+[package.metadata.generate-rpm.recommends]
+"(pipewire-pulseaudio or pulseaudio)" = "*"
+"(xdg-desktop-portal or zenity)" = "*"
+"(gnome-keyring or kf6-kwallet or keepassxc)" = "*"
+mesa-vulkan-drivers = "*"
+xdg-utils = "*"
+ca-certificates = "*"

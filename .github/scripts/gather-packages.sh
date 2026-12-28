@@ -3,8 +3,12 @@
 # whether they are one release: gather-packages.sh <folder>.
 #
 # WINDOWS, ARM64 and X86_64 are the lines with the checksums, the outputs of
-# those jobs; DATA is the numbers their clients gave, one for each. The number
-# they agree on goes to the output `data`.
+# those jobs; DATA is the numbers their clients gave, one for each, and the one
+# of the client for Linux at the end. The number they agree on goes to the output
+# `data`.
+#
+# All of the folder goes into Depot. The packages for Linux do not, so they are
+# refused here like any other file that does not belong to it.
 set -euo pipefail
 export LC_ALL=C
 folder=${1:?}
@@ -28,11 +32,11 @@ for package in windows-x86_64-setup.exe macos-arm64.dmg macos-x86_64.dmg; do
     [ -f "$folder/Parties-${VERSION:?}-$package" ] || refuse "There is no Parties-$VERSION-$package"
 done
 
-read -r windows arm64 x86_64 more <<< "${DATA:-}"
+read -r windows arm64 x86_64 linux more <<< "${DATA:-}"
 if ! [[ ${windows:-} =~ ^[0-9]{1,9}$ && -z ${more:-} ]]; then
     refuse "The clients do not say which data they open"
 fi
-if [ "$windows" != "${arm64:-}" ] || [ "$windows" != "${x86_64:-}" ]; then
+if [ "$windows" != "${arm64:-}" ] || [ "$windows" != "${x86_64:-}" ] || [ "$windows" != "${linux:-}" ]; then
     refuse "The clients of one release open different data: ${DATA}"
 fi
 echo "data=$windows" >> "${GITHUB_OUTPUT:?}"

@@ -23,7 +23,7 @@ document sets the bar for that.
 
 CI runs the whole suite on `main`, on every platform it can. On Linux that is all but
 the runner of the end-to-end tests, the installer of Windows and the clients
-of the phones; the desktop client is in it, although it is not released there
+of the phones; the desktop client is in it, whose packages are part of a release as a beta
 ([19](19-linux-client.md)).
 
 On the machine of a developer or an agent the gate is
@@ -99,6 +99,7 @@ its merge, and on a day with many merges none of the runs on `main` came to its 
 | `android.yml` | When it changes `apps/parties-android` or a file that is for Android alone. A part for Android in a file of all systems is compiled first on `main`, or by the gate where there is an NDK | As `rust.yml` |
 | `release-scripts.yml` | When it changes `.github/scripts`, `parties-release` or `parties-update` | When a crate or one of these changed |
 | `supply-chain.yml` | When it changes a dependency | The same, and once a day |
+| `server-packages.yml`, `client-linux-packages.yml` | No | When how the packages are made changed (sections 5.3 and 5.9) |
 
 - **Clippy covers the code for macOS,** which nobody compiles on a PC. The Mac is one of Intel, because GitHub has one
   free sooner: for one of Apple's own a job waits up to an hour, or is given up.
@@ -271,12 +272,13 @@ and runs in every test run from then on.
 | Client | Windows | Per-user installer with auto-start option; today's zip is not enough for a public product | Authenticode, plus the release-key signature on the update manifest |
 | Client | macOS | Notarised DMG | Developer ID, hardened runtime, notarisation, update feed signature |
 | Client | iOS | App Store / TestFlight build | Apple distribution |
+| Client | Linux | A beta, as an AppImage, a `.deb` and an `.rpm`, for x86-64: on the page "Releases" alone (section 5.9) | Checksums. Signatures are not decided |
 | Server | Linux | `.deb`, `.rpm`, container image, each for x86-64 and arm64 | Checksums. Signatures of the packages and the image are still to do |
 | Server | Windows | Zip with the executable, which installs itself as a service | Authenticode |
 | `partiesctl` | All server platforms | Shipped with the server | Same |
 
 There is one feed of updates for all systems (section 6; for macOS that is
-proposed, decision D-17).
+proposed, decision D-17). The client for Linux is not in it yet: a new version is installed by hand there.
 
 ### 5.1 The Windows client
 
@@ -310,12 +312,12 @@ tag `v<version>`, one page, one approval.
 
 2. **Approve.** When everything is built, the client for each system, the packages of the server and both of its
    images, the run asks for approval (`publish`), and its page shows what it will do, with the digests. The packages
-   are its artifacts `handover-packages` and `handover-server-packages`: try them, and approve. If anything could
-   not be built, the server included, it does not ask, and nothing goes out.
+   are its artifacts `handover-packages`, `handover-client-linux-packages` and `handover-server-packages`: try them, and
+   approve. If anything could not be built, the server and the client for Linux included, it does not ask, and nothing goes out.
 
    Then all of it goes out: the packages of the client and the manifests into Depot, and right after that, beside each
-   other, the page "Releases" with every file, and the image into the registry. A feature goes into Depot alone: it has
-   no server and no page. The run makes the tag `v<version>` itself, with the page, on the commit it was started on.
+   other, the page "Releases" with every file, and the image into the registry. The packages for Linux are on the page alone.
+   A feature goes into Depot alone: it has no server and no page, and what is built of it for Linux stays an artifact of the run. The run makes the tag `v<version>` itself, with the page, on the commit it was started on.
 3. **Once, the first time: make the image public.** GitHub keeps a new image private, and the job `server-image` ends
    red with what to do. Section 5.3 has the clicks. Everything else is out by then.
 
@@ -695,8 +697,8 @@ such a client updates itself is in section 6.1.
 ### 5.7 The release workflow
 
 `.github/workflows/client-packages.yml`, with the name "Release", makes a release of the client and the server:
-section 5.2 says how it is used. It is started by hand and in no other way. The packages of the client go into Depot,
-from where every client updates itself; every file of both goes onto the page "Releases" of the repository, for people
+section 5.2 says how it is used. It is started by hand and in no other way. The packages of the client for Windows and macOS
+go into Depot, from where they update themselves; every file of client and server goes onto the page "Releases" of the repository, for people
 who find the project there, and the image of the server into the registry (section 5.3). No client looks at the page,
 and nothing an updater reads is there: decision D-41.
 
@@ -726,11 +728,12 @@ is below.
 | `windows-installer` | Looks at both signatures again and builds the installer around them; `parties-release windows-installer` | yes | none |
 | `windows` | Has the installer signed, adds the checksums | no | the signing service |
 | `macos-client` | On a Mac of each kind: builds the client and asks it the same | yes | none |
+| `linux` | Beside the others: calls `client-linux-packages.yml`, which makes the three packages for Linux and tries each (section 5.9) | yes | none |
 | `symbols` | Beside everything else: uploads the debug files for the crash reports (section 5.8). Nothing waits for it, and it fails nothing | no | the token for Sentry |
 | `macos-release-command` | On a Mac of each kind: builds `parties-release` and nothing else | yes | none |
 | `macos` | `parties-release macos-image --do-not-start`: packs, signs, has Apple look at it; then asks whether the signature, the notarisation and the ticket are good (`check-mac-image.sh`) | no | the certificate, then the credentials for Apple |
 | `server` | Beside the client: calls `server-packages.yml` for a version that is built for `stable` or `beta` (section 5.3) | yes, but not in the job that signs | the signing service, in one job |
-| `packages` | Compares the packages with the digests of the jobs that made them, and the versions of the data (`gather-packages.sh`). For a version that is out it fetches them from Depot instead (`depot.py fetch`). For `stable` and `beta` it waits for the server too, compares its packages and both images, and looks whether every package of both is there (`github_release.py check`). Writes on the page of the run what there is to agree to | no | none |
+| `packages` | Compares the packages with the digests of the jobs that made them, and the versions of the data, that of the client for Linux too (`gather-packages.sh`). For a version that is out it fetches them from Depot instead (`depot.py fetch`). For `stable` and `beta` it waits for the server too, compares its packages and both images, and looks whether every package of both is there (`github_release.py check`). Writes on the page of the run what there is to agree to | no | none |
 | `publish` | **Waits for the approval**, which nobody is asked for before `packages` is done. A second look at the tag, packages of the client to Depot, a second look at what is out (`depot.py look-again`), the signature, the manifests, reading back | no | `id-token: write`, and the release key in the one step that signs (`sign-release.sh`) |
 | `github` | After `publish`: the release on GitHub, with every file of client and server (`github_release.py`) | no | `contents: write` |
 | `server-image` | After `publish`, beside `github`: the image into the registry (`server_image.py`) | no | `packages: write` |
@@ -739,8 +742,8 @@ The scripts are in `.github/scripts`. What a run does depends on what was typed:
 
 | | `server` | `packages` | `publish` | `github`, `server-image` |
 |---|---|---|---|---|
-| A new version for `stable` or `beta` | yes | once client and server are built | after the approval | yes |
-| A new version of a feature | left out | once the client is built | after the approval | left out |
+| A new version for `stable` or `beta` | yes | once client and server are built, and the packages for Linux tried | after the approval | yes |
+| A new version of a feature | left out | once the client is built, and the packages for Linux tried | after the approval | left out |
 | A version that is out | left out | fetches the client from Depot | after the approval | left out |
 | One that is out, and 0 | left out | left out: `version` writes what there is to agree to | after the approval | left out |
 
@@ -812,8 +815,8 @@ asks Depot first (`depot.py offered`). A version that was taken back gets no pag
 so; Depot knows that of the last 30 releases of a channel. One that is not the highest any more, in Depot or on the page, gets its page and does not become
 the latest. The tag is `v<version>` on the commit that was built, and the name "Parties <version>". It has the packages
 of the client and the server, the bills of materials, one `SHA256SUMS`, and a text that says which file is for which
-computer, how the image is fetched, and that version 1 does not update to version 2 by itself. When a package of either
-is missing, nothing is written. It is a draft until every file is there, and
+computer, what the beta for Linux can and cannot do, how the image is fetched, and that version 1 does not update to version 2
+by itself. When a package of either is missing, nothing is written. It is a draft until every file is there, and
 what is published is never changed. **The first `stable` release ends the updates of 1.x**, because
 these clients ask GitHub for the latest release and find nothing for them in it: they look for a file whose name
 begins with `parties-client-windows`. (Decision D-37.)
@@ -986,8 +989,8 @@ them alone.
 | `set_version.py`: only the versions of our own crates change, with either end of lines; `cargo --locked` takes the result, and refuses it without the change of the lock file; the number for Android rises with the version, a version that has none is written with 0, and the next good one replaces that | On Windows, with the files of the repository and with a small workspace beside one like the Android client's (`test_set_version.py`, which the workflow runs too) |
 | `depot.py`, `sign-release.sh`: a release from its plan to the look back; more users, taking back, fetching; a job that ends half way, a server that fails now and then, a second try; one that ended between two channels; a red run that is tried again after the release was taken back, and a run for `stable` that waits while `beta` is taken back; a feature that was deleted since, and its name used again; a taking back that was planned between the two channels of another run; whether a version is still offered; another run that was quicker, by days or by seconds; a wrong key; a cache with the old manifest, also for ever; other bytes behind the manifest | On Windows, with Depot itself in the local runtime of Cloudflare, tokens that were made for the test and stand-ins for the packages (`test_depot.py`, which the job `depot` of `release-scripts.yml` runs too) |
 | `depot.py look-again`: a share that another run changed since, on both channels and on one; a version that was taken back, a higher one, other packages; a run that was started for its share | On Windows, with stand-ins for the feed and the release command (`test_look_again.py`, which the workflow and `release-scripts.yml` run too). The same is written for Depot itself in `test_depot.py` and was not run yet |
-| `github_release.py`: each kind of release with the files of client and server, the text of the page, each package missing in turn, uploads that fail, a second and a third try, files of another build, a tag by hand, a refused tag, an older release after a higher one, and the look at the tag on `main` and on another branch | On Windows, with a stand-in for the API made after its documentation (`test_github_release.py`, which the workflow and `release-scripts.yml` run too) |
-| `gather-packages.sh`, `client-says.sh`: the right packages, a changed one, one more, one less, clients that differ in their data | On Windows, with made-up files (`test-gather-packages.sh`, which the workflow runs too) |
+| `github_release.py`: each kind of release with the files of client and server, those for Linux too, the text of the page, each package missing in turn, uploads that fail, a second and a third try, files of another build, a tag by hand, a refused tag, an older release after a higher one, and the look at the tag on `main` and on another branch | On Windows, with a stand-in for the API made after its documentation (`test_github_release.py`, which the workflow and `release-scripts.yml` run too) |
+| `gather-packages.sh`, `client-says.sh`: the right packages, a changed one, one more, one less, one for Linux on its way to Depot, clients that differ in their data | On Windows, with made-up files (`test-gather-packages.sh`, which the workflow runs too) |
 | `handover.sh`: the right files, a changed one, one more, one less, another name, an empty folder, nothing there, no digest, a part of one | On Windows and on the MacBook (`.github/scripts/test-handover.sh`, which the workflow runs too, on Linux) |
 | The two stages of the installer | On a Windows PC, once, with a made-up version, feed and publisher and without a signature: the second refuses the programs while a publisher is named, packs them without one, and `parties-release manifest` and `verify` take the result. The installer was not started |
 | `signing-keychain.sh`: making the keychain, a wrong password, putting credentials into it that Apple was not asked about, deleting it; and that a key imported with `-x` still signs, for a small program on its list | On a MacBook, with a certificate made for the trial. Not tried: the step that puts it on the list of the user, and `codesign` with a key in it, because that certificate is one no Mac trusts |
@@ -1004,7 +1007,7 @@ nothing of the code. The tables are kept apart and never shipped: whoever reads 
 | Windows | `parties.pdb`, `parties_server.pdb`: the linker writes them beside the program | The GUID in both |
 | macOS | `parties.dSYM` (`split-debuginfo=packed`); the client is stripped of them (`strip=debuginfo`) | The UUID in both |
 | iPhone | `parties-ios.dSYM`, by the same two settings, which `apps/parties-ios/build.sh` sets. It goes into the archive ([18](18-ios-client.md), "To TestFlight") and not to Sentry: no workflow builds it | The UUID in both |
-| Linux, packages and image | Taken out of the program by `packaging/server/linux/debug-files.sh`, which ends the build when the program still has any. That there are none to keep is a warning | The build ID, asked of the linker with `--build-id=sha1` |
+| Linux, packages of the server and of the client, and image | Taken out of the program by `packaging/server/linux/debug-files.sh`, which ends the build when the program still has any. That there are none to keep is a warning | The build ID, asked of the linker with `--build-id=sha1` |
 
 The jobs that build hand them over as artifacts `handover-symbols-*`, apart from everything that is packed. The job
 `symbols` of `client-packages.yml` compares them with the digests of those jobs and uploads them with `sentry-cli`, a
@@ -1014,8 +1017,8 @@ not make fails nothing either: the steps that hand them over go on without.
 
 | Secret of the repository | What it is | Without it |
 |---|---|---|
-| `SENTRY_DSN_WINDOWS`, `SENTRY_DSN_MACOS`, `SENTRY_DSN_SERVER` | The addresses (DSN) of the three projects. They get into the programs as `PARTIES_SENTRY_DSN` at build time, so they are no secret of the kind that signs: they open the way in for reports and nothing else | That program sends no crash reports and has no switch |
-| `SENTRY_ORG`, `SENTRY_PROJECT_WINDOWS`, `SENTRY_PROJECT_MACOS`, `SENTRY_PROJECT_SERVER` | The names of the organisation and the projects | No upload, or none for that project |
+| `SENTRY_DSN_WINDOWS`, `SENTRY_DSN_MACOS`, `SENTRY_DSN_LINUX`, `SENTRY_DSN_SERVER` | The addresses (DSN) of the four projects. The ones for Linux are new (2026-12-28) and may name the project of another client. They get into the programs as `PARTIES_SENTRY_DSN` at build time, so they are no secret of the kind that signs: they open the way in for reports and nothing else | That program sends no crash reports and has no switch |
+| `SENTRY_ORG`, `SENTRY_PROJECT_WINDOWS`, `SENTRY_PROJECT_MACOS`, `SENTRY_PROJECT_LINUX`, `SENTRY_PROJECT_SERVER` | The names of the organisation and the projects | No upload, or none for that project |
 | `SENTRY_AUTH_TOKEN` | A token of the organisation that may upload debug files. Only the step that uploads has it | No upload |
 
 For a release by hand set the same `PARTIES_SENTRY_DSN` and `CARGO_PROFILE_RELEASE_DEBUG` for `parties-release windows`,
@@ -1023,6 +1026,32 @@ and keep the `.pdb` out of `target/x86_64-pc-windows-msvc/release`.
 
 **State 2026-12-24: written, never run.** The script that uploads is tried against a stand-in in every run
 (`test-upload-symbols.sh`).
+
+### 5.9 The packages of the Linux client
+
+`packaging/client/linux/packages.sh` makes an AppImage, a `.deb` and an `.rpm` out of one build, with the tools, the numbering of test versions and the
+way of taking the debug information out that the packages of the server have (section 5.3). `packaging/client/linux/try.sh` installs, starts and
+removes one of them in a system that is thrown away. What is in them, what they ask for and what was tried is in
+[19](19-linux-client.md), section 6.
+
+**On GitHub** `.github/workflows/client-linux-packages.yml` makes them, in one way for everybody who starts it:
+
+| Who starts it | What it does |
+|---|---|
+| The release (section 5.7), for every version it builds, a feature too | Builds in a Debian 12 container, asks the client for its version and its data, makes the packages and the bill of materials. Then it installs, starts and removes each package in containers of its systems, with a picture of every window: the `.deb` in Debian 12 and Ubuntu 24.04, the `.rpm` in Fedora, the AppImage in the first two. When one of these fails, nothing is released |
+| A push to `main` that changes how the packages are made | The same with the made-up version 0.0.0-beta.1, without the address for crash reports |
+
+No job of it has a certificate or a key, and the packages have no signature. They are handed over as `handover-client-linux-packages`, with a digest,
+and stay in a folder of their own until they are on the page "Releases": everything in the other folder goes into Depot. Three things keep them out
+of there: `gather-packages.sh` refuses a file for Linux in that folder, the manifests are made of the `.exe` and the `.dmg` files, and Depot takes no file of that name
+(`parties_update::release_files`).
+
+The client is built with the feed and the channel of the release, so that its crash reports name the channel. **It does not update itself all the same,**
+the AppImage neither ([19](19-linux-client.md), section 6.1 and step L8): the text of the release says that a new version is installed by hand.
+
+**Not run on GitHub yet.** The scripts were run by hand in root file systems of the same distributions ([19](19-linux-client.md), section 6.2). The containers of GitHub have
+a home folder that belongs to another user than root, where the keyring of the trial cannot write; the jobs that try make one of their own, and `try.sh` says so
+when it is given one it cannot use.
 
 ## 6. Update channel
 

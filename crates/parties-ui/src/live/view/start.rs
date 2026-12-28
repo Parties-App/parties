@@ -17,6 +17,7 @@ impl ViewState {
         let name = &client.settings.account.display_name;
         let mut view = Self::new(client.identity.is_some(), name);
         view.own_camera.phone = options.phone_camera;
+        view.shares = options.shares();
         view.hotkeys.reader = options.key_reader;
         view.hotkeys.leave_out(options.unavailable_actions);
         view.keys = KeyRequests::of(options.authenticator.as_deref());

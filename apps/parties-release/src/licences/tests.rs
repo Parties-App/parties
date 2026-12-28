@@ -9,8 +9,7 @@ use super::known::{WITHOUT_TEXT, WORKS};
 use super::*;
 use crate::windows::TARGET;
 
-/// Every product for every target it is shipped for, and the client for Linux,
-/// which has no package yet.
+/// Every product for every target it is shipped for.
 const SHIPPED: [(Product, &str); 8] = [
     (Product::Client, TARGET),
     (Product::Server, TARGET),
@@ -108,6 +107,7 @@ fn every_package_has_notices_of_what_is_in_it() {
     let public_domain = "This is free and unencumbered software released into the public domain";
     assert!(desktop.notices.contains(public_domain));
     assert!(!has(desktop, "windows") && !has(desktop, "objc2"));
+    assert!(!desktop.notices.contains("its installer"));
     assert!(!has(linux, "lurq "));
     assert!(has(windows, "windows-service ") && !has(windows, "pulseaudio "));
     assert!(has(linux, "pulseaudio ") && !has(linux, "windows"));
@@ -331,10 +331,12 @@ fn a_bill_of_materials_is_well_formed() {
     let version = env!("CARGO_PKG_VERSION");
     assert_eq!(names[0], format!("parties-{version}-{TARGET}.cdx.json"));
     assert_eq!(
-        names[12],
+        names[11],
         format!("parties-ios-{version}-aarch64-apple-ios.cdx.json")
     );
-    assert_eq!(names.len(), 13);
+    assert_eq!(names.len(), 12);
+    let of_an_installer = names.iter().filter(|name| name.contains("setup"));
+    assert!(of_an_installer.eq([&format!("parties-setup-{version}-{TARGET}.cdx.json")]));
 }
 
 #[test]

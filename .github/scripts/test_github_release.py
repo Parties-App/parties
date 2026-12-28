@@ -41,6 +41,11 @@ class Release(local_github.Page):
             "| Windows, on a PC with a 64-bit processor of Intel or AMD | `Parties-2.1.0-windows-x86_64-setup.exe` |",
             "| Mac with Apple silicon (M1 and later), macOS 13 or later | `Parties-2.1.0-macos-arm64.dmg` |",
             "does not update to version 2 by itself",
+            "| Debian 12, Ubuntu 24.04 or later, with a 64-bit processor of Intel or AMD | `Parties-2.1.0-linux-x86_64.deb` |",
+            "| Fedora, with a 64-bit processor of Intel or AMD | `Parties-2.1.0-linux-x86_64.rpm` |",
+            "| Debian and Ubuntu as above, as one file that is not installed | `Parties-2.1.0-linux-x86_64.AppImage` |",
+            "On Linux you install a new version by hand",
+            "(https://github.com/Octo/parties/issues)",
         ):
             self.assertIn(text, application)
         for text in (
@@ -115,7 +120,7 @@ class Release(local_github.Page):
         self.works(self.publish("2.1.0", "stable", folders))
         before = json.dumps(self.only())
         others = self.files("2.1.0", "-other")
-        for mixed in (others, [folders[0], others[1]], [others[0], folders[1]]):
+        for mixed in (others, *([*folders[:one], others[one], *folders[one + 1:]] for one in range(3))):
             self.refused(self.publish("2.1.0", "stable", mixed), "published with other files")
         self.refused(self.publish("2.1.0", "stable", folders, OTHER), "on another commit", "a higher version")
         self.assertEqual(json.dumps(self.only()), before)
@@ -158,6 +163,7 @@ class Release(local_github.Page):
         self.assertFalse((folders[0] / "SHA256SUMS").exists(), "the folder of the client goes to Depot")
         # Everything but the bills of materials.
         packages = [folders[0] / name for name in self.CLIENT[:3]] + [folders[1] / name for name in self.SERVER[:5]]
+        packages += [folders[2] / name for name in self.LINUX[:3]]
         for package in packages:
             package = package.with_name(package.name.format("2.1.0"))
             content = package.read_bytes()
@@ -165,7 +171,8 @@ class Release(local_github.Page):
             for result in (check(folders), self.publish("2.1.0", "stable", folders)):
                 self.refused(result, f"{package.name} is missing")
             package.write_bytes(content)
-        self.refused(check(folders[:1]), "parties-server-2.1.0-windows-x86_64.zip is missing")
+        self.refused(check([folders[0], folders[2]]), "parties-server-2.1.0-windows-x86_64.zip is missing")
+        self.refused(check(folders[:2]), "Parties-2.1.0-linux-x86_64.deb is missing")
         self.refused(check([*folders, folders[1]]), "is there twice")
         self.assertEqual(self.there.asked, [])
 

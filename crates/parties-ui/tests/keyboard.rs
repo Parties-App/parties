@@ -21,8 +21,9 @@ use parties_ui::{
     Command, ShellModel, ShellState,
     components::stream_view::FULLSCREEN_BAR_LINGER,
     fixtures::{self, MESSAGE_SARA, Pictures},
-    model::{HotkeyAction, InputMode, KeyChord, KeyName},
+    model::{HotkeyAction, InputMode, KeyChord, KeyName, VoiceBlockMenu},
     theme::metrics::TITLE_BAR_HEIGHT,
+    view_model::Abilities,
 };
 
 /// Windows as tall as the longest page, so that all of it is in reach of
@@ -56,10 +57,14 @@ impl<'a> Listener<'a> {
         let mut state = state_of(screen);
         // A shortcut that is being recorded takes every key.
         state.hotkeys.capturing = None;
+        let menu = state.open_menu;
         let model = ShellModel::with_handler(
             state,
             Arc::new(move |_, command| log.lock().unwrap().push(command)),
         );
+        // Nobody would miss here what the window does not offer, so it is on a
+        // platform that can do everything.
+        model.set_abilities(Abilities::ALL);
         let mut window = Harness::on_model(model, false);
         window.tree.resize(size.0, size.1);
         window.pass();
@@ -67,6 +72,9 @@ impl<'a> Listener<'a> {
         // The bar of a stream stays the same one, whatever the keyboard is on.
         window.over_any_stream();
         let layer = on_top(&nodes(&window.tree));
+        if menu == Some(VoiceBlockMenu::Stream) {
+            assert_eq!(layer, Some("stream-menu"), "{}", screen.name);
+        }
         let listener = Self {
             screen,
             size,

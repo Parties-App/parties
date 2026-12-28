@@ -118,8 +118,8 @@ impl AudioBackend for SpeakersOnly {
 #[derive(Clone)]
 pub enum VideoChoice {
     /// The screens, windows and cameras of the machine, and its codecs,
-    /// hardware first. On a system this shell has no capture for it is the
-    /// same as [`VideoChoice::Patterns`].
+    /// hardware first. On a system this shell has no capture for nothing can be
+    /// shared ([`VideoChoice::unavailable_actions`]).
     System,
     /// Test patterns on the codecs of the machine (`--video patterns`):
     /// nothing is captured, and what is watched is decoded and drawn as in
@@ -156,6 +156,17 @@ impl VideoChoice {
             Self::Custom(host) => host.clone(),
         }
     }
+
+    /// What this client cannot do with this video. Test patterns are shared
+    /// wherever somebody asked for them; a client on the machine's own video
+    /// offers nothing where nothing captures.
+    #[must_use]
+    pub const fn unavailable_actions(&self) -> &'static [HotkeyAction] {
+        match self {
+            Self::System => UNAVAILABLE_ACTIONS,
+            Self::Patterns | Self::Synthetic | Self::Custom(_) => &[],
+        }
+    }
 }
 
 /// The video of the machine: what its system captures and the built-in
@@ -169,10 +180,11 @@ fn system_video() -> VideoHost {
 /// What this client cannot do on its system, as far as the other systems have
 /// a shortcut for it: it follows from what [`system_video`] captures.
 #[cfg(any(windows, target_os = "macos"))]
-pub const UNAVAILABLE_ACTIONS: &[HotkeyAction] = &[];
+const UNAVAILABLE_ACTIONS: &[HotkeyAction] = &[];
 
-/// The video of the machine, where this shell has no capture yet: test
-/// patterns, and the codecs of the machine.
+/// The video of the machine, where this shell has no capture yet: its codecs.
+/// The test patterns of this host are offered to nobody
+/// ([`UNAVAILABLE_ACTIONS`]).
 #[cfg(not(any(windows, target_os = "macos")))]
 fn system_video() -> VideoHost {
     on_the_card(VideoHost::patterns())
@@ -181,7 +193,7 @@ fn system_video() -> VideoHost {
 /// What this client cannot do on its system, as far as the other systems have
 /// a shortcut for it: nothing here captures a screen, a window or a camera.
 #[cfg(not(any(windows, target_os = "macos")))]
-pub const UNAVAILABLE_ACTIONS: &[HotkeyAction] = &[
+const UNAVAILABLE_ACTIONS: &[HotkeyAction] = &[
     HotkeyAction::ToggleScreenShare,
     HotkeyAction::ShareActiveWindow,
     HotkeyAction::ToggleCamera,
@@ -408,5 +420,24 @@ mod tests {
         // Nor does the one between the two.
         let _patterns = VideoChoice::Patterns.host();
         assert_eq!(format!("{:?}", VideoChoice::Patterns), "Patterns");
+    }
+
+    #[test]
+    fn only_a_client_on_a_machine_that_captures_nothing_shares_nothing() {
+        for asked_for in [
+            VideoChoice::Patterns,
+            VideoChoice::Synthetic,
+            VideoChoice::Custom(VideoHost::synthetic()),
+        ] {
+            assert!(asked_for.unavailable_actions().is_empty(), "{asked_for:?}");
+        }
+        let missing = VideoChoice::System.unavailable_actions();
+        for shares in [
+            HotkeyAction::ToggleScreenShare,
+            HotkeyAction::ShareActiveWindow,
+            HotkeyAction::ToggleCamera,
+        ] {
+            assert_eq!(missing.contains(&shares), cfg!(target_os = "linux"));
+        }
     }
 }

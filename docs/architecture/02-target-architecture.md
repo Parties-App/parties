@@ -19,7 +19,7 @@ Non-goals for the first Rust release: Android, a Linux desktop client, a web
 client, federation between servers. The design keeps the door open for each
 (see [09-feature-parity.md](09-feature-parity.md)).
 The Android client was asked for on 2026-12-23 and is planned in [20](20-android-client.md) (D-45). So was the Linux
-client, planned in [19](19-linux-client.md) (D-44): the desktop client compiles there already, and is not released.
+client, planned in [19](19-linux-client.md) (D-44): the packages of the desktop client are part of a release, as a beta.
 
 ## 2. Design principles
 
@@ -76,7 +76,7 @@ crates/
   parties-testkit/         headless bot client, impairment socket, fixtures
   parties-fuzz/            harnesses for everything that parses foreign input
 apps/
-  parties-desktop/         Windows and macOS executable; compiles for Linux
+  parties-desktop/         Windows and macOS executable; a beta for Linux
   parties-setup/           Windows installer and uninstaller of the client
   parties-release/         release command: installer build, release key, update manifests, licence notices
   parties-ios/             the iOS executable, and the scripts that build it, bundle it, sign it and archive it; no Xcode project

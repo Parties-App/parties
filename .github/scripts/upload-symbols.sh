@@ -25,7 +25,7 @@ ADDRESS="https://github.com/getsentry/sentry-cli/releases/download/$VERSION/sent
 warn() { echo "::warning::$1"; }
 
 # As `parties_crash::Dsn` takes them.
-for name in SENTRY_DSN_WINDOWS SENTRY_DSN_MACOS SENTRY_DSN_SERVER; do
+for name in SENTRY_DSN_WINDOWS SENTRY_DSN_MACOS SENTRY_DSN_LINUX SENTRY_DSN_SERVER; do
     if [ -z "${!name:-}" ]; then
         warn "The secret $name is not set: what is built with it sends no crash reports"
     elif ! [[ ${!name} =~ ^https://[0-9A-Za-z]+@[A-Za-z0-9.-]+(:[0-9]+)?/[0-9]+$ ]]; then

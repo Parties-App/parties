@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts the client out of the AppImage, or out of the folder it was unpacked
+# into. The program has to be called by the name `parties`: that is the class
+# of its windows, by which a desktop finds the desktop file.
+#
+# The libraries it carries are found by the path in the program itself, and by
+# no variable: what the client starts, a browser for one, would inherit it.
+here="$(dirname "$(readlink -f "$0")")"
+
+# The runtime of the AppImage sets `APPDIR` to this folder and `APPIMAGE` to
+# its file. With another `APPDIR` both are those of another AppImage, a
+# terminal for one, and the client would have the desktop start that one.
+if [ "$(readlink -f "${APPDIR:-/}")" != "$here" ]; then
+    unset APPIMAGE
+fi
+export APPDIR="$here"
+exec "$here/usr/bin/parties" "$@"

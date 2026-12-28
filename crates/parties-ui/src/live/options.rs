@@ -68,7 +68,9 @@ pub struct LiveOptions {
     /// so from the first picture on.
     pub key_reader: KeyReader,
     /// What this client cannot do on its system, as the host knows it at the
-    /// start: a shortcut for it has no row and is not in force.
+    /// start: a shortcut for it has no row and is not in force. Where neither a
+    /// screen nor a camera can be shared, nothing in the window begins a share
+    /// ([`Abilities::shares`]).
     pub unavailable_actions: &'static [HotkeyAction],
     /// Asks the user for files. The engine's platform has no file dialogs
     /// yet; without this nothing can be attached, saved or chosen as a
@@ -128,12 +130,21 @@ pub struct LiveOptions {
 }
 
 impl LiveOptions {
+    /// Whether anything can be shared. Music goes with the pictures: where this
+    /// client captures none of a system, it captures no sound of it either.
+    pub(super) fn shares(&self) -> bool {
+        ![HotkeyAction::ToggleScreenShare, HotkeyAction::ToggleCamera]
+            .iter()
+            .all(|share| self.unavailable_actions.contains(share))
+    }
+
     /// What a view may offer with them.
-    pub(super) const fn abilities(&self) -> Abilities {
+    pub(super) fn abilities(&self) -> Abilities {
         Abilities {
             copies_texts: self.clipboard.is_some(),
             picks_files: self.files.is_some(),
             notifies: self.notifies,
+            shares: self.shares(),
             sends_camera: self.sends_camera,
             takes_photos: self.takes_photos && self.files.is_some(),
         }

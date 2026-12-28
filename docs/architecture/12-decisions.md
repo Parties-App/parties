@@ -1038,6 +1038,10 @@ current Fedora; others are welcome and not promised. The window of the first ver
 session. It comes as an AppImage with updates from Depot, with a `.deb` and an `.rpm` beside it, and as a Flatpak later. The first
 version is a beta with voice, chat and watching; sharing with hardware encoders comes after it.
 
+**Decided by the owner (2026-12-28), in place of that last sentence:** the first beta goes out with voice and chat, without waiting for the
+watching of streams and without a trial on a real Linux computer. Watching comes with an update. The client offers nothing it cannot do.
+A trial on the same day showed that watching works ([19](19-linux-client.md) section 5.5), so the first beta has it.
+
 **Proposed, and not agreed yet:** the portals for capture and shortcuts, and x86-64 only. Reasons and questions are in
 [19](19-linux-client.md).
 
@@ -1047,7 +1051,9 @@ keeps copied text. Two clients were tried on virtual displays: chat, a voice roo
 in the keyring of the desktop and its window is an X11 window in a Wayland session too; both were tried on virtual displays only. It
 shows notifications, starts at sign-in and opens `parties://` links, tried on private buses without a desktop. So were its tray and
 what keeps the computer awake during a call. Since 2026-12-28 it has shortcuts and push to talk through the X server, tried on
-virtual displays: everywhere in an X11 session, and in a Wayland session only while it is in front. It is not released there.
+virtual displays: everywhere in an X11 session, and in a Wayland session only while it is in front. The same day its AppImage, `.deb` and `.rpm`
+were made and tried on virtual displays. It offers no share, as it captures nothing, and shows
+streams in H.264 and AV1, tried with test streams on a virtual display. It is not released there.
 **Costs:** lurq does not support Linux, so faults of its window there are ours to find and to mend.
 
 ### D-45 — An Android client

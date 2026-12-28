@@ -4,6 +4,7 @@
 use lurq::core::Signal;
 
 use super::{ShellModel, set_if_changed};
+use crate::model::SettingsPage;
 
 /// What a view may offer, because the platform can do it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,6 +16,9 @@ pub struct Abilities {
     pub picks_files: bool,
     /// What happens in a party can be shown as a notification of the system.
     pub notifies: bool,
+    /// Something of the device can be shared into a room: a screen, a window
+    /// or a camera.
+    pub shares: bool,
     /// The device has a camera that can be shared into a room.
     pub sends_camera: bool,
     /// The user can take a photo as their picture.
@@ -28,6 +32,7 @@ impl Abilities {
         copies_texts: true,
         picks_files: true,
         notifies: true,
+        shares: true,
         sends_camera: true,
         takes_photos: false,
     };
@@ -53,6 +58,18 @@ impl ShellModel {
     /// it cannot, a view asks nothing about them.
     pub fn notifies(&self) -> bool {
         self.inner.platform.with(|platform| platform.notifies)
+    }
+
+    /// Whether the user can share anything. Where they cannot, the voice block
+    /// has no Stream button.
+    pub fn shares(&self) -> bool {
+        self.inner.platform.with(|platform| platform.shares)
+    }
+
+    /// Whether the settings have `page`: the one of the video is about what the
+    /// user shares and nothing else.
+    pub fn has_settings_page(&self, page: SettingsPage) -> bool {
+        page != SettingsPage::VideoAndSharing || self.shares()
     }
 
     /// Whether the user can turn a camera on. Where they cannot, a view of a

@@ -189,7 +189,8 @@ One row, phone: `Row` fill x 80, gap 12.
   middle of the row.
 - The time of a row is when the report was made, in open and in settled ones. The server lists both by it, newest first.
 - Times are said as elsewhere in the application: in a row "18:52", "Yesterday 22:14", "24 Dec 2026"; in a report
-  "Today 18:52", "Member since 12 Mar 2026", "IceTroll, Today 19:04".
+  "Today 18:52", "Member since 12 Mar 2026", "IceTroll, Today 19:04". With large texts a row of
+  yesterday says only "Yesterday"; see "Large texts on the phone", which goes before the frame `78ue5c` there.
 - The two parts are two listings, and each loads its own pages of 25.
 
 ### 5. One report
@@ -307,7 +308,7 @@ Row at least 36 high, padding 8 14, radius round, fill and line overlay_panel, t
 - **Not dimmed:** a list that loads again while the page is in front, because the number of open reports changed or "Try
   again" was tapped. The client still holds it, and it can be used.
 
-Not verified: that `inert` on the content lets the phone still scroll. If it does not, the list stands still meanwhile.
+That the list still scrolls under `inert` is tested in the simulated window (`phone_reports_loading.rs`), not on a device.
 
 #### An old list that did not load again
 
@@ -326,6 +327,9 @@ Desktop, the page scrolls as it does today
   large texts.
 - It is an alert for a screen reader (`Role::Alert`). "Try again" is off, 0.4, while the list loads. Once it has loaded,
   the panel goes.
+- **Phone, come back to while it loads anew:** the list is dimmed as above, but no words float over it. After 600 ms the
+  sentence of the panel itself reads "Loading reports…", in the same role and colour, as a status (`Role::Status`). The
+  panel is not dimmed and keeps its height, so the button and the list stay where they are; "Try again" is off.
 
 ### One report
 
@@ -370,7 +374,8 @@ Desktop, the page scrolls as it does today
   "Settled".
 - **Settled by somebody else:** the server answers a conflict and does not say who it was. The client reads the report
   again (`ListReports`, settled, `before_id` = its id + 1, `limit` 1) and names them. If that fails, the notice says
-  "This report was settled already."
+  "This report was settled already." Both notices are `ToastKind::Done`, with the check and not the warning: nothing
+  failed, the report is settled.
 - A report that the reader may no longer see, or that is gone after its 30 days, closes with the notice `error-gone`.
 - Motion: none new. Dialog, sheet, page and notice come and go as today; hover and press take 120 ms. With reduced
   motion as today.
@@ -393,6 +398,7 @@ From a scale of 1.4 (`has_large_texts`) two texts no longer stand beside each ot
 | Part | From 1.4 | At 200 % |
 |---|---|---|
 | Row of the list | name, time, reason and excerpt under each other, gap 2, one line each; the time still Caption, text_muted. Height 74 x scale + 24 | 172 |
+| Time in a row | of yesterday only "Yesterday" (`day-yesterday`), at every width; "18:52" and "24 Dec 2026" stay. Fills its line; too long, it ends in "…" | |
 | Title "Settled, removed after 30 days" | room for two lines: height 40 x scale + 12, and 8 over it | 92 and 8 |
 | Facts of a report | the name over the value, no gap between them, 8 between two facts | |
 | Head of the note | the count under "Note, if you like", aligned left | |

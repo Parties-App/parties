@@ -43,7 +43,7 @@ class Release(local_github.Page):
             "does not update to version 2 by itself",
             "| Debian 12, Ubuntu 24.04 or later, with a 64-bit processor of Intel or AMD | `Parties-2.1.0-linux-x86_64.deb` |",
             "| Fedora, with a 64-bit processor of Intel or AMD | `Parties-2.1.0-linux-x86_64.rpm` |",
-            "| The same Linux systems, as one file that is not installed | `Parties-2.1.0-linux-x86_64.AppImage` |",
+            "| Debian and Ubuntu as above, as one file that is not installed | `Parties-2.1.0-linux-x86_64.AppImage` |",
             "On Linux you install a new version by hand",
             "(https://github.com/Octo/parties/issues)",
         ):

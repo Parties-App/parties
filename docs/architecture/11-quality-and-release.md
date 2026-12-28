@@ -23,7 +23,7 @@ document sets the bar for that.
 
 CI runs the whole suite on `main`, on every platform it can. On Linux that is all but
 the runner of the end-to-end tests, the installer of Windows and the clients
-of the phones; the desktop client is in it, although it is not released there
+of the phones; the desktop client is in it, whose packages are part of a release as a beta
 ([19](19-linux-client.md)).
 
 On the machine of a developer or an agent the gate is
@@ -99,6 +99,7 @@ its merge, and on a day with many merges none of the runs on `main` came to its 
 | `android.yml` | When it changes `apps/parties-android` or a file that is for Android alone. A part for Android in a file of all systems is compiled first on `main`, or by the gate where there is an NDK | As `rust.yml` |
 | `release-scripts.yml` | When it changes `.github/scripts`, `parties-release` or `parties-update` | When a crate or one of these changed |
 | `supply-chain.yml` | When it changes a dependency | The same, and once a day |
+| `server-packages.yml`, `client-linux-packages.yml` | No | When how the packages are made changed (sections 5.3 and 5.9) |
 
 - **Clippy covers the code for macOS,** which nobody compiles on a PC. The Mac is one of Intel, because GitHub has one
   free sooner: for one of Apple's own a job waits up to an hour, or is given up.

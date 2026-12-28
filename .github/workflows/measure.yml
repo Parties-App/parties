@@ -22,13 +22,6 @@ jobs:
         include:
           - os: windows-latest
             packages: --workspace
-          # `parties-setup` installs on Windows only.
-          - os: macos-latest
-            packages: --workspace --exclude parties-setup
-          # The same on a processor of Intel: such a machine is free at once
-          # when those of Apple's own have none for hours.
-          - os: macos-15-intel
-            packages: --workspace --exclude parties-setup
           # The client compiles for Linux and is not released there yet
           # (docs/architecture/19-linux-client.md). Left out are what drives it,
           # which needs a desktop, its installer for Windows, and the clients of
@@ -95,17 +88,15 @@ jobs:
       - name: Timers that keep their time
         if: runner.os == 'macOS'
         run: sudo sysctl kern.timer.coalescing_enabled=0 || true
-      - name: Build of the tests
-        run: cargo test ${{ matrix.packages }} --locked --no-run
-      - name: Ours, as many as processors
-        if: ${{ !cancelled() }}
-        run: time python3 .github/scripts/run_tests.py ${{ matrix.packages }} --locked
-      - name: Ours, two
-        if: ${{ !cancelled() }}
-        run: time python3 .github/scripts/run_tests.py --at-once 2 ${{ matrix.packages }} --locked
-      - name: nextest
-        if: ${{ !cancelled() }}
+      # Our two crates whose tests compute the most, optimised a little.
+      - name: Build of the tests, optimised
         run: |
-          case "$RUNNER_OS" in Linux) at=linux ;; macOS) at=mac ;; Windows) at=windows-tar ;; esac
-          curl -LsSf "https://get.nexte.st/latest/$at" | tar zxf - -C "$HOME/.cargo/bin"
-          time cargo nextest run ${{ matrix.packages }} --locked --no-fail-fast --retries 1
+          mkdir -p "$HOME/.cargo"
+          for name in parties-ui parties-core; do printf '[profile.dev.package.%s]\nopt-level = 1\n' "$name"; done >> "$HOME/.cargo/config.toml"
+          cat "$HOME/.cargo/config.toml"
+          time cargo test ${{ matrix.packages }} --locked --no-run
+      - name: Ours, optimised
+        run: time python3 .github/scripts/run_tests.py ${{ matrix.packages }} --locked
+      - name: Test, three
+        if: ${{ !cancelled() }}
+        run: time python3 .github/scripts/run_tests.py --at-once 3 ${{ matrix.packages }} --locked

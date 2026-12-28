@@ -10,8 +10,9 @@ use lurq::{
 };
 
 use super::{
-    buttons::{able, growing_button},
+    buttons::{able, goes_on, growing_button},
     frame::{Frame, ICON, MARGIN},
+    join_code::Targets,
     navigation::Navigation,
     setting_rows::grows,
     sheet_parts::{SPACE, group, rule, sheet},
@@ -54,13 +55,13 @@ const LARGE_NOTE: (u16, f32) = (3, 22.0);
 const REASONS_OFF: f32 = 0.4;
 const NOTE_OFF: f32 = 0.45;
 
-/// The sheet of `report`. `note` becomes its field.
+/// The sheet of `report`. Its field and its way to send are of `targets`.
 pub(super) fn report_sheet(
     tokens: &Tokens,
     frame: &Frame,
     navigation: &Navigation,
     report: &ReportDialog,
-    note: &ElementRef,
+    targets: &Targets,
 ) -> Column {
     let model = navigation.model();
     let line = |role: TextRole, color: Color, words: &str| -> Text {
@@ -75,7 +76,7 @@ pub(super) fn report_sheet(
         content = content.child(about(tokens, report));
     }
     let reasons = reasons(tokens, model, report);
-    let written = written(tokens, frame, model, report, note);
+    let written = written(tokens, frame, model, report, &targets.note);
     let (reasons, written) = if report.sending {
         (
             reasons.class("dim").opacity(REASONS_OFF).inert(true),
@@ -100,7 +101,7 @@ pub(super) fn report_sheet(
                 .child(paragraph(TextRole::Detail, tokens.danger_label, refused).flex(1.0)),
         );
     }
-    content.child(ways_out(tokens, navigation, report))
+    content.child(ways_out(tokens, navigation, report, &targets.send))
 }
 
 /// The message as the administrators will read it.
@@ -152,7 +153,9 @@ fn reasons(tokens: &Tokens, model: &ShellModel, report: &ReportDialog) -> Column
     list
 }
 
-/// It grows with its text, which takes a second line where it is large.
+/// It grows with its text, which takes a second line where it is large. The
+/// keyboard stays when it is taken: without it the sheet would go down, and
+/// the next tap would land on something else.
 fn reason_row(tokens: &Tokens, model: &ShellModel, reason: ReportReason, taken: bool) -> Button {
     let take = ReportCommand::SetReason(reason);
     let row = grows(tokens, REASON)
@@ -160,7 +163,7 @@ fn reason_row(tokens: &Tokens, model: &ShellModel, reason: ReportReason, taken: 
         .id(format!("phone-report-reason-{}", reason.slug()))
         .padding_horizontal(SPACE)
         .rounded(RADIUS_BLOCK)
-        .on_click(model.command(Command::Reports(take)))
+        .on_click(goes_on(model, Command::Reports(take)))
         .child(paragraph(TextRole::Label, tokens.text, reason.label()).flex(1.0));
     if taken {
         row.child(icon(Icon::Check, ICON, tokens.accent))
@@ -228,12 +231,19 @@ fn written(
 
 /// Sending it and giving it up. Neither can be pressed while it is on its
 /// way.
-fn ways_out(tokens: &Tokens, navigation: &Navigation, report: &ReportDialog) -> Column {
+fn ways_out(
+    tokens: &Tokens,
+    navigation: &Navigation,
+    report: &ReportDialog,
+    send_button: &ElementRef,
+) -> Column {
     let (accent, plain) = (
         (tokens.send, tokens.on_accent),
         (tokens.control, tokens.text),
     );
-    let send = growing_button(tokens, accent, None, msg::report_send()).id("phone-report-send");
+    let send = growing_button(tokens, accent, None, msg::report_send())
+        .id("phone-report-send")
+        .ref_element(send_button.clone());
     let cancel = growing_button(tokens, plain, None, msg::common_cancel());
     let cancel = cancel.id("phone-report-cancel");
     let sends = navigation.on_press(|navigation| {

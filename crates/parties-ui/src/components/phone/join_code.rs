@@ -39,12 +39,14 @@ use crate::{
     view_model::ShellModel,
 };
 
-/// What of a new code gets the focus.
+/// What of a sheet gets the focus or is brought into view.
 #[derive(Default)]
 pub(super) struct Targets {
     /// The field for who it is for. The one field of any sheet: it stays over
     /// the keyboard.
     pub(super) note: ElementRef,
+    /// What sends a report.
+    pub(super) send: ElementRef,
     role: ElementRef,
     expires: ElementRef,
     /// What is chosen in the open list.

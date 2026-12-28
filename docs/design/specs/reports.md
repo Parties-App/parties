@@ -354,7 +354,8 @@ Desktop, the page scrolls as it does today
   to "Send report". Enter in the note makes a new line. Escape and "Cancel" close it without a question.
 - Phone: the sheet of the message or of the member gives way to the sheet of the report (one sheet at a time). A second
   tap within 400 ms of its coming does nothing, as today. The keyboard moves the sheet up as on the other sheets, and
-  the field stays in view.
+  the field stays in view, with "Send report" where there is room for both. Taking a reason leaves the keyboard up, so
+  that nothing moves under the finger.
 - A message that was deleted while the dialog is open: the server says so on sending, the line says "This message is
   not there any more.", and "Send report" goes off.
 - Connection lost while it is open: "Send report" is off until the connection is back. What was written stays.

@@ -63,7 +63,7 @@ pub(super) struct Sheets {
     gone: Signal<u32>,
     /// What a sheet that is higher than its place scrolls by.
     list: LongList,
-    /// What of a new join code gets the focus, and the note of a report.
+    /// What of a sheet gets the focus or is brought into view.
     targets: Targets,
     /// Where the finger is that chooses how the room is heard.
     landed: Landed,
@@ -137,8 +137,10 @@ impl Component for Sheets {
         if stage.comes && matches!(shows, Shows::SoundWays(_)) {
             ctx.scroll_into_view(&self.targets.chosen);
         }
-        // The keyboard came up over the field, or the window was turned.
+        // The keyboard came up over the field, or the window was turned. What
+        // sends a report is seen as well where there is room for both.
         if framed != Some(frame) && self.targets.note.focused() {
+            ctx.scroll_into_view(&self.targets.send);
             ctx.scroll_into_view(&self.targets.note);
         }
         let window = ctx.window();
@@ -284,9 +286,7 @@ impl Sheets {
                     }))
             }
             Shows::OwnPicture(menu) => own_picture_sheet(tokens, frame, model, *menu),
-            Shows::Report(report) => {
-                report_sheet(tokens, frame, navigation, report, &self.targets.note)
-            }
+            Shows::Report(report) => report_sheet(tokens, frame, navigation, report, &self.targets),
             Shows::Phrase(words) => phrase_sheet(tokens, frame, model, words),
         };
         let content = hides_bar(self.list.scrolls(tokens, content));

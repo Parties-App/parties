@@ -213,8 +213,8 @@ fn the_note_has_lines_a_count_and_an_end() {
     assert_eq!(phone.window.text("phone-report-note-count"), "500 of 500");
 }
 
-/// The keyboard of the device lifts the sheet: the field stays in view, and
-/// "Send report" is reached by a finger that scrolls it.
+/// The keyboard of the device lifts the sheet: the field stays in view with
+/// "Send report", which on the smallest phone a finger scrolls to.
 #[test]
 fn the_keyboard_covers_neither_the_field_nor_the_way_to_send() {
     let low = SafeAreaInsets {
@@ -230,6 +230,8 @@ fn the_keyboard_covers_neither_the_field_nor_the_way_to_send() {
         phone.tap_in_sheet(NOTE);
         phone.safe_area(up);
         assert!(is_in_view(&mut phone, NOTE, end(size, up)), "{size:?}");
+        let sends = is_in_view(&mut phone, SEND, end(size, up));
+        assert!(sends || size == SMALL, "{size:?}");
         types(&mut phone, "Twice");
         assert_eq!(note(&phone), "Twice", "{size:?}");
 
@@ -239,6 +241,22 @@ fn the_keyboard_covers_neither_the_field_nor_the_way_to_send() {
         phone.tap_in_sheet(SEND);
         assert_eq!(phone.sent(), [Command::AcceptPrompt], "{size:?}");
     }
+}
+
+/// Nothing moves under a finger that takes a reason and goes on to send.
+#[test]
+fn a_reason_leaves_the_keyboard_and_the_sheet_where_they_are() {
+    let mut phone = sheet(|_| {});
+    phone.tap_in_sheet(NOTE);
+    phone.safe_area(KEYBOARD);
+    let (place, end) = (phone.in_sheet(SEND), end(SIZE, KEYBOARD));
+    // The last reasons are over the field.
+    let reason = "phone-report-reason-other";
+    assert!(is_in_view(&mut phone, reason, end));
+    phone.tap_in_sheet(reason);
+    assert_eq!(dialog(&phone).reason, Some(ReportReason::Other));
+    assert_eq!(phone.window.focused().as_deref(), Some(NOTE));
+    assert_eq!(phone.in_sheet(SEND), place);
 }
 
 #[test]

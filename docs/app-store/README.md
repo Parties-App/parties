@@ -2,7 +2,7 @@
 
 What the release of the iPhone client needs outside of the code: the texts of its page, the answers App Store Connect asks for and what is
 still missing. How a build gets there is in [18](../architecture/18-ios-client.md), "To TestFlight". The page was filled in App Store Connect on
-2026-12-28 as a draft (section 5). The owner answers the declarations and presses the button.
+2026-12-28 and sent to review the same day (section 5). The declarations are answered by the owner, and nothing is sent without their word.
 
 ## 1. What Apple asks for, and what we do
 
@@ -65,8 +65,8 @@ None of this holds up TestFlight with testers of our own. For the first build th
 
 **The server for the reviewer** is a second one beside the owner's: `review-server.yml`, a stack for Portainer or `docker compose`, with the address and the port as variables. The log of its container
 `parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The server has no owner and needs none. Nothing is
-prepared in it: the reviewer gets both codes and tries everything alone (the owner, 2026-12-28). It runs since 2026-12-28, with the server of 2.0.0-beta.5. Both codes were tried
-from outside with `partiesctl`: they let in, and the one of the administrator gives the role "Reviewer", with which a member was removed. For reports the server has to be of a later version, and a stack
+prepared in it: the reviewer gets both codes and tries everything alone (the owner, 2026-12-28). It runs since 2026-12-28, now with the server of 2.0.0-beta.6. Both codes were tried
+from outside with `partiesctl`: they let in, and the one of the administrator gives the role "Reviewer", with which a member was removed. Reports need a server of 2.0.0-beta.6 or later, and a stack
 set up anew needs one later than 2.0.0-beta.6. One thing came up:
 
 - A code grants a role only while the member who made it could give it. The first code of the administrator let in and gave nothing; the stack now makes its own member an Admin and the code for a role below.
@@ -74,7 +74,8 @@ set up anew needs one later than 2.0.0-beta.6. One thing came up:
 The address and the codes go into App Store Connect only, never into the repository.
 
 **For the reviewer**: the field "Notes" (limit 4000 characters), entered with the two codes on 2026-12-28. The owner asked on 2026-12-28 that it says how to make an identity, where to connect and how to invite a second user.
-The names of the buttons are those of the English texts in `l10n/`; the way was read in the code and not walked on a phone with this server.
+The names of the buttons are those of the English texts in `l10n/`; the way was read in the code, and the owner walked it on an iPhone with build 3 on 2026-12-28
+and told that all of it works. TestFlight has the same text for its own review ("Test Information").
 
 > Parties is a client for private servers, like TeamSpeak. Each community runs its own server and invites its members. We run no public service. There is no directory of servers and no way to find strangers.
 >
@@ -117,7 +118,7 @@ Apple asks for 1206 × 2622 or 1179 × 2556 (the usual iPhone) and for one of th
 
 ## 5. What App Store Connect has
 
-Entered on 2026-12-28 and saved, nothing sent to review: the name "Parties: Voice & Chat" (the owner's choice; "Parties" alone is taken), subtitle, promotional text, description, keywords, support and marketing address (`https://parties.app`), version 2.0.0,
+**Version 2.0.0 with build 3 was sent to App Review on 2026-12-28**, on the word of the owner and after the section "Reports" of the policy was online. App Store Connect says up to 48 hours; no answer yet. Entered: the name "Parties: Voice & Chat" (the owner's choice; "Parties" alone is taken), subtitle, promotional text, description, keywords, support and marketing address (`https://parties.app`), version 2.0.0,
 copyright, category, the five pictures of 1206 × 2622 (the store uses them for every iPhone), the address of the policy, the price 0, and the release right after the approval (the owner's choice).
 
 - **Countries:** 173. Mainland China is left out, where Apple asks for a security assessment and a declaration about generated content. France is left out until its declaration about encryption is
@@ -127,6 +128,10 @@ copyright, category, the five pictures of 1206 × 2622 (the store uses them for 
 - **Macs:** not available there, because the application for macOS is on our website only.
 - **Digital Services Act of the EU:** the owner answered on 2026-12-28 whether the account is a trader; App Store Connect shows it as active for
   27 countries.
+- **TestFlight:** build 3 is with the internal testers, and since 2026-12-28 in the beta review for the external group, which has a public link. Six testers of that group, whom App Store Connect
+  does not name, have version 0.1; the description for testers says that 2.0 does not work with servers of 0.1 and that a new identity is made.
+- **Seller:** the store shows the legal name of the membership, which is out of date. The owner asked Apple on 2026-12-28 to change it, with the address; no answer yet. Once it is changed, compare the
+  name in the policy and the copyright.
 - **Build and encryption:** build 3 (of 90a3f3df) is chosen. For it the owner
   had the question about encryption answered: standard algorithms in addition to those of the system, and not distributed in France. With France switched on the answer changes.
 

@@ -72,7 +72,7 @@ macro_rules! opens_card {
                 // Noted before the press is answered, by the menu or by a
                 // click of the element's own.
                 self.ref_element(place)
-                    .on_mouse_down(move |_: MouseEvent| note())
+                    .on_mouse_down_passive(move |_: MouseEvent| note())
                     .on_key_down(move |event: KeyboardEvent| {
                         if event.focus_within {
                             note_by_key();
@@ -92,7 +92,7 @@ macro_rules! opens_card {
                         toggle(event);
                     }
                 })
-                .on_mouse_down(move |event: MouseEvent| {
+                .on_mouse_down_passive(move |event: MouseEvent| {
                     if event.button == MouseButton::Left {
                         pressed.note_card_toggle(user);
                     }
@@ -113,7 +113,7 @@ macro_rules! opens_card {
                         toggle(event);
                     }
                 })
-                .on_mouse_down(move |event: MouseEvent| {
+                .on_mouse_down_passive(move |event: MouseEvent| {
                     if event.button == MouseButton::Left && event.pointer_kind != PointerKind::Mouse
                     {
                         pressed.note_card_toggle(user);

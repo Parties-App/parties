@@ -185,7 +185,7 @@ impl Parts {
         let content = Row::new()
             .max_width(FILL)
             .height(FILL)
-            .on_mouse_down(move |_: MouseEvent| {
+            .on_mouse_down_passive(move |_: MouseEvent| {
                 if shown.get_untracked() {
                     linger.restart();
                 }

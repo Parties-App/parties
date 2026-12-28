@@ -37,7 +37,8 @@ use lurq::{
 };
 
 use super::{
-    frame::Frame, navigation::Navigation, places::Place, shows::Shows, viewer, whole::Whole,
+    frame::Frame, navigation::Navigation, places::Place, sheets::over_the_sheet, shows::Shows,
+    viewer, whole::Whole,
 };
 use crate::{
     components::surface::FILL,
@@ -272,10 +273,6 @@ impl Component for JustCame {
             self.at_once.restart();
             self.after.restart();
         }
-        let place = Stack::new()
-            .absolute(0.0, 0.0, 1.0, 1.0)
-            .pointer_events_none()
-            .ref_element(self.hangs_from.clone());
         let came = self.came.load(Ordering::Relaxed);
         let is_deaf = waits || self.seen.get() != came;
         // A page that asks for the keyboard has it once it was drawn. Who came
@@ -285,21 +282,27 @@ impl Component for JustCame {
         let by_key = navigation.model().pressed_by_key();
         let is_page = !has_sheet && is_drawn && !is_written_into && !by_key;
         hearing.set(is_deaf && is_page);
-        if !is_deaf || is_page {
-            return place;
-        }
         // A sheet is a layer over the window, so what lies over it is one too.
-        let deaf = Stack::new()
-            .id("phone-just-came")
-            .size(frame.width, frame.height)
-            // A press on what takes no focus would send the keyboard away that
-            // came with the page.
-            .focusable(false);
-        place.child(
-            Overlay::new(deaf)
-                .anchor(self.hangs_from.clone())
-                .at(Some((0.0, 0.0)))
-                .collision(CollisionStrategy::None),
-        )
+        // It stays when it covers nothing: one that opened only as something
+        // came would lie over the notices.
+        let covers = if is_deaf && !is_page {
+            Stack::new()
+                .id("phone-just-came")
+                .size(frame.width, frame.height)
+                // A press on what takes no focus would send the keyboard away
+                // that came with the page.
+                .focusable(false)
+        } else {
+            Stack::new().pointer_events_none()
+        };
+        let layer = Overlay::new(covers)
+            .anchor(self.hangs_from.clone())
+            .at(Some((0.0, 0.0)))
+            .collision(CollisionStrategy::None);
+        Stack::new()
+            .absolute(0.0, 0.0, 1.0, 1.0)
+            .pointer_events_none()
+            .ref_element(self.hangs_from.clone())
+            .child(over_the_sheet(&navigation, layer))
     }
 }

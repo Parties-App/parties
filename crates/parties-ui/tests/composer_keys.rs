@@ -7,7 +7,7 @@
 mod common;
 
 use common::Harness;
-use lurq::app::events::MouseButton;
+use lurq::{app::events::MouseButton, layout::quad::QuadContent};
 use parties_ui::{
     Command,
     fixtures::{CHANNEL_GENERAL, MESSAGE_SARA},
@@ -44,6 +44,25 @@ fn focused(shell: &Harness) -> Option<String> {
 
 fn in_composer(shell: &Harness) -> bool {
     focused(shell).as_deref() == Some("composer-input")
+}
+
+/// As wide as the theme of the toolkit draws the caret.
+const CARET: f32 = 1.5;
+
+/// Where in its field the caret of the composer is: how far along the line, and
+/// how far down. The field grows upwards.
+fn caret(shell: &mut Harness) -> (f32, f32) {
+    let (x, y, width, height) = shell.bounds("composer-input");
+    let (across, down) = (x - CARET..x + width, y..y + height);
+    let quads = shell.tree.painted_quads();
+    let carets: Vec<_> = quads
+        .iter()
+        .filter(|quad| matches!(quad.content, QuadContent::Rect { .. }) && quad.width == CARET)
+        .filter(|quad| across.contains(&quad.x) && down.contains(&quad.y))
+        .map(|quad| (quad.x - x, quad.y - y))
+        .collect();
+    assert_eq!(carets.len(), 1, "{carets:?}");
+    carets[0]
 }
 
 fn right_press(shell: &mut Harness, id: &str) {
@@ -121,6 +140,42 @@ fn shift_enter_makes_a_line_and_enter_sends_all_of_them() {
     assert!(in_composer(&shell), "the next message is typed at once");
     type_text(&mut shell, "three");
     assert_eq!(state(&shell).draft, "three");
+}
+
+#[test]
+fn a_new_line_has_the_caret_at_its_start() {
+    let mut shell = fresh();
+    shell.click("composer-input");
+    let start = caret(&mut shell);
+    type_text(&mut shell, "one");
+    let end = caret(&mut shell);
+    assert!(end.0 > start.0 && end.1 == start.1, "{start:?}, {end:?}");
+    let mut line = start.1;
+    for _ in 0..2 {
+        key(&mut shell, "Enter", true);
+        let now = caret(&mut shell);
+        assert!(now.0 == start.0 && now.1 > line, "{start:?}, {now:?}");
+        line = now.1;
+    }
+}
+
+/// The chrome moves the window by such a press, and keeps it from the toolkit.
+/// It leaves a press alone that something in the bar takes, and then the bar is
+/// a place like any other: the keyboard goes.
+#[test]
+fn a_press_on_the_bare_title_bar_is_for_the_window_and_leaves_the_caret() {
+    let mut shell = fresh();
+    shell.click("composer-input");
+    type_text(&mut shell, "one");
+    // Beside the controls, and in the gap between two of the switcher.
+    let (x, y, width, height) = shell.bounds("title-bar");
+    let (home, .., side, _) = shell.bounds("switch-home");
+    for x in [x + width * 0.7, home + side + 1.0] {
+        shell.click_at((x, y + height / 2.0));
+        assert!(in_composer(&shell), "{x}");
+    }
+    type_text(&mut shell, "two");
+    assert_eq!(state(&shell).draft, "onetwo");
 }
 
 #[test]

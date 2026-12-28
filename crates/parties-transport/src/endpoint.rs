@@ -133,6 +133,7 @@ pub(crate) struct ServerShared {
 #[derive(Debug)]
 pub struct ServerEndpoint {
     endpoint: quinn::Endpoint,
+    dual_stack: bool,
     shared: Arc<ServerShared>,
 }
 
@@ -149,14 +150,13 @@ impl ServerEndpoint {
         config: ServerConfig,
     ) -> Result<Self, EndpointError> {
         let server = Self::quic_config(&identity, &config)?;
-        let endpoint = quinn::Endpoint::new(
-            server_endpoint_config(),
-            Some(server),
-            socket::server(address)?,
-            runtime()?,
-        )?;
+        let socket = socket::server(address)?;
+        let dual_stack = socket::is_dual_stack(&socket);
+        let endpoint =
+            quinn::Endpoint::new(server_endpoint_config(), Some(server), socket, runtime()?)?;
         Ok(Self {
             endpoint,
+            dual_stack,
             shared: Arc::new(ServerShared { identity, config }),
         })
     }
@@ -176,7 +176,9 @@ impl ServerEndpoint {
     ) -> Result<(Self, QueryInbox), EndpointError> {
         let server = Self::quic_config(&identity, &config)?;
         let runtime: Arc<dyn quinn::Runtime> = Arc::new(quinn::TokioRuntime);
-        let socket = runtime.wrap_udp_socket(socket::server(address)?)?;
+        let socket = socket::server(address)?;
+        let dual_stack = socket::is_dual_stack(&socket);
+        let socket = runtime.wrap_udp_socket(socket)?;
         let (socket, inbox) = QuerySocket::wrap(socket);
         let endpoint = quinn::Endpoint::new_with_abstract_socket(
             server_endpoint_config(),
@@ -187,6 +189,7 @@ impl ServerEndpoint {
         Ok((
             Self {
                 endpoint,
+                dual_stack,
                 shared: Arc::new(ServerShared { identity, config }),
             },
             inbox,
@@ -240,6 +243,13 @@ impl ServerEndpoint {
     /// The error of the operating system.
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
         self.endpoint.local_addr()
+    }
+
+    /// Whether the one socket serves IPv4 as well as IPv6: it is bound to
+    /// `::`, and the system did not limit it to IPv6.
+    #[must_use]
+    pub const fn is_dual_stack(&self) -> bool {
+        self.dual_stack
     }
 
     /// The identity key of the server: what clients pin.

@@ -7,7 +7,8 @@
 //! Ctrl-C to a child process on Windows (`tests/process.rs` says why), but
 //! it can end `run_until`, and what follows is the code a Ctrl-C runs.
 //!
-//! Everything is in a temporary directory and on loopback.
+//! Everything is in a temporary directory and on loopback, except for the one
+//! test of a server that listens on every address, which Windows leaves out.
 
 mod ports;
 
@@ -49,9 +50,14 @@ impl Drop for TempDir {
 /// A configuration on loopback with its data directory in `root`, read
 /// without the environment of whoever runs the tests.
 fn configuration(root: &Path) -> Config {
+    configuration_on(root, &["127.0.0.1"])
+}
+
+/// [`configuration`], listening on `addresses`.
+fn configuration_on(root: &Path, addresses: &[&str]) -> Config {
     let port = ports::free_udp_port();
     let text = format!(
-        "[listen]\naddresses = [\"127.0.0.1\"]\nport = {port}\n\n[log]\nlevel = \"warn\"\n\n[backup]\ninterval_hours = 0\n"
+        "[listen]\naddresses = {addresses:?}\nport = {port}\n\n[log]\nlevel = \"warn\"\n\n[backup]\ninterval_hours = 0\n"
     );
     config::parse(&text, None, |_| None, Some(root.join("data")), None).expect("a configuration")
 }
@@ -186,6 +192,41 @@ fn the_token_is_written_at_every_start_and_removed_at_a_clean_stop() {
     assert_ne!(third.token, second.token);
     running.stop();
     assert!(!file.exists());
+}
+
+/// The address in the token file of a server that listens on `addresses`, and
+/// the port it was given.
+fn address_in_file(name: &str, addresses: &[&str]) -> (SocketAddr, u16) {
+    let root = TempDir::new(name);
+    let config = configuration_on(&root.0, addresses);
+    let file = DataDir::new(config.data_dir.clone()).local_token_file();
+    let running = Running::start(&config);
+    wait_for("the file of the local token", || file.is_file());
+    let address = read_token_file(&file).address;
+    running.stop();
+    (address, config.port)
+}
+
+/// The addresses a server listens on by default. On Linux one dual-stack
+/// socket serves both, and a container without IPv6 has no `::1`. Not on
+/// Windows, whose firewall may ask about a program that listens on every
+/// address.
+#[test]
+#[cfg(not(windows))]
+fn a_server_on_every_address_is_named_by_its_ipv4_loopback_address() {
+    let (address, port) = address_in_file("every-address", &["0.0.0.0", "::"]);
+    assert_eq!(address, SocketAddr::from(([127, 0, 0, 1], port)));
+}
+
+#[test]
+fn a_server_on_ipv6_alone_is_named_by_its_ipv6_loopback_address() {
+    if std::net::UdpSocket::bind("[::1]:0").is_err() {
+        eprintln!("skipped: this system has no IPv6");
+        return;
+    }
+    let (address, port) = address_in_file("ipv6-alone", &["::1"]);
+    let loopback = std::net::Ipv6Addr::LOCALHOST;
+    assert_eq!(address, SocketAddr::from((loopback, port)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -66,11 +66,10 @@ None of this holds up TestFlight with testers of our own. For the first build th
 **The server for the reviewer** is a second one beside the owner's: `review-server.yml`, a stack for Portainer or `docker compose`, with the address and the port as variables. The log of its container
 `parties-review-invitations` shows two join codes, of a member and of an administrator, for 50 uses each in 180 days. The server has no owner and needs none. Nothing is
 prepared in it: the reviewer gets both codes and tries everything alone (the owner, 2026-12-28). It runs since 2026-12-28, with the server of 2.0.0-beta.5. Both codes were tried
-from outside with `partiesctl`: they let in, and the one of the administrator gives the role "Reviewer", with which a member was removed. For reports the server has to be of a later version. Two things came up:
+from outside with `partiesctl`: they let in, and the one of the administrator gives the role "Reviewer", with which a member was removed. For reports the server has to be of a later version, and a stack
+set up anew needs one later than 2.0.0-beta.6. One thing came up:
 
 - A code grants a role only while the member who made it could give it. The first code of the administrator let in and gave nothing; the stack now makes its own member an Admin and the code for a role below.
-- `partiesctl --local` did not reach the server in the container: the server names `[::1]` in `local-token.txt` when it listens on one socket for both families, and a container without IPv6 has no such
-  address. The stack goes around it; the server is not corrected yet.
 
 The address and the codes go into App Store Connect only, never into the repository.
 

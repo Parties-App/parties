@@ -41,7 +41,11 @@ pub fn in_a_chat(data: &Path, services: Services, link: &str) -> Client {
 
 /// Brings the first text channel of the party in front of `client` to the front.
 pub fn open_the_chat(client: &Client) {
-    let channel = client.model().snapshot().text_channels[0].id;
+    // The window is at the party before it has heard of the channels there.
+    let channel = soon("a text channel", || {
+        let state = client.model().snapshot();
+        state.text_channels.first().map(|channel| channel.id)
+    });
     client.model().dispatch(Command::SelectChannel(channel));
     shows(client, "the chat", |state| {
         state.chat.channel == channel && !state.chat.loading

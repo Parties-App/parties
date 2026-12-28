@@ -3303,6 +3303,7 @@ has four parts, three of them pure:
   opened for it is closed again, but not while another such way leads into the
   same chat (`Ways` in `live/driver/reports/ways.rs`). When somebody else
   settled a report first, the core reads that report again and says who it was and as what.
+  That notice is one of something done, not of a failure.
   Both windows have all of this (2026-12-27); what is of the phone alone is
   in section 6.2. Tried in the windows of the examples on made-up reports and,
   without a window, against a real server (`tests/live_reports.rs`). Not tried on
@@ -4901,8 +4902,10 @@ On a phone the sheet that reports and the two pages of the reports are made
 for it up to 200%: what has a height that is said grows by `Frame::grown`, and
 from 140% on (`Frame::has_large_texts`) a name stands over what it names, the
 time of a report under the name of its row, and the title of the settled ones
-has two lines. The heads, the voice strip and the tabs around them do not grow
-and cut their second line.
+has two lines. The row of a report of yesterday then says only the day,
+without the clock, and a time that is still too long for its line ends in "…".
+The heads, the voice strip and the tabs around them do not grow and cut their
+second line.
 The field for the note has no height of its own, only a least one and a number
 of rows, on the desktop too (`components/note_field.rs`): in a multi-line input
 of a given height lurq 0.88 bounds the lines that wrapped by that height, so it

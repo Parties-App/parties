@@ -225,6 +225,9 @@ pub struct ReportRow {
     pub excerpt: String,
     /// When it was made: "18:52", "Yesterday 22:14", "24 Dec 2026".
     pub when: String,
+    /// The same where there is little room: "18:52", "Yesterday",
+    /// "24 Dec 2026".
+    pub when_short: String,
     /// "Reported by Sara", or what became of it and who said so.
     pub by: String,
 }

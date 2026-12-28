@@ -231,7 +231,7 @@ impl Reported {
             Self::NoticeSent => state.toasts = vec![notice(ToastKind::Done, "Report sent.")],
             Self::NoticeSettled => {
                 let words = "IceTroll has already settled this report.";
-                state.toasts = vec![notice(ToastKind::Failed, words)];
+                state.toasts = vec![notice(ToastKind::Done, words)];
             }
             _ => match &mut state.party_admin.reports.shown {
                 Some(shown) => self.change(shown),

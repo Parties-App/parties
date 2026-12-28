@@ -60,14 +60,19 @@ fn made_at(id: u64) -> i64 {
     TimeSortableId::from_raw(id).map_or(0, |id| i64::try_from(id.unix_ms()).unwrap_or(i64::MAX))
 }
 
-/// "18:52", "Yesterday 22:14", or the date of an older day.
-fn in_a_row(now_ms: i64, then_ms: i64) -> String {
+/// "18:52", "Yesterday 22:14", or the date of an older day; and the same where
+/// there is little room, which has no clock beside a day.
+fn in_a_row(now_ms: i64, then_ms: i64) -> (String, String) {
     let clock = text::clock(then_ms);
-    match text::day_of(now_ms) - text::day_of(then_ms) {
+    let day = match text::day_of(now_ms) - text::day_of(then_ms) {
         0 => clock,
-        1 => msg::date_time(msg::day_yesterday(), &clock),
+        1 => {
+            let day = msg::day_yesterday();
+            return (msg::date_time(day, &clock), day.to_owned());
+        }
         _ => text::date(then_ms),
-    }
+    };
+    (day.clone(), day)
 }
 
 /// "Today 18:52", "24 Dec 2026 18:52".
@@ -183,6 +188,7 @@ impl Shown<'_> {
 
     fn row(&self, report: &v2::Report) -> ReportRow {
         let name = self.name(report.user_id);
+        let (when, when_short) = in_a_row(self.party.now_ms, made_at(report.id));
         ReportRow {
             id: ReportId(report.id),
             avatar: self.party.data.avatar(report.user_id, &name),
@@ -190,7 +196,8 @@ impl Shown<'_> {
             reason: reason_of(report),
             about_message: report.message.is_some(),
             excerpt: self.excerpt(report),
-            when: in_a_row(self.party.now_ms, made_at(report.id)),
+            when,
+            when_short,
             by: match outcome_of(report) {
                 Some(outcome) => outcome.by(&self.name(report.settled_by)),
                 None => msg::reports_reported_by(&self.name(report.reporter_id)),

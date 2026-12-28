@@ -179,6 +179,7 @@ fn older_reports_come_under_the_list_they_were_asked_for() {
         "it can be tried again"
     );
     assert_eq!(notices(&view).len(), 1);
+    assert_eq!(notices(&view)[0].1, ToastKind::Failed);
 
     let ask = one(report(&mut view, &sources, older));
     let found = ReportDone::Older {
@@ -321,14 +322,17 @@ fn a_report_somebody_else_settled_says_who_it_was() {
         name: String::new(),
     };
     answer(&mut view, &sources, &ask, conflicts(Some(by_ada)));
-    assert_eq!(notices(&view)[0].0, "Ada has already settled this report.");
+    // The report is settled: nothing failed.
+    let by_ada = "Ada has already settled this report.";
+    assert_eq!(notices(&view), [(by_ada, ToastKind::Done)]);
     let strip = opened_report(&view, &sources).settled.expect("settled");
     assert_eq!(strip.outcome, ReportOutcome::DealtWith);
 
     let (mut view, _) = page_with_reports(&sources);
     let ask = one(report(&mut view, &sources, settle_it));
     answer(&mut view, &sources, &ask, conflicts(None));
-    assert_eq!(notices(&view)[0].0, "This report was settled already.");
+    let by_somebody = "This report was settled already.";
+    assert_eq!(notices(&view), [(by_somebody, ToastKind::Done)]);
 
     // The user only looks at it, and the lists come anew.
     let (mut view, load) = page_with_reports(&sources);
@@ -340,7 +344,7 @@ fn a_report_somebody_else_settled_says_who_it_was() {
         loaded(vec![wire(20, false)], settled),
     );
     assert!(opened_report(&view, &sources).settled.is_some());
-    assert_eq!(notices(&view).len(), 1);
+    assert_eq!(notices(&view), [(by_ada, ToastKind::Done)]);
 }
 
 #[test]
@@ -357,7 +361,57 @@ fn a_report_that_is_gone_closes_with_a_notice() {
     };
     answer(&mut view, &sources, &load, without);
     assert_eq!(page(&view, &sources).shown, None);
-    assert_eq!(notices(&view).len(), 1);
+    assert_eq!(notices(&view), [(msg::error_gone(), ToastKind::Failed)]);
+}
+
+/// The outcome of a report that is gone, and one that the party did not take:
+/// that is a failure, unlike the one somebody else was faster with.
+#[test]
+fn an_outcome_that_did_not_come_about_is_a_failure() {
+    let sources = reading();
+    let settle_it = ReportCommand::Settle {
+        report: ReportId(21),
+        outcome: ReportOutcome::Dismissed,
+    };
+    for error in [not_found(), RequestError::TimedOut] {
+        let (mut view, _) = page_with_reports(&sources);
+        let ask = one(report(&mut view, &sources, settle_it));
+        let failed = ReportDone::Settled {
+            report: 21,
+            outcome: ReportOutcome::Dismissed,
+            result: Err(error),
+            now: None,
+        };
+        answer(&mut view, &sources, &ask, failed);
+        let said = notices(&view);
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].1, ToastKind::Failed, "{}", said[0].0);
+    }
+}
+
+/// With little room the row of yesterday has no clock beside the day.
+#[test]
+fn a_row_says_when_the_report_was_made() {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let sources = reading();
+    let (mut view, load) = page_with_reports(&sources);
+    let made = |days: i64| {
+        let then = u64::try_from(NOW - days * DAY).unwrap();
+        wire(TimeSortableId::from_unix_ms(then, 0).unwrap().get(), true)
+    };
+    let open = vec![made(0), made(1), made(30)];
+    answer(&mut view, &sources, &load, loaded(open, Vec::new()));
+    let rows = page(&view, &sources).open.rows;
+    let [today, yesterday, older] = &rows[..] else {
+        panic!("three rows were expected, not {rows:?}");
+    };
+    let clock = text::clock(NOW);
+    assert_eq!((&today.when, &today.when_short), (&clock, &clock));
+    let day = "Yesterday";
+    assert!(yesterday.when.starts_with("Yesterday ") && yesterday.when.contains(':'));
+    assert_eq!(yesterday.when_short, day);
+    let date = text::date(NOW - 30 * DAY);
+    assert_eq!((&older.when, &older.when_short), (&date, &date));
 }
 
 #[test]

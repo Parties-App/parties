@@ -401,12 +401,57 @@ fn it_fits_every_window_with_long_names_and_wider_texts() {
     }
 }
 
+/// Every text of the rows that are built keeps to the width of the name on
+/// top of it. One that goes on beyond is cut at the edge without a sign, and
+/// `cut` does not see that.
+fn texts_stay_in_their_column(phone: &Phone) {
+    let nodes = common::audit::nodes(&phone.window.tree);
+    let rows = ids(phone, "phone-report-row-");
+    assert!(!rows.is_empty());
+    for id in rows {
+        let mut in_row = (0..nodes.len())
+            .filter(|index| common::audit::is_in(&nodes, *index, &id))
+            .map(|index| &nodes[index])
+            // The letter of an avatar stands before the column.
+            .filter(|node| node.is_text() && node.text.as_ref().is_some_and(|text| text.len() > 1));
+        let name = in_row.next().expect("the name");
+        let end = name.rect.x + name.rect.w;
+        for node in in_row {
+            let ends = node.rect.x + node.rect.w;
+            assert!(
+                ends <= end + 0.5,
+                "{:?} ends at {ends}, not {end}",
+                node.text
+            );
+        }
+    }
+}
+
+/// What is still too long for the line says that it goes on.
+#[test]
+fn a_time_too_long_for_its_line_ends_in_an_ellipsis() {
+    let long = "The day before yesterday";
+    let mut state = party();
+    for row in &mut state.party_admin.reports.open.rows {
+        long.clone_into(&mut row.when_short);
+    }
+    let mut phone = list_at(state, SMALL);
+    twice_as_large(&mut phone);
+    assert!(cut(&phone).iter().any(|text| text == long));
+    texts_stay_in_their_column(&phone);
+}
+
 /// A row is as high as its lines, however large they are drawn. The time gets
 /// one of its own: the name has the whole width.
 #[test]
 fn a_row_grows_with_the_texts_of_the_system() {
     let mut phone = list_at(party(), SMALL);
+    let of_yesterday = row(REPORT_IVAN);
+    let says = |phone: &Phone, when: &str| texts(phone, &of_yesterday).iter().any(|it| it == when);
+    assert!(says(&phone, "Yesterday 22:14"));
     twice_as_large(&mut phone);
+    // Where the time has a line of its own, the day is enough.
+    assert!(says(&phone, "Yesterday"));
     let id = row(REPORT_MAKS);
     let (_, top, _, height) = phone.bounds(&id);
     assert_eq!(height, 172.0);
@@ -417,7 +462,8 @@ fn a_row_grows_with_the_texts_of_the_system() {
             assert!(y >= top && y + h <= top + height, "{:?}", node.text);
         }
     }
-    let names = ["Maks", "IceTroll", "ivan", "Yesterday 22:14"];
+    texts_stay_in_their_column(&phone);
+    let names = ["Maks", "IceTroll", "ivan", "Yesterday", "24 Dec 2026"];
     let is_cut = |phone: &Phone| cut(phone).iter().any(|text| names.contains(&&**text));
     assert!(!is_cut(&phone));
     // The title that takes two lines has room for them, and so has a button.
@@ -426,6 +472,7 @@ fn a_row_grows_with_the_texts_of_the_system() {
     assert_eq!(title.3, 100.0);
     assert!(cut(&phone).iter().all(|text| !text.starts_with("Settled,")));
     assert!(!is_cut(&phone));
+    texts_stay_in_their_column(&phone);
     phone.scroll((160.0, 300.0), 3000.0);
     assert_eq!(phone.bounds("phone-reports-settled-older").3, 68.0);
     phone.scroll((160.0, 300.0), -9000.0);

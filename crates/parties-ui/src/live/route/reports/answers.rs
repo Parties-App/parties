@@ -13,7 +13,9 @@ use super::super::super::view::{ChatSeen, ReportsPage, ViewState, bound_reports}
 use super::super::chat;
 use super::is_open;
 use crate::l10n::sentences;
-use crate::model::{CenterView, Prompt, ReportDialog, ReportOutcome, ReportSubject, ReportsState};
+use crate::model::{
+    CenterView, Prompt, ReportDialog, ReportOutcome, ReportSubject, ReportsState, ToastKind,
+};
 use crate::msg;
 
 pub(in super::super) fn settle(
@@ -175,11 +177,11 @@ fn loaded(
             // The page says it in place of its lists. Beside old ones a
             // notice says why.
             page.stale
-                .then(|| text::refused(msg::failed_load_reports(), &error))
+                .then(|| failure(text::refused(msg::failed_load_reports(), &error)))
         }
     };
-    if let Some(notice) = notice {
-        view.failed(notice, now_ms);
+    if let Some((kind, words)) = notice {
+        view.toast(kind, words, now_ms);
     }
 }
 
@@ -191,7 +193,7 @@ fn follow_shown(
     data: Option<&PartyData>,
     asked: Option<u64>,
     alone: Option<v2::Report>,
-) -> Option<String> {
+) -> Option<Notice> {
     let before = page.shown.take()?;
     let lists = page.open.rows.iter().chain(&page.settled.rows);
     let now = lists
@@ -201,7 +203,7 @@ fn follow_shown(
     let Some(now) = now else {
         if asked == Some(before.id) {
             page.settling.remove(&before.id);
-            return Some(msg::error_gone().to_owned());
+            return Some(failure(msg::error_gone().to_owned()));
         }
         // It was opened since, and the answer does not speak of it.
         page.shown = Some(before);
@@ -218,13 +220,21 @@ fn follow_shown(
 }
 
 /// What a notice says of a report somebody else settled. `known` is what the
-/// party called them.
-fn already_settled(data: Option<&PartyData>, user: u64, known: &str) -> String {
+/// party called them. Nothing failed: the report is settled.
+fn already_settled(data: Option<&PartyData>, user: u64, known: &str) -> Notice {
     let mirrored = data.map_or("", |data| data.member_name(user));
-    match [mirrored, known].into_iter().find(|name| !name.is_empty()) {
+    let words = match [mirrored, known].into_iter().find(|name| !name.is_empty()) {
         Some(name) => msg::report_already_settled(name),
         None => msg::report_already_settled_unnamed().to_owned(),
-    }
+    };
+    (ToastKind::Done, words)
+}
+
+/// What a notice says, and as what.
+type Notice = (ToastKind, String);
+
+const fn failure(words: String) -> Notice {
+    (ToastKind::Failed, words)
 }
 
 fn older(
@@ -259,12 +269,13 @@ fn settled(
     (result, now): (Result<(), RequestError>, Option<SettledBy>),
     now_ms: i64,
 ) {
-    // Of a page that is closed only what went wrong is said.
+    // Of a page that is closed only an outcome that did not count is spoken
+    // of.
     let mut page = view.admin.reports.page_of(number);
     if let Some(page) = &mut page {
         page.settling.remove(&report);
     }
-    let notice = match (result, now) {
+    let (kind, words) = match (result, now) {
         (Ok(()), _) => {
             if let Some(page) = page
                 && let Some(open) = page.report(report)
@@ -286,17 +297,18 @@ fn settled(
             already_settled(data, report.settled_by, &name)
         }
         (Err(RequestError::Conflict { .. }), None) => {
-            msg::report_already_settled_unnamed().to_owned()
+            let words = msg::report_already_settled_unnamed();
+            (ToastKind::Done, words.to_owned())
         }
         (Err(RequestError::NotFound { .. }), _) => {
             if let Some(page) = page {
                 page.forget(report);
             }
-            sentences(msg::failed_settle_report(), msg::error_gone())
+            failure(sentences(msg::failed_settle_report(), msg::error_gone()))
         }
-        (Err(error), _) => text::refused(msg::failed_settle_report(), &error),
+        (Err(error), _) => failure(text::refused(msg::failed_settle_report(), &error)),
     };
-    view.failed(notice, now_ms);
+    view.toast(kind, words, now_ms);
 }
 
 /// The engine has the message of a report in the window of its chat: the

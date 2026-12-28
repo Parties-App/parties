@@ -387,7 +387,8 @@ fn loads_anew(tokens: &Tokens) -> Row {
 
 /// One report: who it is about, when and why, and what the message says, or
 /// what became of it. The time stands under the name where the texts are
-/// large: beside it it would take the place of the name.
+/// large: beside it it would take the place of the name. There it is only the
+/// day of one of yesterday.
 fn report_row(
     tokens: &Tokens,
     frame: &Frame,
@@ -396,17 +397,18 @@ fn report_row(
     settled: bool,
 ) -> Button {
     let name = text(TextRole::LabelStrong, tokens.text, &report.name);
-    let when = fixed(TextRole::Caption, tokens.text_muted, &report.when);
+    let (time, dim) = (TextRole::Caption, tokens.text_muted);
     let who: Element = if frame.has_large_texts() {
         let lines = Column::new().width(FILL).spacing(LINES);
-        lines.child(name.width(FILL)).child(when).into()
+        let when = text(time, dim, &report.when_short);
+        lines.child(name.width(FILL)).child(when.width(FILL)).into()
     } else {
         Row::new()
             .width(FILL)
             .spacing(GAP)
             .align_items(Alignment::Center)
             .child(name.flex(1.0))
-            .child(when)
+            .child(fixed(time, dim, &report.when))
             .into()
     };
     let reason = report.reason.label();

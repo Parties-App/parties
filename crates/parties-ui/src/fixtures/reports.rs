@@ -16,6 +16,13 @@ pub const REPORT_IVAN: ReportId = ReportId(7);
 /// One somebody has settled.
 pub const REPORT_SETTLED: ReportId = ReportId(6);
 
+/// When a report was made: in the list, there with little room, and in full.
+struct When {
+    row: String,
+    short: String,
+    full: String,
+}
+
 /// A report of the fixture, whole.
 pub(super) struct Report {
     id: ReportId,
@@ -25,8 +32,7 @@ pub(super) struct Report {
     message: Option<&'static str>,
     file: Option<&'static str>,
     note: &'static str,
-    /// In the list, and in full.
-    when: (String, String),
+    when: When,
     reporter: &'static str,
     settled: Option<(ReportOutcome, &'static str)>,
 }
@@ -34,15 +40,27 @@ pub(super) struct Report {
 fn all() -> Vec<Report> {
     let today = |clock: &str| {
         let full = msg::date_time(msg::day_today(), clock);
-        (clock.to_owned(), full)
+        When {
+            row: clock.to_owned(),
+            short: clock.to_owned(),
+            full,
+        }
     };
     let yesterday = |clock: &str| {
         let full = msg::date_time(msg::day_yesterday(), clock);
-        (full.clone(), full)
+        When {
+            row: full.clone(),
+            short: msg::day_yesterday().to_owned(),
+            full,
+        }
     };
     let december = |day: u32| {
         let day = msg::date(day, 12, 2026);
-        (day.clone(), msg::date_time(&day, "21:10"))
+        When {
+            row: day.clone(),
+            full: msg::date_time(&day, "21:10"),
+            short: day,
+        }
     };
     let spam = "Cheap skins, only today, first ten people pay half. Write to me.";
     let report = |id, user, reason, message, when, reporter| Report {
@@ -123,7 +141,8 @@ fn row(pictures: &Pictures, report: &Report) -> ReportRow {
         reason: report.reason,
         about_message: report.message.is_some(),
         excerpt: report.message.unwrap_or(report.note).to_owned(),
-        when: report.when.0.clone(),
+        when: report.when.row.clone(),
+        when_short: report.when.short.clone(),
         by: match report.settled {
             Some((outcome, by)) => outcome.by(by),
             None => msg::reports_reported_by(report.reporter),
@@ -173,7 +192,7 @@ pub(super) fn opened(id: ReportId, avatar: Avatar) -> Option<OpenedReport> {
         standing: msg::report_member_since(&msg::date(12, 3, 2026)),
         reason: report.reason,
         reporter: report.reporter.to_owned(),
-        when: report.when.1.clone(),
+        when: report.when.full.clone(),
         channel: about_message.then(|| "#general".to_owned()),
         note: report.note.to_owned(),
         message: report.message.map(|text| KeptMessage {
@@ -189,7 +208,7 @@ pub(super) fn opened(id: ReportId, avatar: Avatar) -> Option<OpenedReport> {
         },
         settled: report.settled.map(|(outcome, by)| SettledReport {
             outcome,
-            by: msg::report_settled_by(by, &report.when.1),
+            by: msg::report_settled_by(by, &report.when.full),
         }),
         settling: false,
         about_reader: false,

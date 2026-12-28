@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parties_core::RequestError;
 use parties_perm::Permissions;
-use parties_proto::limits::MAX_REPORT_NOTE_CHARS;
+use parties_proto::{ids::TimeSortableId, limits::MAX_REPORT_NOTE_CHARS};
 
 use super::super::super::effect::{
     LoadedReports, Outcome, ReportAnswer, ReportDone, ReportRows, SettledBy,
@@ -20,6 +20,7 @@ use super::super::{chat_upkeep, pages_upkeep, route, settle};
 use super::*;
 use crate::commands::Command;
 use crate::model::{MessageNow, OpenedReport, PartyId, Reports, ShellState, ToastKind};
+use crate::msg;
 
 mod dialog;
 mod page;

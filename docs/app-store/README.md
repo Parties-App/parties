@@ -97,11 +97,12 @@ copyright, category, the five pictures of 1206 × 2622 (the store uses them for 
 
 - **Countries:** 173. Mainland China is left out, where Apple asks for a security assessment and a declaration about generated content. France is left out until its declaration about encryption is
   accepted; the owner wants both: the release without France, and the declaration started at once (2026-12-28). A private person files it online with the ANSSI (`demarche.numerique.gouv.fr`, "Déclaration
-  relative à un moyen de cryptologie"), with a commercial brochure, a technical one and a signed statement; its notice names an attestation at the end, and no time. The two brochures and the answers are written,
-  in French and outside of the repository. **Not filed yet.**
+  relative à un moyen de cryptologie"), with a commercial brochure, a technical one and a signed statement; its notice names an attestation at the end, and no time. **Filed on 2026-12-28** for version 2.0.0 under the
+  name of the store, with 23 December 2026, the day of the first beta, as the date of release; no answer yet. The attestation goes to App Store Connect, and only then is France switched on.
 - **Macs:** not available there, because the application for macOS is on our website only.
-- **Still open:** the build, name and telephone of the contact, the notes for the reviewer with the codes, content rights, age, "App Privacy", the declaration about encryption, and whether the
-  account is a trader in the sense of the Digital Services Act of the EU. Build 1 stands as "Missing Compliance" until the question about encryption is answered.
+- **Still open:** name and telephone of the contact, the notes for the reviewer with the codes, content rights, age, "App Privacy", and whether the
+  account is a trader in the sense of the Digital Services Act of the EU. Build 3 (of 90a3f3df) is chosen. For it the owner
+  had the question about encryption answered: standard algorithms in addition to those of the system, and not distributed in France. With France switched on the answer changes.
 
 ## 6. What this rests on
 

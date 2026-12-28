@@ -112,11 +112,23 @@ share-audio = Share audio
 stream-own-window = This stream is in its own window
 stream-own-window-hint = It stays on top of your other windows.
 stream-bring-back = Bring it back
+# The same where several streams are in windows of their own.
+# $count (Number) - how many, two at least
+stream-own-windows = { $count } streams are in their own windows
+stream-own-windows-hint = They stay on top of your other windows.
+stream-bring-all-back = Bring them back
 
 # On a small picture under the stream the user watches: which of the streams
 # of the room they watch now, here or in a window of its own.
 strip-watching = Watching
 strip-own-window = In its own window
+# The buttons there: put the stream beside the ones that are watched, and stop
+# watching this one.
+strip-add = Add
+strip-stop = Stop watching
+# Why "Add" does nothing.
+# $count (Number) - the most streams that can be watched at once
+strip-full = You watch { $count } streams. Stop one to add this.
 
 # $count (Number) - the screens of this computer
 share-screens-count = { $count ->

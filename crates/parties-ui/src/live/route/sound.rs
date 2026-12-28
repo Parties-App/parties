@@ -8,7 +8,7 @@ use parties_core::ConnectionState;
 use super::super::effect::{Effect, RoomSound};
 use super::super::project::sound_ways;
 use super::super::source::Sources;
-use super::super::view::{ViewState, Watched};
+use super::super::view::{SessionStream, ViewState};
 use super::voice;
 use crate::model::VoiceBlockMenu;
 
@@ -47,13 +47,21 @@ pub(super) fn close_menu(view: &mut ViewState) {
 }
 
 /// Tells the engine of a stream the user opened or left since the last turn.
-/// A turn asks once the stream on show is settled ([`super::stream_upkeep`]).
+/// A turn asks once the watched streams are settled ([`super::stream_upkeep`]).
+///
+/// The stream is the one a phone shows: the first of the canvas, as in
+/// [`ShellModel::stream_of_phone`](crate::view_model::ShellModel::stream_of_phone),
+/// and there is never a second one there. On a computer the first of several
+/// says little about what the user did, and does not have to: the engine moves
+/// the sound only from the ear to the loudspeaker, and a computer has no device
+/// that is either.
 pub fn watching_upkeep(view: &mut ViewState, sources: &Sources) -> Option<Effect> {
-    let now = view.stream.and_then(|shown| {
+    let mut on_canvas = view.watched.on_canvas();
+    let now = on_canvas.next().and_then(|shown| {
         let (_, session) = voice(view, sources)?;
         let stream = session.data.stream(shown.owner, shown.kind)?;
         // Nobody watches their own.
-        (!stream.own).then_some(Watched {
+        (!stream.own).then_some(SessionStream {
             session: session.key,
             owner: shown.owner,
             kind: shown.kind,
@@ -69,7 +77,7 @@ pub fn watching_upkeep(view: &mut ViewState, sources: &Sources) -> Option<Effect
                 )
         })
     };
-    let told = view.sound.watched.follow(now, comes_back);
+    let told = view.sound.followed.follow(now, comes_back);
     told.map(Effect::RoomSound)
 }
 

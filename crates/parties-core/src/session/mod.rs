@@ -59,6 +59,7 @@ use self::chat::{ChatCommand, ChatReply};
 use self::flags::FlagsPress;
 pub use self::flags::FlagsTaken;
 use self::pictures::{OwnPicture, PictureReply};
+use self::requests::Asked;
 use self::rooms::{Destination, Pressed};
 use self::transfers::TransferCommand;
 use self::video::VideoCommand;
@@ -71,7 +72,7 @@ use crate::diagnostics::SessionDiagnostics;
 use crate::engine::{SessionId, Shared};
 use crate::error::RequestError;
 use crate::pictures::{PictureHash, PictureLookup, PictureStore};
-use crate::request::{BulkRequest, Request};
+use crate::request::BulkRequest;
 use crate::state::{ChangeBatch, SessionState, VoiceDiagnostics};
 use crate::transfer::worker::WantedInline;
 use crate::transfer::{NewUpload, TransferError, TransferId};
@@ -83,11 +84,7 @@ pub(crate) type Reply<T> = oneshot::Sender<Result<T, RequestError>>;
 /// What a caller asks of a session task.
 pub(crate) enum Command {
     /// Send a request on the control stream.
-    Request {
-        body: Body,
-        reason: String,
-        reply: Reply<Response>,
-    },
+    Request(Asked),
     /// Run a request on a bulk stream of its own.
     Bulk { body: Body, reply: Reply<Response> },
     /// Go to a voice room, or out of the one the user is in.
@@ -213,39 +210,6 @@ impl SessionHandle {
     #[must_use]
     pub fn channel_binding(&self) -> Option<Exporter> {
         self.binding.get()
-    }
-
-    /// Sends a request and waits for its typed result.
-    ///
-    /// # Errors
-    ///
-    /// A [`RequestError`]: what the server answered, or what went wrong on
-    /// the way.
-    pub async fn request<R: Request>(&self, request: R) -> Result<R::Response, RequestError> {
-        self.request_with_reason(request, "").await
-    }
-
-    /// Sends an administrative request with the text the audit log keeps
-    /// for it (`docs/architecture/07-server-management.md` section 5).
-    ///
-    /// # Errors
-    ///
-    /// As [`SessionHandle::request`].
-    pub async fn request_with_reason<R: Request>(
-        &self,
-        request: R,
-        reason: &str,
-    ) -> Result<R::Response, RequestError> {
-        let body = request.into_body();
-        let reason = reason.to_owned();
-        let response = self
-            .ask(|reply| Command::Request {
-                body,
-                reason,
-                reply,
-            })
-            .await?;
-        R::result(response.payload)
     }
 
     /// Runs a bulk request on a stream of its own and returns its page,

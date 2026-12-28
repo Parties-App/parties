@@ -8,14 +8,14 @@ use parties_ui::{
     fixtures::{self, NIGHT_SHIFT, Pictures, ROOM_GENERAL},
     model::{
         Avatar, CameraInset, Corner, Reconnecting, RoomActivity, RoomMember, RoomStream,
-        ShellState, StreamSource, UserId, VoiceRoom,
+        ShellState, StreamSource, StreamView, UserId, VoiceRoom,
     },
     view_model::StreamSurface,
 };
 
-use super::{looks::safe_area, phone::Phone};
+use super::{SCREEN, looks::safe_area, phone::Phone};
 
-/// Who shares the watched screen.
+/// Who shares the watched screen, [`SCREEN`].
 pub const IVAN: UserId = UserId(4);
 pub const SARA: UserId = UserId(3);
 /// Whose camera is on.
@@ -36,10 +36,15 @@ pub fn shared() -> ShellState {
 /// [`shared`] with the first screen watched.
 pub fn watched() -> ShellState {
     let mut state = shared();
-    state.stream_view = fixtures::glass_stream(&Pictures::none()).stream_view;
-    let view = state.stream_view.as_mut().expect("a stream is watched");
-    view.diagnostics_open = false;
+    state.watching = fixtures::glass_stream(&Pictures::none()).watching;
+    view(&mut state).diagnostics_open = false;
     state
+}
+
+/// What the state has of the watched screen.
+pub fn view(state: &mut ShellState) -> &mut StreamView {
+    let view = state.watching.get_mut(SCREEN);
+    view.expect("the screen is watched")
 }
 
 /// [`watched`], and who shares has the camera on too.
@@ -51,7 +56,7 @@ pub fn with_camera() -> ShellState {
         ..room(&mut state).streams[2].clone()
     };
     room(&mut state).streams.push(camera);
-    state.stream_view.as_mut().unwrap().camera = Some(CameraInset {
+    view(&mut state).camera = Some(CameraInset {
         hidden: false,
         corner: Corner::default(),
     });
@@ -60,7 +65,7 @@ pub fn with_camera() -> ShellState {
 
 /// [`watched`] with the phone for itself.
 pub fn filled(mut state: ShellState) -> ShellState {
-    state.stream_view.as_mut().unwrap().fullscreen = true;
+    state.watching.full_screen = Some(SCREEN);
     state
 }
 

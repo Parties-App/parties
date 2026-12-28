@@ -25,78 +25,33 @@
 //!
 //! # Watching
 //!
-//! The window watches one stream: the one that is on show full size, and
-//! only while somebody can see it ([`wanted_stream`]): its room is what
-//! the middle of the window draws, in a window that is on the screen. A
-//! stream nobody sees is not received and not decoded. Like the chat that
-//! is open, it is a wish the driver follows, not an effect in the queue:
-//! the latest wish wins, and a stream that is no longer in view is given
-//! back ([`watch_steps`]). The stream stays the one on show meanwhile
-//! ([`ViewState::stream`]), so it is watched again by itself when the user
-//! comes back; the engine asks for a keyframe then. The user's own stream
-//! is never watched: its pictures are what was captured.
-//!
-//! A stream is named by who shares it and what it is: a member's screen
-//! and their camera are two streams, and either can be opened.
-//!
-//! There is one pair the window watches at once: the screen on show and
-//! the camera of the same member, which is a small picture in a corner of
-//! the screen ([`camera_wish`]). The rule above holds
-//! for it: the camera is watched only while its small picture is drawn,
-//! not while the user put it away, the room is out of view, or the stream
-//! is in a window of its own. A camera has no sound, so giving it back
-//! costs nothing but its picture.
-//!
-//! A stream that was popped out ([`StreamOnShow::popped_out`]) is drawn in
-//! a window of its own, which is always on the screen: its pictures are
-//! wanted whatever the main window shows, and the main window draws none
-//! of it. It is still the one stream on show: watched once.
-//!
-//! # Pictures
-//!
-//! Which streams the window draws pictures of right now is said here too
-//! ([`shown_streams`]): the stream on show with the camera in its corner,
-//! or the user's own shares on their tiles, and only while somebody can
-//! see them. The driver copies pictures for those and for no other.
+//! Which streams the user watches is said in [`super::watched`], and what is
+//! asked of the engine for them in [`super::wishes`].
 //!
 //! # Stills
 //!
 //! Which streams the window draws the still of is said in [`super::stills`].
 //!
-//! # The whole screen
-//!
-//! The stream on show can fill the screen ([`full_screen`]): a wish of the
-//! window the shell follows, since the window on the screen is the
-//! shell's. It ends with the stream, and when the room leaves the middle
-//! of the window.
-//!
 //! # What ends by itself
 //!
-//! A stream belongs to the room it was watched in, and a share goes into
-//! the room the user is in: when the room, the connection or the stream is
-//! gone, the stream on show and the share dialog close ([`stream_upkeep`]).
+//! A share goes into the room the user is in: when the room or the
+//! connection is gone, the share dialog and the camera menu close
+//! ([`stream_upkeep`]), and with them the streams of that room.
 
 use parties_core::video::music_targets;
 use parties_core::video::{Codec, MAX_SHARE_BITRATE, Scale};
-use parties_core::{
-    ShareKind as VideoKind, SharePhase, ShareSettings, ShareSource, ShareTargets, VideoError,
-    WatchState,
-};
+use parties_core::{ShareKind as VideoKind, ShareSettings, ShareSource, ShareTargets, VideoError};
 use parties_store::settings as stored;
 
-use super::super::effect::{Effect, ShownStream, StreamKey};
-use super::super::limits::{MAX_SHARE_TARGETS, MAX_SHOWN_STREAMS, MAX_TARGET_TEXT_CHARS};
-use super::super::source::SessionKey;
-use super::super::source::{PartyData, Sources};
+use super::super::effect::Effect;
+use super::super::limits::{MAX_SHARE_TARGETS, MAX_TARGET_TEXT_CHARS};
+use super::super::source::{SessionKey, Sources};
 use super::super::text::video_refused;
-use super::super::view::{
-    CameraPick, MusicPick, MusicTarget, SharePick, ShareTarget, StreamOnShow, ViewState,
-};
+use super::super::view::{CameraPick, MusicPick, MusicTarget, SharePick, ShareTarget, ViewState};
+use super::watched::watched_upkeep;
 use super::{camera, front, phone_camera, save, voice};
 use crate::commands::Command;
-use crate::model::{
-    CenterView, MusicHeard, PartyId, SettingsPage, ShareKind, StreamSource, UserId, View,
-};
+use crate::model::{MusicHeard, ShareKind, StreamSource, UserId};
 use crate::msg;
 
 /// The scale of a share as the engine names it.
@@ -608,180 +563,33 @@ pub(super) fn route(
                 volume: percent as f32 / 100.0,
             }]
         }
-        Command::WatchStream(UserId(owner), source) => {
-            let Some((_, session)) = front(view, sources) else {
-                return Vec::new();
-            };
-            // Music is sound: there is nothing of it to put on show.
-            let Some(kind) = video_kind(source) else {
-                return Vec::new();
-            };
-            // A stream stays in the room it was shared into.
-            if !session.data.in_room() || session.data.stream(owner, kind).is_none() {
-                return Vec::new();
-            }
-            view.center = CenterView::Room;
-            // The stream takes the place of the tiles the card lay over.
-            view.share_diagnostics = None;
-            if view.stream.map(|shown| (shown.owner, shown.kind)) != Some((owner, kind)) {
-                // Another stream comes on show as the one before was: in
-                // the window, on the whole screen, or in the window of its
-                // own, which then shows this one.
-                let (fullscreen, popped_out) = view
-                    .stream
-                    .map_or((false, false), |shown| (shown.fullscreen, shown.popped_out));
-                view.stream = Some(StreamOnShow {
-                    fullscreen,
-                    popped_out,
-                    ..StreamOnShow::new(owner, kind)
-                });
-            }
-            Vec::new()
-        }
-        Command::SetStreamFullscreen(on) => {
-            let on_show = front(view, sources)
-                .is_some_and(|(party, session)| room_on_show(view, party, &session.data));
-            if let Some(shown) = &mut view.stream {
-                // Only a stream the main window draws can fill the screen:
-                // not one that is in a window of its own.
-                shown.fullscreen = on && on_show && !shown.popped_out;
-                if shown.fullscreen {
-                    view.close_menus();
-                }
-            }
-            Vec::new()
-        }
-        Command::PopOutStream => {
-            // The stream on show moves to a window of its own: the main
-            // window gives up the whole screen and the card of numbers,
-            // which lie on the picture it no longer draws.
-            if let Some(shown) = &mut view.stream {
-                shown.popped_out = true;
-                shown.fullscreen = false;
-                shown.diagnostics = false;
-            }
-            Vec::new()
-        }
-        Command::ReturnStream => {
-            if let Some(shown) = &mut view.stream {
-                shown.popped_out = false;
-            }
-            Vec::new()
-        }
-        Command::CloseStream => {
-            // The stream is not watched any more: its window goes, and the
-            // room shows its tiles.
-            view.stream = None;
-            Vec::new()
-        }
-        Command::SetStreamCameraShown(shown) => {
-            if let Some(on_show) = &mut view.stream {
-                on_show.camera_hidden = !shown;
-            }
-            Vec::new()
-        }
-        Command::MoveStreamCamera(corner) => {
-            // Where the small picture was let go: it rests there on every
-            // stream that has one, while the client runs.
-            view.camera_corner = corner;
-            Vec::new()
-        }
-        Command::SetStreamDiagnostics(open) => {
-            if let Some(shown) = &mut view.stream {
-                shown.diagnostics = open;
-            }
-            Vec::new()
-        }
         Command::SetShareDiagnostics(source) => {
             // Only a share of the user that runs has a card, and only
-            // over the tiles: a stream on show has the card of its own.
+            // over the tiles: a watched stream has the card of its own.
             view.share_diagnostics = source.and_then(video_kind).filter(|kind| {
-                view.stream.is_none()
+                view.watched.is_empty()
                     && front(view, sources).is_some_and(|(_, session)| {
                         session.data.in_room() && session.data.shares.get(*kind).is_some()
                     })
             });
             Vec::new()
         }
-        Command::SetStreamMuted(muted) => {
-            // The sound of the stream on show, for this user alone. Only
-            // a stream that has sound the user hears can be muted: not a
-            // camera, and not the user's own share.
-            let Some((shown, (_, session))) = view.stream.zip(voice(view, sources)) else {
-                return Vec::new();
-            };
-            if !session
-                .data
-                .stream(shown.owner, shown.kind)
-                .is_some_and(heard)
-            {
-                return Vec::new();
-            }
-            vec![Effect::SetStreamMuted {
-                session: session.key,
-                user: shown.owner,
-                muted,
-            }]
-        }
         _ => Vec::new(),
     }
 }
 
-/// Whether a stream has sound the user hears: somebody else's, with a
-/// track for its sound. The user's own share is not played back to them.
-pub(in crate::live) const fn heard(stream: &parties_core::VideoStream) -> bool {
-    !stream.own && stream.audio_track.is_some()
-}
-
-/// The volume the slider of the stream on show stands at, as the effect
-/// that sets it of the engine, when the slider says something else than
-/// the engine has. The slider writes its value itself, without a command.
-pub(super) fn stream_volume(
-    sources: &Sources,
-    view: &ViewState,
-    slider: Option<i32>,
-) -> Option<Effect> {
-    let (shown, volume, (_, session)) = match (view.stream, slider, voice(view, sources)) {
-        (Some(shown), Some(volume), Some(front)) => (shown, volume, front),
-        _ => return None,
-    };
-    let now = sources.audio.stream(session.key, shown.owner).volume;
-    if volume == super::volume_percent(now) {
-        return None;
-    }
-    Some(Effect::SetStreamVolume {
-        session: session.key,
-        user: shown.owner,
-        volume: volume.clamp(0, crate::model::StreamView::VOLUME_MAX) as f32 / 100.0,
-    })
-}
-
-/// What ends by itself: the stream on show when its owner no longer shares
-/// it into the room the user is in, and the share dialog and the camera
-/// menu when the user's voice is in no room to share into. A session that lost its connection is in no room:
-/// after a reconnect it watches nothing until asked again. The whole
-/// screen is given back when the room is no longer what the middle of the
-/// window draws: the stream stays on show, in the window.
+/// What ends by itself: the watched streams that are no longer shared into
+/// the room the user is in ([`watched_upkeep`]), the card of a share that
+/// ended, and the share dialog and the camera menu when the user's voice is
+/// in no room to share into.
 pub fn stream_upkeep(view: &mut ViewState, sources: &Sources) {
-    // The stream on show is one of the room the user's voice is in.
-    let voiced = voice(view, sources);
-    let room = voiced
-        .map(|(_, session)| &session.data)
-        .filter(|data| data.in_room());
-    let on_show = voiced.is_some_and(|(party, session)| room_on_show(view, party, &session.data));
-    if let Some(shown) = view.stream
-        && room.is_none_or(|data| data.stream(shown.owner, shown.kind).is_none())
-    {
-        view.stream = None;
-    }
-    if let Some(shown) = &mut view.stream
-        && !on_show
-    {
-        shown.fullscreen = false;
-    }
+    watched_upkeep(view, sources);
     // The share dialog and the camera menu are for the room the user's
     // voice is in, whichever party is in front.
-    if !voiced.is_some_and(|(_, session)| session.data.in_room()) {
+    let room = voice(view, sources)
+        .map(|(_, session)| &session.data)
+        .filter(|data| data.in_room());
+    if room.is_none() {
         view.share = None;
         view.camera = None;
         view.music = None;
@@ -794,54 +602,6 @@ pub fn stream_upkeep(view: &mut ViewState, sources: &Sources) {
     }
 }
 
-/// The camera that goes with the stream on show: the camera of the member
-/// whose screen it is, while that member shares both into the room. `None`
-/// for every other stream: a camera that is on show itself has no second
-/// picture, and neither has a screen whose owner has no camera on.
-pub(in crate::live) fn camera_on_show<'a>(
-    view: &ViewState,
-    data: &'a PartyData,
-) -> Option<&'a parties_core::VideoStream> {
-    let shown = view.stream?;
-    if shown.kind != VideoKind::Screen || !data.in_room() {
-        return None;
-    }
-    data.stream(shown.owner, VideoKind::Screen)?;
-    data.stream(shown.owner, VideoKind::Camera)
-}
-
-/// Whether the small picture of that camera is drawn right now: there is
-/// such a camera, the user did not put it away, the stream is in the main
-/// window (the window of a popped-out stream shows the stream alone), and
-/// somebody can see the room.
-fn camera_in_view<'a>(
-    view: &ViewState,
-    party: u64,
-    data: &'a PartyData,
-) -> Option<&'a parties_core::VideoStream> {
-    let shown = view.stream?;
-    if shown.camera_hidden || shown.popped_out || !room_in_view(view, party, data) {
-        return None;
-    }
-    camera_on_show(view, data)
-}
-
-/// The second stream the window wants watched: the camera of the member
-/// whose screen is on show, and only while its small picture is drawn.
-/// Nothing is received or decoded that nobody sees:
-/// with the picture put away, the room out of view, the window in the
-/// tray, or the stream in a window of its own, the camera is given back.
-/// The user's own camera is never watched: its pictures are what was
-/// captured.
-pub fn camera_wish(view: &ViewState, sources: &Sources) -> Option<StreamKey> {
-    let (party, session) = voice(view, sources)?;
-    let camera = camera_in_view(view, party, &session.data)?;
-    (!camera.own).then_some(StreamKey {
-        session: session.key,
-        track: camera.track_id,
-    })
-}
-
 /// What a kind of stream of the window is to the engine; `None` for
 /// music, which is no video.
 pub(super) const fn video_kind(source: StreamSource) -> Option<VideoKind> {
@@ -849,239 +609,6 @@ pub(super) const fn video_kind(source: StreamSource) -> Option<VideoKind> {
         StreamSource::Screen => Some(VideoKind::Screen),
         StreamSource::Camera => Some(VideoKind::Camera),
         StreamSource::Music => None,
-    }
-}
-
-/// The stream on show as the engine names it, unless it is the user's own,
-/// which is never watched: its pictures are what was captured. Whether or
-/// not anybody can see it right now ([`wanted_stream`]).
-pub fn stream_on_show(view: &ViewState, sources: &Sources) -> Option<StreamKey> {
-    let shown = view.stream?;
-    let (_, session) = voice(view, sources)?;
-    if !session.data.in_room() {
-        return None;
-    }
-    let stream = session.data.stream(shown.owner, shown.kind)?;
-    (!stream.own).then_some(StreamKey {
-        session: session.key,
-        track: stream.track_id,
-    })
-}
-
-/// The stream whose pictures the window wants: the one on show, while
-/// somebody can see it.
-///
-/// The pictures of a stream are received only while its room is what the
-/// middle of the window draws, in a window that is on the screen: not
-/// while the user reads a text channel, has the settings of the party
-/// open, is on Home or in Settings, while the first run covers the window,
-/// or while the window is in the tray or minimised. A window that is
-/// merely behind another one is on the screen. Without its pictures a
-/// stream is not sent to this client as frames and not decoded; when the
-/// room comes back into view the pictures are asked for again, and start
-/// with a keyframe. The watching itself, and with it the sound, is not
-/// touched by any of this ([`stream_wish`]).
-///
-/// A stream that was popped out is drawn in a window of its own, which is
-/// on the screen for as long as it is open, above the other windows: its
-/// pictures are wanted whatever the main window shows.
-pub fn wanted_stream(view: &ViewState, sources: &Sources) -> Option<StreamKey> {
-    let (party, session) = voice(view, sources)?;
-    if !stream_in_view(view, party, &session.data) {
-        return None;
-    }
-    stream_on_show(view, sources)
-}
-
-/// Whether somebody can see the stream on show: its room is in view in
-/// the main window, or the stream is in a window of its own.
-fn stream_in_view(view: &ViewState, party: u64, data: &PartyData) -> bool {
-    view.stream.is_some_and(|shown| shown.popped_out) || room_in_view(view, party, data)
-}
-
-/// What the window wants of the engine for the stream on show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StreamWish {
-    /// The stream the user watches: the one on show
-    /// ([`stream_on_show`]). It is watched for as long as it is on show,
-    /// whatever the window draws: its sound goes on while the user reads a
-    /// text channel or has the window in the tray, and ends when the user
-    /// closes the stream, leaves the room, or the stream ends.
-    pub stream: StreamKey,
-    /// Whether its pictures are wanted: somebody can see them
-    /// ([`wanted_stream`]).
-    pub pictures: bool,
-}
-
-/// The wish for the stream on show: watched while it is on show, with its
-/// pictures only while they can be seen. The watch is the user's choice;
-/// the view only decides whether pictures are received and decoded.
-pub fn stream_wish(view: &ViewState, sources: &Sources) -> Option<StreamWish> {
-    let stream = stream_on_show(view, sources)?;
-    Some(StreamWish {
-        stream,
-        pictures: wanted_stream(view, sources) == Some(stream),
-    })
-}
-
-/// What the driver does to follow the wish for a stream: `asked` is the
-/// stream it last asked the engine for, `wish` the one that is wanted now.
-/// First the stream to give back, then the stream to ask for; neither when
-/// the wish is what was asked for already, so a wish that left and came
-/// back before the driver looked costs nothing.
-pub fn watch_steps(
-    asked: Option<StreamKey>,
-    wish: Option<StreamKey>,
-) -> (Option<StreamKey>, Option<StreamKey>) {
-    if asked == wish {
-        (None, None)
-    } else {
-        (asked, wish)
-    }
-}
-
-/// Whether the room is what the middle of the window draws, whether or
-/// not the window itself can be seen.
-fn room_on_show(view: &ViewState, party: u64, data: &PartyData) -> bool {
-    view.onboarding.is_none()
-        && view.view == View::Party(PartyId(party))
-        && view.party_settings.is_none()
-        && view.center == CenterView::Room
-        && data.in_room()
-}
-
-/// Whether somebody can see the room: it is what the middle of the window
-/// draws, and the window is on the screen.
-pub(super) fn room_in_view(view: &ViewState, party: u64, data: &PartyData) -> bool {
-    view.shown && room_on_show(view, party, data)
-}
-
-/// Whether the window is to fill the screen with the stream on show. The
-/// shell follows it ([`LiveOptions::full_screen`](super::super::LiveOptions::full_screen)).
-/// A window that was minimised keeps the wish: it comes back as it was.
-pub fn full_screen(view: &ViewState, sources: &Sources) -> bool {
-    view.stream
-        .is_some_and(|shown| shown.fullscreen && !shown.popped_out)
-        && front(view, sources)
-            .is_some_and(|(party, session)| room_on_show(view, party, &session.data))
-}
-
-/// The streams the window draws pictures of right now, at most
-/// [`MAX_SHOWN_STREAMS`]: the stream on show, with the camera of its owner
-/// while that is a small picture in its corner; or without a stream on
-/// show the user's own shares on their tiles. None while nobody can see
-/// them: a picture nobody sees is not copied. And on a phone the user's own
-/// camera, wherever they are.
-pub fn shown_streams(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
-    let mut shown = streams_in_room(view, sources);
-    if let Some(own) = phone_camera::shown(view, sources)
-        && !shown.contains(&own)
-    {
-        shown.push(own);
-    }
-    shown
-}
-
-fn streams_in_room(view: &ViewState, sources: &Sources) -> Vec<ShownStream> {
-    let Some((party, session)) = front(view, sources) else {
-        return Vec::new();
-    };
-    let data = &session.data;
-    let shown = |track: u32, owner: u64, kind: VideoKind, own: bool| ShownStream {
-        stream: StreamKey {
-            session: session.key,
-            track,
-        },
-        owner,
-        kind,
-        own,
-    };
-    if let Some(on_show) = view.stream {
-        if !stream_in_view(view, party, data) {
-            return Vec::new();
-        }
-        // A stream of another member has pictures once it is asked for;
-        // the user's own once it is live.
-        let drawn = |stream: &&parties_core::VideoStream| {
-            stream.own || stream.watch != WatchState::NotWatching
-        };
-        return data
-            .stream(on_show.owner, on_show.kind)
-            .filter(drawn)
-            .into_iter()
-            // The camera of the same member, in its corner of the screen.
-            // The user's own is there as it was captured, at no cost.
-            .chain(camera_in_view(view, party, data).filter(drawn))
-            .map(|stream| shown(stream.track_id, stream.user_id, stream.kind, stream.own))
-            .take(MAX_SHOWN_STREAMS)
-            .collect();
-    }
-    if !room_in_view(view, party, data) {
-        return Vec::new();
-    }
-    data.shares
-        .values()
-        .filter(|share| share.phase == SharePhase::Live)
-        .filter_map(|share| Some(shown(share.track_id?, data.user_id, share.kind, true)))
-        .take(MAX_SHOWN_STREAMS)
-        .collect()
-}
-
-/// Whether the statistics of the video are on show outside the
-/// diagnostics: the Video and sharing page names the encoder of a share
-/// that runs. The engine publishes them twice a second; the window takes
-/// a turn for them only then. The diagnostics have a clock of their own:
-/// a sample a second while a card or the overlay is on show
-/// ([`diagnostics_in_view`]).
-pub fn stats_in_view(view: &ViewState, sources: &Sources) -> bool {
-    view.onboarding.is_none()
-        && view.view == View::Settings
-        && view.settings_page == SettingsPage::VideoAndSharing
-        && sources
-            .sessions
-            .iter()
-            .any(|session| !session.data.shares.is_empty())
-}
-
-/// Which of the diagnostics are on show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DiagnosticsWish {
-    /// The card of the stream in the stream view.
-    pub stream: bool,
-    /// The card of a share of the user, over the tiles of the room.
-    pub share: bool,
-    /// The overlay.
-    pub overlay: bool,
-}
-
-impl DiagnosticsWish {
-    /// Whether anything of the diagnostics is on show.
-    pub const fn any(self) -> bool {
-        self.stream || self.share || self.overlay
-    }
-}
-
-/// Which of the diagnostics are on show: the driver samples the engine
-/// for them once a second while any is, and not at all otherwise.
-///
-/// A card is on show while it is open and its room is what the middle of
-/// the window draws. The overlay is on show while "Show overlay" of the
-/// App page is on, on every view. Nothing is on show during the first
-/// run, or in a window that is in the tray or minimised: nobody reads a
-/// number there.
-pub fn diagnostics_in_view(view: &ViewState, sources: &Sources) -> DiagnosticsWish {
-    if view.onboarding.is_some() || !view.shown {
-        return DiagnosticsWish::default();
-    }
-    let room = front(view, sources)
-        .is_some_and(|(party, session)| room_in_view(view, party, &session.data));
-    DiagnosticsWish {
-        stream: room
-            && view
-                .stream
-                .is_some_and(|shown| shown.diagnostics && !shown.popped_out),
-        share: room && view.stream.is_none() && view.share_diagnostics.is_some(),
-        overlay: sources.client.settings.app.diagnostics_overlay,
     }
 }
 

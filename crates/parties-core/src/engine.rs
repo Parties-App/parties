@@ -36,6 +36,7 @@ use crate::session::pictures::OwnPicture;
 use crate::session::{SessionHandle, SessionReader};
 use crate::video::VideoControl;
 use crate::video::service::VideoService;
+use crate::voice::flags::UserFlags;
 use crate::voice::microphone::{Microphone, Over};
 
 pub use self::summary::SessionSummary;
@@ -158,6 +159,9 @@ pub(crate) struct Shared {
     /// Which session has the microphone. Taken after `registry`, never
     /// before it.
     microphone: Mutex<Microphone>,
+    /// How the user muted and deafened themselves. Held while the state is
+    /// told of it, so that the state has the last press.
+    flags: Mutex<UserFlags>,
     /// The profile pictures the engine holds, by hash: one cache for all
     /// sessions.
     pub pictures: Arc<PictureStore>,
@@ -362,11 +366,6 @@ impl Shared {
         self.state.subscribe()
     }
 
-    /// The session that has the microphone.
-    pub(crate) fn microphone_owner(&self) -> Option<SessionId> {
-        self.state.borrow().microphone
-    }
-
     /// Brings the summary of a session up to date.
     pub(crate) fn update_summary(&self, id: SessionId, update: impl FnOnce(&mut SessionSummary)) {
         self.state.send_if_modified(|state| {
@@ -470,6 +469,7 @@ impl Engine {
                 shutdown: watch::Sender::new(false),
                 audio,
                 microphone: Mutex::new(Microphone::default()),
+                flags: Mutex::new(UserFlags::default()),
                 pictures: Arc::new(PictureStore::new(disk)),
                 video,
                 queries: QueryService::new(),
@@ -839,36 +839,6 @@ impl Engine {
     #[must_use]
     pub fn inline_cache_usage(&self) -> (usize, usize) {
         self.shared.pictures.inline.usage()
-    }
-
-    /// Gives the microphone to one session, or to none. Returns whether
-    /// the session exists; the owner stays as it was when it does not.
-    ///
-    /// A session gets the microphone by itself when it joins a voice
-    /// room, so most callers never call this. What it is for:
-    ///
-    /// - `None` puts the voice on hold: the session that had the
-    ///   microphone stays in its room, sends nothing and plays nothing,
-    ///   until the microphone is given back to it.
-    /// - `Some` gives it to a session that is in no room yet, or back to
-    ///   one on hold. The user is in one voice room at a time: any other
-    ///   session that is in a room leaves it.
-    pub fn set_microphone_owner(&self, owner: Option<SessionId>) -> bool {
-        // The registry lock keeps a session from ending in between.
-        let registry = lock(&self.shared.registry);
-        if owner.is_some_and(|id| !registry.sessions.contains_key(&id)) {
-            return false;
-        }
-        let mut microphone = lock(&self.shared.microphone);
-        microphone.claim(owner);
-        self.shared.publish_microphone(&microphone);
-        true
-    }
-
-    /// The session that has the microphone.
-    #[must_use]
-    pub fn microphone_owner(&self) -> Option<SessionId> {
-        self.shared.microphone_owner()
     }
 }
 

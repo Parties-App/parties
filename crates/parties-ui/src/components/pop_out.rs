@@ -55,7 +55,7 @@ use super::{
 };
 use crate::{
     commands::Command,
-    model::{Edge, PopOutPlace, Proportions, RoomStream, StreamView},
+    model::{Edge, PopOutPlace, Proportions, RoomStream, StreamName, StreamView},
     msg,
     theme::{Animated, Enter, Exit, Motion, Surface, Tokens, tokens::RADIUS_CONTROL},
     view_model::ShellModel,
@@ -108,8 +108,8 @@ pub type HoldShape = Arc<dyn Fn(Option<NativeWindow>, Proportions) -> bool + Sen
 /// What the window of a popped-out stream is mounted with.
 #[derive(Clone)]
 pub struct PopOutProps {
-    /// The state of the main window: the stream on show is the stream this
-    /// window draws.
+    /// The state of the main window: the stream it says is in a window of
+    /// its own is the one this window draws.
     pub model: ShellModel,
     /// The platform's part; without it a drag of an edge gives the picture
     /// bars.
@@ -210,7 +210,11 @@ impl Component for PopOut {
         // that the stream is no longer here.
         window.on_close_requested({
             let model = props.model.clone();
-            move |_request| model.dispatch(Command::CloseStream)
+            move |_request| {
+                if let Some(stream) = model.popped_out_untracked() {
+                    model.dispatch(Command::LeaveStream(stream));
+                }
+            }
         });
         // It is made as a window that never takes the focus, and the
         // toolkit then shows it without giving it that. From there on a
@@ -251,21 +255,12 @@ impl Component for PopOut {
         let window = ctx.window();
 
         let rooms = model.voice_rooms();
-        let watched = model
-            .stream_view()
-            .filter(|view| view.popped_out)
-            .and_then(|view| {
-                let me = model.me();
-                let own = me.room_here()?;
-                let stream = rooms
-                    .iter()
-                    .find(|room| room.id == own.id)?
-                    .streams
-                    .iter()
-                    .find(|stream| stream.owner == view.owner && stream.source == view.source)?
-                    .clone();
-                Some((stream, view))
-            });
+        let watched = model.popped_out().first().and_then(|name| {
+            let me = model.me();
+            let own = me.room_here()?;
+            let room = rooms.iter().find(|room| room.id == own.id)?;
+            Some((room.stream(*name)?.clone(), model.watched(*name)?))
+        });
         let Some((stream, view)) = watched else {
             // The stream ended, the room was left, or the user put the
             // stream back or closed it: the window goes with it. What is
@@ -354,7 +349,7 @@ impl Component for PopOut {
             let (came, left) = (Arc::clone(&self.keyboard), Arc::clone(&self.keyboard));
             let shown = self.controls.clone();
             root = root.child(
-                controls(&tokens, &model, width)
+                controls(&tokens, &model, view.name(), width)
                     .ref_element(self.bar.clone())
                     .on_focus(move || came.store(true, Ordering::Release))
                     .on_blur(move || {
@@ -431,7 +426,7 @@ impl PopOut {
 /// The picture of the stream, or the line that says why it has none.
 fn content(tokens: &Tokens, model: &ShellModel, stream: &RoomStream, view: &StreamView) -> Element {
     if !view.problem.is_empty() {
-        return problem(tokens, &view.problem).into();
+        return problem(tokens, "stream-problem", &view.problem).into();
     }
     Element::component::<PopOutPicture>(PopOutPictureProps {
         model: model.clone(),
@@ -441,7 +436,7 @@ fn content(tokens: &Tokens, model: &ShellModel, stream: &RoomStream, view: &Stre
 
 /// The two controls, at the top right: back into the main window, and
 /// close.
-fn controls(tokens: &Tokens, model: &ShellModel, width: f32) -> Row {
+fn controls(tokens: &Tokens, model: &ShellModel, stream: StreamName, width: f32) -> Row {
     let button = |id: &'static str, name: &str, glyph: Icon, command: Command| {
         let hover = tokens.control_hover.fill;
         surfaced!(
@@ -478,13 +473,13 @@ fn controls(tokens: &Tokens, model: &ShellModel, width: f32) -> Row {
             "pop-out-return",
             msg::stream_bring_back(),
             Icon::PopIn,
-            Command::ReturnStream,
+            Command::ReturnStream(stream),
         ))
         .child(button(
             "pop-out-close",
             msg::common_close(),
             Icon::Close,
-            Command::CloseStream,
+            Command::LeaveStream(stream),
         ))
 }
 

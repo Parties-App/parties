@@ -355,9 +355,9 @@ font that is built into every client since (D-46) ended that: with it all window
 
 ## 4. lurq on Linux
 
-lurq 0.88.0 with winit 0.30.13 and wgpu 31.0.1. The trial was with lurq 0.85.0; what is said here of its source was read again
-in 0.88.0, which still says that Linux is not supported. winit has X11 and Wayland compiled in and takes Wayland where
-`WAYLAND_DISPLAY` is set. lurq offers no switch.
+lurq 0.90.0 with winit 0.30.13 and wgpu 31.0.1. The trial was with lurq 0.85.0; what is said here of its source was read again
+in 0.88.0, and in what 0.90.0 changed of it. lurq still says that Linux is not supported. winit has X11 and Wayland compiled in
+and takes Wayland where `WAYLAND_DISPLAY` is set. lurq offers no switch.
 
 ### 4.1 X11 and Wayland
 

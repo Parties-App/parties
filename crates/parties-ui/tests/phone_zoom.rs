@@ -7,7 +7,7 @@ use common::{
     close,
     looks::texts,
     phone::{Phone, SIZE},
-    room::{IVAN, SARA, at_once, fill, parts, seen, surface, videos, watched},
+    room::{IVAN, SARA, at_once, fill, parts, seen, surface, videos, view, watched},
 };
 use lurq::{app::events::TouchPhase, layout::quad::QuadContent};
 use parties_ui::model::StreamSource;
@@ -107,7 +107,7 @@ fn two_fingers_make_the_picture_up_to_four_times_as_large() {
     // Another stream is whole again.
     pinch(&mut phone, 20.0, 180.0);
     phone.begin(|state| {
-        let view = state.stream_view.as_mut().unwrap();
+        let view = view(state);
         (view.owner, view.source) = (SARA, StreamSource::Screen);
     });
     let next = surface(SARA, StreamSource::Screen, (320, 180));

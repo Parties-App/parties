@@ -2366,16 +2366,16 @@ fn commands_without_a_source_change_nothing() {
         Command::CloseMusicMenu,
         Command::SetMusicMuted(UserId(JONAS), true),
         Command::SetMusicVolume(UserId(JONAS), 50),
-        // Nobody shares, so nothing can fill the screen or go to a window
-        // of its own, there is no camera to put away, and neither the
-        // share dialog nor the camera menu is open.
+        // Nobody shares, and nothing that asks what to share is open.
         Command::WatchStream(UserId(JONAS), StreamSource::Screen),
-        Command::SetStreamFullscreen(true),
-        Command::SetStreamDiagnostics(true),
-        Command::PopOutStream,
-        Command::ReturnStream,
+        Command::SetStreamFullscreen(Some((UserId(JONAS), StreamSource::Screen))),
+        Command::SetStreamDiagnostics((UserId(JONAS), StreamSource::Screen), true),
+        Command::AddStream((UserId(JONAS), StreamSource::Screen)),
+        Command::LeaveStream((UserId(JONAS), StreamSource::Screen)),
+        Command::PopOutStream((UserId(JONAS), StreamSource::Screen)),
+        Command::ReturnStream((UserId(JONAS), StreamSource::Screen)),
         Command::CloseStream,
-        Command::SetStreamCameraShown(false),
+        Command::SetStreamCameraShown((UserId(JONAS), StreamSource::Screen), false),
         Command::SetShareKind(ShareKind::Window),
         Command::SelectCamera(1),
         Command::RefreshCameras,

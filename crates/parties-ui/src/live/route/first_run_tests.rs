@@ -4,7 +4,7 @@
 use super::super::effect::Outcome;
 use super::super::testing::{NOW, sources};
 use super::*;
-use crate::model::{CreateIdentity, Picture, RestoreIdentity, RestoreMethod};
+use crate::model::{CreateIdentity, KeyHome, Picture, RestoreIdentity, RestoreMethod};
 
 /// Twelve words nobody has a key of.
 const WORDS: &str = "one two three four five six seven eight nine ten eleven twelve";

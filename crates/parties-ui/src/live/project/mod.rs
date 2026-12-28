@@ -116,8 +116,8 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
                 .unwrap_or(0),
         ),
         center: view.middle(party.as_ref().and_then(PartyView::own_room).is_some()),
-        // The stream on show is one of the room the user is in.
-        stream_view: voice.as_ref().and_then(PartyView::stream_view),
+        // The watched streams are of the room the user is in.
+        watching: voice.as_ref().map(PartyView::watching).unwrap_or_default(),
         chat: party.as_ref().map_or_else(no_chat, PartyView::chat),
         draft: view.draft.clone(),
         mention: party.as_ref().and_then(PartyView::mention),

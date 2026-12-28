@@ -1057,7 +1057,7 @@ non-goals of [02](02-target-architecture.md) section 1.
 
 **Decided by the owner (2026-12-23):** until lurq has that support, the Android client is built on our fork of lurq, pinned to a
 commit. The other clients stay on the lurq of crates.io, so `apps/parties-android` is a workspace of its own.
-lurq 0.88.0 (2026-12-25) has all of it, and the client is built on that; the fork is not used any more.
+lurq has all of it since 0.88.0 (2026-12-25), and the client is built on the lurq of crates.io; the fork is not used any more.
 
 **Proposed, and not agreed yet:** voice, chat and watching streams in version one; Android 10 and later; an APK in the release before
 Google Play. Steps, reasons and questions are in [20](20-android-client.md).
@@ -1190,6 +1190,20 @@ hardware key is `parties.app`. This answers Q9 for the keys.
 **Decided with it, for a Mac:** hardware keys first, asked over USB by dialogs of the client's own, the PIN of a key that has
 none included; passkeys through Apple later.
 **Where:** `parties_identity::passkey::RELYING_PARTY_ID`, the only place the id is written.
+
+### D-51 — Several streams at once on one canvas
+**Asked for by the owner:** several streams are watched at once and fit into the canvas in the most compact way; each has
+controls and a state of its own; one more is added beside the others, or one takes the place of all; and any of them
+can go to a window of its own.
+**Proposed, and built that way (2026-12-26):** at most eight, in the order they were added; nobody moves for speaking and
+there is no reordering. All of them are heard together. One at a time fills the whole screen: the others are heard on, and
+their pictures are not received. The layout rule is that of [the spec](../design/specs/multi-streams.md). A stream is
+received as it is sent, however small its cell is. The strip has the buttons "Watch", "Add" and "Stop
+watching". Until the next step is built, one stream at a time has a window of its own.
+
+**Costs:** each stream has a decoder and its pictures: 9.3 MB for 1920 x 1080, 108 MB for eight of them with eight
+cameras (calculated). Eight hardware decoders at once were not tried.
+**Where:** [08](08-client-design.md) section 6.4, `model::arrange`, `route::stream_wishes`, `live::view::WatchedStreams`.
 
 ### D-52 — A phone is heard at the ear, and with a stream or one's own camera on the loudspeaker
 **Decided by the owner (2026-12-27):** without a headset a phone plays a voice room at the ear, as in a telephone call; a finger that rests

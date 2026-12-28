@@ -4,7 +4,7 @@
 mod common;
 
 use common::{
-    all_close, audit, close,
+    SCREEN, all_close, audit, close,
     looks::{self, SIZES, safe_area},
     phone::{KEYBOARD, Phone, SAFE},
 };
@@ -65,7 +65,7 @@ fn a_stream_on_the_whole_screen_takes_the_whole_window() {
     phone
         .window
         .model
-        .dispatch(Command::SetStreamFullscreen(true));
+        .dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
     phone.settle();
     assert!(all_close(
         &<[f32; 4]>::from(phone.bounds("phone-stream")),

@@ -132,7 +132,7 @@ impl Component for Filled {
             let beside = TARGET + GAP;
             let props = CameraInsetProps {
                 model: model.clone(),
-                owner: watched.stream.owner,
+                stream: watched.view.name(),
                 corner: inset.corner,
                 area: window,
                 share: CAMERA_SHARE,
@@ -226,7 +226,7 @@ impl Filled {
         let model = navigation.model();
         let shrink = over_button(tokens, tokens.text, Icon::FullscreenExit)
             .id("phone-stream-shrink")
-            .on_click(model.command(Command::SetStreamFullscreen(false)))
+            .on_click(model.command(Command::SetStreamFullscreen(None)))
             .named(msg::control_leave_fullscreen());
         let shrink = self
             .parts
@@ -305,7 +305,7 @@ impl Filled {
                 // A finger moves a picture that is larger.
                 let whole = zoom.get_untracked() <= 1.0;
                 if whole && event.fingers == 1 && event.direction == SwipeDirection::Down {
-                    shrink.dispatch(Command::SetStreamFullscreen(false));
+                    shrink.dispatch(Command::SetStreamFullscreen(None));
                 }
             })
     }
@@ -363,7 +363,7 @@ fn owner_line(tokens: &Tokens, model: &ShellModel, watched: &Watched<'_>) -> Row
     }
     let camera = over_button(tokens, tokens.text, Icon::Camera)
         .id("phone-stream-camera")
-        .on_click(model.command(Command::SetStreamCameraShown(true)));
+        .on_click(model.command(Command::SetStreamCameraShown(watched.view.name(), true)));
     line.child(camera.named(msg::control_show_camera()))
 }
 

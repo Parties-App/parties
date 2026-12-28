@@ -90,10 +90,11 @@ async fn the_card_and_the_sliders_show_what_was_kept() {
         .await;
     jonas.dispatch(Command::WatchStream(mila_id, StreamSource::Screen));
     let view = jonas
-        .until("the stream on show", |state| state.stream_view.is_some())
+        .until("the stream on show", |state| !state.watching.is_empty())
         .await
-        .stream_view
-        .expect("the stream is on show");
+        .watching
+        .streams
+        .remove(0);
     assert_eq!((view.owner, view.volume, view.muted), (mila_id, 35, false));
 
     // ----- The tile of her music -----

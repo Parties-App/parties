@@ -72,7 +72,7 @@ const NEVER: [&str; 16] = [
     "*-unban",
     "*-leave",
     "party-menu-*",
-    "stream-fullscreen",
+    "stream-fullscreen-*",
 ];
 
 /// The classes of a control that shows the present choice: the page
@@ -199,7 +199,7 @@ pub fn right_edge_holds(
 ) -> Res<()> {
     let step = format!("{what} stay at the right edge in the smallest window");
     home_size(client)?;
-    client.settle();
+    press::settle_over_stream(client)?;
     let designed = client.layout()?;
     let Some((width, height)) = pixels(Size::Minimum, &client.state()?) else {
         world
@@ -208,7 +208,7 @@ pub fn right_edge_holds(
         return Ok(());
     };
     client.resize(width, height)?;
-    client.settle();
+    press::settle_over_stream(client)?;
     let small = client.layout()?;
     let shots = client.shot_or_none(&format!("right-edge-{}", pairs[0].1));
     home_size(client)?;
@@ -382,7 +382,7 @@ fn layouts_at(
                 }
             },
         }
-        client.settle();
+        press::settle_over_stream(client)?;
         let layout = client.layout()?;
         let shot = client.shot(&format!("layout-{}-{label}", screen.name)).ok();
         shots.extend(shot.clone());
@@ -795,7 +795,7 @@ pub fn audit_controls(
     let Some(root_id) = screen.root else {
         return Ok(());
     };
-    client.settle();
+    press::settle_over_stream(client)?;
     let layout = client.layout()?;
     let Some(root) = layout.by_id(root_id) else {
         world.report.fail(
@@ -1418,7 +1418,7 @@ fn is_layer(id: &str) -> bool {
 }
 
 /// Whether a layer lies over the screen.
-fn has_layer(layout: &Layout) -> bool {
+pub fn has_layer(layout: &Layout) -> bool {
     layout
         .nodes
         .iter()

@@ -96,7 +96,7 @@ pub struct LiveOptions {
     /// Escape), or because the stream ended, the user was moved, the room
     /// was left. Only when that changed, never twice the same. The window
     /// on the screen is the shell's; the view model already draws the
-    /// stream alone ([`ShellModel::stream_fullscreen`]). Called inside a
+    /// stream alone ([`ShellModel::full_screen`]). Called inside a
     /// turn, from whichever thread ran it: it must not wait, and must not
     /// send a command. Without it the stream fills the window, at the
     /// size the window has.

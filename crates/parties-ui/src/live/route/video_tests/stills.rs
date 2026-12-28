@@ -104,18 +104,19 @@ fn with_a_stream_on_show_the_stills_of_the_strip_are_wanted() {
     let mut view = on_party();
     view.center = CenterView::Room;
     go(&mut view, &sources, watch(JONAS));
-    assert!(view.stream.is_some());
+    assert!(first(&view).is_some());
     assert_eq!(wanted_stills(&view, &sources), [key(5), key(8)]);
     // It is drawn under the place of a stream that is in its own window
     // too, and not under one that fills the screen.
-    let set = |change: fn(&mut StreamOnShow)| {
-        let mut view = view.clone();
-        change(view.stream.as_mut().expect("on show"));
-        view
-    };
-    let popped_out = set(|shown| shown.popped_out = true);
+    let mut popped_out = view.clone();
+    go(&mut popped_out, &sources, Command::PopOutStream(SCREEN));
     assert_eq!(wanted_stills(&popped_out, &sources), [key(5), key(8)]);
-    let full = set(|shown| shown.fullscreen = true);
+    let mut full = view.clone();
+    go(
+        &mut full,
+        &sources,
+        Command::SetStreamFullscreen(Some(SCREEN)),
+    );
     assert!(wanted_stills(&full, &sources).is_empty());
 
     // For the strip nothing more is watched, and no more live pictures are

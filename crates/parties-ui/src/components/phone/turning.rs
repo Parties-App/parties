@@ -30,7 +30,7 @@ impl Turning {
         let model = navigation.model();
         // The picture is not seen any more, and does not come back over the
         // page by itself when the party does.
-        let mut fills = self.fills(model.stream_fullscreen());
+        let mut fills = self.fills(model.full_screen().is_some());
         if fills && lost_in_front(model).is_some() {
             self.ask(model, false);
             fills = false;
@@ -49,7 +49,12 @@ impl Turning {
 
     fn ask(&self, model: &ShellModel, fills: bool) {
         *lock(&self.asked) = Some(fills);
-        model.dispatch(Command::SetStreamFullscreen(fills));
+        let stream = if fills {
+            model.stream_of_phone().map(|view| view.name())
+        } else {
+            None
+        };
+        model.dispatch(Command::SetStreamFullscreen(stream));
     }
 
     /// Whether the stream fills the phone once all that was asked for is

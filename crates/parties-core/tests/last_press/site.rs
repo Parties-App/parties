@@ -45,6 +45,12 @@ pub enum Told {
     LeavesWait,
     /// It refuses the leaves for good, and carries the rest out.
     RefuseLeaves,
+    /// It refuses what it did not answer yet, and carries out what comes.
+    RefuseHeld,
+    /// It refuses the changes of the flags for their rate.
+    FlagsWait,
+    /// It has put the user out of their room, and has not said so yet.
+    NoSeat,
 }
 
 /// What the server knows of the user's voice.
@@ -53,6 +59,8 @@ struct Seen {
     seat: AtomicU64,
     /// The flags, as the server was last told them.
     flags: Mutex<(bool, bool)>,
+    /// How many `SetVoiceState` came.
+    flag_changes: AtomicUsize,
     /// The flags of the last `JoinVoice`.
     joined_with: Mutex<(bool, bool)>,
     /// Every room a `JoinVoice` asked for, in order.
@@ -165,6 +173,16 @@ impl Site {
         eventually("the flags", || told() == (muted, deafened)).await;
     }
 
+    /// How many times the session told a change of the flags.
+    pub fn flag_changes(&self) -> usize {
+        self.seen.flag_changes.load(Ordering::Acquire)
+    }
+
+    /// Waits until the session told `count` changes of the flags in all.
+    pub async fn is_told_flags(&self, count: usize) {
+        eventually("the change", || self.flag_changes() >= count).await;
+    }
+
     /// Ends the connection, and returns once the server has closed it. The
     /// session comes back by itself, unless the server is [`Site::away`].
     pub async fn close(&self) {
@@ -266,8 +284,9 @@ async fn connected(
                 }
                 let now = *told.borrow_and_update();
                 if now != Told::Nothing {
+                    let of_those = if now == Told::RefuseHeld { Told::Refuse } else { now };
                     for request in core::mem::take(&mut held) {
-                        treat(&mut peer, request, seen, now).await;
+                        treat(&mut peer, request, seen, of_those).await;
                     }
                 }
             }
@@ -333,6 +352,9 @@ fn note(request: &ClientFrame, seen: &Seen) {
         Some(Body::LeaveVoice(_)) => {
             seen.leaves.fetch_add(1, Ordering::AcqRel);
         }
+        Some(Body::SetVoiceState(_)) => {
+            seen.flag_changes.fetch_add(1, Ordering::AcqRel);
+        }
         _ => {}
     }
 }
@@ -343,12 +365,17 @@ async fn treat(peer: &mut Peer, request: ClientFrame, seen: &Seen, told: Told) {
     }
     let leaves = matches!(request.body, Some(Body::LeaveVoice(_)));
     let joins = matches!(request.body, Some(Body::JoinVoice(_)));
+    let flags = matches!(request.body, Some(Body::SetVoiceState(_)));
     let code = match told {
         Told::ToWait if leaves || joins => StatusCode::RateLimited,
         Told::LeavesWait if leaves => StatusCode::RateLimited,
         Told::LeavesWait if joins => StatusCode::PermissionDenied,
         Told::RefuseLeaves if leaves => StatusCode::PermissionDenied,
         Told::Refuse => StatusCode::PermissionDenied,
+        Told::FlagsWait if flags => StatusCode::RateLimited,
+        // As the real one: there is no seat to put them on.
+        Told::NoSeat if flags => StatusCode::FailedPrecondition,
+        _ if flags && seen.seat.load(Ordering::Acquire) == 0 => StatusCode::FailedPrecondition,
         _ => {
             carry_out(peer, &request, seen).await;
             if told != Told::Unsaid {

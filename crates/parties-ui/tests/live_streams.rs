@@ -168,7 +168,7 @@ async fn screen_and_camera(stage: &Stage) -> UserId {
 }
 
 fn inset(state: &ShellState) -> Option<CameraInset> {
-    state.stream_view.as_ref()?.camera
+    state.watching.streams.first()?.camera
 }
 
 /// A machine with a screen to share and no camera.
@@ -406,7 +406,7 @@ async fn the_camera_in_the_corner_is_watched_only_while_it_is_on_show() {
     viewers(mila, mila_id, 1, 1).await;
 
     // ----- Put away: the camera is given back, the screen goes on -----
-    jonas.dispatch(Command::SetStreamCameraShown(false));
+    jonas.dispatch(Command::SetStreamCameraShown(screen_of(mila_id), false));
     watching(jonas, &[VideoKind::Screen]).await;
     drawing(jonas, &[pair[0]]).await;
     viewers(mila, mila_id, 1, 0).await;
@@ -418,14 +418,17 @@ async fn the_camera_in_the_corner_is_watched_only_while_it_is_on_show() {
     decoding(jonas, &[VideoKind::Screen]).await;
 
     // ----- Brought back: a new subscription, with pictures -----
-    jonas.dispatch(Command::SetStreamCameraShown(true));
+    jonas.dispatch(Command::SetStreamCameraShown(screen_of(mila_id), true));
     decoding(jonas, &both).await;
     drawing(jonas, &pair).await;
     viewers(mila, mila_id, 1, 1).await;
 
     // ----- Dragged to another corner: it rests there, and nothing about
     // what is watched changes -----
-    jonas.dispatch(Command::MoveStreamCamera(Corner::TopLeft));
+    jonas.dispatch(Command::MoveStreamCamera(
+        screen_of(mila_id),
+        Corner::TopLeft,
+    ));
     assert_eq!(
         inset(&jonas.state()),
         Some(CameraInset {
@@ -456,13 +459,10 @@ async fn the_camera_in_the_corner_is_watched_only_while_it_is_on_show() {
     mila.dispatch(Command::ChooseShare(StreamSource::Camera));
     let state = jonas
         .until("the screen without a camera", |state| {
-            state.stream_view.is_some() && inset(state).is_none()
+            !state.watching.is_empty() && inset(state).is_none()
         })
         .await;
-    assert_eq!(
-        state.stream_view.map(|view| (view.owner, view.source)),
-        Some((mila_id, StreamSource::Screen))
-    );
+    assert_eq!(state.watching.streams[0].name(), screen_of(mila_id));
     watching(jonas, &[VideoKind::Screen]).await;
     drawing(jonas, &[pair[0]]).await;
     decoding(jonas, &[VideoKind::Screen]).await;
@@ -501,13 +501,7 @@ async fn the_users_own_screen_shows_their_own_camera_without_watching_anything()
             inset(state).is_some()
         })
         .await;
-    assert_eq!(
-        state
-            .stream_view
-            .as_ref()
-            .map(|view| (view.owner, view.source)),
-        Some((mila_id, StreamSource::Screen))
-    );
+    assert_eq!(state.watching.streams[0].name(), screen_of(mila_id));
     // Both pictures are what was captured: nothing is watched for them,
     // nothing is decoded, and the party forwards nothing.
     drawing(
@@ -528,7 +522,7 @@ async fn the_users_own_screen_shows_their_own_camera_without_watching_anything()
     viewers(mila, mila_id, 0, 0).await;
 
     // Put away, its preview is not copied either.
-    mila.dispatch(Command::SetStreamCameraShown(false));
+    mila.dispatch(Command::SetStreamCameraShown(screen_of(mila_id), false));
     drawing(mila, &[(mila_id, StreamSource::Screen)]).await;
 
     assert_eq!(failures(&mila.state()), [""; 0]);
@@ -548,18 +542,19 @@ async fn a_popped_out_stream_is_watched_once_whatever_the_main_window_shows() {
     jonas.dispatch(Command::WatchStream(mila_id, StreamSource::Screen));
     decoding(jonas, &both).await;
     drawing(jonas, &pair).await;
-    assert!(!jonas.model.stream_popped_out());
+    assert!(jonas.model.popped_out().is_empty());
 
     // ----- Popped out: the screen alone, watched once -----
-    jonas.dispatch(Command::PopOutStream);
-    assert!(jonas.model.stream_popped_out());
+    jonas.dispatch(Command::PopOutStream(screen_of(mila_id)));
+    assert!(!jonas.model.popped_out().is_empty());
     let state = jonas.state();
     let view = state
-        .stream_view
-        .as_ref()
+        .watching
+        .streams
+        .first()
         .expect("still the stream on show");
     assert_eq!((view.owner, view.source), screen);
-    assert!(view.popped_out && !view.fullscreen);
+    assert!(view.popped_out && state.watching.full_screen.is_none());
     // The window of the stream shows the screen without the camera, so
     // the camera is given back: the rule of the camera holds there too.
     watching(jonas, &[VideoKind::Screen]).await;
@@ -591,18 +586,18 @@ async fn a_popped_out_stream_is_watched_once_whatever_the_main_window_shows() {
         &numbers_on_show(&jonas.model, mila_id, StreamSource::Screen, 4).await,
         "the stream, with the main window in the tray",
     );
-    assert!(jonas.model.stream_popped_out());
+    assert!(!jonas.model.popped_out().is_empty());
     viewers(mila, mila_id, 1, 0).await;
     jonas.core.set_shown(true);
 
     // ----- Put back while the main window reads a text channel: there is
     // nobody to see it, and it is not decoded -----
-    jonas.dispatch(Command::ReturnStream);
-    assert!(!jonas.model.stream_popped_out());
+    jonas.dispatch(Command::ReturnStream(screen_of(mila_id)));
+    assert!(jonas.model.popped_out().is_empty());
     watching(jonas, &[]).await;
     drawing(jonas, &[]).await;
     viewers(mila, mila_id, 0, 0).await;
-    assert!(jonas.state().stream_view.is_some(), "still on show");
+    assert!(!jonas.state().watching.is_empty(), "still on show");
     // The room again: the pair, as before it was popped out.
     jonas.dispatch(Command::ShowRoom);
     decoding(jonas, &both).await;
@@ -610,17 +605,17 @@ async fn a_popped_out_stream_is_watched_once_whatever_the_main_window_shows() {
     viewers(mila, mila_id, 1, 1).await;
 
     // ----- The stream ends while it is in its window -----
-    jonas.dispatch(Command::PopOutStream);
+    jonas.dispatch(Command::PopOutStream(screen_of(mila_id)));
     watching(jonas, &[VideoKind::Screen]).await;
     mila.dispatch(Command::ChooseShare(StreamSource::Screen));
     let state = jonas
         .until("no stream on show any more", |state| {
-            state.stream_view.is_none()
+            state.watching.is_empty()
         })
         .await;
     // Its window has nothing to show and closes; nothing is watched in
     // its place, the camera of its owner least of all.
-    assert!(!jonas.model.stream_popped_out());
+    assert!(jonas.model.popped_out().is_empty());
     assert!(stream_of(&state, mila_id, StreamSource::Camera).is_some());
     watching(jonas, &[]).await;
     drawing(jonas, &[]).await;

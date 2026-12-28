@@ -33,25 +33,26 @@
 //! toolkit's own names for them ([`Said`]). They are the one place a screen
 //! reader has to be fed from, once the toolkit can.
 
-use std::sync::Arc;
+mod grid;
 
 use lurq::{
     app::{
         component::Component,
-        ctx::{Ctx, OutsidePress},
+        ctx::{Ctx, OutsidePress, Placement},
         events::{KeyboardEvent, MouseButton, MouseEvent},
     },
     components::{Button, Column, Popup, Row, Slider, Stack, TextInput},
     core::{ElementRef, Signal},
     layout::Alignment,
     node::{
-        CursorIcon, Element, FocusGroup, FocusRows, HitTestBehavior,
+        CursorIcon, Element, FocusGroup, HitTestBehavior,
         border::{Border, BorderPlacement},
         color::Color,
     },
     ui::{Tooltip, TooltipPart},
 };
 
+pub(crate) use self::grid::{InGrid, grid, grid_row};
 use super::tokens;
 use crate::{
     commands::Command,
@@ -138,6 +139,8 @@ pub(crate) enum Role {
     Field,
     /// Lies over the window until it is closed.
     Dialog,
+    /// Holds things that belong together.
+    Group,
     Image,
     /// Says how far something is.
     Status,
@@ -158,6 +161,7 @@ impl Role {
             Self::Choice => "option",
             Self::Field => "combobox",
             Self::Dialog => "dialog",
+            Self::Group => "group",
             Self::Image => "img",
             Self::Status => "status",
             Self::Alert => "alert",
@@ -264,59 +268,6 @@ macro_rules! grouped {
 
 grouped!(Row, Column);
 
-/// The rows of a [`grid`]. All of them are built.
-struct GridRows(usize);
-
-impl FocusRows for GridRows {
-    fn count(&self) -> usize {
-        self.0
-    }
-
-    fn label(&self, _row: usize) -> Option<String> {
-        None
-    }
-
-    fn reveal(&self, _row: usize) {}
-}
-
-/// Makes `column` a list of `rows` rows that hold several controls each,
-/// one stop of Tab: up and down go from row to row and keep to the place
-/// in the row, left and right go along a [`grid_row`]. Each control says
-/// where it is ([`InGrid::cell`]).
-pub(crate) fn grid(column: Column, rows: usize) -> Column {
-    column
-        .focus_group(
-            FocusGroup::vertical()
-                .one_stop(true)
-                .pages(true)
-                .wrap(false),
-        )
-        .focus_rows(Arc::new(GridRows(rows)))
-}
-
-/// Makes `row` a row of a [`grid`], along which left and right go.
-pub(crate) fn grid_row(row: Row) -> Row {
-    row.focus_group(FocusGroup::horizontal().wrap(false))
-}
-
-/// A control in a [`grid`].
-pub(crate) trait InGrid: Sized {
-    /// Its row, and its place in the row.
-    fn cell(self, row: usize, column: usize) -> Self;
-}
-
-macro_rules! in_grid {
-    ($($builder:ty),* $(,)?) => {$(
-        impl InGrid for $builder {
-            fn cell(self, row: usize, column: usize) -> Self {
-                self.focus_row(row).focus_column(column)
-            }
-        }
-    )*};
-}
-
-in_grid!(Button, Column);
-
 /// Makes `column`, which is there to be read, a stop: the keyboard goes to
 /// it, brings it into view, and opens its menu. A press of the mouse on it
 /// lets the keyboard go, as one on anything else that takes none does.
@@ -378,7 +329,7 @@ pub(crate) fn hangs(
 ) -> Popup {
     let (shown, inside) = (open.clone(), model.clone());
     let content = entered_by_keys(ctx, move || shown.get_untracked(), content)
-        .on_mouse_down(move |event: MouseEvent| inside.note_side_button(&event));
+        .on_mouse_down_passive(move |event: MouseEvent| inside.note_side_button(&event));
     Popup::new(anchor, content)
         // As it stands, a popup lets a press through its content, which
         // then hears of none.
@@ -516,20 +467,36 @@ pub(crate) trait Named: Sized {
         self.named_if(name, true)
     }
 
+    /// The same for a control among others that come and go: it is known by
+    /// `key` and keeps the keyboard then. Its tooltip is on the side `placement`,
+    /// or on the other where the window has no room there.
+    fn named_among(self, name: &str, key: &'static str, placement: Placement) -> Element;
+
     /// The same for one that shows its name as a text some of the time:
     /// the tooltip is there while `hidden`.
     fn named_if(self, name: &str, hidden: bool) -> Element;
+
+    /// The end of the chain of a control that shows what it does: a tooltip
+    /// says `words`, why it does nothing now, while `shown`.
+    fn hinted(self, words: &str, shown: bool) -> Element;
 }
 
 macro_rules! named {
     ($($builder:ty),* $(,)?) => {$(
         impl Named for $builder {
+            fn named_among(self, name: &str, key: &'static str, placement: Placement) -> Element {
+                let control = self.called(name).into();
+                let props = HintedProps::new(control, (name, true), placement);
+                Element::component_keyed::<HintedControl>(key, props)
+            }
+
             fn named_if(self, name: &str, hidden: bool) -> Element {
-                Element::component::<NamedControl>(NamedProps {
-                    name: name.to_owned(),
-                    hidden,
-                    control: self.called(name).into(),
-                })
+                self.called(name).hinted(name, hidden)
+            }
+
+            fn hinted(self, words: &str, shown: bool) -> Element {
+                let props = HintedProps::new(self.into(), (words, shown), Placement::Top);
+                Element::component::<HintedControl>(props)
             }
         }
     )*};
@@ -538,26 +505,38 @@ macro_rules! named {
 named!(Button, Stack);
 
 #[derive(Clone)]
-struct NamedProps {
-    name: String,
-    /// Whether the name is nowhere to be read but in the tooltip.
-    hidden: bool,
+struct HintedProps {
+    words: String,
+    /// Whether the words are nowhere to be read but in the tooltip.
+    shown: bool,
+    placement: Placement,
     control: Element,
+}
+
+impl HintedProps {
+    fn new(control: Element, (words, shown): (&str, bool), placement: Placement) -> Self {
+        Self {
+            words: words.to_owned(),
+            shown,
+            placement,
+            control,
+        }
+    }
 }
 
 /// The control is built anew by every render of what holds it, so it is
 /// never the one it was.
-impl PartialEq for NamedProps {
+impl PartialEq for HintedProps {
     fn eq(&self, _: &Self) -> bool {
         false
     }
 }
 
-/// A control and the tooltip that says its name.
-struct NamedControl;
+/// A control and the tooltip that says its name, or why it does nothing.
+struct HintedControl;
 
-impl Component for NamedControl {
-    type Props = NamedProps;
+impl Component for HintedControl {
+    type Props = HintedProps;
 
     fn create(_ctx: &mut Ctx) -> Self {
         Self
@@ -565,13 +544,15 @@ impl Component for NamedControl {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
-        let NamedProps {
-            name,
-            hidden,
+        let HintedProps {
+            words,
+            shown,
+            placement,
             control,
-        } = ctx.props::<NamedProps>().clone();
-        tooltip(&tokens, &name)
-            .disabled(!hidden)
+        } = ctx.props::<HintedProps>().clone();
+        tooltip(&tokens, &words)
+            .disabled(!shown)
+            .placement(placement)
             .mount(ctx, control)
     }
 }

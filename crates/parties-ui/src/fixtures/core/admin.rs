@@ -685,13 +685,7 @@ fn remove_member(state: &mut ShellState, user: UserId) -> Option<String> {
             group.count = group.count.map(|count| count.saturating_sub(1));
         }
     }
-    if state
-        .stream_view
-        .as_ref()
-        .is_some_and(|view| view.owner == user)
-    {
-        state.stream_view = None;
-    }
+    state.watching.retain(|view| view.owner != user);
     Some(row.name)
 }
 

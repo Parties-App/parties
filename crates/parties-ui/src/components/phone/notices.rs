@@ -12,7 +12,11 @@ use lurq::{
     node::{Element, HitTestBehavior},
 };
 
-use super::frame::{Frame, GAP, ICON, MARGIN};
+use super::{
+    frame::{Frame, GAP, ICON, MARGIN},
+    navigation::Navigation,
+    sheets::over_the_sheet,
+};
 use crate::{
     commands::Command,
     components::{
@@ -45,7 +49,7 @@ pub(super) struct Notices {
 }
 
 impl Component for Notices {
-    type Props = ShellModel;
+    type Props = Navigation;
 
     fn create(_ctx: &mut Ctx) -> Self {
         Self {
@@ -55,7 +59,8 @@ impl Component for Notices {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
-        let model = ctx.props::<ShellModel>().clone();
+        let navigation = ctx.props::<Navigation>().clone();
+        let model = navigation.model().clone();
         let frame = Frame::of(ctx);
         let toasts = model.toasts();
         let width = frame.width - frame.left - frame.right - 2.0 * MARGIN;
@@ -63,6 +68,8 @@ impl Component for Notices {
         // the presses meant for the page.
         let mut column = Column::new()
             .id("phone-notices")
+            // They are the same ones over whichever sheet.
+            .key("notices")
             .width(width.max(0.0))
             .spacing(GAP)
             .overflow_visible()
@@ -73,7 +80,7 @@ impl Component for Notices {
             column = column.child(notice(&tokens, &model, toast));
         }
         // A sheet is a layer over the whole window, and over everything in it.
-        // The notices are one too, which comes after it (see the shell).
+        // The notices are one too.
         let at = (frame.left + MARGIN, frame.covered_top + TOP);
         let layer = Overlay::new(column)
             .anchor(self.place.clone())
@@ -84,7 +91,7 @@ impl Component for Notices {
             .absolute(0.0, 0.0, 1.0, 1.0)
             .pointer_events_none()
             .ref_element(self.place.clone())
-            .child(layer)
+            .child(over_the_sheet(&navigation, layer))
     }
 }
 

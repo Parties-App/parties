@@ -1,5 +1,26 @@
 # The strip under a stream
 
+**Replaced in part by [multi-streams.md](multi-streams.md)**, since several streams are watched at once. These parts below no
+longer hold; the sections of that name there say what does ("The tile of a stream in the strip", "Behaviour"):
+
+- "Whoever watches a stream ... switches with one press" and "Another stream on show": a press on a tile switches only while
+  the canvas is empty; else the buttons decide.
+- "Watch" as no button of its own: it is one as soon as "Add" stands beside it, and for the keyboard always.
+- "On show: no hover, the usual pointer; a press does nothing": it is "Stop watching" now.
+- "On show, in its own window" without a hover: it is "Bring it back" now.
+- "Disabled does not exist": "Add" can be.
+- Keyboard: one stop per tile, "Enter puts the focused stream on show", entering at the one on show.
+- The tile as a tab for a screen reader, and its ring around the whole tile: the ring is on the button.
+- "The stream on show ends: the tiles of the room come back": only with the last one.
+- "A press on another tile shows that stream in the same window of its own": each window keeps its stream; "Watch" and "Add"
+  go to the canvas.
+- "No new command", and `MAX_SHOWN_STREAMS` stays 2.
+
+Changed besides, decided 2026-12-26 because the tiles have buttons in their middle now: the arrow is 28 by 28 and stands in the
+top corner of its side, not in the middle of the height (below, "The arrow"). The frames still show it as it was.
+
+All else here holds: what stands in the strip and in which order, sizes, the tiles of people, the arrows, the stills.
+
 Source: `design/stream-strip.mazok`, section "Strip", frames:
 
 | Frame | Node id |
@@ -84,7 +105,9 @@ strip-stream                Button without padding, Stack
 
 **The tile of a person** is `strip_tile` as it is, with two additions: the least width of 176, and the music (see States).
 
-**The arrow**: `overlay_panel.fill` and border, `RADIUS_CHIP`, `Icon::CaretLeft` or `Icon::CaretRight` 14 in `text`, centred.
+**The arrow**: `overlay_panel.fill` and border, `RADIUS_CHIP`, `Icon::CaretLeft` or `Icon::CaretRight` 14 in `text`, centred in it. It is
+28 by 28, 8 from the top of the tiles and 8 from the end of the strip. The buttons of a tile stand 44 to 72 from the top, so
+8 are free between them, and only the chips of the tile that is cut can lie under it.
 
 ### Widths
 
@@ -180,7 +203,7 @@ Whoever shares music **and** a picture has only the tile of the stream, which sa
 |---|---|
 | Nobody else in the room, one stream | Nothing, as today |
 | All fits | The tiles over the whole width, no arrows |
-| More than fits | The tile at the edge is cut, and an arrow lies over it: at the start the right one, in the middle both, at the end the left one |
+| More than fits | The tile at the edge is cut, and an arrow lies over its top corner: at the start the right one, in the middle both, at the end the left one |
 
 There is no scroll bar: it would lie on the plates. There is no fading edge: the panel is translucent and has no colour to
 fade into. At 1440 four streams miss the room by 28 px, so a cut tile alone is easily taken for a whole one: this is what

@@ -9,6 +9,7 @@
 //! | Module | What it decides |
 //! |---|---|
 //! | [`microphone`] | Which session has the microphone, and which one has to leave its room for it |
+//! | [`flags`] | Which press of mute and deafen counts, when several sessions have one, and what a refusal puts back |
 //! | [`gating`] | Whether a session sends its microphone and plays what it receives |
 //! | [`speaking`] | Who is speaking, with hysteresis and a bounded rate of change |
 //! | [`receive`] | What became of a received voice datagram: the rate cap per track, loss and order from sequence numbers |
@@ -17,6 +18,7 @@
 //! | [`departure`] | Why the session left its voice room, and why a share ended with it, from its own requests and the order of the server's events |
 
 pub(crate) mod departure;
+pub(crate) mod flags;
 pub(crate) mod gating;
 pub(crate) mod microphone;
 pub(crate) mod publish;

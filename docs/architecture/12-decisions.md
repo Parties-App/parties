@@ -1040,6 +1040,7 @@ version is a beta with voice, chat and watching; sharing with hardware encoders 
 
 **Decided by the owner (2026-12-28), in place of that last sentence:** the first beta goes out with voice and chat, without waiting for the
 watching of streams and without a trial on a real Linux computer. Watching comes with an update. The client offers nothing it cannot do.
+A trial on the same day showed that watching works ([19](19-linux-client.md) section 5.5), so the first beta has it.
 
 **Proposed, and not agreed yet:** the portals for capture and shortcuts, and x86-64 only. Reasons and questions are in
 [19](19-linux-client.md).

@@ -10,6 +10,7 @@ use parties_ui::{
     fixtures::{self, FixtureCore, Pictures},
     model::{KeyAsker, KeyRequest, KeyTouch, MissingKey, ShellState, TouchPhase},
     theme::motion::WORD_RESTS,
+    view_model::Abilities,
 };
 
 use crate::common::Harness;
@@ -55,6 +56,9 @@ impl Asked {
                 model.apply(state);
             }),
         );
+        // As on a platform that can share: the voice block has the Stream
+        // button, and its menu opens over the card.
+        model.set_abilities(Abilities::ALL);
         let mut shell = Harness::on_model(model, false);
         let clock = Instant::now();
         shell.tree.set_timer_clock(Some(clock));

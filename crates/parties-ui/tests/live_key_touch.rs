@@ -9,16 +9,20 @@ mod live_support;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use live_support::deaf_key::DeafKey;
 use live_support::real::TempDir;
-use live_support::{Live, POLL, Peer, STEP, Setup, TestServer, snapshot};
+use live_support::{Live, POLL, Peer, STEP, Setup, TestServer, config, snapshot};
+use parties_core::EngineConfig;
 use parties_proto::codes::CloseCode;
 use parties_proto::v2::client_frame::Body;
 use parties_proto::v2::{IdentityKey, StatusCode};
 use parties_store::MemoryKeystore;
 use parties_ui::Command;
 use parties_ui::live::LiveOptions;
-use parties_ui::live::authenticator::{AuthenticatorError, FakeAuthenticator, FakeCall};
-use parties_ui::model::{KeyAsker, KeyDialog, PartyId, ShellState, TouchPhase, View};
+use parties_ui::live::authenticator::{
+    Authenticator, AuthenticatorError, FakeAuthenticator, FakeCall,
+};
+use parties_ui::model::{KeyAsker, KeyDialog, PartyId, Presence, ShellState, TouchPhase, View};
 
 const NIGHT_SHIFT: &str = "Night Shift";
 const RAIDERS: &str = "Raiders";
@@ -43,10 +47,12 @@ impl Device {
         self.files.file("client.db")
     }
 
-    fn setup(&self) -> Setup {
+    /// The client with `key` for an authenticator, one that has the
+    /// credentials of [`Self::key`].
+    fn setup(&self, key: Arc<dyn Authenticator>) -> Setup {
         Setup {
             options: LiveOptions {
-                authenticator: Some(Arc::new(self.key.clone())),
+                authenticator: Some(key),
                 ..LiveOptions::default()
             },
             device: Some((self.database(), Arc::clone(&self.keystore))),
@@ -57,7 +63,7 @@ impl Device {
     /// The first run: the hardware key is added, and every server it joined
     /// refuses it, as if the party had been away.
     async fn add_a_key(&self, servers: &mut [&mut TestServer]) -> IdentityKey {
-        let live = Live::with(self.setup()).await;
+        let live = Live::with(self.setup(Arc::new(self.key.clone()))).await;
         let mut peers = Vec::new();
         for server in servers {
             live.join(server).await;
@@ -71,7 +77,7 @@ impl Device {
             added = Some(key);
         }
         live.settled().await;
-        // The party refused the key: this run does not ask for it.
+        // The secret is at hand in this run: no party asks for a touch.
         live.dispatch(Command::KeyDialogCancel);
         assert_eq!(live.state().key_request, None);
         live.core.stop().await;
@@ -82,9 +88,18 @@ impl Device {
     /// The next run, with the parties in view one after the other: each is
     /// connected then.
     async fn next_run(&self, servers: &mut [&mut TestServer]) -> (Live, Vec<Peer>) {
+        let setup = self.setup(Arc::new(self.key.clone()));
+        self.next_run_of(setup, servers).await
+    }
+
+    async fn next_run_of(
+        &self,
+        setup: Setup,
+        servers: &mut [&mut TestServer],
+    ) -> (Live, Vec<Peer>) {
         let live = Live::with(Setup {
             identity: None,
-            ..self.setup()
+            ..setup
         })
         .await;
         let mut peers = Vec::new();
@@ -273,5 +288,113 @@ async fn a_wrong_key_links_nothing_and_a_refusal_is_said() {
     );
     live.until("no card", |state| state.key_request.is_none())
         .await;
+    live.core.stop().await;
+}
+
+/// How many parties are on record as holders of the hardware key.
+async fn links_on_record(live: &Live) -> usize {
+    live.store(|store| {
+        let added = store.keys().expect("the keys")[1].id;
+        store.key_links(added).expect("the links").len()
+    })
+    .await
+}
+
+/// The party was asked for nothing until now: a presence that is chosen is the
+/// next thing it hears.
+async fn nothing_before(live: &Live, peer: &mut Peer, presence: Presence) {
+    live.dispatch(Command::SetPresence(presence));
+    let (request, ()) = peer
+        .expect(|body| matches!(body, Body::SetPresence(_)).then_some(()))
+        .await;
+    peer.ok(request, None).await;
+}
+
+/// The key was touched in the moment of the cancel. Its secret is not held
+/// then: the card is as before the press, no party is asked to take the key,
+/// and a new connection links nothing either.
+async fn cross(asks_in_window: bool) {
+    let mut server = TestServer::start(1, snapshot(NIGHT_SHIFT));
+    let device = Device::new("key-touch-cross");
+    device.add_a_key(&mut [&mut server]).await;
+    let key = DeafKey::new(device.key.clone(), asks_in_window);
+    let (live, mut peers) = device
+        .next_run_of(device.setup(Arc::new(key.clone())), &mut [&mut server])
+        .await;
+    let before = card(&live).await.key_request;
+    let asked = device.asked();
+
+    live.dispatch(Command::LinkKey(before.as_ref().expect("the card").key));
+    key.called(1).await;
+    live.dispatch(Command::KeyDialogCancel);
+    key.answers(Ok(()));
+    live.settled().await;
+    assert_eq!(device.asked(), asked + 1, "the key gave its secret");
+    let state = live.state();
+    assert_eq!((&state.key_request, state.key_dialog), (&before, None));
+    assert!(state.toasts.is_empty());
+
+    nothing_before(&live, &mut peers[0], Presence::Idle).await;
+    peers.remove(0).close(CloseCode::ServerShutdown);
+    let mut peer = server.peer().await;
+    live.until("the card again", |state| {
+        state.reconnecting.is_none() && state.key_request.is_some()
+    })
+    .await;
+    live.settled().await;
+    nothing_before(&live, &mut peer, Presence::DoNotDisturb).await;
+    assert_eq!(live.state().key_request, before);
+    assert_eq!(links_on_record(&live).await, 0);
+    live.core.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancel_that_crosses_the_touch_leaves_no_secret_at_hand() {
+    cross(true).await;
+    cross(false).await;
+}
+
+/// A party that does not answer does not keep the other from the key, and what
+/// came of the touch is said once, with the parties in their order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_party_that_does_not_answer_keeps_the_key_from_no_other() {
+    let mut first = TestServer::start(1, snapshot(NIGHT_SHIFT));
+    let mut second = TestServer::start(2, snapshot(RAIDERS));
+    let device = Device::new("key-touch-silent");
+    device.add_a_key(&mut [&mut first, &mut second]).await;
+    // The client does not give up on the silent party while the test looks.
+    let patient = Setup {
+        config: EngineConfig {
+            request_timeout: 10 * STEP,
+            ..config()
+        },
+        ..device.setup(Arc::new(device.key.clone()))
+    };
+    let (live, mut peers) = device
+        .next_run_of(patient, &mut [&mut first, &mut second])
+        .await;
+    let state = live
+        .until("both parties on the card", |state| {
+            let card = state.key_request.as_ref();
+            card.is_some_and(|card| card.more.len() == 1)
+        })
+        .await;
+    let card = state.key_request.expect("the card");
+    live.dispatch(Command::LinkKey(card.key));
+    // Night Shift is the first of the list. It is asked, and says nothing.
+    let (silent, _) = peers[0].expect(linking).await;
+    let (link, _) = peers[1].expect(linking).await;
+    peers[1].ok(link, None).await;
+    let deadline = tokio::time::Instant::now() + STEP;
+    while links_on_record(&live).await == 0 {
+        assert!(tokio::time::Instant::now() < deadline, "never linked");
+        tokio::time::sleep(POLL).await;
+    }
+    assert!(live.state().toasts.is_empty(), "one is asked still");
+    peers[0].ok(silent, None).await;
+    let name = &card.name;
+    let said = format!("\u{201c}{name}\u{201d} is linked to Night Shift and Raiders.");
+    until_said(&live, &said).await;
+    assert_eq!(live.state().toasts.len(), 1);
     live.core.stop().await;
 }

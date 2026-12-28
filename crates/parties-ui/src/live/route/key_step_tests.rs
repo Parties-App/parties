@@ -8,7 +8,7 @@ use parties_identity::pin::Pin;
 use super::super::authenticator::{
     Authenticator, AuthenticatorError, FakeAuthenticator, KeyFailure, ScriptedAuthenticator,
 };
-use super::super::effect::{Effect, KeyAsk, KeyOutcome, KeyRequestId, Outcome};
+use super::super::effect::{Effect, KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, Outcome};
 use super::super::project::project;
 use super::super::source::Sources;
 use super::super::testing::{NOW, asks, came, one_party, sources};
@@ -362,6 +362,11 @@ fn everything_late() -> Vec<KeyOutcome> {
             links: Vec::new(),
         },
         KeyOutcome::Words(vec!["word".to_owned()].into()),
+        KeyOutcome::Linked(vec![LinkAnswer {
+            key: 2,
+            party: 1,
+            came: Ok(()),
+        }]),
         failed(AuthenticatorError::Cancelled),
         failed(AuthenticatorError::Timeout),
         KeyOutcome::Failed(KeyFailure::WrongKey),

@@ -10,102 +10,20 @@ mod common;
 mod key_window;
 mod live_support;
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 
 use key_window::{NEW_PIN, TOUCH, TOUCH_AGAIN, Window, pin, typed};
+use live_support::deaf_key::DeafKey;
 use live_support::{Live, ME, POLL, STEP, Setup, TestServer, snapshot, soon};
 use parties_perm::Permissions;
 use parties_proto::v2::client_frame::Body;
 use parties_ui::Command;
 use parties_ui::live::LiveOptions;
 use parties_ui::live::authenticator::{
-    Answer, AskCredential, Authenticator, AuthenticatorError, FakeAuthenticator, FakeCall, KeyTalk,
-    Made, NewCredential,
+    Authenticator, AuthenticatorError, FakeAuthenticator, FakeCall,
 };
 use parties_ui::live::limits::{EFFECT_QUEUE_CAPACITY, MAX_EFFECTS_IN_FLIGHT};
 use parties_ui::model::{KeyDialog, KeyReply, PartySettingsPage, PinAsked};
-
-/// A key that answers when the test says so and hears of no cancel: its
-/// answer was on the way as the user pressed it.
-#[derive(Clone)]
-struct DeafKey {
-    credentials: FakeAuthenticator,
-    /// Whether the window says the steps, or a dialog of the system.
-    asks_in_window: bool,
-    state: Arc<(Mutex<Deaf>, Condvar)>,
-}
-
-#[derive(Default)]
-struct Deaf {
-    calls: usize,
-    answers: VecDeque<Result<(), AuthenticatorError>>,
-}
-
-impl DeafKey {
-    fn new(asks_in_window: bool) -> Self {
-        Self {
-            credentials: FakeAuthenticator::new(),
-            asks_in_window,
-            state: Arc::default(),
-        }
-    }
-
-    fn answers(&self, answer: Result<(), AuthenticatorError>) {
-        self.state
-            .0
-            .lock()
-            .expect("the key")
-            .answers
-            .push_back(answer);
-        self.state.1.notify_all();
-    }
-
-    /// Waits until `calls` calls were made.
-    async fn called(&self, calls: usize) {
-        let deadline = tokio::time::Instant::now() + STEP;
-        while self.state.0.lock().expect("the key").calls < calls {
-            assert!(tokio::time::Instant::now() < deadline, "no call {calls}");
-            tokio::time::sleep(POLL).await;
-        }
-    }
-
-    fn call<T>(
-        &self,
-        talk: &KeyTalk,
-        answer: impl FnOnce() -> Result<T, AuthenticatorError>,
-    ) -> Result<T, AuthenticatorError> {
-        if self.asks_in_window {
-            talk.tell(TOUCH)?;
-        }
-        let (state, changed) = &*self.state;
-        let mut deaf = state.lock().expect("the key");
-        deaf.calls += 1;
-        let (mut deaf, _) = changed
-            .wait_timeout_while(deaf, STEP, |deaf| deaf.answers.is_empty())
-            .expect("the key");
-        let said = deaf.answers.pop_front().expect("the test answers in time");
-        drop(deaf);
-        said?;
-        answer()
-    }
-}
-
-impl Authenticator for DeafKey {
-    fn make(&self, request: &NewCredential, talk: &KeyTalk) -> Result<Made, AuthenticatorError> {
-        self.call(talk, || self.credentials.make(request, talk))
-    }
-
-    fn ask(&self, request: &AskCredential, talk: &KeyTalk) -> Result<Answer, AuthenticatorError> {
-        self.call(talk, || self.credentials.ask(request, talk))
-    }
-
-    fn cancel(&self) {}
-
-    fn asks_in_window(&self) -> bool {
-        self.asks_in_window
-    }
-}
 
 async fn client(authenticator: Arc<dyn Authenticator>) -> Live {
     Live::with(Setup {
@@ -127,7 +45,7 @@ async fn keys_on_record(live: &Live) -> usize {
 /// again by then. Nothing of the first request is kept or said, and the
 /// second is asked, answered and stored as if the first had never been.
 async fn cross(asks_in_window: bool, answer: Result<(), AuthenticatorError>) {
-    let key = DeafKey::new(asks_in_window);
+    let key = DeafKey::new(FakeAuthenticator::new(), asks_in_window);
     let live = client(Arc::new(key.clone())).await;
     live.dispatch(Command::AddHardwareKey);
     key.called(1).await;

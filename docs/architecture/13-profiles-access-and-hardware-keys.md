@@ -471,15 +471,18 @@ than one key.
     those the party in view lacks, once the silent linking of that connection is
     over and while the secret is not at hand;
   - the touch gives the secret to this run (`Store::restore_secret`), and
-    every connected party that lacks the key is asked to take it. The others
-    get it silently as they connect in this run;
+    every connected party that lacks the key is asked to take it, all at the
+    same time: one that does not answer does not keep the others from it. The
+    others get it silently as they connect in this run;
   - only the credential on record is asked for, and what it gives must be the
     key on record: another security key links nothing;
   - "Later" puts the question off until the next start, for every key and
     every party. A party that refused the key is not asked by the card again in
     this run; the row of the key on the Keys page still offers it;
   - "Cancel" of the client leaves everything as it was. What Windows ends is a
-    try that did not work, and the card says so;
+    try that did not work, and the card says so. Where the key was touched and
+    this device could not keep its secret, a notice says that, and the card is
+    as before the press;
   - nothing of this is stored, and a client that offers no hardware key, as the
     phones, never asks.
 

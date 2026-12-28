@@ -154,9 +154,15 @@ pub(super) fn identity_in_use(view: &mut ViewState, sources: &Sources) {
 /// A key was not of use: the dialog that says why, or a notice where there
 /// is nothing to try. A key that was to be linked says it where it was asked
 /// for, and in the dialog only where this window asked.
+///
+/// A key that was touched and could not be kept is no failed try of a link:
+/// the advice for one, to touch the key, would be wrong.
 fn key_failed(view: &mut ViewState, over: UnderWay, failure: KeyFailure, now_ms: i64) {
+    let was_touched = matches!(failure, KeyFailure::NotKept(_));
     let links = if let KeyTask::Link(key) = over.task {
-        view.keys.touches.failed(key);
+        if !was_touched {
+            view.keys.touches.failed(key);
+        }
         true
     } else {
         false

@@ -196,15 +196,15 @@
 //!   hardware key's key is only held in memory for the run
 //!   (`Keystore::hold`): each start opens "Unlock with your hardware
 //!   key", the user presses "Unlock", the key is asked once, and every
-//!   party signs in with what is held. The system is never asked without
-//!   a press. A second key ("Add a passkey", "Add a hardware key") is
+//!   party signs in with what is held. Nothing is asked without a press.
+//!   A second key ("Add a passkey", "Add a hardware key") is
 //!   linked to each connected party with `LinkKey` and the proof the new
 //!   key makes over that connection (`SessionHandle::channel_binding`);
-//!   a party that was away gets it when it connects
-//!   ([`effect::Effect::LinkKeys`]). "Remove" tells every party that
-//!   may hold the key first (`UnlinkKey`), and refuses while one of them
-//!   is away. Every failure of the system has its own words
-//!   ([`crate::model::KeyFault`]); a dialog the user closed is a notice.
+//!   a party that was away gets it as it connects while the key is at hand
+//!   ([`effect::Effect::LinkKeys`]), a hardware key in a later run by a touch
+//!   ("Link key", D-55, `parties_core::key_touch`). "Remove" tells who may
+//!   hold it first (`UnlinkKey`), and refuses while one is away. A failure has
+//!   its [`crate::model::KeyFault`], a closed dialog a notice, a link its card.
 //! - **A mention is written with the list of the composer.** A mention is
 //!   what the lists of a message say; in the text the protocol writes its
 //!   place `<@id>` for a member and `<@&id>` for a role

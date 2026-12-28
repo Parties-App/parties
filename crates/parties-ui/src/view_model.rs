@@ -1046,19 +1046,14 @@ impl ShellModel {
         self.inner.signals.onboarding_name.clone()
     }
 
-    /// What is typed into the boxes of the recovery phrase. The text input
-    /// over them edits it in place.
-    pub fn onboarding_phrase_signal(&self) -> Signal<String> {
-        self.inner.signals.onboarding_phrase.clone()
-    }
-
     /// The rows of "Your parties" on Home.
     pub fn home_parties(&self) -> Vec<PartyCard> {
         self.inner.signals.home_parties.get()
     }
 
-    pub fn identity(&self) -> IdentityCard {
-        self.inner.signals.identity.get()
+    /// What the Hotkeys page shows.
+    pub fn hotkeys(&self) -> Hotkeys {
+        self.inner.signals.hotkeys.get()
     }
 
     /// The page Settings is on.

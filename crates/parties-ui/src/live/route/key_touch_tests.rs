@@ -248,6 +248,34 @@ fn what_went_wrong_in_the_dialog_is_on_the_card_behind_it() {
     assert!(notices(&view).is_empty());
 }
 
+/// The key was touched, and this device could not keep its secret for the run:
+/// a notice says so. "Plug in and touch" would be wrong, so the card and the
+/// row are as before the press, on the first try and after one that came to
+/// nothing.
+#[test]
+fn a_key_that_could_not_be_kept_is_no_failed_try() {
+    for asker in ASKERS {
+        let (mut view, sources) = window(asker, &[DESK]);
+        for failed_before in [false, true] {
+            if failed_before {
+                link(&mut view, &sources, DESK);
+                let failure = KeyOutcome::Failed(KeyFailure::Asked(AuthenticatorError::Cancelled));
+                came(&mut view, &sources, failure);
+            }
+            let before = (card(&view, &sources), row(&view, &sources, DESK));
+            assert_eq!(touch(&view, &sources).failed, failed_before);
+            link(&mut view, &sources, DESK);
+            let failure = KeyFailure::NotKept("The keystore refused.".to_owned());
+            came(&mut view, &sources, KeyOutcome::Failed(failure));
+            assert_eq!(notices(&view), ["The keystore refused."], "{asker:?}");
+            assert_eq!(view.key_dialog, None);
+            let after = (card(&view, &sources), row(&view, &sources, DESK));
+            assert_eq!(after, before, "{asker:?} {failed_before}");
+            view.toasts.clear();
+        }
+    }
+}
+
 #[test]
 fn the_key_is_asked_for_once() {
     let (mut view, sources) = window(KeyAsker::System, &[DESK, SPARE]);

@@ -14,7 +14,7 @@ use lurq::core::Signal;
 
 use super::lock;
 use crate::{
-    model::{PopOutPlace, Proportions, StreamName, Surroundings, Watching},
+    model::{Desk, Opening, PopOutPlace, Proportions, StreamName, Watching},
     view_model::ShellModel,
 };
 
@@ -70,19 +70,14 @@ impl OwnWindows {
 
 impl ShellModel {
     /// Gives a window to each stream that is to be in one of its own and has
-    /// none, and says where each opens, in physical pixels: where the window of
-    /// that stream was, else where the last one was, and the first of all inside
-    /// the bottom right corner of the main window; but on no other window
-    /// ([`PopOutPlace::beside`]). `main` is where the main window is and `scale`
-    /// that of its screen.
+    /// none, and says where on `desk` each opens: where the window of that
+    /// stream was, else where the last one was, and the first of all inside the
+    /// bottom right corner of what is on a screen of the main window; but on no
+    /// other window ([`Desk::opening`]).
     ///
     /// Whoever opens them calls it from its `render`, and is drawn again when
     /// there may be others. Nobody else calls it: what it names is opened.
-    pub fn open_own_windows(
-        &self,
-        main: PopOutPlace,
-        scale: f32,
-    ) -> Vec<(StreamName, PopOutPlace)> {
+    pub fn open_own_windows(&self, desk: &Desk<'_>) -> Vec<(StreamName, Opening)> {
         let own = &self.inner.watched.own_windows;
         let _closed = own.closed.get();
         let apart = self.popped_out().into_iter();
@@ -93,26 +88,14 @@ impl ShellModel {
                 .map(|stream| (stream, self.proportions_of(stream)))
                 .collect()
         };
-        let scaled = |logical: u32| (logical as f32 * scale.max(0.1)).round().max(1.0) as u32;
-        let inset = scaled(PopOutPlace::INSET);
         let mut windows = lock(&own.windows);
         let placed = new.into_iter().map(|(stream, proportions)| {
             let before = windows.places.get(&stream).copied().or(windows.last);
-            // As wide as it was, in the shape of what is shown now.
-            let alone = before.map(|place| place.fitted(proportions));
-            let alone = alone.unwrap_or_else(|| {
-                PopOutPlace::first(main, proportions, scaled(PopOutPlace::WIDTH), inset)
-            });
-            let place = alone.beside(Surroundings {
-                area: main.inset_by(inset),
-                open: &windows.open(),
-                gap: scaled(PopOutPlace::GAP),
-                step: scaled(PopOutPlace::STEP),
-            });
+            let opening = desk.opening(proportions, before, &windows.open());
             windows.of.push(stream);
-            windows.is_at(stream, place);
-            windows.last = Some(place);
-            (stream, place)
+            windows.is_at(stream, opening.place);
+            windows.last = Some(opening.place);
+            (stream, opening)
         });
         placed.collect()
     }
@@ -132,8 +115,9 @@ impl ShellModel {
         own.closed.set(own.closed.get_untracked() + 1);
     }
 
-    /// Remembers where the window of `stream` is. One that nobody opened for it
-    /// (a fixture draws one of its own making) has no place to remember.
+    /// Remembers where on the desk the window of `stream` is. One that nobody
+    /// opened for it (a fixture draws one of its own making) has no place to
+    /// remember.
     pub(crate) fn own_window_is_at(&self, stream: StreamName, place: PopOutPlace) {
         let mut windows = lock(&self.inner.watched.own_windows.windows);
         if windows.of.contains(&stream) {

@@ -171,7 +171,7 @@ impl Component for Harness {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let model = ctx.props::<HarnessProps>().model.clone();
-        window::follow_pop_outs(ctx, &model, None);
+        window::follow_pop_outs(ctx, &model, &window::StreamWindows::default(), false);
         ctx.mount::<Shell>(model)
     }
 }

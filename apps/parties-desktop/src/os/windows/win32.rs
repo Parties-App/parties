@@ -30,6 +30,7 @@
 //! - **The languages of the user** (`GetUserPreferredUILanguages`), which
 //!   choose the one of the interface, in the module [`languages`].
 //! - **The size of an icon in the taskbar**, in [`taskbar`], for the tray's.
+//! - **The monitors** and what the taskbar leaves of them, in [`monitors`].
 //! - **A window in full screen** fills its monitor, in [`full_screen`].
 //! - **The icon of the windows** is that of the program, in [`window_icon`].
 //!
@@ -62,10 +63,10 @@ use std::sync::{Mutex, PoisonError};
 use parties_core::video::{CardTexture, CardTextures};
 use parties_ui::live::video::{CardFrames, CardSurface};
 use parties_ui::window::NativeWindow;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, POINT, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, RECT};
 #[cfg(feature = "mcp")]
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+
 use windows_sys::Win32::Security::{
     EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
@@ -96,6 +97,7 @@ pub mod awake;
 pub mod full_screen;
 pub mod languages;
 pub mod memory;
+pub mod monitors;
 pub mod stream_window;
 pub mod taskbar;
 #[cfg(test)]
@@ -148,15 +150,6 @@ pub fn is_on_screen(window: NativeWindow) -> bool {
     // SAFETY: both calls take a handle by value and answer "no" when it is
     // no longer a window.
     unsafe { IsWindowVisible(window) != 0 && IsIconic(window) == 0 }
-}
-
-/// Whether a point of the virtual screen is on a monitor.
-#[must_use]
-pub fn point_on_monitor(x: i32, y: i32) -> bool {
-    // SAFETY: the call takes a point by value and a documented flag
-    // ("null when no monitor contains the point").
-    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) };
-    !monitor.is_null()
 }
 
 /// The textures of a video decoder as the toolkit takes them, for

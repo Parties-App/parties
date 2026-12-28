@@ -127,8 +127,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Where `window` is, and how large.
-fn place_of(window: &WindowHandle) -> PopOutPlace {
+/// Where `window` is, and how large, in the pixels of its screen.
+pub(crate) fn place_of(window: &WindowHandle) -> PopOutPlace {
     let info = window.info();
     PopOutPlace {
         x: info.x,
@@ -397,7 +397,8 @@ impl PopOut {
         if info.is_minimized || info.resolved_width < 1.0 || info.resolved_height < 1.0 {
             return;
         }
-        self.own.is_at(place_of(window));
+        let place = place_of(window).on_the_desk(info.scale_factor);
+        self.own.is_at(place);
     }
 
     /// Brings the window into the proportions of its picture when they are

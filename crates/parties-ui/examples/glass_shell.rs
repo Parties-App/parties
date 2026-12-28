@@ -223,7 +223,7 @@ impl Component for Harness {
             return ctx.mount::<PopOut>(PopOutProps::plain(props.model, *stream));
         }
         // Nothing here keeps these windows in the proportions of the streams.
-        window::follow_pop_outs(ctx, &props.model, None);
+        window::follow_pop_outs(ctx, &props.model, &window::StreamWindows::default(), false);
         ctx.mount::<Shell>(props.model)
     }
 }

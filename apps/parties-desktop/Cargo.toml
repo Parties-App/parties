@@ -189,7 +189,7 @@ tauri-winrt-notification = "0.7"
 # languages and whether this is a bundle;
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDate", "NSError", "NSGeometry", "NSLocale", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "block2", "objc2-core-foundation"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "objc2-core-foundation"] }
 # the keys that are down, and the screens;
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDirectDisplay", "CGError", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
 # the notifications of the system, and the callbacks they answer through;
@@ -236,5 +236,5 @@ windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 # What the test of the stream's window makes its windows and its drags with.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics", "NSScreen"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSGraphics"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSRunLoop"] }

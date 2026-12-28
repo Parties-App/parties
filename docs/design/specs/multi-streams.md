@@ -311,7 +311,9 @@ primary button.
 
 **The windows themselves** look as they do with one: the picture and the two buttons, nothing else. There may be one for each
 stream. One that opens while others are open lies on none of them: above, 12 apart, then a new column to the left, inside the main
-window; with no room left 32 down and right of the last one. Its title is the words of the tile in the strip ("Screen of Ivan").
+window; with no room left 32 down and right of the last one. Of the main window only the part on the working area of its screen
+counts, and where that is too small for a window the whole working area does, so that a window always opens in reach. Its title is
+the words of the tile in the strip ("Screen of Ivan").
 
 ## Behaviour
 

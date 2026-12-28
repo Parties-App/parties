@@ -121,9 +121,29 @@ impl PopOutPlace {
         }
     }
 
+    /// What the two both cover; `None` when that is nothing.
+    pub(super) fn common_with(self, other: Self) -> Option<Self> {
+        let side = |one: Span, other: Span| {
+            let start = one.start.max(other.start);
+            let length = one.end().min(other.end()) - start;
+            let length = u32::try_from(length).ok().filter(|length| *length > 0)?;
+            Some((start, length))
+        };
+        let (x, width) = side(self.across(), other.across())?;
+        let (y, height) = side(self.down(), other.down())?;
+        Some(
+            Self {
+                width,
+                height,
+                ..self
+            }
+            .at(x, y),
+        )
+    }
+
     /// No larger than `area`, in its own proportions. An area without a size
     /// holds nothing and changes nothing.
-    fn no_larger_than(self, area: Self) -> Self {
+    pub(super) fn no_larger_than(self, area: Self) -> Self {
         if area.width == 0
             || area.height == 0
             || (self.width <= area.width && self.height <= area.height)

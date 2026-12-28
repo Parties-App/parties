@@ -8,7 +8,7 @@ use lurq::{
 use parties_ui::{
     PopOut, ShellModel,
     components::pop_out::PopOutProps,
-    model::{PopOutPlace, StreamName},
+    model::{self, PopOutPlace, StreamName},
     theme,
 };
 
@@ -62,9 +62,16 @@ impl Window {
 
     /// The windows the main one opens now.
     pub fn opened(model: &ShellModel) -> Vec<Self> {
-        let new = model.open_own_windows(MAIN, 1.0).into_iter();
-        new.map(|(stream, place)| {
-            Self::with(PopOutProps::plain(model.clone(), stream), Some(place))
+        let desk = model::Desk {
+            main: MAIN,
+            scale: 1.0,
+            main_is_shown: true,
+            monitors: &[],
+        };
+        let new = model.open_own_windows(&desk).into_iter();
+        new.map(|(stream, opening)| {
+            let props = PopOutProps::plain(model.clone(), stream);
+            Self::with(props, Some(opening.place))
         })
         .collect()
     }

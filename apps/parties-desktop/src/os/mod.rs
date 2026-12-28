@@ -31,7 +31,9 @@ use parties_shell::file_names::suggested_file_name;
 use parties_ui::live::authenticator::Authenticator;
 #[cfg(windows)]
 use parties_ui::window::NativeWindow;
-use parties_ui::window::{ChangeFullScreen, HoldShape, Host, open_url};
+#[cfg(any(windows, target_os = "macos"))]
+use parties_ui::window::Screens;
+use parties_ui::window::{AskScreens, ChangeFullScreen, HoldShape, Host, StreamWindows, open_url};
 
 use crate::cues::{CueDevices, CueOutput};
 use crate::l10n::msg;
@@ -300,7 +302,7 @@ impl WindowControl for SystemWindow {
     fn on_screen(&self, x: i32, y: i32) -> bool {
         #[cfg(windows)]
         {
-            windows::win32::point_on_monitor(x, y)
+            windows::win32::monitors::point_on_monitor(x, y)
         }
         #[cfg(target_os = "macos")]
         {
@@ -349,6 +351,28 @@ pub fn hold_shape() -> Option<HoldShape> {
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         None
+    }
+}
+
+/// What the system does for the windows of popped-out streams: it holds each in
+/// shape ([`hold_shape`]) and says where the screens are and how much of them
+/// the taskbar, or the Dock and the menu bar, leaves.
+#[must_use]
+pub fn stream_windows() -> StreamWindows {
+    #[cfg(windows)]
+    let screens: Option<AskScreens> = Some(Arc::new(|| {
+        Some(Screens {
+            monitors: windows::win32::monitors::monitors(),
+            pixels: 1.0,
+        })
+    }));
+    #[cfg(target_os = "macos")]
+    let screens: Option<AskScreens> = Some(Arc::new(macos::app::screens_of_the_windows));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let screens: Option<AskScreens> = None;
+    StreamWindows {
+        hold_shape: hold_shape(),
+        screens,
     }
 }
 

@@ -426,6 +426,42 @@ mod on_a_mac {
         assert!(!hold(gone), "closed and gone");
     }
 
+    /// What the shell tells of the screens is what AppKit says, measured from
+    /// the other end.
+    fn the_screens_are_told_with_what_the_menu_bar_leaves(main: MainThreadMarker) {
+        let ask = os::stream_windows().screens.expect("macOS has it");
+        let told = ask().expect("on the main thread");
+        let screens = NSScreen::screens(main);
+        assert_eq!(told.monitors.len(), screens.len());
+        // The first of AppKit's is the main one, with its corner at 0, 0.
+        let height = screens.objectAtIndex(0).frame().size.height;
+        for screen in &screens {
+            let of = |rect: NSRect| {
+                let top = height - rect.origin.y - rect.size.height;
+                [rect.origin.x, top, rect.size.width, rect.size.height]
+            };
+            let expected = [of(screen.frame()), of(screen.visibleFrame())];
+            let is_near = |place: PopOutPlace, points: [f64; 4]| {
+                let place = [
+                    f64::from(place.x),
+                    f64::from(place.y),
+                    f64::from(place.width),
+                    f64::from(place.height),
+                ];
+                let mut sides = place.iter().zip(points);
+                sides.all(|(told, expected)| (told - expected).abs() <= ROUNDING)
+            };
+            let mut monitors = told.monitors.iter();
+            let found =
+                monitors.any(|it| is_near(it.whole, expected[0]) && is_near(it.work, expected[1]));
+            assert!(found, "{expected:?} is not in {told:?}");
+        }
+        let primary = told.monitors.iter().filter(|monitor| monitor.is_primary);
+        assert_eq!(primary.count(), 1);
+        let worked_on = NSScreen::mainScreen(main).expect("there is a screen");
+        assert_eq!(f64::from(told.pixels), worked_on.backingScaleFactor());
+    }
+
     /// How long all the checks together may take. A drag that AppKit never
     /// ends would hold the program for ever.
     const TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -447,7 +483,7 @@ mod on_a_mac {
     type Check = fn(MainThreadMarker);
 
     pub fn run() -> ExitCode {
-        let all: [(&str, Check); 7] = [
+        let all: [(&str, Check); 8] = [
             (
                 "every_edge_keeps_the_proportions_until_they_change",
                 every_edge_keeps_the_proportions_until_they_change,
@@ -472,6 +508,10 @@ mod on_a_mac {
             (
                 "a_window_that_is_gone_is_not_held",
                 a_window_that_is_gone_is_not_held,
+            ),
+            (
+                "the_screens_are_told_with_what_the_menu_bar_leaves",
+                the_screens_are_told_with_what_the_menu_bar_leaves,
             ),
         ];
         let asked = Asked::of(std::env::args().skip(1));

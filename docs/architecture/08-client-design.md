@@ -3914,12 +3914,22 @@ has four parts, three of them pure:
   back and goes out again at once has exactly one.
   Where the window of a stream was is remembered for as long as the stream
   is watched, and where the last one was while
-  the client runs; a first one opens inside the bottom right corner
-  of the main window. One that would open on another opens beside it
-  (`PopOutPlace::beside`): above it, then in a new column to the left, 12
-  apart, inside the rectangle of the main window, and when that is full 32
-  down and right of the last one. The toolkit names the screens but not the
-  part of one that the taskbar leaves free, so the main window is the area.
+  the client runs. A window opens where a hand reaches it
+  (`model/pop_out/desk.rs`): the area for it is the part of the main window
+  that lies on the working area (without the taskbar, the Dock and the menu
+  bar) of the monitor with the most of the main window; that whole working
+  area if a first window has no room in the part; and that of the primary
+  monitor while the main window is on none or hidden. A first one opens
+  inside the bottom right corner of the area, and so does one whose
+  remembered place has less than 64 logical pixels each way on a screen.
+  One that would open on another opens beside it (`PopOutPlace::beside`):
+  above it, then in a new column to the left, 12 apart, inside the area,
+  and when that is full 32 down and right of the last one. The toolkit
+  names the screens but not their working areas, so the platform shell is
+  asked as a window opens (`window::AskScreens`), on Windows in pixels and
+  on macOS in points, which are one row of numbers for all its screens. On
+  Linux the toolkit's screens are taken whole, and where it names none, as
+  under Wayland, the main window is the area.
   The title of a window is whose stream it is, in the words of the strip,
   for the taskbar to tell them apart; the name of a member is cut to the
   length a name may have and has no control characters
@@ -3945,9 +3955,11 @@ has four parts, three of them pure:
   window procedure answers `WM_SIZING` in the proportions of the
   picture. The client's own windows were checked there on a desktop that is
   never on the screen (`tests/stream_windows_apart.rs`): where and how large
-  they open, that none lies on another, the shape of each, one that closes
-  and opens again, that they stay while the main window is hidden and do not
-  hold the client once it closes. **Not tried by hand**: an edge under a mouse. On macOS
+  they open, also with most of the main window off the screen, that none
+  lies on another, the shape of each, one that closes and opens again, that
+  they stay while the main window is hidden and do not hold the client once
+  it closes. **Not tried by hand**: an edge under a mouse, and monitors of
+  different scaling. On macOS
   (`src/os/macos/stream_window.rs`) AppKit keeps the proportions, and
   the shell tells them to it again at every step of a drag (section 7).
   On both each window is held to its own proportions, and what is kept for

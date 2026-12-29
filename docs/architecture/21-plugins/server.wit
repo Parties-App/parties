@@ -1,0 +1,308 @@
+/// What happens around a plugin. The events of one view come in their order, and behind the opening of that view.
+interface events {
+    use types.{activity-id, channel-id, member, member-id, view-id};
+
+    type command-id = u64;
+    /// One call of `audio.play`.
+    type sound-id = u64;
+
+    /// Something happened. A member hears from the plugin only through what it answers with.
+    variant event {
+        /// First event of every run, and again when the settings of the plugin were changed.
+        configured,
+        activity-started(activity),
+        /// The activity is over; its views and its sound have ended already.
+        activity-ended(activity-id),
+        view-opened(view),
+        view-closed(view-id),
+        /// From the client part of an open view. The server says who sent it, so it cannot be claimed.
+        view-message(view-message),
+        /// A member entered or left the voice channel of an activity.
+        voice-joined(presence),
+        voice-left(presence),
+        sound-ended(sound-end),
+        /// Capability `commands`.
+        command(command),
+        /// Capability `chat-read`.
+        chat-message(chat-message),
+        /// The plugin is about to be stopped: it has five seconds to write down what it wants to keep.
+        stopping,
+    }
+
+    record sound-end {
+        activity: activity-id,
+        sound: sound-id,
+        reason: end-reason,
+    }
+
+    enum end-reason {
+        /// The stream of samples was closed, and all of it was sent.
+        finished,
+        /// The plugin dropped the sound.
+        stopped,
+        /// The activity ended, or its channel is gone.
+        cut-off,
+    }
+
+    record activity {
+        id: activity-id,
+        channel: channel-id,
+        started-by: member-id,
+        /// True for one that was running when the plugin host started anew.
+        resumed: bool,
+    }
+
+    record view {
+        id: view-id,
+        activity: activity-id,
+        member: member,
+        /// A BCP 47 tag, such as `ru`.
+        language: string,
+    }
+
+    record view-message {
+        view: view-id,
+        activity: activity-id,
+        member: member-id,
+        data: list<u8>,
+    }
+
+    record presence {
+        activity: activity-id,
+        member: member,
+    }
+
+    /// To be answered with `commands.answer` within ten seconds; after that the server says that nothing came.
+    record command {
+        id: command-id,
+        /// Where it was written.
+        channel: channel-id,
+        /// The voice channel the member is in, if the plugin is on there.
+        room: option<channel-id>,
+        /// The activity of the plugin in `room`, or else in `channel`.
+        activity: option<activity-id>,
+        member: member,
+        /// The name in the manifest, without the slash.
+        name: string,
+        arguments: string,
+    }
+
+    record chat-message {
+        id: u64,
+        channel: channel-id,
+        author: member,
+        text: string,
+    }
+}
+
+/// Members, rooms and rights. Always there; a channel the plugin is not on for does not exist for it.
+interface party {
+    use types.{channel-id, member, member-id};
+
+    record channel {
+        id: channel-id,
+        name: string,
+        voice: bool,
+    }
+
+    enum right {
+        /// May end an activity somebody else started: `ManageChannels` in the channel, or `MuteMembers`
+        /// for one that plays sound.
+        manage-activity,
+        /// May write in the chat of the channel.
+        write,
+        /// May bring sound into the channel: `UseAuxAudio`, and not muted by a moderator.
+        play-sound,
+    }
+
+    /// Those of these who are members of the party still.
+    members: func(ids: list<member-id>) -> list<member>;
+    /// The channels the plugin is turned on for.
+    channels: func() -> list<channel>;
+    /// Who is in the voice channel now.
+    in-voice: func(channel: channel-id) -> list<member>;
+    allowed: func(member: member-id, channel: channel-id, right: right) -> bool;
+    enum role-answer {
+        yes,
+        no,
+        /// The setting names no role: the plugin decides what that means.
+        not-set,
+    }
+
+    /// Whether the member has one of the roles that a setting of the kind `roles` names.
+    has-role-of: func(member: member-id, setting: string) -> role-answer;
+}
+
+/// The settings the owner of the party gave, by the keys of the manifest.
+interface settings {
+    variant value {
+        text(string),
+        number(f64),
+        toggle(bool),
+        /// The value of the entry that was picked.
+        choice(string),
+    }
+
+    /// The value, or the default of the manifest. None for one that has neither, and for the kind `roles`.
+    get: func(key: string) -> option<value>;
+}
+
+interface activities {
+    use types.{activity-id, channel-id, member-id, text, timed};
+
+    /// The line everybody sees under the channel, and on the button that opens the activity.
+    record status {
+        text: text,
+        /// How far a track or a round is.
+        progress: option<timed>,
+    }
+
+    enum start-error {
+        /// The plugin is not on for this channel.
+        no-such-channel,
+        /// One is running there already.
+        running,
+        /// This member may not start one there.
+        not-allowed,
+        too-many,
+    }
+
+    /// For somebody who asked for it, as with a command: the server asks for their rights, not for the plugin's. The
+    /// activity can be used at once, and `activity-started` comes as well.
+    start: func(channel: channel-id, by: member-id) -> result<activity-id, start-error>;
+    /// Members see at most one change a second, the last one.
+    set-status: func(activity: activity-id, status: option<status>);
+    end: func(activity: activity-id);
+}
+
+/// To the client parts.
+interface views {
+    use types.{activity-id, view-id};
+
+    enum send-error {
+        /// The view is closed.
+        closed,
+        /// Longer than 64 KiB.
+        too-long,
+    }
+
+    enum picture-error {
+        /// Not a PNG, JPEG or WebP, or larger than 512 KiB or 1024 by 1024 pixels.
+        invalid,
+        /// The activity has 64, or the plugin 32 MiB of them, already.
+        too-many,
+    }
+
+    /// Arrives once, whole, and behind what was sent to the view before. A view that does not keep up is closed.
+    send: func(view: view-id, data: list<u8>) -> result<_, send-error>;
+    /// The same to every open view of the activity.
+    send-all: func(activity: activity-id, data: list<u8>) -> result<_, send-error>;
+    /// A picture the pages of the activity may name, such as the cover of a track. The same name again replaces it, an
+    /// empty one removes it. It is sent to a client when its page names it, and is gone with the activity.
+    set-picture: func(activity: activity-id, name: string, data: list<u8>) -> result<_, picture-error>;
+}
+
+/// The clock both parts read.
+interface time {
+    /// Milliseconds since the Unix epoch, set when the server starts and steady from then on. What `timed` and `clock`
+    /// are given is of this clock; the one of WASI may differ from it.
+    now: func() -> u64;
+}
+
+/// Capability `voice-play`: sound into the voice channel of an activity.
+interface audio {
+    use types.{activity-id};
+    use events.{sound-id};
+
+    enum layout { mono, stereo }
+
+    enum play-error {
+        no-such-activity,
+        /// The channel of the activity is not a voice channel.
+        not-voice,
+        /// The activity plays already: stop that first.
+        busy,
+    }
+
+    /// Plays 16-bit little-endian samples at 48 kHz, frame by frame at the speed they are heard. The host reads two
+    /// seconds ahead and no more, so whoever writes waits for the room.
+    play: func(activity: activity-id, layout: layout, samples: stream<u8>) -> result<sound, play-error>;
+
+    /// Dropping it ends the sound at once, and another may be played.
+    resource sound {
+        id: func() -> sound-id;
+        pause: func();
+        resume: func();
+        /// Milliseconds of sound the room was sent.
+        position: func() -> u64;
+    }
+}
+
+/// Capability `commands`.
+interface commands {
+    use types.{text};
+    use events.{command-id};
+
+    /// Only the member who gave the command sees it. False when it was answered already, or came too late.
+    answer: func(command: command-id, answer: result<text, text>) -> bool;
+}
+
+/// Capability `chat-post`: messages in the name of the plugin.
+interface chat {
+    use types.{channel-id};
+
+    enum post-error {
+        no-such-channel,
+        /// Longer than the server allows, or empty.
+        invalid,
+        /// More than ten in ten seconds.
+        too-many,
+    }
+
+    /// Written into the history as it is, in one language for all. A mention in it notifies nobody.
+    post: async func(channel: channel-id, text: string) -> result<u64, post-error>;
+    /// Only the plugin's own; counts like a message.
+    delete: async func(message: u64) -> result<_, post-error>;
+}
+
+/// Capability `voice-listen`: what is said in the channel of an activity. The owner turns it on for each channel, and
+/// the client says so to everybody in it.
+interface voice {
+    use types.{activity-id, member-id};
+
+    record heard {
+        member: member-id,
+        /// In the time of the party.
+        at-ms: u64,
+        /// 20 ms of 16-bit little-endian mono samples at 48 kHz.
+        samples: list<u8>,
+    }
+
+    enum listen-error {
+        no-such-activity,
+        not-voice,
+        /// The owner did not turn it on for this channel.
+        not-allowed,
+    }
+
+    listen: func(activity: activity-id) -> result<stream<heard>, listen-error>;
+}
+
+/// The server part. Beside these it may import WASI 0.3, within what the host of the server allows.
+world server-part {
+    import party;
+    import settings;
+    import activities;
+    import views;
+    import time;
+    import audio;
+    import commands;
+    import chat;
+    import voice;
+
+    use events.{event};
+
+    /// Runs for as long as the plugin is on. The events come in order, and the next one waits until this one was read.
+    /// Returning is the end of the plugin; an error is shown to the owner.
+    export run: async func(events: stream<event>) -> result<_, string>;
+}

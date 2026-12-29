@@ -121,7 +121,7 @@ stay or be removed.
 |---|---|---|---|
 | 62 | `Administrator` | S | Every permission, in every channel; overwrites do not apply |
 
-Bits 15, 25–31, 34, 46–61 are reserved. Unknown bits are stored and passed
+Bits 15, 25–31, 34, 46–61 are reserved; 46 is meant for `UseActivities`, taking part in plugins ([21](21-plugins.md) section 8). Unknown bits are stored and passed
 through unchanged, so an older client can edit a role without erasing bits a
 newer server understands. In resolution and under rule H4 a reserved bit
 behaves like a scope-C bit: overwrites apply to it, and a member can change

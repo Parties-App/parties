@@ -1,0 +1,54 @@
+[package]
+name = "parties-plugin-api"
+description = "What is known about a plugin without running one: its interface, manifest, package and the parts of it a client fetches, with every rule and limit for them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Opens to `parties-fuzz` what is private: the check of one file of a package
+# by itself, and the making of an archive out of any files.
+fuzzing = []
+
+[dependencies]
+# The size a picture states in its header, and the rule for names.
+parties-proto = { path = "../parties-proto" }
+# The manifest (MIT OR Apache-2.0), in the version the server reads its
+# configuration with.
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+# The lexer and the grammar of that crate (MIT OR Apache-2.0), to measure how
+# deep a manifest goes before anything is built of it.
+toml_parser = { version = "1.1", default-features = false, features = ["std"] }
+# The parser of Fluent files (Apache-2.0 OR MIT), the one the client reads
+# them with (`fluent-bundle`).
+fluent-syntax = "0.12"
+# The tag of a language (MIT OR Apache-2.0), as `parties-l10n` reads it.
+unic-langid = { version = "0.9", default-features = false }
+# The versions of a plugin and of an interface (MIT OR Apache-2.0).
+semver = { version = "1", default-features = false, features = ["std"] }
+# The compression and the checksum of a package (MIT OR Apache-2.0), in Rust
+# alone.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# The hash that names a part (MIT OR Apache-2.0).
+sha2 = { version = "0.11", default-features = false }
+# What a component imports and exports, without compiling it (MIT, one of
+# three licences to choose from). The version line of wasmtime 48, which will
+# run what is checked here. Without its validator.
+wasmparser = { version = "0.254", default-features = false, features = ["std", "component-model"] }
+# Typed errors (docs/architecture/02-target-architecture.md section 7).
+thiserror = { version = "2", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# Property tests: nothing panics, and what is written is read back.
+proptest = { version = "1", default-features = false, features = ["std"] }
+# A folder per test.
+tempfile = "3"
+# Components for the tests, made from the interface itself (MIT, one of three
+# licences to choose from), in the version of `wasmparser`.
+wit-component = { version = "0.254", default-features = false, features = ["dummy-module"] }
+wit-parser = { version = "0.254", default-features = false, features = ["std"] }

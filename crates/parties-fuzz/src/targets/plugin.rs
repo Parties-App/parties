@@ -1,0 +1,132 @@
+//! The files of a plugin, which come from whoever made it, and to a client
+//! from any server: `parties-plugin-api`.
+
+use core::mem::discriminant;
+
+use parties_audio::sounds::decode_wav;
+use parties_plugin_api::fuzzing::check_file;
+use parties_plugin_api::{Assets, Code, Face, Host, NetworkRule, Package, PackageError};
+
+use crate::alloc::bounded;
+use crate::{Reached, Shape, Target};
+
+/// What an archive looks like, and the names that have a place in one.
+const WORDS: &[&[u8]] = &[
+    b"PK\x03\x04",
+    b"PK\x01\x02",
+    b"PK\x05\x06",
+    b"plugin.toml",
+    b"face.toml",
+    b"server.wasm",
+    b"client.wasm",
+    b"icon.png",
+    b"assets/a.png",
+    b"assets/a.webp",
+    b"assets/a.wav",
+    b"l10n/en.ftl",
+    b"l10n/ru.ftl",
+    b"LICENSES.txt",
+    b"../",
+    b"\0asm\x0d\0\x01\0",
+    b"{ $a ->\n *[b] ",
+    b"\\u12",
+    b"[[setting]]\n",
+    b"tcp://*:*",
+    b"*.example.org",
+];
+
+/// The harnesses of this module.
+pub const TARGETS: &[Target] = &[
+    Target {
+        name: "plugin_package",
+        run: plugin_package,
+        shape: Shape::Bytes,
+        max_len: 4096,
+        inputs: 20_000,
+        words: WORDS,
+    },
+    Target {
+        name: "plugin_part",
+        run: plugin_part,
+        shape: Shape::Bytes,
+        max_len: 4096,
+        inputs: 20_000,
+        words: WORDS,
+    },
+];
+
+/// The most a reader may hold for an input of `len` bytes. A byte of deflate
+/// is 1,032 bytes at most, which are there once as they come out and, of the
+/// server part, a second time as they are kept. The rest is for the state of
+/// the decompressor and for the tables of a manifest or of texts.
+fn most_held(len: usize) -> usize {
+    len * 2 * 1032 + 1024 * 1024
+}
+
+/// A package; and, as a random change of a packed file is seldom more than a
+/// wrong checksum, one file of it by itself: its name, a zero byte and what
+/// is in it.
+fn plugin_package(data: &[u8]) -> Reached {
+    let read = bounded(most_held(data.len()), || Package::read(data));
+    if let Ok(package) = &read {
+        let parts = package.parts();
+        let face = Face::read(parts.face.bytes()).expect("the face of a package");
+        assert_eq!(face.manifest, package.manifest().face);
+        if let Some(assets) = &parts.assets {
+            Assets::read(assets.bytes()).expect("the assets of a package");
+        }
+        if let Some(code) = &parts.code {
+            Code::read(code.bytes()).expect("the code of a package");
+        }
+    }
+    let file = data.iter().position(|byte| *byte == 0).and_then(|end| {
+        let name = core::str::from_utf8(&data[..end]).ok()?;
+        Some(one_file(name, &data[end + 1..]))
+    });
+    Reached::at((place(&read), file))
+}
+
+/// The length of the name and how far the check of the contents came.
+fn one_file(name: &str, contents: &[u8]) -> (usize, u64) {
+    let checked = bounded(most_held(contents.len()), || check_file(name, contents));
+    if checked.is_ok() && name.ends_with(".wav") {
+        // What the client plays its sounds with takes every sound of a
+        // plugin, and all of it.
+        let samples = decode_wav(contents).expect("a sound for the client");
+        assert!(samples.len() <= 3 * 48_000);
+    }
+    if let Ok(entry) = core::str::from_utf8(contents) {
+        if let Ok(rule) = NetworkRule::parse(entry) {
+            assert_eq!(NetworkRule::parse(&rule.to_string()), Ok(rule));
+        }
+        if let Ok(host) = Host::parse(entry) {
+            assert_eq!(Host::parse(&host.to_string()), Ok(host));
+        }
+    }
+    (name.len(), place(&checked))
+}
+
+/// What a client fetched from a server.
+fn plugin_part(data: &[u8]) -> Reached {
+    let most = most_held(data.len());
+    let face = bounded(most, || Face::read(data));
+    if let Ok(face) = &face {
+        assert!(face.texts.contains_key("en"));
+    }
+    let assets = bounded(most, || Assets::read(data));
+    let code = bounded(most, || Code::read(data));
+    Reached::at((place(&face), place(&assets), place(&code)))
+}
+
+/// How far a reader came: which error it gave, without what is named in it.
+fn place<T>(read: &Result<T, PackageError>) -> u64 {
+    let reached = match read {
+        Ok(_) => Reached::at("read"),
+        Err(PackageError::Archive(error)) => Reached::at(discriminant(error)),
+        Err(PackageError::Manifest(error)) => Reached::at(discriminant(error)),
+        Err(PackageError::Texts { error, .. }) => Reached::at(discriminant(error)),
+        Err(PackageError::Component { error, .. }) => Reached::at(discriminant(error)),
+        Err(error) => Reached::at(discriminant(error)),
+    };
+    reached.0
+}

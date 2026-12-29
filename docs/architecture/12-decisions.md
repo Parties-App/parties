@@ -438,6 +438,13 @@ on no system. `cargo deny` finds them still, it seems because it takes
 its list. Without the two exceptions the check fails. Whether the one for
 `option-ext` may stay is **for the owner to confirm**.
 
+`wasmparser`, with which `parties-plugin-api` looks into the parts of a plugin
+(D-56), and what its tests make components with (`wit-component`, `wit-parser`,
+`wasm-encoder`, `wasm-metadata`, `wast`, `wat`) need no exception: each is given
+under Apache-2.0 WITH LLVM-exception, Apache-2.0 or MIT, at our choice.
+wasmtime itself is under the first alone. Its crates get their exceptions, each
+by name, with the plugin host that brings them.
+
 Every package carries the licence texts of what is in it, and each program
 has a bill of materials: [11](11-quality-and-release.md) section 5.4. What
 that work found on 2026-12-22, **for the owner to confirm**:
@@ -1294,9 +1301,10 @@ new is stored. The phones do not ask: they offer no hardware key.
 own; wasmtime's long-term version 48; its interpreter Pulley in every client that runs plugin code, and on the server unless its host turns native code on; only the owner of a party installs plugins; what is played
 for in poker is worth nothing; plugins that come with the server are poker and music, without a catalogue; on the iPhone no plugin code is downloaded, the server sends the finished page; private addresses beside the server are closed to
 plugins unless its host opens them.
-**Needs the owner:** SoundCloud's terms forbid "any webcasting radio app", and each server needs an application of its own registered there.
-**State:** designed; nothing is built.
-**Where:** [21](21-plugins.md), [21-plugins/](21-plugins/).
+**Decided by the owner (2026-12-29), knowing its terms:** the music comes from SoundCloud, although the terms forbid "any webcasting radio app" and a key may be withdrawn. Each server needs an
+application of its own registered there.
+**State:** designed. Built is the crate that reads and checks packages, `crates/parties-plugin-api`, which nothing uses yet; no plugin runs.
+**Where:** [21](21-plugins.md), [the interface](../../crates/parties-plugin-api/wit/).
 
 ## 2. Questions for the project owner
 

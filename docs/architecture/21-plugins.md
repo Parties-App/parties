@@ -1,8 +1,10 @@
 # 21 — Plugins
 
-> Status: design, 2026-12-29. Asked for by the owner that day (D-56). **Nothing of it is built.** What was tried, on one PC, is in section 14.
-> The interface itself is in [21-plugins/](21-plugins/): [types.wit](21-plugins/types.wit), [server.wit](21-plugins/server.wit),
-> [client.wit](21-plugins/client.wit). It moves to the crate of step P1 and is the source of truth for names and types.
+> Status: design, 2026-12-29. Asked for by the owner that day (D-56). **Step P1 is begun:** the crate `parties-plugin-api` reads the manifest, the package and its
+> parts and checks them (section 3), and `parties-pack` makes a package of a folder. No plugin runs yet, and neither the server nor the client uses the crate.
+> What was tried, on one PC, is in section 14.
+> The interface itself is in the crate, in [wit/](../../crates/parties-plugin-api/wit/): [types.wit](../../crates/parties-plugin-api/wit/types.wit), [server.wit](../../crates/parties-plugin-api/wit/server.wit),
+> [client.wit](../../crates/parties-plugin-api/wit/client.wit). It is the source of truth for names and types.
 
 ## 1. What a plugin is
 
@@ -53,15 +55,23 @@ graph LR
 
 A `.pplug` file is a ZIP with exactly these places; anything else in it is an error.
 
-| Place | What |
-|---|---|
-| `plugin.toml` | The manifest |
-| `server.wasm` | The server part |
-| `client.wasm` | The client part, if there is one |
-| `icon.png` | 256 by 256 |
-| `assets/` | Pictures (PNG, WebP) and short sounds (WAV) for the client part |
-| `l10n/<language>.ftl` | Its texts, Fluent like ours ([16](16-translation.md)). English must be there; the others fall back to it |
-| `LICENSES.txt` | What it is made of |
+| Place | What | At most, unpacked |
+|---|---|---|
+| `plugin.toml` | The manifest | 64 KiB, with tables and lists eight deep in each other |
+| `server.wasm` | The server part | 16 MiB |
+| `client.wasm` | The client part: there if, and only if, the activity opens a page | 4 MiB |
+| `icon.png` | 256 by 256 | 512 KiB |
+| `assets/` | May be missing. Pictures (`.png`, `.webp`) and sounds (`.wav`) for the client part, also in folders. A page names one by its path below `assets/`, such as `cards/ace.png`. A sound lasts three seconds at most and is what the client plays its own from: 16-bit PCM, mono, 48 kHz | Section 7 |
+| `l10n/<language>.ftl` | Its texts, Fluent like ours ([16](16-translation.md)). The language is a tag in its usual spelling (`en`, `pt-BR`). English must be there; the others fall back to it | 256 KiB each; a message 16 KiB with 64 opening brackets |
+| `LICENSES.txt` | What it is made of, in UTF-8 | 1 MiB |
+
+**The ZIP is read strictly**, so that there is one answer to what is in it. Names are ASCII letters, digits, `-`, `_` and `.` with `/` between folders, 128 characters at most, and no part of
+one starts or ends with a dot or is the name of a device on Windows, whatever follows its first dot (`con.png`). Neither two files nor two folders may differ only in upper and lower case, and no path is a
+file and a folder. The files lie one behind the other from the first byte to the directory, which ends the file; the
+header of each says what the directory says of it. Files are stored or deflated, with their sizes in front. No entries for folders, no links, no encryption, no ZIP64, no comment, neither of
+the archive nor of a file. Of the extra fields only times and owners are let through (`0x000A`, `0x5455`, `0x5855`, `0x7855`, `0x7875`): another could give a file a second name, and then two programs see two packages. Every
+stated size is compared with its limit, and with what so many packed bytes can hold, before anything is unpacked; so are the sums, of the assets and of the icon with all texts (section 7). `parties-pack <folder> <file.pplug>`, a small
+program in `parties-plugin-api`, makes such a file of a folder and says what is wrong with it.
 
 ```toml
 [plugin]
@@ -85,6 +95,7 @@ voice-play = true               # and chat-post, chat-read, voice-listen
 memory-mb = 128
 disk-mb = 64
 processor-percent = 100         # of one core
+connections = 64                # open at a time, lookups too
 
 [[setting]]
 key = "client-secret"
@@ -107,12 +118,17 @@ arguments = "command-play-arguments"
 
 | Field | Rule |
 |---|---|
-| `id` | Two to eight parts of `a-z0-9-`, 64 characters at most; the server refuses a second one that differs only in how it is written |
-| Texts | Every `name`, `summary` and `label` is a key of `l10n`; the text behind it has 200 characters at most |
-| `activity` | May be missing: a plugin of commands and messages only |
+| Depth | At most eight tables and lists in each other, counted before anything is built of the file; the example needs four. Each dot of a key counts, and each part of a `[header]` for two. The same holds for `face.toml` |
+| `id` | Two to eight parts of `a-z0-9-`, 64 characters at most. The first is no name of a device on Windows (`con`, `nul`, `com1`), for the id names a folder. There is one way to write an id, so two plugins of one id are the same plugin |
+| `version`, `api` | A semantic version of 64 characters at most; `<major>.<minor>` of an interface the server knows (section 9) |
+| `publisher` | Shown as it is: 1 to 64 characters, by the rule for the names of parties |
+| Texts | Every `name`, `summary`, `label` and `arguments` (but the `name` of a command) is a key of `l10n`, 64 characters at most. The text behind it is in English at least, is plain, without `{ }`, for nothing gives it arguments, and in every language it is one line of 1 to 200 characters without control characters, direction overrides and what is not drawn, by the rule parties and rooms have for theirs, held to the text as the file has it: white space at either end or letters that are not in Unicode's form NFC are refused and not mended. It stands beside words of the client, also where that says whose page this is. The text behind `plugin.name` follows the rule for the names of parties and has 64 characters at most |
+| `activity` | May be missing: a plugin of commands and messages only. `per-channel` is 1 to 64, and 1 when it is left out |
 | `network` | At most 32 entries. A name alone is HTTPS and HTTP to it, on any port; `*.example.org` is every name below it and not `example.org` itself; `*` is every name. `tcp://name:port` and `udp://name:port` are for sockets, and `*` stands for every port or every name and address there too: `tcp://*:*` with `udp://*:*` and `*` is all of the internet, and the owner is asked for it in these words |
+| Hosts in `network` | HTTP goes to names only: `*` alone does not allow `http://192.0.2.1/`. For sockets an address may stand in place of a name, an IPv6 one in brackets. Names are compared without regard to case and to a dot at the end. An international name is written in its ASCII form (`xn--...`) and has to be asked for in it: nothing converts it |
 | `voice-play`, `voice-listen`, `chat-post`, `chat-read` | `true` or missing |
-| Settings | At most 32, with the kinds `text` (`most`, 1 to 1,024 characters), `secret` (the same), `number` (`least`, `most`, `step`), `toggle`, `choice` (2 to 32 `choices`), `roles`. All but `secret` and `roles` may have a `default`; `required` keeps the plugin off until there is a value |
+| `limits` | Whole numbers from 1 to the most of section 4.3; what is left out has the default there |
+| Settings | At most 32, with keys of their own (`a-z0-9-`, 32 characters at most, as the values of choices) and the kinds `text` (`most`, 1 to 1,024 characters; 1,024 when it is left out), `secret` (the same), `number` (`least`, `most`, and `step` if not every number between is good; the default is `least` and a number of whole steps), `toggle`, `choice` (2 to 32 `choices`), `roles`. All but `secret` and `roles` may have a `default`, which for a `text` is empty or one line by the same rule as the texts above, as the file has it; `required` keeps the plugin off until there is a value |
 | Commands | At most 16, `a-z0-9-` of 32 characters at most; having one is the capability `commands`. Two plugins with the same command: the client shows both with the names of their plugins |
 
 The settings page of a plugin is made by the client from `[[setting]]`; no code of the plugin runs for it. A secret is written and never read back: the page
@@ -120,7 +136,15 @@ says only that there is one.
 
 At installation the server checks the whole package (sizes, names, pictures, that both components compile and import only what they may) and makes three **parts** for the clients
 from it, each named by its hash: the **face** (icon, texts, what a client needs of the manifest), the **assets**, and the **code** (`client.wasm`). The server part and the settings never leave the
-server.
+server; the texts of their labels do, being in the same files as the others.
+
+A part is a ZIP by the rules above, so one reader does for both. Its files stand in the order of their names, without times, and are packed as they are in the package: nothing is compressed a second time, so its bytes and its
+hash depend neither on the system nor on the version of a compressor in the server. The manifest of the face is `face.toml` (`[plugin]`, `[activity]` and `[[command]]`, as in `plugin.toml`). A client checks every rule again
+when it reads a part, but passes over keys of `face.toml` that it does not know. The face
+does not say which texts are labels of settings: the client holds those to the rule when it makes the settings page.
+
+What `parties-plugin-api` sees of a component without compiling it is its kind, the names of what it imports and exports, how much code it has, and how its modules and components lie in each other: 64 deep at most, also in the server part. That it is valid, and that its types are those of the interface, shows when
+the plugin host compiles and links it: that half of the check is not built.
 
 ## 4. The server part
 
@@ -231,9 +255,9 @@ Rules a page is held to, before anything of it is drawn:
 | New pages | 30 a second; more are drawn as one |
 | Time | 100 ms for one call, 2 s for the first; then the page is closed and says that the plugin does not answer |
 | Share of the processor | A quarter of one core for each page, up to one second saved up; then calls wait, and messages wait at the server. `wake-after` has at least 33 ms |
-| Compiling | One at a time in the whole client, on a thread of low priority, never the one of the window or of sound. Before it, a look at the file: 4 MiB in all, 20,000 functions, 128 KiB for one. After 20 s the page says that the plugin cannot be loaded; the thread cannot be stopped and is waited for before the next. The numbers are assumed and get measured in P3 |
+| Compiling | One at a time in the whole client, on a thread of low priority, never the one of the window or of sound. Before it, a look at the file: 4 MiB in all, 20,000 functions (those of all modules in it, and the ones that lead into and out of the component), 128 KiB for one, 64 modules and components inside of it. After 20 s the page says that the plugin cannot be loaded; the thread cannot be stopped and is waited for before the next. The numbers are assumed and get measured in P3 |
 | Memory | 32 MiB |
-| Pictures | Packed: 4096 by 4096 at most. Each is decoded to the size it is shown at; 64 MiB of them for a page, and what goes beyond stays a grey field |
+| Pictures | Packed: 4096 by 4096 at most. That is what the header says; the decoder has the same limit of its own, because the frame in a WebP can state another size. Each is decoded to the size it is shown at; 64 MiB of them for a page, and what goes beyond stays a grey field |
 | Sounds | Four `cue` a second |
 | A page that breaks a rule (a key twice, a child that stands before its parent, a number that is none) | The page before it stays. After ten the view is closed |
 
@@ -330,9 +354,11 @@ A new version of a plugin changes the hashes, of those parts that are different.
 | Limit | |
 |---|---|
 | Package | 64 MiB |
-| Face | 1 MiB, 64 languages |
+| Face | 1 MiB, packed and unpacked; 64 languages |
 | Assets | 16 MiB packed, 64 MiB unpacked, 512 files |
-| Code | 4 MiB |
+| Code | 4 MiB, packed and unpacked |
+
+A package whose parts would be larger is refused when it is installed.
 
 ## 8. Who may do what
 
@@ -403,7 +429,7 @@ everybody who enters, and it cannot be on in a channel with end-to-end encryptio
 
 **Versions.** The package `parties:plugin` follows semantic versions. A server runs every plugin of its major version whose minor it knows. Within a major version functions
 and interfaces are added and nothing is changed or removed; an event, an input or an element is a case of a variant, which cannot be added to, so new ones come
-as a new interface beside the old one.
+as a new interface beside the old one. A component may import `parties:plugin` in the version that `api` names or an older minor one, and never a preview (`-rc`), neither of it nor of WASI.
 
 **The SDK** is the crate `parties-plugin`: it hides the flat list of nodes behind builders, carries typed messages between the parts, and has a program that runs both
 parts on one machine without a server, for the tests of a plugin. Plugins can be written in any language that makes components; Rust is what we write, try and document.
@@ -502,7 +528,7 @@ Everything that parses what comes from outside (package, parts, pages, frames) g
 
 | | |
 |---|---|
-| `crates/parties-plugin-api` | The WIT, the manifest, the package and its parts: reading, checking, limits. No runtime |
+| `crates/parties-plugin-api` | **Built.** The WIT, the manifest, the package and its parts: reading, checking, limits. No runtime. With it the program `parties-pack`, which needs nothing the crate does not have |
 | `crates/parties-plugin-host` | wasmtime for both sides; features `server` (WASI, sound) and `client`. The only crate that names wasmtime |
 | `crates/parties-opus` | Our Opus wrapper, taken out of `parties-audio`, because the plugin host needs it without devices |
 | `parties-proto`, `parties-server`, `parties-core`, `parties-ui` | Their share: messages, state and rights; streams and cache; the renderer of pages |
@@ -514,7 +540,7 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 
 | Step | Result | Shows |
 |---|---|---|
-| P1 | API crate, plugin host, process, limits, our layer before files and sockets, network; a test plugin that tries to get out | Every line of sections 4.2 and 4.3 has a test that fails without it |
+| P1 | API crate (built), plugin host, process, limits, our layer before files and sockets, network; a test plugin that tries to get out | Every line of sections 4.2 and 4.3 has a test that fails without it |
 | P2 | Protocol, state, permission, installation, settings, `partiesctl plugins`, the plugin stream | Two headless clients and a test plugin talk to each other |
 | P3 | Client part in the engine: cache, Pulley, pages compared, limits | A page from a server, headless |
 | P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins" | The test plugin in the window |
@@ -528,7 +554,7 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 
 | Question | Until it is answered |
 |---|---|
-| Is SoundCloud worth it under its terms, and who has an application there to try with? | P6 is built to the end but for the trial with a real key |
+| Who has an application at SoundCloud to try with? (That it is SoundCloud, whatever its terms put at risk, the owner decided on 2026-12-29) | P6 is built to the end but for the trial with a real key |
 | `symphonia`, which decodes AAC in the music plugin, is under MPL-2.0 (weak copyleft: changes of its own files are published). An exception to D-18 | It is linked into the plugin only, not into the server or the client |
 | Should an administrator be able to install plugins, too? | The owner only |
 | Does poker belong into the app for the iPhone at all, given the age it brings? | Decided at P7 |

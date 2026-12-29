@@ -31,7 +31,7 @@ Number 01 described version 0.1, which was written in C++; it is in the history.
 | 18 | [iOS client](18-ios-client.md) | What is there for the iPhone, the steps to TestFlight, the open questions |
 | 19 | [Linux client](19-linux-client.md) | The plan for it: what is missing, the trial of lurq, the steps, the open questions |
 | 20 | [Android client](20-android-client.md) | What there is for Android, what lurq lacks there, the steps and the open questions |
-| 21 | [Plugins](21-plugins.md) | The interface for plugins on the server and in the client, their sandbox, poker and music, the order of building. Not built |
+| 21 | [Plugins](21-plugins.md) | The interface for plugins on the server and in the client, their sandbox, poker and music, the order of building. Begun: packages are read and checked, none runs |
 
 Reports of what was tried on real machines are in [spikes](../spikes/).
 

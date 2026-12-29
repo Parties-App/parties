@@ -10,6 +10,7 @@
 //!
 //! assert_eq!(picture::png_size(b"GIF89a"), None);
 //! assert_eq!(picture::jpeg_size(b"GIF89a"), None);
+//! assert_eq!(picture::webp_size(b"GIF89a"), None);
 //! ```
 
 /// The eight bytes every PNG starts with.
@@ -74,9 +75,68 @@ pub fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
+/// The width and the height the header of a WebP states: of its canvas in the
+/// extended format, else of the one picture in it. All three formats are
+/// read; the length of the file that the header states is not looked at.
+#[must_use]
+pub fn webp_size(data: &[u8]) -> Option<(u32, u32)> {
+    if data.get(..4)? != b"RIFF" || data.get(8..12)? != b"WEBP" {
+        return None;
+    }
+    let header = data.get(20..30)?;
+    match data.get(12..16)? {
+        // A frame of VP8: three bytes, its start code, then 14 bits each and
+        // two for how it is scaled.
+        b"VP8 " if header[3..6] == [0x9D, 0x01, 0x2A] => {
+            let side = |low: u8, high: u8| u32::from(u16::from_le_bytes([low, high]) & 0x3FFF);
+            Some((side(header[6], header[7]), side(header[8], header[9])))
+        }
+        // Without loss: a signature, then 14 bits each, less one.
+        b"VP8L" if header[0] == 0x2F => {
+            let bits = u32::from_le_bytes([header[1], header[2], header[3], header[4]]);
+            Some(((bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1))
+        }
+        // Extended: four bytes of flags, then 24 bits each, less one.
+        b"VP8X" => {
+            let side =
+                |at: usize| u32::from_le_bytes([header[at], header[at + 1], header[at + 2], 0]) + 1;
+            Some((side(4), side(7)))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A WebP with one chunk of this kind, whose data starts with `header`.
+    fn webp(kind: &[u8; 4], header: [u8; 10]) -> Vec<u8> {
+        [b"RIFF\x16\0\0\0WEBP", &kind[..], b"\x0A\0\0\0", &header].concat()
+    }
+
+    #[test]
+    fn a_webp_states_its_size_in_three_ways() {
+        // As ImageMagick 7 writes a picture of 300 by 5 pixels.
+        let lossy = webp(
+            b"VP8 ",
+            [0xF0, 0x03, 0, 0x9D, 0x01, 0x2A, 0x2C, 0x01, 0x05, 0x00],
+        );
+        let lossless = webp(
+            b"VP8L",
+            [0x2F, 0x2B, 0x01, 0x01, 0x00, 0x07, 0x10, 0xFD, 0x8F, 0xFE],
+        );
+        let extended = webp(b"VP8X", [0x10, 0, 0, 0, 0x2B, 0x01, 0, 0x04, 0, 0]);
+        for file in [lossy, lossless, extended] {
+            assert_eq!(webp_size(&file), Some((300, 5)), "{file:?}");
+            for len in 0..file.len() {
+                assert_eq!(webp_size(&file[..len]), None);
+            }
+        }
+        assert_eq!(webp_size(&webp(b"VP8 ", [0; 10])), None, "no start code");
+        assert_eq!(webp_size(&webp(b"VP8L", [0; 10])), None, "no signature");
+        assert_eq!(webp_size(&webp(b"ANIM", [0; 10])), None, "another chunk");
+    }
 
     /// A start of an image, a segment of 16 bytes, then a frame header.
     fn jpeg(width: u16, height: u16) -> Vec<u8> {

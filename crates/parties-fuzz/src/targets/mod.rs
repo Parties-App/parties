@@ -7,6 +7,7 @@ pub mod client;
 pub mod identity;
 pub mod media;
 pub mod operator;
+pub mod plugin;
 pub mod texts;
 pub mod wire;
 
@@ -17,6 +18,7 @@ pub const ALL: &[&[Target]] = &[
     identity::TARGETS,
     media::TARGETS,
     operator::TARGETS,
+    plugin::TARGETS,
     #[cfg(feature = "client")]
     client::TARGETS,
 ];

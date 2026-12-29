@@ -42,6 +42,7 @@ parties-identity = { path = "../parties-identity", features = ["fuzzing"] }
 parties-server = { path = "../parties-server", features = ["fuzzing"] }
 parties-audio = { path = "../parties-audio", default-features = false }
 parties-update = { path = "../parties-update" }
+parties-plugin-api = { path = "../parties-plugin-api", features = ["fuzzing"] }
 parties-serverd = { path = "../../apps/parties-serverd" }
 partiesctl = { path = "../../apps/partiesctl" }
 parties-release = { path = "../../apps/parties-release" }

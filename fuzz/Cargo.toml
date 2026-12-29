@@ -324,6 +324,20 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "plugin_package"
+path = "fuzz_targets/plugin_package.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_part"
+path = "fuzz_targets/plugin_part.rs"
+test = false
+doc = false
+bench = false
+
 # As in the workspace.
 [patch.crates-io]
 rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51acf1900a5fbb03dcd4da344ed" }

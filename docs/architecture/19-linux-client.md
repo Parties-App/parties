@@ -708,7 +708,8 @@ of such a container is `tail`, which never asks after the processes it is left w
 three with a first process of that kind, the old script stopped with the same words in each: the second start had ended, and `try.sh` counted it. That it was
 so on GitHub is concluded from this; the log there does not name the processes. The script counts only those that run now, and names what it saw when it
 fails. It goes through to the removal in all three, and stops when a second client is really started beside the first (that one in Debian only).
-**It was not run on GitHub since.**
+**The second run on GitHub** (52359872396, 2026-12-28, commit 05f7b898), with the corrected script: all five trials passed, the `.deb` in Debian 12 and
+Ubuntu 24.04, the `.rpm` in Fedora and the AppImage in Debian 12 and Ubuntu 24.04.
 
 Besides, once, in Ubuntu 24.04 with openbox: an identity made in the window after a link had started the client. The join form then opened with that link in
 it. "Join" was not pressed. And a build with a made-up feed, 25 seconds from `/usr/bin` and as an AppImage runs it: no word of updates in the log. The

@@ -202,6 +202,8 @@ world client-part {
         /// The names of the members the page names, once it does, and again when one of them changes.
         members(list<member>),
         tick,
+        /// `send` said false because of what was not taken yet, and now there is room again.
+        room,
         /// By the key of the node.
         pressed(string),
         typed(tuple<string, string>),

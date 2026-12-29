@@ -140,10 +140,10 @@ what it knows is in one place.
 | The plugin host itself ends | Every plugin is off for a moment; the server starts the host again by the same delays. Voice, chat and streams notice nothing |
 
 **A member cannot fill the queue of the others.** What a page sends waits in a queue of its own (64 messages, 256 KiB). The server tells the page's client
-how much of it the plugin has taken, and the client sends no more than fits: `send` is false until there is room. A client that ignores that loses the page. (QUIC alone would not do: its window is
+how much of it the plugin has taken, and the client sends no more than fits: `send` is false until there is room, and the input `room` says when; the SDK tries again by itself. A client that ignores that loses the page. (QUIC alone would not do: its window is
 4 MiB for a stream and 16 MiB for the connection, which the member's own voice state and video share.) The plugin gets the messages of the pages by turns. All other events have a queue
 of 1,024. When it is full, a command and a new page are refused with "busy", chat messages are left out and counted in the log, and coming and going is kept as one last state for each member and view,
-so that nobody stays in a room for the plugin who has left it. Only a plugin that takes nothing at all for 30 seconds while something waits counts as hanging, which is treated as a trap.
+so that nobody stays in a room for the plugin who has left it. What starts and ends activities, sounds and the plugin itself is never left out: it has a place of its own, for there are 64 activities with one sound each at most. Only a plugin that takes nothing at all for 30 seconds while something waits counts as hanging, which is treated as a trap.
 
 ### 4.2 What it may reach
 
@@ -282,7 +282,7 @@ All of it belongs to the feature `plugins` ([03](03-protocol-v2.md) section 11).
 **The plugin stream**, type `0x05`, both ways, opened by the client: one for each view. This is the channel between the two parts.
 
 1. The client opens it and names the activity, language and whether it wants finished pages (section 13). The server checks the rights, and the plugin gets `view-opened`.
-2. From then on both write frames `[length varint][PluginFrame]`: a message of the plugin, how much was taken, a part of a picture the page asked for, a finished page (section 13), the time, or the reason of an end.
+2. From then on both write frames `[length varint][PluginFrame]`: a message of the plugin, how much was taken, a part of a picture the page asked for, a finished page (section 13) with the sounds to play and what the person did on it, the time, or the reason of an end.
 3. Closing the page, leaving the party or losing the right ends the stream, and the plugin gets `view-closed`.
 
 | | |
@@ -466,7 +466,8 @@ Texas hold'em without limit, two to nine players, for chips that are worth nothi
 
 So on the iPhone **no code of a plugin is downloaded**: the server runs the client part for it and sends the finished pages over the plugin stream. Decision 1 makes that possible: a page is data. The
 person sees and does the same. It costs the server one more instance for each open page, with the limits a page has everywhere (section 5.2): 16 at a time and so 512 MiB at the worst, beside `memory_mb`. The next person is told that no place is free. A page is sent as what differs from the one before,
-in as many frames of 64 KiB as it needs and 2 MiB at most. It does not count as waiting messages; while one is being sent, only the newest page waits. Face and assets are fetched as on any client: they are pictures and texts. This is our reading of the rules, and Apple has the last word. **Nothing
+in as many frames of 64 KiB as it needs and 2 MiB at most. It does not count as waiting messages; while one is being sent, only the newest page waits. What the person does goes up
+on the same stream, 60 actions a second at most, and of a slider or a field only the last value. Face and assets are fetched as on any client: they are pictures and texts. This is our reading of the rules, and Apple has the last word. **Nothing
 of it goes into the app while the first version is in review.** Until this step is built, an activity on the iPhone is its line and its sound, and says that its page opens on a computer.
 Simulated gambling, too, is a question of Apple's for the age of an app: poker has to be answered for there before that version is sent.
 

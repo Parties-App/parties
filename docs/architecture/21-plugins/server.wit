@@ -106,7 +106,8 @@ interface party {
     }
 
     enum right {
-        /// May end an activity somebody else started: `ManageChannels` in the channel.
+        /// May end an activity somebody else started: `ManageChannels` in the channel, or `MuteMembers`
+        /// for one that plays sound.
         manage-activity,
         /// May write in the chat of the channel.
         write,
@@ -203,7 +204,8 @@ interface views {
 
 /// The clock both parts read.
 interface time {
-    /// Milliseconds since the Unix epoch by the clock of the server.
+    /// Milliseconds since the Unix epoch, set when the server starts and steady from then on. What `timed` and `clock`
+    /// are given is of this clock; the one of WASI may differ from it.
     now: func() -> u64;
 }
 

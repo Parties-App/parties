@@ -77,7 +77,7 @@ interface events {
         id: command-id,
         /// Where it was written.
         channel: channel-id,
-        /// The voice channel the member is in.
+        /// The voice channel the member is in, if the plugin is on there.
         room: option<channel-id>,
         /// The activity of the plugin in `room`, or else in `channel`.
         activity: option<activity-id>,
@@ -95,7 +95,7 @@ interface events {
     }
 }
 
-/// Members, rooms and rights. Always there, and only for the channels the plugin is on for.
+/// Members, rooms and rights. Always there; a channel the plugin is not on for does not exist for it.
 interface party {
     use types.{channel-id, member, member-id};
 
@@ -114,7 +114,7 @@ interface party {
         play-sound,
     }
 
-    /// The members among these who are members still.
+    /// Those of these who are members of the party still.
     members: func(ids: list<member-id>) -> list<member>;
     /// The channels the plugin is turned on for.
     channels: func() -> list<channel>;

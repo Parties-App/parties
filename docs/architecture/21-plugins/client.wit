@@ -165,8 +165,8 @@ interface ui {
 
 /// All a client part can ask of the client.
 interface client {
-    /// To the server part of the plugin, behind what was sent before. At most 16 KiB. More than the server takes is
-    /// refused and says so.
+    /// To the server part of the plugin, behind what was sent before. At most 16 KiB. False when it was not sent:
+    /// too much at once, or the server part has not taken what was sent before.
     send: func(data: list<u8>) -> bool;
     /// `update` is called with `tick` after this long, once; a later call replaces an earlier one. At least 33 ms.
     wake-after: func(ms: u32);

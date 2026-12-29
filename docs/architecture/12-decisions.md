@@ -1291,7 +1291,7 @@ new is stored. The phones do not ask: they offer no hardware key.
   SoundCloud into a channel, with a page to manage it.
 
 **Proposed, not yet the owner's word** (the reasons are in [21](21-plugins.md)): the client part describes a page and the client draws it; server parts run in a process of their
-own; wasmtime's long-term version 48; its interpreter Pulley in every client, and on the server unless its host turns native code on; only the owner of a party installs plugins; what is played
+own; wasmtime's long-term version 48; its interpreter Pulley in every client that runs plugin code, and on the server unless its host turns native code on; only the owner of a party installs plugins; what is played
 for in poker is worth nothing; plugins that come with the server are poker and music, without a catalogue; on the iPhone no plugin code is downloaded, the server sends the finished page; private addresses beside the server are closed to
 plugins unless its host opens them.
 **Needs the owner:** SoundCloud's terms forbid "any webcasting radio app", and each server needs an application of its own registered there.

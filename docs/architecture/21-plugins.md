@@ -42,10 +42,10 @@ graph LR
 | # | Decision | Why, and what was left aside |
 |---|---|---|
 | 1 | **The client part describes a page; the client draws it.** A page is a tree of rows, texts, pictures, buttons, and a *scene* with free positions. Movement is declared: "this card is now there, in 250 ms" | Code of the plugin runs when something happens and never per frame. So an interpreter is fast enough, the window is never held up, texts and buttons look like the rest of the client, and the same page works in a window, on a phone and for the keyboard. A canvas painted by the plugin at 60 frames a second would lose all of that |
-| 2 | **Server parts run in a process of their own**, started by the server: `parties-server plugin-host` | A release of the server ends with any panic (`panic = "abort"`), and advisories of wasmtime of this autumn include guests that end their host. A plugin may cost the party its plugins, never its voices. The runtime is also not in the process that holds the key of the server and the database |
+| 2 | **Server parts run in a process of their own**, started by the server: `parties-server plugin-host` | Advisories of wasmtime of this autumn include guests that end the process of their host, and [02](02-target-architecture.md) section 7 means a release to end with any panic (not set in the build today). A plugin may cost the party its plugins, never its voices. The runtime is also not in the process that holds the key of the server and the database |
 | 3 | **wasmtime 48**, the long-term line: two years from 2026-08-20 | It builds with our Rust 1.97; version 52 asks for 1.98. The final WASI 0.3.0 is in wasmtime since 46 |
 | 4 | **WASI 0.3, knowing its state.** In every release up to 52.0.1 `wasmtime-wasi` calls its 0.3 half "experimental, unstable and incomplete" and says that security faults found only in it get no patch releases | The standard is final, this host of it is not. It is what the owner asked for, and decision 2 bounds the damage. The async half of the component model, on which our own interface stands, is of the first tier |
-| 5 | **The client compiles to Pulley, wasmtime's interpreter, on every system** | iOS allows no executable memory; one way for all means one behaviour, and no machine code made of a stranger's file in the client. Code compiled elsewhere is never loaded: wasmtime trusts such a file blindly. **What wasmtime says of it:** Pulley is of the second tier ("more time fuzzing"), Android and iOS on ARM are of the third ("not production ready"), and security releases are promised for the first tier only |
+| 5 | **A client that runs plugin code runs it in Pulley, wasmtime's interpreter, on every system** | One way for all means one behaviour, and no machine code made of a stranger's file in the client. Code compiled elsewhere is never loaded: wasmtime trusts such a file blindly. **What wasmtime says of it:** Pulley is of the second tier ("more time fuzzing"), Android and iOS on ARM are of the third ("not production ready"), and security releases are promised for the first tier only |
 | 6 | **The server uses Pulley too, unless its host asks for native code** (`[plugins] native = true`) | Our service for Linux forbids executable memory (`MemoryDenyWriteExecute`), so native code would not run there. One room of AAC music costs 8 % of a core in Pulley, and 0.14 % natively (section 14). The remark on tiers holds here too: the first tier is native code on x86-64 Linux, macOS and Windows |
 | 7 | **Money stays play money.** Parties has no payments, and poker counts chips that cannot be bought or cashed in | Anything else is gambling with licences in every country |
 
@@ -79,7 +79,7 @@ opens = "page"                  # what a press on it does; "nothing" for a plugi
 
 [capabilities]                  # what the owner is asked for when it is installed
 network = ["api.soundcloud.com", "*.soundcloud.com", "*.sndcdn.com"]   # or ["*"]; for sockets with the port: "tcp://irc.example.org:6697"
-voice-play = true               # and chat-post, chat-read, commands, voice-listen
+voice-play = true               # and chat-post, chat-read, voice-listen
 
 [limits]                        # asks for more than the default, within what the host of the server allows
 memory-mb = 128
@@ -110,7 +110,7 @@ arguments = "command-play-arguments"
 | `id` | Two to eight parts of `a-z0-9-`, 64 characters at most; the server refuses a second one that differs only in how it is written |
 | Texts | Every `name`, `summary` and `label` is a key of `l10n`; the text behind it has 200 characters at most |
 | `activity` | May be missing: a plugin of commands and messages only |
-| `network` | At most 32 entries. A name alone is HTTPS and HTTP to it; `*.example.org` is every name below it and not `example.org` itself; `*` is every name. `tcp://name:port` and `udp://name:port` are for sockets, and `:*` is every port |
+| `network` | At most 32 entries. A name alone is HTTPS and HTTP to it, on any port; `*.example.org` is every name below it and not `example.org` itself; `*` is every name. `tcp://name:port` and `udp://name:port` are for sockets, and `*` stands for every port or every name and address there too: `tcp://*:*` with `udp://*:*` and `*` is all of the internet, and the owner is asked for it in these words |
 | `voice-play`, `voice-listen`, `chat-post`, `chat-read` | `true` or missing |
 | Settings | At most 32, with the kinds `text` (`most`, 1 to 1,024 characters), `secret` (the same), `number` (`least`, `most`, `step`), `toggle`, `choice` (2 to 32 `choices`), `roles`. All but `secret` and `roles` may have a `default`; `required` keeps the plugin off until there is a value |
 | Commands | At most 16, `a-z0-9-` of 32 characters at most; having one is the capability `commands`. Two plugins with the same command: the client shows both with the names of their plugins |
@@ -139,9 +139,11 @@ what it knows is in one place.
 | Nobody has a page of an activity open or is in its voice channel for 30 minutes | Ends the activity |
 | The plugin host itself ends | Every plugin is off for a moment; the server starts the host again by the same delays. Voice, chat and streams notice nothing |
 
-**A member cannot fill the queue of the others.** What a page sends waits in a queue of its own (64 messages, 256 KiB). When that is full, the server stops reading the stream of this
-page, QUIC holds the client back, and nobody else notices. The plugin gets the messages of the pages by turns. All other events (opened, closed, entered, commands) have a queue
-of 1,024, which rate limits keep from filling. Only a plugin that takes nothing at all for 30 seconds while something waits counts as hanging, which is treated as a trap.
+**A member cannot fill the queue of the others.** What a page sends waits in a queue of its own (64 messages, 256 KiB). The server tells the page's client
+how much of it the plugin has taken, and the client sends no more than fits: `send` is false until there is room. A client that ignores that loses the page. (QUIC alone would not do: its window is
+4 MiB for a stream and 16 MiB for the connection, which the member's own voice state and video share.) The plugin gets the messages of the pages by turns. All other events have a queue
+of 1,024. When it is full, a command and a new page are refused with "busy", chat messages are left out and counted in the log, and coming and going is kept as one last state for each member and view,
+so that nobody stays in a room for the plugin who has left it. Only a plugin that takes nothing at all for 30 seconds while something waits counts as hanging, which is treated as a trap.
 
 ### 4.2 What it may reach
 
@@ -170,7 +172,7 @@ that makes the same checks, because wasmtime's own makes none.
 |---|---|---|
 | Memory | 64 MiB | 256 MiB |
 | Files | 64 MiB and 10,000 of them | 1 GiB |
-| Processor | A quarter of one core, with up to one second saved up; then it waits for tenths of a second | One core |
+| Processor | A quarter of one core, with up to one second saved up; then it waits for tenths of a second | One core, within what all plugins have together |
 | Network | 32 Mbit/s in, 8 Mbit/s out | The same |
 | Connections and lookups open at a time | 32 | 128 |
 | Bytes and tasks the host holds for it (HTTP bodies, streams) | 16 MiB, 256 tasks | The same |
@@ -178,7 +180,12 @@ that makes the same checks, because wasmtime's own makes none.
 - **Files are counted when they are written**, in the calls that write, lengthen or make a file, and refused there with "no space". wasmtime has no such limit, so our own layer stands before its
   file interface, in WASI 0.2 and 0.3; the same for the bytes of sockets. When less than 1 GiB is free on the disk, no plugin can write.
 - All plugins together have what `server.toml` gives them (section 8). A plugin whose memory does not fit beside those that run is not started, and the owner is told.
+- **The processor share of the whole plugin host** counts plugins, finished pages for the iPhone, compiling and Opus. Unless `server.toml` says otherwise it is half of the machine's cores: half of one on a
+  machine with one. When it is used up, plugins get turns, the one that had least first.
 - The process is started by the server and talks to it over its standard input and output, so it needs no socket and no port. It gets no environment and none of the server's open files.
+- **It must not take the server with it.** When the system runs out of memory it is to end the plugin host first (it raises its own `oom_score_adj`), and the unit needs `OOMPolicy=continue`, since systemd otherwise stops the whole
+  service. A stop reaches both processes at once, from systemd or Ctrl+C; the plugin host ignores the signal and ends after `stopping`, or when its pipe closes.
+- **The list of the machine's own networks** (section 4.2) is read through netlink, which our unit forbids (`RestrictAddressFamilies`). P1 adds `AF_NETLINK` with its reason. Wherever the list cannot be read, plugins have no network and the owner is told.
 - It lowers its own priority where it may. **Under our service for Linux it may not:** the unit filters the calls for that (`@resources`). There the processor share is what holds.
 
 Other bounds of the server side:
@@ -189,7 +196,7 @@ Other bounds of the server side:
 | `server.wasm` | 16 MiB. Compiled once at installation and at each start, one at a time, on a thread of its own in the plugin host |
 | Status line | One change a second for each activity reaches the members, the last one. 128 characters when formatted, 8 arguments |
 | Arguments of a command; its answer | 1,000 characters each |
-| Pictures given with `set-picture` | 512 KiB and 1024 by 1024 each; 64 for an activity, 32 MiB for a plugin; 4 a second, 64 at once |
+| Pictures given with `set-picture` | 512 KiB and 1024 by 1024 each; 64 for an activity, 32 MiB for a plugin, which count to its memory; 4 a second, 64 at once |
 | Messages written; deleted | 10 in 10 seconds together |
 | Log | 1 KiB a line, 100 lines a minute; the newest 1 MiB of each plugin is kept |
 | Sounds | One for each activity |
@@ -246,8 +253,7 @@ The names of the members its page names, by numbers it can have only from its se
 A plugin draws what it likes, so it can draw a box that asks for a recovery phrase. Against that: a page is always inside a frame of the client with the name of the plugin and a way out,
 also in a window of its own and on the whole screen, where the frame stays; it is never over the client's own dialogs; and it opens only when the user presses something.
 
-As a help against mistakes the fields of a page hold back what was typed as long as three or more words of the list for recovery phrases stand in them, all fields of the page
-together, and say why. **That is not a protection:** a plugin can ask for one word after the other in fresh pages. What protects is that Parties never asks for the phrase inside a party, and the frame says whose
+As a help against mistakes a field that holds a valid recovery phrase does not hand it on, and says why. **That is not a protection:** a plugin hears what is typed letter by letter, and can ask for one word after the other. What protects is that Parties never asks for the phrase inside a party, and the frame says whose
 page it is.
 
 The first time a user opens a plugin in a party, the client says who made it, that it came from this party, and what it will see (your name, that you have the
@@ -263,7 +269,7 @@ All of it belongs to the feature `plugins` ([03](03-protocol-v2.md) section 11).
 |---|---|
 | In `Ready` | The plugins that are on (id, version, what a press does, hash and size of the three parts, commands), and the activities in the channels the member sees |
 | Events | `PluginChanged`, `PluginRemoved`, `ActivityStarted`, `ActivityUpdated` (the status line), `ActivityEnded` |
-| Requests of members | `StartActivity` (plugin, channel), `EndActivity`, `RunCommand` (channel, name, arguments), answered with what the plugin answers |
+| Requests of members | `StartActivity` (plugin, channel), `EndActivity`, `RunCommand` (plugin, channel, name, arguments), answered with what the plugin answers |
 | Requests of the owner | `InstallPlugin` (announces the file, as `BeginUpload` does), `ApprovePlugin` (the capabilities), `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`, `ListPlugins` (with what is not on, the reason, and use of memory, disk, network and processor) |
 
 | Rate class | |
@@ -276,7 +282,7 @@ All of it belongs to the feature `plugins` ([03](03-protocol-v2.md) section 11).
 **The plugin stream**, type `0x05`, both ways, opened by the client: one for each view. This is the channel between the two parts.
 
 1. The client opens it and names the activity, language and whether it wants finished pages (section 13). The server checks the rights, and the plugin gets `view-opened`.
-2. From then on both write frames `[length varint][PluginFrame]`: a message of the plugin, a part of a picture the page asked for, the time, or the reason of an end.
+2. From then on both write frames `[length varint][PluginFrame]`: a message of the plugin, how much was taken, a part of a picture the page asked for, a finished page (section 13), the time, or the reason of an end.
 3. Closing the page, leaving the party or losing the right ends the stream, and the plugin gets `view-closed`.
 
 | | |
@@ -284,14 +290,14 @@ All of it belongs to the feature `plugins` ([03](03-protocol-v2.md) section 11).
 | Order and loss | As sent, nothing lost: it is a QUIC stream. A lost packet of a plugin holds up neither voice nor chat nor another page |
 | Priority | Below video, above bulk requests and files |
 | Streams | Four views open per connection. The server grants 13 bidirectional streams in place of 9 to clients with the feature |
-| Client to server | 16 KiB a message; 40 a second, burst 80, for all pages of a member together. The client refuses what is over (`send` is false). The server holds a client that sends faster back by reading slower, and closes nothing for it |
+| Client to server | 16 KiB a message; 40 a second, burst 80, for all pages of a member together. The client refuses what is over (`send` is false), and what would leave more than 64 messages or 256 KiB untaken. The server hands on at that rate and closes nothing for a burst that arrives late |
 | Server to client | 64 KiB a message. At most 1 MiB of messages waits for one view; then the view is closed, and the client opens it again and gets a fresh start |
 | Pictures | Go beside the messages, one part of 16 KiB after the other and only as fast as the client reads. They do not count as waiting messages, and a message goes before the next part |
 | Who is speaking | The server writes the member and the view on every message it hands to the plugin. The client part cannot claim to be somebody else |
 
 What the parts say to each other is theirs: bytes, which our SDK fills with a Rust type on both sides.
 
-**The time of the party** is the clock of the server in milliseconds. The protocol had none a client could use, so it is new: `Ready`, `ActivityStarted` and `ActivityUpdated` carry the
+**The time of the party** is a clock of the server in milliseconds, set to the time of day when the server starts and steady from then on, so that a corrected system clock moves nothing. The protocol had none a client could use, so it is new: `Ready`, `ActivityStarted` and `ActivityUpdated` carry the
 server's time, and a plugin stream begins with it and repeats it every 30 seconds. The client adds half the round trip QUIC measured, keeps the difference to its own steady clock, and lets the shown time never run
 backwards. A clock of the computer that is wrong does no harm. How exact it is depends on the path; some tens of milliseconds are assumed, and enough for a card game and a track.
 
@@ -300,11 +306,13 @@ auxiliary sound hold: deafened members get none. The plugin writes samples; the 
 within the limit of the channel); the server sends the packets on as it does those of members. Each listener has a volume for it, our slider, in the frame of the page and
 on the line under the channel. The plugin neither sees nor sets it.
 
+**The sound belongs to the room, not to who started it:** it goes on when they leave, are muted, kicked or banned. So whoever has `MuteMembers` in the channel can end an activity that plays, and ending it is one press on its line.
+
 **Messages.** `chat.post` writes a message whose author is the plugin: no member, but the id and the name of the plugin, kept with the message so that the history reads the same after the plugin is gone.
 A mention in it notifies nobody, whatever it says, and slow mode does not hold it.
 
-**A client without the feature** is sent no plugins, activities or tracks of theirs, and no datagram of such a track. Messages of a plugin are in the history it reads: they come to it
-with the author 0 and the text. What it shows then has to be looked at in P2.
+**A client without the feature** is sent no plugins, activities or tracks of theirs, and no datagram of such a track. Messages of a plugin are in the history it reads: with the author 0, which means "written by the server" today and
+comes with a field `system` that says what. Whether today's client shows or drops one without that field was not looked at; P2 finds out.
 
 ## 7. The parts in the client
 
@@ -334,7 +342,7 @@ A new version of a plugin changes the hashes, of those parts that are different.
 | Settings, on and off, in which channels | `ManageServer`; a channel only with `ViewChannel` in it, so that nobody opens a hidden channel for a plugin they can ask |
 | Start an activity, open its page, take part, use a command | The new permission `UseActivities` (bit 46, by channel, on for everybody on a new server), with `ViewChannel`, and in a voice channel `Connect`. It joins the default of "restricted until verified" |
 | Start one that plays sound, in a voice channel | Besides, `UseAuxAudio`, being in the room, and not being muted by a moderator. The plugin can ask the same of whoever adds to a queue (`play-sound`) |
-| End an activity | Whoever started it, and `ManageChannels` |
+| End an activity | Whoever started it, `ManageChannels`, and for one that plays sound `MuteMembers`, each in the channel |
 | Finer rights inside a plugin (who may skip a track) | The plugin asks for `roles` as a setting, the owner names roles, and the plugin asks `has-role-of` |
 | All of it, or none | The host of the server: `[plugins]` in `server.toml` |
 
@@ -346,7 +354,8 @@ memory_mb = 1024          # of all plugins together, like the next three
 disk_mb = 4096
 in_mbit = 128
 out_mbit = 32
-hosted_pages = 32         # section 13
+processor_percent = 0     # of one core; 0: as section 4.3 says
+hosted_pages = 16         # section 13
 allow_addresses = []      # private addresses a plugin may reach, such as "192.0.2.10:8080"
 listen_ports = []         # ports a plugin may listen on
 ```
@@ -356,7 +365,8 @@ On a server that exists already nobody but administrators has `UseActivities`; t
 A new version that asks for more than the owner approved stays off until they approve it. Installing, approving, settings (never a secret), turning on and off and
 removing are in the audit log.
 
-**A plugin works only in the channels it is on for.** Every function that takes a channel is held to them, `members` and `in-voice` included. But what it learns in one of them it can tell in another: that is what
+**A plugin works only in the channels it is on for.** Every function that takes a channel is held to them, `in-voice` included, and a command names the room of its member only if the plugin is on there. `members` answers for whoever is a member of the party: the numbers come
+from the plugin itself, which keeps them for a balance, say. But what it learns in one of them it can tell in another: that is what
 its owner trusts it with, and why hearing and reading are turned on for each channel by the owner and nobody else.
 
 **Where it is kept.**
@@ -455,8 +465,8 @@ Texas hold'em without limit, two to nine players, for chips that are worth nothi
 | iPhone | Apple's rule 2.5.2 forbids downloading code that changes what an app does. Rule 4.7 allows "plug-ins" that are not in the app, and asks for a list of all of them with links, filters, reports and limits by age, which a program with thousands of private servers cannot give |
 
 So on the iPhone **no code of a plugin is downloaded**: the server runs the client part for it and sends the finished pages over the plugin stream. Decision 1 makes that possible: a page is data. The
-person sees and does the same. It costs the server one more instance for each open page: 32 at a time with 16 MiB each, outside `memory_mb`; the next person is told that no place is free. A page is sent as what differs from the one before, in frames of 256 KiB
-at most. Face and assets are fetched as on any client: they are pictures and texts. This is our reading of the rules, and Apple has the last word. **Nothing
+person sees and does the same. It costs the server one more instance for each open page, with the limits a page has everywhere (section 5.2): 16 at a time and so 512 MiB at the worst, beside `memory_mb`. The next person is told that no place is free. A page is sent as what differs from the one before,
+in as many frames of 64 KiB as it needs and 2 MiB at most. It does not count as waiting messages; while one is being sent, only the newest page waits. Face and assets are fetched as on any client: they are pictures and texts. This is our reading of the rules, and Apple has the last word. **Nothing
 of it goes into the app while the first version is in review.** Until this step is built, an activity on the iPhone is its line and its sound, and says that its page opens on a computer.
 Simulated gambling, too, is a question of Apple's for the age of an app: poker has to be answered for there before that version is sent.
 

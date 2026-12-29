@@ -46,6 +46,7 @@ address-validation tokens (`NEW_TOKEN`); it validates an address with Retry.
 | Bulk requests: history, search, member pages, audit log | One bidirectional stream per request, type `0x01` | Client | Normal |
 | File upload / download | One bidirectional stream per transfer, types `0x02` / `0x03` | Client | Lowest |
 | Profile picture upload ([13](13-profiles-access-and-hardware-keys.md) section 3) | One bidirectional stream per upload, type `0x04` | Client | Lowest |
+| Plugin: one open page of a plugin (feature `plugins`, designed and not built: [21](21-plugins.md) section 6) | One bidirectional stream per page, type `0x05` | Client | Below video, above bulk |
 | Video frames | One unidirectional stream per frame, type `0x10` | Publisher to server, server to viewer | Below control and above bulk; keyframes above delta frames |
 | Audio, keyframe requests | Datagrams | Both | Sent ahead of stream data, bounded queue |
 
@@ -233,7 +234,7 @@ caused in a consistent order.
 Field numbers in the three `oneof`s (requests, results, events) are assigned
 in one range per area of section 5.4: Session 16–31, Voice 32–63, Chat 64–95,
 Moderation 96–127, Structure 128–159, Roles 160–191, Server 192–223, Bulk
-224–255. A typed result has the number of its request. An area added later
+224–255; Plugins, 256–287, is designed and not built ([21](21-plugins.md) section 6). A typed result has the number of its request. An area added later
 therefore breaks nothing. Bulk requests use the same envelope on their own
 streams (section 7). Number 197 of the area Server is reserved for
 `ListSessions`.
@@ -612,7 +613,7 @@ Two things that exist beside the media are written with that in mind:
   the media is. In a channel with end-to-end encryption a preview is
   encrypted with the media key of its track, and the server keeps and hands
   out bytes it cannot read; a client without the key shows the tile's fill.
-- **Plugins that hear a channel** (D-35, planned only) run on the host and
+- **Plugins that hear a channel** (D-35, [21](21-plugins.md) section 9; not built) run on the host and
   are given decoded sound, which a channel with end-to-end encryption does
   not have. Such a plugin can be turned on only in a channel without it.
 
@@ -785,7 +786,7 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Time to authenticate | 10 s |
 | Streams before authentication | 1 bidirectional, 0 unidirectional |
 | Stream data sent and not yet read, before authentication | 16 KiB per connection: four control frames |
-| Streams after authentication | 9 bidirectional (1 control, 4 bulk, 4 file), 64 unidirectional, granted by the server. The protocol allows 16 bidirectional ones, and 7 are kept for later; a client counts on 9. The client grants the server 64 unidirectional streams and no bidirectional one |
+| Streams after authentication | 9 bidirectional (1 control, 4 bulk, 4 file), 64 unidirectional, granted by the server. The protocol allows 16 bidirectional ones, and 7 are kept for later, of which plugins will take 4 ([21](21-plugins.md) section 6); a client counts on 9. The client grants the server 64 unidirectional streams and no bidirectional one |
 | Stream data sent and not yet read, after authentication | 16 MiB per connection: the cap on buffered video ingress |
 | Unidirectional stream receive window | 4 MiB. The QUIC library has one window for every kind of stream, so a bidirectional stream gets the same |
 | Datagram queues | Send: 32 KiB per connection, about 200 ms of eight speakers; the oldest datagrams are dropped. Receive: 64 KiB, with the same rule |

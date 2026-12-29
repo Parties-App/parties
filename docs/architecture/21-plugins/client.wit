@@ -1,0 +1,217 @@
+/// What a page is made of. The client part describes the page; the client lays it out, draws it and moves it. A value
+/// that changed under the same key moves there by itself when its style has a `motion`.
+interface ui {
+    use types.{member-id, text, timed};
+
+    /// WIT has no recursive types: a page is a list of nodes that name their children by their place in it. The first
+    /// is the root; a child stands behind its parent, and each has one parent.
+    type node-index = u32;
+
+    record node {
+        /// The same thing in the next page has the same key. Unique in the page: what a person does names it.
+        key: string,
+        element: element,
+        style: style,
+        children: list<node-index>,
+    }
+
+    variant element {
+        row,
+        column,
+        /// Children on top of each other.
+        stack,
+        /// A picture with coordinates of its own, which is scaled as a whole to the place it gets. Children are placed
+        /// by `style.place`, and every number and text in it is measured in its coordinates.
+        scene(size),
+        /// A column, or a row, that scrolls.
+        scroll(axis),
+        text(label),
+        image(picture),
+        /// A symbol of the client's own set.
+        icon(string),
+        /// The picture of a member and the ring that says they speak. The client part gets neither.
+        avatar(member-id),
+        button(button),
+        text-field(text-field),
+        slider(slider),
+        toggle(toggle),
+        progress(progress),
+        /// Counts down or up without a new page for each second.
+        clock(clock),
+        /// Opens in the browser of the user, by the client's rules for links.
+        link(link),
+        divider,
+    }
+
+    variant picture {
+        /// A PNG or WebP of the package, by its name.
+        packed(string),
+        /// One the server part gave the activity with `views.set-picture`, by its name.
+        given(string),
+    }
+
+    record size { width: f32, height: f32 }
+    enum axis { horizontal, vertical }
+
+    /// The roles of the client's own typography: a plugin picks a role, never a font or a size.
+    enum text-role { title, heading, body, caption, number }
+
+    record label {
+        text: text,
+        role: text-role,
+        /// Lines before it is cut; 0 for as many as it needs.
+        lines: u8,
+    }
+
+    enum weight { primary, normal, quiet, danger }
+
+    record button {
+        label: text,
+        icon: option<string>,
+        /// A picture in place of the label, which the names for the keyboard and for screen readers still use.
+        face: option<picture>,
+        weight: weight,
+        enabled: bool,
+    }
+
+    record text-field {
+        label: text,
+        /// Written into the field when the page first has it, and when it differs from what the client part last heard.
+        value: string,
+        /// At most 1024 characters.
+        most: u16,
+    }
+
+    record slider { label: text, value: f32, least: f32, most: f32, step: f32, enabled: bool }
+    record toggle { label: text, on: bool, enabled: bool }
+    record progress { label: text, shape: shape, value: progress-value }
+    enum shape {
+        bar,
+        /// Around what lies in the same `stack`, an avatar for example.
+        ring,
+    }
+    variant progress-value {
+        /// 0 to 1.
+        fixed(f32),
+        /// Fills by itself.
+        timed(timed),
+        /// Empties by itself: the time somebody has left.
+        left(timed),
+    }
+
+    record clock {
+        /// In the time of the party.
+        target-ms: u64,
+        up: bool,
+        role: text-role,
+    }
+
+    record link { label: text, url: string }
+
+    /// The client's palette, which follows its theme, or a colour of the plugin's own.
+    variant color {
+        theme(theme-color),
+        rgba(tuple<u8, u8, u8, u8>),
+    }
+
+    enum theme-color { surface, raised, line, ink, quiet-ink, accent, good, warning, danger }
+
+    variant fill {
+        solid(color),
+        /// Degrees, and the colours at both ends.
+        linear(tuple<f32, color, color>),
+        radial(tuple<color, color>),
+    }
+
+    variant length {
+        /// As large as what is in it.
+        content,
+        /// A share of what is left over.
+        share(f32),
+        pixels(f32),
+    }
+
+    enum align { start, center, end, stretch }
+    enum justify { start, center, end, between }
+
+    record style {
+        width: length,
+        height: length,
+        gap: f32,
+        padding: f32,
+        align: align,
+        justify: justify,
+        fill: option<fill>,
+        ink: option<color>,
+        border: option<color>,
+        radius: f32,
+        shadow: bool,
+        opacity: f32,
+        /// Within a scene.
+        place: option<place>,
+        /// How it comes to new values. Without it, at once.
+        motion: option<motion>,
+        /// Where it comes from when it first appears.
+        entrance: option<entrance>,
+    }
+
+    /// The middle of the thing, in the coordinates of the scene.
+    record place { x: f32, y: f32, degrees: f32, scale: f32, above: s16 }
+
+    enum curve { linear, smooth, settle }
+    record motion { ms: u16, delay-ms: u16, curve: curve }
+    record entrance { place: option<place>, opacity: f32 }
+}
+
+/// All a client part can ask of the client.
+interface client {
+    /// To the server part of the plugin, behind what was sent before. At most 16 KiB. More than the server takes is
+    /// refused and says so.
+    send: func(data: list<u8>) -> bool;
+    /// `update` is called with `tick` after this long, once; a later call replaces an earlier one. At least 33 ms.
+    wake-after: func(ms: u32);
+    /// A sound of the package, at most three seconds long, at the volume of the client's own sounds. Four a second.
+    cue: func(name: string);
+}
+
+/// The client part: no files, no network, no random numbers, no clock but the time of the party.
+world client-part {
+    use types.{member, member-id};
+    use ui.{node, size};
+
+    import client;
+    import time;
+
+    record context {
+        me: member,
+        /// The place the page has, in logical pixels.
+        place: size,
+        /// Fingers rather than a pointer.
+        touch: bool,
+        dark: bool,
+        /// The user asked for less motion: entrances and motions are off, whatever the page says.
+        still: bool,
+        language: string,
+    }
+
+    variant input {
+        /// First of all, and again when something of it changed.
+        context(context),
+        /// From the server part.
+        message(list<u8>),
+        /// The names of the members the page names, once it does, and again when one of them changes.
+        members(list<member>),
+        tick,
+        /// By the key of the node.
+        pressed(string),
+        typed(tuple<string, string>),
+        /// Enter in a text field.
+        entered(tuple<string, string>),
+        moved(tuple<string, f32>),
+        toggled(tuple<string, bool>),
+    }
+
+    /// True asks for a new page.
+    export update: func(input: input) -> bool;
+    export page: func() -> list<node>;
+}

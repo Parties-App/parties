@@ -762,9 +762,12 @@ decision.
    and the trust dialogs, whose words and fingerprints are shown for people
    and never compared by the program.
 
-### D-35 — Plugins: sandboxed WebAssembly (planned, not started)
-**Decided by the owner (2026-12-16) as a plan; no work on it has begun,**
-and none is to begin before the owner says so. This reverses the "No" the
+### D-35 — Plugins: sandboxed WebAssembly
+**Overtaken by D-56 (2026-12-29)** where the two differ: plugins have a part in the
+client too, the network is all of WASI 0.3, and the first plugins are poker and
+music. What is said here of the chronicler still holds.
+
+**Decided by the owner (2026-12-16) as a plan.** This reverses the "No" the
 feature table had for a plugin SDK ([09](09-feature-parity.md)).
 
 What the owner decided:
@@ -1276,6 +1279,24 @@ new is stored. The phones do not ask: they offer no hardware key.
 **Not verified:** the card was not seen on a screen, nor tried with a real key.
 **Where:** [13](13-profiles-access-and-hardware-keys.md) section 6.4, [the spec](../design/specs/hardware-key-touch.md),
 `crates/parties-core/src/key_touch.rs` (the rule).
+
+### D-56 — Plugins on the server and in the client
+**Decided by the owner (2026-12-29):**
+
+- Plugins run on `wasmtime`, on the server and in the client, and their two parts exchange information through a channel of its own inside our connection.
+- The client fetches the client part from the server unless it has it in its cache.
+- Both are in a sandbox. The client part talks to its server part only, has no HTTP, TCP or UDP, and stores and reads nothing on the client. The server part may use the
+  internet with all that WASI 0.3 has, and files in its own folder only.
+- The first plugins, in Rust: poker in a channel, with a table worth looking at, our pictures of the members and the balance of the session; and music from
+  SoundCloud into a channel, with a page to manage it.
+
+**Proposed, not yet the owner's word** (the reasons are in [21](21-plugins.md)): the client part describes a page and the client draws it; server parts run in a process of their
+own; wasmtime's long-term version 48; its interpreter Pulley in every client, and on the server unless its host turns native code on; only the owner of a party installs plugins; what is played
+for in poker is worth nothing; plugins that come with the server are poker and music, without a catalogue; on the iPhone no plugin code is downloaded, the server sends the finished page; private addresses beside the server are closed to
+plugins unless its host opens them.
+**Needs the owner:** SoundCloud's terms forbid "any webcasting radio app", and each server needs an application of its own registered there.
+**State:** designed; nothing is built.
+**Where:** [21](21-plugins.md), [21-plugins/](21-plugins/).
 
 ## 2. Questions for the project owner
 

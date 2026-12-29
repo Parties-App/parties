@@ -401,7 +401,7 @@ permission checks are final from step A, so the UI is purely additive.
 | What a backup holds | The database and nothing else. The server's identity key is in it (D-38), so a backup cannot be separated from the key members know the server by. `backups/` is owner-only, as the database is, and as secret as the key |
 | Restore | Stop the server, move `parties.db`, `-wal` and `-shm` aside, copy a backup to `parties.db`, start. The key comes back with the database. An older backup is migrated as any old database is |
 | Moving a server | Stop it and copy the data directory, or at least `parties.db` (with `files/` for the attachments), to the new host; the key moves with the database. A data directory without a database is a new server with a new key, which every member needs a new join code to find. The offline commands never make a key or a database: they look for it over a read-only connection first |
-| Full export | `parties-server export <dir>` locally: database copy plus the file store |
+| Full export | `parties-server export <dir>` locally: database copy plus the file store, and `plugins/` once there are plugins ([21](21-plugins.md) section 8) |
 | Import from 1.4 | None: nothing of a 1.x server is imported (D-37). A 2.0 server is started new and its members join it with join codes |
 | Member data request | A member can export their own messages and delete their account from the client; deletion removes the identity mapping and anonymises authored messages |
 

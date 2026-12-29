@@ -1,0 +1,54 @@
+/// The interface between Parties and its plugins (docs/architecture/21-plugins.md).
+///
+/// A plugin has a server part, which runs in the plugin host of the server, and may have a client part, which draws
+/// its pages in the clients. The parts talk to each other through Parties and to nobody else through it.
+package parties:plugin@1.0.0;
+
+/// What both parts name.
+interface types {
+    /// A member of the party. The number is the one the protocol uses.
+    type member-id = u64;
+    type channel-id = u64;
+    /// One run of a plugin in one channel: a table of poker, the music of a room.
+    type activity-id = u64;
+    /// One open page of an activity in one client. A member with two clients has two.
+    type view-id = u64;
+
+    record member {
+        id: member-id,
+        /// The name the party shows: the nickname, or the display name without one.
+        name: string,
+    }
+
+    /// A stretch of the time of the party (`time.now`) that is shown as it passes, without a new page or status.
+    record timed {
+        start-ms: u64,
+        end-ms: u64,
+        /// It stands still at this moment. Going on, it is given anew with a later start.
+        paused-at-ms: option<u64>,
+    }
+
+    /// A text a person reads.
+    variant text {
+        /// As it is: a name, a title, a number.
+        plain(string),
+        /// A message of the plugin's own language files, which the client formats in the language of its user.
+        message(message),
+    }
+
+    record message {
+        id: string,
+        arguments: list<argument>,
+    }
+
+    record argument {
+        name: string,
+        value: argument-value,
+    }
+
+    variant argument-value {
+        text(string),
+        number(f64),
+        member(member-id),
+    }
+}

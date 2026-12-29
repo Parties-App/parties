@@ -463,6 +463,7 @@ size.
   local-token.txt       present only while the server runs: the local token, owner-only
   parties.db            plus -wal and -shm, owner-only; holds the identity key and the cache key (section 7.1)
   files/                attachments
+  plugins/              not built yet: a folder per plugin, with its package and its own files ([21](21-plugins.md) section 8)
   tmp/                  uploads in progress
   backups/              pre-migration, scheduled and manual backups, owner-only: each a database, with the key in it
   logs/                 the log, only where the server is a Windows service (section 10.1)

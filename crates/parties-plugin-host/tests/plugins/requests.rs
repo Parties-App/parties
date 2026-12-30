@@ -296,6 +296,14 @@ async fn an_answer_nobody_reads_keeps_the_place_of_its_connection() {
 }
 
 #[tokio::test]
+async fn far_more_requests_than_connections_do_not_end_the_plugin() {
+    let mut escape = start().await;
+    let together = format!("net get-together {}/ 200", web());
+    let answer = escape.ask(&together).await;
+    assert_eq!(answer, "32 then connection-limit-reached");
+}
+
+#[tokio::test]
 async fn whoever_does_not_finish_to_connect_is_given_up() {
     let mut escape = start().await;
     // It hears the beginning of the encryption and says nothing.

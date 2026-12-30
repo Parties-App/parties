@@ -112,7 +112,7 @@ impl Drop for Outgoing {
     /// something is missing.
     fn drop(&mut self) {
         if !self.waiting.is_empty()
-            && let Some(sending) = self.sending.take()
+            && let Some(sending) = &mut self.sending
         {
             sending.give_up();
         }
@@ -213,7 +213,7 @@ impl Drop for Output {
                 let sent = tokio::time::timeout(SENT_BEHIND, sent).await;
                 // Whoever takes nothing for so long gets no more.
                 if sent.is_err()
-                    && let Some(sending) = lock(&outgoing).sending.take()
+                    && let Some(mut sending) = lock(&outgoing).sending.take()
                 {
                     sending.give_up();
                 }

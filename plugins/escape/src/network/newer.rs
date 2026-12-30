@@ -1,12 +1,14 @@
 //! WASI 0.3.
 
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::net::SocketAddr;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::Poll;
 
+use super::posts::MILLISECOND;
 use super::{Held, shown};
+use crate::bindings::wasi::clocks::monotonic_clock::wait_for;
 use crate::bindings::wasi::sockets::ip_name_lookup::resolve_addresses;
 use crate::bindings::wasi::sockets::types::{
     ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Ipv4SocketAddress, Ipv6SocketAddress,
@@ -24,6 +26,7 @@ pub async fn reach(held: &mut Held, words: &[&str]) -> String {
     match words {
         ["tcp", address] => told(connect(address).await.map(|_| "")),
         ["talk", address, text] => told(talk(address, text).await),
+        ["break-off", address, time] => told(break_off(address, number(time)).await.map(|()| "")),
         ["listen", address] => told(listen(address).await.map(|()| "")),
         ["listen-anywhere"] => {
             let socket = TcpSocket::create(IpAddressFamily::Ipv4);
@@ -134,6 +137,29 @@ async fn connect(address: &str) -> Tried<TcpSocket> {
 async fn talk(address: &str, text: &str) -> Tried<String> {
     let socket = connect(address).await?;
     converse(&socket, said(text)).await
+}
+
+/// Takes back after so many milliseconds what was not taken of a long text, and
+/// ends in good order.
+async fn break_off(address: &str, time: u64) -> Tried<()> {
+    let socket = connect(address).await?;
+    let (mut mouth, words) = wit_stream::new();
+    let sent = socket.send(words);
+    {
+        let mut talk = pin!(mouth.write_all(vec![b'x'; 12_000_000]));
+        let mut time = pin!(wait_for(time * MILLISECOND));
+        poll_fn(|context| {
+            let is_said = talk.as_mut().poll(context).is_ready();
+            if is_said || time.as_mut().poll(context).is_ready() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+    }
+    drop(mouth);
+    sent.await
 }
 
 async fn converse(socket: &TcpSocket, text: Vec<u8>) -> Tried<String> {

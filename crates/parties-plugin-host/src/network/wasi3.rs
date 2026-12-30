@@ -154,6 +154,18 @@ struct Outgoing {
     sending: Sending,
     pause: Pause,
     ending: Ending,
+    /// The plugin waits for more of its bytes to be taken.
+    has_more: bool,
+}
+
+impl Drop for Outgoing {
+    /// The run is over in the middle of a write. The other side has to see that
+    /// something is missing.
+    fn drop(&mut self) {
+        if self.has_more {
+            self.sending.give_up();
+        }
+    }
 }
 
 impl<D> StreamConsumer<D> for Outgoing {
@@ -166,10 +178,12 @@ impl<D> StreamConsumer<D> for Outgoing {
         source: Source<'_, u8>,
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
+        let mut source = source.as_direct(store);
+        // What the plugin takes back is its own again.
+        self.has_more = !finish && !source.remaining().is_empty();
         if self.pause.poll(context).is_pending() {
             return waits(finish);
         }
-        let mut source = source.as_direct(store);
         if source.remaining().is_empty() {
             return match self.sending.poll_ready(context) {
                 Poll::Ready(()) => Poll::Ready(Ok(StreamResult::Completed)),
@@ -180,6 +194,7 @@ impl<D> StreamConsumer<D> for Outgoing {
             Poll::Pending => return waits(finish),
             Poll::Ready(Ok(written)) => {
                 source.mark_read(written);
+                self.has_more = false;
                 self.pause.after_step();
                 StreamResult::Completed
             }
@@ -263,6 +278,7 @@ impl HostTcpSocketWithStore<Plugin> for Network {
                     sending,
                     pause: Pause::default(),
                     ending,
+                    has_more: false,
                 };
                 data.pipe(&mut store, outgoing)?;
             }

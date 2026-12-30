@@ -1,5 +1,8 @@
 //! HTTP, which only WASI 0.3 has.
 
+use std::future::{Future, poll_fn};
+use std::task::Poll;
+
 use wit_bindgen::{FutureReader, StreamReader};
 
 use super::shown;
@@ -113,6 +116,32 @@ pub async fn read(answer: Response, nap: u64) -> Result<String, ErrorCode> {
 
 pub async fn begin(url: &str) -> Result<Answer, ErrorCode> {
     ask(url, Method::Get, &Times::default()).await.map(begun)
+}
+
+/// Begins so many at the same moment. Those that are answered are kept, and of
+/// the rest the last failure is told.
+pub async fn begin_together(url: &str, count: u64, answers: &mut Vec<Answer>) -> Option<ErrorCode> {
+    let mut asked: Vec<_> = (0..count).map(|_| Box::pin(begin(url))).collect();
+    let mut failure = None;
+    poll_fn(|context| {
+        asked.retain_mut(|asked| match asked.as_mut().poll(context) {
+            Poll::Pending => true,
+            Poll::Ready(result) => {
+                match result {
+                    Ok(answer) => answers.push(answer),
+                    Err(error) => failure = Some(error),
+                }
+                false
+            }
+        });
+        if asked.is_empty() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    failure
 }
 
 /// An answer nobody reads yet.

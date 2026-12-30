@@ -51,7 +51,7 @@ impl Line {
 
 impl Drop for Line {
     fn drop(&mut self) {
-        if let Some((_, sending)) = self.0.take() {
+        if let Some((_, sending)) = &mut self.0 {
             sending.give_up();
         }
     }
@@ -222,6 +222,38 @@ pub(super) mod tests {
         assert_eq!(error.kind(), ErrorKind::TimedOut);
         let took = start.elapsed();
         assert!(took >= patience && took < 4 * patience, "{took:?}");
+    }
+
+    #[tokio::test]
+    async fn a_shortage_that_is_over_does_not_count_the_time_on_the_line() {
+        let (listener, address) = listener();
+        let stream = TcpStream::connect(address).await.expect("it listens");
+        let (mut peer, _) = listener.accept().expect("it came");
+        let all = Arc::new(AllTraffic::new(1000, 1000, Instant::now()));
+        let traffic = Arc::new(Traffic::new(all, Instant::now()));
+        let place = reach(&[], None).place().expect("a place");
+        let patience = Duration::from_millis(400);
+        let mut wire = Wire::new(stream, &traffic, &place, &Course::new(), patience);
+        refuse(1);
+        wire.write_all(b"x").await.expect("it is over soon");
+        // Now the other side takes nothing for a moment.
+        let quiet = Duration::from_millis(100);
+        while let Ok(written) = tokio::time::timeout(quiet, wire.write(&[0; 10_000])).await {
+            written.expect("it is open");
+        }
+        // Then it takes all, but the line is busy for longer than the patience,
+        // and the system short of memory once more when that is over.
+        let busy = Instant::now() + 2 * patience;
+        while traffic.take(Direction::Out, 1000, busy).is_ok() {}
+        let heard = std::thread::spawn(move || peer.read_to_end(&mut Vec::new()));
+        refuse(1);
+        wire.write_all(&[0; 10_000])
+            .await
+            .expect("it takes what it gets");
+        assert!(Instant::now() > busy, "the line was busy");
+        drop(wire);
+        // How it ends is not what is asked here.
+        let _ = heard.join().expect("it does not panic");
     }
 
     /// A connection that has the last place, with more in it than the other side

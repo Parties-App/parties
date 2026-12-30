@@ -437,16 +437,14 @@ impl Sending {
             ready!(self.stream.poll_write_ready(context))?;
             let wanted = bytes.len().min(WHOLE_WRITE);
             let taken = ready!(self.gate.poll_take(context, wanted));
+            self.shortage.end();
             let written = attempt(|| self.stream.try_write(&bytes[..taken]));
             self.gate
                 .give_back(taken - written.as_ref().map_or(0, |written| *written));
             match written {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => self.shortage.end(),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                 Err(error) if is_short(&error) => self.shortage.begin(),
-                written => {
-                    self.shortage.end();
-                    return Poll::Ready(written);
-                }
+                written => return Poll::Ready(written),
             }
         }
     }
@@ -475,9 +473,9 @@ impl Sending {
         closing::finish(&self.stream);
     }
 
-    /// Ends the connection, and what the other side did not take yet with it.
-    /// Else the system would keep both for minutes.
-    pub(super) fn give_up(mut self) {
+    /// Dropped after this, it ends the connection, and what the other side did
+    /// not take yet with it. Else the system would keep both for minutes.
+    pub(super) fn give_up(&mut self) {
         // The connection may be gone already.
         let _ = self.stream.set_zero_linger();
         self.is_given_up = true;

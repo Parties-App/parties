@@ -83,7 +83,7 @@ pub(super) fn finish(stream: &TcpStream) {
 /// Waits until the other side says an end as well: then it has everything.
 /// Without a runtime the run is over, and the system goes on alone.
 #[cfg(not(windows))]
-pub(super) fn hear_end(mut receiving: Receiving, sending: Sending, time: Duration) {
+pub(super) fn hear_end(mut receiving: Receiving, mut sending: Sending, time: Duration) {
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         sending.finish();
         runtime.spawn(async move {

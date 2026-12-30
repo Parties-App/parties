@@ -52,7 +52,8 @@ pub(crate) struct WebHooks {
     /// Whose answer is handed over. While a plugin takes one it has more of
     /// [`MAX_TASK_ENTRIES`](crate::limits::MAX_TASK_ENTRIES) than a moment
     /// later. If many that came together were handed over at once, a plugin
-    /// would be ended for what the servers did.
+    /// would be ended for what the servers did. An error waits for nobody: one
+    /// that is told within the call takes no entry at all.
     turn: Arc<Mutex<()>>,
 }
 
@@ -85,11 +86,11 @@ impl WasiHttpHooks for WebHooks {
         let turn = Arc::clone(&self.turn);
         Box::new(async move {
             let interest = interest.ok_or(Error::HttpProtocolError)?;
-            let answer = send(&reach, request, options, interest).await;
+            let answer = send(&reach, request, options, interest).await?;
             let _turn = turn.lock().await;
             // The runtime comes back when the plugin has nothing left to do.
             yield_now().await;
-            answer
+            Ok(answer)
         })
     }
 }

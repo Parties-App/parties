@@ -1,0 +1,243 @@
+// Plugins: which run, and what those who administer the server do with them
+// (docs/architecture/21-plugins.md sections 6 and 8). All of it belongs to
+// the feature "plugins".
+//
+// A package is installed in two steps, as an attachment is uploaded:
+// `InstallPlugin` announces it and returns a token, and an upload stream
+// with that token carries the file (transfer.proto). The server checks it
+// before it keeps anything.
+//
+// Capabilities are written as text, one thing in each: "voice-play",
+// "voice-listen", "chat-post", "chat-read", "commands", or "network " and an
+// entry of `network` of the manifest, such as
+// "network tcp://irc.example.org:6697".
+
+syntax = "proto3";
+
+package parties.v2;
+
+// ---------------------------------------------------------------------------
+// What clients are told
+// ---------------------------------------------------------------------------
+
+// What a press on an activity of a plugin does.
+enum PluginOpens {
+  // The plugin has no activity.
+  PLUGIN_OPENS_UNSPECIFIED = 0;
+  // The page of its client part.
+  PLUGIN_OPENS_PAGE = 1;
+  // Nothing: the plugin has no client part.
+  PLUGIN_OPENS_NOTHING = 2;
+}
+
+// A part of a package that clients fetch.
+message PluginPart {
+  // Names the part.
+  bytes sha512 = 1;
+  // Its length in bytes.
+  uint64 size = 2;
+}
+
+// A plugin that runs.
+message Plugin {
+  // The reversed domain name, for example "app.parties.music".
+  string id = 1;
+  string version = 2;
+  PluginOpens opens = 3;
+  // Icon, texts and what a client needs of the manifest.
+  PluginPart face = 4;
+  // Not set for a plugin without pictures and sounds.
+  PluginPart assets = 5;
+  // Not set for a plugin without a client part.
+  PluginPart code = 6;
+  // The names of its commands, without the slash.
+  repeated string commands = 7;
+}
+
+// A plugin started, or a running one was replaced by another version.
+message PluginChanged {
+  Plugin plugin = 1;
+}
+
+// A plugin no longer runs.
+message PluginRemoved {
+  string plugin_id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Requests
+// ---------------------------------------------------------------------------
+
+// Announces a package. Only the owner. With the id of a plugin that is
+// installed it is an update: the settings the new manifest still has and the
+// folder stay. CONFLICT while another package is on its way.
+message InstallPlugin {
+  // The length of the package in bytes.
+  uint64 size = 1;
+  // SHA-512 of the package.
+  bytes sha512 = 2;
+}
+
+// Where the package goes.
+message InstallPluginResult {
+  // For `UploadHeader`. Good for one attempt.
+  bytes upload_token = 1;
+}
+
+// Approves what a plugin asks for. Only the owner. CONFLICT when the version
+// or the capabilities are not those of the installed package: then the owner
+// was shown something else.
+message ApprovePlugin {
+  string plugin_id = 1;
+  string version = 2;
+  repeated string capabilities = 3;
+}
+
+// A secret on its way to the server. It is not printed.
+message PluginSecret {
+  string value = 1;
+}
+
+// A setting and the value it is to get.
+message PluginSettingChange {
+  string key = 1;
+  // Not set: the setting goes back to what the manifest says.
+  oneof value {
+    // For every kind but a secret, as `PluginSetting.value` has it.
+    string text = 2;
+    // For a secret, and for nothing else.
+    PluginSecret secret = 3;
+  }
+}
+
+// Changes settings of a plugin: all of those named or none. Needs
+// `ManageServer`.
+message ConfigurePlugin {
+  string plugin_id = 1;
+  // 1 to 16.
+  repeated PluginSettingChange changes = 2;
+}
+
+// Says in which channels a plugin works. Needs `ManageServer`, and
+// `ViewChannel` in every channel named. A channel the member may not see and
+// the plugin is on in stays as it is, and is not spoken of. Where a plugin
+// asks to hear or to read, only the owner adds a channel.
+message SetPluginChannels {
+  string plugin_id = 1;
+  // Of the channels the member sees, all the plugin is to work in.
+  repeated uint64 channel_ids = 2;
+}
+
+// Turns a plugin on or off. Needs `ManageServer`. On is what is wanted;
+// `PluginInfo.state` says what keeps it from running.
+message EnablePlugin {
+  string plugin_id = 1;
+  bool enabled = 2;
+}
+
+// Removes a plugin with its package, settings, secrets and folder. Only the
+// owner.
+message RemovePlugin {
+  string plugin_id = 1;
+  // The folder stays, and a later install of the same id finds it.
+  bool keep_files = 2;
+}
+
+// Lists the plugins of the server. Needs `ManageServer`. The one request of
+// this area that travels on a bulk stream.
+message ListPlugins {}
+
+// ---------------------------------------------------------------------------
+// The list
+// ---------------------------------------------------------------------------
+
+// What a plugin does, or what it waits for.
+enum PluginState {
+  PLUGIN_STATE_UNSPECIFIED = 0;
+  // Turned off.
+  PLUGIN_STATE_OFF = 1;
+  // It asks for something the owner has not approved.
+  PLUGIN_STATE_NEEDS_APPROVAL = 2;
+  // A required setting has no value.
+  PLUGIN_STATE_NEEDS_SETTINGS = 3;
+  // Its package is missing or broken. It has to be installed again.
+  PLUGIN_STATE_INSTALL_AGAIN = 4;
+  // It is on and does not run; the reason says why.
+  PLUGIN_STATE_WAITING = 5;
+  // The server has just started and still reads its package.
+  PLUGIN_STATE_CHECKING = 6;
+  // Its package could not be read at the start; the reason says why. Nothing
+  // was changed: the next start reads it again.
+  PLUGIN_STATE_UNREADABLE = 7;
+}
+
+// One installed plugin. What comes from the package is empty while the
+// server has not read the package.
+message PluginInfo {
+  string id = 1;
+  string version = 2;
+  // Name, summary and publisher, in English.
+  string name = 3;
+  string summary = 4;
+  string publisher = 5;
+  // Somebody turned it on.
+  bool enabled = 6;
+  PluginState state = 7;
+  // The state in words, in English.
+  string reason = 8;
+  // What it asks for.
+  repeated string capabilities = 9;
+  // Of those, what the owner has not approved.
+  repeated string unapproved = 10;
+  // The channels it works in, of those the member may see.
+  repeated uint64 channel_ids = 11;
+}
+
+// What a setting holds.
+enum PluginSettingKind {
+  PLUGIN_SETTING_KIND_UNSPECIFIED = 0;
+  PLUGIN_SETTING_KIND_TEXT = 1;
+  PLUGIN_SETTING_KIND_SECRET = 2;
+  PLUGIN_SETTING_KIND_NUMBER = 3;
+  PLUGIN_SETTING_KIND_TOGGLE = 4;
+  PLUGIN_SETTING_KIND_CHOICE = 5;
+  PLUGIN_SETTING_KIND_ROLES = 6;
+}
+
+// One setting of a plugin.
+message PluginSetting {
+  string key = 1;
+  // What it is, in English.
+  string label = 2;
+  PluginSettingKind kind = 3;
+  // The plugin does not run until it has a value.
+  bool required = 4;
+  // Somebody gave it a value. All that is said of a secret.
+  bool is_set = 5;
+  // The value it has, the default included: a text or a choice as it is, a
+  // number in decimal, "true" or "false", the ids of roles with commas
+  // between. Empty without a value, and always for a secret.
+  string value = 6;
+  // Text and secret: the most characters.
+  uint32 most_chars = 7;
+  // Number: the least, the most and the distance between two values; 0 for
+  // any value between.
+  double least = 8;
+  double most = 9;
+  double step = 10;
+  // Choice: the values to choose from.
+  repeated string choices = 11;
+}
+
+// One entry of the list: a plugin, or a setting of the plugin before it.
+message PluginEntry {
+  oneof kind {
+    PluginInfo plugin = 1;
+    PluginSetting setting = 2;
+  }
+}
+
+// The plugins in the order of their ids, each followed by its settings.
+message PluginPage {
+  repeated PluginEntry entries = 1;
+}

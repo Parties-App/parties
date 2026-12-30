@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use parties_core::SessionState;
 use parties_proto::bytes::Bytes;
+use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2;
 
 use crate::settings::{SettingKey, SettingValue};
@@ -198,6 +199,10 @@ pub enum Output {
     /// `settings picture show`, `settings picture set`: the picture of
     /// the server; `None` when it has none.
     Picture(Option<Box<ServerPicture>>),
+    /// `plugins list`
+    Plugins(Vec<ListedPlugin>),
+    /// One plugin: every command that changes one.
+    Plugin(Box<ListedPlugin>),
 }
 
 /// The picture of the server.

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use parties_perm::UserId;
+use parties_plugin_api::manifest::PluginId;
 use parties_proto::codes::CloseCode;
 use parties_proto::ids::{AttachmentId, SessionId};
 use parties_proto::snapshot::ReadyFrames;
@@ -53,6 +54,15 @@ pub struct HelloInfo {
     pub join: v2::JoinRequirements,
 }
 
+/// A plugin was removed: its files are to go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemovedPlugin {
+    /// Which.
+    pub plugin: PluginId,
+    /// The folder it keeps things in stays.
+    pub keep_files: bool,
+}
+
 /// What one call changed, for the network part to carry out.
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -72,6 +82,9 @@ pub struct Outcome {
     /// removes the files, and stops an upload stream that still carries one
     /// of them.
     pub removed_attachments: Vec<AttachmentId>,
+    /// Plugins that were removed. The network part removes their files and
+    /// says so with [`World::plugin_files_gone`](crate::World::plugin_files_gone).
+    pub removed_plugins: Vec<RemovedPlugin>,
     /// The database failed during the call. The request that hit it was
     /// answered with `INTERNAL` and changed nothing; this is the error for
     /// the log.
@@ -87,6 +100,7 @@ impl Outcome {
             && self.routing.is_none()
             && self.hello.is_none()
             && self.removed_attachments.is_empty()
+            && self.removed_plugins.is_empty()
             && self.storage_error.is_none()
     }
 }

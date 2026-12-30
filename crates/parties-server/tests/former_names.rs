@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::temp::TempDatabase;
+use common::temp::{TempDatabase, WITHOUT_PLUGINS};
 use common::{Client, Harness, Login, config};
 use parties_perm::{ChannelId, Permissions};
 use parties_proto::names::{MAX_FORMER_MEMBERS_PER_EVENT, MAX_FORMER_MEMBERS_PER_PAGE};
@@ -433,7 +433,7 @@ fn a_database_of_version_one_opens_and_keeps_its_data() {
     // The file as version 1 left it.
     let connection = rusqlite::Connection::open(&file.0).expect("the file");
     connection
-        .execute_batch("DROP TABLE reports; DROP TABLE former_members; PRAGMA user_version = 1;")
+        .execute_batch(&format!("{WITHOUT_PLUGINS} DROP TABLE reports; DROP TABLE former_members; PRAGMA user_version = 1;"))
         .expect("version 1");
     let first = rusqlite::Connection::open_in_memory().expect("a database");
     first.execute_batch(MIGRATIONS[0].sql).expect("version 1");
@@ -441,7 +441,10 @@ fn a_database_of_version_one_opens_and_keeps_its_data() {
     drop(connection);
 
     let mut storage = Storage::open(&file.0).expect("the file opens");
-    assert_eq!(storage.pending_migrations().expect("pending").len(), 2);
+    assert_eq!(
+        storage.pending_migrations().expect("pending").len(),
+        MIGRATIONS[1..].len()
+    );
     assert_eq!(storage.migrate().expect("migrates"), SCHEMA_VERSION);
     assert!(storage.is_consistent().expect("checks run"));
     assert_eq!(storage.load().expect("loads").as_ref(), Some(&before));

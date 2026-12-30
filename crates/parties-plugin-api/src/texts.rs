@@ -1,8 +1,8 @@
 //! The texts of a plugin: Fluent files, one for a language.
 
 use core::iter;
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 
 use fluent_syntax::ast::{self, Pattern, PatternElement};
 use fluent_syntax::parser;
@@ -131,19 +131,45 @@ pub(crate) fn check(data: &[u8], named: &Named<'_>, complete: bool) -> Result<()
     }
 }
 
+/// The messages of a file that was checked whose keys are `named` by the
+/// manifest, as plain text.
+pub(crate) fn named_in(data: &[u8], named: &Named<'_>) -> BTreeMap<String, String> {
+    let source = String::from_utf8_lossy(data);
+    let mut texts = BTreeMap::new();
+    for (_, message) in messages(&source) {
+        let Ok(parsed) = parser::parse(message) else {
+            continue;
+        };
+        for entry in &parsed.body {
+            if let ast::Entry::Message(message) = entry
+                && named.places.contains_key(message.id.name)
+                && let Some(text) = message.value.as_ref().and_then(plain)
+            {
+                let key = message.id.name.to_owned();
+                texts.entry(key).or_insert(text);
+            }
+        }
+    }
+    texts
+}
+
+/// A message that is text and nothing else.
+fn plain(value: &Pattern<&str>) -> Option<String> {
+    let parts = value.elements.iter().map(|element| match element {
+        PatternElement::TextElement { value } => Some(*value),
+        PatternElement::Placeable { .. } => None,
+    });
+    parts.collect()
+}
+
 /// A text the manifest names is shown where nothing gives it arguments, and
 /// its length has to be known: so it is text and nothing else. It stands
 /// beside words of ours, also where a client says whose page this is, so it
 /// may not break the line, turn its direction or draw nothing.
 fn check_named(key: &str, value: Option<&Pattern<&str>>, is_name: bool) -> Result<(), TextsError> {
-    let not_plain = || TextsError::NotPlain(key.to_owned());
-    let mut whole = String::new();
-    for element in &value.ok_or_else(not_plain)?.elements {
-        let PatternElement::TextElement { value } = element else {
-            return Err(not_plain());
-        };
-        whole.push_str(value);
-    }
+    let whole = value
+        .and_then(plain)
+        .ok_or_else(|| TextsError::NotPlain(key.to_owned()))?;
     let checked = if is_name {
         line::check(&whole, text::server_name)
     } else if whole.is_empty() {

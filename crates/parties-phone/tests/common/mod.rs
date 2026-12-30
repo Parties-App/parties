@@ -93,6 +93,7 @@ pub fn started(runtime: &Runtime, dir: &Path, seed: u8, port: u16) -> (Server, O
             limits: NetLimits::default(),
             files_dir: dir.join("files"),
             uploads_dir: dir.join("tmp"),
+            plugins_dir: Some(dir.join("plugins")),
             owner_code_file: None,
         },
     )

@@ -11,8 +11,9 @@ publish.workspace = true
 workspace = true
 
 [features]
-# Opens to `parties-fuzz` what is private: the check of one file of a package
-# by itself, and the making of an archive out of any files.
+# Opens to `parties-fuzz` and `parties-testkit` what is private: the check of
+# one file of a package by itself, and the making of an archive out of any
+# files.
 fuzzing = []
 
 [dependencies]

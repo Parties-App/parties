@@ -20,6 +20,7 @@
 
 pub mod events;
 pub mod mirror;
+pub mod plugins;
 pub mod temp;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -162,6 +163,7 @@ pub struct Harness {
     pub removals: Vec<(SessionId, v2::Removed)>,
     /// The attachments whose files the world asked to delete.
     pub removed_attachments: Vec<AttachmentId>,
+    pub plugins: plugins::Shelf,
     next_request: u32,
 }
 
@@ -224,17 +226,7 @@ impl Harness {
 
     /// A world over a database the test opened itself.
     pub fn over(storage: Storage, config: WorldConfig) -> Self {
-        let world = World::open(storage, config, T0).expect("a world");
-        Self {
-            world,
-            now: T0,
-            mirrors: BTreeMap::new(),
-            closed: Vec::new(),
-            published_routing: None,
-            removals: Vec::new(),
-            removed_attachments: Vec::new(),
-            next_request: 1,
-        }
+        Self::over_at(storage, config, T0, plugins::Shelf::default())
     }
 
     /// A new server with the owner signed in and the join policy "open",
@@ -266,15 +258,22 @@ impl Harness {
     pub fn restart_with(self, config: WorldConfig) -> Self {
         let now = self.now;
         let next_request = self.next_request;
-        let mut harness = Self::over_at(self.world.into_storage(), config, now);
+        let mut harness = Self::over_at(self.world.into_storage(), config, now, self.plugins);
         harness.next_request = next_request;
         harness
     }
 
-    fn over_at(storage: Storage, config: WorldConfig, now: Timestamp) -> Self {
-        let world = World::open(storage, config, now).expect("the world opens again");
+    fn over_at(
+        storage: Storage,
+        config: WorldConfig,
+        now: Timestamp,
+        plugins: plugins::Shelf,
+    ) -> Self {
+        let mut world = World::open(storage, config, now).expect("the world opens");
+        plugins.serve(&mut world, now);
         Self {
             world,
+            plugins,
             now,
             mirrors: BTreeMap::new(),
             closed: Vec::new(),
@@ -289,18 +288,7 @@ impl Harness {
     /// be earlier than before.
     pub fn restart_at(self, now: Timestamp) -> Self {
         let config = self.world.config().clone();
-        let storage = self.world.into_storage();
-        let world = World::open(storage, config, now).expect("the world opens again");
-        Self {
-            world,
-            now,
-            mirrors: BTreeMap::new(),
-            closed: Vec::new(),
-            published_routing: None,
-            removals: Vec::new(),
-            removed_attachments: Vec::new(),
-            next_request: self.next_request,
-        }
+        Self { now, ..self }.restart_with(config)
     }
 
     /// Moves the clock and lets the world carry out what became due.
@@ -350,6 +338,7 @@ impl Harness {
         }
         self.removed_attachments
             .extend(outcome.removed_attachments.iter().copied());
+        self.plugins.removed(outcome.removed_plugins);
         if let Some(routing) = outcome.routing {
             self.published_routing = Some(routing);
         }

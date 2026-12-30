@@ -10,7 +10,7 @@
 //! names the member the session signed in as, like any other, and is told
 //! apart from that member's own actions by its first change: the field
 //! [`LOCAL_ORIGIN_FIELD`] with the value [`LOCAL_ORIGIN`]
-//! ([`AuditEntry::mark_local`], [`AuditEntry::is_local`]). The wire schema
+//! ([`AuditChanges::into_vec`], [`AuditEntry::is_local`]). The wire schema
 //! has no field of its own for where an action came from, and the list of
 //! changes is what every reader of the log is shown.
 //!
@@ -19,8 +19,8 @@
 //! `AuditTargetKind`s, so that `FetchAuditLog` sends entries as they are
 //! stored. This module adds what the server needs to write them: the target
 //! as a typed value with the name it had, and a collector of changes that
-//! applies the bounds of the schema (16 changes, 256 characters a value) and
-//! never takes a secret by value.
+//! applies the bounds of the schema (16 changes, 256 characters a value),
+//! says how much they leave out, and never takes a secret by value.
 //!
 //! No request edits or deletes an entry. The retention setting of the
 //! server removes entries by age, never one by one.
@@ -32,7 +32,7 @@ use parties_proto::v2;
 
 pub use parties_proto::v2::AuditAction;
 
-use crate::ids::{BanId, ReportId};
+use crate::ids::{BanId, PluginNumber, ReportId};
 
 /// What an audit entry is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -53,6 +53,8 @@ pub enum AuditTarget {
     Ban(BanId),
     /// A report. Its identifier and nothing of what it says or names.
     Report(ReportId),
+    /// A plugin.
+    Plugin(PluginNumber),
 }
 
 impl AuditTarget {
@@ -68,6 +70,7 @@ impl AuditTarget {
             Self::JoinCode(id) => (v2::AuditTargetKind::JoinCode, id.0),
             Self::Ban(id) => (v2::AuditTargetKind::Ban, id.0),
             Self::Report(id) => (v2::AuditTargetKind::Report, id.0),
+            Self::Plugin(id) => (v2::AuditTargetKind::Plugin, id.0),
         }
     }
 
@@ -84,6 +87,7 @@ impl AuditTarget {
             v2::AuditTargetKind::JoinCode => Self::JoinCode(JoinCodeId(id)),
             v2::AuditTargetKind::Ban => Self::Ban(BanId(id)),
             v2::AuditTargetKind::Report => Self::Report(ReportId(id)),
+            v2::AuditTargetKind::Plugin => Self::Plugin(PluginNumber(id)),
             v2::AuditTargetKind::Unspecified => return None,
         })
     }
@@ -104,67 +108,150 @@ pub struct AuditChange {
     pub secret: bool,
 }
 
-/// A value of an audit entry, cut to the length the schema allows.
+/// The field of the change that says how many values an entry has no room
+/// for.
+pub const LEFT_OUT_FIELD: &str = "left_out";
+
+/// How many characters of a cut value say how much was cut.
+const CUT_NOTE_CHARS: usize = 40;
+
+/// A value of an audit entry in the length the schema allows. One that is
+/// longer says how much of it is not there.
 fn cut(value: &str) -> String {
-    value.chars().take(MAX_AUDIT_VALUE_CHARS).collect()
+    let len = value.chars().count();
+    if len <= MAX_AUDIT_VALUE_CHARS {
+        return value.to_owned();
+    }
+    let kept = MAX_AUDIT_VALUE_CHARS - CUT_NOTE_CHARS;
+    let start: String = value.chars().take(kept).collect();
+    format!("{start}\u{2026} ({} more characters)", len - kept)
+}
+
+/// Lists `items` in as many values as they need, and says how many of them
+/// each value has.
+fn in_values<T: ToString>(items: impl IntoIterator<Item = T>) -> Vec<(String, usize)> {
+    let mut values: Vec<(String, usize)> = Vec::new();
+    for item in items {
+        let item = item.to_string();
+        match values.last_mut() {
+            Some((value, count))
+                if value.chars().count() + 2 + item.chars().count() <= MAX_AUDIT_VALUE_CHARS =>
+            {
+                value.push_str(", ");
+                value.push_str(&item);
+                *count += 1;
+            }
+            _ => values.push((item, 1)),
+        }
+    }
+    values
 }
 
 /// The changes of one audit entry, collected while a request is checked.
-/// An entry lists at most [`MAX_AUDIT_CHANGES`] of them; what comes after
-/// is not recorded.
+/// An entry lists at most [`MAX_AUDIT_CHANGES`] of them; the last one says
+/// how many values there were besides ([`LEFT_OUT_FIELD`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AuditChanges(Vec<AuditChange>);
+pub struct AuditChanges {
+    /// Each with the number of values it names.
+    kept: Vec<(AuditChange, usize)>,
+    /// How many values came after those.
+    left_out: usize,
+}
 
 impl AuditChanges {
     /// No change yet.
     #[must_use]
     pub const fn new() -> Self {
-        Self(Vec::new())
+        Self {
+            kept: Vec::new(),
+            left_out: 0,
+        }
     }
 
-    fn push(&mut self, field: &str, before: &str, after: &str, secret: bool) {
-        if self.0.len() < MAX_AUDIT_CHANGES {
-            self.0.push(AuditChange {
-                field: field.to_owned(),
-                before: cut(before),
-                after: cut(after),
-                secret,
-            });
+    fn push(&mut self, change: AuditChange, values: usize) {
+        if self.kept.len() < MAX_AUDIT_CHANGES {
+            self.kept.push((change, values));
+        } else {
+            self.left_out += values;
         }
+    }
+
+    fn push_plain(&mut self, field: &str, before: &str, after: &str, values: usize) {
+        let change = AuditChange {
+            field: field.to_owned(),
+            before: cut(before),
+            after: cut(after),
+            secret: false,
+        };
+        self.push(change, values);
     }
 
     /// Records a value that was set where there was none before.
     pub fn set(&mut self, field: &str, after: impl ToString) {
-        self.push(field, "", &after.to_string(), false);
+        self.push_plain(field, "", &after.to_string(), 1);
+    }
+
+    /// Records values that were added to a list.
+    pub fn added<T: ToString>(&mut self, field: &str, items: impl IntoIterator<Item = T>) {
+        for (value, count) in in_values(items) {
+            self.push_plain(field, "", &value, count);
+        }
     }
 
     /// Records a value that was removed.
     pub fn removed(&mut self, field: &str, before: impl ToString) {
-        self.push(field, &before.to_string(), "", false);
+        self.push_plain(field, &before.to_string(), "", 1);
+    }
+
+    /// Records values that were taken out of a list.
+    pub fn taken_out<T: ToString>(&mut self, field: &str, items: impl IntoIterator<Item = T>) {
+        for (value, count) in in_values(items) {
+            self.push_plain(field, &value, "", count);
+        }
     }
 
     /// Records a change, unless the two values are equal.
     pub fn change<T: ToString + PartialEq>(&mut self, field: &str, before: &T, after: &T) {
         if before != after {
-            self.push(field, &before.to_string(), &after.to_string(), false);
+            self.push_plain(field, &before.to_string(), &after.to_string(), 1);
         }
     }
 
     /// Records that a secret changed, without either value.
     pub fn secret(&mut self, field: &str) {
-        self.push(field, "", "", true);
+        let change = AuditChange {
+            field: field.to_owned(),
+            before: String::new(),
+            after: String::new(),
+            secret: true,
+        };
+        self.push(change, 1);
     }
 
     /// Whether nothing was recorded.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.kept.is_empty()
     }
 
-    /// The recorded changes.
+    /// The recorded changes of an action. One of a local session gets its
+    /// mark as the first change.
     #[must_use]
-    pub fn into_vec(self) -> Vec<AuditChange> {
-        self.0
+    pub fn into_vec(mut self, is_local: bool) -> Vec<AuditChange> {
+        let room = MAX_AUDIT_CHANGES - usize::from(is_local);
+        if self.left_out > 0 || self.kept.len() > room {
+            let more = self.kept.drain(room - 1..).map(|(_, values)| values);
+            let left_out = self.left_out + more.sum::<usize>();
+            self.push_plain(LEFT_OUT_FIELD, "", &left_out.to_string(), 1);
+        }
+        let mark = is_local.then(|| AuditChange {
+            field: LOCAL_ORIGIN_FIELD.to_owned(),
+            before: String::new(),
+            after: LOCAL_ORIGIN.to_owned(),
+            secret: false,
+        });
+        let kept = self.kept.into_iter().map(|(change, _)| change);
+        mark.into_iter().chain(kept).collect()
     }
 }
 
@@ -197,25 +284,6 @@ pub struct AuditEntry {
 }
 
 impl AuditEntry {
-    /// Marks the entry as an action of a local session: the mark becomes
-    /// its first change, so that the bound on the number of changes never
-    /// cuts it off.
-    pub fn mark_local(&mut self) {
-        if self.is_local() {
-            return;
-        }
-        self.changes.insert(
-            0,
-            AuditChange {
-                field: LOCAL_ORIGIN_FIELD.to_owned(),
-                before: String::new(),
-                after: LOCAL_ORIGIN.to_owned(),
-                secret: false,
-            },
-        );
-        self.changes.truncate(MAX_AUDIT_CHANGES);
-    }
-
     /// Whether the entry records an action of a local session.
     #[must_use]
     pub fn is_local(&self) -> bool {
@@ -311,6 +379,7 @@ mod tests {
             AuditTarget::JoinCode(JoinCodeId(6)),
             AuditTarget::Ban(BanId(7)),
             AuditTarget::Report(ReportId(9)),
+            AuditTarget::Plugin(PluginNumber(10)),
         ] {
             let (kind, id) = target.to_wire();
             assert_eq!(AuditTarget::from_wire(kind as i32, id), Some(target));
@@ -327,7 +396,7 @@ mod tests {
         changes.set("role", 12);
         changes.removed("topic", "old");
         changes.secret("join_password");
-        let changes = changes.into_vec();
+        let changes = changes.into_vec(false);
         assert_eq!(changes.len(), 4);
         assert!(changes[3].secret);
         assert!(changes[3].before.is_empty() && changes[3].after.is_empty());
@@ -337,24 +406,27 @@ mod tests {
         assert_eq!(changes_from_json(r#"[{"field":1}]"#), None);
     }
 
-    #[test]
-    fn the_mark_of_a_local_action_comes_first_and_survives_the_bound() {
+    fn numbered(count: usize) -> AuditChanges {
         let mut changes = AuditChanges::new();
-        for index in 0..40 {
+        for index in 0..count {
             changes.set(&format!("field{index}"), index);
         }
-        let mut entry = AuditEntry {
+        changes
+    }
+
+    #[test]
+    fn the_mark_of_a_local_action_comes_first_and_survives_the_bound() {
+        let entry = |changes| AuditEntry {
             id: AuditEntryId(1),
             actor: Some(UserId(5)),
             action: AuditAction::ServerUpdated,
             target: AuditTarget::Server,
             target_name: String::new(),
-            changes: changes.into_vec(),
+            changes,
             reason: String::new(),
         };
-        assert!(!entry.is_local());
-        entry.mark_local();
-        entry.mark_local();
+        assert!(!entry(numbered(40).into_vec(false)).is_local());
+        let entry = entry(numbered(40).into_vec(true));
         assert!(entry.is_local());
         assert_eq!(entry.changes.len(), MAX_AUDIT_CHANGES);
         assert_eq!(entry.changes[0].field, LOCAL_ORIGIN_FIELD);
@@ -370,17 +442,66 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_holds_a_bounded_number_of_bounded_values() {
-        let mut changes = AuditChanges::new();
-        for index in 0..40 {
-            changes.set(&format!("field{index}"), "x".repeat(1000));
+    fn an_entry_says_how_many_changes_it_has_no_room_for() {
+        for (count, is_local, listed, left_out) in [
+            (16, false, 16, None),
+            (15, true, 15, None),
+            (16, true, 14, Some("2")),
+            (17, false, 15, Some("2")),
+            (40, false, 15, Some("25")),
+            (40, true, 14, Some("26")),
+        ] {
+            let mut changes = numbered(count).into_vec(is_local);
+            assert!(changes.len() <= MAX_AUDIT_CHANGES);
+            let last = changes.last().cloned().expect("a change");
+            let said = (last.field == LEFT_OUT_FIELD).then_some(&last.after[..]);
+            assert_eq!(said, left_out, "{count} {is_local}");
+            changes.retain(|change| change.field.starts_with("field"));
+            assert_eq!(changes.len(), listed, "{count} {is_local}");
         }
-        let changes = changes.into_vec();
-        assert_eq!(changes.len(), MAX_AUDIT_CHANGES);
+    }
+
+    #[test]
+    fn a_value_that_is_too_long_says_how_much_is_missing() {
+        let value = |len: usize| {
+            let mut changes = AuditChanges::new();
+            changes.set("topic", "\u{e9}".repeat(len));
+            changes.into_vec(false).remove(0).after
+        };
+        assert_eq!(value(256), "\u{e9}".repeat(256));
+        let cut = value(1000);
+        assert!(cut.chars().count() <= MAX_AUDIT_VALUE_CHARS);
         assert!(
-            changes
-                .iter()
-                .all(|change| change.after.chars().count() == MAX_AUDIT_VALUE_CHARS)
+            cut.ends_with("\u{e9}\u{2026} (784 more characters)"),
+            "{cut}"
         );
+        assert_eq!(cut.matches('\u{e9}').count() + 784, 1000);
+    }
+
+    #[test]
+    fn a_list_takes_the_changes_it_needs_and_counts_what_is_left() {
+        let ids = |count: u64| (0..count).map(|index| 100_000_000_000_000_000 + index);
+        let mut changes = AuditChanges::new();
+        changes.added("added", ids(100));
+        changes.taken_out("removed", [7]);
+        let changes = changes.into_vec(false);
+        let listed: Vec<u64> = changes
+            .iter()
+            .filter(|change| change.field == "added")
+            .flat_map(|change| change.after.split(", "))
+            .map(|id| id.parse().expect("whole ids"))
+            .collect();
+        assert!(ids(100).eq(listed));
+        let last = changes.last().expect("a change");
+        assert_eq!((&last.field[..], &last.before[..]), ("removed", "7"));
+
+        let mut changes = AuditChanges::new();
+        changes.added("added", ids(1000));
+        let mut changes = changes.into_vec(true);
+        let last = changes.pop().expect("a change");
+        assert_eq!(last.field, LEFT_OUT_FIELD);
+        let said = changes.iter().skip(1);
+        let said: usize = said.map(|change| change.after.split(", ").count()).sum();
+        assert_eq!(said + last.after.parse::<usize>().expect("a number"), 1000);
     }
 }

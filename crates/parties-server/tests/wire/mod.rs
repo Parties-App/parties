@@ -164,25 +164,44 @@ pub fn listen_on(
     transport: ServerConfig,
     claim: Option<JoinCode>,
 ) -> TestServer {
-    let server = Server::start(
-        world,
-        Arc::clone(&key),
-        NetConfig {
-            listen: vec![listen],
-            transport,
-            limits,
-            files_dir: dir.join("files"),
-            uploads_dir: dir.join("tmp"),
-            owner_code_file: None,
-        },
-    )
-    .expect("the server starts");
+    let config = config(listen, dir, limits, transport);
+    let server = Server::start(world, Arc::clone(&key), config).expect("the server starts");
     let address = server.local_addrs()[0];
     TestServer {
         server,
         address,
         key,
         claim,
+    }
+}
+
+/// What the network part is started with over the data in `dir`.
+fn config(listen: SocketAddr, dir: &Path, limits: NetLimits, transport: ServerConfig) -> NetConfig {
+    NetConfig {
+        listen: vec![listen],
+        transport,
+        limits,
+        files_dir: dir.join("files"),
+        uploads_dir: dir.join("tmp"),
+        plugins_dir: Some(dir.join("plugins")),
+        owner_code_file: None,
+    }
+}
+
+/// A server whose host turned plugins off.
+pub fn start_without_plugins(dir: &Path, world: World, key: &Arc<SigningKey>) -> TestServer {
+    let loopback = "127.0.0.1:0".parse().expect("an address");
+    let config = NetConfig {
+        plugins_dir: None,
+        ..config(loopback, dir, test_limits(), transport())
+    };
+    let server = Server::start(world, Arc::clone(key), config).expect("the server starts");
+    let address = server.local_addrs()[0];
+    TestServer {
+        server,
+        address,
+        key: Arc::clone(key),
+        claim: None,
     }
 }
 

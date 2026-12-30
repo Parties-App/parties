@@ -4,7 +4,7 @@
 //! and carries frames with the limit [`FrameCodec::BULK`](crate::frame::FrameCodec):
 //!
 //! 1. The client writes one [`ClientFrame`] whose body is a request of the
-//!    area Bulk, and finishes its side.
+//!    area Bulk, or `ListPlugins`, and finishes its side.
 //! 2. The server writes one or more [`Response`] frames and finishes the
 //!    stream. A frame with a status other than OK refuses the request or
 //!    reports a failure: it has no page, nothing follows it, and what came
@@ -83,8 +83,8 @@ pub use self::track_preview::{
 };
 use crate::limits::{
     AUDIT_PAGE, BAN_PAGE, HISTORY_PAGE, JOIN_CODE_PAGE, MAX_BULK_FRAME_LEN, MAX_MEMBER_LOOKUP,
-    MAX_PICTURE_LEN, MAX_PICTURES_PER_FETCH, MAX_PINS_PER_CHANNEL, MAX_TRACK_PREVIEW_LEN,
-    MEMBER_PAGE, PICTURE_PART_LEN, REPORT_PAGE, SEARCH_PAGE,
+    MAX_PICTURE_LEN, MAX_PICTURES_PER_FETCH, MAX_PINS_PER_CHANNEL, MAX_PLUGIN_PAGE_ENTRIES,
+    MAX_TRACK_PREVIEW_LEN, MEMBER_PAGE, PICTURE_PART_LEN, REPORT_PAGE, SEARCH_PAGE,
 };
 use crate::names::MAX_FORMER_MEMBERS_PER_PAGE;
 use crate::pack::{Packer, PartTooLarge};
@@ -93,8 +93,8 @@ use crate::v2::client_frame::Body;
 use crate::v2::response::Payload;
 use crate::v2::{
     AuditPage, BanPage, ClientFrame, FormerMember, HistoryPage, JoinCodePage, MemberPage,
-    PicturePage, PicturePart, PinsPage, ReportPage, Response, SearchPage, Status, StatusCode,
-    TrackPreviewPage,
+    PicturePage, PicturePart, PinsPage, PluginPage, ReportPage, Response, SearchPage, Status,
+    StatusCode, TrackPreviewPage,
 };
 
 /// How many parts the largest picture takes.
@@ -165,6 +165,7 @@ page!(BanPage, ListBans, bans: crate::v2::Ban, reached_end; former_members);
 page!(JoinCodePage, ListJoinCodes, join_codes: crate::v2::JoinCode, reached_end; former_members);
 page!(AuditPage, FetchAuditLog, entries: crate::v2::AuditEntry, reached_end; former_members);
 page!(ReportPage, ListReports, reports: crate::v2::Report, reached_end; former_members);
+page!(PluginPage, ListPlugins, entries: crate::v2::PluginEntry);
 page!(PicturePage, FetchPicture, parts: PicturePart);
 
 impl Page for TrackPreviewPage {
@@ -211,6 +212,7 @@ macro_rules! with_page {
             Payload::FetchPicture($page) => $body,
             Payload::FetchTrackPreview($page) => $body,
             Payload::ListReports($page) => $body,
+            Payload::ListPlugins($page) => $body,
             _ => $otherwise,
         }
     };
@@ -229,6 +231,7 @@ fn kind_of(payload: &Payload) -> Option<RequestKind> {
         Payload::FetchPicture(_) => RequestKind::FetchPicture,
         Payload::FetchTrackPreview(_) => RequestKind::FetchTrackPreview,
         Payload::ListReports(_) => RequestKind::ListReports,
+        Payload::ListPlugins(_) => RequestKind::ListPlugins,
         _ => return None,
     })
 }
@@ -524,6 +527,7 @@ fn max_entries(body: &Body) -> Result<usize, BulkError> {
         Body::ListJoinCodes(request) => page(JOIN_CODE_PAGE, request.limit),
         Body::FetchAuditLog(request) => page(AUDIT_PAGE, request.limit),
         Body::ListReports(request) => page(REPORT_PAGE, request.limit),
+        Body::ListPlugins(_) => MAX_PLUGIN_PAGE_ENTRIES,
         Body::FetchPicture(request) => {
             let found = request.sha512.len();
             if found == 0 || found > MAX_PICTURES_PER_FETCH {
@@ -568,6 +572,7 @@ fn merge(result: &mut Response, part: Payload) {
         (Some(Payload::ListJoinCodes(into)), Payload::ListJoinCodes(part)) => absorb(into, part),
         (Some(Payload::FetchAuditLog(into)), Payload::FetchAuditLog(part)) => absorb(into, part),
         (Some(Payload::ListReports(into)), Payload::ListReports(part)) => absorb(into, part),
+        (Some(Payload::ListPlugins(into)), Payload::ListPlugins(part)) => absorb(into, part),
         (Some(Payload::FetchPicture(into)), Payload::FetchPicture(part)) => absorb(into, part),
         (Some(Payload::FetchTrackPreview(into)), Payload::FetchTrackPreview(part)) => {
             absorb(into, part);

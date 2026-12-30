@@ -83,7 +83,7 @@ fn counted(mut entry: AuditEntry, removed: &[(&str, u64)]) -> AuditEntry {
     for (field, count) in removed {
         changes.set(field, count);
     }
-    entry.changes.extend(changes.into_vec());
+    entry.changes.extend(changes.into_vec(false));
     entry
 }
 

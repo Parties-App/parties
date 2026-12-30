@@ -76,6 +76,14 @@ pub const REQUESTS: &[&str] = &[
     "fetch_picture",
     "fetch_track_preview",
     "list_reports",
+    // Plugins
+    "install_plugin",
+    "approve_plugin",
+    "configure_plugin",
+    "set_plugin_channels",
+    "enable_plugin",
+    "remove_plugin",
+    "list_plugins",
 ];
 
 /// The events of section 5.5.
@@ -107,4 +115,6 @@ pub const EVENTS: &[&str] = &[
     "track_preview_changed",
     "permissions_updated",
     "join_code_changed",
+    "plugin_changed",
+    "plugin_removed",
 ];

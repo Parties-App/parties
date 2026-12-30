@@ -14,6 +14,8 @@
 //! download with other bytes or more bytes than announced, a stream that
 //! says nothing for [`TRANSFER_STALL_TIMEOUT`].
 
+mod pictures;
+
 use core::future::Future;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::ffi::OsString;
@@ -30,16 +32,17 @@ use parties_proto::limits::{
 use parties_proto::prost::Message;
 use parties_proto::request::RequestKind;
 use parties_proto::stream::StreamType;
-use parties_proto::transfer::{self, TransferProgress};
+use parties_proto::transfer::TransferProgress;
 use parties_proto::v2::{
-    self, DownloadHeader, DownloadReply, PictureFormat, PictureUploadHeader, StatusCode,
-    UploadHeader, UploadReply, download_reply, upload_reply,
+    self, DownloadHeader, DownloadReply, StatusCode, UploadHeader, UploadReply, download_reply,
+    upload_reply,
 };
 use parties_transport::{Connection, OpenStreamError, RecvStream, SendStream, StreamError};
 use sha2::{Digest, Sha512};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
 
+pub(crate) use self::pictures::{upload_picture, upload_preview};
 use super::{TransferError, UploadSource};
 use crate::error::RequestError;
 use crate::limits::TRANSFER_STALL_TIMEOUT;
@@ -280,12 +283,7 @@ impl Source {
 // ---------------------------------------------------------------------
 
 /// Sends a file on an upload stream and returns the attachment the server
-/// made of it.
-///
-/// The hash is computed again while the bytes are read: a file that no
-/// longer is what was announced ends the upload before the server has to
-/// find out. With `resume` the server says how much it holds; the bytes
-/// before that are read and hashed, and not sent.
+/// made of it, as [`upload_whole`] does.
 pub(crate) async fn upload(
     connection: Connection,
     source: UploadSource,
@@ -294,6 +292,25 @@ pub(crate) async fn upload(
     announced: Hashed,
     progress: Arc<AtomicU64>,
 ) -> Result<v2::Attachment, StreamFailure> {
+    let sent = upload_whole(connection, source, token, resume, announced, progress).await?;
+    let attachment = sent.attachment;
+    attachment.ok_or_else(|| TransferError::Malformed.into())
+}
+
+/// Sends a file on an upload stream and returns what the server made of it.
+///
+/// The hash is computed again while the bytes are read: a file that no
+/// longer is what was announced ends the upload before the server has to
+/// find out. With `resume` the server says how much it holds; the bytes
+/// before that are read and hashed, and not sent.
+pub(crate) async fn upload_whole(
+    connection: Connection,
+    source: UploadSource,
+    token: Token,
+    resume: bool,
+    announced: Hashed,
+    progress: Arc<AtomicU64>,
+) -> Result<v2::UploadCompleted, StreamFailure> {
     let (send, mut replies) = open(&connection, StreamType::Upload).await?;
     let mut send = Cancelling(send);
     let send = &mut send.0;
@@ -342,11 +359,7 @@ pub(crate) async fn upload(
             .and_then(|reply| reply.kind)
         {
             Some(upload_reply::Kind::Accepted(_)) => {}
-            Some(upload_reply::Kind::Completed(completed)) => {
-                return completed
-                    .attachment
-                    .ok_or_else(|| TransferError::Malformed.into());
-            }
+            Some(upload_reply::Kind::Completed(completed)) => return Ok(completed),
             Some(upload_reply::Kind::Refused(status)) => {
                 return Err(refused(&status, RequestKind::BeginUpload));
             }
@@ -418,71 +431,6 @@ pub(crate) async fn cancel_upload(connection: Connection, token: Token) {
     };
     if write_header(&mut send, &header).await.is_ok() {
         send.reset(StreamResetCode::Cancelled);
-    }
-}
-
-/// Sends the user's profile picture on a picture upload stream
-/// (`docs/architecture/13-profiles-access-and-hardware-keys.md`
-/// section 3.2).
-pub(crate) async fn upload_picture(
-    connection: Connection,
-    sha512: Hash,
-    format: PictureFormat,
-    bytes: Bytes,
-) -> Result<(), StreamFailure> {
-    let (mut send, mut replies) = open(&connection, StreamType::PictureUpload).await?;
-    let header = PictureUploadHeader {
-        sha512: Bytes::copy_from_slice(&sha512),
-        format: format as i32,
-        size: u32::try_from(bytes.len()).map_err(|_| TransferError::Malformed)?,
-        preview_track_id: 0,
-    };
-    write_header(&mut send, &header).await?;
-    moving(send.write_chunk(bytes)).await?;
-    send.finish().map_err(StreamFailure::from)?;
-    loop {
-        match replies
-            .frame::<UploadReply>()
-            .await?
-            .and_then(|reply| reply.kind)
-        {
-            Some(upload_reply::Kind::Accepted(_)) => {}
-            Some(upload_reply::Kind::Completed(_)) => return Ok(()),
-            Some(upload_reply::Kind::Refused(status)) => {
-                return Err(refused(&status, RequestKind::UpdateProfile));
-            }
-            None => return Err(TransferError::Malformed.into()),
-        }
-    }
-}
-
-/// Sends a preview picture of a share of the user: a picture upload
-/// stream whose header names the track
-/// (`docs/architecture/03-protocol-v2.md` section 6.6). The server keeps
-/// it in memory for the members who do not watch the stream.
-pub(crate) async fn upload_preview(
-    connection: Connection,
-    track_id: u32,
-    png: Bytes,
-) -> Result<(), StreamFailure> {
-    let size = u32::try_from(png.len()).map_err(|_| TransferError::Malformed)?;
-    let (mut send, mut replies) = open(&connection, StreamType::PictureUpload).await?;
-    write_header(&mut send, &transfer::preview_header(track_id, size)).await?;
-    moving(send.write_chunk(png)).await?;
-    send.finish().map_err(StreamFailure::from)?;
-    loop {
-        match replies
-            .frame::<UploadReply>()
-            .await?
-            .and_then(|reply| reply.kind)
-        {
-            Some(upload_reply::Kind::Accepted(_)) => {}
-            Some(upload_reply::Kind::Completed(_)) => return Ok(()),
-            Some(upload_reply::Kind::Refused(status)) => {
-                return Err(refused(&status, RequestKind::PublishTrack));
-            }
-            None => return Err(TransferError::Malformed.into()),
-        }
     }
 }
 

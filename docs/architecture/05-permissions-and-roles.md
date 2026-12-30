@@ -114,6 +114,7 @@ stay or be removed.
 | 43 | `BypassUserLimit` | C | Join a full channel |
 | 44 | `RequestToSpeak` | C | Raise a hand in a moderated channel |
 | 45 | `SetChannelStatus` | C | Set the voice channel's status line |
+| 46 | `UseActivities` | C | Use what plugins offer in a channel: start an activity, open its page, take part, use a command ([21](21-plugins.md) section 8) |
 
 ### Special
 
@@ -121,18 +122,18 @@ stay or be removed.
 |---|---|---|---|
 | 62 | `Administrator` | S | Every permission, in every channel; overwrites do not apply |
 
-Bits 15, 25–31, 34, 46–61 are reserved; 46 is meant for `UseActivities`, taking part in plugins ([21](21-plugins.md) section 8). Unknown bits are stored and passed
+Bits 15, 25–31, 34, 47–61 are reserved. Unknown bits are stored and passed
 through unchanged, so an older client can edit a role without erasing bits a
 newer server understands. In resolution and under rule H4 a reserved bit
 behaves like a scope-C bit: overwrites apply to it, and a member can change
 it only if they hold it. "All permissions", the result for the owner and for
 administrators, is every bit from 0 to 62, reserved bits included.
 
-Six bits belong to features that are planned and not built
+Seven bits belong to features that are planned and not built
 ([09](09-feature-parity.md)): `ManageExpressions` (custom emoji),
 `ApproveMembers` (the join policy "approval"), `EmbedLinks` (link previews),
-`PrioritySpeaker`, `RequestToSpeak` (moderated channels) and
-`SetChannelStatus`. Nothing enforces them yet; the role and overwrite
+`PrioritySpeaker`, `RequestToSpeak` (moderated channels),
+`SetChannelStatus` and `UseActivities` (no plugin runs yet). Nothing enforces them yet; the role and overwrite
 editors do not offer them, and a role keeps what it holds of them
 (`Permissions::PLANNED` in `parties-perm`).
 
@@ -390,6 +391,9 @@ the code, which also knows the voice channel of a session),
 | `FetchAuditLog` | Server | `ViewAuditLog` | That a report was settled is shown to others than the owner only while the report is kept, and never when it is about the member who asks ([07](07-server-management.md) section 12) |
 | `SubmitReport` | Channel of message; server for a member | `ViewChannel`, `ReadMessageHistory` for a message; none for a member | Not oneself, not what the server wrote |
 | `ListReports`, `SettleReport` | Server | `ManageReports` | A report about the member who asks does not exist for them, whatever they hold, unless they are the owner |
+| `InstallPlugin`, `ApprovePlugin`, `RemovePlugin` | Server | None: the owner alone, and no role gives it. Asked again when the package has arrived | It brings foreign code onto the computer ([21](21-plugins.md) section 8) |
+| `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | The list leaves out the channels the member may not see |
+| `SetPluginChannels` | Server, and every channel named | `ManageServer`; `ViewChannel` in the channel | A channel the member may not see is `NOT_FOUND`, and stays as it is without a word. For a plugin that asks to hear or to read, only the owner adds one |
 
 ### 7.3 Visibility
 
@@ -461,7 +465,7 @@ entry: actor, action, target, before and after values, optional reason.
 
 | Role | Position | Permissions |
 |---|---|---|
-| `@everyone` | 0 | `ViewChannel`, `CreateJoinCodes`, `ChangeNickname`, `SendMessages`, `ReadMessageHistory`, `AttachFiles`, `EmbedLinks`, `AddReactions`, `Connect`, `Speak`, `StreamScreen`, `StreamCamera`, `UseAuxAudio`, `RequestToSpeak` |
+| `@everyone` | 0 | `ViewChannel`, `CreateJoinCodes`, `ChangeNickname`, `SendMessages`, `ReadMessageHistory`, `AttachFiles`, `EmbedLinks`, `AddReactions`, `Connect`, `Speak`, `StreamScreen`, `StreamCamera`, `UseAuxAudio`, `RequestToSpeak`, `UseActivities` |
 | Streamer | 1 | None of its own; it keeps the video limits when those of `@everyone` are lowered (section 6) |
 | Moderator | 2 | Adds `KickMembers`, `TimeoutMembers`, `ManageNicknames`, `ManageMessages`, `PinMessages`, `MuteMembers`, `DeafenMembers`, `MoveMembers`, `DisconnectMembers`, `ViewAuditLog`, `ApproveMembers` |
 | Admin | 3 | `Administrator` |
@@ -478,9 +482,13 @@ The new-member setting (section 4) starts as follows:
 
 | Setting | Default |
 |---|---|
-| "Restricted until verified" bits | `Speak`, `SendMessages`, `StreamScreen`, `StreamCamera`, `UseAuxAudio`. Without `SendMessages` a member also loses `AttachFiles` and `EmbedLinks` (section 4) |
+| "Restricted until verified" bits | `Speak`, `SendMessages`, `StreamScreen`, `StreamCamera`, `UseAuxAudio`, `UseActivities`. Without `SendMessages` a member also loses `AttachFiles` and `EmbedLinks` (section 4) |
 | New-member period | 0: nobody is restricted by age |
 | Role required | No |
+
+A server that existed before `UseActivities` keeps its roles as they are:
+nobody but administrators has the bit there until somebody gives it. The bits
+of "restricted until verified" stay as they were stored, too.
 
 The first-run wizard offers two presets on top of this: **Friends** (open
 defaults as above) and **Community** (join-code join policy, a new-member

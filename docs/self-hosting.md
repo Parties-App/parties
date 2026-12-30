@@ -251,6 +251,57 @@ docker exec parties partiesctl --local --identity /data/admin.key status
 
 `partiesctl --help` lists all commands.
 
+## Plugins
+
+A plugin is a file that ends in `.pplug`. **This version of the server takes
+plugins in and sets them up, and does not run them yet:** one that is on is
+listed with "waits: this version of the server does not run plugins yet", and
+your members see nothing of it. A later version runs what you installed.
+
+Only the owner of the server installs and removes plugins, because a plugin is
+a program of somebody else on your computer. On the computer of the server
+`partiesctl --local` may do it too:
+
+```sh
+sudo partiesctl --local --identity admin.key plugins install music.pplug
+sudo partiesctl --local --identity admin.key plugins approve app.example.music
+sudo partiesctl --local --identity admin.key plugins set app.example.music client-secret
+sudo partiesctl --local --identity admin.key plugins channels app.example.music <channel id>
+sudo partiesctl --local --identity admin.key plugins on app.example.music
+sudo partiesctl --local --identity admin.key plugins list
+```
+
+`approve` shows what the plugin asks for, such as the web sites it wants to
+reach, and waits for your yes. A secret is not taken on the command line: `set`
+asks for it and shows nothing of it. `install` with a newer file of the same
+plugin updates it; it stays off until you approve it when it asks for more than
+before. `off` turns a plugin off, `remove` deletes it with its settings and all it keeps;
+`--keep-files` leaves its folder.
+
+**The sure way for a secret is a pipe.** What you paste or type after the
+question of `set` is refused, never changed, when the window cannot hand over
+every character: on Windows when the paste has one that your keyboard layout
+does not have, such as `@` or `$` with a Russian layout, and in Git Bash
+always. From a pipe `set` takes the first line without its line end. From the
+clipboard in PowerShell 7, and typed unseen in bash or zsh:
+
+```powershell
+Get-Clipboard | .\partiesctl --local --identity admin.key plugins set app.example.music client-secret
+```
+
+```sh
+IFS= read -rs secret && printf '%s\n' "$secret" |
+  sudo partiesctl --local --identity admin.key plugins set app.example.music client-secret
+unset secret
+```
+
+Windows PowerShell 5.1, which comes with Windows, turns every letter that is
+not plain English into `?` on its way through a pipe, without a word. Enter
+`$OutputEncoding = New-Object Text.UTF8Encoding $false` there first.
+
+You want no plugins on your server: `enabled = false` under `[plugins]` in
+`server.toml`, and restart it.
+
 ## What streams cost
 
 The server does not mix or re-encode anything. It sends each stream on to
@@ -290,8 +341,9 @@ sudo partiesctl --local --identity admin.key settings caps --cap max_video_bitra
 
 | In it | |
 |---|---|
-| `parties.db` | Everything but the attachments: members, roles, messages, settings, **and the server's identity key** |
+| `parties.db` | Everything but the attachments and the plugins themselves: members, roles, messages, settings, those of the plugins with their secrets too, **and the server's identity key** |
 | `files/` | Attachments |
+| `plugins/` | The packages of the plugins, and what each keeps |
 | `backups/` | Copies of the database |
 | `logs/` | The log, on Windows as a service: at most five files of 10 MB |
 | `crash-reports/` | Crash reports that wait to be sent, only while you have them on |
@@ -318,16 +370,25 @@ docker exec parties parties-server backup
 ```
 
 It prints the path of the copy. These copies are on the same disk as the
-server: **copy them to another computer**, and `files/` with them if the
-attachments matter. From Docker:
+server: **copy them to another computer**, and `files/` and `plugins/` with
+them if the attachments and the plugins matter. After a restore without
+`plugins/` the plugins are listed as "Install it again" and are off. From
+Docker:
 `docker cp parties:/data/backups ./parties-backups`.
 
 **Keep the copies as secret as the server itself.** A backup is not
-encrypted. It holds the server's identity key and every message, and whoever
+encrypted. It holds the server's identity key, the secrets you gave to plugins
+and every message, and whoever
 steals one can also find the secrets of the join codes that are still open:
 the copy holds only their hashes, but a code is short enough to be found by
-trying. If a backup gets into the wrong hands, revoke the open join codes
-at once. This version cannot give a server a new identity key, so whoever has
+trying. A secret of a plugin that you replaced or removed is as a rule gone
+from `parties.db` once the server has stopped, and from the copies made after
+that. Do not rely on it: a trace of it can stay, and an older copy still has
+it.
+
+If a backup gets into the wrong hands, revoke the open join codes at once, and
+change the secrets of your plugins where you got them, at SoundCloud for
+example: replacing them on your server alone does not help. This version cannot give a server a new identity key, so whoever has
 the copy can still pose as your server.
 
 ## Restore
@@ -372,8 +433,8 @@ docker start parties
 ```
 
 To move the server to another computer, install it there, stop it, and put
-the copy (and `files/`) into the new data directory in the same way. It is
-the same server to your members. If its address changes, set the new one
+the copy (and `files/` and `plugins/`) into the new data directory in the same
+way. It is the same server to your members. If its address changes, set the new one
 under `[public]`: old join codes carry the old address.
 
 ## Updating

@@ -169,6 +169,7 @@ pub fn snapshot() -> Ready {
         // The cache key of the server: it travels with the snapshot.
         picture_cache_key: vec![0xC3; 32].into(),
         open_reports: 3,
+        plugins: Vec::new(),
     }
 }
 

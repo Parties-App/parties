@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use parties_identity::{JoinCode, JoinLink, PublicKey, SigningKey};
+use parties_proto::version::FEATURE_PLUGINS;
 use parties_server::net::{Server, wall_clock};
 use parties_server::world::StartNotice;
 use parties_serverd::config::{self, Config};
@@ -321,4 +322,28 @@ fn the_limits_of_the_configuration_are_the_ones_of_the_server() {
     assert_eq!(limits.max_unauthenticated, 7);
     assert_eq!(limits.max_new_identities_per_address, 9);
     assert!(limits.always_retry);
+}
+
+/// `[plugins] enabled` of `server.toml` reaches whoever signs in: the feature
+/// is offered or not, and without it the server makes no folder for plugins.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_that_turns_plugins_off_offers_none() {
+    let temp = TempDir::new("plugins");
+    let mut config = configuration(&temp.0);
+    let folder = temp.0.join("data").join("plugins");
+    let owner = SigningKey::from_seed(&[9; 32]);
+    let mut join = None;
+    for enabled in [false, true] {
+        config.plugins = enabled;
+        let running = start(&config);
+        if let FirstCode::Code(link) = &running.first_code {
+            join = Some(secret(link));
+        }
+        let (_endpoint, session) = sign_in(&running, &owner, join.take()).await.expect("in");
+        let mut offered = session.server.features.iter();
+        assert_eq!(offered.any(|feature| feature == FEATURE_PLUGINS), enabled);
+        assert_eq!(folder.is_dir(), enabled);
+        drop(session);
+        running.stop().await;
+    }
 }

@@ -26,7 +26,7 @@ const SPEAK: Permissions = Permissions::SPEAK;
 const SCREEN: Permissions = Permissions::STREAM_SCREEN;
 const ADMIN: Permissions = Permissions::ADMINISTRATOR;
 const NONE: Permissions = Permissions::EMPTY;
-const BIT_46: Permissions = Permissions::from_bits_truncate(1 << 46);
+const BIT_47: Permissions = Permissions::from_bits_truncate(1 << 47);
 
 const ACTOR: UserId = UserId(2);
 const TARGET: UserId = UserId(3);
@@ -663,8 +663,8 @@ fn a_role_mask_changes_only_in_bits_the_actor_holds() {
         ("add Administrator", SPEAK | SEND | ADMIN, escalation(ADMIN)),
         (
             "add a reserved bit the actor lacks",
-            SPEAK | SEND | BIT_46,
-            escalation(BIT_46),
+            SPEAK | SEND | BIT_47,
+            escalation(BIT_47),
         ),
         ("remove a bit the actor lacks", SEND, escalation(SPEAK)),
         ("clear the mask", NONE, escalation(SPEAK)),
@@ -1326,7 +1326,7 @@ fn an_overwrite_must_be_valid_whoever_writes_it() {
             "{name}: legacy bit moved to deny"
         );
         assert_eq!(
-            set(&empty, SPEAK | BIT_46, VIEW),
+            set(&empty, SPEAK | BIT_47, VIEW),
             Ok(()),
             "{name}: reserved bits are channel-scope"
         );

@@ -21,157 +21,25 @@ use parties_perm::Timestamp;
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::codes::CloseCode;
 use parties_proto::frame::FrameCodec;
-use parties_proto::ids::{AttachmentId, SessionId, TrackId};
+use parties_proto::ids::SessionId;
 use parties_proto::request::RequestKind;
-use parties_proto::snapshot::ReadyFrames;
 use parties_proto::v2::{self, response::Payload, server_frame::Kind};
 use parties_transport::Refusal;
-use parties_transport::handshake::server::{AdmissionRequest, ServerInfo};
-use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
+use parties_transport::handshake::server::AdmissionRequest;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::World;
 use crate::local::{self, LocalLogin};
-use crate::model::{PictureHash, PictureType};
 use crate::outcome::{Admitted, BulkHandled, Outcome};
-use crate::world::{DownloadTicket, HostError, UploadTicket};
 
 use super::admission::{CredentialKind, Lockout};
+use super::command::{AdmitReply, Command, SessionGuard, UploadOf};
 use super::limits::{MAX_WORLD_SLEEP, OUTBOX_FRAME_OVERHEAD};
 use super::media::{MediaTable, Peer};
 use super::outbox::{Outbox, Push};
-use super::police::RefusalReport;
 use super::search::{Search, SearchDesk, Searched};
 use super::video::Action;
-use super::{Shared, wall_clock};
-
-/// A host action run on the world's thread.
-pub(crate) type HostAction = Box<dyn FnOnce(&mut World, Timestamp) -> Outcome + Send>;
-
-/// What a connection asks of the world.
-pub(crate) enum Command {
-    /// A verified login.
-    Admit {
-        request: Box<AdmissionRequest>,
-        reply: oneshot::Sender<AdmitReply>,
-    },
-    /// The handshake of an admitted session finished: its media peer.
-    Attach { session: SessionId, peer: Arc<Peer> },
-    /// The client finished its side of the control stream: the session
-    /// leaves (`docs/architecture/03-protocol-v2.md` section 10). The
-    /// requests it sent before are ahead of this in the queue. Its
-    /// datagrams and other streams are no longer served.
-    Leave { session: SessionId },
-    /// A request from the control stream.
-    Request {
-        session: SessionId,
-        frame: Box<v2::ClientFrame>,
-        kind: Option<RequestKind>,
-        /// Held until the request is answered: bounds the requests of a
-        /// session in the queue.
-        permit: OwnedSemaphorePermit,
-    },
-    /// A bulk request.
-    Bulk {
-        session: SessionId,
-        frame: Box<v2::ClientFrame>,
-        reply: oneshot::Sender<Vec<v2::Response>>,
-    },
-    /// An upload stream named a token.
-    UploadTicket {
-        session: SessionId,
-        token: [u8; parties_proto::limits::UPLOAD_TOKEN_LEN],
-        reply: oneshot::Sender<Result<UploadTicket, v2::Status>>,
-    },
-    /// An upload arrived whole and checked.
-    UploadCompleted {
-        attachment: AttachmentId,
-        media_type: &'static str,
-        reply: oneshot::Sender<Result<v2::Attachment, v2::Status>>,
-    },
-    /// An upload stream ended early; the upload may be resumed.
-    UploadInterrupted { attachment: AttachmentId },
-    /// An upload was cancelled or failed the checks.
-    UploadCancelled { attachment: AttachmentId },
-    /// A download stream named an attachment.
-    DownloadTicket {
-        session: SessionId,
-        attachment: AttachmentId,
-        reply: oneshot::Sender<Result<DownloadTicket, v2::Status>>,
-    },
-    /// Whether the session was asked for the picture with this hash.
-    PictureWanted {
-        session: SessionId,
-        hash: PictureHash,
-        reply: oneshot::Sender<bool>,
-    },
-    /// A picture arrived and passed the checks of the network part.
-    PictureStored {
-        session: SessionId,
-        hash: PictureHash,
-        format: PictureType,
-        data: Bytes,
-        reply: oneshot::Sender<Result<(), HostError>>,
-    },
-    /// A picture upload stream announced the preview of a track: whether
-    /// the server takes one of that track now.
-    PreviewTicket {
-        session: SessionId,
-        track: TrackId,
-        reply: oneshot::Sender<Result<(), v2::Status>>,
-    },
-    /// The preview of a track arrived whole. The answer is its version.
-    PreviewStored {
-        session: SessionId,
-        track: TrackId,
-        data: Bytes,
-        reply: oneshot::Sender<Result<u32, v2::Status>>,
-    },
-    /// Frames of a video track were refused for a role limit: its
-    /// publisher is told with a `FramesRefused` event.
-    FramesRefused { report: RefusalReport },
-    /// A host action.
-    Host { act: HostAction },
-    /// Close every session and stop.
-    Shutdown { reply: oneshot::Sender<()> },
-}
-
-/// Reports the end of a session to the world when dropped: whether the
-/// handshake failed after admission, the connection closed, or the answer
-/// of the admission never reached the connection.
-#[derive(Debug)]
-pub(crate) struct SessionGuard {
-    session: SessionId,
-    ended: mpsc::UnboundedSender<SessionId>,
-}
-
-impl SessionGuard {
-    pub const fn session(&self) -> SessionId {
-        self.session
-    }
-}
-
-impl Drop for SessionGuard {
-    fn drop(&mut self) {
-        // The channel is unbounded, but carries at most one message per
-        // session, and sessions are bounded by `max_sessions`. It is closed
-        // only when the world has stopped, and then nothing is left to tell.
-        let _ = self.ended.send(self.session);
-    }
-}
-
-/// The answer to an admission.
-pub(crate) enum AdmitReply {
-    Admitted {
-        ok: v2::AuthOk,
-        ready: ReadyFrames,
-        outbox: Arc<Outbox>,
-        guard: SessionGuard,
-    },
-    Refused(Refusal),
-    /// The join policy would admit this newcomer, but it has made all the
-    /// members it makes for one address and day.
-    TooManyNewcomers,
-}
+use super::{Shared, plugins, server_info, wall_clock};
 
 struct WorldTask {
     world: World,
@@ -321,9 +189,14 @@ impl WorldTask {
                 token,
                 reply,
             } => {
+                let plugin = self.world.plugin_ticket(session, &token, now);
+                if let Some((ticket, store)) = plugin.zip(self.shared.plugins.clone()) {
+                    let _ = reply.send(Ok(UploadOf::Plugin(ticket, store)));
+                    return;
+                }
                 let (result, outcome) = self.world.upload_ticket(session, &token, now);
                 self.apply(outcome);
-                let _ = reply.send(result);
+                let _ = reply.send(result.map(UploadOf::Attachment));
             }
             Command::UploadCompleted {
                 attachment,
@@ -345,6 +218,19 @@ impl WorldTask {
                 let outcome = self.world.upload_cancelled(attachment, now);
                 self.shared.files.remove(attachment);
                 self.apply(outcome);
+            }
+            Command::PluginChecked {
+                ticket,
+                facts,
+                reply,
+            } => {
+                let may = self.world.plugin_checked(&ticket, *facts);
+                let _ = reply.send((ticket, may));
+            }
+            Command::PluginPlaced { ticket, reply } => {
+                let (result, outcome) = self.world.plugin_placed(&ticket, now);
+                self.apply(outcome);
+                let _ = reply.send((ticket, result));
             }
             Command::DownloadTicket {
                 session,
@@ -764,7 +650,7 @@ impl WorldTask {
             media_changed = true;
         }
         if let Some(hello) = outcome.hello {
-            match ServerInfo::new(hello.server_name, hello.join) {
+            match server_info(hello, self.shared.plugins.is_some()) {
                 Ok(info) => self.shared.set_info(Arc::new(info)),
                 Err(error) => tracing::error!(%error, "the new server name does not fit HelloAck"),
             }
@@ -772,6 +658,9 @@ impl WorldTask {
         for attachment in outcome.removed_attachments {
             self.shared.cancel_upload(attachment);
             self.shared.files.remove(attachment);
+        }
+        for removed in outcome.removed_plugins {
+            plugins::remove(&self.shared, removed);
         }
         if let Some(error) = outcome.storage_error {
             super::Counters::add(&self.shared.counters.storage_errors);

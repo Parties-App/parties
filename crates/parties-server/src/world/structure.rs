@@ -509,7 +509,7 @@ impl World {
         for session in inside {
             self.leave_voice(session);
         }
-        self.d.channels.remove(&id);
+        self.d.forget_channel(id);
         self.rooms.remove(&id);
         self.forget_chat(id, files);
         self.emit_channel_deleted(id);

@@ -1168,6 +1168,7 @@ impl World {
             read_states: self.read_states(me, &view)?,
             picture_cache_key: Vec::new().into(), // Put in at a sign-in, and nowhere else.
             open_reports: self.open_reports_of(me),
+            plugins: Vec::new(),
         };
         Ok((ready, view))
     }
@@ -1247,8 +1248,7 @@ impl World {
             differences.push(difference);
         }
 
-        // Channels that stopped being visible. With the channel, the
-        // receiver drops the voice states and tracks in it.
+        // Channels no longer visible. The receiver drops all that is in them.
         let mut groups = Groups::default();
         for difference in &differences {
             let Some(session) = self.sessions.get_mut(&difference.session) else {

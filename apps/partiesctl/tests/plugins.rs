@@ -1,0 +1,243 @@
+//! `partiesctl plugins`, against a real server.
+
+mod support;
+
+use parties_testkit::TestPlugin;
+use serde_json::{Value, json};
+use support::{Actor, TempDir, TestServer, join, owner_of, text};
+
+const MUSIC: &str = "org.example.music";
+const SECRET: &str = "correct-horse";
+
+fn package(dir: &TempDir, version: &str, asks: &str) -> String {
+    let settings = "[[setting]]\nkey = \"volume\"\nkind = \"number\"\nlabel = \"label\"\n\
+                    least = 0\nmost = 10\nstep = 1\ndefault = 5\n\
+                    [[setting]]\nkey = \"token\"\nkind = \"secret\"\nlabel = \"label\"\n";
+    let bytes = TestPlugin::new(MUSIC, version)
+        .asking(asks)
+        .with_settings(settings)
+        .pack();
+    let path = dir.file(&format!("music-{version}.pplug"));
+    std::fs::write(&path, bytes).expect("written");
+    path
+}
+
+struct Fixture {
+    dir: TempDir,
+    server: TestServer,
+    owner: Actor,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let dir = TempDir::new(name);
+        let server = TestServer::start();
+        let (owner, _) = owner_of(&server, &dir);
+        Self { dir, server, owner }
+    }
+
+    #[track_caller]
+    fn json(&self, args: &[&str]) -> Value {
+        self.owner.json(&self.server.link(), args)
+    }
+
+    fn installed(name: &str, asks: &str) -> Self {
+        let f = Self::new(name);
+        f.json(&["plugins", "install", &package(&f.dir, "1.0.0", asks)]);
+        f
+    }
+}
+
+fn setting<'a>(plugin: &'a Value, key: &str) -> &'a Value {
+    let settings = plugin["plugin"]["settings"].as_array().expect("settings");
+    let mut found = settings.iter().filter(|setting| setting["key"] == key);
+    found.next().expect("the setting")
+}
+
+#[test]
+fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
+    let f = Fixture::new("plugins-life");
+    assert_eq!(f.json(&["plugins", "list"]), json!({ "plugins": [] }));
+    let file = package(&f.dir, "1.0.0", "voice-play = true");
+    let installed = f.json(&["plugins", "install", &file]);
+    let plugin = &installed["plugin"];
+    assert_eq!(plugin["id"], MUSIC);
+    assert_eq!(plugin["state"], "needs_approval");
+    assert_eq!(plugin["unapproved"], json!(["voice-play"]));
+
+    let approved = f.json(&["plugins", "approve", MUSIC, "--yes"]);
+    assert_eq!(approved["plugin"]["unapproved"], json!([]));
+    assert_eq!(approved["plugin"]["state"], "off");
+    assert_eq!(setting(&approved, "volume")["value"], "5");
+
+    let set = f.json(&["plugins", "set", MUSIC, "volume", "7"]);
+    assert_eq!(setting(&set, "volume")["value"], "7");
+    let unset = f.json(&["plugins", "set", MUSIC, "volume", "--unset"]);
+    assert_eq!(setting(&unset, "volume")["value"], "5");
+
+    let channels = f.json(&["channel", "list"]);
+    let first = text(&channels["channels"][0]["id"]);
+    let set = f.json(&["plugins", "channels", MUSIC, &first]);
+    assert_eq!(set["plugin"]["channel_ids"], json!([first]));
+    let none = f.json(&["plugins", "channels", MUSIC, "--none"]);
+    assert_eq!(none["plugin"]["channel_ids"], json!([]));
+
+    let on = f.json(&["plugins", "on", MUSIC]);
+    assert_eq!(on["plugin"]["enabled"], true);
+    assert_eq!(on["plugin"]["state"], "waiting");
+    let reason = "waits: this version of the server does not run plugins yet";
+    assert_eq!(on["plugin"]["reason"], reason);
+    let table = f.owner.run(&f.server.link(), &["plugins", "list"]).ok();
+    assert!(table.stdout.contains(reason), "{}", table.stdout);
+    let off = f.json(&["plugins", "off", MUSIC]);
+    assert_eq!(off["plugin"]["enabled"], false);
+
+    let kept = f.json(&["plugins", "remove", MUSIC, "--keep-files"]);
+    assert_eq!(kept, json!({ "ok": true }));
+    assert_eq!(f.json(&["plugins", "list"]), json!({ "plugins": [] }));
+
+    let log = f.json(&["audit", "tail", "--target", "plugin"]);
+    let actions = log["entries"].as_array().expect("entries").iter();
+    let actions: Vec<_> = actions.map(|entry| text(&entry["action"])).collect();
+    assert_eq!(actions.first().map(String::as_str), Some("plugin_removed"));
+    assert_eq!(actions.last().map(String::as_str), Some("plugin_installed"));
+}
+
+#[test]
+fn the_owner_is_shown_what_a_plugin_asks_for_and_says_yes() {
+    let asks = "voice-play = true\nchat-read = true";
+    let f = Fixture::installed("plugins-approve", asks);
+    let link = f.server.link();
+    let approve = ["plugins", "approve", MUSIC];
+    for answer in ["", "n\n", "\n"] {
+        let refused = f.owner.run_stdin(&link, &approve, answer);
+        assert_eq!(refused.code, 1);
+        assert!(refused.stderr.contains("read all messages"));
+        assert!(refused.stderr.contains("play sound"));
+        assert!(refused.stderr.contains("not approved; nothing changed"));
+        let plugins = f.json(&["plugins", "list"]);
+        assert_eq!(plugins["plugins"][0]["state"], "needs_approval");
+    }
+    let approved = f.owner.run_stdin(&link, &approve, "y\n").ok();
+    assert!(approved.stdout.contains("off"), "{}", approved.stdout);
+    let plugins = f.json(&["plugins", "list"]);
+    assert_eq!(plugins["plugins"][0]["unapproved"], json!([]));
+}
+
+#[test]
+fn a_secret_is_asked_for_and_never_printed() {
+    let f = Fixture::installed("plugins-secret", "voice-play = true");
+    let link = f.server.link();
+    let set = ["plugins", "set", MUSIC, "token"];
+
+    // Not on the command line, where others see it; nor is it repeated.
+    let given = f.owner.run(&link, &[&set[..], &[SECRET]].concat());
+    assert_eq!(given.code, 2);
+    assert!(given.stderr.contains("leave the value out"));
+    assert!(!given.stderr.contains(SECRET));
+    let words = [&set[..], &["correct", "horse"]].concat();
+    let given = f.owner.run(&link, &words);
+    assert_eq!(given.code, 2);
+    assert!(given.stderr.contains("leave the value out"));
+    assert!(!given.stderr.contains("horse"), "{}", given.stderr);
+    let plugins = f.json(&["plugins", "list"]);
+    assert_eq!(plugins["plugins"][0]["settings"][1]["is_set"], false);
+
+    for json in [&[][..], &["--json"]] {
+        let line = format!("{SECRET}\n");
+        let done = f.owner.run_stdin(&link, &[&set[..], json].concat(), &line);
+        let done = done.ok();
+        assert!(!done.stdout.contains(SECRET) && !done.stderr.contains(SECRET));
+    }
+    for args in [&["plugins", "list"][..], &["audit", "tail"]] {
+        for json in [&[][..], &["--json"]] {
+            let shown = f.owner.run(&link, &[args, json].concat()).ok();
+            assert!(shown.stdout.contains("token"), "{args:?}");
+            assert!(!shown.stdout.contains(SECRET), "{args:?}");
+        }
+    }
+    let plugins = f.json(&["plugins", "list"]);
+    let token = &plugins["plugins"][0]["settings"][1];
+    assert_eq!(token["is_set"], true);
+    assert_eq!(token["value"], Value::Null);
+}
+
+#[test]
+fn what_the_server_refuses_is_said_and_nothing_is_guessed() {
+    let f = Fixture::new("plugins-refused");
+    let link = f.server.link();
+    let run = |args: &[&str]| f.owner.run(&link, args);
+
+    let missing = run(&["plugins", "install", &f.dir.file("none.pplug")]);
+    assert_eq!(missing.code, 1);
+    let broken = f.dir.file("broken.pplug");
+    std::fs::write(&broken, "no package").expect("written");
+    let refused = run(&["plugins", "install", &broken]);
+    assert_eq!(refused.code, 5, "{}", refused.stderr);
+    assert!(refused.stderr.contains("INVALID"));
+    for args in [
+        &["plugins", "approve", MUSIC, "--yes"][..],
+        &["plugins", "set", MUSIC, "volume", "7"],
+        &["plugins", "on", MUSIC],
+        &["plugins", "remove", MUSIC],
+    ] {
+        let refused = run(args);
+        assert_eq!(refused.code, 5, "{args:?}: {}", refused.stderr);
+        assert!(refused.stderr.contains("NOT_FOUND"), "{args:?}");
+    }
+
+    let file = package(&f.dir, "1.0.0", "voice-play = true");
+    run(&["plugins", "install", &file]).ok();
+    let no_setting = run(&["plugins", "set", MUSIC, "bass", "7"]);
+    assert_eq!(no_setting.code, 5);
+    let no_value = run(&["plugins", "set", MUSIC, "volume"]);
+    assert_eq!(no_value.code, 2);
+    assert!(no_value.stderr.contains("--unset"));
+    let out_of_range = run(&["plugins", "set", MUSIC, "volume", "11"]);
+    assert_eq!(out_of_range.code, 5);
+    assert!(out_of_range.stderr.contains("INVALID"));
+
+    let (member, _) = join(&f.server, &f.dir, &f.owner, "Ada");
+    for args in [
+        &["plugins", "list"][..],
+        &["plugins", "install", &file],
+        &["plugins", "remove", MUSIC],
+    ] {
+        let refused = member.run(&link, args);
+        assert_eq!(refused.code, 5, "{args:?}: {}", refused.stderr);
+        assert!(refused.stderr.contains("PERMISSION_DENIED"), "{args:?}");
+    }
+}
+
+/// Without its package nobody knows what a plugin asks for, and nothing is
+/// not what it asks for.
+#[test]
+fn a_plugin_that_lost_its_package_is_not_put_to_the_owner_for_a_yes() {
+    let mut f = Fixture::installed("plugins-lost", "voice-play = true");
+    f.server.restart_after(|dir| {
+        let package = dir.join("plugins").join(MUSIC).join("package.pplug");
+        std::fs::remove_file(package).expect("removed");
+    });
+    let link = f.server.link();
+    let state = || f.json(&["plugins", "list"])["plugins"][0]["state"].clone();
+    while state() == "checking" {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(state(), "install_again");
+    let approve = ["plugins", "approve", MUSIC];
+    let set = ["plugins", "set", MUSIC, "token"];
+    for (args, typed) in [(&approve[..], "y\n"), (&set[..], "secret\n")] {
+        let refused = f.owner.run_stdin(&link, args, typed);
+        assert_ne!(refused.code, 0);
+        assert!(refused.stderr.contains("nstall"), "{}", refused.stderr);
+        for asked in ["asks to", "Allow it?", "nothing"] {
+            assert!(!refused.stderr.contains(asked), "{}", refused.stderr);
+        }
+    }
+
+    let again = package(&f.dir, "1.0.0", "voice-play = true");
+    f.json(&["plugins", "install", &again]);
+    let approved = f.owner.run_stdin(&link, &approve, "y\n").ok();
+    assert!(approved.stdout.contains("off"), "{}", approved.stdout);
+    f.json(&["plugins", "remove", MUSIC]);
+}

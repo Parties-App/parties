@@ -209,6 +209,14 @@ request!(CreateJoinCode => v2::CreateJoinCodeResult);
 request!(RevokeJoinCode);
 request!(FetchServerStats => v2::FetchServerStatsResult);
 
+// Plugins.
+request!(InstallPlugin => v2::InstallPluginResult);
+request!(ApprovePlugin);
+request!(ConfigurePlugin);
+request!(SetPluginChannels);
+request!(EnablePlugin);
+request!(RemovePlugin);
+
 // Chat.
 request!(SendMessage => v2::Message, in message);
 request!(EditMessage => v2::Message, in message);
@@ -232,22 +240,24 @@ bulk_request!(ListBans => v2::BanPage);
 bulk_request!(ListJoinCodes => v2::JoinCodePage);
 bulk_request!(FetchAuditLog => v2::AuditPage);
 bulk_request!(ListReports => v2::ReportPage);
+bulk_request!(ListPlugins => v2::PluginPage);
 
 /// The requests that have a type in this module, for the test that holds
 /// the module to the request table.
 #[cfg(test)]
 const TYPED: &[RequestKind] = {
     use v2::{
-        AckRead, AddReaction, AssignRole, BanMember, BeginUpload, CreateChannel, CreateJoinCode,
-        CreateRole, DeleteChannel, DeleteMessage, DeleteOverwrite, DeleteRole, DisconnectMember,
-        EditMessage, FetchAuditLog, FetchHistory, FetchPicture, FetchPins, FetchServerStats,
-        FetchTrackPreview, JoinVoice, KickMember, LeaveServer, LeaveVoice, LinkKey, LinkReport,
-        ListBans, ListJoinCodes, ListKeys, ListMembers, ListReports, MoveMember, PinMessage,
-        PublishTrack, RemovePicture, RemoveReaction, ReorderChannels, ReorderRoles, RevokeJoinCode,
+        AckRead, AddReaction, ApprovePlugin, AssignRole, BanMember, BeginUpload, ConfigurePlugin,
+        CreateChannel, CreateJoinCode, CreateRole, DeleteChannel, DeleteMessage, DeleteOverwrite,
+        DeleteRole, DisconnectMember, EditMessage, EnablePlugin, FetchAuditLog, FetchHistory,
+        FetchPicture, FetchPins, FetchServerStats, FetchTrackPreview, InstallPlugin, JoinVoice,
+        KickMember, LeaveServer, LeaveVoice, LinkKey, LinkReport, ListBans, ListJoinCodes,
+        ListKeys, ListMembers, ListPlugins, ListReports, MoveMember, PinMessage, PublishTrack,
+        RemovePicture, RemovePlugin, RemoveReaction, ReorderChannels, ReorderRoles, RevokeJoinCode,
         RevokeRole, SearchMessages, SendMessage, ServerDeafen, ServerMute, SetNickname,
-        SetOverwrite, SetPresence, SetVoiceState, SettleReport, SubmitReport, Subscribe,
-        SyncChannelPermissions, TimeoutMember, Typing, UnbanMember, UnlinkKey, UnpinMessage,
-        UnpublishTrack, Unsubscribe, UpdateChannel, UpdateProfile, UpdateRole,
+        SetOverwrite, SetPluginChannels, SetPresence, SetVoiceState, SettleReport, SubmitReport,
+        Subscribe, SyncChannelPermissions, TimeoutMember, Typing, UnbanMember, UnlinkKey,
+        UnpinMessage, UnpublishTrack, Unsubscribe, UpdateChannel, UpdateProfile, UpdateRole,
         UpdateServerSettings, UpdateTrack,
     };
     &[
@@ -315,6 +325,13 @@ const TYPED: &[RequestKind] = {
         <ListJoinCodes as BulkRequest>::KIND,
         <FetchAuditLog as BulkRequest>::KIND,
         <ListReports as BulkRequest>::KIND,
+        <InstallPlugin as Request>::KIND,
+        <ApprovePlugin as Request>::KIND,
+        <ConfigurePlugin as Request>::KIND,
+        <SetPluginChannels as Request>::KIND,
+        <EnablePlugin as Request>::KIND,
+        <RemovePlugin as Request>::KIND,
+        <ListPlugins as BulkRequest>::KIND,
     ]
 };
 
@@ -359,6 +376,7 @@ mod tests {
                     | RequestKind::ListJoinCodes
                     | RequestKind::FetchAuditLog
                     | RequestKind::ListReports
+                    | RequestKind::ListPlugins
             );
             assert_eq!(kind.is_bulk(), bulk, "{}", kind.name());
         }

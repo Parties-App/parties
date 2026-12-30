@@ -99,6 +99,7 @@ names.
 | Bans | List, add (member, expiry, reason; never an address, D-37), remove | `BanMembers` |
 | Content | Delete messages, pin, manage emoji and soundboard clips | `ManageMessages`, `PinMessages`, `ManageExpressions` |
 | Storage | Usage by channel and by member, file size limits, quotas, file and message retention | `ManageServer` |
+| Plugins | List them, their settings, in which channels they work, on and off ([21](21-plugins.md) section 8; with `partiesctl`, not in the client yet) | `ManageServer`; to install, approve, update and remove the owner alone |
 | Reports | Read what members report, settle it as dealt with or as nothing to do (section 12) | `ManageReports` |
 | Audit log | Browse and filter by actor, action, target, time | `ViewAuditLog` |
 | Statistics | Connections, voice rooms, bandwidth, per-session link quality | `ManageServer` |
@@ -177,6 +178,19 @@ else who may read the log is sent them only for as long as the report is kept,
 and never the one about a report on themselves: once a report is gone, nobody
 knows any more whom it was about (section 12).
 
+What is done with plugins is an entry each: installed or updated, approved,
+settings, channels, turned on or off, removed. The target has the id of the
+plugin as its name. A setting is there by its key with both values, a secret as
+"changed", also one that an update dropped. Channels that were added and channels
+that were taken away are there by their ids, as an overwrite is, for whoever may
+read the log. The entry about a package that was found missing or changed at a
+start has no actor; one that only could not be read makes none.
+
+An entry has at most 16 changes with values of 256 characters. A list that is
+longer goes over several of them, and whatever is left out all the same is
+counted: a value ends in "… (N more characters)", and the last change says how
+many did not fit (`left_out`).
+
 ## 7. `partiesctl`
 
 ```
@@ -195,6 +209,9 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   joincode create | list | revoke
   audit tail [--follow]
   message delete | pin | unpin
+  plugins list | install <file> | approve <id> | set <id> <key> [<value>]
+         | channels <id> <channel>... | on <id> | off <id>
+         | remove <id> [--keep-files]
   stats
   permissions                         the names the options take for permissions
   identity new | show                 make a key file; show its public key
@@ -233,6 +250,20 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   mistake of the command line (exit 2). `set` and `remove` need
   `ManageServer`. They go through the same request as the window, which
   carries no reason: `--reason` is not recorded for them.
+- `plugins` is all there is for plugins until the client has its page
+  ([21](21-plugins.md) sections 6 and 8). `install` sends the file as it is:
+  the server checks it, and its answer says what is wrong. `approve` shows in words what the plugin asks for and wants
+  a yes, or `--yes`; without either nothing changes (exit 1). A secret is
+  refused as an argument, where the process list and the history of the shell
+  would have it: `set` without a value asks for it without showing it, or reads
+  the first line of standard input when that is no terminal. A terminal that
+  gives no keys (Git Bash without `winpty`), or a question nobody would see
+  because standard error goes elsewhere, is an error that says to use a pipe
+  (exit 2); so is a character the Windows console gives only by its code. A
+  plugin whose package is not there is neither put to the owner nor set up:
+  it has to be installed again. `set <id> <key>
+  --unset` takes a value away, `channels <id> --none` leaves no channel. What
+  changed is shown as the plugin then is, a secret as "(a secret)".
 - `--json` output for scripts: one object per line, identifiers as strings.
   The exit code tells the failures apart: 2 bad arguments, 3 could not
   connect or not admitted, 4 server key not trusted, 5 refused by the server
@@ -398,9 +429,9 @@ permission checks are final from step A, so the UI is purely additive.
 |---|---|
 | Scheduled backup | A task of the server writes a consistent database copy (SQLite's online backup) to `backups/scheduled-<ms>.db` every `[backup] interval_hours` of `server.toml` (default 24, 0 turns it off) and keeps the newest `[backup] keep` (default 7). The schedule is a host setting, not a runtime setting: it decides what is written to the host's disk |
 | Backup on demand | `parties-server backup` writes `backups/manual-<ms>.db`, also while the server runs; manual and pre-migration copies are never removed by the server |
-| What a backup holds | The database and nothing else. The server's identity key is in it (D-38), so a backup cannot be separated from the key members know the server by. `backups/` is owner-only, as the database is, and as secret as the key |
+| What a backup holds | The database and nothing else: neither attachments nor the packages and folders of plugins. After a restore a plugin whose package is not there is off and listed as "Install it again"; its settings are in the database, its secrets too, as readable as the key. The server's identity key is in it (D-38), so a backup cannot be separated from the key members know the server by. `backups/` is owner-only, as the database is, and as secret as the key |
 | Restore | Stop the server, move `parties.db`, `-wal` and `-shm` aside, copy a backup to `parties.db`, start. The key comes back with the database. An older backup is migrated as any old database is |
-| Moving a server | Stop it and copy the data directory, or at least `parties.db` (with `files/` for the attachments), to the new host; the key moves with the database. A data directory without a database is a new server with a new key, which every member needs a new join code to find. The offline commands never make a key or a database: they look for it over a read-only connection first |
+| Moving a server | Stop it and copy the data directory, or at least `parties.db` (with `files/` for the attachments and `plugins/` for the plugins), to the new host; the key moves with the database. A data directory without a database is a new server with a new key, which every member needs a new join code to find. The offline commands never make a key or a database: they look for it over a read-only connection first |
 | Full export | `parties-server export <dir>` locally: database copy plus the file store, and `plugins/` once there are plugins ([21](21-plugins.md) section 8) |
 | Import from 1.4 | None: nothing of a 1.x server is imported (D-37). A 2.0 server is started new and its members join it with join codes |
 | Member data request | A member can export their own messages and delete their account from the client; deletion removes the identity mapping and anonymises authored messages |

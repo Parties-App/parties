@@ -48,12 +48,13 @@ const PINNED: &[(&str, Permissions, u8, u64, PermissionGroup, PermissionScope)] 
     ("BypassUserLimit",    Permissions::BYPASS_USER_LIMIT,    43, 0x0000_0800_0000_0000, VoiceVideo, Channel),
     ("RequestToSpeak",     Permissions::REQUEST_TO_SPEAK,     44, 0x0000_1000_0000_0000, VoiceVideo, Channel),
     ("SetChannelStatus",   Permissions::SET_CHANNEL_STATUS,   45, 0x0000_2000_0000_0000, VoiceVideo, Channel),
+    ("UseActivities",      Permissions::USE_ACTIVITIES,       46, 0x0000_4000_0000_0000, General,    Channel),
     ("Administrator",      Permissions::ADMINISTRATOR,        62, 0x4000_0000_0000_0000, Special,    Server),
 ];
 
 #[test]
 fn every_bit_value_is_pinned() {
-    assert_eq!(PINNED.len(), 38);
+    assert_eq!(PINNED.len(), 39);
     assert_eq!(
         CATALOGUE.len(),
         PINNED.len(),
@@ -110,11 +111,11 @@ fn catalogue_is_sorted_and_unambiguous() {
 fn derived_masks_are_pinned() {
     assert_eq!(Permissions::EMPTY.bits(), 0);
     assert_eq!(Permissions::ALL.bits(), 0x7FFF_FFFF_FFFF_FFFF);
-    assert_eq!(Permissions::KNOWN.bits(), 0x4000_3FFB_01FF_7FFF);
-    assert_eq!(Permissions::RESERVED.bits(), 0x3FFF_C004_FE00_8000);
+    assert_eq!(Permissions::KNOWN.bits(), 0x4000_7FFB_01FF_7FFF);
+    assert_eq!(Permissions::RESERVED.bits(), 0x3FFF_8004_FE00_8000);
     assert_eq!(Permissions::SERVER_SCOPE.bits(), 0x4000_0000_0000_7FF8);
-    assert_eq!(Permissions::CHANNEL_SCOPE.bits(), 0x0000_3FFB_01FF_0007);
-    assert_eq!(Permissions::GENERAL.bits(), 0x0000_0000_0000_7FFF);
+    assert_eq!(Permissions::CHANNEL_SCOPE.bits(), 0x0000_7FFB_01FF_0007);
+    assert_eq!(Permissions::GENERAL.bits(), 0x0000_4000_0000_7FFF);
     assert_eq!(Permissions::TEXT.bits(), 0x0000_0000_01FF_0000);
     assert_eq!(Permissions::VOICE_VIDEO.bits(), 0x0000_3FFB_0000_0000);
     assert_eq!(
@@ -123,8 +124,8 @@ fn derived_masks_are_pinned() {
     );
     assert_eq!(Permissions::KEPT_IN_TIMEOUT.bits(), 0x0000_0000_0002_0001);
     // ManageExpressions, ApproveMembers, EmbedLinks, PrioritySpeaker,
-    // RequestToSpeak, SetChannelStatus: defined, and not offered yet.
-    assert_eq!(Permissions::PLANNED.bits(), 0x0000_3008_0008_3000);
+    // RequestToSpeak, SetChannelStatus, UseActivities: defined, and not offered yet.
+    assert_eq!(Permissions::PLANNED.bits(), 0x0000_7008_0008_3000);
     assert!(Permissions::KNOWN.contains(Permissions::PLANNED));
 }
 
@@ -165,7 +166,7 @@ fn groups_cover_the_catalogue() {
 #[test]
 fn reserved_bits_are_exactly_the_documented_ranges() {
     // Bit 34 was "use voice activity", which nothing enforced.
-    let documented = (15..=15).chain(25..=31).chain(34..=34).chain(46..=61);
+    let documented = (15..=15).chain(25..=31).chain(34..=34).chain(47..=61);
     let reserved = documented.fold(0u64, |mask, bit| mask | 1u64 << bit);
     assert_eq!(Permissions::RESERVED.bits(), reserved);
     for bit in 0..63 {
@@ -197,8 +198,8 @@ fn bit_63_is_never_set() {
 
 #[test]
 fn unknown_bits_are_kept() {
-    // Bit 46 is reserved. A role that carries it must come back unchanged.
-    let stored = 0x0000_4000_0000_0001_u64;
+    // Bit 47 is reserved. A role that carries it must come back unchanged.
+    let stored = 0x0000_8000_0000_0001_u64;
     let mask = Permissions::from_bits(stored).unwrap();
     assert_eq!(mask.bits(), stored);
     assert_eq!(Permissions::from_i64(mask.to_i64()), Some(mask));
@@ -209,16 +210,16 @@ fn unknown_bits_are_kept() {
     );
     assert_eq!(
         (mask - Permissions::VIEW_CHANNEL).bits(),
-        0x0000_4000_0000_0000
+        0x0000_8000_0000_0000
     );
     assert_eq!(
-        Permissions::from_bits(0x0000_4000_0000_0000)
+        Permissions::from_bits(0x0000_8000_0000_0000)
             .unwrap()
             .info(),
         None
     );
     assert_eq!(
-        Permissions::from_bits(0x0000_4000_0000_0000)
+        Permissions::from_bits(0x0000_8000_0000_0000)
             .unwrap()
             .name(),
         None
@@ -307,8 +308,8 @@ fn display_lists_names() {
         (Permissions::SPEAK | Permissions::VIEW_CHANNEL | Permissions::ADMINISTRATOR).to_string(),
         "ViewChannel | Speak | Administrator"
     );
-    let with_reserved = Permissions::from_bits(0x0000_4000_0000_8001).unwrap();
-    assert_eq!(with_reserved.to_string(), "ViewChannel | 0x400000008000");
+    let with_reserved = Permissions::from_bits(0x0000_8000_0000_8001).unwrap();
+    assert_eq!(with_reserved.to_string(), "ViewChannel | 0x800000008000");
     assert_eq!(
         Permissions::from_bits(0x8000).unwrap().to_string(),
         "0x8000"

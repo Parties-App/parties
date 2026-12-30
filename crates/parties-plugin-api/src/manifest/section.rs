@@ -101,6 +101,13 @@ pub enum Fault {
         /// What is wrong with it.
         error: NetworkRuleError,
     },
+    /// An entry of `network` is there twice, in one way of writing or in
+    /// two.
+    #[error("has the entry \"{entry}\" twice")]
+    NetworkTwice {
+        /// The entry, as it is kept.
+        entry: String,
+    },
     /// A text that is shown as it is breaks the rule for names.
     #[error("is no name: {0}")]
     Name(#[from] TextError),

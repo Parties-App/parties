@@ -2,7 +2,9 @@
 
 > Status: design, 2026-12-29. Asked for by the owner that day (D-56). **Step P1 is begun:** the crate `parties-plugin-api` reads the manifest, the package and its
 > parts and checks them (section 3), and `parties-pack` makes a package of a folder. The crate `parties-plugin-host` runs a server part in its sandbox: its life, its folder and its limits
-> (sections 4.1 to 4.3) are built, with the network and all interfaces but `voice`, which refuses. So far only its tests run a plugin: whatever the server and the client have to do with plugins is not built.
+> (sections 4.1 to 4.3) are built, with the network and all interfaces but `voice`, which refuses. So far only its tests run a plugin.
+> **Step P2 is begun:** a server takes plugins in, keeps them, and their owner approves, sets up, turns on and removes them (section 6 "State and requests", section 8), with requests and with `partiesctl plugins`.
+> **No plugin runs on it yet:** one that is on is listed as "waits: this version of the server does not run plugins yet". The client has nothing for plugins yet.
 > The owner decided on 2026-12-30 that plugins run as machine code only, and inside the server and the client, not in processes of their own.
 > What was tried, on one PC, is in section 14.
 > The interface itself is in the crate, in [wit/](../../crates/parties-plugin-api/wit/): [types.wit](../../crates/parties-plugin-api/wit/types.wit), [server.wit](../../crates/parties-plugin-api/wit/server.wit),
@@ -125,7 +127,7 @@ arguments = "command-play-arguments"
 | `publisher` | Shown as it is: 1 to 64 characters, by the rule for the names of parties |
 | Texts | Every `name`, `summary`, `label` and `arguments` (but the `name` of a command) is a key of `l10n`, 64 characters at most. The text behind it is in English at least, is plain, without `{ }`, for nothing gives it arguments, and in every language it is one line of 1 to 200 characters without control characters, direction overrides and what is not drawn, by the rule parties and rooms have for theirs, held to the text as the file has it: white space at either end or letters that are not in Unicode's form NFC are refused and not mended. It stands beside words of the client, also where that says whose page this is. The text behind `plugin.name` follows the rule for the names of parties and has 64 characters at most |
 | `activity` | May be missing: a plugin of commands and messages only. `per-channel` is 1 to 64, and 1 when it is left out |
-| `network` | At most 32 entries. A name alone is HTTPS and HTTP to it, on any port; `*.example.org` is every name below it and not `example.org` itself; `*` is every name. `tcp://name:port` and `udp://name:port` are for sockets, and `*` stands for every port or every name and address there too: `tcp://*:*` with `udp://*:*` and `*` is all of the internet, and the owner is asked for it in these words |
+| `network` | At most 32 entries, each of them once, compared as the server keeps it (names in small letters, an address in its short form). A name alone is HTTPS and HTTP to it, on any port; `*.example.org` is every name below it and not `example.org` itself; `*` is every name. `tcp://name:port` and `udp://name:port` are for sockets, and `*` stands for every port or every name and address there too: `tcp://*:*` with `udp://*:*` and `*` is all of the internet, and the owner is asked for it in these words |
 | Hosts in `network` | HTTP goes to names only: `*` alone does not allow `http://192.0.2.1/`. For sockets an address may stand in place of a name, an IPv6 one in brackets. Names are compared without regard to case and to a dot at the end. An international name is written in its ASCII form (`xn--...`) and has to be asked for in it: nothing converts it |
 | `voice-play`, `voice-listen`, `chat-post`, `chat-read` | `true` or missing |
 | `limits` | Whole numbers from 1 to the most of section 4.3; what is left out has the default there |
@@ -137,7 +139,7 @@ says only that there is one.
 
 At installation the server checks the whole package (sizes, names, pictures, that both components compile and import only what they may) and makes three **parts** for the clients
 from it, each named by its hash: the **face** (icon, texts, what a client needs of the manifest), the **assets**, and the **code** (`client.wasm`). The server part and the settings never leave the
-server; the texts of their labels do, being in the same files as the others.
+server; the texts of their labels do, being in the same files as the others. A server of today checks what can be seen without compiling, and makes no parts yet: they come with the plugins that run.
 
 A part is a ZIP by the rules above, so one reader does for both. Its files stand in the order of their names, without times, and are packed as they are in the package: nothing is compressed a second time, so its bytes and its
 hash depend neither on the system nor on the version of a compressor in the server. The manifest of the face is `face.toml` (`[plugin]`, `[activity]` and `[[command]]`, as in `plugin.toml`). A client checks every rule again
@@ -396,21 +398,34 @@ page open, what you do in it). One press, once for each plugin and party.
 
 All of it belongs to the feature `plugins` ([03](03-protocol-v2.md) section 11).
 
-**State and requests**, area *Plugins*, numbers 256 to 287 of the envelope:
+**State and requests**, area *Plugins*, numbers 256 to 287 of the envelope. Built are the messages of the plugins themselves (the requests of the owner, what `Ready` and the first two events say); the activities and `RunCommand` have their numbers kept and nothing more:
 
 | | |
 |---|---|
 | In `Ready` | The plugins that are on (id, version, what a press does, hash and size of the three parts, commands), and the activities in the channels the member sees |
 | Events | `PluginChanged`, `PluginRemoved`, `ActivityStarted`, `ActivityUpdated` (the status line), `ActivityEnded` |
 | Requests of members | `StartActivity` (plugin, channel), `EndActivity`, `RunCommand` (plugin, channel, name, arguments), answered with what the plugin answers |
-| Requests of the owner | `InstallPlugin` (announces the file, as `BeginUpload` does), `ApprovePlugin` (the capabilities), `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`, `ListPlugins` (with what is not on, the reason, and use of memory, disk, network and processor) |
+| Requests of the owner | `InstallPlugin` (announces the file, as `BeginUpload` does), `ApprovePlugin` (the capabilities), `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`, `ListPlugins` (with what is not on and the reason; the use of memory, disk, network and processor comes with the plugins that run) |
+
+`Ready` names only plugins that run, so until a server runs them it names none, and `PluginChanged` and `PluginRemoved` are not sent. How the requests go, as built:
+
+| | |
+|---|---|
+| The package | `InstallPlugin` says its size and its SHA-512 and gets a token; the bytes come on an upload stream (`0x02`, [03](03-protocol-v2.md) section 7) that carries the token. A token is good for one attempt within 60 seconds, and nothing resumes: what broke off is announced again. One package is on its way at a time on a server; another announcement is `CONFLICT` while the bytes of one arrive, and takes the place of one whose bytes nobody sent |
+| What it is checked for | It is written to `plugins/incoming/`, compared with the hash and read whole by `parties-plugin-api`; then the world is asked, and then it takes its place. All of that is on threads for files. What breaks a rule is answered `INVALID` with the rule in words, and leaves nothing |
+| `ApprovePlugin` | Names the version and the capabilities it is about. Others than the installed package asks for are `CONFLICT`: then the owner was shown something else |
+| Capabilities | Text, one thing in each: `voice-play`, `voice-listen`, `chat-post`, `chat-read`, `commands`, or `network ` and an entry of the manifest |
+| `ConfigurePlugin` | 1 to 16 settings, all of them or none. A value is text of one form for each kind; `parties-plugin-api` holds the rule. A secret has a field of its own that no log prints, is refused for any other setting, and any other for it. No value: what the manifest says holds again |
+| `SetPluginChannels` | The channels the member sees and the plugin is to work in. One they do not see is `NOT_FOUND` when they name it; when the plugin is on in it, it stays, and no answer speaks of it. A category is `INVALID` |
+| `EnablePlugin` | On is what is wanted, and may be said before the approval or the settings are there. It is `FAILED_PRECONDITION` for a plugin whose package is missing or could not be read |
+| `ListPlugins` | On a bulk stream: the plugins in the order of their ids, each followed by its settings. The state of a plugin is the first of these that holds: being checked, cannot be read, install again, needs approval, off, needs settings, waits. A plugin that a program of its reader cannot understand is listed by its id, with that as the reason, and the others are listed as they are. A secret says only that there is one |
 
 | Rate class | |
 |---|---|
 | `StartActivity`, `EndActivity` | 1 in 2 seconds, burst 4 |
 | `RunCommand` | 1 a second, burst 5; at most 2 of a member under way |
 | Opening a plugin stream | 2 a second, burst 8 |
-| Requests of the owner | As administrative changes |
+| Requests of the owner | As administrative changes; `ListPlugins` as the other pages |
 
 **The plugin stream**, type `0x05`, both ways, opened by the client: one for each view. This is the channel between the two parts.
 
@@ -484,6 +499,9 @@ A package whose parts would be larger is refused when it is installed.
 | Finer rights inside a plugin (who may skip a track) | The plugin asks for `roles` as a setting, the owner names roles, and the plugin asks `has-role-of` |
 | All of it, or none | The host of the server: `[plugins]` in `server.toml` |
 
+Built are the first two rows, the last, and the permission itself, which nothing asks for yet. A local session (`partiesctl --local`, [07](07-server-management.md) section 7.1) stands where the owner stands here too.
+Of `[plugins]` there is only `enabled`; the other keys come with what they bound, and until then a server with one of them does not start:
+
 ```toml
 [plugins]
 enabled = true            # false: nothing of this chapter exists on this server
@@ -500,7 +518,9 @@ listen_ports = []         # ports a plugin may listen on
 
 On a server that exists already nobody but administrators has `UseActivities`; the page "Plugins" says so and offers to give it to everybody.
 
-A new version that asks for more than the owner approved stays off until they approve it. Installing, approving, settings (never a secret), turning on and off and
+With `enabled = false` a server does not offer the feature, answers every request of the area with `UNSUPPORTED`, and reads nothing below `plugins/`. What is there and in the database stays for the day it is turned on again.
+
+A new version that asks for more than the owner approved stays off until they approve it, and what it no longer asks for is no longer approved. One that hears or reads where the version before did not is on for no channel until the owner says for which. Installing, approving, settings (never a secret), turning on and off and
 removing are in the audit log.
 
 **A plugin works only in the channels it is on for.** Every function that takes a channel is held to them, `in-voice` included, and a command names the room of its member only if the plugin is on there. `members` answers for whoever is a member of the party: the numbers come
@@ -511,12 +531,13 @@ its owner trusts it with, and why hearing and reading are turned on for each cha
 
 | | |
 |---|---|
-| `<data_dir>/plugins/<id>/package.pplug` and `files/` | The package and the folder of the plugin, owner-only like the rest of the directory |
-| The database | What was approved, channels, settings and secrets, activities. A secret is there as readable as the key of the server is, and never in the log, the audit log or an answer |
-| A backup | The database alone, as today. After a restore a plugin whose package is missing is listed as "Install it again" and is off. **The balances of poker are in its folder and so are not in a backup;** the full export has `plugins/` too |
-| `RemovePlugin` | Everything goes: package, settings, secrets, activities and the folder. The question before it says so and offers to keep the folder |
+| `<data_dir>/plugins/<id>/package.pplug` and `files/` | The package and the folder of the plugin, owner-only like the rest of the directory. After an update the package before lies beside the new one as `package.old`, until the next start or the next update. The database says by its hash which of them is installed. So a server that was stopped in between, or a computer that lost its power before the database was on the disk, puts it right at the next start |
+| The start | The server listens first and then reads and checks its packages, one at a time and away from the world. Until that is done every plugin is listed as being checked, and every other request about plugins is `FAILED_PRECONDITION`. A package that is not there, or is not the one the database means, turns the plugin off, with an entry in the audit log. One that cannot be read (the disk fails, another program holds it, this version of the server refuses it) is listed so, the log of the server says why, and nothing about the plugin is changed: the next start tries again. Nothing in this folder keeps a server from starting |
+| The database | Id, version and hash of the package, whether it is on, what was approved, channels, settings and secrets; activities later. A secret is there as readable as the key of the server is, and never in the log, the audit log or an answer. One that is replaced or removed is as a rule gone from the file once the server has stopped, and from later backups (`secure_delete` of SQLite). **That is no promise:** SQLite may leave a copy where it does not overwrite it, and until its log is written back the file of a running server still has it ([06](06-server-design.md) section 7). A backup made before keeps it, and what a disk or its file system keeps of older bytes is not ours to say. When a copy of the database got out, the secret is changed at its provider |
+| A backup | The database alone, as today. After a restore a plugin whose package is missing is listed as "Install it again" and is off; the server starts all the same, and the audit log says that it turned the plugin off. **The balances of poker are in its folder and so are not in a backup;** the full export has `plugins/` too |
+| `RemovePlugin` | Everything goes: package, settings, secrets, activities and the folder. The question before it says so and offers to keep the folder; a later install of the id finds it. Files that cannot be deleted at once are at the next start, and until then the id is not installed again |
 
-**Updates.** A plugin is updated by installing a newer file of the same id. The two first plugins come with the server: they are listed as "Available", are not installed
+**Updates.** A plugin is updated by installing a newer file of the same id; an older one is taken too. The folder, the channels and the settings stay, except settings the new manifest does not have or whose value it does not allow. The two first plugins come with the server: they are listed as "Available", are not installed
 until the owner presses "Add", and a newer server offers its newer ones. No catalogue on the internet and no signatures of publishers in this version: what
 the owner installs is what they trust.
 

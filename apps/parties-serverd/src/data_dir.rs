@@ -12,6 +12,8 @@
 //!   server.lock           held by the process that uses the directory
 //!   files/                attachments
 //!   tmp/                  uploads in progress
+//!   plugins/              the plugins and what they keep, made by
+//!                         `parties_server::net` where plugins are on
 //!   backups/              pre-migration, scheduled and manual backups,
 //!                         owner-only: each a database, with the key in it
 //!   logs/                 the log, only where the server is a Windows
@@ -72,9 +74,13 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use parties_identity::SigningKey;
-use parties_server::{Storage, StorageError};
-use thiserror::Error;
+use parties_server::Storage;
 use zeroize::Zeroizing;
+
+mod error;
+
+pub use error::DataError;
+use error::io_error;
 
 /// The files SQLite keeps of the database: the database and, in WAL mode,
 /// its log and its shared memory.
@@ -87,54 +93,6 @@ pub const OWNER_CODE_FILE: &str = "first-join-code.txt";
 /// The most that is read of [`OWNER_CODE_FILE`], in bytes: it is a few
 /// lines.
 const MAX_OWNER_CODE_FILE: u64 = 4096;
-
-/// What went wrong with the data directory.
-#[derive(Debug, Error)]
-pub enum DataError {
-    /// A file or directory could not be read or written.
-    #[error("{path}: {source}")]
-    Io {
-        /// Which.
-        path: PathBuf,
-        /// Why.
-        source: io::Error,
-    },
-    /// Another process uses the data directory: a server, or an offline
-    /// command.
-    #[error("{0}: another parties-server process uses this data directory")]
-    InUse(PathBuf),
-    /// The data directory has no database yet: it is a new server, and only
-    /// a start makes one.
-    #[error("{0}: there is no database here")]
-    NoDatabase(PathBuf),
-    /// A file that must be readable by the server's account only could not
-    /// be restricted to it, and was not written.
-    #[error(
-        "{path}: cannot be restricted to the account the server runs as ({problem}); it was not written"
-    )]
-    NotPrivate {
-        /// Which.
-        path: PathBuf,
-        /// What the system said.
-        problem: String,
-    },
-    /// The database could not be opened, backed up or migrated, or does not
-    /// hold the server's identity key.
-    #[error("{path}: {source}")]
-    Database {
-        /// The database file.
-        path: PathBuf,
-        /// Why.
-        source: StorageError,
-    },
-}
-
-fn io_error(path: &Path) -> impl FnOnce(io::Error) -> DataError + '_ {
-    move |source| DataError::Io {
-        path: path.to_path_buf(),
-        source,
-    }
-}
 
 /// The lock of a data directory: see [`DataDir::lock`]. Dropping it
 /// unlocks.
@@ -191,6 +149,12 @@ impl DataDir {
     #[must_use]
     pub fn uploads(&self) -> PathBuf {
         self.root.join("tmp")
+    }
+
+    /// `plugins/`.
+    #[must_use]
+    pub fn plugins(&self) -> PathBuf {
+        self.root.join("plugins")
     }
 
     /// `backups/`.

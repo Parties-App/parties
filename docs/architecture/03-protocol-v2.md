@@ -234,9 +234,11 @@ caused in a consistent order.
 Field numbers in the three `oneof`s (requests, results, events) are assigned
 in one range per area of section 5.4: Session 16–31, Voice 32–63, Chat 64–95,
 Moderation 96–127, Structure 128–159, Roles 160–191, Server 192–223, Bulk
-224–255; Plugins, 256–287, is designed and not built ([21](21-plugins.md) section 6). A typed result has the number of its request. An area added later
+224–255, Plugins 256–287, of which 263–265 of the requests and 258–260 of the
+events are kept for activities and commands ([21](21-plugins.md) section 6). A
+typed result has the number of its request. An area added later
 therefore breaks nothing. Bulk requests use the same envelope on their own
-streams (section 7). Number 197 of the area Server is reserved for
+streams (section 7); `ListPlugins` is one, with a number of the area Plugins. Number 197 of the area Server is reserved for
 `ListSessions`.
 
 ### 5.2 Identifiers
@@ -283,6 +285,10 @@ For a member with `ManageReports`, `Ready` also says how many open reports
 there are for them to read (`open_reports`); for everybody else it is 0
 ([07](07-server-management.md) section 12).
 
+`Ready` names the plugins that run (`plugins`), to a client that names the
+feature `plugins`. No server runs any yet, so the list is empty
+([21](21-plugins.md) section 6).
+
 A snapshot that does not fit one control frame is sent as several `Ready`
 frames in a row, at most 16; every frame but the last has `more` set. The
 client appends the repeated fields in the order received; every other field
@@ -315,6 +321,7 @@ channel.
 | Structure | `CreateChannel`, `UpdateChannel`, `DeleteChannel`, `ReorderChannels`, `SetOverwrite`, `DeleteOverwrite`, `SyncChannelPermissions` |
 | Roles | `CreateRole`, `UpdateRole`, `DeleteRole`, `ReorderRoles`, `AssignRole`, `RevokeRole` |
 | Server | `UpdateServerSettings`, `CreateJoinCode`, `RevokeJoinCode`, `FetchServerStats`, `ListSessions` |
+| Plugins | `InstallPlugin`, `ApprovePlugin`, `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`; `ListPlugins` on a stream of its own, as the area Bulk |
 
 Each request names the permission it needs and how the role hierarchy applies
 in one table in `parties-perm`; see [05](05-permissions-and-roles.md)
@@ -365,6 +372,13 @@ nothing. Every bound on reports answers `LIMIT_EXCEEDED` and not
 `RATE_LIMITED`, because a client puts off everything of a rate class for the
 latter, and waiting does not help here.
 
+The requests of the area Plugins belong to the feature `plugins`; a server
+that does not offer it answers them with `UNSUPPORTED`. What they do, and who
+may, is in [21](21-plugins.md), sections 6 and 8. Four of them are the
+owner's alone whatever a role says, because they bring foreign code onto the
+computer: `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, and
+`SetPluginChannels` where it lets a plugin hear or read in one more channel.
+
 ### 5.5 Event catalogue
 
 `ServerUpdated`, `ChannelCreated`, `ChannelUpdated`, `ChannelDeleted`,
@@ -376,7 +390,10 @@ latter, and waiting does not help here.
 `MessageUpdated`, `MessageDeleted`, `ReactionChanged`, `TypingStarted`,
 `PermissionsUpdated`, `JoinCodeChanged`, `ReportsChanged` (the number of open
 reports a session may read; to the sessions for which it is another one, and
-only to clients that name the feature `reports`), `Removed` (kick, ban or
+only to clients that name the feature `reports`), `PluginChanged` and
+`PluginRemoved` (a plugin began to run, runs in another version, or no longer
+runs; only to clients that name the feature `plugins`, and by no server yet,
+since none runs plugins), `Removed` (kick, ban or
 `LeaveServer`, sent just before the server closes the connection).
 
 ### 5.6 Chat
@@ -706,6 +723,13 @@ have passed with no stream carrying it; a finished upload that no message
 names within an hour is removed. A member has at most ten uploads under way or
 unsent.
 
+The package of a plugin comes the same way, after `InstallPlugin` in place of
+`BeginUpload`. `accepted` always names the offset 0: such an upload does not
+resume, and its token is good for one attempt within 60 seconds. `completed`
+comes after the server checked the package and installed it, and names the
+plugin; `INVALID` says in words which rule the package breaks
+([21](21-plugins.md) section 6).
+
 **Download** (`0x03`): the client writes the attachment id and an optional
 start offset. The server checks that the member may read the channel of the
 message that owns the attachment and that the message is not deleted, then
@@ -814,6 +838,7 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Reports | Of one member 10 within 10 minutes and 20 open ones; 200 open ones of all who are no longer members; 2000 on a server; a settled one is kept for 30 days (`parties_proto::limits`; [07](07-server-management.md) section 12) |
 | Join code, as text | At most 292 characters; 1024 characters as pasted, with white space and line breaks |
 | Local token | 32 bytes |
+| Plugins | 32 on a server; a package of 64 MiB, one on its way at a time, which has to begin within 60 s; 32 settings each, a value of 8 KiB at most (a text or a secret of 1024 characters), 16 of them in one `ConfigurePlugin`; 37 capabilities; 1000 channels in one `SetPluginChannels`. What a package may hold is in [21](21-plugins.md) sections 3 and 7 |
 
 ### Rate classes
 
@@ -823,10 +848,10 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Presence, typing, voice state | 20/s, burst 40 | `SetPresence`, `Typing`, `AckRead`, `SetVoiceState`, `UpdateTrack`, `Subscribe`, `Unsubscribe`, `LinkReport` |
 | Join, leave, move | 5/s, burst 30 | `JoinVoice`, `LeaveVoice`, `PublishTrack`, `UnpublishTrack` |
 | Chat send | 10 per 5 s, burst 12, plus per-channel slow mode | `SendMessage`, `EditMessage`, `AddReaction`, `RemoveReaction`, `BeginUpload` |
-| History and member pages | 10/s, burst 40 | Every bulk request but the search and the heavy reads; `ListKeys`, `FetchServerStats` |
+| History and member pages | 10/s, burst 40 | Every bulk request but the search and the heavy reads; `ListKeys`, `FetchServerStats`; `ListPlugins` |
 | Heavy reads | 2/s, burst 4 | `ListMembers` with a query; `FetchAuditLog` for an action, or for a kind of target without its id; `FetchPicture` of more than 4 pictures |
 | Search | 2/s, burst 4, for each connection and again for the member over all of theirs; at most 2 of a member under way | `SearchMessages`; any request that names a kind the server does not know |
-| Administrative changes | 10/s, burst 40 | Every request of Structure, Roles and Moderation; of Server all but `FetchServerStats`; `DeleteMessage`, `PinMessage`, `UnpinMessage`; the member's own `UpdateProfile`, `LinkKey`, `UnlinkKey` |
+| Administrative changes | 10/s, burst 40 | Every request of Structure, Roles and Moderation; of Server all but `FetchServerStats`; `DeleteMessage`, `PinMessage`, `UnpinMessage`; the member's own `UpdateProfile`, `LinkKey`, `UnlinkKey`; of Plugins all but `ListPlugins` |
 | Keyframe requests | 4/s, burst 4 | The keyframe request datagram |
 
 A request over budget gets `RATE_LIMITED` with `retry_after_ms`, before
@@ -1006,6 +1031,7 @@ start at `0x100`, so a code means the same wherever it appears.
   | Feature | What it adds |
   |---|---|
   | `reports` | `SubmitReport`, `ListReports`, `SettleReport`, the event `ReportsChanged` and `Ready.open_reports`. The first servers and clients of 2.0 (up to 2.0.0-beta.4) do not know it: such a client is never sent the event, and to such a server a client offers no reports |
+  | `plugins` | The area Plugins of the requests, `Ready.plugins`, and the events `PluginChanged` and `PluginRemoved`. A server whose host turned plugins off (`[plugins] enabled = false`) does not name it |
 - Protobuf field numbers are never reused; removed fields are reserved. CI
   runs a breaking-change check on the schema. Both hold from the release of
   2.0.0: before it nothing shipped, and what development removed is not

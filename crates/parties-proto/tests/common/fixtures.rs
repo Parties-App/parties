@@ -17,9 +17,8 @@ pub const NOW_UNIX_MS: u64 = 1_794_571_200_000;
 const MINUTE_MS: u64 = 60_000;
 const DAY_MS: u64 = 24 * 60 * MINUTE_MS;
 
-/// The permission bits of `docs/architecture/05-permissions-and-roles.md`
-/// section 3 that the fixture uses, by bit index.
 pub mod bit;
+pub mod plugins;
 
 /// A permission mask with the given bits set.
 pub fn mask(bits: &[u32]) -> u64 {
@@ -487,6 +486,7 @@ pub fn ready() -> Ready {
         read_states: read_states(),
         picture_cache_key: Bytes::from_static(&[0xC3; 32]),
         open_reports: 2,
+        plugins: vec![plugins::music()],
     }
 }
 

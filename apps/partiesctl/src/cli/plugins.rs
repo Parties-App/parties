@@ -1,0 +1,266 @@
+//! `plugins ...`
+
+use std::path::PathBuf;
+
+use clap::{ArgAction, ArgMatches, Command as Grammar};
+use parties_plugin_api::manifest::PluginId;
+
+use super::{group, is_set, leaf, many, no_duplicates, one, positional, required, switch};
+use crate::command::{PluginCommand, Secret, SetTo};
+use crate::values;
+
+fn plugin_arg() -> clap::Arg {
+    positional(
+        "plugin",
+        "The plugin, by its id, for example org.example.music",
+    )
+    .value_name("PLUGIN")
+    .value_parser(plugin_id)
+}
+
+fn plugin_id(text: &str) -> Result<String, String> {
+    PluginId::parse(text)
+        .map(|id| id.to_string())
+        .ok_or_else(|| "not the id of a plugin, such as org.example.music".to_owned())
+}
+
+pub(super) fn grammar() -> Grammar {
+    group("plugins", "Plugins of the server")
+        .subcommand(leaf(
+            "list",
+            "List the plugins with their state and their settings (ManageServer)",
+        ))
+        .subcommand(
+            leaf(
+                "install",
+                "Install a plugin, or a newer version of one that is installed (the owner)",
+            )
+            .arg(
+                positional("file", "The package: a file that ends in .pplug")
+                    .value_parser(clap::value_parser!(PathBuf)),
+            ),
+        )
+        .subcommand(
+            leaf(
+                "approve",
+                "Show what a plugin asks for, and allow it after a yes (the owner)",
+            )
+            .arg(plugin_arg())
+            .arg(switch("yes", "Allow it without the question")),
+        )
+        .subcommand(
+            leaf("set", "Change a setting of a plugin (ManageServer)")
+                .arg(plugin_arg())
+                .arg(positional("key", "The setting, as `plugins list` names it").value_name("KEY"))
+                .arg(
+                    positional(
+                        "value",
+                        "The value: a text, a number, true or false, one of the choices, or the ids of \
+                         roles with commas between. Leave it out for a secret: it is asked for and not \
+                         shown, or read from the first line of standard input",
+                    )
+                    .value_name("VALUE")
+                    .required(false)
+                    .allow_hyphen_values(true),
+                )
+                .arg(
+                    // Taken so that no error repeats them: they may be the
+                    // rest of a secret.
+                    positional("more", "Words behind the value")
+                        .required(false)
+                        .num_args(1..)
+                        .action(ArgAction::Append)
+                        .allow_hyphen_values(true)
+                        .hide(true),
+                )
+                .arg(
+                    switch("unset", "Take the value away; what the plugin itself says holds again")
+                        .conflicts_with("value"),
+                ),
+        )
+        .subcommand(
+            leaf(
+                "channels",
+                "Say in which channels a plugin works: in these and no others (ManageServer; the \
+                 owner alone adds one for a plugin that listens or reads)",
+            )
+            .arg(plugin_arg())
+            .arg(
+                positional("channel", "The ids of the channels")
+                    .required(false)
+                    .num_args(1..)
+                    .action(ArgAction::Append)
+                    .value_parser(values::id)
+                    .required_unless_present("none"),
+            )
+            .arg(switch("none", "In no channel").conflicts_with("channel")),
+        )
+        .subcommand(leaf("on", "Turn a plugin on (ManageServer)").arg(plugin_arg()))
+        .subcommand(leaf("off", "Turn a plugin off (ManageServer)").arg(plugin_arg()))
+        .subcommand(
+            leaf(
+                "remove",
+                "Remove a plugin with its settings, its secrets and all it keeps (the owner)",
+            )
+            .arg(plugin_arg())
+            .arg(switch(
+                "keep-files",
+                "Leave its folder; a later install of the plugin finds it",
+            )),
+        )
+}
+
+pub(super) fn command(name: &str, leaf: &ArgMatches) -> Result<PluginCommand, String> {
+    let id = || required::<String>(leaf, "plugin");
+    Ok(match name {
+        "list" => PluginCommand::List,
+        "install" => PluginCommand::Install {
+            file: required(leaf, "file")?,
+        },
+        "approve" => PluginCommand::Approve {
+            id: id()?,
+            yes: is_set(leaf, "yes"),
+        },
+        "set" if leaf.contains_id("more") => {
+            return Err("the value has more than one word: put quotes around it. \
+                        For a secret leave the value out, and it is asked for"
+                .to_owned());
+        }
+        "set" => PluginCommand::Set {
+            id: id()?,
+            key: required(leaf, "key")?,
+            value: match one::<String>(leaf, "value") {
+                Some(value) => SetTo::Given(Secret::new(value)),
+                None if is_set(leaf, "unset") => SetTo::Unset,
+                None => SetTo::Asked,
+            },
+        },
+        "channels" => {
+            let channels = many::<u64>(leaf, "channel");
+            no_duplicates(&channels)?;
+            PluginCommand::Channels {
+                id: id()?,
+                channels,
+            }
+        }
+        "remove" => PluginCommand::Remove {
+            id: id()?,
+            keep_files: is_set(leaf, "keep-files"),
+        },
+        other => PluginCommand::Enable {
+            id: id()?,
+            enabled: other == "on",
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Parsed, parse};
+    use super::*;
+    use crate::command::Command;
+
+    fn read(args: &str) -> Result<PluginCommand, String> {
+        let args = ["partiesctl", "--local", "--identity", "a.key", "plugins"]
+            .into_iter()
+            .chain(args.split(' '));
+        match parse(args, &|_| None) {
+            Ok(Parsed::Run(run)) => match run.command {
+                Command::Plugins(command) => Ok(command),
+                other => panic!("a command about plugins, not {other:?}"),
+            },
+            Ok(Parsed::Print(text)) => Err(text),
+            Err(error) => Err(error.0),
+        }
+    }
+
+    #[test]
+    fn every_command_about_plugins_is_read() {
+        let id = || "org.example.music".to_owned();
+        let set = |value| PluginCommand::Set {
+            id: id(),
+            key: "volume".to_owned(),
+            value,
+        };
+        let given = |text: &str| SetTo::Given(Secret::new(text.to_owned()));
+        let approve = |yes| PluginCommand::Approve { id: id(), yes };
+        let enable = |enabled| PluginCommand::Enable { id: id(), enabled };
+        let remove = |keep_files| PluginCommand::Remove {
+            id: id(),
+            keep_files,
+        };
+        let channels = |channels: &[u64]| PluginCommand::Channels {
+            id: id(),
+            channels: channels.to_vec(),
+        };
+        let install = PluginCommand::Install {
+            file: PathBuf::from("music.pplug"),
+        };
+        for (args, command) in [
+            ("list", PluginCommand::List),
+            ("install music.pplug", install),
+            ("approve org.example.music", approve(false)),
+            ("approve org.example.music --yes", approve(true)),
+            ("set org.example.music volume 7", set(given("7"))),
+            ("set org.example.music volume -7", set(given("-7"))),
+            ("set org.example.music volume", set(SetTo::Asked)),
+            ("set org.example.music volume --unset", set(SetTo::Unset)),
+            ("channels org.example.music 4 9", channels(&[4, 9])),
+            ("channels org.example.music --none", channels(&[])),
+            ("on org.example.music", enable(true)),
+            ("off org.example.music", enable(false)),
+            ("remove org.example.music", remove(false)),
+            ("remove org.example.music --keep-files", remove(true)),
+        ] {
+            assert_eq!(read(args), Ok(command), "{args}");
+        }
+    }
+
+    #[test]
+    fn what_is_no_command_about_plugins_is_said_so() {
+        for args in [
+            "install",
+            "approve",
+            "on ../music",
+            "on Org.Example.Music",
+            "set org.example.music",
+            "set org.example.music volume 7 --unset",
+            "channels org.example.music",
+            "channels org.example.music 4 4",
+            "channels org.example.music 4 --none",
+            "channels org.example.music general",
+        ] {
+            assert!(read(args).is_err(), "{args}");
+        }
+    }
+
+    /// A secret has no place there. Whoever puts one there all the same does
+    /// not find it in the error too.
+    #[test]
+    fn no_word_of_a_value_is_repeated_by_an_error() {
+        for args in [
+            "correct horse",
+            "correct horse battery",
+            "correct -horse",
+            "correct --horse",
+            "correct --horse=battery",
+            "correct horse --unset",
+            "-correct --horse",
+            "correct horse --json",
+            "correct -- horse",
+        ] {
+            let error = read(&format!("set org.example.music token {args}"));
+            let error = error.expect_err(args);
+            for word in ["correct", "horse", "battery"] {
+                assert!(!error.contains(word), "{args}: {error}");
+            }
+            assert!(error.contains("leave the value out"), "{args}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_value_of_the_command_line_is_not_in_debug_output() {
+        let command = read("set org.example.music token hunter2").expect("a command");
+        assert!(!format!("{command:?}").contains("hunter2"));
+    }
+}

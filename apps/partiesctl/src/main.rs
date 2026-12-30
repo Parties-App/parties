@@ -1,5 +1,8 @@
 //! The executable `partiesctl`: the process around [`partiesctl::run`].
 
+mod hidden;
+
+use std::io::IsTerminal as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -14,7 +17,10 @@ fn main() -> ExitCode {
             .map(|keystore| Arc::new(keystore) as Arc<dyn Keystore>)
             .map_err(|error| error.to_string())
     };
-    let mut stdin = std::io::stdin().lock();
+    // Not locked: whoever reads a secret from the terminal reads standard
+    // input too.
+    let mut stdin = std::io::BufReader::new(std::io::stdin());
+    let at_terminal = std::io::stdin().is_terminal();
     let mut stdout = std::io::stdout().lock();
     let mut stderr = std::io::stderr().lock();
     let code = partiesctl::run(
@@ -24,6 +30,7 @@ fn main() -> ExitCode {
             stdin: &mut stdin,
             stdout: &mut stdout,
             stderr: &mut stderr,
+            hidden: at_terminal.then_some(&hidden::line),
             keystore: &keystore,
         },
     );

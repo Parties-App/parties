@@ -30,7 +30,9 @@
 //!
 //! The files under `files/` are not in the database; a restore of the
 //! database alone leaves attachments the restored messages do not name,
-//! and the retention task removes them in time.
+//! and the retention task removes them in time. Neither are the packages
+//! under `plugins/`: a plugin the restored database names and that is not
+//! there is off until it is installed again.
 
 use core::time::Duration;
 use std::fs;

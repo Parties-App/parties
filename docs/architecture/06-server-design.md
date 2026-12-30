@@ -370,6 +370,7 @@ binary; the server backs up the database file before applying one.
 | `bans`, `ban_keys` | The name and the keys of the removed member, reason, actor, expiry; never an address (D-37) |
 | `audit_log` | Actor, action, target, changes, reason, time |
 | `reports` | Who reported whom, the reason and the note, a copy of the message it is about, and how it was settled (below) |
+| `plugins`, `plugin_capabilities`, `plugin_channels`, `plugin_settings`, `removed_plugins` | The installed plugins with the hash of their package, what the owner approved, where they work, and the settings somebody gave a value, secrets among them; and the removed ones whose files are still to go (below) |
 | `server_settings` | Runtime settings, with a revision counter; and four rows that are no settings: the server's identity key, the owner, the hash of the join code that makes one, and the cache key (below) |
 | `address_events` | Short-lived records for rate limiting, expired on schedule |
 
@@ -411,6 +412,31 @@ who made it, whom and what it is about and when it was settled
 from the database for a page. The times of settled reports are among the
 deadlines the world wakes up for. The end of a membership removes, in the same
 transaction, the open reports that are too many of former members.
+
+**Plugins.** The fourth migration (2026-12-30) adds the five tables of plugins
+([21](21-plugins.md) section 8) and touches nothing else: no role gets
+`UseActivities` by it. A plugin goes with its rows, and with a channel go the
+rows that name it. The value of a secret is in `plugin_settings` as it is;
+the world, whose state is what a `Debug` could print, holds only that there is
+one. The packages are files. The database says by the hash which of them is
+installed: a row is written once the package is in its place, and a removal
+leaves one in `removed_plugins` until the files are gone. The
+start of the server brings the files in line with the rows, and reads and
+checks every package once it listens: until then the world answers requests
+about plugins with the list alone.
+
+**What is deleted is overwritten as a rule, not for certain**
+(`PRAGMA secure_delete`). A secret that was replaced or removed is as a rule
+gone from the file once the server has stopped, and from backups made later.
+While the server runs, `parties.db` may still hold it, until the log beside it
+(`-wal`) is written back, and the log itself until it is written over. SQLite
+may also leave a copy when it moves rows between pages, and the setting does
+not reach that one: of 29,567 replaced secrets 32 were whole in a later backup
+of a database with large tables, and none of about 8,000 with small ones. An
+older backup keeps what it had. So whoever thinks that a copy of the database
+got out changes the secret where it was issued. The index of the search is not
+covered: SQLite removes the words of a deleted message from it when it merges
+its parts.
 
 **The cache key.** When a server first opens its database it takes 32
 random bytes from the operating system's generator and keeps them in
@@ -463,7 +489,7 @@ size.
   local-token.txt       present only while the server runs: the local token, owner-only
   parties.db            plus -wal and -shm, owner-only; holds the identity key and the cache key (section 7.1)
   files/                attachments
-  plugins/              not built yet: a folder per plugin, with its package and its own files ([21](21-plugins.md) section 8)
+  plugins/              a folder per plugin, with its package and its own files ([21](21-plugins.md) section 8), and `incoming/` for packages on their way; not made with `[plugins] enabled = false`
   tmp/                  uploads in progress
   backups/              pre-migration, scheduled and manual backups, owner-only: each a database, with the key in it
   logs/                 the log, only where the server is a Windows service (section 10.1)
@@ -538,6 +564,9 @@ max_new_identities_per_address = 100   # new members a day from one address with
 
 [transport]
 always_retry = false     # true: every connection proves its address first, for one more round trip
+
+[plugins]
+enabled = true           # false: no plugins on this server; what is installed is kept and not read
 
 [crash_reports]
 send = false             # true: a crash is reported to the makers of Parties

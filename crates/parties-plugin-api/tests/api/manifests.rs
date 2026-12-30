@@ -427,7 +427,12 @@ fn a_capability_is_true_or_missing() {
 #[test]
 fn an_entry_of_the_network_is_a_rule() {
     let network = "[\"api.soundcloud.com\", \"*.soundcloud.com\", \"*.sndcdn.com\"]";
-    let entries = |count: usize| format!("[{}]", vec!["\"example.org\""; count].join(", "));
+    let entries = |count: usize| {
+        let entries: Vec<_> = (0..count)
+            .map(|n| format!("\"h{n}.example.org\""))
+            .collect();
+        format!("[{}]", entries.join(", "))
+    };
     assert_eq!(
         changed(network, &entries(32))
             .expect("the most")
@@ -460,6 +465,42 @@ fn an_entry_of_the_network_is_a_rule() {
             expected
         );
     }
+}
+
+/// The owner approves an entry once: two that are kept as one are one.
+#[test]
+fn an_entry_of_the_network_is_there_once() {
+    let network = "[\"api.soundcloud.com\", \"*.soundcloud.com\", \"*.sndcdn.com\"]";
+    for (one, again, kept) in [
+        ("example.org", "example.org", "example.org"),
+        ("example.org", "Example.ORG.", "example.org"),
+        ("*", "*", "*"),
+        (
+            "tcp://Example.org:1",
+            "tcp://example.org:01",
+            "tcp://example.org:1",
+        ),
+        (
+            "udp://[2001:DB8::0:1]:53",
+            "udp://[2001:db8::1]:53",
+            "udp://[2001:db8::1]:53",
+        ),
+        (
+            "tcp://[::ffff:192.0.2.1]:80",
+            "tcp://192.0.2.1:80",
+            "tcp://192.0.2.1:80",
+        ),
+    ] {
+        let both = format!("[{one:?}, \"other.example\", {again:?}]");
+        let entry = kept.to_owned();
+        assert_eq!(
+            fault(network, &both, "capabilities.network"),
+            Fault::NetworkTwice { entry }
+        );
+    }
+    let different = "[\"example.org\", \"*.example.org\", \"tcp://example.org:1\", \"udp://example.org:1\", \"tcp://example.org:*\"]";
+    let manifest = changed(network, different).expect("five places");
+    assert_eq!(manifest.capabilities.network.len(), 5);
 }
 
 #[test]

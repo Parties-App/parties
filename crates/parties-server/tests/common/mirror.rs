@@ -49,6 +49,7 @@ fn without_last_seen(mut member: v2::Member) -> v2::Member {
 
 impl Mirror {
     pub fn from_ready(ready: &v2::Ready) -> Self {
+        assert!(ready.plugins.is_empty(), "no plugin runs yet");
         let mirror = Self {
             user: ready
                 .me
@@ -372,6 +373,9 @@ impl Mirror {
                 assert_ne!(changed.open, self.open_reports, "the number changed");
                 self.open_reports = changed.open;
             }
+            event::Body::PluginChanged(_) | event::Body::PluginRemoved(_) => {
+                panic!("no plugin runs yet")
+            }
         }
     }
 
@@ -415,5 +419,7 @@ fn event_name(event: &v2::Event) -> &'static str {
         event::Body::TypingStarted(_) => "TypingStarted",
         event::Body::Removed(_) => "Removed",
         event::Body::ReportsChanged(_) => "ReportsChanged",
+        event::Body::PluginChanged(_) => "PluginChanged",
+        event::Body::PluginRemoved(_) => "PluginRemoved",
     }
 }

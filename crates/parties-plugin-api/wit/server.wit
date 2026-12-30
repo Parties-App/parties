@@ -25,7 +25,7 @@ interface events {
         command(command),
         /// Capability `chat-read`.
         chat-message(chat-message),
-        /// The plugin is about to be stopped: it has five seconds to write down what it wants to keep.
+        /// The last event, before everything else that waits: the plugin has five seconds to write down what it wants to keep.
         stopping,
     }
 
@@ -48,7 +48,7 @@ interface events {
         id: activity-id,
         channel: channel-id,
         started-by: member-id,
-        /// True for one that was running when the plugin host started anew.
+        /// True for one that was there before this run of the plugin.
         resumed: bool,
     }
 
@@ -170,7 +170,8 @@ interface activities {
     /// For somebody who asked for it, as with a command: the server asks for their rights, not for the plugin's. The
     /// activity can be used at once, and `activity-started` comes as well.
     start: func(channel: channel-id, by: member-id) -> result<activity-id, start-error>;
-    /// Members see at most one change a second, the last one.
+    /// Members see at most one change a second, the last one. A line with a text or an argument of more than 128
+    /// characters, or with more than eight arguments, is left out, and the log says so.
     set-status: func(activity: activity-id, status: option<status>);
     end: func(activity: activity-id);
 }

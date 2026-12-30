@@ -3,3 +3,5 @@
 [toolchain]
 channel = "1.97.1"
 components = ["rustfmt", "clippy"]
+# Of the plugins (plugins/), which the tests of parties-plugin-host build.
+targets = ["wasm32-wasip2"]

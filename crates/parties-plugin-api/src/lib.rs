@@ -19,6 +19,7 @@
 
 mod archive;
 mod component;
+mod cost;
 mod device;
 #[cfg(feature = "fuzzing")]
 pub mod fuzzing;
@@ -37,6 +38,7 @@ mod version;
 
 pub use archive::ArchiveError;
 pub use component::ComponentError;
+pub use cost::{CostError, check_cost};
 pub use line::LineError;
 pub use manifest::{Manifest, ManifestError};
 pub use media::{PictureError, SoundError};

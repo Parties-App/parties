@@ -2,7 +2,9 @@
 //! broken by itself in a plugin that is right otherwise.
 
 mod archives;
+mod coded;
 mod components;
+mod costs;
 mod made;
 mod manifests;
 mod packages;
@@ -10,3 +12,4 @@ mod packing;
 mod parts;
 mod random;
 mod settings;
+mod weights;

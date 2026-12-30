@@ -1,7 +1,9 @@
 # 21 — Plugins
 
 > Status: design, 2026-12-29. Asked for by the owner that day (D-56). **Step P1 is begun:** the crate `parties-plugin-api` reads the manifest, the package and its
-> parts and checks them (section 3), and `parties-pack` makes a package of a folder. No plugin runs yet, and neither the server nor the client uses the crate.
+> parts and checks them (section 3), and `parties-pack` makes a package of a folder. The crate `parties-plugin-host` runs a server part in its sandbox: its life, its folder and its limits
+> (sections 4.1 to 4.3) are built, the network and the interfaces `commands`, `chat`, `audio` and `voice` are not and refuse. So far only its tests run a plugin: whatever the server and the client have to do with plugins is not built.
+> The owner decided on 2026-12-30 that plugins run as machine code only, and inside the server and the client, not in processes of their own.
 > What was tried, on one PC, is in section 14.
 > The interface itself is in the crate, in [wit/](../../crates/parties-plugin-api/wit/): [types.wit](../../crates/parties-plugin-api/wit/types.wit), [server.wit](../../crates/parties-plugin-api/wit/server.wit),
 > [client.wit](../../crates/parties-plugin-api/wit/client.wit). It is the source of truth for names and types.
@@ -21,20 +23,20 @@ A plugin adds something to do together to the channels of a party: a table of po
 | The first two are written in Rust: poker, and music from SoundCloud | Sections 11 and 12 |
 
 Words used below: a **package** is the file a plugin comes as. An **activity** is one run of a plugin in one channel. A **view** is one open page of an
-activity in one client. The **plugin host** is the process the server parts run in.
+activity in one client. The **plugin host** is the part of the server that runs the server parts, on threads of their own.
 
 ```mermaid
 graph LR
     subgraph Client
-        CORE[Client engine] <--> CP[Client part, Pulley]
+        CORE[Client engine] <--> CP[Client part, machine code]
         CP -->|page| UI[Window: lays out, draws, moves]
         UI -->|what the person does| CP
     end
-    subgraph Server machine
-        SRV[parties-server: world, streams, sound] <-->|pipe| HOST[Plugin host process]
-        HOST --> SP[Server part]
-        SP --> DIR[(its folder)]
+    subgraph parties-server
+        SRV[World, streams, sound] <--> HOST[Plugin host]
+        HOST --> SP[Server part, machine code]
     end
+    SP --> DIR[(its folder)]
     CORE <-->|QUIC: plugin stream per view| SRV
     SP -->|WASI 0.3| NET((Internet))
 ```
@@ -43,13 +45,12 @@ graph LR
 
 | # | Decision | Why, and what was left aside |
 |---|---|---|
-| 1 | **The client part describes a page; the client draws it.** A page is a tree of rows, texts, pictures, buttons, and a *scene* with free positions. Movement is declared: "this card is now there, in 250 ms" | Code of the plugin runs when something happens and never per frame. So an interpreter is fast enough, the window is never held up, texts and buttons look like the rest of the client, and the same page works in a window, on a phone and for the keyboard. A canvas painted by the plugin at 60 frames a second would lose all of that |
-| 2 | **Server parts run in a process of their own**, started by the server: `parties-server plugin-host` | Advisories of wasmtime of this autumn include guests that end the process of their host, and [02](02-target-architecture.md) section 7 means a release to end with any panic (not set in the build today). A plugin may cost the party its plugins, never its voices. The runtime is also not in the process that holds the key of the server and the database |
+| 1 | **The client part describes a page; the client draws it.** A page is a tree of rows, texts, pictures, buttons, and a *scene* with free positions. Movement is declared: "this card is now there, in 250 ms" | Code of the plugin runs when something happens and never per frame. So the window is never held up, texts and buttons look like the rest of the client, and the same page works in a window, on a phone and for the keyboard. A canvas painted by the plugin at 60 frames a second would lose all of that |
+| 2 | **Plugins run inside `parties-server` and inside the client**, on threads of their own, and in no process of their own. Decided by the owner on 2026-12-30 | One program to start, to watch and to install. **What it costs:** whoever breaks out of wasmtime has what the server has, its key and the database included, or what the client has. A component that makes the compiler take more memory than the machine has ends the server or the client, and every voice in it. So can a plugin that runs, through a fault in wasmtime that is no panic: there were advisories this autumn about guests that end the program around them. What stands against all that is in section 4.4 |
 | 3 | **wasmtime 48**, the long-term line: two years from 2026-08-20 | It builds with our Rust 1.97; version 52 asks for 1.98. The final WASI 0.3.0 is in wasmtime since 46 |
-| 4 | **WASI 0.3, knowing its state.** In every release up to 52.0.1 `wasmtime-wasi` calls its 0.3 half "experimental, unstable and incomplete" and says that security faults found only in it get no patch releases | The standard is final, this host of it is not. It is what the owner asked for, and decision 2 bounds the damage. The async half of the component model, on which our own interface stands, is of the first tier |
-| 5 | **A client that runs plugin code runs it in Pulley, wasmtime's interpreter, on every system** | One way for all means one behaviour, and no machine code made of a stranger's file in the client. Code compiled elsewhere is never loaded: wasmtime trusts such a file blindly. **What wasmtime says of it:** Pulley is of the second tier ("more time fuzzing"), Android and iOS on ARM are of the third ("not production ready"), and security releases are promised for the first tier only |
-| 6 | **The server uses Pulley too, unless its host asks for native code** (`[plugins] native = true`) | Our service for Linux forbids executable memory (`MemoryDenyWriteExecute`), so native code would not run there. One room of AAC music costs 8 % of a core in Pulley, and 0.14 % natively (section 14). The remark on tiers holds here too: the first tier is native code on x86-64 Linux, macOS and Windows |
-| 7 | **Money stays play money.** Parties has no payments, and poker counts chips that cannot be bought or cashed in | Anything else is gambling with licences in every country |
+| 4 | **WASI 0.3, knowing its state.** In every release up to 52.0.1 `wasmtime-wasi` calls its 0.3 half "experimental, unstable and incomplete" and says that security faults found only in it get no patch releases | The standard is final, this host of it is not. It is what the owner asked for. The page of the tiers in version 48 names the interfaces of WASI for files, clocks, random numbers, sockets and HTTP and the component model as of the first tier, and says nothing of 0.3 or of the async half of the component model, on which our own interface stands |
+| 5 | **Plugins run as machine code everywhere**, on the server and in the clients. It is made from the component on the machine that runs it. Code compiled elsewhere is never loaded: wasmtime trusts such a file blindly. Decided by the owner on 2026-12-30 | wasmtime's interpreter is too slow for what plugins are to do. **What wasmtime says of it** (the tiers in the source of version 48): x86-64 Linux with glibc, Windows and macOS are of the first tier, the one with promised security releases. ARM of 64 bits is of the second on Linux and macOS, which lack continuous fuzzing, and of the third on Windows, Android and iOS. Where there is no compiler for the processor, or the system forbids executable memory, the plugin host does not start and says why; wasmtime would take its interpreter by itself |
+| 6 | **Money stays play money.** Parties has no payments, and poker counts chips that cannot be bought or cashed in | Anything else is gambling with licences in every country |
 
 ## 3. The package
 
@@ -143,8 +144,8 @@ hash depend neither on the system nor on the version of a compressor in the serv
 when it reads a part, but passes over keys of `face.toml` that it does not know. The face
 does not say which texts are labels of settings: the client holds those to the rule when it makes the settings page.
 
-What `parties-plugin-api` sees of a component without compiling it is its kind, the names of what it imports and exports, how much code it has, and how its modules and components lie in each other: 64 deep at most, also in the server part. That it is valid, and that its types are those of the interface, shows when
-the plugin host compiles and links it: that half of the check is not built.
+What `parties-plugin-api` sees of a component without compiling it is its kind, the names of what it imports and exports, how much code it has, and how its modules and components lie in each other: 64 deep at most in a client part. In a server part it counts what makes it dear to compile and to keep, too (section 4.3). That it is valid, and that its types are those of the interface, shows when
+the plugin host compiles and links it (`PluginHost::compile`); nothing calls that at installation yet.
 
 ## 4. The server part
 
@@ -154,6 +155,9 @@ the plugin host compiles and links it: that half of the check is not built.
 room) and does what it likes between them; tasks of its own run side by side in it, as WASI 0.3 allows. One instance serves all channels the plugin is on for, so
 what it knows is in one place.
 
+`stopping` is the last event: it comes before everything else that waits, and the stream ends behind it. An activity that ended before the plugin took the event of its start is not told
+of at all, neither its start nor its pages nor its end.
+
 | What happens | What the host does |
 |---|---|
 | A run begins, whatever the reason | `configured`, then `activity-started` with `resumed` for every activity that was there. Pages of the run before are closed with the reason "restarted"; the clients open them again by themselves, and each comes as a new `view-opened`. Who is in the room is asked with `in-voice` |
@@ -161,23 +165,27 @@ what it knows is in one place.
 | It is turned off, or the settings it needs are gone | `stopping`, five seconds, and its activities end |
 | It is updated, or the server stops | `stopping`, five seconds; the activities stay, in the database, for the next run |
 | Nobody has a page of an activity open or is in its voice channel for 30 minutes | Ends the activity |
-| The plugin host itself ends | Every plugin is off for a moment; the server starts the host again by the same delays. Voice, chat and streams notice nothing |
+| The server ends, whatever the reason | Every plugin ends with it, and starts with it again |
+| A fault of the server itself shows while a plugin runs (a panic) | It is caught on the thread of the plugin and ends that plugin, with a line in its log; the others, the server and the compiler go on. This holds as long as no build of the server sets `panic = "abort"` ([02](02-target-architecture.md) section 7). **What cannot be caught ends the server:** an abort or a fault of the machine inside wasmtime, a stack of ours that overflows, memory the system refuses |
 
 **A member cannot fill the queue of the others.** What a page sends waits in a queue of its own (64 messages, 256 KiB). The server tells the page's client
 how much of it the plugin has taken, and the client sends no more than fits: `send` is false until there is room, and the input `room` says when; the SDK tries again by itself. A client that ignores that loses the page. (QUIC alone would not do: its window is
 4 MiB for a stream and 16 MiB for the connection, which the member's own voice state and video share.) The plugin gets the messages of the pages by turns. All other events have a queue
 of 1,024. When it is full, a command and a new page are refused with "busy", chat messages are left out and counted in the log, and coming and going is kept as one last state for each member and view,
-so that nobody stays in a room for the plugin who has left it. What starts and ends activities, sounds and the plugin itself is never left out: it has a place of its own, for there are 64 activities with one sound each at most. Only a plugin that takes nothing at all for 30 seconds while something waits counts as hanging, which is treated as a trap.
+so that nobody stays in a room for the plugin who has left it. What starts and ends activities, sounds and the plugin itself is never left out: it has a place of its own, for there are 64 activities with one sound each at most. At most 512 pages of a plugin are open at a time; one more is refused with "busy", which bounds what waits to 128 MiB for one plugin at the very worst. This
+number is assumed, not measured. Only a plugin that takes nothing at all for 30 seconds while something waits counts as hanging, which is treated as a trap.
 
 ### 4.2 What it may reach
+
+**Built are the files, the clocks, the random numbers and the log.** The network is not: sockets and lookups refuse everything, in both versions of WASI, and a component that imports `wasi:http` is not started.
 
 | WASI 0.3 | |
 |---|---|
 | `wasi:http` client | Yes, within `network` |
 | `wasi:sockets` TCP and UDP, names | Yes, outward, within `network`. Listening is refused unless the host of the server names the port in `server.toml` |
 | `wasi:filesystem` | One folder, `/`, on disk `<data_dir>/plugins/<id>/files`. Nothing above it exists, and a link that leads out of it is not followed |
-| `wasi:clocks`, `wasi:random` | Yes. The random numbers are the system's: poker shuffles with them |
-| `wasi:cli` | Standard output and error go to the log of the server under the name of the plugin, cut at 1 KiB a line and 100 lines a minute. No environment, no arguments |
+| `wasi:clocks`, `wasi:random` | Yes. The random numbers are the system's: poker shuffles with them. 1 MiB of them in one call |
+| `wasi:cli` | Standard output and error go to the log of the server under the name of the plugin, cut at 1 KiB a line and 100 lines a minute. No environment, no arguments, an empty input |
 
 Rust's standard library for the target `wasm32-wasip2` asks for WASI 0.2 underneath; the host links that too, with the same limits.
 
@@ -199,31 +207,103 @@ that makes the same checks, because wasmtime's own makes none.
 | Processor | A quarter of one core, with up to one second saved up; then it waits for tenths of a second | One core, within what all plugins have together |
 | Network | 32 Mbit/s in, 8 Mbit/s out | The same |
 | Connections and lookups open at a time | 32 | 128 |
-| Bytes and tasks the host holds for it (HTTP bodies, streams) | 16 MiB, 256 tasks | The same |
+| Bytes the host holds for it (HTTP bodies, streams, lists of folders) | 16 MiB | The same |
+| Tasks | 1,024 entries in wasmtime's table of them, which is about 256 tasks and what they wait with | The same |
 
 - **Files are counted when they are written**, in the calls that write, lengthen or make a file, and refused there with "no space". wasmtime has no such limit, so our own layer stands before its
-  file interface, in WASI 0.2 and 0.3; the same for the bytes of sockets. When less than 1 GiB is free on the disk, no plugin can write.
+  file interface, in WASI 0.2 and 0.3; the same for the bytes of sockets. When less than 1 GiB is free on the disk, no plugin can write, not even over what is there; the disk is asked for that once a second, and what was promised to plugins since then is taken off. The room is taken before a change is made and settled after it, in one step for the plugin and for all of them, so two that write at once cannot both have the last of it. Folders and links count to the 10,000 as files do. A file with two
+  names counts once, and a removed one for as long as the plugin has it open. Bytes are lengths of files, not blocks of the disk. What is in the folder is counted when a run begins, so nobody else may write there meanwhile. For that each file is asked itself how long it is: on NTFS
+  a folder goes on giving the old length for every other name of a file.
+- **Folders lie at most 32 deep in each other**, that of the plugin not counted. The host knows which of them lies in which, so that this holds for a path through a link or an open folder too. Where a folder is made or moved deeper, the plugin is told "name too long".
+  When a folder is moved further in than it lay, what is in it is looked at, 1,000 entries at most; with more it is refused with "cross-device", at which programs copy instead. A move that leads no further in needs no such look. If the host finds folders deeper than that at the start, which only
+  the host itself can have put there, the plugin does not start, and its owner reads why.
+- **A path has 1,000 bytes at most**, for macOS takes 1,023. On Windows names are refused that its calls understand in different ways (`a.`, `aux`, `a:b`), because a plugin could cheat the books with them.
+- **A plugin has at most 64 files and folders open**, each for as long as a descriptor or a stream holds it. All plugins together have as many as `open_files` in `server.toml` says (section 8), of which 8 are kept for each plugin that runs: one can take what is left, not those. A plugin is
+  told "insufficient memory" when there is none for it, since WASI has no word for too many open files; one for which no 8 are left is not started. A list of a folder is read as a whole in both versions of WASI and keeps nothing open. Beside these, the call a plugin is in may open up to some 35 more
+  for a moment: the folders on the way to a file, or those it goes through. The server has to be allowed all of them with its own: Linux gives a process 1,024 unless it asks for more, and `parties-server` asks for more in P2.
+- **A task has no number of its own in wasmtime 48.** There is no hook that counts tasks. What can be bounded is the table in which it keeps them, together with the streams, the futures and the sets they
+  wait in. A plugin that goes beyond ends, as with a trap; it is not told "no". Each task that waits in the middle of a call may keep a stack of up to 512 KiB, so 256 of them may cost 128 MiB beside the memory of the plugin, which nothing counts.
+- **What else a plugin has at a time** (descriptors, timers, streams of WASI 0.2) is 1,024 things at most, and the handles inside of its component, those of resources of its own included, are 16,384. One call hands over 2 MiB at most. Going beyond ends the plugin too.
+- **The processor share is time on the clock**, from the moment the code gets the thread to the moment it gives it back: every 10 ms, as long as it is the plugin's own code that runs. wasmtime does not say how long the core really worked. On a machine
+  that is busy with other things a plugin therefore gets less than its share, never more. Reading and writing files happens in that time as well. Compiling cannot be interrupted, so it is counted afterwards, and no more than a second of it is held against the plugins.
+- **What nothing interrupts.** The clock and the bound on memory see what the code of a plugin does, not what the host or wasmtime does for it within one call. So the work of one call has bounds of its own: 2 MiB handed over, 1 MiB of random numbers,
+  64 KiB of a file, 1,000 bytes of a path, 10,000 entries of a folder. In WASI 0.3 a plugin can join a file it reads to a file it writes or to its output; wasmtime then copies in a loop in which no code of the plugin runs.
+  Our side of such a stream gives the thread back after every 64 KiB, and lets itself be ended there. **What remains are single calls that take as long as they take:** filling or copying the plugin's whole memory (on one PC 200 MiB took 31 ms in parts of 1 MiB; in one call it was not measured),
+  writing far behind the end of a file, which Windows fills with zeros (0.17 s for 900 MB there), moving a folder further in, for which our layer looks at up to 1,000 entries, and `sync`, which waits for the disk and was not measured. Before the first event the folder is counted, 1.7 s for 9,300 folders in chains of 32 on that PC, in a build without optimisation; `stopping` is heard only behind that. The plugin pays for all of that time, and the others for a second of it at most.
 - All plugins together have what `server.toml` gives them (section 8). A plugin whose memory does not fit beside those that run is not started, and the owner is told.
-- **The processor share of the whole plugin host** counts plugins, finished pages for the iPhone, compiling and Opus. Unless `server.toml` says otherwise it is half of the machine's cores: half of one on a
-  machine with one. When it is used up, plugins get turns, the one that had least first.
-- The process is started by the server and talks to it over its standard input and output, so it needs no socket and no port. It gets no environment and none of the server's open files.
-- **It must not take the server with it.** When the system runs out of memory it is to end the plugin host first (it raises its own `oom_score_adj`), and the unit needs `OOMPolicy=continue`, since systemd otherwise stops the whole
-  service. A stop reaches both processes at once, from systemd or Ctrl+C; the plugin host ignores the signal and ends after `stopping`, or when its pipe closes.
-- **The list of the machine's own networks** (section 4.2) is read through netlink, which our unit forbids (`RestrictAddressFamilies`). P1 adds `AF_NETLINK` with its reason. Wherever the list cannot be read, plugins have no network and the owner is told.
-- It lowers its own priority where it may. **Under our service for Linux it may not:** the unit filters the calls for that (`@resources`). There the processor share is what holds.
+- **The processor share of all plugins together** counts plugins, finished pages for the iPhone, compiling and Opus. Unless `server.toml` says otherwise it is half of the machine's cores: half of one on a
+  machine with one. When it is used up, plugins get turns, the one that had least first. A plugin keeps its place among them for 250 ms; if it has not asked again by then, it no longer holds up the others.
+- **What a component costs before its code runs.** A compiler has no bound of its own: before there was one here, a function of 14 KB took 1.5 GiB and 3 s, and a component with a million globals and 13 instances about a gigabyte
+  beside the memory of the plugin. So `parties-plugin-api` counts what drives that, when a package is read and again before anything is compiled.
+  **This is a sieve and not a wall:** it refuses what is known to be absurd. wasmtime's compiler makes more of some instructions than they look like, and counting that from outside will never be complete. What gets through and takes more memory than there is ends the server (section 4.4). What the sieve counts:
+
+  | | The most | A component of 8.8 MB has |
+  |---|---|---|
+  | Functions; bytes of one; of all | 30,000; 128 KiB; 8 MiB | 6,209; 32 KB; 4.4 MB |
+  | Weight of a function; of all: at every place where ways part or meet, as many as there are values then, and more for instructions that get long | 1 million; 40 million | 368,000; 16 million |
+  | Loops in each other | 64 | 10 |
+  | Types; values a function is given, or gives | 10,000; 64 | 167; not counted |
+  | Globals, pieces of data, elements of tables that are put there at the start, and the steps to compute them | 10,000 | 132 |
+  | Modules and components inside; memories; tables | 16; 4; 8 | 4; 1; 2 |
+  | Instances; what the host keeps for them | 16; 8 MiB | 4; 1.5 MiB at most |
+  | Compiled code | 48 MiB | 19 MiB |
+
+  The component of 8.8 MB was put together for this from a renderer of SVG, decoders of pictures, regular expressions, JSON and a Fourier transform; there is no poker and no music yet to measure. A component inside may only name an interface: one that is put together from
+  several components with code is refused. Some instructions hide places where ways part and weigh as many of them as wasmtime makes: a call through a table two, copying a table eleven, a loop five, of which three are the check whether the time of the plugin is up. **Instructions on several numbers at once (SIMD, plain and relaxed) are let through**, and each weighs 40 beside its values, as a call does: some are a dozen instructions of the machine for two bytes. So does what
+  turns fractions into whole numbers, rounds, rotates or counts zeros, on one number. Those that can be several dozen weigh 120: counting bits, and in SIMD rounding, turning into whole numbers and adding pairs. Which ones get long depends on the processor; the weights are for the worst of x86-64 with and without its newer instructions, and ARM makes less of
+  nearly all of them. A value of 128 bits counts like any other: a function full of them took the same memory and a third more time. The same component of 8.8 MB, put together anew with SIMD throughout, weighs 22 million, 378,000 in one function. Elements of a table do not count where
+  wasmtime lays the table out while it compiles. The bounds on memories and tables hold for those of all instances together while it runs, too.
+- **What compiling costs within these bounds** was measured on one Windows PC, in a build with optimisation and a fresh process each, as machine code and as the most memory the system ever had promised to the process:
+
+  | | |
+  |---|---|
+  | The component of 8.8 MB | 3.6 s, 145 MiB |
+  | The worst single function found | 1.4 s, 750 MiB |
+  | The worst component found, 39 such functions; it is refused only afterwards, for what comes out has 183 MiB | 47 s, 1.3 GiB |
+  | The worst function of SIMD instructions found; the same for a processor without the newer ones | 0.3 s; 0.9 s, 515 MiB |
+  | 40 of the latter; refused afterwards too, with 140 MiB | 33 s, 942 MiB |
+  | Additions of numbers that are known beforehand, 64 functions full; half of them were measured | 45 s, 215 MiB |
+
+  This memory counts to no plugin and to none of `memory_mb`. Only one is compiled at a time, so it is there once; whoever comes behind such a component waits for a minute or more. These are the worst that were looked for and found, and there may be worse. What was compiled for another processor than that of the PC was compiled there and not run.
+- **The compiler has one thread, of low priority.** Under our service for Linux it stays as it was: the unit filters the calls for that (`@resources`). There the processor share is what holds.
+- **The list of the machine's own networks** (section 4.2) is read through netlink, which our unit forbids (`RestrictAddressFamilies`). P2 adds `AF_NETLINK` with its reason. Wherever the list cannot be read, plugins have no network and the owner is told.
 
 Other bounds of the server side:
 
 | | |
 |---|---|
 | Plugins on a server; activities at a time | 32; 64, of which one member can have started 4 |
-| `server.wasm` | 16 MiB. Compiled once at installation and at each start, one at a time, on a thread of its own in the plugin host |
-| Status line | One change a second for each activity reaches the members, the last one. 128 characters when formatted, 8 arguments |
+| `server.wasm` | 16 MiB, and what it may cost (above). Compiled once at installation and at each start, one at a time, on a thread of its own |
+| Status line | One change a second for each activity reaches the members, the last one. 128 characters and 8 arguments. How long a message of the plugin gets in a language is known only to the client that formats it, which cuts it there; the host holds a plain line and each argument to 128 characters, and leaves out a line that breaks this, with a word in the log |
 | Arguments of a command; its answer | 1,000 characters each |
 | Pictures given with `set-picture` | 512 KiB and 1024 by 1024 each; 64 for an activity, 32 MiB for a plugin, which count to its memory; 4 a second, 64 at once |
 | Messages written; deleted | 10 in 10 seconds together |
-| Log | 1 KiB a line, 100 lines a minute; the newest 1 MiB of each plugin is kept |
+| Log | 1 KiB a line, 100 lines a minute; the newest 1 MiB of each plugin is kept. Control characters are replaced. The host writes what ended a run there, too |
+| Folders listed | Such a list is read as a whole; the open ones count to the 16 MiB the host holds |
 | Sounds | One for each activity |
+
+### 4.4 In the server and in the client
+
+What a process of its own would have held back is not held back (decision 2). What there is instead:
+
+| | Built |
+|---|---|
+| The sieve of section 4.3, before anything is compiled | Yes |
+| Only the owner of a party installs plugins (section 8) | P2 |
+| **No plugin keeps a server from starting.** Before the server compiles a package for the first time it writes down that it does so, and takes the note away afterwards. When it starts and finds the note, that plugin is off, with the reason "The server ended while it prepared this plugin" | P2 |
+| The note is gone once the package is compiled, so it does not hold off a plugin that ends the server while it runs. For that the server counts: when it ended three times within ten minutes without being told to, while plugins ran, it starts with all of them off and tells the owner. It does not know which one it was | P2 |
+| The client does the same for a client part | P3 |
+| The security releases of wasmtime are ours to follow, and to pass on | From P2 on |
+
+**What machine code needs of the systems.** None of it was tried but on Windows, where the host starts, and where a process that was forbidden to make code said so in words:
+
+| | |
+|---|---|
+| Our service for Linux | `MemoryDenyWriteExecute=yes` in `packaging/server/linux/parties-server.service` forbids it. The line has to go in P2. It keeps a fault in the server from being used to run code that was written into its memory; without it one hurdle less stands in the way of whoever finds such a fault, also on a server without plugins |
+| macOS | A program under the hardened runtime needs an entitlement for executable memory (P3) |
+| Android | An app may make code while it runs. To be tried on a device in P7 |
+| iPhone | Forbids it to apps, and has no need of it: its pages come from the server (section 13), where they run as machine code too |
+| Reports of crashes (D-48) | wasmtime puts handlers of its own for faults of the machine into the whole process, and so does `parties-crash`. Which of them hears of a fault first, and that each passes on what is not its own, is to be tried on every system, for the server in P2 and for the client in P3 |
 
 ## 5. The client part
 
@@ -255,7 +335,7 @@ Rules a page is held to, before anything of it is drawn:
 | New pages | 30 a second; more are drawn as one |
 | Time | 100 ms for one call, 2 s for the first; then the page is closed and says that the plugin does not answer |
 | Share of the processor | A quarter of one core for each page, up to one second saved up; then calls wait, and messages wait at the server. `wake-after` has at least 33 ms |
-| Compiling | One at a time in the whole client, on a thread of low priority, never the one of the window or of sound. Before it, a look at the file: 4 MiB in all, 20,000 functions (those of all modules in it, and the ones that lead into and out of the component), 128 KiB for one, 64 modules and components inside of it. After 20 s the page says that the plugin cannot be loaded; the thread cannot be stopped and is waited for before the next. The numbers are assumed and get measured in P3 |
+| Compiling | One at a time in the whole client, on a thread of low priority, never the one of the window or of sound. Before it, a look at the file: 4 MiB in all, 20,000 functions (those of all modules in it, and the ones that lead into and out of the component), 128 KiB for one, 64 modules and components inside of it. It does not look at instructions, so SIMD passes, and what the sieve of section 4.3 weighs is not weighed. After 20 s the page says that the plugin cannot be loaded; the thread cannot be stopped and is waited for before the next. The numbers are assumed and get measured in P3 |
 | Memory | 32 MiB |
 | Pictures | Packed: 4096 by 4096 at most. That is what the header says; the decoder has the same limit of its own, because the frame in a WebP can state another size. Each is decoded to the size it is shown at; 64 MiB of them for a page, and what goes beyond stays a grey field |
 | Sounds | Four `cue` a second |
@@ -375,9 +455,9 @@ A package whose parts would be larger is refused when it is installed.
 ```toml
 [plugins]
 enabled = true            # false: nothing of this chapter exists on this server
-native = false            # true: compiled to machine code; not under a service that forbids executable memory
-memory_mb = 1024          # of all plugins together, like the next three
+memory_mb = 1024          # of all plugins together, like the next four
 disk_mb = 4096
+open_files = 512
 in_mbit = 128
 out_mbit = 32
 processor_percent = 0     # of one core; 0: as section 4.3 says
@@ -487,7 +567,7 @@ Texas hold'em without limit, two to nine players, for chips that are worth nothi
 
 | | |
 |---|---|
-| Android | Like the desktop. Google's rule against downloaded code excepts "code that runs in a virtual machine or an interpreter" with indirect access to the system, which is what Pulley is |
+| Android | Like the desktop. Google's rule against downloaded code excepts "code that runs in a virtual machine or an interpreter" with indirect access to the system. A component runs in a virtual machine, wasmtime, and reaches nothing but our interface; that it is compiled on the device changes nothing about that. This is our reading, and nobody at Google was asked |
 | iPhone | Apple's rule 2.5.2 forbids downloading code that changes what an app does. Rule 4.7 allows "plug-ins" that are not in the app, and asks for a list of all of them with links, filters, reports and limits by age, which a program with thousands of private servers cannot give |
 
 So on the iPhone **no code of a plugin is downloaded**: the server runs the client part for it and sends the finished pages over the plugin stream. Decision 1 makes that possible: a page is data. The
@@ -501,23 +581,30 @@ Simulated gambling, too, is a question of Apple's for the age of an app: poker h
 
 On one Windows PC, on 2026-12-29 ([spike 022](../spikes/022-plugins-on-wasmtime.md)), with wasmtime 48.0.12 and the WIT of this design:
 
-| | Pulley | Native |
-|---|---|---|
-| A page of 300 parts, made and handed over | 1.7 ms; 3.9 ms on a busy PC | 0.13 ms |
-| One second of AAC sound decoded | 76 ms | 1.4 ms |
-| One second of MP3 sound decoded | 131 ms | 1.9 ms |
+| | As machine code |
+|---|---|
+| A page of 300 parts, made and handed over | 0.13 ms |
+| One second of AAC sound decoded | 1.4 ms |
+| One second of MP3 sound decoded | 1.9 ms |
+
+The same day, on the same PC, the tests of `crates/parties-plugin-host` ran `plugins/escape` against the sandbox of the server (`tests/plugins/`). The first version of the sandbox had ways past the quota and past the clock, which its review and these tests found: a file written through its other name was
+counted with its old length after a restart, two plugins that wrote at once both got the last room, some names Windows understands in two ways, a file joined to another file held the thread for as long as the copying took, and small components made the host take
+gigabytes. The files and the clock were closed, each with a test that failed before. **The components were not:** those that were found are refused, the second review found more of them (instructions that hide branches, elements of tables), and no list of such constructs is claimed to be complete.
+The second review also found that folders in each other by the thousand held the thread for seconds, and that one plugin could take all the files a process may have open; both have a bound now. On 2026-12-30 all of these tests ran anew with the plugin as machine code. None of the paths, links and ways of writing the tests try leads out of its folder or past its quota now, also after a restart; that is what they try, not a proof. An endless loop ends in the time a plugin has, a run that is dropped was gone after 24 ms, and a plugin that takes all it can cost the server 46 MiB beside the compiled code, with 32 MiB of memory of its own. A panic put into the server where it answers a plugin ended that plugin alone. A link the plugin makes itself could not be tried there, for Windows refused to make one; a link that was put into its folder was.
 
 An endless loop was ended on time, and a component that asks for more than the client's interface was refused. Two small Rust plugins were built against the WIT, one for each world.
-**Not tried:** Linux, macOS, phones, ARM; the folder's walls; the network; drawing; sound anybody heard; changing 44.1 kHz to 48 kHz, which comes on top of decoding.
+**Not tried:** Linux, macOS, phones, ARM; the network; drawing; sound anybody heard; changing 44.1 kHz to 48 kHz, which comes on top of decoding.
 
 ## 15. What can go wrong
 
 | Threat | What stands against it |
 |---|---|
-| A plugin breaks out of the sandbox of the server | A process of its own without the key and the database in its memory. **It is not a wall:** the process runs under the account of the server, and code that broke out could read the files of that account. A wall needs another account or the system's own sandbox (Landlock on Linux), proposed for later. Versions of wasmtime are watched: security releases are ours to pass on |
-| A plugin attacks the client | Compiled here, interpreted, no WASI, memory and time bounded. **A stranger's file still goes through wasmtime's compiler and interpreter in the process of the client**, which are of the second tier, and faults that let code out were found this year (CVE-2026-115889 and others). So: code is loaded only after a press, the client keeps up with wasmtime's releases, and a process of its own for it, as on the server, is looked at in P3 where the system allows one |
+| A plugin breaks out of the sandbox of the server | **Then it has all the server has:** its key, the database, the files of its account, and what every member says. Nothing stands behind wasmtime. Before it stand the word of the owner, who alone installs plugins, and the security releases of wasmtime, which are ours to pass on; they are promised for x86-64 with Linux, Windows and macOS, not for ARM. The half of WASI 0.3 gets none (decision 4) |
+| A component makes the compiler take more memory than there is, or crash | The server ends, and every voice with it. The sieve of section 4.3 refuses what is known to do that. If one gets through, the note of section 4.4 keeps the plugin off after the next start |
+| A plugin that runs ends the server through a fault in wasmtime | Every voice ends with it, and members come back when the server has started again. The limits of section 4.3 do not help there. wasmtime's releases do, and the count of section 4.4 keeps the server from ending again and again |
+| A plugin attacks the client | No WASI, memory and time bounded, and loaded only after a press. **But a stranger's file goes through wasmtime's compiler in the process of the client, and what comes out runs there as machine code.** A fault in that compiler is a way to run any code in the client, with all the user may do on that computer; faults that let code out were found this year (CVE-2026-115889 and others). Whoever opens a page of a plugin trusts the owner of that party so far. What helps is that the client keeps up with wasmtime's releases, and the note of section 4.4 |
 | A plugin looks around in the network beside the server | Section 4.2 |
-| A plugin eats the server | Section 4.3 |
+| A plugin eats the server | Section 4.3, but for what is named there as counted nowhere |
 | A server hands out a harmful plugin | What it can do is draw a page and learn what is done in it (section 5.3, 5.4) |
 | A member sends rubbish to a plugin | Bounded in size and rate, and in a queue of its own; the SDK decodes without panics. A plugin with a fault can be made to trap by a member, and is then away for up to five minutes at a time for everybody. The log names the event before the trap and its member |
 | A plugin carries sound or messages out | It hears and reads nothing without a capability the owner approved, and `voice-listen` is shown to everybody |
@@ -529,10 +616,10 @@ Everything that parses what comes from outside (package, parts, pages, frames) g
 | | |
 |---|---|
 | `crates/parties-plugin-api` | **Built.** The WIT, the manifest, the package and its parts: reading, checking, limits. No runtime. With it the program `parties-pack`, which needs nothing the crate does not have |
-| `crates/parties-plugin-host` | wasmtime for both sides; features `server` (WASI, sound) and `client`. The only crate that names wasmtime |
+| `crates/parties-plugin-host` | wasmtime for both sides; features `server` (WASI, sound) and `client`. The only crate that names wasmtime. **Built:** the feature `server` without the network and without `commands`, `chat`, `audio` and `voice`. What is behind our interfaces is the trait `World`, which only tests implement so far |
 | `crates/parties-opus` | Our Opus wrapper, taken out of `parties-audio`, because the plugin host needs it without devices |
 | `parties-proto`, `parties-server`, `parties-core`, `parties-ui` | Their share: messages, state and rights; streams and cache; the renderer of pages |
-| `plugins/` | A workspace of its own, for `wasm32`: `sdk/` (`parties-plugin`), `poker/`, `music/` |
+| `plugins/` | A workspace of its own, for `wasm32-wasip2`: `escape/` (**built**: it tries to get out of the sandbox, and the tests of the plugin host tell it how), `sdk/` (`parties-plugin`), `poker/`, `music/` |
 
 ## 17. Order of building
 
@@ -540,9 +627,9 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 
 | Step | Result | Shows |
 |---|---|---|
-| P1 | API crate (built), plugin host, process, limits, our layer before files and sockets, network; a test plugin that tries to get out | Every line of sections 4.2 and 4.3 has a test that fails without it |
-| P2 | Protocol, state, permission, installation, settings, `partiesctl plugins`, the plugin stream | Two headless clients and a test plugin talk to each other |
-| P3 | Client part in the engine: cache, Pulley, pages compared, limits | A page from a server, headless |
+| P1 | API crate (built), plugin host with the limits and our layer before files (built), network and the rest of our interfaces; a test plugin that tries to get out (built for what is there) | Every line of sections 4.2 and 4.3 has a test that fails without it |
+| P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4). Protocol, state, permission, installation, settings, `partiesctl plugins`, the plugin stream | Two headless clients and a test plugin talk to each other |
+| P3 | Client part in the engine: cache, compiler, the note, pages compared, limits; the entitlement on macOS (section 4.4) | A page from a server, headless |
 | P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins" | The test plugin in the window |
 | P5 | **Poker**, with the SDK as it turns out to be needed | A round between clients |
 | P6 | Sound: `parties-opus`, `audio.play`, the volume; **music from SoundCloud** | A track heard in a room, with a key of the owner's |
@@ -572,10 +659,10 @@ The chronicler of D-35, as the owner ordered it on 2026-12-30 (D-57): what is sa
 | While somebody speaks | A session for live sound gives words at once, corrects the open sentence at pauses, and then makes it final with a time for each word. It finds pauses and the end of a turn itself |
 | Languages | One model holds Russian, Ukrainian and English: 32 MiB packed, about 120 MiB in memory. A session recognizes one language, given beforehand; a second small model can tell which one is spoken |
 | Errors | 5 to 8 of 100 words in Russian, on read sentences. Friends who talk over a game will come out worse |
-| Speed | Measured in wasmtime on one PC ([spike 023](../spikes/023-tinyasr-in-wasmtime.md)): 8 to 11 % of a core for each who speaks, when a sentence is recognized once it is over. Live words cost 35 to 66 % for one, and with four who speak a thread falls behind. In Pulley it takes 14 times as long as the sound lasts |
+| Speed | Measured in wasmtime on one PC ([spike 023](../spikes/023-tinyasr-in-wasmtime.md)): 8 to 11 % of a core for each who speaks, when a sentence is recognized once it is over. Live words cost 35 to 66 % for one, and with four who speak a thread falls behind. wasmtime's interpreter was too slow |
 
 So the server part recognizes by itself: no voice leaves the server, no key and no paid service are needed. It takes each sentence when it is over, and the line appears some seconds after it was said.
-One copy of the model serves all. **The plugin needs `native = true`** and says so where it is turned on; the quarter of a core that is the default is enough for two who speak without a break, and with more the lines come later.
+One copy of the model serves all. The quarter of a core that is the default is enough for two who speak without a break, and with more the lines come later.
 The model does not fit into `server.wasm`: the plugin fetches it once into its folder, from one address its manifest names, and checks it against a hash it carries.
 
 **The page.** The days of a channel, and for one day the lines in order: time, picture and name of the member, text. The present day grows while people speak. Lines keep the time in UTC, and the page puts them into the days of whoever reads.
@@ -588,6 +675,5 @@ The model does not fit into `server.wasm`: the plugin fetches it once into its f
 **What is missing for it so far.**
 - `voice.listen` belongs to an activity, and an activity is started by somebody. Transcripts go on for as long as the plugin is on for the channel, also after a restart of the server: `listen` has to take a channel, and an event has to say that a channel was turned on or off. Its page has to open without a running activity.
 - The server decodes Opus for every member who speaks. Its cost is not measured.
-- The check of what a component costs to compile has to let SIMD through: without it the recognizing takes eight times as long.
 
 **Still to be tried before it is built:** real talk in Russian with English words in it, with the consent of who speaks; the machine the server runs on; what decoding Opus costs.

@@ -1,0 +1,21 @@
+[package]
+name = "escape"
+description = "A plugin that tries to get out of its sandbox. The tests of crates/parties-plugin-host tell it how."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The interface and WASI 0.3 (MIT, one of three licences to choose from).
+wit-bindgen = "0.64.1"
+# WASI 0.2 beside it, which the standard library of Rust uses (MIT, one of
+# three licences to choose from).
+wasip2 = "1.0.4"

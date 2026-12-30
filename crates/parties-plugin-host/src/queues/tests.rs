@@ -1,0 +1,292 @@
+use super::*;
+use crate::world::Member;
+
+const HANGING: Duration = Duration::from_secs(30);
+
+fn activity(id: ActivityId) -> Activity {
+    Activity {
+        id,
+        channel: 1,
+        started_by: 1,
+        resumed: false,
+    }
+}
+
+fn member(id: MemberId) -> Member {
+    Member {
+        id,
+        name: String::new(),
+    }
+}
+
+fn view(id: ViewId) -> View {
+    View {
+        id,
+        activity: 1,
+        member: member(1),
+        language: "en".into(),
+    }
+}
+
+fn message(view: ViewId, len: usize) -> ViewMessage {
+    ViewMessage {
+        view,
+        activity: 1,
+        member: 1,
+        data: vec![0; len],
+    }
+}
+
+fn presence(id: MemberId) -> Presence {
+    Presence {
+        activity: 1,
+        member: member(id),
+    }
+}
+
+fn command(id: u64) -> Command {
+    Command {
+        id,
+        name: "play".into(),
+        arguments: String::new(),
+        channel: 1,
+        room: None,
+        activity: None,
+        member: member(1),
+    }
+}
+
+/// One whose first event was taken.
+fn begun(now: Instant) -> Queues {
+    let mut queues = Queues::new(Vec::new(), now);
+    assert_eq!(told(&mut queues, now), ["configured"]);
+    queues
+}
+
+fn word(event: &Event) -> String {
+    match event {
+        Event::Configured => "configured".into(),
+        Event::ActivityStarted(activity) => format!("started-{}", activity.id),
+        Event::ActivityEnded(id) => format!("ended-{id}"),
+        Event::ViewOpened(view) => format!("opened-{}", view.id),
+        Event::ViewClosed(id) => format!("closed-{id}"),
+        Event::ViewMessage(message) => format!("message-{}", message.view),
+        Event::VoiceJoined(presence) => format!("joined-{}", presence.member.id),
+        Event::VoiceLeft(presence) => format!("left-{}", presence.member.id),
+        Event::Command(command) => format!("command-{}", command.id),
+        Event::ChatMessage(message) => format!("chat-{}", message.id),
+        Event::Stopping => "stopping".into(),
+        Event::SoundEnded(_) => "silent".into(),
+    }
+}
+
+/// Everything that waits, in the order the plugin gets it.
+fn told(queues: &mut Queues, now: Instant) -> Vec<String> {
+    std::iter::from_fn(|| queues.take(now))
+        .map(|(event, _)| word(&event))
+        .collect()
+}
+
+#[test]
+fn a_run_begins_with_its_settings_and_what_runs_already() {
+    let now = Instant::now();
+    let mut queues = Queues::new(vec![activity(1), activity(2)], now);
+    queues.stop(now);
+    // What is asked of a plugin that has not begun waits for its first event.
+    let events = told(&mut queues, now);
+    assert_eq!(events, ["configured", "stopping"]);
+    let mut queues = Queues::new(vec![activity(1), activity(2)], now);
+    assert_eq!(
+        told(&mut queues, now),
+        ["configured", "started-1", "started-2"]
+    );
+}
+
+#[test]
+fn pages_take_turns_with_each_other_and_with_the_rest() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    for id in [1, 2, 3] {
+        queues.view_opened(view(id), now).expect("room");
+    }
+    let _ = told(&mut queues, now);
+    for _ in 0..4 {
+        queues.message(message(1, 1), now).expect("room");
+    }
+    queues.message(message(2, 1), now).expect("room");
+    queues.message(message(3, 1), now).expect("room");
+    queues.command(command(1), now).expect("room");
+    queues.command(command(2), now).expect("room");
+    // An event came last, so a page is next.
+    let expected = [
+        "message-1",
+        "command-1",
+        "message-2",
+        "command-2",
+        "message-3",
+        "message-1",
+        "message-1",
+        "message-1",
+    ];
+    assert_eq!(told(&mut queues, now), expected);
+}
+
+#[test]
+fn a_page_has_room_for_so_many_messages_and_bytes() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    for id in [1, 2] {
+        queues.view_opened(view(id), now).expect("room");
+    }
+    for _ in 0..MAX_PAGE_MESSAGES {
+        queues.message(message(1, 1), now).expect("room");
+    }
+    assert_eq!(queues.message(message(1, 1), now), Err(PageError::Full));
+    for _ in 0..MAX_PAGE_LEN / MAX_MESSAGE_LEN {
+        let largest = message(2, MAX_MESSAGE_LEN);
+        queues.message(largest, now).expect("room");
+    }
+    assert_eq!(queues.message(message(2, 1), now), Err(PageError::Full));
+    let too_long = message(2, MAX_MESSAGE_LEN + 1);
+    assert_eq!(queues.message(too_long, now), Err(PageError::TooLong));
+    assert_eq!(queues.message(message(3, 1), now), Err(PageError::Closed));
+}
+
+#[test]
+fn a_message_is_paid_back_only_when_it_is_taken_and_the_page_is_open() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    queues.view_opened(view(1), now).expect("room");
+    queues.message(message(1, 10), now).expect("room");
+    queues.message(message(1, 20), now).expect("room");
+    let credits: Vec<_> = (0..2).map(|_| queues.take(now).expect("one").1).collect();
+    assert_eq!(credits, [None, Some(Credit { view: 1, bytes: 10 })]);
+    queues.view_closed(1, now);
+    let (event, credit) = queues.take(now).expect("the other");
+    assert_eq!((word(&event).as_str(), credit), ("message-1", None));
+    assert_eq!(told(&mut queues, now), ["closed-1"]);
+}
+
+#[test]
+fn a_full_queue_refuses_what_can_be_refused_and_keeps_the_last_state_of_the_rest() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    queues.view_opened(view(1), now).expect("room");
+    let _ = told(&mut queues, now);
+    for id in 0..MAX_EVENTS as u64 {
+        queues.command(command(id), now).expect("room");
+    }
+    assert_eq!(queues.command(command(0), now), Err(Busy));
+    assert_eq!(queues.view_opened(view(2), now), Err(Busy));
+    for _ in 0..1000 {
+        queues.voice_joined(presence(5), now);
+        queues.voice_left(presence(5), now);
+        queues.voice_joined(presence(6), now);
+        queues.voice_joined(presence(6), now);
+    }
+    queues.voice_joined(presence(7), now);
+    queues.view_closed(1, now);
+    assert!(queues.late.len() <= 3, "{:?}", queues.late);
+    let chat = ChatMessage {
+        id: 1,
+        channel: 1,
+        author: member(1),
+        text: String::new(),
+    };
+    queues.chat_message(chat.clone(), now);
+    queues.chat_message(chat, now);
+    assert_eq!(queues.chat_left_out(), None);
+    // What decides over an activity always finds room.
+    queues.activity_started(activity(9), now);
+    let events = told(&mut queues, now);
+    let rest: Vec<_> = events
+        .iter()
+        .filter(|word| !word.starts_with("command"))
+        .collect();
+    assert_eq!(events.len() - rest.len(), MAX_EVENTS);
+    for word in ["joined-6", "joined-7", "closed-1", "started-9"] {
+        let count = rest.iter().filter(|other| **other == word).count();
+        assert_eq!(count, 1, "{word} in {rest:?}");
+    }
+    assert_eq!(rest.len(), 4, "{rest:?}");
+    assert_eq!(queues.chat_left_out(), Some(2));
+    assert_eq!(queues.chat_left_out(), None);
+}
+
+#[test]
+fn an_activity_that_ended_unheard_is_not_told_of() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    for id in 0..100_000 {
+        queues.activity_started(activity(id), now);
+        queues.activity_ended(id, now);
+    }
+    assert!(!queues.waits());
+    queues.activity_started(activity(1), now);
+    queues.view_opened(view(4), now).expect("room");
+    queues.message(message(4, 1), now).expect("room");
+    queues.view_closed(4, now);
+    queues.voice_joined(presence(2), now);
+    queues.activity_started(activity(2), now);
+    queues.activity_ended(1, now);
+    assert_eq!(told(&mut queues, now), ["started-2"]);
+    assert_eq!((queues.ordinary, queues.pages.len()), (0, 0));
+}
+
+#[test]
+fn changed_settings_are_told_once() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    for _ in 0..1000 {
+        queues.configured(now);
+    }
+    assert_eq!(told(&mut queues, now), ["configured"]);
+    queues.configured(now);
+    assert_eq!(told(&mut queues, now), ["configured"]);
+}
+
+#[test]
+fn stopping_comes_before_what_waits_and_nothing_comes_behind_it() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    queues.command(command(1), now).expect("room");
+    queues.stop(now);
+    assert_eq!(told(&mut queues, now), ["stopping"]);
+    assert!(queues.is_over());
+    queues.activity_started(activity(1), now);
+    assert_eq!(told(&mut queues, now), Vec::<String>::new());
+    assert!(!queues.waits());
+}
+
+#[test]
+fn a_plugin_hangs_that_takes_nothing_while_something_waits() {
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    let mut queues = begun(start);
+    assert_eq!(queues.hangs_at(HANGING), None);
+    queues.command(command(1), at(100)).expect("room");
+    queues.command(command(2), at(110)).expect("room");
+    assert_eq!(queues.hangs_at(HANGING), Some(at(130)));
+    // Whoever takes one has the time once more.
+    let _ = queues.take(at(120));
+    assert_eq!(queues.hangs_at(HANGING), Some(at(150)));
+    let _ = queues.take(at(121));
+    assert_eq!(queues.hangs_at(HANGING), None);
+}
+
+#[test]
+fn so_many_pages_are_open_at_a_time() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    for id in 0..MAX_VIEWS as u64 {
+        queues.view_opened(view(id), now).expect("room");
+    }
+    let more = MAX_VIEWS as u64;
+    assert_eq!(queues.view_opened(view(more), now), Err(Busy));
+    let _ = told(&mut queues, now);
+    queues.view_closed(1, now);
+    // A page counts until the plugin knows it is closed.
+    assert_eq!(queues.view_opened(view(more), now), Err(Busy));
+    let _ = told(&mut queues, now);
+    queues.view_opened(view(more), now).expect("room");
+}

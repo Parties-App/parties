@@ -8,6 +8,7 @@ use semver::Version;
 use wasmparser::{ComponentExternalKind, ComponentTypeRef, Encoding, Parser, Payload, TypeBounds};
 
 use crate::ApiVersion;
+use crate::cost::{CostError, check_cost};
 use crate::limits::{
     MAX_CLIENT_FUNCTION_LEN, MAX_CLIENT_FUNCTIONS, MAX_CLIENT_MODULES, MAX_COMPONENT_DEPTH,
 };
@@ -91,10 +92,13 @@ pub enum ComponentError {
     /// One of its functions is larger than allowed.
     #[error("one of its functions has {0} bytes, {MAX_CLIENT_FUNCTION_LEN} are allowed")]
     FunctionTooLarge(usize),
+    /// It takes too much to compile it or to keep it.
+    #[error(transparent)]
+    Cost(#[from] CostError),
 }
 
 /// Checks `server.wasm`: it is given WASI, and of our interface what the
-/// manifest asks for.
+/// manifest asks for, and is small enough to be compiled and kept.
 pub(crate) fn check_server(
     data: &[u8],
     api: ApiVersion,
@@ -116,7 +120,8 @@ pub(crate) fn check_server(
         }
         _ => import.of_wasi(),
     };
-    check(data, import, &["run"], |_| Ok(()))
+    check(data, import, &["run"], |_| Ok(()))?;
+    Ok(check_cost(data)?)
 }
 
 /// Checks `client.wasm`: it is given its side of our interface and nothing

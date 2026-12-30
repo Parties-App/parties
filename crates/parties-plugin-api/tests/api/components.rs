@@ -4,7 +4,7 @@ use parties_plugin_api::limits::{
     MAX_CLIENT_FUNCTION_LEN, MAX_CLIENT_FUNCTIONS, MAX_CLIENT_MODULES, MAX_COMPONENT_DEPTH,
 };
 use parties_plugin_api::manifest::Capability;
-use parties_plugin_api::{ApiVersion, ComponentError, PackageError};
+use parties_plugin_api::{ApiVersion, ComponentError, CostError, PackageError};
 
 use crate::made::{Plugin, RUN, UPDATE_AND_PAGE, WHOLE_CLIENT, component, wasi, whole_world};
 
@@ -332,13 +332,10 @@ fn components_do_not_lie_too_deep() {
         let component = [made.clone(), section(4, &nested(depth))].concat();
         Plugin::music().with("server.wasm", component)
     };
-    with(MAX_COMPONENT_DEPTH).read().expect("the deepest");
     let error = fault(&with(MAX_COMPONENT_DEPTH + 1));
     assert_eq!(error, ("server.wasm", ComponentError::TooDeep));
-    // A server part has as many beside each other as it likes.
-    let many = [made, section(1, MODULE).repeat(1000)].concat();
-    Plugin::music()
-        .with("server.wasm", many)
-        .read()
-        .expect("many modules");
+    // A server part may only have one that names an interface.
+    with(1).read().expect("one inside");
+    let composed = ComponentError::Cost(CostError::Composed);
+    assert_eq!(fault(&with(2)), ("server.wasm", composed));
 }

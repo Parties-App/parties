@@ -179,6 +179,10 @@ name = "wasmtime-wasi"
 allow = ["Apache-2.0 WITH LLVM-exception"]
 
 [[licenses.exceptions]]
+name = "wasmtime-wasi-http"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
 name = "wasmtime-wasi-io"
 allow = ["Apache-2.0 WITH LLVM-exception"]
 

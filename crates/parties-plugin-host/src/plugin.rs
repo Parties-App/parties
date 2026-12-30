@@ -4,23 +4,27 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use parties_plugin_api::manifest::Setting;
+use parties_plugin_api::manifest::{Capabilities, Setting};
 use wasmtime::component::{HasData, HasSelf, Linker, ResourceTable};
 use wasmtime_wasi::cli::{WasiCli, WasiCliView};
 use wasmtime_wasi::clocks::{WasiClocks, WasiClocksView};
 use wasmtime_wasi::filesystem::{FsPerms, WasiFilesystemCtxView};
 use wasmtime_wasi::p3 as wasi3;
 use wasmtime_wasi::random::{WasiRandom, WasiRandomView};
-use wasmtime_wasi::sockets::{WasiSockets, WasiSocketsView};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+use wasmtime_wasi_http::{WasiHttpCtx, WasiHttpCtxView, WasiHttpView};
 
 use crate::bindings::ServerPart;
 use crate::files::{self, FilesView, Folder, Listings};
-use crate::limits::{MAX_RANDOM_LEN, MAX_RESOURCES};
+use crate::held::Holding;
+use crate::limits::{MAX_RANDOM_LEN, MAX_RESOURCES, MAX_WEB_FIELDS_LEN, MAX_WEB_RESOURCES};
 use crate::log::LogSource;
 use crate::memory::{Limiter, Memory};
+use crate::network::{self, NetworkView, Reach, WebHooks};
 use crate::output::Output;
+use crate::posts::Posts;
 use crate::run::Shared;
+use crate::world::SoundId;
 
 /// One running plugin.
 pub(crate) struct Plugin {
@@ -28,7 +32,17 @@ pub(crate) struct Plugin {
     table: ResourceTable,
     folder: Folder,
     listings: Listings,
+    reach: Arc<Reach>,
+    web: WasiHttpCtx,
+    /// Those of HTTP are larger than others, so that there are fewer of them.
+    web_table: ResourceTable,
+    pub(crate) web_hooks: WebHooks,
     pub(crate) limiter: Limiter,
+    pub(crate) holding: Holding,
+    pub(crate) posts: Posts,
+    /// The number of the sound that began last.
+    pub(crate) last_sound: SoundId,
+    pub(crate) capabilities: Capabilities,
     pub(crate) settings: Vec<Setting>,
     pub(crate) shared: Arc<Shared>,
 }
@@ -38,13 +52,15 @@ impl Plugin {
     pub(crate) fn new(
         path: &Path,
         folder: Folder,
+        reach: Reach,
         memory: Arc<Memory>,
+        capabilities: Capabilities,
         settings: Vec<Setting>,
         shared: Arc<Shared>,
     ) -> wasmtime::Result<Self> {
         let output = |source| Output::new(Arc::clone(&shared.log), source);
-        // No environment, no arguments, no input and no network: that is what
-        // a new one of these has.
+        // No environment, no arguments and no input: that is what a new one of
+        // these has. It has no network either; the plugin gets ours instead.
         let wasi = WasiCtxBuilder::new()
             .stdout(output(LogSource::Output))
             .stderr(output(LogSource::Error))
@@ -59,12 +75,26 @@ impl Plugin {
             .build();
         let mut table = ResourceTable::new();
         table.set_max_capacity(MAX_RESOURCES);
+        let mut web_table = ResourceTable::new();
+        web_table.set_max_capacity(MAX_WEB_RESOURCES);
+        let mut web = WasiHttpCtx::new();
+        web.set_field_size_limit(MAX_WEB_FIELDS_LEN);
+        let reach = Arc::new(reach);
+        let holding = Holding::default();
         Ok(Self {
             wasi,
             table,
             folder,
-            listings: Listings::default(),
+            listings: Listings::new(holding.clone()),
+            web_hooks: WebHooks::new(Arc::clone(&reach)),
+            reach,
+            web,
+            web_table,
             limiter: Limiter::new(memory),
+            holding,
+            posts: Posts::default(),
+            last_sound: 0,
+            capabilities,
             settings,
             shared,
         })
@@ -81,7 +111,14 @@ impl Plugin {
         }
     }
 
-    fn table(&mut self) -> &mut ResourceTable {
+    pub(crate) fn network(&mut self) -> NetworkView<'_> {
+        NetworkView {
+            table: &mut self.table,
+            reach: &self.reach,
+        }
+    }
+
+    pub(crate) fn table(&mut self) -> &mut ResourceTable {
         &mut self.table
     }
 }
@@ -95,6 +132,16 @@ impl WasiView for Plugin {
     }
 }
 
+impl WasiHttpView for Plugin {
+    fn http(&mut self) -> WasiHttpCtxView<'_> {
+        WasiHttpCtxView {
+            hooks: &mut self.web_hooks,
+            table: &mut self.web_table,
+            ctx: &mut self.web,
+        }
+    }
+}
+
 /// `wasi:io` of WASI 0.2 needs nothing but the table.
 struct Io;
 
@@ -102,22 +149,24 @@ impl HasData for Io {
     type Data<'a> = &'a mut ResourceTable;
 }
 
-/// Everything a component may import. HTTP is not there yet, and sockets
-/// refuse whatever they are asked for.
+/// Everything a component may import. HTTP is there in WASI 0.3 only: nothing
+/// in the standard library of Rust asks for the older one.
 pub(crate) fn add_to_linker(linker: &mut Linker<Plugin>) -> wasmtime::Result<()> {
     ServerPart::add_to_linker::<_, HasSelf<_>>(linker, |plugin| plugin)?;
     add_wasi2(linker)?;
     files::add_wasi2_to_linker(linker)?;
+    network::add_wasi2_to_linker(linker)?;
     wasi3::cli::add_to_linker(linker)?;
     wasi3::clocks::add_to_linker(linker)?;
     wasi3::random::add_to_linker(linker)?;
-    wasi3::sockets::add_to_linker(linker)?;
+    network::add_http_to_linker(linker)?;
+    network::add_wasi3_to_linker(linker)?;
     files::add_wasi3_to_linker(linker)
 }
 
-/// WASI 0.2 without its files. wasmtime-wasi adds all of it or nothing.
+/// WASI 0.2 without its files and sockets. wasmtime-wasi adds all of it or nothing.
 fn add_wasi2(linker: &mut Linker<Plugin>) -> wasmtime::Result<()> {
-    use wasmtime_wasi::p2::bindings::{cli, clocks, io, random, sockets};
+    use wasmtime_wasi::p2::bindings::{cli, clocks, io, random};
 
     io::error::add_to_linker::<_, Io>(linker, Plugin::table)?;
     io::poll::add_to_linker::<_, Io>(linker, Plugin::table)?;
@@ -139,14 +188,5 @@ fn add_wasi2(linker: &mut Linker<Plugin>) -> wasmtime::Result<()> {
     cli::terminal_output::add_to_linker::<_, WasiCli>(linker, Plugin::cli)?;
     cli::terminal_stdin::add_to_linker::<_, WasiCli>(linker, Plugin::cli)?;
     cli::terminal_stdout::add_to_linker::<_, WasiCli>(linker, Plugin::cli)?;
-    cli::terminal_stderr::add_to_linker::<_, WasiCli>(linker, Plugin::cli)?;
-
-    let options = sockets::network::LinkOptions::default();
-    sockets::network::add_to_linker::<_, WasiSockets>(linker, &options, Plugin::sockets)?;
-    sockets::instance_network::add_to_linker::<_, WasiSockets>(linker, Plugin::sockets)?;
-    sockets::ip_name_lookup::add_to_linker::<_, WasiSockets>(linker, Plugin::sockets)?;
-    sockets::tcp::add_to_linker::<_, WasiSockets>(linker, Plugin::sockets)?;
-    sockets::tcp_create_socket::add_to_linker::<_, WasiSockets>(linker, Plugin::sockets)?;
-    sockets::udp::add_to_linker::<_, WasiSockets>(linker, Plugin::sockets)?;
-    sockets::udp_create_socket::add_to_linker::<_, WasiSockets>(linker, Plugin::sockets)
+    cli::terminal_stderr::add_to_linker::<_, WasiCli>(linker, Plugin::cli)
 }

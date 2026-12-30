@@ -1,8 +1,7 @@
-//! Our interfaces, as far as they are there.
+//! Our interfaces, but for sound, commands and chat.
 
 use std::time::Instant;
 
-use parties_plugin_host::End;
 use parties_plugin_host::world::{Status, Text};
 
 use crate::common::{Done, Escape, MANIFEST};
@@ -223,20 +222,4 @@ async fn pictures_count_to_the_memory_of_a_plugin() {
     assert_eq!(refused, "refused too-many");
     // 32 MiB in all, of which its own code takes some.
     assert!((32..64).contains(&given), "{given}");
-}
-
-#[tokio::test]
-async fn what_is_not_there_yet_refuses() {
-    let mut escape = Escape::start().await;
-    escape
-        .expect(&[
-            ("party play 1", "refused no-such-activity 960"),
-            ("party answer 1", "false"),
-            ("party post 7", "refused no-such-channel"),
-            ("party delete 1", "refused no-such-channel"),
-            ("party listen 1", "refused not-allowed"),
-        ])
-        .await;
-    escape.run.stop();
-    assert_eq!(escape.ended().await.0, End::Finished);
 }

@@ -64,9 +64,9 @@ fn the_parts_of_a_line_have_a_length() {
     let most = MAX_STATUS_CHARS;
     assert_eq!(status_fault(&plain(&"\u{e4}".repeat(most))), None);
     assert!(status_fault(&plain(&"a".repeat(most + 1))).is_some());
-    let most_arguments = vec![argument(most); MAX_STATUS_ARGUMENTS];
+    let most_arguments = vec![argument(most); MAX_TEXT_ARGUMENTS];
     assert_eq!(status_fault(&message(most_arguments)), None);
-    let more = vec![argument(1); MAX_STATUS_ARGUMENTS + 1];
+    let more = vec![argument(1); MAX_TEXT_ARGUMENTS + 1];
     assert!(status_fault(&message(more)).is_some());
     assert!(status_fault(&message(vec![argument(most + 1)])).is_some());
 }

@@ -289,6 +289,14 @@ impl NetworkRule {
             } => *this == transport && only.is_none_or(|only| only == port) && target.means(host),
         }
     }
+
+    /// Whether the name `host` may be looked up for this entry.
+    #[must_use]
+    pub fn allows_lookup(&self, host: &Host) -> bool {
+        match self {
+            Self::Http(target) | Self::Socket { target, .. } => target.means(host),
+        }
+    }
 }
 
 fn parse_port(digits: &str) -> Option<u16> {
@@ -428,6 +436,22 @@ mod tests {
                 allowed,
                 "{entry} for {asked}:{port}"
             );
+        }
+    }
+
+    #[test]
+    fn a_name_may_be_looked_up_for_either_kind_of_entry() {
+        for (entry, asked, allowed) in [
+            ("example.org", "example.org", true),
+            ("example.org", "a.example.org", false),
+            ("*.example.org", "a.example.org", true),
+            ("tcp://example.org:80", "example.org", true),
+            ("udp://*.example.org:*", "example.org", false),
+            ("tcp://192.0.2.1:80", "example.org", false),
+            ("*", "example.org", true),
+        ] {
+            let is_allowed = rule(entry).allows_lookup(&host(asked));
+            assert_eq!(is_allowed, allowed, "{entry} for {asked}");
         }
     }
 

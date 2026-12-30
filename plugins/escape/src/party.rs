@@ -1,13 +1,11 @@
 //! Asks and does what our interfaces have, and what they must refuse.
 
 use crate::bindings::parties::plugin::activities::{self, Status};
-use crate::bindings::parties::plugin::audio::{self, Layout};
 use crate::bindings::parties::plugin::events::Event;
 use crate::bindings::parties::plugin::party::{self, Right};
 use crate::bindings::parties::plugin::settings::{self, Value};
 use crate::bindings::parties::plugin::types::{Argument, ArgumentValue, Member, Message, Text};
 use crate::bindings::parties::plugin::{chat, commands, time, views, voice};
-use crate::bindings::wit_stream;
 use crate::{number, told};
 
 /// An event in one word.
@@ -22,7 +20,7 @@ pub fn word_for(event: &Event) -> String {
         Event::ViewMessage(message) => format!("message-{}", message.view),
         Event::VoiceJoined(presence) => format!("joined-{}", presence.member.id),
         Event::VoiceLeft(presence) => format!("left-{}", presence.member.id),
-        Event::SoundEnded(end) => format!("silent-{}", end.sound),
+        Event::SoundEnded(end) => format!("{:?}-{}", end.reason, end.sound),
         Event::Command(command) => format!("command-{}", command.name),
         Event::ChatMessage(message) => format!("chat-{}", message.id),
         Event::Stopping => "stopping".to_owned(),
@@ -105,19 +103,15 @@ pub async fn ask(words: &[&str]) -> String {
             told(views::set_picture(number(activity), name, &[]).map(|()| ""))
         }
         ["now"] => time::now().to_string(),
-        ["play", activity] => {
-            let (mut samples, heard) = wit_stream::new();
-            let sound = audio::play(number(activity), Layout::Mono, heard);
-            let answer = told(sound.map(|_| ""));
-            // Nobody listens, and the plugin is told so.
-            let left = samples.write_all(vec![0; 960]).await.len();
-            format!("{answer} {left}")
-        }
-        ["answer", command] => {
-            let answer = Text::Plain("late".to_owned());
+        ["answer", command, text] => {
+            let answer = Text::Plain((*text).to_owned());
             commands::answer(number(command), Ok(&answer)).to_string()
         }
-        ["post", channel] => told(chat::post(number(channel), "hello".to_owned()).await),
+        ["answer-error", command, text] => {
+            let answer = Text::Plain((*text).to_owned());
+            commands::answer(number(command), Err(&answer)).to_string()
+        }
+        ["post", channel, text] => told(chat::post(number(channel), (*text).to_owned()).await),
         ["delete", message] => told(chat::delete(number(message)).await.map(|()| "")),
         ["listen", activity] => told(voice::listen(number(activity)).map(|_| "")),
         _ => format!("nobody can {words:?}"),

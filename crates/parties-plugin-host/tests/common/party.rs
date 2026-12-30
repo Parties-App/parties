@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use parties_plugin_host::world::{
-    ActivityId, Channel, ChannelId, Member, MemberId, Right, RoleAnswer, StartError, Status, Value,
-    ViewId,
+    ActivityId, Channel, ChannelId, CommandId, Member, MemberId, NewSound, PlayError, PostError,
+    Right, RoleAnswer, SoundEnd, SoundId, StartError, Status, Text, Value, ViewId,
 };
 use parties_plugin_host::{Credit, World};
 use tokio::sync::mpsc;
@@ -29,6 +29,21 @@ pub enum Done {
     },
 }
 
+/// What became of a command.
+pub type Answer = Option<Result<Text, Text>>;
+
+/// What a room hears.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sound {
+    Started(NewSound),
+    Frame {
+        activity: ActivityId,
+        sound: SoundId,
+        samples: Vec<i16>,
+    },
+    Ended(SoundEnd),
+}
+
 /// How a party that breaks says so.
 pub const BREAKS: &str = "a fault of the server";
 
@@ -37,6 +52,12 @@ pub struct Party {
     done: mpsc::UnboundedSender<Done>,
     pub credits: Mutex<Vec<Credit>>,
     pub now: Mutex<u64>,
+    pub sounds: Mutex<Vec<Sound>>,
+    /// The channels of activities are voice channels.
+    pub is_voice: Mutex<bool>,
+    pub answers: Mutex<Vec<(CommandId, Answer)>>,
+    /// Every message somebody tried to write.
+    pub posts: Mutex<Vec<(ChannelId, String)>>,
     /// Panics where the plugin asks for or does this.
     pub breaks_at: Mutex<Option<&'static str>>,
 }
@@ -48,6 +69,10 @@ impl Party {
             done,
             credits: Mutex::default(),
             now: Mutex::new(1000),
+            sounds: Mutex::default(),
+            is_voice: Mutex::new(true),
+            answers: Mutex::default(),
+            posts: Mutex::default(),
             breaks_at: Mutex::default(),
         };
         (Arc::new(party), receiver)
@@ -61,6 +86,10 @@ impl Party {
     fn did(&self, done: Done) {
         // A test that looks no longer may have dropped the other side.
         let _ = self.done.send(done);
+    }
+
+    fn heard(&self, sound: Sound) {
+        self.sounds.lock().expect("the sounds").push(sound);
     }
 }
 
@@ -150,5 +179,55 @@ impl World for Party {
     fn taken(&self, credit: Credit) {
         self.reached("taken");
         self.credits.lock().expect("the credits").push(credit);
+    }
+
+    fn command_answered(&self, command: CommandId, answer: Answer) {
+        let mut answers = self.answers.lock().expect("the answers");
+        answers.push((command, answer));
+        drop(answers);
+        self.reached("answer");
+    }
+
+    async fn post(&self, channel: ChannelId, text: String) -> Result<u64, PostError> {
+        self.reached("post");
+        let mut posts = self.posts.lock().expect("the messages");
+        posts.push((channel, text));
+        if channel == CHANNEL {
+            Ok(posts.len() as u64)
+        } else {
+            Err(PostError::NoSuchChannel)
+        }
+    }
+
+    async fn delete_post(&self, message: u64) -> Result<(), PostError> {
+        let posts = self.posts.lock().expect("the messages").len() as u64;
+        if (1..=posts).contains(&message) {
+            Ok(())
+        } else {
+            Err(PostError::NoSuchChannel)
+        }
+    }
+
+    fn sound_started(&self, sound: NewSound) -> Result<(), PlayError> {
+        self.reached("play");
+        if !*self.is_voice.lock().expect("a flag") {
+            return Err(PlayError::NotVoice);
+        }
+        self.heard(Sound::Started(sound));
+        Ok(())
+    }
+
+    fn sound_frame(&self, activity: ActivityId, sound: SoundId, samples: Vec<i16>) {
+        self.reached("frame");
+        self.heard(Sound::Frame {
+            activity,
+            sound,
+            samples,
+        });
+    }
+
+    fn sound_ended(&self, end: SoundEnd) {
+        self.heard(Sound::Ended(end));
+        self.reached("sound-end");
     }
 }

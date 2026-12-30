@@ -2,6 +2,9 @@
 
 use std::process::Command;
 
+use parties_plugin_host::limits::NETWORK_MEMORY;
+
+use crate::common::outside::{Names, SECRET_NAME, outside, servers};
 use crate::common::{Escape, MANIFEST, contents};
 
 const MIB: u64 = 1024 * 1024;
@@ -28,10 +31,9 @@ fn resident() -> u64 {
 /// Says to the process that it is the one that is measured.
 const ALONE: &str = "PARTIES_PLUGIN_HOST_ALONE";
 
-/// Runs this test once more in a process of its own, for the other tests take
+/// Runs a test once more in a process of its own, for the other tests take
 /// memory as well.
-fn measure_alone() {
-    let name = "memory::the_host_stays_within_its_bounds";
+fn measure_alone(name: &str) {
     let this = std::env::current_exe().expect("the path of the tests");
     let output = Command::new(this)
         .args(["--exact", name, "--nocapture"])
@@ -47,7 +49,7 @@ fn measure_alone() {
 #[tokio::test]
 async fn the_host_stays_within_its_bounds() {
     if std::env::var_os(ALONE).is_none() {
-        return measure_alone();
+        return measure_alone("memory::the_host_stays_within_its_bounds");
     }
     let mut warm = Escape::start().await;
     warm.expect(&[("say hello", "say hello")]).await;
@@ -90,6 +92,72 @@ async fn the_host_stays_within_its_bounds() {
         let taken = resident().saturating_sub(before);
         assert!(taken < (32 + 16 + 16) * MIB, "{name}: {} MiB", taken / MIB);
         assert!(contents(&escape.folder()).0 <= MIB, "{name}");
+        escape.run.stop();
+        escape.ended().await;
+    }
+}
+
+#[tokio::test]
+async fn the_network_stays_within_its_bounds() {
+    if std::env::var_os(ALONE).is_none() {
+        return measure_alone("memory::the_network_stays_within_its_bounds");
+    }
+    let limits = "[limits]\nconnections = 128";
+    let manifest = MANIFEST.replace("[limits]", limits);
+    let network = r#"["*", "udp://*:*"]"#;
+    let manifest = format!("{manifest}\n[capabilities]\nnetwork = {network}\n");
+    let secret = format!("https://{SECRET_NAME}:{}", servers().secret.port());
+    let path = "p".repeat(8000);
+    // As many as there may be of what is waited for: a request with a body
+    // takes most of a place among [`MAX_TASK_ENTRIES`], and a socket less.
+    let unsent = format!("net post unsent {secret}/{path} 165");
+    // Nobody listens to what they say, nor do they listen themselves.
+    let posts = |count: u32| format!("net post many {secret}/deaf{path} {count} 2000");
+    let echo = servers().echo_udp;
+    let datagrams =
+        |sockets: u32, each: u32| format!("net 3 datagrams {echo} {sockets} {each} 60000");
+    // As long as they may be, where somebody might want to know them later.
+    let words =
+        |how: &str, count: u32, rest: &str| format!("net leave words {how} {count} 1900000{rest}");
+    let silent = format!(" {secret}/silent");
+    // Each with what it answers when all of that is there.
+    let attacks: [(&str, &[(String, &str)]); 6] = [
+        ("requests", &[(unsent, "165")]),
+        (
+            "words behind bodies",
+            &[(words("behind", 80, &silent), "80")],
+        ),
+        ("words about bodies", &[(words("about", 100, ""), "100")]),
+        ("connections", &[(posts(80), "80")]),
+        (
+            "datagrams",
+            &[(datagrams(128, 3), "ok 256 wait 128 refused out-of-memory")],
+        ),
+        (
+            "every place",
+            &[
+                (posts(64), "64"),
+                (datagrams(64, 1), "ok 64 wait 0 refused"),
+            ],
+        ),
+    ];
+    let start = async || {
+        let outside = outside(&Names::new(&[(SECRET_NAME, &["127.0.0.1"])]));
+        Escape::start_with(&manifest, move |start| start.outside = outside).await
+    };
+    let mut warm = start().await;
+    warm.ask(&format!("net get {secret}/")).await;
+    drop(warm);
+    let before = resident();
+    for (name, attack) in attacks {
+        let mut escape = start().await;
+        for (text, expected) in attack {
+            assert_eq!(escape.ask(text).await, *expected, "{name}");
+        }
+        let taken = resident().saturating_sub(before);
+        println!("{name}: {} KiB of {}", taken / 1024, NETWORK_MEMORY / 1024);
+        // The other side is in this process as well.
+        assert!(taken < NETWORK_MEMORY as u64, "{name}: {taken} bytes");
         escape.run.stop();
         escape.ended().await;
     }

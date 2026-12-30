@@ -12,7 +12,6 @@ mod contents;
 mod errors;
 mod ledger;
 mod listings;
-mod open;
 mod paths;
 mod streams;
 mod tree;
@@ -25,11 +24,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use wasmtime::component::HasData;
 use wasmtime_wasi::filesystem::WasiFilesystemCtxView;
 
+use crate::open::Places;
+
 pub(crate) use all::{AllFiles, Part};
 use ledger::Ledger;
 pub(crate) use ledger::Quota;
 pub(crate) use listings::Listings;
-pub(crate) use open::{AllOpen, Places};
 
 /// How much room the disk of the folder has left.
 pub trait Disk: Send + Sync + 'static {
@@ -64,14 +64,14 @@ impl Folder {
         path: PathBuf,
         quota: Quota,
         all: Part,
-        places: Places,
+        places: Arc<Places>,
         disk: Arc<dyn Disk>,
     ) -> std::io::Result<Self> {
         std::fs::create_dir_all(&path)?;
         let ledger = Ledger::count(path, quota, all, disk)?;
         Ok(Self {
             ledger: Arc::new(Mutex::new(ledger)),
-            places: Arc::new(places),
+            places,
         })
     }
 

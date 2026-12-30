@@ -1,24 +1,27 @@
 //! What all plugins of a server have together: the engine, the compiler and
 //! the shares of the machine.
 
+use std::net::SocketAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use parties_plugin_api::check_cost;
 use thread_priority::{ThreadPriority, set_current_thread_priority};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use wasmtime::Engine;
 use wasmtime::component::{Component, Linker};
 
 use crate::bindings::ServerPartPre;
 use crate::engine::{self, HostError};
-use crate::files::{AllFiles, AllOpen, Part, Places};
+use crate::files::{AllFiles, Part};
 use crate::limits::{
-    DEFAULT_ALL_DISK_MB, DEFAULT_ALL_MEMORY_MB, DEFAULT_ALL_OPEN_FILES, MAX_COMPILED_LEN,
-    WAITING_FOR_COMPILER,
+    DEFAULT_ALL_DISK_MB, DEFAULT_ALL_IN_MBIT, DEFAULT_ALL_MEMORY_MB, DEFAULT_ALL_OPEN_FILES,
+    DEFAULT_ALL_OUT_MBIT, MAX_ALL_LOOKUPS, MAX_COMPILED_LEN, WAITING_FOR_COMPILER,
 };
 use crate::meter::{Share, Ticker, lock};
+use crate::network::{AllNetwork, AllTraffic, Tls};
+use crate::open::{AllOpen, Places};
 use crate::plugin::{Plugin, add_to_linker};
 use crate::pool::{Pool, Reservation};
 use crate::processor::Processor;
@@ -37,13 +40,25 @@ pub struct HostOptions {
     pub memory_mb: u32,
     /// The files of all running plugins together, in MiB.
     pub disk_mb: u32,
-    /// How many files and folders all plugins together have open. The server
-    /// must be allowed them beside its own, and for each plugin the few more
-    /// that a single call of it opens on its way.
+    /// How many files, folders and connections all plugins together have open.
+    /// The server must be allowed them beside its own, and for each plugin the
+    /// few more that a single call of it opens on its way.
     pub open_files: u32,
     /// The share of all plugins together, in percent of one core. 0 is half
     /// of the machine.
     pub processor_percent: u32,
+    /// What all plugins together receive, in Mbit/s.
+    pub in_mbit: u32,
+    /// What they send.
+    pub out_mbit: u32,
+    /// Single addresses they may reach though these are not on the internet,
+    /// over TCP and UDP alike, as far as their manifests ask for it.
+    pub allow_addresses: Vec<SocketAddr>,
+    /// The ports they may listen on.
+    pub listen_ports: Vec<u16>,
+    /// Authorities they believe beside those of the system, each a
+    /// certificate as DER.
+    pub authorities: Vec<Vec<u8>>,
 }
 
 impl Default for HostOptions {
@@ -53,6 +68,11 @@ impl Default for HostOptions {
             disk_mb: DEFAULT_ALL_DISK_MB,
             open_files: DEFAULT_ALL_OPEN_FILES,
             processor_percent: 0,
+            in_mbit: DEFAULT_ALL_IN_MBIT,
+            out_mbit: DEFAULT_ALL_OUT_MBIT,
+            allow_addresses: Vec::new(),
+            listen_ports: Vec::new(),
+            authorities: Vec::new(),
         }
     }
 }
@@ -107,7 +127,21 @@ pub struct PluginHost {
     memory: Arc<Pool>,
     disk: Arc<AllFiles>,
     open: Arc<AllOpen>,
+    pub(crate) network: AllNetwork,
     compiler: mpsc::Sender<Job>,
+}
+
+fn network(options: &HostOptions) -> AllNetwork {
+    let traffic = AllTraffic::new(options.in_mbit, options.out_mbit, Instant::now());
+    // 0 is no port but the wish for any.
+    let ports = options.listen_ports.iter().copied();
+    AllNetwork {
+        allowed: options.allow_addresses.as_slice().into(),
+        listen_ports: ports.filter(|port| *port != 0).collect(),
+        traffic: Arc::new(traffic),
+        lookups: Arc::new(Semaphore::new(MAX_ALL_LOOKUPS)),
+        tls: Tls::new(options.authorities.clone()),
+    }
 }
 
 /// The clock goes on for as long as something may run.
@@ -152,6 +186,7 @@ impl PluginHost {
             memory: Arc::new(Pool::new(u64::from(options.memory_mb) * MIB)),
             disk: Arc::new(AllFiles::new(u64::from(options.disk_mb) * MIB)),
             open: Arc::new(AllOpen::new(open_files)),
+            network: network(options),
             compiler,
         })
     }
@@ -184,9 +219,10 @@ impl PluginHost {
         self.disk.part()
     }
 
-    /// The places of a plugin for what it has open, if any are left.
-    pub(crate) fn open_places(&self) -> Option<Places> {
-        self.open.places()
+    /// The places of a plugin for what it has open, if any are left. It may
+    /// have so many connections.
+    pub(crate) fn open_places(&self, connections: usize) -> Option<Places> {
+        self.open.places(connections)
     }
 
     pub(crate) fn share(&self, percent: u32) -> (Share, Arc<TickerGuard>) {

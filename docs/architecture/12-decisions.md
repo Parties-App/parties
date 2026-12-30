@@ -428,7 +428,7 @@ and nothing else. All that is built is permissive, as this decision asks:
 | `clipboard-win`, `error-code` | BSL-1.0 | The clipboard of the Windows client |
 | `to_method` | CC0-1.0 | `rav1d`, the AV1 decoder of the client |
 | `ksni` | Unlicense | The tray of the Linux client. 2026-12-27, decided by the owner, for this crate alone |
-| wasmtime 48 and its parts: `wasmtime`, `wasmtime-environ`, `wasmtime-internal-*`, `wasmtime-wasi`, `wasmtime-wasi-io`, `winx`, `cranelift-*`, `pulley-interpreter`, `pulley-macros`, `regalloc2`, `target-lexicon`; each has a line of its own in `deny.toml` | Apache-2.0 WITH LLVM-exception | The plugin host (D-56), which no program contains yet. The two of its interpreter, `pulley-*`, are there because wasmtime 48 and its compiler ask for them without a way to leave them out; plugins do not run in it |
+| wasmtime 48 and its parts: `wasmtime`, `wasmtime-environ`, `wasmtime-internal-*`, `wasmtime-wasi`, `wasmtime-wasi-http`, `wasmtime-wasi-io`, `winx`, `cranelift-*`, `pulley-interpreter`, `pulley-macros`, `regalloc2`, `target-lexicon`; each has a line of its own in `deny.toml` | Apache-2.0 WITH LLVM-exception | The plugin host (D-56), which no program contains yet. The two of its interpreter, `pulley-*`, are there because wasmtime 48 and its compiler ask for them without a way to leave them out; plugins do not run in it |
 | `option-ext` | MPL-2.0 (weak copyleft, for changes of its own files) | Nothing that is built, see below |
 
 The last one belongs to what `tray-icon` needs on Linux, where it is not built
@@ -446,7 +446,7 @@ under Apache-2.0 WITH LLVM-exception, Apache-2.0 or MIT, at our choice.
 wasmtime itself is under the first alone. Its crates have their exceptions, each
 by name, since 2026-12-29, with the plugin host that brings them. The names are from the
 licence fields of the locked crates; `cargo deny` has not been run on them locally.
-The copies of five WASI files in `plugins/escape/wit/deps/` are under that licence too, which lies beside them.
+The copies of six WASI files in `plugins/escape/wit/deps/` are under that licence too, which lies beside them.
 
 Every package carries the licence texts of what is in it, and each program
 has a bill of materials: [11](11-quality-and-release.md) section 5.4. What
@@ -1312,7 +1312,7 @@ for in poker is worth nothing; plugins that come with the server are poker and m
 plugins unless its host opens them.
 **Decided by the owner (2026-12-29), knowing its terms:** the music comes from SoundCloud, although the terms forbid "any webcasting radio app" and a key may be withdrawn. Each server needs an
 application of its own registered there.
-**State:** designed. Built are the crate that reads and checks packages, `crates/parties-plugin-api`, and the one that runs a server part in its sandbox, `crates/parties-plugin-host`, without its network. Nothing uses them yet but tests.
+**State:** designed. Built are the crate that reads and checks packages, `crates/parties-plugin-api`, and the one that runs a server part in its sandbox, `crates/parties-plugin-host`, all but `voice`. Nothing uses them yet but tests.
 **Where:** [21](21-plugins.md), [the interface](../../crates/parties-plugin-api/wit/).
 
 ### D-57 — Transcripts of a voice channel, by a plugin

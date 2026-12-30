@@ -5,8 +5,6 @@
 
 use std::collections::BTreeMap;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 
 use tokio::sync::oneshot;
@@ -22,7 +20,7 @@ use wasmtime_wasi::p3::bindings::filesystem::types as newer;
 use super::FilesView;
 use super::changes::{again, at_once};
 use super::errors::newer_code;
-use crate::limits::MAX_HELD_LEN;
+use crate::held::{Held, Holding};
 
 /// What an entry takes beside its name.
 const ENTRY_LEN: usize = 2 * size_of::<FsResult<older::DirectoryEntry>>();
@@ -32,35 +30,23 @@ const AT_ONCE: usize = 32;
 /// What the open lists take.
 #[derive(Debug, Default)]
 pub(crate) struct Listings {
-    bytes: Arc<AtomicUsize>,
+    holding: Holding,
     /// Those of WASI 0.2 by their numbers.
     held: BTreeMap<u32, Held>,
 }
 
-/// What one list takes, for as long as this is there.
-#[derive(Debug)]
-pub(super) struct Held {
-    all: Arc<AtomicUsize>,
-    bytes: usize,
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.all.fetch_sub(self.bytes, Ordering::Relaxed);
-    }
-}
-
 impl Listings {
-    /// Only the thread of the plugin adds to it.
-    fn hold(&self, bytes: usize) -> Result<Held, ErrorCode> {
-        if self.bytes.load(Ordering::Relaxed) + bytes > MAX_HELD_LEN {
-            return Err(ErrorCode::InsufficientMemory);
+    pub(crate) fn new(holding: Holding) -> Self {
+        Self {
+            holding,
+            held: BTreeMap::new(),
         }
-        self.bytes.fetch_add(bytes, Ordering::Relaxed);
-        Ok(Held {
-            all: Arc::clone(&self.bytes),
-            bytes,
-        })
+    }
+
+    fn hold(&self, bytes: usize) -> Result<Held, ErrorCode> {
+        self.holding
+            .hold(bytes)
+            .ok_or(ErrorCode::InsufficientMemory)
     }
 
     pub(super) fn closed(&mut self, list: &Resource<DirectoryEntryStream>) {

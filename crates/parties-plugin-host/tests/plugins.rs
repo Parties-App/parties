@@ -23,5 +23,13 @@ mod party;
 mod pipes;
 #[path = "plugins/quota.rs"]
 mod quota;
+#[path = "plugins/requests.rs"]
+mod requests;
+#[path = "plugins/sound.rs"]
+mod sound;
 #[path = "plugins/strain.rs"]
 mod strain;
+#[path = "plugins/talk.rs"]
+mod talk;
+#[path = "plugins/web.rs"]
+mod web;

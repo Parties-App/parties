@@ -3,8 +3,11 @@
 use async_trait::async_trait;
 
 pub use crate::bindings::parties::plugin::activities::{StartError, Status};
+pub use crate::bindings::parties::plugin::audio::{Layout, PlayError};
+pub use crate::bindings::parties::plugin::chat::PostError;
 pub use crate::bindings::parties::plugin::events::{
-    Activity, ChatMessage, Command, CommandId, Event, Presence, View, ViewMessage,
+    Activity, ChatMessage, Command, CommandId, EndReason, Event, Presence, SoundEnd, SoundId, View,
+    ViewMessage,
 };
 pub use crate::bindings::parties::plugin::party::{Channel, Right, RoleAnswer};
 pub use crate::bindings::parties::plugin::settings::Value;
@@ -12,6 +15,17 @@ pub use crate::bindings::parties::plugin::types::{
     ActivityId, Argument, ArgumentValue, ChannelId, Member, MemberId, Message, Text, Timed, ViewId,
 };
 use crate::queues::Credit;
+
+/// A sound that is about to begin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NewSound {
+    /// Whose room is to hear it.
+    pub activity: ActivityId,
+    /// Its number, which no other sound of this run has.
+    pub id: SoundId,
+    /// Whether its frames have one channel or two.
+    pub layout: Layout,
+}
 
 /// The server, as one plugin sees it. The rules of the interface that need
 /// nothing but the plugin itself are kept before anything of this is called;
@@ -57,4 +71,24 @@ pub trait World: Send + Sync + 'static {
     /// The plugin took a message of a page, whose client may send as much
     /// again. This must not wait.
     fn taken(&self, credit: Credit);
+    /// What became of a command, once for each that
+    /// [`Run::command`](crate::Run::command) took: the answer, or none when
+    /// the plugin had none in ten seconds or ended before. An answer that is an
+    /// error says why the command did not work. This must not wait.
+    fn command_answered(&self, command: CommandId, answer: Option<Result<Text, Text>>);
+    /// Writes into a channel in the name of the plugin, and answers with the
+    /// number of the message. The text has as many characters as any server
+    /// may allow, and is not empty.
+    async fn post(&self, channel: ChannelId, text: String) -> Result<u64, PostError>;
+    /// Deletes a message of the plugin.
+    async fn delete_post(&self, message: u64) -> Result<(), PostError>;
+    /// A sound of a running activity begins, unless this refuses it. Its
+    /// frames and its end come behind this. This must not wait.
+    fn sound_started(&self, sound: NewSound) -> Result<(), PlayError>;
+    /// 20 ms of a sound for its room: 960 samples at 48 kHz, or as many pairs
+    /// of left and right. They come as fast as they are heard, a few at once
+    /// after a delay. This must not wait.
+    fn sound_frame(&self, activity: ActivityId, sound: SoundId, samples: Vec<i16>);
+    /// A sound is over, whoever ended it. This must not wait.
+    fn sound_ended(&self, end: SoundEnd);
 }

@@ -19,13 +19,23 @@ server = [
     "dep:bytes",
     "dep:fs4",
     "dep:futures-util",
+    "dep:http",
+    "dep:http-body",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:if-addrs",
     "dep:parties-plugin-api",
     "dep:parties-proto",
+    "dep:rustls",
+    "dep:rustls-native-certs",
+    "dep:socket2",
     "dep:thiserror",
     "dep:thread-priority",
     "dep:tokio",
+    "dep:tokio-rustls",
     "dep:wasmtime",
     "dep:wasmtime-wasi",
+    "dep:wasmtime-wasi-http",
 ]
 
 [dependencies]
@@ -39,8 +49,28 @@ parties-proto = { path = "../parties-proto", optional = true }
 wasmtime = { version = "48.0.12", default-features = false, features = ["async", "component-model", "component-model-async", "cranelift", "runtime", "std"], optional = true }
 # WASI 0.2 and 0.3 for it (Apache-2.0 WITH LLVM-exception).
 wasmtime-wasi = { version = "48.0.12", default-features = false, features = ["p2", "p3"], optional = true }
-# The timers and the thread of a run (MIT).
-tokio = { version = "1.51", default-features = false, features = ["macros", "rt", "sync", "time"], optional = true }
+# `wasi:http` 0.3 for it (Apache-2.0 WITH LLVM-exception), without the
+# connector it brings: that one looks at no address.
+wasmtime-wasi-http = { version = "48.0.12", default-features = false, features = ["p3"], optional = true }
+# HTTP over the connections of our own connector, and the types it shares with
+# the crate above (all MIT, some OR Apache-2.0). hyper is what that crate is
+# made of.
+http = { version = "1", optional = true }
+http-body = { version = "1", optional = true }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", default-features = false, features = ["client", "http1"], optional = true }
+# HTTPS with the rustls of the workspace (MIT OR Apache-2.0), and the
+# authorities the system believes (Apache-2.0 OR ISC OR MIT).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-native-certs = { version = "0.8", optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+# The addresses of this machine and the size of their networks
+# (MIT OR BSD-3-Clause).
+if-addrs = { version = "0.16", optional = true }
+# What tokio does not set on a socket (MIT OR Apache-2.0).
+socket2 = { version = "0.6", optional = true }
+# The timers, the sockets and the thread of a run (MIT).
+tokio = { version = "1.51", default-features = false, features = ["macros", "net", "rt", "sync", "time"], optional = true }
 # `now_or_never`, for calls that never wait (MIT OR Apache-2.0).
 futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
 # The streams of WASI 0.2 carry them (MIT).
@@ -59,6 +89,10 @@ thiserror = { version = "2", default-features = false, features = ["std"], optio
 [dev-dependencies]
 # A folder per test.
 tempfile = "3"
+# A clock that a test moves (`test-util`), for what ends after a while.
+tokio = { version = "1.51", default-features = false, features = ["test-util"] }
+# The certificate of a server on loopback (MIT OR Apache-2.0).
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 # Components no compiler makes (both Apache-2.0 WITH LLVM-exception OR
 # Apache-2.0 OR MIT), in the version of `parties-plugin-api`.
 wasm-encoder = { version = "0.254", default-features = false, features = ["std", "component-model"] }

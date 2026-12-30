@@ -1,8 +1,10 @@
 //! One run of a plugin (docs/architecture/21-plugins.md, section 4.1).
 //!
 //! It has a thread of its own, so that whatever the plugin does holds up
-//! nobody else, and ends on that thread: when [`Run::ended`] answers, nothing
-//! of it is left.
+//! nobody else, and ends on that thread. When [`Run::ended`] answers, nothing
+//! of the plugin runs or can say anything any more. What may be left for a
+//! while are threads that wait for the system: for a name, and on Windows for
+//! the other side of a connection that may still take what was sent.
 
 mod life;
 
@@ -15,12 +17,15 @@ use std::time::{Duration, Instant};
 use parties_plugin_api::Manifest;
 use tokio::sync::{Notify, oneshot};
 
+use crate::commands::Commands;
 use crate::files::{Disk, SystemDisk};
 use crate::host::{Code, PluginHost};
 use crate::limits::{HANGING, STOPPING};
 use crate::log::Log;
 use crate::memory::Memory;
+use crate::network::Outside;
 use crate::queues::{Busy, PageError, Queues};
+use crate::sounds::Sounds;
 use crate::stage::Stage;
 use crate::world::{
     Activity, ActivityId, ChatMessage, Command, MemberId, Presence, View, ViewId, ViewMessage,
@@ -56,6 +61,8 @@ pub struct Start {
     pub files: PathBuf,
     /// The disk that folder is on.
     pub disk: Arc<dyn Disk>,
+    /// Where it learns about the network.
+    pub outside: Outside,
     /// The log of the plugin, which goes on over its runs.
     pub log: Arc<Log>,
     /// The server.
@@ -75,6 +82,7 @@ impl Start {
             manifest,
             files,
             disk: Arc::new(SystemDisk),
+            outside: Outside::default(),
             log: Arc::default(),
             world,
             activities: Vec::new(),
@@ -141,6 +149,8 @@ pub(crate) struct Shared {
     changed: Notify,
     /// A status line is to be shown.
     pub(crate) status: Notify,
+    /// A sound or a command waits for its time.
+    pub(crate) due: Notify,
     pub(crate) log: Arc<Log>,
     pub(crate) world: Arc<dyn World>,
 }
@@ -151,6 +161,8 @@ pub(crate) struct Shared {
 pub(crate) struct Inbox {
     pub(crate) queues: Queues,
     pub(crate) stage: Stage,
+    pub(crate) sounds: Sounds,
+    pub(crate) commands: Commands,
     /// Wakes the plugin while it waits for events.
     pub(crate) reader: Option<Waker>,
     stop_at: Option<Instant>,
@@ -163,7 +175,7 @@ impl Shared {
         self.inbox.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn tell<T>(&self, tell: impl FnOnce(&mut Inbox, Instant) -> T) -> T {
+    pub(crate) fn tell<T>(&self, tell: impl FnOnce(&mut Inbox, Instant) -> T) -> T {
         let mut inbox = self.inbox();
         let answer = tell(&mut inbox, Instant::now());
         let reader = if inbox.queues.waits() || inbox.queues.is_over() {
@@ -177,6 +189,32 @@ impl Shared {
             reader.wake();
         }
         answer
+    }
+}
+
+impl Shared {
+    /// Tells the server which sounds are over.
+    pub(crate) fn tell_ended_sounds(&self) {
+        let over = self.inbox().sounds.over();
+        for end in over {
+            self.world.sound_ended(end);
+        }
+    }
+
+    /// The run is over: its sounds are, and nobody answers its commands.
+    fn close(&self) {
+        let commands = {
+            let mut inbox = self.inbox();
+            inbox.sounds.cut_off_all();
+            inbox.commands.close()
+        };
+        // Whatever ended the run may be found here again, and one command more
+        // or less is none of the others' fault.
+        let _ = catch_unwind(AssertUnwindSafe(|| self.tell_ended_sounds()));
+        for command in commands {
+            let tell = || self.world.command_answered(command, None);
+            let _ = catch_unwind(AssertUnwindSafe(tell));
+        }
     }
 }
 
@@ -204,7 +242,9 @@ impl PluginHost {
             needed,
             free: self.free_memory() / (1024 * 1024),
         })?;
-        let open_places = self.open_places().ok_or(StartError::OpenFiles)?;
+        let connections = usize::try_from(limits.connections).unwrap_or(usize::MAX);
+        let open_places = self.open_places(connections);
+        let open_places = open_places.ok_or(StartError::OpenFiles)?;
         let used = Arc::new(Memory::new(usize::try_from(bytes).unwrap_or(usize::MAX)));
         let now = Instant::now();
         let mut stage = Stage::new(Arc::clone(&used), now);
@@ -214,12 +254,15 @@ impl PluginHost {
             inbox: Mutex::new(Inbox {
                 queues: Queues::new(activities, now),
                 stage,
+                sounds: Sounds::default(),
+                commands: Commands::default(),
                 reader: None,
                 stop_at: None,
                 abandoned: false,
             }),
             changed: Notify::new(),
             status: Notify::new(),
+            due: Notify::new(),
             log: start.log,
             world: start.world,
         });
@@ -233,12 +276,15 @@ impl PluginHost {
             disk_mb: limits.disk_mb,
             disk_place: self.disk_place(),
             open_places,
+            capabilities: start.manifest.capabilities,
+            network: self.network.clone(),
+            outside: start.outside,
             share: self.share(limits.processor_percent),
             patience: start.patience,
             used,
             shared: Arc::clone(&shared),
         };
-        let log = Arc::clone(&shared.log);
+        let ending = Arc::clone(&shared);
         std::thread::Builder::new()
             .name("plugin".into())
             .spawn(move || {
@@ -246,9 +292,10 @@ impl PluginHost {
                 // the server, whose other threads go on.
                 let end = catch_unwind(AssertUnwindSafe(|| life.live()));
                 let end = end.unwrap_or_else(|_| {
-                    log.note_end(&Failure::Host.to_string());
+                    ending.log.note_end(&Failure::Host.to_string());
                     End::Failed(Failure::Host)
                 });
+                ending.close();
                 drop(memory);
                 // Nobody may want to know.
                 let _ = sender.send(end);
@@ -262,7 +309,8 @@ impl PluginHost {
 }
 
 impl Run {
-    /// Waits until the plugin has ended and everything it held is let go.
+    /// Waits until the plugin has ended and let go of everything. On Windows its
+    /// connections may outlast it by some ten seconds.
     /// The answer stays the same however often it is asked for.
     pub async fn ended(&mut self) -> End {
         if let Some(end) = &self.ended {
@@ -302,7 +350,7 @@ impl Run {
         })
     }
 
-    /// An activity is over. Its pages close with it.
+    /// An activity is over. Its pages close with it, and its sound ends.
     pub fn activity_ended(&self, activity: ActivityId) {
         self.shared.tell(|inbox, now| {
             let Some(views) = inbox.stage.end(activity) else {
@@ -311,8 +359,12 @@ impl Run {
             for view in views {
                 inbox.queues.view_closed(view, now);
             }
+            if let Some(end) = inbox.sounds.cut_off(activity) {
+                inbox.queues.sound_ended(end, now);
+            }
             inbox.queues.activity_ended(activity, now);
         });
+        self.shared.due.notify_one();
     }
 
     /// A member opens a page.
@@ -384,14 +436,23 @@ impl Run {
         });
     }
 
-    /// Somebody gave a command of the plugin.
+    /// Somebody gave a command of the plugin. What became of it is told with
+    /// [`World::command_answered`], in ten seconds or little more.
     ///
     /// # Errors
     ///
-    /// When too much waits for the plugin.
+    /// When too much waits for the plugin, too many commands have no answer,
+    /// one of them has this number, or the plugin has ended.
     pub fn command(&self, command: Command) -> Result<(), Busy> {
-        self.shared
-            .tell(|inbox, now| inbox.queues.command(command, now))
+        self.shared.tell(|inbox, now| {
+            let id = command.id;
+            inbox.commands.check(id)?;
+            inbox.queues.command(command, now)?;
+            inbox.commands.begin(id, now);
+            Ok(())
+        })?;
+        self.shared.due.notify_one();
+        Ok(())
     }
 
     /// Somebody wrote in a channel the plugin may read. It is left out when

@@ -1,7 +1,9 @@
 //! Our interfaces (`crates/parties-plugin-api/wit`). What can be decided
 //! without the server is decided here, the rest is asked of the [`World`].
 
+mod audio;
 mod left_out;
+mod talk;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -13,13 +15,17 @@ use crate::bindings::parties::plugin::activities::{self, StartError, Status};
 use crate::bindings::parties::plugin::party::{self, Channel, Right, RoleAnswer};
 use crate::bindings::parties::plugin::settings::{self, Value};
 use crate::bindings::parties::plugin::views::{self, PictureError, SendError};
-use crate::bindings::parties::plugin::{time, types};
+use crate::bindings::parties::plugin::{events, time, types};
 use crate::limits::MAX_MESSAGE_LEN;
 use crate::plugin::Plugin;
 use crate::stage::{PictureRefused, status_fault};
 use crate::world::{ActivityId, ChannelId, Member, MemberId, ViewId, World};
 
+pub use audio::Sound;
+
 impl types::Host for Plugin {}
+
+impl events::Host for Plugin {}
 
 impl party::Host for Plugin {
     async fn members(&mut self, mut ids: Vec<MemberId>) -> wasmtime::Result<Vec<Member>> {

@@ -215,6 +215,7 @@ impl World {
             version: facts.version.clone(),
             sha512: facts.sha512,
             enabled: false,
+            off_because: None,
             approved: Default::default(),
             channels: Default::default(),
             settings: BTreeMap::new(),

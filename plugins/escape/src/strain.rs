@@ -112,6 +112,12 @@ pub async fn strain(held: &mut Held, words: &[&str]) -> String {
             *held = Held::default();
             "ok".to_owned()
         }
+        // An address behind all the memory it may have.
+        ["wild"] => {
+            let nowhere = std::ptr::without_provenance::<u8>(usize::MAX - MIB);
+            // SAFETY: none, on purpose: the sandbox has to end the plugin.
+            unsafe { nowhere.read_volatile() }.to_string()
+        }
         ["random", count] => get_random_bytes(number(count)).len().to_string(),
         ["print", count, len] => {
             let line = "x".repeat(number(len) as usize);

@@ -267,7 +267,7 @@ impl Harness {
         storage: Storage,
         config: WorldConfig,
         now: Timestamp,
-        plugins: plugins::Shelf,
+        mut plugins: plugins::Shelf,
     ) -> Self {
         let mut world = World::open(storage, config, now).expect("the world opens");
         plugins.serve(&mut world, now);
@@ -338,7 +338,7 @@ impl Harness {
         }
         self.removed_attachments
             .extend(outcome.removed_attachments.iter().copied());
-        self.plugins.removed(outcome.removed_plugins);
+        self.plugins.heard(outcome.plugins);
         if let Some(routing) = outcome.routing {
             self.published_routing = Some(routing);
         }

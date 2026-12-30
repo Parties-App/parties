@@ -84,6 +84,7 @@ pub const REQUESTS: &[&str] = &[
     "enable_plugin",
     "remove_plugin",
     "list_plugins",
+    "fetch_plugin_log",
 ];
 
 /// The events of section 5.5.

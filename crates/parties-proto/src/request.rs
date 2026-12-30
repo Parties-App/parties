@@ -300,6 +300,7 @@ requests! {
         EnablePlugin = 260, Admin;
         RemovePlugin = 261, Admin;
         ListPlugins = 262, Pages;
+        FetchPluginLog = 266, Pages;
     }
 }
 

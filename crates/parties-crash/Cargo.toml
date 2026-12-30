@@ -70,3 +70,9 @@ mach2 = "0.6"
 [dev-dependencies]
 # A directory per test.
 tempfile = "3"
+# A plugin that breaks beside the reports: its engine has handlers for faults
+# of the machine too.
+parties-plugin-api = { path = "../parties-plugin-api" }
+parties-plugin-host = { path = "../parties-plugin-host", features = ["server"] }
+async-trait = "0.1"
+tokio = { version = "1.44", default-features = false, features = ["rt", "time", "net"] }

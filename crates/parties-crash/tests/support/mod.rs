@@ -8,12 +8,16 @@ use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::plugin::guest::program;
+
 /// The project of the tests.
 const PROJECT: &str = "42";
 /// The key of the tests: nobody else knows it.
 const KEY: &str = "0a1b2c3d";
 /// How long a test waits for something that comes at once.
 const SOON: Duration = Duration::from_secs(15);
+/// How long a program may take that crashes, and compiles a plugin before.
+const TO_ITS_END: Duration = Duration::from_secs(3 * 60);
 
 /// What the variables of a child say.
 pub const SCENARIO: &str = "PARTIES_CRASH_TEST_SCENARIO";
@@ -152,18 +156,21 @@ impl Installation {
 
     /// Runs a scenario of `child` to its end.
     pub fn run(&self, scenario: &str, address: &str) -> ExitStatus {
-        let program = std::env::current_exe().expect("this program");
-        let output = Command::new(program)
+        self.run_within(TO_ITS_END, scenario, address)
+    }
+
+    /// The same for one that may take only so long.
+    pub fn run_within(&self, longest: Duration, scenario: &str, address: &str) -> ExitStatus {
+        let mut child = Command::new(std::env::current_exe().expect("this program"));
+        child
             .args(["--exact", "child", "--nocapture", "--test-threads=1"])
             .env(SCENARIO, scenario)
             .env(ADDRESS, address)
             .env(FOLDER, &self.folder)
-            .env(SECRET, TOLD_TO_CHILDREN)
-            .output()
-            .expect("the child runs");
-        let said = String::from_utf8_lossy(&output.stderr);
+            .env(SECRET, TOLD_TO_CHILDREN);
+        let (status, said) = program::run(&mut child, longest);
         assert!(!said.contains("SCENARIO FAILED"), "{scenario}: {said}");
-        output.status
+        status
     }
 
     /// The record of the only run.

@@ -1,10 +1,10 @@
 //! Strategies for plugins.
 
 use parties_proto::v2::{
-    ApprovePlugin, ConfigurePlugin, EnablePlugin, InstallPlugin, Plugin, PluginChanged,
-    PluginEntry, PluginInfo, PluginPage, PluginPart, PluginRemoved, PluginSecret, PluginSetting,
-    PluginSettingChange, RemovePlugin, SetPluginChannels, client_frame, event, plugin_entry,
-    plugin_setting_change, response,
+    ApprovePlugin, ConfigurePlugin, EnablePlugin, FetchPluginLog, InstallPlugin, Plugin,
+    PluginChanged, PluginEntry, PluginInfo, PluginPage, PluginPart, PluginRemoved, PluginSecret,
+    PluginSetting, PluginSettingChange, PluginUsage, RemovePlugin, SetPluginChannels, client_frame,
+    event, plugin_entry, plugin_setting_change, response,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -76,6 +76,9 @@ pub fn plugin_request() -> BoxedStrategy<client_frame::Body> {
                 keep_files,
             })
         }),
+        text(64).prop_map(|plugin_id| {
+            client_frame::Body::FetchPluginLog(FetchPluginLog { plugin_id })
+        }),
     ]
     .boxed()
 }
@@ -90,16 +93,38 @@ pub fn plugin_event() -> BoxedStrategy<event::Body> {
     .boxed()
 }
 
+fn usage() -> impl Strategy<Value = PluginUsage> {
+    any::<[u64; 6]>().prop_map(
+        |[
+            memory,
+            memory_limit,
+            disk,
+            disk_limit,
+            processor_ms,
+            running_ms,
+        ]| PluginUsage {
+            memory,
+            memory_limit,
+            disk,
+            disk_limit,
+            processor_ms,
+            running_ms,
+        },
+    )
+}
+
 fn info() -> impl Strategy<Value = PluginInfo> {
     (
         (text(64), text(20), text(64), text(200), text(64)),
         (any::<bool>(), enumeration(), text(60)),
+        (option::of(usage()), any::<u64>()),
         (vec(text(60), 0..6), vec(text(60), 0..6), vec(id(), 0..6)),
     )
         .prop_map(
             |(
                 (id, version, name, summary, publisher),
                 (enabled, state, reason),
+                (usage, retry_in_ms),
                 (capabilities, unapproved, channel_ids),
             )| PluginInfo {
                 id,
@@ -113,6 +138,8 @@ fn info() -> impl Strategy<Value = PluginInfo> {
                 capabilities,
                 unapproved,
                 channel_ids,
+                usage,
+                retry_in_ms,
             },
         )
 }

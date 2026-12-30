@@ -144,6 +144,8 @@ message ClientFrame {
     // 263 to 265 are kept for `StartActivity`, `EndActivity` and
     // `RunCommand`, which are designed and not built
     // (docs/architecture/21-plugins.md section 6).
+
+    FetchPluginLog fetch_plugin_log = 266;
   }
 }
 
@@ -272,6 +274,7 @@ message Response {
     // Plugins.
     InstallPluginResult install_plugin = 256;
     PluginPage list_plugins = 262;
+    FetchPluginLogResult fetch_plugin_log = 266;
   }
 }
 

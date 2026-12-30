@@ -10,7 +10,9 @@ use std::sync::Arc;
 use parties_identity::{JoinCode, JoinLink, SigningKey};
 use parties_server::local::{self, LocalAccess, LocalToken};
 use parties_server::net::limits::NetLimits;
-use parties_server::net::{NetConfig, NetError, Server, server_transport, wall_clock};
+use parties_server::net::{
+    NetConfig, NetError, PluginConfig, Server, server_transport, wall_clock,
+};
 use parties_server::settings::{PublicAddress, WorldConfig};
 use parties_server::{World, WorldError};
 use thiserror::Error;
@@ -126,7 +128,10 @@ pub fn net_config(config: &Config, dir: &DataDir) -> NetConfig {
         },
         files_dir: dir.files(),
         uploads_dir: dir.uploads(),
-        plugins_dir: config.plugins.then(|| dir.plugins()),
+        plugins: config.plugins.clone().map(|options| PluginConfig {
+            options,
+            ..PluginConfig::new(dir.plugins())
+        }),
         owner_code_file: Some(dir.owner_code_file()),
     }
 }
@@ -424,6 +429,10 @@ pub fn run_reporting(
     }
     announce(&dir, &world, &first_code, first_start);
     drop(first_code);
+    #[cfg(unix)]
+    if let Some(plugins) = &config.plugins {
+        crate::open_files::ask_for(plugins.open_files);
+    }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

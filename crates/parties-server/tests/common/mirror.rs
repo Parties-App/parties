@@ -17,6 +17,7 @@ pub struct Mirror {
     pub channel_permissions: BTreeMap<u64, u64>,
     pub limits: v2::RoleLimits,
     pub open_reports: u32,
+    pub plugins: BTreeMap<String, v2::Plugin>,
     pub voice: BTreeMap<u64, v2::VoiceState>,
     pub tracks: BTreeMap<u32, v2::Track>,
     pub members: BTreeMap<u64, v2::Member>,
@@ -49,7 +50,6 @@ fn without_last_seen(mut member: v2::Member) -> v2::Member {
 
 impl Mirror {
     pub fn from_ready(ready: &v2::Ready) -> Self {
-        assert!(ready.plugins.is_empty(), "no plugin runs yet");
         let mirror = Self {
             user: ready
                 .me
@@ -80,6 +80,11 @@ impl Mirror {
                 .collect(),
             limits: ready.limits.expect("the snapshot has the limits"),
             open_reports: ready.open_reports,
+            plugins: ready
+                .plugins
+                .iter()
+                .map(|plugin| (plugin.id.clone(), plugin.clone()))
+                .collect(),
             voice: ready
                 .voice_states
                 .iter()
@@ -373,8 +378,14 @@ impl Mirror {
                 assert_ne!(changed.open, self.open_reports, "the number changed");
                 self.open_reports = changed.open;
             }
-            event::Body::PluginChanged(_) | event::Body::PluginRemoved(_) => {
-                panic!("no plugin runs yet")
+            event::Body::PluginChanged(changed) => {
+                let plugin = changed.plugin.clone().expect("a plugin");
+                let before = self.plugins.insert(plugin.id.clone(), plugin.clone());
+                assert_ne!(before, Some(plugin), "something about it changed");
+            }
+            event::Body::PluginRemoved(removed) => {
+                let before = self.plugins.remove(&removed.plugin_id);
+                assert!(before.is_some(), "it was running");
             }
         }
     }

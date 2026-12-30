@@ -5,6 +5,7 @@
 
 mod broken;
 mod linked;
+mod plugin;
 mod support;
 
 use std::path::PathBuf;
@@ -118,6 +119,21 @@ fn child() {
             set_gpu(&secret, &secret);
             access_violation();
         }
+        "a plugin breaks" => {
+            let folder = begin(true);
+            plugin::breaks();
+            assert_eq!(files(&folder, "report"), 0, "SCENARIO FAILED");
+        }
+        "a crash behind plugins" => {
+            begin(true);
+            plugin::breaks();
+            access_violation();
+        }
+        "a crash behind plugins that were first" => {
+            plugin::breaks();
+            begin(true);
+            access_violation();
+        }
         "stack overflow" => {
             begin(true);
             endless(0);
@@ -182,8 +198,33 @@ fn child() {
             }
             wait_until(|| files(&folder, "report") == 0);
         }
+        "never ends" => {
+            eprintln!("it waits");
+            wait_for_ever();
+        }
         other => panic!("SCENARIO FAILED: {other}"),
     }
+}
+
+fn wait_for_ever() {
+    loop {
+        std::thread::park();
+    }
+}
+
+/// The tests wait for these programs: one that hangs is a failure that says
+/// so, and not a test that never ends.
+#[test]
+fn a_program_that_never_ends_is_ended_and_its_words_are_told() {
+    let installation = Installation::new();
+    let begun = Instant::now();
+    let run = || installation.run_within(Duration::from_secs(5), "never ends", &nobody());
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+    let words = failed.expect_err("it never ends");
+    let words = words.downcast_ref::<String>().expect("a text");
+    assert!(words.contains("was ended"), "{words}");
+    assert!(words.contains("it waits"), "{words}");
+    assert!(begun.elapsed() < Duration::from_secs(60));
 }
 
 // --- What arrives ---
@@ -277,6 +318,37 @@ fn a_crash_outside_rust_is_sent_with_the_next_start() {
     // One crash is one report.
     installation.run("send", &receiver.address());
     assert_eq!(receiver.arrived().len(), 1);
+}
+
+/// The engine of the plugins hears of a fault first and knows its own: a
+/// plugin that breaks is a plugin that ended, and the program goes on.
+#[test]
+fn a_plugin_that_breaks_is_no_crash_of_the_program() {
+    let receiver = Receiver::new(Answer::Status(200));
+    let installation = Installation::new();
+    let ended = installation.run("a plugin breaks", &receiver.address());
+    assert!(ended.success(), "{ended:?}");
+    installation.run("send", &receiver.address());
+    assert!(receiver.arrived().is_empty());
+}
+
+/// And it passes on what is not its own, whichever of the two came first.
+#[test]
+fn a_crash_of_a_program_with_plugins_is_reported() {
+    for scenario in [
+        "a crash behind plugins",
+        "a crash behind plugins that were first",
+    ] {
+        let receiver = Receiver::new(Answer::Status(200));
+        let installation = Installation::new();
+        let ended = installation.run(scenario, &receiver.address());
+        assert!(!ended.success(), "{scenario}");
+        installation.run("send", &receiver.address());
+        let arrived = receiver.wait_for(1).remove(0);
+        assert_nothing_private(&arrived);
+        assert_eq!(arrived.event()["level"], "fatal", "{scenario}");
+        assert_the_program_is_on_the_stack(&arrived);
+    }
 }
 
 /// The innermost call of a crash and several more lie in this program, whose

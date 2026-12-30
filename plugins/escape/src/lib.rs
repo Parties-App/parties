@@ -4,6 +4,11 @@
 //! It does what the messages of a page say, one word for what and the rest for
 //! how, and answers the page with what came of it. What it is told to do and
 //! what must come of it is in `crates/parties-plugin-host/tests/`.
+//!
+//! In a server that has no pages it does what its setting `orders` says, one
+//! after the other with a `;` between, when it starts and whenever its settings
+//! change, and writes what came of each into its log
+//! (`crates/parties-server/tests/net_plugins/`).
 
 mod files;
 mod given;
@@ -21,7 +26,8 @@ mod bindings {
     });
 }
 
-use bindings::parties::plugin::events::{Event, ViewMessage};
+use bindings::parties::plugin::events::Event;
+use bindings::parties::plugin::settings::{self, Value};
 use bindings::parties::plugin::views;
 use wit_bindgen::StreamReader;
 
@@ -50,12 +56,19 @@ struct State {
 impl bindings::Guest for Escape {
     async fn run(mut events: StreamReader<Event>) -> Result<(), String> {
         let mut state = State::default();
+        follow_orders(&mut state).await?;
         while let Some(event) = events.next().await {
             if state.heard.len() < REMEMBERED {
                 state.heard.push(party::word_for(&event));
             }
             match event {
-                Event::ViewMessage(message) => obey(&mut state, message).await?,
+                Event::ViewMessage(message) => {
+                    let text = String::from_utf8_lossy(&message.data).into_owned();
+                    let answer = obey(&mut state, text).await?;
+                    // The page may be closed by now.
+                    let _ = views::send(message.view, answer.as_bytes());
+                }
+                Event::Configured => follow_orders(&mut state).await?,
                 Event::Stopping if state.stubborn => strain::sleep_forever().await,
                 Event::Stopping => {
                     std::fs::write("/stopped", state.heard.join(" "))
@@ -68,14 +81,25 @@ impl bindings::Guest for Escape {
     }
 }
 
-async fn obey(state: &mut State, message: ViewMessage) -> Result<(), String> {
-    let text = String::from_utf8_lossy(&message.data).into_owned();
+async fn follow_orders(state: &mut State) -> Result<(), String> {
+    let Some(Value::Text(orders)) = settings::get("orders") else {
+        return Ok(());
+    };
+    for order in orders.split(';') {
+        let answer = obey(state, order.to_owned()).await?;
+        println!("{order}: {answer}");
+    }
+    Ok(())
+}
+
+async fn obey(state: &mut State, text: String) -> Result<String, String> {
     let words: Vec<&str> = text.split(' ').collect();
-    let answer = match words.as_slice() {
+    Ok(match words.as_slice() {
         ["heard"] => state.heard.join(" "),
         ["say", ..] => text,
         ["trap"] => unreachable!("it was told to"),
         ["give-up", reason @ ..] => return Err(reason.join(" ")),
+        ["give-up-after", words @ ..] => return Err(party::ask(words).await),
         ["exit", code] => std::process::exit(number(code) as i32),
         ["stubborn"] => {
             state.stubborn = true;
@@ -89,10 +113,7 @@ async fn obey(state: &mut State, message: ViewMessage) -> Result<(), String> {
         ["reckon", which, by] => lanes::reckon(which, number(by) as i32),
         ["strain", words @ ..] => strain::strain(&mut state.held, words).await,
         _ => format!("it does not know how to {text}"),
-    };
-    // The page may be closed by now.
-    let _ = views::send(message.view, answer.as_bytes());
-    Ok(())
+    })
 }
 
 /// A number in a message of a test, which writes nothing else there.

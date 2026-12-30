@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::time::{Duration, Instant};
+
 use parties_testkit::TestPlugin;
 use serde_json::{Value, json};
 use support::{Actor, TempDir, TestServer, join, owner_of, text};
@@ -84,11 +86,23 @@ fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
 
     let on = f.json(&["plugins", "on", MUSIC]);
     assert_eq!(on["plugin"]["enabled"], true);
-    assert_eq!(on["plugin"]["state"], "waiting");
-    let reason = "waits: this version of the server does not run plugins yet";
-    assert_eq!(on["plugin"]["reason"], reason);
+    // Its server part has no code: the server finds that out in a moment.
+    let states = [json!("preparing"), json!("failed")];
+    assert!(states.contains(&on["plugin"]["state"]), "{on}");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let list = f.json(&["plugins", "list"]);
+        if list["plugins"][0]["state"] == "failed" {
+            break;
+        }
+        assert!(Instant::now() < deadline, "it does not fail: {list}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let table = f.owner.run(&f.server.link(), &["plugins", "list"]).ok();
+    let reason = "the code of the plugin cannot be compiled";
     assert!(table.stdout.contains(reason), "{}", table.stdout);
+    let log = f.json(&["plugins", "log", MUSIC]);
+    assert_eq!(log, json!({ "lines": [] }), "it never ran");
     let off = f.json(&["plugins", "off", MUSIC]);
     assert_eq!(off["plugin"]["enabled"], false);
 
@@ -202,6 +216,7 @@ fn what_the_server_refuses_is_said_and_nothing_is_guessed() {
         &["plugins", "list"][..],
         &["plugins", "install", &file],
         &["plugins", "remove", MUSIC],
+        &["plugins", "log", MUSIC],
     ] {
         let refused = member.run(&link, args);
         assert_eq!(refused.code, 5, "{args:?}: {}", refused.stderr);
@@ -220,8 +235,10 @@ fn a_plugin_that_lost_its_package_is_not_put_to_the_owner_for_a_yes() {
     });
     let link = f.server.link();
     let state = || f.json(&["plugins", "list"])["plugins"][0]["state"].clone();
+    let deadline = Instant::now() + Duration::from_secs(60);
     while state() == "checking" {
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "its package is still read");
+        std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(state(), "install_again");
     let approve = ["plugins", "approve", MUSIC];

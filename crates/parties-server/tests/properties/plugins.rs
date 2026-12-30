@@ -1,9 +1,13 @@
 //! The requests about plugins, as the generator draws them.
 
+use std::time::Duration;
+
 use parties_perm::ChannelId;
 use parties_plugin_api::manifest::PluginId;
+use parties_plugin_host::Usage;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, client_frame::Body};
+use parties_server::plugins::{Gauge, RunState};
 use parties_testkit::TestPlugin;
 use proptest::prelude::*;
 
@@ -40,6 +44,11 @@ pub enum PluginRequest {
         keep_files: bool,
     },
     List,
+    /// `runs`: before it, a plugin that is wanted runs, or fails.
+    Log {
+        plugin: u8,
+        runs: bool,
+    },
 }
 
 pub fn requests() -> impl Strategy<Value = PluginRequest> {
@@ -52,8 +61,9 @@ pub fn requests() -> impl Strategy<Value = PluginRequest> {
         3 => (some, prop::collection::vec(some, 0..4))
             .prop_map(|(plugin, channels)| PluginRequest::Channels { plugin, channels }),
         2 => (some, any::<bool>()).prop_map(|(plugin, on)| PluginRequest::Enable { plugin, on }),
-        1 => (some, any::<bool>()).prop_map(|(plugin, keep_files)| PluginRequest::Remove { plugin, keep_files }),
+        2 => (some, any::<bool>()).prop_map(|(plugin, keep_files)| PluginRequest::Remove { plugin, keep_files }),
         1 => Just(PluginRequest::List),
+        2 => (some, any::<bool>()).prop_map(|(plugin, runs)| PluginRequest::Log { plugin, runs }),
     ]
 }
 
@@ -80,6 +90,24 @@ fn a_plugin(h: &Harness, index: u8) -> String {
     let ids: Vec<&PluginId> = h.durable().plugins.keys().collect();
     let known = pick(&ids, index).filter(|_| index != 255);
     known.map_or_else(|| "org.example.unknown".to_owned(), ToString::to_string)
+}
+
+fn running() -> RunState {
+    RunState::Running(Gauge::new(|| Usage {
+        memory: 0,
+        memory_limit: 0,
+        disk: 0,
+        disk_limit: 0,
+        processor: Duration::ZERO,
+        running: Duration::ZERO,
+    }))
+}
+
+fn failed() -> RunState {
+    RunState::Failed {
+        reason: "it failed".to_owned(),
+        retry_at: None,
+    }
 }
 
 impl PluginRequest {
@@ -145,6 +173,14 @@ impl PluginRequest {
                 keep_files: *keep_files,
             }),
             Self::List => Body::ListPlugins(v2::ListPlugins {}),
+            Self::Log { plugin, runs } => {
+                let plugin_id = a_plugin(h, *plugin);
+                if (h.plugins.runs.wanted.keys()).any(|wanted| wanted.as_str() == plugin_id) {
+                    let state = if *runs { running() } else { failed() };
+                    h.plugin_became(&plugin_id, h.plugin_run(&plugin_id), state);
+                }
+                Body::FetchPluginLog(v2::FetchPluginLog { plugin_id })
+            }
         }
     }
 

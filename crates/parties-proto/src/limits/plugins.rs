@@ -65,6 +65,22 @@ pub const MAX_PLUGIN_COMMANDS: usize = 16;
 /// section 3).
 pub const MAX_PLUGIN_COMMAND_LEN: usize = 32;
 
+/// How many lines of the log of a plugin `FetchPluginLog` gives at most (21
+/// section 6).
+pub const MAX_PLUGIN_LOG_LINES: usize = 200;
+
+/// The longest line of such a log, in bytes (21 section 4.3).
+pub const MAX_PLUGIN_LOG_LINE_LEN: usize = 1024;
+
+/// How many bytes all lines of one answer have together, with
+/// [`PLUGIN_LOG_LINE_COST`] for each: with it the answer fits a control
+/// frame.
+pub const MAX_PLUGIN_LOG_LEN: usize = 48 * 1024;
+
+/// What a line counts beside its text: its time, who wrote it and how long it
+/// is.
+pub const PLUGIN_LOG_LINE_COST: usize = 32;
+
 /// How long a server waits for the bytes of a package it was announced (03
 /// section 7).
 pub const PLUGIN_UPLOAD_WAIT: Duration = Duration::from_secs(60);

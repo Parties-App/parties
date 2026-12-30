@@ -199,10 +199,19 @@ pub enum Output {
     /// `settings picture show`, `settings picture set`: the picture of
     /// the server; `None` when it has none.
     Picture(Option<Box<ServerPicture>>),
+    /// `plugins ...`
+    Plugins(PluginOutput),
+}
+
+/// What the commands about plugins show.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PluginOutput {
     /// `plugins list`
-    Plugins(Vec<ListedPlugin>),
+    List(Vec<ListedPlugin>),
     /// One plugin: every command that changes one.
-    Plugin(Box<ListedPlugin>),
+    One(Box<ListedPlugin>),
+    /// `plugins log`: the last lines of its log, the oldest first.
+    Log(Vec<v2::PluginLogLine>),
 }
 
 /// The picture of the server.

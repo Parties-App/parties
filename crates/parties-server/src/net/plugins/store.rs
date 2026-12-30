@@ -8,6 +8,7 @@
 //!     package.old       the one before, until the next start or update
 //!     files/            what the plugin keeps
 //!   incoming/           packages on their way
+//!   notes               what the server writes down about them
 //! ```
 //!
 //! A folder is named by a [`PluginId`], which is safe as a name on every
@@ -111,6 +112,10 @@ pub(crate) fn check(
     path: &Path,
     sha512: &[u8; CONTENT_HASH_LEN],
 ) -> Result<PluginFacts, NotThePackage> {
+    Ok(PluginFacts::of(&open_package(path, sha512)?, *sha512))
+}
+
+fn open_package(path: &Path, sha512: &[u8; CONTENT_HASH_LEN]) -> Result<Package, NotThePackage> {
     let mut bytes = Vec::new();
     // One byte more than allowed, so that a longer file shows.
     fs::File::open(path)?
@@ -119,7 +124,7 @@ pub(crate) fn check(
     if Sha512::digest(&bytes)[..] != sha512[..] {
         return Err(NotThePackage::Hash);
     }
-    Ok(PluginFacts::of(&Package::read(&bytes)?, *sha512))
+    Ok(Package::read(&bytes)?)
 }
 
 impl PluginStore {
@@ -222,6 +227,23 @@ impl PluginStore {
     fn remove_stray(&self, plugin: &PluginId) -> io::Result<()> {
         gone(fs::remove_file(self.folder(plugin).join(PACKAGE_BEFORE)))?;
         self.take_back(plugin)
+    }
+
+    /// The installed package of a plugin, wherever an update that is under way
+    /// has put it.
+    pub fn package(
+        &self,
+        plugin: &PluginId,
+        sha512: &[u8; CONTENT_HASH_LEN],
+    ) -> Result<Package, NotThePackage> {
+        let folder = self.folder(plugin);
+        open_package(&folder.join(PACKAGE), sha512)
+            .or_else(|error| open_package(&folder.join(PACKAGE_BEFORE), sha512).map_err(|_| error))
+    }
+
+    /// The folder a plugin keeps things in.
+    pub fn files(&self, plugin: &PluginId) -> PathBuf {
+        self.folder(plugin).join(FILES)
     }
 
     fn folder(&self, plugin: &PluginId) -> PathBuf {

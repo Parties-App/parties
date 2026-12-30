@@ -47,6 +47,11 @@ thiserror = { version = "2", default-features = false, features = ["std"] }
 # `widestring`, all of them permissive too).
 windows-service = "0.8.1"
 
+[target.'cfg(unix)'.dependencies]
+# How many files the server may have open, through a safe interface
+# (Apache-2.0 WITH LLVM-exception, or Apache-2.0, or MIT).
+rustix = { version = "1", default-features = false, features = ["process", "std"] }
+
 [build-dependencies]
 # The version resource of the executable on Windows.
 parties-resources-build = { path = "../../crates/parties-resources-build" }

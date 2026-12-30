@@ -21,7 +21,6 @@ use parties_proto::limits::REPORT_PAGE;
 use parties_proto::names::MAX_FORMER_MEMBERS_PER_PAGE;
 use parties_proto::text;
 use parties_proto::v2::{self, event, response::Payload, submit_report};
-use parties_proto::version::FEATURE_REPORTS;
 
 use super::World;
 use super::access::{Authorized, Perm, Reject, Reply, field};
@@ -94,15 +93,6 @@ fn wire_report(report: StoredReport, sees: impl Fn(ChannelId) -> bool) -> v2::Re
         settled_by: report.settled.map_or(0, |settled| settled.by.0),
         settled_at_ms: report.settled.map_or(0, |settled| settled.at.0),
     }
-}
-
-/// The number of open reports a new session is told; `None` for a client that
-/// does not name the feature, which is never told.
-pub(super) fn told_at_sign_in(ready: &v2::Ready, features: &[String]) -> Option<u32> {
-    features
-        .iter()
-        .any(|feature| feature == FEATURE_REPORTS)
-        .then_some(ready.open_reports)
 }
 
 impl Perm<'_> {
@@ -351,7 +341,7 @@ impl World {
     pub(super) fn tell_open_reports(&mut self) {
         let mut changed: BTreeMap<u32, Vec<SessionId>> = BTreeMap::new();
         for (id, session) in &self.sessions {
-            let Some(told) = session.told_reports else {
+            let Some(told) = session.told.reports else {
                 continue;
             };
             let open = self
@@ -366,7 +356,7 @@ impl World {
         for (open, sessions) in changed {
             for id in &sessions {
                 if let Some(session) = self.sessions.get_mut(id) {
-                    session.told_reports = Some(open);
+                    session.told.reports = Some(open);
                 }
             }
             let event = v2::ReportsChanged { open };

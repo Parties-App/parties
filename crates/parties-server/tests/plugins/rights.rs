@@ -6,14 +6,17 @@ use parties_testkit::TestPlugin;
 
 use super::common::plugins::announce;
 use super::common::{Client, Harness};
-use super::{MUSIC, approve, channels, enable, kept, last_entry, listed, music, remove, set, text};
+use super::{
+    MUSIC, approve, channels, enable, kept, last_entry, listed, log, music, remove, set, text,
+};
 
 /// Every request about plugins, with whether only the owner makes it.
-fn requests(h: &Harness) -> [(Body, bool); 7] {
+fn requests(h: &Harness) -> [(Body, bool); 8] {
     [
         (announce(&music("2.0.0").pack()), true),
         (approve("1.0.0", &["voice-play"]), true),
         (remove(false), true),
+        (log(), true),
         (set(&[("greeting", text("hello"))]), false),
         (channels(&[h.channel("general")]), false),
         (enable(true), false),

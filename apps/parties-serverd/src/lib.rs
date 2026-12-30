@@ -22,6 +22,8 @@ pub mod crash_reports;
 pub mod data_dir;
 pub mod http;
 pub mod log_file;
+#[cfg(unix)]
+pub mod open_files;
 pub mod owner;
 pub mod private_file;
 pub mod serve;

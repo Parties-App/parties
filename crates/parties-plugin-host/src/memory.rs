@@ -54,6 +54,10 @@ impl Memory {
         self.lock().refused
     }
 
+    pub(crate) fn used(&self) -> usize {
+        self.lock().bytes
+    }
+
     pub(crate) fn limit(&self) -> usize {
         self.limit
     }

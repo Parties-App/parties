@@ -21,3 +21,13 @@ keep = 7
 [metrics]
 listen = "127.0.0.1:9187"
 allow_remote = false
+[plugins]
+enabled = true
+memory_mb = 512
+disk_mb = 2048
+open_files = 300
+in_mbit = 64
+out_mbit = 16
+processor_percent = 150
+allow_addresses = ["192.0.2.10:8080", "[2001:db8::1]:443"]
+listen_ports = [9000]

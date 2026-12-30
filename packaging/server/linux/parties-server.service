@@ -22,7 +22,8 @@ StateDirectoryMode=0700
 WorkingDirectory=/var/lib/parties
 Restart=on-failure
 RestartSec=5
-# A stop closes every session and the database; it takes about two seconds.
+# A stop ends the plugins, which have five seconds for it, and closes every
+# session and the database; without plugins it takes about two seconds.
 TimeoutStopSec=30
 # The log goes to standard error. Standard output is for a person at a
 # console: the join code that makes the owner is printed there, and must not
@@ -33,8 +34,8 @@ UMask=0077
 LimitNOFILE=65536
 
 # What the server cannot do. It needs its data directory, UDP (TCP for
-# /metrics, and outward for crash reports if they are turned on), and nothing
-# else.
+# /metrics, and outward for plugins, as their owner allowed it, and for crash
+# reports if they are turned on), and nothing else.
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -50,12 +51,16 @@ ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectProc=invisible
 ProcSubset=pid
-RestrictAddressFamilies=AF_INET AF_INET6
+# AF_NETLINK: the networks this machine is in are read through it. A plugin may
+# not reach them, and without the list no plugin has a network at all.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-MemoryDenyWriteExecute=yes
+# MemoryDenyWriteExecute is left out: the server compiles plugins to code of
+# this processor and runs that, which it forbids. Where no plugin is to run
+# ([plugins] enabled = false), it can be set with systemctl edit.
 RemoveIPC=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service

@@ -68,6 +68,21 @@
 # none, reads nothing of those that are installed and keeps them as they are.
 [plugins]
 #enabled = true
+# What all plugins together may take of this machine while they run. Preparing
+# one, and its connections, take memory beside memory_mb: see self-hosting.md.
+#memory_mb = 1024
+#disk_mb = 4096
+#open_files = 512
+#in_mbit = 128
+#out_mbit = 32
+# In hundredths of one core. 0: half of all cores.
+#processor_percent = 0
+# A plugin reaches the internet as far as the owner approved, and nothing in
+# your own network but the addresses named here, over TCP and UDP:
+# ["192.0.2.10:8080"].
+#allow_addresses = []
+# The ports a plugin may take connections at: [9000].
+#listen_ports = []
 
 # The owner by identity key, for a server that has none yet. Without it,
 # whoever joins with the first join code becomes the owner.

@@ -138,7 +138,7 @@ Each feature gets a tier:
 | Push notifications on mobile | Yes | Yes | No | Soon | Needs a relay, section 9 |
 | Bots and webhooks | Yes | Plugins, ServerQuery | No | Soon | A bot is a headless client with a role; publish the protocol |
 | Web client | Yes | — | No | Later | WebTransport makes this possible on the same QUIC port |
-| Plugins, activities | Yes (activities) | Yes | No | Soon | Sandboxed WebAssembly plugins on the server and in the client (D-56), designed in [21](21-plugins.md). A server installs, sets up and keeps plugins; nothing runs them yet, and the client has nothing for them. Bots over the protocol stay the other way to extend a server |
+| Plugins, activities | Yes (activities) | Yes | No | Soon | Sandboxed WebAssembly plugins on the server and in the client (D-56), designed in [21](21-plugins.md). A server installs, sets up and runs plugins; they have no pages and write no messages yet, and the client has nothing for them. Bots over the protocol stay the other way to extend a server |
 | Paid tiers, boosts | Yes | Licences | — | No | |
 
 ## 9. Features that need a shared service

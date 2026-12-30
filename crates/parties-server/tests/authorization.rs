@@ -12,6 +12,8 @@ mod common;
 mod keys;
 #[path = "authorization/plugins.rs"]
 mod plugins;
+#[path = "authorization/seats.rs"]
+mod seats;
 
 use common::{Client, Harness, code, picture_bytes, rule, sha512};
 use keys::identity_key;
@@ -523,6 +525,7 @@ fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
         | RequestKind::SetPluginChannels
         | RequestKind::EnablePlugin
         | RequestKind::RemovePlugin
+        | RequestKind::FetchPluginLog
         | RequestKind::ListPlugins => plugins::prepare(f, kind),
     }
 }
@@ -533,7 +536,7 @@ fn audit_len(h: &Harness) -> u64 {
 
 #[test]
 fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
-    assert_eq!(RequestKind::ALL.len(), 71, "the whole catalogue");
+    assert_eq!(RequestKind::ALL.len(), 72, "the whole catalogue");
     let mut answered_by_the_world = 0;
     for &kind in RequestKind::ALL {
         let mut f = fixture();
@@ -644,7 +647,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
         f.h.check();
         f.h.check_chat();
     }
-    assert_eq!(answered_by_the_world, 70, "all but `LinkReport`");
+    assert_eq!(answered_by_the_world, 71, "all but `LinkReport`");
 }
 
 #[test]
@@ -1078,116 +1081,6 @@ fn an_overwrite_cannot_name_a_server_scope_bit_or_allow_and_deny_one_bit() {
 // ----------------------------------------------------------------------
 // Limits
 // ----------------------------------------------------------------------
-
-#[test]
-fn a_full_voice_channel_takes_only_members_who_may_bypass_the_limit() {
-    let mut f = fixture();
-    let base_revision = f.h.revision(f.voice);
-    f.h.ok(
-        f.owner,
-        Body::UpdateChannel(v2::UpdateChannel {
-            channel_id: f.voice.0,
-            base_revision,
-            user_limit: Some(1),
-            ..Default::default()
-        }),
-    );
-    f.h.join_voice(f.target, f.voice);
-    let join = Body::JoinVoice(v2::JoinVoice {
-        channel_id: f.voice.0,
-        ..Default::default()
-    });
-    f.h.refused(f.actor, join.clone(), StatusCode::LimitExceeded);
-    // Joining again from the session that is inside is not a second seat.
-    f.h.ok(f.target, join.clone());
-
-    f.set_permissions(f.granted, Permissions::BYPASS_USER_LIMIT);
-    f.h.ok(f.actor, join);
-    f.h.check();
-}
-
-/// Finding C-21: a member whose connection dropped signs in again before
-/// the server gave the dead session up, and joins the room they were in.
-/// The seat the older session still holds is their own: it is ended, not
-/// counted against the limit of the room.
-#[test]
-fn a_member_takes_over_the_seat_of_their_older_session_in_a_full_room() {
-    let mut f = fixture();
-    let base_revision = f.h.revision(f.voice);
-    f.h.ok(
-        f.owner,
-        Body::UpdateChannel(v2::UpdateChannel {
-            channel_id: f.voice.0,
-            base_revision,
-            user_limit: Some(2),
-            ..Default::default()
-        }),
-    );
-    let join = || {
-        Body::JoinVoice(v2::JoinVoice {
-            channel_id: f.voice.0,
-            ..Default::default()
-        })
-    };
-    f.h.join_voice(f.target, f.voice);
-    f.h.join_voice(f.actor, f.voice);
-    f.h.publish(f.actor, v2::TrackKind::Camera, None);
-    // The room is full. The actor's connection is gone, the server does
-    // not know it yet, and the actor is back.
-    f.h.advance(common::SECOND);
-    let back = f.h.join(2, "Actor");
-    assert_eq!(back.user, f.actor.user);
-    f.h.ok(back, join());
-
-    assert_eq!(f.h.world.session_voice_channel(back.session), Some(f.voice));
-    assert_eq!(
-        f.h.world.session_voice_channel(f.actor.session),
-        None,
-        "the older session lost its seat"
-    );
-    assert_eq!(
-        f.h.world.session_voice_channel(f.target.session),
-        Some(f.voice)
-    );
-    // The older session is still connected: it lost a seat, not its
-    // connection, and what it published is over.
-    assert!(
-        f.h.world
-            .sessions()
-            .any(|session| session == f.actor.session)
-    );
-    assert!(f.h.closed.is_empty());
-    assert!(f.h.mirror(f.target).tracks.is_empty());
-    assert_eq!(f.h.mirror(f.target).voice.len(), 2, "two seats, as before");
-    f.h.check();
-
-    // The older session cannot take the seat back from the newer one, and
-    // a seat of somebody else is nobody's to take.
-    f.h.refused(f.actor, join(), StatusCode::LimitExceeded);
-    let other = f.h.join(40, "Other");
-    f.h.refused(other, join(), StatusCode::LimitExceeded);
-    f.h.check();
-
-    // In a room with space the same member sits twice, as before: two
-    // devices are two seats.
-    let base_revision = f.h.revision(f.voice);
-    f.h.ok(
-        f.owner,
-        Body::UpdateChannel(v2::UpdateChannel {
-            channel_id: f.voice.0,
-            base_revision,
-            user_limit: Some(3),
-            ..Default::default()
-        }),
-    );
-    f.h.ok(f.actor, join());
-    assert_eq!(f.h.world.session_voice_channel(back.session), Some(f.voice));
-    assert_eq!(
-        f.h.world.session_voice_channel(f.actor.session),
-        Some(f.voice)
-    );
-    f.h.check();
-}
 
 #[test]
 fn role_limits_bound_video_tracks_and_their_height() {

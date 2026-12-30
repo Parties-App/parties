@@ -125,6 +125,12 @@ enum parties.v2.PictureFormat
   1 PICTURE_FORMAT_JPEG
   2 PICTURE_FORMAT_PNG
 
+enum parties.v2.PluginLogSource
+  0 PLUGIN_LOG_SOURCE_UNSPECIFIED
+  1 PLUGIN_LOG_SOURCE_OUTPUT
+  2 PLUGIN_LOG_SOURCE_ERROR
+  3 PLUGIN_LOG_SOURCE_SERVER
+
 enum parties.v2.PluginOpens
   0 PLUGIN_OPENS_UNSPECIFIED
   1 PLUGIN_OPENS_PAGE
@@ -145,9 +151,12 @@ enum parties.v2.PluginState
   2 PLUGIN_STATE_NEEDS_APPROVAL
   3 PLUGIN_STATE_NEEDS_SETTINGS
   4 PLUGIN_STATE_INSTALL_AGAIN
-  5 PLUGIN_STATE_WAITING
   6 PLUGIN_STATE_CHECKING
   7 PLUGIN_STATE_UNREADABLE
+  8 PLUGIN_STATE_PREPARING
+  9 PLUGIN_STATE_RUNNING
+  10 PLUGIN_STATE_FAILED
+  reserved 5
 
 enum parties.v2.Presence
   0 PRESENCE_UNSPECIFIED
@@ -424,6 +433,7 @@ message parties.v2.ClientFrame
   260 enable_plugin: message parties.v2.EnablePlugin (oneof body)
   261 remove_plugin: message parties.v2.RemovePlugin (oneof body)
   262 list_plugins: message parties.v2.ListPlugins (oneof body)
+  266 fetch_plugin_log: message parties.v2.FetchPluginLog (oneof body)
   reserved 197
   reserved name list_sessions
 
@@ -559,6 +569,12 @@ message parties.v2.FetchPicture
 
 message parties.v2.FetchPins
   1 channel_id: uint64
+
+message parties.v2.FetchPluginLog
+  1 plugin_id: string
+
+message parties.v2.FetchPluginLogResult
+  1 lines: repeated message parties.v2.PluginLogLine
 
 message parties.v2.FetchServerStats
 
@@ -882,6 +898,13 @@ message parties.v2.PluginInfo
   9 capabilities: repeated string
   10 unapproved: repeated string
   11 channel_ids: repeated uint64
+  12 usage: message parties.v2.PluginUsage
+  13 retry_in_ms: uint64
+
+message parties.v2.PluginLogLine
+  1 at_ms: uint64
+  2 source: enum parties.v2.PluginLogSource
+  3 text: string
 
 message parties.v2.PluginPage
   1 entries: repeated message parties.v2.PluginEntry
@@ -913,6 +936,14 @@ message parties.v2.PluginSettingChange
   1 key: string
   2 text: string (oneof value)
   3 secret: message parties.v2.PluginSecret (oneof value)
+
+message parties.v2.PluginUsage
+  1 memory: uint64
+  2 memory_limit: uint64
+  3 disk: uint64
+  4 disk_limit: uint64
+  5 processor_ms: uint64
+  6 running_ms: uint64
 
 message parties.v2.PresenceUpdated
   1 user_id: uint64
@@ -1061,6 +1092,7 @@ message parties.v2.Response
   233 list_reports: message parties.v2.ReportPage (oneof payload)
   256 install_plugin: message parties.v2.InstallPluginResult (oneof payload)
   262 list_plugins: message parties.v2.PluginPage (oneof payload)
+  266 fetch_plugin_log: message parties.v2.FetchPluginLogResult (oneof payload)
   reserved 197
   reserved name list_sessions
 

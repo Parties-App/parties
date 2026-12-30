@@ -8,11 +8,10 @@ use parties_proto::bulk::{self, BulkCollector};
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::frame::{FrameCodec, FrameError, peek_frame};
 use parties_proto::limits::{
-    MAX_AUDIO_PAYLOAD_LEN, MAX_PICTURE_LEN, MAX_PLUGINS, MAX_READY_FRAMES, MAX_READY_ITEMS,
+    MAX_AUDIO_PAYLOAD_LEN, MAX_PICTURE_LEN, MAX_READY_FRAMES, MAX_READY_ITEMS,
     MAX_TRACK_PREVIEW_LEN,
 };
 use parties_proto::media::{AudioDatagram, Datagram, VideoFrameHeader, VideoStreamHeader};
-use parties_proto::plugins;
 use parties_proto::prost::Message;
 use parties_proto::query::{
     MAX_NAME_LEN, MIN_REQUEST_LEN, QueryReply, QueryRequest, SIGNATURE_LABEL, SIGNATURE_LEN,
@@ -24,12 +23,14 @@ use parties_proto::transfer::{self, TransferProgress};
 use parties_proto::v2::{
     BeginUpload, ClientFrame, ClientHandshake, DownloadHeader, DownloadReply, PictureUploadHeader,
     Ready, Response, ServerFrame, ServerHandshake, UploadHeader, UploadReply, client_frame,
-    response, server_handshake,
+    response, server_frame, server_handshake,
 };
 use parties_proto::varint::VarInt;
 
 use crate::alloc::bounded;
 use crate::{Reached, Shape, Target};
+
+mod plugins;
 
 const NO_WORDS: &[&[u8]] = &[];
 
@@ -262,6 +263,13 @@ fn server_frame(data: &[u8]) -> Reached {
     let Some(frame) = message::<ServerFrame>(data, FROM_SERVER) else {
         return Reached::at("malformed");
     };
+    if let Some(server_frame::Kind::Response(Response {
+        payload: Some(response::Payload::FetchPluginLog(log)),
+        ..
+    })) = frame.kind
+    {
+        return plugins::log(data.len(), log);
+    }
     Reached::at(frame.kind.as_ref().map(discriminant))
 }
 
@@ -405,15 +413,7 @@ fn bulk_answer(data: &[u8]) -> Reached {
             }
             Reached::at(("preview", read.err().map(|e| discriminant(&e))))
         }
-        Some(response::Payload::ListPlugins(page)) => {
-            let read = bounded(room(data.len(), FROM_SERVER), || plugins::listed(page));
-            if let Ok(read) = &read {
-                assert!(read.len() <= MAX_PLUGINS);
-                let again = plugins::listed(plugins::page(read.clone()));
-                assert_eq!(again.as_ref(), Ok(read), "a list changed on its way");
-            }
-            Reached::at(("plugins", read.err().map(|e| discriminant(&e))))
-        }
+        Some(response::Payload::ListPlugins(page)) => plugins::list(data.len(), page),
         Some(page) => {
             // What was put together can be sent again.
             let split = bulk::split(1, page);

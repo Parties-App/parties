@@ -24,11 +24,12 @@ fn told(plugin: &TestPlugin) -> Option<(PluginFacts, ListedPlugin)> {
         version: facts.version.clone(),
         sha512: facts.sha512,
         enabled: true,
+        off_because: None,
         approved: BTreeSet::new(),
         channels: BTreeSet::new(),
         settings: BTreeMap::new(),
     };
-    let sent = installed.listed(PackageState::Read(&facts), |_| true);
+    let sent = installed.listed(PackageState::Read(&facts), None, Timestamp(0), |_| true);
     let read = listed(page(vec![sent.clone()])).expect("a list");
     assert_eq!(
         read,

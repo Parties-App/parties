@@ -9,21 +9,23 @@ use common::{fixtures, hex};
 use parties_proto::bulk::{self, BulkCollector, BulkError};
 use parties_proto::frame::FrameCodec;
 use parties_proto::limits::{
-    MAX_BULK_FRAME_LEN, MAX_PLUGIN_CAPABILITIES, MAX_PLUGIN_CAPABILITY_LEN, MAX_PLUGIN_CHANNELS,
-    MAX_PLUGIN_CHOICES, MAX_PLUGIN_ID_LEN, MAX_PLUGIN_PACKAGE_LEN, MAX_PLUGIN_PAGE_ENTRIES,
+    MAX_BULK_FRAME_LEN, MAX_CONTROL_FRAME_LEN, MAX_PLUGIN_CAPABILITIES, MAX_PLUGIN_CAPABILITY_LEN,
+    MAX_PLUGIN_CHANNELS, MAX_PLUGIN_CHOICES, MAX_PLUGIN_ID_LEN, MAX_PLUGIN_LOG_LINE_LEN,
+    MAX_PLUGIN_LOG_LINES, MAX_PLUGIN_PACKAGE_LEN, MAX_PLUGIN_PAGE_ENTRIES,
     MAX_PLUGIN_SETTING_CHANGES, MAX_PLUGIN_SETTING_LEN, MAX_PLUGIN_SETTINGS, MAX_PLUGINS,
 };
 use parties_proto::plugins::{
-    ListedPlugin, PluginError, check_approve, check_channels, check_configure, check_id,
+    self, ListedPlugin, PluginError, check_approve, check_channels, check_configure, check_id,
     check_install, check_plugin, listed, page,
 };
 use parties_proto::prost::Message as _;
 use parties_proto::snapshot::{ReadyAssembler, ReadyFrames};
 use parties_proto::v2::{
-    ApprovePlugin, ClientFrame, ConfigurePlugin, InstallPlugin, ListPlugins, PluginEntry,
-    PluginInfo, PluginPage, PluginSecret, PluginSetting, PluginSettingChange, PluginState, Ready,
-    ServerHandshake, SetPluginChannels, client_frame::Body, plugin_setting_change::Value,
-    response::Payload, server_handshake,
+    ApprovePlugin, ClientFrame, ConfigurePlugin, FetchPluginLogResult, InstallPlugin, ListPlugins,
+    PluginEntry, PluginInfo, PluginLogLine, PluginPage, PluginSecret, PluginSetting,
+    PluginSettingChange, PluginState, PluginUsage, Ready, Response, ServerFrame, ServerHandshake,
+    SetPluginChannels, client_frame::Body, plugin_setting_change::Value, response::Payload,
+    server_frame, server_handshake,
 };
 
 const ID: &str = "org.example.quiz";
@@ -239,6 +241,43 @@ fn what_a_client_is_told_of_a_plugin_is_checked() {
     ));
 }
 
+#[test]
+fn of_a_log_the_last_lines_fit_a_frame() {
+    let lines = |count: usize, len: usize| -> Vec<_> {
+        (0..count)
+            .map(|n| PluginLogLine {
+                at_ms: u64::MAX,
+                source: 3,
+                text: format!("{n:x>len$}"),
+            })
+            .collect()
+    };
+    let short = plugins::log(lines(MAX_PLUGIN_LOG_LINES + 5, 4));
+    assert_eq!(short.lines.len(), MAX_PLUGIN_LOG_LINES);
+    assert_eq!(short.lines[0].text, "xxx5");
+    let long = plugins::log(lines(MAX_PLUGIN_LOG_LINES, MAX_PLUGIN_LOG_LINE_LEN));
+    assert!(long.lines[long.lines.len() - 1].text.ends_with("199"));
+    for log in [short, long] {
+        assert_eq!(plugins::check_log(&log), Ok(()));
+        let response = Response {
+            request_id: u32::MAX,
+            payload: Some(Payload::FetchPluginLog(log)),
+            ..Response::default()
+        };
+        let frame = ServerFrame {
+            kind: Some(server_frame::Kind::Response(response)),
+        };
+        assert!(frame.encoded_len() <= MAX_CONTROL_FRAME_LEN);
+    }
+    for lines in [
+        lines(1, MAX_PLUGIN_LOG_LINE_LEN + 1),
+        lines(MAX_PLUGIN_LOG_LINES + 1, 4),
+    ] {
+        let log = FetchPluginLogResult { lines };
+        plugins::check_log(&log).expect_err("more than a server gives");
+    }
+}
+
 /// A plugin with the most of everything, in letters of four bytes.
 fn largest(number: usize) -> ListedPlugin {
     let words = |chars: usize| "\u{1F0A1}".repeat(chars);
@@ -250,7 +289,7 @@ fn largest(number: usize) -> ListedPlugin {
             summary: words(200),
             publisher: words(64),
             enabled: true,
-            state: 5,
+            state: 10,
             reason: words(200),
             capabilities: (0..MAX_PLUGIN_CAPABILITIES)
                 .map(|n| format!("{n:0>300}"))
@@ -259,6 +298,15 @@ fn largest(number: usize) -> ListedPlugin {
                 .map(|n| format!("{n:0>300}"))
                 .collect(),
             channel_ids: vec![u64::MAX; MAX_PLUGIN_CHANNELS],
+            usage: Some(PluginUsage {
+                memory: u64::MAX,
+                memory_limit: u64::MAX,
+                disk: u64::MAX,
+                disk_limit: u64::MAX,
+                processor_ms: u64::MAX,
+                running_ms: u64::MAX,
+            }),
+            retry_in_ms: u64::MAX,
         },
         settings: (0..MAX_PLUGIN_SETTINGS)
             .map(|n| PluginSetting {

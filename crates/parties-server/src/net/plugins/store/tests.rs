@@ -38,6 +38,7 @@ fn known(version: Option<&str>) -> BTreeMap<PluginId, InstalledPlugin> {
         version: version.to_owned(),
         sha512: hash(&package(version)),
         enabled: true,
+        off_because: None,
         approved: Default::default(),
         channels: Default::default(),
         settings: BTreeMap::new(),

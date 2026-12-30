@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use parties_identity::{JoinCode, JoinLink, PublicKey, SigningKey};
 use parties_proto::version::FEATURE_PLUGINS;
-use parties_server::net::{Server, wall_clock};
+use parties_server::net::{HostOptions, Server, wall_clock};
 use parties_server::world::StartNotice;
 use parties_serverd::config::{self, Config};
 use parties_serverd::data_dir::DataDir;
@@ -334,7 +334,7 @@ async fn a_host_that_turns_plugins_off_offers_none() {
     let owner = SigningKey::from_seed(&[9; 32]);
     let mut join = None;
     for enabled in [false, true] {
-        config.plugins = enabled;
+        config.plugins = enabled.then(HostOptions::default);
         let running = start(&config);
         if let FirstCode::Code(link) = &running.first_code {
             join = Some(secret(link));

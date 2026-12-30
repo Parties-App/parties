@@ -17,68 +17,222 @@
 //! Everything that touches a file runs on threads made for that: neither the
 //! world nor the tasks of the connections wait for it. From step 1 on it no
 //! longer depends on the connection the package came over.
+//!
+//! The plugins that are wanted run in tasks of their own, which one place owns
+//! ([`runs`]); [`engine`] compiles and starts them, [`party`] answers what they
+//! ask, and [`notes`] keeps one that ends the server from doing so for ever.
 
+mod engine;
+mod notes;
+mod party;
+mod runs;
 mod store;
 
 use std::io;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use parties_plugin_api::manifest::PluginId;
+pub use parties_plugin_host::{HostOptions, Patience};
 use parties_proto::codes::StreamResetCode;
 use parties_proto::limits::CONTENT_HASH_LEN;
 use parties_proto::v2;
 use parties_transport::{FrameWriter, RecvStream};
+use tokio::sync::{Mutex, OnceCell, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 
 use crate::World;
-use crate::outcome::RemovedPlugin;
-use crate::plugins::Packages;
+use crate::plugins::{Packages, PluginRuns};
 use crate::storage::StorageError;
 use crate::world::PluginTicket;
 
-pub(crate) use store::PluginStore;
-
+use self::engine::Engine;
+use self::notes::{Found, Notes};
+use self::party::PartyClock;
+pub(crate) use self::store::PluginStore;
 use self::store::{Incoming, NotThePackage, check};
 use super::command::{Command, HostAction, refused};
 use super::files::{Expected, UploadEnd, answer, ask, receive, upload_refused};
 use super::{Shared, wall_clock};
 
-/// What is left to do at a start once the server listens.
-pub(super) struct ToRead {
-    installed: Vec<(PluginId, [u8; CONTENT_HASH_LEN])>,
-    gone: Vec<PluginId>,
+/// How often work on a file is tried, and the pause between: on Windows a
+/// program that reads a file, as one that looks for viruses does, keeps it for
+/// a moment.
+const TRIES: usize = 6;
+const BETWEEN_TRIES: Duration = Duration::from_millis(200);
+
+/// How a server runs plugins.
+#[derive(Clone, Debug)]
+pub struct PluginConfig {
+    /// Where they are kept (`plugins/` of the data directory).
+    pub dir: PathBuf,
+    /// What all of them together may take.
+    pub options: HostOptions,
+    /// How long one may keep others waiting.
+    pub patience: Patience,
 }
 
-/// Brings the folder of the plugins in order before anybody is served, and
-/// says which packages there are to read. When there is none, the world has
-/// its plugins already.
+impl PluginConfig {
+    /// The plugins in this folder, with what a server gives them when nobody
+    /// says otherwise.
+    #[must_use]
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            options: HostOptions::default(),
+            patience: Patience::default(),
+        }
+    }
+}
+
+/// What the tasks of the server know of the plugins.
+#[derive(Debug)]
+pub(crate) struct Plugins {
+    /// Where they lie.
+    pub store: PluginStore,
+    /// Which of them the world wants to run: only the last counts.
+    pub wanted: watch::Sender<PluginRuns>,
+}
+
+/// The plugins of a server that has begun to run.
+#[derive(Debug)]
+pub(super) struct RunningPlugins {
+    /// Reads the packages, if there are any.
+    reading: Option<JoinHandle<()>>,
+    keeper: JoinHandle<()>,
+    stop: Option<oneshot::Sender<()>>,
+}
+
+impl RunningPlugins {
+    /// Ends every plugin, all at the same time, and waits until they have.
+    pub async fn stop(mut self) {
+        if let Some(reading) = self.reading.take() {
+            reading.abort();
+            let _ = reading.await;
+        }
+        drop(self.stop.take());
+        let _ = (&mut self.keeper).await;
+    }
+}
+
+impl Drop for RunningPlugins {
+    fn drop(&mut self) {
+        if let Some(reading) = &self.reading {
+            reading.abort();
+        }
+        self.keeper.abort();
+    }
+}
+
+/// What is left to do at a start once the server listens.
+pub(super) struct Opened {
+    config: PluginConfig,
+    wanted: watch::Receiver<PluginRuns>,
+    /// `None`: there is no package, and the world has its plugins already.
+    to_read: Option<ToRead>,
+    notes: Arc<Notes>,
+    store: PluginStore,
+}
+
+/// The packages to read, and what else the world is told with them.
+struct ToRead {
+    installed: Vec<(PluginId, [u8; CONTENT_HASH_LEN])>,
+    gone: Vec<PluginId>,
+    found: Found,
+}
+
+/// Brings the folder of the plugins in order before anybody is served.
 pub(super) fn open(
     world: &mut World,
-    dir: &Path,
-) -> Result<(PluginStore, Option<ToRead>), StorageError> {
+    config: PluginConfig,
+) -> Result<(Plugins, Opened), StorageError> {
     let durable = world.durable();
-    let (store, gone) = PluginStore::open(dir, &durable.plugins, &durable.removed_plugins);
+    let (store, gone) = PluginStore::open(&config.dir, &durable.plugins, &durable.removed_plugins);
+    let (notes, found) = Notes::open(&config.dir, &durable.plugins, wall_clock());
     let installed = durable.plugins.values();
     let installed: Vec<_> = installed
         .map(|plugin| (plugin.id.clone(), plugin.sha512))
         .collect();
-    if !installed.is_empty() {
+    let to_read = if installed.is_empty() {
+        // Nobody is connected and nothing runs: a failure of the database is
+        // all there can be.
+        let outcome = world.serve_plugins(Packages::default(), &gone, wall_clock());
+        outcome.storage_error.map_or(Ok(()), Err)?;
+        None
+    } else {
         world.read_plugins();
-        return Ok((store, Some(ToRead { installed, gone })));
+        Some(ToRead {
+            installed,
+            gone,
+            found,
+        })
+    };
+    let (sender, wanted) = watch::channel(PluginRuns::default());
+    let plugins = Plugins {
+        store: store.clone(),
+        wanted: sender,
+    };
+    let opened = Opened {
+        config,
+        wanted,
+        to_read,
+        notes: Arc::new(notes),
+        store,
+    };
+    Ok((plugins, opened))
+}
+
+/// Begins to run the plugins, now that the server listens. None of them is
+/// wanted before their packages are read.
+pub(super) fn run(world: &mpsc::Sender<Command>, opened: Opened) -> RunningPlugins {
+    let Opened {
+        config,
+        wanted,
+        to_read,
+        notes,
+        store,
+    } = opened;
+    let engine = Engine {
+        options: config.options,
+        patience: config.patience,
+        store: store.clone(),
+        notes,
+        world: world.clone(),
+        clock: PartyClock::start(),
+        host: OnceCell::new(),
+        turn: Arc::new(Mutex::new(())),
+    };
+    let (stop, stopped) = oneshot::channel();
+    RunningPlugins {
+        reading: to_read.map(|to_read| tokio::spawn(read_packages(world.clone(), store, to_read))),
+        keeper: tokio::spawn(runs::keep(Arc::new(engine), wanted, stopped)),
+        stop: Some(stop),
     }
-    // Nobody is connected: a failure of the database is all there can be.
-    let outcome = world.serve_plugins(Packages::default(), &gone, wall_clock());
-    outcome.storage_error.map_or(Ok((store, None)), Err)
 }
 
 /// Reads the packages of the installed plugins, one after the other, and
 /// tells the world. Ends early when the world does.
-pub(super) async fn read_packages(shared: Arc<Shared>, store: PluginStore, to_read: ToRead) {
-    let ToRead { installed, gone } = to_read;
-    let mut packages = Packages::default();
+async fn read_packages(world: mpsc::Sender<Command>, store: PluginStore, to_read: ToRead) {
+    let ToRead {
+        installed,
+        gone,
+        found,
+    } = to_read;
+    if found.ended_often {
+        tracing::error!(
+            "the server ended again and again while plugins ran: all of them are off until they \
+             are turned on again"
+        );
+    }
+    let mut packages = Packages {
+        ended_preparing: found.ended_preparing,
+        ended_often: found.ended_often,
+        ..Packages::default()
+    };
     for (plugin, sha512) in installed {
-        if shared.world.is_closed() {
+        if world.is_closed() {
             return;
         }
         let (store, id) = (store.clone(), plugin.clone());
@@ -106,13 +260,30 @@ pub(super) async fn read_packages(shared: Arc<Shared>, store: PluginStore, to_re
     }
     let act: HostAction = Box::new(move |world, now| world.serve_plugins(packages, &gone, now));
     // A world that has ended needs no plugins.
-    let _ = shared.world.send(Command::Host { act }).await;
+    let _ = world.send(Command::Host { act }).await;
 }
 
 /// Runs work on files on a thread for that. `None` when the runtime ends or
 /// the work panicked.
 async fn on_disk<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     tokio::task::spawn_blocking(work).await.ok()
+}
+
+/// The same for work that may only be in the way of another program, and is
+/// tried [`TRIES`] times before its error counts.
+async fn on_disk_patiently<T: Send + 'static, E: Send + 'static>(
+    work: impl Fn() -> Result<T, E> + Send + Sync + 'static,
+) -> Option<Result<T, E>> {
+    let work = Arc::new(work);
+    let mut tries = 1;
+    loop {
+        let work = Arc::clone(&work);
+        match on_disk(move || work()).await {
+            Some(Err(_)) if tries < TRIES => tries += 1,
+            done => return done,
+        }
+        tokio::time::sleep(BETWEEN_TRIES).await;
+    }
 }
 
 /// The upload stream of a package, from its bytes to the answer.
@@ -216,27 +387,4 @@ async fn install(
     }
     drop(ticket);
     installed
-}
-
-/// Removes the files of a plugin the world forgot, on a thread for that, and
-/// tells the world. A failure is made good at the next start.
-pub(super) fn remove(shared: &Arc<Shared>, removed: RemovedPlugin) {
-    let Some(store) = shared.plugins.clone() else {
-        return;
-    };
-    let shared = Arc::clone(shared);
-    tokio::task::spawn_blocking(move || {
-        let RemovedPlugin { plugin, keep_files } = removed;
-        match store.remove(&plugin, keep_files) {
-            // A world that has ended finds them gone at the next start.
-            Ok(()) => {
-                let act: HostAction =
-                    Box::new(move |world, now| world.plugin_files_gone(&plugin, now));
-                let _ = shared.world.blocking_send(Command::Host { act });
-            }
-            Err(error) => {
-                tracing::error!(%plugin, %error, "the files of a removed plugin are still there");
-            }
-        }
-    });
 }

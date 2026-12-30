@@ -548,12 +548,13 @@ parts on one machine without a server, for the tests of a plugin. Plugins can be
 
 ## 10. In the window
 
-To be drawn in Mazok before it is built. What the drawing has to hold:
+Drawn on 2026-12-30 and accepted by the owner: `design/plugins.mazok`, with [the spec](../design/specs/plugins.md). Nothing of it is built. The spec also says what a page (section 5.2) and the
+manifest (section 3) still need for it; step P4 adds that. What the drawing holds:
 
 | Place | What is there |
 |---|---|
 | Under a voice channel in the list | One line per activity: its icon and its status ("Track name, artist", "Poker, 4 at the table") |
-| The voice room | A button "Activities" with what can be started here. An activity is one of the things on the canvas, beside the streams: it can be large, one of several, in its own window, on the whole screen |
+| The voice room | A button "Activities" with what can be started here. An activity is one of the things on the canvas, beside the streams: it can be large, beside streams in a column of its own, in its own window, on the whole screen. One page at a time is on the canvas |
 | The frame of a page | Icon and name of the plugin, who started it, the volume if it plays, "Close"; "End for everybody" for those who may |
 | Settings of the party, "Plugins" | Installed and available, on and off, channels, settings, what it may do, what it uses, why it stopped |
 | Phones | The page takes the whole tab, in the frame |
@@ -580,13 +581,13 @@ Texas hold'em without limit, two to nine players, for chips that are worth nothi
 | The page | What plays, with cover, artist, a link to it on SoundCloud and how far it is; the queue, in which one can move and remove; search; a field for a link to a track or a playlist |
 | The line under the channel | The track |
 | Commands | `/play <link or words>`, `/skip`, `/queue`. `/play` starts the music in the room the member is in; the answer is seen by them alone |
-| Rights | A setting names the roles that manage the queue; without one, everybody who may bring sound into the room. Skipping someone else's track by a vote of half the room |
+| Rights | A setting names the roles that manage the queue; without one, everybody who may bring sound into the room. Whoever has one of these roles skips a track at once, and so does whoever added it; everybody else by a vote of half the room, and without the setting that is everybody |
 | Sound | HTTPS to the API of SoundCloud, then the stream (AAC); it is decoded in the sandbox, not in the server |
 | An empty room | Pauses after a minute, ends after ten |
 
 **SoundCloud's rules, read on 2026-12-29** ([terms](https://developers.soundcloud.com/docs/api/terms-of-use), [guide](https://developers.soundcloud.com/docs/api/guide)):
 
-- Every use needs an application registered with SoundCloud and its id and secret. So **each server brings its own**, as two settings. The way SoundCloud recommends for
+- Every use needs an application registered with SoundCloud and its id and secret. So **each server brings its own**, as two settings. They are not `required`: that would keep the plugin off, and nobody could open the page that says what is missing. The way SoundCloud recommends for
   registering asks for the paid plan Artist Pro; whether the other way (its page "Your Apps") is open without it was not tried.
 - Artist, SoundCloud and a link to the track must be shown. Nothing may be kept beyond the session. Tracks their makers closed to others (`access: blocked`) do not play.
 - 1,500 starts of a track in 24 hours for each application ([rate limits](https://developers.soundcloud.com/docs/api/rate-limits)). The page says so when they are used up.

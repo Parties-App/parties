@@ -19,7 +19,12 @@ fn build() -> Vec<u8> {
         .expect("the folder of all crates");
     let manifest = crates.with_file_name("plugins").join("Cargo.toml");
     let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("plugins");
-    let output = Command::new(env!("CARGO"))
+    let cargo = Path::new(env!("CARGO"));
+    let output = Command::new(cargo)
+        // The compiler beside this cargo. The one `PATH` finds is chosen by the
+        // folder it starts in, and for a crate of the registry that is outside
+        // of the repository and its rust-toolchain.toml.
+        .env("RUSTC", cargo.with_file_name("rustc"))
         .args(["build", "--release", "--locked", "--package", "escape"])
         .args(["--target", TARGET])
         .arg("--manifest-path")

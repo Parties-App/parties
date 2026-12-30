@@ -1,7 +1,9 @@
 //! `plugins/escape`, built and running, and a party that only a test has.
 
+pub mod endings;
 pub mod grown;
 mod guest;
+pub mod outside;
 mod party;
 
 use std::collections::HashMap;
@@ -10,13 +12,13 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use parties_plugin_api::Manifest;
-use parties_plugin_host::world::{Activity, Member, Status, View};
+use parties_plugin_host::world::{Activity, Command, Member, Status, View};
 use parties_plugin_host::{Code, End, HostOptions, Log, PluginHost, Run, Start};
 use tempfile::TempDir;
 use tokio::sync::{OnceCell, mpsc};
 
 pub use guest::escape;
-pub use party::{BREAKS, Done, Party};
+pub use party::{BREAKS, Done, Party, Sound};
 
 /// Nothing in these tests takes this long unless it hangs.
 const FOREVER: Duration = Duration::from_secs(30);
@@ -47,9 +49,15 @@ pub fn host() -> &'static PluginHost {
 }
 
 pub fn new_host() -> PluginHost {
+    let servers = outside::servers();
     let options = HostOptions {
         memory_mb: 4096,
         processor_percent: 3200,
+        in_mbit: 4000,
+        out_mbit: 4000,
+        allow_addresses: servers.allowed(),
+        listen_ports: servers.free.to_vec(),
+        authorities: vec![servers.authority.clone()],
         ..HostOptions::default()
     };
     PluginHost::new(&options).expect("the engine starts")
@@ -251,6 +259,18 @@ pub fn new_activity(id: u64) -> Activity {
         channel: CHANNEL,
         started_by: MEMBER,
         resumed: false,
+    }
+}
+
+pub fn command(id: u64) -> Command {
+    Command {
+        id,
+        channel: CHANNEL,
+        room: None,
+        activity: None,
+        member: member(MEMBER),
+        name: "deal".into(),
+        arguments: String::new(),
     }
 }
 

@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use parties_plugin_api::limits::MAX_CONNECTIONS;
+
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
 
@@ -50,8 +52,8 @@ pub const MAX_MOVED_ENTRIES: u64 = 1000;
 pub const MAX_OPEN_FILES: usize = 64;
 /// How many of them each plugin that runs can have open whatever the others do.
 pub const KEPT_OPEN_FILES: usize = 8;
-/// The files and folders all plugins together have open without another value.
-/// Linux gives a server 1,024 without being asked for more.
+/// The files, folders and connections all plugins together have open without
+/// another value. Linux gives a server 1,024 without being asked for more.
 pub const DEFAULT_ALL_OPEN_FILES: u32 = 512;
 /// What has to stay free on the disk. Below it no plugin writes.
 pub const MIN_FREE_DISK: u64 = 1024 * MIB as u64;
@@ -60,6 +62,131 @@ pub const MIN_FREE_DISK: u64 = 1024 * MIB as u64;
 pub const FREE_DISK_KNOWN: Duration = Duration::from_secs(1);
 /// The most bytes of a file that are written or read in one step.
 pub const FILE_STEP: usize = 64 * KIB;
+
+// Section 4.2: the network.
+
+/// How long the answer of the system about its own networks holds.
+pub const OWN_NETWORKS_KNOWN: Duration = Duration::from_secs(60);
+/// The most addresses the machine may have. With more nobody looks at them
+/// all for every connection, and plugins have no network.
+pub const MAX_OWN_NETWORKS: usize = 1024;
+/// How long a socket may go to an address after a name led to it.
+pub const NAME_KNOWN: Duration = Duration::from_secs(300);
+/// The most names that are remembered for that.
+pub const MAX_KNOWN_NAMES: usize = 256;
+/// The most addresses of a name.
+pub const MAX_ADDRESSES: usize = 32;
+/// The most names of a plugin that are looked up at the same time. Others
+/// wait.
+pub const MAX_LOOKUPS: usize = 4;
+/// The most of all plugins together. Each is a thread, which stays until the
+/// system has answered.
+pub const MAX_ALL_LOOKUPS: usize = 64;
+
+// Section 4.3: the network.
+
+/// What a plugin receives, in Mbit/s.
+pub const PLUGIN_IN_MBIT: u32 = 32;
+/// What it sends.
+pub const PLUGIN_OUT_MBIT: u32 = 8;
+/// What all plugins together receive without another value, in Mbit/s.
+pub const DEFAULT_ALL_IN_MBIT: u32 = 128;
+/// What they send.
+pub const DEFAULT_ALL_OUT_MBIT: u32 = 32;
+/// How much of a line can be saved up.
+pub const TRAFFIC_SAVED: Duration = Duration::from_millis(250);
+/// The most bytes of a connection that are sent or received in one step, and
+/// what waits here when the system does not take them at once.
+pub const NETWORK_STEP: usize = 64 * KIB;
+/// What the system keeps of a socket in each direction. To somebody a tenth of
+/// a second away that lets through about 6 Mbit/s over one connection.
+pub const SOCKET_BUFFER: usize = 72 * KIB;
+/// What an attempt to connect counts as sent. The packets for it are smaller;
+/// this keeps a plugin from making 256 a second.
+pub const CONNECTION_COST: usize = 4 * KIB;
+/// What a datagram counts beside its bytes, for what is around it on the way.
+pub const DATAGRAM_COST: usize = 64;
+/// The most bytes of a datagram: what fits into one of IPv4.
+pub const MAX_DATAGRAM_LEN: usize = 65_507;
+/// The most bytes of datagrams of a socket that wait for their turn, with
+/// [`DATAGRAM_COST`] for each: two of the largest. WASI 0.3 hands over each
+/// before it waits.
+pub const MAX_WAITING_DATAGRAMS_LEN: usize = 2 * (MAX_DATAGRAM_LEN + DATAGRAM_COST);
+/// The most datagrams one call of WASI 0.2 sends or receives.
+pub const MAX_DATAGRAMS: usize = 16;
+/// The most connections that wait to be accepted. They are with the system
+/// and count to nobody.
+pub const MAX_BACKLOG: u32 = 8;
+/// How long nobody is accepted after there was no place for them.
+pub const ACCEPT_AGAIN: Duration = Duration::from_millis(100);
+/// How long bytes are still sent after the plugin let go of the stream it
+/// wrote them to, or of its request: of the answer and of what became of it.
+pub const SENT_BEHIND: Duration = Duration::from_secs(10);
+/// What HTTP keeps of a connection in each direction. The headers of an answer
+/// have to fit into it.
+pub const WEB_BUFFER: usize = 16 * KIB;
+/// The most bytes of a body that a request gives away in one step.
+pub const WEB_STEP: usize = 8 * KIB;
+/// The most bytes that wait to be sent behind the encryption.
+pub const SECRET_BUFFER: usize = 16 * KIB;
+/// The most bytes of a set of headers a plugin makes, as wasmtime counts them:
+/// each name has 32 beside its letters, and each value 40.
+pub const MAX_WEB_FIELDS_LEN: usize = 8 * KIB;
+/// The most bytes of the path of a request, with what is asked behind it.
+pub const MAX_WEB_PATH_LEN: usize = 8 * KIB;
+/// The most bytes of the host of a request, with its port: a name has 253.
+pub const MAX_WEB_HOST_LEN: usize = 259;
+/// The most letters of a method nobody knows.
+pub const MAX_WEB_METHOD_LEN: usize = 32;
+/// The most requests, answers and sets of headers that are there at a time.
+/// Whoever goes beyond is ended.
+pub const MAX_WEB_RESOURCES: usize = 256;
+/// How long a request may take to be connected.
+pub const WEB_CONNECTING: Duration = Duration::from_secs(30);
+/// How long the other side may be silent before the answer and in it, and how
+/// long it may take nothing of what is sent.
+pub const WEB_SILENCE: Duration = Duration::from_secs(600);
+
+/// What a set of headers takes in memory when it was filled with as many names
+/// as fit into [`MAX_WEB_FIELDS_LEN`], emptied, and filled with values of one
+/// name: the tables for both stay. The longest path is in it.
+const FIELDS_MEMORY: usize = 53 * KIB;
+/// What encryption takes for a connection: a record that comes in, what was in
+/// it, one that goes, and the keys.
+const SECRET_MEMORY: usize = 48 * KIB + SECRET_BUFFER;
+/// What comes over a connection of HTTP: what is read, a piece on its way to
+/// the plugin, and one it took a part of. Each holds on to the buffer it was
+/// read into, which can be twice as large.
+const WEB_IN_MEMORY: usize = 3 * 2 * WEB_BUFFER;
+/// What goes over it: what is written, which grows by doubling, and a piece
+/// behind that.
+const WEB_OUT_MEMORY: usize = 2 * WEB_BUFFER + WEB_STEP;
+/// What the exchange itself takes: how far it is, its clocks and its task.
+const EXCHANGE_MEMORY: usize = 4 * KIB;
+/// The most memory this process has for a connection. HTTPS takes the most,
+/// with the headers of the request, or those that come behind its body.
+pub const CONNECTION_MEMORY: usize =
+    WEB_IN_MEMORY + WEB_OUT_MEMORY + SECRET_MEMORY + FIELDS_MEMORY + EXCHANGE_MEMORY;
+/// The most memory of a request, an answer or a set of headers. The headers of
+/// an answer may be as long as [`WEB_BUFFER`]: about 51 KiB were measured for
+/// each further one, and 64 KiB for one with what is there only once.
+pub const WEB_RESOURCE_MEMORY: usize = FIELDS_MEMORY;
+/// The most memory of a name that is remembered.
+const NAME_MEMORY: usize = KIB;
+/// The most memory the network of a plugin takes in this process, beside what
+/// counts to [`MAX_HELD_LEN`].
+pub const NETWORK_MEMORY: usize = MAX_CONNECTIONS as usize * CONNECTION_MEMORY
+    + MAX_WEB_RESOURCES * WEB_RESOURCE_MEMORY
+    + MAX_KNOWN_NAMES * NAME_MEMORY;
+/// The same with what the system keeps of the connections.
+pub const ALL_NETWORK_MEMORY: usize = NETWORK_MEMORY + MAX_CONNECTIONS as usize * 2 * SOCKET_BUFFER;
+
+const _: () = {
+    assert!(ALL_NETWORK_MEMORY <= 64 * MIB);
+    // Other sockets take less than one of HTTPS.
+    assert!(MAX_WAITING_DATAGRAMS_LEN <= CONNECTION_MEMORY);
+    assert!(NETWORK_STEP <= CONNECTION_MEMORY);
+};
 
 // Section 4.3: memory and what is held for a plugin.
 
@@ -122,7 +249,7 @@ pub const STATUS_EVERY: Duration = Duration::from_secs(1);
 /// The most characters of a status line, and of an argument of one.
 pub const MAX_STATUS_CHARS: usize = 128;
 /// The most arguments of a status line.
-pub const MAX_STATUS_ARGUMENTS: usize = 8;
+pub const MAX_TEXT_ARGUMENTS: usize = 8;
 /// The largest picture, in bytes.
 pub const MAX_PICTURE_LEN: usize = 512 * KIB;
 /// The most pixels on a side of one.
@@ -146,3 +273,29 @@ pub const MAX_COMPILED_LEN: usize = 48 * MIB;
 /// Plugins that wait for the compiler beside the one it works on. Whoever
 /// comes later waits without handing over the code.
 pub const WAITING_FOR_COMPILER: usize = 1;
+
+// Sections 4.3 and 6.4: commands, chat and sound.
+
+/// How long a plugin has to answer a command.
+pub const ANSWERING: Duration = Duration::from_secs(10);
+/// The most commands that wait for an answer: as many as events may.
+pub const MAX_OPEN_COMMANDS: usize = MAX_EVENTS;
+/// The most characters of an answer.
+pub const MAX_ANSWER_CHARS: usize = 1000;
+/// The most messages a plugin posts or deletes in [`POSTS_IN`].
+pub const MAX_POSTS: usize = 10;
+/// See [`MAX_POSTS`].
+pub const POSTS_IN: Duration = Duration::from_secs(10);
+/// The samples of a second, for each channel.
+pub const SOUND_HERTZ: u32 = 48_000;
+/// The length of a frame.
+pub const FRAME: Duration = Duration::from_millis(20);
+/// The samples of a frame, for each channel.
+pub const FRAME_SAMPLES: usize = 960;
+/// How much of a sound waits here at most.
+pub const SOUND_AHEAD: Duration = Duration::from_secs(2);
+/// How far behind its time a sound makes up for it. One that is further behind
+/// goes on from where it is.
+pub const MAX_SOUND_BEHIND: Duration = Duration::from_millis(100);
+/// The most sounds that play or whose end the plugin has not heard of.
+pub const MAX_SOUNDS_TOLD: usize = 128;

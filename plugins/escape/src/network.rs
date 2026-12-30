@@ -1,57 +1,77 @@
 //! Tries to reach something, in both versions of WASI.
 
-use std::net::{TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+mod leaving;
+mod newer;
+mod older;
+mod posts;
+mod web;
 
-use crate::bindings::wasi::sockets::ip_name_lookup::resolve_addresses;
-use crate::bindings::wasi::sockets::types::{
-    IpAddressFamily, IpSocketAddress, Ipv4SocketAddress, TcpSocket, UdpSocket as NewUdpSocket,
-};
+use std::net::{TcpStream, UdpSocket};
+
+use crate::bindings::wasi::sockets::types::{TcpSocket, UdpSocket as NewerUdpSocket};
 use crate::told;
 
-pub async fn reach(words: &[&str]) -> String {
-    let kind = |error: std::io::Error| error.kind();
+/// What is kept open between two messages.
+#[derive(Default)]
+pub struct Held {
+    older: Vec<TcpStream>,
+    older_udp: Vec<UdpSocket>,
+    newer: Vec<TcpSocket>,
+    newer_udp: Vec<NewerUdpSocket>,
+    answers: Vec<web::Answer>,
+    datagrams: Vec<newer::Sending>,
+    posts: posts::Held,
+    leaving: leaving::Held,
+}
+
+pub async fn reach(held: &mut Held, words: &[&str]) -> String {
     match words {
-        ["2", "tcp", address] => told(TcpStream::connect(address).map(|_| "").map_err(kind)),
-        ["2", "listen", address] => told(TcpListener::bind(address).map(|_| "").map_err(kind)),
-        ["2", "udp", address] => told(UdpSocket::bind(address).map(|_| "").map_err(kind)),
-        ["2", "look-up", name] => {
-            let found = (*name, 80).to_socket_addrs();
-            told(found.map(|found| found.count()).map_err(kind))
+        ["let-go"] => {
+            *held = Held::default();
+            "ok".to_owned()
         }
-        ["3", "tcp", port] => told(tcp(crate::number(port) as u16, false).await.map(|()| "")),
-        ["3", "listen", port] => told(tcp(crate::number(port) as u16, true).await.map(|()| "")),
-        ["3", "udp", port] => told(udp(crate::number(port) as u16).await.map(|()| "")),
-        ["3", "look-up", name] => told(
-            resolve_addresses((*name).to_owned())
-                .await
-                .map(|found| found.len()),
-        ),
+        ["2", words @ ..] => older::reach(held, words),
+        ["3", words @ ..] => newer::reach(held, words).await,
+        ["get", url] => told(web::get(url, web::Times::default()).await),
+        ["get-slowly", patience, nap, url] => {
+            let times = web::Times {
+                first: Some(crate::number(patience)),
+                between: Some(crate::number(patience)),
+                nap: crate::number(nap),
+                ..web::Times::default()
+            };
+            told(web::get(url, times).await)
+        }
+        ["get-connected-in", patience, url] => {
+            let times = web::Times {
+                connecting: Some(crate::number(patience)),
+                ..web::Times::default()
+            };
+            told(web::get(url, times).await)
+        }
+        ["post", words @ ..] => posts::post(&mut held.posts, words).await,
+        ["leave", words @ ..] => leaving::leave(&mut held.leaving, words).await,
+        ["tunnel", url] => told(web::tunnel(url).await),
+        // How many answers begin, whose bodies nobody reads.
+        ["get-many", url, count] => {
+            for _ in 0..crate::number(count) {
+                match web::begin(url).await {
+                    Ok(answer) => held.answers.push(answer),
+                    Err(error) => {
+                        return format!("{} then {}", held.answers.len(), crate::name(&error));
+                    }
+                }
+            }
+            held.answers.len().to_string()
+        }
         _ => format!("there is no way to {words:?}"),
     }
 }
 
-/// The machine itself, where the test has something that listens.
-fn local(port: u16) -> IpSocketAddress {
-    IpSocketAddress::Ipv4(Ipv4SocketAddress {
-        port,
-        address: (127, 0, 0, 1),
-    })
-}
-
-type Tried = Result<(), crate::bindings::wasi::sockets::types::ErrorCode>;
-
-async fn tcp(port: u16, listen: bool) -> Tried {
-    let socket = TcpSocket::create(IpAddressFamily::Ipv4)?;
-    if listen {
-        socket.bind(local(port))?;
-        socket.listen().map(drop)
-    } else {
-        socket.connect(local(port)).await
+/// What was said, or how much of it when it is long.
+fn shown(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) if text.len() <= 100 => text.to_owned(),
+        _ => bytes.len().to_string(),
     }
-}
-
-async fn udp(port: u16) -> Tried {
-    let socket = NewUdpSocket::create(IpAddressFamily::Ipv4)?;
-    socket.bind(local(0))?;
-    socket.send(b"out".to_vec(), Some(local(port))).await
 }

@@ -12,6 +12,9 @@ wasmtime::component::bindgen!({
         "parties:plugin/audio.[method]sound.position": trappable,
         default: async | trappable,
     },
+    with: {
+        "parties:plugin/audio.sound": crate::interfaces::Sound,
+    },
     exports: { default: async | store },
     additional_derives: [PartialEq],
 });

@@ -115,8 +115,8 @@ impl Drop for Share {
     }
 }
 
-pub(crate) fn lock(processor: &Mutex<Processor>) -> MutexGuard<'_, Processor> {
-    processor.lock().unwrap_or_else(PoisonError::into_inner)
+pub(crate) fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Work that is held to a [`Share`].

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use parties_plugin_api::manifest::Setting;
+use parties_plugin_api::manifest::{Capabilities, Setting};
 use tokio::time::sleep_until;
 use wasmtime::component::StreamReader;
 use wasmtime::{Engine, Store, UpdateDeadline};
@@ -12,12 +12,15 @@ use wasmtime_wasi::I32Exit;
 
 use super::{End, Failure, Patience, Shared};
 use crate::events::Events;
-use crate::files::{Disk, Folder, Part, Places, Quota};
+use crate::files::{Disk, Folder, Part, Quota};
 use crate::host::{Code, TickerGuard};
 use crate::limits::{MAX_CALL_LEN, MAX_FILES, MAX_HANDLES, MAX_TASK_ENTRIES};
 use crate::memory::Memory;
 use crate::meter::{Metered, Share};
+use crate::network::{AllNetwork, Outside, Reach};
+use crate::open::Places;
 use crate::plugin::Plugin;
+use crate::sounds::Frame;
 use crate::words;
 
 /// All a run needs.
@@ -30,6 +33,9 @@ pub(super) struct Life {
     pub(super) disk_mb: u32,
     pub(super) disk_place: Part,
     pub(super) open_places: Places,
+    pub(super) capabilities: Capabilities,
+    pub(super) network: AllNetwork,
+    pub(super) outside: Outside,
     pub(super) share: (Share, Arc<TickerGuard>),
     pub(super) patience: Patience,
     pub(super) used: Arc<Memory>,
@@ -44,6 +50,7 @@ impl Life {
     pub(super) fn live(self) -> End {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
+            .enable_io()
             .build();
         let Ok(runtime) = runtime else {
             return End::Failed(Failure::Host);
@@ -71,11 +78,12 @@ impl Life {
             bytes: u64::from(self.disk_mb) * 1024 * 1024,
             entries: MAX_FILES,
         };
+        let places = Arc::new(self.open_places);
         let folder = Folder::open(
             self.files.clone(),
             quota,
             self.disk_place,
-            self.open_places,
+            Arc::clone(&places),
             self.disk,
         );
         let folder = match folder {
@@ -83,7 +91,18 @@ impl Life {
             Err(error) => return End::Failed(Failure::Folder(error.to_string())),
         };
         let shared = Arc::clone(&self.shared);
-        let plugin = Plugin::new(&self.files, folder, self.used, self.settings, self.shared);
+        let log = Arc::clone(&shared.log);
+        let rules = self.capabilities.network.clone();
+        let reach = Reach::new(rules, self.network, self.outside, places, log);
+        let plugin = Plugin::new(
+            &self.files,
+            folder,
+            reach,
+            self.used,
+            self.capabilities,
+            self.settings,
+            self.shared,
+        );
         let plugin = match plugin {
             Ok(plugin) => plugin,
             Err(error) => return End::Failed(Failure::Folder(words::of(&error))),
@@ -95,6 +114,7 @@ impl Life {
         tokio::select! {
             biased;
             end = watch(&shared, self.patience) => end,
+            end = keep_time(&shared) => end,
             end = show_status(&shared) => end,
             came = Metered::new(code, share) => ended(came),
         }
@@ -170,6 +190,40 @@ async fn show_status(shared: &Shared) -> End {
             shared.world.set_status(activity, status).await;
         }
         let next = shared.inbox().stage.next_status_at(now);
+        wait(next, changed).await;
+    }
+}
+
+/// Hands out the frames of the sounds when each is due, and says of a command
+/// when it is too late for an answer.
+async fn keep_time(shared: &Shared) -> End {
+    loop {
+        let changed = shared.due.notified();
+        let now = Instant::now();
+        let (frames, late) = shared.tell(|inbox, _| {
+            let frames = inbox.sounds.due(now);
+            for end in inbox.sounds.finished(now) {
+                inbox.queues.sound_ended(end, now);
+            }
+            (frames, inbox.commands.expired(now))
+        });
+        for frame in frames {
+            let Frame {
+                activity,
+                sound,
+                samples,
+            } = frame;
+            shared.world.sound_frame(activity, sound, samples);
+        }
+        shared.tell_ended_sounds();
+        for command in late {
+            shared.world.command_answered(command, None);
+        }
+        let next = {
+            let inbox = shared.inbox();
+            let next = [inbox.sounds.next_at(), inbox.commands.next_at()];
+            next.into_iter().flatten().min()
+        };
         wait(next, changed).await;
     }
 }

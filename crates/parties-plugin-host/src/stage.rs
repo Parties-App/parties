@@ -11,7 +11,7 @@ use parties_proto::picture;
 use crate::bucket::Bucket;
 use crate::limits::{
     MAX_PICTURE_LEN, MAX_PICTURE_NAME, MAX_PICTURE_SIDE, MAX_PICTURES, MAX_PICTURES_LEN,
-    MAX_STATUS_ARGUMENTS, MAX_STATUS_CHARS, PICTURES_A_SECOND, PICTURES_AT_ONCE, STATUS_EVERY,
+    MAX_STATUS_CHARS, MAX_TEXT_ARGUMENTS, PICTURES_A_SECOND, PICTURES_AT_ONCE, STATUS_EVERY,
 };
 use crate::memory::Memory;
 use crate::world::{ActivityId, ArgumentValue, Status, Text, ViewId};
@@ -205,20 +205,29 @@ fn has_allowed_size(data: &[u8]) -> bool {
 /// known to the client alone, which formats and cuts it; here its parts are
 /// held to the same length.
 pub(crate) fn status_fault(status: &Status) -> Option<&'static str> {
+    text_fault(&status.text, MAX_STATUS_CHARS)
+}
+
+/// What is wrong with a text that has `most` characters at most, as has every
+/// argument of a message.
+pub(crate) fn text_fault(text: &Text, most: usize) -> Option<&'static str> {
     let too_long = |text: &str, most: usize| text.chars().count() > most;
-    match &status.text {
-        Text::Plain(text) if too_long(text, MAX_STATUS_CHARS) => Some("its text is too long"),
+    match text {
+        Text::Plain(text) if too_long(text, most) => Some("its text is too long"),
         Text::Plain(_) => None,
         Text::Message(message) => {
             if too_long(&message.id, MAX_TEXT_KEY_LEN) {
                 return Some("the name of its message is too long");
             }
-            if message.arguments.len() > MAX_STATUS_ARGUMENTS {
+            if message.arguments.len() > MAX_TEXT_ARGUMENTS {
                 return Some("it has too many arguments");
             }
             let long = message.arguments.iter().any(|argument| {
-                too_long(&argument.name, MAX_TEXT_KEY_LEN)
-                    || matches!(&argument.value, ArgumentValue::Text(text) if too_long(text, MAX_STATUS_CHARS))
+                let value = match &argument.value {
+                    ArgumentValue::Text(text) => text.as_str(),
+                    _ => "",
+                };
+                too_long(&argument.name, MAX_TEXT_KEY_LEN) || too_long(value, most)
             });
             long.then_some("an argument is too long")
         }

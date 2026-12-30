@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::limits::{MAX_EVENTS, MAX_MESSAGE_LEN, MAX_PAGE_LEN, MAX_PAGE_MESSAGES, MAX_VIEWS};
 use crate::world::{
-    Activity, ActivityId, ChatMessage, Command, Event, MemberId, Presence, View, ViewId,
+    Activity, ActivityId, ChatMessage, Command, Event, MemberId, Presence, SoundEnd, View, ViewId,
     ViewMessage,
 };
 
@@ -138,6 +138,17 @@ impl Queues {
             }
         }
         self.vital(Event::ActivityEnded(id), now);
+    }
+
+    /// A sound of the plugin is over.
+    pub(crate) fn sound_ended(&mut self, end: SoundEnd, now: Instant) {
+        self.vital(Event::SoundEnded(end), now);
+    }
+
+    /// How many ends of sounds wait.
+    pub(crate) fn sound_ends(&self) -> usize {
+        let is_end = |event: &&Event| matches!(event, Event::SoundEnded(_));
+        self.events.iter().filter(is_end).count()
     }
 
     /// The plugin never hears of this activity.
@@ -403,8 +414,8 @@ impl Queues {
 }
 
 /// Whether an event counts to [`MAX_EVENTS`]. The others are few: there are 64
-/// activities at a time, and one that ends before the plugin heard of it is
-/// not told of.
+/// activities at a time, one that ends before the plugin heard of it is not
+/// told of, and nobody plays while too many ends of sounds wait.
 fn is_ordinary(event: &Event) -> bool {
     !matches!(
         event,

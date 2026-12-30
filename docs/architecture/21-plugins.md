@@ -2,7 +2,7 @@
 
 > Status: design, 2026-12-29. Asked for by the owner that day (D-56). **Step P1 is begun:** the crate `parties-plugin-api` reads the manifest, the package and its
 > parts and checks them (section 3), and `parties-pack` makes a package of a folder. The crate `parties-plugin-host` runs a server part in its sandbox: its life, its folder and its limits
-> (sections 4.1 to 4.3) are built, the network and the interfaces `commands`, `chat`, `audio` and `voice` are not and refuse. So far only its tests run a plugin: whatever the server and the client have to do with plugins is not built.
+> (sections 4.1 to 4.3) are built, with the network and all interfaces but `voice`, which refuses. So far only its tests run a plugin: whatever the server and the client have to do with plugins is not built.
 > The owner decided on 2026-12-30 that plugins run as machine code only, and inside the server and the client, not in processes of their own.
 > What was tried, on one PC, is in section 14.
 > The interface itself is in the crate, in [wit/](../../crates/parties-plugin-api/wit/): [types.wit](../../crates/parties-plugin-api/wit/types.wit), [server.wit](../../crates/parties-plugin-api/wit/server.wit),
@@ -177,12 +177,12 @@ number is assumed, not measured. Only a plugin that takes nothing at all for 30 
 
 ### 4.2 What it may reach
 
-**Built are the files, the clocks, the random numbers and the log.** The network is not: sockets and lookups refuse everything, in both versions of WASI, and a component that imports `wasi:http` is not started.
+**All of it is built,** in both versions of WASI but for HTTP: that is there in WASI 0.3 only. Nothing in the standard library of Rust asks for the older one, and a component that imports `wasi:http` 0.2 is not started.
 
 | WASI 0.3 | |
 |---|---|
-| `wasi:http` client | Yes, within `network` |
-| `wasi:sockets` TCP and UDP, names | Yes, outward, within `network`. Listening is refused unless the host of the server names the port in `server.toml` |
+| `wasi:http` client | Yes, within `network`. HTTP/1.1, a connection of its own for each request, straight to the address: no proxy, whatever the environment of the server says. The host in a request has to be a name |
+| `wasi:sockets` TCP and UDP, names | Yes, outward, within `network`. Listening, and a socket with an address of its own choice, are refused unless the host of the server names the port in `server.toml`. Keep-alive can be turned on and off; how often it asks, how many machines a packet passes and what the system keeps of a socket are not for the plugin to say ("not supported") |
 | `wasi:filesystem` | One folder, `/`, on disk `<data_dir>/plugins/<id>/files`. Nothing above it exists, and a link that leads out of it is not followed |
 | `wasi:clocks`, `wasi:random` | Yes. The random numbers are the system's: poker shuffles with them. 1 MiB of them in one call |
 | `wasi:cli` | Standard output and error go to the log of the server under the name of the plugin, cut at 1 KiB a line and 100 lines a minute. No environment, no arguments, an empty input |
@@ -192,11 +192,18 @@ Rust's standard library for the target `wasm32-wasip2` asks for WASI 0.2 underne
 **The network of the server's owner is not the internet.** Before a connection is made, the address it goes to is looked at, not the name, for a name may point anywhere. An IPv4 address inside
 an IPv6 one is taken out first. Refused, whatever `network` says, are all addresses that IANA's registries of special addresses do not call globally reachable (private, loopback,
 link-local, unspecified, shared, multicast and so on), the addresses of the machine itself, and everything in the networks it is directly connected to; those are read
-at the start and every minute. The host of the server can allow single addresses in `server.toml`. What stands elsewhere in the network of the same owner under
-a public address is not known to us and is not protected by this.
+when they are needed and the last answer is a minute old. The host of the server can allow single addresses in `server.toml`. Such an address is open for TCP and UDP alike, as far as the manifest asks for it. What stands elsewhere in the network of the same owner under
+a public address is not known to us and is not protected by this. **Nor is the public address of a router in front of the server:** the server does not know it, and a router that lets its own network in by that address lets a plugin in too.
+Likewise a translation between IPv6 and IPv4 (NAT64) under a prefix that the operator of the network chose is not seen; the one IANA names is. On Windows an address the system is about to give up is not in the list we read; its network is, for as long as another address of it is.
 
-A socket goes only to an address that a permitted name was resolved to in the last five minutes, or that `network` names itself. HTTP goes through a connector of ours
-that makes the same checks, because wasmtime's own makes none.
+A socket goes only to an address that a permitted name was resolved to in the last five minutes, or that `network` names itself. That is looked at when the connection is made, and for UDP at every datagram that goes: a plugin that sends to one address for longer looks the name up again.
+A datagram that comes is given to the plugin only if it could have been sent there, or if the socket has one of the ports of `server.toml`. The system is never told whom a UDP socket is connected to, so nothing goes past this. HTTP goes through a connector of ours
+that makes the same checks, because wasmtime's own makes none: every request looks its name up anew and connects to an address that was looked at, not to the name. A redirect comes to the plugin as an answer. If it follows it, that is another request.
+
+A name is looked up only if an entry of `network` means it. What is not a name in the plain sense is refused before anybody is asked, for resolvers read `2130706433`, `0x7f.1` and `127.1` as 127.0.0.1. Of the answer the plugin gets the addresses it may reach.
+
+**HTTPS** is checked by rustls against the authorities the system believes, read when the first plugin needs them, and against those that the options of the plugin host add. The system does not check it itself: Windows may then go to addresses that stand in a stranger's certificate, which would be a way
+into the owner's network. The price: Windows loads some of its authorities only when a program of its own needs them, so a server on a fresh Windows may refuse a good certificate. That is not tried. Whether a certificate was revoked is not asked.
 
 ### 4.3 Limits
 
@@ -207,11 +214,11 @@ that makes the same checks, because wasmtime's own makes none.
 | Processor | A quarter of one core, with up to one second saved up; then it waits for tenths of a second | One core, within what all plugins have together |
 | Network | 32 Mbit/s in, 8 Mbit/s out | The same |
 | Connections and lookups open at a time | 32 | 128 |
-| Bytes the host holds for it (HTTP bodies, streams, lists of folders) | 16 MiB | The same |
+| Lists of folders and sound the host holds for it | 16 MiB | The same |
 | Tasks | 1,024 entries in wasmtime's table of them, which is about 256 tasks and what they wait with | The same |
 
 - **Files are counted when they are written**, in the calls that write, lengthen or make a file, and refused there with "no space". wasmtime has no such limit, so our own layer stands before its
-  file interface, in WASI 0.2 and 0.3; the same for the bytes of sockets. When less than 1 GiB is free on the disk, no plugin can write, not even over what is there; the disk is asked for that once a second, and what was promised to plugins since then is taken off. The room is taken before a change is made and settled after it, in one step for the plugin and for all of them, so two that write at once cannot both have the last of it. Folders and links count to the 10,000 as files do. A file with two
+  file interface, in WASI 0.2 and 0.3. When less than 1 GiB is free on the disk, no plugin can write, not even over what is there; the disk is asked for that once a second, and what was promised to plugins since then is taken off. The room is taken before a change is made and settled after it, in one step for the plugin and for all of them, so two that write at once cannot both have the last of it. Folders and links count to the 10,000 as files do. A file with two
   names counts once, and a removed one for as long as the plugin has it open. Bytes are lengths of files, not blocks of the disk. What is in the folder is counted when a run begins, so nobody else may write there meanwhile. For that each file is asked itself how long it is: on NTFS
   a folder goes on giving the old length for every other name of a file.
 - **Folders lie at most 32 deep in each other**, that of the plugin not counted. The host knows which of them lies in which, so that this holds for a path through a link or an open folder too. Where a folder is made or moved deeper, the plugin is told "name too long".
@@ -219,8 +226,29 @@ that makes the same checks, because wasmtime's own makes none.
   the host itself can have put there, the plugin does not start, and its owner reads why.
 - **A path has 1,000 bytes at most**, for macOS takes 1,023. On Windows names are refused that its calls understand in different ways (`a.`, `aux`, `a:b`), because a plugin could cheat the books with them.
 - **A plugin has at most 64 files and folders open**, each for as long as a descriptor or a stream holds it. All plugins together have as many as `open_files` in `server.toml` says (section 8), of which 8 are kept for each plugin that runs: one can take what is left, not those. A plugin is
-  told "insufficient memory" when there is none for it, since WASI has no word for too many open files; one for which no 8 are left is not started. A list of a folder is read as a whole in both versions of WASI and keeps nothing open. Beside these, the call a plugin is in may open up to some 35 more
+  told "insufficient memory" when there is none for it (a socket of WASI 0.2: "new socket limit"), since WASI has no word for too many open files; one for which no 8 are left is not started. A list of a folder is read as a whole in both versions of WASI and keeps nothing open. Beside these, the call a plugin is in may open up to some 35 more
   for a moment: the folders on the way to a file, or those it goes through. The server has to be allowed all of them with its own: Linux gives a process 1,024 unless it asks for more, and `parties-server` asks for more in P2.
+- **Every connection is counted before there is a socket,** and, as long as the plugin runs, until nothing holds it any more, neither the socket nor one of its streams: those that are open, sockets that are not connected yet, requests of HTTP, those that came in, and names that are looked up. The connections of requests that were let go close one after another when the plugin waits next, not in the call itself. A connection counts to `open_files` too, together with the files,
+  and the 8 that are kept for each plugin are for both. A plugin that asked for 128 connections can so take a quarter of the 512. Beside them each run has about three descriptors of its own for its thread. At most 4 names of a plugin are looked up at a time and 64 of all; more wait. A lookup cannot be taken back: it is a thread that waits for the system, and its place among the 64 is taken until the system has answered, also when the plugin has ended.
+- **Bytes are counted before they are read or written,** of a plugin and of all of them, a quarter of a second saved up at most. TCP is counted by what is in it, the headers and the encryption of HTTPS included, and UDP with 64 bytes more for each datagram; what IP and TCP put around it is not. An attempt to connect counts as 4 KiB, which makes some 250 a second at most.
+  Whoever is over it waits, and the other side is held back by the window of the connection. Datagrams that nobody takes are lost in the 72 KiB the system keeps of a socket. Those a plugin sends wait for their turn, two of the largest for each socket; one more is refused with "out of memory". Among the plugins there are no turns for the line of all: whoever asks first gets what is there.
+- **The network of a plugin takes 64 MiB at the very worst,** which count to no plugin: 18 MiB with the system and 46 MiB in the server. The largest thing there is a request over HTTPS, 401 KiB: 72 KiB each way with the system, 96 KiB for what comes in, 40 KiB for what goes out, 64 KiB for the encryption, 53 KiB for its headers and path or for the headers behind its body, and 4 KiB for how far it is.
+  A connection of TCP has the same with the system and one piece of 64 KiB that waits; a socket of UDP has it too, and 128 KiB of datagrams. That is 50.1 MiB for 128 of them. Requests, answers and sets of headers that are there beside that are 256 at most, 53 KiB each, 13.3 MiB; whoever goes beyond is ended. A set of 8 KiB takes that much when it was filled with names, emptied and filled with values, as was measured.
+  Names that were looked up take the last 0.25 MiB. The sum is in the code, which does not build above 64 MiB. A test brings a plugin as far as it gets, with nobody listening to it: it measures the server against the 46 MiB, and found 25 MiB with 80 requests, the other side of them included. There are no more than some 80 that send a body at a time, for each takes about 12 of the 1,024 entries for tasks; 120 whose answers nobody reads were there at once.
+  72 KiB let through 6 Mbit/s over one connection to somebody 100 ms away, and as much from there, which is more than music takes. Linux gives a socket twice what it is asked for; the server asks it what it gave, and then for half. That is not tried.
+- **Headers and first lines.** A set of headers that a plugin makes has 8 KiB, as wasmtime counts them: 32 bytes beside each name and 40 beside each value. The headers of an answer have 16 KiB together. A path has 8 KiB, a host 259 bytes and a method nobody knows 32; wasmtime bounds none of the three, so our own functions stand before its.
+  **An error that a plugin gives to the server loses its words there.** WASI lets it carry a text of any length behind the body of a request or an answer, and wasmtime would keep that until somebody asks. Whoever asks what became of such a request reads "internal error" without a text. The parts of a body stay in the memory of the plugin until they can be sent, one piece of 8 KiB at a time.
+  **The length of a request.** One without contents says `content-length: 0`, unless its method is GET, HEAD, OPTIONS, TRACE, CONNECT or DELETE, or the plugin has said a length itself. One whose end the plugin gives only after it has begun goes in pieces, with nothing in them. Contents go in pieces, too, when the plugin says no length. **Those of GET and HEAD do not go out then, and nobody tells the plugin:** a request may come with a stream that stays empty, and what is in it is not known when the request begins. With a length they are sent.
+- **Time.** An HTTP request has 30 seconds to be connected, its encryption included. After that the other side may be silent for 10 minutes before the answer and as long in the middle of it, and for as long it may take nothing of what is sent; less if the plugin says so. **The time before the answer counts from when the request was sent whole. While it is still being sent it begins anew whenever the other side takes something,** so a long upload is not cut as long as it goes on, and one that stands still is, also when it is the plugin that has nothing to send.
+  Time in which a connection waits for its share of the line, to send or to receive, does not count as silence. Until it is connected it does count. What a connection does after the answer began goes on beside the plugin and not in its share of the processor; the line is what bounds it.
+  **An exchange that went well ends in good order, whether the plugin asks what became of its request or not.** What it handed over whole is still sent, for up to 10 seconds after it let go of the answer and of that question, and has its place among the connections meanwhile. Then the connection is cut, whatever the other side does, so that the system does not go on with it either. It is cut too when the plugin broke off the body itself, or ended before it had handed over all: the other side has to see that something is missing.
+  When the plugin ends, what is not with the system yet is lost and that connection is cut; what is there goes on for up to 10 seconds. An answer that is there counts as a connection until the plugin has let go of it, also when the other side has closed. A stream of TCP that was dropped has the same 10 seconds for the piece that waits in the server, and on Windows 10 more for what the system took.
+  **Windows** goes on with a connection for as long as the other side is there once it was told that nothing more comes, and nothing we call makes it stop: a peer that took nothing was seen to keep it for seven minutes, when the trial ended. So there the end is said only when the other side has everything, by a thread of its own that looks every 10 ms at first and every 250 ms in the end, and until then the connection has its place. That work is outside the plugin's share of the processor; the number of its connections is what bounds it.
+  When the plugin ends on Windows, those of its connections over which something is still under way outlast it by up to some 10 seconds, each with such a thread: 128 at most, or as many as it may have. From then on they count to nobody, neither to a new run of the plugin nor to `open_files`, and what the system has of them, 72 KiB each, stands beside the sum above.
+  **On other systems** the end is said at once. For HTTP the server then waits those 10 seconds for the other side to end as well. What the system still has of a plain TCP stream, or of HTTP when the plugin has ended, up to 72 KiB, stays with it until the other side has it or the system gives up, and counts to nobody. None of that was tried there.
+  **A server that ends its answer by ending its side of the connection** gets no more of a request that is still being sent then: the connection is cut, and the plugin reads "protocol error" if it asks what became of the request. When the answer says how long it is, or comes in pieces, all of the request arrives.
+  No `connection: close` is sent. The server would not be the first to end by it, for the plugin host ends each connection as soon as the answer is there, and it would let a server mark the end of an answer in another way.
+- **Up to 8 connections wait to be let in** at each socket that listens. Until then they are with the system and count to nobody, neither to the connections nor to `open_files`; more are turned away.
 - **A task has no number of its own in wasmtime 48.** There is no hook that counts tasks. What can be bounded is the table in which it keeps them, together with the streams, the futures and the sets they
   wait in. A plugin that goes beyond ends, as with a trap; it is not told "no". Each task that waits in the middle of a call may keep a stack of up to 512 KiB, so 256 of them may cost 128 MiB beside the memory of the plugin, which nothing counts.
 - **What else a plugin has at a time** (descriptors, timers, streams of WASI 0.2) is 1,024 things at most, and the handles inside of its component, those of resources of its own included, are 16,384. One call hands over 2 MiB at most. Going beyond ends the plugin too.
@@ -266,7 +294,7 @@ that makes the same checks, because wasmtime's own makes none.
 
   This memory counts to no plugin and to none of `memory_mb`. Only one is compiled at a time, so it is there once; whoever comes behind such a component waits for a minute or more. These are the worst that were looked for and found, and there may be worse. What was compiled for another processor than that of the PC was compiled there and not run.
 - **The compiler has one thread, of low priority.** Under our service for Linux it stays as it was: the unit filters the calls for that (`@resources`). There the processor share is what holds.
-- **The list of the machine's own networks** (section 4.2) is read through netlink, which our unit forbids (`RestrictAddressFamilies`). P2 adds `AF_NETLINK` with its reason. Wherever the list cannot be read, plugins have no network and the owner is told.
+- **The list of the machine's own networks** (section 4.2) is read through netlink, which our unit forbids (`RestrictAddressFamilies`). P2 adds `AF_NETLINK` with its reason. Wherever the list cannot be read, or has more than 1,024 addresses, plugins have no network, and the log of each says so.
 
 Other bounds of the server side:
 
@@ -275,12 +303,13 @@ Other bounds of the server side:
 | Plugins on a server; activities at a time | 32; 64, of which one member can have started 4 |
 | `server.wasm` | 16 MiB, and what it may cost (above). Compiled once at installation and at each start, one at a time, on a thread of its own |
 | Status line | One change a second for each activity reaches the members, the last one. 128 characters and 8 arguments. How long a message of the plugin gets in a language is known only to the client that formats it, which cuts it there; the host holds a plain line and each argument to 128 characters, and leaves out a line that breaks this, with a word in the log |
-| Arguments of a command; its answer | 1,000 characters each |
+| Arguments of a command; its answer | 1,000 characters each. An answer that is a message has 8 arguments, each as long at most; one that breaks this is not given, with a word in the log, and another may follow |
+| Commands without an answer | 1,024 at a time, one more is refused with "busy". After ten seconds, or when the plugin ends, the server is told that nothing came. Each is told of once |
 | Pictures given with `set-picture` | 512 KiB and 1024 by 1024 each; 64 for an activity, 32 MiB for a plugin, which count to its memory; 4 a second, 64 at once |
-| Messages written; deleted | 10 in 10 seconds together |
+| Messages written; deleted | 10 in any 10 seconds together, those the server then refuses included. 8,000 characters, or less if the server says so |
 | Log | 1 KiB a line, 100 lines a minute; the newest 1 MiB of each plugin is kept. Control characters are replaced. The host writes what ended a run there, too |
 | Folders listed | Such a list is read as a whole; the open ones count to the 16 MiB the host holds |
-| Sounds | One for each activity |
+| Sounds | One for each activity. Two seconds of each wait at most, 192 KB for one channel and 384 KB for two, which count to the 16 MiB the host holds: 43 with two channels. One more is refused with "busy", and so is one while 128 sounds play or have an end the plugin has not heard of |
 
 ### 4.4 In the server and in the client
 
@@ -406,9 +435,12 @@ server's time, and a plugin stream begins with it and repeats it every 30 second
 backwards. A clock of the computer that is wrong does no harm. How exact it is depends on the path; some tens of milliseconds are assumed, and enough for a card game and a track.
 
 **Sound.** A plugin that plays has a track of the kind auxiliary in the voice channel, without a session and with its activity named. The rules for
-auxiliary sound hold: deafened members get none. The plugin writes samples; the plugin host paces them and encodes Opus (stereo, 128 kbit/s,
+auxiliary sound hold: deafened members get none. The plugin writes samples; the plugin host paces them (**built**) and encodes Opus (stereo, 128 kbit/s,
 within the limit of the channel); the server sends the packets on as it does those of members. Each listener has a volume for it, our slider, in the frame of the page and
 on the line under the channel. The plugin neither sees nor sets it.
+
+**The pace.** Every 20 ms a frame goes to the server, the first at once. A frame that is late by up to 100 ms is made up for; after a longer delay the sound goes on from where it is and is not hurried. A pause is not made up for, and neither pausing nor beginning anew makes a sound faster. The position is what was sent. A sound is finished 20 ms after its last frame, which is
+filled with silence; it is stopped when the plugin lets go of it, and cut off when its activity or the plugin ends. The end of a sound comes before the end of its activity.
 
 **The sound belongs to the room, not to who started it:** it goes on when they leave, are muted, kicked or banned. So whoever has `MuteMembers` in the channel can end an activity that plays, and ending it is one press on its line.
 
@@ -462,7 +494,7 @@ in_mbit = 128
 out_mbit = 32
 processor_percent = 0     # of one core; 0: as section 4.3 says
 hosted_pages = 16         # section 13
-allow_addresses = []      # private addresses a plugin may reach, such as "192.0.2.10:8080"
+allow_addresses = []      # private addresses a plugin may reach, such as "192.0.2.10:8080", over TCP and UDP alike
 listen_ports = []         # ports a plugin may listen on
 ```
 
@@ -593,7 +625,9 @@ gigabytes. The files and the clock were closed, each with a test that failed bef
 The second review also found that folders in each other by the thousand held the thread for seconds, and that one plugin could take all the files a process may have open; both have a bound now. On 2026-12-30 all of these tests ran anew with the plugin as machine code. None of the paths, links and ways of writing the tests try leads out of its folder or past its quota now, also after a restart; that is what they try, not a proof. An endless loop ends in the time a plugin has, a run that is dropped was gone after 24 ms, and a plugin that takes all it can cost the server 46 MiB beside the compiled code, with 32 MiB of memory of its own. A panic put into the server where it answers a plugin ended that plugin alone. A link the plugin makes itself could not be tried there, for Windows refused to make one; a link that was put into its folder was.
 
 An endless loop was ended on time, and a component that asks for more than the client's interface was refused. Two small Rust plugins were built against the WIT, one for each world.
-**Not tried:** Linux, macOS, phones, ARM; the network; drawing; sound anybody heard; changing 44.1 kHz to 48 kHz, which comes on top of decoding.
+The network, commands, chat and the pace of sound were built on 2026-12-30 and tried on the same PC, with servers on its loopback that a test allows, with names and networks a test makes up, and with a certificate it makes. For nearly every rule it was seen that a test fails when the rule is taken away. Addresses are refused in every form the tests know: private, loopback, link-local, shared, inside an IPv6 address in five ways, as a number in place of a name, as a name that leads there the first time or the second, as the second address of a UDP socket, as the target of a redirect.
+
+**Not tried:** Linux, macOS, phones, ARM; **a connection of a plugin to the internet, and the authorities of the system,** for the tests stay on the machine; IPv6 but for what is refused; many plugins on one line; drawing; sound anybody heard; changing 44.1 kHz to 48 kHz, which comes on top of decoding.
 
 ## 15. What can go wrong
 
@@ -616,7 +650,7 @@ Everything that parses what comes from outside (package, parts, pages, frames) g
 | | |
 |---|---|
 | `crates/parties-plugin-api` | **Built.** The WIT, the manifest, the package and its parts: reading, checking, limits. No runtime. With it the program `parties-pack`, which needs nothing the crate does not have |
-| `crates/parties-plugin-host` | wasmtime for both sides; features `server` (WASI, sound) and `client`. The only crate that names wasmtime. **Built:** the feature `server` without the network and without `commands`, `chat`, `audio` and `voice`. What is behind our interfaces is the trait `World`, which only tests implement so far |
+| `crates/parties-plugin-host` | wasmtime for both sides; features `server` (WASI, sound) and `client`. The only crate that names wasmtime. **Built:** the feature `server` without `voice`, and `audio` without Opus: the server is given samples. What is behind our interfaces is the trait `World`, which only tests implement so far |
 | `crates/parties-opus` | Our Opus wrapper, taken out of `parties-audio`, because the plugin host needs it without devices |
 | `parties-proto`, `parties-server`, `parties-core`, `parties-ui` | Their share: messages, state and rights; streams and cache; the renderer of pages |
 | `plugins/` | A workspace of its own, for `wasm32-wasip2`: `escape/` (**built**: it tries to get out of the sandbox, and the tests of the plugin host tell it how), `sdk/` (`parties-plugin`), `poker/`, `music/` |
@@ -627,7 +661,7 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 
 | Step | Result | Shows |
 |---|---|---|
-| P1 | API crate (built), plugin host with the limits and our layer before files (built), network and the rest of our interfaces; a test plugin that tries to get out (built for what is there) | Every line of sections 4.2 and 4.3 has a test that fails without it |
+| P1 | API crate (built), plugin host with the limits and our layer before files (built), network and the rest of our interfaces but `voice` (built); a test plugin that tries to get out (built) | Every line of sections 4.2 and 4.3 has a test that fails without it, but for what says "not tried": the internet, the authorities of the system, and other systems than Windows |
 | P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4). Protocol, state, permission, installation, settings, `partiesctl plugins`, the plugin stream | Two headless clients and a test plugin talk to each other |
 | P3 | Client part in the engine: cache, compiler, the note, pages compared, limits; the entitlement on macOS (section 4.4) | A page from a server, headless |
 | P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins" | The test plugin in the window |

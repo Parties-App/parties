@@ -7,7 +7,8 @@ use wasmtime_wasi::p2::bindings::filesystem::preopens::Host;
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder};
 
 use super::*;
-use crate::files::{AllFiles, AllOpen, Listings, Quota, SystemDisk};
+use crate::files::{AllFiles, Listings, Quota, SystemDisk};
+use crate::open::AllOpen;
 
 /// A plugin that only has its folder.
 struct Plugin {
@@ -24,9 +25,9 @@ impl Plugin {
             entries: 100,
         };
         let all = Arc::new(AllFiles::new(1000)).part();
-        let places = Arc::new(AllOpen::new(64)).places().expect("a place");
+        let places = Arc::new(AllOpen::new(64)).places(0).expect("a place");
         let disk = Arc::new(SystemDisk);
-        let folder = Folder::open(path.to_path_buf(), quota, all, places, disk);
+        let folder = Folder::open(path.to_path_buf(), quota, all, Arc::new(places), disk);
         let wasi = WasiCtxBuilder::new()
             .allow_blocking_current_thread(true)
             .preopened_dir(path, "/", FsPerms::ReadWrite)

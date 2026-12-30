@@ -10,6 +10,7 @@ mod given;
 mod lanes;
 mod network;
 mod party;
+mod sound;
 mod strain;
 
 mod bindings {
@@ -40,6 +41,10 @@ struct State {
     stubborn: bool,
     /// What it holds on to.
     held: strain::Held,
+    /// What it has open.
+    open: network::Held,
+    /// What it plays.
+    sound: sound::Held,
 }
 
 impl bindings::Guest for Escape {
@@ -77,8 +82,9 @@ async fn obey(state: &mut State, message: ViewMessage) -> Result<(), String> {
             "ok".to_owned()
         }
         ["party", words @ ..] => party::ask(words).await,
+        ["sound", words @ ..] => sound::play_with(&mut state.sound, words).await,
         ["given", version] => given::by(version).await,
-        ["net", words @ ..] => network::reach(words).await,
+        ["net", words @ ..] => network::reach(&mut state.open, words).await,
         ["file", version, words @ ..] => files::attempt(version, words).await,
         ["reckon", which, by] => lanes::reckon(which, number(by) as i32),
         ["strain", words @ ..] => strain::strain(&mut state.held, words).await,
@@ -109,7 +115,9 @@ fn name(error: &impl std::fmt::Debug) -> String {
     if let Some(name) = error.split("name: \"").nth(1) {
         return name.split('"').next().unwrap_or_default().to_owned();
     }
-    let variant = error.rsplit("::").next().unwrap_or_default();
+    // Without what the error carries.
+    let plain = error.split('(').next().unwrap_or_default();
+    let variant = plain.rsplit("::").next().unwrap_or_default();
     let mut name = String::new();
     for letter in variant.chars() {
         if letter.is_uppercase() && !name.is_empty() {

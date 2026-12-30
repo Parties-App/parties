@@ -57,12 +57,141 @@ allow = ["CC0-1.0"]
 name = "ksni"
 allow = ["Unlicense"]
 
-# The next two are in nothing that is built. `tray-icon` is not built for
-# Linux, but the check follows what it would need there all the same.
+# wasmtime, which runs the plugins, with its compiler
+# (crates/parties-plugin-host). Its interpreter, `pulley-*`, runs nothing here:
+# wasmtime and its compiler ask for it whatever is turned off. The exception to the licence only takes a duty
+# away: whoever passes on a program need not name them for what the compiler
+# put into it.
+[[licenses.exceptions]]
+name = "cranelift-assembler-x64"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-assembler-x64-meta"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-bforest"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-bitset"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-codegen"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-codegen-meta"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-codegen-shared"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-control"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-entity"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-frontend"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-isle"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-native"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "cranelift-srcgen"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "pulley-interpreter"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "pulley-macros"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "regalloc2"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-environ"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-component-macro"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-component-util"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-core"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-cranelift"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-fiber"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-jit-debug"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-jit-icache-coherence"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-unwinder"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-versioned-export-macros"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-internal-wit-bindgen"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-wasi"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "wasmtime-wasi-io"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
+[[licenses.exceptions]]
+name = "winx"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
 [[licenses.exceptions]]
 name = "target-lexicon"
 allow = ["Apache-2.0 WITH LLVM-exception"]
 
+# In nothing that is built. `tray-icon` is not built for Linux, but the check
+# follows what it would need there all the same.
 [[licenses.exceptions]]
 name = "option-ext"
 allow = ["MPL-2.0"]

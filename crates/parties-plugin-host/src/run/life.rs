@@ -1,0 +1,189 @@
+//! A run from its first moment to its last, on its own thread.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use parties_plugin_api::manifest::Setting;
+use tokio::time::sleep_until;
+use wasmtime::component::StreamReader;
+use wasmtime::{Engine, Store, UpdateDeadline};
+use wasmtime_wasi::I32Exit;
+
+use super::{End, Failure, Patience, Shared};
+use crate::events::Events;
+use crate::files::{Disk, Folder, Part, Places, Quota};
+use crate::host::{Code, TickerGuard};
+use crate::limits::{MAX_CALL_LEN, MAX_FILES, MAX_HANDLES, MAX_TASK_ENTRIES};
+use crate::memory::Memory;
+use crate::meter::{Metered, Share};
+use crate::plugin::Plugin;
+use crate::words;
+
+/// All a run needs.
+pub(super) struct Life {
+    pub(super) engine: Engine,
+    pub(super) code: Code,
+    pub(super) settings: Vec<Setting>,
+    pub(super) files: PathBuf,
+    pub(super) disk: Arc<dyn Disk>,
+    pub(super) disk_mb: u32,
+    pub(super) disk_place: Part,
+    pub(super) open_places: Places,
+    pub(super) share: (Share, Arc<TickerGuard>),
+    pub(super) patience: Patience,
+    pub(super) used: Arc<Memory>,
+    pub(super) shared: Arc<Shared>,
+}
+
+/// How the code came back.
+type Came = wasmtime::Result<Result<(), String>>;
+
+impl Life {
+    /// Runs the plugin. What it held is gone when this answers.
+    pub(super) fn live(self) -> End {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build();
+        let Ok(runtime) = runtime else {
+            return End::Failed(Failure::Host);
+        };
+        let shared = Arc::clone(&self.shared);
+        let used = Arc::clone(&self.used);
+        let mut end = runtime.block_on(self.run());
+        drop(runtime);
+        if let End::Failed(Failure::Trap(reason)) = &mut end
+            && used.was_refused()
+        {
+            let most = used.limit() / (1024 * 1024);
+            reason.push_str(&format!(
+                "; it asked for more than its {most} MiB of memory"
+            ));
+        }
+        if let End::Failed(failure) = &end {
+            shared.log.note_end(&failure.to_string());
+        }
+        end
+    }
+
+    async fn run(self) -> End {
+        let quota = Quota {
+            bytes: u64::from(self.disk_mb) * 1024 * 1024,
+            entries: MAX_FILES,
+        };
+        let folder = Folder::open(
+            self.files.clone(),
+            quota,
+            self.disk_place,
+            self.open_places,
+            self.disk,
+        );
+        let folder = match folder {
+            Ok(folder) => folder,
+            Err(error) => return End::Failed(Failure::Folder(error.to_string())),
+        };
+        let shared = Arc::clone(&self.shared);
+        let plugin = Plugin::new(&self.files, folder, self.used, self.settings, self.shared);
+        let plugin = match plugin {
+            Ok(plugin) => plugin,
+            Err(error) => return End::Failed(Failure::Folder(words::of(&error))),
+        };
+        let (share, _clock) = self.share;
+        let code = execute(store(&self.engine, plugin), self.code, Arc::clone(&shared));
+        // In this order: code that never waits must not keep the others from
+        // their turn.
+        tokio::select! {
+            biased;
+            end = watch(&shared, self.patience) => end,
+            end = show_status(&shared) => end,
+            came = Metered::new(code, share) => ended(came),
+        }
+    }
+}
+
+fn store(engine: &Engine, plugin: Plugin) -> Store<Plugin> {
+    let mut store = Store::new(engine, plugin);
+    store.limiter(|plugin| &mut plugin.limiter);
+    store.set_epoch_deadline(1);
+    store.epoch_deadline_callback(|_| Ok(UpdateDeadline::Yield(1)));
+    store.set_hostcall_fuel(MAX_CALL_LEN);
+    store.set_max_component_handles(MAX_HANDLES);
+    if let Some(tasks) = store.concurrent_resource_table() {
+        tasks.set_max_capacity(MAX_TASK_ENTRIES);
+    }
+    store
+}
+
+async fn execute(mut store: Store<Plugin>, code: Code, shared: Arc<Shared>) -> Came {
+    let part = code.part.instantiate_async(&mut store).await?;
+    let events = StreamReader::new(&mut store, Events { shared })?;
+    store
+        .run_concurrent(async |store| part.call_run(store, events).await)
+        .await?
+}
+
+fn ended(came: Came) -> End {
+    match came {
+        Ok(Ok(())) => End::Finished,
+        Ok(Err(reason)) => End::Failed(Failure::Error(words::cut(&reason))),
+        Err(error) => match error.downcast_ref::<I32Exit>() {
+            Some(I32Exit(0)) => End::Finished,
+            Some(I32Exit(code)) => {
+                let reason = format!("it ended itself with the number {code}");
+                End::Failed(Failure::Error(reason))
+            }
+            None => End::Failed(Failure::Trap(words::of(&error))),
+        },
+    }
+}
+
+/// Ends when the plugin has kept others waiting for too long.
+async fn watch(shared: &Shared, patience: Patience) -> End {
+    loop {
+        let changed = shared.changed.notified();
+        let (stops, hangs) = {
+            let inbox = shared.inbox();
+            if inbox.abandoned {
+                return End::CutOff;
+            }
+            let stops = inbox.stop_at.map(|asked| asked + patience.stopping);
+            (stops, inbox.queues.hangs_at(patience.hanging))
+        };
+        let now = Instant::now();
+        if stops.is_some_and(|at| at <= now) {
+            return End::CutOff;
+        }
+        if hangs.is_some_and(|at| at <= now) {
+            return End::Failed(Failure::Hanging);
+        }
+        wait(stops.into_iter().chain(hangs).min(), changed).await;
+    }
+}
+
+/// Shows the status lines of the activities when their time has come.
+async fn show_status(shared: &Shared) -> End {
+    loop {
+        let changed = shared.status.notified();
+        let now = Instant::now();
+        let due = shared.inbox().stage.due(now);
+        for (activity, status) in due {
+            shared.world.set_status(activity, status).await;
+        }
+        let next = shared.inbox().stage.next_status_at(now);
+        wait(next, changed).await;
+    }
+}
+
+/// Waits until that time or until something changed.
+async fn wait(until: Option<Instant>, changed: impl Future<Output = ()>) {
+    let time = async {
+        match until {
+            Some(until) => sleep_until(until.into()).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        () = changed => {}
+        () = time => {}
+    }
+}

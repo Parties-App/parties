@@ -428,22 +428,25 @@ and nothing else. All that is built is permissive, as this decision asks:
 | `clipboard-win`, `error-code` | BSL-1.0 | The clipboard of the Windows client |
 | `to_method` | CC0-1.0 | `rav1d`, the AV1 decoder of the client |
 | `ksni` | Unlicense | The tray of the Linux client. 2026-12-27, decided by the owner, for this crate alone |
-| `target-lexicon` | Apache-2.0 WITH LLVM-exception | Nothing that is built, see below |
+| wasmtime 48 and its parts: `wasmtime`, `wasmtime-environ`, `wasmtime-internal-*`, `wasmtime-wasi`, `wasmtime-wasi-io`, `winx`, `cranelift-*`, `pulley-interpreter`, `pulley-macros`, `regalloc2`, `target-lexicon`; each has a line of its own in `deny.toml` | Apache-2.0 WITH LLVM-exception | The plugin host (D-56), which no program contains yet. The two of its interpreter, `pulley-*`, are there because wasmtime 48 and its compiler ask for them without a way to leave them out; plugins do not run in it |
 | `option-ext` | MPL-2.0 (weak copyleft, for changes of its own files) | Nothing that is built, see below |
 
-The last two belong to what `tray-icon` needs on Linux, where it is not built
+The last one belongs to what `tray-icon` needs on Linux, where it is not built
 since 2026-12-23 ([19](19-linux-client.md) section 3): `cargo tree` finds them
 on no system. `cargo deny` finds them still, it seems because it takes
 `tray-icon` for Windows and then follows its dependencies for every system of
-its list. Without the two exceptions the check fails. Whether the one for
+its list. Without the exception the check fails. An older `target-lexicon` comes the
+same way. Whether the exception for
 `option-ext` may stay is **for the owner to confirm**.
 
 `wasmparser`, with which `parties-plugin-api` looks into the parts of a plugin
 (D-56), and what its tests make components with (`wit-component`, `wit-parser`,
 `wasm-encoder`, `wasm-metadata`, `wast`, `wat`) need no exception: each is given
 under Apache-2.0 WITH LLVM-exception, Apache-2.0 or MIT, at our choice.
-wasmtime itself is under the first alone. Its crates get their exceptions, each
-by name, with the plugin host that brings them.
+wasmtime itself is under the first alone. Its crates have their exceptions, each
+by name, since 2026-12-29, with the plugin host that brings them. The names are from the
+licence fields of the locked crates; `cargo deny` has not been run on them locally.
+The copies of five WASI files in `plugins/escape/wit/deps/` are under that licence too, which lies beside them.
 
 Every package carries the licence texts of what is in it, and each program
 has a bill of materials: [11](11-quality-and-release.md) section 5.4. What
@@ -1298,13 +1301,18 @@ new is stored. The phones do not ask: they offer no hardware key.
 - The first plugins, in Rust: poker in a channel, with a table worth looking at, our pictures of the members and the balance of the session; and music from
   SoundCloud into a channel, with a page to manage it.
 
-**Proposed, not yet the owner's word** (the reasons are in [21](21-plugins.md)): the client part describes a page and the client draws it; server parts run in a process of their
-own; wasmtime's long-term version 48; its interpreter Pulley in every client that runs plugin code, and on the server unless its host turns native code on; only the owner of a party installs plugins; what is played
+**Decided by the owner (2026-12-30):**
+
+- Plugins run as machine code only, on the server and in the clients. wasmtime's interpreter is not used.
+- They run inside `parties-server` and inside the client, not in processes of their own. What that costs is in [21](21-plugins.md) section 2: whoever breaks out of wasmtime has what the server or the client has, and a component
+  that makes the compiler take too much memory, or a plugin that meets a fault of wasmtime while it runs, ends it with every voice in it.
+
+**Proposed, not yet the owner's word** (the reasons are in [21](21-plugins.md)): the client part describes a page and the client draws it; wasmtime's long-term version 48; only the owner of a party installs plugins; what is played
 for in poker is worth nothing; plugins that come with the server are poker and music, without a catalogue; on the iPhone no plugin code is downloaded, the server sends the finished page; private addresses beside the server are closed to
 plugins unless its host opens them.
 **Decided by the owner (2026-12-29), knowing its terms:** the music comes from SoundCloud, although the terms forbid "any webcasting radio app" and a key may be withdrawn. Each server needs an
 application of its own registered there.
-**State:** designed. Built is the crate that reads and checks packages, `crates/parties-plugin-api`, which nothing uses yet; no plugin runs.
+**State:** designed. Built are the crate that reads and checks packages, `crates/parties-plugin-api`, and the one that runs a server part in its sandbox, `crates/parties-plugin-host`, without its network. Nothing uses them yet but tests.
 **Where:** [21](21-plugins.md), [the interface](../../crates/parties-plugin-api/wit/).
 
 ### D-57 — Transcripts of a voice channel, by a plugin
@@ -1319,7 +1327,7 @@ He pointed to [tinyasr](https://github.com/dkaraush/tinyasr) for recognizing spe
 **Proposed, not yet the owner's word** (the reasons are in [21](21-plugins.md) section 19): tinyasr runs inside the server part, so that no voice leaves the server and the service for speech to text that D-35 names is not needed;
 whoever may enter the channel may read its records; they are kept for 90 days unless the settings say otherwise.
 **State:** planned as step P9. Nothing is built. tinyasr was measured in wasmtime ([spike 023](../spikes/023-tinyasr-in-wasmtime.md)): it is fast enough with
-machine code and finished sentences, and far too slow in Pulley.
+finished sentences. Its interpreter was too slow.
 
 ## 2. Questions for the project owner
 

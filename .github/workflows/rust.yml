@@ -15,6 +15,7 @@ on:
       - "apps/**"
       - "crates/**"
       - "l10n/**"
+      - "plugins/**"
       - "vendor/**"
       - ".github/workflows/rust.yml"
       - ".github/actions/**"
@@ -30,6 +31,7 @@ on:
       - "apps/**"
       - "crates/**"
       - "l10n/**"
+      - "plugins/**"
       - "vendor/**"
       - ".github/workflows/rust.yml"
       - ".github/actions/**"
@@ -65,8 +67,9 @@ jobs:
       # rust-toolchain.toml selects the toolchain and its components.
       - run: rustup show
       - run: cargo fmt --all --check
-      # A workspace of its own.
+      # Workspaces of their own.
       - run: cargo fmt --check --manifest-path apps/parties-android/Cargo.toml
+      - run: cargo fmt --check --manifest-path plugins/Cargo.toml
       - run: pwsh scripts/check-limits.ps1
 
   # Also the code for macOS, which nobody compiles on a PC. A machine with a
@@ -208,6 +211,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/deps-cache.sh push ${{ matrix.os }}
+      # The tests of `parties-plugin-host` compile a plugin, and need no network
+      # for it when its crates are there.
+      - name: Crates of the plugins
+        if: ${{ !cancelled() }}
+        run: cargo fetch --locked --manifest-path plugins/Cargo.toml
       # Two programs at a time: with four, a dozen of those that keep time with
       # a clock failed on Windows. One that fails runs once more, alone, and the
       # page of the run names it when it passes then.

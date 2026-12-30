@@ -73,6 +73,7 @@ crates/
   parties-crash/           crash reports: what is caught, what a report holds, sending it
   parties-update/          signed releases: manifest, channels, download, installer package
   parties-plugin-api/      plugins without running them: their interface, manifest, package and parts; `parties-pack`, which makes a package
+  parties-plugin-host/     runs plugins in their sandbox; the only crate that names wasmtime
   parties-server/          server library: admission, world state, SFU, storage, audit
   parties-testkit/         headless bot client, impairment socket, fixtures
   parties-fuzz/            harnesses for everything that parses foreign input
@@ -86,6 +87,7 @@ apps/
   partiesctl/              admin command-line client
   parties-load/            load test of the server; not shipped
 fuzz/                      the harnesses for cargo-fuzz, outside the workspace
+plugins/                   plugins, compiled for `wasm32-wasip2`; a workspace of its own
 xtask/                     packaging of the other products, iOS archive, schema checks
 ```
 
@@ -112,6 +114,7 @@ xtask/                     packaging of the other products, iOS archive, schema 
 | `parties-resources-build` | None | Forbidden | A build dependency; a test of each program reads the executable back with it. [11](11-quality-and-release.md) section 5.5 |
 | `parties-update` | ed25519-dalek, sha2, flate2, semver; `ureq` behind the feature `https`; rustix on Linux | Forbidden | What a release is, shared by the client, its installer, the release command and Depot, the service the updates come from, which has a repository of its own ([17](17-depot.md)). Depends on no workspace crate. Decision D-17 |
 | `parties-plugin-api` | `parties-proto`; toml and its toml_parser, fluent-syntax, unic-langid, semver, flate2, sha2, wasmparser | Forbidden | What a package of a plugin may be, for the server that installs it and the client that fetches parts of it; no runtime and no network. Nothing uses it yet. Decision D-56, [21](21-plugins.md) sections 3 and 16 |
+| `parties-plugin-host` | `parties-plugin-api`, `parties-proto`; wasmtime and wasmtime-wasi 48, tokio, fs4, async-trait, bytes, futures-util, thread-priority | Forbidden | The server part of a plugin: compiling to machine code, its run, its folder and its limits ([21](21-plugins.md) section 4). It runs inside `parties-server`. What the server knows and does is behind the trait `World`. Nothing uses it yet |
 | `parties-crash` | crash-handler, ureq, rustls, serde_json, windows-sys, libc, mach2 | Allowed (the handler of a crash, the walk over the stack, what the system says of its modules) | What went wrong and what of it is sent. Used by `parties-video`, `parties-ui`, `parties-desktop` and `parties-serverd`; depends on no workspace crate and knows no window. Decision D-48, [11](11-quality-and-release.md) section 8 |
 | `parties-server` | transport, proto, perm, identity, media, rusqlite | Forbidden | |
 | `parties-testkit` | core, server, transport, media; quinn and rustls for the transport spike | Forbidden | Names the QUIC library next to `parties-transport` to choose the congestion controller and read the connection's statistics, until that crate exposes both (decision D-02) |
@@ -253,8 +256,9 @@ comes. Details: [08-client-design.md](08-client-design.md).
 
 - **Errors:** library crates define typed errors (`thiserror`); binaries use
   `anyhow` at the top level. Protocol errors map to wire status codes in one
-  place. Panics are bugs; `panic = "abort"` in release servers with a crash
-  report.
+  place. Panics are bugs and make a crash report. Releases do not set
+  `panic = "abort"`, and must not: a panic on the thread of a plugin ends that
+  plugin and not the server it runs in ([21](21-plugins.md) section 4.1).
 - **Logging:** `tracing` with structured fields. Secrets, tokens, message
   bodies and raw peer strings are never logged; peer-supplied strings are
   logged escaped and truncated.

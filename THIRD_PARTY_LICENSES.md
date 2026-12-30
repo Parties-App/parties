@@ -33,6 +33,7 @@ a dependency may have is in [deny.toml](deny.toml).
 | A copy of the crate cosmic-text 0.19.0 with corrections of ours | `vendor/cosmic-text/` | [cosmic-text](https://github.com/pop-os/cosmic-text) | MIT or Apache-2.0, Copyright (c) 2022 System76, in `vendor/cosmic-text/LICENSE-MIT` and `vendor/cosmic-text/LICENSE-APACHE` |
 | A copy of the crate quinn-proto 0.11.19 with a correction of ours | `vendor/quinn-proto/` | [quinn](https://github.com/quinn-rs/quinn) | MIT or Apache-2.0, Copyright (c) 2018 The quinn Developers, in `vendor/quinn-proto/LICENSE-MIT` and `vendor/quinn-proto/LICENSE-APACHE` |
 | A copy of the crate jni-sys 0.4.1 with a correction of ours, in the client for Android alone | `vendor/jni-sys/` | [jni-sys](https://github.com/jni-rs/jni-sys) | MIT or Apache-2.0, Copyright (c) 2015 The rust-jni-sys Developers, in `vendor/jni-sys/LICENSE-MIT` and `vendor/jni-sys/LICENSE-APACHE` |
+| Copies of five files of WASI 0.3.0 (clocks, files, sockets, random numbers, the environment of a program), as wasmtime-wasi 48.0.12 has them, for a plugin of the tests | `plugins/escape/wit/deps/` | [wasmtime](https://github.com/bytecodealliance/wasmtime), from [WASI](https://github.com/WebAssembly/WASI) | Apache-2.0 WITH LLVM-exception, in `plugins/escape/wit/deps/LICENSE` |
 
 Both fonts are built into the client. Their names in the files were changed to "Parties Inter" and "Parties Geist
 Mono", by `crates/parties-ui/fonts/rename.py`, so that a font of the original name on somebody's computer is not taken

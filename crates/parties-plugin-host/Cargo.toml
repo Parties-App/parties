@@ -1,0 +1,69 @@
+[package]
+name = "parties-plugin-host"
+description = "Runs the parts of a plugin in wasmtime, inside the sandbox of docs/architecture/21-plugins.md. The only crate that names wasmtime."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["server"]
+# The server part of a plugin: WASI, its folder and our interfaces. The
+# client will ask for a feature of its own and for none of this.
+server = [
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:fs4",
+    "dep:futures-util",
+    "dep:parties-plugin-api",
+    "dep:parties-proto",
+    "dep:thiserror",
+    "dep:thread-priority",
+    "dep:tokio",
+    "dep:wasmtime",
+    "dep:wasmtime-wasi",
+]
+
+[dependencies]
+# The manifest, the limits of a plugin and the interface itself.
+parties-plugin-api = { path = "../parties-plugin-api", optional = true }
+# The size a picture states in its header.
+parties-proto = { path = "../parties-proto", optional = true }
+# The runtime (Apache-2.0 WITH LLVM-exception), in the line that is looked
+# after for two years: the compiler and the async half of components.
+# No interpreter, no garbage collector, no cache on the disk, no profiler.
+wasmtime = { version = "48.0.12", default-features = false, features = ["async", "component-model", "component-model-async", "cranelift", "runtime", "std"], optional = true }
+# WASI 0.2 and 0.3 for it (Apache-2.0 WITH LLVM-exception).
+wasmtime-wasi = { version = "48.0.12", default-features = false, features = ["p2", "p3"], optional = true }
+# The timers and the thread of a run (MIT).
+tokio = { version = "1.51", default-features = false, features = ["macros", "rt", "sync", "time"], optional = true }
+# `now_or_never`, for calls that never wait (MIT OR Apache-2.0).
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
+# The streams of WASI 0.2 carry them (MIT).
+bytes = { version = "1", default-features = false, features = ["std"], optional = true }
+# Traits with async functions behind a pointer, as wasmtime-wasi has them
+# (MIT OR Apache-2.0).
+async-trait = { version = "0.1", optional = true }
+# How much room the disk has left (MIT OR Apache-2.0).
+fs4 = { version = "0.13", default-features = false, features = ["sync"], optional = true }
+# Lets the thread that compiles come behind those that carry voices (MIT). It
+# is what `parties-audio` raises its threads with.
+thread-priority = { version = "3", optional = true }
+# Typed errors (docs/architecture/02-target-architecture.md section 7).
+thiserror = { version = "2", default-features = false, features = ["std"], optional = true }
+
+[dev-dependencies]
+# A folder per test.
+tempfile = "3"
+# Components no compiler makes (both Apache-2.0 WITH LLVM-exception OR
+# Apache-2.0 OR MIT), in the version of `parties-plugin-api`.
+wasm-encoder = { version = "0.254", default-features = false, features = ["std", "component-model"] }
+wasmparser = { version = "0.254", default-features = false, features = ["std", "component-model"] }
+# Components for the tests, made from the interface itself (MIT, one of three
+# licences to choose from).
+wit-component = { version = "0.254", default-features = false, features = ["dummy-module"] }
+wit-parser = { version = "0.254", default-features = false, features = ["std"] }

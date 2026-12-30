@@ -1,0 +1,38 @@
+//! Builds the plugin. A machine that cannot fails the tests: a sandbox nobody
+//! tried to get out of is not a tested one.
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::OnceLock;
+
+const TARGET: &str = "wasm32-wasip2";
+
+/// The component `plugins/escape`.
+pub fn escape() -> &'static [u8] {
+    static BUILT: OnceLock<Vec<u8>> = OnceLock::new();
+    BUILT.get_or_init(build)
+}
+
+fn build() -> Vec<u8> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the folder of all crates");
+    let manifest = crates.with_file_name("plugins").join("Cargo.toml");
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("plugins");
+    let output = Command::new(env!("CARGO"))
+        .args(["build", "--release", "--locked", "--package", "escape"])
+        .args(["--target", TARGET])
+        .arg("--manifest-path")
+        .arg(&manifest)
+        .arg("--target-dir")
+        .arg(&target)
+        .output()
+        .expect("cargo runs");
+    assert!(
+        output.status.success(),
+        "plugins/escape does not build. It needs the target {TARGET} of rust-toolchain.toml.\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let built = target.join(TARGET).join("release").join("escape.wasm");
+    std::fs::read(&built).unwrap_or_else(|error| panic!("{}: {error}", built.display()))
+}

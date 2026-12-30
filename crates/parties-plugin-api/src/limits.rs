@@ -48,6 +48,54 @@ pub const DEFAULT_CONNECTIONS: u32 = 32;
 /// channel.
 pub const MAX_ACTIVITIES: u32 = 64;
 
+// Section 4.3: what a server part may cost to compile and to keep. The
+// numbers beside them are those of a component of 8.8 MB with a renderer of
+// SVG, decoders of pictures, regular expressions and a Fourier transform.
+
+/// The most functions of a server part, those that lead into it and out of it
+/// included. That one has 6,200.
+pub const MAX_SERVER_FUNCTIONS: usize = 30_000;
+/// The largest one of them, in bytes, as in a client part. That one has 32,000.
+pub const MAX_SERVER_FUNCTION_LEN: usize = MAX_CLIENT_FUNCTION_LEN;
+/// The most bytes of all of them. That one has 4.4 MiB.
+pub const MAX_SERVER_BODIES_LEN: usize = 8 * MIB;
+/// The most a function weighs: where it begins and at every place where its
+/// ways part or meet, as many as it has values then, and more for what gets
+/// long in the machine, such as every instruction on several numbers at once
+/// (SIMD). That one has 370,000.
+pub const MAX_FUNCTION_WEIGHT: u64 = 1_000_000;
+/// The most all functions weigh together. That one has 16,000,000, and
+/// 22,000,000 when it is compiled with SIMD.
+pub const MAX_CODE_WEIGHT: u64 = 40_000_000;
+/// The most loops of a function that lie in each other. That one has 10.
+pub const MAX_LOOP_DEPTH: usize = 64;
+/// The most types of the modules in a server part. That one has 170.
+pub const MAX_SERVER_TYPES: usize = 10_000;
+/// The most values a function is given, and the most it gives.
+pub const MAX_FUNCTION_VALUES: usize = 64;
+/// The most globals, pieces of data and elements of tables that have to be
+/// computed or put into their place at the start, a long expression for one of
+/// them counting with each of its steps. That one has 130.
+pub const MAX_SERVER_SETUP: usize = 10_000;
+/// The most modules and components inside of a server part, the most memories
+/// and the most tables they have. That one has 4, 1 and 2. The compiler lays
+/// out the first contents of each memory and table, which can be a mebibyte or
+/// four for a few bytes of data.
+pub const MAX_SERVER_MODULES: usize = 16;
+/// See [`MAX_SERVER_MODULES`]. It holds for those of all instances too.
+pub const MAX_SERVER_MEMORIES: usize = 4;
+/// See [`MAX_SERVER_MEMORIES`].
+pub const MAX_SERVER_TABLES: usize = 8;
+/// The most instances a server part makes of its modules and components. That
+/// one has 4.
+pub const MAX_SERVER_INSTANCES: usize = 16;
+/// The most the host keeps for each function, import, global and piece of data
+/// of an instance: two entries of 32 bytes for a function that is imported and
+/// put into a table.
+pub const INSTANCE_ITEM_LEN: usize = 64;
+/// The most it keeps of that for all instances.
+pub const MAX_INSTANCE_STATE_LEN: usize = 8 * MIB;
+
 // Section 5.2: what a client looks at before it compiles anything.
 
 /// The most functions of a client part, in all of its modules.

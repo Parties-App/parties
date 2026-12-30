@@ -20,6 +20,15 @@ pub const MILLISECOND: u64 = 1_000_000;
 /// What is said at once.
 const PIECE: usize = 32 * 1024;
 
+/// How many of them are how far.
+#[derive(Default)]
+struct Progress {
+    answered: Cell<usize>,
+    /// The host took two pieces of these: more than the system of the other
+    /// side keeps when that takes next to nothing.
+    full: Cell<usize>,
+}
+
 /// One that goes on until it fails.
 type Exchange = Pin<Box<dyn Future<Output = ErrorCode>>>;
 
@@ -35,7 +44,9 @@ pub async fn post(held: &mut Held, words: &[&str]) -> String {
     match words {
         // Talks to so many who may not listen, reads no answer, and goes on for
         // so many milliseconds when all have answered.
-        ["many", url, count, more] => many(held, url, number(count), number(more)).await,
+        ["many", url, count, more] => many(held, url, number(count), Some(number(more))).await,
+        // Goes on until each of them has more to say than the other side holds.
+        ["many-full", url, count] => many(held, url, number(count), None).await,
         // What becomes of one that is held and that nobody takes.
         ["held", patience, url] => {
             let times = Times {
@@ -112,14 +123,14 @@ fn many_fields() -> Fields {
     fields
 }
 
-async fn many(held: &mut Held, url: &str, count: u64, more: u64) -> String {
-    let answered = Rc::<Cell<usize>>::default();
+async fn many(held: &mut Held, url: &str, count: u64, more: Option<u64>) -> String {
+    let progress = Rc::<Progress>::default();
     for _ in 0..count {
         let exchange = endless(
             url.to_owned(),
             many_fields(),
             Times::default(),
-            Rc::clone(&answered),
+            Rc::clone(&progress),
         );
         held.exchanges.push(Box::pin(exchange));
     }
@@ -137,32 +148,29 @@ async fn many(held: &mut Held, url: &str, count: u64, more: u64) -> String {
     };
     poll_fn(|context| {
         let failed = go_on(context);
-        if answered.get() + failed >= count as usize {
+        let full = more.is_some() || progress.full.get() + failed >= count as usize;
+        if full && progress.answered.get() + failed >= count as usize {
             Poll::Ready(())
         } else {
             Poll::Pending
         }
     })
     .await;
-    let mut time = pin!(wait_for(more * MILLISECOND));
+    let mut time = pin!(wait_for(more.unwrap_or(0) * MILLISECOND));
     poll_fn(|context| {
         go_on(context);
         time.as_mut().poll(context)
     })
     .await;
+    let answered = progress.answered.get();
     match failures.first() {
-        Some(failure) => format!("{} then {failure}", answered.get()),
-        None => answered.get().to_string(),
+        Some(failure) => format!("{answered} then {failure}"),
+        None => answered.to_string(),
     }
 }
 
 /// Goes on talking whatever comes back, and reads nothing of it.
-async fn endless(
-    url: String,
-    headers: Fields,
-    times: Times,
-    answered: Rc<Cell<usize>>,
-) -> ErrorCode {
+async fn endless(url: String, headers: Fields, times: Times, progress: Rc<Progress>) -> ErrorCode {
     let (mut mouth, body) = wit_stream::new();
     let (behind, trailers) = wit_future::new(|| Ok(None));
     let said = Said {
@@ -175,7 +183,13 @@ async fn endless(
     };
     let mut talk = pin!(async {
         let _ = behind.write(Ok(Some(many_fields()))).await;
-        while mouth.write_all(vec![b'x'; PIECE]).await.is_empty() {}
+        let mut pieces = 0;
+        while mouth.write_all(vec![b'x'; PIECE]).await.is_empty() {
+            pieces += 1;
+            if pieces == 2 {
+                progress.full.set(progress.full.get() + 1);
+            }
+        }
         pending::<()>().await;
     });
     let mut listen = pin!(async {
@@ -183,7 +197,7 @@ async fn endless(
             Ok(answer) => begun(answer),
             Err(error) => return error,
         };
-        answered.set(answered.get() + 1);
+        progress.answered.set(progress.answered.get() + 1);
         match sent.await {
             Err(error) => error,
             Ok(()) => pending().await,

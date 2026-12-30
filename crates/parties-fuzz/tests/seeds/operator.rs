@@ -22,7 +22,10 @@ fn configurations() -> Seeds {
          [ceilings]\nmax_connections = 100\nmax_unauthenticated = 20\nmax_file_storage_gb = 5\n\
          [transport]\ncongestion = \"bbr\"\n\
          [backup]\ninterval_hours = 24\nkeep = 7\n\
-         [metrics]\nlisten = \"127.0.0.1:9187\"\nallow_remote = false\n",
+         [metrics]\nlisten = \"127.0.0.1:9187\"\nallow_remote = false\n\
+         [plugins]\nenabled = true\nmemory_mb = 512\ndisk_mb = 2048\nopen_files = 300\n\
+         in_mbit = 64\nout_mbit = 16\nprocessor_percent = 150\n\
+         allow_addresses = [\"192.0.2.10:8080\", \"[2001:db8::1]:443\"]\nlisten_ports = [9000]\n",
         "\0PARTIES_PORT=7900\nPARTIES_LOG_LEVEL=debug",
     ])
 }

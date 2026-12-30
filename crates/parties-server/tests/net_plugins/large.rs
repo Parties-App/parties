@@ -10,12 +10,12 @@ use parties_testkit::TestPlugin;
 use super::wire::{
     Raw, TempDir, claim, code, file_bytes, sha512, sign_in, soon, start, test_limits,
 };
-use super::{NOTHING, OWNER, announce, answer, install, list, list_now, on_disk, open};
-
-const MIB: usize = 1024 * 1024;
+use super::{
+    MIB, NOTHING, OWNER, announce, answer_to, install, list, list_now, on_disk, open, send_all,
+};
 
 /// Sends a package and has `friend` ask the world for something all the
-/// while the server works on it, from its last byte to the answer: that
+/// while the server works on it, from its first byte to the answer: that
 /// time, the longest the friend was without an answer, and what the server
 /// said.
 async fn meanwhile(
@@ -25,12 +25,13 @@ async fn meanwhile(
 ) -> (Duration, Duration, Kind) {
     let token = announce(owner, package.len(), sha512(package)).await;
     let (mut send, mut replies) = open(owner, &token.expect("a token")).await;
-    soon(send.write_all(package)).await.expect("written");
-    send.finish().expect("finished");
     let began = Instant::now();
     let mut answered = began;
     let mut longest = Duration::ZERO;
-    let end = answer(&mut replies);
+    let end = async {
+        send_all(&mut send, package).await;
+        answer_to(package.len(), &mut replies).await
+    };
     let mut end = core::pin::pin!(end);
     let end = loop {
         let state = Body::SetPresence(v2::SetPresence {
@@ -62,8 +63,12 @@ async fn the_largest_package_holds_up_nobody_who_asks_the_world() {
 
     // As long as a package may be, and none: all of it is read for that.
     let junk = file_bytes(64 * MIB, 3);
-    let status = install(&mut owner, &junk).await.expect_err("no package");
-    assert_eq!(status.code(), StatusCode::Invalid);
+    let (took, longest, end) = meanwhile(&mut owner, &mut friend, &junk).await;
+    assert!(
+        matches!(&end, Kind::Refused(status) if status.code() == StatusCode::Invalid),
+        "{end:?}"
+    );
+    assert!(longest * 4 < took, "{longest:?} of {took:?}");
     assert!(on_disk(&dir).iter().eq(&NOTHING));
 
     // Close to the most that fits the rules for its parts, compressed as

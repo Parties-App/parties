@@ -39,7 +39,7 @@ use super::media::{MediaTable, Peer};
 use super::outbox::{Outbox, Push};
 use super::search::{Search, SearchDesk, Searched};
 use super::video::Action;
-use super::{Shared, plugins, server_info, wall_clock};
+use super::{Shared, server_info, wall_clock};
 
 struct WorldTask {
     world: World,
@@ -190,7 +190,8 @@ impl WorldTask {
                 reply,
             } => {
                 let plugin = self.world.plugin_ticket(session, &token, now);
-                if let Some((ticket, store)) = plugin.zip(self.shared.plugins.clone()) {
+                let store = self.shared.plugins.as_ref().map(|on| on.store.clone());
+                if let Some((ticket, store)) = plugin.zip(store) {
                     let _ = reply.send(Ok(UploadOf::Plugin(ticket, store)));
                     return;
                 }
@@ -659,8 +660,8 @@ impl WorldTask {
             self.shared.cancel_upload(attachment);
             self.shared.files.remove(attachment);
         }
-        for removed in outcome.removed_plugins {
-            plugins::remove(&self.shared, removed);
+        if let Some((plugins, wanted)) = self.shared.plugins.as_ref().zip(outcome.plugins) {
+            plugins.wanted.send_replace(wanted);
         }
         if let Some(error) = outcome.storage_error {
             super::Counters::add(&self.shared.counters.storage_errors);

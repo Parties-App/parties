@@ -2510,6 +2510,33 @@ pub struct RemovePlugin {
 /// this area that travels on a bulk stream.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListPlugins {}
+/// Asks for the last lines of the log of a plugin. Only the owner: what a
+/// plugin writes there may be what somebody said to it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FetchPluginLog {
+    #[prost(string, tag = "1")]
+    pub plugin_id: ::prost::alloc::string::String,
+}
+/// What a plugin that runs takes of the machine.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginUsage {
+    /// Its memory, in bytes, and the most it may have.
+    #[prost(uint64, tag = "1")]
+    pub memory: u64,
+    #[prost(uint64, tag = "2")]
+    pub memory_limit: u64,
+    /// The files in its folder, in bytes, and the most they may have.
+    #[prost(uint64, tag = "3")]
+    pub disk: u64,
+    #[prost(uint64, tag = "4")]
+    pub disk_limit: u64,
+    /// How long it had the processor since this run began, in milliseconds, and
+    /// how long ago that was.
+    #[prost(uint64, tag = "5")]
+    pub processor_ms: u64,
+    #[prost(uint64, tag = "6")]
+    pub running_ms: u64,
+}
 /// One installed plugin. What comes from the package is empty while the
 /// server has not read the package.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2542,6 +2569,12 @@ pub struct PluginInfo {
     /// The channels it works in, of those the member may see.
     #[prost(uint64, repeated, tag = "11")]
     pub channel_ids: ::prost::alloc::vec::Vec<u64>,
+    /// While it runs.
+    #[prost(message, optional, tag = "12")]
+    pub usage: ::core::option::Option<PluginUsage>,
+    /// After a fault: how long until it is tried again. 0: not by itself.
+    #[prost(uint64, tag = "13")]
+    pub retry_in_ms: u64,
 }
 /// One setting of a plugin.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2601,6 +2634,24 @@ pub struct PluginPage {
     #[prost(message, repeated, tag = "1")]
     pub entries: ::prost::alloc::vec::Vec<PluginEntry>,
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginLogLine {
+    /// Unix time in milliseconds.
+    #[prost(uint64, tag = "1")]
+    pub at_ms: u64,
+    #[prost(enumeration = "PluginLogSource", tag = "2")]
+    pub source: i32,
+    /// Without an end of line.
+    #[prost(string, tag = "3")]
+    pub text: ::prost::alloc::string::String,
+}
+/// The last lines of the log of a plugin, the oldest first. The server keeps
+/// it in memory: it begins anew when the server does.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FetchPluginLogResult {
+    #[prost(message, repeated, tag = "1")]
+    pub lines: ::prost::alloc::vec::Vec<PluginLogLine>,
+}
 /// What a press on an activity of a plugin does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -2647,13 +2698,18 @@ pub enum PluginState {
     NeedsSettings = 3,
     /// Its package is missing or broken. It has to be installed again.
     InstallAgain = 4,
-    /// It is on and does not run; the reason says why.
-    Waiting = 5,
     /// The server has just started and still reads its package.
     Checking = 6,
     /// Its package could not be read at the start; the reason says why. Nothing
     /// was changed: the next start reads it again.
     Unreadable = 7,
+    /// It is being made ready to run, or waits for its turn.
+    Preparing = 8,
+    /// It runs.
+    Running = 9,
+    /// It is on and does not run, or it ended with a fault; the reason says why,
+    /// and `retry_in_ms` when it is tried again.
+    Failed = 10,
 }
 impl PluginState {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2667,9 +2723,11 @@ impl PluginState {
             Self::NeedsApproval => "PLUGIN_STATE_NEEDS_APPROVAL",
             Self::NeedsSettings => "PLUGIN_STATE_NEEDS_SETTINGS",
             Self::InstallAgain => "PLUGIN_STATE_INSTALL_AGAIN",
-            Self::Waiting => "PLUGIN_STATE_WAITING",
             Self::Checking => "PLUGIN_STATE_CHECKING",
             Self::Unreadable => "PLUGIN_STATE_UNREADABLE",
+            Self::Preparing => "PLUGIN_STATE_PREPARING",
+            Self::Running => "PLUGIN_STATE_RUNNING",
+            Self::Failed => "PLUGIN_STATE_FAILED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2680,9 +2738,11 @@ impl PluginState {
             "PLUGIN_STATE_NEEDS_APPROVAL" => Some(Self::NeedsApproval),
             "PLUGIN_STATE_NEEDS_SETTINGS" => Some(Self::NeedsSettings),
             "PLUGIN_STATE_INSTALL_AGAIN" => Some(Self::InstallAgain),
-            "PLUGIN_STATE_WAITING" => Some(Self::Waiting),
             "PLUGIN_STATE_CHECKING" => Some(Self::Checking),
             "PLUGIN_STATE_UNREADABLE" => Some(Self::Unreadable),
+            "PLUGIN_STATE_PREPARING" => Some(Self::Preparing),
+            "PLUGIN_STATE_RUNNING" => Some(Self::Running),
+            "PLUGIN_STATE_FAILED" => Some(Self::Failed),
             _ => None,
         }
     }
@@ -2725,6 +2785,42 @@ impl PluginSettingKind {
             "PLUGIN_SETTING_KIND_TOGGLE" => Some(Self::Toggle),
             "PLUGIN_SETTING_KIND_CHOICE" => Some(Self::Choice),
             "PLUGIN_SETTING_KIND_ROLES" => Some(Self::Roles),
+            _ => None,
+        }
+    }
+}
+/// Who wrote a line of the log of a plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginLogSource {
+    Unspecified = 0,
+    /// The plugin, to its standard output.
+    Output = 1,
+    /// The plugin, to its standard error.
+    Error = 2,
+    /// The server.
+    Server = 3,
+}
+impl PluginLogSource {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_LOG_SOURCE_UNSPECIFIED",
+            Self::Output => "PLUGIN_LOG_SOURCE_OUTPUT",
+            Self::Error => "PLUGIN_LOG_SOURCE_ERROR",
+            Self::Server => "PLUGIN_LOG_SOURCE_SERVER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_LOG_SOURCE_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_LOG_SOURCE_OUTPUT" => Some(Self::Output),
+            "PLUGIN_LOG_SOURCE_ERROR" => Some(Self::Error),
+            "PLUGIN_LOG_SOURCE_SERVER" => Some(Self::Server),
             _ => None,
         }
     }
@@ -3350,7 +3446,7 @@ pub struct ClientFrame {
     pub reason: ::prost::alloc::string::String,
     #[prost(
         oneof = "client_frame::Body",
-        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 257, 258, 259, 260, 261, 262"
+        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 257, 258, 259, 260, 261, 262, 266"
     )]
     pub body: ::core::option::Option<client_frame::Body>,
 }
@@ -3514,6 +3610,8 @@ pub mod client_frame {
         /// (docs/architecture/21-plugins.md section 6).
         #[prost(message, tag = "262")]
         ListPlugins(super::ListPlugins),
+        #[prost(message, tag = "266")]
+        FetchPluginLog(super::FetchPluginLog),
     }
 }
 /// One frame from the server: the response to a request, or an event.
@@ -3564,7 +3662,7 @@ pub struct Response {
     /// The typed result, for the requests that have one.
     #[prost(
         oneof = "response::Payload",
-        tags = "16, 18, 19, 35, 64, 65, 73, 97, 128, 129, 132, 133, 134, 160, 161, 192, 193, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 262"
+        tags = "16, 18, 19, 35, 64, 65, 73, 97, 128, 129, 132, 133, 134, 160, 161, 192, 193, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 262, 266"
     )]
     pub payload: ::core::option::Option<response::Payload>,
 }
@@ -3642,6 +3740,8 @@ pub mod response {
         InstallPlugin(super::InstallPluginResult),
         #[prost(message, tag = "262")]
         ListPlugins(super::PluginPage),
+        #[prost(message, tag = "266")]
+        FetchPluginLog(super::FetchPluginLogResult),
     }
 }
 /// A change of state, sent to every session that may see it.

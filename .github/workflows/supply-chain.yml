@@ -3,7 +3,8 @@ name: Supply chain
 # Advisories, licences and sources of the Rust dependencies, held to
 # deny.toml: on every change of the dependencies, and once a day, because an
 # advisory appears without a change here. GitHub runs the daily job for the
-# default branch only.
+# default branch only. And whether every package can still be made: it needs the
+# text of the licence of each crate, and a pull request runs no other tests.
 
 on:
   push:
@@ -15,6 +16,7 @@ on:
       - "plugins/Cargo.lock"
       - "rust-toolchain.toml"
       - "deny.toml"
+      - "apps/parties-release/**"
       - ".github/workflows/supply-chain.yml"
   pull_request:
     branches: [main]
@@ -25,6 +27,7 @@ on:
       - "plugins/Cargo.lock"
       - "rust-toolchain.toml"
       - "deny.toml"
+      - "apps/parties-release/**"
       - ".github/workflows/supply-chain.yml"
   schedule:
     - cron: "17 4 * * *"
@@ -69,3 +72,21 @@ jobs:
       - name: What it found
         if: failure()
         run: python3 .github/scripts/annotate.py cargo-deny "$RUNNER_TEMP/deny.log"
+
+  # The papers of every package, for every system it is for: a crate without a
+  # text of its licence is named here, and not by the release.
+  licences:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - name: Licences
+        id: licences
+        shell: bash
+        run: cargo test -p parties-release --lib --locked -- licences:: 2>&1 | tee "$RUNNER_TEMP/licences.log"
+      - name: What it found
+        if: ${{ failure() && steps.licences.outcome == 'failure' }}
+        run: python3 .github/scripts/annotate.py Licences "$RUNNER_TEMP/licences.log"

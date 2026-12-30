@@ -134,7 +134,7 @@ mod seeds {
             ("varint", varints()),
             ("frame", frames()),
             ("client_frame", client_frames()),
-            ("server_frame", server_frames()),
+            ("server_frame", [server_frames(), plugins::logs()].concat()),
             ("client_handshake", client_handshakes()),
             ("server_handshake", server_handshakes()),
             ("bulk_answer", bulk_answers::all()),

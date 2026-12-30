@@ -27,6 +27,7 @@ use crate::network::Outside;
 use crate::queues::{Busy, PageError, Queues};
 use crate::sounds::Sounds;
 use crate::stage::Stage;
+use crate::usage::Meter;
 use crate::world::{
     Activity, ActivityId, ChatMessage, Command, MemberId, Presence, View, ViewId, ViewMessage,
     World,
@@ -224,6 +225,7 @@ pub struct Run {
     end: oneshot::Receiver<End>,
     /// The answer of `end`, which gives it once.
     ended: Option<End>,
+    meter: Meter,
 }
 
 impl PluginHost {
@@ -266,6 +268,14 @@ impl PluginHost {
             log: start.log,
             world: start.world,
         });
+        let (disk_place, share) = (self.disk_place(), self.share(limits.processor_percent));
+        let meter = Meter {
+            memory: Arc::clone(&used),
+            disk: disk_place.shown(),
+            disk_limit: u64::from(limits.disk_mb) * 1024 * 1024,
+            processor: share.0.ran(),
+            since: now,
+        };
         let (sender, end) = oneshot::channel();
         let life = life::Life {
             engine: self.engine.clone(),
@@ -274,12 +284,12 @@ impl PluginHost {
             files: start.files,
             disk: start.disk,
             disk_mb: limits.disk_mb,
-            disk_place: self.disk_place(),
+            disk_place,
             open_places,
             capabilities: start.manifest.capabilities,
             network: self.network.clone(),
             outside: start.outside,
-            share: self.share(limits.processor_percent),
+            share,
             patience: start.patience,
             used,
             shared: Arc::clone(&shared),
@@ -305,6 +315,7 @@ impl PluginHost {
             shared,
             end,
             ended: None,
+            meter,
         })
     }
 }
@@ -320,6 +331,12 @@ impl Run {
         let end = (&mut self.end).await;
         let end = end.unwrap_or(End::Failed(Failure::Host));
         self.ended.insert(end).clone()
+    }
+
+    /// What the plugin takes of the machine, also after it has ended.
+    #[must_use]
+    pub fn meter(&self) -> Meter {
+        self.meter.clone()
     }
 
     /// Asks the plugin to end: it hears `stopping`, before whatever else

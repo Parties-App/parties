@@ -2,6 +2,8 @@
 
 use parties_plugin_api::Package;
 use parties_plugin_api::fuzzing::{archive, component};
+use parties_proto::prost::Message as _;
+use parties_proto::v2;
 
 use super::{Seeds, png, wav};
 
@@ -167,4 +169,26 @@ fn replaced(bytes: &[u8], from: &[u8; 4], to: &[u8; 4]) -> Vec<u8> {
         bytes[at..at + 4].copy_from_slice(to);
     }
     bytes
+}
+
+/// Answers with the log of a plugin, which the strategy for frames has not: one
+/// a reader takes, and one with a line that is too long.
+pub fn logs() -> Seeds {
+    let texts = ["a track is ready".to_owned(), "x".repeat(1025)];
+    let frames = texts.map(|text| {
+        let line = v2::PluginLogLine {
+            at_ms: 1_700_000_000_000,
+            source: v2::PluginLogSource::Output.into(),
+            text,
+        };
+        let log = v2::FetchPluginLogResult { lines: vec![line] };
+        let answer = v2::Response {
+            request_id: 1,
+            status: None,
+            payload: Some(v2::response::Payload::FetchPluginLog(log)),
+        };
+        let kind = Some(v2::server_frame::Kind::Response(answer));
+        v2::ServerFrame { kind }.encode_to_vec()
+    });
+    frames.into()
 }

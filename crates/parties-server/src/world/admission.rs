@@ -87,7 +87,6 @@ use parties_transport::handshake::server::AdmissionRequest;
 use sha2::{Digest, Sha256};
 
 use super::access::Perm;
-use super::reports::told_at_sign_in;
 use super::{Online, Scope, Session, World};
 use crate::audit::{AuditAction, AuditChanges, AuditTarget};
 use crate::bounds::{MAX_MEMBERS, RESERVED_SESSIONS};
@@ -495,15 +494,7 @@ impl World {
                 return Err(Refusal::ServerFull);
             }
         };
-        let told_reports = told_at_sign_in(&ready, &request.hello.features);
-        // The cache key goes to a session that signed in, here and nowhere
-        // else: a refusal, the server query and [`World::snapshot`] do not
-        // carry it.
-        let ready = v2::Ready {
-            picture_cache_key: self.cache_key.expose().to_vec().into(),
-            open_reports: told_reports.unwrap_or(0),
-            ..ready
-        };
+        let (ready, told) = self.ready_at_sign_in(ready, &request.hello.features);
         let Ok(ready) = ReadyFrames::split(ready) else {
             self.d.owner = old_owner;
             if newly_local {
@@ -633,7 +624,7 @@ impl World {
                 wanted_picture: wanted,
                 wanted_server_picture: None,
                 local,
-                told_reports,
+                told,
                 view,
             },
         );

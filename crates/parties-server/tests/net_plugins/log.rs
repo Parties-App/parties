@@ -5,11 +5,12 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use parties_proto::v2::plugin_setting_change::Value;
-use parties_proto::v2::{PluginSecret, StatusCode};
+use parties_proto::v2::{self, PluginSecret, PluginState, StatusCode, client_frame::Body};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
+use super::runs::{turned_on, until, until_logged};
 use super::wire::{TempDir, claim, soon, start, test_limits};
 use super::{MUSIC, OWNER, install, music, place, remove, restarted, setting};
 
@@ -73,7 +74,7 @@ fn log() -> &'static Log {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_secret_of_a_plugin_is_in_no_line_of_the_log() {
+async fn a_secret_reaches_the_plugin_and_nothing_else() {
     let log = log();
     let dir = TempDir::new("plugin-log");
     let server = start(dir.path(), test_limits());
@@ -97,10 +98,23 @@ async fn a_secret_of_a_plugin_is_in_no_line_of_the_log() {
     std::fs::write(place(&dir).join("package.pplug"), "damaged").expect("written");
     let (server, mut owner) = restarted(server, &dir).await;
     owner.ok(remove(false)).await;
+    let (server, mut owner) = restarted(server, &dir).await;
+
+    // It reaches the plugin, which says it aloud and breaks off with it.
+    let orders = "party setting token;give-up-after setting token";
+    turned_on(&mut owner, MUSIC, SECRET, orders).await;
+    let info = until(&mut owner, MUSIC, PluginState::Failed).await;
+    assert!(!info.reason.contains(SECRET), "{}", info.reason);
+    until_logged(&mut owner, MUSIC, SECRET).await;
+    let audit = Body::FetchAuditLog(v2::FetchAuditLog::default());
+    let audit = format!("{:?}", owner.bulk(audit).await);
+    assert!(audit.contains("setting.token") && !audit.contains(SECRET));
 
     let text = log.text.lock().expect("the log").clone();
     assert!(!text.contains(SECRET));
     // It does say which plugin lacks its package.
     assert!(text.contains(MUSIC) && text.contains("missing or damaged"));
+    // And why one does not run, in words of ours.
+    assert!(text.contains("the plugin gave up"));
     soon(server.server.shutdown()).await.expect("stopped");
 }

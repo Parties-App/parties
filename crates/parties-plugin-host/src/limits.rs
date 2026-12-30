@@ -232,10 +232,10 @@ pub const PLACE_KEPT: Duration = Duration::from_millis(250);
 /// How long code runs before it has to ask for more.
 pub const SLICE: Duration = Duration::from_millis(10);
 
-// Section 4.2 and 4.3: the log.
+// Section 4.2 and 4.3: the log. The longest line of it is
+// `parties_proto::limits::MAX_PLUGIN_LOG_LINE_LEN`, because whoever reads the
+// log over the network refuses a longer one.
 
-/// The most bytes of a line.
-pub const MAX_LOG_LINE: usize = KIB;
 /// The most lines in [`LOG_WINDOW`].
 pub const MAX_LOG_LINES: u32 = 100;
 /// See [`MAX_LOG_LINES`].

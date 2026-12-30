@@ -57,6 +57,15 @@ impl TestPlugin {
         self
     }
 
+    /// Another server part than the one that does nothing.
+    #[must_use]
+    pub fn with_server(mut self, component: &[u8]) -> Self {
+        let mut files = self.files.iter_mut();
+        let server = files.find(|(name, _)| name == "server.wasm");
+        component.clone_into(&mut server.expect("every package has one").1);
+        self
+    }
+
     /// A file more in the package, whatever it is.
     #[must_use]
     pub fn with_file(mut self, name: &str, contents: Vec<u8>) -> Self {

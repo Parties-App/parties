@@ -32,6 +32,8 @@ pub enum Standard {
     Mit,
     /// The Apache licence, version 2.0.
     Apache2,
+    /// The same with the exceptions of LLVM.
+    Apache2Llvm,
     /// The BSD licence with three clauses.
     Bsd3,
     /// The Boost software licence.
@@ -45,6 +47,7 @@ impl Standard {
         match self {
             Self::Mit => "MIT",
             Self::Apache2 => "Apache-2.0",
+            Self::Apache2Llvm => "Apache-2.0 WITH LLVM-exception",
             Self::Bsd3 => "BSD-3-Clause",
             Self::Boost => "BSL-1.0",
         }
@@ -57,6 +60,9 @@ impl Standard {
         let text = match self {
             Self::Mit => include_str!("../../licences/MIT.txt"),
             Self::Apache2 => include_str!("../../licences/Apache-2.0.txt"),
+            Self::Apache2Llvm => {
+                include_str!("../../licences/Apache-2.0-WITH-LLVM-exception.txt")
+            }
             Self::Bsd3 => include_str!("../../licences/BSD-3-Clause.txt"),
             Self::Boost => include_str!("../../licences/BSL-1.0.txt"),
         };
@@ -95,8 +101,14 @@ const RUST_WINDOWING: &str = "Copyright The Rust Windowing contributors";
 
 const TRACT: &str = "Copyright Mathieu Poumeyrol and Louis Chouraki";
 
+/// The crates below that come from the repository of wasmtime, all of them from
+/// one commit, as their archives say. Its licence file, which their sisters
+/// hold, is the bare text without a notice: the authors the crates name.
+const WASMTIME: &str = "Authors: The Wasmtime Project Developers";
+const CRANELIFT: &str = "Authors: The Cranelift Project Developers";
+
 /// The crates without a licence text. Looked up on 2026-12-22; those for Android
-/// on 2026-12-26, in the archives alone.
+/// on 2026-12-26 and those of wasmtime on 2026-12-30, in the archives alone.
 pub const WITHOUT_TEXT: &[WithoutText] = &[
     // Its COPYING has the notice, and only names the licences.
     without(
@@ -107,6 +119,9 @@ pub const WITHOUT_TEXT: &[WithoutText] = &[
     without("block2", Standard::Mit, OBJC2_CORE),
     // The licence file of the repository is the bare text, without a notice.
     without("clipboard-win", Standard::Boost, "Author: Douman"),
+    // It names no author; the other crates of Cranelift name these.
+    without("cranelift-assembler-x64", Standard::Apache2Llvm, CRANELIFT),
+    without("cranelift-bitset", Standard::Apache2Llvm, CRANELIFT),
     without(
         "dasp_sample",
         Standard::Mit,
@@ -194,6 +209,12 @@ pub const WITHOUT_TEXT: &[WithoutText] = &[
         Standard::Mit,
         "Copyright (c) 2020 Philip Degarmo and other contributors",
     ),
+    // Of the repository of wasmtime as well.
+    without(
+        "pulley-interpreter",
+        Standard::Apache2Llvm,
+        "Authors: The Pulley Project Developers",
+    ),
     // The licence file of the repository, which `rustls-platform-verifier` holds.
     without(
         "rustls-platform-verifier-android",
@@ -214,6 +235,19 @@ pub const WITHOUT_TEXT: &[WithoutText] = &[
     // Its sisters have the bare text too: the authors these crates name.
     without("tract-extra", Standard::Mit, TRACT),
     without("tract-transformers", Standard::Mit, TRACT),
+    without(
+        "wasmtime-internal-component-util",
+        Standard::Apache2Llvm,
+        WASMTIME,
+    ),
+    without("wasmtime-internal-core", Standard::Apache2Llvm, WASMTIME),
+    without(
+        "wasmtime-internal-jit-icache-coherence",
+        Standard::Apache2Llvm,
+        WASMTIME,
+    ),
+    without("wasmtime-wasi-http", Standard::Apache2Llvm, WASMTIME),
+    without("wasmtime-wasi-io", Standard::Apache2Llvm, WASMTIME),
 ];
 
 /// Files that look like the licence of something in a program and are not:
@@ -308,6 +342,30 @@ pub const WORKS: &[Work] = &[
         text: WorkText::Own(include_str!("../../licences/SQLite.txt")),
         url: "https://sqlite.org/",
         purl: Some("pkg:generic/sqlite"),
+    },
+    // The licence file of the crate names the authors and leaves their notices
+    // to the source files. These are the ones of the files, read in 0.2.16.
+    Work {
+        inside: "libm",
+        name: "Mathematics of FreeBSD and CORE-MATH (translated to Rust)",
+        version: None,
+        licence: "BSD-2-Clause AND MIT AND LicenseRef-Sun-msun",
+        text: WorkText::Own(include_str!("../../licences/libm.txt")),
+        url: "https://github.com/rust-lang/compiler-builtins",
+        purl: None,
+    },
+    // `ImmLogic::maybe_from_u64` calls itself a port of a function of VIXL. It
+    // is compiled for arm64 alone and named wherever the crate is. No crate
+    // has the notice: this is the file LICENCE of the repository, word for
+    // word, as it was on its branch main on 2026-12-30.
+    Work {
+        inside: "cranelift-codegen",
+        name: "VIXL (one function, translated to Rust)",
+        version: None,
+        licence: "BSD-3-Clause",
+        text: WorkText::Own(include_str!("../../licences/VIXL.txt")),
+        url: "https://github.com/Linaro/vixl",
+        purl: Some("pkg:github/linaro/vixl"),
     },
     // Compiled from source: the binary Cisco distributes, and the patent
     // licence that comes with it, are not used (decision D-18).

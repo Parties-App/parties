@@ -19,6 +19,8 @@
 //! | `removal` | What the end of a membership takes with it |
 //! | `reports` | The reports of members to the administrators |
 //! | `seed` | What a new server starts with |
+//! | `notices` | What the host is told at the start |
+//! | `told` | What a session is told for the features its client names |
 //! | `former` | The names of former members beside what names them |
 //! | `audit` | Making the entries of the audit log |
 //! | `routes` | Building the routing table and the address bans |
@@ -38,6 +40,7 @@ mod bulk;
 mod chat;
 mod former;
 mod moderation;
+mod notices;
 mod plugins;
 mod presence;
 mod removal;
@@ -49,6 +52,7 @@ mod seed;
 mod server;
 mod session;
 mod structure;
+mod told;
 mod view;
 mod voice;
 
@@ -67,7 +71,8 @@ use thiserror::Error;
 
 pub use self::chat::{DownloadTicket, RETENTION_FIELD, UploadTicket};
 pub use self::moderation::{BanRequest, HostError};
-pub use self::plugins::PluginTicket;
+pub use self::notices::StartNotice;
+pub use self::plugins::{AskingPlugin, PluginTicket};
 pub use self::search::{SearchBegun, SearchTicket};
 pub use self::server::{MIN_IDENTITY_LEVEL_UNSUPPORTED, NO_PUBLIC_ADDRESS};
 pub use self::session::CONFIGURED_OWNER_KEY;
@@ -82,7 +87,7 @@ use crate::ids::{IdGenerator, TrackIds};
 use crate::model::{
     Durable, JoinCodeStatus, MemberState, PendingUpload, PictureCacheKey, PictureHash, RoleState,
 };
-use crate::outcome::{BulkHandled, Handled, HelloInfo, Outcome, RemovedPlugin, SessionClose};
+use crate::outcome::{BulkHandled, Handled, HelloInfo, Outcome, SessionClose};
 use crate::reports::ReportBook;
 use crate::routing::{RoutingTable, TrackKind};
 use crate::settings::{QueryVisibility, Settings, WorldConfig};
@@ -145,9 +150,8 @@ struct Session {
     /// (`World::admit_local`): its member is in `World::local` while it
     /// lasts.
     local: bool,
-    /// The number of open reports the session was told; `None` for a client
-    /// that does not name the feature.
-    told_reports: Option<u32>,
+    /// What it was told for the features its client names.
+    told: told::Told,
     /// What the session has been told.
     view: SessionView,
 }
@@ -238,50 +242,6 @@ impl<T: Ord> Scope<T> {
 /// owner joined with the join code the server printed at its start.
 pub const OWNER_BY_JOIN_CODE: &str = "first join code";
 
-/// What [`World::open`] found that the host is told when the server
-/// starts, one line each ([`World::start_notices`]). None of them stops the
-/// server: each says that something the host set is not in effect, and
-/// what to do about it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StartNotice {
-    /// The configuration names the owner key that `owner reset` set aside.
-    /// It names nobody until the line names another key.
-    OwnerKeySetAside,
-    /// The configuration names a key the recorded owner does not hold. The
-    /// recorded owner stands.
-    OwnerKeyNotTheOwners {
-        /// The recorded owner.
-        owner: UserId,
-    },
-    /// The server has no owner, and no account holds the key the
-    /// configuration names: that key becomes the owner when it signs in.
-    OwnerKeyHasNoAccount,
-}
-
-impl core::fmt::Display for StartNotice {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::OwnerKeySetAside => f.write_str(
-                "`key` under `[owner]` in server.toml (or PARTIES_OWNER_KEY) names the key that \
-                 `owner reset` set aside, so it names nobody: remove the line or name another \
-                 key. The first join code decides who owns the server",
-            ),
-            Self::OwnerKeyNotTheOwners { owner } => write!(
-                f,
-                "`key` under `[owner]` in server.toml (or PARTIES_OWNER_KEY) names a key the \
-                 owner (member {}) does not hold: the owner the server recorded stands and the \
-                 line changes nothing. `parties-server owner reset` takes the ownership away \
-                 first",
-                owner.0
-            ),
-            Self::OwnerKeyHasNoAccount => f.write_str(
-                "no account holds the key that `key` under `[owner]` in server.toml (or \
-                 PARTIES_OWNER_KEY) names: the server has no owner until that key signs in",
-            ),
-        }
-    }
-}
-
 /// The single writer of a server's state. See the crate documentation for
 /// how the network part uses it.
 #[derive(Debug)]
@@ -365,7 +325,6 @@ pub struct World {
     routing_dirty: bool,
     new_routing: Option<Arc<RoutingTable>>,
     removed_attachments: Vec<AttachmentId>,
-    removed_plugins: Vec<RemovedPlugin>,
     storage_error: Option<StorageError>,
 }
 
@@ -475,7 +434,6 @@ impl World {
             routing_dirty: false,
             new_routing: None,
             removed_attachments: Vec::new(),
-            removed_plugins: Vec::new(),
             storage_error: None,
         };
         world.settle_configured_owner()?;
@@ -997,6 +955,7 @@ impl World {
             Body::SetPluginChannels(request) => self.set_plugin_channels(auth, &request, reason),
             Body::EnablePlugin(request) => self.enable_plugin(auth, &request, reason),
             Body::RemovePlugin(request) => self.remove_plugin(auth, &request, reason),
+            Body::FetchPluginLog(request) => self.fetch_plugin_log(auth, &request),
 
             Body::FetchHistory(_)
             | Body::SearchMessages(_)
@@ -1058,6 +1017,7 @@ impl World {
     /// caused.
     fn finish(&mut self) -> Outcome {
         self.settle();
+        let plugins = self.settle_plugins();
         let hello = hello_info(&self.d.settings);
         let hello = if hello == self.hello {
             None
@@ -1071,7 +1031,7 @@ impl World {
             routing: self.new_routing.take(),
             hello,
             removed_attachments: core::mem::take(&mut self.removed_attachments),
-            removed_plugins: core::mem::take(&mut self.removed_plugins),
+            plugins,
             storage_error: self.storage_error.take(),
         }
     }

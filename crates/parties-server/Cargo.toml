@@ -25,6 +25,10 @@ parties-perm = { path = "../parties-perm" }
 parties-identity = { path = "../parties-identity" }
 # The packages of plugins: what one may be, and what its settings take.
 parties-plugin-api = { path = "../parties-plugin-api" }
+# Runs the server parts of plugins, and is the only one to know wasmtime.
+parties-plugin-host = { path = "../parties-plugin-host", features = ["server"] }
+# The functions of its trait `World` are async (MIT OR Apache-2.0).
+async-trait = "0.1"
 # Only its types, no socket: the verified login the handshake hands over
 # (`AdmissionRequest`) and the refusals (`Refusal`).
 parties-transport = { path = "../parties-transport" }
@@ -65,7 +69,7 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 # loopback, and the transport's client speaks the wire directly.
 parties-core = { path = "../parties-core" }
 parties-store = { path = "../parties-store" }
-tokio = { version = "1.44", default-features = false, features = ["fs", "io-util", "macros", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.44", default-features = false, features = ["fs", "io-util", "macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 # Property tests: no sequence of requests makes storage and world disagree,
 # and no event reaches a session that may not see its channel.
 proptest = { version = "1", default-features = false, features = ["std"] }

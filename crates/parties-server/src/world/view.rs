@@ -1168,7 +1168,7 @@ impl World {
             read_states: self.read_states(me, &view)?,
             picture_cache_key: Vec::new().into(), // Put in at a sign-in, and nowhere else.
             open_reports: self.open_reports_of(me),
-            plugins: Vec::new(),
+            plugins: self.running_plugins(),
         };
         Ok((ready, view))
     }

@@ -14,6 +14,7 @@ use wasmtime::Engine;
 
 use crate::limits::SLICE;
 use crate::processor::{Processor, Turn};
+use crate::usage::Count;
 
 /// The clock that interrupts code.
 pub(crate) struct Ticker {
@@ -96,6 +97,8 @@ pub(crate) struct Share {
     processor: Arc<Mutex<Processor>>,
     ticker: Arc<Ticker>,
     id: u64,
+    /// Microseconds it has run.
+    ran: Arc<Count>,
 }
 
 impl Share {
@@ -105,7 +108,13 @@ impl Share {
             processor,
             ticker,
             id,
+            ran: Arc::default(),
         }
+    }
+
+    /// How long the plugin has run, in microseconds.
+    pub(crate) fn ran(&self) -> Arc<Count> {
+        Arc::clone(&self.ran)
     }
 }
 
@@ -158,7 +167,10 @@ impl<F: Future> Future for Metered<F> {
         let result = self.work.as_mut().poll(context);
         drop(running);
         let end = Instant::now();
-        lock(&self.share.processor).ran(self.share.id, end - start, end);
+        let took = end - start;
+        lock(&self.share.processor).ran(self.share.id, took, end);
+        let took = u64::try_from(took.as_micros()).unwrap_or(u64::MAX);
+        self.share.ran.add(took);
         result
     }
 }

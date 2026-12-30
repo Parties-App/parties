@@ -13,6 +13,7 @@ use core::time::Duration;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use parties_identity::{Host, JoinCode, JoinLink, SigningKey};
 use parties_proto::bytes::Bytes;
@@ -20,7 +21,7 @@ use parties_proto::frame::FrameCodec;
 use parties_proto::stream::StreamType;
 use parties_proto::v2::{self, client_frame::Body, response::Payload, server_frame::Kind};
 use parties_server::net::limits::NetLimits;
-use parties_server::net::{NetConfig, Server, wall_clock};
+use parties_server::net::{NetConfig, Patience, Server, wall_clock};
 use parties_server::settings::{PublicAddress, WorldConfig};
 use parties_server::{Storage, World};
 use parties_transport::handshake::client::{
@@ -33,12 +34,20 @@ use parties_transport::{
 
 /// The longest any step may take.
 pub const STEP: Duration = Duration::from_secs(10);
+/// The longest a test waits for something that takes many steps, or that the
+/// server does when it comes to it: compiling takes long in a build for tests,
+/// on a machine that has other tests to run.
+pub const LONG: Duration = Duration::from_secs(60);
 
-/// Awaits `future`, and fails the test when it does not finish in time.
-pub async fn soon<T>(future: impl Future<Output = T>) -> T {
-    tokio::time::timeout(STEP, future)
-        .await
-        .expect("the step finishes in time")
+/// Awaits `future`, and fails the test when it does not finish in time. The
+/// failure names the step that asked.
+#[track_caller]
+pub fn soon<T>(future: impl Future<Output = T>) -> impl Future<Output = T> {
+    let step = core::panic::Location::caller();
+    async move {
+        let done = tokio::time::timeout(STEP, future).await;
+        done.unwrap_or_else(|_| panic!("the step at {step} takes longer than {STEP:?}"))
+    }
 }
 
 /// A directory of its own under the system's temporary directory, removed
@@ -183,8 +192,25 @@ fn config(listen: SocketAddr, dir: &Path, limits: NetLimits, transport: ServerCo
         limits,
         files_dir: dir.join("files"),
         uploads_dir: dir.join("tmp"),
-        plugins_dir: Some(dir.join("plugins")),
+        plugins: Some(parties_server::net::PluginConfig::new(dir.join("plugins"))),
         owner_code_file: None,
+    }
+}
+
+/// A server that waits for its plugins only as long as the test has time.
+pub fn start_with_patience(dir: &Path, patience: Patience) -> TestServer {
+    let key = Arc::new(key(200));
+    let world = open_world(dir, &key);
+    let loopback = "127.0.0.1:0".parse().expect("an address");
+    let mut config = config(loopback, dir, test_limits(), transport());
+    config.plugins.as_mut().expect("plugins").patience = patience;
+    let server = Server::start(world, Arc::clone(&key), config).expect("the server starts");
+    let address = server.local_addrs()[0];
+    TestServer {
+        server,
+        address,
+        key,
+        claim: None,
     }
 }
 
@@ -192,7 +218,7 @@ fn config(listen: SocketAddr, dir: &Path, limits: NetLimits, transport: ServerCo
 pub fn start_without_plugins(dir: &Path, world: World, key: &Arc<SigningKey>) -> TestServer {
     let loopback = "127.0.0.1:0".parse().expect("an address");
     let config = NetConfig {
-        plugins_dir: None,
+        plugins: None,
         ..config(loopback, dir, test_limits(), transport())
     };
     let server = Server::start(world, Arc::clone(key), config).expect("the server starts");
@@ -340,7 +366,9 @@ impl Raw {
         soon(self.session.control_tx.send(&frame))
             .await
             .expect("sent");
+        let begin = Instant::now();
         loop {
+            assert!(begin.elapsed() < LONG, "no answer to {request_id}");
             let frame = soon(self.session.control_rx.next())
                 .await
                 .expect("a frame")
@@ -371,7 +399,9 @@ impl Raw {
         if let Some(index) = self.events.iter().position(&wanted) {
             return self.events.remove(index);
         }
+        let begin = Instant::now();
         loop {
+            assert!(begin.elapsed() < LONG, "not among {:?}", self.events);
             let frame = soon(self.session.control_rx.next())
                 .await
                 .expect("a frame")

@@ -8,7 +8,7 @@
 //! - [`World`] is what a plugin can ask of the server and do in the party. The
 //!   caller implements it;
 //! - [`Restarts`] says when one that failed is started again;
-//! - [`Log`] keeps what it wrote.
+//! - [`Log`] keeps what it wrote, and [`Meter`] says what it takes.
 //!
 //! A plugin is the code of a stranger. Whatever it does, it does not reach
 //! outside of its folder and to no address its manifest does not name, it holds
@@ -46,6 +46,7 @@ mod restarts;
 mod run;
 mod sounds;
 mod stage;
+mod usage;
 mod words;
 pub mod world;
 
@@ -57,4 +58,5 @@ pub use network::{Block, Networks, Outside, Resolver, SystemNetworks, SystemReso
 pub use queues::{Busy, Credit, PageError};
 pub use restarts::Restarts;
 pub use run::{End, Failure, Patience, Run, Start, StartError};
+pub use usage::{Meter, Usage};
 pub use world::World;

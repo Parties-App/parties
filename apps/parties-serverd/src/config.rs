@@ -48,7 +48,7 @@
 //! send = false             # true: a crash is reported to the makers of Parties
 //!
 //! [plugins]
-//! enabled = true           # false: no plugins, and nothing of them is read
+//! enabled = true           # what plugins may take of the machine: see the module `plugins`
 //! ```
 //!
 //! `[public] address` is the address every join code of the server carries
@@ -96,6 +96,7 @@ use core::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use parties_identity::{Host, PublicKey};
+use parties_server::net::HostOptions;
 use parties_server::net::limits::MAX_NEW_IDENTITIES_PER_ADDRESS;
 use parties_transport::CongestionControl;
 use thiserror::Error;
@@ -103,7 +104,8 @@ use toml::{Table, Value};
 
 mod backup;
 mod log;
-mod switch;
+pub mod plugins;
+mod values;
 
 pub use backup::{
     BACKUP_INTERVAL_HOURS_RANGE, BACKUP_KEEP_RANGE, DEFAULT_BACKUP_INTERVAL_HOURS,
@@ -111,7 +113,7 @@ pub use backup::{
 };
 pub use log::{LogFormat, LogLevel};
 use log::{format, level};
-use switch::switch;
+use values::{int_in, string, switch};
 
 /// The most addresses `[listen] addresses` may name.
 pub const MAX_LISTEN_ADDRESSES: usize = 16;
@@ -176,8 +178,8 @@ pub struct Config {
     pub metrics_listen: Option<SocketAddr>,
     /// `[crash_reports] send`, `PARTIES_CRASH_REPORTS`.
     pub crash_reports: bool,
-    /// `[plugins] enabled`: the server offers plugins.
-    pub plugins: bool,
+    /// `[plugins]`; `None` for a server that offers none.
+    pub plugins: Option<HostOptions>,
     /// The file the configuration was read from: the one `--config` names,
     /// or `server.toml` in the data directory. `None` when no file was
     /// read. Not a key of the file: the command line sets it.
@@ -264,7 +266,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("backup", &["interval_hours", "keep"]),
     ("metrics", &["listen", "allow_remote"]),
     ("crash_reports", &["send"]),
-    ("plugins", &["enabled"]),
+    ("plugins", plugins::KEYS),
 ];
 
 /// Reads `text`, the content of the configuration file (empty for none),
@@ -405,7 +407,7 @@ pub fn parse(
 
     let backup_interval_hours = backup::interval_hours(get("backup", "interval_hours"))?;
     let backup_keep = backup::keep(get("backup", "keep"))?;
-    let plugins = switch(get("plugins", "enabled"), "plugins.enabled", true)?;
+    let plugins = plugins::read(|key| get("plugins", key))?;
     let allow_remote = switch(
         get("metrics", "allow_remote"),
         "metrics.allow_remote",
@@ -523,22 +525,6 @@ fn socket_address(text: &str, key: &str) -> Result<SocketAddr, ConfigError> {
             Problem::Invalid("an address and a port, as 127.0.0.1:9187"),
         )
     })
-}
-
-fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, ConfigError> {
-    value
-        .as_str()
-        .ok_or_else(|| error(key, Problem::Type("a string")))
-}
-
-fn int_in<T: TryFrom<i64>>(value: &Value, key: &str, range: (i64, i64)) -> Result<T, ConfigError> {
-    let number = value
-        .as_integer()
-        .ok_or_else(|| error(key, Problem::Type("an integer")))?;
-    if number < range.0 || number > range.1 {
-        return Err(error(key, Problem::Range(range.0, range.1)));
-    }
-    T::try_from(number).map_err(|_| error(key, Problem::Range(range.0, range.1)))
 }
 
 fn owner(text: &str, key: &str) -> Result<PublicKey, ConfigError> {

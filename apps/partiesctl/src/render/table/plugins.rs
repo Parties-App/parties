@@ -1,17 +1,30 @@
 //! Plugins and their settings.
 
 use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::{PluginSetting, PluginSettingKind};
+use parties_proto::v2::{PluginLogLine, PluginSetting, PluginSettingKind, PluginUsage};
 
 use super::{NONE, columns, fields, named, text_or_none, yes_no};
-use crate::output::Names;
-use crate::render::json::plugins::{setting_kind_name, state_name};
-use crate::text::visible;
+use crate::output::{Names, PluginOutput};
+use crate::render::json::plugins::{log_source_name, setting_kind_name, state_name};
+use crate::text::{duration, time, visible};
 
 const HEADERS: [&str; 5] = ["ID", "NAME", "VERSION", "ON", "STATE"];
 
+pub(super) fn output(names: &Names, output: &PluginOutput) -> String {
+    match output {
+        PluginOutput::List(plugins) => list(names, plugins),
+        PluginOutput::One(plugin) => one(names, plugin),
+        PluginOutput::Log(lines) => lines.iter().map(log_line).collect(),
+    }
+}
+
+fn log_line(line: &PluginLogLine) -> String {
+    let who = log_source_name(line.source());
+    format!("{}  {who:<6}  {}\n", time(line.at_ms), visible(&line.text))
+}
+
 /// Every plugin on a line.
-pub(super) fn list(names: &Names, plugins: &[ListedPlugin]) -> String {
+fn list(names: &Names, plugins: &[ListedPlugin]) -> String {
     let rows: Vec<Vec<String>> = plugins
         .iter()
         .map(|plugin| {
@@ -33,8 +46,23 @@ pub(super) fn list(names: &Names, plugins: &[ListedPlugin]) -> String {
     text
 }
 
+/// What a plugin takes, in whole MiB: enough for whoever looks for the one
+/// that takes too much.
+fn usage(usage: &PluginUsage) -> String {
+    let mebibytes = |bytes: u64| bytes.div_ceil(1 << 20);
+    format!(
+        "{} of {} MiB of memory, {} of {} MiB of disk, the processor for {} of {}",
+        mebibytes(usage.memory),
+        mebibytes(usage.memory_limit),
+        mebibytes(usage.disk),
+        mebibytes(usage.disk_limit),
+        duration(usage.processor_ms / 1000),
+        duration(usage.running_ms / 1000),
+    )
+}
+
 /// Everything about one plugin.
-pub(super) fn one(names: &Names, plugin: &ListedPlugin) -> String {
+fn one(names: &Names, plugin: &ListedPlugin) -> String {
     let info = &plugin.info;
     let joined = |texts: &[String]| text_or_none(&texts.join(", "));
     let channels: Vec<String> = info
@@ -51,6 +79,17 @@ pub(super) fn one(names: &Names, plugin: &ListedPlugin) -> String {
         ("on", yes_no(info.enabled)),
         ("state", state_name(info.state()).to_owned()),
         ("reason", text_or_none(&info.reason)),
+        (
+            "tried again in",
+            match info.retry_in_ms {
+                0 => NONE.to_owned(),
+                left => duration(left.div_ceil(1000)),
+            },
+        ),
+        (
+            "takes",
+            info.usage.as_ref().map_or_else(|| NONE.to_owned(), usage),
+        ),
         ("asks for", joined(&info.capabilities)),
         ("not approved", joined(&info.unapproved)),
         // Each name is made safe to print already.
@@ -92,4 +131,55 @@ fn setting_row(setting: &PluginSetting) -> Vec<String> {
         value,
         text_or_none(&setting.label),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use parties_proto::v2::{PluginInfo, PluginLogSource, PluginState};
+
+    use super::*;
+
+    #[test]
+    fn what_a_plugin_takes_and_when_it_is_tried_again_is_shown() {
+        let mut plugin = ListedPlugin {
+            info: PluginInfo {
+                id: "org.example.music".to_owned(),
+                state: PluginState::Running.into(),
+                usage: Some(PluginUsage {
+                    memory: 1,
+                    memory_limit: 64 << 20,
+                    disk: 3 << 20,
+                    disk_limit: 128 << 20,
+                    processor_ms: 2_500,
+                    running_ms: 3_600_000,
+                }),
+                ..PluginInfo::default()
+            },
+            settings: Vec::new(),
+        };
+        let shown = one(&Names::default(), &plugin);
+        let takes = "1 of 64 MiB of memory, 3 of 128 MiB of disk, the processor for 2s of 1h";
+        assert!(shown.contains(takes), "{shown}");
+
+        plugin.info.set_state(PluginState::Failed);
+        plugin.info.usage = None;
+        plugin.info.retry_in_ms = 29_001;
+        let shown = one(&Names::default(), &plugin);
+        assert!(shown.contains("failed") && shown.contains("30s"), "{shown}");
+    }
+
+    /// What a plugin writes comes from a stranger.
+    #[test]
+    fn a_line_of_a_log_is_one_line_and_moves_no_cursor() {
+        let line = PluginLogLine {
+            at_ms: 1000,
+            source: PluginLogSource::Error.into(),
+            text: "one\u{1b}[2J\ntwo".to_owned(),
+        };
+        let output = PluginOutput::Log(vec![line]);
+        let shown = super::output(&Names::default(), &output);
+        assert!(shown.starts_with("1970-01-01 00:00:01Z  error   one"));
+        assert_eq!(shown.lines().count(), 1);
+        assert!(!shown.contains('\u{1b}'));
+    }
 }

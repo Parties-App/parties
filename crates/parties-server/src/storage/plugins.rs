@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use parties_perm::ChannelId;
 use parties_plugin_api::manifest::PluginId;
-use rusqlite::params;
+use rusqlite::{OptionalExtension as _, params};
 
 use super::{Storage, StorageError, Tx, corrupt, loaded, stored};
 use crate::ids::PluginNumber;
-use crate::plugins::{InstalledPlugin, Secret, SettingValue};
+use crate::plugins::{InstalledPlugin, OffBecause, Secret, SettingValue};
 
 /// A value to write for a setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,13 +26,18 @@ impl Storage {
     pub(super) fn load_plugins(&self) -> Result<BTreeMap<PluginId, InstalledPlugin>, StorageError> {
         let mut statement = self
             .connection
-            .prepare("SELECT id, plugin_id, version, sha512, enabled FROM plugins")?;
+            .prepare("SELECT id, plugin_id, version, sha512, enabled, off_because FROM plugins")?;
         let mut rows = statement.query([])?;
         let mut plugins = BTreeMap::new();
         while let Some(row) = rows.next()? {
             let number = PluginNumber(loaded(row.get(0)?));
             let id = plugin_id("plugins", &row.get::<_, String>(1)?)?;
             let hash: Vec<u8> = row.get(3)?;
+            let off_because: Option<i64> = row.get(5)?;
+            let off_because = off_because.map(|stored| {
+                OffBecause::load(stored)
+                    .ok_or_else(|| corrupt("plugins", "off_because is no reason"))
+            });
             let plugin = InstalledPlugin {
                 number,
                 id: id.clone(),
@@ -41,6 +46,7 @@ impl Storage {
                     .try_into()
                     .map_err(|_| corrupt("plugins", "sha512 does not have 64 bytes"))?,
                 enabled: row.get(4)?,
+                off_because: off_because.transpose()?,
                 approved: self.approved(number)?,
                 channels: self.plugin_channels(number)?,
                 settings: self.plugin_settings(number)?,
@@ -83,6 +89,20 @@ impl Storage {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// What a secret of a plugin says; `None` when nobody gave it.
+    pub(crate) fn plugin_secret(
+        &self,
+        plugin: PluginNumber,
+        key: &str,
+    ) -> Result<Option<Secret>, StorageError> {
+        let secret = self.connection.query_row(
+            "SELECT value FROM plugin_settings WHERE plugin = ?1 AND key = ?2 AND secret = 1",
+            params![stored(plugin.0), key],
+            |row| row.get(0).map(Secret),
+        );
+        Ok(secret.optional()?)
+    }
+
     /// The plugins that were removed and whose files are still there, each
     /// with whether its folder stays.
     pub(super) fn load_removed_plugins(&self) -> Result<BTreeMap<PluginId, bool>, StorageError> {
@@ -104,15 +124,17 @@ impl Tx<'_> {
     pub(crate) fn put_plugin(&self, plugin: &InstalledPlugin) -> Result<(), StorageError> {
         let number = stored(plugin.number.0);
         self.tx.execute(
-            "INSERT INTO plugins (id, plugin_id, version, sha512, enabled) \
-             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET \
-             version = excluded.version, sha512 = excluded.sha512, enabled = excluded.enabled",
+            "INSERT INTO plugins (id, plugin_id, version, sha512, enabled, off_because) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO UPDATE SET \
+             version = excluded.version, sha512 = excluded.sha512, enabled = excluded.enabled, \
+             off_because = excluded.off_because",
             params![
                 number,
                 plugin.id.as_str(),
                 plugin.version,
                 plugin.sha512.as_slice(),
                 plugin.enabled,
+                plugin.off_because.map(OffBecause::stored),
             ],
         )?;
         self.tx.execute(

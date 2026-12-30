@@ -1,7 +1,9 @@
 //! What stays on the disk, what goes, and what a start makes of what it
 //! finds.
 
+use core::time::Duration;
 use std::sync::Arc;
+use std::time::Instant;
 
 use parties_proto::v2::upload_reply::Kind;
 use parties_proto::v2::{self, PluginState, StatusCode, client_frame::Body};
@@ -9,7 +11,8 @@ use parties_proto::version::FEATURE_PLUGINS;
 use parties_testkit::TestPlugin;
 
 use super::wire::{
-    TempDir, claim, open_world, sha512, sign_in, soon, start, start_without_plugins, test_limits,
+    STEP, TempDir, claim, open_world, sha512, sign_in, soon, start, start_without_plugins,
+    test_limits,
 };
 use super::{
     INSTALLED, MUSIC, NOTHING, OWNER, announce, answer, install, list, music, on_disk, open, place,
@@ -18,12 +21,15 @@ use super::{
 
 /// Waits until the files of a removed plugin have gone.
 async fn until_gone(dir: &TempDir, left: &[&str]) {
-    soon(async {
-        while !on_disk(dir).iter().eq(left) {
-            tokio::time::sleep(core::time::Duration::from_millis(10)).await;
+    let begin = Instant::now();
+    loop {
+        let there = on_disk(dir);
+        if there.iter().eq(left) {
+            return;
         }
-    })
-    .await;
+        assert!(begin.elapsed() < STEP, "{there:?} and not {left:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -44,6 +50,7 @@ async fn the_folder_of_a_plugin_goes_with_it_or_waits_for_its_next_installation(
     owner.ok(remove(true)).await;
     let left = [
         "incoming",
+        "notes",
         "org.example.music",
         "org.example.music/files",
         "org.example.music/files/songs.txt",
@@ -59,13 +66,35 @@ async fn the_folder_of_a_plugin_goes_with_it_or_waits_for_its_next_installation(
     owner.ok(remove(false)).await;
     until_gone(&dir, &NOTHING).await;
     // The world was told: the id is free without a restart.
-    soon(async {
-        while install(&mut owner, &package).await.is_err() {
-            tokio::time::sleep(core::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await;
+    let begin = Instant::now();
+    while let Err(status) = install(&mut owner, &package).await {
+        assert!(begin.elapsed() < STEP, "it is not free: {status:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert!(on_disk(&dir).iter().eq(&INSTALLED));
+    soon(server.server.shutdown()).await.expect("stopped");
+}
+
+/// Another program that has a file of it open for a moment does not leave it
+/// there until the next start.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plugin_goes_although_another_program_read_its_file_just_then() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let dir = TempDir::new("plugin-read");
+    let server = start(dir.path(), test_limits());
+    let mut owner = claim(&server, OWNER).await;
+    let package = music("1.0.0").pack();
+    install(&mut owner, &package).await.expect("installed");
+    let path = place(&dir).join("package.pplug");
+    let mut reads = std::fs::OpenOptions::new();
+    let reads = reads.read(true).share_mode(0).open(&path).expect("open");
+    owner.ok(remove(false)).await;
+    tokio::time::sleep(core::time::Duration::from_millis(300)).await;
+    assert!(path.exists(), "it was held");
+    drop(reads);
+    until_gone(&dir, &NOTHING).await;
     soon(server.server.shutdown()).await.expect("stopped");
 }
 

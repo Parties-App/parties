@@ -4642,14 +4642,18 @@ dependencies = [
 name = "parties-crash"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "crash-handler",
  "getrandom 0.4.3",
  "libc",
  "mach2",
+ "parties-plugin-api",
+ "parties-plugin-host",
  "rustls",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "ureq",
  "windows-sys 0.61.2",
@@ -4968,12 +4972,14 @@ version = "0.0.0"
 name = "parties-server"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "getrandom 0.4.3",
  "parties-core",
  "parties-identity",
  "parties-media",
  "parties-perm",
  "parties-plugin-api",
+ "parties-plugin-host",
  "parties-proto",
  "parties-store",
  "parties-testkit",
@@ -4998,6 +5004,7 @@ dependencies = [
  "parties-resources-build",
  "parties-server",
  "parties-transport",
+ "rustix 1.1.6",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

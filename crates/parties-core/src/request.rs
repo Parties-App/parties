@@ -216,6 +216,7 @@ request!(ConfigurePlugin);
 request!(SetPluginChannels);
 request!(EnablePlugin);
 request!(RemovePlugin);
+request!(FetchPluginLog => v2::FetchPluginLogResult);
 
 // Chat.
 request!(SendMessage => v2::Message, in message);
@@ -250,15 +251,15 @@ const TYPED: &[RequestKind] = {
         AckRead, AddReaction, ApprovePlugin, AssignRole, BanMember, BeginUpload, ConfigurePlugin,
         CreateChannel, CreateJoinCode, CreateRole, DeleteChannel, DeleteMessage, DeleteOverwrite,
         DeleteRole, DisconnectMember, EditMessage, EnablePlugin, FetchAuditLog, FetchHistory,
-        FetchPicture, FetchPins, FetchServerStats, FetchTrackPreview, InstallPlugin, JoinVoice,
-        KickMember, LeaveServer, LeaveVoice, LinkKey, LinkReport, ListBans, ListJoinCodes,
-        ListKeys, ListMembers, ListPlugins, ListReports, MoveMember, PinMessage, PublishTrack,
-        RemovePicture, RemovePlugin, RemoveReaction, ReorderChannels, ReorderRoles, RevokeJoinCode,
-        RevokeRole, SearchMessages, SendMessage, ServerDeafen, ServerMute, SetNickname,
-        SetOverwrite, SetPluginChannels, SetPresence, SetVoiceState, SettleReport, SubmitReport,
-        Subscribe, SyncChannelPermissions, TimeoutMember, Typing, UnbanMember, UnlinkKey,
-        UnpinMessage, UnpublishTrack, Unsubscribe, UpdateChannel, UpdateProfile, UpdateRole,
-        UpdateServerSettings, UpdateTrack,
+        FetchPicture, FetchPins, FetchPluginLog, FetchServerStats, FetchTrackPreview,
+        InstallPlugin, JoinVoice, KickMember, LeaveServer, LeaveVoice, LinkKey, LinkReport,
+        ListBans, ListJoinCodes, ListKeys, ListMembers, ListPlugins, ListReports, MoveMember,
+        PinMessage, PublishTrack, RemovePicture, RemovePlugin, RemoveReaction, ReorderChannels,
+        ReorderRoles, RevokeJoinCode, RevokeRole, SearchMessages, SendMessage, ServerDeafen,
+        ServerMute, SetNickname, SetOverwrite, SetPluginChannels, SetPresence, SetVoiceState,
+        SettleReport, SubmitReport, Subscribe, SyncChannelPermissions, TimeoutMember, Typing,
+        UnbanMember, UnlinkKey, UnpinMessage, UnpublishTrack, Unsubscribe, UpdateChannel,
+        UpdateProfile, UpdateRole, UpdateServerSettings, UpdateTrack,
     };
     &[
         <SendMessage as Request>::KIND,
@@ -332,6 +333,7 @@ const TYPED: &[RequestKind] = {
         <EnablePlugin as Request>::KIND,
         <RemovePlugin as Request>::KIND,
         <ListPlugins as BulkRequest>::KIND,
+        <FetchPluginLog as Request>::KIND,
     ]
 };
 

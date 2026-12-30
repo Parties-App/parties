@@ -1,0 +1,621 @@
+# Plugins in the window: activities, poker, music
+
+Source: `design/plugins.mazok`, frames:
+
+| Frame | Node id |
+|---|---|
+| Poker / Your turn (1440 by 900) | `bjn41b` |
+| Poker / Moments, first: nobody has sat down, the cards are shown, only watching, all in | `byovfi` |
+| Poker / Moments, second: somebody lost the connection, nine at the table, out of chips | `eojssw` |
+| Poker / Small: beside a stream, the least size, Raise there, below the least size | `grqboe` |
+| Music / Playing (1440 by 900), for somebody who manages the queue | `zj644k` |
+| Music / Moments, first: nothing plays; what the search found, a playlist and the queue, for members who vote | `14f4yi` |
+| Music / Beside a stream, and moments, second: searching, nothing found, SoundCloud does not answer, a bad link, paused, the starts of the day used up, no key | `uklx6h` |
+| Activities menu / In the room (1440 by 900) | `mufdm2` |
+| Frame, line and menu / States | `kk9s0d` |
+| Frame / What it says, own window, whole screen | `58g7lr` |
+| Party settings / Plugins | `b700kt` |
+| Phones / Overview (six screens of 390 by 844) | `j9bbcf` |
+
+Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
+people, plugins, tracks and covers in the drawing are invented.
+
+Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
+
+This spec has two parts, because two programs draw it. **Part one is the client's**: the line, the menu, the frame, the settings page. **Part two is the plugins'**:
+their pages, made only of what `client.wit` offers. What it does not offer yet is in the table "What a page still needs".
+
+## Words
+
+- **Activity**: one running plugin in one channel. **Page**: what it shows to one person. **Frame**: the bar of the client around the page.
+- The application never says "plugin" to somebody who plays. It says "Activities", "Poker", "Music". "Plugins" stands only in the settings of the party.
+
+---
+
+# Part one: the client
+
+## Structure
+
+### The line under a voice channel
+
+First in the block of its channel, before the people. One for each activity.
+
+```text
+Row 28 high, fill, padding 0 10 0 32, gap 8, radius/chip
+  icon 16, accent                 the plugin's face; Icon::PokerChip and Icon::Music in the drawing
+  Text Control, accent_text       the status the plugin gives, one line, cut with an ellipsis
+  (with sound, under the pointer or with the focus) icon button Speaker 16, at the right
+```
+
+- In a channel the user is not in, icon and text take `text_muted` and `text_secondary`.
+- A press opens the page. From elsewhere it first joins the channel, as a press on the channel does.
+- The speaker opens "`<name>`, for me": a panel 256 wide, padding 12 14, `menu`, radius/menu, with the slider and its percentage. It is the way to the volume when the page is closed.
+- For whoever may end it, the context menu of the line has "End for everybody". For music that is one press, as document 21 asks (section 6).
+
+### The button and the menu "Activities"
+
+The button stands in the head of a voice channel, before Chat and Members: icon `Activities` (new) and the word, 34 high, the look of the other buttons there. Under it the menu:
+
+```text
+Column 380, padding 8, menu, radius/menu, shadow/menu
+  Column, padding 8 10 10 10     "Activities" Title; "Everybody in <channel> can join in." Caption, text_muted
+  Activity row, one for each     what runs here first, then what can be started, each by name
+```
+
+```text
+Activity row: Row 60 high, padding 0 10, gap 12
+  sign 40, control, radius/control, icon 20
+  Column fill                     name BodyStrong at 500; one line Caption, text_muted
+  Button 68 by 32                 "Start" or "Open"
+```
+
+The button is not there when nothing is installed that works in this channel, unless something runs. More than six rows: the menu scrolls and is never higher than the canvas less 24.
+
+### The frame
+
+The page stands on the canvas like a stream: radius/menu, one line `block_line` around it, and on top the bar, 44 high, `ground`, a line `hairline` below it.
+
+| Width of the frame | In the bar, from the left |
+|---|---|
+| From 640 | Icon 18 accent, name LabelStrong, "Started by `<name>`" Caption muted; volume (speaker 18, slider 112, percentage) if it plays; "Own window", "Whole screen" (icon buttons 32); "End for everybody" (danger, for whoever may); "Close" with a cross |
+| Less than 640 | Icon, name; the speaker if it plays (opens the volume); "Whole screen"; the three dots (who started it, own window, End for everybody); the cross |
+
+- **Close** closes the page for the user alone and leaves the activity running, with its sound. **End for everybody** ends it. They are never next to each other without a gap, and the second is in the danger colour.
+- **In a window of its own** the bar is the title bar of the window and always the narrow one below 640. "Bring back" (`Icon::PopIn`) takes the place of "Own window". The bar is always there. This differs from the windows of streams, which show no bar; document 21, section 5.4, asks for it.
+- **On the whole screen** the bar stays too, with `Icon::FullscreenExit`. The page gets the rest.
+- The dialogs, menus and notices of the client lie over a page, never under it.
+
+### The page on the canvas, beside other things
+
+**A page is not a picture: it has no proportions, and it is not cut.** So the rule of `multi-streams.md` does not place it. One rule comes before that one:
+
+1. Only a page on the canvas: it gets the whole canvas.
+2. A page and one or more pictures: the page gets a column at the right, **400 wide and as high as the canvas**, a gap of 8, and the pictures share what is left by today's rule. In the window of 1440 that is a picture of 700 by 394 beside a frame of 400 by 752.
+3. When less than 480 would be left for the pictures, the column goes down to **340**. When that is still too much, only the page or only the pictures are on the canvas, whichever was opened last, and the others are in the strip.
+4. Two pages: the second takes the place of the first on the canvas; the first is closed for this user and its line stays. (Four may be open at a time by document 21; the others are in windows of their own.)
+
+In the smallest window (1020 by 640) a page alone has 688 by 448 with the frame, or 412 by 448 with the members open.
+
+### Party settings, "Plugins"
+
+A new entry in the left panel, after "Members", icon `Icon::Plug`. The page has the pattern of "Channels": title HeadingLarge, a line Body `text_secondary`, and at the right "Add from a file" (`Icon::File`, 36 high; for the owner only).
+
+```text
+Row, gap 12
+  list card     300 wide, radius/panel, padding 12 8, scrolls
+    "Installed"            CaptionStrong at 500, text_muted
+    Plugin row ...         56 high, padding 0 10, gap 12: sign 34, name Label, how it stands Caption
+    "Comes with the server"
+    Plugin row ...         "Available"
+  detail card   fill, radius/panel, padding 24 28, scrolls
+    head        sign 48, name HeadingPage, "<summary> Version <v>, made by <publisher>." Detail; "On" and the switch, or the button that is due
+    notice      only when there is something to say
+    "What it may do"       Title, then one Ability row for each, 48 high
+    Channels               row with "Choose channels"
+    "Settings"             Title, then one Setting row for each, 64 high
+    "What it uses"         Title, one line, and "Remove" (danger) at the right
+```
+
+**How a plugin stands**, the second line of its row:
+
+| State | Text | Colour |
+|---|---|---|
+| Runs | On | `text_muted` |
+| Turned off | Off | `text_muted` |
+| Not added | Available | `text_muted` |
+| Newer version asks for more | Off until you approve the update | warning |
+| A setting that has to be there is missing | Off until it is set up | warning |
+| No room beside the others | Off, not enough memory for it | warning |
+| Package missing after a restore | Install it again | warning |
+| Stopped by a fault | Stopped, starts again at `<time>` | danger |
+| Turned off after the server ended | Off since the server ended | danger |
+
+**What it may do**, one row for each capability, icon 20, what, and what that means:
+
+| Capability | What | What that means |
+|---|---|---|
+| none | Only show its page and keep its own files. It hears nobody, reads no chat and has no internet. (Body, no rows) | |
+| `network` | Reach `<names>` on the internet | `<the list>`. Nothing else. |
+| `network` for everything | Reach all of the internet | It can send what it knows to anybody. |
+| `voice-play` | Play sound in voice channels | Everybody there hears it. Each sets its volume for themselves. |
+| `commands` | Answer /play, /skip and /queue | It sees what is typed behind these commands, and no other message. |
+| `chat-post` | Write in chat | Its messages carry its own name, never that of a member. |
+| `chat-read` | Read messages | Only in channels where you turn this on. |
+| `voice-listen` | Hear what is said | Only in channels where you turn this on. Everybody there sees it. |
+| `disk-mb` over the default | Keep `<n>` MB of files on this server | In its own folder. It sees no others. |
+
+**Settings.** The kinds of the manifest and the controls that exist for them:
+
+| Kind | Control |
+|---|---|
+| `text`, `number` | Field 220 by 44. The hint of a number names its bounds. Outside of them the field shows its error as the fields of the client do, and "Save changes" is disabled |
+| `toggle` | `switch` |
+| `choice` | `list_field` 220 by 44 |
+| `roles` | `role_badge` for each, and "Choose roles", which opens `Prompt::Pick`. More than two: the first two and "+3" |
+| `secret` | None yet: a field that hides what is typed. There is one: "There is one" and "Replace", which puts an empty field in its place |
+
+Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once.
+
+**Channels.** "Choose channels" opens a dialog 516 wide with one row of 44 for each channel this plugin works in, and a switch. For a plugin with `chat-read` or `voice-listen` a channel that is on has a second row under it, 48 high, set in by 28: "Read what is written in `<channel>`". For anybody but the owner that switch is disabled and says "Only the owner of the party can turn this on." A plugin that was just added is on in every voice channel the owner sees; reading and hearing are off.
+
+**Dialogs** have the look of today's (`prompts/dialog`), 516 wide, padding 24:
+
+| Dialog | Text | Buttons |
+|---|---|---|
+| Add, from a file or from "Available" | "Add `<name>`?"; "Version `<v>`. `<publisher>` stands in the file as its maker; nobody has checked that." (not for the two that come with the server); "It will be able to" and the rows; "It runs on this server. Add only what you trust." | Cancel, Approve and add |
+| The file is refused | "This file cannot be added"; "`<file>` is damaged or was made for a newer server. Get it once more from whoever made it." | Close, Choose another file |
+| Remove | "Remove `<name>`?"; "It ends in every channel at once, and its settings are deleted."; the switch "Keep its files", on: "`<size>`. If you add it again, it goes on from them." | Cancel, Remove (danger) |
+
+While a file goes up, the button "Add from a file" says "Sending, 40 %" and then "Checking", and is disabled.
+
+**Over both cards**, across the whole width, a notice when it concerns all of them:
+
+- Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time."
+- Neutral, with the button "Allow everybody": "Only administrators can use activities". "This party is older than activities, so no role has the permission yet."
+
+**Somebody who manages the party but does not own it** sees the same page without "Add from a file", "Approve", "Add" and "Remove", and in the head of the detail: "You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party."
+
+### The permission
+
+It fits the pattern (`permission_line`: label, hint, switch), so it is not drawn. Texts, in the group of the voice permissions, after "Use soundboard and music":
+
+| Key | Text |
+|---|---|
+| `permission-use-activities` | Use activities |
+| `permission-use-activities-hint` | Start and join games, music and more in channels |
+| `permission-use-activities-in-channel` | Use activities |
+| `permission-use-activities-in-channel-hint` | Start and join them in this channel |
+
+### Phones
+
+Measures and chrome are those of `phone-frame.md` and `phone-room.md`.
+
+| Where | What |
+|---|---|
+| Party page | The line under the channel, 44 high: icon 20, text BodyStrong at 500 in `accent_text`, a caret 16. First in the lit block |
+| Room, head | A button "Activities" of 44, before Members. It opens the sheet |
+| Room, first row | While something runs: panel 64 high, icon 22, name BodyStrong, status Caption, "Open" (primary, 44) |
+| Sheet "Activities" | The sheet of `phone-frame.md`: title, one line, and a block with rows of 72: sign 44, name Label, one line Caption, "Start" or "Open" 44 |
+| The page | Takes the whole tab between the head and the tab bar: 390 by 639. The head is the frame: 60 high, icon 22, name Heading, who started it Caption, Mic, the three dots (volume, End for everybody), "Close" |
+| iPhone, until finished pages are built (document 21, section 13) | The head, the status of the activity, "You hear the music here. Its page opens on a computer." and the volume. Without sound: "This opens on a computer." |
+
+The way back of the phone (edge, button of Android) closes the page, as "Close" does. The tab bar stays: another tab leaves the page open, and Room comes back to it.
+
+**The page "Plugins" is not on the phone**, because the settings of a party are not (`phone-party-menu.md`).
+
+## Tokens
+
+The values are in `design/plugins.mazok`; the names on the right are those of the theme.
+
+| In the drawing | Value | Theme |
+|---|---|---|
+| `color/ground` | #14171C | the ground of the bar and of music: `panel_reading` over `base`, closed |
+| `color/block`, `block_line` | #FFFFFF0A, #FFFFFF1A | block and its line |
+| `color/control`, `control_line` | #FFFFFF14, #FFFFFF1E | `control` |
+| `color/control_hover`, `control_hover_line` | #FFFFFF20, #FFFFFF29 | `control_hover` |
+| `color/control_lit`, `control_lit_line` | #8FDCFF26, #8FDCFF66 | an open control |
+| `color/row_hover`, `row_selected`, `block_lit_line` | #FFFFFF0D, #8FDCFF1F, #8FDCFF33 | rows of lists |
+| `color/menu`, `menu_line` | #1A1F27F5, #FFFFFF2B | menus and dialogs |
+| `color/accent`, `accent_text`, `on_accent` | #8FDCFF, #A9E4FF, #0A0A0C | `accent` |
+| `color/text`, `text_secondary`, `text_muted` | #F4F4F6, #CDCDD0, #A8A8AD | texts |
+| `color/danger_fill`, `danger_line`, `danger_label` | #FF5A5224, #FF5A524D, #FF938D | `danger` |
+| `color/warning_fill`, `warning_line`, `warning_text` | #FFC53314, #FFC5334D, #FFD776 | `idle` as a notice |
+| `color/hairline`, `switch_track`, `field`, `scrim` | #FFFFFF13, #FFFFFF2A, #FFFFFF0F, #05070A99 | as today |
+| `radius/chip, control, block, menu, panel, sheet` | 8, 12, 14, 16, 20, 28 | radii |
+| `duration/fast, base, slow` | 140, 220, 320 ms | `duration::FAST, BASE, SLOW` |
+
+Tokens that end in `_solid` (`panel_solid`, `menu_solid`, `plate_solid`) are the same colours without glass, for the kit of the drawing.
+
+Text roles, desktop: HeadingLarge 24/600/30, HeadingPage 17/600/20, Title 15/600/20, Body 14/400/20, BodyStrong 14/600/18, Label 13/500/17, LabelStrong 13/600/17, Detail 13/400/17, Control 12/500/16, Caption 12/400/16.
+
+## States
+
+| Element | Hover | Pressed | Focus | Disabled |
+|---|---|---|---|---|
+| Line under the channel | `row_hover` | the same, content at 0.72 | ring 2 inside, accent | does not exist |
+| The line whose page is open | `row_hover` over `control_lit` | as above | as above | |
+| Plugin row | `row_hover` | content at 0.72 | ring | does not exist |
+| Plugin row, chosen | `row_hover` over `row_selected`, line `block_lit_line`, icon accent | | ring | |
+| Buttons, icon buttons, slider, switch, fields | the client's own | | | opacity 0.4 |
+
+**Row of the menu**
+
+| State | Second line | Button |
+|---|---|---|
+| Can be started | the summary of the plugin | Start |
+| Starting | Starting | none |
+| Runs | Started by `<name>`, `<status>`, in `accent_text`; icon accent | Open |
+| May join, not start | You may join here, but not start | none |
+| Plays sound, and the user is muted by a moderator | You are muted here, so you cannot start it | none |
+| Failed | It did not start. Try again., danger | Start |
+
+**The frame says**, in the middle of the page: Title, Body `text_secondary`, at most 440 wide, and one button. The bar stays as it is.
+
+| When | Title | Text | Button |
+|---|---|---|---|
+| Fetching or compiling, after 300 ms | Getting `<name>` ready | This takes a few seconds, and only this once. | none; a bar 200 by 3 |
+| Another page is being compiled | Getting `<name>` ready | It waits until another page is ready. | none |
+| Did not arrive | `<name>` could not be opened | `<party>` did not send the page. Check your connection, then try again. | Try again |
+| Cannot be loaded (20 s, or refused by the sieve) | `<name>` could not be opened | It does not work on this computer. Tell the owner of the party. | none |
+| Over its time | `<name>` stopped answering | Its page was closed for you. For the others it goes on. | Open again |
+| Ten broken rules | `<name>` was closed | Its page has a fault. If this comes again, tell the owner of the party. | Open again |
+| A newer version | `<name>` was updated | `<party>` has a newer version of it. | Open it |
+| The plugin restarted or the view fell behind | nothing is said: it opens again by itself, once; the second time within a minute as "stopped answering" | | |
+| Somebody ended it | `<who>` ended `<name>` | It stopped for everybody in `<channel>`. | Close |
+| It ended by itself | `<name>` is over | | Close |
+| The right was taken away | You cannot open this here any more | | Close |
+| Connection lost | the page stays, at 0.52, and takes no presses; the client says it as it does today | | |
+| iPhone, no place free | `<name>` is full | Too many people have it open on a phone. Try again in a while. | Try again |
+
+The bar of "Getting ready" shows the share that came of what is fetched up to 70 %, then goes on to the end by an estimate. It is never empty and never goes back.
+
+**The question before the first opening** of a plugin in a party. It is a dialog, not a page:
+
+> **Open Word Duel in Night Shift?**
+> Word Duel was made by Harbour Works and comes from this party, not from Parties. It will see your name, that you have its page open, and what you do on it.
+> You are asked once for each activity in a party.
+> Cancel, **Open**
+
+For the two of our own the first sentence is "Poker was made by Parties, and Night Shift offers it." Whether a plugin is ours is known by the hash of a package that came with the server's release, never by the word "Parties" in its manifest: for any other file that names Parties as its maker the sentence is the one of foreign plugins.
+
+**End for everybody** asks when more than the user is there: "End `<name>` for everybody?", "It stops for all 7 people in Lounge. If only you want to leave, close the page.", Cancel, End for everybody (danger). Alone in the channel it ends at once.
+
+**The settings page:** loading shows the outline of three rows for `Wait` and later; failed says "The plugins could not be loaded." with "Try again"; nothing installed says "Nothing yet. Choose one below, or add one from a file." Many plugins scroll in the list card. A host that turned plugins off (`enabled = false`): no entry "Plugins", no button "Activities".
+
+A stopped plugin says why in its notice, in words and never as the text of an error:
+
+| Reason | Text |
+|---|---|
+| Trap | The plugin has a fault. |
+| Memory | It used more memory than it may. |
+| Time | It took too long to answer. |
+| Followed by | If this goes on, turn it off and ask `<publisher>` for a newer version. |
+
+## Behaviour
+
+**Narrow windows.** Settings page: the detail card keeps at least 480; below that the list card goes to 220, then the two follow each other (list, and the detail with "Back"). The field of a setting goes under its words when the detail card is below 560.
+
+**Keyboard.**
+
+| Where | Keys |
+|---|---|
+| Line under the channel | A stop between the channel and its people; Enter opens; the menu key or Shift+F10 opens its menu |
+| Menu | Opens with the focus on the first button; Up and Down go between the buttons; Escape closes and gives the focus back |
+| The page | Tab goes from the bar into the page and out of it again; the order is that of the nodes. **Escape in the page belongs to the client:** the whole screen goes back to the canvas, the canvas to the tiles. The page stays open there, and the line shows it as open |
+| Plugin list | Up and Down choose, Tab goes to the detail |
+
+The global shortcuts (mute, push to talk) work while a page has the focus, also in a text field, as they do elsewhere.
+
+**Names for assistive technology.** The frame is a region named "`<name>`, activity started by `<who>`". The line: "`<status>`, activity in `<channel>`, open". The switch: "`<plugin>`, on". Buttons without words: Own window, Bring back, Whole screen, Leave the whole screen, Close `<name>`, Volume of `<name>`. A change of the status line is not announced. An end by somebody else is, politely.
+
+**Motion.**
+
+| What | How | Less motion |
+|---|---|---|
+| A page opens on the canvas | As a stream: `Enter::Tile`, `duration::BASE`; the pictures move to their new places in the same time | At once |
+| A page closes or ends | `Exit` of a stream; what remains takes its room | At once |
+| Menu, dialog, sheet | as today (`Enter::MenuBelow`, dialog, `Enter::Sheet`) | fade |
+| A line comes and goes | fade, FAST; the rows below move, BASE | At once |
+| What the frame says | Fades over the page, FAST | the same |
+
+The column of a page changes its width once, when the first picture comes or the last one goes, and not while anything is dragged.
+
+## Commands
+
+| Action | Command |
+|---|---|
+| Start | `StartActivity` (plugin, channel). Before the first opening, and only after "Open" |
+| Open, Close | New: `OpenActivity`, `CloseActivity`. They open and end the plugin stream, so they are commands and not only view state |
+| "Open" in the question | New: `TrustActivity` (party, plugin), kept as a setting of the user |
+| End for everybody | `EndActivity` |
+| Volume | New: `SetActivityVolume` (party, plugin), local, beside the volumes of members |
+| Own window, Bring back, Whole screen | The ones of the streams, with an activity as what is meant |
+| Anything on the page | `PluginInput` (view, key, what) |
+| Add, approve | `InstallPlugin`, `ApprovePlugin` |
+| Save changes | `ConfigurePlugin` with all that changed |
+| Channels, the switch, Remove | `SetPluginChannels`, `EnablePlugin`, `RemovePlugin` (with "keep its files") |
+| The page opens | `ListPlugins`; again every 10 seconds while it is seen, for what it uses |
+| Allow everybody | The command that sets a role, with `UseActivities` for the role everybody has |
+
+Only view: the open menu, the chosen plugin in the list, changes that are not saved, the open volume.
+
+## Assets
+
+Icons that exist: `Music`, `PopOut`, `PopIn`, `Fullscreen`, `FullscreenExit`, `Speaker`, `Plug`, `File`, `Trash`, `Globe`, `Chat`, `Plus`, `Close`, `More`, `CaretRight`. New ones, all Phosphor regular: `Activities` (`SHAPES`), `PokerChip` (`POKER_CHIP`), `SkipForward` (`SKIP_FORWARD`), `ArrowOut` (`ARROW_SQUARE_OUT`), `SignOut` (`SIGN_OUT`), `Puzzle` (`PUZZLE_PIECE`) for a plugin whose own picture is not there yet. "Read messages" has `Watching`.
+
+A plugin's `icon.png` stands in the signs of 34, 40, 44 and 48, filling them, radius/chip or radius/control. In the line and in the bar (16 and 18) it is drawn in its own colours, not in the accent. The drawing shows symbols there because our two have them.
+
+---
+
+# Part two: the plugins
+
+Colours, sizes and places here belong to the plugin. Fonts, focus rings, hover and the names for the keyboard are the client's (document 21, section 5.2).
+
+## What a page still needs
+
+The drawings use only what `client.wit` has, and these. Each is small and general.
+
+| What | Values | Who needs it, and what happens without |
+|---|---|---|
+| Three more text roles | `label` = Label (13/500/17), `detail` = Detail (13/400/17), `strong` = BodyStrong (14/600/18). The five there are: `title` = HeadingLarge, `heading` = Title, `body` = Body, `caption` = Caption, `number` = BodyStrong with figures of one width. On phones the same roles of the phone | Every list. Without them names and their second lines are equally heavy |
+| A list whose rows can be moved | On `scroll`: `movable: bool`. Input `moved-to(key, place)`. The client draws the lifted row, the line where it lands and the keys Alt+Up and Alt+Down | The queue. Without it: buttons "Up" and "Down" in each row |
+| An icon and a clear button in a text field | `text-field.icon: option<string>`, `clear: bool`; the label shows as the placeholder while the field is empty | The search. Without it: the label above, and a button beside the field |
+| A name for a picture | `image` with `label: option<text>`; without one it is decoration | The cards. Without it nobody who cannot see them can play |
+| A text that is announced | `label.said: bool`: read out when it changes, politely, at most once a second | "Your turn", "You win 2,160" |
+| Padding for each side | `padding: tuple<f32, f32, f32, f32>` | Everywhere. Without it: empty nodes that only take room |
+| A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no field of the manifest can hold them |
+
+`clock` gives `m:ss`. So a text beside it reads "Your turn" and then `0:06`; in the drawing the two stand as one line, which is a `row`.
+
+**Already there, and enough:** the ring around a picture (`progress`, `ring`, `left`), what is dimmed (`opacity`), chips that slide (`motion`), cards that come from the deck (`entrance`), plates and plain shapes (`fill`, `border`, `radius`).
+
+**What a page is not told:** where the pointer is. So the handle and the cross of a track are always seen by whoever may use them, and do not appear under the pointer.
+
+## Poker
+
+### Which page for which place
+
+The page picks by `context.place`:
+
+| Place | Page |
+|---|---|
+| From 640 by 520 and wider than high | **Wide.** The scene, the bar below it. The balance beside it from 1,040; below that behind the button "Session" |
+| From 340 by 560 | **Upright.** Beside a stream (400 by 708) and on phones (390 by 639) |
+| From 340 by 404 | **Small.** No table: the others in a row, the cards, the pot, the own cards, the bar |
+| Less | "Poker needs more room", "Make the window larger, or stop watching a stream. The page can also fill the screen.", and "Your turn, 0:06" above it when it is |
+
+What goes first when it gets narrower: who watches, the balance, the empty seats, the picture of the table, the stacks of the others. Never: whose turn it is and how long, the pot, one's own cards, the buttons.
+
+### Structure, wide
+
+The page is 1108 by 708 in the drawing, ground `poker/room_a`.
+
+```text
+Row, padding 12, gap 12
+  Column fill, gap 12
+    Scene 848 by 576            grows and shrinks as a whole
+    Turn bar or Say bar         96 high
+  Session                       224 wide, as high as the page less 24
+```
+
+Places in the scene, as the left upper corner in the page; seats are 116 by 108, cards 78 by 109:
+
+| What | Where |
+|---|---|
+| Table (704 by 440) | 82, 78 |
+| Seats of six, from the upper left, clockwise | 180, 50; 376, 50; 572, 50; 718, 236; own seat 224, 444; 34, 236 |
+| Cards on the table | y 226; x 219, 307, 395, 483, 571 |
+| Pot | chips 352, 346 (90 by 48); word and amount 450, 352 |
+| Own cards (176 by 142) | 346, 402 |
+| Own hand and time | 530, 502, 46 high |
+| Bets | about 116 from the seat, towards the middle |
+| Dealer | disc of 22 at the corner of the plate |
+
+- **The user always sits at the lower side**, whichever seat they took. The others keep the order in which they act.
+- **Two to six players:** six seats. **Seven to nine:** three above, two at each side, and two below, the own one at the left. Seats that are free are not shown then, unless somebody can sit down.
+- A **seat** is the picture (64), the plate under it (name Label, chips Detail) and, on whoever is next, the ring (78) in `poker/turn`. The picture is an `avatar`, so the ring of speaking comes from the client by itself.
+
+| Seat | Look |
+|---|---|
+| Plays | Picture, plate, two cards face down beside it |
+| Next | The ring runs out over the time to act |
+| Folded | Picture at 0.28, "Folded" over it, no cards |
+| All in | "All in" on the plate in `poker/turn` in place of the chips |
+| Lost the connection | Picture at 0.28, "Away" and the time that is left of the five minutes |
+| Won | Line in `poker/turn` around the plate, "+2,160" in `poker/won` |
+| Free, and one may sit down | Dark disc with a plus, button "Sit down" |
+| Free, and one may not (one sits already) | Disc with "Free" |
+
+**The bar** takes one of two forms, with the same height, so the table never jumps:
+
+- **Turn bar:** Fold 92, Call 116 (primary; "Check" when there is nothing to call), a line, "Raise to" with Least, Half the pot and All in (28 high) over the slider, "Raise to 960" 128. The slider goes in steps of the small blind. "Raise to" never raises less than allowed. With too few chips to raise only "All in" stands there. Raise is not primary: the main button is the one that is right most often.
+- **Say bar:** one line BodyStrong, one line Body, at most two buttons.
+
+| Moment | Says | Buttons |
+|---|---|---|
+| Nobody sits | The table is open. Two people are enough to start. Everybody gets 2,000 play chips; they are worth nothing. | Sit down |
+| One sits | You are the first. The game starts when somebody sits down with you. | Leave the table |
+| Watching | You are watching. Two seats are free. Whoever sits down plays from the next hand on. | Sit down |
+| Watching, no seat | You are watching. All nine seats are taken. | none |
+| Somebody else's turn | Nora is next. | none |
+| Lost connection | Nora is next. Dario lost the connection. The seat and its chips are kept for 4:12. | none |
+| All in | You are all in. Nora has 0:06 to call with the last 1,880, or to fold. Then the cards decide. | none |
+| Showdown | You win 2,160. Full house, queens and nines. The next hand starts in 0:05. | none |
+| Out of chips | You are out of chips. Buy in again for 2,000. The balance of the session counts it. | Leave the table, Buy in for 2,000 |
+| Out, no second buy-in | You are out of chips. At this table nobody buys in a second time. You can stay and watch. | Leave the table |
+
+**Session:** "This session" Title, "Since 20:14, 42 hands" Caption; one row for each player (24, name Label, won or lost in `poker/won` or `poker/lost` with its sign), "Bought in twice" as a second line; "Won and lost so far, without this hand. Everybody sat down with 2,000."; the blinds and when they grow; who watches; "Leave the table". The numbers add up to nothing. Whoever left stays in the list, `text_muted`. More than nine rows scroll.
+
+### Structure, upright and small
+
+**Upright:** head 48 (the blinds, "Session"), the scene of 390 by 464 in the middle of what is left, the bar 12 from the edges. Two to five opponents stand above and at the sides; from six on they stand in a row of small seats above the table. Seats are 88 by 84 with a picture of 48, cards 47 by 66, own cards 140 by 113, own plate 180 by 44 with the hand and the chips.
+
+**The bar, upright:** the time as a bar 3 high under "Your turn" and `0:06`, then Fold, Call and Raise, 48 high, equally wide. "Raise" changes the bar into slider, Least, Half and All in (44 high), and a cross and "Raise to 960" (48). At the small size the three amounts go.
+
+**Session** opens over the table as a panel of the page, with a cross.
+
+On the ring: around one's own picture there is none on these pages, because the bar shows the time.
+
+### Tokens of poker
+
+| Token | Value | For |
+|---|---|---|
+| `poker/room_a` | #141A18 | The ground of the page |
+| `poker/ivory`, `ivory_quiet` | #F6F1E6, #D9D2C3 | Texts on plates and cloth |
+| `poker/plate`, `plate_line` | #0E1411D9, #FFFFFF21 | Plates |
+| `poker/slot`, `slot_line` | #0000002E, #FFFFFF33 | Places of cards that are not dealt |
+| `poker/turn` | #FFC534 | Whose turn it is, the time, what won |
+| `poker/won`, `lost` | #8FE3B6, #FFA9A0 | The balance, always with a sign |
+| `poker/ink` | #1E2328 | Figures on ivory |
+
+Buttons and bars take the colours of the client's theme (`theme-color`).
+
+### Behaviour
+
+**Keyboard.** The page puts the nodes in this order, so that Tab reaches them so: Fold, Call, slider, Least, Half, All in, Raise, then "Sit down", then Session and Leave. The focus goes to nothing by itself when the turn comes. No single letters: a page is not told about keys, and one pressed by mistake would cost a hand.
+
+**A press counts once.** After it the bar becomes the Say bar at once, before the server answers.
+
+**Names for assistive technology.** Cards: "Queen of clubs". Slots: decoration. A seat: "Frost, 3,160 chips, bet 360, next". The pot: "Pot, 1,080". Announced: whose turn it is when it is the user's, with the amount to call; the cards that come on the table; who wins and with what.
+
+**Not by colour alone:** hearts and diamonds differ from clubs and spades by their shape; what won is lifted and has a line; the balance has signs.
+
+| What moves | How | Less motion |
+|---|---|---|
+| Dealing | From the middle of the upper side to each seat, 220 ms, one card every 70 ms, `settle` | They are there |
+| A card on the table | From the same place, 260 ms; it comes face up | It is there |
+| A bet | Chips from the plate to their place, 200 ms | They are there |
+| Into the pot | All bets at once, 260 ms, then the number changes | The number changes |
+| Showdown | The five cards that count rise by 8 and get a line in `poker/turn`, the others fall by 6 and go to 0.35; 260 ms, 60 ms between them | The line and the dimming, without a move |
+| To the winner | The pot to the plate, 320 ms, after 600 ms | The number changes |
+| The time | Ring or bar, `left` | It stays: it says something |
+
+Sounds (`cue`), each under a second: a card, chips, "your turn". No music, no fanfare.
+
+### Texts
+
+Hands: High card, A pair of queens, Two pairs, queens and nines, Three queens, Straight to the king, Flush, Full house, queens and nines, Four queens, Straight flush. Play chips have no sign of a currency anywhere.
+
+### Assets of the package
+
+52 cards at 156 by 218 for a scale of 2, a pair of backs, own cards, the wide and the upright table, chips small and as a pile, `icon.png`. The drawings in the design file are the masters of the style, not the finished set: 11 cards are drawn.
+
+## Music
+
+### Which page for which place
+
+| Place | Page |
+|---|---|
+| From 860 by 480 | **Two columns:** what plays 344 wide at the left, search and queue at the right |
+| From 320 by 360 | **One column:** what plays small, the search, the queue. Beside a stream and on phones |
+| Lower than 360 | Only what plays, and the search |
+
+What goes first: "Plays at", then who added it, then the link in rows goes under the title beside the artist. Never: title, artist, SoundCloud and its link. SoundCloud's terms ask for them.
+
+### Structure, two columns
+
+```text
+Row, padding 28, gap 36
+  Column 344                        what plays
+    cover 344, radius/menu
+    title                           title, one line
+    Row                             artist body quiet; link "SoundCloud"
+    bar 3 high, times caption       progress, fixed to the position; the client moves it
+    avatar 22, "Added by Nora"      detail
+    Skip card 86 high, at the foot
+  Column fill
+    search field 40
+    head 20 high                    "Next" heading, "7 tracks, 30 minutes" caption; Added by, Length, Plays at
+    queue, scrolls                  rows of 72, gap 6
+```
+
+**Track row:** handle 16, cover 52, title `strong`, artist `detail`, link 100, avatar 22 and name 84, length 40, plays at 48, cross 32.
+
+**One column:** a block with cover 88, title, artist, link, who added it, the bar, the times, who voted and "Skip" or "Vote to skip" (376 by 200), the search 40, the head, rows of 60 without "Plays at" and without who added it. On phones rows of 64, cross 44, search 44.
+
+### States
+
+| What | Look |
+|---|---|
+| Nothing plays yet | A square with the symbol in place of the cover; "Nothing plays yet", "What you add plays for everybody in Lounge."; at the right "Nothing waits", "Search for a track or paste a link from SoundCloud. The first one starts at once." |
+| Plays, and nothing waits | The queue says "Nothing waits. What you add comes next." |
+| Searching | "Looking at SoundCloud..." under the field, after 300 ms. What was found before stays until then |
+| Found | "At SoundCloud"; rows with cover, title, artist, link, length and "Add". Added: a check and "Added" in its place. The cross in the field brings the queue back |
+| Its maker closed it | Row without a button, cover at 0.4: "Its maker does not let it play outside SoundCloud." |
+| Nothing found | "Nothing found for "slwo elevatr"", "Try fewer words, or paste the link of the track." |
+| SoundCloud does not answer | "SoundCloud does not answer", "The queue stays as it is. Try the search again in a moment.", Try again |
+| A link to a track | One row as in "Found" |
+| A link to a playlist | A block 100 high: cover 72, name, "A playlist by North Pier, 6 tracks, 24 minutes", "1 of them does not play outside SoundCloud.", "Add 5 tracks" (primary), and its tracks below, each with "Add" |
+| A link that leads nowhere | "This link leads to no track", "Copy it once more at SoundCloud. Private tracks do not play here." |
+| The user may not add | No field; "You cannot play sound in this channel." in its place |
+| Paused, the room is empty | Cover at 0.52, the bar grey, "Paused at 2:36"; "Nobody is in Lounge", "The music goes on when somebody joins. It ends, with its queue, if the room stays empty for ten minutes." |
+| 1,500 starts used up | A notice over the queue: "No track can start before 22:40", "SoundCloud lets a party start 1,500 tracks in 24 hours. The queue stays, and goes on by itself." No "Plays at". What plays goes on to its end |
+| No key, the owner | "Music needs a key from SoundCloud", the two steps, and the link "Register at SoundCloud" |
+| No key, everybody else | "Music is not ready yet", "The owner of this party has to put in a key from SoundCloud first." |
+
+**Skipping**
+
+1. Whoever added the track that plays skips it at once, always.
+2. If the setting "Who manages the queue" names roles, whoever has one of them skips every track at once.
+3. Everybody else votes. If the setting names no role, that is everybody but the one who added the track, also those who may bring sound into the room.
+
+The card, for whoever is first in this order:
+
+| Who | Card |
+|---|---|
+| Whoever added the track | "You added this track", "No vote is needed.", Skip |
+| Whoever has a role that manages the queue, no vote yet | "You manage the queue", "No vote is needed.", Skip |
+| The same, a vote is under way | "You manage the queue", "2 of 4 votes to skip so far", Skip |
+| Anybody else, no vote yet | "Skip this track?", "It takes 4 votes of 7.", Vote to skip |
+| Anybody else, others have voted | "2 of 4 votes to skip", the pictures of those who voted and empty rings for the votes that are missing (from nine on only the pictures and the number) |
+| Anybody else, after their own vote | "3 of 4 votes to skip", the pictures and rings as above, Take back my vote |
+
+Half of the people in the room, rounded up. Votes end with the track. Whoever leaves takes the vote along. "Skip" asks nothing before it acts. If a role is given or taken while the page is open, the card changes at once.
+
+**In one column** the button is the same and one line stands before it: the pictures of those who voted and "2 of 4 votes"; without a vote "No vote is needed." for whoever skips at once, and "It takes 4 votes of 7." for everybody else. The command `/skip` follows the same rule: it skips, or it votes.
+
+In "Music / Playing", beside a stream and on the phone the same person is shown: the setting names a role, and this person has it. That is why every row has a handle and the button says "Skip".
+
+**The queue.** If the setting "Who manages the queue" names roles, they manage it; without one, everybody who may bring sound into the room moves and removes tracks, but votes to skip. Whoever manages it has the handle and the cross on every row. **Everybody else has no handle, and the cross only on tracks they added.** The room of the cross stays empty, so the columns stay in line.
+
+### Behaviour
+
+**Keyboard.** Search, then the queue, then Skip. In the queue Up and Down go from row to row, Tab goes into a row (link, cross), Alt+Up and Alt+Down move it. After a row is removed the focus goes to the next one, and from the last one to the search.
+
+**Search** begins 400 ms after the last letter, or at once with Enter. A link is recognized by itself. Nothing is searched for fewer than two characters.
+
+**Names for assistive technology.** Row: "Night Bus Home, Paper Comets, 3:48, added by Frost, place 1 of 7". Cross: "Remove Night Bus Home". Handle: "Move Night Bus Home". Link: "Low Tide at SoundCloud, opens in the browser". The button of the skip card: "Skip Low Tide", "Vote to skip Low Tide, 2 of 4 votes" or "Take back my vote to skip Low Tide, 3 of 4 votes"; the pictures and rings have no names of their own. Announced: "Night Bus Home was added", a change of the votes, not a new track.
+
+| What moves | How | Less motion |
+|---|---|---|
+| The next track | Cover and words fade, 220 ms; its row leaves the queue and the others go up, 220 ms | Fades only |
+| A row that is dragged | Lies over the others with `shadow`; the others make room, 140 ms | At once |
+| Added | "Add" becomes "Added", 140 ms | the same |
+
+### The status line
+
+`<title>, <artist>`; paused: "Paused"; nothing plays: "Nothing plays"; no key: "Not set up yet".
+
+---
+
+# Needs new lurq component
+
+- **A list whose rows are moved**, with the lifted row, the line where it lands and the keys. What exists is `on_drag_move` and `on_drag_end`, which our picture of the camera uses; it can be built from them in `parties-ui`, and lurq having it would be better.
+- **A field that hides what is typed**, for secrets, if `Input` cannot: not looked at.
+- Nothing else. The ring exists in `parties-ui` as an SVG arc (`components/phone/ring.rs`), and would have to be drawn 30 times a second while it runs out; whether that is cheap enough was not measured.
+
+# What differs from the documents
+
+- `multi-streams.md`: the rule for the canvas gets a step before it (the column of a page), and Escape leaves an open page open.
+- Document 21, section 3: `hint` and `notice` in the manifest, see above.
+- Document 21, section 3: **the client id and the secret of music must not be `required`.** `required` keeps a plugin off, and then nobody could open the page that says what is missing.
+- Document 21, section 5.2 and `client.wit`: the table above.
+- Document 21, the rights of music: it says that someone else's track is skipped by a vote of half the room. Whoever has a role that the setting names skips it without a vote.
+- Document 21, section 10, the window of its own: its bar has three buttons and never goes away, unlike that of a stream.
+
+# Decisions
+
+1. **A page beside streams** has a column of 400 px at the right of the canvas.
+2. **Skipping:** whoever added the track, and whoever has a role that the setting names for the queue, skips at once; everybody else votes, and without named roles that includes those who may bring sound.
+3. **One page at a time** is on the canvas; another activity stays as its line or in a window of its own, and music goes on playing.
+4. **On older servers** the owner of the party presses "Allow everybody"; no party gets the permission by itself.

@@ -10,7 +10,7 @@ use parties_plugin_host::world::{
     ActivityId, Channel, ChannelId, CommandId, Member, MemberId, NewSound, PlayError, PostError,
     Right, RoleAnswer, SoundEnd, SoundId, StartError, Status, Text, Value, ViewId, World as Asked,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::net::command::{Command, HostAction};
@@ -55,6 +55,9 @@ pub(super) struct Party {
     run: RunId,
     world: mpsc::Sender<Command>,
     clock: PartyClock,
+    /// Whether the plugin may ask already: it waits until the world knows that
+    /// it runs, and tells it of all that changes after an answer.
+    may_ask: watch::Receiver<bool>,
     /// When the next question may be asked.
     next: Mutex<Instant>,
 }
@@ -65,12 +68,14 @@ impl Party {
         run: RunId,
         world: mpsc::Sender<Command>,
         clock: PartyClock,
+        may_ask: watch::Receiver<bool>,
     ) -> Self {
         Self {
             plugin,
             run,
             world,
             clock,
+            may_ask,
             next: Mutex::new(Instant::now()),
         }
     }
@@ -94,6 +99,8 @@ impl Party {
         question: impl FnOnce(&mut AskingPlugin<'_>) -> T + Send + 'static,
     ) -> Option<T> {
         self.turn().await;
+        // An error is that the run is over: the world says so.
+        let _ = self.may_ask.clone().wait_for(|may| *may).await;
         let (reply, answer) = oneshot::channel();
         let (plugin, run) = (self.plugin.clone(), self.run);
         let act: HostAction = Box::new(move |world, now| -> Outcome {
@@ -149,7 +156,7 @@ impl Asked for Party {
         self.clock.now_ms()
     }
 
-    // The server has no messages, activities, pages, commands and sound of
+    // The server has no activities, pages, commands and sound of
     // plugins yet (docs/architecture/21-plugins.md section 17): to a plugin
     // none of its channels can take one.
 
@@ -169,12 +176,14 @@ impl Asked for Party {
 
     fn command_answered(&self, _: CommandId, _: Option<Result<Text, Text>>) {}
 
-    async fn post(&self, _: ChannelId, _: String) -> Result<u64, PostError> {
-        Err(PostError::NoSuchChannel)
+    async fn post(&self, channel: ChannelId, text: String) -> Result<u64, PostError> {
+        let posted = self.ask(move |world| world.post(channel, &text)).await;
+        posted.unwrap_or(Err(PostError::NoSuchChannel))
     }
 
-    async fn delete_post(&self, _: u64) -> Result<(), PostError> {
-        Err(PostError::NoSuchChannel)
+    async fn delete_post(&self, message: u64) -> Result<(), PostError> {
+        let deleted = self.ask(move |world| world.delete_post(message)).await;
+        deleted.unwrap_or(Err(PostError::NoSuchChannel))
     }
 
     fn sound_started(&self, _: NewSound) -> Result<(), PlayError> {

@@ -120,6 +120,7 @@ fn ask(view: &mut ViewState, sources: &Sources, subject: ReportSubject) {
             };
             let Some(row) = window.message(message).filter(|row| {
                 row.system.is_none()
+                    && row.plugin_id.is_empty()
                     && row.key.server_id().is_some()
                     && row.author_id != data.user_id
             }) else {

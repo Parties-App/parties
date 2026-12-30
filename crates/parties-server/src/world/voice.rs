@@ -144,7 +144,7 @@ impl World {
         }
         self.rooms.entry(channel).or_default().insert(id);
         self.routing_dirty = true;
-        self.emit_voice(id, current, Some(channel));
+        self.seat_changed(id, current, Some(channel));
         Ok(None)
     }
 
@@ -200,7 +200,7 @@ impl World {
     /// that see the channel. Does nothing for a session that is in none.
     pub(super) fn leave_voice(&mut self, id: SessionId) {
         if let Some(channel) = self.vacate(id) {
-            self.emit_voice(id, Some(channel), None);
+            self.seat_changed(id, Some(channel), None);
         }
     }
 

@@ -118,6 +118,7 @@ async fn nothing_is_compiled_when_only_the_note_before_it_fails() {
         sha512: Sha512::digest(&package).into(),
         configuration: 0,
         log: Arc::default(),
+        posts: Arc::default(),
     };
 
     // It can be written again before the note that comes after the compiler.

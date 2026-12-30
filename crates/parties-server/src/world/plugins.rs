@@ -16,10 +16,13 @@
 //! taken, so that two never meet in one folder.
 //!
 //! Nor does the world run a plugin. It says which are wanted and is told what
-//! became of them (`runs`), and answers what they ask (`questions`).
+//! became of them (`runs`), tells them who comes and goes (`rooms`), answers
+//! what they ask (`questions`) and writes what they say (`messages`).
 
 mod install;
+mod messages;
 mod questions;
+mod rooms;
 mod runs;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -388,7 +391,7 @@ impl World {
         let entry = self.audit_by(auth, AuditAction::PluginConfigured, target, changes, reason);
         let id = plugin.id.clone();
         self.store_plugin(plugin, &values, &entry)?;
-        self.plugin_desk()?.runs.configured(&id);
+        self.plugin_configured(&id);
         Ok(Reply::Empty)
     }
 
@@ -469,7 +472,9 @@ impl World {
             changes,
             reason,
         );
+        let id = plugin.id.clone();
         self.store_plugin(plugin, &[], &entry)?;
+        self.plugin_configured(&id);
         Ok(Reply::Empty)
     }
 

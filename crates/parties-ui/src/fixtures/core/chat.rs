@@ -105,6 +105,7 @@ pub(super) fn send(state: &mut ShellState, id: MessageId) -> bool {
     state.chat.items.push(ChatItem::from(Message {
         id,
         author_id: state.me.user,
+        by_plugin: false,
         author: state.me.name.clone(),
         avatar: state.me.avatar.clone(),
         time: "now".to_owned(),
@@ -255,6 +256,7 @@ pub(super) fn load_older(state: &mut ShellState) {
         ChatItem::from(Message {
             id: MessageId(id),
             author_id: UserId(user),
+            by_plugin: false,
             author: author.to_owned(),
             avatar: Avatar::monogram(author),
             time: time.to_owned(),

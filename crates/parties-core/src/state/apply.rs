@@ -339,7 +339,7 @@ impl SessionState {
             |marker| ReadState::clone(marker),
         );
         let by_me = message.author_id == self.user_id;
-        let mentions_me = Reader::of(self).mentioned(message.mentions.as_ref());
+        let mentions_me = Reader::of(self).mentioned(&message.plugin_id, message.mentions.as_ref());
         if !unread::posted(&mut marker, message.id, by_me, mentions_me) {
             return Ok(());
         }

@@ -2,25 +2,28 @@
 //! It takes the time as an argument.
 
 use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use crate::limits::{MAX_POSTS, POSTS_IN};
 
-/// When it posted or deleted something, as far as it still counts.
+/// When a plugin posted or deleted something, as far as it still counts. It
+/// outlives a run, or a plugin that is started again could begin anew.
 #[derive(Debug, Default)]
-pub(crate) struct Posts(VecDeque<Instant>);
+pub struct Posts(Mutex<VecDeque<Instant>>);
 
 impl Posts {
     /// Counts one more, if there may be one.
-    pub(crate) fn take(&mut self, now: Instant) -> bool {
+    pub(crate) fn take(&self, now: Instant) -> bool {
+        let mut counted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let is_old = |at: &Instant| now.saturating_duration_since(*at) >= POSTS_IN;
-        while self.0.front().is_some_and(is_old) {
-            self.0.pop_front();
+        while counted.front().is_some_and(is_old) {
+            counted.pop_front();
         }
-        if self.0.len() >= MAX_POSTS {
+        if counted.len() >= MAX_POSTS {
             return false;
         }
-        self.0.push_back(now);
+        counted.push_back(now);
         true
     }
 }
@@ -35,7 +38,7 @@ mod tests {
     fn there_are_ten_in_any_ten_seconds() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut posts = Posts::default();
+        let posts = Posts::default();
         let taken: Vec<_> = (0..12_000)
             .step_by(100)
             .filter(|ms| posts.take(at(*ms)))

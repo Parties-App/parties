@@ -68,7 +68,7 @@ impl Life {
             ));
         }
         if let End::Failed(failure) = &end {
-            shared.log.note_end(&failure.to_string());
+            shared.log.note_always(&failure.to_string());
         }
         end
     }

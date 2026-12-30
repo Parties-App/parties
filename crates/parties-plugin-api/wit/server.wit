@@ -8,7 +8,9 @@ interface events {
 
     /// Something happened. A member hears from the plugin only through what it answers with.
     variant event {
-        /// First event of every run, and again when the settings of the plugin were changed.
+        /// First event of every run, and again when the settings of the plugin or the channels it is on for were changed,
+        /// or when more people came and went than could wait for it: what it asked `channels` and `in-voice` before may
+        /// be wrong, and it asks anew. The last of these comes behind every `voice-joined` and `voice-left` from before.
         configured,
         activity-started(activity),
         /// The activity is over; its views and its sound have ended already.
@@ -17,7 +19,9 @@ interface events {
         view-closed(view-id),
         /// From the client part of an open view. The server says who sent it, so it cannot be claimed.
         view-message(view-message),
-        /// A member entered or left the voice channel of an activity.
+        /// A member entered or left a voice channel the plugin is on for: once each, with however many devices they are
+        /// there. Whatever changes after an answer of `in-voice` comes as one of these; what changed shortly before may
+        /// come too, so that one can say what the plugin knows already.
         voice-joined(presence),
         voice-left(presence),
         sound-ended(sound-end),
@@ -68,7 +72,7 @@ interface events {
     }
 
     record presence {
-        activity: activity-id,
+        channel: channel-id,
         member: member,
     }
 
@@ -256,7 +260,8 @@ interface chat {
         no-such-channel,
         /// Longer than the server allows, or empty.
         invalid,
-        /// More than ten in ten seconds.
+        /// More than ten in ten seconds, over all runs of the plugin; or the server cannot write at the moment; or it
+        /// keeps as many names of plugins as it can and this one is not among them, which does not pass by itself.
         too-many,
     }
 

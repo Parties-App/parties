@@ -10,7 +10,7 @@ mod life;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
@@ -24,13 +24,13 @@ use crate::limits::{HANGING, STOPPING};
 use crate::log::Log;
 use crate::memory::Memory;
 use crate::network::Outside;
+use crate::posts::Posts;
 use crate::queues::{Busy, PageError, Queues};
 use crate::sounds::Sounds;
 use crate::stage::Stage;
 use crate::usage::Meter;
 use crate::world::{
-    Activity, ActivityId, ChatMessage, Command, MemberId, Presence, View, ViewId, ViewMessage,
-    World,
+    Activity, ActivityId, ChatMessage, Command, MemberId, Passage, View, ViewId, ViewMessage, World,
 };
 
 /// How long a plugin may keep others waiting. The server has the values of
@@ -66,6 +66,8 @@ pub struct Start {
     pub outside: Outside,
     /// The log of the plugin, which goes on over its runs.
     pub log: Arc<Log>,
+    /// How much it wrote into the chat lately, which goes on in the same way.
+    pub posts: Arc<Posts>,
     /// The server.
     pub world: Arc<dyn World>,
     /// The activities that were there before, with `resumed`.
@@ -85,6 +87,7 @@ impl Start {
             disk: Arc::new(SystemDisk),
             outside: Outside::default(),
             log: Arc::default(),
+            posts: Arc::default(),
             world,
             activities: Vec::new(),
             patience: Patience::default(),
@@ -153,6 +156,7 @@ pub(crate) struct Shared {
     /// A sound or a command waits for its time.
     pub(crate) due: Notify,
     pub(crate) log: Arc<Log>,
+    pub(crate) posts: Arc<Posts>,
     pub(crate) world: Arc<dyn World>,
 }
 
@@ -266,6 +270,7 @@ impl PluginHost {
             status: Notify::new(),
             due: Notify::new(),
             log: start.log,
+            posts: start.posts,
             world: start.world,
         });
         let (disk_place, share) = (self.disk_place(), self.share(limits.processor_percent));
@@ -302,7 +307,7 @@ impl PluginHost {
                 // the server, whose other threads go on.
                 let end = catch_unwind(AssertUnwindSafe(|| life.live()));
                 let end = end.unwrap_or_else(|_| {
-                    ending.log.note_end(&Failure::Host.to_string());
+                    ending.log.note_always(&Failure::Host.to_string());
                     End::Failed(Failure::Host)
                 });
                 ending.close();
@@ -436,22 +441,10 @@ impl Run {
         })
     }
 
-    /// A member entered the voice channel of an activity.
-    pub fn voice_joined(&self, presence: Presence) {
-        self.shared.tell(|inbox, now| {
-            if inbox.stage.has(presence.activity) {
-                inbox.queues.voice_joined(presence, now);
-            }
-        });
-    }
-
-    /// A member left it.
-    pub fn voice_left(&self, presence: Presence) {
-        self.shared.tell(|inbox, now| {
-            if inbox.stage.has(presence.activity) {
-                inbox.queues.voice_left(presence, now);
-            }
-        });
+    /// For whoever knows who comes into the voice channels and leaves them.
+    #[must_use]
+    pub fn rooms(&self) -> Rooms {
+        Rooms(Arc::downgrade(&self.shared))
     }
 
     /// Somebody gave a command of the plugin. What became of it is told with
@@ -478,6 +471,24 @@ impl Run {
     pub fn chat_message(&self, message: ChatMessage) {
         self.shared
             .tell(|inbox, now| inbox.queues.chat_message(message, now));
+    }
+}
+
+/// Tells a plugin who comes into its voice channels and leaves them. It keeps
+/// nothing of a run that is over.
+#[derive(Clone)]
+pub struct Rooms(Weak<Shared>);
+
+impl Rooms {
+    /// Somebody came or went, in a channel the plugin is on for. This does not
+    /// wait for the plugin: more than it has room for is kept as where each is
+    /// now ([`MAX_EVENTS`](crate::limits::MAX_EVENTS)), and beyond
+    /// [`MAX_LATE_PEOPLE`](crate::limits::MAX_LATE_PEOPLE) it is told to ask
+    /// who is where.
+    pub fn passed(&self, passage: Passage) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.tell(|inbox, now| inbox.queues.passed(passage, now));
+        }
     }
 }
 

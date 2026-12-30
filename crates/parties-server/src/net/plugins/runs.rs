@@ -23,7 +23,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::JoinSet;
 
 use self::mark::Mark;
-use crate::plugins::{Gauge, PluginRuns, Removal, RunId, RunState, WantedRun};
+use crate::plugins::{PluginRuns, Removal, RunId, RunState, WantedRun};
 
 /// When it is tried again to write down that no plugin runs any more, or that
 /// what the start found is settled.
@@ -104,10 +104,13 @@ pub(super) trait Running: Send + 'static {
     fn ended(&mut self) -> impl Future<Output = End> + Send;
     /// Asks it to end, for which it has a few seconds.
     fn stop(&self);
-    /// Tells it that its settings are others.
+    /// Tells it that its settings are others, or its channels.
     fn configured(&self);
-    /// Says what it takes.
-    fn gauge(&self) -> Gauge;
+    /// What the world is told while it runs.
+    fn state(&self) -> RunState;
+    /// Lets it ask the world. Until the world was told of it the plugin would
+    /// never hear of what changes after an answer.
+    fn let_ask(&self);
 }
 
 /// What the task of a plugin is to do.

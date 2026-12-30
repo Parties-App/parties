@@ -15,6 +15,7 @@
 //! permission engine.
 
 mod cache_key;
+mod upload;
 
 use core::fmt;
 use core::net::IpAddr;
@@ -26,13 +27,14 @@ use parties_perm::{
 };
 use parties_plugin_api::manifest::PluginId;
 use parties_proto::ids::{AttachmentId, JoinCodeId};
-use parties_proto::limits::{CONTENT_HASH_LEN, PICTURE_HASH_LEN, UPLOAD_TOKEN_LEN};
+use parties_proto::limits::PICTURE_HASH_LEN;
 use parties_proto::v2;
 
 pub use cache_key::PictureCacheKey;
+pub use upload::PendingUpload;
 
 use crate::ids::BanId;
-use crate::plugins::InstalledPlugin;
+use crate::plugins::{InstalledPlugin, PluginAuthor};
 use crate::settings::Settings;
 
 /// SHA-512 of a profile picture: how a picture is addressed everywhere
@@ -464,42 +466,6 @@ pub struct PictureInfo {
     pub added_at: Timestamp,
 }
 
-/// An upload that is announced or finished and that no message names yet
-/// (`docs/architecture/03-protocol-v2.md` section 7). The bytes are a file
-/// of the network part, named by the attachment id; this is the record the
-/// world accounts with.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PendingUpload {
-    /// The attachment the upload becomes.
-    pub id: AttachmentId,
-    /// The channel the file was announced for.
-    pub channel: ChannelId,
-    /// The member who announced it.
-    pub uploader: UserId,
-    /// The file name, cleaned.
-    pub name: String,
-    /// The exact length of the file in bytes.
-    pub size: u64,
-    /// The media type: what the uploader claimed until the upload is
-    /// complete, what the server found in the content afterwards.
-    pub media_type: String,
-    /// SHA-512 of the file, as announced.
-    pub sha512: [u8; CONTENT_HASH_LEN],
-    /// The size in pixels the uploader stated; 0 when unknown.
-    pub width: u32,
-    /// See `width`.
-    pub height: u32,
-    /// The token that opens the upload stream.
-    pub token: [u8; UPLOAD_TOKEN_LEN],
-    /// Every byte arrived and passed the checks of the network part.
-    pub complete: bool,
-    /// When the upload was announced. The daily quota counts from here.
-    pub created_at: Timestamp,
-    /// When a stream last carried the token, or when the upload completed:
-    /// what the two lifetimes of an upload count from.
-    pub touched_at: Timestamp,
-}
-
 /// The join code of a server without an owner: whoever joins with it
 /// becomes the owner (`docs/architecture/07-server-management.md`
 /// section 2). The host prints the code; the server keeps the hash of its
@@ -540,6 +506,10 @@ pub struct Durable {
     pub plugins: BTreeMap<PluginId, InstalledPlugin>,
     /// Removed plugins whose files are still there: whether the folder stays.
     pub removed_plugins: BTreeMap<PluginId, bool>,
+    /// The names plugins wrote messages under, by the number they have as the
+    /// author of a message: no member ever has one of these. At most
+    /// [`MAX_PLUGIN_AUTHORS`](crate::bounds::MAX_PLUGIN_AUTHORS).
+    pub plugin_authors: BTreeMap<UserId, PluginAuthor>,
     /// The join code that makes its bearer the owner, while the server has
     /// no owner and the host issued one.
     pub owner_code: Option<OwnerCode>,

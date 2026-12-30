@@ -107,7 +107,9 @@ message Message {
   uint64 channel_id = 2;
   // The member who wrote it; 0 for a message written by the server
   // (`system` is set). The id stays when the author is no longer a member:
-  // their name is then beside the message (`FormerMember`).
+  // their name is then beside the message (`FormerMember`). For a message
+  // of a plugin it is the number of the plugin as an author, which no
+  // member ever has; its name is beside the message in the same way.
   uint64 author_id = 3;
   // The text as the author wrote it. Empty for a message that has only
   // attachments, and for a system message.
@@ -125,6 +127,10 @@ message Message {
   bool pinned = 10;
   // Set for a message written by the server.
   SystemNotice system = 11;
+  // The id of the plugin that wrote the message; empty for every other. Such
+  // a message notifies nobody, has no attachments and answers none, and
+  // nobody edits it. The plugin may be gone.
+  string plugin_id = 12;
 }
 
 // ---------------------------------------------------------------------------

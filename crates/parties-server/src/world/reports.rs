@@ -186,6 +186,9 @@ impl World {
                 let user = head
                     .author
                     .ok_or_else(|| Reject::invalid("message_id: the server wrote this message"))?;
+                if self.plugin_of(Some(user)).is_some() {
+                    return Err(Reject::invalid("message_id: a plugin wrote this message"));
+                }
                 Ok(Subject {
                     user,
                     message: Some(head.id),

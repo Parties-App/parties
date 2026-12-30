@@ -1,5 +1,7 @@
+mod rooms;
+
 use super::*;
-use crate::world::Member;
+use crate::world::{Member, Presence};
 
 const HANGING: Duration = Duration::from_secs(30);
 
@@ -37,11 +39,18 @@ fn message(view: ViewId, len: usize) -> ViewMessage {
     }
 }
 
-fn presence(id: MemberId) -> Presence {
-    Presence {
-        activity: 1,
+fn joined(id: MemberId) -> Passage {
+    Passage::Joined(Presence {
+        channel: 1,
         member: member(id),
-    }
+    })
+}
+
+fn left(id: MemberId) -> Passage {
+    Passage::Left(Presence {
+        channel: 1,
+        member: member(id),
+    })
 }
 
 fn command(id: u64) -> Command {
@@ -179,14 +188,14 @@ fn a_full_queue_refuses_what_can_be_refused_and_keeps_the_last_state_of_the_rest
     assert_eq!(queues.command(command(0), now), Err(Busy));
     assert_eq!(queues.view_opened(view(2), now), Err(Busy));
     for _ in 0..1000 {
-        queues.voice_joined(presence(5), now);
-        queues.voice_left(presence(5), now);
-        queues.voice_joined(presence(6), now);
-        queues.voice_joined(presence(6), now);
+        queues.passed(joined(5), now);
+        queues.passed(left(5), now);
+        queues.passed(left(6), now);
+        queues.passed(joined(6), now);
     }
-    queues.voice_joined(presence(7), now);
+    queues.passed(joined(7), now);
     queues.view_closed(1, now);
-    assert!(queues.late.len() <= 3, "{:?}", queues.late);
+    assert_eq!(queues.late.len(), 4, "{:?}", queues.late);
     let chat = ChatMessage {
         id: 1,
         channel: 1,
@@ -204,13 +213,45 @@ fn a_full_queue_refuses_what_can_be_refused_and_keeps_the_last_state_of_the_rest
         .filter(|word| !word.starts_with("command"))
         .collect();
     assert_eq!(events.len() - rest.len(), MAX_EVENTS);
-    for word in ["joined-6", "joined-7", "closed-1", "started-9"] {
+    for word in ["left-5", "joined-6", "joined-7", "closed-1", "started-9"] {
         let count = rest.iter().filter(|other| **other == word).count();
         assert_eq!(count, 1, "{word} in {rest:?}");
     }
-    assert_eq!(rest.len(), 4, "{rest:?}");
+    assert_eq!(rest.len(), 5, "{rest:?}");
     assert_eq!(queues.chat_left_out(), Some(2));
     assert_eq!(queues.chat_left_out(), None);
+}
+
+/// It would believe in people it was never told the end of.
+#[test]
+fn when_too_many_came_and_went_the_plugin_is_told_to_ask_who_is_there() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    queues.view_opened(view(1), now).expect("room");
+    let _ = told(&mut queues, now);
+    for id in 0..MAX_EVENTS as u64 {
+        queues.command(command(id), now).expect("room");
+    }
+    queues.view_closed(1, now);
+    let people = MAX_LATE_PEOPLE as u64;
+    for id in 0..people {
+        queues.passed(joined(id), now);
+        queues.passed(left(id), now);
+    }
+    let late_people = |queues: &Queues| {
+        let late = queues.late.iter();
+        late.filter(|late| is_presence(&late.event)).count()
+    };
+    assert_eq!(late_people(&queues), MAX_LATE_PEOPLE, "each once");
+    assert!(!queues.events.contains(&Event::Configured));
+    queues.passed(joined(people), now);
+    assert_eq!(late_people(&queues), 0, "none of them is remembered");
+    // Whoever comes after that may come after the plugin has asked.
+    queues.passed(joined(7), now);
+    let events = told(&mut queues, now);
+    // The page is none of them, and nobody would ask for its end.
+    assert_eq!(events[MAX_EVENTS..], ["closed-1", "configured", "joined-7"]);
+    assert!(queues.pages.is_empty());
 }
 
 #[test]
@@ -226,10 +267,11 @@ fn an_activity_that_ended_unheard_is_not_told_of() {
     queues.view_opened(view(4), now).expect("room");
     queues.message(message(4, 1), now).expect("room");
     queues.view_closed(4, now);
-    queues.voice_joined(presence(2), now);
+    queues.passed(joined(2), now);
     queues.activity_started(activity(2), now);
     queues.activity_ended(1, now);
-    assert_eq!(told(&mut queues, now), ["started-2"]);
+    let events = told(&mut queues, now);
+    assert_eq!(events, ["joined-2", "started-2"]);
     assert_eq!((queues.ordinary, queues.pages.len()), (0, 0));
 }
 

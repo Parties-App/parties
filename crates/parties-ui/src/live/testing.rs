@@ -105,6 +105,7 @@ pub fn message(id: u64, author: u64, text: &str) -> ChatMessage {
         key: MessageKey::of_id(id).expect("an id a server can assign"),
         channel_id: GENERAL,
         author_id: author,
+        plugin_id: String::new(),
         sent_at_ms: u64::try_from(NOW - 3_600_000).unwrap() + id * 60_000,
         text: text.to_owned(),
         reply_to: None,

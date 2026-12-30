@@ -73,6 +73,11 @@ tokio = { version = "1.44", default-features = false, features = ["fs", "io-util
 # Property tests: no sequence of requests makes storage and world disagree,
 # and no event reaches a session that may not see its channel.
 proptest = { version = "1", default-features = false, features = ["std"] }
+# A client older than every feature of the protocol, which the client of
+# `parties-transport` cannot be: the raw peer of that crate's own tests, written
+# against these two (MIT OR Apache-2.0; Apache-2.0 OR ISC OR MIT).
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23.31", default-features = false, features = ["ring", "std"] }
 # A second connection to a database file, to make a write of the world fail.
 rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 # The impaired relay of the workspace's test kit: a member whose packets stop

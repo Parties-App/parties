@@ -7,10 +7,12 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use crate::limits::{MAX_EVENTS, MAX_MESSAGE_LEN, MAX_PAGE_LEN, MAX_PAGE_MESSAGES, MAX_VIEWS};
+use crate::limits::{
+    MAX_EVENTS, MAX_LATE_PEOPLE, MAX_MESSAGE_LEN, MAX_PAGE_LEN, MAX_PAGE_MESSAGES, MAX_VIEWS,
+};
 use crate::world::{
-    Activity, ActivityId, ChatMessage, Command, Event, MemberId, Presence, SoundEnd, View, ViewId,
-    ViewMessage,
+    Activity, ActivityId, ChannelId, ChatMessage, Command, Event, MemberId, Passage, SoundEnd,
+    View, ViewId, ViewMessage,
 };
 
 /// The plugin has as much to do as may wait for it.
@@ -62,8 +64,10 @@ struct Late {
 /// Who came or went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
-    Member(ActivityId, MemberId),
+    Member(ChannelId, MemberId),
     View(ViewId),
+    /// Nobody: the plugin is to ask who is where, behind those before it.
+    Configured,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,13 +112,49 @@ impl Queues {
         }
     }
 
-    /// The settings were changed. Once is enough for all changes the plugin
-    /// has not looked at.
+    /// The settings are others, or whatever the plugin knows of the rooms is
+    /// void. It asks anew when it takes this, so once is enough for all changes
+    /// before that; but an answer is spoiled by who came or went before it and
+    /// is told of behind it. So one always stands behind everybody who waits.
+    ///
+    /// Two wait at most. The first keeps its place: what waits behind it is not
+    /// to meet a plugin with the settings of before.
     pub(crate) fn configured(&mut self, now: Instant) {
-        let waits = |event: &Event| matches!(event, Event::Configured);
-        if !self.events.iter().any(waits) {
-            self.vital(Event::Configured, now);
+        let last = self
+            .waiting()
+            .rfind(|event| is_configured(event) || is_presence(event));
+        if last.is_some_and(is_configured) {
+            return;
         }
+        if self.waiting().filter(|event| is_configured(event)).count() > 1 {
+            self.drop_last_configured();
+        }
+        let event = Event::Configured;
+        if self.late.is_empty() {
+            self.events.push_back(event);
+        } else {
+            let key = Key::Configured;
+            self.late.push_back(Late { key, event });
+        }
+        self.now_waits(now);
+    }
+
+    fn drop_last_configured(&mut self) {
+        let late = self
+            .late
+            .iter()
+            .rposition(|late| late.key == Key::Configured);
+        if let Some(index) = late {
+            self.late.remove(index);
+        } else if let Some(index) = self.events.iter().rposition(is_configured) {
+            self.events.remove(index);
+        }
+    }
+
+    /// The events in the order in which the plugin takes them.
+    fn waiting(&self) -> impl DoubleEndedIterator<Item = &Event> {
+        let late = self.late.iter().map(|late| &late.event);
+        self.events.iter().chain(late)
     }
 
     pub(crate) fn activity_started(&mut self, activity: Activity, now: Instant) {
@@ -131,10 +171,9 @@ impl Queues {
         }
         for late in std::mem::take(&mut self.late) {
             match late.key {
-                Key::Member(activity, _) if activity == id => {}
                 // The ends of its pages come before its own.
                 Key::View(_) => self.ordinary(late.event),
-                Key::Member(..) => self.late.push_back(late),
+                Key::Member(..) | Key::Configured => self.late.push_back(late),
             }
         }
         self.vital(Event::ActivityEnded(id), now);
@@ -153,8 +192,6 @@ impl Queues {
 
     /// The plugin never hears of this activity.
     fn forget(&mut self, id: ActivityId) {
-        self.late
-            .retain(|late| !matches!(late.key, Key::Member(activity, _) if activity == id));
         let mut unknown = Vec::new();
         for event in std::mem::take(&mut self.events) {
             let ordinary = is_ordinary(&event);
@@ -165,9 +202,6 @@ impl Queues {
                     true
                 }
                 Event::ViewClosed(view) => unknown.contains(view),
-                Event::VoiceJoined(presence) | Event::VoiceLeft(presence) => {
-                    presence.activity == id
-                }
                 _ => false,
             };
             if !belongs {
@@ -234,31 +268,35 @@ impl Queues {
         Ok(())
     }
 
-    pub(crate) fn voice_joined(&mut self, presence: Presence, now: Instant) {
-        self.presence(&presence.clone(), Event::VoiceJoined(presence), now);
-    }
-
-    pub(crate) fn voice_left(&mut self, presence: Presence, now: Instant) {
-        self.presence(&presence.clone(), Event::VoiceLeft(presence), now);
-    }
-
-    fn presence(&mut self, presence: &Presence, event: Event, now: Instant) {
+    /// Somebody came into a voice channel or left it.
+    pub(crate) fn passed(&mut self, passage: Passage, now: Instant) {
+        let (presence, event) = match passage {
+            Passage::Joined(presence) => (presence.clone(), Event::VoiceJoined(presence)),
+            Passage::Left(presence) => (presence.clone(), Event::VoiceLeft(presence)),
+        };
         if self.is_full() {
-            let key = Key::Member(presence.activity, presence.member.id);
-            let known = self.late.iter().position(|late| late.key == key);
-            // Whoever came and went is where the plugin believes them to be.
-            let back = known.is_some_and(|index| {
-                std::mem::discriminant(&self.late[index].event) != std::mem::discriminant(&event)
-            });
-            match known {
-                Some(index) if back => drop(self.late.remove(index)),
-                Some(index) => self.late[index].event = event,
+            let key = Key::Member(presence.channel, presence.member.id);
+            // Also of one who is back where they were: the plugin may have
+            // asked in between who is there.
+            match self.late.iter_mut().find(|late| late.key == key) {
+                Some(late) => late.event = event,
                 None => self.late.push_back(Late { key, event }),
             }
+            self.keep_late_bounded(now);
         } else {
             self.ordinary(event);
         }
         self.now_waits(now);
+    }
+
+    /// More people than are remembered: the plugin is to ask who is where, and
+    /// hears of whoever comes and goes from here on.
+    fn keep_late_bounded(&mut self, now: Instant) {
+        let is_person = |late: &Late| matches!(late.key, Key::Member(..));
+        if self.late.iter().filter(|late| is_person(late)).count() > MAX_LATE_PEOPLE {
+            self.late.retain(|late| !is_person(late));
+            self.configured(now);
+        }
     }
 
     pub(crate) fn command(&mut self, command: Command, now: Instant) -> Result<(), Busy> {
@@ -392,7 +430,10 @@ impl Queues {
             let Some(late) = self.late.pop_front() else {
                 return;
             };
-            self.ordinary(late.event);
+            match late.key {
+                Key::Configured => self.events.push_back(late.event),
+                Key::Member(..) | Key::View(_) => self.ordinary(late.event),
+            }
         }
     }
 
@@ -425,6 +466,14 @@ fn is_ordinary(event: &Event) -> bool {
             | Event::SoundEnded(_)
             | Event::Stopping
     )
+}
+
+fn is_configured(event: &Event) -> bool {
+    matches!(event, Event::Configured)
+}
+
+fn is_presence(event: &Event) -> bool {
+    matches!(event, Event::VoiceJoined(_) | Event::VoiceLeft(_))
 }
 
 #[cfg(test)]

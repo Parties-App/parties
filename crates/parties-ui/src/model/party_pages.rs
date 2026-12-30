@@ -147,9 +147,12 @@ impl Access {
 
     /// Whether the user can report `message`: one a person other than them
     /// wrote, and that the party has. What the server wrote is no message
-    /// but a line of the chat.
+    /// but a line of the chat, and a plugin is nobody.
     pub fn reports_message(&self, message: &Message) -> bool {
-        self.takes_reports && !message.mine && message.delivery == Delivery::Sent
+        self.takes_reports
+            && !message.mine
+            && !message.by_plugin
+            && message.delivery == Delivery::Sent
     }
 
     /// Whether the user can report a member, who may be themself.

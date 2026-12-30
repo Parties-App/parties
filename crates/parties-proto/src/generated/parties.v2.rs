@@ -340,6 +340,10 @@ pub struct Member {
 /// event or a result on the control stream. There is no list of former
 /// members to ask for. An id without a name is one whose name the server does
 /// not have, or one beyond that number.
+///
+/// The name of a plugin that wrote a message travels in the same way, with
+/// the number it has as an author (`Message.author_id`), also while the plugin
+/// is there: it is no member. It is the name the message was written under.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FormerMember {
     #[prost(uint64, tag = "1")]
@@ -869,7 +873,9 @@ pub struct Message {
     pub channel_id: u64,
     /// The member who wrote it; 0 for a message written by the server
     /// (`system` is set). The id stays when the author is no longer a member:
-    /// their name is then beside the message (`FormerMember`).
+    /// their name is then beside the message (`FormerMember`). For a message
+    /// of a plugin it is the number of the plugin as an author, which no
+    /// member ever has; its name is beside the message in the same way.
     #[prost(uint64, tag = "3")]
     pub author_id: u64,
     /// The text as the author wrote it. Empty for a message that has only
@@ -896,6 +902,11 @@ pub struct Message {
     /// Set for a message written by the server.
     #[prost(message, optional, tag = "11")]
     pub system: ::core::option::Option<SystemNotice>,
+    /// The id of the plugin that wrote the message; empty for every other. Such
+    /// a message notifies nobody, has no attachments and answers none, and
+    /// nobody edits it. The plugin may be gone.
+    #[prost(string, tag = "12")]
+    pub plugin_id: ::prost::alloc::string::String,
 }
 /// Posts a message in the chat of a channel. It needs `SendMessages`, and
 /// `AttachFiles` when it has attachments; the channel's slow mode applies

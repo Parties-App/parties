@@ -127,7 +127,8 @@ impl<M: Machine> Life<'_, M> {
             stop(run).await;
             return None;
         }
-        self.report(wanted.id, RunState::Running(run.gauge())).await;
+        self.report(wanted.id, run.state()).await;
+        run.let_ask();
         loop {
             tokio::select! {
                 end = run.ended() => return Some(fault_of(&end)),
@@ -148,6 +149,8 @@ impl<M: Machine> Life<'_, M> {
 }
 
 async fn stop(mut run: impl Running) {
+    // One the world was never told of may be waiting to ask it.
+    run.let_ask();
     run.stop();
     run.ended().await;
 }

@@ -392,6 +392,16 @@ CREATE TABLE plugin_settings (
     PRIMARY KEY (plugin, key)
 ) WITHOUT ROWID;
 
+-- The names plugins wrote messages under: what `messages.author_id` holds for
+-- a message of a plugin. A row stays when the plugin goes, and a plugin of
+-- another name later on gets another.
+CREATE TABLE plugin_authors (
+    id        INTEGER PRIMARY KEY,
+    plugin_id TEXT    NOT NULL,
+    name      TEXT    NOT NULL,
+    UNIQUE (plugin_id, name)
+);
+
 -- Removed, but the files are still there: a start finishes it.
 CREATE TABLE removed_plugins (
     plugin_id  TEXT    PRIMARY KEY,

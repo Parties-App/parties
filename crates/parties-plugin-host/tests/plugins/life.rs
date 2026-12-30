@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parties_plugin_host::world::{Activity, ChatMessage, Presence};
+use parties_plugin_host::world::{Activity, ChatMessage, Passage, Presence};
 use parties_plugin_host::{Busy, End, Failure, PageError, Patience, StartError};
 
 use crate::common::{
@@ -52,15 +52,14 @@ async fn it_hears_events_in_order() {
         }];
     });
     escape.run.view_opened(new_view(1, 1)).expect("room");
-    escape.run.voice_joined(Presence {
-        activity: 1,
+    let rooms = escape.run.rooms();
+    let presence = Presence {
+        channel: 5,
         member: member(2),
-    });
+    };
+    rooms.passed(Passage::Joined(presence.clone()));
     escape.run.view_opened(new_view(1, 2)).expect("room");
-    escape.run.voice_left(Presence {
-        activity: 1,
-        member: member(2),
-    });
+    rooms.passed(Passage::Left(presence));
     escape.run.view_closed(2);
     escape.run.chat_message(chat_message(9));
     until_heard(&mut escape, "chat-9").await;
@@ -78,9 +77,9 @@ async fn it_hears_events_in_order() {
             "configured",
             "resumed-1",
             "opened-1",
-            "joined-2",
+            "joined-5-2",
             "opened-2",
-            "left-2",
+            "left-5-2",
             "closed-2",
             "chat-9",
             "configured",

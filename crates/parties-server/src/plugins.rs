@@ -28,7 +28,7 @@ use parties_proto::v2::{self, PluginOpens, PluginSettingKind, PluginState};
 
 use crate::ids::PluginNumber;
 
-pub use self::runs::{Gauge, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun};
+pub use self::runs::{Ear, Gauge, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun};
 
 /// What the server keeps of a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +71,16 @@ impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Secret(..)")
     }
+}
+
+/// Who wrote a message of a plugin: kept with the message, so that it reads the
+/// same when the plugin is gone or has another name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginAuthor {
+    /// The id of the plugin.
+    pub plugin: PluginId,
+    /// The name it had, made to fit where the names of members stand.
+    pub name: String,
 }
 
 /// What a package says of its plugin.
@@ -165,6 +175,11 @@ impl PluginFacts {
                 .map(|setting| (setting.clone(), english(&setting.label)))
                 .collect(),
         }
+    }
+
+    /// Its name, in English.
+    pub(crate) fn name(&self) -> &str {
+        &self.words[0]
     }
 
     /// The plugin for the clients.
@@ -278,7 +293,7 @@ impl InstalledPlugin {
             (None, None | Some(RunState::Preparing)) => {
                 (PluginState::Preparing, "is being prepared".to_owned())
             }
-            (None, Some(RunState::Running(gauge))) => {
+            (None, Some(RunState::Running { gauge, .. })) => {
                 usage = Some(wire_usage(gauge.read()));
                 (PluginState::Running, "runs".to_owned())
             }

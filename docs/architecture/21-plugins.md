@@ -4,8 +4,8 @@
 > parts and checks them (section 3), and `parties-pack` makes a package of a folder. The crate `parties-plugin-host` runs a server part in its sandbox: its life, its folder and its limits
 > (sections 4.1 to 4.3) are built, with the network and all interfaces but `voice`, which refuses.
 > **Step P2 is begun:** a server takes plugins in, keeps them, and their owner approves, sets up, turns on and removes them (section 6 "State and requests", section 8), with requests and with `partiesctl plugins`.
-> **They run on it** (section 4.4 "As built"): a plugin learns of the party, its settings and the rights of members. It cannot act on the party yet: messages, activities, pages, commands and sound are answered as if the channel or the activity were not there, and nobody tells it who comes and goes in a room.
-> The client has nothing for plugins yet.
+> **They run on it** (section 4.4 "As built"): a plugin learns of the party, its settings and the rights of members, and who comes and goes in the voice channels it is on for. It writes into their chats and deletes what it wrote. Activities, pages, commands and sound are answered as if the channel or the activity were not there.
+> The client shows what a plugin wrote with its name, and has nothing else for plugins yet.
 > The owner decided on 2026-12-30 that plugins run as machine code only, and inside the server and the client, not in processes of their own.
 > What was tried, on one PC, is in section 14.
 > The interface itself is in the crate, in [wit/](../../crates/parties-plugin-api/wit/): [types.wit](../../crates/parties-plugin-api/wit/types.wit), [server.wit](../../crates/parties-plugin-api/wit/server.wit),
@@ -164,6 +164,8 @@ of at all, neither its start nor its pages nor its end.
 | What happens | What the host does |
 |---|---|
 | A run begins, whatever the reason | `configured`, then `activity-started` with `resumed` for every activity that was there. Pages of the run before are closed with the reason "restarted"; the clients open them again by themselves, and each comes as a new `view-opened`. Who is in the room is asked with `in-voice` |
+| Somebody enters or leaves a voice channel it is on for | `voice-joined`, `voice-left`, with the channel and the member. See below |
+| Its settings are changed, or the channels it is on for, also because one was deleted | `configured`: it asks again for what it needs of them, `channels` and `in-voice` included |
 | It traps, or `run` returns an error | Starts it anew after 5 s, 30 s, and from then on every 5 minutes. The owner sees why. An hour without a trap starts the count anew |
 | It is turned off, or the settings it needs are gone | `stopping`, five seconds, and its activities end |
 | It is updated, or the server stops | `stopping`, five seconds; the activities stay, in the database, for the next run |
@@ -171,11 +173,16 @@ of at all, neither its start nor its pages nor its end.
 | The server ends, whatever the reason | Every plugin ends with it, and starts with it again |
 | A fault of the server itself shows while a plugin runs (a panic) | It is caught on the thread of the plugin and ends that plugin, with a line in its log; the others, the server and the compiler go on. This holds as long as no build of the server sets `panic = "abort"` ([02](02-target-architecture.md) section 7). **What cannot be caught ends the server:** an abort or a fault of the machine inside wasmtime, a stack of ours that overflows, memory the system refuses |
 
+**Who is in a room** a plugin knows from `in-voice` and the two events after it. Its questions wait until the server knows of the run, and from that moment on every coming and going is told; both come from one place in the server, in the order they happen. So there is no moment in which somebody is
+neither in the answer nor in an event. What happened shortly before the answer may still wait in the queue: an event can say what the plugin knows already, and a plugin that keeps a set of people is right either way. Somebody with several devices comes once, with the first, and leaves with the last. Being moved is
+leaving one channel and entering another, each told if the plugin is on there; a kick, a ban, a lost connection that is given up and a deleted channel are leaving, and after the last comes `configured`. The server waits for no plugin to take an event.
+
 **A member cannot fill the queue of the others.** What a page sends waits in a queue of its own (64 messages, 256 KiB). The server tells the page's client
 how much of it the plugin has taken, and the client sends no more than fits: `send` is false until there is room, and the input `room` says when; the SDK tries again by itself. A client that ignores that loses the page. (QUIC alone would not do: its window is
 4 MiB for a stream and 16 MiB for the connection, which the member's own voice state and video share.) The plugin gets the messages of the pages by turns. All other events have a queue
-of 1,024. When it is full, a command and a new page are refused with "busy", chat messages are left out and counted in the log, and coming and going is kept as one last state for each member and view,
-so that nobody stays in a room for the plugin who has left it. What starts and ends activities, sounds and the plugin itself is never left out: it has a place of its own, for there are 64 activities with one sound each at most. At most 512 pages of a plugin are open at a time; one more is refused with "busy", which bounds what waits to 128 MiB for one plugin at the very worst. This
+of 1,024. When it is full, a command and a new page are refused with "busy", chat messages are left out and counted in the log, and coming and going is kept as one last state for each member and channel,
+so that nobody stays in a room for the plugin who has left it. That holds for 1,024 of them (`MAX_LATE_PEOPLE`), as many as there are events before; beyond it all of these last states are dropped and the plugin gets `configured` in their place, so that it asks who is where.
+**`configured` stands behind every coming and going that waits.** When a channel is taken away and given back, or when last states are dropped, some leave without an event; a `joined` of theirs that came behind the last question would never be taken back. So one that waits already is enough only as long as nobody came or went behind it. Else a second is added at the end, and moved there again when more follow: two wait at most. The first keeps its place, so that a command behind it does not meet a plugin with the settings of before. What waits in front of the last is told all the same and not dropped: a channel that did not change has its comings and goings, and nobody can say of a `configured` that only the settings are others. What starts and ends activities, sounds and the plugin itself is never left out: it has a place of its own, for there are 64 activities with one sound each at most. At most 512 pages of a plugin are open at a time; one more is refused with "busy", which bounds what waits to 128 MiB for one plugin at the very worst. This
 number is assumed, not measured. Only a plugin that takes nothing at all for 30 seconds while something waits counts as hanging, which is treated as a trap.
 
 ### 4.2 What it may reach
@@ -316,8 +323,9 @@ Other bounds of the server side:
 | Arguments of a command; its answer | 1,000 characters each. An answer that is a message has 8 arguments, each as long at most; one that breaks this is not given, with a word in the log, and another may follow |
 | Commands without an answer | 1,024 at a time, one more is refused with "busy". After ten seconds, or when the plugin ends, the server is told that nothing came. Each is told of once |
 | Pictures given with `set-picture` | 512 KiB and 1024 by 1024 each; 64 for an activity, 32 MiB for a plugin, which count to its memory; 4 a second, 64 at once |
-| Messages written; deleted | 10 in any 10 seconds together, those the server then refuses included. 8,000 characters, or less if the server says so |
-| Log | 1 KiB a line, 100 lines a minute; the newest 1 MiB of each plugin is kept. Control characters are replaced. The host writes what ended a run there, too |
+| Messages written; deleted | 10 in any 10 seconds together, those the server then refuses included (`MAX_POSTS`), counted over all runs of the plugin until the server ends or the plugin is removed: turning it off and on, an update or a fault gives it no ten more. It stands in the place of slow mode, which holds a plugin nowhere: enough for an answer to everybody in a lively channel, and too little to push a chat out of view. 8,000 characters, or less if the server says so |
+| Names under which plugins wrote | 1,024 on a server (`MAX_PLUGIN_AUTHORS`), each a plugin with a name it had. They are kept for the messages, also of plugins that are gone, and none is given up. A plugin that would need one more is told `too-many`, and its log says why, once in a run. Only an owner who installs plugins without end gets there |
+| Log | 1 KiB a line, 100 lines a minute; the newest 1 MiB of each plugin is kept. Control characters are replaced. The host writes there, too; what ended a run and why a plugin cannot write under its name stand there however many lines the minute had |
 | Folders listed | Such a list is read as a whole; the open ones count to the 16 MiB the host holds |
 | Sounds | One for each activity. Two seconds of each wait at most, 192 KB for one channel and 384 KB for two, which count to the 16 MiB the host holds: 43 with two channels. One more is refused with "busy", and so is one while 128 sounds play or have an end the plugin has not heard of |
 
@@ -495,11 +503,23 @@ filled with silence; it is stopped when the plugin lets go of it, and cut off wh
 
 **The sound belongs to the room, not to who started it:** it goes on when they leave, are muted, kicked or banned. So whoever has `MuteMembers` in the channel can end an activity that plays, and ending it is one press on its line.
 
-**Messages.** `chat.post` writes a message whose author is the plugin: no member, but the id and the name of the plugin, kept with the message so that the history reads the same after the plugin is gone.
+**Messages** (built). `chat.post` writes a message whose author is the plugin: no member, but the id and the name of the plugin, kept with the message so that the history reads the same after the plugin is gone.
 A mention in it notifies nobody, whatever it says, and slow mode does not hold it.
 
-**A client without the feature** is sent no plugins, activities or tracks of theirs, and no datagram of such a track. Messages of a plugin are in the history it reads: with the author 0, which means "written by the server" today and
-comes with a field `system` that says what. Whether today's client shows or drops one without that field was not looked at; the step that builds messages of plugins finds out.
+| | |
+|---|---|
+| The author | A number of its own in `author_id`, which no member has or gets, and the id of the plugin in `plugin_id` ([03](03-protocol-v2.md) section 5.6). The server keeps a number for each id and name a plugin wrote under. A plugin that gets another name in an update gets another number, and what it wrote before keeps the old name |
+| Whom it looks like | **Until step P4 nothing in the window tells a message of a plugin from one of a member with the same name**, and a plugin may have the name of a member. The client knows which it is (`plugin_id`) and offers no card and no report, but shows no sign. A quiet mark beside the name comes with the design of that step, together with the picture |
+| Its name | Travels beside the message in `former_members`, as that of somebody who is no member any more. It is the name in the manifest in English, made to what the name of a member may be: 32 characters, the rest cut with "…", and the id where nothing is left. In the language of the reader it is once the client has the face of the plugin (section 7) |
+| The text | Goes through the rules every message has. It is kept as it is, `@name`, `@everyone` and `<@id>` included, and the lists of mentions of the message are empty: nothing counts it as a mention. A client does not either, whatever the lists say. `<@id>` is shown as the name, as everywhere |
+| Deleting | The plugin deletes what it wrote, in a channel it is on for, also what it wrote under a name it had before. Whoever holds `ManageMessages` deletes any, which is in the audit log with the id of the plugin; what the plugin deletes itself is not, as what a member deletes of their own is not |
+| Editing, reporting | Nobody edits it. It cannot be reported (`INVALID`): there is no member behind it, and the owner turns the plugin off |
+| Everything else | As with every message: reactions, answers, pins, search by its words and by its author, history, the mark of what is unread |
+| Refusals | `no-such-channel` when the plugin was not given `chat-post`, is not on for the channel, was turned off, or there is no such channel: the plugin cannot tell which. `invalid` for the text, `too-many` for the limits of section 4.3 and when the database refuses; then nothing is left of the message, nor of a name that would have come with it. For `delete-post` a message that is not its own is as one that is not there |
+| When it is asked | With each call, by the world, so what the owner takes away holds from then on |
+
+**A client without the feature** is sent no plugins, activities or tracks of theirs, and no datagram of such a track. Messages of a plugin it is sent as everybody is, live and in the history: it does not know `plugin_id` and shows them as those of somebody who is no member, with the name of the plugin and
+without a picture. It offers to report one, which the server refuses. (With the author 0, as was planned here, the clients up to 2.0.0-beta.6 would have shown "Former member" in its place.)
 
 ## 7. The parts in the client
 
@@ -535,7 +555,7 @@ A package whose parts would be larger is refused when it is installed.
 | Finer rights inside a plugin (who may skip a track) | The plugin asks for `roles` as a setting, the owner names roles, and the plugin asks `has-role-of` |
 | All of it, or none | The host of the server: `[plugins]` in `server.toml` |
 
-Built are the first two rows, the last, `has-role-of`, and the permission itself, which nothing asks for yet. A plugin that asks with `allowed` gets the answer of `parties-perm`: `manage-activity` is `ManageChannels`, or `MuteMembers` if the plugin may play sound, `write` is `SendMessages`, and `play-sound` is `UseAuxAudio` and not being muted by a moderator, each together with `ViewChannel`. A local session (`partiesctl --local`, [07](07-server-management.md) section 7.1) stands where the owner stands here too.
+Who may delete what a plugin wrote is in section 6. Built are the first two rows, the last, `has-role-of`, and the permission itself, which nothing asks for yet. A plugin that asks with `allowed` gets the answer of `parties-perm`: `manage-activity` is `ManageChannels`, or `MuteMembers` if the plugin may play sound, `write` is `SendMessages`, and `play-sound` is `UseAuxAudio` and not being muted by a moderator, each together with `ViewChannel`. A local session (`partiesctl --local`, [07](07-server-management.md) section 7.1) stands where the owner stands here too.
 All keys of `[plugins]` but `hosted_pages` are built; a server that finds that one does not start until there is something it bounds. A value out of its range, or an entry that is there twice, is refused at the start in words, also with `enabled = false`:
 
 ```toml
@@ -569,7 +589,7 @@ its owner trusts it with, and why hearing and reading are turned on for each cha
 |---|---|
 | `<data_dir>/plugins/<id>/package.pplug` and `files/` | The package and the folder of the plugin, owner-only like the rest of the directory. After an update the package before lies beside the new one as `package.old`, until the next start or the next update. The database says by its hash which of them is installed. So a server that was stopped in between, or a computer that lost its power before the database was on the disk, puts it right at the next start |
 | The start | The server listens first and then reads and checks its packages, one at a time and away from the world. Until that is done every plugin is listed as being checked, and every other request about plugins is `FAILED_PRECONDITION`. A package that is not there, or is not the one the database means, turns the plugin off, with an entry in the audit log. One that cannot be read (the disk fails, another program holds it, this version of the server refuses it) is listed so, the log of the server says why, and nothing about the plugin is changed: the next start tries again. Nothing in this folder keeps a server from starting |
-| The database | Id, version and hash of the package, whether it is on, what was approved, channels, settings and secrets; activities later. A secret is there as readable as the key of the server is, and never in the log, the audit log or an answer. One that is replaced or removed is as a rule gone from the file once the server has stopped, and from later backups (`secure_delete` of SQLite). **That is no promise:** SQLite may leave a copy where it does not overwrite it, and until its log is written back the file of a running server still has it ([06](06-server-design.md) section 7). A backup made before keeps it, and what a disk or its file system keeps of older bytes is not ours to say. When a copy of the database got out, the secret is changed at its provider |
+| The database | Id, version and hash of the package, whether it is on, what was approved, channels, settings and secrets; the names plugins wrote under, which stay when a plugin goes; activities later. A secret is there as readable as the key of the server is, and never in the log, the audit log or an answer. One that is replaced or removed is as a rule gone from the file once the server has stopped, and from later backups (`secure_delete` of SQLite). **That is no promise:** SQLite may leave a copy where it does not overwrite it, and until its log is written back the file of a running server still has it ([06](06-server-design.md) section 7). A backup made before keeps it, and what a disk or its file system keeps of older bytes is not ours to say. When a copy of the database got out, the secret is changed at its provider |
 | A backup | The database alone, as today. After a restore a plugin whose package is missing is listed as "Install it again" and is off; the server starts all the same, and the audit log says that it turned the plugin off. **The balances of poker are in its folder and so are not in a backup;** the full export has `plugins/` too |
 | `RemovePlugin` | Everything goes: package, settings, secrets, activities and the folder. The question before it says so and offers to keep the folder; a later install of the id finds it. Files that cannot be deleted within a second, because another program has them open, are at the next change of a plugin or the next start, and until then the id is not installed again |
 
@@ -720,9 +740,9 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 | Step | Result | Shows |
 |---|---|---|
 | P1 | API crate (built), plugin host with the limits and our layer before files (built), network and the rest of our interfaces but `voice` (built); a test plugin that tries to get out (built) | Every line of sections 4.2 and 4.3 has a test that fails without it, but for what says "not tried": the internet, the authorities of the system, and other systems than Windows |
-| P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4) (built). Protocol, state, permission, installation, settings, `partiesctl plugins` (built). Messages of plugins, and who comes and goes in a room; then activities, commands, the plugin stream | Two headless clients and a test plugin talk to each other |
+| P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4) (built). Protocol, state, permission, installation, settings, `partiesctl plugins` (built). Messages of plugins, and who comes and goes in a room (built). Then activities, commands, the plugin stream | Two headless clients and a test plugin talk to each other |
 | P3 | Client part in the engine: cache, compiler, the note, pages compared, limits; the entitlement on macOS (section 4.4) | A page from a server, headless |
-| P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins" | The test plugin in the window |
+| P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins", the mark and the picture of messages of plugins | The test plugin in the window |
 | P5 | **Poker**, with the SDK as it turns out to be needed | A round between clients |
 | P6 | Sound: `parties-opus`, `audio.play`, the volume; **music from SoundCloud** | A track heard in a room, with a key of the owner's |
 | P7 | Android on a device; the iPhone's pages from the server | |

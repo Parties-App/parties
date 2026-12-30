@@ -12,7 +12,7 @@ use std::time::UNIX_EPOCH;
 
 use parties_perm::Timestamp;
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_host::{Log, LogLine, LogSource};
+use parties_plugin_host::{Log, LogLine, LogSource, Posts};
 use parties_proto::ids::SessionId;
 use parties_proto::limits::CONTENT_HASH_LEN;
 use parties_proto::plugins;
@@ -32,8 +32,8 @@ pub(super) struct Runs {
     current: BTreeMap<PluginId, CurrentRun>,
     /// The removed plugins whose files are to go.
     removals: BTreeMap<PluginId, Removal>,
-    /// What every plugin wrote since the server started, also one that is off.
-    logs: BTreeMap<PluginId, Arc<Log>>,
+    /// What goes on over the runs of a plugin, also of one that is off.
+    kept: BTreeMap<PluginId, Kept>,
     /// The running plugins as the clients know them, by the hash of their
     /// package.
     told: BTreeMap<PluginId, [u8; CONTENT_HASH_LEN]>,
@@ -43,23 +43,48 @@ pub(super) struct Runs {
     reported: bool,
 }
 
+/// What of a plugin outlives its runs, from the start of the server until the
+/// plugin is removed.
+#[derive(Debug, Default)]
+struct Kept {
+    log: Arc<Log>,
+    posts: Arc<Posts>,
+}
+
 #[derive(Debug)]
 struct CurrentRun {
     wanted: WantedRun,
     state: RunState,
+    /// Its log says that there is no number left for its name.
+    is_unnamed: bool,
 }
 
 impl Runs {
-    /// The settings of the plugin are others.
+    /// The settings of the plugin are others, or its channels.
     pub(super) fn configured(&mut self, plugin: &PluginId) {
         if let Some(run) = self.current.get_mut(plugin) {
             run.wanted.configuration += 1;
+            self.decided = true;
+        }
+    }
+
+    /// The plugin cannot write under its name, for too many are kept. Its log
+    /// says so once in a run, however often it tries.
+    pub(super) fn unnamed(&mut self, plugin: &PluginId) {
+        if let Some(run) = self.current.get_mut(plugin)
+            && !run.is_unnamed
+        {
+            run.is_unnamed = true;
+            run.wanted.log.note_always(
+                "it cannot write into the chat: the server keeps the names of all plugins that \
+                 ever did, and has no room for another",
+            );
         }
     }
 
     /// The plugin was removed.
     pub(super) fn forget(&mut self, plugin: &PluginId) {
-        self.logs.remove(plugin);
+        self.kept.remove(plugin);
         self.decided = true;
     }
 
@@ -79,15 +104,20 @@ impl Runs {
                 continue;
             }
             self.last += 1;
-            let log = self.logs.entry(plugin.clone()).or_default();
+            let kept = self.kept.entry(plugin.clone()).or_default();
             let wanted = WantedRun {
                 id: RunId(self.last),
                 sha512: *sha512,
                 configuration: 0,
-                log: Arc::clone(log),
+                log: Arc::clone(&kept.log),
+                posts: Arc::clone(&kept.posts),
             };
             let state = RunState::Preparing;
-            let run = CurrentRun { wanted, state };
+            let run = CurrentRun {
+                wanted,
+                state,
+                is_unnamed: false,
+            };
             self.current.insert(plugin.clone(), run);
         }
     }
@@ -112,7 +142,7 @@ impl Runs {
 
     fn running(&self) -> BTreeMap<PluginId, [u8; CONTENT_HASH_LEN]> {
         let runs = self.current.iter();
-        runs.filter(|(_, run)| matches!(run.state, RunState::Running(_)))
+        runs.filter(|(_, run)| matches!(run.state, RunState::Running { .. }))
             .map(|(plugin, run)| (plugin.clone(), run.wanted.sha512))
             .collect()
     }
@@ -234,8 +264,8 @@ impl World {
     ) -> Result<Reply, Reject> {
         self.owner_only(auth.user(), "reads what a plugin writes")?;
         let plugin = self.plugin_named(&request.plugin_id)?;
-        let log = self.plugin_desk()?.runs.logs.get(&plugin.id);
-        let lines = log.map(|log| log.lines()).unwrap_or_default();
+        let kept = self.plugin_desk()?.runs.kept.get(&plugin.id);
+        let lines = kept.map(|kept| kept.log.lines()).unwrap_or_default();
         let lines = lines.into_iter().map(wire_line).collect();
         Ok(Reply::from(Payload::FetchPluginLog(plugins::log(lines))))
     }

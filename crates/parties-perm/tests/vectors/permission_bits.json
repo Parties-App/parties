@@ -7,7 +7,7 @@
     "Reserved bits are stored and passed through unchanged."
   ],
   "all": "0x7fffffffffffffff",
-  "reserved_bits": [15, 25, 26, 27, 28, 29, 30, 31, 34, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61],
+  "reserved_bits": [15, 25, 26, 27, 28, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61],
   "permissions": [
     { "name": "ViewChannel", "bit": 0, "group": "General", "scope": "C" },
     { "name": "ManageChannels", "bit": 1, "group": "General", "scope": "C" },
@@ -46,6 +46,7 @@
     { "name": "BypassUserLimit", "bit": 43, "group": "Voice and video", "scope": "C" },
     { "name": "RequestToSpeak", "bit": 44, "group": "Voice and video", "scope": "C" },
     { "name": "SetChannelStatus", "bit": 45, "group": "Voice and video", "scope": "C" },
+    { "name": "UseActivities", "bit": 46, "group": "General", "scope": "C" },
     { "name": "Administrator", "bit": 62, "group": "Special", "scope": "S" }
   ]
 }

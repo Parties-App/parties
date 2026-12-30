@@ -203,6 +203,8 @@ fn a_default_is_a_number_of_steps_above_the_least() {
         ("1", "3", "7"),
         ("0", "0.001", "99.999"),
         ("2", "5", "2"),
+        ("0", "0.1", "99.9"),
+        ("-1000000", "0.01", "99.99"),
     ] {
         let lines = format!(
             "kind = \"number\"\nleast = {least}\nmost = 100\nstep = {step}\ndefault = {default}"

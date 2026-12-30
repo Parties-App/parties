@@ -27,6 +27,7 @@
 //! | [`peer`] | [`Publisher`] and [`Viewer`]: scriptable peers on the logic of `parties-media` |
 //! | [`metrics`] | What a viewer saw and heard, as numbers |
 //! | [`scenario`] | The scenarios with their thresholds |
+//! | [`plugin`] | [`TestPlugin`]: the package of a small plugin, or of one that breaks a rule |
 //!
 //! # Shape
 //!
@@ -84,6 +85,7 @@ pub mod dgram;
 pub mod frames;
 pub mod metrics;
 pub mod peer;
+pub mod plugin;
 pub mod relay;
 pub mod runtime;
 pub mod scenario;
@@ -93,6 +95,7 @@ pub mod stack;
 
 pub use dgram::{DatagramOut, DatagramPolicy};
 pub use peer::{Publisher, Viewer};
+pub use plugin::TestPlugin;
 pub use relay::{ImpairedRelay, LinkImpairment, LinkModel};
 pub use runtime::PeerRuntime;
 pub use scenario::KitConfig;

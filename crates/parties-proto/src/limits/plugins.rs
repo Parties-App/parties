@@ -1,0 +1,70 @@
+//! The bounds of plugins on the wire (03 section 9; 21 sections 3 and 8).
+//! `parties-plugin-api` holds manifests and packages to the same numbers.
+
+use core::time::Duration;
+
+/// How many plugins a server has at most (21 section 4.3).
+pub const MAX_PLUGINS: usize = 32;
+
+/// The largest package, in bytes (21 section 7).
+pub const MAX_PLUGIN_PACKAGE_LEN: usize = 64 * 1024 * 1024;
+
+/// The longest id of a plugin, in characters, which are ASCII (21
+/// section 3).
+pub const MAX_PLUGIN_ID_LEN: usize = 64;
+
+/// The longest version of a plugin, in characters, which are ASCII (21
+/// section 3).
+pub const MAX_PLUGIN_VERSION_LEN: usize = 64;
+
+/// How many settings a plugin has at most (21 section 3).
+pub const MAX_PLUGIN_SETTINGS: usize = 32;
+
+/// How many of them one `ConfigurePlugin` changes: as many as one entry of
+/// the audit log lists.
+pub const MAX_PLUGIN_SETTING_CHANGES: usize = super::MAX_AUDIT_CHANGES;
+
+/// The longest key of a setting and value of a choice, in characters, which
+/// are ASCII (21 section 3).
+pub const MAX_PLUGIN_SETTING_KEY_LEN: usize = 32;
+
+/// How many characters a text or a secret has at most (21 section 3).
+pub const MAX_PLUGIN_SETTING_CHARS: usize = 1024;
+
+/// The longest value of a setting, in bytes: a text of
+/// [`MAX_PLUGIN_SETTING_CHARS`] in any script, or the ids of as many roles as
+/// a server has.
+pub const MAX_PLUGIN_SETTING_LEN: usize = 8 * 1024;
+
+/// How many values a choice has at most (21 section 3).
+pub const MAX_PLUGIN_CHOICES: usize = 32;
+
+/// How many entries `network` of a manifest has at most (21 section 3).
+pub const MAX_PLUGIN_NETWORK_RULES: usize = 32;
+
+/// How many capabilities a plugin asks for at most: every entry of
+/// `network`, and the five others.
+pub const MAX_PLUGIN_CAPABILITIES: usize = MAX_PLUGIN_NETWORK_RULES + 5;
+
+/// The longest capability, in bytes: a name of 253 characters with what
+/// stands before and behind it.
+pub const MAX_PLUGIN_CAPABILITY_LEN: usize = 300;
+
+/// How many channels `SetPluginChannels` names at most: more than a server
+/// has.
+pub const MAX_PLUGIN_CHANNELS: usize = 1000;
+
+/// How many entries the page of `ListPlugins` has at most: every plugin with
+/// every setting.
+pub const MAX_PLUGIN_PAGE_ENTRIES: usize = MAX_PLUGINS * (1 + MAX_PLUGIN_SETTINGS);
+
+/// How many commands a plugin has at most (21 section 3).
+pub const MAX_PLUGIN_COMMANDS: usize = 16;
+
+/// The longest name of a command, in characters, which are ASCII (21
+/// section 3).
+pub const MAX_PLUGIN_COMMAND_LEN: usize = 32;
+
+/// How long a server waits for the bytes of a package it was announced (03
+/// section 7).
+pub const PLUGIN_UPLOAD_WAIT: Duration = Duration::from_secs(60);

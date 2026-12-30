@@ -14,7 +14,8 @@ use core::ops::{
 /// editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PermissionGroup {
-    /// Server structure, membership and moderation (bits 0 to 14).
+    /// Server structure, membership, moderation and plugins (bits 0 to 14 and
+    /// 46).
     General,
     /// Text chat (bits 16 to 24).
     Text,
@@ -147,6 +148,8 @@ catalogue! {
     43, BYPASS_USER_LIMIT, "BypassUserLimit", VoiceVideo, Channel, "Join a full channel";
     44, REQUEST_TO_SPEAK, "RequestToSpeak", VoiceVideo, Channel, "Raise a hand in a moderated channel";
     45, SET_CHANNEL_STATUS, "SetChannelStatus", VoiceVideo, Channel, "Set the voice channel's status line";
+    // General: in a text channel it does not hang on `Connect`
+    46, USE_ACTIVITIES, "UseActivities", General, Channel, "Take part in what plugins offer";
     // Special
     62, ADMINISTRATOR, "Administrator", Special, Server, "Every permission, in every channel; overwrites do not apply";
 }
@@ -191,7 +194,7 @@ impl Permissions {
     /// Every permission the catalogue defines.
     pub const KNOWN: Self = Self(mask_of_scope(true) | mask_of_scope(false));
 
-    /// The reserved bits (15, 25 to 31, 34, 46 to 61). They are stored
+    /// The reserved bits (15, 25 to 31, 34, 47 to 61). They are stored
     /// and passed through unchanged. Bit 34 was "use voice activity", which
     /// nothing enforced; it is not given out again.
     pub const RESERVED: Self = Self(Self::ALL.0 & !Self::KNOWN.0);
@@ -200,8 +203,8 @@ impl Permissions {
     /// yet (`docs/architecture/09-feature-parity.md`): `ManageExpressions`
     /// (custom emoji), `ApproveMembers` (the join policy "approval"),
     /// `EmbedLinks` (link previews), `PrioritySpeaker`, `RequestToSpeak`
-    /// (moderated channels) and `SetChannelStatus` (the status line of a
-    /// voice channel). Nothing reads them yet: a role editor does not offer
+    /// (moderated channels), `SetChannelStatus` (the status line of a voice
+    /// channel) and `UseActivities` (plugins). Nothing reads them yet: a role editor does not offer
     /// them, and a role keeps what it holds of them.
     pub const PLANNED: Self = Self(
         Self::MANAGE_EXPRESSIONS.0
@@ -209,7 +212,8 @@ impl Permissions {
             | Self::EMBED_LINKS.0
             | Self::PRIORITY_SPEAKER.0
             | Self::REQUEST_TO_SPEAK.0
-            | Self::SET_CHANNEL_STATUS.0,
+            | Self::SET_CHANNEL_STATUS.0
+            | Self::USE_ACTIVITIES.0,
     );
 
     /// The permissions of scope **S**. Channel overwrites cannot grant or

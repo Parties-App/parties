@@ -499,6 +499,34 @@ audit-moved-unnamed = moved a member
 # $member (String) - the name of the member
 audit-disconnected = disconnected { $member }
 audit-disconnected-unnamed = disconnected a member
+
+# $plugin (String) - the id of the plugin, such as org.example.music
+audit-plugin-installed = installed the plugin { $plugin }
+audit-plugin-installed-unnamed = installed a plugin
+
+# $plugin (String) - the id of the plugin, such as org.example.music
+audit-plugin-approved = approved what { $plugin } asks for
+audit-plugin-approved-unnamed = approved what a plugin asks for
+
+# $plugin (String) - the id of the plugin, such as org.example.music
+audit-plugin-configured = changed the settings of { $plugin }
+audit-plugin-configured-unnamed = changed the settings of a plugin
+
+# $plugin (String) - the id of the plugin, such as org.example.music
+audit-plugin-channels = changed the channels of { $plugin }
+audit-plugin-channels-unnamed = changed the channels of a plugin
+
+# $plugin (String) - the id of the plugin, such as org.example.music
+audit-plugin-turned-on = turned { $plugin } on
+audit-plugin-turned-on-unnamed = turned a plugin on
+
+# $plugin (String) - the id of the plugin, such as org.example.music
+audit-plugin-turned-off = turned { $plugin } off
+audit-plugin-turned-off-unnamed = turned a plugin off
+
+# $plugin (String) - the id of the plugin, such as org.example.music
+audit-plugin-removed = removed the plugin { $plugin }
+audit-plugin-removed-unnamed = removed a plugin
 audit-settings = changed the party's settings
 audit-claimed = claimed the party
 audit-channels-reordered = reordered the channels

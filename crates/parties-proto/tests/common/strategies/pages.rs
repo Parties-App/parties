@@ -9,7 +9,7 @@ use proptest::option;
 use proptest::prelude::*;
 use proptest::strategy::Union;
 
-use super::{enumeration, id, member, message, report_page, text};
+use super::{enumeration, id, member, message, plugin_page, report_page, text};
 
 /// The names of a few former members: as anywhere, what the wire carries
 /// and not only what a server may say.
@@ -136,6 +136,7 @@ pub fn bulk_page() -> BoxedStrategy<response::Payload> {
             })
             .boxed(),
         report_page(),
+        plugin_page(),
     ])
     .boxed()
 }

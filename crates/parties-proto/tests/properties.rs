@@ -9,7 +9,7 @@ mod common;
 use bytes::{Buf, Bytes, BytesMut};
 use common::strategies::{
     audio_header, bulk_page, bulk_request, client_frame, config, history_page, keyframe_request,
-    ready, server_frame, track_id, varint_value, video_frame_header, video_stream_header,
+    ready::ready, server_frame, track_id, varint_value, video_frame_header, video_stream_header,
 };
 use parties_proto::bulk::{self, BulkCollector, BulkSplitError};
 use parties_proto::frame::{FrameCodec, FrameError, peek_frame};

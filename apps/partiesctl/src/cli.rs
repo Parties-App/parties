@@ -29,6 +29,9 @@ use crate::settings::{self, LimitName, SettingKey};
 use crate::text::{self, Moment};
 use crate::values;
 
+mod joincodes;
+mod plugins;
+
 /// The environment variable that names the server when `--server` does not.
 pub const ENV_SERVER: &str = "PARTIESCTL_SERVER";
 /// The environment variable that names the key file when `--identity` does
@@ -797,68 +800,6 @@ fn ban_commands() -> Grammar {
         )
 }
 
-fn joincode_commands() -> Grammar {
-    group("joincode", "Join codes")
-        .subcommand(
-            leaf(
-                "create",
-                "Create a join code; the code is shown once (CreateJoinCodes)",
-            )
-            .arg(option(
-                "label",
-                "TEXT",
-                "Free text for the creator, for example who the code is for",
-            ))
-            .arg(
-                option(
-                    "uses",
-                    "N",
-                    "How often the code can be redeemed; more than once needs ManageJoinCodes [default: 1]",
-                )
-                .value_parser(values::count),
-            )
-            .arg(
-                option(
-                    "lifetime",
-                    "DURATION",
-                    "How long the code is valid [default: the server's, seven days]",
-                )
-                .value_parser(text::parse_seconds),
-            )
-            .arg(
-                option("role", "ID", "A role the code grants; may be repeated")
-                    .action(ArgAction::Append)
-                    .value_parser(values::id),
-            ),
-        )
-        .subcommand(
-            leaf(
-                "list",
-                "List join codes: one's own, or everyone's with ManageJoinCodes",
-            )
-            .arg(
-                option("before", "ID", "Continue a listing: only codes created before this one")
-                    .value_parser(values::id),
-            )
-            .arg(limit_arg(
-                "How many codes at most; the server gives at most 100 [default: 50]",
-            ))
-            .arg(all_arg())
-            .arg(switch(
-                "include-inactive",
-                "Also list codes that are spent, expired or revoked",
-            ))
-            .arg(option("creator", "ID", "Only codes this member created").value_parser(values::id)),
-        )
-        .subcommand(
-            leaf(
-                "revoke",
-                "Revoke a join code that is still active (one's own, or ManageJoinCodes)",
-            )
-            .arg(id_arg("id", "The id of the join code")),
-        )
-}
-
 fn audit_commands() -> Grammar {
     let actions = values::audit_actions()
         .into_iter()
@@ -900,7 +841,7 @@ fn audit_commands() -> Grammar {
             option(
                 "target",
                 "KIND[:ID]",
-                "Only entries about this target: server, channel, role, member, message, join_code, ban or report, with or without an id",
+                "Only entries about this target: server, channel, role, member, message, join_code, ban, report or plugin, with or without an id",
             )
             .value_parser(values::audit_target),
         )
@@ -976,9 +917,10 @@ pub fn grammar() -> Grammar {
         .subcommand(role_commands())
         .subcommand(member_commands())
         .subcommand(ban_commands())
-        .subcommand(joincode_commands())
+        .subcommand(joincodes::grammar())
         .subcommand(audit_commands())
         .subcommand(message_commands())
+        .subcommand(plugins::grammar())
         .subcommand(leaf(
             "permissions",
             "List the permissions by name, as the options that take permissions accept them",
@@ -1099,7 +1041,7 @@ fn command(matches: &ArgMatches) -> Result<(Command, &ArgMatches), String> {
         }
         "joincode" => {
             let (name, leaf) = nested()?;
-            (joincode_command(name, leaf)?, leaf)
+            (joincodes::command(name, leaf)?, leaf)
         }
         "audit" => {
             let (_, leaf) = nested()?;
@@ -1114,6 +1056,10 @@ fn command(matches: &ArgMatches) -> Result<(Command, &ArgMatches), String> {
                 _ => Command::MessagePin { id, pinned: false },
             };
             (command, leaf)
+        }
+        "plugins" => {
+            let (name, leaf) = nested()?;
+            (Command::Plugins(plugins::command(name, leaf)?), leaf)
         }
         "identity" => {
             let (name, leaf) = nested()?;
@@ -1487,31 +1433,6 @@ fn ban_command(name: &str, leaf: &ArgMatches) -> Result<Command, String> {
         "add" => Command::Ban(new_ban(leaf, required(leaf, "member")?)),
         _ => Command::Unban {
             ban: required(leaf, "ban")?,
-        },
-    })
-}
-
-fn joincode_command(name: &str, leaf: &ArgMatches) -> Result<Command, String> {
-    Ok(match name {
-        "create" => {
-            let roles = many::<u64>(leaf, "role");
-            no_duplicates(&roles)?;
-            Command::JoinCodeCreate {
-                label: text_of(leaf, "label"),
-                max_uses: one(leaf, "uses").unwrap_or(0),
-                lifetime: one(leaf, "lifetime").unwrap_or(0),
-                roles,
-            }
-        }
-        "list" => Command::JoinCodeList {
-            before: one(leaf, "before").unwrap_or(0),
-            limit: one(leaf, "limit").unwrap_or(0),
-            all: is_set(leaf, "all"),
-            include_inactive: is_set(leaf, "include-inactive"),
-            creator: one(leaf, "creator").unwrap_or(0),
-        },
-        _ => Command::JoinCodeRevoke {
-            id: required(leaf, "id")?,
         },
     })
 }

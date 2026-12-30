@@ -24,6 +24,8 @@ parties-identity = { path = "../../crates/parties-identity" }
 # The client database the engine keeps its pins and its identity in, and the
 # keystore behind it.
 parties-store = { path = "../../crates/parties-store" }
+# What a plugin asks for: read as the server writes it, to say it in words.
+parties-plugin-api = { path = "../../crates/parties-plugin-api" }
 # What a client says about itself, and why a server refused a sign-in.
 parties-transport = { path = "../../crates/parties-transport" }
 # The command-line grammar (MIT OR Apache-2.0). The builder interface only:
@@ -36,8 +38,16 @@ serde_json = { version = "1", default-features = false, features = ["std"] }
 tokio = { version = "1.44", default-features = false, features = ["rt", "rt-multi-thread", "time"] }
 # The random salt of a new join password (MIT OR Apache-2.0).
 getrandom = { version = "0.4", default-features = false }
+# The keys of a secret that is typed at a terminal (MIT), which takes calls of
+# the system this program has no place for. Nothing else of it is used.
+console = { version = "0.16", default-features = false, features = ["std"] }
 # Typed errors.
 thiserror = { version = "2", default-features = false, features = ["std"] }
+
+[target.'cfg(unix)'.dependencies]
+# Turns off that the terminal shows a secret while it is typed, and back on
+# (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
+rustix = { version = "1.1", default-features = false, features = ["std", "termios"] }
 
 [build-dependencies]
 # The version resource of the executable on Windows.
@@ -54,4 +64,6 @@ parties-server = { path = "../../crates/parties-server" }
 # keeps a data directory the way the executable does. Never a dependency of
 # the program itself, which is a client.
 parties-serverd = { path = "../parties-serverd" }
+# Makes the packages of plugins the tests install.
+parties-testkit = { path = "../../crates/parties-testkit" }
 tokio = { version = "1.44", default-features = false, features = ["macros", "rt", "rt-multi-thread", "time"] }

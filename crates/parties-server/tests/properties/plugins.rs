@@ -1,0 +1,172 @@
+//! The requests about plugins, as the generator draws them.
+
+use parties_perm::ChannelId;
+use parties_plugin_api::manifest::PluginId;
+use parties_proto::v2::plugin_setting_change::Value;
+use parties_proto::v2::{self, client_frame::Body};
+use parties_testkit::TestPlugin;
+use proptest::prelude::*;
+
+use super::common::plugins::{announce, facts};
+use super::common::{Client, Harness};
+use super::pick;
+
+/// A request about plugins.
+#[derive(Clone, Debug)]
+pub enum PluginRequest {
+    /// `arrives`: the package comes as well.
+    Install {
+        which: u8,
+        arrives: bool,
+    },
+    Approve {
+        plugin: u8,
+        stale: bool,
+    },
+    Configure {
+        plugin: u8,
+        what: u8,
+    },
+    Channels {
+        plugin: u8,
+        channels: Vec<u8>,
+    },
+    Enable {
+        plugin: u8,
+        on: bool,
+    },
+    Remove {
+        plugin: u8,
+        keep_files: bool,
+    },
+    List,
+}
+
+pub fn requests() -> impl Strategy<Value = PluginRequest> {
+    let some = any::<u8>();
+    prop_oneof![
+        6 => (0u8..12, prop::bool::weighted(0.8))
+            .prop_map(|(which, arrives)| PluginRequest::Install { which, arrives }),
+        2 => (some, prop::bool::weighted(0.2)).prop_map(|(plugin, stale)| PluginRequest::Approve { plugin, stale }),
+        6 => (some, 0u8..6).prop_map(|(plugin, what)| PluginRequest::Configure { plugin, what }),
+        3 => (some, prop::collection::vec(some, 0..4))
+            .prop_map(|(plugin, channels)| PluginRequest::Channels { plugin, channels }),
+        2 => (some, any::<bool>()).prop_map(|(plugin, on)| PluginRequest::Enable { plugin, on }),
+        1 => (some, any::<bool>()).prop_map(|(plugin, keep_files)| PluginRequest::Remove { plugin, keep_files }),
+        1 => Just(PluginRequest::List),
+    ]
+}
+
+/// Three plugins in four versions each, which ask for different things and
+/// have different settings.
+fn package(which: u8) -> Vec<u8> {
+    let id = format!("org.example.plugin{}", which % 3);
+    let (asks, settings) = match which / 3 {
+        0 => ("", ""),
+        1 => ("chat-post = true", TWO_SETTINGS),
+        2 => ("chat-read = true\nchat-post = true", TWO_SETTINGS),
+        _ => ("", ONE_SETTING),
+    };
+    let plugin = TestPlugin::new(&id, &format!("{}.0.0", which / 3 + 1));
+    plugin.asking(asks).with_settings(settings).pack()
+}
+
+const ONE_SETTING: &str = "[[setting]]\nkey = \"greeting\"\nkind = \"text\"\nlabel = \"label\"\n";
+const TWO_SETTINGS: &str = "\
+[[setting]]\nkey = \"greeting\"\nkind = \"text\"\nlabel = \"label\"\n\
+[[setting]]\nkey = \"token\"\nkind = \"secret\"\nlabel = \"label\"\n";
+
+fn a_plugin(h: &Harness, index: u8) -> String {
+    let ids: Vec<&PluginId> = h.durable().plugins.keys().collect();
+    let known = pick(&ids, index).filter(|_| index != 255);
+    known.map_or_else(|| "org.example.unknown".to_owned(), ToString::to_string)
+}
+
+impl PluginRequest {
+    pub fn body(&self, h: &mut Harness, channels: &[ChannelId]) -> Body {
+        // Sooner or later the files of what was removed are gone.
+        if !matches!(self, Self::Install { arrives: false, .. }) {
+            h.plugin_files_gone();
+        }
+        match self {
+            Self::Install { which, .. } => announce(&package(*which)),
+            Self::Approve { plugin, stale } => {
+                let plugin_id = a_plugin(h, *plugin);
+                let of =
+                    |facts: &&parties_server::plugins::PluginFacts| facts.id.as_str() == plugin_id;
+                let facts = h.plugins.packages.values().find(of);
+                Body::ApprovePlugin(v2::ApprovePlugin {
+                    version: facts
+                        .filter(|_| !stale)
+                        .map_or("0.0.1".to_owned(), |facts| facts.version.clone()),
+                    capabilities: facts.map_or(Vec::new(), |facts| facts.asked().to_vec()),
+                    plugin_id,
+                })
+            }
+            Self::Configure { plugin, what } => {
+                let secret = |text: &str| {
+                    Value::Secret(v2::PluginSecret {
+                        value: text.to_owned(),
+                    })
+                };
+                let (key, value) = match what {
+                    0 => ("greeting", Some(Value::Text("hello".to_owned()))),
+                    1 => ("greeting", None),
+                    2 => ("token", Some(secret("hush"))),
+                    3 => ("token", None),
+                    4 => ("token", Some(Value::Text("said aloud".to_owned()))),
+                    _ => ("nothing", None),
+                };
+                Body::ConfigurePlugin(v2::ConfigurePlugin {
+                    plugin_id: a_plugin(h, *plugin),
+                    changes: vec![v2::PluginSettingChange {
+                        key: key.to_owned(),
+                        value,
+                    }],
+                })
+            }
+            Self::Channels {
+                plugin,
+                channels: picks,
+            } => Body::SetPluginChannels(v2::SetPluginChannels {
+                plugin_id: a_plugin(h, *plugin),
+                channel_ids: picks
+                    .iter()
+                    .filter_map(|index| pick(channels, *index))
+                    .map(|channel| channel.0)
+                    .collect(),
+            }),
+            Self::Enable { plugin, on } => Body::EnablePlugin(v2::EnablePlugin {
+                plugin_id: a_plugin(h, *plugin),
+                enabled: *on,
+            }),
+            Self::Remove { plugin, keep_files } => Body::RemovePlugin(v2::RemovePlugin {
+                plugin_id: a_plugin(h, *plugin),
+                keep_files: *keep_files,
+            }),
+            Self::List => Body::ListPlugins(v2::ListPlugins {}),
+        }
+    }
+
+    /// The server took the announcement: the package comes, or does not.
+    pub fn bring(&self, h: &mut Harness, by: Client, token: &[u8]) {
+        let Self::Install {
+            which,
+            arrives: true,
+        } = self
+        else {
+            return;
+        };
+        let token = token.try_into().expect("a token");
+        let ticket = h.world.plugin_ticket(by.session, &token, h.now);
+        let ticket = ticket.expect("the token is good");
+        let facts = facts(&package(*which));
+        if h.world.plugin_checked(&ticket, facts.clone()).is_ok() {
+            let (installed, outcome) = h.world.plugin_placed(&ticket, h.now);
+            h.absorb(outcome);
+            h.plugins
+                .packages
+                .insert(installed.expect("as it was checked"), facts);
+        }
+    }
+}

@@ -92,6 +92,12 @@ impl fmt::Display for BanId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReportId(pub u64);
 
+/// Names an installed plugin in the audit log and in the database, where the
+/// text id of a plugin does not fit. Time-sortable, like the identifiers of
+/// the protocol. A plugin that is removed and installed again gets another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PluginNumber(pub u64);
+
 /// Assigns track identifiers.
 ///
 /// A track id is the only identifier on the media plane, where it travels as

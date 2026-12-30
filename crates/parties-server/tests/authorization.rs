@@ -1,7 +1,7 @@
 //! The authorization matrix
 //! (`docs/architecture/05-permissions-and-roles.md` section 14,
 //! `docs/architecture/04-connection-security.md` section 14): every request
-//! of the sixty the wire schema has, refused without its permission and
+//! the wire schema has, refused without its permission and
 //! carried out with it, generated from `requirement()`; a hidden channel
 //! answered like one that does not exist; the hierarchy rules and the
 //! limits, each with the status the client sees; and one audit entry for
@@ -10,9 +10,11 @@
 mod common;
 #[path = "authorization/keys.rs"]
 mod keys;
+#[path = "authorization/plugins.rs"]
+mod plugins;
 
-use common::{Client, Harness, code, exporter, key, picture_bytes, public_key, rule, sha512};
-use parties_identity::LinkStatement;
+use common::{Client, Harness, code, picture_bytes, rule, sha512};
+use keys::identity_key;
 use parties_perm::{ChannelId, Permissions, RoleId};
 use parties_proto::bytes::Bytes;
 use parties_proto::ids::TrackId;
@@ -127,25 +129,6 @@ impl Fixture {
         })
     }
 
-    fn link_key_request(&self, seed: u8) -> Body {
-        let statement = LinkStatement::new(
-            &exporter(self.actor.seed),
-            &self.h.world.config().server_identity,
-            &public_key(self.actor.seed),
-            &public_key(seed),
-        )
-        .expect("two different keys");
-        let proof = statement
-            .sign_with_new_key(&key(seed))
-            .expect("the new key signs");
-        Body::LinkKey(v2::LinkKey {
-            key: Some(identity_key(seed)),
-            proof: Bytes::copy_from_slice(proof.as_bytes()),
-            webauthn: None,
-            label: "spare".to_owned(),
-        })
-    }
-
     fn role_overwrite(&self, channel: ChannelId, role: RoleId, allow: Permissions) -> Body {
         Body::SetOverwrite(v2::SetOverwrite {
             channel_id: channel.0,
@@ -156,13 +139,6 @@ impl Fixture {
                 target: Some(v2::overwrite::Target::RoleId(role.0)),
             }),
         })
-    }
-}
-
-fn identity_key(seed: u8) -> v2::IdentityKey {
-    v2::IdentityKey {
-        algorithm: v2::KeyAlgorithm::Ed25519 as i32,
-        public_key: Bytes::copy_from_slice(public_key(seed).as_bytes()),
     }
 }
 
@@ -541,6 +517,13 @@ fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
             let track = f.h.publish(f.target, v2::TrackKind::Camera, None);
             Body::FetchTrackPreview(v2::FetchTrackPreview { track_id: track.0 })
         }
+        RequestKind::InstallPlugin
+        | RequestKind::ApprovePlugin
+        | RequestKind::ConfigurePlugin
+        | RequestKind::SetPluginChannels
+        | RequestKind::EnablePlugin
+        | RequestKind::RemovePlugin
+        | RequestKind::ListPlugins => plugins::prepare(f, kind),
     }
 }
 
@@ -550,7 +533,7 @@ fn audit_len(h: &Harness) -> u64 {
 
 #[test]
 fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
-    assert_eq!(RequestKind::ALL.len(), 64, "the whole catalogue");
+    assert_eq!(RequestKind::ALL.len(), 71, "the whole catalogue");
     let mut answered_by_the_world = 0;
     for &kind in RequestKind::ALL {
         let mut f = fixture();
@@ -626,8 +609,9 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
             f.set_permissions(f.granted, needed);
         }
 
+        let by = plugins::who_may(&mut f, &body);
         let entries_before = audit_len(&f.h);
-        let response = send(&mut f.h, f.actor, body, "because");
+        let response = send(&mut f.h, by, body, "because");
         assert_eq!(
             code(&response),
             StatusCode::Ok,
@@ -638,7 +622,8 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
         if kind.is_bulk() || completed_by_connection(kind) {
             assert!(response.payload.is_some(), "{}: a result", kind.name());
         }
-        if is_administrative(kind) {
+        // A package is in the log once it is installed.
+        if is_administrative(kind) && kind != RequestKind::InstallPlugin {
             assert_eq!(
                 audit_len(&f.h),
                 entries_before + 1,
@@ -646,7 +631,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
                 kind.name()
             );
             let entry = &f.h.world.storage().audit_log(1).expect("audit log")[0];
-            assert_eq!(entry.actor, Some(f.actor.user), "{}", kind.name());
+            assert_eq!(entry.actor, Some(by.user), "{}", kind.name());
             assert_eq!(entry.reason, "because", "{}", kind.name());
         } else {
             assert_eq!(
@@ -659,7 +644,7 @@ fn every_request_is_refused_without_its_permission_and_carried_out_with_it() {
         f.h.check();
         f.h.check_chat();
     }
-    assert_eq!(answered_by_the_world, 63, "all but `LinkReport`");
+    assert_eq!(answered_by_the_world, 70, "all but `LinkReport`");
 }
 
 #[test]

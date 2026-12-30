@@ -7,8 +7,9 @@
 //! `docs/architecture/04-connection-security.md`, "05" is
 //! `docs/architecture/05-permissions-and-roles.md`, "06" is
 //! `docs/architecture/06-server-design.md`, "07" is
-//! `docs/architecture/07-server-management.md` and "13" is
-//! `docs/architecture/13-profiles-access-and-hardware-keys.md`.
+//! `docs/architecture/07-server-management.md`, "13" is
+//! `docs/architecture/13-profiles-access-and-hardware-keys.md` and "21" is
+//! `docs/architecture/21-plugins.md`.
 //!
 //! The rules behind the numbers (04 section 8): nothing is buffered without
 //! a cap that is checked while receiving, and the memory a connection can
@@ -19,12 +20,14 @@
 //! each names the item it is the twin of, so that the other crate can use
 //! this one instead.
 
+mod plugins;
 mod rates;
 mod reports;
 mod text;
 
 use core::time::Duration;
 
+pub use self::plugins::*;
 pub use self::rates::*;
 pub use self::reports::*;
 pub use self::text::*;

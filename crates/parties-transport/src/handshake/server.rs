@@ -28,99 +28,24 @@ use std::sync::Arc;
 
 use parties_identity::handshake::{Exporter, sign_server_proof, verify_user_auth};
 use parties_identity::{KeyError, PublicKey, Signature};
-use parties_proto::bytes::Bytes;
 use parties_proto::codes::{CloseCode, StreamResetCode};
 use parties_proto::frame::{FrameCodec, FrameError};
-use parties_proto::limits::{MAX_AUTH_ATTEMPTS, MAX_CONTROL_FRAME_LEN_PRE_AUTH};
-use parties_proto::prost::Message;
+use parties_proto::limits::MAX_AUTH_ATTEMPTS;
 use parties_proto::stream::StreamType;
 use parties_proto::v2::{
-    AuthOk, AuthResult, Authenticate, ClientFrame, ClientHandshake, Hello, HelloAck,
-    JoinRequirements, KeyAlgorithm, ServerFrame, ServerHandshake, auth_result, client_handshake,
+    AuthOk, AuthResult, Authenticate, ClientFrame, ClientHandshake, Hello, KeyAlgorithm,
+    ServerFrame, ServerHandshake, auth_result, client_handshake,
 };
-use parties_proto::version::{FEATURES, PROTOCOL_MINOR, negotiate_features, negotiate_minor};
 use thiserror::Error;
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 
+pub use super::info::{ServerInfo, ServerInfoTooLong};
 use super::{ExporterUnavailable, Interrupted, ProtocolViolation, Refusal, exporter};
 use crate::close::{ConnectionLost, close, lost};
 use crate::connection::{Connection, Side};
 use crate::endpoint::ServerShared;
 use crate::ready::ReadyFrames;
 use crate::stream::{FrameReader, FrameWriter, RecvStream, SendStream, priority, read_stream_type};
-
-/// What a server says about itself in `HelloAck`: its display name and what
-/// a new identity needs to become a member. Both are runtime settings of
-/// the server, so the caller passes them to every handshake.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ServerInfo {
-    server_name: String,
-    join: JoinRequirements,
-}
-
-/// The server name and the join requirements are too long to be announced:
-/// `HelloAck` would not fit the frame limit before authentication.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("HelloAck would have {len} bytes, more than the {max} of a frame before authentication")]
-pub struct ServerInfoTooLong {
-    /// The length `HelloAck` would have, in bytes.
-    pub len: usize,
-    /// The frame limit before authentication.
-    pub max: usize,
-}
-
-impl ServerInfo {
-    /// What the server announces. `server_name` is empty when the name is
-    /// hidden.
-    ///
-    /// # Errors
-    ///
-    /// [`ServerInfoTooLong`] when a `HelloAck` with these values could not
-    /// be sent. A value of this type always can.
-    pub fn new(
-        server_name: impl Into<String>,
-        join: JoinRequirements,
-    ) -> Result<Self, ServerInfoTooLong> {
-        let info = Self {
-            server_name: server_name.into(),
-            join,
-        };
-        // The longest `HelloAck` these values can end up in.
-        let len = ServerHandshake::from(info.hello_ack(u32::MAX, &[0; 32], &[0; 64])).encoded_len();
-        if len > MAX_CONTROL_FRAME_LEN_PRE_AUTH {
-            return Err(ServerInfoTooLong {
-                len,
-                max: MAX_CONTROL_FRAME_LEN_PRE_AUTH,
-            });
-        }
-        Ok(info)
-    }
-
-    /// The display name of the server; empty when it is hidden.
-    #[must_use]
-    pub fn server_name(&self) -> &str {
-        &self.server_name
-    }
-
-    /// What a new identity needs to become a member.
-    #[must_use]
-    pub const fn join(&self) -> &JoinRequirements {
-        &self.join
-    }
-
-    fn hello_ack(&self, protocol_minor: u32, identity: &[u8; 32], proof: &[u8; 64]) -> HelloAck {
-        HelloAck {
-            protocol_minor,
-            // Every feature this version knows: the most a negotiation can
-            // yield.
-            features: FEATURES.iter().map(|&name| name.to_owned()).collect(),
-            server_identity: Bytes::copy_from_slice(identity),
-            server_proof: Bytes::copy_from_slice(proof),
-            join: Some(self.join.clone()),
-            server_name: self.server_name.clone(),
-        }
-    }
-}
 
 /// A login whose signature has been verified, for the policy to decide on.
 ///
@@ -592,15 +517,7 @@ where
     let exporter = exporter(connection)?;
     let identity = &shared.identity;
     let proof = sign_server_proof(identity.signing_key(), &exporter);
-    let mut hello_ack = info.hello_ack(
-        negotiate_minor(hello.protocol_minor, PROTOCOL_MINOR),
-        identity.public_key().as_bytes(),
-        proof.as_bytes(),
-    );
-    hello_ack.features = negotiate_features(FEATURES, &hello.features)
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let hello_ack = info.hello_ack(&hello, identity.public_key().as_bytes(), proof.as_bytes());
     writer
         .send(&hello_ack.into())
         .await

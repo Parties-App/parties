@@ -8,10 +8,11 @@ use parties_proto::bulk::{self, BulkCollector};
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::frame::{FrameCodec, FrameError, peek_frame};
 use parties_proto::limits::{
-    MAX_AUDIO_PAYLOAD_LEN, MAX_PICTURE_LEN, MAX_READY_FRAMES, MAX_READY_ITEMS,
+    MAX_AUDIO_PAYLOAD_LEN, MAX_PICTURE_LEN, MAX_PLUGINS, MAX_READY_FRAMES, MAX_READY_ITEMS,
     MAX_TRACK_PREVIEW_LEN,
 };
 use parties_proto::media::{AudioDatagram, Datagram, VideoFrameHeader, VideoStreamHeader};
+use parties_proto::plugins;
 use parties_proto::prost::Message;
 use parties_proto::query::{
     MAX_NAME_LEN, MIN_REQUEST_LEN, QueryReply, QueryRequest, SIGNATURE_LABEL, SIGNATURE_LEN,
@@ -153,11 +154,15 @@ where
     M: Message + Default + PartialEq + Debug,
 {
     let input = Bytes::copy_from_slice(data);
-    let message = bounded(room(data.len(), factor), || M::decode(input)).ok()?;
+    let message = bounded(room(data.len(), factor), || M::decode(input.clone())).ok()?;
     let written = message.encode_to_vec();
     assert_eq!(written.len(), message.encoded_len());
     let again = M::decode(written.as_slice()).expect("what was written can be read");
-    assert_eq!(again, message, "a message changed on its way");
+    // A message with a number that is none equals nothing, itself included:
+    // of such a one the bytes below have to do.
+    if M::decode(input).as_ref() == Ok(&message) {
+        assert_eq!(again, message, "a message changed on its way");
+    }
     assert_eq!(again.encode_to_vec(), written, "one message, two encodings");
     Some(message)
 }
@@ -319,7 +324,7 @@ fn bulk_answer(data: &[u8]) -> Reached {
     let pictures = v2::FetchPicture {
         sha512: vec![hash; usize::from(kind >> 4) + 1],
     };
-    let body = match kind % 10 {
+    let body = match kind % 11 {
         0 => Body::FetchHistory(v2::FetchHistory::default()),
         1 => Body::SearchMessages(v2::SearchMessages::default()),
         2 => Body::FetchPins(v2::FetchPins::default()),
@@ -329,7 +334,8 @@ fn bulk_answer(data: &[u8]) -> Reached {
         6 => Body::FetchAuditLog(v2::FetchAuditLog::default()),
         7 => Body::FetchPicture(pictures.clone()),
         8 => Body::FetchTrackPreview(v2::FetchTrackPreview::default()),
-        _ => Body::ListReports(v2::ListReports::default()),
+        9 => Body::ListReports(v2::ListReports::default()),
+        _ => Body::ListPlugins(v2::ListPlugins {}),
     };
     let request = ClientFrame {
         request_id: 1,
@@ -349,7 +355,7 @@ fn bulk_answer(data: &[u8]) -> Reached {
         };
         answer.request_id = 1;
         if let Err(error) = collector.push(answer) {
-            return Reached::at((kind % 10, discriminant(&error)));
+            return Reached::at((kind % 11, discriminant(&error)));
         }
         frames += 1;
     }
@@ -399,10 +405,19 @@ fn bulk_answer(data: &[u8]) -> Reached {
             }
             Reached::at(("preview", read.err().map(|e| discriminant(&e))))
         }
+        Some(response::Payload::ListPlugins(page)) => {
+            let read = bounded(room(data.len(), FROM_SERVER), || plugins::listed(page));
+            if let Ok(read) = &read {
+                assert!(read.len() <= MAX_PLUGINS);
+                let again = plugins::listed(plugins::page(read.clone()));
+                assert_eq!(again.as_ref(), Ok(read), "a list changed on its way");
+            }
+            Reached::at(("plugins", read.err().map(|e| discriminant(&e))))
+        }
         Some(page) => {
             // What was put together can be sent again.
             let split = bulk::split(1, page);
-            Reached::at((kind % 10, frames.min(4), split.is_ok()))
+            Reached::at((kind % 11, frames.min(4), split.is_ok()))
         }
         None => Reached::at("failed"),
     }

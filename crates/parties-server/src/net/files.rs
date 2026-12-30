@@ -23,24 +23,8 @@
 //! and the upload cancelled; a stream that breaks or idles leaves the part
 //! file for a resume.
 //!
-//! # Pictures
-//!
-//! A profile picture is at most [`MAX_PICTURE_LEN`] bytes and is held in
-//! memory. Its format and dimensions are read from the image header (the
-//! PNG `IHDR` chunk, the JPEG start-of-frame marker) without decoding the
-//! image: 256 by 256 pixels of the announced format. The world checks the
-//! hash and stores it.
-//!
-//! # Previews of video tracks
-//!
-//! The same stream carries the preview picture of a video track
-//! (`PictureUploadHeader.preview_track_id`,
-//! `docs/architecture/03-protocol-v2.md` section 6.6): a PNG of at most
-//! [`MAX_TRACK_PREVIEW_LEN`] bytes, held in memory. The world is asked
-//! before a byte is read whether the session publishes the track and may
-//! send a preview of it now; the bytes are read up to the announced size
-//! and handed to the world, which reads the header of the PNG and keeps
-//! them with the track. Nothing is decoded and nothing touches the disk.
+//! The same stream carries the package of a plugin ([`super::plugins`]). What
+//! arrives on a picture stream is in [`super::pictures`].
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -50,26 +34,19 @@ use std::sync::atomic::Ordering;
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::codes::StreamResetCode;
 use parties_proto::frame::{FrameCodec, peek_frame};
-use parties_proto::ids::{AttachmentId, SessionId, TrackId};
-use parties_proto::limits::{
-    CONTENT_HASH_LEN, MAX_PICTURE_LEN, MAX_TRACK_PREVIEW_LEN, MAX_TRANSFER_FRAME_LEN,
-    PICTURE_SIDE_PIXELS, TRANSFER_CHUNK_LEN,
-};
-use parties_proto::picture::{jpeg_size, png_size};
+use parties_proto::ids::{AttachmentId, SessionId};
+use parties_proto::limits::{CONTENT_HASH_LEN, MAX_TRANSFER_FRAME_LEN, TRANSFER_CHUNK_LEN};
 use parties_proto::prost::Message;
 use parties_proto::transfer::{self, TransferProgress};
-use parties_proto::v2::{self, PictureFormat};
+use parties_proto::v2;
 use parties_transport::{FrameWriter, RecvStream, SendStream, StreamError};
 use sha2::{Digest, Sha512};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::oneshot;
 
-use crate::model::{PictureHash, PictureType};
-use crate::world::{HostError, UploadTicket};
-
 use super::Shared;
+use super::command::{Command, UploadOf, refused};
 use super::limits::{STREAM_HEADER_TIMEOUT, TRANSFER_IDLE_TIMEOUT};
-use super::world_task::Command;
 
 /// The attachments of a server on disk. See the
 /// [module documentation](self).
@@ -173,34 +150,6 @@ pub fn sniff_media_type(head: &[u8]) -> &'static str {
     "application/octet-stream"
 }
 
-/// Why a picture is refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PictureError {
-    /// The bytes are not an image of the announced format.
-    WrongFormat,
-    /// The image is not 256 by 256 pixels.
-    WrongSize,
-}
-
-/// Checks that `data` is an image of `format` of a profile picture's
-/// dimensions, from its header alone.
-///
-/// # Errors
-///
-/// A [`PictureError`].
-pub fn check_picture(format: PictureFormat, data: &[u8]) -> Result<PictureType, PictureError> {
-    let (kind, dimensions) = match format {
-        PictureFormat::Png => (PictureType::Png, png_size(data)),
-        PictureFormat::Jpeg => (PictureType::Jpeg, jpeg_size(data)),
-        _ => return Err(PictureError::WrongFormat),
-    };
-    let (width, height) = dimensions.ok_or(PictureError::WrongFormat)?;
-    if width != PICTURE_SIDE_PIXELS || height != PICTURE_SIDE_PIXELS {
-        return Err(PictureError::WrongSize);
-    }
-    Ok(kind)
-}
-
 /// Reads exactly one frame from `recv`, and not one byte more: the bytes of
 /// a file follow the header of a transfer stream unframed.
 async fn read_header<M: Message + Default>(recv: &mut RecvStream) -> Result<M, StreamResetCode> {
@@ -234,16 +183,8 @@ fn peek_len(buffer: &[u8]) -> Option<(usize, usize)> {
     Some((prefix, usize::try_from(len.get()).ok()?))
 }
 
-fn refused(code: v2::StatusCode, message: &str) -> v2::Status {
-    v2::Status {
-        code: code.into(),
-        message: message.to_owned(),
-        ..v2::Status::default()
-    }
-}
-
 /// How an upload stream ended.
-enum UploadEnd {
+pub(super) enum UploadEnd {
     /// Every byte arrived and checked.
     Complete,
     /// Refused: the reply says why, the upload is cancelled.
@@ -262,7 +203,10 @@ pub(super) struct Transfer {
     pub recv: RecvStream,
 }
 
-async fn ask<T>(shared: &Shared, command: impl FnOnce(oneshot::Sender<T>) -> Command) -> Option<T> {
+pub(super) async fn ask<T>(
+    shared: &Shared,
+    command: impl FnOnce(oneshot::Sender<T>) -> Command,
+) -> Option<T> {
     let (reply, answer) = oneshot::channel();
     shared.world.send(command(reply)).await.ok()?;
     answer.await.ok()
@@ -270,7 +214,7 @@ async fn ask<T>(shared: &Shared, command: impl FnOnce(oneshot::Sender<T>) -> Com
 
 /// Writes a reply frame, finishes the server's side and stops the client's
 /// with `code`.
-async fn answer<M: Message>(
+pub(super) async fn answer<M: Message>(
     writer: &mut FrameWriter<M>,
     recv: &mut RecvStream,
     reply: &M,
@@ -285,7 +229,7 @@ async fn answer<M: Message>(
     recv.stop(code);
 }
 
-fn upload_refused(status: v2::Status) -> v2::UploadReply {
+pub(super) fn upload_refused(status: v2::Status) -> v2::UploadReply {
     v2::UploadReply {
         kind: Some(v2::upload_reply::Kind::Refused(status)),
     }
@@ -299,7 +243,7 @@ fn download_refused(status: v2::Status) -> v2::DownloadReply {
 
 impl Transfer {
     /// Reads the header of the stream within its deadline, or resets it.
-    async fn header<M: Message + Default>(&mut self) -> Option<M> {
+    pub(super) async fn header<M: Message + Default>(&mut self) -> Option<M> {
         let code =
             match tokio::time::timeout(STREAM_HEADER_TIMEOUT, read_header::<M>(&mut self.recv))
                 .await
@@ -342,7 +286,11 @@ impl Transfer {
         })
         .await;
         let ticket = match ticket {
-            Some(Ok(ticket)) => ticket,
+            Some(Ok(UploadOf::Attachment(ticket))) => ticket,
+            Some(Ok(UploadOf::Plugin(ticket, store))) => {
+                return super::plugins::upload(&shared, store, ticket, &mut writer, &mut recv)
+                    .await;
+            }
             Some(Err(status)) => {
                 refusals.fetch_add(1, Ordering::Relaxed);
                 let reply = upload_refused(status);
@@ -359,8 +307,14 @@ impl Transfer {
             ));
             return answer(&mut writer, &mut recv, &reply, StreamResetCode::NotAllowed).await;
         };
+        let expected = Expected {
+            attachment: Some(attachment.0),
+            part: shared.files.part_path(attachment),
+            size: ticket.size,
+            sha512: ticket.sha512,
+        };
         let end = tokio::select! {
-            end = receive(&shared, &ticket, header.resume, &mut writer, &mut recv) => end,
+            end = receive(&shared, &expected, header.resume, &mut writer, &mut recv) => end,
             () = carried.cancel.notified() => UploadEnd::Cancelled,
         };
         drop(carried);
@@ -489,234 +443,39 @@ impl Transfer {
         }
         recv.stop(StreamResetCode::Cancelled);
     }
-
-    /// A profile picture upload stream (`0x04`).
-    pub async fn picture(mut self) {
-        let Some(header) = self.header::<v2::PictureUploadHeader>().await else {
-            return;
-        };
-        let Self {
-            shared,
-            session,
-            send,
-            mut recv,
-        } = self;
-        let refusals = &shared.counters.transfers_refused;
-        let mut writer = FrameWriter::<v2::UploadReply>::new(send, FrameCodec::TRANSFER);
-        if transfer::is_preview(&header) {
-            return preview(&shared, session, &header, &mut writer, &mut recv).await;
-        }
-        let format = match transfer::check_picture_header(&header) {
-            Ok(format) => format,
-            Err(error) => {
-                refusals.fetch_add(1, Ordering::Relaxed);
-                let reply = upload_refused(refused(
-                    error.status_code(),
-                    "the picture header is not acceptable",
-                ));
-                return answer(&mut writer, &mut recv, &reply, error.reset_code()).await;
-            }
-        };
-        let Ok(hash) = <[u8; CONTENT_HASH_LEN]>::try_from(&header.sha512[..]) else {
-            writer.stream_mut().reset(StreamResetCode::Malformed);
-            recv.stop(StreamResetCode::Malformed);
-            return;
-        };
-        let hash = PictureHash(hash);
-        let wanted = ask(&shared, |reply| Command::PictureWanted {
-            session,
-            hash,
-            reply,
-        })
-        .await;
-        if wanted != Some(true) {
-            refusals.fetch_add(1, Ordering::Relaxed);
-            let reply = upload_refused(refused(
-                v2::StatusCode::FailedPrecondition,
-                "this picture was not asked for",
-            ));
-            return answer(&mut writer, &mut recv, &reply, StreamResetCode::NotAllowed).await;
-        }
-        // `check_picture_header` bounded the size by MAX_PICTURE_LEN.
-        let size = usize::try_from(header.size).unwrap_or(MAX_PICTURE_LEN);
-        let mut data = BytesMut::with_capacity(size);
-        let read = loop {
-            let want = size.saturating_sub(data.len()).saturating_add(1);
-            match tokio::time::timeout(TRANSFER_IDLE_TIMEOUT, recv.read_chunk(want)).await {
-                Ok(Ok(Some(chunk))) if data.len() + chunk.len() > size => {
-                    break Err(StreamResetCode::TooLarge);
-                }
-                Ok(Ok(Some(chunk))) => data.extend_from_slice(&chunk),
-                Ok(Ok(None)) if data.len() == size => break Ok(()),
-                Ok(Ok(None)) => break Err(StreamResetCode::Cancelled),
-                Ok(Err(_)) | Err(_) => {
-                    writer.stream_mut().reset(StreamResetCode::Cancelled);
-                    return;
-                }
-            }
-        };
-        shared.traffic.add_in(data.len());
-        if let Err(code) = read {
-            refusals.fetch_add(1, Ordering::Relaxed);
-            let reply = upload_refused(refused(
-                v2::StatusCode::Invalid,
-                "the picture is not as long as announced",
-            ));
-            return answer(&mut writer, &mut recv, &reply, code).await;
-        }
-        let Ok(kind) = check_picture(format, &data) else {
-            refusals.fetch_add(1, Ordering::Relaxed);
-            let reply = upload_refused(refused(
-                v2::StatusCode::Invalid,
-                "not a 256 by 256 picture of the announced format",
-            ));
-            return answer(&mut writer, &mut recv, &reply, StreamResetCode::NotAllowed).await;
-        };
-        let data = data.freeze();
-        let result = ask(&shared, |reply| Command::PictureStored {
-            session,
-            hash,
-            format: kind,
-            data,
-            reply,
-        })
-        .await;
-        let reply = match result {
-            None => return,
-            Some(Ok(())) => v2::UploadReply {
-                kind: Some(v2::upload_reply::Kind::Completed(v2::UploadCompleted {
-                    attachment: None,
-                })),
-            },
-            Some(Err(error)) => {
-                refusals.fetch_add(1, Ordering::Relaxed);
-                let code = match error {
-                    HostError::Invalid => v2::StatusCode::Invalid,
-                    HostError::LimitExceeded => v2::StatusCode::LimitExceeded,
-                    HostError::FailedPrecondition => v2::StatusCode::FailedPrecondition,
-                    _ => v2::StatusCode::Internal,
-                };
-                upload_refused(refused(code, "the picture was not stored"))
-            }
-        };
-        answer(&mut writer, &mut recv, &reply, StreamResetCode::Cancelled).await;
-    }
 }
 
-/// The preview picture of a video track on a picture upload stream: asks
-/// the world whether the session may send one of that track now, reads
-/// the announced bytes into memory, and hands them to the world.
-async fn preview(
-    shared: &Shared,
-    session: SessionId,
-    header: &v2::PictureUploadHeader,
-    writer: &mut FrameWriter<v2::UploadReply>,
-    recv: &mut RecvStream,
-) {
-    let refusals = &shared.counters.transfers_refused;
-    let track = match transfer::check_preview_header(header) {
-        Ok(track) => TrackId(track),
-        Err(error) => {
-            refusals.fetch_add(1, Ordering::Relaxed);
-            let reply = upload_refused(refused(
-                error.status_code(),
-                "the header of the preview is not acceptable",
-            ));
-            return answer(writer, recv, &reply, error.reset_code()).await;
-        }
-    };
-    let ticket = ask(shared, |reply| Command::PreviewTicket {
-        session,
-        track,
-        reply,
-    })
-    .await;
-    match ticket {
-        None => return,
-        Some(Ok(())) => {}
-        Some(Err(status)) => {
-            refusals.fetch_add(1, Ordering::Relaxed);
-            return answer(
-                writer,
-                recv,
-                &upload_refused(status),
-                StreamResetCode::NotAllowed,
-            )
-            .await;
-        }
-    }
-    // `check_preview_header` bounded the size by MAX_TRACK_PREVIEW_LEN.
-    let size = usize::try_from(header.size).unwrap_or(MAX_TRACK_PREVIEW_LEN);
-    let mut data = BytesMut::with_capacity(size);
-    let read = loop {
-        let want = size.saturating_sub(data.len()).saturating_add(1);
-        match tokio::time::timeout(TRANSFER_IDLE_TIMEOUT, recv.read_chunk(want)).await {
-            Ok(Ok(Some(chunk))) if data.len() + chunk.len() > size => {
-                break Err(StreamResetCode::TooLarge);
-            }
-            Ok(Ok(Some(chunk))) => data.extend_from_slice(&chunk),
-            Ok(Ok(None)) if data.len() == size => break Ok(()),
-            Ok(Ok(None)) => break Err(StreamResetCode::Cancelled),
-            Ok(Err(_)) | Err(_) => {
-                writer.stream_mut().reset(StreamResetCode::Cancelled);
-                return;
-            }
-        }
-    };
-    shared.traffic.add_in(data.len());
-    if let Err(code) = read {
-        refusals.fetch_add(1, Ordering::Relaxed);
-        let reply = upload_refused(refused(
-            v2::StatusCode::Invalid,
-            "the preview is not as long as announced",
-        ));
-        return answer(writer, recv, &reply, code).await;
-    }
-    let stored = ask(shared, |reply| Command::PreviewStored {
-        session,
-        track,
-        data: data.freeze(),
-        reply,
-    })
-    .await;
-    let reply = match stored {
-        None => return,
-        Some(Ok(_)) => v2::UploadReply {
-            kind: Some(v2::upload_reply::Kind::Completed(v2::UploadCompleted {
-                attachment: None,
-            })),
-        },
-        Some(Err(status)) => {
-            refusals.fetch_add(1, Ordering::Relaxed);
-            upload_refused(status)
-        }
-    };
-    answer(writer, recv, &reply, StreamResetCode::Cancelled).await;
+/// What an upload was announced as, and where it is written.
+pub(super) struct Expected {
+    /// Whose file it is, for the log. A package has no attachment.
+    pub attachment: Option<u64>,
+    pub part: PathBuf,
+    pub size: u64,
+    pub sha512: [u8; CONTENT_HASH_LEN],
 }
 
 /// Receives the bytes of an upload into its part file.
-async fn receive(
+pub(super) async fn receive(
     shared: &Shared,
-    ticket: &UploadTicket,
+    expected: &Expected,
     resume: bool,
     writer: &mut FrameWriter<v2::UploadReply>,
     recv: &mut RecvStream,
 ) -> UploadEnd {
-    let attachment = ticket.attachment;
-    let part = shared.files.part_path(attachment);
+    let attachment = expected.attachment;
     let opened = tokio::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(&part)
+        .open(&expected.part)
         .await;
-    let Ok(mut file) = opened else {
-        tracing::error!(
-            attachment = attachment.0,
-            "an upload's part file cannot be opened"
-        );
-        return UploadEnd::Interrupted;
+    let mut file = match opened {
+        Ok(file) => file,
+        Err(error) => {
+            tracing::error!(attachment, %error, "an upload's part file cannot be opened");
+            return UploadEnd::Interrupted;
+        }
     };
     // A resume continues after what the part file holds, which is hashed
     // again; a new start, or a part longer than the file, starts over.
@@ -724,7 +483,7 @@ async fn receive(
     let mut offset = 0_u64;
     if resume {
         let held = file.metadata().await.map_or(0, |meta| meta.len());
-        if held <= ticket.size {
+        if held <= expected.size {
             match hash_prefix(&mut file, held, &mut hash).await {
                 Ok(()) => offset = held,
                 Err(_) => hash = Sha512::new(),
@@ -737,7 +496,7 @@ async fn receive(
     if file.seek(io::SeekFrom::Start(offset)).await.is_err() {
         return UploadEnd::Interrupted;
     }
-    let Ok(mut progress) = TransferProgress::new(ticket.size, offset) else {
+    let Ok(mut progress) = TransferProgress::new(expected.size, offset) else {
         return UploadEnd::Interrupted;
     };
     let accepted = v2::UploadReply {
@@ -777,8 +536,8 @@ async fn receive(
         }
         shared.traffic.add_in(chunk.len());
         hash.update(&chunk);
-        if file.write_all(&chunk).await.is_err() {
-            tracing::error!(attachment = attachment.0, "an upload cannot be written");
+        if let Err(error) = file.write_all(&chunk).await {
+            tracing::error!(attachment, %error, "an upload cannot be written");
             break UploadEnd::Interrupted;
         }
     };
@@ -787,7 +546,7 @@ async fn receive(
         UploadEnd::Complete if !flushed => UploadEnd::Interrupted,
         UploadEnd::Complete => {
             let digest: [u8; CONTENT_HASH_LEN] = hash.finalize().into();
-            if digest == ticket.sha512 {
+            if digest == expected.sha512 {
                 UploadEnd::Complete
             } else {
                 UploadEnd::Refused(
@@ -846,6 +605,7 @@ async fn complete(
         Some(Ok(file)) => v2::UploadReply {
             kind: Some(v2::upload_reply::Kind::Completed(v2::UploadCompleted {
                 attachment: Some(file),
+                ..v2::UploadCompleted::default()
             })),
         },
         // The record is gone; the world's task removed the file.
@@ -892,58 +652,9 @@ async fn read_up_to(file: &mut tokio::fs::File, buffer: &mut [u8]) -> usize {
 mod tests {
     use super::*;
 
-    fn png(width: u32, height: u32) -> Vec<u8> {
-        let mut data = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
-        data.extend_from_slice(&width.to_be_bytes());
-        data.extend_from_slice(&height.to_be_bytes());
-        data.extend_from_slice(&[8, 2, 0, 0, 0]);
-        data
-    }
-
-    fn jpeg(width: u16, height: u16) -> Vec<u8> {
-        let mut data = vec![0xff, 0xd8];
-        // An APP0 segment of 16 bytes, then SOF0.
-        data.extend_from_slice(&[0xff, 0xe0, 0x00, 0x10]);
-        data.extend_from_slice(&[0; 14]);
-        data.extend_from_slice(&[0xff, 0xc0, 0x00, 0x11, 0x08]);
-        data.extend_from_slice(&height.to_be_bytes());
-        data.extend_from_slice(&width.to_be_bytes());
-        data.extend_from_slice(&[3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-        data
-    }
-
-    #[test]
-    fn a_picture_is_checked_by_its_header() {
-        assert_eq!(
-            check_picture(PictureFormat::Png, &png(256, 256)),
-            Ok(PictureType::Png)
-        );
-        assert_eq!(
-            check_picture(PictureFormat::Png, &png(512, 256)),
-            Err(PictureError::WrongSize)
-        );
-        assert_eq!(
-            check_picture(PictureFormat::Jpeg, &jpeg(256, 256)),
-            Ok(PictureType::Jpeg)
-        );
-        assert_eq!(
-            check_picture(PictureFormat::Jpeg, &jpeg(256, 255)),
-            Err(PictureError::WrongSize)
-        );
-        // The wrong format, and garbage.
-        assert_eq!(
-            check_picture(PictureFormat::Jpeg, &png(256, 256)),
-            Err(PictureError::WrongFormat)
-        );
-        assert_eq!(
-            check_picture(PictureFormat::Png, b"\x89PNG"),
-            Err(PictureError::WrongFormat)
-        );
-    }
-
     #[test]
     fn media_types_are_sniffed_from_the_first_bytes() {
-        assert_eq!(sniff_media_type(&png(1, 1)), "image/png");
+        assert_eq!(sniff_media_type(b"\x89PNG\r\n\x1a\n\0\0"), "image/png");
         assert_eq!(sniff_media_type(b"\xff\xd8\xff\xe0"), "image/jpeg");
         assert_eq!(sniff_media_type(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
         assert_eq!(sniff_media_type(b"\0\0\0\x18ftypmp42"), "video/mp4");

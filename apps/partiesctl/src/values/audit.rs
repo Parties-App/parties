@@ -8,7 +8,7 @@ use crate::command::AuditTargetFilter;
 
 /// The kinds of thing an audit entry can be about, with their names on the
 /// command line and in the output.
-pub const AUDIT_TARGET_KINDS: [(v2::AuditTargetKind, &str); 8] = [
+pub const AUDIT_TARGET_KINDS: [(v2::AuditTargetKind, &str); 9] = [
     (v2::AuditTargetKind::Server, "server"),
     (v2::AuditTargetKind::Channel, "channel"),
     (v2::AuditTargetKind::Role, "role"),
@@ -17,6 +17,7 @@ pub const AUDIT_TARGET_KINDS: [(v2::AuditTargetKind, &str); 8] = [
     (v2::AuditTargetKind::JoinCode, "join_code"),
     (v2::AuditTargetKind::Ban, "ban"),
     (v2::AuditTargetKind::Report, "report"),
+    (v2::AuditTargetKind::Plugin, "plugin"),
 ];
 
 /// Reads the target filter of the audit log: `KIND` or `KIND:ID`.

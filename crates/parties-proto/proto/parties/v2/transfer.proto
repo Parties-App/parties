@@ -41,7 +41,7 @@ import "parties/v2/state.proto";
 
 // The first thing a client writes on an upload stream.
 message UploadHeader {
-  // The 16 bytes `BeginUpload` returned.
+  // The 16 bytes `BeginUpload` or `InstallPlugin` returned.
   bytes token = 1;
   // Not set: the bytes of the file follow at once, from its first byte, and
   // the server drops what it may hold of an earlier attempt. Set: the
@@ -53,15 +53,17 @@ message UploadHeader {
 message UploadAccepted {
   // The offset in the file at which the server expects the next byte: 0
   // for a new upload, and how much of the file the server already holds
-  // for one that resumes.
+  // for one that resumes. The package of a plugin does not resume.
   uint64 offset = 1;
 }
 
 // Every byte arrived and passed the server's checks.
 message UploadCompleted {
   // The stored file, ready to be named in `SendMessage`. Not set on a
-  // picture upload stream.
+  // picture upload stream, nor for the package of a plugin.
   Attachment attachment = 1;
+  // The id of the plugin that was installed or updated from the package.
+  string plugin_id = 2;
 }
 
 // One frame of the server on an upload stream or a picture upload stream.
@@ -75,7 +77,8 @@ message UploadReply {
     // pictures. LIMIT_EXCEEDED: a quota would be exceeded, or a preview is
     // larger than a preview may be. RATE_LIMITED: a preview follows the
     // last one of its track too soon. PERMISSION_DENIED: the member may no
-    // longer attach files there.
+    // longer attach files there, or install plugins. For a package INVALID
+    // says in its message which rule it breaks.
     Status refused = 3;
   }
 }

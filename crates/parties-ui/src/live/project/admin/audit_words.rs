@@ -7,7 +7,8 @@ use crate::msg;
 
 /// What an audit action reads as after the actor's name, and its category.
 /// `target` is the name the entry recorded, which may be empty, and
-/// `changes` what it says of the outcome of a report.
+/// `changes` what it says of the outcome of a report, and of whether a
+/// plugin was turned on.
 pub(super) fn audit_words(
     action: Result<AuditAction, ()>,
     target: &str,
@@ -139,6 +140,52 @@ pub(super) fn audit_words(
         Ok(A::JoinCodeRevoked) => (msg::audit_code_revoked().to_owned(), C::JoinCodes),
         Ok(A::JoinLockout) => (msg::audit_lockout().to_owned(), C::JoinCodes),
         Ok(A::ReportSettled) => (report_settled(changes).to_owned(), C::Members),
+        Ok(A::PluginInstalled) => (
+            named(
+                msg::audit_plugin_installed,
+                msg::audit_plugin_installed_unnamed,
+            ),
+            C::Channels,
+        ),
+        Ok(A::PluginApproved) => (
+            named(
+                msg::audit_plugin_approved,
+                msg::audit_plugin_approved_unnamed,
+            ),
+            C::Channels,
+        ),
+        Ok(A::PluginConfigured) => (
+            named(
+                msg::audit_plugin_configured,
+                msg::audit_plugin_configured_unnamed,
+            ),
+            C::Channels,
+        ),
+        Ok(A::PluginChannelsSet) => (
+            named(
+                msg::audit_plugin_channels,
+                msg::audit_plugin_channels_unnamed,
+            ),
+            C::Channels,
+        ),
+        Ok(A::PluginEnabled) if turned_on(changes) => (
+            named(
+                msg::audit_plugin_turned_on,
+                msg::audit_plugin_turned_on_unnamed,
+            ),
+            C::Channels,
+        ),
+        Ok(A::PluginEnabled) => (
+            named(
+                msg::audit_plugin_turned_off,
+                msg::audit_plugin_turned_off_unnamed,
+            ),
+            C::Channels,
+        ),
+        Ok(A::PluginRemoved) => (
+            named(msg::audit_plugin_removed, msg::audit_plugin_removed_unnamed),
+            C::Channels,
+        ),
         Ok(A::Unspecified) | Err(()) => (msg::audit_unknown().to_owned(), C::Members),
     }
 }
@@ -152,6 +199,13 @@ fn report_settled(changes: &[AuditChange]) -> &'static str {
         Some("dismissed") => msg::audit_report_dismissed(),
         _ => msg::audit_report_settled(),
     }
+}
+
+/// Whether a plugin was turned on. The server turns off one whose package is
+/// missing.
+fn turned_on(changes: &[AuditChange]) -> bool {
+    let mut enabled = changes.iter().filter(|change| change.field == "enabled");
+    enabled.any(|change| change.after == "true")
 }
 
 #[cfg(test)]
@@ -171,5 +225,23 @@ mod tests {
         assert_eq!(words("dealt_with"), "settled a report as dealt with");
         assert_eq!(words("dismissed"), "settled a report: nothing to do");
         assert_eq!(words("something new"), "settled a report");
+    }
+
+    #[test]
+    fn a_plugin_is_said_to_be_turned_on_or_off() {
+        let words = |after: &str, target: &str| {
+            let change = AuditChange {
+                field: "enabled".to_owned(),
+                after: after.to_owned(),
+                ..AuditChange::default()
+            };
+            audit_words(Ok(AuditAction::PluginEnabled), target, &[change]).0
+        };
+        let shown = |text: String| text.replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(
+            shown(words("true", "org.example.music")),
+            "turned org.example.music on"
+        );
+        assert_eq!(words("false", ""), "turned a plugin off");
     }
 }

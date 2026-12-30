@@ -64,6 +64,11 @@
 [crash_reports]
 #send = false
 
+# Plugins, which the owner of the server installs. false: the server offers
+# none, reads nothing of those that are installed and keeps them as they are.
+[plugins]
+#enabled = true
+
 # The owner by identity key, for a server that has none yet. Without it,
 # whoever joins with the first join code becomes the owner.
 #[owner]

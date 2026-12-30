@@ -914,6 +914,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "console"
+version = "0.16.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e96a4956774c13c126a8b5af4daa79384f4d826534c95a02d76afb39e2ab64e3"
+dependencies = [
+ "encode_unicode",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1677,6 +1688,12 @@ checksum = "589871e639330783bc20ad89d32ac1b049e02c273d96c907ca27478c8bc674a2"
 dependencies = [
  "phf",
 ]
+
+[[package]]
+name = "encode_unicode"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
 name = "encoding_rs"
@@ -4956,6 +4973,7 @@ dependencies = [
  "parties-identity",
  "parties-media",
  "parties-perm",
+ "parties-plugin-api",
  "parties-proto",
  "parties-store",
  "parties-testkit",
@@ -5048,6 +5066,7 @@ version = "0.0.0"
 dependencies = [
  "parties-identity",
  "parties-media",
+ "parties-plugin-api",
  "parties-proto",
  "parties-transport",
  "quinn",
@@ -5161,16 +5180,20 @@ name = "partiesctl"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "console",
  "getrandom 0.4.3",
  "parties-core",
  "parties-identity",
  "parties-perm",
+ "parties-plugin-api",
  "parties-proto",
  "parties-resources-build",
  "parties-server",
  "parties-serverd",
  "parties-store",
+ "parties-testkit",
  "parties-transport",
+ "rustix 1.1.6",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

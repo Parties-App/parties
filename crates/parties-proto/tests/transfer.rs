@@ -223,6 +223,7 @@ fn an_attachment_is_announced_uploaded_resumed_sent_and_downloaded() {
         .encode(
             &UploadReply::from(UploadCompleted {
                 attachment: Some(attachment.clone()),
+                ..UploadCompleted::default()
             }),
             &mut down,
         )
@@ -342,9 +343,7 @@ fn a_profile_picture_is_uploaded_when_the_server_wants_it() {
         .expect("fits");
     assert_eq!(
         reply::<UploadReply>(&mut down).kind,
-        Some(upload_reply::Kind::Completed(UploadCompleted {
-            attachment: None
-        }))
+        Some(upload_reply::Kind::Completed(UploadCompleted::default()))
     );
 }
 

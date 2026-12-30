@@ -1,5 +1,8 @@
 //! Every bound for the files of a plugin, with the section of
-//! docs/architecture/21-plugins.md it comes from.
+//! docs/architecture/21-plugins.md it comes from. What a message of the
+//! protocol is held to as well has its number there.
+
+use parties_proto::limits as wire;
 
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
@@ -7,7 +10,7 @@ const MIB: usize = 1024 * KIB;
 // Section 7: the package and the parts of it that a client fetches.
 
 /// The largest package, in bytes.
-pub const MAX_PACKAGE_LEN: usize = 64 * MIB;
+pub const MAX_PACKAGE_LEN: usize = wire::MAX_PLUGIN_PACKAGE_LEN;
 /// The largest face, as it is sent and unpacked.
 pub const MAX_FACE_LEN: usize = MIB;
 /// The most languages of one plugin.
@@ -150,26 +153,29 @@ pub const MAX_UNPACKED_LEN: usize = MAX_MANIFEST_LEN
 // Section 3: the manifest.
 
 /// The most characters of the id of a plugin.
-pub const MAX_ID_LEN: usize = 64;
+pub const MAX_ID_LEN: usize = wire::MAX_PLUGIN_ID_LEN;
 /// The parts of an id between its dots.
 pub const ID_PARTS: core::ops::RangeInclusive<usize> = 2..=8;
 /// The most characters of the version of a plugin.
-pub const MAX_VERSION_LEN: usize = 64;
+pub const MAX_VERSION_LEN: usize = wire::MAX_PLUGIN_VERSION_LEN;
 /// The most characters of the key of a text.
 pub const MAX_TEXT_KEY_LEN: usize = 64;
 /// The most characters of a text the manifest names.
 pub const MAX_NAMED_TEXT_CHARS: usize = 200;
 /// The most entries of `network`.
-pub const MAX_NETWORK_RULES: usize = 32;
+pub const MAX_NETWORK_RULES: usize = wire::MAX_PLUGIN_NETWORK_RULES;
 /// The most settings.
-pub const MAX_SETTINGS: usize = 32;
+pub const MAX_SETTINGS: usize = wire::MAX_PLUGIN_SETTINGS;
 /// The most characters of the key of a setting and of the value of a choice.
-pub const MAX_SETTING_KEY_LEN: usize = 32;
+pub const MAX_SETTING_KEY_LEN: usize = wire::MAX_PLUGIN_SETTING_KEY_LEN;
 /// The most characters somebody may write into a setting.
-pub const MAX_SETTING_CHARS: u32 = 1024;
+pub const MAX_SETTING_CHARS: u32 = wire::MAX_PLUGIN_SETTING_CHARS as u32;
+/// The most roles a setting of the kind `roles` names: as many as a server
+/// has.
+pub const MAX_SETTING_ROLES: usize = 250;
 /// How many choices a setting has.
-pub const CHOICES: core::ops::RangeInclusive<usize> = 2..=32;
+pub const CHOICES: core::ops::RangeInclusive<usize> = 2..=wire::MAX_PLUGIN_CHOICES;
 /// The most commands.
-pub const MAX_COMMANDS: usize = 16;
+pub const MAX_COMMANDS: usize = wire::MAX_PLUGIN_COMMANDS;
 /// The most characters of the name of a command.
-pub const MAX_COMMAND_LEN: usize = 32;
+pub const MAX_COMMAND_LEN: usize = wire::MAX_PLUGIN_COMMAND_LEN;

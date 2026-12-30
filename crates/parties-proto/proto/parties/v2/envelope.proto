@@ -13,13 +13,14 @@
 //   160 to 191   Roles
 //   192 to 223   Server
 //   224 to 255   Bulk
+//   256 to 287   Plugins
 //
 // A typed result in `Response` has the number of its request in
 // `ClientFrame`. Bulk requests travel on streams of their own (section 7)
 // and use this envelope there: one `ClientFrame` from the client, then
 // `Response` frames from the server (bulk.proto). A bulk request on the
 // control stream, and any other request on a bulk stream, gets the status
-// INVALID.
+// INVALID. `ListPlugins` is a bulk request too, with a number of its area.
 
 syntax = "proto3";
 
@@ -28,6 +29,7 @@ package parties.v2;
 import "parties/v2/bulk.proto";
 import "parties/v2/chat.proto";
 import "parties/v2/moderation.proto";
+import "parties/v2/plugins.proto";
 import "parties/v2/roles.proto";
 import "parties/v2/server.proto";
 import "parties/v2/session.proto";
@@ -129,6 +131,19 @@ message ClientFrame {
     FetchPicture fetch_picture = 231;
     FetchTrackPreview fetch_track_preview = 232;
     ListReports list_reports = 233;
+
+    // Plugins, 256 to 287.
+    InstallPlugin install_plugin = 256;
+    ApprovePlugin approve_plugin = 257;
+    ConfigurePlugin configure_plugin = 258;
+    SetPluginChannels set_plugin_channels = 259;
+    EnablePlugin enable_plugin = 260;
+    RemovePlugin remove_plugin = 261;
+    // Only on a bulk stream.
+    ListPlugins list_plugins = 262;
+    // 263 to 265 are kept for `StartActivity`, `EndActivity` and
+    // `RunCommand`, which are designed and not built
+    // (docs/architecture/21-plugins.md section 6).
   }
 }
 
@@ -253,6 +268,10 @@ message Response {
     PicturePage fetch_picture = 231;
     TrackPreviewPage fetch_track_preview = 232;
     ReportPage list_reports = 233;
+
+    // Plugins.
+    InstallPluginResult install_plugin = 256;
+    PluginPage list_plugins = 262;
   }
 }
 
@@ -304,5 +323,11 @@ message Event {
     // Server, 192 to 223.
     ServerUpdated server_updated = 192;
     JoinCodeChanged join_code_changed = 193;
+
+    // Plugins, 256 to 287.
+    PluginChanged plugin_changed = 256;
+    PluginRemoved plugin_removed = 257;
+    // 258 to 260 are kept for `ActivityStarted`, `ActivityUpdated` and
+    // `ActivityEnded`.
   }
 }

@@ -1,8 +1,10 @@
 //! `plugin.toml`: what a plugin says about itself (section 3).
 
+mod asked;
 mod depth;
 mod section;
 mod setting;
+mod value;
 mod write;
 
 use std::collections::HashSet;
@@ -23,8 +25,10 @@ use crate::{ApiVersion, NetworkRule};
 
 use section::Section;
 
+pub use asked::{Asked, AskedError};
 pub use section::{Fault, ManifestError};
 pub use setting::{Choice, Setting, SettingKind};
+pub use value::ValueError;
 
 /// `plugin.toml`, read and checked. Every text in it is a key of the files in
 /// `l10n/`.
@@ -159,6 +163,17 @@ pub enum Capability {
     ChatRead,
     /// A `[[command]]`
     Commands,
+}
+
+impl Capability {
+    /// Every one.
+    pub const ALL: [Self; 5] = [
+        Self::VoicePlay,
+        Self::VoiceListen,
+        Self::ChatPost,
+        Self::ChatRead,
+        Self::Commands,
+    ];
 }
 
 impl core::fmt::Display for Capability {
@@ -517,12 +532,20 @@ fn network(value: &Value) -> Result<Vec<NetworkRule>, Fault> {
             most: MAX_NETWORK_RULES,
         });
     }
+    // The owner approves an entry as it is kept, and each once.
+    let mut kept = HashSet::new();
     let read = |value| {
         let entry = string(value)?;
-        NetworkRule::parse(entry).map_err(|error| Fault::Network {
+        let rule = NetworkRule::parse(entry).map_err(|error| Fault::Network {
             entry: crate::shown::shown(entry),
             error,
-        })
+        })?;
+        let entry = rule.to_string();
+        if kept.insert(entry.clone()) {
+            Ok(rule)
+        } else {
+            Err(Fault::NetworkTwice { entry })
+        }
     };
     entries.iter().map(read).collect()
 }

@@ -1,4 +1,5 @@
-//! What `parties-fuzz` needs of the inside of this crate.
+//! What `parties-fuzz` needs of the inside of this crate, and what makes
+//! plugins for tests without a compiler.
 
 use crate::archive::Writer;
 use crate::component;
@@ -49,4 +50,39 @@ pub fn archive(files: &[(&str, &[u8])]) -> Vec<u8> {
         }
     }
     writer.finish()
+}
+
+/// The least a reader of names takes for a component: an instance it imports
+/// and functions it exports, without anything behind them.
+///
+/// # Panics
+///
+/// When the names are longer than 127 bytes together.
+#[must_use]
+pub fn component(import: &str, exports: &[&str]) -> Vec<u8> {
+    let name = |name: &str| [&[0, short(name.len())], name.as_bytes()].concat();
+    let section = |id: u8, contents: Vec<u8>| [vec![id, short(contents.len())], contents].concat();
+    let exports = exports
+        .iter()
+        .map(|export| [&name(export)[..], &[1, 0, 0]].concat());
+    let count = short(exports.len());
+    [
+        b"\0asm\x0d\0\x01\0".to_vec(),
+        // A type of an instance with nothing in it, and an import of it.
+        section(7, vec![1, 0x42, 0]),
+        section(10, [&[1][..], &name(import), &[5, 0]].concat()),
+        section(
+            11,
+            [vec![count], exports.collect::<Vec<_>>().concat()].concat(),
+        ),
+    ]
+    .concat()
+}
+
+/// A length that takes one byte.
+fn short(len: usize) -> u8 {
+    u8::try_from(len)
+        .ok()
+        .filter(|len| *len < 128)
+        .expect("a short name")
 }

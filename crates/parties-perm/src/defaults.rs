@@ -62,7 +62,8 @@ pub const EVERYONE_PERMISSIONS: Permissions = Permissions::VIEW_CHANNEL
     .union(Permissions::STREAM_SCREEN)
     .union(Permissions::STREAM_CAMERA)
     .union(Permissions::USE_AUX_AUDIO)
-    .union(Permissions::REQUEST_TO_SPEAK);
+    .union(Permissions::REQUEST_TO_SPEAK)
+    .union(Permissions::USE_ACTIVITIES);
 
 /// What the default Moderator role adds to `@everyone`.
 pub const MODERATOR_PERMISSIONS: Permissions = Permissions::KICK_MEMBERS
@@ -81,12 +82,14 @@ pub const MODERATOR_PERMISSIONS: Permissions = Permissions::KICK_MEMBERS
 pub const ADMIN_PERMISSIONS: Permissions = Permissions::ADMINISTRATOR;
 
 /// The bits a restricted new member loses unless the server chooses
-/// otherwise: speaking, sending messages and publishing any stream.
+/// otherwise: speaking, sending messages, publishing any stream and what
+/// plugins offer.
 pub const NEW_MEMBER_RESTRICTED: Permissions = Permissions::SPEAK
     .union(Permissions::SEND_MESSAGES)
     .union(Permissions::STREAM_SCREEN)
     .union(Permissions::STREAM_CAMERA)
-    .union(Permissions::USE_AUX_AUDIO);
+    .union(Permissions::USE_AUX_AUDIO)
+    .union(Permissions::USE_ACTIVITIES);
 
 /// The new-member period of the Community preset: ten minutes.
 pub const COMMUNITY_NEW_MEMBER_PERIOD_MS: u64 = 10 * 60 * 1000;

@@ -25,6 +25,7 @@
 //! handshake.
 
 pub mod client;
+mod info;
 pub mod server;
 
 use parties_identity::handshake::{EXPORTER_CONTEXT, EXPORTER_LABEL, EXPORTER_LEN, Exporter};

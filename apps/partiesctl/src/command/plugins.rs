@@ -1,0 +1,66 @@
+//! The commands about plugins.
+
+use std::path::PathBuf;
+
+use super::Secret;
+
+/// What a setting of a plugin is to be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetTo {
+    /// The value of the command line. Kept as a secret: whether the setting
+    /// is one, only the server can say.
+    Given(Secret),
+    /// None was given: for a secret, it is asked for.
+    Asked,
+    /// `--unset`: what the plugin itself says, or nothing.
+    Unset,
+}
+
+/// `plugins ...`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginCommand {
+    /// `plugins list`
+    List,
+    /// `plugins install FILE`
+    Install {
+        /// The package.
+        file: PathBuf,
+    },
+    /// `plugins approve ID`
+    Approve {
+        /// The plugin.
+        id: String,
+        /// `--yes`: nobody is asked.
+        yes: bool,
+    },
+    /// `plugins set ID KEY [VALUE]`
+    Set {
+        /// The plugin.
+        id: String,
+        /// The setting.
+        key: String,
+        /// What it is to be.
+        value: SetTo,
+    },
+    /// `plugins channels ID CHANNEL ...`
+    Channels {
+        /// The plugin.
+        id: String,
+        /// Every channel it is to work in.
+        channels: Vec<u64>,
+    },
+    /// `plugins on ID`, `plugins off ID`
+    Enable {
+        /// The plugin.
+        id: String,
+        /// On or off.
+        enabled: bool,
+    },
+    /// `plugins remove ID`
+    Remove {
+        /// The plugin.
+        id: String,
+        /// Its folder stays.
+        keep_files: bool,
+    },
+}

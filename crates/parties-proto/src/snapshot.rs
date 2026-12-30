@@ -107,6 +107,7 @@ fn items(ready: &Ready) -> usize {
         + ready.tracks.len()
         + ready.members.len()
         + ready.read_states.len()
+        + ready.plugins.len()
 }
 
 /// Merges `part` into `snapshot`. The pattern names every field, so a field
@@ -133,6 +134,7 @@ fn merge(snapshot: &mut Ready, part: Ready) {
         read_states,
         picture_cache_key,
         open_reports,
+        plugins,
     } = part;
 
     // Fields sent in one frame only: a frame that sets one supplies it.
@@ -178,6 +180,7 @@ fn merge(snapshot: &mut Ready, part: Ready) {
     snapshot.tracks.extend(tracks);
     snapshot.members.extend(members);
     snapshot.read_states.extend(read_states);
+    snapshot.plugins.extend(plugins);
     snapshot.more = false;
 }
 
@@ -308,6 +311,7 @@ impl ReadyFrames {
             read_states,
             picture_cache_key,
             open_reports,
+            plugins,
         } = snapshot;
 
         // The fields that are sent once open the first frame.
@@ -348,6 +352,9 @@ impl ReadyFrames {
         }
         for entry in read_states {
             packer.push(entry, |part: &mut Ready| &mut part.read_states)?;
+        }
+        for entry in plugins {
+            packer.push(entry, |part: &mut Ready| &mut part.plugins)?;
         }
 
         let parts = packer.finish();

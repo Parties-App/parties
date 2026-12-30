@@ -47,11 +47,13 @@ pub enum Area {
     Server,
     /// The requests that travel on a stream of their own.
     Bulk,
+    /// Installing, setting up and listing plugins.
+    Plugins,
 }
 
 impl Area {
     /// Every area, in ascending order of its field numbers.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Session,
         Self::Voice,
         Self::Chat,
@@ -60,6 +62,7 @@ impl Area {
         Self::Roles,
         Self::Server,
         Self::Bulk,
+        Self::Plugins,
     ];
 
     /// The first and the last field number of the area in the envelope.
@@ -74,11 +77,12 @@ impl Area {
             Self::Roles => (160, 191),
             Self::Server => (192, 223),
             Self::Bulk => (224, 255),
+            Self::Plugins => (256, 287),
         }
     }
 
     /// The area a field number of the envelope belongs to; `None` for the
-    /// numbers the envelope keeps for itself and for those above 255.
+    /// numbers the envelope keeps for itself and for those above 287.
     #[must_use]
     pub const fn of_field_number(number: u32) -> Option<Self> {
         Some(match number {
@@ -90,6 +94,7 @@ impl Area {
             160..=191 => Self::Roles,
             192..=223 => Self::Server,
             224..=255 => Self::Bulk,
+            256..=287 => Self::Plugins,
             _ => return None,
         })
     }
@@ -287,24 +292,34 @@ requests! {
         FetchTrackPreview = 232, Pages;
         ListReports = 233, Pages;
     }
+    Plugins {
+        InstallPlugin = 256, Admin;
+        ApprovePlugin = 257, Admin;
+        ConfigurePlugin = 258, Admin;
+        SetPluginChannels = 259, Admin;
+        EnablePlugin = 260, Admin;
+        RemovePlugin = 261, Admin;
+        ListPlugins = 262, Pages;
+    }
 }
 
 impl RequestKind {
     /// The kind of stream the request travels on: [`StreamType::Bulk`] for
-    /// the requests of the area Bulk, each on a stream of its own, and
-    /// [`StreamType::Control`] for every other one (section 7). A request
+    /// the requests of the area Bulk and for `ListPlugins`, each on a stream
+    /// of its own, and [`StreamType::Control`] for every other one (section 7). A request
     /// on the other kind of stream gets the status `INVALID`.
     #[must_use]
     pub const fn stream_type(self) -> StreamType {
-        match self.area() {
-            Area::Bulk => StreamType::Bulk,
-            _ => StreamType::Control,
+        if self.is_bulk() {
+            StreamType::Bulk
+        } else {
+            StreamType::Control
         }
     }
 
     /// Whether the request is a bulk request.
     #[must_use]
     pub const fn is_bulk(self) -> bool {
-        matches!(self.area(), Area::Bulk)
+        matches!(self.area(), Area::Bulk) || matches!(self, Self::ListPlugins)
     }
 }

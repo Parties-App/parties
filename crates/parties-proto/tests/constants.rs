@@ -214,7 +214,7 @@ fn the_minor_version_is_the_lower_of_the_two() {
 
 #[test]
 fn features_are_the_ones_both_sides_name() {
-    assert_eq!(version::FEATURES, ["reports"]);
+    assert_eq!(version::FEATURES, ["reports", "plugins"]);
     for feature in version::FEATURES {
         assert!(version::is_valid_feature_name(feature), "{feature}");
     }
@@ -396,12 +396,19 @@ const REQUESTS: &[(RequestKind, u32, Area, RateClass)] = &[
     (RequestKind::FetchPicture,           231, Area::Bulk,       RateClass::Pages),
     (RequestKind::FetchTrackPreview,      232, Area::Bulk,       RateClass::Pages),
     (RequestKind::ListReports,            233, Area::Bulk,       RateClass::Pages),
+    (RequestKind::InstallPlugin,          256, Area::Plugins,    RateClass::Admin),
+    (RequestKind::ApprovePlugin,          257, Area::Plugins,    RateClass::Admin),
+    (RequestKind::ConfigurePlugin,        258, Area::Plugins,    RateClass::Admin),
+    (RequestKind::SetPluginChannels,      259, Area::Plugins,    RateClass::Admin),
+    (RequestKind::EnablePlugin,           260, Area::Plugins,    RateClass::Admin),
+    (RequestKind::RemovePlugin,           261, Area::Plugins,    RateClass::Admin),
+    (RequestKind::ListPlugins,            262, Area::Plugins,    RateClass::Pages),
 ];
 
 #[test]
 fn every_request_has_its_number_and_its_rate_class() {
     assert_eq!(RequestKind::ALL.len(), REQUESTS.len());
-    assert_eq!(REQUESTS.len(), 64);
+    assert_eq!(REQUESTS.len(), 71);
     for (&(kind, number, area, class), listed) in REQUESTS.iter().zip(RequestKind::ALL) {
         assert_eq!(*listed, kind);
         assert_eq!(kind.field_number(), number, "{kind:?}");
@@ -411,10 +418,10 @@ fn every_request_has_its_number_and_its_rate_class() {
         assert_eq!(format!("{kind:?}"), kind.name());
         let (first, last) = area.field_numbers();
         assert!((first..=last).contains(&number), "{kind:?}");
-        let stream = if area == Area::Bulk {
-            StreamType::Bulk
-        } else {
-            StreamType::Control
+        let stream = match kind {
+            RequestKind::ListPlugins => StreamType::Bulk,
+            _ if area == Area::Bulk => StreamType::Bulk,
+            _ => StreamType::Control,
         };
         assert_eq!(kind.stream_type(), stream, "{kind:?}");
     }

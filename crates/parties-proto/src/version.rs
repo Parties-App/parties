@@ -25,9 +25,13 @@ pub const DEFAULT_PORT: u16 = 7800;
 /// (`docs/architecture/07-server-management.md` section 12).
 pub const FEATURE_REPORTS: &str = "reports";
 
+/// The owner installs plugins, and clients are told which run
+/// (`docs/architecture/21-plugins.md` section 6).
+pub const FEATURE_PLUGINS: &str = "plugins";
+
 /// The optional features this crate knows, as the names sent in
 /// `Hello.features` and `HelloAck.features`.
-pub const FEATURES: &[&str] = &[FEATURE_REPORTS];
+pub const FEATURES: &[&str] = &[FEATURE_REPORTS, FEATURE_PLUGINS];
 
 /// The minor version a connection uses: the lower of the two sides'.
 #[must_use]

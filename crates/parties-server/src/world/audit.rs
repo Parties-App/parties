@@ -25,19 +25,16 @@ impl World {
         changes: AuditChanges,
         reason: &str,
     ) -> AuditEntry {
-        let mut entry = AuditEntry {
+        let is_local = actor.is_some_and(|actor| self.local.contains(&actor));
+        AuditEntry {
             id: AuditEntryId(self.next_id()),
             actor,
             action,
             target,
             target_name: self.target_name(target),
-            changes: changes.into_vec(),
+            changes: changes.into_vec(is_local),
             reason: reason.to_owned(),
-        };
-        if actor.is_some_and(|actor| self.local.contains(&actor)) {
-            entry.mark_local();
         }
-        entry
     }
 
     /// The audit entry of a request a member made.
@@ -87,6 +84,13 @@ impl World {
                 .bans
                 .get(&id)
                 .map(|ban| ban.display_name.clone())
+                .unwrap_or_default(),
+            AuditTarget::Plugin(number) => self
+                .d
+                .plugins
+                .values()
+                .find(|plugin| plugin.number == number)
+                .map(|plugin| plugin.id.to_string())
                 .unwrap_or_default(),
             AuditTarget::Message(_) | AuditTarget::Report(_) => String::new(),
         }

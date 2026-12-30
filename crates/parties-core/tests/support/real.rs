@@ -129,7 +129,7 @@ pub struct RealServer {
     pub key: Arc<SigningKey>,
     /// The secret of the join code that makes its bearer the owner.
     owner_code: JoinCode,
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 /// The secret of a whole join code, as `CreateJoinCode` answers one: what
@@ -212,6 +212,7 @@ impl RealServer {
                 limits,
                 files_dir: dir.path().join("files"),
                 uploads_dir: dir.path().join("tmp"),
+                plugins_dir: Some(dir.path().join("plugins")),
                 owner_code_file: None,
             },
             video_clock,
@@ -223,7 +224,7 @@ impl RealServer {
             address,
             key,
             owner_code,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -244,6 +245,11 @@ impl RealServer {
             self.key.public_key(),
         )
         .expect("a port above zero")
+    }
+
+    /// Where the server keeps its plugins.
+    pub fn plugins_dir(&self) -> PathBuf {
+        self.dir.path().join("plugins")
     }
 
     /// A join link to the server, with or without the secret of a join

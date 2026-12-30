@@ -55,7 +55,7 @@ Each feature gets a tier:
 | Music into the room (an application's sound, or the system's, without a picture) | Via a screen share | Via plugins | "VOICE2" | Launch | Built: the "Music" row of the Stream menu, [08](08-client-design.md) section 5.7. Windows only until the other systems have a capture of what they play |
 | Whisper to selected users or channels | No | Yes | No | Later | Needs a routing rule and a hotkey UI |
 | Voice channel status line | Yes | Channel description | No | Soon | `SetChannelStatus` is hidden from the editors until this is built |
-| Recording with a visible indicator | No | Yes | No | Later | Consent and legal questions. A later plugin (D-35) writes down what is said in a channel, which is a recording as far as consent goes |
+| Recording with a visible indicator | No | Yes | No | Later | Consent and legal questions. A later plugin (D-35, D-57) writes down what is said in a channel, which is a recording as far as consent goes |
 | Positional audio | No | Yes | No | No | |
 
 ## 4. Video and streaming

@@ -772,7 +772,8 @@ decision.
 ### D-35 — Plugins: sandboxed WebAssembly
 **Overtaken by D-56 (2026-12-29)** where the two differ: plugins have a part in the
 client too, the network is all of WASI 0.3, and the first plugins are poker and
-music. What is said here of the chronicler still holds.
+music. What is said here of the chronicler still holds, but for the service that turns speech
+into text: D-57 proposes to do that on the server itself.
 
 **Decided by the owner (2026-12-16) as a plan.** This reverses the "No" the
 feature table had for a plugin SDK ([09](09-feature-parity.md)).
@@ -1305,6 +1306,19 @@ plugins unless its host opens them.
 application of its own registered there.
 **State:** designed. Built is the crate that reads and checks packages, `crates/parties-plugin-api`, which nothing uses yet; no plugin runs.
 **Where:** [21](21-plugins.md), [the interface](../../crates/parties-plugin-api/wit/).
+
+### D-57 — Transcripts of a voice channel, by a plugin
+**Decided by the owner (2026-12-30).** It is the chronicler of D-35, made more exact:
+
+- A plugin with a server part and a client part writes down all that is said in a voice channel, for each member by themselves, with the time.
+- The records of a channel can be read by day.
+- It is turned on and off for each channel.
+
+He pointed to [tinyasr](https://github.com/dkaraush/tinyasr) for recognizing speech and left open how it can be done while people speak.
+
+**Proposed, not yet the owner's word** (the reasons are in [21](21-plugins.md) section 19): tinyasr runs inside the server part, so that no voice leaves the server and the service for speech to text that D-35 names is not needed;
+whoever may enter the channel may read its records; they are kept for 90 days unless the settings say otherwise.
+**State:** planned as step P9. Nothing is built, and tinyasr was read and not run.
 
 ## 2. Questions for the project owner
 

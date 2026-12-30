@@ -86,7 +86,9 @@ jobs:
       - name: Licences
         id: licences
         shell: bash
-        run: cargo test -p parties-release --lib --locked -- licences:: 2>&1 | tee "$RUNNER_TEMP/licences.log"
+        # On a line of its own: a colon with a space behind it ends a plain value.
+        run: |
+          cargo test -p parties-release --lib --locked -- licences:: 2>&1 | tee "$RUNNER_TEMP/licences.log"
       - name: What it found
         if: ${{ failure() && steps.licences.outcome == 'failure' }}
         run: python3 .github/scripts/annotate.py Licences "$RUNNER_TEMP/licences.log"

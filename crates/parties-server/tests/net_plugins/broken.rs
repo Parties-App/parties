@@ -280,9 +280,13 @@ async fn a_connection_that_breaks_half_way_leaves_nothing_and_blocks_nobody() {
     drop((owner, send));
     let mut owner = sign_in(&server, OWNER, None).await.expect("a member");
     before.still(&dir, &mut owner, "a broken connection").await;
-    install(&mut owner, &package)
-        .await
-        .expect("the next may come");
+    // The world hears of it a moment after the file has gone.
+    let begin = Instant::now();
+    while let Err(status) = install(&mut owner, &package).await {
+        assert_eq!(status.code(), StatusCode::Conflict, "{status:?}");
+        assert!(begin.elapsed() < STEP, "the next may come: {status:?}");
+        tokio::time::sleep(core::time::Duration::from_millis(10)).await;
+    }
     soon(server.server.shutdown()).await.expect("stopped");
 }
 

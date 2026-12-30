@@ -14,9 +14,10 @@ use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Sleep, sleep};
 
 use super::errors::Fault;
+use super::shortage::{Shortage, WHOLE_WRITE, attempt, is_short};
 use super::traffic::{Direction, Gate, Traffic};
 use super::{Family, Reach, bound_buffers, closing};
-use crate::limits::{ACCEPT_AGAIN, CONNECTION_COST, MAX_BACKLOG, SENT_BEHIND};
+use crate::limits::{ACCEPT_AGAIN, CONNECTION_COST, MAX_BACKLOG, SENT_BEHIND, SOCKET_BUFFER};
 use crate::open::Connection;
 
 type Connecting = Pin<Box<dyn Future<Output = io::Result<TcpStream>> + Send>>;
@@ -48,6 +49,24 @@ pub(super) struct Tcp {
     place: Arc<Connection>,
 }
 
+/// What the system is asked to keep of what comes over a connection, and of
+/// what goes, so that it keeps no more than [`SOCKET_BUFFER`] of either.
+#[cfg(not(target_vendor = "apple"))]
+pub(super) const STREAM_BUFFERS: [usize; 2] = [SOCKET_BUFFER; 2];
+
+/// macOS keeps more than it is asked for (`tcp_mss` and `tcp_sbrcv_grow_rwin` of
+/// its kernel). When a connection is made it rounds both up to whole segments.
+/// Then it adds 16 segments to what comes, or 32 at the very most. To say it
+/// anew when somebody was let in would only bring that about.
+#[cfg(target_vendor = "apple")]
+pub(super) const STREAM_BUFFERS: [usize; 2] =
+    [SOCKET_BUFFER - 2 * 16 * SEGMENT, SOCKET_BUFFER - SEGMENT];
+
+/// The largest segment on the way to the internet. Inside of a machine they are
+/// eleven times as large, and there macOS keeps more than is said here.
+#[cfg(target_vendor = "apple")]
+const SEGMENT: usize = 1460;
+
 /// A socket for a connection outward.
 pub(super) fn new_socket(family: Family) -> io::Result<TcpSocket> {
     let socket = match family {
@@ -57,7 +76,7 @@ pub(super) fn new_socket(family: Family) -> io::Result<TcpSocket> {
     if family == Family::V6 {
         SockRef::from(&socket).set_only_v6(true)?;
     }
-    bound_buffers(&SockRef::from(&socket))?;
+    bound_buffers(&SockRef::from(&socket), STREAM_BUFFERS)?;
     Ok(socket)
 }
 
@@ -378,6 +397,7 @@ impl Receiving {
 pub(super) struct Sending {
     stream: Arc<TcpStream>,
     gate: Gate,
+    shortage: Shortage,
     is_given_up: bool,
     /// How long the other side has when this was all of the connection.
     time: Duration,
@@ -393,6 +413,7 @@ impl Sending {
         Self {
             stream: Arc::clone(stream),
             gate: Gate::new(Arc::clone(traffic), Direction::Out),
+            shortage: Shortage::default(),
             is_given_up: false,
             time: SENT_BEHIND,
             place: Arc::clone(place),
@@ -400,23 +421,29 @@ impl Sending {
     }
 
     pub(super) fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<()> {
+        ready!(self.shortage.poll_over(context));
         let _ = ready!(self.stream.poll_write_ready(context));
         self.gate.poll_open(context)
     }
 
+    /// Whatever keeps it waiting, nothing of these bytes was taken then.
     pub(super) fn poll_write(
         &mut self,
         context: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         loop {
+            ready!(self.shortage.poll_over(context));
             ready!(self.stream.poll_write_ready(context))?;
-            let taken = ready!(self.gate.poll_take(context, bytes.len()));
-            let written = self.stream.try_write(&bytes[..taken]);
+            let wanted = bytes.len().min(WHOLE_WRITE);
+            let taken = ready!(self.gate.poll_take(context, wanted));
+            self.shortage.end();
+            let written = attempt(|| self.stream.try_write(&bytes[..taken]));
             self.gate
                 .give_back(taken - written.as_ref().map_or(0, |written| *written));
             match written {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) if is_short(&error) => self.shortage.begin(),
                 written => return Poll::Ready(written),
             }
         }
@@ -427,6 +454,11 @@ impl Sending {
     /// Whether it waits for its turn on the line, and not for the other side.
     pub(super) fn is_held_back(&self) -> bool {
         self.gate.is_closed()
+    }
+
+    /// Whether the system had no memory for the last write.
+    pub(super) fn is_short(&self) -> bool {
+        self.shortage.is_there()
     }
 
     /// Drops it. When nobody else has a hold on the connection the other side
@@ -441,9 +473,9 @@ impl Sending {
         closing::finish(&self.stream);
     }
 
-    /// Ends the connection, and what the other side did not take yet with it.
-    /// Else the system would keep both for minutes.
-    pub(super) fn give_up(mut self) {
+    /// Dropped after this, it ends the connection, and what the other side did
+    /// not take yet with it. Else the system would keep both for minutes.
+    pub(super) fn give_up(&mut self) {
         // The connection may be gone already.
         let _ = self.stream.set_zero_linger();
         self.is_given_up = true;
@@ -464,8 +496,16 @@ mod tests {
     use std::future::poll_fn;
 
     use super::*;
-    use crate::limits::SOCKET_BUFFER;
     use crate::network::tests::{buffers, listener, reach};
+
+    /// The most the system keeps each way of somebody who was let in. Inside of
+    /// a machine macOS keeps more, as said at [`STREAM_BUFFERS`], but less than
+    /// the 390 and 140 KiB of a connection nobody bounds.
+    const MOST_OF_VISITORS: [usize; 2] = if cfg!(target_vendor = "apple") {
+        [352 * 1024, 88 * 1024]
+    } else {
+        [SOCKET_BUFFER; 2]
+    };
 
     #[tokio::test]
     async fn few_wait_to_be_let_in() {
@@ -489,6 +529,11 @@ mod tests {
         let State::Connected(stream) = &visitor.state else {
             panic!("nobody came in");
         };
-        assert_eq!(buffers(&SockRef::from(stream)), [SOCKET_BUFFER; 2]);
+        let kept = buffers(&SockRef::from(stream));
+        let is_bounded = kept
+            .iter()
+            .zip(MOST_OF_VISITORS)
+            .all(|(kept, most)| *kept <= most);
+        assert!(is_bounded, "{kept:?}");
     }
 }

@@ -51,7 +51,7 @@ impl Line {
 
 impl Drop for Line {
     fn drop(&mut self) {
-        if let Some((_, sending)) = self.0.take() {
+        if let Some((_, sending)) = &mut self.0 {
             sending.give_up();
         }
     }
@@ -130,9 +130,14 @@ impl AsyncWrite for Wire {
         if written.is_ready() {
             this.course.moves();
         }
-        if written.is_ready() || is_held_back {
+        let is_short = sending.is_short();
+        if written.is_ready() || (is_held_back && !is_short) {
             this.stuck = None;
             return written;
+        }
+        if is_held_back {
+            // The line is busy in the middle of a shortage, which goes on.
+            return Poll::Pending;
         }
         let patience = this.patience;
         let stuck = this.stuck.get_or_insert_with(|| Box::pin(sleep(patience)));
@@ -159,6 +164,7 @@ pub(super) mod tests {
 
     use super::*;
     use crate::network::Reach;
+    use crate::network::shortage::tests::refuse;
     use crate::network::tests::{fill, full, listener, reach};
     use crate::network::traffic::AllTraffic;
 
@@ -184,6 +190,70 @@ pub(super) mod tests {
         course.take_left().expect("the connection").close();
         let heard = heard.join().expect("it does not panic");
         assert_eq!(heard.expect("a good end"), 120_000);
+    }
+
+    #[tokio::test]
+    async fn a_busy_line_does_not_hide_a_shortage() {
+        let (_listener, address) = listener();
+        let stream = TcpStream::connect(address).await.expect("it listens");
+        let all = Arc::new(AllTraffic::new(1000, 1, Instant::now()));
+        let traffic = Arc::new(Traffic::new(all, Instant::now()));
+        let place = reach(&[], None).place().expect("a place");
+        let patience = Duration::from_millis(500);
+        let mut wire = Wire::new(stream, &traffic, &place, &Course::new(), patience);
+        refuse(usize::MAX);
+        let start = Instant::now();
+        // Others take what there is on the line again and again, so that about
+        // every other try has to wait for it.
+        let others = async {
+            loop {
+                for step in [1000, 10] {
+                    while traffic.take(Direction::Out, step, Instant::now()).is_ok() {}
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let written = tokio::select! {
+            written = wire.write_all(&[0; 600]) => written,
+            () = others => unreachable!("they go on"),
+        };
+        refuse(0);
+        let error = written.expect_err("nobody takes it");
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        let took = start.elapsed();
+        assert!(took >= patience && took < 4 * patience, "{took:?}");
+    }
+
+    #[tokio::test]
+    async fn a_shortage_that_is_over_does_not_count_the_time_on_the_line() {
+        let (listener, address) = listener();
+        let stream = TcpStream::connect(address).await.expect("it listens");
+        let (mut peer, _) = listener.accept().expect("it came");
+        let all = Arc::new(AllTraffic::new(1000, 1000, Instant::now()));
+        let traffic = Arc::new(Traffic::new(all, Instant::now()));
+        let place = reach(&[], None).place().expect("a place");
+        let patience = Duration::from_millis(400);
+        let mut wire = Wire::new(stream, &traffic, &place, &Course::new(), patience);
+        refuse(1);
+        wire.write_all(b"x").await.expect("it is over soon");
+        // Now the other side takes nothing for a moment.
+        let quiet = Duration::from_millis(100);
+        while let Ok(written) = tokio::time::timeout(quiet, wire.write(&[0; 10_000])).await {
+            written.expect("it is open");
+        }
+        // Then it takes all, but the line is busy for longer than the patience,
+        // and the system short of memory once more when that is over.
+        let busy = Instant::now() + 2 * patience;
+        while traffic.take(Direction::Out, 1000, busy).is_ok() {}
+        let heard = std::thread::spawn(move || peer.read_to_end(&mut Vec::new()));
+        refuse(1);
+        wire.write_all(&[0; 10_000])
+            .await
+            .expect("it takes what it gets");
+        assert!(Instant::now() > busy, "the line was busy");
+        drop(wire);
+        // How it ends is not what is asked here.
+        let _ = heard.join().expect("it does not panic");
     }
 
     /// A connection that has the last place, with more in it than the other side

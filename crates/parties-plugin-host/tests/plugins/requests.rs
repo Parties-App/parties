@@ -11,7 +11,7 @@ use parties_plugin_host::limits::{
 use parties_plugin_host::{End, Failure, HostOptions, Outside, PluginHost};
 
 use crate::common::endings::Ending;
-use crate::common::outside::{MIDDLE, Names, SECRET_NAME, outside, servers};
+use crate::common::outside::{MIDDLE, Names, SECRET_NAME, TOGETHER, outside, servers};
 use crate::common::{Escape, MANIFEST, escape as escape_code};
 
 fn manifest() -> String {
@@ -37,7 +37,10 @@ fn secret() -> String {
 
 #[tokio::test]
 async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
-    let ignored = || servers().ignored.load(Ordering::SeqCst);
+    let there = || {
+        let servers = servers();
+        [&servers.ignored, &servers.dripping].map(|count| count.load(Ordering::SeqCst))
+    };
     let mut escape = start().await;
     let web = web();
     // They have answered and take nothing of the request, or hardly anything.
@@ -46,7 +49,7 @@ async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
     let dripping = format!("net post many {web}/dripping 40 500");
     let answer = escape.ask(&dripping).await;
     assert_eq!(answer, "16 then connection-limit-reached");
-    assert_eq!(ignored(), 32);
+    assert_eq!(there(), [16, 16]);
     escape.expect(&[("net let-go", "ok")]).await;
     let let_go = Instant::now();
     // What it said is still sent, and has its places for as long.
@@ -55,13 +58,21 @@ async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
     assert_eq!(answer, "refused connection-limit-reached");
     let most = SENT_BEHIND + Duration::from_secs(4);
     // Neither the plugin nor the system has any of them for longer.
-    while ignored() > 0 {
+    while there() != [0, 0] {
         tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(let_go.elapsed() < most, "{} are there", ignored());
+        assert!(let_go.elapsed() < most, "{:?} are there", there());
     }
     // All the places are free.
     let again = format!("net get-many {web}/early 32");
     escape.expect(&[(&again, "32")]).await;
+}
+
+#[tokio::test]
+async fn answers_that_come_together_do_not_end_the_plugin() {
+    let manifest = manifest().replace("[limits]", "[limits]\nconnections = 128");
+    let mut escape = Escape::start_with(&manifest, |start| start.outside = names()).await;
+    let posts = format!("net post many {}/together {TOGETHER} 100", web());
+    assert_eq!(escape.ask(&posts).await, TOGETHER.to_string());
 }
 
 /// What the other side saw of a request that all of came.
@@ -76,7 +87,7 @@ fn good(letters: usize) -> Ending {
 async fn ending(name: &str) -> Ending {
     let ending = servers().endings.of(name);
     let ending = tokio::time::timeout(SENT_BEHIND / 2, ending).await;
-    ending.unwrap_or_else(|_| panic!("{name} goes on"))
+    ending.unwrap_or_else(|_| panic!("{name} goes on, {}", servers().endings.going(name)))
 }
 
 #[tokio::test]
@@ -175,17 +186,28 @@ async fn a_body_the_plugin_breaks_off_does_not_look_whole() {
 async fn whoever_still_takes_a_request_is_not_silent() {
     let mut escape = start().await;
     let (web, secret) = (web(), secret());
-    for (post, expected) in [
+    // macOS keeps some 400 KiB of what goes over the loopback, whatever the
+    // two sides ask it for. The other side is silent for the second in which it
+    // sips those, though it still has something to take.
+    let (patience, pieces) = if cfg!(target_vendor = "apple") {
+        (2500, 2500)
+    } else {
+        (500, 700)
+    };
+    let sipped = format!("ok 200 - {}", pieces * 1024);
+    for (patience, post, expected) in [
         // The plugin takes its time.
-        (format!("500 10 150 {web}/count"), "ok 200 - 10240"),
+        (500, format!("10 150 {web}/count"), "ok 200 - 10240"),
         // The other side does, and longer than that.
-        (format!("500 700 0 {web}/sipping"), "ok 200 - 716800"),
-        (format!("500 700 0 {secret}/sipping"), "ok 200 - 716800"),
+        (patience, format!("{pieces} 0 {web}/sipping"), &*sipped),
+        (patience, format!("{pieces} 0 {secret}/sipping"), &*sipped),
     ] {
         let start = Instant::now();
+        let post = format!("{patience} {post}");
         let answer = escape.ask(&format!("net leave slowly {post}")).await;
         assert_eq!(answer, expected, "{post}");
-        assert!(start.elapsed() > Duration::from_millis(1000), "{post}");
+        let least = Duration::from_millis(2 * patience);
+        assert!(start.elapsed() > least, "{post}");
     }
     // When all was sent, or the plugin says nothing more, it has so long.
     for post in [
@@ -270,6 +292,14 @@ async fn an_answer_nobody_reads_keeps_the_place_of_its_connection() {
     let mut escape = start().await;
     // The other side closes them at once, and what it said is still here.
     let answer = escape.ask(&format!("net get-many {}/ 33", web())).await;
+    assert_eq!(answer, "32 then connection-limit-reached");
+}
+
+#[tokio::test]
+async fn far_more_requests_than_connections_do_not_end_the_plugin() {
+    let mut escape = start().await;
+    let together = format!("net get-together {}/ 200", web());
+    let answer = escape.ask(&together).await;
     assert_eq!(answer, "32 then connection-limit-reached");
 }
 

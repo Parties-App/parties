@@ -13,6 +13,8 @@ use std::time::Instant;
 use socket2::SockRef;
 use tokio::net::TcpStream;
 
+#[cfg(windows)]
+use super::shortage::{attempt, is_short};
 #[cfg(not(windows))]
 use super::tcp::{Receiving, Sending};
 use crate::open::Connection;
@@ -61,8 +63,9 @@ pub(super) fn say_end(stream: &Arc<TcpStream>, place: &Arc<Connection>, time: Du
 /// Whether the other side has all that was sent, or is gone.
 #[cfg(windows)]
 fn is_taken(stream: &TcpStream) -> bool {
-    let sent = SockRef::from(stream).send(&[]);
-    sent.map_or_else(|error| error.kind() != io::ErrorKind::WouldBlock, |_| true)
+    let sent = attempt(|| SockRef::from(stream).send(&[]));
+    let waits = |error: io::Error| error.kind() == io::ErrorKind::WouldBlock || is_short(&error);
+    sent.map_or_else(|error| !waits(error), |_| true)
 }
 
 /// Tells the other side that no more bytes come. The system may keep what is
@@ -80,7 +83,7 @@ pub(super) fn finish(stream: &TcpStream) {
 /// Waits until the other side says an end as well: then it has everything.
 /// Without a runtime the run is over, and the system goes on alone.
 #[cfg(not(windows))]
-pub(super) fn hear_end(mut receiving: Receiving, sending: Sending, time: Duration) {
+pub(super) fn hear_end(mut receiving: Receiving, mut sending: Sending, time: Duration) {
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         sending.finish();
         runtime.spawn(async move {
@@ -97,7 +100,17 @@ mod tests {
     use std::io::Read;
 
     use super::*;
-    use crate::network::tests::{fill, full};
+    use crate::network::shortage::tests::refuse;
+    use crate::network::tests::{fill, full, listener};
+
+    #[tokio::test]
+    async fn a_shortage_does_not_look_as_if_all_was_taken() {
+        let (_listener, address) = listener();
+        let stream = TcpStream::connect(address).await.expect("it listens");
+        refuse(1);
+        assert!(!is_taken(&stream));
+        assert!(is_taken(&stream));
+    }
 
     #[tokio::test]
     async fn whoever_still_hears_the_other_side_is_not_cut_off() {

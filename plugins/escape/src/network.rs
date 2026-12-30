@@ -52,6 +52,13 @@ pub async fn reach(held: &mut Held, words: &[&str]) -> String {
         ["post", words @ ..] => posts::post(&mut held.posts, words).await,
         ["leave", words @ ..] => leaving::leave(&mut held.leaving, words).await,
         ["tunnel", url] => told(web::tunnel(url).await),
+        ["get-together", url, count] => {
+            let count = crate::number(count);
+            let failure = web::begin_together(url, count, &mut held.answers).await;
+            let failure = failure.map(|error| crate::name(&error));
+            let failure = failure.unwrap_or_else(|| "no failure".to_owned());
+            format!("{} then {failure}", held.answers.len())
+        }
         // How many answers begin, whose bodies nobody reads.
         ["get-many", url, count] => {
             for _ in 0..crate::number(count) {

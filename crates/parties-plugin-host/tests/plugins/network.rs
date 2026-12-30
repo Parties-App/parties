@@ -3,15 +3,16 @@
 //! the host, and all the rest of loopback stands for what may not.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use parties_plugin_host::limits::MAX_LOOKUPS;
-use parties_plugin_host::{End, Failure, Outside};
+use parties_plugin_host::{End, Failure, HostOptions, Outside, PluginHost};
 
+use crate::common::endings::asks_when_quiet;
 use crate::common::outside::{Home, LOCALHOST, Names, outside, servers, until};
-use crate::common::{Escape, MANIFEST};
+use crate::common::{Escape, MANIFEST, escape as escape_code};
 
 /// Lets a plugin ask for everything, so that only the addresses are in the
 /// way.
@@ -420,6 +421,51 @@ async fn long_things_arrive_whole_and_no_faster_than_the_line() {
         let least = std::time::Duration::from_millis(1100);
         assert!(start.elapsed() > least, "{version}: {:?}", start.elapsed());
     }
+}
+
+#[tokio::test]
+async fn what_a_plugin_did_not_send_when_it_ends_is_missed() {
+    let listener = TcpListener::bind((LOCALHOST, 0)).expect("a port");
+    let address = listener.local_addr().expect("its address");
+    let options = HostOptions {
+        processor_percent: 3200,
+        allow_addresses: vec![address],
+        ..HostOptions::default()
+    };
+    let host = PluginHost::new(&options).expect("the engine starts");
+    let code = host.compile(escape_code().to_vec()).await;
+    let code = code.expect("it compiles");
+    let manifest = manifest(EVERYTHING);
+    // In version 2 a plugin hands over a piece only when there is room for one.
+    // Where the system takes whole pieces, as Linux does, it mostly waits
+    // between two writes then, and nobody knows that more was to come.
+    let outside_of_first = outside(&Names::new(&[]));
+    let change = |start: &mut parties_plugin_host::Start| start.outside = outside_of_first;
+    let mut escape = Escape::start_in(&host, code.clone(), &manifest, change);
+    escape.open_page(1, 1).await;
+    escape.tell(1, &format!("net 3 talk {address} 12000000"));
+    let accept = listener.try_clone().expect("the same");
+    let accepted = tokio::task::spawn_blocking(move || accept.accept()).await;
+    let (mut peer, _) = accepted.expect("it waits").expect("it came");
+    asks_when_quiet(&peer).expect("it is open");
+    // The line lets by more in that time than the systems keep for a peer that
+    // reads nothing, so it is in the middle of a write.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    drop(escape);
+    let mut heard = Vec::new();
+    let end = peer.read_to_end(&mut heard);
+    assert!(end.is_err(), "{} and a good end", heard.len());
+    // What it took back itself is not missing.
+    let outside = outside(&Names::new(&[]));
+    let change = |start: &mut parties_plugin_host::Start| start.outside = outside;
+    let mut escape = Escape::start_in(&host, code, &manifest, change);
+    escape.open_page(1, 1).await;
+    let answer = escape.ask(&format!("net 3 break-off {address} 300")).await;
+    assert_eq!(answer, "ok");
+    let (mut peer, _) = listener.accept().expect("it came");
+    let heard = tokio::task::spawn_blocking(move || peer.read_to_end(&mut Vec::new())).await;
+    let heard = heard.expect("it waits").expect("a good end");
+    assert!(heard > 0);
 }
 
 #[tokio::test]

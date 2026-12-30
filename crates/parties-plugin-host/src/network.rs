@@ -13,6 +13,7 @@ mod errors;
 mod http;
 mod names;
 mod own;
+mod shortage;
 mod streams;
 mod tcp;
 mod traffic;
@@ -42,7 +43,6 @@ use own::Own;
 pub use own::{Networks, SystemNetworks};
 pub(crate) use traffic::{AllTraffic, Traffic};
 
-use crate::limits::SOCKET_BUFFER;
 use crate::log::Log;
 use crate::meter::lock;
 use crate::open::{Connection, Places};
@@ -208,16 +208,16 @@ impl Reach {
 }
 
 /// Bounds what the system keeps of a socket, which is memory that no plugin is
-/// asked for.
-fn bound_buffers(socket: &Socket) -> io::Result<()> {
-    socket.set_recv_buffer_size(SOCKET_BUFFER)?;
-    socket.set_send_buffer_size(SOCKET_BUFFER)?;
+/// asked for: so much of what comes, and of what goes.
+fn bound_buffers(socket: &Socket, [coming, going]: [usize; 2]) -> io::Result<()> {
+    socket.set_recv_buffer_size(coming)?;
+    socket.set_send_buffer_size(going)?;
     // Linux gives twice what it is asked for.
-    if socket.recv_buffer_size()? > SOCKET_BUFFER {
-        socket.set_recv_buffer_size(SOCKET_BUFFER / 2)?;
+    if socket.recv_buffer_size()? > coming {
+        socket.set_recv_buffer_size(coming / 2)?;
     }
-    if socket.send_buffer_size()? > SOCKET_BUFFER {
-        socket.set_send_buffer_size(SOCKET_BUFFER / 2)?;
+    if socket.send_buffer_size()? > going {
+        socket.set_send_buffer_size(going / 2)?;
     }
     Ok(())
 }

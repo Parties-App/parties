@@ -15,12 +15,13 @@ use tokio::time::timeout;
 use wasmtime_wasi::p2::{OutputStream, Pollable};
 
 use super::errors::older;
+use super::shortage::tests::{pattern, refuse};
 use super::streams::Output;
-use super::tcp::{Sending, Tcp, new_socket};
+use super::tcp::{STREAM_BUFFERS, Sending, Tcp, new_socket};
 use super::traffic::Direction;
 use super::udp::Udp;
 use super::*;
-use crate::limits::{NETWORK_STEP, SENT_BEHIND};
+use crate::limits::{NETWORK_STEP, SENT_BEHIND, SOCKET_BUFFER};
 use crate::open::AllOpen;
 
 /// A machine that is in no network but its own.
@@ -176,11 +177,11 @@ pub(super) fn buffers(socket: &Socket) -> [usize; 2] {
 
 #[tokio::test]
 async fn the_system_keeps_no_more_of_a_socket_than_is_said() {
-    let own = [SOCKET_BUFFER; 2];
     let socket = new_socket(Family::V4).expect("a socket");
-    assert_eq!(buffers(&SockRef::from(&socket)), own);
+    assert_eq!(buffers(&SockRef::from(&socket)), STREAM_BUFFERS);
     let socket = super::udp::open(Family::V4, Family::V4.unspecified());
-    assert_eq!(buffers(&SockRef::from(&socket.expect("a socket"))), own);
+    let kept = buffers(&SockRef::from(&socket.expect("a socket")));
+    assert_eq!(kept, [SOCKET_BUFFER; 2]);
 }
 
 /// Writes until nothing more is taken.
@@ -211,4 +212,30 @@ async fn what_is_sent_behind_a_stream_ends_after_a_while() {
     let mut heard = Vec::new();
     let end = peer.read_to_end(&mut heard);
     assert!(end.is_err(), "{} bytes and a good end", heard.len());
+}
+
+#[test]
+fn what_a_run_did_not_send_when_it_ends_is_missed() {
+    // The system takes all of it, or nothing.
+    for (refusals, is_sent) in [(0, true), (usize::MAX, false)] {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let said = pattern(2000);
+        let (_reach, mut peer) = runtime.block_on(async {
+            let (reach, mut socket, peer) = full().await;
+            let (mut output, end) = Output::new(socket.send().expect("it is connected"));
+            drop(socket);
+            refuse(refusals);
+            output.write(Bytes::from(said.clone())).expect("it fits");
+            drop((output, end));
+            (reach, peer)
+        });
+        drop(runtime);
+        refuse(0);
+        let mut heard = Vec::new();
+        let is_good = peer.read_to_end(&mut heard).is_ok();
+        assert_eq!((is_good, heard == said), (is_sent, is_sent));
+    }
 }

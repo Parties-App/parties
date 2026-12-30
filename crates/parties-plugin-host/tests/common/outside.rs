@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Barrier, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use parties_plugin_host::{Block, Networks, Outside, Resolver};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
@@ -14,13 +14,28 @@ use rustls::pki_types::PrivateKeyDer;
 use socket2::{Domain, Socket, Type};
 
 use super::endings::Endings;
+use super::patient::Patient;
 
 /// The length of what `/big` says.
 pub const BIG: usize = 3 * 1024 * 1024;
 /// And `/middle`.
 pub const MIDDLE: usize = 300_000;
+/// How much `/sipping` takes in a second.
+pub const SIPPED: usize = 400 * 1024;
+/// So many are answered at the same moment by `/together`.
+pub const TOGETHER: usize = 80;
 /// How long `/halting` is silent in the middle of its answer.
 pub const HALT: Duration = Duration::from_millis(1500);
+/// How much `/deaf` says at once. Elsewhere it never pauses. macOS has one
+/// memory for the network of the whole machine, 128 MiB on GitHub's, and here
+/// both sides of every connection lie in it: 80 of them that said more would
+/// take all of it, which is not the doing of the plugin. This is still more than
+/// twice what the host keeps of an answer.
+const SAID_AT_ONCE: usize = if cfg!(target_vendor = "apple") {
+    256 * 1024
+} else {
+    usize::MAX
+};
 /// The name the certificate of [`Servers::secret`] is for.
 pub const SECRET_NAME: &str = "secret.test";
 
@@ -35,8 +50,10 @@ pub struct Servers {
     pub web: SocketAddr,
     /// How many wait for the rest of `/stalling`.
     pub stalling: Arc<AtomicUsize>,
-    /// How many still talk at `/early` and `/dripping`, which have answered.
+    /// How many still talk at `/early`, which has answered.
     pub ignored: Arc<AtomicUsize>,
+    /// And at `/dripping`.
+    pub dripping: Arc<AtomicUsize>,
     /// How those ended that went to `/heed`.
     pub endings: Endings,
     /// The same with a certificate.
@@ -85,13 +102,13 @@ fn listen() -> (TcpListener, SocketAddr) {
 }
 
 /// Serves everybody who comes, each on a thread.
-fn serve(serve: impl Fn(TcpStream) -> io::Result<()> + Clone + Send + 'static) -> SocketAddr {
+fn serve(serve: impl Fn(Patient) -> io::Result<()> + Clone + Send + 'static) -> SocketAddr {
     let (listener, address) = listen();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let serve = serve.clone();
             // Whoever is gone before the end does not matter.
-            std::thread::spawn(move || drop(serve(stream)));
+            std::thread::spawn(move || drop(serve(Patient(stream))));
         }
     });
     address
@@ -113,10 +130,16 @@ fn start() -> Servers {
     hidden.set_nonblocking(true).expect("it does not wait");
     let hidden_udp = UdpSocket::bind("127.0.0.1:0").expect("a port");
     hidden_udp.set_nonblocking(true).expect("it does not wait");
-    let counts = Counts::default();
+    let counts = Counts {
+        endings: Endings::default(),
+        together: Arc::new(Barrier::new(TOGETHER)),
+        stalling: Arc::default(),
+        ignored: Arc::default(),
+        dripping: Arc::default(),
+    };
     let counted = counts.clone();
     let web = serve(move |mut stream| {
-        let raw = stream.try_clone()?;
+        let raw = stream.0.try_clone()?;
         answer(&mut stream, &raw, &counted)
     });
     let counted = counts.clone();
@@ -126,7 +149,7 @@ fn start() -> Servers {
         let mut session = session.map_err(io::Error::other)?;
         // A test measures this process.
         session.set_buffer_limit(Some(16 * 1024));
-        let raw = stream.try_clone()?;
+        let raw = stream.0.try_clone()?;
         let mut stream = rustls::StreamOwned::new(session, stream);
         answer(&mut stream, &raw, &counted)?;
         stream.conn.send_close_notify();
@@ -140,6 +163,7 @@ fn start() -> Servers {
         web,
         stalling: counts.stalling,
         ignored: counts.ignored,
+        dripping: counts.dripping,
         endings: counts.endings,
         secret,
         authority,
@@ -186,11 +210,13 @@ fn certificate() -> (Arc<rustls::ServerConfig>, Vec<u8>) {
 }
 
 /// Who is somewhere now, and how others ended.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Counts {
     endings: Endings,
+    together: Arc<Barrier>,
     stalling: Arc<AtomicUsize>,
     ignored: Arc<AtomicUsize>,
+    dripping: Arc<AtomicUsize>,
 }
 
 /// Answers one request that comes over this connection.
@@ -218,7 +244,7 @@ fn answer(stream: &mut (impl Read + Write), raw: &TcpStream, counts: &Counts) ->
     let letters = match path {
         "/count" => count(&mut reader, None)?,
         // As much as that takes to come over a slow line.
-        "/sipping" => count(&mut reader, Some(Duration::from_millis(20)))?,
+        "/sipping" => count(&mut reader, Some(SIPPED))?,
         "/head" => said_length(&mut reader, &head)?,
         _ => 0,
     };
@@ -227,12 +253,21 @@ fn answer(stream: &mut (impl Read + Write), raw: &TcpStream, counts: &Counts) ->
         return stream.read(&mut [0]).map(drop);
     }
     if path == "/early" || path == "/dripping" {
-        counts.ignored.fetch_add(1, Ordering::SeqCst);
-        let gone = ignore(stream, path == "/dripping");
-        counts.ignored.fetch_sub(1, Ordering::SeqCst);
+        let drips = path == "/dripping";
+        let count = if drips {
+            &counts.dripping
+        } else {
+            &counts.ignored
+        };
+        count.fetch_add(1, Ordering::SeqCst);
+        let gone = ignore(stream, raw, drips);
+        count.fetch_sub(1, Ordering::SeqCst);
         return gone;
     }
-    if path.starts_with("/deaf") {
+    if path == "/together" {
+        counts.together.wait();
+    }
+    if path == "/together" || path.starts_with("/deaf") {
         return talk_only(stream);
     }
     let (status, place, body) = match path.split_once("?to=") {
@@ -290,13 +325,18 @@ fn answer(stream: &mut (impl Read + Write), raw: &TcpStream, counts: &Counts) ->
 
 /// Answers at once and stays until the other side is gone. Of what that still
 /// says it takes nothing, or a little now and then.
-fn ignore(stream: &mut (impl Read + Write), drips: bool) -> io::Result<()> {
+fn ignore(stream: &mut (impl Read + Write), raw: &TcpStream, drips: bool) -> io::Result<()> {
     stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello")?;
     stream.flush()?;
     // So little that it has not taken everything when its time is up.
     let mut drop = [0; 200];
     loop {
         std::thread::sleep(Duration::from_millis(100));
+        // Only Windows throws away what came before a connection was cut.
+        // Elsewhere that would be read first, for as long again.
+        if let Some(cut) = raw.take_error()? {
+            return Err(cut);
+        }
         if !drips {
             // Nobody waits for this. It shows whether somebody is there.
             stream.write_all(b"?")?;
@@ -309,8 +349,14 @@ fn ignore(stream: &mut (impl Read + Write), drips: bool) -> io::Result<()> {
 /// Answers without an end, and takes nothing of what the other side says.
 fn talk_only(stream: &mut impl Write) -> io::Result<()> {
     stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000000000\r\n\r\n")?;
+    let piece = [b'd'; 4096];
+    for _ in 0..SAID_AT_ONCE / piece.len() {
+        stream.write_all(&piece)?;
+    }
+    // Until whoever asked is gone.
     loop {
-        stream.write_all(&[b'd'; 4096])?;
+        std::thread::sleep(Duration::from_millis(100));
+        stream.write_all(&piece[..1])?;
     }
 }
 
@@ -345,14 +391,19 @@ fn said_length(stream: &mut impl Read, head: &[String]) -> io::Result<usize> {
     Ok(letters.len())
 }
 
-/// How many letters a body in pieces has. It rests between them.
-fn count(stream: &mut impl Read, rest: Option<Duration>) -> io::Result<usize> {
+/// How many letters a body in pieces has. It takes no more of them than so many
+/// a second. It keeps to the clock, because a sleep may last much longer than
+/// it was asked to.
+fn count(stream: &mut impl Read, a_second: Option<usize>) -> io::Result<usize> {
+    let (start, mut taken) = (Instant::now(), 0);
     let (mut letters, mut end, mut bytes) = (0, [0; 5], [0; 8192]);
     while end != *b"0\r\n\r\n" {
-        if let Some(rest) = rest {
-            std::thread::sleep(rest);
+        if let Some(a_second) = a_second {
+            let due = Duration::from_secs_f64((taken + bytes.len()) as f64 / a_second as f64);
+            std::thread::sleep(due.saturating_sub(start.elapsed()));
         }
         let read = stream.read(&mut bytes)?;
+        taken += read;
         if read == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }

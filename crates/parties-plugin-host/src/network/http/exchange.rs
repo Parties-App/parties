@@ -330,13 +330,18 @@ impl http_body::Body for Body {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+
     use futures_util::stream;
     use http::Method;
     use http_body_util::{Empty, StreamBody};
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::net::TcpStream;
 
+    use super::super::wire::Wire;
     use super::*;
-    use crate::network::tests::reach;
+    use crate::network::shortage::tests::refuse;
+    use crate::network::tests::{listener, reach};
 
     fn order(stream: DuplexStream, request: Request<WasiBody>, interest: Interest) -> Order {
         Order {
@@ -381,6 +386,54 @@ mod tests {
                 Box::into_pin(driving).await.is_ok()
             };
             assert_eq!(tokio::join!(asks, hears), (is_asked, is_asked));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_system_that_stays_short_is_like_a_peer_that_takes_nothing() {
+        for (refusals, is_answered) in [(4, true), (usize::MAX, false)] {
+            let (listener, address) = listener();
+            let stream = TcpStream::connect(address).await.expect("it listens");
+            let peer = std::thread::spawn(move || {
+                let (mut peer, _) = listener.accept().expect("it came");
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    peer.read_exact(&mut byte).ok()?;
+                    head.extend(byte);
+                }
+                peer.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+                    .ok()?;
+                String::from_utf8(head).ok()
+            });
+            let body = Empty::new().map_err(|never| match never {});
+            let (_interested, interest) = oneshot::channel();
+            let (nobody, _) = tokio::io::duplex(1);
+            let mut order = order(nobody, Request::new(body.boxed_unsync()), interest);
+            let patience = Duration::from_millis(500);
+            let traffic = Arc::clone(&reach(&[], None).traffic);
+            order.stream = Box::new(Wire::new(
+                stream,
+                &traffic,
+                &order.place,
+                &order.course,
+                patience,
+            ));
+            refuse(refusals);
+            let start = Instant::now();
+            let answer = order.send().await.map(drop);
+            refuse(0);
+            if is_answered {
+                answer.expect("an answer");
+            } else {
+                assert!(matches!(answer, Err(Error::ConnectionWriteTimeout)));
+                assert!(start.elapsed() >= patience);
+            }
+            let heard = peer.join().expect("it does not panic");
+            assert_eq!(
+                heard.as_deref(),
+                is_answered.then_some("GET / HTTP/1.1\r\n\r\n")
+            );
         }
     }
 

@@ -1440,8 +1440,7 @@ async fn stream_of(
                             upload.data.extend_from_slice(&chunk);
                         }
                     }
-                    // The stream ended early: not a file, and not
-                    // cancelled either.
+                    // The stream ended early: no file, and not cancelled.
                     Ok(None) => break Err(None),
                     Err(StreamError::Reset(code)) => break Err(Some(code)),
                     Err(_) => break Err(None),
@@ -1474,6 +1473,7 @@ async fn stream_of(
                     let answer = match completed {
                         Some(attachment) => v2::UploadReply::from(v2::UploadCompleted {
                             attachment: Some(attachment),
+                            ..v2::UploadCompleted::default()
                         }),
                         None => v2::UploadReply {
                             kind: Some(upload_reply::Kind::Refused(status(StatusCode::Invalid))),
@@ -1580,7 +1580,7 @@ async fn stream_of(
                     .insert(header.sha512.to_vec(), (format, Bytes::from(data)));
                 world.asked.pictures_uploaded += 1;
                 world.set_picture(user_id, header.sha512);
-                v2::UploadReply::from(v2::UploadCompleted { attachment: None })
+                v2::UploadReply::from(v2::UploadCompleted::default())
             } else {
                 v2::UploadReply {
                     kind: Some(upload_reply::Kind::Refused(status(StatusCode::Invalid))),

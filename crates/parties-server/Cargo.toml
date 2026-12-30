@@ -23,6 +23,8 @@ parties-perm = { path = "../parties-perm" }
 # Keys, the password proof, join codes, the identity level, key links. The
 # random-number generator is needed for new join codes.
 parties-identity = { path = "../parties-identity" }
+# The packages of plugins: what one may be, and what its settings take.
+parties-plugin-api = { path = "../parties-plugin-api" }
 # Only its types, no socket: the verified login the handshake hands over
 # (`AdmissionRequest`) and the refusals (`Refusal`).
 parties-transport = { path = "../parties-transport" }
@@ -70,5 +72,5 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # A second connection to a database file, to make a write of the world fail.
 rusqlite = { version = "0.42", default-features = false, features = ["bundled"] }
 # The impaired relay of the workspace's test kit: a member whose packets stop
-# coming, without a close (`tests/net_damage.rs`).
+# coming, without a close (`tests/net_damage.rs`). Packages of plugins.
 parties-testkit = { path = "../parties-testkit" }

@@ -86,7 +86,7 @@ mod tests {
             reason: String::new(),
         };
         assert!(!is_local_action(&marked.to_wire()));
-        marked.mark_local();
+        marked.changes = parties_server::audit::AuditChanges::new().into_vec(true);
         assert!(is_local_action(&marked.to_wire()));
     }
 

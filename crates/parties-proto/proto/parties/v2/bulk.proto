@@ -269,6 +269,16 @@ enum AuditAction {
   // Someone settled a report; the change says how. The entry names neither
   // the reporter, nor the person reported, nor what the report quotes.
   AUDIT_ACTION_REPORT_SETTLED = 70;
+
+  // A plugin was installed, or updated; the change of the version says which.
+  AUDIT_ACTION_PLUGIN_INSTALLED = 80;
+  AUDIT_ACTION_PLUGIN_APPROVED = 81;
+  AUDIT_ACTION_PLUGIN_CONFIGURED = 82;
+  AUDIT_ACTION_PLUGIN_CHANNELS_SET = 83;
+  // A plugin was turned on or off; the change says which. The actor is the
+  // server where it found the package missing or broken.
+  AUDIT_ACTION_PLUGIN_ENABLED = 84;
+  AUDIT_ACTION_PLUGIN_REMOVED = 85;
 }
 
 // What kind of thing an audit entry is about.
@@ -282,13 +292,14 @@ enum AuditTargetKind {
   AUDIT_TARGET_KIND_JOIN_CODE = 6;
   AUDIT_TARGET_KIND_BAN = 7;
   AUDIT_TARGET_KIND_REPORT = 8;
+  AUDIT_TARGET_KIND_PLUGIN = 9;
 }
 
 // What an audit entry is about.
 message AuditTarget {
   AuditTargetKind kind = 1;
-  // The id of the channel, role, member, message, join code, ban or report; 0
-  // for the server.
+  // The id of the channel, role, member, message, join code, ban, report or
+  // plugin, for which the server gives a number; 0 for the server.
   uint64 id = 2;
   // The name the target had when the entry was written, so that the entry
   // still reads after the target is gone. Empty for a message and a report.

@@ -3,6 +3,7 @@
 
 use parties_proto::bulk;
 use parties_proto::bytes::Bytes;
+use parties_proto::plugins;
 use parties_proto::prost::Message as _;
 use parties_proto::v2::{self, PictureFormat, response};
 
@@ -33,6 +34,10 @@ pub fn all() -> Seeds {
             }),
         ),
         (9, response::Payload::ListReports(reports())),
+        (
+            10,
+            response::Payload::ListPlugins(plugins::page(vec![fixtures::plugins::listed_music()])),
+        ),
     ];
     let mut inputs: Seeds = pages
         .into_iter()
@@ -47,7 +52,7 @@ pub fn all() -> Seeds {
     let mut parts = bulk::picture_parts(0, PictureFormat::Png, &Bytes::from(vec![5; 300]));
     parts.push(bulk::missing_picture(1));
     inputs.push(answer(
-        16 + 1,
+        16 + 2,
         &[v2::Response {
             request_id: 1,
             status: None,

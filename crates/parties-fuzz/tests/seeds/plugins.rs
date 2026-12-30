@@ -1,7 +1,7 @@
 //! A small plugin, its parts, single files of it, and archives that lie.
 
 use parties_plugin_api::Package;
-use parties_plugin_api::fuzzing::archive;
+use parties_plugin_api::fuzzing::{archive, component};
 
 use super::{Seeds, png, wav};
 
@@ -130,28 +130,6 @@ fn packed(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
         .map(|(name, file)| (*name, &file[..]))
         .collect();
     archive(&files)
-}
-
-/// The least a reader of names takes for a component: an instance it imports
-/// and functions it exports, without anything behind them.
-fn component(import: &str, exports: &[&str]) -> Vec<u8> {
-    let name = |name: &str| [&[0, name.len() as u8], name.as_bytes()].concat();
-    let section = |id: u8, contents: Vec<u8>| [vec![id, contents.len() as u8], contents].concat();
-    let exports = exports
-        .iter()
-        .map(|export| [&name(export)[..], &[1, 0, 0]].concat());
-    let count = exports.len() as u8;
-    [
-        b"\0asm\x0d\0\x01\0".to_vec(),
-        // A type of an instance with nothing in it, and an import of it.
-        section(7, vec![1, 0x42, 0]),
-        section(10, [&[1][..], &name(import), &[5, 0]].concat()),
-        section(
-            11,
-            [vec![count], exports.collect::<Vec<_>>().concat()].concat(),
-        ),
-    ]
-    .concat()
 }
 
 /// Archives that ask for more than they hold or give two answers.

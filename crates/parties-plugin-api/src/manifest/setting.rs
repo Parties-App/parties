@@ -182,7 +182,7 @@ fn number_kind(section: &mut Section) -> Result<SettingKind, ManifestError> {
         default if !(least..=most).contains(&default) => {
             Err(Fault::Rule("has to be from least to most"))
         }
-        default if step.is_some_and(|step| !is_whole((default - least) / step)) => {
+        default if step.is_some_and(|step| !is_a_step(default, least, step)) => {
             Err(Fault::Rule("has to be least and a number of whole steps"))
         }
         default => Ok(default),
@@ -195,10 +195,13 @@ fn number_kind(section: &mut Section) -> Result<SettingKind, ManifestError> {
     })
 }
 
-/// Whether `steps` is a whole number, but for what is lost when a fraction
-/// such as 0.1 is written in binary.
-fn is_whole(steps: f64) -> bool {
-    (steps - steps.round()).abs() < 1e-6
+/// Whether `number` is `least` and a number of whole steps, but for what is
+/// lost when a fraction such as 0.1 is written in binary: that is a part of
+/// the numbers themselves, whatever the size of a step.
+pub(super) fn is_a_step(number: f64, least: f64, step: f64) -> bool {
+    let nearest = least + ((number - least) / step).round() * step;
+    let lost = 8.0 * f64::EPSILON * number.abs().max(least.abs());
+    (number - nearest).abs() <= lost
 }
 
 fn choice_kind(section: &mut Section) -> Result<SettingKind, ManifestError> {

@@ -79,6 +79,39 @@ pub struct TestServer {
     pub dir: TempDir,
 }
 
+fn open_world(storage: Storage, key: &SigningKey) -> World {
+    let mut config = WorldConfig::new(key.public_key());
+    config.public_address = Some(PublicAddress {
+        host: Host::parse("127.0.0.1").expect("a host"),
+        port: None,
+    });
+    World::open(storage, config, wall_clock()).expect("the world opens")
+}
+
+fn serve(
+    runtime: &tokio::runtime::Runtime,
+    world: World,
+    key: &Arc<SigningKey>,
+    dir: &TempDir,
+) -> Server {
+    let config = NetConfig {
+        listen: vec!["127.0.0.1:0".parse().expect("an address")],
+        transport: server_transport(CongestionControl::default()),
+        // A refused sign-in must not slow the next attempt of a test down.
+        limits: NetLimits {
+            auth_backoff_base: Duration::from_millis(1),
+            auth_backoff_max: Duration::from_millis(1),
+            ..NetLimits::default()
+        },
+        files_dir: dir.path().join("files"),
+        uploads_dir: dir.path().join("tmp"),
+        plugins_dir: Some(dir.path().join("plugins")),
+        owner_code_file: None,
+    };
+    let _inside = runtime.enter();
+    Server::start(world, Arc::clone(key), config).expect("the server starts")
+}
+
 impl TestServer {
     /// Starts a new server: an empty world, no owner, and the join code
     /// that makes one. Its host configured the loopback address as the
@@ -100,32 +133,10 @@ impl TestServer {
         {
             storage.migrate().expect("the database migrates");
         }
-        let mut config = WorldConfig::new(key.public_key());
-        config.public_address = Some(PublicAddress {
-            host: Host::parse("127.0.0.1").expect("a host"),
-            port: None,
-        });
-        let mut world = World::open(storage, config, wall_clock()).expect("the world opens");
+        let mut world = open_world(storage, &key);
         let (secret, _) = world.issue_owner_code(wall_clock());
         let secret = secret.expect("a join code for the owner");
-        let config = NetConfig {
-            listen: vec!["127.0.0.1:0".parse().expect("an address")],
-            transport: server_transport(CongestionControl::default()),
-            // A refused sign-in must not slow the next attempt of a test
-            // down.
-            limits: NetLimits {
-                auth_backoff_base: Duration::from_millis(1),
-                auth_backoff_max: Duration::from_millis(1),
-                ..NetLimits::default()
-            },
-            files_dir: dir.path().join("files"),
-            uploads_dir: dir.path().join("tmp"),
-            owner_code_file: None,
-        };
-        let server = {
-            let _inside = runtime.enter();
-            Server::start(world, Arc::clone(&key), config).expect("the server starts")
-        };
+        let server = serve(&runtime, world, &key, &dir);
         let address = server.local_addrs()[0];
         let first_code = JoinLink::new(
             Host::from_ip(address.ip()).expect("an address of one host"),
@@ -145,6 +156,18 @@ impl TestServer {
             first_code,
             dir,
         }
+    }
+
+    /// Stops the server, does something to its directory, and starts it again
+    /// over the same data: elsewhere, for its port is a free one.
+    pub fn restart_after(&mut self, meanwhile: impl FnOnce(&Path)) {
+        let server = self.server.take().expect("the server runs");
+        let world = self.runtime.block_on(server.shutdown()).expect("stopped");
+        meanwhile(self.dir.path());
+        let world = open_world(world.into_storage(), &self.key);
+        let server = serve(&self.runtime, world, &self.key, &self.dir);
+        self.address = server.local_addrs()[0];
+        self.server = Some(server);
     }
 
     /// A join code that names this server and has `secret` as its secret:
@@ -295,6 +318,7 @@ pub fn run_with(
             stdin: &mut stdin.as_bytes(),
             stdout: &mut stdout,
             stderr: &mut stderr,
+            hidden: None,
             keystore: &keystore,
         },
     );

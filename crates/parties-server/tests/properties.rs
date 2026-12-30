@@ -21,6 +21,8 @@
 mod common;
 #[path = "properties/coverage.rs"]
 mod coverage;
+#[path = "properties/plugins.rs"]
+mod plugins;
 #[path = "properties/reports.rs"]
 mod reports;
 
@@ -28,7 +30,7 @@ use common::{
     Client, Harness, Login, OWNER_SEED, code, exporter, key, picture_bytes, public_key, secret_of,
     sha512,
 };
-use coverage::Coverage;
+use coverage::{Coverage, config};
 use parties_identity::LinkStatement;
 use parties_perm::{ChannelId, Permissions, RoleId, Timestamp, UserId};
 use parties_proto::bytes::Bytes;
@@ -38,8 +40,8 @@ use parties_proto::v2::{self, StatusCode, client_frame::Body, response::Payload}
 use parties_server::gate::RequestKind;
 use parties_server::ids::BanId;
 use parties_server::world::BanRequest;
+use plugins::PluginRequest;
 use proptest::prelude::*;
-use proptest::test_runner::Config;
 use reports::ReportRequest;
 
 /// The masks requests draw from: single bits, combinations, the bit that
@@ -322,6 +324,7 @@ enum Request {
         track: u8,
     },
     Report(ReportRequest),
+    Plugin(PluginRequest),
 }
 
 #[derive(Clone, Debug)]
@@ -534,6 +537,7 @@ fn request() -> impl Strategy<Value = Request> {
         5 => moderation,
         3 => bulk,
         2 => reports::requests().prop_map(Request::Report),
+        3 => plugins::requests().prop_map(Request::Plugin),
     ]
 }
 
@@ -875,6 +879,10 @@ impl Run {
                     ReportRequest::Settle { .. } | ReportRequest::List { .. } => None,
                 };
                 request.body(&mut self.h, client, subject)
+            }
+            Request::Plugin(request) => {
+                let channels = self.channels();
+                request.body(&mut self.h, &channels)
             }
             Request::ListKeys => Body::ListKeys(v2::ListKeys {}),
             Request::LinkKey { spare, valid } => {
@@ -1579,6 +1587,11 @@ impl Run {
                             self.messages.push((message.id, client.user));
                         }
                     }
+                    Some(Payload::InstallPlugin(result)) => {
+                        if let Request::Plugin(request) = request {
+                            request.bring(&mut self.h, client, &result.upload_token);
+                        }
+                    }
                     Some(Payload::BeginUpload(result)) => {
                         if let Request::BeginUpload { then, .. } = request {
                             self.carry_upload(client, &result.token, *then);
@@ -1816,11 +1829,13 @@ impl Run {
 /// or, after it disowned the server, none, and then the recorded owner
 /// stays.
 fn after_restart(
-    before: parties_server::model::Durable,
+    mut before: parties_server::model::Durable,
     h: &Harness,
 ) -> parties_server::model::Durable {
     let named = h.world.config().owner_key;
     assert!(named.is_none() || named == Some(public_key(OWNER_SEED)));
+    // Files that were still to go have gone at the start.
+    before.removed_plugins.clear();
     before
 }
 
@@ -1835,21 +1850,6 @@ fn run(ops: &[Op]) -> Coverage {
     assert_eq!(h.durable(), &after_restart(before, &h));
     assert!(h.world.storage().is_consistent().expect("checks run"));
     run.coverage
-}
-
-/// The configuration of the property test: `cases` sequences, or as many as
-/// `PROPTEST_CASES` says, for a longer hunt. No file of failures is written
-/// into the source tree.
-fn config(cases: u32) -> Config {
-    let cases = std::env::var("PROPTEST_CASES")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(cases);
-    Config {
-        cases,
-        failure_persistence: None,
-        ..Config::default()
-    }
 }
 
 proptest! {

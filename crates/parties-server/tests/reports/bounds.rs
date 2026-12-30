@@ -10,7 +10,7 @@ use parties_proto::v2::{self, ReportState, StatusCode, client_frame::Body, respo
 use parties_server::Storage;
 use parties_server::storage::{MIGRATIONS, SCHEMA_VERSION};
 
-use super::common::temp::TempDatabase;
+use super::common::temp::{TempDatabase, WITHOUT_PLUGINS};
 use super::common::{Client, Harness, Login, OWNER_SEED, SECOND, config};
 use super::{about_member, about_message, party, settle};
 
@@ -236,7 +236,9 @@ fn a_database_from_before_the_reports_opens_and_takes_them() {
     drop(h);
     let connection = rusqlite::Connection::open(&file.0).expect("the file");
     connection
-        .execute_batch("DROP TABLE reports; PRAGMA user_version = 2;")
+        .execute_batch(&format!(
+            "{WITHOUT_PLUGINS} DROP TABLE reports; PRAGMA user_version = 2;"
+        ))
         .expect("version 2");
     drop(connection);
 

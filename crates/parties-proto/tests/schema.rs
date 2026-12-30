@@ -161,6 +161,8 @@ fn generate() -> &'static str {
         // `bytes` fields become `bytes::Bytes`: a key, a hash or a proof is
         // then a slice of the received frame, not a copy.
         config.out_dir(&out_dir).bytes(["."]);
+        // It prints itself without its value (`parties_proto::plugins`).
+        config.skip_debug(["parties.v2.PluginSecret"]);
         config
             .compile_fds(descriptors().clone())
             .expect("prost-build generates the code");
@@ -289,6 +291,7 @@ const AREAS: &[(&str, Area)] = &[
     ("parties/v2/roles.proto", Area::Roles),
     ("parties/v2/server.proto", Area::Server),
     ("parties/v2/bulk.proto", Area::Bulk),
+    ("parties/v2/plugins.proto", Area::Plugins),
 ];
 
 /// The file that defines each message, by full name.
@@ -344,7 +347,7 @@ fn oneof_numbers_follow_the_area_ranges() {
             assert_eq!(Area::of_field_number(number), Some(*area));
         }
     }
-    // The ranges cover 16 to 255 without a gap or an overlap.
+    // The ranges cover 16 to 287 without a gap or an overlap.
     assert_eq!(Area::ALL.len(), AREAS.len());
     let mut next = 16;
     for area in Area::ALL {
@@ -353,9 +356,9 @@ fn oneof_numbers_follow_the_area_ranges() {
         assert!(last > first);
         next = last + 1;
     }
-    assert_eq!(next, 256);
+    assert_eq!(next, 288);
     assert_eq!(Area::of_field_number(15), None);
-    assert_eq!(Area::of_field_number(256), None);
+    assert_eq!(Area::of_field_number(288), None);
 }
 
 #[test]
@@ -386,16 +389,11 @@ fn the_request_table_is_the_oneof_of_the_envelope() {
         assert_eq!(name, &snake);
         assert_eq!(RequestKind::from_field_number(number), Some(*kind));
         assert_eq!(Area::of_field_number(number), Some(kind.area()));
-        // Only the requests of the area Bulk travel on a bulk stream.
-        assert_eq!(kind.is_bulk(), kind.area() == Area::Bulk);
-        assert_eq!(
-            kind.stream_type(),
-            if kind.is_bulk() {
-                StreamType::Bulk
-            } else {
-                StreamType::Control
-            }
-        );
+        // On a bulk stream travel the area Bulk and the list of the plugins.
+        let bulk = kind.area() == Area::Bulk || *kind == RequestKind::ListPlugins;
+        assert_eq!(kind.is_bulk(), bulk);
+        let streams = [StreamType::Control, StreamType::Bulk];
+        assert_eq!(kind.stream_type(), streams[usize::from(bulk)]);
     }
     assert_eq!(RequestKind::from_field_number(197), None);
 }

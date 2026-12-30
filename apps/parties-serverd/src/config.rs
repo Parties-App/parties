@@ -46,6 +46,9 @@
 //!
 //! [crash_reports]
 //! send = false             # true: a crash is reported to the makers of Parties
+//!
+//! [plugins]
+//! enabled = true           # false: no plugins, and nothing of them is read
 //! ```
 //!
 //! `[public] address` is the address every join code of the server carries
@@ -98,10 +101,17 @@ use parties_transport::CongestionControl;
 use thiserror::Error;
 use toml::{Table, Value};
 
+mod backup;
 mod log;
+mod switch;
 
+pub use backup::{
+    BACKUP_INTERVAL_HOURS_RANGE, BACKUP_KEEP_RANGE, DEFAULT_BACKUP_INTERVAL_HOURS,
+    DEFAULT_BACKUP_KEEP,
+};
 pub use log::{LogFormat, LogLevel};
 use log::{format, level};
+use switch::switch;
 
 /// The most addresses `[listen] addresses` may name.
 pub const MAX_LISTEN_ADDRESSES: usize = 16;
@@ -125,19 +135,6 @@ pub const DEFAULT_MAX_CONNECTIONS: u32 = 2000;
 pub const DEFAULT_MAX_UNAUTHENTICATED: u32 = 200;
 /// See [`DEFAULT_MAX_CONNECTIONS`].
 pub const DEFAULT_MAX_FILE_STORAGE_GB: u32 = 50;
-
-/// The range of `[backup] interval_hours`; 0 is no scheduled backup. The
-/// top is a year.
-pub const BACKUP_INTERVAL_HOURS_RANGE: (i64, i64) = (0, 8760);
-
-/// The range of `[backup] keep`.
-pub const BACKUP_KEEP_RANGE: (i64, i64) = (1, 1000);
-
-/// The default of `[backup] interval_hours`.
-pub const DEFAULT_BACKUP_INTERVAL_HOURS: u32 = 24;
-
-/// The default of `[backup] keep`.
-pub const DEFAULT_BACKUP_KEEP: u32 = 7;
 
 /// The checked configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,6 +176,8 @@ pub struct Config {
     pub metrics_listen: Option<SocketAddr>,
     /// `[crash_reports] send`, `PARTIES_CRASH_REPORTS`.
     pub crash_reports: bool,
+    /// `[plugins] enabled`: the server offers plugins.
+    pub plugins: bool,
     /// The file the configuration was read from: the one `--config` names,
     /// or `server.toml` in the data directory. `None` when no file was
     /// read. Not a key of the file: the command line sets it.
@@ -265,6 +264,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("backup", &["interval_hours", "keep"]),
     ("metrics", &["listen", "allow_remote"]),
     ("crash_reports", &["send"]),
+    ("plugins", &["enabled"]),
 ];
 
 /// Reads `text`, the content of the configuration file (empty for none),
@@ -397,17 +397,20 @@ pub fn parse(
                 )
             })?,
     };
-    let always_retry = switch(get("transport", "always_retry"), "transport.always_retry")?;
+    let always_retry = switch(
+        get("transport", "always_retry"),
+        "transport.always_retry",
+        false,
+    )?;
 
-    let backup_interval_hours = match get("backup", "interval_hours") {
-        None => DEFAULT_BACKUP_INTERVAL_HOURS,
-        Some(value) => int_in(value, "backup.interval_hours", BACKUP_INTERVAL_HOURS_RANGE)?,
-    };
-    let backup_keep = match get("backup", "keep") {
-        None => DEFAULT_BACKUP_KEEP,
-        Some(value) => int_in(value, "backup.keep", BACKUP_KEEP_RANGE)?,
-    };
-    let allow_remote = switch(get("metrics", "allow_remote"), "metrics.allow_remote")?;
+    let backup_interval_hours = backup::interval_hours(get("backup", "interval_hours"))?;
+    let backup_keep = backup::keep(get("backup", "keep"))?;
+    let plugins = switch(get("plugins", "enabled"), "plugins.enabled", true)?;
+    let allow_remote = switch(
+        get("metrics", "allow_remote"),
+        "metrics.allow_remote",
+        false,
+    )?;
     let mut metrics_listen = match get("metrics", "listen") {
         None => None,
         Some(value) => Some(socket_address(
@@ -415,7 +418,7 @@ pub fn parse(
             "metrics.listen",
         )?),
     };
-    let mut crash_reports = switch(get("crash_reports", "send"), "crash_reports.send")?;
+    let mut crash_reports = switch(get("crash_reports", "send"), "crash_reports.send", false)?;
 
     // The environment, for containers.
     let env = |name: &str| env(name).filter(|value| !value.is_empty());
@@ -493,6 +496,7 @@ pub fn parse(
         backup_keep,
         metrics_listen,
         crash_reports,
+        plugins,
         file: None,
     })
 }
@@ -525,15 +529,6 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, ConfigError> {
     value
         .as_str()
         .ok_or_else(|| error(key, Problem::Type("a string")))
-}
-
-/// A key that is off unless the file says otherwise.
-fn switch(value: Option<&Value>, key: &str) -> Result<bool, ConfigError> {
-    value.map_or(Ok(false), |value| {
-        value
-            .as_bool()
-            .ok_or_else(|| error(key, Problem::Type("true or false")))
-    })
 }
 
 fn int_in<T: TryFrom<i64>>(value: &Value, key: &str, range: (i64, i64)) -> Result<T, ConfigError> {
@@ -995,17 +990,10 @@ key = "{}"
     }
 
     #[test]
-    fn backups_and_metrics_are_read_and_checked() {
-        let config = read("").expect("valid");
-        assert_eq!(config.backup_interval_hours, DEFAULT_BACKUP_INTERVAL_HOURS);
-        assert_eq!(config.backup_keep, DEFAULT_BACKUP_KEEP);
-        assert_eq!(config.metrics_listen, None);
+    fn metrics_are_read_and_checked() {
+        assert_eq!(read("").expect("valid").metrics_listen, None);
 
-        let config =
-            read("[backup]\ninterval_hours = 0\nkeep = 3\n[metrics]\nlisten = \"127.0.0.1:9187\"")
-                .expect("valid");
-        assert_eq!(config.backup_interval_hours, 0);
-        assert_eq!(config.backup_keep, 3);
+        let config = read("[metrics]\nlisten = \"127.0.0.1:9187\"").expect("valid");
         assert_eq!(
             config.metrics_listen,
             Some("127.0.0.1:9187".parse().expect("an address"))
@@ -1019,8 +1007,6 @@ key = "{}"
         assert!(allowed.metrics_listen.is_some());
 
         for (text, key) in [
-            ("[backup]\nkeep = 0", "backup.keep"),
-            ("[backup]\ninterval_hours = -1", "backup.interval_hours"),
             ("[metrics]\nlisten = \"localhost\"", "metrics.listen"),
             ("[metrics]\nallow_remote = 1", "metrics.allow_remote"),
         ] {

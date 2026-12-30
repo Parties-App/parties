@@ -39,6 +39,7 @@ fn default_masks_are_pinned() {
             "StreamCamera",
             "UseAuxAudio",
             "RequestToSpeak",
+            "UseActivities",
         ])
     );
     assert_eq!(
@@ -60,10 +61,10 @@ fn default_masks_are_pinned() {
     assert_eq!(ADMIN_PERMISSIONS, names(&["Administrator"]));
 
     // And as integers, the form the server stores.
-    assert_eq!(EVERYONE_PERMISSIONS.bits(), 0x0000_1073_001F_0421);
+    assert_eq!(EVERYONE_PERMISSIONS.bits(), 0x0000_5073_001F_0421);
     assert_eq!(MODERATOR_PERMISSIONS.bits(), 0x0000_0780_00C0_2A90);
     assert_eq!(ADMIN_PERMISSIONS.bits(), 0x4000_0000_0000_0000);
-    assert_eq!(NEW_MEMBER_RESTRICTED.bits(), 0x0000_0072_0001_0000);
+    assert_eq!(NEW_MEMBER_RESTRICTED.bits(), 0x0000_4072_0001_0000);
     assert_eq!(
         NEW_MEMBER_RESTRICTED,
         names(&[
@@ -71,7 +72,8 @@ fn default_masks_are_pinned() {
             "SendMessages",
             "StreamScreen",
             "StreamCamera",
-            "UseAuxAudio"
+            "UseAuxAudio",
+            "UseActivities"
         ])
     );
     assert_eq!(COMMUNITY_NEW_MEMBER_PERIOD_MS, 600_000);
@@ -132,7 +134,7 @@ fn the_community_preset_tightens_everyone_and_restricts_new_members() {
         community.everyone.permissions,
         EVERYONE_PERMISSIONS - Permissions::CREATE_JOIN_CODES - Permissions::MENTION_EVERYONE
     );
-    assert_eq!(community.everyone.permissions.bits(), 0x0000_1073_001F_0401);
+    assert_eq!(community.everyone.permissions.bits(), 0x0000_5073_001F_0401);
     assert!(
         !community
             .everyone

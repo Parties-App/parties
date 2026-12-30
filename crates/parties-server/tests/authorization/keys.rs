@@ -1,11 +1,40 @@
 //! The keys of an account: linking one, removing one, and how many there may
 //! be.
 
+use parties_identity::LinkStatement;
 use parties_proto::bytes::Bytes;
 use parties_proto::v2::{self, StatusCode, client_frame::Body, response::Payload};
 
-use super::common::{self, Client, Harness, public_key};
-use super::{SPARE_KEY, fixture, identity_key};
+use super::common::{self, Client, Harness, exporter, key, public_key};
+use super::{Fixture, SPARE_KEY, fixture};
+
+impl Fixture {
+    pub fn link_key_request(&self, seed: u8) -> Body {
+        let statement = LinkStatement::new(
+            &exporter(self.actor.seed),
+            &self.h.world.config().server_identity,
+            &public_key(self.actor.seed),
+            &public_key(seed),
+        )
+        .expect("two different keys");
+        let proof = statement
+            .sign_with_new_key(&key(seed))
+            .expect("the new key signs");
+        Body::LinkKey(v2::LinkKey {
+            key: Some(identity_key(seed)),
+            proof: Bytes::copy_from_slice(proof.as_bytes()),
+            webauthn: None,
+            label: "spare".to_owned(),
+        })
+    }
+}
+
+pub fn identity_key(seed: u8) -> v2::IdentityKey {
+    v2::IdentityKey {
+        algorithm: v2::KeyAlgorithm::Ed25519 as i32,
+        public_key: Bytes::copy_from_slice(public_key(seed).as_bytes()),
+    }
+}
 
 #[test]
 fn a_key_is_linked_with_a_proof_for_this_connection_and_the_last_key_stays() {

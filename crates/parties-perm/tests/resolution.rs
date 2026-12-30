@@ -32,7 +32,7 @@ const ADMIN: Permissions = Permissions::ADMINISTRATOR;
 const NONE: Permissions = Permissions::EMPTY;
 
 /// A reserved bit, to check that unknown bits behave like any other.
-const BIT_46: Permissions = Permissions::from_bits_truncate(1 << 46);
+const BIT_47: Permissions = Permissions::from_bits_truncate(1 << 47);
 
 const MEMBER: UserId = UserId(2);
 const OTHER: UserId = UserId(3);
@@ -231,8 +231,8 @@ fn the_base_is_everyone_united_with_every_role() {
 #[test]
 fn a_role_carries_reserved_bits() {
     let all = roles();
-    let future = role(105, 5, BIT_46);
-    assert_eq!(resolve(&all, &[&future], None), everyone_mask() | BIT_46);
+    let future = role(105, 5, BIT_47);
+    assert_eq!(resolve(&all, &[&future], None), everyone_mask() | BIT_47);
 }
 
 // ---------------------------------------------------------------------------
@@ -471,14 +471,14 @@ fn overwrites_apply_least_specific_first() {
         (
             "reserved bit: allowed to everyone, denied to the member",
             &[],
-            &[on_everyone(BIT_46, NONE), on_member(NONE, BIT_46)],
+            &[on_everyone(BIT_47, NONE), on_member(NONE, BIT_47)],
             base,
         ),
         (
             "reserved bit: allowed to a role",
             &[&all.muted],
-            &[on_role(&all.muted, BIT_46, NONE)],
-            base | BIT_46,
+            &[on_role(&all.muted, BIT_47, NONE)],
+            base | BIT_47,
         ),
     ];
     for &(name, held, overwrites, expected) in cases {
@@ -699,7 +699,7 @@ fn implied_restrictions() {
         ),
         row(
             "no ViewChannel in a channel: reserved bits go too",
-            BIT_46 | SEND,
+            BIT_47 | SEND,
             true,
             NONE,
         ),
@@ -725,9 +725,9 @@ fn implied_restrictions() {
         ),
         row(
             "no Connect: every voice bit, nothing else",
-            VIEW | (voice - CONNECT) | KICK | BIT_46,
+            VIEW | (voice - CONNECT) | KICK | BIT_47,
             true,
-            VIEW | KICK | BIT_46,
+            VIEW | KICK | BIT_47,
         ),
         row(
             "Connect held: the voice group stays",

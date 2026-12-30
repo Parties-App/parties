@@ -34,6 +34,15 @@
 #max_unauthenticated = 200
 # All attachments together; 0 is no limit.
 #max_file_storage_gb = 50
+# New members in a day from one address, on a server that lets everybody in
+# or asks for a password; with a join code they still get in. 0 is no limit.
+#max_new_identities_per_address = 100
+
+[transport]
+# true: every connection first proves that its address is its own, which
+# takes it one round trip more. The server asks for that by itself when it is
+# under load; turn it on when somebody floods it with forged addresses.
+#always_retry = false
 
 # Copies of the database into backups/ in the data directory, while the
 # server runs.
@@ -47,6 +56,18 @@
 # "parties-server healthcheck". Off unless an address is set.
 [metrics]
 #listen = "127.0.0.1:9187"
+
+# true: when the server crashes or a part of it fails, it tells the makers of
+# Parties where in the program and on which system. Never names, addresses,
+# messages or keys; the exact list is in self-hosting.md. Off unless you turn it
+# on.
+[crash_reports]
+#send = false
+
+# Plugins, which the owner of the server installs. false: the server offers
+# none, reads nothing of those that are installed and keeps them as they are.
+[plugins]
+#enabled = true
 
 # The owner by identity key, for a server that has none yet. Without it,
 # whoever joins with the first join code becomes the owner.

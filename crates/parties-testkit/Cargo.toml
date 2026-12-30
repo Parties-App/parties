@@ -20,6 +20,8 @@ parties-identity = { path = "../parties-identity", default-features = false }
 parties-transport = { path = "../parties-transport" }
 # The flow control the server and the bots run.
 parties-media = { path = "../parties-media" }
+# The packages of the plugins the tests install.
+parties-plugin-api = { path = "../parties-plugin-api", features = ["fuzzing"] }
 # QUIC (MIT OR Apache-2.0), named here next to `parties-transport` on
 # purpose: the spike has to choose the congestion controller and read the
 # connection's statistics, and `parties-transport` exposes neither yet. Same

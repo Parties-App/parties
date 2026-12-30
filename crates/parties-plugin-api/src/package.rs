@@ -1,6 +1,7 @@
 //! A `.pplug` file, read as a whole (section 3).
 
 use core::fmt;
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::Path;
@@ -15,7 +16,7 @@ use crate::manifest::{Manifest, ManifestError, Opens};
 use crate::media::{PictureError, SoundError};
 use crate::parts::Parts;
 use crate::place::{self, Place};
-use crate::texts::TextsError;
+use crate::texts::{self, TextsError};
 
 /// Why a package, or a part of one, is refused.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -116,6 +117,7 @@ pub struct Package {
     manifest: Manifest,
     server: Vec<u8>,
     parts: Parts,
+    english: BTreeMap<String, String>,
 }
 
 impl PackageError {
@@ -204,6 +206,7 @@ impl Package {
                 _ => {}
             }
         }
+        let english = texts::named_in(&find(&files, place::ENGLISH)?.unpack()?, &named);
         drop(named);
 
         let activity = manifest.face.activity.as_ref();
@@ -218,6 +221,7 @@ impl Package {
             manifest,
             server,
             parts,
+            english,
         })
     }
 
@@ -225,6 +229,12 @@ impl Package {
     #[must_use]
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// The English text behind a key of the manifest.
+    #[must_use]
+    pub fn english(&self, key: &str) -> Option<&str> {
+        self.english.get(key).map(String::as_str)
     }
 
     /// The component `server.wasm`.

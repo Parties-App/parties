@@ -33,6 +33,7 @@
 //! closes its session.
 
 pub mod admission;
+mod command;
 mod connection;
 pub mod files;
 pub mod limits;
@@ -40,7 +41,10 @@ mod listening;
 pub mod media;
 pub mod metrics;
 pub mod outbox;
+pub mod pictures;
+mod plugins;
 pub mod police;
+mod probe;
 pub mod query;
 pub mod rate;
 mod search;
@@ -61,7 +65,8 @@ use parties_proto::ids::{AttachmentId, SessionId, TrackId};
 use parties_proto::media::datagram::{KeyframeReason, KeyframeRequest};
 use parties_proto::query::QueryInfo;
 use parties_proto::v2::QueryVisibility;
-use parties_transport::handshake::server::ServerInfo;
+use parties_proto::version::FEATURE_PLUGINS;
+use parties_transport::handshake::server::{ServerInfo, ServerInfoTooLong};
 use parties_transport::{
     CongestionControl, EndpointError, QueryInbox, QueryStatsHandle, ServerConfig, ServerEndpoint,
     ServerIdentity, TransportProfile,
@@ -72,18 +77,20 @@ use tokio::task::JoinHandle;
 
 use crate::World;
 use crate::local::LocalAccess;
-use crate::outcome::Outcome;
+use crate::outcome::{HelloInfo, Outcome};
 use crate::storage::StorageError;
 
 use self::admission::{AddressKey, AddressTable, Attempt};
+use self::command::Command;
 use self::files::FileStore;
 use self::limits::{MEDIA_TICK, NetLimits, PATH_SAMPLE_INTERVAL, WORLD_QUEUE};
 use self::media::MediaTable;
+use self::plugins::PluginStore;
 use self::police::{ArrivalClock, VideoClock};
+pub use self::probe::Probe;
 use self::query::QueryResponder;
 use self::search::SearchDesk;
 use self::video::{Action, ForwardingCore, PathSampler};
-use self::world_task::Command;
 
 /// How the network part is set up.
 #[derive(Clone, Debug)]
@@ -99,6 +106,9 @@ pub struct NetConfig {
     /// Where uploads under way are kept (`tmp/` of the data directory), on
     /// the same volume as `files_dir`.
     pub uploads_dir: PathBuf,
+    /// Where plugins are kept (`plugins/` of the data directory). `None`: the
+    /// server offers none, and what is there is not looked at.
+    pub plugins_dir: Option<PathBuf>,
     /// The file that holds the join code of a server without an owner,
     /// removed once the server has an owner.
     pub owner_code_file: Option<PathBuf>,
@@ -153,6 +163,9 @@ pub enum NetError {
     /// The file store could not be prepared.
     #[error("the file store cannot be prepared: {0}")]
     Files(#[from] std::io::Error),
+    /// The database could not take what the start found about the plugins.
+    #[error("the database cannot be written: {0}")]
+    Storage(#[source] StorageError),
     /// The database file could not be opened for searches.
     #[error("the database cannot be opened for searches: {0}")]
     Search(#[from] StorageError),
@@ -271,6 +284,8 @@ pub(crate) struct Shared {
     media: RwLock<Arc<MediaTable>>,
     video: Mutex<VideoHub>,
     pub files: FileStore,
+    /// Where plugins are kept; `None` on a server that offers none.
+    pub plugins: Option<PluginStore>,
     pub transfers: Arc<Semaphore>,
     uploads: Mutex<HashMap<AttachmentId, Arc<Notify>>>,
     pub traffic: Traffic,
@@ -488,47 +503,6 @@ impl Shared {
     }
 }
 
-/// What the network part holds right now, for tests and diagnostics: every
-/// value is under a named bound.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Probe {
-    /// Connections that have not authenticated.
-    pub unauthenticated: u32,
-    /// Addresses the admission table remembers.
-    pub addresses: usize,
-    /// Connection attempts that were asked to prove their address first.
-    pub retried: u64,
-    /// Sessions the media table knows.
-    pub peers: usize,
-    /// Transfer streams open.
-    pub transfers: usize,
-    /// Audio datagrams forwarded (per recipient).
-    pub audio_forwarded: u64,
-    /// Audio datagrams dropped: not routed, over the rate, malformed.
-    pub audio_dropped: u64,
-    /// Video frames forwarded (per viewer).
-    pub video_forwarded: u64,
-    /// Video frame streams refused or dropped on the way in.
-    pub video_rejected: u64,
-    /// Transfer streams refused.
-    pub transfers_refused: u64,
-    /// Requests answered `RATE_LIMITED`.
-    pub rate_limited: u64,
-    /// Sessions closed because their outbox overflowed.
-    pub outbox_overflows: u64,
-    /// Video frames refused for a role limit, by [`video::LimitReason::index`].
-    pub video_limited: [u64; video::LIMIT_REASONS],
-    /// `FramesRefused` events handed to the world for a publisher.
-    pub video_refusal_events: u64,
-    /// Server queries answered.
-    pub queries_answered: u64,
-    /// Server queries not answered: malformed, switched off, over a rate,
-    /// not sent.
-    pub queries_refused: u64,
-    /// Server queries the transport dropped because its queue was full.
-    pub queries_dropped: u64,
-}
-
 /// The running network part. See the [module documentation](self).
 #[derive(Debug)]
 pub struct Server {
@@ -538,6 +512,8 @@ pub struct Server {
     query_tasks: Vec<JoinHandle<()>>,
     query_stats: Vec<QueryStatsHandle>,
     media_task: JoinHandle<()>,
+    /// The packages of the plugins, being read.
+    plugins_read: Option<JoinHandle<()>>,
     world_done: Option<oneshot::Receiver<World>>,
     world_thread: Option<std::thread::JoinHandle<()>>,
     public_key: PublicKey,
@@ -571,10 +547,12 @@ impl Server {
         if config.listen.is_empty() {
             return Err(NetError::NoAddress);
         }
-        let hello = world.hello_info();
-        let info =
-            ServerInfo::new(hello.server_name, hello.join).map_err(|_| NetError::ServerInfo)?;
+        let info = server_info(world.hello_info(), config.plugins_dir.is_some())
+            .map_err(|_| NetError::ServerInfo)?;
         let files = FileStore::open(&config.files_dir, &config.uploads_dir)?;
+        let plugins = config.plugins_dir.as_deref();
+        let plugins = plugins.map(|dir| plugins::open(&mut world, dir));
+        let (plugins, to_read) = plugins.transpose().map_err(NetError::Storage)?.unzip();
         let searches = SearchDesk::start(world.searcher()?).map_err(|_| NetError::WorldThread)?;
 
         // The unspecified IPv6 address first: where the system makes it a
@@ -636,6 +614,7 @@ impl Server {
             media: RwLock::new(Arc::new(MediaTable::new(world.routing()))),
             video: Mutex::new(VideoHub::default()),
             files,
+            plugins,
             transfers: Arc::new(Semaphore::new(config.limits.max_transfers)),
             uploads: Mutex::new(HashMap::new()),
             traffic: Traffic::default(),
@@ -687,6 +666,10 @@ impl Server {
             .map(|inbox| tokio::spawn(query::serve(inbox, Arc::clone(&shared), Arc::clone(&key))))
             .collect();
         let media_task = tokio::spawn(media_loop(Arc::clone(&shared)));
+        let to_read = shared.plugins.clone().zip(to_read.flatten());
+        let plugins_read = to_read.map(|(store, to_read)| {
+            tokio::spawn(plugins::read_packages(Arc::clone(&shared), store, to_read))
+        });
         Ok(Self {
             public_key: key.public_key(),
             shared,
@@ -695,6 +678,7 @@ impl Server {
             query_tasks,
             query_stats,
             media_task,
+            plugins_read,
             world_done: Some(done_rx),
             world_thread: Some(world_thread),
         })
@@ -722,48 +706,6 @@ impl Server {
     #[must_use]
     pub fn has_local_access(&self) -> bool {
         self.shared.local().is_some()
-    }
-
-    /// What the network part holds right now.
-    #[must_use]
-    pub fn probe(&self) -> Probe {
-        let shared = &self.shared;
-        let table = shared.table();
-        let counters = &shared.counters;
-        Probe {
-            unauthenticated: table.unauthenticated(),
-            addresses: table.len(),
-            retried: counters.admission_retried.load(Ordering::Relaxed),
-            peers: shared.media().peers.len(),
-            transfers: shared
-                .limits
-                .max_transfers
-                .saturating_sub(shared.transfers.available_permits()),
-            audio_forwarded: counters.audio_forwarded.load(Ordering::Relaxed),
-            audio_dropped: counters.audio_dropped(),
-            video_forwarded: counters.video_forwarded.load(Ordering::Relaxed),
-            video_rejected: counters.video_rejected.load(Ordering::Relaxed),
-            transfers_refused: counters.transfers_refused.load(Ordering::Relaxed),
-            rate_limited: counters.rate_limited.load(Ordering::Relaxed),
-            outbox_overflows: counters.outbox_overflows.load(Ordering::Relaxed),
-            video_limited: core::array::from_fn(|reason| {
-                counters.video_limited[reason].load(Ordering::Relaxed)
-            }),
-            video_refusal_events: counters.video_refusal_events.load(Ordering::Relaxed),
-            queries_answered: counters.query_answered.load(Ordering::Relaxed),
-            queries_refused: counters.query_malformed.load(Ordering::Relaxed)
-                + counters.query_off.load(Ordering::Relaxed)
-                + counters.query_rate_limited.load(Ordering::Relaxed)
-                + counters.query_send_failed.load(Ordering::Relaxed),
-            queries_dropped: self
-                .query_stats
-                .iter()
-                .map(|handle| {
-                    let stats = handle.stats();
-                    stats.queue_full + stats.oversized
-                })
-                .sum(),
-        }
     }
 
     /// The metrics in the text format of Prometheus
@@ -869,6 +811,9 @@ impl Server {
             Some(done) => done.await.map_err(|_| NetError::WorldThread)?,
             None => return Err(NetError::WorldThread),
         };
+        if let Some(reading) = self.plugins_read.take() {
+            let _ = reading.await;
+        }
         if let Some(thread) = self.world_thread.take() {
             let _ = tokio::task::spawn_blocking(move || thread.join()).await;
         }
@@ -886,6 +831,16 @@ impl Drop for Server {
             endpoint.close(parties_proto::codes::CloseCode::ServerShutdown);
         }
     }
+}
+
+/// What `HelloAck` says. A server that has no plugins does not offer them.
+fn server_info(hello: HelloInfo, has_plugins: bool) -> Result<ServerInfo, ServerInfoTooLong> {
+    let info = ServerInfo::new(hello.server_name, hello.join)?;
+    Ok(if has_plugins {
+        info
+    } else {
+        info.without_feature(FEATURE_PLUGINS)
+    })
 }
 
 /// Decides on every connection attempt of one endpoint.

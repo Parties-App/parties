@@ -9,7 +9,8 @@
 //!
 //! The texts of messages, their files and what they answer are checked where
 //! a message becomes a row ([`crate::chat::validate`]), the names of former
-//! members where they are learned ([`super::former`]).
+//! members where they are learned ([`super::former`]), and what a list of
+//! plugins holds by [`parties_proto::plugins::listed`].
 
 use parties_proto::limits::{
     MAX_AUDIT_VALUE_CHARS, MAX_DESCRIPTION_CHARS, MAX_DISPLAY_NAME_CHARS, MAX_JOIN_CODE_TEXT_LEN,
@@ -76,6 +77,8 @@ pub(super) fn of_event(mut body: Body) -> Body {
         | Body::SubscriberChanged(_)
         | Body::FramesRefused(_)
         | Body::ReportsChanged(_)
+        | Body::PluginChanged(_)
+        | Body::PluginRemoved(_)
         | Body::MessageCreated(_)
         | Body::MessageUpdated(_)
         | Body::MessageDeleted(_)
@@ -119,10 +122,12 @@ pub(crate) fn of_result(response: &mut Response) {
         Payload::FetchAuditLog(page) => page.entries.iter_mut().for_each(audit_entry),
         Payload::ListReports(page) => page.reports.iter_mut().for_each(cut_report),
         Payload::FetchServerStats(stats) => server_stats(stats),
-        // Without a text, or with those of messages.
+        // Without a text, or with those of messages and plugins.
         Payload::UpdateProfile(_)
         | Payload::LinkReport(_)
         | Payload::PublishTrack(_)
+        | Payload::InstallPlugin(_)
+        | Payload::ListPlugins(_)
         | Payload::SendMessage(_)
         | Payload::EditMessage(_)
         | Payload::BeginUpload(_)

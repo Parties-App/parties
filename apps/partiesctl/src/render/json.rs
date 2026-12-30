@@ -42,6 +42,8 @@
 //! | `permissions` | `{"permissions": [{"name", "bit", "group", "scope", "grants"}]}` |
 //! | `identity show`, `identity new` | `{"identity": {"public_key", "fingerprint"}}` |
 //! | `settings picture show`, `settings picture set` | `{"picture": {"sha512", "format" (`jpeg`, `png`), "size"}}`; `{"picture": null}` for a server without a picture |
+//! | `plugins list` | `{"plugins": [<plugin>]}` |
+//! | `plugins install`, `approve`, `set`, `channels`, `on`, `off` | `{"plugin": <plugin>}` |
 //! | Every other command | `{"ok": true}` |
 //!
 //! | Value | Keys |
@@ -54,12 +56,11 @@
 //! | ban | `id`, `created_at_ms`, `user_id`, `display_name`, `actor_id`, `reason`, `expires_at_ms` |
 //! | join code | `id`, `created_at_ms`, `label`, `creator_id`, `max_uses`, `uses`, `expires_at_ms`, `role_ids`, `state` (`active`, `spent`, `expired`, `revoked`), `redeemed_by` |
 //! | entry | `id`, `at_ms`, `actor_id` (`null` for the server itself), `local` (whether it was done by a local session, `--local`, under that member), `action`, `target` (`{"kind", "id", "name"}`), `changes` (`[{"field", "before", "after", "secret"}]`), `reason` |
+//! | plugin | `id`, `version`, `name`, `summary`, `publisher`, `enabled`, `state` (`off`, `needs_approval`, `needs_settings`, `install_again`, `waiting`), `reason`, `capabilities`, `unapproved`, `channel_ids`, `settings` (each `key`, `label`, `kind`, `required`, `is_set`, `value`, `most_chars`, `least`, `most`, `step`, `choices`; the value of a secret is always `null`) |
 //!
 //! An error is written to standard error as
 //! `{"error": {"kind", "exit_code", "message", ...}}`
 //! ([`CtlError::json`](crate::error::CtlError::json)).
-
-use core::fmt::Write as _;
 
 use parties_perm::Permissions;
 use parties_proto::ids::TimeSortableId;
@@ -68,8 +69,12 @@ use serde_json::{Map, Value, json};
 
 use crate::output::{Output, Status};
 use crate::settings::{LimitName, SettingKey, SettingValue, join_policy_name, visibility_name};
-use crate::text::is_hidden;
 use crate::values::{AUDIT_TARGET_KINDS, audit_action_name, permission_names};
+
+mod line;
+pub(super) mod plugins;
+
+pub use line::line;
 
 /// An identifier: a string of digits, or `null` for none.
 fn id(id: u64) -> Value {
@@ -468,6 +473,10 @@ pub fn output(output: &Output) -> Value {
         } => json!({
             "identity": { "public_key": public_key, "fingerprint": fingerprint },
         }),
+        Output::Plugins(list) => json!({
+            "plugins": list.iter().map(plugins::plugin).collect::<Vec<_>>(),
+        }),
+        Output::Plugin(one) => json!({ "plugin": plugins::plugin(one) }),
         Output::Picture(picture) => json!({
             "picture": picture.as_ref().map(|picture| json!({
                 "sha512": picture.sha512,
@@ -487,36 +496,13 @@ fn next(reached_end: bool, last: Option<u64>) -> Value {
     }
 }
 
-/// A JSON value on one line, with its line end. Every character a terminal
-/// would act on is an escape: the serializer escapes the control characters
-/// below U+0020, and what [`is_hidden`] names besides them is written as
-/// `\uXXXX` here. Such a character can only stand inside a string, so the
-/// value reads back unchanged.
-#[must_use]
-pub fn line(value: &Value) -> String {
-    let text = value.to_string();
-    let mut escaped = String::with_capacity(text.len() + 1);
-    for character in text.chars() {
-        if is_hidden(character) {
-            let mut units = [0u16; 2];
-            for unit in character.encode_utf16(&mut units) {
-                // Writing to a `String` cannot fail.
-                let _ = write!(escaped, "\\u{unit:04x}");
-            }
-        } else {
-            escaped.push(character);
-        }
-    }
-    escaped.push('\n');
-    escaped
-}
-
 #[cfg(test)]
 mod tests {
     use parties_proto::bytes::Bytes;
 
     use super::*;
     use crate::output::{PermissionRow, ServerPicture};
+    use crate::text::is_hidden;
 
     /// An id as the server assigns them: above 2^53, where the numbers of
     /// JavaScript stop being exact.

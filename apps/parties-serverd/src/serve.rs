@@ -126,6 +126,7 @@ pub fn net_config(config: &Config, dir: &DataDir) -> NetConfig {
         },
         files_dir: dir.files(),
         uploads_dir: dir.uploads(),
+        plugins_dir: config.plugins.then(|| dir.plugins()),
         owner_code_file: Some(dir.owner_code_file()),
     }
 }

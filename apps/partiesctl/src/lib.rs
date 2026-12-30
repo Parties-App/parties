@@ -19,6 +19,7 @@
 //! | [`local`] | `--local`: the server's data directory and the local token in it |
 //! | [`private_file`] | Files only this account may read; the server's own code |
 //! | [`connect`] | Signing in, and whether the server's key is trusted |
+//! | [`ask`] | What the person at the terminal is asked while a command runs |
 //! | [`exec`] | Carrying a command out against the engine: one async function |
 //! | [`output`] | The plain value a command produces |
 //! | [`render`] | Tables and JSON: pure functions of an [`Output`] |
@@ -90,6 +91,7 @@
 
 #![warn(missing_docs)]
 
+pub mod ask;
 pub mod cli;
 pub mod command;
 pub mod connect;
@@ -117,11 +119,12 @@ use std::path::Path;
 
 use parties_identity::{PublicKey, Zeroizing};
 use parties_proto::bytes::Bytes;
-use parties_proto::limits::MAX_PICTURE_LEN;
+use parties_proto::limits::{MAX_PICTURE_LEN, MAX_PLUGIN_PACKAGE_LEN};
 
+use crate::ask::{Asker, HiddenLine};
 pub use crate::cli::{Parsed, UsageError};
 pub use crate::command::{Command, Invocation};
-use crate::command::{JoinSecret, Source};
+use crate::command::{JoinSecret, PluginCommand, Source};
 use crate::connect::{Join, KeystoreFactory};
 pub use crate::error::CtlError;
 use crate::error::{EXIT_OK, EXIT_USAGE};
@@ -151,6 +154,8 @@ pub struct Io<'a> {
     pub stdout: &'a mut dyn Write,
     /// Standard error: errors and notes.
     pub stderr: &'a mut dyn Write,
+    /// Reads a secret from the terminal, when standard input is one.
+    pub hidden: HiddenLine<'a>,
     /// Opens the keystore of the operating system, for `--client-data`.
     pub keystore: KeystoreFactory<'a>,
 }
@@ -244,6 +249,9 @@ fn secrets(
     }
     match &invocation.command {
         Command::PictureSet { file } => secrets.picture = Some(read_picture(file)?),
+        Command::Plugins(PluginCommand::Install { file }) => {
+            secrets.package = Some(read_package(file)?);
+        }
         // Said before anything is sent, not after the picture came.
         Command::PictureShow { out: Some(path) } if path.exists() => {
             return Err(usage(format!(
@@ -268,6 +276,24 @@ fn read_picture(path: &Path) -> Result<Bytes, CtlError> {
         .map_err(|error| CtlError::Local(format!("{}: {error}", path.display())))?;
     parties_core::pictures::check_own(&bytes)
         .map_err(|error| usage(format!("{}: {error}", path.display())))?;
+    Ok(Bytes::from(bytes))
+}
+
+/// Reads the file of `plugins install`. The server checks what is in it.
+fn read_package(path: &Path) -> Result<Bytes, CtlError> {
+    let limit = u64::try_from(MAX_PLUGIN_PACKAGE_LEN + 1).unwrap_or(u64::MAX);
+    let mut bytes = Vec::new();
+    open_file(path)?
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|error| CtlError::Local(format!("{}: {error}", path.display())))?;
+    if bytes.is_empty() || bytes.len() > MAX_PLUGIN_PACKAGE_LEN {
+        return Err(usage(format!(
+            "{}: a package has at least one byte and at most {} MiB",
+            path.display(),
+            MAX_PLUGIN_PACKAGE_LEN / (1024 * 1024)
+        )));
+    }
     Ok(Bytes::from(bytes))
 }
 
@@ -307,6 +333,7 @@ fn carry_out(invocation: &Invocation, io: &mut Io<'_>) -> Result<(), CtlError> {
         stdin,
         stdout,
         stderr,
+        hidden,
         keystore,
     } = io;
     let options = &invocation.options;
@@ -361,11 +388,17 @@ fn carry_out(invocation: &Invocation, io: &mut Io<'_>) -> Result<(), CtlError> {
             note(&mut **stderr, line);
         }
         let session = connected?;
+        let mut asker = Asker {
+            stdin: &mut **stdin,
+            stderr: &mut **stderr,
+            hidden: *hidden,
+        };
         let result = exec::execute(
             &session.handle,
             &invocation.command,
             &options.reason,
             secrets,
+            &mut asker,
             now_ms(),
             &mut emit,
         )

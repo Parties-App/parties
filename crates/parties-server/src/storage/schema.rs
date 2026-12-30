@@ -44,6 +44,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "reports",
         sql: MIGRATION_3,
     },
+    Migration {
+        version: 4,
+        name: "plugins",
+        sql: MIGRATION_4,
+    },
 ];
 
 /// The schema version this build reads and writes.
@@ -350,6 +355,47 @@ CREATE TABLE reports (
     settled_by  INTEGER,
     settled_at  INTEGER
 );
+";
+
+/// The plugins (decision D-56). A server has a few
+/// (`parties_proto::limits::MAX_PLUGINS`). Their packages are files.
+const MIGRATION_4: &str = r"
+CREATE TABLE plugins (
+    id        INTEGER PRIMARY KEY,
+    plugin_id TEXT    NOT NULL UNIQUE,  -- as the manifest has it: app.parties.music
+    version   TEXT    NOT NULL,
+    sha512    BLOB    NOT NULL,         -- of the package
+    enabled   INTEGER NOT NULL
+);
+
+-- What the owner approved.
+CREATE TABLE plugin_capabilities (
+    plugin     INTEGER NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+    capability TEXT    NOT NULL,
+    PRIMARY KEY (plugin, capability)
+) WITHOUT ROWID;
+
+CREATE TABLE plugin_channels (
+    plugin     INTEGER NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    PRIMARY KEY (plugin, channel_id)
+) WITHOUT ROWID;
+
+-- The settings somebody gave a value. A secret is as readable here as the
+-- key of the server is, and nowhere else.
+CREATE TABLE plugin_settings (
+    plugin INTEGER NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+    key    TEXT    NOT NULL,
+    value  TEXT    NOT NULL,
+    secret INTEGER NOT NULL,
+    PRIMARY KEY (plugin, key)
+) WITHOUT ROWID;
+
+-- Removed, but the files are still there: a start finishes it.
+CREATE TABLE removed_plugins (
+    plugin_id  TEXT    PRIMARY KEY,
+    keep_files INTEGER NOT NULL         -- 1: the folder of the plugin stays
+) WITHOUT ROWID;
 ";
 
 #[cfg(test)]

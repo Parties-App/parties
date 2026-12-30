@@ -124,6 +124,7 @@ async fn take_upload(peer: &mut Peer) -> (v2::Attachment, Bytes) {
     };
     let completed = v2::UploadCompleted {
         attachment: Some(file.clone()),
+        ..v2::UploadCompleted::default()
     };
     let mut replies = FrameWriter::<v2::UploadReply>::new(send, FrameCodec::TRANSFER);
     soon(replies.send(&completed.into()))

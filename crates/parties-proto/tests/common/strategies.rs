@@ -10,6 +10,8 @@
 
 mod moderation;
 mod pages;
+mod plugins;
+pub mod ready;
 
 use bytes::Bytes;
 use parties_proto::ids::TrackId;
@@ -20,13 +22,14 @@ use parties_proto::media::{
 use parties_proto::v2::{
     AddReaction, AssignRole, Attachment, BeginUpload, Channel, ChannelPermissions, ClientFrame,
     CreateJoinCode, EditMessage, Event, FetchAuditLog, FetchHistory, FetchPicture, JoinVoice,
-    LimitCaps, ListMembers, Member, MemberJoinedNotice, Mentions, Message, MessageCreated,
-    MessageEdit, MessageResult, MessageUpdated, NewMemberPolicy, Overwrite, PermissionsUpdated,
-    PresenceUpdated, PublishTrack, PublishTrackResult, Reaction, ReactionChanged, ReadState, Ready,
-    Removed, ReplyReference, Response, Role, RoleLimits, RoleResult, RoleUpdated, SearchMessages,
-    SendMessage, ServerFrame, ServerSettings, SetOverwrite, SetVoiceState, Status, Subscribe,
-    SystemNotice, Track, UpdateChannel, UpdateProfile, UpdateRole, VoiceState, VoiceStateUpdated,
-    client_frame, event, fetch_audit_log, fetch_history, overwrite, response, system_notice,
+    LimitCaps, ListMembers, ListPlugins, Member, MemberJoinedNotice, Mentions, Message,
+    MessageCreated, MessageEdit, MessageResult, MessageUpdated, NewMemberPolicy, Overwrite,
+    PermissionsUpdated, PresenceUpdated, PublishTrack, PublishTrackResult, Reaction,
+    ReactionChanged, Removed, ReplyReference, Response, Role, RoleLimits, RoleResult, RoleUpdated,
+    SearchMessages, SendMessage, ServerFrame, ServerSettings, SetOverwrite, SetVoiceState, Status,
+    Subscribe, SystemNotice, Track, UpdateChannel, UpdateProfile, UpdateRole, VoiceState,
+    VoiceStateUpdated, client_frame, event, fetch_audit_log, fetch_history, overwrite, response,
+    system_notice,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -36,6 +39,7 @@ use proptest::test_runner::FileFailurePersistence;
 
 pub use moderation::*;
 pub use pages::*;
+pub use plugins::*;
 
 /// The configuration of every property test: at least `cases` cases (the
 /// `PROPTEST_CASES` variable can ask for more), and failing inputs saved to
@@ -414,84 +418,6 @@ fn server_settings() -> BoxedStrategy<ServerSettings> {
         .boxed()
 }
 
-/// A snapshot in one piece: `more` is not set.
-pub fn ready() -> BoxedStrategy<Ready> {
-    (
-        (
-            id(),
-            option::of(server_settings()),
-            id(),
-            id(),
-            option::of(member()),
-        ),
-        (
-            vec(role(), 0..5),
-            vec(channel(), 0..6),
-            mask(),
-            vec(channel_permissions(), 0..6),
-            option::of(role_limits()),
-        ),
-        (
-            vec(voice_state(), 0..6),
-            vec(track(), 0..6),
-            vec(member(), 0..12),
-        ),
-        (
-            any::<bool>(),
-            any::<u32>(),
-            vec(read_state(), 0..6),
-            // A key, or none.
-            prop_oneof![
-                Just(Bytes::new()),
-                vec(any::<u8>(), 32).prop_map(Bytes::from)
-            ],
-            any::<u32>(),
-        ),
-    )
-        .prop_map(
-            |(
-                (seq, settings, owner_id, everyone_role_id, me),
-                (roles, channels, server_permissions, channel_permissions, limits),
-                (voice_states, tracks, members),
-                (members_partial, member_count, read_states, picture_cache_key, open_reports),
-            )| Ready {
-                more: false,
-                seq,
-                settings,
-                owner_id,
-                everyone_role_id,
-                me,
-                roles,
-                channels,
-                server_permissions,
-                channel_permissions,
-                limits,
-                voice_states,
-                tracks,
-                members,
-                members_partial,
-                member_count,
-                read_states,
-                picture_cache_key,
-                open_reports,
-            },
-        )
-        .boxed()
-}
-
-fn read_state() -> BoxedStrategy<ReadState> {
-    (id(), id(), id(), any::<u32>())
-        .prop_map(
-            |(channel_id, last_read_id, last_message_id, mention_count)| ReadState {
-                channel_id,
-                last_read_id,
-                last_message_id,
-                mention_count,
-            },
-        )
-        .boxed()
-}
-
 // ---------------------------------------------------------------------------
 // Chat
 // ---------------------------------------------------------------------------
@@ -724,6 +650,7 @@ fn request_body() -> BoxedStrategy<client_frame::Body> {
         create_join_code,
         chat_request(),
         moderation_request(),
+        plugin_request(),
         bulk_request(),
     ])
     .boxed()
@@ -849,7 +776,9 @@ pub fn bulk_request() -> BoxedStrategy<client_frame::Body> {
     let pictures = vec(blob(64), 0..20)
         .prop_map(|sha512| client_frame::Body::FetchPicture(FetchPicture { sha512 }))
         .boxed();
-    Union::new([history, search, members, audit, pictures, list_reports()]).boxed()
+    let plugins = Just(client_frame::Body::ListPlugins(ListPlugins {})).boxed();
+    let reports = list_reports();
+    Union::new([history, search, members, audit, pictures, reports, plugins]).boxed()
 }
 
 /// A request of any area.
@@ -973,6 +902,7 @@ pub fn server_frame() -> BoxedStrategy<ServerFrame> {
             })
         }),
         reports_changed(),
+        plugin_event(),
     ];
     let event = (any::<u64>(), option::of(body)).prop_map(|(seq, body)| Event { seq, body });
     prop_oneof![

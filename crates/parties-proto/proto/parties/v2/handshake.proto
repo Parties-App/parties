@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package parties.v2;
 
+import "parties/v2/plugins.proto";
 import "parties/v2/state.proto";
 
 // One frame from the client during the handshake.
@@ -219,4 +220,7 @@ message Ready {
   // for a client that does not name the feature "reports"
   // (docs/architecture/07-server-management.md section 12).
   uint32 open_reports = 19;
+  // The plugins that run. None for a client that does not name the feature
+  // "plugins" (docs/architecture/21-plugins.md section 6).
+  repeated Plugin plugins = 20;
 }

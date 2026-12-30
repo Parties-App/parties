@@ -52,9 +52,10 @@ pub const fn is_administrative(kind: RequestKind) -> bool {
         | RequestKind::RevokeJoinCode
         | RequestKind::LeaveServer => true,
         RequestKind::FetchServerStats | RequestKind::SubmitReport => false,
+        RequestKind::ListPlugins => false,
         _ => matches!(
             kind.area(),
-            Area::Moderation | Area::Structure | Area::Roles
+            Area::Moderation | Area::Structure | Area::Roles | Area::Plugins
         ),
     }
 }
@@ -225,6 +226,9 @@ const READ_CHAT: Permissions = Permissions::VIEW_CHANNEL.union(Permissions::READ
 /// | `CreateJoinCode` | Server | `CreateJoinCodes` | `ManageJoinCodes` for more than one use; H3, H4 for the roles it grants |
 /// | `RevokeJoinCode` | Server | none for one's own code | `ManageJoinCodes` for someone else's |
 /// | `FetchServerStats` | Server | `ManageServer` | |
+/// | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin` | Server | `ManageServer` | The owner alone |
+/// | `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | Channels the member may not view are not named |
+/// | `SetPluginChannels` | Server | `ManageServer` | `ViewChannel` in each; the owner alone adds one where a plugin hears or reads |
 /// | `FetchHistory`, `FetchPins` | Channel | `ViewChannel`, `ReadMessageHistory` | |
 /// | `SearchMessages` | Channel when it names one, else server | `ViewChannel`, `ReadMessageHistory` in the channel; none server-wide | Searches only the channels where the member holds both |
 /// | `ListMembers`, `FetchPicture` | Server | none: every member may ask | |
@@ -393,6 +397,14 @@ pub fn requirement(body: &Body) -> Requirement {
         Body::RevokeJoinCode(_) => server(K::RevokeJoinCode, Permissions::EMPTY),
         Body::FetchServerStats(_) => server(K::FetchServerStats, Permissions::MANAGE_SERVER),
 
+        Body::InstallPlugin(_) => server(K::InstallPlugin, Permissions::MANAGE_SERVER),
+        Body::ApprovePlugin(_) => server(K::ApprovePlugin, Permissions::MANAGE_SERVER),
+        Body::ConfigurePlugin(_) => server(K::ConfigurePlugin, Permissions::MANAGE_SERVER),
+        Body::SetPluginChannels(_) => server(K::SetPluginChannels, Permissions::MANAGE_SERVER),
+        Body::EnablePlugin(_) => server(K::EnablePlugin, Permissions::MANAGE_SERVER),
+        Body::RemovePlugin(_) => server(K::RemovePlugin, Permissions::MANAGE_SERVER),
+        Body::ListPlugins(_) => server(K::ListPlugins, Permissions::MANAGE_SERVER),
+
         Body::FetchHistory(request) => channel(K::FetchHistory, request.channel_id, READ_CHAT),
         Body::SearchMessages(request) => {
             if request.channel_id == 0 {
@@ -474,121 +486,4 @@ pub fn status_of_denied(denied: &Denied) -> Status {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_catalogue_has_sixty_four_requests_and_the_bulk_ones_are_never_audited() {
-        assert_eq!(RequestKind::ALL.len(), 64);
-        for &kind in RequestKind::ALL {
-            if kind.is_bulk() {
-                assert!(!is_administrative(kind), "{}", kind.name());
-            }
-            if matches!(
-                kind.area(),
-                Area::Structure | Area::Roles | Area::Moderation
-            ) {
-                // A report is not an act of administration, and the log
-                // does not name who made it.
-                assert_eq!(
-                    is_administrative(kind),
-                    kind != RequestKind::SubmitReport,
-                    "{}",
-                    kind.name()
-                );
-            }
-            if matches!(kind.area(), Area::Session | Area::Voice) {
-                assert_eq!(
-                    is_administrative(kind),
-                    kind == RequestKind::LeaveServer,
-                    "{}",
-                    kind.name()
-                );
-            }
-        }
-        assert!(served_by_connection(RequestKind::LinkReport));
-        assert!(completed_by_connection(RequestKind::FetchServerStats));
-        let body = Body::JoinVoice(v2::JoinVoice::default());
-        assert_eq!(requirement(&body).kind, RequestKind::JoinVoice);
-    }
-
-    #[test]
-    fn a_refusal_names_its_rule_and_its_bits() {
-        let status = status_of_denied(&Denied::MissingPermissions(Permissions::KICK_MEMBERS));
-        assert_eq!(status.code, StatusCode::PermissionDenied as i32);
-        assert_eq!(status.missing_permissions, Permissions::KICK_MEMBERS.bits());
-        assert_eq!(status.rule, HierarchyRule::Unspecified as i32);
-
-        let status = status_of_denied(&Denied::EqualRank);
-        assert_eq!(status.code, StatusCode::PermissionDenied as i32);
-        assert_eq!(status.rule, HierarchyRule::H7 as i32);
-
-        let status = status_of_denied(&Denied::PermissionEscalation(Permissions::SPEAK));
-        assert_eq!(status.rule, HierarchyRule::H4 as i32);
-        assert_eq!(status.missing_permissions, Permissions::SPEAK.bits());
-
-        let status = status_of_denied(&Denied::OverlappingOverwrite(Permissions::SPEAK));
-        assert_eq!(status.code, StatusCode::Invalid as i32);
-        assert_eq!(status.rule, HierarchyRule::Unspecified as i32);
-    }
-
-    #[test]
-    fn the_permission_to_publish_depends_on_the_kind_of_track() {
-        let publish = |kind: v2::TrackKind| {
-            requirement(&Body::PublishTrack(v2::PublishTrack {
-                kind: kind as i32,
-                ..Default::default()
-            }))
-        };
-        assert_eq!(publish(v2::TrackKind::Voice).all_of, Permissions::EMPTY);
-        assert_eq!(
-            publish(v2::TrackKind::Screen).all_of,
-            Permissions::STREAM_SCREEN
-        );
-        assert_eq!(
-            publish(v2::TrackKind::ScreenAudio).all_of,
-            Permissions::STREAM_SCREEN
-        );
-        assert_eq!(
-            publish(v2::TrackKind::Camera).all_of,
-            Permissions::STREAM_CAMERA
-        );
-        assert_eq!(
-            publish(v2::TrackKind::AuxAudio).all_of,
-            Permissions::USE_AUX_AUDIO
-        );
-        assert_eq!(publish(v2::TrackKind::Voice).place, Place::VoiceChannel);
-    }
-
-    #[test]
-    fn a_request_about_oneself_and_one_about_someone_else_need_different_things() {
-        let nickname = |user_id| {
-            requirement(&Body::SetNickname(v2::SetNickname {
-                user_id,
-                nickname: "x".to_owned(),
-            }))
-        };
-        assert_eq!(nickname(0).all_of, Permissions::CHANGE_NICKNAME);
-        assert_eq!(nickname(0).hierarchy, Hierarchy::None);
-        assert_eq!(nickname(7).all_of, Permissions::MANAGE_NICKNAMES);
-        assert_eq!(nickname(7).hierarchy, Hierarchy::TargetMember(UserId(7)));
-
-        let ban = |user_id| {
-            requirement(&Body::BanMember(v2::BanMember {
-                user_id,
-                ..Default::default()
-            }))
-        };
-        assert_eq!(ban(7).hierarchy, Hierarchy::TargetMember(UserId(7)));
-
-        let search = |channel_id| {
-            requirement(&Body::SearchMessages(v2::SearchMessages {
-                channel_id,
-                ..Default::default()
-            }))
-        };
-        assert_eq!(search(0).place, Place::Server);
-        assert_eq!(search(4).place, Place::Channel(ChannelId(4)));
-        assert_eq!(search(4).all_of, READ_CHAT);
-    }
-}
+mod tests;

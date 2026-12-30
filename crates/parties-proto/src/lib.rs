@@ -13,6 +13,7 @@
 //! | [`request`] | 5.1, 5.4, 9 | The request catalogue as a table: area, number, stream, rate class |
 //! | [`bulk`] | 7 | Bulk request streams: splitting a page into frames, collecting them, pictures in parts |
 //! | [`transfer`] | 7 | File transfer streams: opening one, checking its header, counting its bytes |
+//! | [`plugins`] | 21, 6 | What the messages of plugins may hold, and the list of them as entries of a page |
 //! | [`query`] | 8 | Server query 2: the request, the signed reply, the bytes that are signed |
 //! | [`stream`] | 2 | Stream types, what an unknown type means, send priorities |
 //! | [`media`] | 6 | Datagram layouts and the header of a video frame stream |
@@ -152,6 +153,7 @@ pub mod links;
 pub mod media;
 pub mod names;
 pub mod picture;
+pub mod plugins;
 pub mod preview;
 pub mod query;
 pub mod request;

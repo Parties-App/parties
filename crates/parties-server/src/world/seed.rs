@@ -86,6 +86,8 @@ pub(super) fn seed(
         bans: BTreeMap::new(),
         pictures: BTreeMap::new(),
         uploads: BTreeMap::new(),
+        plugins: BTreeMap::new(),
+        removed_plugins: BTreeMap::new(),
         owner_code: None,
     };
     storage.write(|tx| {

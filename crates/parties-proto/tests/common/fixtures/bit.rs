@@ -1,4 +1,6 @@
-//! Permission bits, by bit index.
+//! The permission bits of
+//! `docs/architecture/05-permissions-and-roles.md` section 3 that the
+//! fixtures use, by bit index.
 
 pub const VIEW_CHANNEL: u32 = 0;
 pub const VIEW_AUDIT_LOG: u32 = 4;

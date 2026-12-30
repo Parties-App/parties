@@ -41,6 +41,7 @@ use crate::transfer::{
 
 mod announce;
 mod attempt;
+mod handle;
 mod output;
 
 /// Where the answer to a command of the transfers goes.
@@ -682,8 +683,7 @@ impl SessionTask {
                             worker::upload(connection, source, token, resume, hashed, progress);
                         tokio::select! {
                             result = sending => WorkerOutput::Uploaded { id, attempt, result },
-                            // Dropping the step resets its stream with
-                            // `CANCELLED`: the server drops the upload.
+                            // Dropped, its stream says `CANCELLED`.
                             () = cancel.notified() => WorkerOutput::Cancelled { id },
                         }
                     });

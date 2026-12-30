@@ -14,6 +14,8 @@
 //! | `admission` | Whether a verified key is admitted, and its state snapshot |
 //! | `session`, `voice`, `chat`, `moderation`, `structure`, `roles`, `server` | The handlers of the request areas |
 //! | `bulk` | The requests that read a lot and are answered as pages |
+//! | `presence` | What ends with a session, and what the directory shows of a member |
+//! | `plugins` | The plugins of the server |
 //! | `removal` | What the end of a membership takes with it |
 //! | `reports` | The reports of members to the administrators |
 //! | `seed` | What a new server starts with |
@@ -36,6 +38,8 @@ mod bulk;
 mod chat;
 mod former;
 mod moderation;
+mod plugins;
+mod presence;
 mod removal;
 mod reports;
 mod roles;
@@ -55,7 +59,6 @@ use parties_identity::PublicKey;
 use parties_identity::handshake::Exporter;
 use parties_perm::{ChannelId, Permissions, RoleId, Timestamp, UserId};
 use parties_proto::bytes::Bytes;
-use parties_proto::codes::CloseCode;
 use parties_proto::ids::{AttachmentId, JoinCodeId, MessageId, SessionId, TrackId};
 use parties_proto::limits::{UNSENT_ATTACHMENT_LIFETIME, UPLOAD_IDLE_TIMEOUT};
 use parties_proto::text;
@@ -64,6 +67,7 @@ use thiserror::Error;
 
 pub use self::chat::{DownloadTicket, RETENTION_FIELD, UploadTicket};
 pub use self::moderation::{BanRequest, HostError};
+pub use self::plugins::PluginTicket;
 pub use self::search::{SearchBegun, SearchTicket};
 pub use self::server::{MIN_IDENTITY_LEVEL_UNSUPPORTED, NO_PUBLIC_ADDRESS};
 pub use self::session::CONFIGURED_OWNER_KEY;
@@ -72,13 +76,13 @@ use self::access::{Authorized, Reject, Reply, field};
 use self::seed::seed;
 use self::view::{Outbox, SessionView};
 use crate::audit::{AuditAction, AuditChanges, AuditEntry, AuditTarget};
-use crate::bounds::{JOIN_CODE_RETENTION_MS, PRESENCE_OFFLINE_GRACE_MS};
+use crate::bounds::JOIN_CODE_RETENTION_MS;
 use crate::gate::{is_administrative, requirement, served_by_connection};
 use crate::ids::{IdGenerator, TrackIds};
 use crate::model::{
     Durable, JoinCodeStatus, MemberState, PendingUpload, PictureCacheKey, PictureHash, RoleState,
 };
-use crate::outcome::{BulkHandled, Handled, HelloInfo, Outcome, SessionClose};
+use crate::outcome::{BulkHandled, Handled, HelloInfo, Outcome, RemovedPlugin, SessionClose};
 use crate::reports::ReportBook;
 use crate::routing::{RoutingTable, TrackKind};
 use crate::settings::{QueryVisibility, Settings, WorldConfig};
@@ -334,6 +338,8 @@ pub struct World {
     deadline: Option<Option<Timestamp>>,
     /// The join codes whose expiry has been announced.
     expiry_announced: BTreeSet<JoinCodeId>,
+    /// The plugins, where the server has a place for them.
+    plugins: Option<plugins::PluginDesk>,
     /// The reports, but for what they say, which only the database holds.
     reports: ReportBook,
     /// The newest message of every channel that has one.
@@ -359,6 +365,7 @@ pub struct World {
     routing_dirty: bool,
     new_routing: Option<Arc<RoutingTable>>,
     removed_attachments: Vec<AttachmentId>,
+    removed_plugins: Vec<RemovedPlugin>,
     storage_error: Option<StorageError>,
 }
 
@@ -454,6 +461,7 @@ impl World {
             advanced_to: Timestamp(0),
             deadline: None,
             expiry_announced,
+            plugins: None,
             reports,
             last_messages,
             carried: BTreeMap::new(),
@@ -467,6 +475,7 @@ impl World {
             routing_dirty: false,
             new_routing: None,
             removed_attachments: Vec::new(),
+            removed_plugins: Vec::new(),
             storage_error: None,
         };
         world.settle_configured_owner()?;
@@ -900,6 +909,7 @@ impl World {
                 "this request is answered by the connection, not by the world",
             ));
         }
+        self.offered(requirement.kind)?;
         let auth = self.authorize(session, &requirement)?;
         let reason = if is_administrative(requirement.kind) {
             field("reason", text::reason(&frame.reason))?
@@ -981,6 +991,13 @@ impl World {
             Body::RevokeJoinCode(request) => self.revoke_join_code(auth, request, reason),
             Body::FetchServerStats(_) => self.fetch_server_stats(),
 
+            Body::InstallPlugin(request) => self.install_plugin(auth, &request, reason),
+            Body::ApprovePlugin(request) => self.approve_plugin(auth, &request, reason),
+            Body::ConfigurePlugin(request) => self.configure_plugin(auth, &request, reason),
+            Body::SetPluginChannels(request) => self.set_plugin_channels(auth, &request, reason),
+            Body::EnablePlugin(request) => self.enable_plugin(auth, &request, reason),
+            Body::RemovePlugin(request) => self.remove_plugin(auth, &request, reason),
+
             Body::FetchHistory(_)
             | Body::SearchMessages(_)
             | Body::FetchPins(_)
@@ -990,7 +1007,8 @@ impl World {
             | Body::FetchAuditLog(_)
             | Body::FetchPicture(_)
             | Body::FetchTrackPreview(_)
-            | Body::ListReports(_) => Err(Reject::invalid("this request travels on a bulk stream")),
+            | Body::ListReports(_)
+            | Body::ListPlugins(_) => Err(Reject::invalid("this request travels on a bulk stream")),
         }
     }
 
@@ -1014,6 +1032,7 @@ impl World {
             Body::ListJoinCodes(request) => Ok(self.list_join_codes(auth, &request)),
             Body::FetchAuditLog(request) => self.fetch_audit_log(auth, &request),
             Body::ListReports(request) => self.list_reports(auth, request),
+            Body::ListPlugins(_) => self.list_plugins(auth),
             Body::FetchPicture(request) => self.fetch_picture(&request),
             Body::FetchTrackPreview(request) => self.fetch_track_preview(auth, request),
             _ => Err(Reject::invalid(
@@ -1052,6 +1071,7 @@ impl World {
             routing: self.new_routing.take(),
             hello,
             removed_attachments: core::mem::take(&mut self.removed_attachments),
+            removed_plugins: core::mem::take(&mut self.removed_plugins),
             storage_error: self.storage_error.take(),
         }
     }
@@ -1126,107 +1146,6 @@ impl World {
         })?;
         self.d.members.insert(member.id, member);
         Ok(())
-    }
-
-    // ------------------------------------------------------------------
-    // Sessions and presence
-    // ------------------------------------------------------------------
-
-    /// Forgets a session: it leaves voice, and its member goes offline
-    /// after the grace period when it was the last one.
-    fn drop_session(&mut self, id: SessionId) {
-        if !self.sessions.contains_key(&id) {
-            return;
-        }
-        // The session that ends is not told how it ended.
-        let mark = self.outbox.mark();
-        self.leave_voice(id);
-        self.outbox.exclude_since(mark, id);
-        let Some(session) = self.sessions.remove(&id) else {
-            return;
-        };
-        let user = session.user;
-        let now = self.now;
-        // The last local session of a member ends what it granted. Nobody
-        // is left to tell: a member with a local session had no other.
-        if session.local
-            && !self
-                .sessions
-                .values()
-                .any(|other| other.local && other.user == user)
-            && self.local.remove(&user)
-        {
-            self.touch_perms(Scope::one(user), Scope::All);
-        }
-        // The upload streams of the session ended with it.
-        let carried: Vec<AttachmentId> = self
-            .carried
-            .iter()
-            .filter(|(_, session)| **session == id)
-            .map(|(upload, _)| *upload)
-            .collect();
-        for upload in carried {
-            self.release_upload(upload);
-        }
-        let Some(online) = self.online.get_mut(&user) else {
-            return;
-        };
-        online.sessions.retain(|held| *held != id);
-        if online.sessions.is_empty() {
-            online.offline_at = Some(Timestamp(now.0.saturating_add(PRESENCE_OFFLINE_GRACE_MS)));
-            self.deadline = None;
-            // "Last seen" is the moment the last session ended, not the
-            // moment the directory shows it.
-            if let Some(mut member) = self.d.members.get(&user).cloned() {
-                member.last_seen_at = Some(now);
-                // A failure is recorded in the outcome; the session is gone
-                // either way.
-                let _ = self.store_member(member, None);
-            }
-        } else {
-            self.refresh_presence(user);
-        }
-    }
-
-    /// Forgets a session and asks the network part to close it.
-    fn close_session(&mut self, id: SessionId, code: CloseCode) {
-        if self.sessions.contains_key(&id) {
-            self.drop_session(id);
-            self.closes.push(SessionClose { session: id, code });
-        }
-    }
-
-    /// The presence the directory shows for a member: the most present of
-    /// their sessions. A member whose last session just ended, or whose
-    /// first session is being registered, is shown as recorded.
-    fn presence_of(&self, user: UserId) -> v2::Presence {
-        let Some(online) = self.online.get(&user) else {
-            return v2::Presence::Offline;
-        };
-        let connected = most_present(
-            online
-                .sessions
-                .iter()
-                .filter_map(|id| self.sessions.get(id))
-                .map(|session| session.presence),
-        );
-        if connected == v2::Presence::Offline {
-            online.shown
-        } else {
-            connected
-        }
-    }
-
-    /// Announces a member's presence when it is not what the directory
-    /// shows.
-    fn refresh_presence(&mut self, user: UserId) {
-        let presence = self.presence_of(user);
-        if let Some(online) = self.online.get_mut(&user)
-            && online.shown != presence
-        {
-            online.shown = presence;
-            self.emit_presence(user);
-        }
     }
 
     // ------------------------------------------------------------------
@@ -1408,20 +1327,6 @@ impl World {
             .map(|online| online.sessions.clone())
             .unwrap_or_default()
     }
-}
-
-/// The most present of several presences: online before idle before do not
-/// disturb. A member without a session is offline.
-fn most_present(presences: impl Iterator<Item = v2::Presence>) -> v2::Presence {
-    let rank = |presence: v2::Presence| match presence {
-        v2::Presence::Online => 3,
-        v2::Presence::Idle => 2,
-        v2::Presence::DoNotDisturb => 1,
-        v2::Presence::Offline | v2::Presence::Unspecified => 0,
-    };
-    presences
-        .max_by_key(|presence| rank(*presence))
-        .unwrap_or(v2::Presence::Offline)
 }
 
 /// What `HelloAck` announces under these settings.

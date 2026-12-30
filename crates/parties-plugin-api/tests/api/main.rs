@@ -12,4 +12,5 @@ mod packing;
 mod parts;
 mod random;
 mod settings;
+mod values;
 mod weights;

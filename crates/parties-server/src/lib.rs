@@ -13,7 +13,8 @@
 //!
 //! | Module | Document, section | What it holds |
 //! |---|---|---|
-//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 64 requests, events, time |
+//! | [`plugins`] | 21, 6, 8 | What the server keeps of its plugins, and what it says of them |
+//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 71 requests, events, time |
 //! | [`gate`] | 05, 7.1 | [`gate::requirement`]: what every request needs, as one exhaustive `match` |
 //! | [`routing`] | 06, 5.3 | [`routing::RoutingTable`]: the immutable snapshot media forwarding reads |
 //! | [`outcome`] | 06, 5.2 | What a call hands back: events with their recipients, sessions to close, a new routing table, files to delete |
@@ -73,6 +74,9 @@
 //! | A picture upload stream ended | [`World::picture_wanted`] before it is read, [`World::picture_stored`] with the bytes | A result and an [`outcome::Outcome`] |
 //! | An upload stream opened | [`World::upload_ticket`] with the token | [`world::UploadTicket`]: which file, how long, which hash; or the status to refuse with |
 //! | An upload stream ended | [`World::upload_completed`], [`World::upload_interrupted`] or [`World::upload_cancelled`] | The attachment for `UploadCompleted`, or an [`outcome::Outcome`] |
+//! | The server starts and has a place for plugins | [`World::read_plugins`], then [`World::serve_plugins`] with what the packages say | An [`outcome::Outcome`]. Before the first call every request about plugins is refused, before the second every one but the list |
+//! | An upload stream opened with the token of a package | [`World::plugin_ticket`], then [`World::plugin_checked`] and, once the package is in its place, [`World::plugin_placed`] | [`world::PluginTicket`]; then whether to go on; then the id for `UploadCompleted`, or the status to refuse with |
+//! | The files of a removed plugin are gone | [`World::plugin_files_gone`] | An [`outcome::Outcome`] |
 //! | A download stream opened | [`World::download_ticket`] | [`world::DownloadTicket`]: which file, how long, which hash; or the status to refuse with |
 //! | The host moderates | [`World::kick`], [`World::ban`], [`World::unban`], [`World::set_timeout`], [`World::set_server_mute`], [`World::set_server_deafen`] | A result and an [`outcome::Outcome`] |
 //! | The host starts a server without an owner | [`World::issue_owner_code`], then [`World::join_link`] with it | The join code that makes its bearer the owner |
@@ -91,6 +95,7 @@
 //! - `removed_attachments`: attachments and uploads whose records are gone.
 //!   The network part deletes the files and stops a stream that still
 //!   carries one of them.
+//! - `removed_plugins`: plugins whose files the network part deletes.
 //! - `storage_error`: the database failed; the call changed nothing.
 //!
 //! What stays with the network part, by request:
@@ -236,6 +241,7 @@ pub mod local;
 pub mod model;
 pub mod net;
 pub mod outcome;
+pub mod plugins;
 pub mod reports;
 pub mod routing;
 pub mod settings;

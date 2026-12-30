@@ -1312,7 +1312,7 @@ for in poker is worth nothing; plugins that come with the server are poker and m
 plugins unless its host opens them.
 **Decided by the owner (2026-12-29), knowing its terms:** the music comes from SoundCloud, although the terms forbid "any webcasting radio app" and a key may be withdrawn. Each server needs an
 application of its own registered there.
-**State:** designed. Built are the crate that reads and checks packages, `crates/parties-plugin-api`, and the one that runs a server part in its sandbox, `crates/parties-plugin-host`, all but `voice`. Nothing uses them yet but tests.
+**State:** designed. Built are the crate that reads and checks packages, `crates/parties-plugin-api`, and the one that runs a server part in its sandbox, `crates/parties-plugin-host`, all but `voice`. Since 2026-12-30 a server installs and keeps plugins ([21](21-plugins.md) sections 6 and 8); nothing but tests runs one yet.
 **Where:** [21](21-plugins.md), [the interface](../../crates/parties-plugin-api/wit/).
 
 ### D-57 — Transcripts of a voice channel, by a plugin

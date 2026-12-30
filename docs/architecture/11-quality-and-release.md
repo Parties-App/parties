@@ -185,7 +185,7 @@ encoding gives its input back; memory is bounded by the length of the input
 |---|---|---|
 | Variable-length integers, frame lengths | Peer | `varint`, `frame` |
 | Requests of a client, and the login | Client, the login unauthenticated | `client_frame`, `client_handshake` |
-| Responses, events, the snapshot in frames, pages and pictures in parts | Server | `server_frame`, `server_handshake`, `bulk_answer` |
+| Responses, events, the snapshot in frames, pages (the list of plugins too) and pictures in parts | Server | `server_frame`, `server_handshake`, `bulk_answer` |
 | Headers and replies of file and picture streams | Peer | `transfer_header` |
 | Voice datagrams and keyframe requests | Peer | `datagram` |
 | Header of a video frame stream, and the stream as a viewer reads it | Peer | `video_header`, `video_stream` |

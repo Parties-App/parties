@@ -21,8 +21,8 @@ use crate::plugins::{InstalledPlugin, RunId, SettingValue};
 /// The world for one plugin that is wanted, while it asks.
 #[derive(Debug)]
 pub struct AskingPlugin<'a> {
-    world: &'a mut World,
-    plugin: InstalledPlugin,
+    pub(super) world: &'a mut World,
+    pub(super) plugin: InstalledPlugin,
 }
 
 impl World {
@@ -80,7 +80,7 @@ impl AskingPlugin<'_> {
     }
 
     /// A channel, if the plugin is on for it.
-    fn channel(&self, id: ChannelId) -> Option<&ChannelState> {
+    pub(super) fn channel(&self, id: ChannelId) -> Option<&ChannelState> {
         let is_on = self.plugin.channels.contains(&id);
         self.world.d.channels.get(&id).filter(|_| is_on)
     }

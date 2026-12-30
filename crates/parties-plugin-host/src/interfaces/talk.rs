@@ -40,7 +40,7 @@ impl Plugin {
         if !self.capabilities.chat_post {
             return Err(PostError::NoSuchChannel);
         }
-        if !self.posts.take(Instant::now()) {
+        if !self.shared.posts.take(Instant::now()) {
             return Err(PostError::TooMany);
         }
         Ok(Arc::clone(&self.shared.world))

@@ -1,15 +1,15 @@
-//! The tables `plugins`, what belongs to each, and `removed_plugins`
+//! The tables `plugins`, what belongs to each, `plugin_authors` and `removed_plugins`
 //! (`docs/architecture/21-plugins.md` section 8).
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use parties_perm::ChannelId;
+use parties_perm::{ChannelId, UserId};
 use parties_plugin_api::manifest::PluginId;
 use rusqlite::{OptionalExtension as _, params};
 
 use super::{Storage, StorageError, Tx, corrupt, loaded, stored};
 use crate::ids::PluginNumber;
-use crate::plugins::{InstalledPlugin, OffBecause, Secret, SettingValue};
+use crate::plugins::{InstalledPlugin, OffBecause, PluginAuthor, Secret, SettingValue};
 
 /// A value to write for a setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,6 +117,26 @@ impl Storage {
         }
         Ok(removed)
     }
+
+    /// The names plugins wrote messages under, by the number they have as the
+    /// author.
+    pub(super) fn load_plugin_authors(
+        &self,
+    ) -> Result<BTreeMap<UserId, PluginAuthor>, StorageError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id, plugin_id, name FROM plugin_authors")?;
+        let mut rows = statement.query([])?;
+        let mut authors = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let author = PluginAuthor {
+                plugin: plugin_id("plugin_authors", &row.get::<_, String>(1)?)?,
+                name: row.get(2)?,
+            };
+            authors.insert(UserId(loaded(row.get(0)?)), author);
+        }
+        Ok(authors)
+    }
 }
 
 impl Tx<'_> {
@@ -199,6 +219,19 @@ impl Tx<'_> {
         self.tx.execute(
             "INSERT INTO removed_plugins (plugin_id, keep_files) VALUES (?1, ?2)",
             params![plugin.id.as_str(), keep_files],
+        )?;
+        Ok(())
+    }
+
+    /// Records under which name a plugin writes.
+    pub(crate) fn insert_plugin_author(
+        &self,
+        id: UserId,
+        author: &PluginAuthor,
+    ) -> Result<(), StorageError> {
+        self.tx.execute(
+            "INSERT INTO plugin_authors (id, plugin_id, name) VALUES (?1, ?2, ?3)",
+            params![stored(id.0), author.plugin.as_str(), author.name],
         )?;
         Ok(())
     }

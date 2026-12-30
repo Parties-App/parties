@@ -28,6 +28,7 @@ mod bans;
 mod chat;
 mod file;
 mod former;
+mod ids;
 mod plugins;
 mod reports;
 mod schema;
@@ -443,37 +444,6 @@ impl Storage {
         Ok(value)
     }
 
-    /// The largest identifier the database holds, 0 when it holds none. The
-    /// world resumes assigning identifiers after it.
-    ///
-    /// # Errors
-    ///
-    /// [`StorageError::Sqlite`] when SQLite fails.
-    pub fn max_assigned_id(&self) -> Result<u64, StorageError> {
-        let mut largest = 0u64;
-        for table in [
-            "users",
-            "former_members",
-            "roles",
-            "channels",
-            "join_codes",
-            "bans",
-            "audit_log",
-            "messages",
-            "attachments",
-            "reports",
-            "plugins",
-        ] {
-            let value: Option<i64> =
-                self.connection
-                    .query_row(&format!("SELECT MAX(id) FROM {table}"), [], |row| {
-                        row.get(0)
-                    })?;
-            largest = largest.max(value.map_or(0, loaded));
-        }
-        Ok(largest)
-    }
-
     /// The cache key of the server, when the database holds one: a server
     /// makes it at its first start ([`crate::World::open`]).
     ///
@@ -566,6 +536,7 @@ impl Storage {
             pictures: self.load_pictures()?,
             plugins: self.load_plugins()?,
             removed_plugins: self.load_removed_plugins()?,
+            plugin_authors: self.load_plugin_authors()?,
         }))
     }
 

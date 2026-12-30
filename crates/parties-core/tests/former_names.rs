@@ -143,3 +143,40 @@ async fn the_names_beside_events_and_results_are_kept() {
     answer.expect("the message");
     assert_eq!(client.state(session).former.get(25), Some("Eve"));
 }
+
+/// What a plugin wrote is unread and has its name, and mentions nobody even if
+/// a server says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_of_a_plugin_is_unread_and_mentions_nobody() {
+    let mut server = TestServer::start(1, snapshot("Night Shift"));
+    let client = Client::new(9);
+    let session = client.join(&server).await;
+    let mut peer = server.peer().await;
+    let mut changes = client.reader(session).changes();
+    for (id, plugin_id, mentioned) in [(900, "org.example.music", 0), (901, "", 1)] {
+        let created = v2::MessageCreated {
+            message: Some(Message {
+                id,
+                channel_id: GENERAL,
+                author_id: 40,
+                plugin_id: plugin_id.to_owned(),
+                text: "@everyone".to_owned(),
+                mentions: Some(v2::Mentions {
+                    everyone: true,
+                    ..v2::Mentions::default()
+                }),
+                ..Message::default()
+            }),
+            former_members: vec![former(40, "Music")],
+        };
+        peer.event(event::Body::MessageCreated(created)).await;
+        next_changes(&mut changes).await;
+        let state = client.state(session);
+        let marker = state.read_states.get(GENERAL).expect("a marker");
+        assert_eq!(
+            (marker.last_message_id, marker.mention_count),
+            (id, mentioned)
+        );
+        assert_eq!(state.former.get(40), Some("Music"));
+    }
+}

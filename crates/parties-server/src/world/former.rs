@@ -5,6 +5,8 @@
 //! the receiver may not see was left out of it. So a receiver learns the
 //! name of somebody who is gone only together with an id that names them,
 //! and there is no request that lists former members.
+//!
+//! The name of a plugin that wrote a message travels in the same way.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,8 +46,8 @@ fn mentioned_in(mentions: Option<&v2::Mentions>) -> impl Iterator<Item = u64> {
 }
 
 impl World {
-    /// The names of those among `ids` who are no longer members, each once,
-    /// in the order they are first named, at most `limit`. When the database
+    /// The names of those among `ids` who are no longer members or are plugins,
+    /// each once, in the order they are first named, at most `limit`. When the database
     /// fails there are none: the failure is in the outcome, and what the
     /// names were for is still worth sending.
     pub(super) fn former_members(
@@ -60,17 +62,20 @@ impl World {
             .filter(|user| seen.insert(*user))
             .take(limit)
             .collect();
-        if gone.is_empty() {
-            return Vec::new();
-        }
-        let mut found = self
-            .read(|storage| storage.former_names(&gone))
-            .unwrap_or_default();
+        let is_person = |user: &UserId| !self.d.plugin_authors.contains_key(user);
+        let people: Vec<UserId> = gone.iter().copied().filter(is_person).collect();
+        let mut found = if people.is_empty() {
+            BTreeMap::new()
+        } else {
+            self.read(|storage| storage.former_names(&people))
+                .unwrap_or_default()
+        };
         gone.into_iter()
             .filter_map(|user| {
+                let plugin = self.plugin_of(Some(user)).map(|plugin| plugin.name.clone());
                 Some(v2::FormerMember {
                     user_id: user.0,
-                    name: found.remove(&user)?,
+                    name: plugin.or_else(|| found.remove(&user))?,
                 })
             })
             .collect()

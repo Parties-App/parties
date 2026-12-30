@@ -57,6 +57,15 @@ impl TestPlugin {
         self
     }
 
+    /// Other English texts, with all it names.
+    #[must_use]
+    pub fn with_texts(mut self, texts: &str) -> Self {
+        let mut files = self.files.iter_mut();
+        let english = files.find(|(name, _)| name == "l10n/en.ftl");
+        english.expect("every package has them").1 = texts.into();
+        self
+    }
+
     /// Another server part than the one that does nothing.
     #[must_use]
     pub fn with_server(mut self, component: &[u8]) -> Self {

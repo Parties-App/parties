@@ -338,26 +338,14 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
-    use parties_proto::v2;
-
+    use super::super::NewMessage;
     use super::*;
 
     fn message(id: u64, text: &str) -> ChatMessage {
+        let key = MessageKey::of_id(id).unwrap();
         ChatMessage {
-            key: MessageKey::of_id(id).unwrap(),
-            channel_id: 51,
-            author_id: 8,
-            sent_at_ms: 0,
-            text: text.to_owned(),
-            reply_to: None,
-            attachments: Vec::new(),
-            reactions: Vec::new(),
-            mentions: v2::Mentions::default(),
-            mentions_me: false,
-            edited_at_ms: 0,
-            pinned: false,
-            system: None,
             delivery: Delivery::Sent,
+            ..ChatMessage::unsent(key, (51, 8), 0, &NewMessage::text(text))
         }
     }
 

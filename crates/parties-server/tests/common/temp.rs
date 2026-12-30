@@ -43,4 +43,5 @@ DROP TABLE removed_plugins;
 DROP TABLE plugin_settings;
 DROP TABLE plugin_channels;
 DROP TABLE plugin_capabilities;
-DROP TABLE plugins;";
+DROP TABLE plugins;
+DROP TABLE plugin_authors;";

@@ -375,7 +375,7 @@ the code, which also knows the voice channel of a session),
 | `PublishTrack` (screen) | Current voice channel | `StreamScreen` | Role limits |
 | `SendMessage` | Channel | `SendMessages` | Attachments need `AttachFiles`; a reply needs `ReadMessageHistory`, because it shows the start of what it answers; slow mode unless `BypassSlowMode` |
 | `FetchHistory`, `SearchMessages`, download | Channel | `ViewChannel`, `ReadMessageHistory` | |
-| `DeleteMessage` | Channel of message | `ManageMessages` | Or the author |
+| `DeleteMessage` | Channel of message | `ManageMessages` | Or the author. What a plugin wrote has no member as its author: the plugin deletes it itself ([21](21-plugins.md) section 6) |
 | `PinMessage` | Channel of message | `PinMessages` | |
 | `CreateChannel` | Parent category or server | `ManageChannels` | The overwrites that come with it: one about `ViewChannel` alone sets that bit and keeps the rest of what the category says about its target; one with any other bit replaces it and needs what `SetOverwrite` needs |
 | `SetOverwrite`, `DeleteOverwrite` | Channel | `ManageRoles` | H4, H6, H7 |

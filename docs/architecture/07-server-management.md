@@ -181,12 +181,14 @@ knows any more whom it was about (section 12).
 What is done with plugins is an entry each: installed or updated, approved,
 settings, channels, turned on or off, removed. The target has the id of the
 plugin as its name. A setting is there by its key with both values, a secret as
-"changed", also one that an update dropped. Channels that were added and channels
-that were taken away are there by their ids, as an overwrite is, for whoever may
-read the log. The entry about a package that was found missing or changed at a
-start has no actor; one that only could not be read makes none. The server's
-own word has no actor either when it turns plugins off because it ended while
-they ran ([21](21-plugins.md) section 4.4).
+"changed", also one that an update dropped. Channels that were added and
+channels that were taken away are there by their ids, as an overwrite is, for
+whoever may read the log. A message of a plugin that a moderator deleted is
+there as every other, with the id of the plugin besides. The entry about a
+package that was found missing or changed at a start has no actor; one that only
+could not be read makes none. The server's own word has no actor either when it
+turns plugins off because it ended while they ran ([21](21-plugins.md) section
+4.4).
 
 An entry has at most 16 changes with values of 256 characters. A list that is
 longer goes over several of them, and whatever is left out all the same is

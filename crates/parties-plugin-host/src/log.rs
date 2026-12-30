@@ -68,10 +68,12 @@ impl Log {
         self.line(LogSource::Host, text.as_bytes(), Instant::now());
     }
 
-    /// Why a run ended, which is there however much the plugin wrote. Runs
-    /// that fail begin anew only after a while, so these are few.
-    pub(crate) fn note_end(&self, reason: &str) {
-        self.lock().push(LogSource::Host, shown(reason.as_bytes()));
+    /// A line of the host, or of the server around it, that is there however
+    /// much the plugin wrote. Only for what the plugin cannot bring about often:
+    /// why a run ended, for one that fails begins anew only after a while, and
+    /// what is said once in a run.
+    pub fn note_always(&self, text: &str) {
+        self.lock().push(LogSource::Host, shown(text.as_bytes()));
     }
 
     fn line(&self, source: LogSource, line: &[u8], now: Instant) {

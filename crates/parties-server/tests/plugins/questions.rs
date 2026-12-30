@@ -2,7 +2,6 @@
 //! channel it is not on for.
 
 use parties_perm::{ChannelId, Permissions};
-use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::world::{Right, RoleAnswer, Value};
 use parties_proto::v2::{self, ChannelKind, client_frame::Body};
 use parties_server::plugins::RunId;
@@ -24,10 +23,7 @@ fn ask_as<T>(
     run: RunId,
     question: impl FnOnce(&mut AskingPlugin<'_>) -> T,
 ) -> Option<T> {
-    let plugin = PluginId::parse(MUSIC).expect("an id");
-    let (answer, outcome) = h.world.plugin_asks(&plugin, run, h.now, question);
-    h.absorb(outcome);
-    answer
+    h.plugin_asks(MUSIC, run, question)
 }
 
 /// A server on which a plugin that asks for `asks` is on for these channels.

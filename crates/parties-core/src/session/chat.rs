@@ -1035,20 +1035,9 @@ impl SessionTask {
         self.chat.next_local += 1;
         let key = MessageKey::local(self.chat.next_local);
         let row = ChatMessage {
-            key,
-            channel_id,
-            author_id: me,
-            sent_at_ms,
-            text: message.text.clone(),
             reply_to,
             attachments,
-            reactions: Vec::new(),
-            mentions: message.mentions.clone(),
-            mentions_me: false,
-            edited_at_ms: 0,
-            pinned: false,
-            system: None,
-            delivery: Delivery::Sending,
+            ..ChatMessage::unsent(key, (channel_id, me), sent_at_ms, &message)
         };
         // The uploads are the message's now, not the draft's.
         open.uploads

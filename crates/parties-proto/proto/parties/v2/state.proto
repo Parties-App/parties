@@ -362,6 +362,10 @@ message Member {
 // event or a result on the control stream. There is no list of former
 // members to ask for. An id without a name is one whose name the server does
 // not have, or one beyond that number.
+//
+// The name of a plugin that wrote a message travels in the same way, with
+// the number it has as an author (`Message.author_id`), also while the plugin
+// is there: it is no member. It is the name the message was written under.
 message FormerMember {
   uint64 user_id = 1;
   string name = 2;

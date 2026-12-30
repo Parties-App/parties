@@ -37,6 +37,7 @@ use crate::{
         tokens::{RADIUS_CHIP, RADIUS_CONTROL},
         typography::{excerpt, fixed, paragraph, text},
     },
+    view_model::ShellModel,
 };
 
 /// The picture of who wrote a message.
@@ -256,23 +257,13 @@ fn message(
 ) -> Column {
     let (navigation, model) = (&props.navigation, props.navigation.model());
     let id = entry.id.0;
-    let card = Command::ToggleProfileCard(entry.author_id);
-    let picture = control(tokens)
-        .id(format!("message-{id}-picture"))
-        .size(TARGET, TARGET)
-        .align_items(Alignment::Center)
-        .justify(Justify::Center)
-        .rounded(TARGET / 2.0)
-        .called(&entry.author)
-        .on_click(model.command(card))
-        .child(avatar(tokens, &entry.avatar, AvatarLook::plain(PICTURE)));
     let content = Row::new()
         .width(FILL)
         // The button is wider than the picture in the middle of it.
         .spacing(MARGIN - REACH)
         .padding_right(REACH)
         .follows_state()
-        .child(picture)
+        .child(picture(tokens, model, entry))
         .child(words(tokens, props, entry));
 
     let rest = rests(model, window, Command::OpenMessageMenu(entry.id));
@@ -306,6 +297,32 @@ fn message(
     } else {
         block.child(content.opacity(1.0))
     }
+}
+
+/// The picture of who wrote a message, which leads to their sheet. What a
+/// plugin wrote leads nowhere: it is no member.
+fn picture(tokens: &Tokens, model: &ShellModel, entry: &Message) -> Element {
+    let id = format!("message-{}-picture", entry.id.0);
+    let picture = avatar(tokens, &entry.avatar, AvatarLook::plain(PICTURE));
+    if entry.by_plugin {
+        return Row::new()
+            .id(id)
+            .size(TARGET, TARGET)
+            .align_items(Alignment::Center)
+            .justify(Justify::Center)
+            .child(picture)
+            .into();
+    }
+    control(tokens)
+        .id(id)
+        .size(TARGET, TARGET)
+        .align_items(Alignment::Center)
+        .justify(Justify::Center)
+        .rounded(TARGET / 2.0)
+        .called(&entry.author)
+        .on_click(model.command(Command::ToggleProfileCard(entry.author_id)))
+        .child(picture)
+        .into()
 }
 
 /// All of a message beside the picture.
@@ -357,18 +374,19 @@ fn words(tokens: &Tokens, props: &ChatLineProps, entry: &Message) -> Column {
 /// large as a finger needs it.
 fn heading(tokens: &Tokens, navigation: &Navigation, entry: &Message) -> Row {
     let id = entry.id.0;
-    let card = Command::ToggleProfileCard(entry.author_id);
+    let mut author = Row::new()
+        .id(format!("message-{id}-author"))
+        .flex_shrink(1.0)
+        .child(text(TextRole::BodyStrong, tokens.text, &entry.author));
+    if !entry.by_plugin {
+        let card = Command::ToggleProfileCard(entry.author_id);
+        author = author.on_click(navigation.model().command(card));
+    }
     let mut heading = Row::new()
         .width(FILL)
         .spacing(GAP)
         .align_items(Alignment::Center)
-        .child(
-            Row::new()
-                .id(format!("message-{id}-author"))
-                .flex_shrink(1.0)
-                .on_click(navigation.model().command(card))
-                .child(text(TextRole::BodyStrong, tokens.text, &entry.author)),
-        )
+        .child(author)
         .child(fixed(TextRole::Micro, tokens.text_muted, &entry.time));
     if entry.edited {
         let edited = fixed(TextRole::Micro, tokens.text_muted, msg::chat_edited());

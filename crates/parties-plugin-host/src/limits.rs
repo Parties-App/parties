@@ -18,6 +18,9 @@ pub const MAX_PAGE_LEN: usize = 256 * KIB;
 /// The most other events that wait. What starts and ends activities and the
 /// plugin itself has a place beside them.
 pub const MAX_EVENTS: usize = 1024;
+/// The most who came or went that are remembered beyond that, each with where
+/// they are now. Were there more, the plugin is told to ask who is where.
+pub const MAX_LATE_PEOPLE: usize = 1024;
 /// The most pages one plugin has open. With [`MAX_PAGE_LEN`] it bounds what
 /// waits of all of them to 128 MiB.
 pub const MAX_VIEWS: usize = 512;

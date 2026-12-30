@@ -14,8 +14,12 @@ mod kept;
 mod large;
 #[path = "net_plugins/log.rs"]
 mod log;
+#[path = "net_plugins/messages.rs"]
+mod messages;
 #[path = "net_plugins/notes.rs"]
 mod notes;
+#[path = "net_plugins/rooms.rs"]
+mod rooms;
 #[path = "net_plugins/runs.rs"]
 mod runs;
 #[path = "net_plugins/voice.rs"]

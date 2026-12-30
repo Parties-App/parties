@@ -55,7 +55,7 @@ fn of(plugin_id: &str, key: &str, value: Value) -> Body {
     })
 }
 
-fn orders(text: &str) -> Body {
+pub fn orders(text: &str) -> Body {
     setting("orders", Value::Text(text.to_owned()))
 }
 
@@ -122,17 +122,23 @@ pub async fn until(by: &mut Raw, id: &str, state: PluginState) -> v2::PluginInfo
     }
 }
 
+/// What the plugin wrote and what is said about it.
+pub async fn log(by: &mut Raw, id: &str) -> Vec<v2::PluginLogLine> {
+    let plugin_id = id.to_owned();
+    let body = Body::FetchPluginLog(v2::FetchPluginLog { plugin_id });
+    match by.ok(body).await {
+        Some(Payload::FetchPluginLog(log)) => log.lines,
+        other => panic!("not a log: {other:?}"),
+    }
+}
+
 /// Waits until a line of the log has this in it, and gives all of the log.
 pub async fn until_logged(by: &mut Raw, id: &str, text: &str) -> Vec<v2::PluginLogLine> {
     let begin = Instant::now();
     loop {
-        let plugin_id = id.to_owned();
-        let body = Body::FetchPluginLog(v2::FetchPluginLog { plugin_id });
-        let Some(Payload::FetchPluginLog(log)) = by.ok(body).await else {
-            panic!("a log");
-        };
-        if log.lines.iter().any(|line| line.text.contains(text)) {
-            return log.lines;
+        let log = log(by, id).await;
+        if log.iter().any(|line| line.text.contains(text)) {
+            return log;
         }
         assert!(begin.elapsed() < LONG, "{text} never came: {log:?}");
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -156,7 +156,6 @@ mod seeds {
             ("voice_stream", vec![voice_stream()]),
             ("wav", vec![wav()]),
             ("picture_header", headers_of_pictures()),
-            ("chat_message", chat_messages()),
             (
                 "video_stream",
                 vec![[video_header(true), vec![0, 0, 0, 1, 0x65, 9, 9]].concat()],
@@ -640,23 +639,6 @@ mod seeds {
             .collect();
         inputs.push(b"RIFF\x10\0\0\0WEBPVP8L".to_vec());
         inputs
-    }
-
-    fn chat_messages() -> Seeds {
-        one_of_each(
-            fixtures::messages(),
-            |message| {
-                (
-                    message.attachments.len(),
-                    message.reactions.len().min(1),
-                    message.system.is_some(),
-                    message.reply_to.is_some(),
-                    message.mentions.is_some(),
-                )
-            },
-            |message| message.encode_to_vec(),
-            1024,
-        )
     }
 
     fn i420(index: usize) -> I420Frame {

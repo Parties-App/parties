@@ -1,11 +1,12 @@
 //! Answers to commands and messages in a channel
 //! (docs/architecture/21-plugins.md, sections 4.3 and 9).
 
+use std::sync::Arc;
 use std::time::Instant;
 
-use parties_plugin_host::Busy;
 use parties_plugin_host::limits::{ANSWERING, MAX_OPEN_COMMANDS};
 use parties_plugin_host::world::Text;
+use parties_plugin_host::{Busy, Posts};
 
 use crate::common::outside::until;
 use crate::common::{Escape, MANIFEST, command};
@@ -142,6 +143,27 @@ async fn a_plugin_writes_ten_messages_in_ten_seconds() {
         .await;
     let posts = escape.party.posts.lock().expect("the messages").len();
     assert_eq!(posts, 7 + 1);
+}
+
+/// A plugin that breaks off after every tenth message would else write as many
+/// as it can be started.
+#[tokio::test]
+async fn a_plugin_that_is_started_again_has_no_ten_messages_more() {
+    let posts = Arc::new(Posts::default());
+    for answer in ["ok 1", "refused too-many"] {
+        let manifest = format!("{MANIFEST}\n[capabilities]\nchat-post = true\n");
+        let kept = Arc::clone(&posts);
+        let mut escape = Escape::start_with(&manifest, |start| start.posts = kept).await;
+        escape.expect(&[("party post 7 hello", answer)]).await;
+        if answer == "ok 1" {
+            for id in 2..=10 {
+                let expected = format!("ok {id}");
+                escape.expect(&[("party post 7 hello", &expected)]).await;
+            }
+        }
+        escape.run.stop();
+        escape.ended().await;
+    }
 }
 
 #[tokio::test]

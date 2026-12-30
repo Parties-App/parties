@@ -6,10 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use parties_perm::Timestamp;
 use parties_plugin_api::Package;
 use parties_plugin_api::manifest::PluginId;
+use parties_plugin_host::Usage;
+use parties_plugin_host::world::Passage;
 use parties_proto::plugins::{ListedPlugin, listed};
 use parties_proto::v2::{self, StatusCode, client_frame::Body, response::Payload};
 use parties_server::World;
-use parties_server::plugins::{OffBecause, Packages, PluginFacts, PluginRuns, RunId, RunState};
+use parties_server::plugins::{
+    Ear, Gauge, OffBecause, Packages, PluginFacts, PluginRuns, RunId, RunState,
+};
+use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
 use sha2::{Digest, Sha512};
 
@@ -98,6 +103,14 @@ pub fn announce(package: &[u8]) -> Body {
     })
 }
 
+/// A run that takes this much and hears who comes and goes with this.
+pub fn runs(usage: Usage, hear: impl Fn(Passage) + Send + Sync + 'static) -> RunState {
+    RunState::Running {
+        gauge: Gauge::new(move || usage),
+        ear: Ear::new(hear),
+    }
+}
+
 impl Harness {
     /// Installs a plugin as the network part does once every byte is there.
     pub fn install(&mut self, by: Client, plugin: &TestPlugin) -> PluginId {
@@ -135,6 +148,19 @@ impl Harness {
         let mut wanted = self.plugins.runs.wanted.iter();
         let found = wanted.find(|(id, _)| id.as_str() == plugin);
         found.expect("the plugin is wanted").1.id
+    }
+
+    /// A run of a plugin asks something. `None` when nobody wants it any more.
+    pub fn plugin_asks<T>(
+        &mut self,
+        plugin: &str,
+        run: RunId,
+        question: impl FnOnce(&mut AskingPlugin<'_>) -> T,
+    ) -> Option<T> {
+        let plugin = PluginId::parse(plugin).expect("an id");
+        let (answer, outcome) = (self.world).plugin_asks(&plugin, run, self.now, question);
+        self.absorb(outcome);
+        answer
     }
 
     /// Something became of a run, as whoever runs plugins says it.

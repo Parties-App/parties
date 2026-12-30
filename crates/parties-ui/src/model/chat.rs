@@ -197,6 +197,9 @@ pub struct Message {
     pub id: MessageId,
     /// Who wrote it, whatever name they go by now.
     pub author_id: UserId,
+    /// A plugin of the party wrote it: its author is no member, so there is no
+    /// card to open and nobody to report.
+    pub by_plugin: bool,
     pub author: String,
     pub avatar: Avatar,
     pub time: String,

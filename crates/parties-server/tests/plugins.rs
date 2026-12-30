@@ -8,10 +8,14 @@ mod before;
 mod common;
 #[path = "plugins/installing.rs"]
 mod installing;
+#[path = "plugins/messages.rs"]
+mod messages;
 #[path = "plugins/questions.rs"]
 mod questions;
 #[path = "plugins/rights.rs"]
 mod rights;
+#[path = "plugins/rooms.rs"]
+mod rooms;
 #[path = "plugins/running.rs"]
 mod running;
 #[path = "plugins/secrets.rs"]

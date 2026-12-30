@@ -89,6 +89,12 @@ pub const MAX_BANS: usize = 10_000;
 /// gone the longest is dropped: what they wrote stays without a name.
 pub const MAX_FORMER_MEMBERS: usize = 100_000;
 
+/// How many names of plugins a server keeps for the messages they wrote. A
+/// plugin takes one for every name it ever wrote under, so only an owner who
+/// installs without end gets here; from then on a plugin with a new name
+/// cannot write.
+pub const MAX_PLUGIN_AUTHORS: usize = 1024;
+
 /// How many sessions above the cap on sessions the owner and a local
 /// session may take: one seat is kept for whoever has to be able to get in
 /// when the server is full (`docs/architecture/07-server-management.md`

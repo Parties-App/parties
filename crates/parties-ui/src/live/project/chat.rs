@@ -338,6 +338,7 @@ fn message_row(
     Message {
         id: MessageId(message.key.get()),
         author_id: UserId(message.author_id),
+        by_plugin: !message.plugin_id.is_empty(),
         avatar: data.avatar(message.author_id, &author),
         author,
         time: text::clock(sent_at(message)),

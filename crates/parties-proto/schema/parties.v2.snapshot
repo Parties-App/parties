@@ -794,6 +794,7 @@ message parties.v2.Message
   9 edited_at_ms: uint64
   10 pinned: bool
   11 system: message parties.v2.SystemNotice
+  12 plugin_id: string
 
 message parties.v2.MessageCreated
   1 message: message parties.v2.Message

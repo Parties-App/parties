@@ -9,7 +9,7 @@ use parties_proto::limits::{
     CONTENT_HASH_LEN, MAX_ATTACHMENTS_PER_MESSAGE, MAX_MENTIONS_PER_MESSAGE,
     MAX_MESSAGE_CHARS_CEILING, MAX_REACTIONS_PER_MESSAGE, MAX_REPLY_EXCERPT_CHARS,
 };
-use parties_proto::{text, v2};
+use parties_proto::{plugins, text, v2};
 
 use super::{ChatMessage, ChatReaction, Delivery, MessageKey};
 use crate::limits::MAX_KNOWN_REACTORS;
@@ -38,8 +38,10 @@ impl Reader {
 
     /// Whether these mentions name the reader: by name, through a role, or
     /// as everyone. A mention is what the lists say; the text is never
-    /// parsed.
-    pub(crate) fn mentioned(&self, mentions: Option<&v2::Mentions>) -> bool {
+    /// parsed. What a plugin wrote mentions nobody, whatever its lists say
+    /// (`docs/architecture/21-plugins.md`, section 6).
+    pub(crate) fn mentioned(&self, plugin_id: &str, mentions: Option<&v2::Mentions>) -> bool {
+        let mentions = mentions.filter(|_| plugin_id.is_empty());
         mentions.is_some_and(|mentions| {
             mentions.everyone
                 || mentions.user_ids.contains(&self.user_id)
@@ -64,6 +66,8 @@ pub(crate) fn created(event: &v2::event::Body) -> Option<&v2::Message> {
 pub(crate) enum Flaw {
     /// The id is 0, or not one a server can assign.
     Id,
+    /// The id of the plugin that wrote it is longer than one can be.
+    Plugin,
     /// The message is of another channel than the one it was sent for.
     Channel,
     /// The text holds U+0000 or more characters than any server allows.
@@ -127,6 +131,9 @@ pub(crate) fn message(
     if wire.channel_id == 0 || channel_id.is_some_and(|channel| channel != wire.channel_id) {
         return Err(Flaw::Channel);
     }
+    if !wire.plugin_id.is_empty() {
+        plugins::check_id(&wire.plugin_id).map_err(|_| Flaw::Plugin)?;
+    }
     stored_text(&wire.text)?;
     if wire.attachments.len() > MAX_ATTACHMENTS_PER_MESSAGE {
         return Err(Flaw::Attachments);
@@ -160,11 +167,13 @@ pub(crate) fn message(
         });
     }
 
-    let mentions_me = wire.author_id != reader.user_id && reader.mentioned(wire.mentions.as_ref());
+    let mentions_me = wire.author_id != reader.user_id
+        && reader.mentioned(&wire.plugin_id, wire.mentions.as_ref());
     Ok(ChatMessage {
         key,
         channel_id: wire.channel_id,
         author_id: wire.author_id,
+        plugin_id: wire.plugin_id,
         sent_at_ms: TimeSortableId::from_raw(wire.id).map_or(0, TimeSortableId::unix_ms),
         text: wire.text,
         reply_to: wire.reply_to,
@@ -196,7 +205,8 @@ pub(crate) fn edit(
         return Ok(false);
     }
     row.text.clone_from(&edit.text);
-    row.mentions_me = row.author_id != reader.user_id && reader.mentioned(Some(&mentions));
+    row.mentions_me =
+        row.author_id != reader.user_id && reader.mentioned(&row.plugin_id, Some(&mentions));
     row.mentions = mentions;
     row.edited_at_ms = edit.edited_at_ms;
     Ok(true)
@@ -318,6 +328,40 @@ mod tests {
         assert!(row.mentions_me);
         assert_eq!(row.reactions[0].users, [ME]);
         assert_eq!(row.attachments.len(), 1);
+    }
+
+    #[test]
+    fn a_plugin_mentions_nobody_whatever_its_message_says() {
+        let every_way = v2::Mentions {
+            everyone: true,
+            user_ids: vec![ME],
+            role_ids: vec![100, 101],
+        };
+        let said = |plugin: &str| v2::Message {
+            plugin_id: plugin.to_owned(),
+            mentions: Some(every_way.clone()),
+            ..wire(900)
+        };
+        assert!(
+            super::message(said(""), None, &reader())
+                .unwrap()
+                .mentions_me
+        );
+        let mut row = super::message(said("org.example.music"), None, &reader()).unwrap();
+        assert_eq!(row.plugin_id, "org.example.music");
+        assert!(!row.mentions_me);
+        let changed = v2::MessageEdit {
+            text: "again".to_owned(),
+            mentions: Some(every_way.clone()),
+            ..v2::MessageEdit::default()
+        };
+        assert!(edit(&mut row, &changed, &reader()).unwrap());
+        assert!(!row.mentions_me);
+
+        let longest = "p".repeat(parties_proto::limits::MAX_PLUGIN_ID_LEN);
+        assert!(super::message(said(&longest), None, &reader()).is_ok());
+        let longer = super::message(said(&(longest + "p")), None, &reader());
+        assert_eq!(longer.unwrap_err(), Flaw::Plugin);
     }
 
     #[test]

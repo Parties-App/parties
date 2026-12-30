@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::*;
+use crate::plugins::{Ear, Gauge};
 
 mod mark;
 
@@ -36,6 +37,8 @@ struct Fake {
     unwritable: Arc<Mutex<usize>>,
     /// How long it takes until something is written, or cannot be.
     writes_for: Duration,
+    /// What the world was told of runs, and when they were let ask it.
+    asking: Happened,
     /// What is told to the plugin while it is started.
     told_at_start: Option<(watch::Sender<Order>, Order)>,
 }
@@ -57,6 +60,7 @@ fn note(happened: &Happened, what: String) {
 struct FakeRun {
     name: String,
     happened: Happened,
+    asking: Happened,
     trap: Arc<Notify>,
     stop: Arc<Notify>,
 }
@@ -81,8 +85,15 @@ impl Running for FakeRun {
         note(&self.happened, format!("configured {}", self.name));
     }
 
-    fn gauge(&self) -> Gauge {
-        Gauge::new(|| -> Usage { unreachable!("nobody asks") })
+    fn state(&self) -> RunState {
+        RunState::Running {
+            gauge: Gauge::new(|| -> Usage { unreachable!("nobody asks") }),
+            ear: Ear::new(|_| unreachable!("nobody speaks")),
+        }
+    }
+
+    fn let_ask(&self) {
+        note(&self.asking, "asks".to_owned());
     }
 }
 
@@ -111,12 +122,18 @@ impl Machine for Fake {
         Ok(FakeRun {
             name,
             happened: Arc::clone(&self.happened),
+            asking: Arc::clone(&self.asking),
             trap: Arc::clone(&self.trap),
             stop: Arc::new(Notify::new()),
         })
     }
 
     async fn report(&self, plugin: &PluginId, _: RunId, state: RunState) {
+        if matches!(state, RunState::Running { .. }) {
+            // The world has more to do.
+            tokio::task::yield_now().await;
+            note(&self.asking, "runs".to_owned());
+        }
         if let RunState::Failed { reason, retry_at } = state {
             let again = if retry_at.is_some() { "again" } else { "never" };
             note(&self.happened, format!("failed {plugin} {again}: {reason}"));
@@ -170,6 +187,7 @@ fn runs(wanted: &[(&str, u64, u64)]) -> PluginRuns {
             sha512: [0; CONTENT_HASH_LEN],
             configuration: *configuration,
             log: Arc::default(),
+            posts: Arc::default(),
         };
         (id(name), run)
     };
@@ -498,6 +516,31 @@ async fn settings_that_change_while_a_plugin_is_started_are_told() {
     let last = happened.lock().expect("the list").last().cloned();
     assert_eq!(last.expect("it began").0, "configured org.example.music 1");
     life.abort();
+}
+
+/// Else it could learn who is in a room and never hear that somebody left. One
+/// that is not wanted any more must not wait for that: it has to end.
+#[tokio::test(start_paused = true)]
+async fn a_plugin_may_ask_once_the_world_knows_of_it_or_is_to_forget_it() {
+    let wanted = runs(&[(MUSIC, 1, 0)]).wanted.remove(&id(MUSIC));
+    let (orders, heard) = watch::channel(Order::Run(wanted.expect("it is wanted")));
+    for (told_at_start, expected) in [
+        (None, vec!["runs", "asks"]),
+        (Some((orders.clone(), Order::Rest)), vec!["asks"]),
+    ] {
+        let fake = Fake {
+            told_at_start,
+            ..Fake::default()
+        };
+        let asking = Arc::clone(&fake.asking);
+        let life = life::live(Arc::new(fake), id(MUSIC), heard.clone(), Arc::default());
+        let life = tokio::spawn(life);
+        moment().await;
+        let asking = asking.lock().expect("the list");
+        let asking: Vec<_> = asking.iter().map(|(what, _)| &what[..]).collect();
+        assert_eq!(asking, expected);
+        life.abort();
+    }
 }
 
 #[tokio::test(start_paused = true)]

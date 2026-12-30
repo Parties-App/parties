@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use parties_perm::Timestamp;
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_host::{Log, Usage};
+use parties_plugin_host::world::Passage;
+use parties_plugin_host::{Log, Posts, Usage};
 use parties_proto::limits::CONTENT_HASH_LEN;
 
 /// One time that a plugin was wanted. Turning it off and on, and installing
@@ -27,10 +28,13 @@ pub struct WantedRun {
     pub id: RunId,
     /// The hash of the package to run.
     pub sha512: [u8; CONTENT_HASH_LEN],
-    /// Another number after every change of the settings: the plugin is told.
+    /// Another number after every change of the settings or of the channels:
+    /// the plugin is told.
     pub configuration: u64,
     /// Where it writes.
     pub log: Arc<Log>,
+    /// How much it wrote into the chat lately.
+    pub posts: Arc<Posts>,
 }
 
 /// The files of a removed plugin that are to go.
@@ -62,8 +66,14 @@ pub struct PluginRuns {
 pub enum RunState {
     /// It is compiled, or waits for its turn.
     Preparing,
-    /// It runs, and takes this much of the machine.
-    Running(Gauge),
+    /// It runs.
+    Running {
+        /// What it takes of the machine.
+        gauge: Gauge,
+        /// What hears who comes into its voice channels and leaves them. Of
+        /// everything after this report nothing is left out.
+        ear: Ear,
+    },
     /// It does not run.
     Failed {
         /// Why, in words of ours: the plugin could put a secret into its own.
@@ -91,6 +101,27 @@ impl Gauge {
 impl fmt::Debug for Gauge {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.read().fmt(f)
+    }
+}
+
+/// Tells a running plugin who comes and goes, without waiting for it.
+#[derive(Clone)]
+pub struct Ear(Arc<dyn Fn(Passage) + Send + Sync>);
+
+impl Ear {
+    /// One that passes it on to this.
+    pub fn new(hear: impl Fn(Passage) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(hear))
+    }
+
+    pub(crate) fn hear(&self, passage: Passage) {
+        (self.0)(passage);
+    }
+}
+
+impl fmt::Debug for Ear {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Ear(..)")
     }
 }
 

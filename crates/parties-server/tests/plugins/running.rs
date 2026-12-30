@@ -8,9 +8,10 @@ use parties_plugin_host::Usage;
 use parties_proto::v2::{
     self, PluginState, StatusCode, client_frame::Body, event, response::Payload,
 };
-use parties_server::plugins::{Gauge, OffBecause, Packages, RunState};
+use parties_server::plugins::{OffBecause, Packages, RunState};
 use parties_testkit::TestPlugin;
 
+use super::common::plugins::runs;
 use super::common::temp::TempDatabase;
 use super::common::{Client, Harness, Login, OWNER_SEED, config};
 use super::{MUSIC, enable, kept, last_entry, listed, log, remove, set, state, text};
@@ -22,14 +23,15 @@ fn plain(version: &str) -> TestPlugin {
 }
 
 fn takes_some() -> RunState {
-    RunState::Running(Gauge::new(|| Usage {
+    let usage = Usage {
         memory: 1,
         memory_limit: 2,
         disk: 3,
         disk_limit: 4,
         processor: Duration::from_millis(5),
         running: Duration::from_millis(6),
-    }))
+    };
+    runs(usage, |_| ())
 }
 
 fn failed(h: &Harness, after_ms: Option<u64>) -> RunState {

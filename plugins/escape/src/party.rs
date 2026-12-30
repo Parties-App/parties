@@ -1,7 +1,7 @@
 //! Asks and does what our interfaces have, and what they must refuse.
 
 use crate::bindings::parties::plugin::activities::{self, Status};
-use crate::bindings::parties::plugin::events::Event;
+use crate::bindings::parties::plugin::events::{Event, Presence};
 use crate::bindings::parties::plugin::party::{self, Right};
 use crate::bindings::parties::plugin::settings::{self, Value};
 use crate::bindings::parties::plugin::types::{Argument, ArgumentValue, Member, Message, Text};
@@ -18,13 +18,17 @@ pub fn word_for(event: &Event) -> String {
         Event::ViewOpened(view) => format!("opened-{}", view.id),
         Event::ViewClosed(id) => format!("closed-{id}"),
         Event::ViewMessage(message) => format!("message-{}", message.view),
-        Event::VoiceJoined(presence) => format!("joined-{}", presence.member.id),
-        Event::VoiceLeft(presence) => format!("left-{}", presence.member.id),
+        Event::VoiceJoined(presence) => format!("joined-{}", who_and_where(presence)),
+        Event::VoiceLeft(presence) => format!("left-{}", who_and_where(presence)),
         Event::SoundEnded(end) => format!("{:?}-{}", end.reason, end.sound),
         Event::Command(command) => format!("command-{}", command.name),
         Event::ChatMessage(message) => format!("chat-{}", message.id),
         Event::Stopping => "stopping".to_owned(),
     }
+}
+
+fn who_and_where(presence: &Presence) -> String {
+    format!("{}-{}", presence.channel, presence.member.id)
 }
 
 fn names(members: &[Member]) -> String {

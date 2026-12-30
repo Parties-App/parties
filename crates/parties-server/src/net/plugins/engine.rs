@@ -8,7 +8,7 @@ use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::{
     Code, CompileError, End, HostError, HostOptions, Patience, PluginHost, Run, Start, StartError,
 };
-use tokio::sync::{Mutex, OnceCell, mpsc, oneshot};
+use tokio::sync::{Mutex, OnceCell, mpsc, oneshot, watch};
 
 use super::notes::Notes;
 use super::party::{Party, PartyClock};
@@ -16,7 +16,7 @@ use super::runs::{Fault, Machine, Running};
 use super::store::{NotThePackage, PluginStore};
 use super::{on_disk, on_disk_patiently};
 use crate::net::command::{Command, HostAction};
-use crate::plugins::{Gauge, RunId, RunState, WantedRun};
+use crate::plugins::{Ear, Gauge, RunId, RunState, WantedRun};
 
 /// The longest reason the compiler may give, in characters.
 const MAX_REASON: usize = 200;
@@ -39,6 +39,13 @@ pub(super) struct Engine {
 pub(super) struct Ready {
     code: Code,
     manifest: Manifest,
+}
+
+/// A plugin that runs.
+pub(super) struct Live {
+    run: Run,
+    /// Whether it may ask the world.
+    asks: watch::Sender<bool>,
 }
 
 impl Fault {
@@ -158,7 +165,7 @@ async fn compile(
 
 impl Machine for Engine {
     type Code = Ready;
-    type Run = Run;
+    type Run = Live;
 
     async fn prepare(&self, plugin: &PluginId, wanted: &WantedRun) -> Result<Ready, Fault> {
         let turn = Arc::clone(&self.turn).lock_owned().await;
@@ -176,10 +183,12 @@ impl Machine for Engine {
         ready.unwrap_or_else(|_| Err(Fault::passing("the server stopped half way")))
     }
 
-    fn start(&self, plugin: &PluginId, wanted: &WantedRun, code: &Ready) -> Result<Run, Fault> {
+    fn start(&self, plugin: &PluginId, wanted: &WantedRun, code: &Ready) -> Result<Live, Fault> {
         let host = self.host.get();
         let host = host.ok_or_else(|| Fault::passing("the plugin host does not run"))?;
-        let party = Party::new(plugin.clone(), wanted.id, self.world.clone(), self.clock);
+        let (asks, may_ask) = watch::channel(false);
+        let world = self.world.clone();
+        let party = Party::new(plugin.clone(), wanted.id, world, self.clock, may_ask);
         let mut start = Start::new(
             code.code.clone(),
             code.manifest.clone(),
@@ -187,9 +196,11 @@ impl Machine for Engine {
             Arc::new(party),
         );
         start.log = Arc::clone(&wanted.log);
+        start.posts = Arc::clone(&wanted.posts);
         start.patience = self.patience;
-        host.start(start)
-            .map_err(|error| Fault::of_the_start(&error))
+        let run = host.start(start);
+        let run = run.map_err(|error| Fault::of_the_start(&error))?;
+        Ok(Live { run, asks })
     }
 
     async fn report(&self, plugin: &PluginId, run: RunId, state: RunState) {
@@ -244,22 +255,29 @@ impl Machine for Engine {
     }
 }
 
-impl Running for Run {
+impl Running for Live {
     async fn ended(&mut self) -> End {
-        Self::ended(self).await
+        self.run.ended().await
     }
 
     fn stop(&self) {
-        Self::stop(self);
+        self.run.stop();
     }
 
     fn configured(&self) {
-        Self::configured(self);
+        self.run.configured();
     }
 
-    fn gauge(&self) -> Gauge {
-        let meter = self.meter();
-        Gauge::new(move || meter.read())
+    fn state(&self) -> RunState {
+        let (meter, rooms) = (self.run.meter(), self.run.rooms());
+        RunState::Running {
+            gauge: Gauge::new(move || meter.read()),
+            ear: Ear::new(move |passage| rooms.passed(passage)),
+        }
+    }
+
+    fn let_ask(&self) {
+        self.asks.send_replace(true);
     }
 }
 

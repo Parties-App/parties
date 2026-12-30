@@ -254,9 +254,12 @@ docker exec parties partiesctl --local --identity /data/admin.key status
 ## Plugins
 
 A plugin is a file that ends in `.pplug`. **This version of the server runs
-plugins, and your members see nothing of them yet:** a plugin can learn who is
-in the party and what they may do, and cannot write, play or show anything. A
-later version adds that.
+plugins, and your members see only what they write:** a plugin can learn who is
+in the party, what they may do, and who comes into the voice channels it is on
+for. It can write into the chats of its channels if you approved that, under its
+own name. It cannot play or show anything; a later version adds that. A message
+of a plugin notifies nobody, and whoever may delete messages can delete it. What
+it wrote stays when you remove the plugin.
 
 Only the owner of the server installs and removes plugins, because a plugin is
 a program of somebody else on your computer. On the computer of the server

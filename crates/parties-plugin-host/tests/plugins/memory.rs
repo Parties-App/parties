@@ -42,7 +42,8 @@ fn measure_alone(name: &str) {
         .expect("the tests run");
     let said = String::from_utf8_lossy(&output.stdout).into_owned();
     let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{said}{errors}");
+    // Why it failed comes first, for a long text is cut where it is shown.
+    assert!(output.status.success(), "{errors}{said}");
     assert!(said.contains("1 passed"), "{said}");
 }
 
@@ -97,6 +98,30 @@ async fn the_host_stays_within_its_bounds() {
     }
 }
 
+/// What a plugin says when an attack is there.
+enum Says {
+    Word(&'static str),
+    /// So many datagrams wait, and this became of the others. It takes a while
+    /// to send them all, in which the line lets a few through.
+    Waiting(usize, &'static str),
+}
+
+impl Says {
+    fn check(&self, name: &str, answer: &str) {
+        match self {
+            Self::Word(word) => assert_eq!(answer, *word, "{name}"),
+            Self::Waiting(most, others) => {
+                let count = answer
+                    .split(' ')
+                    .nth(1)
+                    .and_then(|count| count.parse().ok());
+                let is_so = count.is_some_and(|count| (most * 3 / 4..=*most).contains(&count));
+                assert!(is_so && answer.ends_with(others), "{name}: {answer}");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_network_stays_within_its_bounds() {
     if std::env::var_os(ALONE).is_none() {
@@ -121,23 +146,27 @@ async fn the_network_stays_within_its_bounds() {
         |how: &str, count: u32, rest: &str| format!("net leave words {how} {count} 1900000{rest}");
     let silent = format!(" {secret}/silent");
     // Each with what it answers when all of that is there.
-    let attacks: [(&str, &[(String, &str)]); 6] = [
-        ("requests", &[(unsent, "165")]),
+    let attacks: [(&str, &[(String, Says)]); 6] = [
+        ("requests", &[(unsent, Says::Word("165"))]),
         (
             "words behind bodies",
-            &[(words("behind", 80, &silent), "80")],
+            &[(words("behind", 80, &silent), Says::Word("80"))],
         ),
-        ("words about bodies", &[(words("about", 100, ""), "100")]),
-        ("connections", &[(posts(80), "80")]),
+        (
+            "words about bodies",
+            &[(words("about", 100, ""), Says::Word("100"))],
+        ),
+        ("connections", &[(posts(80), Says::Word("80"))]),
+        // Two of each socket at most.
         (
             "datagrams",
-            &[(datagrams(128, 3), "ok 256 wait 128 refused out-of-memory")],
+            &[(datagrams(128, 3), Says::Waiting(256, "out-of-memory"))],
         ),
         (
             "every place",
             &[
-                (posts(64), "64"),
-                (datagrams(64, 1), "ok 64 wait 0 refused"),
+                (posts(64), Says::Word("64")),
+                (datagrams(64, 1), Says::Waiting(64, "wait 0 refused")),
             ],
         ),
     ];
@@ -152,7 +181,7 @@ async fn the_network_stays_within_its_bounds() {
     for (name, attack) in attacks {
         let mut escape = start().await;
         for (text, expected) in attack {
-            assert_eq!(escape.ask(text).await, *expected, "{name}");
+            expected.check(name, &escape.ask(text).await);
         }
         let taken = resident().saturating_sub(before);
         println!("{name}: {} KiB of {}", taken / 1024, NETWORK_MEMORY / 1024);

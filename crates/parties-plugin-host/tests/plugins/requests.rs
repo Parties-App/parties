@@ -37,7 +37,10 @@ fn secret() -> String {
 
 #[tokio::test]
 async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
-    let ignored = || servers().ignored.load(Ordering::SeqCst);
+    let there = || {
+        let servers = servers();
+        [&servers.ignored, &servers.dripping].map(|count| count.load(Ordering::SeqCst))
+    };
     let mut escape = start().await;
     let web = web();
     // They have answered and take nothing of the request, or hardly anything.
@@ -46,7 +49,7 @@ async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
     let dripping = format!("net post many {web}/dripping 40 500");
     let answer = escape.ask(&dripping).await;
     assert_eq!(answer, "16 then connection-limit-reached");
-    assert_eq!(ignored(), 32);
+    assert_eq!(there(), [16, 16]);
     escape.expect(&[("net let-go", "ok")]).await;
     let let_go = Instant::now();
     // What it said is still sent, and has its places for as long.
@@ -55,9 +58,9 @@ async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
     assert_eq!(answer, "refused connection-limit-reached");
     let most = SENT_BEHIND + Duration::from_secs(4);
     // Neither the plugin nor the system has any of them for longer.
-    while ignored() > 0 {
+    while there() != [0, 0] {
         tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(let_go.elapsed() < most, "{} are there", ignored());
+        assert!(let_go.elapsed() < most, "{:?} are there", there());
     }
     // All the places are free.
     let again = format!("net get-many {web}/early 32");

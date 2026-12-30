@@ -296,7 +296,8 @@ impl PluginHost {
                     End::Failed(Failure::Host)
                 });
                 ending.close();
-                drop(memory);
+                // Whoever hears of the end is to find nothing of the run.
+                drop((ending, memory));
                 // Nobody may want to know.
                 let _ = sender.send(end);
             })?;

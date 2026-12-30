@@ -35,8 +35,10 @@ pub struct Servers {
     pub web: SocketAddr,
     /// How many wait for the rest of `/stalling`.
     pub stalling: Arc<AtomicUsize>,
-    /// How many still talk at `/early` and `/dripping`, which have answered.
+    /// How many still talk at `/early`, which has answered.
     pub ignored: Arc<AtomicUsize>,
+    /// And at `/dripping`.
+    pub dripping: Arc<AtomicUsize>,
     /// How those ended that went to `/heed`.
     pub endings: Endings,
     /// The same with a certificate.
@@ -140,6 +142,7 @@ fn start() -> Servers {
         web,
         stalling: counts.stalling,
         ignored: counts.ignored,
+        dripping: counts.dripping,
         endings: counts.endings,
         secret,
         authority,
@@ -191,6 +194,7 @@ struct Counts {
     endings: Endings,
     stalling: Arc<AtomicUsize>,
     ignored: Arc<AtomicUsize>,
+    dripping: Arc<AtomicUsize>,
 }
 
 /// Answers one request that comes over this connection.
@@ -227,9 +231,15 @@ fn answer(stream: &mut (impl Read + Write), raw: &TcpStream, counts: &Counts) ->
         return stream.read(&mut [0]).map(drop);
     }
     if path == "/early" || path == "/dripping" {
-        counts.ignored.fetch_add(1, Ordering::SeqCst);
-        let gone = ignore(stream, path == "/dripping");
-        counts.ignored.fetch_sub(1, Ordering::SeqCst);
+        let drips = path == "/dripping";
+        let count = if drips {
+            &counts.dripping
+        } else {
+            &counts.ignored
+        };
+        count.fetch_add(1, Ordering::SeqCst);
+        let gone = ignore(stream, raw, drips);
+        count.fetch_sub(1, Ordering::SeqCst);
         return gone;
     }
     if path.starts_with("/deaf") {
@@ -290,13 +300,18 @@ fn answer(stream: &mut (impl Read + Write), raw: &TcpStream, counts: &Counts) ->
 
 /// Answers at once and stays until the other side is gone. Of what that still
 /// says it takes nothing, or a little now and then.
-fn ignore(stream: &mut (impl Read + Write), drips: bool) -> io::Result<()> {
+fn ignore(stream: &mut (impl Read + Write), raw: &TcpStream, drips: bool) -> io::Result<()> {
     stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello")?;
     stream.flush()?;
     // So little that it has not taken everything when its time is up.
     let mut drop = [0; 200];
     loop {
         std::thread::sleep(Duration::from_millis(100));
+        // Only Windows throws away what came before a connection was cut.
+        // Elsewhere that would be read first, for as long again.
+        if let Some(cut) = raw.take_error()? {
+            return Err(cut);
+        }
         if !drips {
             // Nobody waits for this. It shows whether somebody is there.
             stream.write_all(b"?")?;

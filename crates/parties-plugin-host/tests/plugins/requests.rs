@@ -178,17 +178,28 @@ async fn a_body_the_plugin_breaks_off_does_not_look_whole() {
 async fn whoever_still_takes_a_request_is_not_silent() {
     let mut escape = start().await;
     let (web, secret) = (web(), secret());
-    for (post, expected) in [
+    // macOS keeps some 400 KiB of what goes over the loopback, whatever the
+    // two sides ask it for. The other side is silent while it sips those, at
+    // 8 KiB in 20 ms and more, though it still has something to take.
+    let (patience, pieces) = if cfg!(target_vendor = "apple") {
+        (2500, 2500)
+    } else {
+        (500, 700)
+    };
+    let sipped = format!("ok 200 - {}", pieces * 1024);
+    for (patience, post, expected) in [
         // The plugin takes its time.
-        (format!("500 10 150 {web}/count"), "ok 200 - 10240"),
+        (500, format!("10 150 {web}/count"), "ok 200 - 10240"),
         // The other side does, and longer than that.
-        (format!("500 700 0 {web}/sipping"), "ok 200 - 716800"),
-        (format!("500 700 0 {secret}/sipping"), "ok 200 - 716800"),
+        (patience, format!("{pieces} 0 {web}/sipping"), &*sipped),
+        (patience, format!("{pieces} 0 {secret}/sipping"), &*sipped),
     ] {
         let start = Instant::now();
+        let post = format!("{patience} {post}");
         let answer = escape.ask(&format!("net leave slowly {post}")).await;
         assert_eq!(answer, expected, "{post}");
-        assert!(start.elapsed() > Duration::from_millis(1000), "{post}");
+        let least = Duration::from_millis(2 * patience);
+        assert!(start.elapsed() > least, "{post}");
     }
     // When all was sent, or the plugin says nothing more, it has so long.
     for post in [

@@ -9,12 +9,16 @@ use std::time::Instant;
 use parties_plugin_api::Transport;
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::UdpSocket;
+use tokio::time::{self, sleep, sleep_until};
 
 use super::errors::Fault;
+use super::shortage::{attempt, is_short};
 use super::traffic::Direction;
 use super::{Family, Reach, bound_buffers};
 use crate::held::Holding;
-use crate::limits::{DATAGRAM_COST, MAX_DATAGRAM_LEN, MAX_WAITING_DATAGRAMS_LEN};
+use crate::limits::{
+    DATAGRAM_COST, MAX_DATAGRAM_LEN, MAX_WAITING_DATAGRAMS_LEN, SHORTAGE_PAUSE, SOCKET_BUFFER,
+};
 use crate::meter::lock;
 use crate::open::Connection;
 
@@ -25,6 +29,9 @@ pub(super) struct Udp {
     peer: Mutex<Option<SocketAddr>>,
     /// The datagrams that wait for their turn.
     waiting: Holding,
+    /// Until when there is no use in sending, for the system was short of
+    /// memory.
+    short_until: Mutex<Option<time::Instant>>,
     reach: Arc<Reach>,
     _place: Arc<Connection>,
 }
@@ -52,6 +59,7 @@ impl Udp {
             bound: OnceLock::new(),
             peer: Mutex::default(),
             waiting: Holding::new(MAX_WAITING_DATAGRAMS_LEN),
+            short_until: Mutex::default(),
             reach: Arc::clone(reach),
             _place: reach.place()?,
         })
@@ -121,10 +129,17 @@ impl Udp {
         let cost = data.len() + DATAGRAM_COST;
         let _waiting = self.waiting.hold(cost).ok_or(Fault::NoMemory)?;
         self.reach.traffic.wait(Direction::Out, cost).await;
-        // Time passed, and the peer may be another one.
-        let target = self.target(data.len(), to)?;
-        bound.socket.send_to(data, target).await?;
-        Ok(())
+        loop {
+            bound.socket.writable().await?;
+            // Time passed, and the peer may be another one.
+            let target = self.target(data.len(), to)?;
+            match attempt(|| bound.socket.try_send_to(data, target)) {
+                Ok(_) => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) if is_short(&error) => sleep(SHORTAGE_PAUSE).await,
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 
     /// Sends it if that needs no waiting, and says whether it did.
@@ -136,14 +151,17 @@ impl Udp {
         let Ok(taken) = taken else {
             return Ok(false);
         };
-        match bound.socket.try_send_to(data, target) {
-            Ok(_) => Ok(true),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                traffic.give_back(Direction::Out, taken);
-                Ok(false)
-            }
-            Err(error) => Err(error.into()),
+        let error = match attempt(|| bound.socket.try_send_to(data, target)) {
+            Ok(_) => return Ok(true),
+            Err(error) => error,
+        };
+        if is_short(&error) {
+            *lock(&self.short_until) = Some(time::Instant::now() + SHORTAGE_PAUSE);
+        } else if error.kind() != io::ErrorKind::WouldBlock {
+            return Err(error.into());
         }
+        traffic.give_back(Direction::Out, taken);
+        Ok(false)
     }
 
     pub(super) async fn receive(&self) -> Result<(Vec<u8>, SocketAddr), Fault> {
@@ -230,6 +248,10 @@ impl Udp {
             Ok(bound) => drop(bound.socket.writable().await),
             Err(_) => return,
         }
+        let short_until = *lock(&self.short_until);
+        if let Some(until) = short_until {
+            sleep_until(until).await;
+        }
         self.reach.traffic.open(Direction::Out).await;
     }
 
@@ -248,7 +270,7 @@ pub(super) fn open(family: Family, address: SocketAddr) -> io::Result<UdpSocket>
     if family == Family::V6 {
         socket.set_only_v6(true)?;
     }
-    bound_buffers(&socket)?;
+    bound_buffers(&socket, [SOCKET_BUFFER; 2])?;
     socket.set_nonblocking(true)?;
     socket.bind(&address.into())?;
     UdpSocket::from_std(socket.into())

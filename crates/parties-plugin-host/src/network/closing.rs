@@ -13,6 +13,8 @@ use std::time::Instant;
 use socket2::SockRef;
 use tokio::net::TcpStream;
 
+#[cfg(windows)]
+use super::shortage::is_short;
 #[cfg(not(windows))]
 use super::tcp::{Receiving, Sending};
 use crate::open::Connection;
@@ -62,7 +64,8 @@ pub(super) fn say_end(stream: &Arc<TcpStream>, place: &Arc<Connection>, time: Du
 #[cfg(windows)]
 fn is_taken(stream: &TcpStream) -> bool {
     let sent = SockRef::from(stream).send(&[]);
-    sent.map_or_else(|error| error.kind() != io::ErrorKind::WouldBlock, |_| true)
+    let waits = |error: io::Error| error.kind() == io::ErrorKind::WouldBlock || is_short(&error);
+    sent.map_or_else(|error| !waits(error), |_| true)
 }
 
 /// Tells the other side that no more bytes come. The system may keep what is

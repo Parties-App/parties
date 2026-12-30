@@ -16,11 +16,11 @@ use wasmtime_wasi::p2::{OutputStream, Pollable};
 
 use super::errors::older;
 use super::streams::Output;
-use super::tcp::{Sending, Tcp, new_socket};
+use super::tcp::{STREAM_BUFFERS, Sending, Tcp, new_socket};
 use super::traffic::Direction;
 use super::udp::Udp;
 use super::*;
-use crate::limits::{NETWORK_STEP, SENT_BEHIND};
+use crate::limits::{NETWORK_STEP, SENT_BEHIND, SOCKET_BUFFER};
 use crate::open::AllOpen;
 
 /// A machine that is in no network but its own.
@@ -176,11 +176,11 @@ pub(super) fn buffers(socket: &Socket) -> [usize; 2] {
 
 #[tokio::test]
 async fn the_system_keeps_no_more_of_a_socket_than_is_said() {
-    let own = [SOCKET_BUFFER; 2];
     let socket = new_socket(Family::V4).expect("a socket");
-    assert_eq!(buffers(&SockRef::from(&socket)), own);
+    assert_eq!(buffers(&SockRef::from(&socket)), STREAM_BUFFERS);
     let socket = super::udp::open(Family::V4, Family::V4.unspecified());
-    assert_eq!(buffers(&SockRef::from(&socket.expect("a socket"))), own);
+    let kept = buffers(&SockRef::from(&socket.expect("a socket")));
+    assert_eq!(kept, [SOCKET_BUFFER; 2]);
 }
 
 /// Writes until nothing more is taken.

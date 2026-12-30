@@ -14,6 +14,7 @@ use rustls::pki_types::PrivateKeyDer;
 use socket2::{Domain, Socket, Type};
 
 use super::endings::Endings;
+use super::patient::Patient;
 
 /// The length of what `/big` says.
 pub const BIG: usize = 3 * 1024 * 1024;
@@ -21,6 +22,16 @@ pub const BIG: usize = 3 * 1024 * 1024;
 pub const MIDDLE: usize = 300_000;
 /// How long `/halting` is silent in the middle of its answer.
 pub const HALT: Duration = Duration::from_millis(1500);
+/// How much `/deaf` says at once. Elsewhere it never pauses. macOS has one
+/// memory for the network of the whole machine, 128 MiB on GitHub's, and here
+/// both sides of every connection lie in it: 80 of them that said more would
+/// take all of it, which is not the doing of the plugin. This is still more than
+/// twice what the host keeps of an answer.
+const SAID_AT_ONCE: usize = if cfg!(target_vendor = "apple") {
+    256 * 1024
+} else {
+    usize::MAX
+};
 /// The name the certificate of [`Servers::secret`] is for.
 pub const SECRET_NAME: &str = "secret.test";
 
@@ -87,13 +98,13 @@ fn listen() -> (TcpListener, SocketAddr) {
 }
 
 /// Serves everybody who comes, each on a thread.
-fn serve(serve: impl Fn(TcpStream) -> io::Result<()> + Clone + Send + 'static) -> SocketAddr {
+fn serve(serve: impl Fn(Patient) -> io::Result<()> + Clone + Send + 'static) -> SocketAddr {
     let (listener, address) = listen();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let serve = serve.clone();
             // Whoever is gone before the end does not matter.
-            std::thread::spawn(move || drop(serve(stream)));
+            std::thread::spawn(move || drop(serve(Patient(stream))));
         }
     });
     address
@@ -118,7 +129,7 @@ fn start() -> Servers {
     let counts = Counts::default();
     let counted = counts.clone();
     let web = serve(move |mut stream| {
-        let raw = stream.try_clone()?;
+        let raw = stream.0.try_clone()?;
         answer(&mut stream, &raw, &counted)
     });
     let counted = counts.clone();
@@ -128,7 +139,7 @@ fn start() -> Servers {
         let mut session = session.map_err(io::Error::other)?;
         // A test measures this process.
         session.set_buffer_limit(Some(16 * 1024));
-        let raw = stream.try_clone()?;
+        let raw = stream.0.try_clone()?;
         let mut stream = rustls::StreamOwned::new(session, stream);
         answer(&mut stream, &raw, &counted)?;
         stream.conn.send_close_notify();
@@ -324,8 +335,14 @@ fn ignore(stream: &mut (impl Read + Write), raw: &TcpStream, drips: bool) -> io:
 /// Answers without an end, and takes nothing of what the other side says.
 fn talk_only(stream: &mut impl Write) -> io::Result<()> {
     stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000000000\r\n\r\n")?;
+    let piece = [b'd'; 4096];
+    for _ in 0..SAID_AT_ONCE / piece.len() {
+        stream.write_all(&piece)?;
+    }
+    // Until whoever asked is gone.
     loop {
-        stream.write_all(&[b'd'; 4096])?;
+        std::thread::sleep(Duration::from_millis(100));
+        stream.write_all(&piece[..1])?;
     }
 }
 

@@ -122,6 +122,9 @@ pub const ACCEPT_AGAIN: Duration = Duration::from_millis(100);
 /// How long bytes are still sent after the plugin let go of the stream it
 /// wrote them to, or of its request: of the answer and of what became of it.
 pub const SENT_BEHIND: Duration = Duration::from_secs(10);
+/// How long a write waits before it is tried again, when the system has no
+/// memory left for the network. The socket cannot tell when there is some.
+pub const SHORTAGE_PAUSE: Duration = Duration::from_millis(50);
 /// What HTTP keeps of a connection in each direction. The headers of an answer
 /// have to fit into it.
 pub const WEB_BUFFER: usize = 16 * KIB;

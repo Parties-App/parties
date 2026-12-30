@@ -73,3 +73,70 @@ fn failed(error: io::Error) -> Error {
         _ => Error::Tls(error),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+    use std::time::Duration;
+
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+    use rustls::pki_types::PrivateKeyDer;
+    use rustls::{ServerConfig, ServerConnection, StreamOwned};
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpStream;
+
+    use super::super::course::Course;
+    use super::*;
+    use crate::network::shortage::tests::{pattern, refuse};
+    use crate::network::tests::{listener, reach};
+
+    /// What `a.test` shows, and the authority behind it.
+    fn shown() -> (ServerConfig, Vec<u8>) {
+        let mut params = CertificateParams::new(Vec::new()).expect("no name");
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let key = KeyPair::generate().expect("a key");
+        let authority = CertifiedIssuer::self_signed(params, key).expect("an authority");
+        let key = KeyPair::generate().expect("a key");
+        let params = CertificateParams::new(vec!["a.test".to_owned()]).expect("a name");
+        let certificate = params.signed_by(&key, &authority).expect("a certificate");
+        let key = PrivateKeyDer::try_from(key.serialize_der()).expect("a key");
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("versions")
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate.der().clone()], key);
+        (config.expect("they fit"), authority.der().to_vec())
+    }
+
+    #[tokio::test]
+    async fn a_shortage_of_the_system_breaks_no_record() {
+        let (config, authority) = shown();
+        let (listener, address) = listener();
+        let heard = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("it came");
+            let session = ServerConnection::new(Arc::new(config)).expect("a session");
+            let mut heard = Vec::new();
+            let mut stream = StreamOwned::new(session, stream);
+            stream.read_to_end(&mut heard).map(|_| heard)
+        });
+        let reach = reach(&[], None);
+        let place = reach.place().expect("a place");
+        let (course, patience) = (Course::new(), Duration::from_secs(5));
+        let stream = TcpStream::connect(address).await.expect("it listens");
+        let wire = Wire::new(stream, &reach.traffic, &place, &course, patience);
+        refuse(2);
+        let stream = Tls::new(vec![authority]).connect("a.test", wire).await;
+        let mut stream = stream.expect("it is whom the authority names");
+        let said = pattern(100_000);
+        for piece in said.chunks(20_000) {
+            refuse(2);
+            stream.write_all(piece).await.expect("it only has to wait");
+        }
+        stream.shutdown().await.expect("it says an end");
+        drop(stream);
+        course.take_left().expect("the connection").close();
+        let heard = heard.join().expect("it does not panic");
+        assert_eq!(heard.expect("a good end"), said);
+    }
+}

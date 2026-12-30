@@ -5,6 +5,7 @@ pub mod grown;
 mod guest;
 pub mod outside;
 mod party;
+mod patient;
 
 use std::collections::HashMap;
 use std::path::Path;

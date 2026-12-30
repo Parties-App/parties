@@ -3,8 +3,8 @@
 use super::*;
 
 #[test]
-fn the_catalogue_has_seventy_one_requests_and_the_bulk_ones_are_never_audited() {
-    assert_eq!(RequestKind::ALL.len(), 71);
+fn the_catalogue_has_seventy_two_requests_and_the_bulk_ones_are_never_audited() {
+    assert_eq!(RequestKind::ALL.len(), 72);
     for &kind in RequestKind::ALL {
         if kind.is_bulk() {
             assert!(!is_administrative(kind), "{}", kind.name());
@@ -23,7 +23,9 @@ fn the_catalogue_has_seventy_one_requests_and_the_bulk_ones_are_never_audited() 
             );
         }
         if kind.area() == Area::Plugins {
-            assert_eq!(is_administrative(kind), !kind.is_bulk(), "{}", kind.name());
+            // The log and the list of the plugins are only read.
+            let reads = kind.is_bulk() || kind == RequestKind::FetchPluginLog;
+            assert_eq!(is_administrative(kind), !reads, "{}", kind.name());
         }
         if matches!(kind.area(), Area::Session | Area::Voice) {
             assert_eq!(

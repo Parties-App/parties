@@ -55,7 +55,7 @@ fn an_update_keeps_what_the_new_version_still_has() {
     h.ok(owner, set(&values));
     h.ok(owner, channels(&[general]));
     h.ok(owner, enable(true));
-    assert_eq!(state(&mut h, owner), PluginState::Waiting);
+    assert_eq!(state(&mut h, owner), PluginState::Preparing);
     let number = kept(&h).number;
 
     // The greeting is gone, the volume goes to 8 only, and the look is a
@@ -91,7 +91,7 @@ label = "label"
         left,
         [(&"look".to_owned(), &look), (&"token".to_owned(), &token)]
     );
-    assert_eq!(state(&mut h, owner), PluginState::Waiting, "it goes on");
+    assert_eq!(state(&mut h, owner), PluginState::Preparing, "it goes on");
     let entry = last_entry(&h);
     let version = &entry.changes[0];
     assert_eq!(
@@ -118,7 +118,7 @@ label = "label"
     assert_eq!(info.state(), PluginState::NeedsApproval);
     assert_eq!(info.unapproved, ["chat-post"]);
     h.ok(owner, approve("3.0.0", &["voice-play", "chat-post"]));
-    assert_eq!(state(&mut h, owner), PluginState::Waiting);
+    assert_eq!(state(&mut h, owner), PluginState::Preparing);
 
     // What it did not ask for in between is asked again.
     h.install(owner, &music("4.0.0"));

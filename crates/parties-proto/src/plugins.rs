@@ -14,15 +14,17 @@ use thiserror::Error;
 use crate::limits::{
     CONTENT_HASH_LEN, MAX_NAME_CHARS, MAX_PLUGIN_CAPABILITIES, MAX_PLUGIN_CAPABILITY_LEN,
     MAX_PLUGIN_CHANNELS, MAX_PLUGIN_CHOICES, MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_COMMANDS,
-    MAX_PLUGIN_ID_LEN, MAX_PLUGIN_PACKAGE_LEN, MAX_PLUGIN_SETTING_CHANGES,
-    MAX_PLUGIN_SETTING_KEY_LEN, MAX_PLUGIN_SETTING_LEN, MAX_PLUGIN_SETTINGS,
-    MAX_PLUGIN_VERSION_LEN, MAX_PLUGINS,
+    MAX_PLUGIN_ID_LEN, MAX_PLUGIN_LOG_LEN, MAX_PLUGIN_LOG_LINE_LEN, MAX_PLUGIN_LOG_LINES,
+    MAX_PLUGIN_PACKAGE_LEN, MAX_PLUGIN_SETTING_CHANGES, MAX_PLUGIN_SETTING_KEY_LEN,
+    MAX_PLUGIN_SETTING_LEN, MAX_PLUGIN_SETTINGS, MAX_PLUGIN_VERSION_LEN, MAX_PLUGINS,
+    PLUGIN_LOG_LINE_COST,
 };
 use crate::v2::plugin_entry::Kind;
 use crate::v2::plugin_setting_change::Value;
 use crate::v2::{
-    ApprovePlugin, ConfigurePlugin, InstallPlugin, Plugin, PluginEntry, PluginInfo, PluginPage,
-    PluginPart, PluginSecret, PluginSetting, SetPluginChannels,
+    ApprovePlugin, ConfigurePlugin, FetchPluginLogResult, InstallPlugin, Plugin, PluginEntry,
+    PluginInfo, PluginLogLine, PluginPage, PluginPart, PluginSecret, PluginSetting,
+    SetPluginChannels,
 };
 
 /// The longest text of a list that is for people, in bytes: 200 characters
@@ -284,6 +286,33 @@ fn unsound(info: &PluginInfo, error: PluginError) -> ListedPlugin {
         },
         settings: Vec::new(),
     }
+}
+
+/// The answer to `FetchPluginLog`: as many of the last of these lines as it
+/// may have. They come with the oldest first.
+#[must_use]
+pub fn log(mut lines: Vec<PluginLogLine>) -> FetchPluginLogResult {
+    let mut len = 0;
+    let fitting = lines.iter().rev().take(MAX_PLUGIN_LOG_LINES);
+    let fitting = fitting.take_while(|line| {
+        len += line.text.len() + PLUGIN_LOG_LINE_COST;
+        len <= MAX_PLUGIN_LOG_LEN
+    });
+    let first = lines.len() - fitting.count();
+    FetchPluginLogResult {
+        lines: lines.split_off(first),
+    }
+}
+
+/// Checks the log of a plugin a server gave.
+///
+/// # Errors
+///
+/// A [`PluginError`]: there are too many lines, or one is too long.
+pub fn check_log(log: &FetchPluginLogResult) -> Result<(), PluginError> {
+    count("lines", log.lines.len(), MAX_PLUGIN_LOG_LINES)?;
+    let mut lines = log.lines.iter();
+    lines.try_for_each(|line| within("a line of the log", &line.text, MAX_PLUGIN_LOG_LINE_LEN))
 }
 
 fn check_info(info: &PluginInfo) -> Result<(), PluginError> {

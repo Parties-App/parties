@@ -7,23 +7,28 @@
 //! | [`PluginFacts`] | In the package: what the plugin is and asks for. Read again at every start |
 //!
 //! What is known of a package is a [`PackageState`]: right after a start
-//! nothing is, and it may be missing. No plugin runs yet: one that is on and
-//! lacks nothing waits for that.
+//! nothing is, and it may be missing. A plugin that is on and lacks nothing is
+//! wanted, and does what the [`RunState`] of its run says.
+
+mod runs;
 
 use core::fmt;
+use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
 
-use parties_perm::ChannelId;
-use parties_plugin_api::manifest::{Asked, Capability, PluginId, Setting, SettingKind};
-use parties_plugin_api::{Manifest, Package};
+use parties_perm::{ChannelId, Timestamp};
+use parties_plugin_api::manifest::{
+    Asked, Capability, FaceManifest, Opens, PluginId, Setting, SettingKind,
+};
+use parties_plugin_api::{Manifest, Package, Part, Parts};
+use parties_plugin_host::Usage;
 use parties_proto::limits::CONTENT_HASH_LEN;
 use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::{self, PluginSettingKind, PluginState};
+use parties_proto::v2::{self, PluginOpens, PluginSettingKind, PluginState};
 
 use crate::ids::PluginNumber;
 
-/// Why a plugin that lacks nothing does not run.
-pub const NOTHING_RUNS_YET: &str = "waits: this version of the server does not run plugins yet";
+pub use self::runs::{Ear, Gauge, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun};
 
 /// What the server keeps of a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +43,8 @@ pub struct InstalledPlugin {
     pub sha512: [u8; CONTENT_HASH_LEN],
     /// Somebody wants it to run.
     pub enabled: bool,
+    /// Why the server turned it off, if it did.
+    pub off_because: Option<OffBecause>,
     /// What the owner approved, in writing ([`Asked`]).
     pub approved: BTreeSet<String>,
     /// The channels it works in.
@@ -66,6 +73,16 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// Who wrote a message of a plugin: kept with the message, so that it reads the
+/// same when the plugin is gone or has another name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginAuthor {
+    /// The id of the plugin.
+    pub plugin: PluginId,
+    /// The name it had, made to fit where the names of members stand.
+    pub name: String,
+}
+
 /// What a package says of its plugin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginFacts {
@@ -81,8 +98,11 @@ pub struct PluginFacts {
     asked: Vec<String>,
     /// It asks to hear voices or to read messages.
     overhears: bool,
+    plays_sound: bool,
     /// Its settings and their labels.
     settings: Vec<(Setting, String)>,
+    /// What the clients are told of it while it runs.
+    wire: v2::Plugin,
 }
 
 /// What the server knows of the package of a plugin that is installed.
@@ -106,6 +126,10 @@ pub struct Packages {
     pub read: Vec<PluginFacts>,
     /// The plugins whose package could not be read.
     pub unreadable: BTreeSet<PluginId>,
+    /// The plugins the server was preparing when it ended.
+    pub ended_preparing: BTreeSet<PluginId>,
+    /// The server ended again and again while plugins ran.
+    pub ended_often: bool,
 }
 
 impl<'a> PackageState<'a> {
@@ -132,6 +156,7 @@ impl PluginFacts {
         let about = &face.plugin;
         let english = |key: &str| package.english(key).unwrap_or_default().to_owned();
         Self {
+            wire: wire_plugin(face, package.parts()),
             id: about.id.clone(),
             version: about.version.to_string(),
             sha512,
@@ -144,11 +169,28 @@ impl PluginFacts {
             overhears: [Capability::VoiceListen, Capability::ChatRead]
                 .into_iter()
                 .any(|capability| capabilities.has(capability)),
+            plays_sound: capabilities.has(Capability::VoicePlay),
             settings: settings
                 .iter()
                 .map(|setting| (setting.clone(), english(&setting.label)))
                 .collect(),
         }
+    }
+
+    /// Its name, in English.
+    pub(crate) fn name(&self) -> &str {
+        &self.words[0]
+    }
+
+    /// The plugin for the clients.
+    #[must_use]
+    pub const fn wire(&self) -> &v2::Plugin {
+        &self.wire
+    }
+
+    /// Whether it asks to play sound in the voice channels.
+    pub(crate) const fn plays_sound(&self) -> bool {
+        self.plays_sound
     }
 
     /// All it asks for, in writing.
@@ -194,52 +236,74 @@ impl InstalledPlugin {
             .collect()
     }
 
-    /// What it does or waits for, and that in words.
-    #[must_use]
-    pub fn state(&self, package: PackageState<'_>) -> (PluginState, String) {
+    /// Whether it is to run: it is on and lacks nothing.
+    pub(crate) fn is_wanted(&self, package: PackageState<'_>) -> bool {
+        self.lacking(package).is_none()
+    }
+
+    /// Why it is not to run, as a state and in words. `None`: it is.
+    pub(crate) fn lacking(&self, package: PackageState<'_>) -> Option<(PluginState, String)> {
         let facts = match package {
             PackageState::Read(facts) => facts,
             PackageState::Checking => {
                 let reason = "the server has just started and is reading its package";
-                return (PluginState::Checking, reason.to_owned());
+                return Some((PluginState::Checking, reason.to_owned()));
             }
             PackageState::Unreadable => {
                 let reason = "its package cannot be read, and the log of the server says why: \
                               start the server again, or install the plugin again";
-                return (PluginState::Unreadable, reason.to_owned());
+                return Some((PluginState::Unreadable, reason.to_owned()));
             }
             PackageState::Missing => {
                 let reason = "Install it again: its package is missing or damaged";
-                return (PluginState::InstallAgain, reason.to_owned());
+                return Some((PluginState::InstallAgain, reason.to_owned()));
             }
         };
         if !self.unapproved(facts).is_empty() {
             let reason = "waits: the owner has not approved all it asks for";
-            return (PluginState::NeedsApproval, reason.to_owned());
+            return Some((PluginState::NeedsApproval, reason.to_owned()));
         }
         if !self.enabled {
-            return (PluginState::Off, "is off".to_owned());
+            let reason = self.off_because.map_or("is off", OffBecause::words);
+            return Some((PluginState::Off, reason.to_owned()));
         }
         let lacking = facts.settings.iter().find(|(setting, _)| {
             setting.required
                 && setting.kind.default_value().is_none()
                 && !self.settings.contains_key(&setting.key)
         });
-        if let Some((setting, _)) = lacking {
+        lacking.map(|(setting, _)| {
             let reason = format!("waits: the setting {} needs a value", setting.key);
-            return (PluginState::NeedsSettings, reason);
-        }
-        (PluginState::Waiting, NOTHING_RUNS_YET.to_owned())
+            (PluginState::NeedsSettings, reason)
+        })
     }
 
-    /// The plugin as `ListPlugins` has it, for somebody who sees these
-    /// channels.
+    /// The plugin as `ListPlugins` has it at the moment `now`, for somebody who
+    /// sees these channels. `run` is what became of its run, if it is wanted.
     pub(crate) fn listed(
         &self,
         package: PackageState<'_>,
+        run: Option<&RunState>,
+        now: Timestamp,
         sees: impl Fn(ChannelId) -> bool,
     ) -> ListedPlugin {
-        let (state, reason) = self.state(package);
+        let (mut usage, mut retry_in_ms) = (None, 0);
+        let (state, reason) = match (self.lacking(package), run) {
+            (Some(lacking), _) => lacking,
+            (None, None | Some(RunState::Preparing)) => {
+                (PluginState::Preparing, "is being prepared".to_owned())
+            }
+            (None, Some(RunState::Running { gauge, .. })) => {
+                usage = Some(wire_usage(gauge.read()));
+                (PluginState::Running, "runs".to_owned())
+            }
+            (None, Some(RunState::Failed { reason, retry_at })) => {
+                // 0 is for one that is not started again.
+                let left = retry_at.map(|at| at.0.saturating_sub(now.0).max(1));
+                retry_in_ms = left.unwrap_or(0);
+                (PluginState::Failed, reason.clone())
+            }
+        };
         let facts = package.facts();
         let [name, summary, publisher] = facts.map(|facts| facts.words.clone()).unwrap_or_default();
         let channels = self.channels.iter().filter(|channel| sees(**channel));
@@ -257,6 +321,8 @@ impl InstalledPlugin {
                 .map(|facts| self.unapproved(facts))
                 .unwrap_or_default(),
             channel_ids: channels.map(|channel| channel.0).collect(),
+            usage,
+            retry_in_ms,
         };
         let settings = facts.map_or(&[][..], |facts| &facts.settings).iter();
         ListedPlugin {
@@ -267,6 +333,39 @@ impl InstalledPlugin {
                 })
                 .collect(),
         }
+    }
+}
+
+fn wire_plugin(face: &FaceManifest, parts: &Parts) -> v2::Plugin {
+    let part = |part: &Part| v2::PluginPart {
+        sha512: part.sha512().to_vec().into(),
+        size: part.bytes().len() as u64,
+    };
+    let opens = match face.activity.as_ref().map(|activity| activity.opens) {
+        None => PluginOpens::Unspecified,
+        Some(Opens::Page) => PluginOpens::Page,
+        Some(Opens::Nothing) => PluginOpens::Nothing,
+    };
+    v2::Plugin {
+        id: face.plugin.id.to_string(),
+        version: face.plugin.version.to_string(),
+        opens: opens.into(),
+        face: Some(part(&parts.face)),
+        assets: parts.assets.as_ref().map(part),
+        code: parts.code.as_ref().map(part),
+        commands: face.commands.iter().map(|one| one.name.clone()).collect(),
+    }
+}
+
+fn wire_usage(usage: Usage) -> v2::PluginUsage {
+    let ms = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+    v2::PluginUsage {
+        memory: usage.memory,
+        memory_limit: usage.memory_limit,
+        disk: usage.disk,
+        disk_limit: usage.disk_limit,
+        processor_ms: ms(usage.processor),
+        running_ms: ms(usage.running),
     }
 }
 

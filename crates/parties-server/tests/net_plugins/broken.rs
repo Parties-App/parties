@@ -1,13 +1,15 @@
 //! Packages that are no plugins, or do not arrive: nothing of them stays,
 //! and what is installed stays as it was.
 
+use std::time::Instant;
+
 use parties_proto::codes::StreamResetCode;
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::StatusCode;
 use parties_proto::v2::upload_reply::Kind;
 use parties_testkit::TestPlugin;
 
-use super::wire::{Raw, TempDir, claim, sha512, sign_in, soon, start, test_limits};
+use super::wire::{Raw, STEP, TempDir, claim, sha512, sign_in, soon, start, test_limits};
 use super::{
     INSTALLED, NOTHING, OWNER, announce, answer, install, list, music, on_disk, open, place,
     restarted,
@@ -37,12 +39,16 @@ impl Found {
     }
 
     async fn still_on_disk(&self, dir: &TempDir, after: &str) {
-        soon(async {
-            while on_disk(dir) != self.files {
-                tokio::time::sleep(core::time::Duration::from_millis(10)).await;
+        let begin = Instant::now();
+        loop {
+            let there = on_disk(dir);
+            if there == self.files {
+                break;
             }
-        })
-        .await;
+            let files = &self.files;
+            assert!(begin.elapsed() < STEP, "{after}: {there:?}, not {files:?}");
+            tokio::time::sleep(core::time::Duration::from_millis(10)).await;
+        }
         let package = std::fs::read(place(dir).join("package.pplug")).ok();
         assert_eq!(package, self.package, "{after}");
     }
@@ -262,12 +268,11 @@ async fn a_connection_that_breaks_half_way_leaves_nothing_and_blocks_nobody() {
         .await
         .expect("written");
     // It is on its way.
-    soon(async {
-        while on_disk(&dir) == before.files {
-            tokio::time::sleep(core::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await;
+    let begin = Instant::now();
+    while on_disk(&dir) == before.files {
+        assert!(begin.elapsed() < STEP, "nothing of it is on the disk");
+        tokio::time::sleep(core::time::Duration::from_millis(10)).await;
+    }
     owner
         .session
         .connection
@@ -275,9 +280,13 @@ async fn a_connection_that_breaks_half_way_leaves_nothing_and_blocks_nobody() {
     drop((owner, send));
     let mut owner = sign_in(&server, OWNER, None).await.expect("a member");
     before.still(&dir, &mut owner, "a broken connection").await;
-    install(&mut owner, &package)
-        .await
-        .expect("the next may come");
+    // The world hears of it a moment after the file has gone.
+    let begin = Instant::now();
+    while let Err(status) = install(&mut owner, &package).await {
+        assert_eq!(status.code(), StatusCode::Conflict, "{status:?}");
+        assert!(begin.elapsed() < STEP, "the next may come: {status:?}");
+        tokio::time::sleep(core::time::Duration::from_millis(10)).await;
+    }
     soon(server.server.shutdown()).await.expect("stopped");
 }
 

@@ -16,6 +16,15 @@ pub use crate::bindings::parties::plugin::types::{
 };
 use crate::queues::Credit;
 
+/// Somebody came into a voice channel, or left it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Passage {
+    /// They came.
+    Joined(Presence),
+    /// They left.
+    Left(Presence),
+}
+
 /// A sound that is about to begin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewSound {

@@ -879,7 +879,7 @@ impl World {
             }
             self.rooms.entry(destination).or_default().insert(session);
             self.routing_dirty = true;
-            self.emit_voice(session, from, Some(destination));
+            self.seat_changed(session, from, Some(destination));
         }
         Ok(Reply::Empty)
     }

@@ -11,7 +11,7 @@ use parties_proto::frame::FrameCodec;
 use parties_proto::limits::{
     MAX_ATTACHMENTS_PER_MESSAGE, MAX_BULK_FRAME_LEN, MAX_CONTROL_FRAME_LEN, MAX_DISPLAY_NAME_CHARS,
     MAX_FILE_NAME_CHARS, MAX_MEDIA_TYPE_LEN, MAX_MENTIONS_PER_MESSAGE, MAX_MESSAGE_CHARS_CEILING,
-    MAX_REACTION_EMOJI_LEN, MAX_REACTIONS_PER_MESSAGE, MAX_REPLY_EXCERPT_CHARS,
+    MAX_PLUGIN_ID_LEN, MAX_REACTION_EMOJI_LEN, MAX_REACTIONS_PER_MESSAGE, MAX_REPLY_EXCERPT_CHARS,
 };
 use parties_proto::names::MAX_FORMER_MEMBERS_PER_EVENT;
 use parties_proto::prost::Message as _;
@@ -232,6 +232,18 @@ fn message_state_golden_bytes() {
     // Message.system = 11; SystemNotice.member_joined = 1.
     assert_golden(&joined, &hex("08 ad 02 10 09 5a 06 0a 04 08 06 10 03"));
 
+    let of_a_plugin = Message {
+        id: 301,
+        channel_id: 9,
+        author_id: 4,
+        text: "hi".to_owned(),
+        plugin_id: "a.b".to_owned(),
+        ..Message::default()
+    };
+    // Message.plugin_id = 12.
+    let golden = hex("08 ad 02 10 09 18 04 22 02 68 69 62 03 61 2e 62");
+    assert_golden(&of_a_plugin, &golden);
+
     let reply = ReplyReference {
         message_id: 300,
         deleted: true,
@@ -313,6 +325,7 @@ fn largest_message() -> Message {
         edited_at_ms: u64::MAX,
         pinned: true,
         system: None,
+        plugin_id: "a".repeat(MAX_PLUGIN_ID_LEN),
     }
 }
 

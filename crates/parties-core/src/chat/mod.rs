@@ -155,6 +155,10 @@ pub struct ChatMessage {
     /// ([`ChatMessage::system`]). The author may no longer be a member
     /// ([`SessionState::former`](crate::SessionState::former)).
     pub author_id: u64,
+    /// The plugin of the party that wrote it, by its id; empty for every
+    /// other message. Its name is found as that of an author who is gone, and
+    /// it is nobody's profile.
+    pub plugin_id: String,
     /// When it was sent, in milliseconds since the Unix epoch: the time in
     /// the id of the message. For a message that was not delivered, when
     /// the user wrote it, by the clock of this device.
@@ -185,6 +189,35 @@ pub struct ChatMessage {
     pub system: Option<v2::SystemNotice>,
     /// Whether the message reached the server.
     pub delivery: Delivery,
+}
+
+impl ChatMessage {
+    /// A message of the user as it leaves, without what it answers and without
+    /// its files.
+    pub(crate) fn unsent(
+        key: MessageKey,
+        (channel_id, author_id): (u64, u64),
+        sent_at_ms: u64,
+        message: &NewMessage,
+    ) -> Self {
+        Self {
+            key,
+            channel_id,
+            author_id,
+            plugin_id: String::new(),
+            sent_at_ms,
+            text: message.text.clone(),
+            reply_to: None,
+            attachments: Vec::new(),
+            reactions: Vec::new(),
+            mentions: message.mentions.clone(),
+            mentions_me: false,
+            edited_at_ms: 0,
+            pinned: false,
+            system: None,
+            delivery: Delivery::Sending,
+        }
+    }
 }
 
 /// Which page of a chat's history is being fetched.

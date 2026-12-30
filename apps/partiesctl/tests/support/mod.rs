@@ -105,7 +105,9 @@ fn serve(
         },
         files_dir: dir.path().join("files"),
         uploads_dir: dir.path().join("tmp"),
-        plugins_dir: Some(dir.path().join("plugins")),
+        plugins: Some(parties_server::net::PluginConfig::new(
+            dir.path().join("plugins"),
+        )),
         owner_code_file: None,
     };
     let _inside = runtime.enter();

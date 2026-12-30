@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parties_plugin_host::world::{Activity, ChatMessage, Presence};
+use parties_plugin_host::world::{Activity, ChatMessage, Passage, Presence};
 use parties_plugin_host::{Busy, End, Failure, PageError, Patience, StartError};
 
 use crate::common::{
@@ -29,6 +29,18 @@ fn chat_message(id: u64) -> ChatMessage {
     }
 }
 
+/// Waits until the plugin has heard of this.
+async fn until_heard(escape: &mut Escape, what: &str) {
+    let start = std::time::Instant::now();
+    loop {
+        let heard = escape.ask("heard").await;
+        if heard.contains(what) {
+            return;
+        }
+        assert!(start.elapsed() < SLACK, "{what} never came: {heard}");
+    }
+}
+
 #[tokio::test]
 async fn it_hears_events_in_order() {
     let host = new_host();
@@ -40,21 +52,20 @@ async fn it_hears_events_in_order() {
         }];
     });
     escape.run.view_opened(new_view(1, 1)).expect("room");
-    escape.run.voice_joined(Presence {
-        activity: 1,
+    let rooms = escape.run.rooms();
+    let presence = Presence {
+        channel: 5,
         member: member(2),
-    });
+    };
+    rooms.passed(Passage::Joined(presence.clone()));
     escape.run.view_opened(new_view(1, 2)).expect("room");
-    escape.run.voice_left(Presence {
-        activity: 1,
-        member: member(2),
-    });
+    rooms.passed(Passage::Left(presence));
     escape.run.view_closed(2);
     escape.run.chat_message(chat_message(9));
-    while !escape.ask("heard").await.contains("chat-9") {}
+    until_heard(&mut escape, "chat-9").await;
     escape.run.configured();
     escape.run.chat_message(chat_message(10));
-    while !escape.ask("heard").await.contains("chat-10") {}
+    until_heard(&mut escape, "chat-10").await;
     let heard = escape.ask("heard").await;
     let heard: Vec<_> = heard
         .split(' ')
@@ -66,9 +77,9 @@ async fn it_hears_events_in_order() {
             "configured",
             "resumed-1",
             "opened-1",
-            "joined-2",
+            "joined-5-2",
             "opened-2",
-            "left-2",
+            "left-5-2",
             "closed-2",
             "chat-9",
             "configured",
@@ -177,6 +188,30 @@ async fn nothing_is_left_of_a_plugin_that_ended() {
         // Windows removes no folder in which something is open.
         std::fs::remove_dir_all(escape.files.0.path()).expect("nobody has a file open");
     }
+}
+
+#[tokio::test]
+async fn what_it_takes_is_told_while_it_runs() {
+    let mut escape = Escape::start().await;
+    let meter = escape.run.meter();
+    escape.expect(&[("say hello", "say hello")]).await;
+    let before = meter.read();
+    assert_eq!(
+        (before.memory_limit, before.disk_limit),
+        (32 << 20, 1 << 20)
+    );
+    escape
+        .expect(&[("strain memory 20", "20"), ("strain files 1", "1")])
+        .await;
+    escape.ask("strain run 200").await;
+    let after = meter.read();
+    assert!(after.memory >= before.memory + (20 << 20), "{after:?}");
+    assert!(after.memory <= after.memory_limit, "{after:?}");
+    let ran = after.processor - before.processor;
+    assert!(ran >= Duration::from_millis(100), "{after:?}");
+    assert!(after.processor <= after.running, "{after:?}");
+    escape.expect(&[("file std write a 5000", "ok")]).await;
+    assert_eq!(meter.read().disk, 5000);
 }
 
 #[tokio::test]

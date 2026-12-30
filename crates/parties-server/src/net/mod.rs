@@ -85,7 +85,8 @@ use self::command::Command;
 use self::files::FileStore;
 use self::limits::{MEDIA_TICK, NetLimits, PATH_SAMPLE_INTERVAL, WORLD_QUEUE};
 use self::media::MediaTable;
-use self::plugins::PluginStore;
+pub use self::plugins::{HostOptions, Patience, PluginConfig};
+use self::plugins::{Plugins, RunningPlugins};
 use self::police::{ArrivalClock, VideoClock};
 pub use self::probe::Probe;
 use self::query::QueryResponder;
@@ -106,9 +107,9 @@ pub struct NetConfig {
     /// Where uploads under way are kept (`tmp/` of the data directory), on
     /// the same volume as `files_dir`.
     pub uploads_dir: PathBuf,
-    /// Where plugins are kept (`plugins/` of the data directory). `None`: the
-    /// server offers none, and what is there is not looked at.
-    pub plugins_dir: Option<PathBuf>,
+    /// How plugins are run. `None`: the server offers none, and what is in
+    /// their folder is not looked at.
+    pub plugins: Option<PluginConfig>,
     /// The file that holds the join code of a server without an owner,
     /// removed once the server has an owner.
     pub owner_code_file: Option<PathBuf>,
@@ -284,8 +285,8 @@ pub(crate) struct Shared {
     media: RwLock<Arc<MediaTable>>,
     video: Mutex<VideoHub>,
     pub files: FileStore,
-    /// Where plugins are kept; `None` on a server that offers none.
-    pub plugins: Option<PluginStore>,
+    /// `None` on a server that offers no plugins.
+    pub plugins: Option<Plugins>,
     pub transfers: Arc<Semaphore>,
     uploads: Mutex<HashMap<AttachmentId, Arc<Notify>>>,
     pub traffic: Traffic,
@@ -512,8 +513,7 @@ pub struct Server {
     query_tasks: Vec<JoinHandle<()>>,
     query_stats: Vec<QueryStatsHandle>,
     media_task: JoinHandle<()>,
-    /// The packages of the plugins, being read.
-    plugins_read: Option<JoinHandle<()>>,
+    plugins: Option<RunningPlugins>,
     world_done: Option<oneshot::Receiver<World>>,
     world_thread: Option<std::thread::JoinHandle<()>>,
     public_key: PublicKey,
@@ -547,12 +547,12 @@ impl Server {
         if config.listen.is_empty() {
             return Err(NetError::NoAddress);
         }
-        let info = server_info(world.hello_info(), config.plugins_dir.is_some())
+        let info = server_info(world.hello_info(), config.plugins.is_some())
             .map_err(|_| NetError::ServerInfo)?;
         let files = FileStore::open(&config.files_dir, &config.uploads_dir)?;
-        let plugins = config.plugins_dir.as_deref();
-        let plugins = plugins.map(|dir| plugins::open(&mut world, dir));
-        let (plugins, to_read) = plugins.transpose().map_err(NetError::Storage)?.unzip();
+        let plugins = config.plugins;
+        let plugins = plugins.map(|config| plugins::open(&mut world, config));
+        let (plugins, opened) = plugins.transpose().map_err(NetError::Storage)?.unzip();
         let searches = SearchDesk::start(world.searcher()?).map_err(|_| NetError::WorldThread)?;
 
         // The unspecified IPv6 address first: where the system makes it a
@@ -666,10 +666,7 @@ impl Server {
             .map(|inbox| tokio::spawn(query::serve(inbox, Arc::clone(&shared), Arc::clone(&key))))
             .collect();
         let media_task = tokio::spawn(media_loop(Arc::clone(&shared)));
-        let to_read = shared.plugins.clone().zip(to_read.flatten());
-        let plugins_read = to_read.map(|(store, to_read)| {
-            tokio::spawn(plugins::read_packages(Arc::clone(&shared), store, to_read))
-        });
+        let plugins = opened.map(|opened| plugins::run(&shared.world, opened));
         Ok(Self {
             public_key: key.public_key(),
             shared,
@@ -678,7 +675,7 @@ impl Server {
             query_tasks,
             query_stats,
             media_task,
-            plugins_read,
+            plugins,
             world_done: Some(done_rx),
             world_thread: Some(world_thread),
         })
@@ -770,7 +767,8 @@ impl Server {
         answer.await.map_err(|_| NetError::WorldThread)
     }
 
-    /// Closes every session with `SERVER_SHUTDOWN` after what was queued
+    /// Ends the plugins, which have five seconds for it, all at the same
+    /// time. Closes every session with `SERVER_SHUTDOWN` after what was queued
     /// for it, waits for the connections to go (at most a little longer
     /// than [`limits::CLOSE_LINGER`]), stops listening and hands the world
     /// back, its database committed.
@@ -781,6 +779,10 @@ impl Server {
     pub async fn shutdown(mut self) -> Result<World, NetError> {
         for task in self.accept_tasks.iter().chain(&self.query_tasks) {
             task.abort();
+        }
+        // The world still answers them while they end.
+        if let Some(plugins) = self.plugins.take() {
+            plugins.stop().await;
         }
         let (reply, closed) = oneshot::channel();
         if self
@@ -811,9 +813,6 @@ impl Server {
             Some(done) => done.await.map_err(|_| NetError::WorldThread)?,
             None => return Err(NetError::WorldThread),
         };
-        if let Some(reading) = self.plugins_read.take() {
-            let _ = reading.await;
-        }
         if let Some(thread) = self.world_thread.take() {
             let _ = tokio::task::spawn_blocking(move || thread.join()).await;
         }

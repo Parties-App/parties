@@ -1,0 +1,286 @@
+//! Which plugins are to run, and what became of that.
+//!
+//! At the end of every call that changed something about the plugins,
+//! [`World::settle_plugins`] compares: a plugin that is wanted and has no run,
+//! or one of another package, gets a new one; a run nobody wants is over at
+//! once here, however long the plugin takes to end. The clients that know
+//! plugins are told of the difference to what they were told before.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
+
+use parties_perm::Timestamp;
+use parties_plugin_api::manifest::PluginId;
+use parties_plugin_host::{Log, LogLine, LogSource, Posts};
+use parties_proto::ids::SessionId;
+use parties_proto::limits::CONTENT_HASH_LEN;
+use parties_proto::plugins;
+use parties_proto::v2::{self, event, response::Payload};
+
+use super::super::World;
+use super::super::access::{Authorized, Reject, Reply};
+use crate::outcome::Outcome;
+use crate::plugins::{PluginRuns, Removal, RunId, RunState, WantedRun};
+
+/// The runs of all plugins, as the world sees them.
+#[derive(Debug, Default)]
+pub(super) struct Runs {
+    /// The number the last run or removal got.
+    last: u64,
+    /// The plugins that are wanted.
+    current: BTreeMap<PluginId, CurrentRun>,
+    /// The removed plugins whose files are to go.
+    removals: BTreeMap<PluginId, Removal>,
+    /// What goes on over the runs of a plugin, also of one that is off.
+    kept: BTreeMap<PluginId, Kept>,
+    /// The running plugins as the clients know them, by the hash of their
+    /// package.
+    told: BTreeMap<PluginId, [u8; CONTENT_HASH_LEN]>,
+    /// Something was decided that may change who is to run.
+    decided: bool,
+    /// A run became something else.
+    reported: bool,
+}
+
+/// What of a plugin outlives its runs, from the start of the server until the
+/// plugin is removed.
+#[derive(Debug, Default)]
+struct Kept {
+    log: Arc<Log>,
+    posts: Arc<Posts>,
+}
+
+#[derive(Debug)]
+struct CurrentRun {
+    wanted: WantedRun,
+    state: RunState,
+    /// Its log says that there is no number left for its name.
+    is_unnamed: bool,
+}
+
+impl Runs {
+    /// The settings of the plugin are others, or its channels.
+    pub(super) fn configured(&mut self, plugin: &PluginId) {
+        if let Some(run) = self.current.get_mut(plugin) {
+            run.wanted.configuration += 1;
+            self.decided = true;
+        }
+    }
+
+    /// The plugin cannot write under its name, for too many are kept. Its log
+    /// says so once in a run, however often it tries.
+    pub(super) fn unnamed(&mut self, plugin: &PluginId) {
+        if let Some(run) = self.current.get_mut(plugin)
+            && !run.is_unnamed
+        {
+            run.is_unnamed = true;
+            run.wanted.log.note_always(
+                "it cannot write into the chat: the server keeps the names of all plugins that \
+                 ever did, and has no room for another",
+            );
+        }
+    }
+
+    /// The plugin was removed.
+    pub(super) fn forget(&mut self, plugin: &PluginId) {
+        self.kept.remove(plugin);
+        self.decided = true;
+    }
+
+    /// Whether this is the run of the plugin that is wanted.
+    pub(super) fn is_current(&self, plugin: &PluginId, run: RunId) -> bool {
+        let current = self.current.get(plugin);
+        current.is_some_and(|current| current.wanted.id == run)
+    }
+
+    /// Brings the runs in line with who is wanted, each with the hash of its
+    /// package.
+    fn want(&mut self, wanted: &BTreeMap<PluginId, [u8; CONTENT_HASH_LEN]>) {
+        self.current
+            .retain(|plugin, run| wanted.get(plugin) == Some(&run.wanted.sha512));
+        for (plugin, sha512) in wanted {
+            if self.current.contains_key(plugin) {
+                continue;
+            }
+            self.last += 1;
+            let kept = self.kept.entry(plugin.clone()).or_default();
+            let wanted = WantedRun {
+                id: RunId(self.last),
+                sha512: *sha512,
+                configuration: 0,
+                log: Arc::clone(&kept.log),
+                posts: Arc::clone(&kept.posts),
+            };
+            let state = RunState::Preparing;
+            let run = CurrentRun {
+                wanted,
+                state,
+                is_unnamed: false,
+            };
+            self.current.insert(plugin.clone(), run);
+        }
+    }
+
+    /// The same for the removed plugins whose files are still there, each with
+    /// whether its folder stays.
+    fn remove(&mut self, removed: &BTreeMap<PluginId, bool>) {
+        self.removals
+            .retain(|plugin, _| removed.contains_key(plugin));
+        for (plugin, keep_files) in removed {
+            if self.removals.contains_key(plugin) {
+                continue;
+            }
+            self.last += 1;
+            let removal = Removal {
+                number: self.last,
+                keep_files: *keep_files,
+            };
+            self.removals.insert(plugin.clone(), removal);
+        }
+    }
+
+    fn running(&self) -> BTreeMap<PluginId, [u8; CONTENT_HASH_LEN]> {
+        let runs = self.current.iter();
+        runs.filter(|(_, run)| matches!(run.state, RunState::Running { .. }))
+            .map(|(plugin, run)| (plugin.clone(), run.wanted.sha512))
+            .collect()
+    }
+}
+
+impl World {
+    /// Something about the plugins was decided: the end of the call sees to
+    /// who is to run.
+    pub(super) fn plugins_changed(&mut self) {
+        if let Some(desk) = &mut self.plugins {
+            desk.runs.decided = true;
+        }
+    }
+
+    /// What the runs are to be from now on, if the call changed that, and
+    /// tells the clients which plugins run.
+    pub(in crate::world) fn settle_plugins(&mut self) -> Option<PluginRuns> {
+        let desk = self.plugins.as_ref().filter(|desk| !desk.is_reading)?;
+        let decided = desk.runs.decided;
+        if !decided && !desk.runs.reported {
+            return None;
+        }
+        let installed = self.d.plugins.values();
+        let wanted = installed
+            .filter(|plugin| plugin.is_wanted(self.package_state(&plugin.id)))
+            .map(|plugin| (plugin.id.clone(), plugin.sha512))
+            .collect();
+        let settled = desk.unwritten.is_empty();
+        let runs = &mut self.plugins.as_mut()?.runs;
+        runs.want(&wanted);
+        runs.remove(&self.d.removed_plugins);
+        runs.decided = false;
+        runs.reported = false;
+        let runs = decided.then(|| PluginRuns {
+            wanted: (runs.current.iter())
+                .map(|(plugin, run)| (plugin.clone(), run.wanted.clone()))
+                .collect(),
+            gone: runs.removals.clone(),
+            settled,
+        });
+        self.tell_running_plugins();
+        runs
+    }
+
+    /// Tells the clients that know plugins what is new about who runs.
+    fn tell_running_plugins(&mut self) {
+        let Some(desk) = &mut self.plugins else {
+            return;
+        };
+        let running = desk.runs.running();
+        let before = core::mem::replace(&mut desk.runs.told, running);
+        let desk = &*desk;
+        let ended = before.keys().filter(|id| !desk.runs.told.contains_key(*id));
+        let ended = ended.map(|plugin| {
+            event::Body::PluginRemoved(v2::PluginRemoved {
+                plugin_id: plugin.to_string(),
+            })
+        });
+        let told = desk.runs.told.iter();
+        let started = told
+            .filter(|(plugin, sha512)| before.get(*plugin) != Some(*sha512))
+            .filter_map(|(plugin, _)| desk.facts.get(plugin))
+            .map(|facts| {
+                event::Body::PluginChanged(v2::PluginChanged {
+                    plugin: Some(facts.wire().clone()),
+                })
+            });
+        let sessions = self.sessions.iter();
+        let hear: Vec<SessionId> = sessions
+            .filter(|(_, session)| session.told.plugins)
+            .map(|(id, _)| *id)
+            .collect();
+        for event in ended.chain(started) {
+            self.outbox.push(event, hear.clone());
+        }
+    }
+
+    /// The plugins that run, for a session that signs in.
+    pub(in crate::world) fn running_plugins(&self) -> Vec<v2::Plugin> {
+        let Some(desk) = &self.plugins else {
+            return Vec::new();
+        };
+        let facts = desk.runs.told.keys().filter_map(|id| desk.facts.get(id));
+        facts.map(|facts| facts.wire().clone()).collect()
+    }
+
+    /// What became of the run of a plugin that is wanted.
+    pub(super) fn run_state(&self, plugin: &PluginId) -> Option<&RunState> {
+        let run = self.plugins.as_ref()?.runs.current.get(plugin)?;
+        Some(&run.state)
+    }
+
+    /// Something became of a run. That of one nobody wants any more is left
+    /// out.
+    pub fn plugin_reported(
+        &mut self,
+        plugin: &PluginId,
+        run: RunId,
+        state: RunState,
+        now: Timestamp,
+    ) -> Outcome {
+        self.begin(now);
+        let runs = self.plugins.as_mut().map(|desk| &mut desk.runs);
+        if let Some(runs) = runs
+            && let Some(current) = runs.current.get_mut(plugin)
+            && current.wanted.id == run
+        {
+            current.state = state;
+            runs.reported = true;
+        }
+        self.finish()
+    }
+
+    /// `FetchPluginLog`.
+    pub(in crate::world) fn fetch_plugin_log(
+        &mut self,
+        auth: &Authorized,
+        request: &v2::FetchPluginLog,
+    ) -> Result<Reply, Reject> {
+        self.owner_only(auth.user(), "reads what a plugin writes")?;
+        let plugin = self.plugin_named(&request.plugin_id)?;
+        let kept = self.plugin_desk()?.runs.kept.get(&plugin.id);
+        let lines = kept.map(|kept| kept.log.lines()).unwrap_or_default();
+        let lines = lines.into_iter().map(wire_line).collect();
+        Ok(Reply::from(Payload::FetchPluginLog(plugins::log(lines))))
+    }
+}
+
+fn wire_line(line: LogLine) -> v2::PluginLogLine {
+    let source = match line.source {
+        LogSource::Output => v2::PluginLogSource::Output,
+        LogSource::Error => v2::PluginLogSource::Error,
+        LogSource::Host => v2::PluginLogSource::Server,
+    };
+    let at = line.at.duration_since(UNIX_EPOCH).unwrap_or_default();
+    v2::PluginLogLine {
+        at_ms: u64::try_from(at.as_millis()).unwrap_or(u64::MAX),
+        source: source.into(),
+        text: line.text,
+    }
+}

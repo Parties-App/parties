@@ -473,10 +473,7 @@ pub fn output(output: &Output) -> Value {
         } => json!({
             "identity": { "public_key": public_key, "fingerprint": fingerprint },
         }),
-        Output::Plugins(list) => json!({
-            "plugins": list.iter().map(plugins::plugin).collect::<Vec<_>>(),
-        }),
-        Output::Plugin(one) => json!({ "plugin": plugins::plugin(one) }),
+        Output::Plugins(shown) => plugins::output(shown),
         Output::Picture(picture) => json!({
             "picture": picture.as_ref().map(|picture| json!({
                 "sha512": picture.sha512,

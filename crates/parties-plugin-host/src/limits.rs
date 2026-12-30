@@ -18,6 +18,9 @@ pub const MAX_PAGE_LEN: usize = 256 * KIB;
 /// The most other events that wait. What starts and ends activities and the
 /// plugin itself has a place beside them.
 pub const MAX_EVENTS: usize = 1024;
+/// The most who came or went that are remembered beyond that, each with where
+/// they are now. Were there more, the plugin is told to ask who is where.
+pub const MAX_LATE_PEOPLE: usize = 1024;
 /// The most pages one plugin has open. With [`MAX_PAGE_LEN`] it bounds what
 /// waits of all of them to 128 MiB.
 pub const MAX_VIEWS: usize = 512;
@@ -232,10 +235,10 @@ pub const PLACE_KEPT: Duration = Duration::from_millis(250);
 /// How long code runs before it has to ask for more.
 pub const SLICE: Duration = Duration::from_millis(10);
 
-// Section 4.2 and 4.3: the log.
+// Section 4.2 and 4.3: the log. The longest line of it is
+// `parties_proto::limits::MAX_PLUGIN_LOG_LINE_LEN`, because whoever reads the
+// log over the network refuses a longer one.
 
-/// The most bytes of a line.
-pub const MAX_LOG_LINE: usize = KIB;
 /// The most lines in [`LOG_WINDOW`].
 pub const MAX_LOG_LINES: u32 = 100;
 /// See [`MAX_LOG_LINES`].

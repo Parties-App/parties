@@ -147,6 +147,12 @@ message RemovePlugin {
 // this area that travels on a bulk stream.
 message ListPlugins {}
 
+// Asks for the last lines of the log of a plugin. Only the owner: what a
+// plugin writes there may be what somebody said to it.
+message FetchPluginLog {
+  string plugin_id = 1;
+}
+
 // ---------------------------------------------------------------------------
 // The list
 // ---------------------------------------------------------------------------
@@ -162,13 +168,34 @@ enum PluginState {
   PLUGIN_STATE_NEEDS_SETTINGS = 3;
   // Its package is missing or broken. It has to be installed again.
   PLUGIN_STATE_INSTALL_AGAIN = 4;
-  // It is on and does not run; the reason says why.
-  PLUGIN_STATE_WAITING = 5;
+  // Was "waits", of a server that ran no plugins.
+  reserved 5;
   // The server has just started and still reads its package.
   PLUGIN_STATE_CHECKING = 6;
   // Its package could not be read at the start; the reason says why. Nothing
   // was changed: the next start reads it again.
   PLUGIN_STATE_UNREADABLE = 7;
+  // It is being made ready to run, or waits for its turn.
+  PLUGIN_STATE_PREPARING = 8;
+  // It runs.
+  PLUGIN_STATE_RUNNING = 9;
+  // It is on and does not run, or it ended with a fault; the reason says why,
+  // and `retry_in_ms` when it is tried again.
+  PLUGIN_STATE_FAILED = 10;
+}
+
+// What a plugin that runs takes of the machine.
+message PluginUsage {
+  // Its memory, in bytes, and the most it may have.
+  uint64 memory = 1;
+  uint64 memory_limit = 2;
+  // The files in its folder, in bytes, and the most they may have.
+  uint64 disk = 3;
+  uint64 disk_limit = 4;
+  // How long it had the processor since this run began, in milliseconds, and
+  // how long ago that was.
+  uint64 processor_ms = 5;
+  uint64 running_ms = 6;
 }
 
 // One installed plugin. What comes from the package is empty while the
@@ -191,6 +218,10 @@ message PluginInfo {
   repeated string unapproved = 10;
   // The channels it works in, of those the member may see.
   repeated uint64 channel_ids = 11;
+  // While it runs.
+  PluginUsage usage = 12;
+  // After a fault: how long until it is tried again. 0: not by itself.
+  uint64 retry_in_ms = 13;
 }
 
 // What a setting holds.
@@ -240,4 +271,33 @@ message PluginEntry {
 // The plugins in the order of their ids, each followed by its settings.
 message PluginPage {
   repeated PluginEntry entries = 1;
+}
+
+// ---------------------------------------------------------------------------
+// The log
+// ---------------------------------------------------------------------------
+
+// Who wrote a line of the log of a plugin.
+enum PluginLogSource {
+  PLUGIN_LOG_SOURCE_UNSPECIFIED = 0;
+  // The plugin, to its standard output.
+  PLUGIN_LOG_SOURCE_OUTPUT = 1;
+  // The plugin, to its standard error.
+  PLUGIN_LOG_SOURCE_ERROR = 2;
+  // The server.
+  PLUGIN_LOG_SOURCE_SERVER = 3;
+}
+
+message PluginLogLine {
+  // Unix time in milliseconds.
+  uint64 at_ms = 1;
+  PluginLogSource source = 2;
+  // Without an end of line.
+  string text = 3;
+}
+
+// The last lines of the log of a plugin, the oldest first. The server keeps
+// it in memory: it begins anew when the server does.
+message FetchPluginLogResult {
+  repeated PluginLogLine lines = 1;
 }

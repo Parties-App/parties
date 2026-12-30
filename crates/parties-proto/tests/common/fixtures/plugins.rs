@@ -41,6 +41,7 @@ pub fn listed_music() -> ListedPlugin {
             capabilities: vec!["voice-play".to_owned(), "network *".to_owned()],
             unapproved: vec!["network *".to_owned()],
             channel_ids: vec![7, 9],
+            ..PluginInfo::default()
         },
         settings: vec![
             PluginSetting {

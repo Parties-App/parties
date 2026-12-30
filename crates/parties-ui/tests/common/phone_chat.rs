@@ -24,6 +24,7 @@ pub fn message(id: u64) -> Message {
     Message {
         id: MessageId(id),
         author_id: UserId(2),
+        by_plugin: false,
         author: "IceTroll".to_owned(),
         avatar: Avatar::monogram("I"),
         time: "18:41".to_owned(),

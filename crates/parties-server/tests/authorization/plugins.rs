@@ -48,6 +48,7 @@ pub fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
             plugin_id,
             keep_files: false,
         }),
+        RequestKind::FetchPluginLog => Body::FetchPluginLog(v2::FetchPluginLog { plugin_id }),
         RequestKind::ListPlugins => Body::ListPlugins(v2::ListPlugins {}),
         other => panic!("{} is not about plugins", other.name()),
     }
@@ -59,7 +60,10 @@ pub fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
 pub fn who_may(f: &mut Fixture, body: &Body) -> Client {
     let owner_alone = matches!(
         RequestKind::of(body),
-        RequestKind::InstallPlugin | RequestKind::ApprovePlugin | RequestKind::RemovePlugin
+        RequestKind::InstallPlugin
+            | RequestKind::ApprovePlugin
+            | RequestKind::RemovePlugin
+            | RequestKind::FetchPluginLog
     );
     if !owner_alone {
         return f.actor;

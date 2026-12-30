@@ -8,8 +8,16 @@ mod before;
 mod common;
 #[path = "plugins/installing.rs"]
 mod installing;
+#[path = "plugins/messages.rs"]
+mod messages;
+#[path = "plugins/questions.rs"]
+mod questions;
 #[path = "plugins/rights.rs"]
 mod rights;
+#[path = "plugins/rooms.rs"]
+mod rooms;
+#[path = "plugins/running.rs"]
+mod running;
 #[path = "plugins/secrets.rs"]
 mod secrets;
 
@@ -20,7 +28,7 @@ use parties_plugin_api::manifest::PluginId;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, PluginState, StatusCode, client_frame::Body};
 use parties_server::audit::AuditAction;
-use parties_server::plugins::{InstalledPlugin, NOTHING_RUNS_YET, SettingValue};
+use parties_server::plugins::{InstalledPlugin, SettingValue};
 use parties_testkit::TestPlugin;
 
 const MUSIC: &str = "org.example.music";
@@ -118,6 +126,12 @@ fn remove(keep_files: bool) -> Body {
     })
 }
 
+fn log() -> Body {
+    Body::FetchPluginLog(v2::FetchPluginLog {
+        plugin_id: MUSIC.to_owned(),
+    })
+}
+
 fn kept(h: &Harness) -> &InstalledPlugin {
     let id = PluginId::parse(MUSIC).expect("an id");
     h.durable().plugins.get(&id).expect("the plugin")
@@ -172,8 +186,8 @@ fn a_plugin_waits_for_one_thing_after_the_other_and_every_restart_finds_it_the_s
     let (mut h, owner) = restarted(h);
     h.ok(owner, set(&[("token", secret("hush"))]));
     let info = listed(&mut h, owner);
-    assert_eq!(info.state(), PluginState::Waiting);
-    assert_eq!(info.reason, NOTHING_RUNS_YET);
+    assert_eq!(info.state(), PluginState::Preparing);
+    assert_eq!(info.reason, "is being prepared");
 
     let (mut h, owner) = restarted(h);
     let general = h.channel("general");
@@ -331,7 +345,7 @@ fn a_plugin_whose_package_is_gone_is_off_until_it_is_installed_again() {
     h.install(owner, &music("1.0.0"));
     assert_eq!(state(&mut h, owner), PluginState::Off);
     h.ok(owner, enable(true));
-    assert_eq!(state(&mut h, owner), PluginState::Waiting, "all was kept");
+    assert_eq!(state(&mut h, owner), PluginState::Preparing, "all was kept");
 
     // It can be removed without its package too.
     h.plugins.packages.clear();
@@ -393,10 +407,10 @@ fn a_plugin_whose_package_cannot_be_read_stays_as_it_is() {
 
     // Installing it again helps now, and so does the next start.
     h.install(owner, &TestPlugin::new(MUSIC, "1.0.0"));
-    assert_eq!(state(&mut h, owner), PluginState::Waiting);
+    assert_eq!(state(&mut h, owner), PluginState::Preparing);
     h.plugins.unreadable.clear();
     let mut h = h.restart();
     let owner = h.join(OWNER_SEED, "Owner");
-    assert_eq!(state(&mut h, owner), PluginState::Waiting);
+    assert_eq!(state(&mut h, owner), PluginState::Preparing);
     h.check();
 }

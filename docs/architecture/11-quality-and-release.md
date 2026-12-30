@@ -98,7 +98,7 @@ its merge, and on a day with many merges none of the runs on `main` came to its 
 | `rust.yml` | Format, limits, and clippy on Windows, Ubuntu and a Mac with a processor of Intel | Clippy and the whole suite on Windows, Ubuntu and both kinds of Mac |
 | `android.yml` | When it changes `apps/parties-android` or a file that is for Android alone. A part for Android in a file of all systems is compiled first on `main`, or by the gate where there is an NDK | As `rust.yml` |
 | `release-scripts.yml` | When it changes `.github/scripts`, `parties-release` or `parties-update` | When a crate or one of these changed |
-| `supply-chain.yml` | When it changes a dependency | The same, and once a day |
+| `supply-chain.yml` | When it changes a dependency or `parties-release`. It gathers the licence texts of every package too, and fails when a crate has none | The same, and once a day without the licence texts |
 | `server-packages.yml`, `client-linux-packages.yml` | No | When how the packages are made changed (sections 5.3 and 5.9) |
 
 - **Clippy covers the code for macOS,** which nobody compiles on a PC. The Mac is one of Intel, because GitHub has one
@@ -185,7 +185,7 @@ encoding gives its input back; memory is bounded by the length of the input
 |---|---|---|
 | Variable-length integers, frame lengths | Peer | `varint`, `frame` |
 | Requests of a client, and the login | Client, the login unauthenticated | `client_frame`, `client_handshake` |
-| Responses, events, the snapshot in frames, pages (the list of plugins too) and pictures in parts | Server | `server_frame`, `server_handshake`, `bulk_answer` |
+| Responses (the log of a plugin too), events, the snapshot in frames, pages (the list of plugins too) and pictures in parts | Server | `server_frame`, `server_handshake`, `bulk_answer` |
 | Headers and replies of file and picture streams | Peer | `transfer_header` |
 | Voice datagrams and keyframe requests | Peer | `datagram` |
 | Header of a video frame stream, and the stream as a viewer reads it | Peer | `video_header`, `video_stream` |
@@ -262,7 +262,7 @@ and runs in every test run from then on.
 | Advisories | `cargo deny` on every change of the dependencies and once a day (`deny.toml`, `.github/workflows/supply-chain.yml`). Written 2026-12-22 and **not run yet**. GitHub runs a daily job for the default branch only, so it begins with the cutover. The lock file of the Android client is checked too, by the same `deny.toml` (since 2026-12-25, not run yet); a schedule against the lockfile of the last release is still to be added when there is one. A crate in `vendor/` is, as far as we know, compared with no advisory: look at those by hand while the copy is here |
 | Dependency review | New direct dependencies are justified in the change that adds them; prefer widely used crates; avoid build scripts that download |
 | Build provenance | A release of the client and its server is built by a run that is started by hand on a named branch, and goes out after an approval (section 5.7). Still to do: actions are pinned by commit; artifacts carry checksums, a software bill of materials and provenance attestations |
-| Licence notices and bill of materials | Made from the crates that are linked, for every package and program: section 5.4. A crate without its licence text fails the tests of `parties-release` |
+| Licence notices and bill of materials | Made from the crates that are linked, for every package and program: section 5.4. A crate without its licence text fails the tests of `parties-release` (`cargo test -p parties-release --lib licences::`): run them with every change of the dependencies. A pull request that changes them runs them too (`supply-chain.yml`, since 2026-12-30, not run yet), for a pull request runs no other tests |
 | Embedded dependency list | Release binaries embed their dependency versions so an installed binary can be audited |
 | Reproducibility | The server binary and container image aim to be reproducible from the tag |
 
@@ -599,8 +599,8 @@ phones build for a computer too, without most of what a phone gets.
 | Which crates | What `cargo tree` says is linked into the programs of the package, for the target, with the features of that build. Not what only a test, a build script or a macro needs. `cargo metadata` alone would name more, because it puts the features of the whole workspace together |
 | Which texts | Every licence, copyright, notice and patent file in the sources of the crate, those of C code it compiles in included; without its tests and examples, and without the GPL where a permissive licence is offered beside it. A text that several share stands once |
 | When a text is missing | The text is recognised, not the name of its file. When the texts of a crate do not cover the licence it declares, the command fails and names the crate |
-| What helps then | The table `WITHOUT_TEXT` in `apps/parties-release/src/licences/known.rs`: the standard text of one of the declared licences, with the copyright line of the project's repository, or its authors where it has none. An entry that is no longer needed fails too |
-| What no crate declares | The table `WORKS` beside it: SQLite, OpenH264, Opus, BoringSSL, the code that was translated to Rust, the vendor headers, the fonts, the icons, the word list, the sounds, the descriptions of the X11 protocol. **Whoever adds a crate or a file that brings in something of others adds a line there**: nothing finds it out |
+| What helps then | The table `WITHOUT_TEXT` in `apps/parties-release/src/licences/known.rs`: the standard text of one of the declared licences, with the copyright line of the project's repository, or its authors where it has none. For the crates of wasmtime this is the text their sisters from the same commit hold. An entry that is no longer needed fails too |
+| What no crate declares | The table `WORKS` beside it: SQLite, OpenH264, Opus, BoringSSL, the code that was translated to Rust, the vendor headers, the fonts, the icons, the word list, the sounds, the descriptions of the X11 protocol, the notices inside `libm`, and VIXL, of which `cranelift-codegen` has one function (its notice was read in its repository). **Whoever adds a crate or a file that brings in something of others adds a line there**: nothing finds it out |
 | A crate with a correction of ours (`vendor/`) | The bill gives it a name of ours, `parties:swash@0.2.10`, and names the package of the registry it was made from as its ancestor (`pedigree`): it is not that package, but what is known of that one may hold for it |
 | The standard library of Rust | From the statement that comes with the toolchain (`COPYRIGHT-library.html`), which covers it on every system |
 | The same twice | No time, no serial number, everything sorted: the same lockfile and toolchain give the same bytes |

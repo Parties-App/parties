@@ -6,11 +6,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use parties_perm::Timestamp;
 use parties_plugin_api::Package;
 use parties_plugin_api::manifest::PluginId;
+use parties_plugin_host::Usage;
+use parties_plugin_host::world::Passage;
 use parties_proto::plugins::{ListedPlugin, listed};
 use parties_proto::v2::{self, StatusCode, client_frame::Body, response::Payload};
 use parties_server::World;
-use parties_server::outcome::RemovedPlugin;
-use parties_server::plugins::{Packages, PluginFacts};
+use parties_server::plugins::{
+    Ear, Gauge, OffBecause, Packages, PluginFacts, PluginRuns, RunId, RunState,
+};
+use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
 use sha2::{Digest, Sha512};
 
@@ -20,19 +24,24 @@ use super::{Client, Harness};
 #[derive(Debug)]
 pub struct Shelf {
     pub packages: BTreeMap<PluginId, PluginFacts>,
-    /// The removed plugins whose files are not gone yet.
-    pub to_remove: Vec<RemovedPlugin>,
+    /// What the world said last about who is to run, and whose files are to
+    /// go.
+    pub runs: PluginRuns,
     /// The plugins whose package the start cannot read.
     pub unreadable: BTreeSet<PluginId>,
     /// `false`: the host turned plugins off.
     pub offered: bool,
+    /// What the next start finds in the notes of the one before; a plugin with
+    /// [`OffBecause::EndedPreparing`].
+    pub found: Option<(OffBecause, PluginId)>,
 }
 
 impl Default for Shelf {
     fn default() -> Self {
         Self {
             packages: BTreeMap::new(),
-            to_remove: Vec::new(),
+            runs: PluginRuns::default(),
+            found: None,
             unreadable: BTreeSet::new(),
             offered: true,
         }
@@ -41,7 +50,7 @@ impl Default for Shelf {
 
 impl Shelf {
     /// What the start of the network part tells a world.
-    pub fn serve(&self, world: &mut World, now: Timestamp) {
+    pub fn serve(&mut self, world: &mut World, now: Timestamp) {
         if !self.offered {
             return;
         }
@@ -51,22 +60,32 @@ impl Shelf {
             let is_it = plugin.is_some_and(|plugin| plugin.sha512 == facts.sha512);
             is_it && !self.unreadable.contains(&facts.id)
         });
+        let found = |because| {
+            let found = self.found.iter().find(|(found, _)| *found == because);
+            found.map(|(_, plugin)| plugin.clone())
+        };
         let packages = Packages {
             read: installed.cloned().collect(),
             unreadable: self.unreadable.clone(),
+            ended_preparing: found(OffBecause::EndedPreparing).into_iter().collect(),
+            ended_often: found(OffBecause::EndedOften).is_some(),
         };
         let gone: Vec<PluginId> = world.durable().removed_plugins.keys().cloned().collect();
         world.read_plugins();
         let outcome = world.serve_plugins(packages, &gone, now);
         assert!(outcome.storage_error.is_none());
         assert!(outcome.events.is_empty());
+        assert!(outcome.plugins.is_some(), "the start says who is to run");
+        self.heard(outcome.plugins);
     }
 
-    pub fn removed(&mut self, removed: Vec<RemovedPlugin>) {
-        for removed in removed {
-            self.packages.remove(&removed.plugin);
-            self.to_remove.push(removed);
+    /// What the runner of the plugins hears.
+    pub fn heard(&mut self, runs: Option<PluginRuns>) {
+        let Some(runs) = runs else { return };
+        for plugin in runs.gone.keys() {
+            self.packages.remove(plugin);
         }
+        self.runs = runs;
     }
 }
 
@@ -82,6 +101,14 @@ pub fn announce(package: &[u8]) -> Body {
         size: package.len() as u64,
         sha512: Sha512::digest(package).to_vec().into(),
     })
+}
+
+/// A run that takes this much and hears who comes and goes with this.
+pub fn runs(usage: Usage, hear: impl Fn(Passage) + Send + Sync + 'static) -> RunState {
+    RunState::Running {
+        gauge: Gauge::new(move || usage),
+        ear: Ear::new(hear),
+    }
 }
 
 impl Harness {
@@ -116,10 +143,37 @@ impl Harness {
         installed
     }
 
+    /// The run of a plugin that is wanted now.
+    pub fn plugin_run(&self, plugin: &str) -> RunId {
+        let mut wanted = self.plugins.runs.wanted.iter();
+        let found = wanted.find(|(id, _)| id.as_str() == plugin);
+        found.expect("the plugin is wanted").1.id
+    }
+
+    /// A run of a plugin asks something. `None` when nobody wants it any more.
+    pub fn plugin_asks<T>(
+        &mut self,
+        plugin: &str,
+        run: RunId,
+        question: impl FnOnce(&mut AskingPlugin<'_>) -> T,
+    ) -> Option<T> {
+        let plugin = PluginId::parse(plugin).expect("an id");
+        let (answer, outcome) = (self.world).plugin_asks(&plugin, run, self.now, question);
+        self.absorb(outcome);
+        answer
+    }
+
+    /// Something became of a run, as whoever runs plugins says it.
+    pub fn plugin_became(&mut self, plugin: &str, run: RunId, state: RunState) {
+        let plugin = PluginId::parse(plugin).expect("an id");
+        let outcome = (self.world).plugin_reported(&plugin, run, state, self.now);
+        self.absorb(outcome);
+    }
+
     /// The files of the removed plugins are gone.
     pub fn plugin_files_gone(&mut self) {
-        for removed in std::mem::take(&mut self.plugins.to_remove) {
-            let outcome = self.world.plugin_files_gone(&removed.plugin, self.now);
+        for plugin in self.plugins.runs.gone.clone().into_keys() {
+            let outcome = self.world.plugin_files_gone(&plugin, self.now);
             self.absorb(outcome);
         }
     }

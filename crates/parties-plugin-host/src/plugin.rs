@@ -22,7 +22,6 @@ use crate::log::LogSource;
 use crate::memory::{Limiter, Memory};
 use crate::network::{self, NetworkView, Reach, WebHooks};
 use crate::output::Output;
-use crate::posts::Posts;
 use crate::run::Shared;
 use crate::world::SoundId;
 
@@ -39,7 +38,6 @@ pub(crate) struct Plugin {
     pub(crate) web_hooks: WebHooks,
     pub(crate) limiter: Limiter,
     pub(crate) holding: Holding,
-    pub(crate) posts: Posts,
     /// The number of the sound that began last.
     pub(crate) last_sound: SoundId,
     pub(crate) capabilities: Capabilities,
@@ -92,7 +90,6 @@ impl Plugin {
             web_table,
             limiter: Limiter::new(memory),
             holding,
-            posts: Posts::default(),
             last_sound: 0,
             capabilities,
             settings,

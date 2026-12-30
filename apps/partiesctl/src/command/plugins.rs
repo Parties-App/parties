@@ -56,6 +56,11 @@ pub enum PluginCommand {
         /// On or off.
         enabled: bool,
     },
+    /// `plugins log ID`
+    Log {
+        /// The plugin.
+        id: String,
+    },
     /// `plugins remove ID`
     Remove {
         /// The plugin.

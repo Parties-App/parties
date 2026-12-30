@@ -371,6 +371,7 @@ binary; the server backs up the database file before applying one.
 | `audit_log` | Actor, action, target, changes, reason, time |
 | `reports` | Who reported whom, the reason and the note, a copy of the message it is about, and how it was settled (below) |
 | `plugins`, `plugin_capabilities`, `plugin_channels`, `plugin_settings`, `removed_plugins` | The installed plugins with the hash of their package, what the owner approved, where they work, and the settings somebody gave a value, secrets among them; and the removed ones whose files are still to go (below) |
+| `plugin_authors` | The names plugins wrote messages under, each with the id of the plugin and the number that stands as the author in `messages` (below) |
 | `server_settings` | Runtime settings, with a revision counter; and four rows that are no settings: the server's identity key, the owner, the hash of the join code that makes one, and the cache key (below) |
 | `address_events` | Short-lived records for rate limiting, expired on schedule |
 
@@ -413,17 +414,20 @@ from the database for a page. The times of settled reports are among the
 deadlines the world wakes up for. The end of a membership removes, in the same
 transaction, the open reports that are too many of former members.
 
-**Plugins.** The fourth migration (2026-12-30) adds the five tables of plugins
+**Plugins.** The fourth migration (2026-12-30) adds the six tables of plugins
 ([21](21-plugins.md) section 8) and touches nothing else: no role gets
 `UseActivities` by it. A plugin goes with its rows, and with a channel go the
-rows that name it. The value of a secret is in `plugin_settings` as it is;
-the world, whose state is what a `Debug` could print, holds only that there is
-one. The packages are files. The database says by the hash which of them is
+rows that name it. The value of a secret is in `plugin_settings` as it is; the
+world, whose state is what a `Debug` could print, holds only that there is one.
+The packages are files. The database says by the hash which of them is
 installed: a row is written once the package is in its place, and a removal
-leaves one in `removed_plugins` until the files are gone. The
-start of the server brings the files in line with the rows, and reads and
-checks every package once it listens: until then the world answers requests
-about plugins with the list alone.
+leaves one in `removed_plugins` until the files are gone. The names in
+`plugin_authors` stay when a plugin is removed: the messages it wrote have them.
+The world holds all of them, at most 1,024 (`MAX_PLUGIN_AUTHORS`), and none is
+dropped. Their numbers are ids like all others, so none is ever that of a
+member. The start of the server brings the files in line with the rows, and
+reads and checks every package once it listens: until then the world answers
+requests about plugins with the list alone.
 
 **What is deleted is overwritten as a rule, not for certain**
 (`PRAGMA secure_delete`). A secret that was replaced or removed is as a rule
@@ -489,7 +493,7 @@ size.
   local-token.txt       present only while the server runs: the local token, owner-only
   parties.db            plus -wal and -shm, owner-only; holds the identity key and the cache key (section 7.1)
   files/                attachments
-  plugins/              a folder per plugin, with its package and its own files ([21](21-plugins.md) section 8), and `incoming/` for packages on their way; not made with `[plugins] enabled = false`
+  plugins/              a folder per plugin, with its package and its own files ([21](21-plugins.md) section 8), `incoming/` for packages on their way, and the file `notes` (what is being compiled and how often the server ended while plugins ran, [21](21-plugins.md) section 4.4); not made with `[plugins] enabled = false`
   tmp/                  uploads in progress
   backups/              pre-migration, scheduled and manual backups, owner-only: each a database, with the key in it
   logs/                 the log, only where the server is a Windows service (section 10.1)
@@ -567,6 +571,14 @@ always_retry = false     # true: every connection proves its address first, for 
 
 [plugins]
 enabled = true           # false: no plugins on this server; what is installed is kept and not read
+memory_mb = 1024         # what all plugins together may take, this and the next five
+disk_mb = 4096
+open_files = 512         # on unix the server asks for its own and these at its start
+in_mbit = 128
+out_mbit = 32
+processor_percent = 0    # of one core; 0: half of all cores
+allow_addresses = []     # addresses beside the server that a plugin may reach: "192.0.2.10:8080"
+listen_ports = []        # ports a plugin may listen on
 
 [crash_reports]
 send = false             # true: a crash is reported to the makers of Parties
@@ -656,7 +668,7 @@ before anyone has looked at its configuration.
 |---|---|
 | Files | `/usr/bin/parties-server`, `/usr/bin/partiesctl`, the unit, a `sysusers.d` file for the user `parties`, `/etc/parties/server.toml`, the self-hosting guide |
 | Configuration | `/etc/parties/server.toml`, kept over upgrades. `/var/lib/parties/server.toml` is a link to it, so that the unit and every command by hand (`owner reset`, `check-config`) read the same file without a flag |
-| Unit | `StateDirectory=parties` (`0700`) is all it can write. No capability, no device, no other user's processes, only IPv4 and IPv6 sockets, `@system-service` without `@privileged` and `@resources`, no memory that is writable and executable. `packaging/server/linux/parties-server.service` |
+| Unit | `StateDirectory=parties` (`0700`) is all it can write. No capability, no device, no other user's processes, only sockets for IPv4, IPv6 and netlink, through which the server reads the networks of the machine that plugins may not reach, `@system-service` without `@privileged` and `@resources`. Memory that is writable and executable is allowed, because plugins run as machine code ([21](21-plugins.md), section 4.4). `packaging/server/linux/parties-server.service` |
 | Standard output | Goes nowhere. The first join code is printed there, for a person at a console; in a unit that is the journal, which is a log, and logs do not get the code ([07](07-server-management.md) section 2). The log is on standard error and goes to the journal |
 | Upgrade | Restarts a server that runs. Failures: five within five minutes, then systemd stops trying |
 | Removal | Keeps the data. `apt purge` deletes it, with the configuration; rpm has no such request |
@@ -675,7 +687,7 @@ once it was used.
 
 | Event | Behaviour |
 |---|---|
-| Graceful stop | Stop admitting, send `SERVER_SHUTDOWN` to all sessions, flush the database, exit. Clients reconnect with backoff |
+| Graceful stop | Tell all plugins, which have five seconds together. Stop admitting, send `SERVER_SHUTDOWN` to all sessions, flush the database, exit. Clients reconnect with backoff |
 | Crash | State is rebuilt from the database; voice rooms are empty until clients reconnect, which they do automatically |
 | Disk full or quota reached | Uploads are refused with a clear status; messages and admin changes keep working until the database itself cannot write, at which point the server refuses writes and logs loudly |
 | Database error on a command | The command fails with `INTERNAL`; in-memory state is not changed because persistence happens first |

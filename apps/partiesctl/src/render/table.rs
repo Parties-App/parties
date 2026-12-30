@@ -645,8 +645,7 @@ pub fn output(output: &Output, names: &Names) -> String {
             ("public key", public_key.clone()),
             ("fingerprint", fingerprint.clone()),
         ]),
-        Output::Plugins(list) => plugins::list(names, list),
-        Output::Plugin(one) => plugins::one(names, one),
+        Output::Plugins(shown) => plugins::output(names, shown),
         Output::Picture(None) => "no picture\n".to_owned(),
         Output::Picture(Some(picture)) => fields(&[
             ("sha512", picture.sha512.clone()),

@@ -253,10 +253,13 @@ docker exec parties partiesctl --local --identity /data/admin.key status
 
 ## Plugins
 
-A plugin is a file that ends in `.pplug`. **This version of the server takes
-plugins in and sets them up, and does not run them yet:** one that is on is
-listed with "waits: this version of the server does not run plugins yet", and
-your members see nothing of it. A later version runs what you installed.
+A plugin is a file that ends in `.pplug`. **This version of the server runs
+plugins, and your members see only what they write:** a plugin can learn who is
+in the party, what they may do, and who comes into the voice channels it is on
+for. It can write into the chats of its channels if you approved that, under its
+own name. It cannot play or show anything; a later version adds that. A message
+of a plugin notifies nobody, and whoever may delete messages can delete it. What
+it wrote stays when you remove the plugin.
 
 Only the owner of the server installs and removes plugins, because a plugin is
 a program of somebody else on your computer. On the computer of the server
@@ -269,6 +272,7 @@ sudo partiesctl --local --identity admin.key plugins set app.example.music clien
 sudo partiesctl --local --identity admin.key plugins channels app.example.music <channel id>
 sudo partiesctl --local --identity admin.key plugins on app.example.music
 sudo partiesctl --local --identity admin.key plugins list
+sudo partiesctl --local --identity admin.key plugins log app.example.music
 ```
 
 `approve` shows what the plugin asks for, such as the web sites it wants to
@@ -298,6 +302,48 @@ unset secret
 Windows PowerShell 5.1, which comes with Windows, turns every letter that is
 not plain English into `?` on its way through a pipe, without a word. Enter
 `$OutputEncoding = New-Object Text.UTF8Encoding $false` there first.
+
+`list` says whether a plugin runs, how much memory, disk and processor it
+takes, and if it does not run, why, and when the server tries again. `log`
+shows what the plugin itself wrote lately; only the owner may read it, for a
+secret can be in there. The log is gone when the server restarts.
+
+What all plugins together may take of your computer while they run stands under
+`[plugins]` in `server.toml`, with the values it has if you say nothing. The
+server needs more memory than `memory_mb` for them. It prepares one plugin at a
+time, which took about 150 MB for a large one and 1.3 GB in the worst case we
+found, and gives that back. And each plugin that runs may take some 200 MB
+beside it at the very worst, for its connections and for what it does at once.
+
+| Key | |
+|---|---|
+| `memory_mb = 1024`, `disk_mb = 4096` | Memory, and the files the plugins keep |
+| `open_files = 512` | Files and connections open at a time |
+| `in_mbit = 128`, `out_mbit = 32` | Traffic from and to the internet |
+| `processor_percent = 0` | Hundredths of one core: 150 is one and a half. 0 is half of all cores |
+| `allow_addresses = []` | A plugin reaches the internet as far as you approved, and nothing in your own network. What it may reach there all the same is named here with its port: `["192.0.2.10:8080"]` |
+| `listen_ports = []` | Ports at which a plugin may take connections. Your firewall has to let them in |
+
+**A plugin runs inside the server.** It is held in a sandbox, but a fault in
+that sandbox could end the server with every voice in it. So the server writes
+down what it is about to do. If it ended while it prepared a plugin for the
+first time, that plugin is off after the restart. If it ended three times within
+ten minutes while plugins ran, all of them are off. `list` gives the reason.
+Turn them on again one by one, and leave out the one that ends the server.
+Ctrl+C, stopping or restarting the service, and an update do not count. Closing
+the console window, ending the server in the Task Manager, `docker kill` and a
+power cut do: the server cannot tell them from a crash. A server that cannot
+write in its folder `plugins/`, or cannot read there what it wrote before, starts
+no plugin, and `list` says so.
+
+On Linux the service may make machine code since there are plugins, which the
+unit used to forbid (`MemoryDenyWriteExecute`). If you want no plugins, you can
+forbid it again: `sudo systemctl edit parties-server`, with
+`MemoryDenyWriteExecute=yes` under `[Service]`, and turn plugins off as follows.
+An update of the server does not touch what you changed with `systemctl edit`: if
+that line is there already, no plugin runs, and `list` says so, until you take
+it out (`sudo systemctl revert parties-server` takes out all your changes to the
+unit).
 
 You want no plugins on your server: `enabled = false` under `[plugins]` in
 `server.toml`, and restart it.
@@ -446,7 +492,7 @@ Read the notes of the release, and make a backup first.
 | Debian, Ubuntu | `sudo apt install ./parties-server-<version>-linux-x86_64.deb`; a running server is restarted |
 | Fedora | `sudo dnf install ./parties-server-<version>-linux-x86_64.rpm`; the same |
 | Windows | `.\parties-server service stop`, copy the new `.exe` files over the old ones, `.\parties-server service start` |
-| Docker | `docker pull ghcr.io/parties-app/parties-server:latest`, `docker rm -f parties`, and the `docker run` from above; the volume keeps the data |
+| Docker | `docker pull ghcr.io/parties-app/parties-server:latest`, `docker stop parties`, `docker rm parties`, and the `docker run` from above; the volume keeps the data |
 
 Your configuration and data stay. When a new version changes the database, it
 copies the old one to `backups/parties-v….db` first. An older server does not

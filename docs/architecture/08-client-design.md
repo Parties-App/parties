@@ -151,6 +151,14 @@ somebody looks. What the documents left open and the crate settles:
   in one place (`PartyData::member_name`): the directory first, then these.
   Where neither has one it says "Former member", or "Unknown member" while
   the session mirrors only a part of a large directory.
+- **Messages of plugins.** The name of a plugin that wrote a message is among
+  the same names ([03](03-protocol-v2.md) section 5.6). A row of the chat says
+  that a plugin wrote it (`ChatMessage::plugin_id`): it mentions nobody, its
+  menu has no report, and on a phone neither its picture nor its name leads to
+  a card. It has the letter of its name in place of a picture until the client
+  has the icon of the plugin ([21](21-plugins.md) section 7). Until then nothing
+  that is seen tells it from a message of a member with the same name: a quiet
+  mark beside the name belongs to the design of step P4, with the picture.
 - **Reports.** The mirror holds whether the server takes reports (the feature
   `reports`) and how many open ones the member may read
   (`SessionState::reports`); `Change::Reports` says when the number is another.

@@ -109,7 +109,7 @@ fn server(dir: &Path) -> (Server, String) {
         limits: NetLimits::default(),
         files_dir: dir.join("files"),
         uploads_dir: dir.join("tmp"),
-        plugins_dir: Some(dir.join("plugins")),
+        plugins: Some(parties_server::net::PluginConfig::new(dir.join("plugins"))),
         owner_code_file: None,
     };
     let server = Server::start(world, key, config).expect("the server starts");

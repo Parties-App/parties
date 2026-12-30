@@ -4,15 +4,33 @@
 
 #[path = "net_plugins/broken.rs"]
 mod broken;
+#[path = "net_plugins/ends.rs"]
+mod ends;
+#[path = "../../parties-plugin-host/tests/common/guest.rs"]
+mod guest;
 #[path = "net_plugins/kept.rs"]
 mod kept;
 #[path = "net_plugins/large.rs"]
 mod large;
 #[path = "net_plugins/log.rs"]
 mod log;
+#[path = "net_plugins/messages.rs"]
+mod messages;
+#[path = "net_plugins/notes.rs"]
+mod notes;
+#[path = "net_plugins/rooms.rs"]
+mod rooms;
+#[path = "net_plugins/runs.rs"]
+mod runs;
+#[path = "net_plugins/voice.rs"]
+mod voice;
 mod wire;
 
+use core::time::Duration;
+use std::fs::ReadDir;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::frame::FrameCodec;
@@ -22,13 +40,13 @@ use parties_proto::transfer;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::upload_reply::Kind;
 use parties_proto::v2::{self, PluginState, StatusCode, client_frame::Body, response::Payload};
-use parties_server::plugins::NOTHING_RUNS_YET;
 use parties_testkit::TestPlugin;
 use parties_transport::{FrameReader, SendStream};
-use wire::{Raw, TempDir, TestServer, claim, sha512, sign_in, soon, start, test_limits};
+use wire::{LONG, Raw, TempDir, TestServer, claim, sha512, sign_in, soon, start, test_limits};
 
 const OWNER: u8 = 1;
 const MUSIC: &str = "org.example.music";
+const MIB: usize = 1024 * 1024;
 
 fn music(version: &str) -> TestPlugin {
     TestPlugin::new(MUSIC, version)
@@ -44,28 +62,42 @@ fn place(dir: &TempDir) -> PathBuf {
 }
 
 /// All files and folders under the folder of the plugins, by their names
-/// from there, in order.
+/// from there, in order. The server may be removing some of them: a folder
+/// that went since it was seen is named, without what was in it. Windows
+/// denies the access to one that is about to go.
 fn on_disk(dir: &TempDir) -> Vec<String> {
-    fn walk(root: &Path, folder: &Path, found: &mut Vec<String>) {
-        for entry in std::fs::read_dir(folder).expect("a folder") {
+    fn walk(root: &Path, folder: ReadDir, found: &mut Vec<String>) {
+        for entry in folder {
             let path = entry.expect("an entry").path();
             let name = path.strip_prefix(root).expect("below the root");
             found.push(name.to_string_lossy().replace('\\', "/"));
-            if path.is_dir() {
-                walk(root, &path, found);
+            if !path.is_dir() {
+                continue;
+            }
+            match std::fs::read_dir(&path) {
+                Ok(folder) => walk(root, folder, found),
+                Err(error) => assert!(
+                    matches!(
+                        error.kind(),
+                        ErrorKind::NotFound | ErrorKind::PermissionDenied
+                    ),
+                    "{error}"
+                ),
             }
         }
     }
     let root = dir.path().join("plugins");
     let mut found = Vec::new();
-    walk(&root, &root, &mut found);
+    let folder = std::fs::read_dir(&root).expect("the folder of the plugins");
+    walk(&root, folder, &mut found);
     found.sort();
     found
 }
 
-const NOTHING: [&str; 1] = ["incoming"];
-const INSTALLED: [&str; 4] = [
+const NOTHING: [&str; 2] = ["incoming", "notes"];
+const INSTALLED: [&str; 5] = [
     "incoming",
+    "notes",
     "org.example.music",
     "org.example.music/files",
     "org.example.music/package.pplug",
@@ -92,6 +124,7 @@ async fn announce(by: &mut Raw, size: usize, sha512: Bytes) -> Result<Bytes, v2:
         size: size as u64,
         sha512,
     });
+    let begin = Instant::now();
     loop {
         let response = by.request(body.clone()).await;
         if let Some(Payload::InstallPlugin(accepted)) = response.payload {
@@ -101,8 +134,9 @@ async fn announce(by: &mut Raw, size: usize, sha512: Bytes) -> Result<Bytes, v2:
         if status.code() != StatusCode::RateLimited {
             return Err(status);
         }
+        assert!(begin.elapsed() < LONG, "never allowed: {status:?}");
         let wait = u64::from(status.retry_after_ms);
-        tokio::time::sleep(core::time::Duration::from_millis(wait)).await;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
     }
 }
 
@@ -122,11 +156,37 @@ async fn open(by: &Raw, token: &Bytes) -> (SendStream, FrameReader<v2::UploadRep
     (send, FrameReader::new(recv, FrameCodec::TRANSFER))
 }
 
-/// The last word of the server about an upload; `None` when it only closed
-/// the stream.
+/// Sends a package. However large it is and however slow the machine, it does
+/// not stand still for longer than a step may take.
+async fn send_all(send: &mut SendStream, package: &[u8]) {
+    for piece in package.chunks(MIB) {
+        soon(send.write_all(piece)).await.expect("written");
+    }
+    send.finish().expect("finished");
+}
+
+/// How long the answer to a package of this size may take: the server goes
+/// over all of it for its hash, in a build for tests without optimisation.
+/// Half a second for each MiB is six times what that took on one PC.
+fn time_to_check(size: usize) -> Duration {
+    wire::STEP + Duration::from_millis(500) * u32::try_from(size / MIB).expect("a package")
+}
+
+/// The last word of the server about a package of this size; `None` when it
+/// only closed the stream.
+async fn answer_to(size: usize, replies: &mut FrameReader<v2::UploadReply>) -> Option<Kind> {
+    let answer = tokio::time::timeout(time_to_check(size), last_word(replies)).await;
+    answer.expect("the server checks a package in time")
+}
+
+/// The same for a small one.
 async fn answer(replies: &mut FrameReader<v2::UploadReply>) -> Option<Kind> {
+    answer_to(0, replies).await
+}
+
+async fn last_word(replies: &mut FrameReader<v2::UploadReply>) -> Option<Kind> {
     loop {
-        match soon(replies.next()).await {
+        match replies.next().await {
             Ok(Some(reply)) => match reply.kind {
                 Some(Kind::Accepted(_)) => {}
                 other => return other,
@@ -140,9 +200,8 @@ async fn answer(replies: &mut FrameReader<v2::UploadReply>) -> Option<Kind> {
 async fn install(by: &mut Raw, package: &[u8]) -> Result<String, v2::Status> {
     let token = announce(by, package.len(), sha512(package)).await?;
     let (mut send, mut replies) = open(by, &token).await;
-    soon(send.write_all(package)).await.expect("written");
-    send.finish().expect("finished");
-    match answer(&mut replies).await {
+    send_all(&mut send, package).await;
+    match answer_to(package.len(), &mut replies).await {
         Some(Kind::Completed(done)) => {
             assert_eq!(done.attachment, None);
             Ok(done.plugin_id)
@@ -152,16 +211,22 @@ async fn install(by: &mut Raw, package: &[u8]) -> Result<String, v2::Status> {
     }
 }
 
-/// The list, once the server has read the packages.
+/// The list, once the server has read the packages and prepared what is on.
 async fn list(by: &mut Raw) -> Vec<ListedPlugin> {
+    let begin = Instant::now();
     loop {
         let plugins = list_now(by).await;
         let mut states = plugins.iter().map(|plugin| plugin.info.state());
-        if !states.any(|state| state == PluginState::Checking) {
+        let on_its_way = [PluginState::Checking, PluginState::Preparing];
+        if !states.any(|state| on_its_way.contains(&state)) {
             return plugins;
         }
+        assert!(
+            begin.elapsed() < LONG,
+            "one is still on its way: {plugins:?}"
+        );
         // Pages are answered ten times a second.
-        tokio::time::sleep(core::time::Duration::from_millis(150)).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
     }
 }
 
@@ -238,7 +303,7 @@ async fn a_plugin_from_its_installation_to_its_removal_with_a_restart_after_each
                 plugin_id: plugin_id.clone(),
                 enabled: true,
             }),
-            PluginState::Waiting,
+            PluginState::Failed,
         ),
     ];
     for (step, state) in steps {
@@ -254,7 +319,11 @@ async fn a_plugin_from_its_installation_to_its_removal_with_a_restart_after_each
     let updated = list(&mut owner).await;
     let info = &updated[0].info;
     assert_eq!((&info.version[..], info.enabled), ("1.1.0", true));
-    assert_eq!(info.reason, NOTHING_RUNS_YET);
+    assert!(
+        info.reason.contains("cannot be compiled"),
+        "{}",
+        info.reason
+    );
     assert_eq!(info.channel_ids, [general]);
     let settings = &updated[0].settings;
     assert_eq!(

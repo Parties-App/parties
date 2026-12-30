@@ -286,8 +286,7 @@ there are for them to read (`open_reports`); for everybody else it is 0
 ([07](07-server-management.md) section 12).
 
 `Ready` names the plugins that run (`plugins`), to a client that names the
-feature `plugins`. No server runs any yet, so the list is empty
-([21](21-plugins.md) section 6).
+feature `plugins` ([21](21-plugins.md) section 6).
 
 A snapshot that does not fit one control frame is sent as several `Ready`
 frames in a row, at most 16; every frame but the last has `more` set. The
@@ -321,7 +320,7 @@ channel.
 | Structure | `CreateChannel`, `UpdateChannel`, `DeleteChannel`, `ReorderChannels`, `SetOverwrite`, `DeleteOverwrite`, `SyncChannelPermissions` |
 | Roles | `CreateRole`, `UpdateRole`, `DeleteRole`, `ReorderRoles`, `AssignRole`, `RevokeRole` |
 | Server | `UpdateServerSettings`, `CreateJoinCode`, `RevokeJoinCode`, `FetchServerStats`, `ListSessions` |
-| Plugins | `InstallPlugin`, `ApprovePlugin`, `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`; `ListPlugins` on a stream of its own, as the area Bulk |
+| Plugins | `InstallPlugin`, `ApprovePlugin`, `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`, `FetchPluginLog`; `ListPlugins` on a stream of its own, as the area Bulk |
 
 Each request names the permission it needs and how the role hierarchy applies
 in one table in `parties-perm`; see [05](05-permissions-and-roles.md)
@@ -374,10 +373,14 @@ latter, and waiting does not help here.
 
 The requests of the area Plugins belong to the feature `plugins`; a server
 that does not offer it answers them with `UNSUPPORTED`. What they do, and who
-may, is in [21](21-plugins.md), sections 6 and 8. Four of them are the
-owner's alone whatever a role says, because they bring foreign code onto the
+may, is in [21](21-plugins.md), sections 6 and 8. Some of them are the
+owner's alone whatever a role says. Four bring foreign code onto the
 computer: `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, and
 `SetPluginChannels` where it lets a plugin hear or read in one more channel.
+The fifth is `FetchPluginLog`, for a plugin may write there what it was told.
+
+`PluginState` has no number 5: a server that ran no plugins said "waits" with
+it.
 
 ### 5.5 Event catalogue
 
@@ -392,8 +395,7 @@ computer: `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, and
 reports a session may read; to the sessions for which it is another one, and
 only to clients that name the feature `reports`), `PluginChanged` and
 `PluginRemoved` (a plugin began to run, runs in another version, or no longer
-runs; only to clients that name the feature `plugins`, and by no server yet,
-since none runs plugins), `Removed` (kick, ban or
+runs; only to clients that name the feature `plugins`), `Removed` (kick, ban or
 `LeaveServer`, sent just before the server closes the connection).
 
 ### 5.6 Chat
@@ -403,7 +405,7 @@ Every text channel has a chat, and so has every voice channel.
 | Part of a message | Rule |
 |---|---|
 | Id | Time-sortable: it says when the message was sent, and the messages of a channel sort by id |
-| Author | The id of the member who wrote it; none for a message the server wrote. The id stays when the author is no longer a member ("Former members" below) |
+| Author | The id of the member who wrote it; none for a message the server wrote. The id stays when the author is no longer a member ("Former members" below). A message of a plugin has an author who is no member, and the id of the plugin besides ("Messages of plugins" below) |
 | Text | Kept as sent (section 9, "Text"). A message has text that is more than white space, or an attachment |
 | Reply | The id of the message answered, in the same channel. The server adds a copy of what the line above a reply shows: author, the first 100 characters, whether it has attachments, whether it was deleted since. That is a piece of the channel's history: to answer a message needs `ReadMessageHistory`, and whoever lacks it gets the message without the reference |
 | Attachments | At most 10, each uploaded first (section 7): name, size, media type as the server found it, SHA-512, and the pixel size the uploader stated as a layout hint |
@@ -444,6 +446,16 @@ mention of a former member that was in the message and cannot add one.
 
 A client checks a name as the server checks that of a member (section 9,
 "Text") and takes no other. For an id it looks in the member directory first.
+
+**Messages of plugins.** A plugin that runs on the server writes messages
+([21](21-plugins.md) section 6). `Message.plugin_id` is then the id of the
+plugin, at most 64 bytes; it is empty for every other message. `author_id` is a
+number the server gave the plugin as an author. No member has it, now or later,
+and its name comes in `former_members` wherever the message does, so a client
+that does not know the field shows the text with the name. The lists of
+mentions are empty, and a client that knows the field counts no mention in such
+a message even if they are not. Nobody edits one, and `SubmitReport` about one
+is `INVALID`. The field belongs to no feature: every client gets the same bytes.
 
 **Unread markers.** `Ready` carries, for every channel sent that has a message
 or a marker, the newest message, the newest message the member acknowledged,
@@ -838,7 +850,7 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Reports | Of one member 10 within 10 minutes and 20 open ones; 200 open ones of all who are no longer members; 2000 on a server; a settled one is kept for 30 days (`parties_proto::limits`; [07](07-server-management.md) section 12) |
 | Join code, as text | At most 292 characters; 1024 characters as pasted, with white space and line breaks |
 | Local token | 32 bytes |
-| Plugins | 32 on a server; a package of 64 MiB, one on its way at a time, which has to begin within 60 s; 32 settings each, a value of 8 KiB at most (a text or a secret of 1024 characters), 16 of them in one `ConfigurePlugin`; 37 capabilities; 1000 channels in one `SetPluginChannels`. What a package may hold is in [21](21-plugins.md) sections 3 and 7 |
+| Plugins | 32 on a server; a package of 64 MiB, one on its way at a time, which has to begin within 60 s; 32 settings each, a value of 8 KiB at most (a text or a secret of 1024 characters), 16 of them in one `ConfigurePlugin`; 37 capabilities; 1000 channels in one `SetPluginChannels`; the newest 200 lines of a log, 1 KiB each and 48 KiB together; 10 messages written or deleted by one of them in 10 seconds. What a package may hold is in [21](21-plugins.md) sections 3 and 7 |
 
 ### Rate classes
 
@@ -848,10 +860,10 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Presence, typing, voice state | 20/s, burst 40 | `SetPresence`, `Typing`, `AckRead`, `SetVoiceState`, `UpdateTrack`, `Subscribe`, `Unsubscribe`, `LinkReport` |
 | Join, leave, move | 5/s, burst 30 | `JoinVoice`, `LeaveVoice`, `PublishTrack`, `UnpublishTrack` |
 | Chat send | 10 per 5 s, burst 12, plus per-channel slow mode | `SendMessage`, `EditMessage`, `AddReaction`, `RemoveReaction`, `BeginUpload` |
-| History and member pages | 10/s, burst 40 | Every bulk request but the search and the heavy reads; `ListKeys`, `FetchServerStats`; `ListPlugins` |
+| History and member pages | 10/s, burst 40 | Every bulk request but the search and the heavy reads; `ListKeys`, `FetchServerStats`; `ListPlugins`, `FetchPluginLog` |
 | Heavy reads | 2/s, burst 4 | `ListMembers` with a query; `FetchAuditLog` for an action, or for a kind of target without its id; `FetchPicture` of more than 4 pictures |
 | Search | 2/s, burst 4, for each connection and again for the member over all of theirs; at most 2 of a member under way | `SearchMessages`; any request that names a kind the server does not know |
-| Administrative changes | 10/s, burst 40 | Every request of Structure, Roles and Moderation; of Server all but `FetchServerStats`; `DeleteMessage`, `PinMessage`, `UnpinMessage`; the member's own `UpdateProfile`, `LinkKey`, `UnlinkKey`; of Plugins all but `ListPlugins` |
+| Administrative changes | 10/s, burst 40 | Every request of Structure, Roles and Moderation; of Server all but `FetchServerStats`; `DeleteMessage`, `PinMessage`, `UnpinMessage`; the member's own `UpdateProfile`, `LinkKey`, `UnlinkKey`; of Plugins all but `ListPlugins` and `FetchPluginLog` |
 | Keyframe requests | 4/s, burst 4 | The keyframe request datagram |
 
 A request over budget gets `RATE_LIMITED` with `retry_after_ms`, before

@@ -99,7 +99,7 @@ names.
 | Bans | List, add (member, expiry, reason; never an address, D-37), remove | `BanMembers` |
 | Content | Delete messages, pin, manage emoji and soundboard clips | `ManageMessages`, `PinMessages`, `ManageExpressions` |
 | Storage | Usage by channel and by member, file size limits, quotas, file and message retention | `ManageServer` |
-| Plugins | List them, their settings, in which channels they work, on and off ([21](21-plugins.md) section 8; with `partiesctl`, not in the client yet) | `ManageServer`; to install, approve, update and remove the owner alone |
+| Plugins | List them, what they take of the machine, their settings, in which channels they work, on and off; the log of each ([21](21-plugins.md) section 8; with `partiesctl`, not in the client yet) | `ManageServer`; to install, approve, update, remove and read the log the owner alone |
 | Reports | Read what members report, settle it as dealt with or as nothing to do (section 12) | `ManageReports` |
 | Audit log | Browse and filter by actor, action, target, time | `ViewAuditLog` |
 | Statistics | Connections, voice rooms, bandwidth, per-session link quality | `ManageServer` |
@@ -181,10 +181,14 @@ knows any more whom it was about (section 12).
 What is done with plugins is an entry each: installed or updated, approved,
 settings, channels, turned on or off, removed. The target has the id of the
 plugin as its name. A setting is there by its key with both values, a secret as
-"changed", also one that an update dropped. Channels that were added and channels
-that were taken away are there by their ids, as an overwrite is, for whoever may
-read the log. The entry about a package that was found missing or changed at a
-start has no actor; one that only could not be read makes none.
+"changed", also one that an update dropped. Channels that were added and
+channels that were taken away are there by their ids, as an overwrite is, for
+whoever may read the log. A message of a plugin that a moderator deleted is
+there as every other, with the id of the plugin besides. The entry about a
+package that was found missing or changed at a start has no actor; one that only
+could not be read makes none. The server's own word has no actor either when it
+turns plugins off because it ended while they ran ([21](21-plugins.md) section
+4.4).
 
 An entry has at most 16 changes with values of 256 characters. A list that is
 longer goes over several of them, and whatever is left out all the same is
@@ -211,7 +215,7 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   message delete | pin | unpin
   plugins list | install <file> | approve <id> | set <id> <key> [<value>]
          | channels <id> <channel>... | on <id> | off <id>
-         | remove <id> [--keep-files]
+         | remove <id> [--keep-files] | log <id>
   stats
   permissions                         the names the options take for permissions
   identity new | show                 make a key file; show its public key
@@ -263,7 +267,10 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   plugin whose package is not there is neither put to the owner nor set up:
   it has to be installed again. `set <id> <key>
   --unset` takes a value away, `channels <id> --none` leaves no channel. What
-  changed is shown as the plugin then is, a secret as "(a secret)".
+  changed is shown as the plugin then is, a secret as "(a secret)". `list`
+  says whether a plugin runs, what it takes of the machine, and why it does not
+  run and when it is tried again. `log` prints the newest lines a plugin wrote,
+  with what the server says of its runs; control characters are shown and not obeyed.
 - `--json` output for scripts: one object per line, identifiers as strings.
   The exit code tells the failures apart: 2 bad arguments, 3 could not
   connect or not admitted, 4 server key not trusted, 5 refused by the server

@@ -99,6 +99,13 @@ pub(super) fn grammar() -> Grammar {
         .subcommand(leaf("off", "Turn a plugin off (ManageServer)").arg(plugin_arg()))
         .subcommand(
             leaf(
+                "log",
+                "Print the last lines of what a plugin wrote and what the server noted about it (the owner)",
+            )
+            .arg(plugin_arg()),
+        )
+        .subcommand(
+            leaf(
                 "remove",
                 "Remove a plugin with its settings, its secrets and all it keeps (the owner)",
             )
@@ -143,6 +150,7 @@ pub(super) fn command(name: &str, leaf: &ArgMatches) -> Result<PluginCommand, St
                 channels,
             }
         }
+        "log" => PluginCommand::Log { id: id()? },
         "remove" => PluginCommand::Remove {
             id: id()?,
             keep_files: is_set(leaf, "keep-files"),
@@ -209,6 +217,7 @@ mod tests {
             ("channels org.example.music --none", channels(&[])),
             ("on org.example.music", enable(true)),
             ("off org.example.music", enable(false)),
+            ("log org.example.music", PluginCommand::Log { id: id() }),
             ("remove org.example.music", remove(false)),
             ("remove org.example.music --keep-files", remove(true)),
         ] {
@@ -221,6 +230,7 @@ mod tests {
         for args in [
             "install",
             "approve",
+            "log",
             "on ../music",
             "on Org.Example.Music",
             "set org.example.music",

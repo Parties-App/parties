@@ -128,6 +128,7 @@ pub(crate) fn of_result(response: &mut Response) {
         | Payload::PublishTrack(_)
         | Payload::InstallPlugin(_)
         | Payload::ListPlugins(_)
+        | Payload::FetchPluginLog(_)
         | Payload::SendMessage(_)
         | Payload::EditMessage(_)
         | Payload::BeginUpload(_)

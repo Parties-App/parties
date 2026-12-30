@@ -133,7 +133,7 @@ Seven bits belong to features that are planned and not built
 ([09](09-feature-parity.md)): `ManageExpressions` (custom emoji),
 `ApproveMembers` (the join policy "approval"), `EmbedLinks` (link previews),
 `PrioritySpeaker`, `RequestToSpeak` (moderated channels),
-`SetChannelStatus` and `UseActivities` (no plugin runs yet). Nothing enforces them yet; the role and overwrite
+`SetChannelStatus` and `UseActivities` (plugins run, and members cannot use one yet). Nothing enforces them yet; the role and overwrite
 editors do not offer them, and a role keeps what it holds of them
 (`Permissions::PLANNED` in `parties-perm`).
 
@@ -375,7 +375,7 @@ the code, which also knows the voice channel of a session),
 | `PublishTrack` (screen) | Current voice channel | `StreamScreen` | Role limits |
 | `SendMessage` | Channel | `SendMessages` | Attachments need `AttachFiles`; a reply needs `ReadMessageHistory`, because it shows the start of what it answers; slow mode unless `BypassSlowMode` |
 | `FetchHistory`, `SearchMessages`, download | Channel | `ViewChannel`, `ReadMessageHistory` | |
-| `DeleteMessage` | Channel of message | `ManageMessages` | Or the author |
+| `DeleteMessage` | Channel of message | `ManageMessages` | Or the author. What a plugin wrote has no member as its author: the plugin deletes it itself ([21](21-plugins.md) section 6) |
 | `PinMessage` | Channel of message | `PinMessages` | |
 | `CreateChannel` | Parent category or server | `ManageChannels` | The overwrites that come with it: one about `ViewChannel` alone sets that bit and keeps the rest of what the category says about its target; one with any other bit replaces it and needs what `SetOverwrite` needs |
 | `SetOverwrite`, `DeleteOverwrite` | Channel | `ManageRoles` | H4, H6, H7 |
@@ -392,6 +392,7 @@ the code, which also knows the voice channel of a session),
 | `SubmitReport` | Channel of message; server for a member | `ViewChannel`, `ReadMessageHistory` for a message; none for a member | Not oneself, not what the server wrote |
 | `ListReports`, `SettleReport` | Server | `ManageReports` | A report about the member who asks does not exist for them, whatever they hold, unless they are the owner |
 | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin` | Server | None: the owner alone, and no role gives it. Asked again when the package has arrived | It brings foreign code onto the computer ([21](21-plugins.md) section 8) |
+| `FetchPluginLog` | Server | None: the owner alone, and no role gives it | A plugin may write there what it was told, a secret too |
 | `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | The list leaves out the channels the member may not see |
 | `SetPluginChannels` | Server, and every channel named | `ManageServer`; `ViewChannel` in the channel | A channel the member may not see is `NOT_FOUND`, and stays as it is without a word. For a plugin that asks to hear or to read, only the owner adds one |
 

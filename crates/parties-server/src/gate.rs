@@ -52,7 +52,7 @@ pub const fn is_administrative(kind: RequestKind) -> bool {
         | RequestKind::RevokeJoinCode
         | RequestKind::LeaveServer => true,
         RequestKind::FetchServerStats | RequestKind::SubmitReport => false,
-        RequestKind::ListPlugins => false,
+        RequestKind::ListPlugins | RequestKind::FetchPluginLog => false,
         _ => matches!(
             kind.area(),
             Area::Moderation | Area::Structure | Area::Roles | Area::Plugins
@@ -226,7 +226,7 @@ const READ_CHAT: Permissions = Permissions::VIEW_CHANNEL.union(Permissions::READ
 /// | `CreateJoinCode` | Server | `CreateJoinCodes` | `ManageJoinCodes` for more than one use; H3, H4 for the roles it grants |
 /// | `RevokeJoinCode` | Server | none for one's own code | `ManageJoinCodes` for someone else's |
 /// | `FetchServerStats` | Server | `ManageServer` | |
-/// | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin` | Server | `ManageServer` | The owner alone |
+/// | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, `FetchPluginLog` | Server | `ManageServer` | The owner alone |
 /// | `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | Channels the member may not view are not named |
 /// | `SetPluginChannels` | Server | `ManageServer` | `ViewChannel` in each; the owner alone adds one where a plugin hears or reads |
 /// | `FetchHistory`, `FetchPins` | Channel | `ViewChannel`, `ReadMessageHistory` | |
@@ -404,6 +404,7 @@ pub fn requirement(body: &Body) -> Requirement {
         Body::EnablePlugin(_) => server(K::EnablePlugin, Permissions::MANAGE_SERVER),
         Body::RemovePlugin(_) => server(K::RemovePlugin, Permissions::MANAGE_SERVER),
         Body::ListPlugins(_) => server(K::ListPlugins, Permissions::MANAGE_SERVER),
+        Body::FetchPluginLog(_) => server(K::FetchPluginLog, Permissions::MANAGE_SERVER),
 
         Body::FetchHistory(request) => channel(K::FetchHistory, request.channel_id, READ_CHAT),
         Body::SearchMessages(request) => {

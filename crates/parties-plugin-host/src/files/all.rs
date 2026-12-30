@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use crate::limits::{FREE_DISK_KNOWN, MIN_FREE_DISK};
+use crate::usage::Count;
 
 /// The files of all plugins that run. Their folders lie on one disk.
 #[derive(Debug)]
@@ -63,6 +64,7 @@ impl AllFiles {
             all: Arc::clone(self),
             bytes: 0,
             written: 0,
+            shown: Arc::default(),
         }
     }
 
@@ -77,9 +79,16 @@ pub(crate) struct Part {
     all: Arc<AllFiles>,
     bytes: u64,
     written: u64,
+    /// How long its files are, for others to read.
+    shown: Arc<Count>,
 }
 
 impl Part {
+    /// How long the files of the plugin are.
+    pub(crate) fn shown(&self) -> Arc<Count> {
+        Arc::clone(&self.shown)
+    }
+
     /// Takes the room for a change before it is made: for files that grow by
     /// so much, and for so many bytes that are written, some of them where
     /// others are already. `free` asks the disk what it has left, which may take
@@ -137,6 +146,7 @@ impl Part {
         taken.written = taken.written.saturating_sub(self.written);
         self.bytes = bytes;
         self.written = 0;
+        self.shown.set(bytes);
     }
 }
 

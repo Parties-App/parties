@@ -71,6 +71,7 @@ fn message(id: u64, author: &str, avatar: &Avatar, time: &str, text: &str) -> Me
     Message {
         id: MessageId(id),
         author_id: author_of(author),
+        by_plugin: false,
         author: author.to_owned(),
         avatar: avatar.clone(),
         time: time.to_owned(),

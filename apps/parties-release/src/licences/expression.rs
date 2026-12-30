@@ -143,6 +143,15 @@ const MARKS: &[Marks] = &[
             "version 2.0",
             "terms and conditions for use, reproduction, and distribution",
         ],
+        &["llvm exceptions to the apache 2.0 license"],
+    ),
+    (
+        "Apache-2.0 WITH LLVM-exception",
+        &[
+            "terms and conditions for use, reproduction, and distribution",
+            "llvm exceptions to the apache 2.0 license",
+            "embedded into an object form of such source code",
+        ],
         &[],
     ),
     (
@@ -269,6 +278,13 @@ mod tests {
         assert_eq!(
             recognise(include_str!("../../licences/Apache-2.0.txt")),
             only("Apache-2.0")
+        );
+        // The words of the plain one are in it too, and it is not that one.
+        assert_eq!(
+            recognise(include_str!(
+                "../../licences/Apache-2.0-WITH-LLVM-exception.txt"
+            )),
+            only("Apache-2.0 WITH LLVM-exception")
         );
         assert_eq!(
             recognise(include_str!("../../licences/BSD-3-Clause.txt")),

@@ -5,7 +5,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime};
 
-use crate::limits::{LOG_WINDOW, MAX_LOG_LEN, MAX_LOG_LINE, MAX_LOG_LINES};
+use parties_proto::limits::MAX_PLUGIN_LOG_LINE_LEN;
+
+use crate::limits::{LOG_WINDOW, MAX_LOG_LEN, MAX_LOG_LINES};
 
 /// Who wrote a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,10 +68,12 @@ impl Log {
         self.line(LogSource::Host, text.as_bytes(), Instant::now());
     }
 
-    /// Why a run ended, which is there however much the plugin wrote. Runs
-    /// that fail begin anew only after a while, so these are few.
-    pub(crate) fn note_end(&self, reason: &str) {
-        self.lock().push(LogSource::Host, shown(reason.as_bytes()));
+    /// A line of the host, or of the server around it, that is there however
+    /// much the plugin wrote. Only for what the plugin cannot bring about often:
+    /// why a run ended, for one that fails begins anew only after a while, and
+    /// what is said once in a run.
+    pub fn note_always(&self, text: &str) {
+        self.lock().push(LogSource::Host, shown(text.as_bytes()));
     }
 
     fn line(&self, source: LogSource, line: &[u8], now: Instant) {
@@ -121,7 +125,7 @@ impl Kept {
 
 /// The text of a line, cut, with nothing in it that moves a cursor.
 pub(crate) fn shown(line: &[u8]) -> String {
-    let cut = &line[..line.len().min(MAX_LOG_LINE)];
+    let cut = &line[..line.len().min(MAX_PLUGIN_LOG_LINE_LEN)];
     let mut text = String::with_capacity(cut.len());
     for character in String::from_utf8_lossy(cut).chars() {
         let shown = match character {
@@ -129,7 +133,7 @@ pub(crate) fn shown(line: &[u8]) -> String {
             character if character.is_control() => char::REPLACEMENT_CHARACTER,
             character => character,
         };
-        if text.len() + shown.len_utf8() > MAX_LOG_LINE {
+        if text.len() + shown.len_utf8() > MAX_PLUGIN_LOG_LINE_LEN {
             break;
         }
         text.push(shown);
@@ -161,7 +165,7 @@ impl LineWriter {
                 Some(text) => (text, true),
                 None => (part, false),
             };
-            let room = MAX_LOG_LINE - self.line.len();
+            let room = MAX_PLUGIN_LOG_LINE_LEN - self.line.len();
             self.line.extend_from_slice(&text[..text.len().min(room)]);
             if ends {
                 self.finish(now);
@@ -205,10 +209,10 @@ mod tests {
         for _ in 0..100 {
             writer.write(&[b'x'; 100], now);
         }
-        assert!(writer.line.capacity() <= 2 * MAX_LOG_LINE);
+        assert!(writer.line.capacity() <= 2 * MAX_PLUGIN_LOG_LINE_LEN);
         writer.write(b"\nlast words", now);
         drop(writer);
-        let long = "x".repeat(MAX_LOG_LINE);
+        let long = "x".repeat(MAX_PLUGIN_LOG_LINE_LEN);
         assert_eq!(
             texts(&log),
             ["one", "two\u{fffd}[2J", long.as_str(), "last words"]
@@ -218,8 +222,8 @@ mod tests {
     #[test]
     fn a_line_does_not_grow_when_its_characters_are_replaced() {
         for byte in [b'\x01', 0xff] {
-            let text = shown(&[byte; 2 * MAX_LOG_LINE]);
-            assert!(text.len() <= MAX_LOG_LINE, "{}", text.len());
+            let text = shown(&[byte; 2 * MAX_PLUGIN_LOG_LINE_LEN]);
+            assert!(text.len() <= MAX_PLUGIN_LOG_LINE_LEN, "{}", text.len());
             assert!(text.chars().all(|shown| shown == '\u{fffd}'));
         }
     }
@@ -244,7 +248,7 @@ mod tests {
         let log = Arc::new(Log::default());
         let start = Instant::now();
         let mut writer = LineWriter::new(Arc::clone(&log), LogSource::Output);
-        let long = [b'x'; MAX_LOG_LINE];
+        let long = [b'x'; MAX_PLUGIN_LOG_LINE_LEN];
         for minute in 0..20 {
             for _ in 0..MAX_LOG_LINES {
                 writer.write(&long, start + minute * LOG_WINDOW);
@@ -254,7 +258,7 @@ mod tests {
         writer.write(b"newest\n", start + 20 * LOG_WINDOW);
         let lines = log.lines();
         let bytes: usize = lines.iter().map(|line| line.text.len() + LINE_LEN).sum();
-        assert!((MAX_LOG_LEN - 2 * MAX_LOG_LINE..=MAX_LOG_LEN).contains(&bytes));
+        assert!((MAX_LOG_LEN - 2 * MAX_PLUGIN_LOG_LINE_LEN..=MAX_LOG_LEN).contains(&bytes));
         assert_eq!(lines.last().expect("a line").text, "newest");
     }
 }

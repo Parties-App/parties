@@ -89,6 +89,9 @@ thiserror = { version = "2", default-features = false, features = ["std"], optio
 [dev-dependencies]
 # A folder per test.
 tempfile = "3"
+# Any order of events, for what has to hold in all of them
+# (MIT OR Apache-2.0).
+proptest = { version = "1", default-features = false, features = ["std"] }
 # A clock that a test moves (`test-util`), for what ends after a while.
 tokio = { version = "1.51", default-features = false, features = ["test-util"] }
 # The certificate of a server on loopback (MIT OR Apache-2.0).

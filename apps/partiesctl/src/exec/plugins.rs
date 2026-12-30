@@ -5,7 +5,7 @@ use core::fmt::Write as _;
 use parties_core::{RequestError, TransferError};
 use parties_plugin_api::manifest::{Asked, Capability};
 use parties_plugin_api::{NetworkRule, Target, Transport};
-use parties_proto::plugins::{ListedPlugin, listed};
+use parties_proto::plugins::{ListedPlugin, check_log, listed};
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, PluginSettingKind, PluginState};
 
@@ -13,7 +13,7 @@ use super::{Run, Secrets};
 use crate::ask::Asker;
 use crate::command::{PluginCommand, SetTo};
 use crate::error::CtlError;
-use crate::output::Output;
+use crate::output::{Output, PluginOutput};
 use crate::text::visible;
 
 /// What the server answers for a plugin or a setting it does not have, said
@@ -41,7 +41,9 @@ const fn is_described(state: PluginState) -> bool {
         PluginState::Off
         | PluginState::NeedsApproval
         | PluginState::NeedsSettings
-        | PluginState::Waiting => true,
+        | PluginState::Preparing
+        | PluginState::Running
+        | PluginState::Failed => true,
         // The list has something this program cannot read.
         PluginState::Unspecified
         | PluginState::InstallAgain
@@ -169,7 +171,14 @@ impl Run<'_> {
         asker: &mut Asker<'_>,
     ) -> Result<Output, CtlError> {
         let changed = match command {
-            PluginCommand::List => return Ok(Output::Plugins(self.installed().await?)),
+            PluginCommand::List => {
+                let installed = self.installed().await?;
+                return Ok(Output::Plugins(PluginOutput::List(installed)));
+            }
+            PluginCommand::Log { id } => {
+                let lines = self.log(id).await?;
+                return Ok(Output::Plugins(PluginOutput::Log(lines)));
+            }
             PluginCommand::Install { .. } => {
                 let package = secrets
                     .package
@@ -211,7 +220,16 @@ impl Run<'_> {
             }
         };
         let plugin = self.plugin(changed).await?;
-        Ok(Output::Plugin(Box::new(plugin)))
+        Ok(Output::Plugins(PluginOutput::One(Box::new(plugin))))
+    }
+
+    async fn log(&self, id: &str) -> Result<Vec<v2::PluginLogLine>, CtlError> {
+        let plugin_id = id.to_owned();
+        let log = self.ask(v2::FetchPluginLog { plugin_id }).await?;
+        check_log(&log).map_err(|error| {
+            CtlError::Local(format!("the log of the server cannot be read: {error}"))
+        })?;
+        Ok(log.lines)
     }
 
     /// Shows what a plugin asks for, and approves that and nothing else: the

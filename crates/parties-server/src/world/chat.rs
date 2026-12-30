@@ -50,6 +50,8 @@
 //! that removed something writes an audit entry of the server, in the
 //! transaction that removes: which setting, and how much went.
 
+mod deleting;
+
 use std::collections::BTreeSet;
 
 use parties_perm::{ChannelId, Permissions, RoleId, Timestamp, UserId, require};
@@ -315,10 +317,7 @@ impl World {
         if !attachments.is_empty() {
             self.deadline = None;
         }
-        self.last_messages.insert(channel, id);
-
-        let message = self.stored_message(id, None)?;
-        self.emit_message_created(&message);
+        let message = self.announce_message(channel, id)?;
         Ok(Reply::Message(Box::new(message), Payload::SendMessage))
     }
 
@@ -339,13 +338,22 @@ impl World {
                 system: Some(notice),
             })
         });
-        if written.is_err() {
-            return;
+        if written.is_ok() {
+            let _ = self.announce_message(channel, id);
         }
+    }
+
+    /// Tells the sessions that see the channel of a message that it was
+    /// written.
+    pub(super) fn announce_message(
+        &mut self,
+        channel: ChannelId,
+        id: MessageId,
+    ) -> Result<StoredMessage, Reject> {
         self.last_messages.insert(channel, id);
-        if let Ok(message) = self.stored_message(id, None) {
-            self.emit_message_created(&message);
-        }
+        let message = self.stored_message(id, None)?;
+        self.emit_message_created(&message);
+        Ok(message)
     }
 
     /// `EditMessage`: the text and the shown mentions of one's own
@@ -374,43 +382,6 @@ impl World {
         self.emit_message_updated(head.channel, head.id, Some(edit), None);
         let message = self.stored_message(head.id, Some(user))?;
         Ok(Reply::Message(Box::new(message), Payload::EditMessage))
-    }
-
-    /// `DeleteMessage`: one's own, or with `ManageMessages` anyone's. Only
-    /// the second is recorded in the audit log.
-    pub(super) fn delete_message(
-        &mut self,
-        auth: &Authorized,
-        reason: &str,
-    ) -> Result<Reply, Reject> {
-        let head = Self::named_message(auth)?;
-        let own = head.author == Some(auth.user());
-        if !own {
-            require(auth.held(), Permissions::MANAGE_MESSAGES)?;
-        }
-        let files = self.read(|storage| storage.attachments_of_message(head.id))?;
-        let entry = (!own).then(|| {
-            let mut changes = AuditChanges::new();
-            changes.set("channel_id", head.channel.0);
-            changes.set("author_id", head.author.map_or(0, |author| author.0));
-            self.audit_by(
-                auth,
-                AuditAction::MessageDeleted,
-                AuditTarget::Message(head.id),
-                changes,
-                reason,
-            )
-        });
-        self.persist(|tx| {
-            tx.delete_message(head.id)?;
-            entry.as_ref().map_or(Ok(()), |entry| tx.audit(entry))
-        })?;
-        self.removed_attachments.extend(files);
-        if self.last_messages.get(&head.channel) == Some(&head.id) {
-            self.refresh_last_message(head.channel);
-        }
-        self.emit_message_deleted(head.channel, head.id);
-        Ok(Reply::Empty)
     }
 
     /// `PinMessage` and `UnpinMessage`.

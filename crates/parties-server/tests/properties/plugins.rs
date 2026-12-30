@@ -1,13 +1,18 @@
 //! The requests about plugins, as the generator draws them.
 
+use std::time::Duration;
+
 use parties_perm::ChannelId;
 use parties_plugin_api::manifest::PluginId;
+use parties_plugin_host::Usage;
+use parties_plugin_host::world::PostError;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, client_frame::Body};
+use parties_server::plugins::RunState;
 use parties_testkit::TestPlugin;
 use proptest::prelude::*;
 
-use super::common::plugins::{announce, facts};
+use super::common::plugins::{announce, facts, runs};
 use super::common::{Client, Harness};
 use super::pick;
 
@@ -40,6 +45,18 @@ pub enum PluginRequest {
         keep_files: bool,
     },
     List,
+    /// Before it, a plugin that is wanted writes into a channel, and deletes
+    /// that again.
+    Write {
+        plugin: u8,
+        channel: u8,
+        deletes: bool,
+    },
+    /// `runs`: before it, a plugin that is wanted runs, or fails.
+    Log {
+        plugin: u8,
+        runs: bool,
+    },
 }
 
 pub fn requests() -> impl Strategy<Value = PluginRequest> {
@@ -52,8 +69,11 @@ pub fn requests() -> impl Strategy<Value = PluginRequest> {
         3 => (some, prop::collection::vec(some, 0..4))
             .prop_map(|(plugin, channels)| PluginRequest::Channels { plugin, channels }),
         2 => (some, any::<bool>()).prop_map(|(plugin, on)| PluginRequest::Enable { plugin, on }),
-        1 => (some, any::<bool>()).prop_map(|(plugin, keep_files)| PluginRequest::Remove { plugin, keep_files }),
+        2 => (some, any::<bool>()).prop_map(|(plugin, keep_files)| PluginRequest::Remove { plugin, keep_files }),
         1 => Just(PluginRequest::List),
+        4 => (some, some, any::<bool>())
+            .prop_map(|(plugin, channel, deletes)| PluginRequest::Write { plugin, channel, deletes }),
+        2 => (some, any::<bool>()).prop_map(|(plugin, runs)| PluginRequest::Log { plugin, runs }),
     ]
 }
 
@@ -80,6 +100,48 @@ fn a_plugin(h: &Harness, index: u8) -> String {
     let ids: Vec<&PluginId> = h.durable().plugins.keys().collect();
     let known = pick(&ids, index).filter(|_| index != 255);
     known.map_or_else(|| "org.example.unknown".to_owned(), ToString::to_string)
+}
+
+fn running() -> RunState {
+    let usage = Usage {
+        memory: 0,
+        memory_limit: 0,
+        disk: 0,
+        disk_limit: 0,
+        processor: Duration::ZERO,
+        running: Duration::ZERO,
+    };
+    runs(usage, |_| ())
+}
+
+/// A plugin that is wanted writes, and it is taken exactly where the owner lets
+/// it write.
+fn writes(h: &mut Harness, plugin: &str, channel: ChannelId, deletes: bool) {
+    let wanted = h.plugins.runs.wanted.keys();
+    let Some(id) = wanted.into_iter().find(|id| id.as_str() == plugin).cloned() else {
+        return;
+    };
+    let kept = &h.durable().plugins[&id];
+    let may = kept.approved.contains("chat-post") && kept.channels.contains(&channel);
+    let run = h.plugin_run(plugin);
+    let posted = h.plugin_asks(plugin, run, |world| world.post(channel.0, "a word"));
+    let posted = posted.expect("it is wanted");
+    assert_eq!(posted.is_ok(), may, "{posted:?}");
+    match posted {
+        Ok(message) if deletes => {
+            let gone = h.plugin_asks(plugin, run, |world| world.delete_post(message));
+            assert_eq!(gone, Some(Ok(())));
+        }
+        Ok(_) => {}
+        Err(error) => assert_eq!(error, PostError::NoSuchChannel),
+    }
+}
+
+fn failed() -> RunState {
+    RunState::Failed {
+        reason: "it failed".to_owned(),
+        retry_at: None,
+    }
 }
 
 impl PluginRequest {
@@ -145,6 +207,25 @@ impl PluginRequest {
                 keep_files: *keep_files,
             }),
             Self::List => Body::ListPlugins(v2::ListPlugins {}),
+            Self::Write {
+                plugin,
+                channel,
+                deletes,
+            } => {
+                let plugin = a_plugin(h, *plugin);
+                if let Some(channel) = pick(channels, *channel) {
+                    writes(h, &plugin, channel, *deletes);
+                }
+                Body::ListPlugins(v2::ListPlugins {})
+            }
+            Self::Log { plugin, runs } => {
+                let plugin_id = a_plugin(h, *plugin);
+                if (h.plugins.runs.wanted.keys()).any(|wanted| wanted.as_str() == plugin_id) {
+                    let state = if *runs { running() } else { failed() };
+                    h.plugin_became(&plugin_id, h.plugin_run(&plugin_id), state);
+                }
+                Body::FetchPluginLog(v2::FetchPluginLog { plugin_id })
+            }
         }
     }
 

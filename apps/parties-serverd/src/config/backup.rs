@@ -2,7 +2,8 @@
 
 use toml::Value;
 
-use super::{ConfigError, int_in};
+use super::ConfigError;
+use super::values::int_in;
 
 /// The range of `[backup] interval_hours`; 0 is no scheduled backup. The
 /// top is a year.

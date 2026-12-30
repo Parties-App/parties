@@ -8,13 +8,22 @@
 //! | `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin` | Change what the server keeps of it |
 //! | `RemovePlugin` | Forgets it; its files go afterwards |
 //! | `ListPlugins` | All of them, with what each does or waits for |
+//! | `FetchPluginLog` | The last a plugin wrote |
 //!
 //! The world never touches a package. The network part reads and checks it
 //! and asks here before and after it puts the file in its place: only then
 //! is the plugin there. While a [`PluginTicket`] lives, no other package is
 //! taken, so that two never meet in one folder.
+//!
+//! Nor does the world run a plugin. It says which are wanted and is told what
+//! became of them (`runs`), tells them who comes and goes (`rooms`), answers
+//! what they ask (`questions`) and writes what they say (`messages`).
 
 mod install;
+mod messages;
+mod questions;
+mod rooms;
+mod runs;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,15 +35,19 @@ use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, response::Payload};
 
 pub use self::install::PluginTicket;
+pub use self::questions::AskingPlugin;
 
 use self::install::Install;
+use self::runs::Runs;
 use super::World;
 use super::access::{Authorized, Reject, Reply};
 use crate::audit::{AuditAction, AuditChanges, AuditEntry, AuditTarget};
 use crate::model::ChannelKind;
-use crate::outcome::{Outcome, RemovedPlugin};
-use crate::plugins::{InstalledPlugin, PackageState, Packages, PluginFacts, Secret, SettingValue};
-use crate::storage::StoredValue;
+use crate::outcome::Outcome;
+use crate::plugins::{
+    InstalledPlugin, OffBecause, PackageState, Packages, PluginFacts, Secret, SettingValue,
+};
+use crate::storage::{StorageError, StoredValue, Tx};
 
 /// What the world knows of plugins beside the database.
 #[derive(Debug, Default)]
@@ -46,8 +59,13 @@ pub(super) struct PluginDesk {
     /// The plugins whose package could not be read. One that is neither here
     /// nor above has to be installed again.
     unreadable: BTreeSet<PluginId>,
+    /// The plugins the start turned off while the database refused to keep
+    /// that, each with its entry in the log.
+    unwritten: BTreeMap<PluginId, AuditEntry>,
     /// The package that was announced last.
     install: Option<Install>,
+    /// The plugins that run or are to.
+    runs: Runs,
 }
 
 impl From<PluginError> for Reject {
@@ -109,8 +127,10 @@ impl World {
     /// What the package of a plugin says, or why nobody knows.
     fn plugin_facts(&self, plugin: &InstalledPlugin) -> Result<&PluginFacts, Reject> {
         let package = self.package_state(&plugin.id);
-        let facts = package.facts();
-        facts.ok_or_else(|| Reject::precondition(&plugin.state(package).1))
+        package.facts().ok_or_else(|| {
+            let lacking = plugin.lacking(package);
+            Reject::precondition(&lacking.map(|(_, reason)| reason).unwrap_or_default())
+        })
     }
 
     /// Whether somebody stands where the owner stands.
@@ -142,7 +162,7 @@ impl World {
         settings: &[(String, Option<StoredValue>)],
         entry: &AuditEntry,
     ) -> Result<(), Reject> {
-        self.persist(|tx| {
+        self.persist_plugins(|tx| {
             tx.put_plugin(&plugin)?;
             for (key, value) in settings {
                 tx.put_plugin_setting(plugin.number, key, value.as_ref())?;
@@ -150,7 +170,35 @@ impl World {
             tx.audit(entry)
         })?;
         self.d.plugins.insert(plugin.id.clone(), plugin);
+        self.plugins_changed();
         Ok(())
+    }
+
+    /// Writes something about a plugin, and with it what the start could not:
+    /// either the database has all of it afterwards, or nothing.
+    fn persist_plugins(
+        &mut self,
+        write: impl FnOnce(&Tx<'_>) -> Result<(), StorageError>,
+    ) -> Result<(), Reject> {
+        let unwritten = self.plugins.as_mut().map(|desk| &mut desk.unwritten);
+        let unwritten = unwritten.map(core::mem::take).unwrap_or_default();
+        let turned_off: Vec<_> = unwritten
+            .iter()
+            .filter_map(|(id, entry)| Some((self.d.plugins.get(id)?.clone(), entry)))
+            .collect();
+        let written = self.persist(|tx| {
+            for (plugin, entry) in &turned_off {
+                tx.put_plugin(plugin)?;
+                tx.audit(entry)?;
+            }
+            write(tx)
+        });
+        if written.is_err()
+            && let Some(desk) = &mut self.plugins
+        {
+            desk.unwritten = unwritten;
+        }
+        written
     }
 
     // ------------------------------------------------------------------
@@ -170,7 +218,10 @@ impl World {
     /// From now on the server takes requests about plugins. `packages` is
     /// what became of the packages of all that are installed; `gone` are the
     /// removed plugins whose files are gone. A plugin without a package is
-    /// turned off; one whose package only could not be read stays as it is.
+    /// turned off, and so is one that may have ended the server, which it does
+    /// not get another chance to when the database refuses to keep that; one
+    /// whose package only could not be read stays as it is. One that was
+    /// turned off while it was prepared says why the server ended.
     pub fn serve_plugins(
         &mut self,
         packages: Packages,
@@ -178,43 +229,65 @@ impl World {
         now: Timestamp,
     ) -> Outcome {
         self.begin(now);
-        let unreadable = packages.unreadable;
-        let facts: BTreeMap<_, _> = packages
-            .read
+        let Packages {
+            read,
+            unreadable,
+            ended_preparing,
+            ended_often,
+        } = packages;
+        let facts: BTreeMap<_, _> = read
             .into_iter()
             .map(|facts| (facts.id.clone(), facts))
             .collect();
         for plugin in gone {
             self.forget_removed(plugin);
         }
-        let lost: Vec<InstalledPlugin> = self
-            .d
-            .plugins
-            .values()
-            .filter(|plugin| {
-                let is_there = facts.contains_key(&plugin.id) || unreadable.contains(&plugin.id);
-                plugin.enabled && !is_there
-            })
-            .cloned()
-            .collect();
-        for mut plugin in lost {
-            plugin.enabled = false;
-            let mut changes = AuditChanges::new();
-            changes.change("enabled", &true, &false);
-            let target = AuditTarget::Plugin(plugin.number);
-            let reason = "its package is missing or damaged";
-            let entry = self.audit_entry(None, AuditAction::PluginEnabled, target, changes, reason);
-            // A failure is in the outcome. The plugin has no package either
-            // way.
-            let _ = self.store_plugin(plugin, &[], &entry);
-        }
         self.plugins = Some(PluginDesk {
-            is_reading: false,
             facts,
             unreadable,
-            install: None,
+            ..PluginDesk::default()
         });
+        let installed: Vec<_> = self.d.plugins.values().cloned().collect();
+        for plugin in installed {
+            let is_there = !matches!(self.package_state(&plugin.id), PackageState::Missing);
+            let because = if ended_preparing.contains(&plugin.id) {
+                Some(OffBecause::EndedPreparing)
+            } else if ended_often && plugin.enabled {
+                Some(OffBecause::EndedOften)
+            } else {
+                None
+            };
+            if plugin.enabled && !is_there {
+                self.turn_off(plugin, None);
+            } else if because.is_some() && (plugin.enabled || plugin.off_because != because) {
+                self.turn_off(plugin, because);
+            }
+        }
+        let desk = self.plugins.as_ref();
+        if desk.is_some_and(|desk| !desk.unwritten.is_empty()) {
+            // A failure is in the outcome.
+            let _ = self.persist_plugins(|_| Ok(()));
+        }
+        self.plugins_changed();
         self.finish()
+    }
+
+    /// The server turns a plugin off, which has lost its package when there is
+    /// no other reason. This one time a change is in memory before it is in the
+    /// database, for what is to be kept from running must not depend on that:
+    /// the next thing that is written about any plugin takes it along.
+    fn turn_off(&mut self, mut plugin: InstalledPlugin, because: Option<OffBecause>) {
+        let mut changes = AuditChanges::new();
+        changes.change("enabled", &plugin.enabled, &false);
+        plugin.enabled = false;
+        plugin.off_because = because;
+        let target = AuditTarget::Plugin(plugin.number);
+        let reason = because.map_or("its package is missing or damaged", OffBecause::words);
+        let entry = self.audit_entry(None, AuditAction::PluginEnabled, target, changes, reason);
+        if let Some(desk) = &mut self.plugins {
+            desk.unwritten.insert(plugin.id.clone(), entry);
+        }
+        self.d.plugins.insert(plugin.id.clone(), plugin);
     }
 
     /// The files of a removed plugin are gone: its id can be installed
@@ -228,6 +301,7 @@ impl World {
     fn forget_removed(&mut self, plugin: &PluginId) {
         if self.persist(|tx| tx.plugin_files_gone(plugin)).is_ok() {
             self.d.removed_plugins.remove(plugin);
+            self.plugins_changed();
         }
     }
 
@@ -315,7 +389,9 @@ impl World {
         }
         let target = AuditTarget::Plugin(plugin.number);
         let entry = self.audit_by(auth, AuditAction::PluginConfigured, target, changes, reason);
+        let id = plugin.id.clone();
         self.store_plugin(plugin, &values, &entry)?;
+        self.plugin_configured(&id);
         Ok(Reply::Empty)
     }
 
@@ -396,7 +472,9 @@ impl World {
             changes,
             reason,
         );
+        let id = plugin.id.clone();
         self.store_plugin(plugin, &[], &entry)?;
+        self.plugin_configured(&id);
         Ok(Reply::Empty)
     }
 
@@ -426,6 +504,7 @@ impl World {
         let mut changes = AuditChanges::new();
         changes.change("enabled", &plugin.enabled, &request.enabled);
         plugin.enabled = request.enabled;
+        plugin.off_because = None;
         let target = AuditTarget::Plugin(plugin.number);
         let entry = self.audit_by(auth, AuditAction::PluginEnabled, target, changes, reason);
         self.store_plugin(plugin, &[], &entry)?;
@@ -457,7 +536,7 @@ impl World {
         changes.set("keep_files", request.keep_files);
         let target = AuditTarget::Plugin(plugin.number);
         let entry = self.audit_by(auth, AuditAction::PluginRemoved, target, changes, reason);
-        self.persist(|tx| {
+        self.persist_plugins(|tx| {
             tx.remove_plugin(&plugin, request.keep_files)?;
             tx.audit(&entry)
         })?;
@@ -465,14 +544,8 @@ impl World {
         let desk = self.plugin_desk()?;
         desk.facts.remove(&plugin.id);
         desk.unreadable.remove(&plugin.id);
-        let removed = RemovedPlugin {
-            plugin: plugin.id,
-            keep_files: request.keep_files,
-        };
-        self.d
-            .removed_plugins
-            .insert(removed.plugin.clone(), removed.keep_files);
-        self.removed_plugins.push(removed);
+        desk.runs.forget(&plugin.id);
+        self.d.removed_plugins.insert(plugin.id, request.keep_files);
         Ok(Reply::Empty)
     }
 
@@ -480,7 +553,10 @@ impl World {
     pub(super) fn list_plugins(&mut self, auth: &Authorized) -> Result<Payload, Reject> {
         let sees = |channel| self.sees(auth.user(), channel);
         let listed = self.d.plugins.values();
-        let listed = listed.map(|plugin| plugin.listed(self.package_state(&plugin.id), sees));
+        let listed = listed.map(|plugin| {
+            let package = self.package_state(&plugin.id);
+            plugin.listed(package, self.run_state(&plugin.id), self.now, sees)
+        });
         Ok(Payload::ListPlugins(plugins::page(listed.collect())))
     }
 }

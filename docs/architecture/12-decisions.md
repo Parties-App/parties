@@ -1318,7 +1318,8 @@ He pointed to [tinyasr](https://github.com/dkaraush/tinyasr) for recognizing spe
 
 **Proposed, not yet the owner's word** (the reasons are in [21](21-plugins.md) section 19): tinyasr runs inside the server part, so that no voice leaves the server and the service for speech to text that D-35 names is not needed;
 whoever may enter the channel may read its records; they are kept for 90 days unless the settings say otherwise.
-**State:** planned as step P9. Nothing is built, and tinyasr was read and not run.
+**State:** planned as step P9. Nothing is built. tinyasr was measured in wasmtime ([spike 023](../spikes/023-tinyasr-in-wasmtime.md)): it is fast enough with
+machine code and finished sentences, and far too slow in Pulley.
 
 ## 2. Questions for the project owner
 

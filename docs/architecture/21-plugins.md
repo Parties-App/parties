@@ -548,7 +548,7 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 | P6 | Sound: `parties-opus`, `audio.play`, the volume; **music from SoundCloud** | A track heard in a room, with a key of the owner's |
 | P7 | Android on a device; the iPhone's pages from the server | |
 | P8 | `chat-read`, more commands, the guide for others who write plugins | |
-| P9 | `voice-listen` and the transcripts of section 19 (D-57); first a measurement of tinyasr in wasmtime | What two members said in a room, read by day on the page |
+| P9 | `voice-listen` and the transcripts of section 19 (D-57) | What two members said in a room, read by day on the page |
 
 ## 18. Open questions
 
@@ -565,16 +565,17 @@ The chronicler of D-35, as the owner ordered it on 2026-12-30 (D-57): what is sa
 
 **Who said it is known without guessing.** Every member sends a voice of their own, and `voice-listen` hands it over with the member and the time of the party. Nobody has to be told apart by their voice.
 
-**Recognizing.** [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0, models included) is a Rust library without dependencies that is built for WebAssembly too. As its documentation and source say, none of it tried here:
+**Recognizing.** [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0, models included) is a Rust library without dependencies that is built for WebAssembly too. As its documentation and source say:
 
 | | |
 |---|---|
 | While somebody speaks | A session for live sound gives words at once, corrects the open sentence at pauses, and then makes it final with a time for each word. It finds pauses and the end of a turn itself |
 | Languages | One model holds Russian, Ukrainian and English: 32 MiB packed, about 120 MiB in memory. A session recognizes one language, given beforehand; a second small model can tell which one is spoken |
 | Errors | 5 to 8 of 100 words in Russian, on read sentences. Friends who talk over a game will come out worse |
-| Speed | In WebAssembly on one thread of an Apple M5 Pro, 65 times as fast as the sound lasts, for finished recordings. Live sessions cost more, and nothing is stated for wasmtime |
+| Speed | Measured in wasmtime on one PC ([spike 023](../spikes/023-tinyasr-in-wasmtime.md)): 8 to 11 % of a core for each who speaks, when a sentence is recognized once it is over. Live words cost 35 to 66 % for one, and with four who speak a thread falls behind. In Pulley it takes 14 times as long as the sound lasts |
 
-So the server part recognizes by itself: no voice leaves the server, no key and no paid service are needed. One session for each member who speaks; one copy of the model serves all.
+So the server part recognizes by itself: no voice leaves the server, no key and no paid service are needed. It takes each sentence when it is over, and the line appears some seconds after it was said.
+One copy of the model serves all. **The plugin needs `native = true`** and says so where it is turned on; the quarter of a core that is the default is enough for two who speak without a break, and with more the lines come later.
 The model does not fit into `server.wasm`: the plugin fetches it once into its folder, from one address its manifest names, and checks it against a hash it carries.
 
 **The page.** The days of a channel, and for one day the lines in order: time, picture and name of the member, text. The present day grows while people speak. Lines keep the time in UTC, and the page puts them into the days of whoever reads.
@@ -587,8 +588,6 @@ The model does not fit into `server.wasm`: the plugin fetches it once into its f
 **What is missing for it so far.**
 - `voice.listen` belongs to an activity, and an activity is started by somebody. Transcripts go on for as long as the plugin is on for the channel, also after a restart of the server: `listen` has to take a channel, and an event has to say that a channel was turned on or off. Its page has to open without a running activity.
 - The server decodes Opus for every member who speaks. Its cost is not measured.
+- The check of what a component costs to compile has to let SIMD through: without it the recognizing takes eight times as long.
 
-**To be measured before it is built**, and written down as a spike:
-- live sessions in wasmtime, with one, four and eight who speak at once, natively and in Pulley. Pulley is many times slower (spike 022), so this plugin will probably need `native = true` and more than the quarter of a core that is the default;
-- the memory of a session beside that of the model, against the 256 MiB a manifest may ask for;
-- how good it is with real talk, in Russian with English words in it.
+**Still to be tried before it is built:** real talk in Russian with English words in it, with the consent of who speaks; the machine the server runs on; what decoding Opus costs.

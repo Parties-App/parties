@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use parties_plugin_host::limits::MAX_LOOKUPS;
 use parties_plugin_host::{End, Failure, HostOptions, Outside, PluginHost};
 
+use crate::common::endings::asks_when_quiet;
 use crate::common::outside::{Home, LOCALHOST, Names, outside, servers, until};
 use crate::common::{Escape, MANIFEST, escape as escape_code};
 
@@ -444,6 +445,7 @@ async fn what_a_plugin_did_not_send_when_it_ends_is_missed() {
         let accept = listener.try_clone().expect("the same");
         let accepted = tokio::task::spawn_blocking(move || accept.accept()).await;
         let (mut peer, _) = accepted.expect("it waits").expect("it came");
+        asks_when_quiet(&peer).expect("it is open");
         // The line lets by more in that time than the systems keep for a peer
         // that reads nothing, so it is in the middle of a write.
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;

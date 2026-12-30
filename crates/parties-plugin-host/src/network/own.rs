@@ -35,9 +35,9 @@ impl Networks for SystemNetworks {
 
 /// The network of one address of the machine.
 ///
-/// A length may be missing. Between the two ends of a tunnel, and in the
-/// machine itself, there are no neighbours, so that the address stands for all
-/// of it. Elsewhere there may be some that nobody would know of: macOS leaves
+/// A length may be missing. In the machine itself there are no neighbours, and
+/// at a tunnel seldom more than its other end, so that the address stands for
+/// all of it. Elsewhere there may be some that nobody would know of: macOS leaves
 /// the kind of a mask out when a program gave the address without one or the
 /// mask by itself (`in_control` of its kernel), and `if_addrs` reads no mask
 /// then, though the network has one.

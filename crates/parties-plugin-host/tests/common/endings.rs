@@ -125,6 +125,16 @@ impl Heard {
     }
 }
 
+/// Has the system of this side ask when it hears nothing, as servers do.
+///
+/// macOS may lose the word that a connection was cut, inside of a machine: when
+/// some of the bytes before it were not confirmed yet the system of the other
+/// side asks once more, and gets no answer while the socket is being closed.
+pub fn asks_when_quiet(stream: &TcpStream) -> io::Result<()> {
+    let asks = TcpKeepalive::new().with_time(Duration::from_secs(1));
+    SockRef::from(stream).set_tcp_keepalive(&asks)
+}
+
 fn heed(
     stream: &mut (impl Read + Write),
     raw: &TcpStream,
@@ -132,12 +142,7 @@ fn heed(
     heard: &mut Heard,
     goes: impl Fn(usize),
 ) -> io::Result<()> {
-    // macOS may lose the word that a connection was cut, inside of a machine:
-    // when some of the bytes before it were not confirmed yet the system of the
-    // other side asks once more, and gets no answer while the socket is being
-    // closed. So this side asks when it hears nothing, as servers do.
-    let asks = TcpKeepalive::new().with_time(Duration::from_secs(1));
-    SockRef::from(raw).set_tcp_keepalive(&asks)?;
+    asks_when_quiet(raw)?;
     goes(0);
     let closes = if how == "closing" {
         "connection: close\r\n"

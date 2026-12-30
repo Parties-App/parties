@@ -15,6 +15,7 @@ use tokio::time::timeout;
 use wasmtime_wasi::p2::{OutputStream, Pollable};
 
 use super::errors::older;
+use super::shortage::tests::{pattern, refuse};
 use super::streams::Output;
 use super::tcp::{STREAM_BUFFERS, Sending, Tcp, new_socket};
 use super::traffic::Direction;
@@ -211,4 +212,30 @@ async fn what_is_sent_behind_a_stream_ends_after_a_while() {
     let mut heard = Vec::new();
     let end = peer.read_to_end(&mut heard);
     assert!(end.is_err(), "{} bytes and a good end", heard.len());
+}
+
+#[test]
+fn what_a_run_did_not_send_when_it_ends_is_missed() {
+    // The system takes all of it, or nothing.
+    for (refusals, is_sent) in [(0, true), (usize::MAX, false)] {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let said = pattern(2000);
+        let (_reach, mut peer) = runtime.block_on(async {
+            let (reach, mut socket, peer) = full().await;
+            let (mut output, end) = Output::new(socket.send().expect("it is connected"));
+            drop(socket);
+            refuse(refusals);
+            output.write(Bytes::from(said.clone())).expect("it fits");
+            drop((output, end));
+            (reach, peer)
+        });
+        drop(runtime);
+        refuse(0);
+        let mut heard = Vec::new();
+        let is_good = peer.read_to_end(&mut heard).is_ok();
+        assert_eq!((is_good, heard == said), (is_sent, is_sent));
+    }
 }

@@ -50,18 +50,31 @@ pub(super) fn attempt<T>(write: impl FnOnce() -> io::Result<T>) -> io::Result<T>
 
 /// Where one stream waits until it is worth to try again.
 #[derive(Default)]
-pub(super) struct Shortage(Option<Pin<Box<Sleep>>>);
+pub(super) struct Shortage {
+    pause: Option<Pin<Box<Sleep>>>,
+    /// The last write was refused for it.
+    is_there: bool,
+}
 
 impl Shortage {
     pub(super) fn begin(&mut self) {
-        self.0 = Some(Box::pin(sleep(SHORTAGE_PAUSE)));
+        self.pause = Some(Box::pin(sleep(SHORTAGE_PAUSE)));
+        self.is_there = true;
+    }
+
+    pub(super) fn end(&mut self) {
+        self.is_there = false;
+    }
+
+    pub(super) fn is_there(&self) -> bool {
+        self.is_there
     }
 
     /// Ready when the pause is over, or there is none.
     pub(super) fn poll_over(&mut self, context: &mut Context<'_>) -> Poll<()> {
-        if let Some(pause) = &mut self.0 {
+        if let Some(pause) = &mut self.pause {
             ready!(pause.as_mut().poll(context));
-            self.0 = None;
+            self.pause = None;
         }
         Poll::Ready(())
     }
@@ -103,6 +116,27 @@ pub(super) mod tests {
     /// Bytes that show it when some are missing or come twice.
     pub(in crate::network) fn pattern(len: usize) -> Vec<u8> {
         (0..len).map(|index| (index % 251) as u8).collect()
+    }
+
+    #[test]
+    fn nothing_else_is_a_shortage() {
+        let too_long = if cfg!(windows) {
+            10_040
+        } else if cfg!(target_vendor = "apple") {
+            40
+        } else {
+            90
+        };
+        let raw = io::Error::from_raw_os_error;
+        for (error, expected) in [
+            (raw(NO_BUFFERS), true),
+            (ErrorKind::OutOfMemory.into(), true),
+            (raw(too_long), false),
+            (ErrorKind::ConnectionReset.into(), false),
+            (ErrorKind::PermissionDenied.into(), false),
+        ] {
+            assert_eq!(is_short(&error), expected, "{error:?}");
+        }
     }
 
     #[tokio::test]
@@ -160,7 +194,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn a_datagram_waits_for_the_system_as_well() {
         let peer = UdpSocket::bind("127.0.0.1:0").expect("a port");
-        peer.set_nonblocking(true).expect("it does not wait");
+        let hears_for = |time| peer.set_read_timeout(Some(time)).expect("it is open");
         let address = peer.local_addr().expect("its address");
         let socket = Udp::new(&reach(&[address], None), Family::V4).expect("a socket");
         let start = Instant::now();
@@ -180,11 +214,29 @@ pub(super) mod tests {
         assert!(matches!(sent, Ok(true)), "{sent:?}");
 
         let mut heard = [0; 8];
+        hears_for(Duration::from_secs(5));
         for said in ["newer", "older"] {
             let len = peer.recv(&mut heard).expect("it came");
             assert_eq!(&heard[..len], said.as_bytes());
         }
+        hears_for(Duration::from_millis(100));
         let nothing = peer.recv(&mut heard).expect_err("it came once");
-        assert_eq!(nothing.kind(), ErrorKind::WouldBlock);
+        let is_over = matches!(nothing.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
+        assert!(is_over, "{nothing:?}");
+    }
+
+    #[tokio::test]
+    async fn a_datagram_that_is_refused_costs_nothing() {
+        let peer = "127.0.0.1:9".parse().expect("an address");
+        let socket = Udp::new(&reach(&[peer], None), Family::V4).expect("a socket");
+        socket.bind(Family::V4.unspecified()).expect("a port");
+        // Twelve times what the line saves up. Without room on it nothing is
+        // tried.
+        refuse(50);
+        for left in (0..50).rev() {
+            let sent = socket.try_send(&[0; 60_000], Some(peer));
+            assert!(matches!(sent, Ok(false)), "{sent:?}");
+            assert_eq!(REFUSALS.get(), left);
+        }
     }
 }

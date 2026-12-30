@@ -130,9 +130,14 @@ impl AsyncWrite for Wire {
         if written.is_ready() {
             this.course.moves();
         }
-        if written.is_ready() || is_held_back {
+        let is_short = sending.is_short();
+        if written.is_ready() || (is_held_back && !is_short) {
             this.stuck = None;
             return written;
+        }
+        if is_held_back {
+            // The line is busy in the middle of a shortage, which goes on.
+            return Poll::Pending;
         }
         let patience = this.patience;
         let stuck = this.stuck.get_or_insert_with(|| Box::pin(sleep(patience)));
@@ -159,6 +164,7 @@ pub(super) mod tests {
 
     use super::*;
     use crate::network::Reach;
+    use crate::network::shortage::tests::refuse;
     use crate::network::tests::{fill, full, listener, reach};
     use crate::network::traffic::AllTraffic;
 
@@ -184,6 +190,38 @@ pub(super) mod tests {
         course.take_left().expect("the connection").close();
         let heard = heard.join().expect("it does not panic");
         assert_eq!(heard.expect("a good end"), 120_000);
+    }
+
+    #[tokio::test]
+    async fn a_busy_line_does_not_hide_a_shortage() {
+        let (_listener, address) = listener();
+        let stream = TcpStream::connect(address).await.expect("it listens");
+        let all = Arc::new(AllTraffic::new(1000, 1, Instant::now()));
+        let traffic = Arc::new(Traffic::new(all, Instant::now()));
+        let place = reach(&[], None).place().expect("a place");
+        let patience = Duration::from_millis(500);
+        let mut wire = Wire::new(stream, &traffic, &place, &Course::new(), patience);
+        refuse(usize::MAX);
+        let start = Instant::now();
+        // Others take what there is on the line again and again, so that about
+        // every other try has to wait for it.
+        let others = async {
+            loop {
+                for step in [1000, 10] {
+                    while traffic.take(Direction::Out, step, Instant::now()).is_ok() {}
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let written = tokio::select! {
+            written = wire.write_all(&[0; 600]) => written,
+            () = others => unreachable!("they go on"),
+        };
+        refuse(0);
+        let error = written.expect_err("nobody takes it");
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        let took = start.elapsed();
+        assert!(took >= patience && took < 4 * patience, "{took:?}");
     }
 
     /// A connection that has the last place, with more in it than the other side

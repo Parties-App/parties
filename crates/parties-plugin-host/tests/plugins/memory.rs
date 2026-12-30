@@ -179,6 +179,7 @@ async fn the_network_stays_within_its_bounds() {
     drop(warm);
     let before = resident();
     for (name, attack) in attacks {
+        println!("{name}");
         let mut escape = start().await;
         for (text, expected) in attack {
             expected.check(name, &escape.ask(text).await);

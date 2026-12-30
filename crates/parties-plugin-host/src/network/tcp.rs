@@ -441,9 +441,12 @@ impl Sending {
             self.gate
                 .give_back(taken - written.as_ref().map_or(0, |written| *written));
             match written {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => self.shortage.end(),
                 Err(error) if is_short(&error) => self.shortage.begin(),
-                written => return Poll::Ready(written),
+                written => {
+                    self.shortage.end();
+                    return Poll::Ready(written);
+                }
             }
         }
     }
@@ -453,6 +456,11 @@ impl Sending {
     /// Whether it waits for its turn on the line, and not for the other side.
     pub(super) fn is_held_back(&self) -> bool {
         self.gate.is_closed()
+    }
+
+    /// Whether the system had no memory for the last write.
+    pub(super) fn is_short(&self) -> bool {
+        self.shortage.is_there()
     }
 
     /// Drops it. When nobody else has a hold on the connection the other side

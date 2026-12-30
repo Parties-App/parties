@@ -23,6 +23,8 @@ use http::header::HOST;
 use http::uri::{Authority, PathAndQuery, Scheme};
 use http::{HeaderValue, Method, Request, Response, Uri};
 use parties_plugin_api::Host;
+use tokio::sync::Mutex;
+use tokio::task::yield_now;
 use tokio::time::timeout;
 use wasmtime_wasi_http::{Error, RequestOptions, WasiBody, WasiHttpHooks};
 
@@ -47,6 +49,11 @@ type Answered = Result<(Response<WasiBody>, Driving), Error>;
 pub(crate) struct WebHooks {
     reach: Arc<Reach>,
     introduction: Introduction,
+    /// Whose answer is handed over. While a plugin takes one it has more of
+    /// [`MAX_TASK_ENTRIES`](crate::limits::MAX_TASK_ENTRIES) than a moment
+    /// later. If many that came together were handed over at once, a plugin
+    /// would be ended for what the servers did.
+    turn: Arc<Mutex<()>>,
 }
 
 impl WebHooks {
@@ -54,6 +61,7 @@ impl WebHooks {
         Self {
             reach,
             introduction: Introduction::default(),
+            turn: Arc::default(),
         }
     }
 }
@@ -74,9 +82,14 @@ impl WasiHttpHooks for WebHooks {
         let reach = Arc::clone(&self.reach);
         let options = options.unwrap_or_default();
         let interest = self.introduction.ask(request.body_mut());
+        let turn = Arc::clone(&self.turn);
         Box::new(async move {
             let interest = interest.ok_or(Error::HttpProtocolError)?;
-            send(&reach, request, options, interest).await
+            let answer = send(&reach, request, options, interest).await;
+            let _turn = turn.lock().await;
+            // The runtime comes back when the plugin has nothing left to do.
+            yield_now().await;
+            answer
         })
     }
 }

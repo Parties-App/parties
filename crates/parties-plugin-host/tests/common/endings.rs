@@ -2,9 +2,11 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
 
 /// How a request ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,32 +19,83 @@ pub struct Ending {
     pub failure: Option<io::ErrorKind>,
 }
 
-/// Those that are over, by the name each was given.
+/// How far a request is.
+struct Going {
+    /// The side of the host.
+    host: SocketAddr,
+    letters: usize,
+    since: Instant,
+}
+
+/// The requests by the name each was given.
 #[derive(Clone, Default)]
-pub struct Endings(Arc<Mutex<HashMap<String, Ending>>>);
+pub struct Endings {
+    over: Arc<Mutex<HashMap<String, Ending>>>,
+    going: Arc<Mutex<HashMap<String, Going>>>,
+}
 
 impl Endings {
     /// Waits until this one is over.
     pub async fn of(&self, name: &str) -> Ending {
         loop {
-            if let Some(ending) = self.0.lock().expect("the endings").remove(name) {
+            if let Some(ending) = self.over.lock().expect("the endings").remove(name) {
                 return ending;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
 
+    /// How far this one is, and whether it is the host that has not let go.
+    pub fn going(&self, name: &str) -> String {
+        let going = self.going.lock().expect("the requests");
+        let Some(going) = going.get(name) else {
+            return "and never came".into();
+        };
+        // The address is free when no socket has it any more. A listener of the
+        // standard library would share it with one, and Windows shares it with
+        // everybody.
+        let socket = Socket::new(Domain::for_address(going.host), Type::STREAM, None);
+        let is_free = socket.is_ok_and(|socket| socket.bind(&going.host.into()).is_ok());
+        let holder = match is_free {
+            _ if cfg!(windows) => "nobody knows whether the host has let go",
+            true => "the host has let go",
+            false => "the host still has it",
+        };
+        format!(
+            "{} letters came, the last {:?} ago, {holder}",
+            going.letters,
+            going.since.elapsed()
+        )
+    }
+
+    fn goes(&self, name: &str, host: SocketAddr, letters: usize) {
+        let since = Instant::now();
+        let going = Going {
+            host,
+            letters,
+            since,
+        };
+        let mut all = self.going.lock().expect("the requests");
+        all.insert(name.to_owned(), going);
+    }
+
     /// Serves `/heed/<how>/<name>`, whose head was read.
     pub fn heed(&self, stream: &mut (impl Read + Write), raw: &TcpStream, path: &str) {
         let (how, name) = path.split_once('/').expect("how, and a name");
         let mut heard = Heard::default();
-        let failure = heed(stream, raw, how, &mut heard).err();
+        let host = raw.peer_addr();
+        let heed = heed(stream, raw, how, &mut heard, |letters| {
+            if let Ok(host) = host {
+                self.goes(name, host, letters);
+            }
+        });
+        let failure = heed.err();
         let ending = Ending {
             letters: heard.letters,
             is_whole: heard.is_whole(),
             failure: failure.map(|error| error.kind()),
         };
-        let mut endings = self.0.lock().expect("the endings");
+        let mut endings = self.over.lock().expect("the endings");
         endings.insert(name.to_owned(), ending);
     }
 }
@@ -77,7 +130,15 @@ fn heed(
     raw: &TcpStream,
     how: &str,
     heard: &mut Heard,
+    goes: impl Fn(usize),
 ) -> io::Result<()> {
+    // macOS may lose the word that a connection was cut, inside of a machine:
+    // when some of the bytes before it were not confirmed yet the system of the
+    // other side asks once more, and gets no answer while the socket is being
+    // closed. So this side asks when it hears nothing, as servers do.
+    let asks = TcpKeepalive::new().with_time(Duration::from_secs(1));
+    SockRef::from(raw).set_tcp_keepalive(&asks)?;
+    goes(0);
     let closes = if how == "closing" {
         "connection: close\r\n"
     } else {
@@ -95,6 +156,7 @@ fn heed(
         raw.shutdown(Shutdown::Write)?;
     }
     while heard.read(stream)? {
+        goes(heard.letters);
         std::thread::sleep(Duration::from_millis(5));
     }
     Ok(())

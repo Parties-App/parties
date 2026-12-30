@@ -11,7 +11,7 @@ use parties_plugin_host::limits::{
 use parties_plugin_host::{End, Failure, HostOptions, Outside, PluginHost};
 
 use crate::common::endings::Ending;
-use crate::common::outside::{MIDDLE, Names, SECRET_NAME, outside, servers};
+use crate::common::outside::{MIDDLE, Names, SECRET_NAME, TOGETHER, outside, servers};
 use crate::common::{Escape, MANIFEST, escape as escape_code};
 
 fn manifest() -> String {
@@ -67,6 +67,14 @@ async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
     escape.expect(&[(&again, "32")]).await;
 }
 
+#[tokio::test]
+async fn answers_that_come_together_do_not_end_the_plugin() {
+    let manifest = manifest().replace("[limits]", "[limits]\nconnections = 128");
+    let mut escape = Escape::start_with(&manifest, |start| start.outside = names()).await;
+    let posts = format!("net post many {}/together {TOGETHER} 100", web());
+    assert_eq!(escape.ask(&posts).await, TOGETHER.to_string());
+}
+
 /// What the other side saw of a request that all of came.
 fn good(letters: usize) -> Ending {
     Ending {
@@ -79,7 +87,7 @@ fn good(letters: usize) -> Ending {
 async fn ending(name: &str) -> Ending {
     let ending = servers().endings.of(name);
     let ending = tokio::time::timeout(SENT_BEHIND / 2, ending).await;
-    ending.unwrap_or_else(|_| panic!("{name} goes on"))
+    ending.unwrap_or_else(|_| panic!("{name} goes on, {}", servers().endings.going(name)))
 }
 
 #[tokio::test]
@@ -179,8 +187,8 @@ async fn whoever_still_takes_a_request_is_not_silent() {
     let mut escape = start().await;
     let (web, secret) = (web(), secret());
     // macOS keeps some 400 KiB of what goes over the loopback, whatever the
-    // two sides ask it for. The other side is silent while it sips those, at
-    // 8 KiB in 20 ms and more, though it still has something to take.
+    // two sides ask it for. The other side is silent for the second in which it
+    // sips those, though it still has something to take.
     let (patience, pieces) = if cfg!(target_vendor = "apple") {
         (2500, 2500)
     } else {

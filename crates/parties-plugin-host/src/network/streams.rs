@@ -107,6 +107,18 @@ impl Outgoing {
     }
 }
 
+impl Drop for Outgoing {
+    /// The run is over before all was sent. The other side has to see that
+    /// something is missing.
+    fn drop(&mut self) {
+        if !self.waiting.is_empty()
+            && let Some(sending) = self.sending.take()
+        {
+            sending.give_up();
+        }
+    }
+}
+
 /// The stream itself.
 pub(super) struct Output(Arc<Mutex<Outgoing>>);
 

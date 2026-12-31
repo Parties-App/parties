@@ -11,7 +11,8 @@
 //! | [`PART_TIME`], [`PART_SLOWEST_RATE`] | A part that is not there after the first and its length at the second is given up ([`PartError::TooSlow`](crate::PartError::TooSlow)), however steadily it comes |
 //! | [`PART_RETRY_MIN`], [`PART_RETRY_MAX`] | A part that did not come is not asked for again before the first, then twice as long each time up to the second. One that came with other bytes than its hash waits the longest at once, and one that cannot be read is not fetched again. Who asks meanwhile is told what went wrong |
 //! | [`MAX_FAILED_PARTS`] | A session remembers so many parts that did not come, whether or not the server names them and through every reconnect. The one that failed longest ago is forgotten |
-//! | [`FACE_READS`], [`FACE_FETCHES`] | A session looks for so many faces where they may be kept, and fetches so many, at once and then one after the other. The rest wait: until then a plugin that was updated has the face it had. Only a server that changes its plugins all the time gets there |
+//! | [`FACE_READS`], [`FACE_FETCHES`] | A session looks for so many faces where they may be kept, and fetches so many, at once and then one after the other. The rest wait: until then a plugin that was updated has the face it had. A face the session had before costs nothing, as long as it is kept: only a server that changes its plugins all the time gets there |
+//! | [`MAX_KEPT_FACES`], [`KEPT_FACE_BYTES`] | So many faces that are not shown stay with a session, the last each plugin had, for when it runs again or goes back to that version. The one that went longest ago makes room, and would be looked for and fetched as if it were new. All of them go with the session |
 //! | [`MAX_PARTS_IN_USE`] | One more plugin whose assets, or whose code, somebody wants or has is refused with [`PartError::TooMany`](crate::PartError::TooMany). A part counts until the last who has a piece of it lets go, also one of a version that was replaced |
 //! | [`MAX_PARTS_IN_USE_OF_ALL`] | The same, over all sessions of the engine |
 //! | [`PART_MEMORY_BYTES`] | Without a disk to keep them on, or with a full one, the engine holds so much of the parts in memory. The one used longest ago goes, and is fetched again when it is asked for |
@@ -19,6 +20,7 @@
 
 use core::time::Duration;
 
+use parties_plugin_api::limits::MAX_FACE_LEN;
 use parties_proto::limits::{MAX_PLUGINS, RateLimit};
 
 use super::MAX_OPEN_PAGES;
@@ -58,6 +60,14 @@ pub const FACE_FETCHES: RateLimit = RateLimit {
     period: Duration::from_secs(10 * 60),
     burst: 2 * MAX_PLUGINS as u32,
 };
+
+/// How many faces that are not shown a session keeps: those of a server that
+/// starts anew, with as many plugins as it may have.
+pub const MAX_KEPT_FACES: usize = MAX_PLUGINS;
+
+/// How many bytes these faces have together, with their texts as they are held:
+/// as much as so many have when each is as long as a face may be.
+pub const KEPT_FACE_BYTES: usize = MAX_KEPT_FACES * MAX_FACE_LEN;
 
 /// How many parts are read, unpacked or written at once in all sessions of the
 /// engine: each may take a second, and up to 64 MiB.

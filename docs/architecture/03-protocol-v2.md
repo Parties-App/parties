@@ -764,7 +764,7 @@ those of an attachment. A refusal is one of these:
 | `INVALID` | Both files are named, the id is empty or longer than 64 bytes, the hash has another length than 64 bytes, or the offset lies behind the end |
 | `UNSUPPORTED` | The server has no plugins |
 | `FAILED_PRECONDITION` | It has just started and still reads its packages |
-| `INTERNAL` | It cannot read the file. It writes a part that it lacks as soon as it can, so asking again later is right |
+| `INTERNAL` | It cannot read the file. A part it could not write at its start it writes as soon as it can, and one it lost since then at the next start or update. So asking again later is right |
 
 What a client does with a part is in [21](21-plugins.md) section 7. A client
 that gives the stream no room for the reply has 30 seconds, as for every chunk

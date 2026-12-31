@@ -91,8 +91,8 @@ impl Texts {
     }
 
     /// Writes the message with this key: in this language (a tag such as
-    /// `pt-BR`), or in `pt`, or in English, whichever of them has it. `None` if
-    /// none has.
+    /// `pt-BR`), or in `pt`, or in English, the first in which it says something.
+    /// `None` if it does in none.
     ///
     /// What is missing stands in the text as Fluent writes it: `{$name}` for an
     /// argument, `{name}` for a message, `{-name}` for a term. A message that
@@ -109,24 +109,38 @@ impl Texts {
             return None;
         }
         let short = language.split('-').next().unwrap_or_default();
-        let find = |tag| {
-            let file: &Language = self.0.get(tag)?;
-            file.place(key).map(|_| (tag, file))
-        };
-        let (tag, file) = [language, short, ENGLISH].into_iter().find_map(find)?;
-        let mut teller = Teller {
-            file,
-            plurals: plurals_of(tag),
-            to,
-            spent: Spent::default(),
-            open: Vec::new(),
-            depth: 0,
-        };
-        let told = teller.message(key, None, arguments);
-        let mut spent = teller.spent;
-        spent.is_cut = told.is_err();
-        // A message of attributes alone says nothing.
-        (told != Ok(false)).then_some(spent)
+        let mut spent = Spent::default();
+        for tag in [language, short, ENGLISH] {
+            let file = self.0.get(tag);
+            let Some(file) = file.filter(|file| file.place(key).is_some()) else {
+                continue;
+            };
+            let mut teller = Teller {
+                file,
+                plurals: plurals_of(tag),
+                to: &mut *to,
+                spent,
+                open: Vec::new(),
+                depth: 0,
+            };
+            let told = teller.message(key, None, arguments);
+            spent = teller.spent;
+            // One of attributes alone says nothing, and the next is asked.
+            if told != Ok(false) {
+                spent.is_cut = told.is_err();
+                return Some(spent);
+            }
+        }
+        None
+    }
+
+    /// How many bytes of memory they take.
+    #[must_use]
+    pub fn held_bytes(&self) -> usize {
+        let languages = self.0.values();
+        languages
+            .map(|one| one.source.len() + size_of_val(&one.places[..]))
+            .sum()
     }
 
     /// The same as a text.

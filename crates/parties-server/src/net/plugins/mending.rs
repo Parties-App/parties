@@ -2,7 +2,7 @@
 //! full, or another program had a file. The plugin runs without them, and no
 //! member gets its face, its pictures or its pages. So they are tried again
 //! until they are there or the package is not installed any more, first as
-//! patiently as every file and then at a slow pace.
+//! patiently as every file and then at a pace that slows down.
 
 use std::time::Duration;
 
@@ -14,6 +14,15 @@ use super::store::PluginStore;
 use super::{Command, HostAction, on_disk, on_disk_patiently};
 use crate::World;
 use crate::outcome::Outcome;
+
+/// The longest wait before the parts are tried again.
+const MENDED_WITHIN: Duration = Duration::from_secs(60 * 60);
+
+/// The wait after each round that left something to do: twice as long each time.
+fn waits(first: Duration) -> impl Iterator<Item = Duration> {
+    core::iter::successors(Some(first), |wait| Some(wait.saturating_mul(2)))
+        .map(|wait| wait.min(MENDED_WITHIN))
+}
 
 /// An installed package whose parts are not on the disk.
 #[derive(Clone, Debug)]
@@ -78,9 +87,10 @@ pub(super) async fn mend(
     world: mpsc::Sender<Command>,
     store: PluginStore,
     mut lacking: Vec<Lacking>,
-    after: Duration,
+    first_wait: Duration,
 ) {
     let mut is_told = false;
+    let mut waits = waits(first_wait);
     while !lacking.is_empty() {
         let mut still = Vec::new();
         for one in lacking {
@@ -92,8 +102,10 @@ pub(super) async fn mend(
         }
         lacking = still;
         is_told = true;
-        if !lacking.is_empty() {
-            tokio::time::sleep(after).await;
+        if !lacking.is_empty()
+            && let Some(wait) = waits.next()
+        {
+            tokio::time::sleep(wait).await;
         }
     }
 }
@@ -108,6 +120,13 @@ mod tests {
     use crate::Storage;
     use crate::net::wall_clock;
     use crate::settings::WorldConfig;
+
+    #[test]
+    fn each_wait_is_twice_as_long_up_to_an_hour() {
+        let waits: Vec<_> = waits(Duration::from_secs(60)).take(8).collect();
+        let minutes = [1, 2, 4, 8, 16, 32, 60, 60];
+        assert_eq!(waits, minutes.map(|wait| Duration::from_secs(wait * 60)));
+    }
 
     /// A plugin that was removed is not tried for ever.
     #[tokio::test(start_paused = true)]

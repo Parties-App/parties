@@ -68,7 +68,7 @@ use super::{Shared, wall_clock};
 const TRIES: usize = 6;
 const BETWEEN_TRIES: Duration = Duration::from_millis(200);
 
-/// See [`PluginConfig::mended_after`]: as long as for the notes.
+/// See [`PluginConfig::mended_after`].
 const MENDED_AFTER: Duration = Duration::from_secs(60);
 
 /// How a server runs plugins.
@@ -81,7 +81,7 @@ pub struct PluginConfig {
     /// How long one may keep others waiting.
     pub patience: Patience,
     /// How long after the parts of a package could not be written that is tried
-    /// again.
+    /// again for the first time. Then each wait is twice as long, up to an hour.
     pub mended_after: Duration,
 }
 

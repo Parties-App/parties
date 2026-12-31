@@ -61,8 +61,10 @@ impl Party {
     }
 
     async fn installs(&self, plugin: &TestPlugin) {
-        let installed = soon(self.owner.install_plugin(plugin.pack().into())).await;
-        installed.expect("installed");
+        // The server checks and writes all of it before it answers.
+        let installed = self.owner.install_plugin(plugin.pack().into());
+        let installed = tokio::time::timeout(RUNS_WITHIN, installed).await;
+        installed.expect("it answers").expect("installed");
     }
 
     /// The file streams the server has served since it started.
@@ -353,8 +355,20 @@ async fn an_update_fetches_the_parts_that_changed() {
     server.shutdown().await;
 }
 
-/// A member whose way from the server carries a megabyte a second, half way
-/// through assets that take many seconds on it.
+/// A picture so long, and a way from the server that carries so many bits of it
+/// a second.
+struct Way {
+    picture: usize,
+    rate: f64,
+}
+
+/// It takes more than a quarter of a minute, and the server installs it at once.
+const LONG_WAY: Way = Way {
+    picture: 2 << 20,
+    rate: 1_000_000.0,
+};
+
+/// A member half way through assets that take long on their way.
 struct HalfWay {
     party: Party,
     client: Client,
@@ -364,11 +378,11 @@ struct HalfWay {
 }
 
 impl HalfWay {
-    async fn new(seed: u8, folder: &TempDir) -> Self {
-        let long = that_obeys("1.0.0", "").with_picture("long.png", (16 << 20) - 1000, 1);
+    async fn new(seed: u8, folder: &TempDir, way: Way) -> Self {
+        let long = that_obeys("1.0.0", "").with_picture("long.png", way.picture, 1);
         let party = Party::with(seed, &long.with_client()).await;
         let relay = ImpairedRelay::start(party.server.address, 5).expect("a relay on loopback");
-        relay.set_downlink(LinkImpairment::impair(0.0, 0, 0, 8_000_000.0));
+        relay.set_downlink(LinkImpairment::impair(0.0, 0, 0, way.rate));
         let front = relay.front_addr();
         let host = Host::from_ip(front.ip()).expect("an address of one host");
         let code = Some(party.code().await);
@@ -405,7 +419,7 @@ impl HalfWay {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_plugin_that_goes_in_the_middle_of_a_part_says_so_and_leaves_nothing() {
     let folder = TempDir::new("parts");
-    let mut half = HalfWay::new(224, &folder).await;
+    let mut half = HalfWay::new(224, &folder, LONG_WAY).await;
     let remove = v2::RemovePlugin {
         plugin_id: MUSIC.to_owned(),
         keep_files: false,
@@ -428,7 +442,7 @@ async fn a_plugin_that_goes_in_the_middle_of_a_part_says_so_and_leaves_nothing()
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_update_in_the_middle_of_a_part_says_so_and_the_next_is_fetched() {
     let folder = TempDir::new("parts");
-    let mut half = HalfWay::new(225, &folder).await;
+    let mut half = HalfWay::new(225, &folder, LONG_WAY).await;
     let next = plugin("1.1.0", 1);
     half.party.installs(&next).await;
     half.was_replaced().await;
@@ -442,7 +456,12 @@ async fn an_update_in_the_middle_of_a_part_says_so_and_the_next_is_fetched() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_chat_passes_the_largest_part() {
     let folder = TempDir::new("parts");
-    let half = HalfWay::new(226, &folder).await;
+    // More than a minute, of which the test needs a moment.
+    let largest = Way {
+        picture: (16 << 20) - 1000,
+        rate: 2_000_000.0,
+    };
+    let half = HalfWay::new(226, &folder, largest).await;
     let channel_id = half.party.channel;
     for (from, to) in [
         (&half.party.owner, &half.member),

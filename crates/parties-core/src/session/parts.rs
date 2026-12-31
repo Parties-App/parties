@@ -10,6 +10,7 @@
 //! A part is looked for where it may be kept, on disk or in memory, with or
 //! without a connection. Only one that is not there is fetched.
 
+mod shelf;
 mod waits;
 mod work;
 
@@ -21,7 +22,8 @@ use parties_proto::v2::{Plugin, PluginPart};
 use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
-use self::waits::Waits;
+use self::shelf::Shelf;
+use self::waits::{Waits, is_final};
 pub(super) use self::work::PartEnd;
 use self::work::{Found, Keeper, Reading, Wanted, Work};
 use super::task::SessionTask;
@@ -58,6 +60,8 @@ pub(super) struct Parts {
     stays: BTreeSet<String>,
     /// The faces that are not in the state yet.
     faces: BTreeSet<PartName>,
+    /// The faces that were in the state and are not now.
+    shelf: Shelf,
     /// What callers wait for.
     asked: BTreeMap<PartName, Asked>,
     /// What callers got and may still have, to give it to others who ask.
@@ -332,19 +336,42 @@ impl SessionTask {
         let stopped = plugins.faces.keys().filter(|id| !running.contains_key(*id));
         let stays: BTreeSet<String> = stopped.filter(|id| has_activity(id)).cloned().collect();
         let is_gone = |id: &String| !running.contains_key(id) && !stays.contains(id);
-        if plugins.faces.keys().any(is_gone) {
-            Arc::make_mut(&mut plugins.faces).retain(|id, _| !is_gone(id));
-            self.batch.push(Change::Plugins);
-        }
         let parts = &mut self.parts;
+        let gone: Vec<_> = plugins
+            .faces
+            .keys()
+            .filter(|id| is_gone(id))
+            .cloned()
+            .collect();
+        let mut has_changed = !gone.is_empty();
+        for id in gone {
+            if let Some(face) = Arc::make_mut(&mut plugins.faces).remove(&id) {
+                parts.shelf.put(id, face);
+            }
+        }
         parts.named = running.values().flat_map(|one| parts_of(one)).collect();
         let is_there = |name: &PartName| {
             let face = plugins.faces.get(&name.plugin);
             face.is_some_and(|face| *face.sha512() == name.sha512)
         };
-        let faces = parts.named.iter();
-        let faces = faces.filter(|(name, _)| name.kind == PartKind::Face && !is_there(name));
-        parts.faces = faces.map(|(name, _)| name.clone()).collect();
+        let faces = parts.named.keys();
+        let faces = faces.filter(|name| name.kind == PartKind::Face && !is_there(name));
+        parts.faces = faces.cloned().collect();
+        let shelf = &mut parts.shelf;
+        parts.faces.retain(|name| {
+            let Some(face) = shelf.take(name) else {
+                return true;
+            };
+            let faces = Arc::make_mut(&mut plugins.faces);
+            if let Some(had) = faces.insert(name.plugin.clone(), face) {
+                shelf.put(name.plugin.clone(), had);
+            }
+            has_changed = true;
+            false
+        });
+        if has_changed {
+            self.batch.push(Change::Plugins);
+        }
         parts.stays = stays;
         parts.seen = Some(running);
         parts.keep_named();
@@ -485,16 +512,20 @@ impl SessionTask {
     fn part_told(&mut self, name: &PartName, outcome: Result<Unpacked, PartError>) {
         if name.kind == PartKind::Face {
             let faces = &mut self.state.plugins.faces;
-            match outcome {
+            let had = match outcome {
                 Ok(Unpacked::Face(face)) => {
                     self.parts.faces.remove(name);
-                    Arc::make_mut(faces).insert(name.plugin.clone(), face);
+                    Arc::make_mut(faces).insert(name.plugin.clone(), face)
                 }
-                // One of the version before says what is not true any more.
-                _ if faces.contains_key(&name.plugin) => {
-                    Arc::make_mut(faces).remove(&name.plugin);
+                // This version will never have one, and what the one before says
+                // is not true any more.
+                Err(error) if is_final(&error) && faces.contains_key(&name.plugin) => {
+                    Arc::make_mut(faces).remove(&name.plugin)
                 }
                 _ => return,
+            };
+            if let Some(had) = had {
+                self.parts.shelf.put(name.plugin.clone(), had);
             }
             self.batch.push(Change::Plugins);
         } else if let Some(asked) = self.parts.asked.remove(name) {

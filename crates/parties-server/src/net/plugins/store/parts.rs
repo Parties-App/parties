@@ -16,6 +16,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use parties_plugin_api::{Part, Parts};
+use parties_plugin_host::{Disk, SystemDisk};
 use parties_proto::limits::CONTENT_HASH_LEN;
 
 use super::{gone, remove_if_empty};
@@ -50,15 +51,20 @@ impl PartsFolder {
     /// Makes sure that every one of these is there and is what it should be.
     /// On an error there is none that was not there before.
     pub fn put(&self, parts: &Parts) -> io::Result<PlacedParts> {
+        self.put_on(&SystemDisk, parts)
+    }
+
+    /// The same on this disk, which says how much room it has.
+    pub(super) fn put_on(&self, disk: &dyn Disk, parts: &Parts) -> io::Result<PlacedParts> {
         let mut placed = PlacedParts::default();
-        let written = self.write(parts, &mut placed);
+        let written = self.write(disk, parts, &mut placed);
         if written.is_err() {
             self.take_back(&placed)?;
         }
         written.map(|()| placed)
     }
 
-    fn write(&self, parts: &Parts, placed: &mut PlacedParts) -> io::Result<()> {
+    fn write(&self, disk: &dyn Disk, parts: &Parts, placed: &mut PlacedParts) -> io::Result<()> {
         fs::create_dir_all(&self.0)?;
         let optional = [parts.assets.as_ref(), parts.code.as_ref()];
         for part in [Some(&parts.face)].into_iter().chain(optional).flatten() {
@@ -67,6 +73,12 @@ impl PartsFolder {
             if !is_there(&path, part)? {
                 if !path.exists() {
                     placed.added.push(name.clone());
+                }
+                // To find out by writing would take the last room from the
+                // database for a moment. A disk that does not say is tried.
+                let free = disk.free(&self.0);
+                if free.is_ok_and(|free| free < part.bytes().len() as u64) {
+                    return Err(io::ErrorKind::StorageFull.into());
                 }
                 let half = self.0.join(HALF);
                 fs::write(&half, part.bytes())?;

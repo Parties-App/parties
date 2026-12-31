@@ -92,6 +92,11 @@ impl Waits {
     }
 }
 
+/// Whether a part that ended so is not asked for any more.
+pub(super) fn is_final(error: &PartError) -> bool {
+    wait_after(error, 0).is_none()
+}
+
 /// How long a part that did not come is not asked for, after so many times
 /// before. `None`: for as long as it is remembered.
 fn wait_after(error: &PartError, times: u32) -> Option<Duration> {

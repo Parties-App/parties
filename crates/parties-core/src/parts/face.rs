@@ -58,6 +58,11 @@ impl PluginFace {
         &self.icon
     }
 
+    /// How many bytes of memory it takes, but for its manifest.
+    pub(crate) fn held_bytes(&self) -> usize {
+        self.icon.len() + self.face.texts.held_bytes()
+    }
+
     /// Who made it, as they call themselves.
     #[must_use]
     pub fn publisher(&self) -> &str {

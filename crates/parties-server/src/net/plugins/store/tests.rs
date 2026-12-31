@@ -337,6 +337,58 @@ fn a_package_whose_parts_cannot_be_written_leaves_nothing() {
     assert_eq!(left(f.path("parts")).len(), 2);
 }
 
+struct Room(io::Result<u64>);
+
+impl parties_plugin_host::Disk for Room {
+    /// It is asked before anything is written.
+    fn free(&self, folder: &Path) -> io::Result<u64> {
+        assert_eq!(fs::read_dir(folder).expect("it is").count(), 0);
+        self.0
+            .as_ref()
+            .copied()
+            .map_err(|error| error.kind().into())
+    }
+}
+
+/// A part the disk has no room for is not begun: it would take the last of it
+/// from everything else for a moment.
+#[test]
+fn a_part_that_does_not_fit_is_not_begun() {
+    let f = Fixture::new("room");
+    fs::create_dir_all(f.root.join(MUSIC)).expect("made");
+    let (folder, parts) = (PartsFolder::of(&f.root.join(MUSIC)), parts("1.0.0"));
+    let len = parts.face.bytes().len() as u64;
+    let put = |room| folder.put_on(&Room(room), &parts).map_err(|e| e.kind());
+    let refused = put(Ok(len - 1)).expect_err("no room");
+    assert_eq!(refused, io::ErrorKind::StorageFull);
+    assert_eq!(fs::read_dir(f.path("parts")).expect("it is").count(), 0);
+    put(Ok(len)).expect("it fits to the byte");
+    fs::remove_dir_all(f.path("parts")).expect("removed");
+    put(Err(io::ErrorKind::Unsupported.into())).expect("nobody knows, and it fits");
+}
+
+/// Parts are written again beside whatever is done with the package, and so
+/// never while that is half done.
+#[test]
+fn mending_waits_for_a_change_that_is_under_way() {
+    let f = Fixture::new("mend-waits");
+    let store = f.open(&known(Some("1.0.0")));
+    f.place(&store, "1.0.0");
+    fs::remove_dir_all(f.path("parts")).expect("removed");
+    let changing = store.changing();
+    let (done, mended) = std::sync::mpsc::channel();
+    let other = store.clone();
+    let mending = std::thread::spawn(move || {
+        let mended = other.mend(&id(), &hash(&package("1.0.0")));
+        done.send(mended.is_ok()).expect("somebody waits");
+    });
+    let early = mended.recv_timeout(std::time::Duration::from_secs(1));
+    assert!(early.is_err() && !f.path("parts").exists());
+    drop(changing);
+    assert!(mended.recv().expect("it ends"));
+    mending.join().expect("it ended");
+}
+
 /// They are written when what was in the way is gone, and only beside their own
 /// package.
 #[test]

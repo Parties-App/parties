@@ -31,7 +31,8 @@ pub struct Plugins {
     /// The plugins that run, by id.
     pub running: Arc<BTreeMap<String, Arc<Plugin>>>,
     /// The faces of the plugins, by id, as far as the client has them: that of
-    /// one that just started comes a little later ([`Change::Plugins`] says when).
+    /// one that just started comes a little later ([`Change::Plugins`] says when),
+    /// or with the plugin if the session had it before.
     /// The face of one that stopped stays while it has an activity.
     pub faces: Arc<BTreeMap<String, Arc<PluginFace>>>,
     /// The activities in the channels the member may view, by id. One stays

@@ -80,7 +80,7 @@ fn bytes_of(rows: &VecDeque<Row>) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
 
     use super::*;
@@ -111,39 +111,42 @@ mod tests {
         assert_eq!([1, 3].map(there), [false, false]);
     }
 
-    /// The limit is one for all sessions, whatever they do at the same time.
+    /// The limit is one for all sessions, whatever they do at the same time. In
+    /// each round all of them begin at once with an empty memory, and each adds
+    /// one part, of which the last do not fit.
     #[test]
     fn many_sessions_at_once_hold_no_more_than_one() {
-        const SESSIONS: u8 = 8;
-        let (memory, done) = (PartMemory::default(), AtomicBool::new(false));
-        let all = Bytes::from(vec![0; PART_MEMORY_BYTES / 5]);
-        thread::scope(|scope| {
-            let looks = scope.spawn(|| {
-                let mut most = 0;
-                while !done.load(Ordering::Relaxed) {
-                    most = most.max(memory.held());
-                }
-                most
-            });
-            let writers: Vec<_> = (0..SESSIONS)
-                .map(|session| {
-                    let (memory, all) = (&memory, &all);
-                    scope.spawn(move || {
-                        for turn in 0..5000_usize {
-                            let bytes = all.slice(turn % 7..);
-                            let mark = (turn % 11) as u8;
-                            memory.put(SessionId(session.into()), [mark; 64], bytes);
-                        }
-                    })
-                })
-                .collect();
-            for writer in writers {
-                writer.join().expect("it writes");
+        const SESSIONS: u32 = 4;
+        const ROUNDS: usize = 20_000;
+        let memory = PartMemory::default();
+        let bytes = Bytes::from(vec![0; PART_MEMORY_BYTES / 3]);
+        let (begun, ended) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        // Nobody sleeps: whoever is woken would come one after the other.
+        let wait_for = |count: &AtomicUsize, all: usize| {
+            while count.load(Ordering::Acquire) < all {
+                thread::yield_now();
             }
-            done.store(true, Ordering::Relaxed);
-            assert!(looks.join().expect("it looks") <= PART_MEMORY_BYTES);
+        };
+        thread::scope(|scope| {
+            for session in 0..SESSIONS {
+                let (memory, bytes, begun, ended) = (&memory, &bytes, &begun, &ended);
+                scope.spawn(move || {
+                    for round in 0..ROUNDS {
+                        wait_for(begun, round + 1);
+                        memory.put(SessionId(session), [1; 64], bytes.clone());
+                        ended.fetch_add(1, Ordering::Release);
+                    }
+                });
+            }
+            let mut most = 0;
+            for round in 0..ROUNDS {
+                memory.clear();
+                begun.store(round + 1, Ordering::Release);
+                wait_for(&ended, (round + 1) * SESSIONS as usize);
+                most = most.max(memory.held());
+            }
+            assert_eq!(most, 3 * bytes.len());
         });
-        assert!(memory.held() <= PART_MEMORY_BYTES);
     }
 
     #[test]

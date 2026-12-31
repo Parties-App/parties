@@ -113,6 +113,24 @@ fn a_text_is_in_the_language_or_one_near_to_it() {
     assert_eq!(texts.say("fr", "two", &[]), None);
 }
 
+/// One that has attributes alone in a language does not hide the text another
+/// has.
+#[test]
+fn a_text_is_in_the_first_language_in_which_it_says_something() {
+    let silent = "start-queue =\n    .a = b\n";
+    let say = |french: &[(&str, &str)], language| {
+        let texts = crate::parts::face_with(french).expect("a face").texts;
+        texts.say(language, "start-queue", &[])
+    };
+    let english = say(&[], "en");
+    assert!(english.is_some());
+    assert_eq!(say(&[("fr", silent)], "fr"), english);
+    let both = [("fr-CA", silent), ("fr", silent)];
+    assert_eq!(say(&both, "fr-CA"), english);
+    let spoken = [("fr-CA", silent), ("fr", "start-queue = Nom\n")];
+    assert_eq!(say(&spoken, "fr-CA").as_deref(), Some("Nom"));
+}
+
 /// What is not there is seen to be missing, as Fluent has it, and a message in
 /// itself is not there.
 #[test]

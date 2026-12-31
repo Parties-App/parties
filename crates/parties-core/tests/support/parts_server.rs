@@ -114,25 +114,32 @@ impl Fetch {
     }
 
     pub async fn says(&mut self, reply: impl Into<v2::DownloadReply>) {
+        self.tells(reply).await.expect("sent");
+    }
+
+    async fn tells(&mut self, reply: impl Into<v2::DownloadReply>) -> Result<(), StreamError> {
         let mut frame = BytesMut::new();
         let encoded = FrameCodec::TRANSFER.encode(&reply.into(), &mut frame);
         encoded.expect("a reply fits");
-        self.send.write_all(&frame).await.expect("sent");
+        self.send.write_all(&frame).await
     }
 
-    pub async fn accepts(&mut self, size: usize) {
-        self.says(v2::DownloadAccepted {
+    fn accepted(&self, size: usize) -> v2::DownloadAccepted {
+        v2::DownloadAccepted {
             size: size as u64,
             offset: 0,
             sha512: self.sha512.clone(),
-        })
-        .await;
+        }
+    }
+
+    pub async fn accepts(&mut self, size: usize) {
+        self.says(self.accepted(size)).await;
     }
 
     /// Whatever is asked for, these are the bytes.
     pub async fn gives(mut self, bytes: &[u8]) {
-        self.accepts(bytes.len()).await;
-        // Who has heard enough stops the stream.
+        // Who has heard enough, or wants another version by now, stops the stream.
+        let _ = self.tells(self.accepted(bytes.len())).await;
         let _ = self.send.write_all(bytes).await;
         let _ = self.send.finish();
     }
@@ -171,11 +178,6 @@ impl Stage {
     }
 
     pub async fn with(seed: u8, parts: Parts, plugins: Vec<Plugin>, patience: Duration) -> Self {
-        let ready = Ready {
-            plugins,
-            picture_cache_key: vec![5; 32].into(),
-            ..snapshot("Night Shift")
-        };
         let folder = TempDir::new("parts");
         let client = Client::with_config(
             seed,
@@ -185,6 +187,22 @@ impl Stage {
                 ..config()
             },
         );
+        Self::of(seed, parts, plugins, client, folder).await
+    }
+
+    /// The same with a client of the test, which may keep nothing on the disk.
+    pub async fn of(
+        seed: u8,
+        parts: Parts,
+        plugins: Vec<Plugin>,
+        client: Client,
+        folder: TempDir,
+    ) -> Self {
+        let ready = Ready {
+            plugins,
+            picture_cache_key: vec![5; 32].into(),
+            ..snapshot("Night Shift")
+        };
         let mut server = TestServer::start_with(seed, ready, ServerConfig::default());
         let session = client.join(&server).await;
         let peer = server.peer().await;

@@ -17,9 +17,11 @@ use parties_core::{ConnectionState, PartError, SessionHandle, SessionState};
 use parties_plugin_api::Package;
 use parties_proto::bytes::Bytes;
 use parties_proto::codes::CloseCode;
+use parties_proto::limits::MAX_PLUGINS;
 use parties_proto::v2::{self, Plugin, Ready, event};
 use parties_testkit::TestPlugin;
 use parts_server::*;
+use support::real::TempDir;
 use support::{Client, Peer, TestServer, snapshot, soon, wait_for};
 
 /// The parts of this version of the plugin, different from those of any other.
@@ -137,12 +139,13 @@ async fn a_server_with_a_new_face_every_moment_is_not_kept_up_with() {
     assert_eq!(kept.expect("it keeps files").files, burst);
 }
 
-/// The two are on the disk, and nothing is fetched.
+/// They are on the disk, and nothing is fetched. They are three, for the one a
+/// plugin had before is kept in memory.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn faces_that_are_kept_are_read_at_a_pace_as_well() {
-    let two = [version(1), version(2)];
-    let faces = two.each_ref().map(|parts| parts.face.clone());
-    let plugins = two.each_ref().map(|parts| parts.plugin(CARDS));
+    let three = [version(1), version(2), version(3)];
+    let faces = three.each_ref().map(|parts| parts.face.clone());
+    let plugins = three.each_ref().map(|parts| parts.plugin(CARDS));
     let count = Arc::new(AtomicUsize::new(0));
     let first = vec![plugins[0].clone()];
     let mut stage = Stage::with(194, version(1), first, PART_TIME).await;
@@ -150,8 +153,8 @@ async fn faces_that_are_kept_are_read_at_a_pace_as_well() {
     gets_face(&stage.member, &faces[0]).await;
     let burst = FACE_READS.burst as usize;
     for turn in 1..burst {
-        stage.names(plugins[turn % 2].clone()).await;
-        gets_face(&stage.member, &faces[turn % 2]).await;
+        stage.names(plugins[turn % 3].clone()).await;
+        gets_face(&stage.member, &faces[turn % 3]).await;
     }
     let reads = |stage: &Stage| {
         let counters = stage.client.engine.picture_cache().counters();
@@ -159,10 +162,97 @@ async fn faces_that_are_kept_are_read_at_a_pace_as_well() {
     };
     let before = reads(&stage);
     for turn in burst..burst + 40 {
-        stage.names(plugins[turn % 2].clone()).await;
+        stage.names(plugins[turn % 3].clone()).await;
         stage.is_well().await;
     }
-    assert_eq!((reads(&stage), count.load(Ordering::Relaxed)), (before, 2));
+    assert_eq!((reads(&stage), count.load(Ordering::Relaxed)), (before, 3));
+}
+
+/// A server with as many plugins as it may have starts again and again. It names
+/// none of them until it runs, and each has its face at once then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn faces_outlast_the_restarts_of_their_server() {
+    let stage = Stage::with(197, version(0), Vec::new(), PART_TIME).await;
+    faces_outlast_restarts(stage).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn faces_outlast_restarts_without_a_disk() {
+    let (client, folder) = (Client::new(198), TempDir::new("parts"));
+    let stage = Stage::of(198, version(0), Vec::new(), client, folder).await;
+    faces_outlast_restarts(stage).await;
+}
+
+async fn faces_outlast_restarts(mut stage: Stage) {
+    let ids: Vec<_> = (0..MAX_PLUGINS)
+        .map(|one| format!("org.example.p{one}"))
+        .collect();
+    let parts: Vec<_> = ids.iter().map(|id| Parts::of(id)).collect();
+    let faces: Vec<_> = parts.iter().map(|parts| parts.face.clone()).collect();
+    let plugins = ids.iter().zip(&parts).map(|(id, parts)| parts.plugin(id));
+    let plugins: Vec<_> = plugins.collect();
+    let count = Arc::new(AtomicUsize::new(0));
+    serves(&stage.peer, faces.clone(), &count);
+    for plugin in &plugins {
+        stage.names(plugin.clone()).await;
+    }
+    stage.has_faces(MAX_PLUGINS).await;
+    let reads = |stage: &Stage| {
+        let counters = stage.client.engine.picture_cache().counters();
+        counters.hits + counters.misses
+    };
+    let before = reads(&stage);
+    for turn in 0..10 {
+        stage.reconnects().await;
+        serves(&stage.peer, faces.clone(), &count);
+        let runs_none = |state: &SessionState| state.plugins.running.is_empty();
+        wait_for(&mut stage.member.reader(), runs_none).await;
+        stage.has_faces(0).await;
+        // Sometimes it ends again before all of them run.
+        let running = if turn % 3 == 1 { 20 } else { MAX_PLUGINS };
+        for plugin in &plugins[..running] {
+            stage.names(plugin.clone()).await;
+            // Not a little later: with the word that it runs.
+            let state = stage.member.state();
+            let face = state.plugins.faces.get(&plugin.id);
+            let named = plugin.face.as_ref().expect("a face");
+            assert!(face.is_some_and(|face| face.sha512()[..] == named.sha512));
+        }
+        stage.has_faces(running).await;
+    }
+    assert_eq!(count.load(Ordering::Relaxed), MAX_PLUGINS);
+    assert_eq!(reads(&stage), before);
+}
+
+/// The old one is there until the new one is, also when that takes more than one
+/// try. Only one that will never be right takes it away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_old_face_stays_until_the_new_one_is_there() {
+    let mut stage = Stage::with_face(199, |_| {}).await;
+    let had = stage.parts.face.clone();
+    let next = version(2);
+    stage.names(next.plugin(CARDS)).await;
+    let mut fetch = Fetch::next(&stage.peer).await;
+    let mut asked = stage.asks().await;
+    assert_eq!(fetch.sha512, part(&next.face).sha512);
+    fetch.accepts(next.face.len()).await;
+    fetch.send.finish().expect("it ends early");
+    // What comes next is asked for when the face was dealt with.
+    Fetch::next(&stage.peer).await.gives(&next.assets).await;
+    soon(asked.ready()).await.expect("they come");
+    assert!(has_face(&stage.member.state(), &had));
+
+    let other = Parts::of("org.example.other").face;
+    let wrong = Plugin {
+        face: Some(part(&other)),
+        ..next.plugin(CARDS)
+    };
+    stage.names(wrong).await;
+    Fetch::next(&stage.peer).await.gives(&other).await;
+    stage.has_faces(0).await;
+    // The version before is installed again.
+    stage.names(stage.parts.plugin(CARDS)).await;
+    assert!(has_face(&stage.member.state(), &had));
 }
 
 /// What callers have of the versions before is in memory like the rest.

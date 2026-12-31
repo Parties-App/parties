@@ -7,7 +7,7 @@ use parties_proto::codes::StreamResetCode;
 use parties_proto::limits::{MAX_FILE_STREAMS, TRANSFER_CHUNK_LEN, UNI_STREAM_RECEIVE_WINDOW};
 use parties_proto::transfer::Download;
 use parties_proto::v2::download_reply;
-use parties_transport::{ClientConfig, ClientEndpoint, RecvStream, StreamError};
+use parties_transport::{ClientConfig, ClientEndpoint, FrameReadError, RecvStream, StreamError};
 
 use super::runs::until_logged;
 use super::voice::spoken;
@@ -401,6 +401,8 @@ async fn parts_that_cannot_be_written_at_a_start_are_written_later() {
     soon(server.server.shutdown()).await.expect("stopped");
     let server = begins();
     let mut owner = sign_in(&server, OWNER, None).await.expect("a member");
+    // Before its packages are read the server speaks of none.
+    list(&mut owner).await;
     until_logged(&mut owner, MUSIC, "cannot write the files").await;
     let refused = fetch(&owner, &named, 0).await;
     assert_eq!(refused, Err(StatusCode::Internal));
@@ -423,6 +425,8 @@ async fn parts_that_cannot_be_written_at_a_start_are_written_later() {
     // written afterwards.
     let server = begins();
     let mut owner = sign_in(&server, OWNER, None).await.expect("a member");
+    // Before its packages are read the server speaks of none.
+    list(&mut owner).await;
     until_logged(&mut owner, MUSIC, "cannot write the files").await;
     owner.ok(remove(false)).await;
     let begin = Instant::now();
@@ -438,10 +442,10 @@ async fn parts_that_cannot_be_written_at_a_start_are_written_later() {
 }
 
 /// Somebody who leaves what is said on the connection unread gives a download
-/// no room for even its first word. It has as long as every chunk, 30 seconds,
-/// and then its place is free.
+/// no room for even its first word, and an upload none for the word it begins
+/// with. Each has as long as every chunk, 30 seconds, and then its place is free.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_download_without_room_for_its_first_word_ends() {
+async fn a_transfer_without_room_for_its_first_word_ends() {
     const ROOM: u64 = 64 * 1024;
     let dir = TempDir::new("plugin-parts-room");
     let server = start(dir.path(), test_limits());
@@ -458,6 +462,17 @@ async fn a_download_without_room_for_its_first_word_ends() {
     let friend = wire::sign_in_with(endpoint, &server, server.address, 2, Some(code)).await;
     let mut friend = friend.expect("a member");
     let general = owner.channel("general");
+    let upload = v2::BeginUpload {
+        channel_id: general,
+        name: "notes.txt".to_owned(),
+        size: 5,
+        media_type: "text/plain".to_owned(),
+        sha512: sha512(b"notes"),
+        ..v2::BeginUpload::default()
+    };
+    let Some(Payload::BeginUpload(upload)) = friend.ok(Body::BeginUpload(upload)).await else {
+        panic!("no token");
+    };
     let text = "\u{2603}".repeat(4000);
     let messages = ROOM as usize / text.len() + 1;
     let received = |friend: &Raw| friend.session.connection.stats().received_bytes;
@@ -479,11 +494,20 @@ async fn a_download_without_room_for_its_first_word_ends() {
     }
     let there = part_of(MUSIC, parts(&plugin).face.sha512()).header(0);
     let none = part_of(MUSIC, &[7; 64]).header(0);
-    let mut open = Vec::new();
-    for header in [&there, &none, &there, &none] {
-        open.push(ask(&friend, header).await);
+    // It is to say how far it has got, and waits for the bytes only then.
+    let (_sends, mut accepted) = open(&friend, &upload.token).await;
+    let mut asked = Vec::new();
+    for header in [&there, &none, &there] {
+        asked.push(ask(&friend, header).await);
     }
-    for mut replies in open {
+    let accepted = tokio::time::timeout(wire::LONG, accepted.next()).await;
+    let ended = accepted.expect("it ends").expect_err("it has no room");
+    let reset = StreamError::Reset(StreamResetCode::Cancelled);
+    assert!(
+        matches!(&ended, FrameReadError::Stream(error) if *error == reset),
+        "{ended:?}"
+    );
+    for mut replies in asked {
         let chunk = replies.stream.read_chunk(TRANSFER_CHUNK_LEN);
         let chunk = tokio::time::timeout(wire::LONG, chunk).await;
         let ended = chunk.expect("it ends");

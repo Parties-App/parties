@@ -306,7 +306,7 @@ Block, padding 12 16, gap 12, across the whole width
 
 **Over both cards**, across the whole width, a notice when it concerns all of them:
 
-- Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time."
+- Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time." At the right the button "Leave the rest off": it turns off each that still has this cause, and so the notice goes.
 - Neutral, with the button "Allow everybody": "Only administrators can use activities". "This party is older than activities, so no role has the permission yet."
 
 **Somebody who manages the party but does not own it** sees the same page without "Add from a file", "Approve", "Add" and "Remove", and in the head of the detail: "You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party."
@@ -349,6 +349,7 @@ Block, padding 12 16, gap 12, across the whole width
 | `plugins-keep-files` | Keep its files | Dialog, at the switch | Label, `text` |
 | `plugins-keep-files-hint`, `plugins-keep-files-hint-unknown` | `{ $size }`. If you add it again, it goes on from them. And: If you add it again, it goes on from them. | Under it | Caption, `text_muted` |
 | `plugins-all-off`, `plugins-all-off-text` | The server turned all plugins off; the text above | Over both cards, danger, while one has the cause `ENDED_OFTEN` | LabelStrong, `danger_label`; Caption, `text_secondary` |
+| `plugins-all-off-leave` | Leave the rest off | At the right of that notice, a button as "Allow everybody"; `EnablePlugin` with off for each with this cause | as there |
 | `plugins-nobody-may`, `plugins-nobody-may-text`, `plugins-allow-everybody` | Only administrators can use activities; the text above; Allow everybody | Over both cards, neutral | LabelStrong, `text`; Caption, `text_secondary`; button |
 | `failed-load-plugins` | Could not load the plugins. | In place of both cards, with `common-try-again` | Body, `text_secondary` |
 | `failed-add-plugin`, `failed-approve-plugin` | Could not add `{ $plugin }`.; Could not approve `{ $plugin }`. | Toast, the reason behind it | as every toast |

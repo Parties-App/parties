@@ -60,8 +60,8 @@ async fn the_folder_of_a_plugin_goes_with_it_or_waits_for_its_next_installation(
     assert!(on_disk(&dir).iter().eq(&left), "a start leaves it too");
     install(&mut owner, &package).await.expect("installed");
     assert_eq!(std::fs::read(&kept).expect("its file"), b"one");
-    // They are counted for it at once, though it does not run.
-    let plugin = super::list_now(&mut owner).await.remove(0);
+    // They are counted for it soon after the answer, though it does not run.
+    let plugin = list(&mut owner).await.remove(0);
     assert_eq!(plugin.info.folder_size, Some(3));
     let (server, mut owner) = restarted(server, &dir).await;
     let plugin = list(&mut owner).await.remove(0);

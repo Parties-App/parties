@@ -960,9 +960,12 @@ only a retention that is off by default, and a million entries were chosen.
 
 The list of the plugins is not in the table. The largest there can be, 37 MiB,
 was copied in 16 to 18 ms with a release build, once and by itself (2026-12-31).
-Whoever has the page "Plugins" open asks for it every 10 seconds and after each
-change of their own. That is a twentieth of the budget, and four changes in a
-row are its burst; more of them wait half a second each in the client.
+Whoever has the page "Plugins" open asks for it every 10 seconds, after each
+change of their own, and when a plugin starts or stops (`PluginChanged`,
+`PluginRemoved`). The first is a twentieth of the budget, and four changes in a
+row are its burst; more of them wait half a second each in the client. A server
+that starts tells of up to 32 plugins one after the other, so the page keeps at
+most one more list waiting, however many events come.
 
 What may take more than about 5 ms is a heavy read. The budget bounds the
 share of one connection, not the length of one read: at the largest size a

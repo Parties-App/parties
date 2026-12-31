@@ -44,9 +44,9 @@ async fn a_request_that_was_let_go_of_ends_whatever_the_peer_does() {
     let mut escape = start().await;
     let web = web();
     // They have answered and take nothing of the request, or hardly anything.
-    let early = format!("net post many {web}/early 16 500");
+    let early = format!("net post many-full {web}/early 16");
     escape.expect(&[(&early, "16")]).await;
-    let dripping = format!("net post many {web}/dripping 40 500");
+    let dripping = format!("net post many-full {web}/dripping 40");
     let answer = escape.ask(&dripping).await;
     assert_eq!(answer, "16 then connection-limit-reached");
     assert_eq!(there(), [16, 16]);

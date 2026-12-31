@@ -332,15 +332,14 @@ fn ignore(stream: &mut (impl Read + Write), raw: &TcpStream, drips: bool) -> io:
     let mut drop = [0; 200];
     loop {
         std::thread::sleep(Duration::from_millis(100));
-        // Only Windows throws away what came before a connection was cut.
-        // Elsewhere that would be read first, for as long again.
+        // What came before a connection was cut may be read first, for as long
+        // again. On Windows this does not always tell of the cut before that.
         if let Some(cut) = raw.take_error()? {
             return Err(cut);
         }
-        if !drips {
-            // Nobody waits for this. It shows whether somebody is there.
-            stream.write_all(b"?")?;
-        } else if stream.read(&mut drop)? == 0 {
+        // Nobody waits for this. It always shows whether somebody is there.
+        stream.write_all(b"?")?;
+        if drips && stream.read(&mut drop)? == 0 {
             return Ok(());
         }
     }

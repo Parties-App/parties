@@ -93,9 +93,13 @@ pub(super) async fn connected(reach: &Arc<Reach>, address: SocketAddr) -> Tcp {
     socket
 }
 
-/// A connection that has the last place.
+/// A connection that has the last place. The system keeps less for the other
+/// side than for this one. So whatever fills this side is more than the other
+/// can have before it reads, also when the system only was slow to hand it on.
 pub(super) async fn full() -> (Arc<Reach>, Tcp, TcpStream) {
     let (listener, address) = listener();
+    let small = SockRef::from(&listener).set_recv_buffer_size(16 * 1024);
+    small.expect("a buffer");
     let reach = reach(&[address], None);
     let socket = connected(&reach, address).await;
     let (peer, _) = listener.accept().expect("it came");

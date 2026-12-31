@@ -8,6 +8,7 @@ use std::time::{Instant, SystemTime};
 use parties_proto::limits::MAX_PLUGIN_LOG_LINE_LEN;
 
 use crate::limits::{LOG_WINDOW, MAX_LOG_LEN, MAX_LOG_LINES};
+use crate::words::shown;
 
 /// Who wrote a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,24 +122,6 @@ impl Kept {
             self.bytes -= oldest.text.len() + LINE_LEN;
         }
     }
-}
-
-/// The text of a line, cut, with nothing in it that moves a cursor.
-pub(crate) fn shown(line: &[u8]) -> String {
-    let cut = &line[..line.len().min(MAX_PLUGIN_LOG_LINE_LEN)];
-    let mut text = String::with_capacity(cut.len());
-    for character in String::from_utf8_lossy(cut).chars() {
-        let shown = match character {
-            '\t' => ' ',
-            character if character.is_control() => char::REPLACEMENT_CHARACTER,
-            character => character,
-        };
-        if text.len() + shown.len_utf8() > MAX_PLUGIN_LOG_LINE_LEN {
-            break;
-        }
-        text.push(shown);
-    }
-    text
 }
 
 /// Makes lines of what is written to one of the two outputs. It keeps the

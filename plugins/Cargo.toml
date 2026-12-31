@@ -1,9 +1,9 @@
 # The plugins of this repository: a workspace of their own, because they are
-# compiled for wasm32-wasip2 and take nothing from the applications
+# compiled for WebAssembly and take nothing from the applications
 # (docs/architecture/21-plugins.md, section 16).
 [workspace]
 resolver = "3"
-members = ["escape"]
+members = ["escape", "sketch"]
 
 [workspace.package]
 version = "0.0.0"

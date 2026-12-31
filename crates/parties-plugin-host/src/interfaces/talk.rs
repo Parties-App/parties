@@ -7,9 +7,9 @@ use parties_proto::limits::MAX_MESSAGE_CHARS_CEILING;
 use parties_proto::plugins::check_answer_text;
 use wasmtime::component::{Accessor, HasSelf};
 
-use crate::bindings::parties::plugin::chat::{self, PostError};
-use crate::bindings::parties::plugin::commands;
-use crate::bindings::parties::plugin::types::Text;
+use crate::bindings::server::parties::plugin::chat::{self, PostError};
+use crate::bindings::server::parties::plugin::commands;
+use crate::bindings::types::Text;
 use crate::plugin::Plugin;
 use crate::texts::wire_text;
 use crate::world::{ChannelId, CommandId, World};

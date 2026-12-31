@@ -14,7 +14,7 @@ use wasmtime_wasi::random::{WasiRandom, WasiRandomView};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use wasmtime_wasi_http::{WasiHttpCtx, WasiHttpCtxView, WasiHttpView};
 
-use crate::bindings::ServerPart;
+use crate::bindings::server::ServerPart;
 use crate::files::{self, FilesView, Folder, Listings};
 use crate::held::Holding;
 use crate::limits::{MAX_RANDOM_LEN, MAX_RESOURCES, MAX_WEB_FIELDS_LEN, MAX_WEB_RESOURCES};

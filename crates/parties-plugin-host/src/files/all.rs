@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use crate::limits::{FREE_DISK_KNOWN, MIN_FREE_DISK};
-use crate::usage::Count;
+use crate::meter::Count;
 
 /// The files of all plugins that run. Their folders lie on one disk.
 #[derive(Debug)]

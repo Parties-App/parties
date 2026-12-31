@@ -2,7 +2,7 @@
 //! makes.
 
 use parties_plugin_api::limits::{
-    MAX_FUNCTION_WEIGHT, MAX_SERVER_INSTANCES, MAX_SERVER_MEMORIES, MAX_SERVER_TABLES,
+    MAX_FUNCTION_WEIGHT, MAX_PART_INSTANCES, MAX_PART_MEMORIES, MAX_PART_TABLES,
 };
 use parties_plugin_host::CompileError;
 use parties_plugin_host::limits::MAX_HANDLES;
@@ -53,7 +53,7 @@ async fn it_reckons_with_several_numbers_at_once() {
 #[tokio::test]
 async fn memories_of_all_instances_have_a_number() {
     let two = holding(2, 0);
-    let most = (MAX_SERVER_MEMORIES - 1) / 2;
+    let most = (MAX_PART_MEMORIES - 1) / 2;
     works(with_module(&two, most), "as many memories as it may").await;
     let why = fails(with_module(&two, most + 1), "one too many").await;
     assert!(why.contains("memory count too high"), "{why}");
@@ -62,7 +62,7 @@ async fn memories_of_all_instances_have_a_number() {
 #[tokio::test]
 async fn tables_of_all_instances_have_a_number() {
     let two = holding(0, 2);
-    let most = (MAX_SERVER_TABLES - 2) / 2;
+    let most = (MAX_PART_TABLES - 2) / 2;
     works(with_module(&two, most), "as many tables as it may").await;
     let why = fails(with_module(&two, most + 1), "one too many").await;
     assert!(why.contains("table count too high"), "{why}");
@@ -71,7 +71,7 @@ async fn tables_of_all_instances_have_a_number() {
 #[tokio::test]
 async fn instances_have_a_number() {
     let empty = holding(0, 0);
-    let most = MAX_SERVER_INSTANCES - 3;
+    let most = MAX_PART_INSTANCES - 3;
     works(with_module(&empty, most), "as many instances as it may").await;
     let why = refused(with_module(&empty, most + 1)).await;
     assert!(why.contains("instances"), "{why}");

@@ -11,10 +11,11 @@ use wasmtime::{Engine, Store, UpdateDeadline};
 use wasmtime_wasi::I32Exit;
 
 use super::{End, Failure, Patience, Shared};
+use crate::engine;
 use crate::events::Events;
 use crate::files::{Disk, Folder, Part, Quota};
-use crate::host::{Code, TickerGuard};
-use crate::limits::{MAX_CALL_LEN, MAX_FILES, MAX_HANDLES, MAX_TASK_ENTRIES};
+use crate::host::Code;
+use crate::limits::MAX_FILES;
 use crate::memory::Memory;
 use crate::meter::{Metered, Share};
 use crate::network::{AllNetwork, Outside, Reach};
@@ -36,7 +37,7 @@ pub(super) struct Life {
     pub(super) capabilities: Capabilities,
     pub(super) network: AllNetwork,
     pub(super) outside: Outside,
-    pub(super) share: (Share, Arc<TickerGuard>),
+    pub(super) share: Share,
     pub(super) patience: Patience,
     pub(super) used: Arc<Memory>,
     pub(super) shared: Arc<Shared>,
@@ -59,13 +60,8 @@ impl Life {
         let used = Arc::clone(&self.used);
         let mut end = runtime.block_on(self.run());
         drop(runtime);
-        if let End::Failed(Failure::Trap(reason)) = &mut end
-            && used.was_refused()
-        {
-            let most = used.limit() / (1024 * 1024);
-            reason.push_str(&format!(
-                "; it asked for more than its {most} MiB of memory"
-            ));
+        if let End::Failed(Failure::Trap(reason)) = &mut end {
+            used.explain(reason);
         }
         if let End::Failed(failure) = &end {
             shared.log.note_always(&failure.to_string());
@@ -107,7 +103,6 @@ impl Life {
             Ok(plugin) => plugin,
             Err(error) => return End::Failed(Failure::Folder(words::of(&error))),
         };
-        let (share, _clock) = self.share;
         let code = execute(store(&self.engine, plugin), self.code, Arc::clone(&shared));
         // In this order: code that never waits must not keep the others from
         // their turn.
@@ -116,7 +111,7 @@ impl Life {
             end = watch(&shared, self.patience) => end,
             end = keep_time(&shared) => end,
             end = show_status(&shared) => end,
-            came = Metered::new(code, share) => ended(came),
+            came = Metered::new(code, self.share) => ended(came),
         }
     }
 }
@@ -126,11 +121,7 @@ fn store(engine: &Engine, plugin: Plugin) -> Store<Plugin> {
     store.limiter(|plugin| &mut plugin.limiter);
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(|_| Ok(UpdateDeadline::Yield(1)));
-    store.set_hostcall_fuel(MAX_CALL_LEN);
-    store.set_max_component_handles(MAX_HANDLES);
-    if let Some(tasks) = store.concurrent_resource_table() {
-        tasks.set_max_capacity(MAX_TASK_ENTRIES);
-    }
+    engine::bound(&mut store);
     store
 }
 

@@ -5,6 +5,7 @@
 use std::time::Duration;
 
 use parties_plugin_api::limits::MAX_CONNECTIONS;
+pub use parties_plugin_api::limits::MAX_PAGE_MEMORY_MB;
 // The clients hold these as well: messages of a page to its plugin and back,
 // and pictures.
 pub use parties_proto::limits::{
@@ -229,6 +230,37 @@ pub const TASK_STACK: usize = 512 * KIB;
 /// What an element of a table takes.
 pub const TABLE_ELEMENT_LEN: usize = 16;
 
+// Section 5.2: the client part behind a page. What a page may hold is in
+// `parties_plugin_api::limits`.
+
+/// The most pages of a client that are open at a time, those included that are
+/// still ending. With [`MAX_PAGE_MEMORY_MB`] they take 512 MiB at the worst.
+pub const MAX_HOST_PAGES: usize = 16;
+/// The most bytes of all client parts of a host after they were compiled.
+pub const MAX_CLIENTS_COMPILED_LEN: usize = 256 * MIB;
+/// How long one of them may wait for the compiler, and how long it may take
+/// it. Whoever asked is told then; the compiler itself cannot be stopped.
+pub const COMPILING_CLIENT: Duration = Duration::from_secs(20);
+/// The share of a page of the processor, in percent of one core.
+pub const PAGE_PROCESSOR_PERCENT: u32 = 25;
+/// How long a page takes for one call. It is counted in [`SLICE`]s, and is as
+/// much longer as they are: about 170 ms on Windows.
+pub const PAGE_CALL: Duration = Duration::from_millis(100);
+/// The same for its start and the first `update` together: about 3.1 s on
+/// Windows.
+pub const PAGE_FIRST_CALL: Duration = Duration::from_secs(2);
+/// The time from one page to the next: 30 a second.
+pub const PAGE_EVERY: Duration = Duration::from_nanos(1_000_000_000_u64.div_ceil(30));
+/// The shortest time after which a page is woken.
+pub const WAKE_AFTER_AT_LEAST: Duration = Duration::from_millis(33);
+/// How many sounds a second a page asks for, and how many at once. No more of
+/// them wait either: one that is late is not worth hearing.
+pub const PAGE_SOUNDS_A_SECOND: usize = 4;
+/// With so many pages that break a rule it is closed.
+pub const MAX_PAGE_FAULTS: u32 = 10;
+/// How many things a person did wait for the page at most.
+pub const MAX_PAGE_ACTIONS: usize = 64;
+
 // Section 4.3: the processor.
 
 /// How much of its share a plugin saves up.
@@ -238,7 +270,8 @@ pub const REST: Duration = Duration::from_millis(100);
 /// How long a plugin keeps its place among those that wait for the machine
 /// without asking again. It asks at least every [`REST`].
 pub const PLACE_KEPT: Duration = Duration::from_millis(250);
-/// How long code runs before it has to ask for more.
+/// How long code runs before it has to ask for more. It lasts until the clock
+/// has woken: on Windows, which wakes threads 64 times a second, about 15.6 ms.
 pub const SLICE: Duration = Duration::from_millis(10);
 
 // Section 4.2 and 4.3: the log. The longest line of it is

@@ -10,7 +10,7 @@ use wasmtime::component::{
     Access, HasSelf, Resource, Source, StreamConsumer, StreamReader, StreamResult,
 };
 
-use crate::bindings::parties::plugin::audio::{self, Layout, PlayError};
+use crate::bindings::server::parties::plugin::audio::{self, Layout, PlayError};
 use crate::limits::MAX_SOUNDS_TOLD;
 use crate::pause::Pause;
 use crate::plugin::Plugin;

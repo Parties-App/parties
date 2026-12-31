@@ -356,7 +356,7 @@ fn bulk_answer(data: &[u8]) -> Reached {
         7 => Body::FetchPicture(pictures.clone()),
         8 => Body::FetchTrackPreview(v2::FetchTrackPreview::default()),
         9 => Body::ListReports(v2::ListReports::default()),
-        _ => Body::ListPlugins(v2::ListPlugins {}),
+        _ => Body::ListPlugins(v2::ListPlugins::default()),
     };
     let request = ClientFrame {
         request_id: 1,

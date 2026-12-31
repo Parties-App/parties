@@ -20,9 +20,8 @@ pub const MAX_PLUGIN_VERSION_LEN: usize = 64;
 /// How many settings a plugin has at most (21 section 3).
 pub const MAX_PLUGIN_SETTINGS: usize = 32;
 
-/// How many of them one `ConfigurePlugin` changes: as many as one entry of
-/// the audit log lists.
-pub const MAX_PLUGIN_SETTING_CHANGES: usize = super::MAX_AUDIT_CHANGES;
+/// How many of them one `ConfigurePlugin` changes: all.
+pub const MAX_PLUGIN_SETTING_CHANGES: usize = MAX_PLUGIN_SETTINGS;
 
 /// The longest key of a setting and value of a choice, in characters, which
 /// are ASCII (21 section 3).
@@ -43,8 +42,8 @@ pub const MAX_PLUGIN_CHOICES: usize = 32;
 pub const MAX_PLUGIN_NETWORK_RULES: usize = 32;
 
 /// How many capabilities a plugin asks for at most: every entry of
-/// `network`, and the five others.
-pub const MAX_PLUGIN_CAPABILITIES: usize = MAX_PLUGIN_NETWORK_RULES + 5;
+/// `network`, and the six others.
+pub const MAX_PLUGIN_CAPABILITIES: usize = MAX_PLUGIN_NETWORK_RULES + 6;
 
 /// The longest capability, in bytes: a name of 253 characters with what
 /// stands before and behind it.
@@ -57,6 +56,11 @@ pub const MAX_PLUGIN_CHANNELS: usize = 1000;
 /// How many entries the page of `ListPlugins` has at most: every plugin with
 /// every setting.
 pub const MAX_PLUGIN_PAGE_ENTRIES: usize = MAX_PLUGINS * (1 + MAX_PLUGIN_SETTINGS);
+
+/// What a client holds of the list of the plugins at most, in bytes: what the
+/// values take in memory, which is more than on the wire. The largest list there
+/// is fits.
+pub const MAX_PLUGIN_LIST_MEMORY: usize = 40 * 1024 * 1024;
 
 /// How many commands a plugin has at most (21 section 3).
 pub const MAX_PLUGIN_COMMANDS: usize = 16;

@@ -31,7 +31,7 @@ fn let_write(h: &mut Harness, owner: Client) -> ChannelId {
         owner,
         &TestPlugin::new(MUSIC, "1.0.0").asking("chat-post = true"),
     );
-    h.ok(owner, approve("1.0.0", &["chat-post"]));
+    h.ok(owner, approve(h, "1.0.0", &["chat-post"]));
     h.ok(owner, channels(&[general]));
     h.ok(owner, enable(true));
     general
@@ -58,6 +58,7 @@ fn another_writes(h: &mut Harness, owner: Client, channel: ChannelId) -> u64 {
         plugin_id: plugin_id.clone(),
         version: "1.0.0".to_owned(),
         capabilities: vec!["chat-post".to_owned()],
+        sha512: super::facts(&plugin.pack()).sha512.to_vec().into(),
     };
     h.ok(owner, Body::ApprovePlugin(approval));
     let on = v2::SetPluginChannels {

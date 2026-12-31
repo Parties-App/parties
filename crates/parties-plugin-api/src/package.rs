@@ -1,7 +1,6 @@
 //! A `.pplug` file, read as a whole (section 3).
 
 use core::fmt;
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::Path;
@@ -9,14 +8,15 @@ use std::path::Path;
 use crate::archive::{self, ArchiveError, Entry};
 use crate::component::{self, ComponentError};
 use crate::limits::{
-    MAX_ASSET_FILES, MAX_ASSETS_UNPACKED_LEN, MAX_FACE_LEN, MAX_LANGUAGES, MAX_PACKAGE_FILES,
-    MAX_PACKAGE_LEN,
+    MAX_ASSET_FILES, MAX_ASSETS_UNPACKED_LEN, MAX_FACE_LEN, MAX_LANGUAGES, MAX_MANIFEST_LEN,
+    MAX_PACKAGE_FILES, MAX_PACKAGE_LEN,
 };
 use crate::manifest::{Manifest, ManifestError, Opens};
 use crate::media::{PictureError, SoundError};
+use crate::named::NamedTexts;
 use crate::parts::Parts;
 use crate::place::{self, Place};
-use crate::texts::{self, TextsError};
+use crate::texts::{TextsError, named_in};
 
 /// Why a package, or a part of one, is refused.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -117,7 +117,7 @@ pub struct Package {
     manifest: Manifest,
     server: Vec<u8>,
     parts: Parts,
-    english: BTreeMap<String, String>,
+    texts: NamedTexts,
 }
 
 impl PackageError {
@@ -168,6 +168,16 @@ impl Package {
             });
         }
         let entries = archive::read(bytes, MAX_PACKAGE_FILES)?;
+        // A package for a newer server may have places nobody knows here. That
+        // it is one is what counts, and the manifest says it first.
+        let early = entries
+            .iter()
+            .find(|entry| entry.name() == place::MANIFEST && entry.size() <= MAX_MANIFEST_LEN);
+        if let Some(Err(error)) = early.map(read_manifest)
+            && error.is_of_another_interface()
+        {
+            return Err(error);
+        }
         let files = place::placed(entries, |place| place != Place::FaceManifest)?;
         for wanted in [
             place::MANIFEST,
@@ -178,11 +188,10 @@ impl Package {
         ] {
             find(&files, wanted)?;
         }
-        let manifest = find(&files, place::MANIFEST)?.unpack()?;
-        let manifest = core::str::from_utf8(&manifest).map_err(|_| ManifestError::NotText)?;
-        let manifest = Manifest::parse(manifest)?;
+        let manifest = read_manifest(find(&files, place::MANIFEST)?)?;
 
         let named = manifest.named();
+        let mut texts = NamedTexts::new(manifest.text_keys());
         let mut server = Vec::new();
         for (place, entry) in &files {
             let contents = place::unpack(*place, entry, &named)?;
@@ -203,10 +212,12 @@ impl Package {
                         error,
                     }
                 })?,
+                Place::Texts(language) => {
+                    texts.insert(language, &named_in(&contents, &named));
+                }
                 _ => {}
             }
         }
-        let english = texts::named_in(&find(&files, place::ENGLISH)?.unpack()?, &named);
         drop(named);
 
         let activity = manifest.face.activity.as_ref();
@@ -221,7 +232,7 @@ impl Package {
             manifest,
             server,
             parts,
-            english,
+            texts,
         })
     }
 
@@ -231,10 +242,10 @@ impl Package {
         &self.manifest
     }
 
-    /// The English text behind a key of the manifest.
+    /// The texts behind the keys of the manifest.
     #[must_use]
-    pub fn english(&self, key: &str) -> Option<&str> {
-        self.english.get(key).map(String::as_str)
+    pub fn texts(&self) -> &NamedTexts {
+        &self.texts
     }
 
     /// The component `server.wasm`.
@@ -248,6 +259,12 @@ impl Package {
     pub fn parts(&self) -> &Parts {
         &self.parts
     }
+}
+
+fn read_manifest(entry: &Entry<'_>) -> Result<Manifest, PackageError> {
+    let source = entry.unpack()?;
+    let source = core::str::from_utf8(&source).map_err(|_| ManifestError::NotText)?;
+    Ok(Manifest::parse(source)?)
 }
 
 /// The file of this name.

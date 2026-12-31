@@ -64,6 +64,9 @@ impl Life {
         drop(runtime);
         if let End::Failed(Failure::Trap(reason)) = &mut end {
             used.explain(reason);
+            if used.was_refused() {
+                end = End::Failed(Failure::Memory(std::mem::take(reason)));
+            }
         }
         if let End::Failed(failure) = &end {
             shared.log.note_always(&failure.to_string());

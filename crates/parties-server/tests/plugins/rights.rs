@@ -14,13 +14,13 @@ use super::{
 fn requests(h: &Harness) -> [(Body, bool); 8] {
     [
         (announce(&music("2.0.0").pack()), true),
-        (approve("1.0.0", &["voice-play"]), true),
+        (approve(h, "1.0.0", &["voice-play"]), true),
         (remove(false), true),
         (log(), true),
         (set(&[("greeting", text("hello"))]), false),
         (channels(&[h.channel("general")]), false),
         (enable(true), false),
-        (Body::ListPlugins(v2::ListPlugins {}), false),
+        (Body::ListPlugins(v2::ListPlugins::default()), false),
     ]
 }
 
@@ -97,8 +97,11 @@ fn a_channel_somebody_does_not_see_is_not_named_to_them_and_stays() {
         Permissions::VIEW_CHANNEL,
     );
     h.ok(owner, channels(&[general, hidden]));
-    assert_eq!(listed(&mut h, manager).channel_ids, [general.0]);
-    assert_eq!(listed(&mut h, owner).channel_ids, [general.0, hidden.0]);
+    let seen = |info: v2::PluginInfo| (info.channel_ids, info.works_elsewhere);
+    // That there are more is said, and not which.
+    assert_eq!(seen(listed(&mut h, manager)), (vec![general.0], true));
+    let all = vec![general.0, hidden.0];
+    assert_eq!(seen(listed(&mut h, owner)), (all, false));
 
     // Naming it is answered as naming one that was never there.
     let there = h.refused_whole(manager, channels(&[general, hidden]), StatusCode::NotFound);

@@ -508,6 +508,7 @@ pub fn status_of_denied(denied: &Denied) -> Status {
         rule: denied
             .rule()
             .map_or(HierarchyRule::Unspecified, rule_to_wire) as i32,
+        ..Status::default()
     }
 }
 

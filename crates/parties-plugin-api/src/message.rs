@@ -21,10 +21,8 @@ use intl_pluralrules::{PluralCategory, PluralRuleType, PluralRules};
 use unic_langid::LanguageIdentifier;
 
 use crate::limits::{MAX_TEXT_CHARS, MAX_TEXT_DEPTH, MAX_TEXT_SOURCE_LEN, MAX_TEXT_STEPS};
+use crate::named::languages_for;
 use crate::texts::messages;
-
-/// The language every plugin has.
-const ENGLISH: &str = "en";
 
 /// The digits behind the point that a plural rule looks at. More of them make
 /// no other category in any language, and these fit the number they are kept in.
@@ -113,9 +111,8 @@ impl Texts {
         if key.starts_with('-') {
             return None;
         }
-        let short = language.split('-').next().unwrap_or_default();
         let mut spent = Spent::default();
-        for tag in [language, short, ENGLISH] {
+        for tag in languages_for(language) {
             let file = self.0.get(tag);
             let Some(file) = file.filter(|file| file.place(key).is_some()) else {
                 continue;

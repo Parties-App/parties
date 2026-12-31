@@ -51,12 +51,17 @@ impl Memory {
     /// Adds to the reason of an end that its code asked for more than it may
     /// have, which most programs do not survive.
     pub(crate) fn explain(&self, reason: &mut String) {
-        if self.lock().refused {
+        if self.was_refused() {
             let most = self.limit / (1024 * 1024);
             reason.push_str(&format!(
                 "; it asked for more than its {most} MiB of memory"
             ));
         }
+    }
+
+    /// Its code asked for more than it may have, at some time.
+    pub(crate) fn was_refused(&self) -> bool {
+        self.lock().refused
     }
 
     pub(crate) fn used(&self) -> usize {

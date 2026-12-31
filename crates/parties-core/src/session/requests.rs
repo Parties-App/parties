@@ -29,6 +29,7 @@ use tokio::time::{Instant, timeout};
 
 use super::flags::turns_off;
 use super::lanes::Entry;
+use super::plugins::changes_the_list;
 use super::rooms::replace;
 use super::task::SessionTask;
 use super::wire::{
@@ -79,6 +80,7 @@ impl SessionHandle {
         // What it says of the flags counts once the server has carried it out.
         let flags_press = self.number_press(None, None)?;
         let body = request.into_body();
+        let changes_plugins = changes_the_list(&body);
         let reason = reason.to_owned();
         let asked = |reply| {
             Command::Request(Asked {
@@ -88,7 +90,11 @@ impl SessionHandle {
                 reply,
             })
         };
-        R::result(self.ask(asked).await?.payload)
+        let answer = self.ask(asked).await;
+        if changes_plugins {
+            self.plugins_changed();
+        }
+        R::result(answer?.payload)
     }
 }
 

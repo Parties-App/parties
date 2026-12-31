@@ -144,6 +144,7 @@ async fn every_class_of_error_is_typed() {
                         retry_after_ms: 1500,
                         missing_permissions: Permissions::KICK_MEMBERS.bits(),
                         rule: HierarchyRule::H5 as i32,
+                        ..Status::default()
                     },
                 )
                 .await;

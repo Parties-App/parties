@@ -3,9 +3,10 @@
 use bytes::Bytes;
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::{
-    Activity, ActivityStatus, Plugin, PluginArgument, PluginInfo, PluginMessage, PluginMoment,
-    PluginMomentPart, PluginOpens, PluginPart, PluginSetting, PluginSettingKind, PluginState,
-    PluginText, PluginTimed, Ready, plugin_argument, plugin_text,
+    Activity, ActivityStatus, ChannelKind, Plugin, PluginAbility, PluginAbilityKind,
+    PluginArgument, PluginChoice, PluginInfo, PluginMessage, PluginMoment, PluginMomentPart,
+    PluginOpens, PluginPart, PluginReach, PluginSetting, PluginSettingKind, PluginState,
+    PluginText, PluginTimed, PluginTransport, Ready, plugin_argument, plugin_text,
 };
 
 fn part(first: u8, size: u64) -> PluginPart {
@@ -75,7 +76,31 @@ pub fn ready() -> Ready {
     }
 }
 
-/// The plugin in the list, with a secret and a number to set.
+/// What it asks for: sound, which is approved, and a place in the network.
+fn abilities() -> Vec<PluginAbility> {
+    let reach = PluginReach {
+        transport: PluginTransport::Http.into(),
+        host: "example.org".to_owned(),
+        below: true,
+        port: 0,
+    };
+    vec![
+        PluginAbility {
+            kind: PluginAbilityKind::VoicePlay.into(),
+            capability: "voice-play".to_owned(),
+            approved: true,
+            ..PluginAbility::default()
+        },
+        PluginAbility {
+            kind: PluginAbilityKind::Network.into(),
+            capability: "network *.example.org".to_owned(),
+            network: Some(reach),
+            ..PluginAbility::default()
+        },
+    ]
+}
+
+/// The plugin in the list, with a secret, a number and a choice to set.
 pub fn listed_music() -> ListedPlugin {
     ListedPlugin {
         info: PluginInfo {
@@ -87,8 +112,12 @@ pub fn listed_music() -> ListedPlugin {
             enabled: true,
             state: PluginState::NeedsApproval.into(),
             reason: "waits for the owner".to_owned(),
-            capabilities: vec!["voice-play".to_owned(), "network *".to_owned()],
-            unapproved: vec!["network *".to_owned()],
+            abilities: abilities(),
+            is_update: true,
+            sha512: Bytes::from(vec![0xAB; 64]),
+            folder_size: Some(0),
+            works_elsewhere: true,
+            channel_kinds: vec![ChannelKind::Voice.into()],
             channel_ids: vec![7, 9],
             notice: "The service has terms of its own".to_owned(),
             ..PluginInfo::default()
@@ -111,6 +140,18 @@ pub fn listed_music() -> ListedPlugin {
                 value: "50".to_owned(),
                 most: 100.0,
                 step: 5.0,
+                ..PluginSetting::default()
+            },
+            PluginSetting {
+                key: "start".to_owned(),
+                label: "At the start".to_owned(),
+                kind: PluginSettingKind::Choice.into(),
+                required: true,
+                is_missing: true,
+                choices: vec![PluginChoice {
+                    value: "queue".to_owned(),
+                    label: "Play the queue".to_owned(),
+                }],
                 ..PluginSetting::default()
             },
         ],

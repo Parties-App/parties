@@ -24,11 +24,11 @@ use parties_proto::media::{
 use parties_proto::v2::{
     AddReaction, AssignRole, BeginUpload, Channel, ChannelPermissions, ClientFrame, CreateJoinCode,
     EditMessage, Event, FetchAuditLog, FetchHistory, FetchPicture, JoinVoice, LimitCaps,
-    ListMembers, ListPlugins, Member, MessageCreated, MessageEdit, MessageUpdated, NewMemberPolicy,
-    Overwrite, PermissionsUpdated, PresenceUpdated, PublishTrack, ReactionChanged, Removed, Role,
-    RoleLimits, RoleUpdated, SearchMessages, SendMessage, ServerFrame, ServerSettings,
-    SetOverwrite, SetVoiceState, Subscribe, Track, UpdateChannel, UpdateProfile, UpdateRole,
-    VoiceState, VoiceStateUpdated, client_frame, event, fetch_audit_log, fetch_history, overwrite,
+    ListMembers, Member, MessageCreated, MessageEdit, MessageUpdated, NewMemberPolicy, Overwrite,
+    PermissionsUpdated, PresenceUpdated, PublishTrack, ReactionChanged, Removed, Role, RoleLimits,
+    RoleUpdated, SearchMessages, SendMessage, ServerFrame, ServerSettings, SetOverwrite,
+    SetVoiceState, Subscribe, Track, UpdateChannel, UpdateProfile, UpdateRole, VoiceState,
+    VoiceStateUpdated, client_frame, event, fetch_audit_log, fetch_history, overwrite,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -689,7 +689,7 @@ pub fn bulk_request() -> BoxedStrategy<client_frame::Body> {
     let pictures = vec(blob(64), 0..20)
         .prop_map(|sha512| client_frame::Body::FetchPicture(FetchPicture { sha512 }))
         .boxed();
-    let plugins = Just(client_frame::Body::ListPlugins(ListPlugins {})).boxed();
+    let plugins = list_plugins();
     let reports = list_reports();
     Union::new([history, search, members, audit, pictures, reports, plugins]).boxed()
 }

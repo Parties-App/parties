@@ -38,6 +38,7 @@ fn installed(sha512: [u8; CONTENT_HASH_LEN]) -> BTreeMap<PluginId, InstalledPlug
         enabled: true,
         off_because: None,
         approved: Default::default(),
+        was_approved: false,
         channels: Default::default(),
         settings: BTreeMap::new(),
     };

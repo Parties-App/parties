@@ -20,8 +20,9 @@ use parties_proto::v2::{self, event, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
+use crate::ids::PluginNumber;
 use crate::outcome::Outcome;
-use crate::plugins::{PluginRuns, Removal, RunId, RunState, WantedRun};
+use crate::plugins::{Gauge, PluginRuns, Removal, RunId, RunState, WantedRun};
 
 /// The runs of all plugins, as the world sees them.
 #[derive(Debug, Default)]
@@ -49,6 +50,29 @@ pub(super) struct Runs {
 struct Kept {
     log: Arc<Log>,
     deeds: Arc<Deeds>,
+    folder: FolderSize,
+}
+
+/// How long the files of a plugin are.
+#[derive(Debug, Default)]
+struct FolderSize {
+    /// What was counted while it did not run, or what the run before the last
+    /// left.
+    counted: Option<u64>,
+    /// Of the last run, whose number stays when it is over.
+    gauge: Option<Gauge>,
+}
+
+impl FolderSize {
+    fn read(&self) -> Option<u64> {
+        let of_the_run = self.gauge.as_ref().and_then(|gauge| gauge.read().disk);
+        of_the_run.or(self.counted)
+    }
+
+    fn runs(&mut self, gauge: &Gauge) {
+        self.counted = self.read();
+        self.gauge = Some(gauge.clone());
+    }
 }
 
 #[derive(Debug)]
@@ -275,6 +299,13 @@ impl World {
             && current.wanted.id == run
         {
             let begins = matches!(state, RunState::Running { .. });
+            if let RunState::Running { gauge, .. } = &state {
+                runs.kept
+                    .entry(plugin.clone())
+                    .or_default()
+                    .folder
+                    .runs(gauge);
+            }
             current.state = state;
             runs.reported = true;
             if begins {
@@ -282,6 +313,36 @@ impl World {
             }
         }
         self.finish()
+    }
+
+    /// The number of a plugin: one that was removed and added again has another.
+    pub fn plugin_number(&self, plugin: &PluginId) -> Option<PluginNumber> {
+        self.d.plugins.get(plugin).map(|plugin| plugin.number)
+    }
+
+    /// The files in the folder of this plugin were counted, which has this many
+    /// bytes. What a run says counts more.
+    pub fn plugin_folder_counted(
+        &mut self,
+        number: PluginNumber,
+        size: u64,
+        now: Timestamp,
+    ) -> Outcome {
+        self.begin(now);
+        let mut plugins = self.d.plugins.values();
+        if let Some(plugin) = plugins.find(|plugin| plugin.number == number)
+            && let Some(desk) = &mut self.plugins
+        {
+            let kept = desk.runs.kept.entry(plugin.id.clone()).or_default();
+            kept.folder.counted = Some(size);
+        }
+        self.finish()
+    }
+
+    /// How long the files of a plugin are, if anybody has counted them.
+    pub(super) fn folder_size(&self, plugin: &PluginId) -> Option<u64> {
+        let kept = self.plugins.as_ref()?.runs.kept.get(plugin)?;
+        kept.folder.read()
     }
 
     /// `FetchPluginLog`.

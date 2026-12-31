@@ -31,6 +31,7 @@
 //! (`docs/architecture/05-permissions-and-roles.md` section 7.5).
 
 mod activities;
+mod channels;
 mod messages;
 mod reconcile;
 
@@ -44,13 +45,12 @@ use parties_proto::ids::{JoinCodeId, MessageId, SessionId, TrackId};
 use parties_proto::limits::MAX_MEMBERS_IN_READY;
 use parties_proto::v2::{self, event::Body};
 
+use self::channels::wire_channel;
 pub(super) use self::messages::{wire_attachment, wire_mentions};
 
 use super::access::Perm;
 use super::{Session, Track, World};
-use crate::model::{
-    ChannelKind, ChannelState, JoinCodeRecord, JoinCodeStatus, KeyAlgorithm, MemberState, RoleState,
-};
+use crate::model::{JoinCodeRecord, JoinCodeStatus, KeyAlgorithm, MemberState, RoleState};
 use crate::outcome::Delivery;
 use crate::routing::TrackKind;
 use crate::settings::{caps_to_wire, limits_to_wire, new_members_to_wire};
@@ -245,28 +245,6 @@ fn wire_voice_state(id: SessionId, session: &Session, channel: u64) -> v2::Voice
             user_id: session.user.0,
             ..v2::VoiceState::default()
         },
-    }
-}
-
-/// A channel as one receiver sees it. The category it is in is named only
-/// to a receiver that sees the category.
-fn wire_channel(channel: &ChannelState, view: &SessionView) -> v2::Channel {
-    v2::Channel {
-        id: channel.id.0,
-        revision: channel.revision,
-        kind: match channel.kind {
-            ChannelKind::Category => v2::ChannelKind::Category as i32,
-            ChannelKind::Voice => v2::ChannelKind::Voice as i32,
-            ChannelKind::Text => v2::ChannelKind::Text as i32,
-        },
-        parent_id: view.reference(channel.parent),
-        position: channel.position,
-        name: channel.name.clone(),
-        topic: channel.topic.clone(),
-        overwrites: channel.overwrites.iter().map(wire_overwrite).collect(),
-        user_limit: channel.user_limit,
-        limit_caps: Some(caps_to_wire(&channel.limit_caps)),
-        slow_mode_seconds: channel.slow_mode_seconds,
     }
 }
 

@@ -7,14 +7,17 @@
 // with that token carries the file (transfer.proto). The server checks it
 // before it keeps anything.
 //
-// Capabilities are written as text, one thing in each: "voice-play",
-// "voice-listen", "chat-post", "chat-read", "commands", or "network " and an
-// entry of `network` of the manifest, such as
-// "network tcp://irc.example.org:6697".
+// Capabilities are written as text where they are approved, one thing in
+// each: "voice-play", "voice-listen", "chat-post", "chat-read", "commands",
+// "disk-mb " and a number, or "network " and an entry of `network` of the
+// manifest, such as "network tcp://irc.example.org:6697". Whoever shows one
+// reads `PluginAbility` and not that text.
 
 syntax = "proto3";
 
 package parties.v2;
+
+import "parties/v2/state.proto";
 
 // ---------------------------------------------------------------------------
 // What clients are told
@@ -240,12 +243,15 @@ message InstallPluginResult {
 }
 
 // Approves what a plugin asks for. Only the owner. CONFLICT when the version
-// or the capabilities are not those of the installed package: then the owner
-// was shown something else.
+// or the capabilities are not those of the installed package, or it is another
+// file: then the owner was shown something else.
 message ApprovePlugin {
   string plugin_id = 1;
   string version = 2;
+  // `PluginAbility.capability` of every one.
   repeated string capabilities = 3;
+  // SHA-512 of the package that was shown.
+  bytes sha512 = 4;
 }
 
 // A secret on its way to the server. It is not printed.
@@ -266,10 +272,11 @@ message PluginSettingChange {
 }
 
 // Changes settings of a plugin: all of those named or none. Needs
-// `ManageServer`.
+// `ManageServer`. INVALID because of one of them names it in
+// `Status.plugin_setting`.
 message ConfigurePlugin {
   string plugin_id = 1;
-  // 1 to 16.
+  // 1 to 32.
   repeated PluginSettingChange changes = 2;
 }
 
@@ -300,7 +307,12 @@ message RemovePlugin {
 
 // Lists the plugins of the server. Needs `ManageServer`. The one request of
 // this area that travels on a bulk stream.
-message ListPlugins {}
+message ListPlugins {
+  // Of whoever reads the list, a tag of BCP 47: "en", "pt-BR". What a package
+  // says comes in it, or in "pt" for "pt-BR", or in English, the first of them
+  // that has the text. A tag that is empty or none is English.
+  string language = 1;
+}
 
 // Asks for the last lines of the log of a plugin. Only the owner: what a
 // plugin writes there may be what somebody said to it.
@@ -339,6 +351,128 @@ enum PluginState {
   PLUGIN_STATE_FAILED = 10;
 }
 
+// Why a plugin is in its state, where the state alone does not say it.
+enum PluginCause {
+  PLUGIN_CAUSE_UNSPECIFIED = 0;
+  // Off: nobody turned it on yet, or somebody turned it off, or its package was
+  // lost.
+  PLUGIN_CAUSE_TURNED_OFF = 1;
+  // Off: the server ended while it prepared this plugin.
+  PLUGIN_CAUSE_ENDED_PREPARING = 2;
+  // Off: the server ended again and again while plugins ran, and turned all of
+  // them off.
+  PLUGIN_CAUSE_ENDED_OFTEN = 3;
+  // Failed: there is no room for it beside the others.
+  PLUGIN_CAUSE_NO_ROOM = 4;
+  // Failed: the plugin ended with a fault, or is made so that it cannot run.
+  PLUGIN_CAUSE_FAULT = 5;
+  // Failed: the server cannot do its part, and the plugin is not to blame.
+  PLUGIN_CAUSE_SERVER = 6;
+  // Failed: the plugin asked for more memory than it may have, and broke off.
+  PLUGIN_CAUSE_MEMORY = 7;
+  // Failed: the plugin took too long to answer.
+  PLUGIN_CAUSE_NO_ANSWER = 8;
+}
+
+// What kind of thing a plugin asks for.
+enum PluginAbilityKind {
+  PLUGIN_ABILITY_KIND_UNSPECIFIED = 0;
+  // To play sound in voice channels.
+  PLUGIN_ABILITY_KIND_VOICE_PLAY = 1;
+  // To hear what is said there.
+  PLUGIN_ABILITY_KIND_VOICE_LISTEN = 2;
+  // To write messages.
+  PLUGIN_ABILITY_KIND_CHAT_POST = 3;
+  // To read messages.
+  PLUGIN_ABILITY_KIND_CHAT_READ = 4;
+  // To answer `commands`.
+  PLUGIN_ABILITY_KIND_COMMANDS = 5;
+  // To keep more files than a plugin may without asking: `disk` bytes.
+  PLUGIN_ABILITY_KIND_DISK = 6;
+  // To reach `network`.
+  PLUGIN_ABILITY_KIND_NETWORK = 7;
+}
+
+// How a plugin reaches a place in the network.
+enum PluginTransport {
+  PLUGIN_TRANSPORT_UNSPECIFIED = 0;
+  // HTTPS and HTTP.
+  PLUGIN_TRANSPORT_HTTP = 1;
+  PLUGIN_TRANSPORT_TCP = 2;
+  PLUGIN_TRANSPORT_UDP = 3;
+}
+
+// A place in the network a plugin may reach: an entry of `network` of its
+// manifest.
+message PluginReach {
+  PluginTransport transport = 1;
+  // A name, or an address. Empty: every one.
+  string host = 2;
+  // Every name below the host, and not the host itself.
+  bool below = 3;
+  // 0: every port. Always 0 for HTTP.
+  uint32 port = 4;
+}
+
+// One thing a plugin asks for.
+message PluginAbility {
+  // Of a kind the client does not know it shows `capability` as it is.
+  PluginAbilityKind kind = 1;
+  // The same in writing, as `ApprovePlugin` repeats it.
+  string capability = 2;
+  // The owner approved it. One that is not approved holds the plugin back.
+  bool approved = 3;
+  // COMMANDS: their names, without the slash.
+  repeated string commands = 4;
+  // DISK: the most its files may have, in bytes.
+  uint64 disk = 5;
+  // NETWORK
+  PluginReach network = 6;
+}
+
+// Why the value for a setting is refused. The bounds are in `PluginSetting`.
+enum PluginSettingFault {
+  PLUGIN_SETTING_FAULT_UNSPECIFIED = 0;
+  // The plugin has no such setting, or none any more.
+  PLUGIN_SETTING_FAULT_UNKNOWN = 1;
+  // It is a secret and came as another value, or the other way round.
+  PLUGIN_SETTING_FAULT_KIND = 2;
+  PLUGIN_SETTING_FAULT_TOO_LONG = 3;
+  // It is no line of plain characters.
+  PLUGIN_SETTING_FAULT_NOT_A_LINE = 4;
+  PLUGIN_SETTING_FAULT_NOT_A_NUMBER = 5;
+  // Below the least or above the most.
+  PLUGIN_SETTING_FAULT_OUT_OF_RANGE = 6;
+  // Between two steps.
+  PLUGIN_SETTING_FAULT_NOT_A_STEP = 7;
+  // Neither on nor off, none of the choices, or no list of roles.
+  PLUGIN_SETTING_FAULT_NOT_A_VALUE = 8;
+  PLUGIN_SETTING_FAULT_TOO_MANY_ROLES = 9;
+  // One of the roles is not there, or not any more.
+  PLUGIN_SETTING_FAULT_NO_SUCH_ROLE = 10;
+}
+
+// The setting because of which `ConfigurePlugin` changed nothing.
+message PluginSettingRefusal {
+  string key = 1;
+  PluginSettingFault fault = 2;
+}
+
+// Why a package is not installed.
+enum PluginPackageFault {
+  PLUGIN_PACKAGE_FAULT_UNSPECIFIED = 0;
+  // It is no package of a plugin.
+  PLUGIN_PACKAGE_FAULT_NO_PACKAGE = 1;
+  // It is damaged, or breaks a rule packages have.
+  PLUGIN_PACKAGE_FAULT_DAMAGED = 2;
+  // It has more bytes than a package may.
+  PLUGIN_PACKAGE_FAULT_TOO_LARGE = 3;
+  // It is made for a newer server.
+  PLUGIN_PACKAGE_FAULT_NEWER = 4;
+  // It is made for an older server, whose plugins this one does not run.
+  PLUGIN_PACKAGE_FAULT_OLDER = 5;
+}
+
 // What a plugin that runs takes of the machine.
 message PluginUsage {
   // Its memory, in bytes, and the most it may have.
@@ -358,27 +492,44 @@ message PluginUsage {
 message PluginInfo {
   string id = 1;
   string version = 2;
-  // Name, summary and publisher, in English.
+  // In the language of the request, but for the publisher, who has one name.
   string name = 3;
   string summary = 4;
   string publisher = 5;
   // Somebody turned it on.
   bool enabled = 6;
   PluginState state = 7;
-  // The state in words, in English.
+  // The state in words, in English: for logs and for `partiesctl`.
   string reason = 8;
-  // What it asks for.
-  repeated string capabilities = 9;
-  // Of those, what the owner has not approved.
-  repeated string unapproved = 10;
+  // Were the capabilities in writing, without what they mean.
+  reserved 9, 10;
+  reserved "capabilities", "unapproved";
   // The channels it works in, of those the member may see.
   repeated uint64 channel_ids = 11;
   // While it runs.
   PluginUsage usage = 12;
   // After a fault: how long until it is tried again. 0: not by itself.
   uint64 retry_in_ms = 13;
-  // What whoever sets it up has to know, in English. Empty: nothing.
+  // What whoever sets it up has to know, in the language of the request.
+  // Empty: nothing.
   string notice = 14;
+  // Why it is in this state.
+  PluginCause cause = 15;
+  // What it asks for.
+  repeated PluginAbility abilities = 16;
+  // The owner approved all that a version of it asked for: one before this one
+  // or this one itself, also when that was nothing. What is not approved now is
+  // new since then.
+  bool is_update = 17;
+  // SHA-512 of its package, for `ApprovePlugin`.
+  bytes sha512 = 18;
+  // The files in its folder, in bytes, also while it does not run. Not set:
+  // they are not counted yet, or cannot be.
+  optional uint64 folder_size = 19;
+  // It works in channels besides `channel_ids`, which the member may not see.
+  bool works_elsewhere = 20;
+  // The kinds of channels it can work in.
+  repeated ChannelKind channel_kinds = 21;
 }
 
 // What a setting holds.
@@ -392,10 +543,17 @@ enum PluginSettingKind {
   PLUGIN_SETTING_KIND_ROLES = 6;
 }
 
+// A value of a choice.
+message PluginChoice {
+  string value = 1;
+  // What it is called, in the language of the request.
+  string label = 2;
+}
+
 // One setting of a plugin.
 message PluginSetting {
   string key = 1;
-  // What it is, in English.
+  // What it is, in the language of the request.
   string label = 2;
   PluginSettingKind kind = 3;
   // The plugin does not run until it has a value.
@@ -413,10 +571,15 @@ message PluginSetting {
   double least = 8;
   double most = 9;
   double step = 10;
-  // Choice: the values to choose from.
-  repeated string choices = 11;
-  // A line that says more about it, in English. Empty: there is none.
+  // Were the values of a choice without their labels.
+  reserved 11;
+  // A line that says more about it, in the language of the request. Empty:
+  // there is none.
   string hint = 12;
+  // Choice: the values to choose from.
+  repeated PluginChoice choices = 13;
+  // The plugin waits for a value of it.
+  bool is_missing = 14;
 }
 
 // One entry of the list: a plugin, or a setting of the plugin before it.

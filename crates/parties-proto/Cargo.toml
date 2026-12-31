@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 # No build script and no other workspace crate on purpose: building this
-# crate needs only the four crates below, on every host and for every
+# crate needs only the five crates below, on every host and for every
 # target. The schema compiler is a dev-dependency (see `tests/schema.rs`).
 [dependencies]
 # Buffers of the frame codec and of the media headers; `Bytes` fields of the
@@ -25,6 +25,8 @@ thiserror = { version = "2", default-features = false, features = ["std"] }
 # compared and stored in NFC (docs/architecture/04-connection-security.md
 # section 7). Tables only, no build script.
 unicode-normalization = { version = "0.1.25", default-features = false, features = ["std"] }
+# Wipes the secret of a plugin when its message goes (`src/plugins.rs`).
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 # Property tests: decoders never panic, encode-then-decode is the identity.

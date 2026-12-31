@@ -395,7 +395,7 @@ the code, which also knows the voice channel of a session),
 | `ListReports`, `SettleReport` | Server | `ManageReports` | A report about the member who asks does not exist for them, whatever they hold, unless they are the owner |
 | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin` | Server | None: the owner alone, and no role gives it. Asked again when the package has arrived | It brings foreign code onto the computer ([21](21-plugins.md) section 8) |
 | `FetchPluginLog` | Server | None: the owner alone, and no role gives it | A plugin may write there what it was told, a secret too |
-| `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | The list leaves out the channels the member may not see |
+| `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | The list leaves out the channels the member may not see, and says that a plugin is on in others (`works_elsewhere`) |
 | `StartActivity`, `RunCommand` | Channel | `ViewChannel`, `UseActivities`; in a voice channel `Connect` | To start one of a plugin that may play sound, in a voice channel: `UseAuxAudio`, being in it with any device, and not being muted by a moderator. The same is asked of a member for whom a plugin starts one |
 | A page of an activity (stream `0x05`) | Channel of the activity | As `RunCommand` | Asked again whenever a right changes: the page is over as soon as one is gone ([21](21-plugins.md) section 6). A channel the member may not see is `NOT_FOUND` |
 | `EndActivity` | Channel of the activity | `ManageChannels`, or `MuteMembers` when its plugin may play sound | Or whoever started it, as long as they see the channel |

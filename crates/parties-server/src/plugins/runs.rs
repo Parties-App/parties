@@ -16,6 +16,7 @@ use parties_plugin_host::world::{Activity, ActivityId, Command, MemberId, Passag
 use parties_plugin_host::{Busy, Deeds, Log, Usage};
 use parties_proto::bytes::Bytes;
 use parties_proto::limits::CONTENT_HASH_LEN;
+use parties_proto::v2::PluginCause;
 
 use super::pages::PageEar;
 
@@ -79,6 +80,8 @@ pub enum RunState {
     },
     /// It does not run.
     Failed {
+        /// Whose fault it is.
+        because: FailedBecause,
         /// Why, in words of ours: the plugin could put a secret into its own.
         reason: String,
         /// When it is started again; `None` for not by itself.
@@ -96,7 +99,7 @@ impl Gauge {
         Self(Arc::new(read))
     }
 
-    pub(super) fn read(&self) -> Usage {
+    pub(crate) fn read(&self) -> Usage {
         (self.0)()
     }
 }
@@ -165,6 +168,33 @@ impl fmt::Debug for Ear {
     }
 }
 
+/// Why a plugin that is to run does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailedBecause {
+    /// There is no room for it beside the others.
+    NoRoom,
+    /// Of the plugin: it ended, or is made so that it cannot run.
+    Plugin,
+    /// It broke off after it asked for more memory than it may have.
+    Memory,
+    /// It took too long to answer.
+    NoAnswer,
+    /// Of the server, which cannot do its part.
+    Server,
+}
+
+impl FailedBecause {
+    pub(super) const fn cause(self) -> PluginCause {
+        match self {
+            Self::NoRoom => PluginCause::NoRoom,
+            Self::Plugin => PluginCause::Fault,
+            Self::Memory => PluginCause::Memory,
+            Self::NoAnswer => PluginCause::NoAnswer,
+            Self::Server => PluginCause::Server,
+        }
+    }
+}
+
 /// Why the server itself turned a plugin off
 /// (`docs/architecture/21-plugins.md` section 4.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +217,13 @@ impl OffBecause {
     pub(crate) fn load(stored: i64) -> Option<Self> {
         let found = Self::ALL.iter().find(|(_, number)| *number == stored);
         found.map(|(one, _)| *one)
+    }
+
+    pub(super) const fn cause(self) -> PluginCause {
+        match self {
+            Self::EndedPreparing => PluginCause::EndedPreparing,
+            Self::EndedOften => PluginCause::EndedOften,
+        }
     }
 
     /// The same for the owner.

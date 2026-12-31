@@ -3,10 +3,12 @@
 
 mod actions;
 mod archives;
+mod asked;
 mod coded;
 mod components;
 mod costs;
 mod differences;
+mod faults;
 mod made;
 mod manifests;
 mod messages;

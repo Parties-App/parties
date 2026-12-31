@@ -18,7 +18,7 @@ use super::runs::{Fault, Machine, Running};
 use super::store::{NotThePackage, PluginStore};
 use super::{on_disk, on_disk_patiently};
 use crate::net::command::{Command, HostAction};
-use crate::plugins::{Ear, Gauge, News, PartyClock, RunId, RunState, WantedRun};
+use crate::plugins::{Ear, FailedBecause, Gauge, News, PartyClock, RunId, RunState, WantedRun};
 
 /// The longest reason the compiler may give, in characters.
 const MAX_REASON: usize = 200;
@@ -53,16 +53,19 @@ pub(super) struct Live {
 }
 
 impl Fault {
+    /// One of the server that stays.
     fn lasting(reason: impl Into<String>) -> Self {
         Self {
-            reason: reason.into(),
             again: false,
+            ..Self::passing(reason)
         }
     }
 
+    /// One of the server that may be over the next time.
     fn passing(reason: impl Into<String>) -> Self {
         Self {
             reason: reason.into(),
+            because: FailedBecause::Server,
             again: true,
         }
     }
@@ -76,13 +79,11 @@ impl Fault {
     }
 
     fn of_the_compiler(error: &CompileError) -> Self {
-        Self::lasting(
-            error
-                .to_string()
-                .chars()
-                .take(MAX_REASON)
-                .collect::<String>(),
-        )
+        let reason: String = error.to_string().chars().take(MAX_REASON).collect();
+        Self {
+            because: FailedBecause::Plugin,
+            ..Self::lasting(reason)
+        }
     }
 
     fn of_the_start(error: &StartError) -> Self {
@@ -91,7 +92,10 @@ impl Fault {
                 tracing::error!(%error, "the thread of a plugin does not start");
                 Self::passing("the thread of the plugin does not start")
             }
-            other => Self::passing(other.to_string()),
+            StartError::Memory { .. } | StartError::OpenFiles => Self {
+                because: FailedBecause::NoRoom,
+                ..Self::passing(error.to_string())
+            },
         }
     }
 }

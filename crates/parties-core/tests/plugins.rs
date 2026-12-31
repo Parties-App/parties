@@ -7,14 +7,17 @@ mod support;
 
 use core::time::Duration;
 
-use parties_core::{RequestError, ServerRef, SessionHandle, TransferError};
+use parties_core::{
+    AddPluginError, AddStep, RequestError, ServerRef, SessionHandle, TransferError,
+};
 use parties_identity::{Host, JoinLink};
 use parties_proto::bytes::Bytes;
 use parties_proto::plugins::listed;
 use parties_proto::v2::{self, PluginState};
 use parties_testkit::{ImpairedRelay, LinkImpairment, TestPlugin};
 use playing::{MUSIC, plays_in, sign_in};
-use support::real::RealServer;
+use sha2::{Digest as _, Sha512};
+use support::real::{RealServer, TempDir};
 use support::{Client, soon, wait_for};
 
 fn music(version: &str) -> Bytes {
@@ -28,7 +31,9 @@ async fn a_plugin_is_installed_and_listed_and_a_refusal_says_why() {
     let link = ServerRef::link(&server.link(None)).expect("a link");
     let owner = sign_in(&client, link.clone().with_join_code(server.owner_code())).await;
     let list = || async {
-        let page = soon(owner.fetch(v2::ListPlugins {})).await.expect("a list");
+        let page = soon(owner.fetch(v2::ListPlugins::default()))
+            .await
+            .expect("a list");
         let plugins = listed(page).expect("a list within the limits");
         let plugins = plugins.into_iter().map(|plugin| plugin.info);
         plugins
@@ -45,9 +50,11 @@ async fn a_plugin_is_installed_and_listed_and_a_refusal_says_why() {
 
     // What is wrong with a package comes at the end of its way.
     let refused = soon(owner.install_plugin(Bytes::from_static(b"no package"))).await;
-    let Err(TransferError::Refused(RequestError::Invalid { message })) = refused else {
+    let Err(TransferError::Refused(RequestError::RefusedPackage { fault, message })) = refused
+    else {
         panic!("this is no package: {refused:?}");
     };
+    assert_eq!(fault, v2::PluginPackageFault::NoPackage);
     assert!(!message.is_empty());
     assert_eq!(list().await.len(), 1);
 
@@ -159,7 +166,7 @@ async fn a_package_nobody_waits_for_any_more_is_not_sent_to_its_end() {
     })
     .await;
     // It is gone because it was thrown away, and not because it arrived.
-    let page = soon(slow.owner.fetch(v2::ListPlugins {})).await;
+    let page = soon(slow.owner.fetch(v2::ListPlugins::default())).await;
     let plugins = listed(page.expect("a list")).expect("a list within the limits");
     assert!(plugins.is_empty(), "{plugins:?}");
 
@@ -169,25 +176,93 @@ async fn a_package_nobody_waits_for_any_more_is_not_sent_to_its_end() {
     slow.server.shutdown().await;
 }
 
-/// The caller hears of it at once, whichever side ended the connection.
+/// The page says how much went, and stops it when the person does. The next
+/// file goes at once, though the server hears of the end of the first on another
+/// stream.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_on_its_way_says_how_far_it_is_and_can_be_stopped() {
+    let slow = SlowOwner::new(206).await;
+    let files = TempDir::new("slow-plugin");
+    let read = async |name: &str, package: &[u8]| {
+        let path = files.file(name);
+        std::fs::write(&path, package).expect("written");
+        soon(slow.owner.read_plugin(path, "en")).await
+    };
+    let large = read("large.pplug", &slow.package).await.expect("a plugin");
+    let small = read("small.pplug", &music("1.0.0"))
+        .await
+        .expect("a plugin");
+    let size = slow.package.len() as u64;
+    let (on_step, mut steps) = tokio::sync::mpsc::unbounded_channel();
+    let some_of_it = async {
+        let mut before = 0;
+        loop {
+            match steps.recv().await.expect("a step") {
+                AddStep::Sending { sent, of } => {
+                    assert_eq!(of, size);
+                    assert!(before <= sent && sent < of);
+                    before = sent;
+                }
+                step => panic!("too fast: {step:?}"),
+            }
+            if before > 0 && slow.arrived().is_some() {
+                break;
+            }
+        }
+        // While it is on its way there is no place for another.
+        let other = slow.owner.add_plugin(&small, |_| ()).await;
+        assert_eq!(other, Err(AddPluginError::AnotherOnItsWay));
+    };
+    tokio::select! {
+        end = slow.owner.add_plugin(&large, |step| on_step.send(step).expect("heard")) => {
+            panic!("too fast: {end:?}")
+        }
+        () = soon(some_of_it) => {}
+    }
+    soon(slow.owner.add_plugin(&small, |_| ()))
+        .await
+        .expect("added");
+    let list = soon(slow.owner.list_plugins("en")).await.expect("a list");
+    let hash = Sha512::digest(music("1.0.0"));
+    assert_eq!(list.plugins[0].info.sha512[..], hash[..]);
+    slow.server.shutdown().await;
+}
+
+/// The caller hears of it at once, whichever side ended the connection, and
+/// whichever call it made.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_connection_that_is_lost_half_way_ends_the_call() {
-    for (seed, by_server) in [(204, true), (205, false)] {
+    let cases = [
+        (204, true, true),
+        (205, true, false),
+        (207, false, true),
+        (208, false, false),
+    ];
+    for (seed, by_server, from_a_file) in cases {
         let slow = SlowOwner::new(seed).await;
         let owner = slow.owner.clone();
         let package = slow.package.clone();
-        let call = tokio::spawn(async move { owner.install_plugin(package).await });
+        let files = TempDir::new("lost-plugin");
+        let path = files.file("plugin.pplug");
+        std::fs::write(&path, &package).expect("written");
+        let file = soon(owner.read_plugin(path, "en")).await.expect("a plugin");
+        let call = tokio::spawn(async move {
+            if from_a_file {
+                let end = owner.add_plugin(&file, |_| ()).await;
+                end == Err(AddPluginError::Disconnected)
+            } else {
+                let end = owner.install_plugin(package).await;
+                matches!(end, Err(TransferError::Disconnected))
+            }
+        });
         slow.half_way().await;
         if by_server {
             slow.server.shutdown().await;
         } else {
             assert!(soon(slow.client.engine.disconnect(slow.owner.id())).await);
         }
-        let end = soon(call).await.expect("the call ends");
-        assert!(
-            matches!(end, Err(TransferError::Disconnected)),
-            "by the server: {by_server}, {end:?}"
-        );
+        let is_said = soon(call).await.expect("the call ends");
+        assert!(is_said, "by the server: {by_server}, {from_a_file}");
     }
 }
 

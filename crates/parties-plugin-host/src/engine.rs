@@ -5,7 +5,7 @@
 
 use wasmtime::{Config, Engine, Instance, Module, Store};
 
-use crate::limits::{CODE_STACK, TASK_STACK};
+use crate::limits::{CODE_STACK, MAX_CALL_LEN, MAX_HANDLES, MAX_TASK_ENTRIES, TASK_STACK};
 use crate::words;
 
 const MIB: u64 = 1024 * 1024;
@@ -30,13 +30,34 @@ pub enum HostError {
     Thread(#[from] std::io::Error),
 }
 
+/// Whether a component may have tasks of its own, which wait for each other
+/// and for streams.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tasks {
+    /// As a server part does for its whole life.
+    Allowed,
+    /// Its functions answer when they are called. One that waited for something
+    /// would hold up its page without taking any time.
+    #[cfg_attr(not(feature = "client"), expect(dead_code, reason = "for clients"))]
+    None,
+}
+
+/// Bounds what code of a stranger may take of a store beside its memory.
+pub(crate) fn bound<T>(store: &mut Store<T>) {
+    store.set_hostcall_fuel(MAX_CALL_LEN);
+    store.set_max_component_handles(MAX_HANDLES);
+    if let Some(tasks) = store.concurrent_resource_table() {
+        tasks.set_max_capacity(MAX_TASK_ENTRIES);
+    }
+}
+
 /// Starts the engine for the machine this runs on.
 ///
 /// # Errors
 ///
 /// When this machine runs no machine code of a plugin.
-pub(crate) fn start() -> Result<Engine, HostError> {
-    start_with(&config())
+pub(crate) fn start(tasks: Tasks) -> Result<Engine, HostError> {
+    start_with(&config(tasks))
 }
 
 fn start_with(config: &Config) -> Result<Engine, HostError> {
@@ -75,11 +96,11 @@ fn try_out(engine: &Engine) -> wasmtime::Result<i32> {
     function.call(&mut store, ())
 }
 
-fn config() -> Config {
+fn config(tasks: Tasks) -> Config {
     let mut config = Config::new();
     config
         .wasm_component_model(true)
-        .wasm_component_model_async(true)
+        .wasm_component_model_async(tasks == Tasks::Allowed)
         .wasm_memory64(false)
         // What recognizes speech or decodes sound is many times slower without.
         .wasm_simd(true)
@@ -98,9 +119,18 @@ fn config() -> Config {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "server")]
+    const TASKS: Tasks = Tasks::Allowed;
+    #[cfg(not(feature = "server"))]
+    const TASKS: Tasks = Tasks::None;
+
+    fn config() -> Config {
+        super::config(TASKS)
+    }
+
     #[test]
     fn this_machine_runs_machine_code() {
-        assert!(!start().expect("it starts").is_pulley());
+        assert!(!start(TASKS).expect("it starts").is_pulley());
     }
 
     #[test]

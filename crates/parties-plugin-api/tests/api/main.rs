@@ -1,15 +1,20 @@
 //! The rules for a package, its manifest, its components and its parts, each
 //! broken by itself in a plugin that is right otherwise.
 
+mod actions;
 mod archives;
 mod coded;
 mod components;
 mod costs;
+mod differences;
 mod made;
 mod manifests;
 mod messages;
 mod packages;
 mod packing;
+mod page_sliders;
+mod page_texts;
+mod pages;
 mod parts;
 mod random;
 mod settings;

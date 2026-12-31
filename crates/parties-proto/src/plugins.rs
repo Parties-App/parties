@@ -8,6 +8,7 @@
 
 mod activities;
 pub mod page;
+mod readable;
 
 use core::fmt;
 use std::collections::HashSet;
@@ -31,8 +32,10 @@ use crate::v2::{
 };
 
 pub use self::activities::{
-    check_activity, check_answer, check_answer_text, check_command, check_status,
+    check_activity, check_answer, check_answer_text, check_command, check_status, check_text,
+    check_timed,
 };
+pub use self::readable::{Lines, readable};
 
 /// The longest text of a list that is for people, in bytes: 200 characters
 /// in any script (21 section 3).

@@ -51,17 +51,18 @@ pub const DEFAULT_CONNECTIONS: u32 = 32;
 /// channel.
 pub const MAX_ACTIVITIES: u32 = wire::MAX_ACTIVITIES as u32;
 
-// Section 4.3: what a server part may cost to compile and to keep. The
-// numbers beside them are those of a component of 8.8 MB with a renderer of
-// SVG, decoders of pictures, regular expressions and a Fourier transform.
+// Section 4.3: what a part, of a server or a client, may cost to compile and to
+// keep. The numbers beside them are those of a component of 8.8 MB with
+// a renderer of SVG, decoders of pictures, regular expressions and a Fourier
+// transform.
 
-/// The most functions of a server part, those that lead into it and out of it
+/// The most functions of a part, those that lead into it and out of it
 /// included. That one has 6,200.
-pub const MAX_SERVER_FUNCTIONS: usize = 30_000;
-/// The largest one of them, in bytes, as in a client part. That one has 32,000.
-pub const MAX_SERVER_FUNCTION_LEN: usize = MAX_CLIENT_FUNCTION_LEN;
+pub const MAX_PART_FUNCTIONS: usize = 30_000;
+/// The largest one of them, in bytes. That one has 32,000.
+pub const MAX_PART_FUNCTION_LEN: usize = 128 * KIB;
 /// The most bytes of all of them. That one has 4.4 MiB.
-pub const MAX_SERVER_BODIES_LEN: usize = 8 * MIB;
+pub const MAX_PART_BODIES_LEN: usize = 8 * MIB;
 /// The most a function weighs: where it begins and at every place where its
 /// ways part or meet, as many as it has values then, and more for what gets
 /// long in the machine, such as every instruction on several numbers at once
@@ -72,26 +73,26 @@ pub const MAX_FUNCTION_WEIGHT: u64 = 1_000_000;
 pub const MAX_CODE_WEIGHT: u64 = 40_000_000;
 /// The most loops of a function that lie in each other. That one has 10.
 pub const MAX_LOOP_DEPTH: usize = 64;
-/// The most types of the modules in a server part. That one has 170.
-pub const MAX_SERVER_TYPES: usize = 10_000;
+/// The most types of the modules in a part. That one has 170.
+pub const MAX_PART_TYPES: usize = 10_000;
 /// The most values a function is given, and the most it gives.
 pub const MAX_FUNCTION_VALUES: usize = 64;
 /// The most globals, pieces of data and elements of tables that have to be
 /// computed or put into their place at the start, a long expression for one of
 /// them counting with each of its steps. That one has 130.
-pub const MAX_SERVER_SETUP: usize = 10_000;
-/// The most modules and components inside of a server part, the most memories
-/// and the most tables they have. That one has 4, 1 and 2. The compiler lays
+pub const MAX_PART_SETUP: usize = 10_000;
+/// The most modules and components inside of a part, the most memories and the
+/// most tables they have. That one has 4, 1 and 2. The compiler lays
 /// out the first contents of each memory and table, which can be a mebibyte or
 /// four for a few bytes of data.
-pub const MAX_SERVER_MODULES: usize = 16;
-/// See [`MAX_SERVER_MODULES`]. It holds for those of all instances too.
-pub const MAX_SERVER_MEMORIES: usize = 4;
-/// See [`MAX_SERVER_MEMORIES`].
-pub const MAX_SERVER_TABLES: usize = 8;
-/// The most instances a server part makes of its modules and components. That
-/// one has 4.
-pub const MAX_SERVER_INSTANCES: usize = 16;
+pub const MAX_PART_MODULES: usize = 16;
+/// See [`MAX_PART_MODULES`]. It holds for those of all instances too.
+pub const MAX_PART_MEMORIES: usize = 4;
+/// See [`MAX_PART_MEMORIES`].
+pub const MAX_PART_TABLES: usize = 8;
+/// The most instances a part makes of its modules and components. That one has
+/// 4.
+pub const MAX_PART_INSTANCES: usize = 16;
 /// The most the host keeps for each function, import, global and piece of data
 /// of an instance: two entries of 32 bytes for a function that is imported and
 /// put into a table.
@@ -99,17 +100,54 @@ pub const INSTANCE_ITEM_LEN: usize = 64;
 /// The most it keeps of that for all instances.
 pub const MAX_INSTANCE_STATE_LEN: usize = 8 * MIB;
 
-// Section 5.2: what a client looks at before it compiles anything.
-
-/// The most functions of a client part, in all of its modules.
-pub const MAX_CLIENT_FUNCTIONS: u32 = 20_000;
-/// The most modules and components inside of a client part, together.
-pub const MAX_CLIENT_MODULES: usize = 64;
 /// How many modules and components of a part, of the server or a client, may
 /// lie in each other. Whoever reads one keeps a place in each of them.
 pub const MAX_COMPONENT_DEPTH: usize = 64;
-/// The largest function of a client part, in bytes.
-pub const MAX_CLIENT_FUNCTION_LEN: usize = 128 * KIB;
+
+// Section 5.2: what a page may hold.
+
+/// The most memory of the client part behind a page, in MiB.
+pub const MAX_PAGE_MEMORY_MB: u32 = 32;
+/// The most nodes of a page.
+pub const MAX_PAGE_NODES: usize = 2_000;
+/// How many nodes may lie in each other, the root included.
+pub const MAX_PAGE_DEPTH: usize = 32;
+/// The most bytes of all names and texts of a page, keys included. Of a message
+/// its name and its arguments count: how long it gets in a language is known to
+/// the client alone, whose file of texts it is in ([`MAX_MESSAGE_LEN`]). So
+/// whoever makes texts of the messages of a page cuts all of them together to
+/// this much once more.
+pub const MAX_PAGE_TEXT_LEN: usize = 256 * KIB;
+/// The most members a page names.
+pub const MAX_PAGE_MEMBERS: usize = 2_000;
+/// The most bytes of the key of a node.
+pub const MAX_PAGE_KEY_LEN: usize = 128;
+/// The most characters of one text, and of each argument of a message. Whoever
+/// makes a text of a message cuts it to this.
+pub const MAX_PAGE_TEXT_CHARS: usize = wire::MAX_PLUGIN_ANSWER_CHARS;
+/// The most characters somebody may write into a text field.
+pub const MAX_FIELD_CHARS: u16 = 1_024;
+/// The most bytes of the address of a link.
+pub const MAX_PAGE_LINK_LEN: usize = 2_048;
+/// How far from 0 the ends of a slider are at most.
+pub const MAX_SLIDER_END: f32 = 1e9;
+/// The least length of a slider, and its least step but none at all.
+pub const MIN_SLIDER_STEP: f32 = 0.001;
+/// How many steps it is from 0 to the end of a slider that is further from it,
+/// at most: 2^20, a little more than a million, so that a step of a millionth
+/// always passes. An `f32` has eight numbers and more for each of them.
+pub const MAX_SLIDER_STEPS: f32 = 1_048_576.0;
+/// The most letters of the name of a symbol.
+pub const MAX_ICON_NAME_LEN: usize = 64;
+/// The largest measure, in pixels or in the coordinates of a scene, and how
+/// far from its corner something may be placed.
+pub const MAX_MEASURE: f32 = 16_384.0;
+/// The most degrees something is turned by, either way: a hundred turns.
+pub const MAX_DEGREES: f32 = 36_000.0;
+/// The most something is enlarged by.
+pub const MAX_SCALE: f32 = 100.0;
+/// The largest share of what is left over, beside those of the others.
+pub const MAX_SHARE: f32 = 1_000.0;
 /// The most pixels on a side of a packed picture.
 pub const MAX_PICTURE_SIDE: u32 = 4096;
 

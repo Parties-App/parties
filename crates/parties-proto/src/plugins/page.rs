@@ -11,6 +11,7 @@ use crate::limits::{
     MAX_PAGE_PICTURE_NAME, MAX_PAGE_REQUEST_LEN, PAGE_FRAME_OVERHEAD, PAGE_PICTURE_PART_LEN,
     PAGE_TAKEN_AT_LEAST,
 };
+use crate::text::is_forbidden_in_names;
 use crate::v2::{OpenPage, PageCredit, PagePicture};
 
 /// Which rule of the stream a peer broke. The page ends with it.
@@ -31,7 +32,9 @@ pub enum PageError {
     #[error("more was taken than was sent, or nothing")]
     NotSent,
     /// A picture without a name, or with one that is too long.
-    #[error("the name of a picture has 1 to {MAX_PAGE_PICTURE_NAME} characters")]
+    #[error(
+        "the name of a picture has 1 to {MAX_PAGE_PICTURE_NAME} characters, none of them hidden"
+    )]
     PictureName,
     /// The parts of a picture do not make one.
     #[error("the parts of a picture do not fit each other")]
@@ -61,7 +64,8 @@ pub fn check_open(open: &OpenPage) -> Result<(), PageError> {
 pub fn check_picture_name(name: &str) -> Result<(), PageError> {
     // Four bytes are the most of a character, so few names are counted.
     let is_short = name.len() <= MAX_PAGE_PICTURE_NAME * 4;
-    if is_short && (1..=MAX_PAGE_PICTURE_NAME).contains(&name.chars().count()) {
+    let is_named = is_short && (1..=MAX_PAGE_PICTURE_NAME).contains(&name.chars().count());
+    if is_named && !name.contains(is_forbidden_in_names) {
         Ok(())
     } else {
         Err(PageError::PictureName)

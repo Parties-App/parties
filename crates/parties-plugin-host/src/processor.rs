@@ -12,6 +12,13 @@ use std::time::{Duration, Instant};
 use crate::bucket::Bucket;
 use crate::limits::{PLACE_KEPT, REST, SAVED, SLICE};
 
+/// What plugins may take of this machine where nobody says otherwise, in
+/// percent of one core.
+pub(crate) fn half_of_the_machine() -> u32 {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    u32::try_from(cores).map_or(u32::MAX, |cores| cores.saturating_mul(50))
+}
+
 /// What a plugin that asks for time is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Turn {

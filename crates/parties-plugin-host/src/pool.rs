@@ -18,6 +18,7 @@ impl Pool {
     }
 
     /// What nobody has taken yet.
+    #[cfg(any(feature = "server", test))]
     pub(crate) fn free(&self) -> u64 {
         self.limit.saturating_sub(*self.lock())
     }
@@ -46,6 +47,14 @@ impl Pool {
 pub(crate) struct Reservation {
     pool: Arc<Pool>,
     amount: u64,
+}
+
+#[cfg(all(test, feature = "client"))]
+impl Reservation {
+    /// What is left beside it and the others.
+    pub(crate) fn left(&self) -> u64 {
+        self.pool.free()
+    }
 }
 
 impl Drop for Reservation {

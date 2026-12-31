@@ -1,5 +1,6 @@
 //! A small plugin, its parts, single files of it, and archives that lie.
 
+mod drawings;
 mod pages;
 
 use parties_plugin_api::Package;
@@ -72,7 +73,7 @@ round = { round } { -term }
 }
 ";
 
-pub fn all() -> [(&'static str, Seeds); 3] {
+pub fn all() -> [(&'static str, Seeds); 4] {
     let whole = packed(&files());
     let package = Package::read(&whole).expect("a plugin");
     let parts = package.parts();
@@ -106,6 +107,7 @@ pub fn all() -> [(&'static str, Seeds); 3] {
         ("plugin_package", packages),
         ("plugin_part", parts),
         ("plugin_page", pages::all()),
+        ("plugin_drawing", drawings::all()),
     ]
 }
 

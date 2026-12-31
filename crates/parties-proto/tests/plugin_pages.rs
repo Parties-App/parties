@@ -145,7 +145,8 @@ fn a_language_is_a_tag_and_a_picture_has_a_name() {
     let longest = "\u{1F0A1}".repeat(MAX_PAGE_PICTURE_NAME);
     assert_eq!(check_picture_name("cover"), Ok(()));
     assert_eq!(check_picture_name(&longest), Ok(()));
-    for name in ["", &"x".repeat(MAX_PAGE_PICTURE_NAME + 1)] {
+    let long = "x".repeat(MAX_PAGE_PICTURE_NAME + 1);
+    for name in ["", &long, "a\nb", "a\0b", "a\u{202e}b", "a\u{200d}b"] {
         assert_eq!(check_picture_name(name), Err(PageError::PictureName));
     }
 }

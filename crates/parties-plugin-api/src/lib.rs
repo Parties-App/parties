@@ -9,6 +9,8 @@
 //! - [`Part`] is one of the up to three files a server makes of a package for
 //!   the clients, and [`Face`], [`Assets`] and [`Code`] read them back;
 //! - [`Texts`] are the languages of a plugin, and put its messages together;
+//! - [`page`] is a page as a client draws it, with the rules it is held to and
+//!   what differs from the one before;
 //! - [`pack`] makes a package of a folder, for the program `parties-pack`.
 //!
 //! The server installs with this crate and the client reads parts with it, so
@@ -32,6 +34,7 @@ mod message;
 mod network;
 pub mod pack;
 mod package;
+pub mod page;
 mod parts;
 mod place;
 mod shown;
@@ -39,7 +42,7 @@ mod texts;
 mod version;
 
 pub use archive::ArchiveError;
-pub use component::ComponentError;
+pub use component::{ComponentError, check_client};
 pub use cost::{CostError, check_cost};
 pub use line::LineError;
 pub use manifest::{Manifest, ManifestError};

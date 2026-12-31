@@ -2,35 +2,31 @@
 //! the shares of the machine.
 
 use std::net::SocketAddr;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
 
 use parties_plugin_api::check_cost;
-use thread_priority::{ThreadPriority, set_current_thread_priority};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::Semaphore;
 use wasmtime::Engine;
-use wasmtime::component::{Component, Linker};
+use wasmtime::component::Linker;
 
-use crate::bindings::ServerPartPre;
-use crate::engine::{self, HostError};
+use crate::bindings::server::ServerPartPre;
+use crate::compiler::{self, CompileError, Compiler, Turns};
+use crate::engine::{self, HostError, Tasks};
 use crate::files::{AllFiles, Part};
 use crate::limits::{
     DEFAULT_ALL_DISK_MB, DEFAULT_ALL_IN_MBIT, DEFAULT_ALL_MEMORY_MB, DEFAULT_ALL_OPEN_FILES,
-    DEFAULT_ALL_OUT_MBIT, MAX_ALL_LOOKUPS, MAX_COMPILED_LEN, WAITING_FOR_COMPILER,
+    DEFAULT_ALL_OUT_MBIT, MAX_ALL_LOOKUPS,
 };
-use crate::meter::{Share, Ticker, lock};
+use crate::meter::Machine;
 use crate::network::{AllNetwork, AllTraffic, Tls};
 use crate::open::{AllOpen, Places};
 use crate::plugin::{Plugin, add_to_linker};
 use crate::pool::{Pool, Reservation};
-use crate::processor::Processor;
+use crate::processor::half_of_the_machine;
 use crate::words;
 
 const MIB: u64 = 1024 * 1024;
-/// The stack of the thread that compiles, which goes as deep as the code it
-/// reads.
-const COMPILER_STACK: usize = 16 * 1024 * 1024;
 
 /// What the host of the server decides (docs/architecture/21-plugins.md,
 /// section 8).
@@ -79,26 +75,11 @@ impl Default for HostOptions {
 
 impl HostOptions {
     fn processor_share(&self) -> u32 {
-        if self.processor_percent > 0 {
-            return self.processor_percent;
+        match self.processor_percent {
+            0 => half_of_the_machine(),
+            percent => percent,
         }
-        let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        u32::try_from(cores).map_or(u32::MAX, |cores| cores.saturating_mul(50))
     }
-}
-
-/// Why a server part cannot run.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum CompileError {
-    /// It is no component, or no whole one.
-    #[error("the code of the plugin cannot be compiled: {0}")]
-    Code(String),
-    /// It needs something this host does not have.
-    #[error("the plugin needs what this server does not have: {0}")]
-    Missing(String),
-    /// The compiler broke off.
-    #[error("the compiler broke off")]
-    Broken,
 }
 
 /// A server part, ready to run.
@@ -113,22 +94,16 @@ impl std::fmt::Debug for Code {
     }
 }
 
-struct Job {
-    code: Vec<u8>,
-    answer: oneshot::Sender<Result<Code, CompileError>>,
-}
-
 /// Runs plugins. When it is dropped nothing new can be compiled; plugins that
 /// run go on.
 pub struct PluginHost {
     pub(crate) engine: Engine,
-    processor: Arc<Mutex<Processor>>,
-    ticker: Arc<TickerGuard>,
+    pub(crate) machine: Machine,
     memory: Arc<Pool>,
     disk: Arc<AllFiles>,
     open: Arc<AllOpen>,
     pub(crate) network: AllNetwork,
-    compiler: mpsc::Sender<Job>,
+    compiler: Compiler<Code, CompileError>,
 }
 
 fn network(options: &HostOptions) -> AllNetwork {
@@ -144,15 +119,6 @@ fn network(options: &HostOptions) -> AllNetwork {
     }
 }
 
-/// The clock goes on for as long as something may run.
-pub(crate) struct TickerGuard(Arc<Ticker>);
-
-impl Drop for TickerGuard {
-    fn drop(&mut self) {
-        self.0.stop();
-    }
-}
-
 impl PluginHost {
     /// Starts the engine, its clock and the thread that compiles.
     ///
@@ -161,28 +127,16 @@ impl PluginHost {
     /// When this machine runs no machine code of a plugin, or not as it is
     /// asked for.
     pub fn new(options: &HostOptions) -> Result<Self, HostError> {
-        let runtime = engine::start()?;
+        let runtime = engine::start(Tasks::Allowed)?;
         let mut linker = Linker::new(&runtime);
         add_to_linker(&mut linker).map_err(|error| HostError::Engine(words::of(&error)))?;
-        let processor = Processor::new(options.processor_share(), Instant::now());
-        let processor = Arc::new(Mutex::new(processor));
-        let ticker = Ticker::start(runtime.clone())?;
+        let machine = Machine::start(runtime.clone(), options.processor_share())?;
         let open_files = usize::try_from(options.open_files).unwrap_or(usize::MAX);
-        let (compiler, jobs) = mpsc::channel(WAITING_FOR_COMPILER);
-        let compiling = Compiling {
-            linker,
-            compile,
-            processor: Arc::clone(&processor),
-            jobs,
-        };
-        std::thread::Builder::new()
-            .name("plugin-compiler".into())
-            .stack_size(COMPILER_STACK)
-            .spawn(move || compiling.work())?;
+        let compile = move |code: &[u8]| compile(&linker, code);
+        let compiler = Compiler::start(compile, machine.processor(), Turns::default())?;
         Ok(Self {
             engine: runtime,
-            processor,
-            ticker: Arc::new(TickerGuard(ticker)),
+            machine,
             memory: Arc::new(Pool::new(u64::from(options.memory_mb) * MIB)),
             disk: Arc::new(AllFiles::new(u64::from(options.disk_mb) * MIB)),
             open: Arc::new(AllOpen::new(open_files)),
@@ -198,11 +152,7 @@ impl PluginHost {
     ///
     /// When it is no server part, or needs what is not there.
     pub async fn compile(&self, code: Vec<u8>) -> Result<Code, CompileError> {
-        let (answer, result) = oneshot::channel();
-        let job = Job { code, answer };
-        let sent = self.compiler.send(job).await;
-        sent.map_err(|_| CompileError::Broken)?;
-        result.await.unwrap_or(Err(CompileError::Broken))
+        self.compiler.begin(code).await?.result().await
     }
 
     /// What nobody has taken of the memory of all plugins.
@@ -224,101 +174,15 @@ impl PluginHost {
     pub(crate) fn open_places(&self, connections: usize) -> Option<Places> {
         self.open.places(connections)
     }
-
-    pub(crate) fn share(&self, percent: u32) -> (Share, Arc<TickerGuard>) {
-        let ticker = Arc::clone(&self.ticker.0);
-        let share = Share::new(Arc::clone(&self.processor), ticker, percent);
-        (share, Arc::clone(&self.ticker))
-    }
 }
 
-/// The thread that compiles.
-struct Compiling {
-    linker: Linker<Plugin>,
-    /// [`compile`], except in a test.
-    compile: fn(&Linker<Plugin>, &[u8]) -> Result<Code, CompileError>,
-    processor: Arc<Mutex<Processor>>,
-    jobs: mpsc::Receiver<Job>,
-}
-
-impl Compiling {
-    fn work(mut self) {
-        // It may take a minute, and voices do not wait. Where the system
-        // refuses, the share of the processor is what holds.
-        let _ = set_current_thread_priority(ThreadPriority::Min);
-        while let Some(job) = self.jobs.blocking_recv() {
-            if job.answer.is_closed() {
-                continue;
-            }
-            let start = Instant::now();
-            // The code comes from a stranger, and what a compiler does not
-            // expect of it must not cost the next plugin the compiler.
-            let compiling = AssertUnwindSafe(|| (self.compile)(&self.linker, &job.code));
-            let compiled = catch_unwind(compiling);
-            lock(&self.processor).worked(start.elapsed(), Instant::now());
-            // Whoever asked may have given up.
-            let _ = job
-                .answer
-                .send(compiled.unwrap_or(Err(CompileError::Broken)));
-        }
-    }
-}
-
+/// Makes a server part of a component.
 fn compile(linker: &Linker<Plugin>, code: &[u8]) -> Result<Code, CompileError> {
     let broken = |error: wasmtime::Error| CompileError::Code(words::of(&error));
     let missing = |error: wasmtime::Error| CompileError::Missing(words::of(&error));
-    // The compiler has no bound of its own.
     check_cost(code).map_err(|error| CompileError::Code(error.to_string()))?;
-    let component = Component::from_binary(linker.engine(), code).map_err(broken)?;
-    let compiled = component.image_range();
-    if compiled.end.addr() - compiled.start.addr() > MAX_COMPILED_LEN {
-        let reason = "it is too large when it is compiled".to_owned();
-        return Err(CompileError::Code(reason));
-    }
+    let component = compiler::component(linker.engine(), code)?;
     let ready = linker.instantiate_pre(&component).map_err(missing)?;
     let part = ServerPartPre::new(ready).map_err(broken)?;
     Ok(Code { part })
-}
-
-#[cfg(test)]
-mod tests {
-    use thread_priority::get_current_thread_priority;
-
-    use super::*;
-
-    #[test]
-    fn a_compiler_that_panics_works_on_in_the_background() {
-        let (jobs, received) = mpsc::channel(2);
-        let mut answers = Vec::new();
-        for code in [vec![1], vec![0]] {
-            let (answer, result) = oneshot::channel();
-            jobs.try_send(Job { code, answer }).expect("room");
-            answers.push(result);
-        }
-        drop(jobs);
-        let compiling = Compiling {
-            linker: Linker::new(&Engine::default()),
-            compile: |_, code| {
-                assert_eq!(code, [0], "what nobody expected");
-                let priority = get_current_thread_priority().expect("it has one");
-                Err(CompileError::Code(format!("{priority:?}")))
-            },
-            processor: Arc::new(Mutex::new(Processor::new(100, Instant::now()))),
-            jobs: received,
-        };
-        let lowest = std::thread::spawn(|| {
-            let _ = set_current_thread_priority(ThreadPriority::Min);
-            get_current_thread_priority().expect("it has one")
-        });
-        let lowest = lowest.join().expect("it has one");
-        let worked = std::thread::spawn(move || compiling.work());
-        worked.join().expect("it goes on");
-        let mut answers = answers.into_iter().map(|mut answer| {
-            let answer = answer.try_recv().expect("an answer");
-            answer.expect_err("nothing was compiled")
-        });
-        assert_eq!(answers.next(), Some(CompileError::Broken));
-        let lowest = CompileError::Code(format!("{lowest:?}"));
-        assert_eq!(answers.next(), Some(lowest));
-    }
 }

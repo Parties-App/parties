@@ -1,10 +1,10 @@
 //! What a plugin takes of the machine, for whoever lists the plugins.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::memory::Memory;
+use crate::meter::Count;
 
 /// What a run takes at a moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,24 +33,6 @@ pub struct Meter {
     /// Microseconds.
     pub(crate) processor: Arc<Count>,
     pub(crate) since: Instant,
-}
-
-/// A number the plugin changes on its thread and others read.
-#[derive(Debug, Default)]
-pub(crate) struct Count(AtomicU64);
-
-impl Count {
-    pub(crate) fn set(&self, value: u64) {
-        self.0.store(value, Ordering::Relaxed);
-    }
-
-    pub(crate) fn add(&self, more: u64) {
-        self.0.fetch_add(more, Ordering::Relaxed);
-    }
-
-    fn get(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
-    }
 }
 
 impl Meter {

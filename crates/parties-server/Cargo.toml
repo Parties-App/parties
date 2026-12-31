@@ -26,7 +26,7 @@ parties-identity = { path = "../parties-identity" }
 # The packages of plugins: what one may be, and what its settings take.
 parties-plugin-api = { path = "../parties-plugin-api" }
 # Runs the server parts of plugins, and is the only one to know wasmtime.
-parties-plugin-host = { path = "../parties-plugin-host", features = ["server"] }
+parties-plugin-host = { path = "../parties-plugin-host", default-features = false, features = ["server"] }
 # The functions of its trait `World` are async (MIT OR Apache-2.0).
 async-trait = "0.1"
 # Only its types, no socket: the verified login the handshake hands over

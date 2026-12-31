@@ -3,17 +3,23 @@
 
 use parties_proto::v2::{self, plugin_argument, plugin_text::Kind};
 
-use crate::bindings::parties::plugin::activities::Status;
-use crate::bindings::parties::plugin::types::{ArgumentValue, Text};
+#[cfg(feature = "server")]
+use crate::bindings::server::parties::plugin::activities::Status;
+use crate::bindings::types::{ArgumentValue, Text, Timed};
 
+#[cfg(feature = "server")]
 pub(crate) fn wire_status(status: Status) -> v2::ActivityStatus {
     v2::ActivityStatus {
         text: Some(wire_text(status.text)),
-        progress: status.progress.map(|progress| v2::PluginTimed {
-            start_ms: progress.start_ms,
-            end_ms: progress.end_ms,
-            paused_at_ms: progress.paused_at_ms,
-        }),
+        progress: status.progress.as_ref().map(wire_timed),
+    }
+}
+
+pub(crate) fn wire_timed(timed: &Timed) -> v2::PluginTimed {
+    v2::PluginTimed {
+        start_ms: timed.start_ms,
+        end_ms: timed.end_ms,
+        paused_at_ms: timed.paused_at_ms,
     }
 }
 

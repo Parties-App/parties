@@ -1,7 +1,7 @@
 //! What the two components of a plugin may import and have to export.
 
 use parties_plugin_api::limits::{
-    MAX_CLIENT_FUNCTION_LEN, MAX_CLIENT_FUNCTIONS, MAX_CLIENT_MODULES, MAX_COMPONENT_DEPTH,
+    MAX_COMPONENT_DEPTH, MAX_PART_FUNCTION_LEN, MAX_PART_FUNCTIONS, MAX_PART_MODULES,
 };
 use parties_plugin_api::manifest::Capability;
 use parties_plugin_api::{ApiVersion, ComponentError, CostError, PackageError};
@@ -264,38 +264,36 @@ fn with_functions(count: usize, len: usize) -> Plugin {
 
 #[test]
 fn a_client_part_is_small_enough_to_be_compiled() {
-    with_functions(1, MAX_CLIENT_FUNCTION_LEN)
+    with_functions(1, MAX_PART_FUNCTION_LEN)
         .read()
         .expect("the largest function");
-    let large = MAX_CLIENT_FUNCTION_LEN + 1;
+    let costs = |error| ("client.wasm", ComponentError::Cost(error));
+    let large = MAX_PART_FUNCTION_LEN + 1;
     assert_eq!(
         fault(&with_functions(1, large)),
-        ("client.wasm", ComponentError::FunctionTooLarge(large))
+        costs(CostError::FunctionLen(large))
     );
     // The component around them has a few of its own.
-    let most = MAX_CLIENT_FUNCTIONS as usize;
+    let most = MAX_PART_FUNCTIONS;
     with_functions(most - 100, 2)
         .read()
         .expect("nearly as many functions as allowed");
-    assert_eq!(
-        fault(&with_functions(most, 2)),
-        ("client.wasm", ComponentError::TooManyFunctions)
-    );
+    assert_eq!(fault(&with_functions(most, 2)), costs(CostError::Functions));
 }
 
-/// The numbers of the sections of a component, in their order.
-fn sections(component: &[u8]) -> Vec<u8> {
+/// How many modules and components lie in a component itself.
+fn inside(component: &[u8]) -> usize {
     let mut rest = &component[8..];
-    let mut sections = Vec::new();
+    let mut inside = 0;
     while let Some((id, behind)) = rest.split_first() {
-        sections.push(*id);
+        inside += usize::from(matches!(id, 1 | 4));
         let digits = behind.iter().take_while(|byte| **byte >= 0x80).count() + 1;
         let len = behind[..digits]
             .iter()
             .rfold(0, |len, byte| len << 7 | usize::from(byte & 0x7F));
         rest = &behind[digits + len..];
     }
-    sections
+    inside
 }
 
 const MODULE: &[u8] = b"\0asm\x01\0\0\0";
@@ -311,18 +309,26 @@ fn nested(depth: usize) -> Vec<u8> {
 #[test]
 fn a_client_part_has_few_modules() {
     let made = component(UPDATE_AND_PAGE, &[]);
-    let own = sections(&made);
-    let own = own.iter().filter(|id| matches!(id, 1 | 4)).count();
+    let own = inside(&made);
     let with = |more: usize| {
-        // One component with a module in it, which are two.
-        let inner = section(4, &[COMPONENT, &section(1, MODULE)].concat());
-        let modules = section(1, MODULE).repeat(more - 2);
-        Plugin::music().with("client.wasm", [made.clone(), inner, modules].concat())
+        let modules = section(1, MODULE).repeat(more);
+        Plugin::music().with("client.wasm", [made.clone(), modules].concat())
     };
-    let most = MAX_CLIENT_MODULES - own;
+    let most = MAX_PART_MODULES - own;
     with(most).read().expect("as many as allowed");
     let error = fault(&with(most + 1));
-    assert_eq!(error, ("client.wasm", ComponentError::TooManyModules));
+    let costs = ComponentError::Cost(CostError::Modules);
+    assert_eq!(error, ("client.wasm", costs));
+}
+
+#[test]
+fn a_client_part_is_weighed_like_a_server_part() {
+    // Components with code in them, which only the common sieve refuses.
+    let made = component(UPDATE_AND_PAGE, &[]);
+    let inner = section(4, &[COMPONENT, &section(1, MODULE)].concat());
+    let plugin = Plugin::music().with("client.wasm", [made, inner].concat());
+    let costs = ComponentError::Cost(CostError::Composed);
+    assert_eq!(fault(&plugin), ("client.wasm", costs));
 }
 
 #[test]

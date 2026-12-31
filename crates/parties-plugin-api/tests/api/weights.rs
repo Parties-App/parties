@@ -1,4 +1,4 @@
-//! What the functions of a server part weigh for a compiler: the bound is
+//! What the functions of a part weigh for a compiler: the bound is
 //! nearly reached and then passed.
 
 use parties_plugin_api::CostError;

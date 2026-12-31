@@ -1,0 +1,137 @@
+//! A client part (docs/architecture/21-plugins.md, section 5) that does what
+//! the messages of its server part say, right and wrong: one word for what and
+//! the rest for how. What must come of it is in
+//! `crates/parties-plugin-host/tests/pages/`.
+//!
+//! By itself it greets the user, sends what is pressed, and shows what it is
+//! answered.
+
+mod bindings {
+    wit_bindgen::generate!({
+        path: "../../crates/parties-plugin-api/wit",
+        world: "parties:plugin/client-part",
+        generate_all,
+    });
+}
+
+mod draw;
+mod strain;
+
+use std::cell::RefCell;
+
+use bindings::parties::plugin::{client, time};
+use bindings::{Guest, Input};
+
+use draw::Drawing;
+
+struct Sketch;
+
+bindings::export!(Sketch with_types_in bindings);
+
+#[derive(Default)]
+struct State {
+    /// The user.
+    name: String,
+    /// What the server part answered last.
+    answer: String,
+    /// What it heard since it was last asked, a word for each.
+    heard: Vec<String>,
+    drawing: Drawing,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::default();
+}
+
+impl Guest for Sketch {
+    fn update(input: Input) -> bool {
+        STATE.with_borrow_mut(|state| state.update(input))
+    }
+
+    fn page() -> Vec<bindings::parties::plugin::ui::Node> {
+        STATE.with_borrow_mut(|state| state.drawing.page(&state.name, &state.answer))
+    }
+}
+
+impl State {
+    fn update(&mut self, input: Input) -> bool {
+        let heard = match input {
+            Input::Context(context) => {
+                self.name = context.me.name;
+                // The only word it hears before the first page.
+                strain::obey(&context.language);
+                "context".to_owned()
+            }
+            Input::Message(data) => {
+                return self.obey(&String::from_utf8(data).expect("a text"));
+            }
+            Input::Members(members) => format!("members:{}", members.len()),
+            Input::Tick => {
+                self.answer = "awake".to_owned();
+                self.heard.push("tick".to_owned());
+                return true;
+            }
+            Input::Room => "room".to_owned(),
+            Input::Pressed(key) => {
+                client::send(format!("pressed {key}").as_bytes());
+                format!("pressed:{key}")
+            }
+            Input::Typed((key, text)) => format!("typed:{key}:{text}"),
+            Input::Entered((key, text)) => format!("entered:{key}:{text}"),
+            Input::Moved((key, value)) => format!("moved:{key}:{value}"),
+            Input::Toggled((key, on)) => format!("toggled:{key}:{on}"),
+        };
+        let is_first = self.heard.is_empty() && heard == "context";
+        self.heard.push(heard);
+        is_first
+    }
+
+    fn obey(&mut self, text: &str) -> bool {
+        let (what, how) = text.split_once(' ').unwrap_or((text, ""));
+        let number = |word: usize| {
+            let word = how.split(' ').nth(word).unwrap_or_default();
+            word.parse::<usize>().unwrap_or_default()
+        };
+        match what {
+            // The page shows this from now on.
+            "answer" => how.clone_into(&mut self.answer),
+            "draw" => self.drawing = Drawing::of(how),
+            // It says that nothing changed.
+            "remember" => {
+                how.clone_into(&mut self.answer);
+                return false;
+            }
+            "heard" => {
+                let heard = std::mem::take(&mut self.heard).join(" ");
+                client::send(heard.as_bytes());
+                return false;
+            }
+            // So many messages of so many bytes, and how many were sent.
+            "send" => {
+                let data = vec![b'x'; number(1)];
+                let sent = (0..number(0)).filter(|_| client::send(&data)).count();
+                self.heard.push(format!("sent:{sent}"));
+                return false;
+            }
+            "wake" => {
+                for ms in how.split(' ') {
+                    client::wake_after(ms.parse().expect("a number"));
+                }
+                return false;
+            }
+            "cue" => {
+                let (count, name) = how.split_once(' ').expect("a name");
+                for _ in 0..count.parse::<usize>().expect("a number") {
+                    client::cue(name);
+                }
+                return false;
+            }
+            "time" => {
+                client::send(time::now().to_string().as_bytes());
+                return false;
+            }
+            _ => strain::obey(text),
+        }
+        true
+    }
+}

@@ -11,10 +11,17 @@ publish.workspace = true
 workspace = true
 
 [features]
-default = ["server"]
-# The server part of a plugin: WASI, its folder and our interfaces. The
-# client will ask for a feature of its own and for none of this.
+# Both, so that whoever tests this crate tests all of it: the gate and GitHub
+# name no features, and cargo leaves out a test whose side is missing without a
+# word. A program names the side it runs, with `default-features = false`
+# (tests/sides.rs), and each side builds without the other.
+default = ["client", "server"]
+# The client part of a plugin, one for each page: no WASI, no window. A server
+# runs it too, for a client that may not run code (section 13).
+client = ["runtime"]
+# The server part of a plugin: WASI, its folder and our interfaces.
 server = [
+    "runtime",
     "dep:async-trait",
     "dep:bytes",
     "dep:fs4",
@@ -24,18 +31,22 @@ server = [
     "dep:http-body-util",
     "dep:hyper",
     "dep:if-addrs",
-    "dep:parties-plugin-api",
-    "dep:parties-proto",
     "dep:rustls",
     "dep:rustls-native-certs",
     "dep:socket2",
+    "dep:tokio-rustls",
+    "dep:wasmtime-wasi",
+    "dep:wasmtime-wasi-http",
+    "tokio/net",
+]
+# What both need: the engine, its compiler and a thread for each plugin.
+runtime = [
+    "dep:parties-plugin-api",
+    "dep:parties-proto",
     "dep:thiserror",
     "dep:thread-priority",
     "dep:tokio",
-    "dep:tokio-rustls",
     "dep:wasmtime",
-    "dep:wasmtime-wasi",
-    "dep:wasmtime-wasi-http",
 ]
 
 [dependencies]
@@ -70,7 +81,7 @@ if-addrs = { version = "0.16", optional = true }
 # What tokio does not set on a socket (MIT OR Apache-2.0).
 socket2 = { version = "0.6", optional = true }
 # The timers, the sockets and the thread of a run (MIT).
-tokio = { version = "1.51", default-features = false, features = ["macros", "net", "rt", "sync", "time"], optional = true }
+tokio = { version = "1.51", default-features = false, features = ["macros", "rt", "sync", "time"], optional = true }
 # `now_or_never`, for calls that never wait (MIT OR Apache-2.0).
 futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
 # The streams of WASI 0.2 carry them (MIT).
@@ -86,6 +97,14 @@ thread-priority = { version = "3", optional = true }
 # Typed errors (docs/architecture/02-target-architecture.md section 7).
 thiserror = { version = "2", default-features = false, features = ["std"], optional = true }
 
+[[test]]
+name = "plugins"
+required-features = ["server"]
+
+[[test]]
+name = "pages"
+required-features = ["client"]
+
 [dev-dependencies]
 # A folder per test.
 tempfile = "3"
@@ -99,7 +118,9 @@ rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 # Components no compiler makes (both Apache-2.0 WITH LLVM-exception OR
 # Apache-2.0 OR MIT), in the version of `parties-plugin-api`.
 wasm-encoder = { version = "0.254", default-features = false, features = ["std", "component-model"] }
-wasmparser = { version = "0.254", default-features = false, features = ["std", "component-model"] }
+wasmparser = { version = "0.254", default-features = false, features = ["std", "component-model", "validate"] }
+# Their text form, for a page whose code is written by hand (the same licences).
+wat = "1.254"
 # Components for the tests, made from the interface itself (MIT, one of three
 # licences to choose from).
 wit-component = { version = "0.254", default-features = false, features = ["dummy-module"] }

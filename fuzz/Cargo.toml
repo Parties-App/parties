@@ -339,6 +339,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "plugin_drawing"
+path = "fuzz_targets/plugin_drawing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "plugin_page"
 path = "fuzz_targets/plugin_page.rs"
 test = false

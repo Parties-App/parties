@@ -112,7 +112,7 @@ Row, gap 12
   list card     300 wide, radius/panel, padding 12 8, scrolls
     "Installed"            CaptionStrong at 500, text_muted
     Plugin row ...         56 high, padding 0 10, gap 12: sign 34, name Label, how it stands Caption
-    "Comes with the server"
+    "Comes with the server" only when something stands under it: nothing does yet (document 21, P5 and P6)
     Plugin row ...         "Available"
   detail card   fill, radius/panel, padding 24 28, scrolls
     head        sign 48, name HeadingPage, "<summary> Version <v>, made by <publisher>." Detail; "On" and the switch, or the button that is due
@@ -123,33 +123,80 @@ Row, gap 12
     "What it uses"         Title, one line, and "Remove" (danger) at the right
 ```
 
-**How a plugin stands**, the second line of its row:
+Names, summaries, hints, choices and the notice of a plugin come in the language of the client, or in English where the plugin has no other. The client shows them as they are. All words of the client itself are in "Texts of the page" below.
 
-| State | Text | Colour |
+**How a plugin stands**, the second line of its row (Caption), and what the head of the detail has at the right:
+
+| State (`PluginState`, `PluginCause`) | Key | Text | Colour | Head |
+|---|---|---|---|---|
+| `RUNNING` | `plugins-is-on` | On | `text_muted` | Switch |
+| `OFF`, `TURNED_OFF` | `plugins-is-off` | Off | `text_muted` | Switch |
+| Comes with the server, not added | `plugins-is-available` | Available | `text_muted` | Add |
+| `CHECKING`: the server has just started | `plugins-is-checking` | Being checked | `text_muted` | Switch, disabled |
+| `PREPARING` | `plugins-is-preparing` | Getting ready | `text_muted` | Switch |
+| `NEEDS_APPROVAL`, not `is_update` | `plugins-is-new`; for others than the owner `plugins-is-new-other` | Off until you approve it; Off until the owner approves it | `warning_text` | Approve and turn on; for others nothing |
+| `NEEDS_APPROVAL`, `is_update` | `plugins-is-update`; `plugins-is-update-other` | Off until you approve the update; Off until the owner approves the update | `warning_text` | Approve; for others nothing |
+| `NEEDS_SETTINGS` | `plugins-is-incomplete` | Off until it is set up | `warning_text` | Switch |
+| `FAILED`, `NO_ROOM` | `plugins-is-without-room` | Off, no room beside the others | `warning_text` | Switch |
+| `INSTALL_AGAIN` | `plugins-is-missing` | Its file is missing | `warning_text` | Switch, disabled |
+| `UNREADABLE` | `plugins-is-unreadable` | Could not be read | `danger_label` | Switch, disabled |
+| `FAILED`, any other cause, a minute or more until the next try | `plugins-is-stopped-until` | Stopped, starts again at `{ $time }` | `danger_label` | Switch |
+| The same, less than a minute | `plugins-is-stopped-briefly` | Stopped, starts again in a moment | `danger_label` | Switch |
+| The same, `retry_in_ms` is 0 | `plugins-is-stopped` | Stopped | `danger_label` | Switch |
+| `OFF`, `ENDED_PREPARING` or `ENDED_OFTEN` | `plugins-is-off-since` | Off since the server ended | `danger_label` | Switch |
+| A state the client does not know | `plugins-is-unknown` | Not running | `text_muted` | Switch |
+
+- The switch says what is wanted (`enabled`), the row what is. So a plugin that waits for a setting has its switch on, and its notice says what it waits for.
+- `{ $time }` is `time-clock`: now and `retry_in_ms`, to the minute.
+- While the server has not read a package (`CHECKING`, `UNREADABLE`, `INSTALL_AGAIN`) it sends no name. Then the id stands in its place (`app.parties.music`), the sign is `Icon::Puzzle`, the line under the name is "Version `<v>`" alone, and "What it may do" and "Settings" are not there. Channels and "Remove" are, disabled while it is `CHECKING`.
+- "Approve" and "Approve and turn on" approve what stands on the page (`version`, `abilities` and `sha512` of the list). The second turns the plugin on as well. An update stays as it was, on or off: one that was on runs again after "Approve". The frame has "Approve and turn on" at the update; this table counts.
+
+**The notice in the detail**, one at a time, by the state. Its look is the drawn one: LabelStrong and Caption in a block with its line, in the colours of danger or warning; neutral is the block of "Only administrators can use activities".
+
+| When | Look | Title | Text |
+|---|---|---|---|
+| `CHECKING` | neutral | `plugins-checking`: The server is reading this plugin | `plugins-checking-text`: It has just started. This takes a moment. |
+| `UNREADABLE` | danger | `plugins-unreadable`: The server could not read this plugin | Owner `plugins-unreadable-text`: Nothing was changed. The next start of the server tries again, or you add its file once more. Others `plugins-unreadable-text-other`: Nothing was changed. The next start of the server tries again. |
+| `INSTALL_AGAIN` | warning | `plugins-missing`: The file of this plugin is missing or damaged | Owner `plugins-missing-text`: Add it once more and turn the plugin on. Its settings are still here. Others `plugins-missing-text-other`: The owner of the party has to add it once more. Its settings are still here. |
+| New, not approved | warning | Owner `plugins-new`: It waits for your approval. Others `plugins-new-other`: It waits for the owner of the party | `plugins-new-text`: It is installed and does nothing until what it may do is approved. |
+| Update, not approved | none; the line as drawn, Body `text_secondary` | | Owner `plugins-update-text`: The new version is installed and stays off until you approve what it asks for now. Others `plugins-update-text-other`: The new version is installed and stays off until the owner of the party approves what it asks for now. |
+| `NEEDS_SETTINGS` | warning | `plugins-incomplete`: Something is still missing | `plugins-incomplete-text`: Fill in what is marked below and save. It then starts by itself. |
+| `NO_ROOM` | warning | `plugins-without-room`: There is no room for it beside the others | `plugins-without-room-text`: The plugins that are on use all this server has for them. Turn another one off, and this one starts by itself. |
+| Any other cause, tried again | danger | `plugins-stopped-until`: It stopped and starts again at `{ $time }`; under a minute `plugins-stopped-briefly`: It stopped and starts again in a moment | The reason, see below, and what to do if this goes on |
+| Any other cause, not tried again | danger | `plugins-stopped`: It stopped and does not start again by itself | The reason, and `plugins-stopped-retry`: Turn it off and on to try once more. |
+| `ENDED_PREPARING` | danger | `plugins-ended-preparing`: The server ended while it got this plugin ready | `plugins-ended-preparing-text`: That is why the plugin is off. Turn it on to try once more. |
+| What the plugin itself has to say (`notice`) | warning | `plugins-says`: Before you use it | The text of the plugin |
+
+Of these, one about the state comes first and the word of the plugin under it, 8 apart. `ENDED_OFTEN` has none here: it is said over both cards. "It stopped three times", as drawn, is not said: the server does not tell how often.
+
+**The reason**, the first sentence of a stopped plugin, in words and never the `reason` of the server:
+
+| Cause | Key | Text |
 |---|---|---|
-| Runs | On | `text_muted` |
-| Turned off | Off | `text_muted` |
-| Not added | Available | `text_muted` |
-| Newer version asks for more | Off until you approve the update | warning |
-| A setting that has to be there is missing | Off until it is set up | warning |
-| No room beside the others | Off, not enough memory for it | warning |
-| Package missing after a restore | Install it again | warning |
-| Stopped by a fault | Stopped, starts again at `<time>` | danger |
-| Turned off after the server ended | Off since the server ended | danger |
+| `FAULT`, and one the client does not know | `plugins-because-fault` | The plugin has a fault. |
+| `MEMORY` | `plugins-because-memory` | It used more memory than it may. |
+| `NO_ANSWER` | `plugins-because-no-answer` | It took too long to answer. |
+| `SERVER` | `plugins-because-server` | The server could not do its part, and the plugin is not to blame. |
+| Followed by, when it is tried again | `plugins-goes-on` | If this goes on, turn it off and ask `{ $publisher }` for a newer version. |
+| The same for `SERVER` | `plugins-goes-on-server` | If this goes on, tell whoever runs the server. |
 
-**What it may do**, one row for each capability, icon 20, what, and what that means:
+**What it may do**, one row for each capability, icon 20, what (Label, `text`), and what that means (Caption, `text_muted`). The entries of `network` share one row. In an update, what is not `approved` has "New" (`plugins-may-new`, Caption, `warning_text`) at the right. In the table, `-hint` and its like are endings of the key before them.
 
-| Capability | What | What that means |
-|---|---|---|
-| none | Only show its page and keep its own files. It hears nobody, reads no chat and has no internet. (Body, no rows) | |
-| `network` | Reach `<names>` on the internet | `<the list>`. Nothing else. |
-| `network` for everything | Reach all of the internet | It can send what it knows to anybody. |
-| `voice-play` | Play sound in voice channels | Everybody there hears it. Each sets its volume for themselves. |
-| `commands` | Answer /play, /skip and /queue | It sees what is typed behind these commands, and no other message. |
-| `chat-post` | Write in chat | Its messages carry its own name, never that of a member. |
-| `chat-read` | Read messages | Only in channels where you turn this on. |
-| `voice-listen` | Hear what is said | Only in channels where you turn this on. Everybody there sees it. |
-| `disk-mb` over the default | Keep `<n>` MB of files on this server | In its own folder. It sees no others. |
+| Capability | Keys | What | What that means |
+|---|---|---|---|
+| none | `plugins-may-nothing` | Only show its page and keep its own files. It hears nobody, reads no chat and has no internet. (Body, no rows) | |
+| `network`, one place | `plugins-may-reach`, `-one` | Reach `{ $place }` on the internet | That one address, and nothing else. |
+| `network`, more | `plugins-may-reach-more`, `-list` | Reach `{ $place }` and `{ $count }` more on the internet | `<the list>`. Nothing else. |
+| `network` for everything | `plugins-may-reach-all`, `-hint` | Reach all of the internet | It can send what it knows to anybody. |
+| `voice-play` | `plugins-may-play`, `-hint` | Play sound in voice channels | Everybody there hears it. Each sets its volume for themselves. |
+| `commands` | `plugins-may-answer`, `-hint` | Answer /play, /skip and /queue | It sees what is typed behind these commands, and no other message. |
+| `chat-post` | `plugins-may-write`, `-hint` | Write in chat | Its messages carry its own name, never that of a member. |
+| `chat-read` | `plugins-may-read`, `-hint` | Read messages | Only in channels where you turn this on. |
+| `voice-listen` | `plugins-may-hear`, `-hint` | Hear what is said | Only in channels where you turn this on. Everybody there sees it. |
+| `disk-mb` over the default | `plugins-may-keep`, `-hint` | Keep `{ $size }` of files on this server | In its own folder. It sees no others. |
+| One the client does not know | the text of `capability`; `plugins-may-unknown` | `<capability>` | This version of Parties does not know it. Update Parties to approve it. (Then the button to approve is disabled) |
+
+A place is `host`, with `*.` before it for all names below, and `:port` behind it if there is one. The plugin does not say what its places are called, so the row has the address and not "SoundCloud", as drawn.
 
 **Settings.** The kinds of the manifest and the controls that exist for them:
 
@@ -161,26 +208,160 @@ Row, gap 12
 | `roles` | `role_badge` for each, and "Choose roles", which opens `Prompt::Pick`. More than two: the first two and "+3" |
 | `secret` | None yet: a field that hides what is typed. There is one: "There is one" and "Replace", which puts an empty field in its place |
 
-Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once.
+Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once. Another plugin chosen in the list drops them, as another role does on "Roles". A new list leaves alone what was typed.
 
-**Channels.** "Choose channels" opens a dialog 516 wide with one row of 44 for each channel this plugin works in, and a switch. For a plugin with `chat-read` or `voice-listen` a channel that is on has a second row under it, 48 high, set in by 28: "Read what is written in `<channel>`". For anybody but the owner that switch is disabled and says "Only the owner of the party can turn this on." A plugin that was just added is on in every voice channel the owner sees; reading and hearing are off.
+- **An empty field** sends no value: the setting goes back to what the plugin has for it, and the field shows that after the save. An empty field for a secret changes nothing.
+- **A setting that is missing** (`is_missing`): the line of its control is `warning_line`, and under the control stands `plugins-setting-needed` "It cannot start without this.", Caption, `warning_text`. For a secret and for roles the empty field and "Choose roles" have it.
+- **A role that is gone** has no badge. While the value still names it, the hint of the setting is followed by `plugins-setting-role-gone` "A role that was chosen here was deleted.", Caption, `text_muted`. The next change of this setting leaves it out of what is sent, and nothing else has to be done.
+
+**What is wrong with a value** stands under its control, made as the line under the code in the join dialog: `Icon::Warning` 13 in `danger_icon`, gap 7, Caption in `danger_label`. It is as wide as the control and wraps, and the row grows. The line of the field is `danger_line`. It goes with the next change of the field.
+
+| `PluginSettingFault` | Key | Text |
+|---|---|---|
+| `TOO_LONG` | `plugins-setting-too-long` | `{ $most }` characters at most. |
+| `NOT_A_LINE` | `plugins-setting-one-line` | One line of plain text, please. |
+| `NOT_A_NUMBER` | `plugins-setting-number` | This is not a number. |
+| `OUT_OF_RANGE` | `plugins-setting-range` | From `{ $least }` to `{ $most }`. |
+| `NOT_A_STEP` | `plugins-setting-step` | Only `{ $least }`, `{ $next }` and so on, up to `{ $most }`. |
+| `NOT_A_VALUE` | `plugins-setting-choose` | Choose one of the values. |
+| `TOO_MANY_ROLES` | `plugins-setting-roles` | `{ $most }` roles at most. |
+| `NO_SUCH_ROLE` | `plugins-setting-no-role` | One of these roles was just deleted. Look again, then save. |
+| One the client does not know | `error-value`, which exists | The party did not accept that value. |
+| `UNKNOWN`, `KIND` | no field: `failed-save-plugin-settings` as a toast, with `error-conflict` behind it | Could not save the settings of `{ $plugin }`. It was changed in the meantime. Look again and retry. |
+
+- What the client can tell by itself (length, one line, number, bounds, step) it says when the focus leaves the field and at "Save changes", with the check of the shared crates and in the same words.
+- While a field is wrong, the `unsaved_bar` has `Unsaved::Problem` with `plugins-setting-wrong` "One of the settings is not right." and "Save changes" is at rest. After a refusal by the server the focus goes to the field.
+- **Too much text at once** (all changes together are longer than one request may be): the bar says `plugins-settings-too-much` "This is too much text to save at once. Shorten some of it." No field is marked.
+- After `UNKNOWN` and `KIND` the list is asked for again. What was typed for settings that are still there stays.
+
+**Channels.** "Choose channels" opens a dialog 516 wide with one row of 44 for each channel this plugin works in, and a switch. A plugin that was just added is on in every voice channel the owner sees; reading and hearing are off.
+
+- The hint of the row names the channels, up to three: "Lounge, Late night and Quiet focus". More: `plugins-channels-more` "`{ $channels }` and `{ $count }` more", with the first two. None: `plugins-channels-none` "In no channel".
+- **It works in channels the user does not see** (`works_elsewhere`): behind the names stands `plugins-channels-elsewhere` "`{ $channels }`, and others you do not see". With no channel the user sees: `plugins-channels-only-elsewhere` "Only in channels you do not see". The dialog says it once, under the last row: `plugins-channels-elsewhere-text` "It works in other channels too, which you do not see. They stay as they are.", Caption, `text_muted`.
+- **Not built yet:** the second row of a channel, "Read what is written in `<channel>`", with its switch for the owner only. It comes with `chat-read` and `voice-listen` (document 21, P8 and P9), which bring what it needs. Until then the frame shows more than there is; the rows of "What it may do" stay.
 
 **Dialogs** have the look of today's (`prompts/dialog`), 516 wide, padding 24:
 
 | Dialog | Text | Buttons |
 |---|---|---|
 | Add, from a file or from "Available" | "Add `<name>`?"; "Version `<v>`. `<publisher>` stands in the file as its maker; nobody has checked that." (not for the two that come with the server); "It will be able to" and the rows; "It runs on this server. Add only what you trust." | Cancel, Approve and add |
-| The file is refused | "This file cannot be added"; "`<file>` is damaged or was made for a newer server. Get it once more from whoever made it." | Close, Choose another file |
-| Remove | "Remove `<name>`?"; "It ends in every channel at once, and its settings are deleted."; the switch "Keep its files", on: "`<size>`. If you add it again, it goes on from them." | Cancel, Remove (danger) |
+| The file is one of a plugin the party has | "Update `<name>`?"; "Version `<new>` takes the place of `<old>`. `<publisher>` stands in the file as its maker; nobody has checked that."; the same rows, with "New" at what was not approved before; the same last line | Cancel, Approve and update |
+| The file is refused, or something went wrong | See "When it does not work" below | |
+| Remove | "Remove `<name>`?"; "It ends in every channel at once, and its settings are deleted."; the switch "Keep its files", on: "`<size>`. If you add it again, it goes on from them." Without a size (`folder_size` is not set): "If you add it again, it goes on from them." | Cancel, Remove (danger) |
 
-While a file goes up, the button "Add from a file" says "Sending, 40 %" and then "Checking", and is disabled.
+**Adding, step by step:**
+
+1. "Add from a file" opens the picker of the system for `.pplug`. The file is read on this computer. When that takes longer than 300 ms, the notice below says so.
+2. The dialog "Add `<name>`?" opens. Cancel sends nothing.
+3. "Approve and add" closes the dialog, and the file goes up. The notice below stays until all is done, also when another page of the settings was open meanwhile.
+4. A new plugin is approved and turned on, and chosen in the list. When a setting is missing it stands as "Off until it is set up", and starts by itself once that is saved. An update stays as it was, on or off. A plugin of which nothing was ever approved counts as new (`is_update` is false in the list), also when its file is added a second time.
+
+**While it is on its way** a neutral notice stands over both cards, the one of "Only administrators can use activities", with a line of progress in it:
+
+```text
+Block, padding 12 16, gap 12, across the whole width
+  Column fill, gap 4
+    name LabelStrong, text; of the file while it is read
+    step Caption, text_muted
+    progress_line, 8 above it    the one of the picture viewer; only while it is sent and checked
+  Button "Stop"                  plain_button, 34
+```
+
+| Step | Key | Text | The line | "Stop" |
+|---|---|---|---|---|
+| Being read | `plugins-reading` | Reading the file | none | yes |
+| `Sending` | `plugins-sending` | Sending, `{ $percent }`, with `common-percent`: "Sending, 40%" | the share that was sent | yes |
+| `Checking`, `Approving`, and turning on | `plugins-checking-file` | Checking | full | no: from here on the server may have all of it |
+
+- **"Stop"** (`plugins-stop`) asks nothing. The notice goes, and the party is as it was. If the server had all of the file at that very moment, the plugin stands in the list as "Off until you approve it", and one that asks for nothing as "Off".
+- "Add from a file" keeps its words and is disabled meanwhile, and while the server still reads its plugins (`CHECKING`).
+- The step is announced politely when it changes, and the percentage is not.
+- When the settings are closed it goes on. What went wrong is then a toast, `failed-add-plugin`, with the text of the table below behind it.
+
+**When it does not work** a dialog says so, with the look of "This file cannot be added": title HeadingPage, text Detail `text_secondary`, buttons at the right. "Close" is `common-close`, "Try again" is `common-try-again`, "Choose another file" is `plugins-choose-another`.
+
+| What happened | Title | Key and text | Buttons |
+|---|---|---|---|
+| Not a plugin (`NO_PACKAGE`) | A | `plugins-file-none`: `{ $file }` is not a plugin. The file of a plugin ends in .pplug. | Close, Choose another file |
+| Damaged (`DAMAGED`, or a fault the client does not know) | A | `plugins-file-damaged`: `{ $file }` is damaged. Get it once more from whoever made it. | Close, Choose another file |
+| Too large (`TOO_LARGE`) | A | `plugins-file-too-large`: `{ $file }` is too large. A plugin has `{ $most }` at most. | Close, Choose another file |
+| For a newer server (`NEWER`) | A | `plugins-file-newer`: `{ $file }` was made for a newer server. Update the server first, then add it. | Close, Choose another file |
+| For an older one (`OLDER`) | A | `plugins-file-older`: `{ $file }` was made for an older server. Ask whoever made it for a newer version. | Close, Choose another file |
+| Cannot be read here (`Io`) | A | `plugins-file-unreadable`: `{ $file }` could not be read on this computer. | Close, Choose another file |
+| The list did not come (`List`) | A | The sentence of the client for that error, such as `error-timed-out` | Close, Try again |
+| Changed while it was sent (`FileChanged`) | B | `plugins-file-changed`: The file is not the one you saw any more. Choose it once more. | Close, Choose another file |
+| Another package on its way (`AnotherOnItsWay`) | B | `plugins-add-another`: Somebody else is adding a plugin right now. Try again in a moment. | Close, Try again |
+| Files of the removed one still there (`StillRemoving`) | B | `plugins-add-removing`: The files of the `{ $plugin }` that was removed are still being deleted. Try again in a moment. If that does not help, restart the server. | Close, Try again |
+| No room for another (`Full`) | B | `plugins-add-full`: The party has `{ $most }` plugins, and that is the most. Remove one first. | Close |
+| Connection lost (`Disconnected`) | D | `plugins-add-disconnected`: The connection was lost on the way. Look at the list when you are back. | Close, Try again (at rest until the party is back) |
+| Somebody was quicker (`NotWhatWasShown`) | C | `plugins-add-other-file`: The party has another file of `{ $plugin }` now than the one you saw. Look at it in the list. | Close |
+| Not approved for another reason (`NotApproved`) | C | `plugins-add-not-approved`: The file arrived, the approval did not. Look at it in the list. Behind it the sentence of the client for that error. | Close |
+| Anything else (`Failed`) | B | The sentence of the client for that error (`transfer-…`, `error-…`) | Close, Try again |
+
+- Titles: A `plugins-file-refused` "This file cannot be added"; B `plugins-not-added` "`{ $plugin }` was not added", for an update `plugins-not-updated` "`{ $plugin }` was not updated"; C `plugins-not-approved` "`{ $plugin }` was not approved"; D `plugins-may-be-missing` "`{ $plugin }` may not have arrived".
+- A package the server refuses (`Refused`) has the text of its fault, as one that was refused here.
+- "Try again" sends the same file and does not ask once more; after `List` it reads it again. After any of these the list is asked for again.
+- The same "somebody was quicker" at "Approve" in the head, where no file was sent: a toast, `failed-approve-plugin` with `error-conflict` behind it, and the page shows what is there now.
+- A plugin that was approved and could not be turned on stands as "Off", and a toast says `failed-turn-on-plugin`.
 
 **Over both cards**, across the whole width, a notice when it concerns all of them:
 
-- Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time."
+- Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time." At the right the button "Leave the rest off": it turns off each that still has this cause, and so the notice goes.
 - Neutral, with the button "Allow everybody": "Only administrators can use activities". "This party is older than activities, so no role has the permission yet."
 
 **Somebody who manages the party but does not own it** sees the same page without "Add from a file", "Approve", "Add" and "Remove", and in the head of the detail: "You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party."
+
+**Texts of the page** that no table above has. They go to `l10n/en/ui/admin.ftl`, those that begin with `failed-` to `errors.ftl`:
+
+| Key | Text | Place | Role and colour |
+|---|---|---|---|
+| `party-page-plugins` | Plugins | Left panel, title | as the other pages |
+| `party-page-plugins-summary` | Games and tools this server runs for the party. Members open them from a voice channel. | Under the title | Body, `text_secondary` |
+| `plugins-add-from-file` | Add from a file | Head of the page | Button |
+| `plugins-installed`, `plugins-with-server` | Installed; Comes with the server | List card | CaptionStrong, `text_muted` |
+| `plugins-none` | Nothing yet. Add one from a file. | List card, for the owner | Body, `text_secondary` |
+| `plugins-none-choose` | Nothing yet. Choose one below, or add one from a file. | The same, when something comes with the server | Body, `text_secondary` |
+| `plugins-none-other` | Nothing yet. Adding plugins is for the owner of the party. | The same, for others | Body, `text_secondary` |
+| `plugins-choose` | Choose a plugin in the list. | Detail card, when none is chosen. The first one is, by itself | Body, `text_secondary` |
+| `plugins-about` | `{ $summary }` Version `{ $version }`, made by `{ $publisher }`. | Under the name | Detail, `text_secondary` |
+| `plugins-about-version` | Version `{ $version }` | The same, before the package was read | Detail, `text_secondary` |
+| `plugins-switch-on`, `plugins-switch-off` | On; Off | Beside the switch | Label, `text_secondary` |
+| `plugins-approve-new`, `plugins-approve-update`, `plugins-add` | Approve and turn on; Approve; Add | Head of the detail | Filled button |
+| `plugins-may` | What it may do | Detail | Title, `text` |
+| `plugins-settings` | Settings | Detail | Title, `text` |
+| `plugins-uses` | What it uses | Detail | Title, `text` |
+| `plugins-channels`, `plugins-choose-channels` | Channels; Choose channels | Detail | Label, `text`; button |
+| `plugins-uses-both` | `{ $memory }` of memory now, and `{ $files }` of files. | Under "What it uses", while it runs | Body, `text_secondary` |
+| `plugins-uses-memory` | `{ $memory }` of memory now. | While it runs and its files are not counted yet | Body, `text_secondary` |
+| `plugins-uses-files` | `{ $files }` of files. | While it does not run | Body, `text_secondary` |
+| `plugins-uses-unknown` | Its files are not counted yet. | Does not run, no size | Body, `text_secondary` |
+| `plugins-secret-set`, `plugins-secret-replace` | There is one; Replace | Row of a secret | Caption, `text_muted`; button |
+| `plugins-choose-roles` | Choose roles | Row of roles | Button |
+| `plugins-manage-only` | You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party. | Head of the detail, for others than the owner | Body, `text_secondary` |
+| `plugins-add-title`, `plugins-update-title` | Add `{ $plugin }`?; Update `{ $plugin }`? | Dialog | HeadingPage, `text` |
+| `plugins-add-text`, `plugins-update-text-file` | Version `{ $version }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. And: Version `{ $version }` takes the place of `{ $old }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. | Dialog | Detail, `text_secondary` |
+| `plugins-will-be-able` | It will be able to | Dialog, over the rows | LabelStrong, `text` |
+| `plugins-trust` | It runs on this server. Add only what you trust. | Dialog, under the rows | Detail, `text_secondary` |
+| `plugins-approve-and-add`, `plugins-approve-and-update` | Approve and add; Approve and update | Dialog | Filled button |
+| `plugins-channels-title` | Where `{ $plugin }` works | Dialog of the channels, with `common-done` | HeadingPage, `text` |
+| `plugins-remove-title` | Remove `{ $plugin }`? | Dialog, with `common-cancel` and `common-remove` | HeadingPage, `text` |
+| `plugins-remove-text` | It ends in every channel at once, and its settings are deleted. | Dialog | Detail, `text_secondary` |
+| `plugins-keep-files` | Keep its files | Dialog, at the switch | Label, `text` |
+| `plugins-keep-files-hint`, `plugins-keep-files-hint-unknown` | `{ $size }`. If you add it again, it goes on from them. And: If you add it again, it goes on from them. | Under it | Caption, `text_muted` |
+| `plugins-all-off`, `plugins-all-off-text` | The server turned all plugins off; the text above | Over both cards, danger, while one has the cause `ENDED_OFTEN` | LabelStrong, `danger_label`; Caption, `text_secondary` |
+| `plugins-all-off-leave` | Leave the rest off | At the right of that notice, a button as "Allow everybody"; `EnablePlugin` with off for each with this cause | as there |
+| `plugins-nobody-may`, `plugins-nobody-may-text`, `plugins-allow-everybody` | Only administrators can use activities; the text above; Allow everybody | Over both cards, neutral | LabelStrong, `text`; Caption, `text_secondary`; button |
+| `failed-load-plugins` | Could not load the plugins. | In place of both cards, with `common-try-again` | Body, `text_secondary` |
+| `failed-add-plugin`, `failed-approve-plugin` | Could not add `{ $plugin }`.; Could not approve `{ $plugin }`. | Toast, the reason behind it | as every toast |
+| `failed-turn-on-plugin`, `failed-turn-off-plugin` | Could not turn `{ $plugin }` on.; Could not turn `{ $plugin }` off. | Toast | |
+| `failed-save-plugin-settings` | Could not save the settings of `{ $plugin }`. | Toast | |
+| `failed-save-plugin-channels` | Could not change the channels of `{ $plugin }`. | Toast | |
+| `failed-remove-plugin` | Could not remove `{ $plugin }`. | Toast | |
+| `failed-allow-activities` | Could not allow activities for everybody. | Toast | |
+
+The colours have their names of "Tokens". Of the theme are `danger_label` and `danger_icon`; `warning_text` is a text in the colour of `idle`, `warning_line` is `idle_line`, and `danger_line` the line of `danger`.
+
+In a notice of danger or warning the title is `danger_label` or `warning_text` and the text `text_secondary`; in a neutral one the title is `text`. Several notices over both cards stand 8 apart: what is on its way first, then danger, then neutral.
 
 ### The permission
 
@@ -293,16 +474,14 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 
 **End for everybody** asks when more than the user is there: "End `<name>` for everybody?", "It stops for all 7 people in Lounge. If only you want to leave, close the page.", Cancel, End for everybody (danger). Alone in the channel it ends at once.
 
-**The settings page:** loading shows the outline of three rows for `Wait` and later; failed says "The plugins could not be loaded." with "Try again"; nothing installed says "Nothing yet. Choose one below, or add one from a file." Many plugins scroll in the list card. A host that turned plugins off (`enabled = false`): no entry "Plugins", no button "Activities".
+**The settings page:** loading shows the outline of three rows for `Wait` and later; failed says "Could not load the plugins." with "Try again"; nothing installed says "Nothing yet. Add one from a file." When a later list does not come, the page keeps the one it has and says nothing. Many plugins scroll in the list card. A host that turned plugins off (`enabled = false`): no entry "Plugins", no button "Activities". How each plugin stands, why one stopped and what the page says then is in the tables of "Party settings, "Plugins"".
 
-A stopped plugin says why in its notice, in words and never as the text of an error:
-
-| Reason | Text |
+| Control of the page | At rest or disabled |
 |---|---|
-| Trap | The plugin has a fault. |
-| Memory | It used more memory than it may. |
-| Time | It took too long to answer. |
-| Followed by | If this goes on, turn it off and ask `<publisher>` for a newer version. |
+| "Add from a file" | While a file is read or on its way from here, and while the server reads its plugins (`CHECKING`) |
+| Switch, channels, settings, "Remove" | While the plugin is `CHECKING`. The switch also while it is `UNREADABLE` or `INSTALL_AGAIN` |
+| Switch, "Approve", "Allow everybody", "Remove" in its dialog | From the press until the server answered. The switch stands where it was put, and goes back when it is refused |
+| "Save changes" | Nothing was changed, a field is wrong, it is too much text, or a save is on its way (`Unsaved::Change` with its saving line) |
 
 ## Behaviour
 
@@ -346,10 +525,13 @@ The column of a page changes its width once, when the first picture comes or the
 | Anything on the page | `PluginInput` (view, key, what). Not a link: the plugin does not hear of it |
 | A link of the page, and what the card offers | New, see "A link on a page" |
 | Open anyway | `OpenActivity` that says the person wants it all the same, see "After an unexpected end" |
-| Add, approve | `InstallPlugin`, `ApprovePlugin` |
+| Choose a file | New: read it here (`read_plugin`). Nothing is sent |
+| Approve and add, Approve and update | New: send and approve it (`add_plugin`: `InstallPlugin`, the file, `ApprovePlugin`); for a new plugin `EnablePlugin` after that |
+| Stop | New: gives up the reading or the sending. Cancel in the dialog changes only the view |
+| Approve and turn on; Approve | `ApprovePlugin` with what the list shows; then `EnablePlugin` for a new one, and nothing for an update |
 | Save changes | `ConfigurePlugin` with all that changed |
 | Channels, the switch, Remove | `SetPluginChannels`, `EnablePlugin`, `RemovePlugin` (with "keep its files") |
-| The page opens | `ListPlugins`; again every 10 seconds while it is seen, for what it uses |
+| The page opens | `ListPlugins` in the language of the client; again every 10 seconds while it is seen, after every change from here, and at once when `PluginChanged` or `PluginRemoved` comes, so that "Getting ready" does not stay behind |
 | Allow everybody | The command that sets a role, with `UseActivities` for the role everybody has |
 
 Only view: the open menu, the chosen plugin in the list, changes that are not saved, the open volume.
@@ -701,7 +883,7 @@ These things `client.wit` got for the drawings; each is small and general.
 | A role for a link | `link.role`: one of the text roles | "SoundCloud" beside the artist. Without it: every link is Body |
 | Padding for each side | `padding: tuple<f32, f32, f32, f32>` | Everywhere. Without it: empty nodes that only take room |
 | Two shadows | `shadow: option<shadow>`: `small`, 3 down with 8 of blur (`shadow/card`), or `large`, that of a menu | The cards on the cloth have the small one. The large one is for what floats: a row that is lifted, the panel "Session" over the table. A cover has none |
-| A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no other field of the manifest can hold them. The page gets both in English, as the names of settings; a notice it can also read in the language of the client, if it has the face of the plugin |
+| A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no other field of the manifest can hold them. The page gets both in the language of the client, as the names of settings and choices, or in English where the plugin has no other |
 
 **Buttons.** The label of `primary` is LabelStrong (13/600), that of `normal`, `quiet` and `danger` is Label (13/500), as on the buttons of the client; on phones all four are LabelStrong, as the wide buttons there. A
 button that is off is at the client's 0.4 (the drawing has 0.45), always, however many of them a page has.

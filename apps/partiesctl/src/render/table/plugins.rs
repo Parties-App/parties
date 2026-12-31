@@ -1,7 +1,9 @@
 //! Plugins and their settings.
 
 use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::{Activity, PluginLogLine, PluginSetting, PluginSettingKind, PluginUsage};
+use parties_proto::v2::{
+    Activity, PluginAbility, PluginLogLine, PluginSetting, PluginSettingKind, PluginUsage,
+};
 
 use super::{NONE, columns, fields, named, text_or_none, yes_no};
 use crate::output::{Names, PluginOutput};
@@ -64,10 +66,13 @@ fn list(names: &Names, plugins: &[ListedPlugin]) -> String {
     text
 }
 
+const fn mebibytes(bytes: u64) -> u64 {
+    bytes.div_ceil(1 << 20)
+}
+
 /// What a plugin takes, in whole MiB: enough for whoever looks for the one
 /// that takes too much.
 fn usage(usage: &PluginUsage) -> String {
-    let mebibytes = |bytes: u64| bytes.div_ceil(1 << 20);
     format!(
         "{} of {} MiB of memory, {} of {} MiB of disk, the processor for {} of {}",
         mebibytes(usage.memory),
@@ -82,12 +87,19 @@ fn usage(usage: &PluginUsage) -> String {
 /// Everything about one plugin.
 fn one(names: &Names, plugin: &ListedPlugin) -> String {
     let info = &plugin.info;
-    let joined = |texts: &[String]| text_or_none(&texts.join(", "));
-    let channels: Vec<String> = info
+    let joined = |abilities: Vec<&PluginAbility>| {
+        let written = abilities.iter().map(|one| one.capability.as_str());
+        text_or_none(&written.collect::<Vec<_>>().join(", "))
+    };
+    let unapproved = info.abilities.iter().filter(|one| !one.approved);
+    let mut channels: Vec<String> = info
         .channel_ids
         .iter()
         .map(|channel| named(&names.channels, *channel))
         .collect();
+    if info.works_elsewhere {
+        channels.push("others you do not see".to_owned());
+    }
     let mut text = fields(&[
         ("id", visible(&info.id).into_owned()),
         ("name", text_or_none(&info.name)),
@@ -109,8 +121,15 @@ fn one(names: &Names, plugin: &ListedPlugin) -> String {
             "takes",
             info.usage.as_ref().map_or_else(|| NONE.to_owned(), usage),
         ),
-        ("asks for", joined(&info.capabilities)),
-        ("not approved", joined(&info.unapproved)),
+        (
+            "files",
+            info.folder_size.map_or_else(
+                || NONE.to_owned(),
+                |size| format!("{} MiB", mebibytes(size)),
+            ),
+        ),
+        ("asks for", joined(info.abilities.iter().collect())),
+        ("not approved", joined(unapproved.collect())),
         // Each name is made safe to print already.
         (
             "channels",
@@ -141,7 +160,8 @@ fn setting_row(setting: &PluginSetting) -> Vec<String> {
     };
     let mut kind = setting_kind_name(setting.kind()).to_owned();
     if !setting.choices.is_empty() {
-        kind = format!("{kind}: {}", visible(&setting.choices.join(", ")));
+        let values = setting.choices.iter().map(|choice| visible(&choice.value));
+        kind = format!("{kind}: {}", values.collect::<Vec<_>>().join(", "));
     }
     vec![
         visible(&setting.key).into_owned(),
@@ -189,8 +209,12 @@ mod tests {
         plugin.info.set_state(PluginState::Failed);
         plugin.info.usage = None;
         plugin.info.retry_in_ms = 29_001;
+        plugin.info.folder_size = Some(5 << 20);
+        plugin.info.works_elsewhere = true;
         let shown = one(&Names::default(), &plugin);
-        assert!(shown.contains("failed") && shown.contains("30s"), "{shown}");
+        for part in ["failed", "30s", "5 MiB", "others you do not see"] {
+            assert!(shown.contains(part), "{shown}");
+        }
     }
 
     /// The line of an activity is the plugin's as well.

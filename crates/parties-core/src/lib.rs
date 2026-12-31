@@ -456,6 +456,7 @@ pub mod parts;
 pub mod pictures;
 pub mod platform;
 pub mod plugin_page;
+pub mod plugins;
 pub mod query;
 pub mod reconnect;
 pub mod request;
@@ -503,6 +504,7 @@ pub use plugin_page::{
     Acted, CodeFault, CodeStage, PageCodeName, PageContext, PageMember, PageSound, PluginPage,
     PluginPageEnd, PluginPageNews, PluginPageState, RunPage, RunPageError, UnexpectedEnd,
 };
+pub use plugins::{AddPluginError, AddStep, PluginFile, PluginFileError, PluginList};
 pub use query::{
     Lookups, QueryControl, QueryCounters, QueryFailure, QueryPolicy, QueryState, Reach,
     ServerAnswer, ServerDetails,

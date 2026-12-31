@@ -1,6 +1,6 @@
 //! From the announcement of a package to the plugin.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
 use parties_perm::{Timestamp, UserId};
@@ -12,10 +12,11 @@ use parties_proto::v2::{self, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
-use super::CHANNELS_REMOVED;
 use super::settings::setting_field;
+use super::{CHANNELS_ADDED, CHANNELS_REMOVED};
 use crate::audit::{AuditAction, AuditChanges, AuditTarget};
 use crate::ids::PluginNumber;
+use crate::model::ChannelKind;
 use crate::outcome::Outcome;
 use crate::plugins::{InstalledPlugin, PluginFacts, SettingValue};
 use crate::storage::StoredValue;
@@ -195,13 +196,13 @@ impl World {
         changes.added("asks_for", facts.asked());
         let (plugin, dropped) = match before {
             Some(plugin) => self.updated(plugin, &facts, &mut changes),
-            None => (self.installed(&facts), Vec::new()),
+            None => (self.installed(&facts, &mut changes), Vec::new()),
         };
         let target = AuditTarget::Plugin(plugin.number);
         let action = AuditAction::PluginInstalled;
         let mut entry = self.audit_entry(Some(by), action, target, changes, &reason);
         entry.target_name = plugin.id.to_string();
-        self.store_plugin(plugin, &dropped, &entry)?;
+        self.store_plugin(plugin, &dropped, &[entry])?;
         let id = facts.id.clone();
         let desk = self.plugin_desk()?;
         desk.unreadable.remove(&id);
@@ -209,18 +210,32 @@ impl World {
         Ok(id)
     }
 
-    fn installed(&mut self, facts: &PluginFacts) -> InstalledPlugin {
-        InstalledPlugin {
+    /// A plugin that was not there before. It works in every voice channel, if
+    /// it can: the owner adds it, who sees all of them. Where it hears or reads
+    /// is said one channel at a time.
+    fn installed(&mut self, facts: &PluginFacts, changes: &mut AuditChanges) -> InstalledPlugin {
+        let can = facts.channel_kinds().any(|kind| kind == ChannelKind::Voice);
+        let voice = self
+            .d
+            .channels
+            .values()
+            .filter(|channel| can && !facts.overhears() && channel.kind == ChannelKind::Voice);
+        let channels: BTreeSet<_> = voice.map(|channel| channel.id).collect();
+        changes.added(CHANNELS_ADDED, channels.iter().map(|channel| channel.0));
+        let mut plugin = InstalledPlugin {
             number: PluginNumber(self.next_id()),
             id: facts.id.clone(),
             version: facts.version.clone(),
             sha512: facts.sha512,
             enabled: false,
             off_because: None,
-            approved: Default::default(),
-            channels: Default::default(),
+            approved: BTreeSet::new(),
+            was_approved: false,
+            channels,
             settings: BTreeMap::new(),
-        }
+        };
+        plugin.note_approval(facts);
+        plugin
     }
 
     /// The plugin with another package, and the settings that go. What the
@@ -243,6 +258,7 @@ impl World {
         plugin.version.clone_from(&facts.version);
         plugin.sha512 = facts.sha512;
         plugin.approved.retain(|one| facts.asked().contains(one));
+        plugin.note_approval(facts);
         let mut dropped = Vec::new();
         plugin.settings.retain(|key, value| {
             let stays = facts.still_holds(key, value);

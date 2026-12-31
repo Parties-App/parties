@@ -56,17 +56,13 @@ pub async fn plays_in(owner: &SessionHandle, reader: &mut SessionReader, channel
 
 /// The same with the version 1.0.0 that is installed.
 pub async fn turns_on(owner: &SessionHandle, reader: &mut SessionReader, channel: u64) {
-    let plugin_id = MUSIC.to_owned();
-    let approve = v2::ApprovePlugin {
-        plugin_id: plugin_id.clone(),
-        version: "1.0.0".to_owned(),
-        capabilities: ["voice-play", "voice-listen", "chat-post", "commands"]
-            .map(str::to_owned)
-            .into(),
-    };
+    let list = soon(owner.list_plugins("en")).await.expect("a list");
+    let mut plugins = list.plugins.iter();
+    let plugin = plugins.find(|plugin| plugin.info.id == MUSIC);
+    let approve = plugin.expect("it is installed").approval();
     soon(owner.request(approve)).await.expect("approved");
     let on = v2::SetPluginChannels {
-        plugin_id,
+        plugin_id: MUSIC.to_owned(),
         channel_ids: vec![channel],
     };
     soon(owner.request(on)).await.expect("on there");

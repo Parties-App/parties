@@ -192,4 +192,17 @@ async fn nothing_is_compiled_when_only_the_note_before_it_fails() {
     let prepared = engine.prepare(&plugin, &wanted).await;
     let fault = prepared.err().expect("it has no code");
     assert!(fault.reason.contains("cannot be compiled"), "{fault:?}");
+    assert_eq!(fault.because, FailedBecause::Plugin);
+}
+
+/// Whoever reads the list is told whom to blame.
+#[test]
+fn a_fault_is_of_the_plugin_or_of_the_server_or_for_want_of_room() {
+    let of_the_start = |error| Fault::of_the_start(&error).because;
+    let memory = StartError::Memory { needed: 2, free: 1 };
+    assert_eq!(of_the_start(memory), FailedBecause::NoRoom);
+    assert_eq!(of_the_start(StartError::OpenFiles), FailedBecause::NoRoom);
+    let thread = StartError::Thread(std::io::ErrorKind::OutOfMemory.into());
+    assert_eq!(of_the_start(thread), FailedBecause::Server);
+    assert_eq!(Fault::not_noted().because, FailedBecause::Server);
 }

@@ -333,7 +333,7 @@ const REQUESTS: &[(RequestKind, u32, Area, RateClass)] = &[
     (RequestKind::SetPluginChannels,      259, Area::Plugins,    RateClass::Admin),
     (RequestKind::EnablePlugin,           260, Area::Plugins,    RateClass::Admin),
     (RequestKind::RemovePlugin,           261, Area::Plugins,    RateClass::Admin),
-    (RequestKind::ListPlugins,            262, Area::Plugins,    RateClass::Pages),
+    (RequestKind::ListPlugins,            262, Area::Plugins,    RateClass::HeavyPages),
     (RequestKind::StartActivity,          263, Area::Plugins,    RateClass::Activity),
     (RequestKind::EndActivity,            264, Area::Plugins,    RateClass::Activity),
     (RequestKind::RunCommand,             265, Area::Plugins,    RateClass::Command),
@@ -361,13 +361,8 @@ fn every_request_has_its_number_and_its_rate_class() {
         assert_eq!(kind.stream_type(), stream, "{kind:?}");
     }
     // Every class has a kind of request; but keyframe requests are
-    // datagrams, a page is opened by its stream, and what makes a read a heavy
-    // one is not its kind.
-    let without = [
-        RateClass::KeyframeRequest,
-        RateClass::OpenPage,
-        RateClass::HeavyPages,
-    ];
+    // datagrams, and a page is opened by its stream.
+    let without = [RateClass::KeyframeRequest, RateClass::OpenPage];
     for class in RateClass::ALL {
         let used = REQUESTS.iter().any(|row| row.3 == class);
         assert_eq!(used, !without.contains(&class), "{class:?}");

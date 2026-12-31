@@ -9,7 +9,7 @@ use parties_identity::{Fingerprint, KeyHash, PublicKey, SixWords};
 use parties_perm::{Permissions, Rule};
 use parties_proto::codes::StreamResetCode;
 use parties_proto::limits::RateClass;
-use parties_proto::v2::{self, HierarchyRule, StatusCode};
+use parties_proto::v2::{self, HierarchyRule, PluginPackageFault, PluginSettingFault, StatusCode};
 use parties_store::{StoreError, Timestamp};
 use parties_transport::handshake::client::ServerGreeting;
 use parties_transport::{ClientHandshakeError, EndpointError, Refusal};
@@ -53,6 +53,25 @@ pub enum RequestError {
     /// The request is malformed or a value failed validation.
     #[error("the server found the request invalid")]
     Invalid {
+        /// The server's message.
+        message: String,
+    },
+    /// The server refuses the value for a setting of a plugin, and with it
+    /// everything the request was to change.
+    #[error("the setting {key} is refused: {message}")]
+    RefusedSetting {
+        /// The key of the setting.
+        key: String,
+        /// Why.
+        fault: PluginSettingFault,
+        /// The server's message.
+        message: String,
+    },
+    /// The server does not take the package of a plugin.
+    #[error("the package is refused: {message}")]
+    RefusedPackage {
+        /// What is wrong with it.
+        fault: PluginPackageFault,
         /// The server's message.
         message: String,
     },
@@ -148,7 +167,7 @@ impl RequestError {
                 retry_after: Duration::from_millis(u64::from(status.retry_after_ms)),
                 class,
             },
-            Ok(StatusCode::Invalid) => Self::Invalid { message },
+            Ok(StatusCode::Invalid) => Self::invalid(status),
             Ok(StatusCode::Conflict) => Self::Conflict { message },
             Ok(StatusCode::LimitExceeded) => Self::LimitExceeded { message },
             Ok(StatusCode::FailedPrecondition) => Self::FailedPrecondition { message },
@@ -162,6 +181,41 @@ impl RequestError {
         }
     }
 
+    fn invalid(status: &v2::Status) -> Self {
+        let message = status.message.clone();
+        if let Some(refused) = &status.plugin_setting {
+            return Self::RefusedSetting {
+                key: refused.key.clone(),
+                fault: refused.fault(),
+                message,
+            };
+        }
+        match status.plugin_package() {
+            // None, or one this version does not know.
+            PluginPackageFault::Unspecified => Self::Invalid { message },
+            fault => Self::RefusedPackage { fault, message },
+        }
+    }
+
+    /// What the server wrote with its refusal, for a developer. Untrusted.
+    /// Empty for what is no refusal, and for one it writes nothing with.
+    #[must_use]
+    pub fn server_message(&self) -> &str {
+        match self {
+            Self::PermissionDenied { message, .. }
+            | Self::NotFound { message }
+            | Self::Invalid { message }
+            | Self::RefusedSetting { message, .. }
+            | Self::RefusedPackage { message, .. }
+            | Self::Conflict { message }
+            | Self::LimitExceeded { message }
+            | Self::FailedPrecondition { message }
+            | Self::Internal { message }
+            | Self::UnknownStatus { message, .. } => message,
+            _ => "",
+        }
+    }
+
     /// Whether the server answered the request (and refused it), as
     /// opposed to a failure on the way.
     #[must_use]
@@ -172,6 +226,8 @@ impl RequestError {
                 | Self::NotFound { .. }
                 | Self::RateLimited { .. }
                 | Self::Invalid { .. }
+                | Self::RefusedSetting { .. }
+                | Self::RefusedPackage { .. }
                 | Self::Conflict { .. }
                 | Self::LimitExceeded { .. }
                 | Self::FailedPrecondition { .. }
@@ -399,6 +455,7 @@ mod tests {
             retry_after_ms: 1500,
             missing_permissions: Permissions::KICK_MEMBERS.bits(),
             rule: HierarchyRule::H5 as i32,
+            ..v2::Status::default()
         }
     }
 

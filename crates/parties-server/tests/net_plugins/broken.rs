@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use parties_proto::codes::StreamResetCode;
 use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::StatusCode;
 use parties_proto::v2::upload_reply::Kind;
+use parties_proto::v2::{PluginPackageFault, StatusCode};
 use parties_testkit::TestPlugin;
 
 use super::wire::{Raw, STEP, TempDir, claim, sha512, sign_in, soon, start, test_limits};
@@ -78,25 +78,40 @@ async fn with_and_without_an_older_version(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_package_that_breaks_a_rule_leaves_nothing() {
+async fn a_package_that_breaks_a_rule_leaves_nothing_and_its_kind_of_fault_is_told() {
     with_and_without_an_older_version("plugin-rules", async |dir, owner, before| {
         let good = music("2.0.0").pack();
         let broken = [
             (
                 "a program",
                 music("2.0.0").with_file("setup.exe", vec![0; 9]).pack(),
+                PluginPackageFault::Damaged,
             ),
-            ("a wrong version", music("two").pack()),
+            (
+                "a wrong version",
+                music("two").pack(),
+                PluginPackageFault::Damaged,
+            ),
             (
                 "an unknown right",
                 music("2.0.0").asking("root = true").pack(),
+                PluginPackageFault::Damaged,
             ),
-            ("half an archive", good[..good.len() / 2].to_vec()),
-            ("no archive", b"hello".to_vec()),
+            (
+                "half an archive",
+                good[..good.len() / 2].to_vec(),
+                PluginPackageFault::Damaged,
+            ),
+            (
+                "no archive",
+                b"hello".to_vec(),
+                PluginPackageFault::NoPackage,
+            ),
         ];
-        for (what, package) in broken {
+        for (what, package, fault) in broken {
             let status = install(owner, &package).await.expect_err(what);
             assert_eq!(status.code(), StatusCode::Invalid, "{what}");
+            assert_eq!(status.plugin_package(), fault, "{what}");
             assert!(!status.message.is_empty(), "{what}");
             before.still(dir, owner, what).await;
         }

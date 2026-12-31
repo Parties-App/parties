@@ -2,13 +2,18 @@
 //! (`docs/architecture/21-plugins.md` section 8): the package is announced,
 //! and then sent on an upload stream.
 
+mod adding;
+mod listed;
+
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use parties_proto::bytes::Bytes;
 use parties_proto::codes::StreamResetCode;
 use parties_proto::v2;
 use tokio::sync::oneshot;
 
+pub(super) use self::listed::{PluginLists, changes_the_list};
 use super::task::SessionTask;
 use super::transfers::WorkerOutput;
 use super::wire::Live;
@@ -22,6 +27,8 @@ pub(crate) struct PluginPackage {
     package: UploadSource,
     announced: Hashed,
     token: Token,
+    /// How many bytes of it went.
+    sent: Arc<AtomicU64>,
     reply: oneshot::Sender<Result<v2::UploadCompleted, StreamFailure>>,
 }
 
@@ -42,24 +49,45 @@ impl SessionHandle {
     pub async fn install_plugin(&self, package: Bytes) -> Result<String, TransferError> {
         let package = UploadSource::Bytes(package);
         let announced = worker::hash_source(package.clone(), Arc::default()).await?;
+        let token = self.announce_plugin(announced).await.map_err(refused)?;
+        self.send_package(package, announced, token, Arc::default())
+            .await
+    }
+
+    /// Tells the server that a package comes, and gives the token to send it
+    /// with.
+    async fn announce_plugin(&self, announced: Hashed) -> Result<Token, RequestError> {
         let request = v2::InstallPlugin {
             size: announced.size,
             sha512: Bytes::copy_from_slice(&announced.sha512),
         };
-        let accepted = self.request(request).await.map_err(refused)?;
+        let accepted = self.request(request).await?;
         let token = Token::try_from(accepted.upload_token.as_ref());
-        let token = token.map_err(|_| TransferError::Malformed)?;
+        token.map_err(|_| RequestError::MalformedResponse)
+    }
+
+    /// Sends the package that was announced, and gives the id of the plugin.
+    async fn send_package(
+        &self,
+        package: UploadSource,
+        announced: Hashed,
+        token: Token,
+        sent: Arc<AtomicU64>,
+    ) -> Result<String, TransferError> {
         let (reply, answer) = oneshot::channel();
         self.commands
             .send(Command::PluginPackage(PluginPackage {
                 package,
                 announced,
                 token,
+                sent,
                 reply,
             }))
             .await
             .map_err(|_| TransferError::Disconnected)?;
-        match answer.await {
+        let answer = answer.await;
+        self.plugins_changed();
+        match answer {
             Ok(Ok(sent)) if sent.plugin_id.is_empty() => Err(TransferError::Malformed),
             Ok(Ok(sent)) => Ok(sent.plugin_id),
             // So the server ends a package that broke off on its side of a
@@ -76,6 +104,7 @@ impl SessionHandle {
 
 fn refused(error: RequestError) -> TransferError {
     match error {
+        RequestError::MalformedResponse => TransferError::Malformed,
         RequestError::Disconnected | RequestError::NotConnected | RequestError::NoSuchSession => {
             TransferError::Disconnected
         }
@@ -91,6 +120,7 @@ impl SessionTask {
             package,
             announced,
             token,
+            sent: progress,
             mut reply,
         } = sent;
         let Some(live) = live else {
@@ -99,7 +129,6 @@ impl SessionTask {
         };
         let connection = live.connection.clone();
         self.transfers.workers.spawn(async move {
-            let progress = Arc::default();
             let sending =
                 worker::upload_whole(connection, package, token, false, announced, progress);
             tokio::select! {

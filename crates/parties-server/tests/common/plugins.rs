@@ -237,7 +237,7 @@ impl Harness {
 
     /// The plugins as a member is told of them.
     pub fn plugin_list(&mut self, by: Client) -> Vec<ListedPlugin> {
-        match self.page(by, Body::ListPlugins(v2::ListPlugins {})) {
+        match self.page(by, Body::ListPlugins(v2::ListPlugins::default())) {
             Payload::ListPlugins(page) => listed(page).expect("within the limits"),
             other => panic!("ListPlugins answers with a list, not {other:?}"),
         }

@@ -5,16 +5,17 @@ use std::time::Duration;
 
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::Usage;
+use parties_proto::plugins::turned_all_off;
 use parties_proto::v2::{
-    self, PluginState, StatusCode, client_frame::Body, event, response::Payload,
+    self, PluginCause, PluginState, StatusCode, client_frame::Body, event, response::Payload,
 };
-use parties_server::plugins::{OffBecause, Packages, RunState};
+use parties_server::plugins::{FailedBecause, OffBecause, Packages, RunState};
 use parties_testkit::TestPlugin;
 
 use super::common::plugins::runs;
 use super::common::temp::TempDatabase;
 use super::common::{Client, Harness, Login, OWNER_SEED, config};
-use super::{MUSIC, enable, kept, last_entry, listed, log, remove, set, state, text};
+use super::{MUSIC, enable, kept, last_entry, listed, log, remove, restarted, set, state, text};
 
 /// A plugin that asks for nothing and needs nothing.
 fn plain(version: &str) -> TestPlugin {
@@ -26,7 +27,7 @@ fn takes_some() -> RunState {
     let usage = Usage {
         memory: 1,
         memory_limit: 2,
-        disk: 3,
+        disk: Some(3),
         disk_limit: 4,
         processor: Duration::from_millis(5),
         running: Duration::from_millis(6),
@@ -36,6 +37,7 @@ fn takes_some() -> RunState {
 
 fn failed(h: &Harness, after_ms: Option<u64>) -> RunState {
     RunState::Failed {
+        because: FailedBecause::Plugin,
         reason: "the plugin does not answer".to_owned(),
         retry_at: after_ms.map(|after| parties_perm::Timestamp(h.now.0 + after)),
     }
@@ -86,6 +88,7 @@ fn the_list_says_what_became_of_a_run_and_what_it_takes() {
     assert_eq!(info.state(), PluginState::Failed);
     assert_eq!(info.reason, "the plugin does not answer");
     assert_eq!((info.retry_in_ms, info.usage), (20_000, None));
+    assert_eq!(info.cause(), PluginCause::Fault);
     let fault = failed(&h, None);
     h.plugin_became(MUSIC, run, fault);
     assert_eq!(listed(&mut h, owner).retry_in_ms, 0);
@@ -197,6 +200,14 @@ fn a_plugin_that_may_have_ended_the_server_is_off_and_the_owner_reads_why() {
         assert_eq!(info.state(), PluginState::Off);
         assert!(!info.enabled);
         assert_eq!(info.reason, because.words());
+        let cause = match because {
+            OffBecause::EndedPreparing => PluginCause::EndedPreparing,
+            OffBecause::EndedOften => PluginCause::EndedOften,
+        };
+        assert_eq!(info.cause(), cause);
+        // Off, and the others with it: that is said over all of them.
+        let all_off = turned_all_off(&h.plugin_list(owner));
+        assert_eq!(all_off, because == OffBecause::EndedOften);
 
         h.ok(owner, enable(true));
         h.ok(owner, enable(false));
@@ -205,6 +216,37 @@ fn a_plugin_that_may_have_ended_the_server_is_off_and_the_owner_reads_why() {
             (info.state(), &info.reason[..]),
             (PluginState::Off, "is off")
         );
+        assert_eq!(info.cause(), PluginCause::TurnedOff);
+        assert!(!turned_all_off(&h.plugin_list(owner)));
+        h.check();
+    }
+}
+
+/// It is off already. Whoever turns it off all the same has read why, and
+/// nothing is left to say, also after a restart.
+#[test]
+fn turning_off_what_the_server_turned_off_settles_it() {
+    for because in [OffBecause::EndedPreparing, OffBecause::EndedOften] {
+        let (mut h, _) = running();
+        let id = kept(&h).id.clone();
+        h.plugins.found = Some((because, id));
+        let mut h = h.restart();
+        h.plugins.found = None;
+        let owner = h.join(OWNER_SEED, "Owner");
+        let info = h.plugin_list(owner).remove(0).info;
+        assert_ne!(info.cause(), PluginCause::TurnedOff);
+
+        h.ok(owner, enable(false));
+        let settled = last_entry(&h);
+        assert!(settled.actor.is_some(), "somebody did it: {settled:?}");
+        // Once more changes nothing.
+        h.ok(owner, enable(false));
+        assert_eq!(last_entry(&h).id, settled.id);
+        let (mut h, owner) = restarted(h);
+        let info = h.plugin_list(owner).remove(0).info;
+        assert_eq!(info.state(), PluginState::Off);
+        assert_eq!(info.cause(), PluginCause::TurnedOff);
+        assert!(!turned_all_off(&h.plugin_list(owner)));
         h.check();
     }
 }

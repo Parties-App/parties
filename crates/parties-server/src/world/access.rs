@@ -20,7 +20,9 @@ use std::collections::BTreeSet;
 
 use parties_proto::ids::SessionId;
 use parties_proto::text::TextError;
-use parties_proto::v2::{self, Status, StatusCode, response::Payload};
+use parties_proto::v2::{
+    self, PluginSettingFault, PluginSettingRefusal, Status, StatusCode, response::Payload,
+};
 
 use super::{NO_OWNER, World};
 use crate::gate::{Place, Requirement, status_of_denied};
@@ -196,6 +198,17 @@ impl Reject {
     /// names the field.
     pub(super) fn invalid(message: &str) -> Self {
         Self::new(StatusCode::Invalid, message)
+    }
+
+    /// The value for a setting of a plugin is refused, for a reason a client
+    /// words itself.
+    pub(super) fn setting(key: &str, fault: PluginSettingFault, message: &str) -> Self {
+        let mut reject = Self::invalid(&format!("{key}: {message}"));
+        reject.0.0.plugin_setting = Some(PluginSettingRefusal {
+            key: key.to_owned(),
+            fault: fault.into(),
+        });
+        reject
     }
 
     /// The target does not exist, or the member may not see it. The two

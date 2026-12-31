@@ -133,6 +133,10 @@ pub enum Failure {
     /// Its code broke off, or it broke a rule.
     #[error("the plugin broke off: {0}")]
     Trap(String),
+    /// Its code broke off, and had asked for more memory than it may have,
+    /// which most programs do not survive.
+    #[error("the plugin broke off: {0}")]
+    Memory(String),
     /// It took nothing while something waited.
     #[error("the plugin does not answer")]
     Hanging,

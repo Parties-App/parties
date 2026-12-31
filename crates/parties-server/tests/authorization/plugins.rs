@@ -7,7 +7,7 @@ use parties_server::gate::RequestKind;
 use parties_testkit::TestPlugin;
 
 use super::common::playing::{command, end, player, start};
-use super::common::plugins::announce;
+use super::common::plugins::{announce, facts};
 use super::common::{Client, code};
 use super::{Fixture, send};
 
@@ -51,6 +51,7 @@ pub fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
             plugin_id,
             version: "1.0.0".to_owned(),
             capabilities: vec!["chat-post".to_owned()],
+            sha512: facts(&dice().pack()).sha512.to_vec().into(),
         }),
         RequestKind::ConfigurePlugin => Body::ConfigurePlugin(v2::ConfigurePlugin {
             plugin_id,
@@ -72,7 +73,7 @@ pub fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
             keep_files: false,
         }),
         RequestKind::FetchPluginLog => Body::FetchPluginLog(v2::FetchPluginLog { plugin_id }),
-        RequestKind::ListPlugins => Body::ListPlugins(v2::ListPlugins {}),
+        RequestKind::ListPlugins => Body::ListPlugins(v2::ListPlugins::default()),
         other => panic!("{} is not about plugins", other.name()),
     }
 }

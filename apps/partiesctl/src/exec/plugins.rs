@@ -3,11 +3,12 @@
 use core::fmt::Write as _;
 
 use parties_core::{RequestError, TransferError};
-use parties_plugin_api::manifest::{Asked, Capability};
-use parties_plugin_api::{NetworkRule, Target, Transport};
-use parties_proto::plugins::{ListedPlugin, check_log, listed};
+use parties_proto::plugins::{ListedPlugin, check_log, is_all_of_the_internet, listed};
 use parties_proto::v2::plugin_setting_change::Value;
-use parties_proto::v2::{self, PluginSettingKind, PluginState};
+use parties_proto::v2::{
+    self, PluginAbility, PluginAbilityKind, PluginReach, PluginSettingKind, PluginState,
+    PluginTransport,
+};
 
 use super::{Run, Secrets};
 use crate::ask::Asker;
@@ -52,60 +53,70 @@ const fn is_described(state: PluginState) -> bool {
     }
 }
 
-/// The entries of `network` that together leave nothing out.
-const ALL_OF_THE_INTERNET: [&str; 3] = ["network *", "network tcp://*:*", "network udp://*:*"];
-
-/// Where an entry of `network` leads, in words: not everybody who approves it
-/// knows what a `*` stands for.
-fn where_to(rule: &NetworkRule) -> String {
-    let named = |host: &dyn core::fmt::Display| visible(&host.to_string()).into_owned();
-    match rule {
-        NetworkRule::Http(Target::Every) => "every web site".to_owned(),
-        NetworkRule::Http(Target::Below(parent)) => {
-            format!("every web site below {}", named(parent))
+/// Where a plugin may connect to, in words. `None`: this program does not know
+/// the way it goes there.
+fn where_to(reach: &PluginReach) -> Option<String> {
+    let host = visible(&reach.host);
+    let by = match reach.transport() {
+        PluginTransport::Unspecified => return None,
+        PluginTransport::Http => {
+            return Some(match (reach.host.is_empty(), reach.below) {
+                (true, _) => "every web site".to_owned(),
+                (false, true) => format!("every web site below {host}"),
+                (false, false) => format!("the web site {host}"),
+            });
         }
-        NetworkRule::Http(Target::One(host)) => format!("the web site {}", named(host)),
-        NetworkRule::Socket {
-            transport,
-            target,
-            port,
-        } => {
-            let hosts = match target {
-                Target::Every => "every computer on the internet".to_owned(),
-                Target::Below(parent) => format!("every name below {}", named(parent)),
-                Target::One(host) => named(host),
-            };
-            let by = match transport {
-                Transport::Tcp => "TCP",
-                Transport::Udp => "UDP",
-            };
-            let port = port.map_or("any port".to_owned(), |port| format!("port {port}"));
-            format!("{hosts}, by {by} at {port}")
-        }
-    }
+        PluginTransport::Tcp => "TCP",
+        PluginTransport::Udp => "UDP",
+    };
+    let hosts = match (reach.host.is_empty(), reach.below) {
+        (true, _) => "every computer on the internet".to_owned(),
+        (false, true) => format!("every name below {host}"),
+        (false, false) => host.into_owned(),
+    };
+    let port = match reach.port {
+        0 => "any port".to_owned(),
+        port => format!("port {port}"),
+    };
+    Some(format!("{hosts}, by {by} at {port}"))
 }
 
-/// What a plugin asks for, in words.
-fn in_words(asked: &str) -> String {
-    let capability = match asked.parse::<Asked>() {
-        Ok(Asked::Network(rule)) => return format!("connect to {}", where_to(&rule)),
-        Ok(Asked::For(capability)) => capability,
-        // A newer server knows more than this program.
-        Err(_) => {
-            return format!(
-                "{} (this program does not know what that is)",
-                visible(asked)
-            );
+/// Something a plugin asks for, in words. `None`: a newer server knows more
+/// than this program.
+fn known(ability: &PluginAbility) -> Option<String> {
+    let words = match ability.kind() {
+        PluginAbilityKind::Unspecified => return None,
+        PluginAbilityKind::VoicePlay => "play sound in the voice channels it works in",
+        PluginAbilityKind::VoiceListen => {
+            "hear everybody who speaks in the voice channels it works in"
+        }
+        PluginAbilityKind::ChatPost => "write messages in the text channels it works in",
+        PluginAbilityKind::ChatRead => "read all messages in the text channels it works in",
+        PluginAbilityKind::Commands => {
+            let names = ability.commands.iter();
+            let names: Vec<String> = names.map(|name| format!("/{}", visible(name))).collect();
+            return Some(format!(
+                "offer commands in the text channels it works in: {}",
+                names.join(", ")
+            ));
+        }
+        PluginAbilityKind::Disk => {
+            let mebibytes = ability.disk.div_ceil(1 << 20);
+            return Some(format!("keep up to {mebibytes} MiB of files"));
+        }
+        PluginAbilityKind::Network => {
+            let reach = ability.network.as_ref()?;
+            return Some(format!("connect to {}", where_to(reach)?));
         }
     };
-    match capability {
-        Capability::VoicePlay => "play sound in the voice channels it works in",
-        Capability::VoiceListen => "hear everybody who speaks in the voice channels it works in",
-        Capability::ChatPost => "write messages in the text channels it works in",
-        Capability::ChatRead => "read all messages in the text channels it works in",
-        Capability::Commands => "offer commands in the text channels it works in",
-    }
-    .to_owned()
+    Some(words.to_owned())
+}
+
+fn in_words(ability: &PluginAbility) -> String {
+    known(ability).unwrap_or_else(|| {
+        let written = visible(&ability.capability);
+        format!("{written} (this program does not know what that is)")
+    })
 }
 
 /// What the owner is shown before they approve.
@@ -118,19 +129,18 @@ fn asks_for(plugin: &ListedPlugin) -> String {
         visible(&info.id),
         visible(&info.publisher)
     );
-    for asked in &info.capabilities {
-        let new = if info.unapproved.contains(asked) {
-            "  (not approved yet)"
-        } else {
+    for ability in &info.abilities {
+        let new = if ability.approved {
             ""
+        } else {
+            "  (not approved yet)"
         };
-        let _ = writeln!(text, "  - {}{new}", in_words(asked));
+        let _ = writeln!(text, "  - {}{new}", in_words(ability));
     }
-    if info.capabilities.is_empty() {
+    if info.abilities.is_empty() {
         text.push_str("  - nothing\n");
     }
-    let asks = |entry: &&str| info.capabilities.iter().any(|asked| asked == entry);
-    if ALL_OF_THE_INTERNET.iter().all(asks) {
+    if is_all_of_the_internet(&info.abilities) {
         text.push_str("That is all of the internet.\n");
     }
     text
@@ -138,7 +148,7 @@ fn asks_for(plugin: &ListedPlugin) -> String {
 
 impl Run<'_> {
     async fn installed(&self) -> Result<Vec<ListedPlugin>, CtlError> {
-        let page = self.fetch(v2::ListPlugins {}).await?;
+        let page = self.fetch(v2::ListPlugins::default()).await?;
         listed(page).map_err(|error| {
             CtlError::Local(format!("the list of the server cannot be read: {error}"))
         })
@@ -249,19 +259,14 @@ impl Run<'_> {
     }
 
     /// Shows what a plugin asks for, and approves that and nothing else: the
-    /// server refuses when it is another version by now.
+    /// server refuses when it is another package by now.
     async fn approve(&self, id: &str, yes: bool, asker: &mut Asker<'_>) -> Result<(), CtlError> {
         let plugin = self.described(id).await?;
         asker.say(&asks_for(&plugin));
         if !yes && !asker.agreed("Allow it?")? {
             return Err(CtlError::Local("not approved; nothing changed".to_owned()));
         }
-        self.ask(v2::ApprovePlugin {
-            plugin_id: id.to_owned(),
-            version: plugin.info.version,
-            capabilities: plugin.info.capabilities,
-        })
-        .await?;
+        self.ask(plugin.approval()).await?;
         Ok(())
     }
 
@@ -312,58 +317,96 @@ impl Run<'_> {
 mod tests {
     use super::*;
 
+    fn ability(kind: PluginAbilityKind) -> PluginAbility {
+        PluginAbility {
+            kind: kind.into(),
+            capability: "as\u{1b}[2J-written".to_owned(),
+            ..PluginAbility::default()
+        }
+    }
+
+    fn network(transport: PluginTransport, host: &str, below: bool, port: u32) -> PluginAbility {
+        PluginAbility {
+            network: Some(PluginReach {
+                transport: transport.into(),
+                host: host.to_owned(),
+                below,
+                port,
+            }),
+            ..ability(PluginAbilityKind::Network)
+        }
+    }
+
     #[test]
     fn everything_a_plugin_can_ask_for_is_said_in_words() {
-        for capability in Capability::ALL {
-            let asked = Asked::For(capability).to_string();
-            assert!(in_words(&asked).contains(' '), "{asked}");
+        use PluginTransport::{Http, Tcp, Udp};
+        for kind in [
+            PluginAbilityKind::VoicePlay,
+            PluginAbilityKind::VoiceListen,
+            PluginAbilityKind::ChatPost,
+            PluginAbilityKind::ChatRead,
+        ] {
+            assert!(known(&ability(kind)).is_some(), "{kind:?}");
         }
+        let commands = PluginAbility {
+            commands: vec!["play".to_owned(), "stop".to_owned()],
+            ..ability(PluginAbilityKind::Commands)
+        };
+        assert!(in_words(&commands).ends_with("it works in: /play, /stop"));
+        let disk = PluginAbility {
+            disk: 500 << 20,
+            ..ability(PluginAbilityKind::Disk)
+        };
+        assert_eq!(in_words(&disk), "keep up to 500 MiB of files");
         for (asked, words) in [
-            ("example.org", "the web site example.org"),
-            ("*.example.org", "every web site below example.org"),
-            ("*", "every web site"),
             (
-                "tcp://irc.example.org:6697",
+                network(Http, "example.org", false, 0),
+                "the web site example.org",
+            ),
+            (
+                network(Http, "example.org", true, 0),
+                "every web site below example.org",
+            ),
+            (network(Http, "", false, 0), "every web site"),
+            (
+                network(Tcp, "irc.example.org", false, 6697),
                 "irc.example.org, by TCP at port 6697",
             ),
             (
-                "tcp://irc.example.org:*",
-                "irc.example.org, by TCP at any port",
-            ),
-            (
-                "udp://*.example.org:53",
-                "every name below example.org, by UDP at port 53",
-            ),
-            (
-                "tcp://*.example.org:*",
+                network(Tcp, "example.org", true, 0),
                 "every name below example.org, by TCP at any port",
             ),
-            ("tcp://[2001:db8::1]:80", "[2001:db8::1], by TCP at port 80"),
             (
-                "udp://*:53",
+                network(Udp, "", false, 53),
                 "every computer on the internet, by UDP at port 53",
             ),
         ] {
-            let said = in_words(&format!("network {asked}"));
-            assert_eq!(said, format!("connect to {words}"));
+            assert_eq!(in_words(&asked), format!("connect to {words}"));
         }
-        for asked in ALL_OF_THE_INTERNET {
-            assert!(in_words(asked).starts_with("connect to every "), "{asked}");
+        // What a newer server says is shown as it is written there.
+        for unknown in [
+            ability(PluginAbilityKind::Unspecified),
+            network(PluginTransport::Unspecified, "example.org", false, 0),
+        ] {
+            let words = in_words(&unknown);
+            assert!(words.contains("-written") && words.contains("does not know"));
+            assert!(!words.contains('\u{1b}'));
         }
-        let unknown = in_words("root\u{1b}[2J");
-        assert!(unknown.contains("does not know") && !unknown.contains('\u{1b}'));
     }
 
     #[test]
     fn the_owner_is_shown_all_of_it_and_what_is_new() {
-        let plugin = ListedPlugin {
+        let approved = PluginAbility {
+            approved: true,
+            ..ability(PluginAbilityKind::VoicePlay)
+        };
+        let mut plugin = ListedPlugin {
             info: v2::PluginInfo {
                 id: "org.example.music".to_owned(),
                 name: "Mu\u{202e}sic".to_owned(),
                 version: "1.0.0".to_owned(),
                 publisher: "Example".to_owned(),
-                capabilities: vec!["voice-play".to_owned(), "chat-read".to_owned()],
-                unapproved: vec!["chat-read".to_owned()],
+                abilities: vec![approved, ability(PluginAbilityKind::ChatRead)],
                 ..Default::default()
             },
             settings: Vec::new(),
@@ -375,11 +418,15 @@ mod tests {
         assert!(lines[1].contains("play sound") && !lines[1].contains("not approved"));
         assert!(lines[2].contains("read all messages") && lines[2].contains("not approved"));
 
-        let mut plugin = plugin;
-        plugin.info.capabilities = ALL_OF_THE_INTERNET.map(str::to_owned).into();
+        let every = |transport| network(transport, "", false, 0);
+        plugin.info.abilities = vec![
+            every(PluginTransport::Http),
+            every(PluginTransport::Tcp),
+            every(PluginTransport::Udp),
+        ];
         let all = "That is all of the internet.";
         assert!(asks_for(&plugin).contains(all));
-        plugin.info.capabilities.pop();
+        plugin.info.abilities[2] = network(PluginTransport::Udp, "", false, 53);
         assert!(!asks_for(&plugin).contains(all));
     }
 }

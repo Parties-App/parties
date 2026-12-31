@@ -18,6 +18,8 @@ label = A setting
 pub struct TestPlugin {
     id: String,
     version: String,
+    /// The version of the interface it is made for.
+    api: String,
     /// The line of its notice, if it has one.
     notice: String,
     capabilities: String,
@@ -39,11 +41,19 @@ impl TestPlugin {
         Self {
             id: id.to_owned(),
             version: version.to_owned(),
+            api: "1.0".to_owned(),
             notice: String::new(),
             capabilities: String::new(),
             settings: String::new(),
             files: files.map(|(name, file)| (name.to_owned(), file)).into(),
         }
+    }
+
+    /// Made for another version of the interface.
+    #[must_use]
+    pub fn for_api(mut self, version: &str) -> Self {
+        version.clone_into(&mut self.api);
+        self
     }
 
     /// The key of its notice.
@@ -160,13 +170,14 @@ impl TestPlugin {
         let Self {
             id,
             version,
+            api,
             notice,
             capabilities,
             settings,
             ..
         } = self;
         format!(
-            "[plugin]\nid = \"{id}\"\nversion = \"{version}\"\napi = \"1.0\"\nname = \"name\"\n\
+            "[plugin]\nid = \"{id}\"\nversion = \"{version}\"\napi = \"{api}\"\nname = \"name\"\n\
              summary = \"summary\"\npublisher = \"The tests\"\n{notice}[capabilities]\n{capabilities}\n{settings}\n"
         )
     }

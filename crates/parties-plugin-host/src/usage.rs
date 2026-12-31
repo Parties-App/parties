@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::files::Shown;
 use crate::memory::Memory;
 use crate::meter::Count;
 
@@ -13,8 +14,9 @@ pub struct Usage {
     pub memory: u64,
     /// The most it may have.
     pub memory_limit: u64,
-    /// Bytes of the files in its folder.
-    pub disk: u64,
+    /// Bytes of the files in its folder; `None` until they were counted, which
+    /// is the first a run does. When the run is over it is what it left.
+    pub disk: Option<u64>,
     /// The most they may have.
     pub disk_limit: u64,
     /// How long its code has run.
@@ -28,7 +30,7 @@ pub struct Usage {
 #[derive(Clone, Debug)]
 pub struct Meter {
     pub(crate) memory: Arc<Memory>,
-    pub(crate) disk: Arc<Count>,
+    pub(crate) disk: Arc<Shown>,
     pub(crate) disk_limit: u64,
     /// Microseconds.
     pub(crate) processor: Arc<Count>,

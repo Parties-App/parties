@@ -68,8 +68,39 @@ impl AllFiles {
         }
     }
 
+    /// Puts what a plugin has in the place of what it had, and with that what
+    /// it wrote is on the disk.
+    fn settle(&self, had: u64, has: u64, written: u64) {
+        let mut taken = self.lock();
+        taken.bytes = taken.bytes.saturating_sub(had).saturating_add(has);
+        taken.written = taken.written.saturating_sub(written);
+    }
+
     fn lock(&self) -> MutexGuard<'_, Taken> {
         self.taken.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// How long the files of a plugin are, for others to read. It stays when the
+/// plugin has ended, for the files do.
+#[derive(Debug)]
+pub(crate) struct Shown(Count);
+
+impl Shown {
+    /// No plugin has as many bytes.
+    const NOT_COUNTED: u64 = u64::MAX;
+
+    /// `None` until its folder was counted.
+    pub(crate) fn get(&self) -> Option<u64> {
+        Some(self.0.get()).filter(|bytes| *bytes != Self::NOT_COUNTED)
+    }
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        let count = Count::default();
+        count.set(Self::NOT_COUNTED);
+        Self(count)
     }
 }
 
@@ -79,13 +110,12 @@ pub(crate) struct Part {
     all: Arc<AllFiles>,
     bytes: u64,
     written: u64,
-    /// How long its files are, for others to read.
-    shown: Arc<Count>,
+    shown: Arc<Shown>,
 }
 
 impl Part {
     /// How long the files of the plugin are.
-    pub(crate) fn shown(&self) -> Arc<Count> {
+    pub(crate) fn shown(&self) -> Arc<Shown> {
         Arc::clone(&self.shown)
     }
 
@@ -141,18 +171,16 @@ impl Part {
     /// now. It counts also when it is more than there is room for: what is
     /// there is there.
     pub(crate) fn settle(&mut self, bytes: u64) {
-        let mut taken = self.all.lock();
-        taken.bytes = taken.bytes.saturating_sub(self.bytes).saturating_add(bytes);
-        taken.written = taken.written.saturating_sub(self.written);
+        self.all.settle(self.bytes, bytes, self.written);
         self.bytes = bytes;
         self.written = 0;
-        self.shown.set(bytes);
+        self.shown.0.set(bytes);
     }
 }
 
 impl Drop for Part {
     fn drop(&mut self) {
-        self.settle(0);
+        self.all.settle(self.bytes, 0, self.written);
     }
 }
 
@@ -178,6 +206,21 @@ mod tests {
         second.promise(500, 500, plenty).expect("room");
         drop(second);
         first.promise(900, 900, plenty).expect("room");
+    }
+
+    #[test]
+    fn how_long_the_files_are_is_known_once_they_were_counted_and_stays() {
+        let all = Arc::new(AllFiles::new(1000));
+        let mut part = all.part();
+        let shown = part.shown();
+        assert_eq!(shown.get(), None);
+        part.settle(0);
+        assert_eq!(shown.get(), Some(0));
+        part.settle(700);
+        drop(part);
+        assert_eq!(shown.get(), Some(700));
+        // Only the plugin is gone: its room is there for another.
+        assert_eq!(all.lock().bytes, 0);
     }
 
     #[test]

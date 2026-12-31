@@ -306,15 +306,15 @@ fn nothing_lies_between_or_around_the_files() {
     let (directory_len, directory) = (field(end + 12), field(end + 16));
 
     assert_eq!(fault_of(b""), ArchiveError::NotAnArchive);
-    assert_eq!(fault_of(b"PK\x03\x04"), ArchiveError::NotAnArchive);
-    assert_eq!(
-        fault_of(&[&whole[..], b"x"].concat()),
-        ArchiveError::NotAnArchive
-    );
+    assert_eq!(fault_of(&[b'x'; 100]), ArchiveError::NotAnArchive);
+    // One that was not copied whole, and one with something behind it.
+    assert_eq!(fault_of(b"PK\x03\x04"), ArchiveError::NoEnd);
+    assert_eq!(fault_of(&whole[..whole.len() - 1]), ArchiveError::NoEnd);
+    assert_eq!(fault_of(&[&whole[..], b"x"].concat()), ArchiveError::NoEnd);
     // A comment, although it says how long it is.
     let mut comment = [&whole[..], b"x"].concat();
     comment[end + 20] = 1;
-    assert_eq!(fault_of(&comment), ArchiveError::NotAnArchive);
+    assert_eq!(fault_of(&comment), ArchiveError::NoEnd);
 
     assert_eq!(
         fault_of(&[b"MZ", &whole[..]].concat()),

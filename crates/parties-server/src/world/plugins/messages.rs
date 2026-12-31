@@ -15,7 +15,7 @@ use parties_proto::text;
 use super::super::World;
 use super::AskingPlugin;
 use crate::bounds::MAX_PLUGIN_AUTHORS;
-use crate::plugins::PluginAuthor;
+use crate::plugins::{PluginAuthor, PluginFacts};
 use crate::storage::{Mentions, NewMessage};
 
 impl World {
@@ -103,7 +103,7 @@ impl AskingPlugin<'_> {
         let plugin = self.plugin.id.clone();
         let facts = self.world.package_state(&plugin).facts();
         let author = PluginAuthor {
-            name: written_name(facts.map(|facts| facts.name()).unwrap_or_default(), &plugin),
+            name: written_name(&facts.map(PluginFacts::name).unwrap_or_default(), &plugin),
             plugin,
         };
         let mut authors = self.world.d.plugin_authors.iter();

@@ -59,9 +59,14 @@ const EXTRA_WITHOUT_MEANING: [u16; 5] = [0x000A, 0x5455, 0x5855, 0x7855, 0x7875]
 /// archive names them, cut to a length that can be shown.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ArchiveError {
-    /// The end of the directory is not at the end of the bytes.
-    #[error("it is not a ZIP archive, or something follows it (a comment, for example)")]
+    /// It neither begins nor ends as one.
+    #[error("it is not a ZIP archive")]
     NotAnArchive,
+    /// It begins as an archive and does not end as one.
+    #[error(
+        "the end of the ZIP archive is missing: the file is not whole, or something follows it (a comment, for example)"
+    )]
+    NoEnd,
     /// The files, their directory and its end do not follow each other.
     #[error("its files and their directory do not lie one behind the other")]
     Layout,
@@ -189,13 +194,16 @@ fn checksum(contents: &[u8]) -> u32 {
 /// Nothing is unpacked, and what is allocated is in proportion to `most`. The
 /// sizes the files state are at most what their packed bytes can hold.
 pub(crate) fn read(data: &[u8], most: usize) -> Result<Vec<Entry<'_>>, ArchiveError> {
-    let end_at = data
-        .len()
-        .checked_sub(DIRECTORY_END_LEN)
-        .ok_or(ArchiveError::NotAnArchive)?;
+    let no_end = if data.starts_with(&LOCAL_HEADER.to_le_bytes()) {
+        ArchiveError::NoEnd
+    } else {
+        ArchiveError::NotAnArchive
+    };
+    let end_at = data.len().checked_sub(DIRECTORY_END_LEN);
+    let end_at = end_at.ok_or_else(|| no_end.clone())?;
     let end = Fields(&data[end_at..]);
     if end.u32(0) != DIRECTORY_END || end.u16(20) != 0 {
-        return Err(ArchiveError::NotAnArchive);
+        return Err(no_end);
     }
     let files = usize::from(end.u16(10));
     // It lies on one disk and has as many files there as in all.

@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use super::mark::Mark;
 use super::{Fault, Machine, Order, Running};
 use crate::net::wall_clock;
-use crate::plugins::{RunId, RunState, WantedRun};
+use crate::plugins::{FailedBecause, RunId, RunState, WantedRun};
 
 /// Does what it is told, one thing after the other: a run has ended before the
 /// next begins and before the files go. Over when nobody tells it anything any
@@ -87,6 +87,7 @@ impl<M: Machine> Life<'_, M> {
                 "a plugin does not run"
             );
             let state = RunState::Failed {
+                because: fault.because,
                 reason: fault.reason,
                 retry_at: delay.map(later),
             };
@@ -185,12 +186,20 @@ fn fault_of(end: &End) -> Fault {
         End::CutOff => "the plugin did not end when it was told to",
         End::Failed(Failure::Error(_)) => "the plugin gave up, and its log says why",
         End::Failed(Failure::Trap(_)) => "the plugin broke off, and its log says why",
+        End::Failed(Failure::Memory(_)) => "the plugin asked for more memory than it may have",
         End::Failed(Failure::Hanging) => "the plugin does not answer",
         End::Failed(Failure::Folder(_)) => "the folder of the plugin cannot be used",
         End::Failed(Failure::Host) => "a fault of the server itself ended the plugin",
     };
+    let because = match end {
+        End::Failed(Failure::Folder(_) | Failure::Host) => FailedBecause::Server,
+        End::Failed(Failure::Memory(_)) => FailedBecause::Memory,
+        End::CutOff | End::Failed(Failure::Hanging) => FailedBecause::NoAnswer,
+        End::Finished | End::Failed(Failure::Error(_) | Failure::Trap(_)) => FailedBecause::Plugin,
+    };
     Fault {
         reason: reason.to_owned(),
+        because,
         again: true,
     }
 }

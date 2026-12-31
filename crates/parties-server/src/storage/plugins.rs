@@ -26,7 +26,7 @@ impl Storage {
     pub(super) fn load_plugins(&self) -> Result<BTreeMap<PluginId, InstalledPlugin>, StorageError> {
         let mut statement = self
             .connection
-            .prepare("SELECT id, plugin_id, version, sha512, enabled, off_because FROM plugins")?;
+            .prepare("SELECT id, plugin_id, version, sha512, enabled, off_because, was_approved FROM plugins")?;
         let mut rows = statement.query([])?;
         let mut plugins = BTreeMap::new();
         while let Some(row) = rows.next()? {
@@ -48,6 +48,7 @@ impl Storage {
                 enabled: row.get(4)?,
                 off_because: off_because.transpose()?,
                 approved: self.approved(number)?,
+                was_approved: row.get(6)?,
                 channels: self.plugin_channels(number)?,
                 settings: self.plugin_settings(number)?,
             };
@@ -98,7 +99,7 @@ impl Storage {
         let secret = self.connection.query_row(
             "SELECT value FROM plugin_settings WHERE plugin = ?1 AND key = ?2 AND secret = 1",
             params![stored(plugin.0), key],
-            |row| row.get(0).map(Secret),
+            |row| row.get(0).map(Secret::new),
         );
         Ok(secret.optional()?)
     }
@@ -144,10 +145,11 @@ impl Tx<'_> {
     pub(crate) fn put_plugin(&self, plugin: &InstalledPlugin) -> Result<(), StorageError> {
         let number = stored(plugin.number.0);
         self.tx.execute(
-            "INSERT INTO plugins (id, plugin_id, version, sha512, enabled, off_because) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO UPDATE SET \
+            "INSERT INTO plugins \
+             (id, plugin_id, version, sha512, enabled, off_because, was_approved) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (id) DO UPDATE SET \
              version = excluded.version, sha512 = excluded.sha512, enabled = excluded.enabled, \
-             off_because = excluded.off_because",
+             off_because = excluded.off_because, was_approved = excluded.was_approved",
             params![
                 number,
                 plugin.id.as_str(),
@@ -155,6 +157,7 @@ impl Tx<'_> {
                 plugin.sha512.as_slice(),
                 plugin.enabled,
                 plugin.off_because.map(OffBecause::stored),
+                plugin.was_approved,
             ],
         )?;
         self.tx.execute(
@@ -187,8 +190,8 @@ impl Tx<'_> {
     ) -> Result<(), StorageError> {
         let number = stored(plugin.0);
         let (value, secret) = match value {
-            Some(StoredValue::Plain(value)) => (value, false),
-            Some(StoredValue::Secret(Secret(value))) => (value, true),
+            Some(StoredValue::Plain(value)) => (value.as_str(), false),
+            Some(StoredValue::Secret(secret)) => (secret.says(), true),
             None => {
                 self.tx.execute(
                     "DELETE FROM plugin_settings WHERE plugin = ?1 AND key = ?2",

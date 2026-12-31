@@ -1,15 +1,9 @@
-//! What somebody may write into a setting, and what a plugin asks for in
-//! writing.
+//! What somebody may write into a setting.
 
-use parties_plugin_api::NetworkRule;
 use parties_plugin_api::limits::{MAX_SETTING_CHARS, MAX_SETTING_ROLES};
-use parties_plugin_api::manifest::{
-    Asked, AskedError, Capability, Choice, SettingKind, ValueError,
-};
+use parties_plugin_api::manifest::{Choice, SettingKind, ValueError};
 use parties_proto::limits::MAX_PLUGIN_SETTING_LEN;
 use proptest::prelude::*;
-
-use crate::made::Plugin;
 
 fn number(step: Option<f64>) -> SettingKind {
     SettingKind::Number {
@@ -175,59 +169,4 @@ proptest! {
             }
         }
     }
-
-    /// What a plugin asks for reads back as what it was.
-    #[test]
-    fn what_is_asked_for_is_read_back(text in "(network )?[a-z:/.*0-9-]{0,30}") {
-        if let Ok(asked) = text.parse::<Asked>() {
-            prop_assert_eq!(asked.to_string().parse(), Ok(asked));
-        }
-    }
-}
-
-#[test]
-fn a_manifest_says_what_it_asks_for() {
-    let package = Plugin::music().read().expect("a plugin");
-    let asked = package.manifest().capabilities.asked();
-    let written: Vec<_> = asked.iter().map(ToString::to_string).collect();
-    assert_eq!(
-        written,
-        [
-            "voice-play",
-            "commands",
-            "network api.soundcloud.com",
-            "network *.soundcloud.com",
-            "network *.sndcdn.com",
-        ]
-    );
-    for (text, asked) in written.iter().zip(asked) {
-        assert_eq!(text.parse(), Ok(asked));
-    }
-    for capability in Capability::ALL {
-        let asked = Asked::For(capability);
-        assert_eq!(asked.to_string().parse(), Ok(asked));
-    }
-    assert_eq!("dance".parse::<Asked>(), Err(AskedError::Unknown));
-    assert_eq!("network".parse::<Asked>(), Err(AskedError::Unknown));
-    assert!(matches!(
-        "network ftp://a.b:1".parse::<Asked>(),
-        Err(AskedError::Network(_))
-    ));
-    assert_eq!(
-        Asked::Network(NetworkRule::parse("*").expect("a rule")).to_string(),
-        "network *"
-    );
-}
-
-#[test]
-fn a_package_has_its_words_in_english() {
-    let package = Plugin::music().read().expect("a plugin");
-    assert_eq!(package.english("plugin-name"), Some("Music"));
-    assert_eq!(
-        package.english("setting-client-secret"),
-        Some("Secret of the application")
-    );
-    // What the manifest does not name is the plugin's own.
-    assert_eq!(package.english("queued"), None);
-    assert_eq!(package.english("nothing"), None);
 }

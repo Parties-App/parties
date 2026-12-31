@@ -90,6 +90,7 @@ fn status_golden_bytes() {
         // Speak, bit 33.
         missing_permissions: 1 << 33,
         rule: HierarchyRule::H5.into(),
+        ..Status::default()
     };
     assert_golden(&denied, &hex("08 01 20 8080808020 28 05"));
 

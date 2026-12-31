@@ -2,12 +2,13 @@
 
 use parties_proto::v2::{
     Activity, ActivityEnded, ActivityStarted, ActivityStatus, ActivityUpdated, ApprovePlugin,
-    ConfigurePlugin, EnablePlugin, EndActivity, FetchPluginLog, InstallPlugin, Plugin,
-    PluginArgument, PluginChanged, PluginEntry, PluginInfo, PluginMessage, PluginMoment,
-    PluginPage, PluginPart, PluginRemoved, PluginSecret, PluginSetting, PluginSettingChange,
-    PluginText, PluginTimed, PluginUsage, RemovePlugin, RunCommand, RunCommandResult,
-    SetPluginChannels, StartActivity, StartActivityResult, client_frame, event, plugin_argument,
-    plugin_entry, plugin_setting_change, plugin_text, response,
+    ConfigurePlugin, EnablePlugin, EndActivity, FetchPluginLog, InstallPlugin, ListPlugins, Plugin,
+    PluginAbility, PluginArgument, PluginChanged, PluginChoice, PluginEntry, PluginInfo,
+    PluginMessage, PluginMoment, PluginPage, PluginPart, PluginReach, PluginRemoved, PluginSecret,
+    PluginSetting, PluginSettingChange, PluginText, PluginTimed, PluginUsage, RemovePlugin,
+    RunCommand, RunCommandResult, SetPluginChannels, StartActivity, StartActivityResult,
+    client_frame, event, plugin_argument, plugin_entry, plugin_setting_change, plugin_text,
+    response,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -98,13 +99,16 @@ pub fn plugin_request() -> BoxedStrategy<client_frame::Body> {
         (any::<u64>(), blob(64)).prop_map(|(size, sha512)| {
             client_frame::Body::InstallPlugin(InstallPlugin { size, sha512 })
         }),
-        (text(64), text(20), vec(text(60), 0..6)).prop_map(|(plugin_id, version, capabilities)| {
-            client_frame::Body::ApprovePlugin(ApprovePlugin {
-                plugin_id,
-                version,
-                capabilities,
-            })
-        }),
+        (text(64), text(20), vec(text(60), 0..6), blob(64)).prop_map(
+            |(plugin_id, version, capabilities, sha512)| {
+                client_frame::Body::ApprovePlugin(ApprovePlugin {
+                    plugin_id,
+                    version,
+                    capabilities,
+                    sha512,
+                })
+            }
+        ),
         (text(64), vec(change(), 0..6)).prop_map(|(plugin_id, changes)| {
             client_frame::Body::ConfigurePlugin(ConfigurePlugin { plugin_id, changes })
         }),
@@ -195,19 +199,49 @@ fn usage() -> impl Strategy<Value = PluginUsage> {
     )
 }
 
+fn ability() -> impl Strategy<Value = PluginAbility> {
+    let reach = (enumeration(), text(60), any::<bool>(), any::<u32>());
+    let reach = reach.prop_map(|(transport, host, below, port)| PluginReach {
+        transport,
+        host,
+        below,
+        port,
+    });
+    (
+        (enumeration(), text(60), any::<bool>()),
+        (vec(text(32), 0..4), any::<u64>(), option::of(reach)),
+    )
+        .prop_map(
+            |((kind, capability, approved), (commands, disk, network))| PluginAbility {
+                kind,
+                capability,
+                approved,
+                commands,
+                disk,
+                network,
+            },
+        )
+}
+
 fn info() -> impl Strategy<Value = PluginInfo> {
     (
         (text(64), text(20), text(64), text(200), text(64)),
-        (any::<bool>(), enumeration(), text(60)),
-        (option::of(usage()), any::<u64>(), text(200)),
-        (vec(text(60), 0..6), vec(text(60), 0..6), vec(id(), 0..6)),
+        (any::<bool>(), enumeration(), text(60), enumeration()),
+        (option::of(usage()), any::<u64>(), text(200), blob(64)),
+        (vec(ability(), 0..6), any::<bool>(), vec(id(), 0..6)),
+        (
+            option::of(any::<u64>()),
+            any::<bool>(),
+            vec(enumeration(), 0..3),
+        ),
     )
         .prop_map(
             |(
                 (id, version, name, summary, publisher),
-                (enabled, state, reason),
-                (usage, retry_in_ms, notice),
-                (capabilities, unapproved, channel_ids),
+                (enabled, state, reason, cause),
+                (usage, retry_in_ms, notice, sha512),
+                (abilities, is_update, channel_ids),
+                (folder_size, works_elsewhere, channel_kinds),
             )| PluginInfo {
                 id,
                 version,
@@ -217,14 +251,23 @@ fn info() -> impl Strategy<Value = PluginInfo> {
                 enabled,
                 state,
                 reason,
-                capabilities,
-                unapproved,
                 channel_ids,
                 usage,
                 retry_in_ms,
                 notice,
+                cause,
+                abilities,
+                is_update,
+                sha512,
+                folder_size,
+                works_elsewhere,
+                channel_kinds,
             },
         )
+}
+
+fn choice() -> impl Strategy<Value = PluginChoice> {
+    (text(32), text(200)).prop_map(|(value, label)| PluginChoice { value, label })
 }
 
 fn setting() -> impl Strategy<Value = PluginSetting> {
@@ -232,14 +275,14 @@ fn setting() -> impl Strategy<Value = PluginSetting> {
         (text(32), text(200), text(200), enumeration()),
         (any::<bool>(), any::<bool>(), text(200), any::<u32>()),
         (-1e9..1e9_f64, -1e9..1e9_f64, 0.0..1e3_f64),
-        vec(text(32), 0..5),
+        (vec(choice(), 0..5), any::<bool>()),
     )
         .prop_map(
             |(
                 (key, label, hint, kind),
                 (required, is_set, value, most_chars),
                 (least, most, step),
-                choices,
+                (choices, is_missing),
             )| PluginSetting {
                 key,
                 label,
@@ -253,6 +296,7 @@ fn setting() -> impl Strategy<Value = PluginSetting> {
                 step,
                 choices,
                 hint,
+                is_missing,
             },
         )
 }
@@ -268,6 +312,13 @@ pub fn plugin_result() -> BoxedStrategy<response::Payload> {
         }),
     ]
     .boxed()
+}
+
+/// `ListPlugins`.
+pub fn list_plugins() -> BoxedStrategy<client_frame::Body> {
+    text(20)
+        .prop_map(|language| client_frame::Body::ListPlugins(ListPlugins { language }))
+        .boxed()
 }
 
 /// The page of `ListPlugins`.

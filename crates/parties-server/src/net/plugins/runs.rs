@@ -23,7 +23,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::JoinSet;
 
 use self::mark::Mark;
-use crate::plugins::{PluginRuns, Removal, RunId, RunState, WantedRun};
+use crate::plugins::{FailedBecause, PluginRuns, Removal, RunId, RunState, WantedRun};
 
 /// When it is tried again to write down that no plugin runs any more, or that
 /// what the start found is settled.
@@ -35,6 +35,8 @@ pub(super) struct Fault {
     /// In words for those who administer the server: neither a path nor
     /// anything the plugin said is in them.
     pub reason: String,
+    /// Whose fault it is.
+    pub because: FailedBecause,
     /// It may go better another time.
     pub again: bool,
 }
@@ -44,6 +46,7 @@ impl Fault {
     pub fn not_noted() -> Self {
         Self {
             reason: "the server cannot write to the folder of the plugins".to_owned(),
+            because: FailedBecause::Server,
             again: true,
         }
     }

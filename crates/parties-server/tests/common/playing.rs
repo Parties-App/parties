@@ -16,7 +16,7 @@ use parties_proto::limits::MAX_ACTIVITIES;
 use parties_proto::plugins::check_answer;
 use parties_proto::v2::plugin_text::Kind;
 use parties_proto::v2::{self, PluginText, client_frame::Body, response::Payload};
-use parties_server::plugins::{Ear, News, RunId, RunState};
+use parties_server::plugins::{Ear, FailedBecause, News, RunId, RunState};
 
 use parties_testkit::TestPlugin;
 
@@ -98,7 +98,7 @@ impl Playing {
 pub const NOTHING: Usage = Usage {
     memory: 0,
     memory_limit: 0,
-    disk: 0,
+    disk: None,
     disk_limit: 0,
     processor: Duration::ZERO,
     running: Duration::ZERO,
@@ -106,6 +106,7 @@ pub const NOTHING: Usage = Usage {
 
 pub fn failed(retry_at: Option<parties_perm::Timestamp>) -> RunState {
     RunState::Failed {
+        because: FailedBecause::Plugin,
         reason: "it failed".to_owned(),
         retry_at,
     }
@@ -150,6 +151,7 @@ impl Harness {
             plugin_id: plugin.to_string(),
             version: facts.version.clone(),
             capabilities: facts.asked().to_vec(),
+            sha512: facts.sha512.to_vec().into(),
         };
         self.ok(owner, Body::ApprovePlugin(approve));
     }

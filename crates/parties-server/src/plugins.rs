@@ -12,22 +12,23 @@
 
 mod activities;
 mod clock;
+mod listing;
 mod pages;
 mod runs;
 
 use core::fmt;
-use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use parties_perm::{ChannelId, Timestamp};
+use parties_identity::Zeroizing;
+
+use parties_perm::ChannelId;
 use parties_plugin_api::manifest::{
-    Asked, Capability, FaceManifest, Opens, PluginId, Setting, SettingKind,
+    Capability, FaceManifest, Opens, PluginId, Setting, SettingKind,
 };
-use parties_plugin_api::{Manifest, Package, Part, Parts};
-use parties_plugin_host::Usage;
+use parties_plugin_api::{NamedTexts, Package, Part, Parts};
 use parties_proto::limits::CONTENT_HASH_LEN;
-use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::{self, PluginOpens, PluginSettingKind, PluginState};
+use parties_proto::v2::{self, PluginCause, PluginOpens, PluginState};
 
 use crate::ids::PluginNumber;
 use crate::model::ChannelKind;
@@ -36,9 +37,10 @@ use self::activities::ActivityRules;
 
 pub use self::activities::KeptActivity;
 pub use self::clock::PartyClock;
+pub(crate) use self::listing::Viewer;
 pub use self::pages::{PageEar, PageNews};
 pub use self::runs::{
-    Ear, Gauge, News, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun,
+    Ear, FailedBecause, Gauge, News, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun,
 };
 
 /// What the server keeps of a plugin.
@@ -56,8 +58,12 @@ pub struct InstalledPlugin {
     pub enabled: bool,
     /// Why the server turned it off, if it did.
     pub off_because: Option<OffBecause>,
-    /// What the owner approved, in writing ([`Asked`]).
+    /// What the owner approved, in writing
+    /// ([`Asked`](parties_plugin_api::manifest::Asked)).
     pub approved: BTreeSet<String>,
+    /// There was a version of which everything it asked for was approved: what
+    /// is not approved now is new.
+    pub was_approved: bool,
     /// The channels it works in.
     pub channels: BTreeSet<ChannelId>,
     /// The settings that were given a value, by key.
@@ -74,9 +80,20 @@ pub enum SettingValue {
     Secret,
 }
 
-/// What a secret of a plugin says, on its way to the database or from it.
+/// What a secret of a plugin says, on its way to the database or from it. Its
+/// memory is wiped afterwards.
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Secret(pub(crate) String);
+pub(crate) struct Secret(Zeroizing<String>);
+
+impl Secret {
+    pub(crate) fn new(says: String) -> Self {
+        Self(Zeroizing::new(says))
+    }
+
+    pub(crate) fn says(&self) -> &str {
+        &self.0
+    }
+}
 
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -103,17 +120,21 @@ pub struct PluginFacts {
     pub version: String,
     /// The hash of the package these facts are from.
     pub sha512: [u8; CONTENT_HASH_LEN],
-    /// Name, summary, publisher and notice, in English.
-    words: [String; 4],
-    /// All it asks for, in writing.
+    /// Its texts, and the keys of its name, its summary and its notice.
+    texts: Arc<NamedTexts>,
+    name: String,
+    summary: String,
+    notice: Option<String>,
+    publisher: String,
+    /// All it asks for, and the same in writing.
+    abilities: Vec<v2::PluginAbility>,
     asked: Vec<String>,
     /// It asks to hear voices or to read messages.
     overhears: bool,
     plays_sound: bool,
     /// Where its activities run, if it has any.
     activity: Option<ActivityRules>,
-    /// Its settings, each with its label and its hint in English.
-    settings: Vec<(Setting, [String; 2])>,
+    settings: Vec<Setting>,
     /// What the clients are told of it while it runs.
     wire: v2::Plugin,
 }
@@ -145,6 +166,26 @@ pub struct Packages {
     pub ended_often: bool,
 }
 
+/// Why a plugin is not to run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Lacking {
+    pub state: PluginState,
+    /// Where the state alone does not say it.
+    pub cause: PluginCause,
+    /// The same in words.
+    pub reason: String,
+}
+
+impl Lacking {
+    fn new(state: PluginState, reason: impl Into<String>) -> Self {
+        Self {
+            state,
+            cause: PluginCause::Unspecified,
+            reason: reason.into(),
+        }
+    }
+}
+
 impl<'a> PackageState<'a> {
     /// What the package says.
     #[must_use]
@@ -160,45 +201,42 @@ impl PluginFacts {
     /// What `package`, a file with this hash, says.
     #[must_use]
     pub fn of(package: &Package, sha512: [u8; CONTENT_HASH_LEN]) -> Self {
-        let Manifest {
-            face,
-            capabilities,
-            settings,
-            ..
-        } = package.manifest();
+        let manifest = package.manifest();
+        let face = &manifest.face;
         let about = &face.plugin;
-        let english = |key: &str| package.english(key).unwrap_or_default().to_owned();
-        let maybe = |key: &Option<String>| key.as_deref().map(english).unwrap_or_default();
+        let has = |capability| manifest.capabilities.has(capability);
+        let abilities = manifest.abilities();
+        let asked = abilities.iter().map(|one| one.capability.clone());
         Self {
             wire: wire_plugin(face, package.parts()),
             id: about.id.clone(),
             version: about.version.to_string(),
             sha512,
-            words: [
-                english(&about.name),
-                english(&about.summary),
-                about.publisher.clone(),
-                maybe(&about.notice),
-            ],
-            asked: capabilities.asked().iter().map(Asked::to_string).collect(),
-            overhears: [Capability::VoiceListen, Capability::ChatRead]
-                .into_iter()
-                .any(|capability| capabilities.has(capability)),
-            plays_sound: capabilities.has(Capability::VoicePlay),
+            texts: Arc::new(package.texts().clone()),
+            name: about.name.clone(),
+            summary: about.summary.clone(),
+            notice: about.notice.clone(),
+            publisher: about.publisher.clone(),
+            asked: asked.collect(),
+            abilities,
+            overhears: has(Capability::VoiceListen) || has(Capability::ChatRead),
+            plays_sound: has(Capability::VoicePlay),
             activity: face.activity.as_ref().map(ActivityRules::from),
-            settings: settings
-                .iter()
-                .map(|setting| {
-                    let words = [english(&setting.label), maybe(&setting.hint)];
-                    (setting.clone(), words)
-                })
-                .collect(),
+            settings: manifest.settings.clone(),
         }
     }
 
-    /// Its name, in English.
-    pub(crate) fn name(&self) -> &str {
-        &self.words[0]
+    /// The text behind a key of the manifest, which every package has in
+    /// English.
+    fn say(&self, language: &str, key: &str) -> String {
+        let text = self.texts.say(language, key);
+        text.unwrap_or_default().to_owned()
+    }
+
+    /// Its name, in English: what is written in the chat stands there for
+    /// everybody.
+    pub(crate) fn name(&self) -> String {
+        self.say("", &self.name)
     }
 
     /// The plugin for the clients.
@@ -229,6 +267,13 @@ impl PluginFacts {
         rules.map_or(0, |rules| rules.most_in(kind))
     }
 
+    /// The kinds of channels it can work in. A plugin without an activity
+    /// answers commands and writes, which goes in all.
+    pub(crate) fn channel_kinds(&self) -> impl Iterator<Item = ChannelKind> {
+        let kinds = [ChannelKind::Voice, ChannelKind::Text].into_iter();
+        kinds.filter(|kind| self.activity.is_none() || self.activities_in(*kind) > 0)
+    }
+
     /// Whether it has a command of this name.
     pub(crate) fn has_command(&self, name: &str) -> bool {
         self.wire.commands.iter().any(|command| command == name)
@@ -250,8 +295,7 @@ impl PluginFacts {
     /// One of its settings.
     #[must_use]
     pub fn setting(&self, key: &str) -> Option<&Setting> {
-        let mut settings = self.settings.iter().map(|(setting, _)| setting);
-        settings.find(|setting| setting.key == key)
+        self.settings.iter().find(|setting| setting.key == key)
     }
 
     /// Whether a value a setting was given holds in this version too: the
@@ -277,105 +321,62 @@ impl InstalledPlugin {
             .collect()
     }
 
+    /// The plugin has another package, or the owner approved something: keeps
+    /// in mind that nothing is left to approve, if that is so.
+    pub(crate) fn note_approval(&mut self, facts: &PluginFacts) {
+        self.was_approved |= self.unapproved(facts).is_empty();
+    }
+
     /// Whether it is to run: it is on and lacks nothing.
     pub(crate) fn is_wanted(&self, package: PackageState<'_>) -> bool {
         self.lacking(package).is_none()
     }
 
-    /// Why it is not to run, as a state and in words. `None`: it is.
-    pub(crate) fn lacking(&self, package: PackageState<'_>) -> Option<(PluginState, String)> {
+    /// Why it is not to run. `None`: it is.
+    pub(crate) fn lacking(&self, package: PackageState<'_>) -> Option<Lacking> {
         let facts = match package {
             PackageState::Read(facts) => facts,
             PackageState::Checking => {
                 let reason = "the server has just started and is reading its package";
-                return Some((PluginState::Checking, reason.to_owned()));
+                return Some(Lacking::new(PluginState::Checking, reason));
             }
             PackageState::Unreadable => {
                 let reason = "its package cannot be read, and the log of the server says why: \
                               start the server again, or install the plugin again";
-                return Some((PluginState::Unreadable, reason.to_owned()));
+                return Some(Lacking::new(PluginState::Unreadable, reason));
             }
             PackageState::Missing => {
                 let reason = "Install it again: its package is missing or damaged";
-                return Some((PluginState::InstallAgain, reason.to_owned()));
+                return Some(Lacking::new(PluginState::InstallAgain, reason));
             }
         };
         if !self.unapproved(facts).is_empty() {
             let reason = "waits: the owner has not approved all it asks for";
-            return Some((PluginState::NeedsApproval, reason.to_owned()));
+            return Some(Lacking::new(PluginState::NeedsApproval, reason));
         }
         if !self.enabled {
             let reason = self.off_because.map_or("is off", OffBecause::words);
-            return Some((PluginState::Off, reason.to_owned()));
+            let cause = self.off_because;
+            return Some(Lacking {
+                cause: cause.map_or(PluginCause::TurnedOff, OffBecause::cause),
+                ..Lacking::new(PluginState::Off, reason)
+            });
         }
-        let lacking = facts.settings.iter().find(|(setting, _)| {
-            setting.required
-                && setting.kind.default_value().is_none()
-                && !self.settings.contains_key(&setting.key)
-        });
-        lacking.map(|(setting, _)| {
+        let lacking = facts
+            .settings
+            .iter()
+            .find(|setting| self.waits_for(setting));
+        lacking.map(|setting| {
             let reason = format!("waits: the setting {} needs a value", setting.key);
-            (PluginState::NeedsSettings, reason)
+            Lacking::new(PluginState::NeedsSettings, reason)
         })
     }
 
-    /// The plugin as `ListPlugins` has it at the moment `now`, for somebody who
-    /// sees these channels. `run` is what became of its run, if it is wanted.
-    pub(crate) fn listed(
-        &self,
-        package: PackageState<'_>,
-        run: Option<&RunState>,
-        now: Timestamp,
-        sees: impl Fn(ChannelId) -> bool,
-    ) -> ListedPlugin {
-        let (mut usage, mut retry_in_ms) = (None, 0);
-        let (state, reason) = match (self.lacking(package), run) {
-            (Some(lacking), _) => lacking,
-            (None, None | Some(RunState::Preparing)) => {
-                (PluginState::Preparing, "is being prepared".to_owned())
-            }
-            (None, Some(RunState::Running { gauge, .. })) => {
-                usage = Some(wire_usage(gauge.read()));
-                (PluginState::Running, "runs".to_owned())
-            }
-            (None, Some(RunState::Failed { reason, retry_at })) => {
-                // 0 is for one that is not started again.
-                let left = retry_at.map(|at| at.0.saturating_sub(now.0).max(1));
-                retry_in_ms = left.unwrap_or(0);
-                (PluginState::Failed, reason.clone())
-            }
-        };
-        let facts = package.facts();
-        let [name, summary, publisher, notice] =
-            facts.map(|facts| facts.words.clone()).unwrap_or_default();
-        let channels = self.channels.iter().filter(|channel| sees(**channel));
-        let info = v2::PluginInfo {
-            id: self.id.to_string(),
-            version: self.version.clone(),
-            name,
-            summary,
-            publisher,
-            enabled: self.enabled,
-            state: state.into(),
-            reason,
-            capabilities: facts.map(|facts| facts.asked.clone()).unwrap_or_default(),
-            unapproved: facts
-                .map(|facts| self.unapproved(facts))
-                .unwrap_or_default(),
-            channel_ids: channels.map(|channel| channel.0).collect(),
-            usage,
-            retry_in_ms,
-            notice,
-        };
-        let settings = facts.map_or(&[][..], |facts| &facts.settings).iter();
-        ListedPlugin {
-            info,
-            settings: settings
-                .map(|(setting, words)| {
-                    wire_setting(setting, words, self.settings.get(&setting.key))
-                })
-                .collect(),
-        }
+    /// Whether it does not run before this setting has a value.
+    fn waits_for(&self, setting: &Setting) -> bool {
+        setting.required
+            && setting.kind.default_value().is_none()
+            && !self.settings.contains_key(&setting.key)
     }
 }
 
@@ -397,73 +398,6 @@ fn wire_plugin(face: &FaceManifest, parts: &Parts) -> v2::Plugin {
         assets: parts.assets.as_ref().map(part),
         code: parts.code.as_ref().map(part),
         commands: face.commands.iter().map(|one| one.name.clone()).collect(),
-    }
-}
-
-fn wire_usage(usage: Usage) -> v2::PluginUsage {
-    let ms = |time: Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
-    v2::PluginUsage {
-        memory: usage.memory,
-        memory_limit: usage.memory_limit,
-        disk: usage.disk,
-        disk_limit: usage.disk_limit,
-        processor_ms: ms(usage.processor),
-        running_ms: ms(usage.running),
-    }
-}
-
-fn wire_setting(
-    setting: &Setting,
-    [label, hint]: &[String; 2],
-    given: Option<&SettingValue>,
-) -> v2::PluginSetting {
-    let value = match given {
-        Some(SettingValue::Plain(value)) => value.clone(),
-        Some(SettingValue::Secret) => String::new(),
-        None => setting.kind.default_value().unwrap_or_default(),
-    };
-    let wire = v2::PluginSetting {
-        key: setting.key.clone(),
-        label: label.clone(),
-        hint: hint.clone(),
-        required: setting.required,
-        is_set: given.is_some(),
-        value,
-        ..v2::PluginSetting::default()
-    };
-    match &setting.kind {
-        SettingKind::Text { most, .. } => v2::PluginSetting {
-            kind: PluginSettingKind::Text.into(),
-            most_chars: *most,
-            ..wire
-        },
-        SettingKind::Secret { most } => v2::PluginSetting {
-            kind: PluginSettingKind::Secret.into(),
-            most_chars: *most,
-            ..wire
-        },
-        SettingKind::Number {
-            least, most, step, ..
-        } => v2::PluginSetting {
-            kind: PluginSettingKind::Number.into(),
-            least: *least,
-            most: *most,
-            step: step.unwrap_or(0.0),
-            ..wire
-        },
-        SettingKind::Toggle { .. } => v2::PluginSetting {
-            kind: PluginSettingKind::Toggle.into(),
-            ..wire
-        },
-        SettingKind::Choice { choices, .. } => v2::PluginSetting {
-            kind: PluginSettingKind::Choice.into(),
-            choices: choices.iter().map(|choice| choice.value.clone()).collect(),
-            ..wire
-        },
-        SettingKind::Roles => v2::PluginSetting {
-            kind: PluginSettingKind::Roles.into(),
-            ..wire
-        },
     }
 }
 

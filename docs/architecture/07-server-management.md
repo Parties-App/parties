@@ -180,8 +180,10 @@ knows any more whom it was about (section 12).
 
 What is done with plugins is an entry each: installed or updated, approved,
 settings, channels, turned on or off, removed. The target has the id of the
-plugin as its name. A setting is there by its key with both values, a secret as
-"changed", also one that an update dropped. Channels that were added and
+plugin as its name. More than 15 settings changed at once are in as many entries
+as they need. A setting is there by its key with both values, a secret as
+"changed", also one that an update dropped. The channels a plugin is on in from
+the start are in the entry about its installation. Channels that were added and
 channels that were taken away are there by their ids, as an overwrite is, for
 whoever may read the log. That somebody started or ended an activity is not
 there. A message of a plugin that a moderator deleted is there as every other,
@@ -270,7 +272,8 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   it has to be installed again. `set <id> <key>
   --unset` takes a value away, `channels <id> --none` leaves no channel. What
   changed is shown as the plugin then is, a secret as "(a secret)". `list`
-  says whether a plugin runs, what it takes of the machine, and why it does not
+  says whether a plugin runs, what it takes of the machine, how long its files
+  are, whether it is on in channels one does not see, and why it does not
   run and when it is tried again. `log` prints the newest lines a plugin wrote,
   with what the server says of its runs; control characters are shown and not obeyed.
   `activities` lists what plugins do in the channels the identity sees, with who

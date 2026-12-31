@@ -102,43 +102,47 @@ pub enum AddStep {
     Approving,
 }
 
-/// Why a plugin was not added. Where nothing else is said, the party is as it
-/// was before.
+/// Why a plugin was not added. What it says of the party holds for what this
+/// call did: somebody else may change something at any time.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum AddPluginError {
     /// The server does not take the package: it may be of another version than
-    /// this client.
+    /// this client. The party is as it was before.
     #[error("the server refuses the package: {fault:?}")]
     Refused {
         /// What is wrong with it.
         fault: PluginPackageFault,
     },
-    /// The file is another one than was shown, or cannot be read any more.
+    /// The file is another one than was shown, or cannot be read any more. The
+    /// party is as it was before.
     #[error("the file is not the one that was read")]
     FileChanged,
-    /// Another package is on its way to the server.
+    /// Another package is on its way to the server. Nothing of this one was
+    /// sent.
     #[error("another package is on its way")]
     AnotherOnItsWay,
     /// The files of the plugin are being deleted, after somebody removed it. A
-    /// little later there is room for it.
+    /// little later there is room for it. The party is as it was before.
     #[error("the files of the plugin that was removed are still there")]
     StillRemoving,
-    /// The party has as many plugins as it may.
+    /// The party has as many plugins as it may, and stays as it was before.
     #[error("the party has as many plugins as it may")]
     Full,
     /// The party has something else than was shown, by somebody else: nothing
     /// was approved.
     #[error("the party has another package of the plugin than the one that was shown")]
     NotWhatWasShown,
-    /// The connection was lost. The plugin may be there or not, and waits for
-    /// approval if it is: the list says.
+    /// The connection was lost. The plugin may be there or not, and approved or
+    /// not: the list says.
     #[error("the connection was lost")]
     Disconnected,
     /// The plugin is there. The server did not take the approval, or did not
     /// answer to it: the list says how it stands.
     #[error("the plugin is not approved: {0}")]
     NotApproved(#[source] RequestError),
-    /// Something else.
+    /// Something else. After `Refused` the party is as it was before. After any
+    /// other, as `TimedOut` or `Reset`, the server may have had all of the file
+    /// by then: the plugin may be there, without its approval. The list says.
     #[error(transparent)]
     Failed(TransferError),
 }

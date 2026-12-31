@@ -3,7 +3,7 @@
 use core::fmt::Write as _;
 
 use parties_core::{RequestError, TransferError};
-use parties_proto::plugins::{ListedPlugin, check_log, listed};
+use parties_proto::plugins::{ListedPlugin, check_log, is_all_of_the_internet, listed};
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{
     self, PluginAbility, PluginAbilityKind, PluginReach, PluginSettingKind, PluginState,
@@ -117,22 +117,6 @@ fn in_words(ability: &PluginAbility) -> String {
         let written = visible(&ability.capability);
         format!("{written} (this program does not know what that is)")
     })
-}
-
-/// Whether nothing on the internet is left out: every host at every port, in
-/// every way.
-fn is_all_of_the_internet(abilities: &[PluginAbility]) -> bool {
-    let reaches = abilities.iter().filter_map(|one| one.network.as_ref());
-    let every: Vec<PluginTransport> = reaches
-        .filter(|reach| reach.host.is_empty() && reach.port == 0)
-        .map(PluginReach::transport)
-        .collect();
-    let ways = [
-        PluginTransport::Http,
-        PluginTransport::Tcp,
-        PluginTransport::Udp,
-    ];
-    ways.iter().all(|way| every.contains(way))
 }
 
 /// What the owner is shown before they approve.

@@ -204,8 +204,9 @@ macro_rules! requests {
 //   often.
 // - `Join`: entering and leaving voice, starting and stopping a track.
 // - `ChatSend`: what puts something into a chat.
-// - `Pages`: reads. `HeavyPages` has no row: what makes a read a heavy one
-//   is in what it asks for (`rate_class`).
+// - `Pages`: reads. `HeavyPages`: the list of the plugins, which can be
+//   tens of MiB. What makes any other read a heavy one is in what it asks for
+//   (`rate_class`).
 // - `Search`: the full-text search.
 // - `Admin`: every change to the server, to a channel, to a role or to a
 //   member, the member's own profile and keys included, and the removal of
@@ -299,7 +300,7 @@ requests! {
         SetPluginChannels = 259, Admin;
         EnablePlugin = 260, Admin;
         RemovePlugin = 261, Admin;
-        ListPlugins = 262, Pages;
+        ListPlugins = 262, HeavyPages;
         StartActivity = 263, Activity;
         EndActivity = 264, Activity;
         RunCommand = 265, Command;

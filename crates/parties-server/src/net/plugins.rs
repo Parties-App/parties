@@ -48,6 +48,7 @@ use tokio::sync::{Mutex, OnceCell, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::World;
+use crate::outcome::Outcome;
 use crate::plugins::{Packages, PartyClock, PluginRuns};
 use crate::storage::StorageError;
 use crate::world::PluginTicket;
@@ -311,13 +312,22 @@ async fn read_packages(
 
 /// Counts the files of a plugin and tells the world.
 async fn count_files(world: &mpsc::Sender<Command>, store: &PluginStore, plugin: PluginId) {
-    if world.is_closed() {
+    let (tell, told) = oneshot::channel();
+    let id = plugin.clone();
+    let act: HostAction = Box::new(move |world, _| {
+        // Whoever gave up needs no number.
+        let _ = tell.send(world.plugin_number(&id));
+        Outcome::default()
+    });
+    // A world that has ended drops the question.
+    let _ = world.send(Command::Host { act }).await;
+    let Ok(Some(number)) = told.await else {
         return;
-    }
-    let (store, id) = (store.clone(), plugin.clone());
-    if let Some(Some(size)) = on_disk(move || store.count_files(&id)).await {
+    };
+    let store = store.clone();
+    if let Some(Some(size)) = on_disk(move || store.count_files(&plugin)).await {
         let act: HostAction =
-            Box::new(move |world, now| world.plugin_folder_counted(&plugin, size, now));
+            Box::new(move |world, now| world.plugin_folder_counted(number, size, now));
         // A world that has ended wants to know nothing.
         let _ = world.send(Command::Host { act }).await;
     }
@@ -453,8 +463,9 @@ async fn install(
         if let Some(Err(error)) = tidied {
             tracing::warn!(%error, "parts of the version before are there until the next start");
         }
-        // One that was removed without its files finds them again.
-        count_files(&shared.world, &store, plugin).await;
+        // One that was removed without its files finds them again. However long
+        // they take to count, neither the owner nor the next package waits.
+        tokio::spawn(async move { count_files(&shared.world, &store, plugin).await });
     }
     drop(ticket);
     installed

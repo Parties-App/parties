@@ -203,12 +203,13 @@ fn how_long_the_files_are_is_known_while_it_runs_and_while_it_does_not() {
     let (mut h, owner) = Harness::open();
     let id = h.install(owner, &TestPlugin::new(MUSIC, "1.0.0"));
     let size = |h: &mut Harness| listed(h, owner).folder_size;
-    let counted = |h: &mut Harness, size: u64| {
-        let outcome = h.world.plugin_folder_counted(&id, size, h.now);
+    let counted = |h: &mut Harness, number, size: u64| {
+        let outcome = h.world.plugin_folder_counted(number, size, h.now);
         h.absorb(outcome);
     };
+    let number = h.world.plugin_number(&id).expect("it is installed");
     assert_eq!(size(&mut h), None, "nobody has counted");
-    counted(&mut h, 10);
+    counted(&mut h, number, 10);
     assert_eq!(size(&mut h), Some(10));
     h.ok(owner, enable(true));
     let run = h.plugin_run(MUSIC);
@@ -225,11 +226,13 @@ fn how_long_the_files_are_is_known_while_it_runs_and_while_it_does_not() {
     h.plugin_became(MUSIC, run, takes(None));
     assert_eq!(size(&mut h), Some(20), "what the run before left");
 
-    // What is counted too late is of nobody.
+    // What is counted too late is of nobody, also when it is there again.
     h.ok(owner, remove(false));
-    counted(&mut h, 30);
+    assert_eq!(h.world.plugin_number(&id), None);
+    counted(&mut h, number, 30);
     h.plugin_files_gone();
     h.install(owner, &TestPlugin::new(MUSIC, "1.0.0"));
+    counted(&mut h, number, 30);
     assert_eq!(size(&mut h), None);
 }
 

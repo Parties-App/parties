@@ -9,17 +9,18 @@ use common::fixtures;
 use parties_proto::bulk::{self, BulkCollector, BulkError};
 use parties_proto::limits::{
     MAX_BULK_FRAME_LEN, MAX_PLUGIN_CAPABILITIES, MAX_PLUGIN_CHANNELS, MAX_PLUGIN_CHOICES,
-    MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_COMMANDS, MAX_PLUGIN_ID_LEN, MAX_PLUGIN_PAGE_ENTRIES,
-    MAX_PLUGIN_SETTING_LEN, MAX_PLUGIN_SETTINGS, MAX_PLUGINS,
+    MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_COMMANDS, MAX_PLUGIN_ID_LEN, MAX_PLUGIN_LIST_MEMORY,
+    MAX_PLUGIN_PAGE_ENTRIES, MAX_PLUGIN_SETTING_LEN, MAX_PLUGIN_SETTINGS, MAX_PLUGINS,
 };
 use parties_proto::plugins::{
-    ListedPlugin, PluginError, check_approve, listed, page, turned_all_off,
+    ListedPlugin, PluginError, check_approve, is_all_of_the_internet, listed, page, turned_all_off,
 };
 use parties_proto::prost::Message as _;
+use parties_proto::v2::plugin_entry::Kind;
 use parties_proto::v2::{
     ApprovePlugin, ClientFrame, ListPlugins, PluginAbility, PluginCause, PluginChoice, PluginEntry,
-    PluginInfo, PluginPage, PluginReach, PluginSetting, PluginState, PluginUsage,
-    client_frame::Body, response::Payload,
+    PluginInfo, PluginPage, PluginReach, PluginSetting, PluginState, PluginTransport, PluginUsage,
+    Response, client_frame::Body, response::Payload,
 };
 
 const ID: &str = "org.example.quiz";
@@ -74,6 +75,28 @@ fn that_the_server_turned_all_off_is_seen_until_the_last_is_settled() {
         with(PluginCause::TurnedOff),
         with(PluginCause::EndedOften)
     ]));
+}
+
+#[test]
+fn all_of_the_internet_is_every_host_at_every_port_in_every_way() {
+    use PluginTransport::{Http, Tcp, Udp};
+    let reach = |transport: PluginTransport, host: &str, port| PluginAbility {
+        network: Some(PluginReach {
+            transport: transport.into(),
+            host: host.to_owned(),
+            below: false,
+            port,
+        }),
+        ..PluginAbility::default()
+    };
+    let web = reach(Http, "", 0);
+    let tcp = reach(Tcp, "", 0);
+    let all = [web.clone(), tcp.clone(), reach(Udp, "", 0)];
+    assert!(is_all_of_the_internet(&all));
+    assert!(!is_all_of_the_internet(&all[1..]));
+    for less in [reach(Udp, "", 53), reach(Udp, "example.org", 0)] {
+        assert!(!is_all_of_the_internet(&[web.clone(), tcp.clone(), less]));
+    }
 }
 
 /// A place in the network with the longest name. Only one of them has commands.
@@ -190,6 +213,107 @@ fn a_list_that_is_too_long_is_refused_while_it_comes() {
             max: MAX_PLUGIN_PAGE_ENTRIES
         })
     );
+}
+
+/// The entries of a page as a client keeps them when each comes in a frame of
+/// its own.
+fn kept(entries: Vec<PluginEntry>) -> Result<Vec<PluginEntry>, BulkError> {
+    let mut collector = BulkCollector::new(&asked())?;
+    for entry in entries {
+        let page = PluginPage {
+            entries: vec![entry],
+        };
+        collector.push(Response {
+            request_id: 9,
+            status: None,
+            payload: Some(Payload::ListPlugins(page)),
+        })?;
+    }
+    match collector.finish()?.payload {
+        Some(Payload::ListPlugins(page)) => Ok(page.entries),
+        other => panic!("not the page: {other:?}"),
+    }
+}
+
+/// An ability of nothing takes two bytes in a frame and a hundred in memory.
+/// Whoever sends thousands of them has them thrown away when they come, and not
+/// when the list is whole.
+#[test]
+fn an_entry_with_too_much_in_it_is_not_kept() {
+    let music = fixtures::plugins::listed_music();
+    let mut many_abilities = music.clone();
+    many_abilities.info.abilities = vec![PluginAbility::default(); 30_000];
+    let mut many_choices = music.clone();
+    many_choices.settings[1].choices = vec![PluginChoice::default(); 30_000];
+    for (odd, why) in [
+        (many_abilities, "30000 capabilities"),
+        (many_choices, "30000 choices"),
+    ] {
+        let entries = page(vec![odd, music.clone()]).entries;
+        let kept = kept(entries).expect("a list");
+        // Of the first the id is left, and none of its settings.
+        assert_eq!(kept.len(), 1 + page(vec![music.clone()]).entries.len());
+        let read = listed(PluginPage { entries: kept }).expect("a list");
+        assert!(read[0].info.reason.contains(why), "{}", read[0].info.reason);
+        assert_eq!(read[1], music);
+    }
+}
+
+/// The hash of a package is read as a piece of its frame. Kept that way it
+/// would keep the frame, whatever else was in it.
+#[test]
+fn a_list_keeps_nothing_of_its_frames() {
+    let payload = Payload::ListPlugins(page(vec![fixtures::plugins::listed_music()]));
+    let frames = bulk::split(9, payload).expect("splits");
+    let frame = Bytes::from(frames[0].encode_to_vec());
+    let mut collector = BulkCollector::new(&asked()).expect("a bulk request");
+    let response = Response::decode(frame.clone()).expect("a response");
+    assert!(!frame.is_unique());
+    collector.push(response).expect("a part of the page");
+    let result = collector.finish().expect("a frame came");
+    assert!(result.payload.is_some());
+    assert!(frame.is_unique());
+}
+
+/// A text that is said twice in a message is the second one, in the room of the
+/// first: every text here is short, and the memory behind it is not.
+#[test]
+fn a_list_takes_no_more_memory_than_it_may() {
+    let with_value = |value: String| {
+        let setting = PluginSetting {
+            key: "server".to_owned(),
+            value,
+            ..PluginSetting::default()
+        };
+        PluginEntry {
+            kind: Some(Kind::Setting(setting)),
+        }
+    };
+    let short = with_value("x".to_owned());
+    let long = with_value("x".repeat(60_000));
+    let twice = [long.encode_to_vec(), short.encode_to_vec()].concat();
+    let info = page(vec![fixtures::plugins::listed_music()])
+        .entries
+        .remove(0);
+    let plugins = |number: usize| {
+        let entries = (0..number * (1 + MAX_PLUGIN_SETTINGS)).map(|at| {
+            if at % (1 + MAX_PLUGIN_SETTINGS) == 0 {
+                return info.clone();
+            }
+            let setting = PluginEntry::decode(&twice[..]).expect("a setting");
+            assert_eq!(setting, short);
+            setting
+        });
+        kept(entries.collect())
+    };
+    let half = plugins(MAX_PLUGINS / 2).expect("half of them fit");
+    assert_eq!(half.len(), MAX_PLUGIN_PAGE_ENTRIES / 2);
+    let all = plugins(MAX_PLUGINS).expect_err("all of them do not");
+    let BulkError::Plugins(PluginError::TooLong { len, max, .. }) = all else {
+        panic!("{all:?}");
+    };
+    assert_eq!(max, MAX_PLUGIN_LIST_MEMORY);
+    assert!((max..max + 100_000).contains(&len), "{len}");
 }
 
 /// The first two fields of a setting, as a client had them that knows no hint.

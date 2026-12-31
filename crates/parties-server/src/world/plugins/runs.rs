@@ -20,6 +20,7 @@ use parties_proto::v2::{self, event, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
+use crate::ids::PluginNumber;
 use crate::outcome::Outcome;
 use crate::plugins::{Gauge, PluginRuns, Removal, RunId, RunState, WantedRun};
 
@@ -314,19 +315,25 @@ impl World {
         self.finish()
     }
 
-    /// The files in the folder of a plugin were counted, which has this many
+    /// The number of a plugin: one that was removed and added again has another.
+    pub fn plugin_number(&self, plugin: &PluginId) -> Option<PluginNumber> {
+        self.d.plugins.get(plugin).map(|plugin| plugin.number)
+    }
+
+    /// The files in the folder of this plugin were counted, which has this many
     /// bytes. What a run says counts more.
     pub fn plugin_folder_counted(
         &mut self,
-        plugin: &PluginId,
+        number: PluginNumber,
         size: u64,
         now: Timestamp,
     ) -> Outcome {
         self.begin(now);
-        if self.d.plugins.contains_key(plugin)
+        let mut plugins = self.d.plugins.values();
+        if let Some(plugin) = plugins.find(|plugin| plugin.number == number)
             && let Some(desk) = &mut self.plugins
         {
-            let kept = desk.runs.kept.entry(plugin.clone()).or_default();
+            let kept = desk.runs.kept.entry(plugin.id.clone()).or_default();
             kept.folder.counted = Some(size);
         }
         self.finish()

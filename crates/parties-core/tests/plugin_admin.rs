@@ -13,7 +13,7 @@ use parties_core::{
     AddPluginError, AddStep, PluginFile, PluginFileError, RequestError, ServerRef, SessionHandle,
 };
 use parties_proto::bulk;
-use parties_proto::limits::MAX_PLUGIN_PACKAGE_LEN;
+use parties_proto::limits::{MAX_PLUGIN_PACKAGE_LEN, MAX_PLUGINS};
 use parties_proto::plugins::{ListedPlugin, page};
 use parties_proto::v2::client_frame::Body;
 use parties_proto::v2::plugin_setting_change::Value;
@@ -123,6 +123,19 @@ async fn only(by: &SessionHandle) -> ListedPlugin {
     plugins.remove(0)
 }
 
+/// The same once its files are counted, which nobody waits for who adds it.
+async fn only_counted(by: &SessionHandle) -> ListedPlugin {
+    soon(async {
+        loop {
+            let plugin = only(by).await;
+            if plugin.info.folder_size.is_some() {
+                return plugin;
+            }
+        }
+    })
+    .await
+}
+
 fn of(key: &str, value: Value) -> v2::PluginSettingChange {
     v2::PluginSettingChange {
         key: key.to_owned(),
@@ -194,8 +207,8 @@ async fn a_plugin_is_added_set_up_turned_on_and_removed() {
     assert_eq!(steps.last(), Some(&AddStep::Approving));
 
     // Both see it, approved and off, in the language each asks for.
-    let seen = only(&manager).await;
-    assert_eq!(seen, only(owner).await);
+    let seen = only_counted(&manager).await;
+    assert_eq!(seen, only_counted(owner).await);
     assert_eq!(seen.info.name, "Musik");
     assert_eq!(seen.info.summary, "Plays");
     assert_eq!(
@@ -265,12 +278,12 @@ async fn a_plugin_is_added_set_up_turned_on_and_removed() {
     soon(owner.request(remove(true))).await.expect("removed");
     assert!(list(&manager).await.is_empty());
     soon(adds_again(owner, &file)).await;
-    let size = only(owner).await.info.folder_size.expect("it was counted");
-    assert!(size >= 5000, "{size}");
+    let size = only_counted(owner).await.info.folder_size;
+    assert!(size.is_some_and(|size| size >= 5000), "{size:?}");
     // And without them.
     soon(owner.request(remove(false))).await.expect("removed");
     soon(adds_again(owner, &file)).await;
-    assert_eq!(only(owner).await.info.folder_size, Some(0));
+    assert_eq!(only_counted(owner).await.info.folder_size, Some(0));
     party.server.shutdown().await;
 }
 
@@ -353,6 +366,28 @@ async fn an_update_says_of_which_version_and_what_is_new() {
     party.server.shutdown().await;
 }
 
+/// There is room for no other plugin, and still for a version of one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_party_with_as_many_plugins_as_it_may_takes_no_other() {
+    let party = Party::new(220).await;
+    for number in 1..=MAX_PLUGINS {
+        let plugin = TestPlugin::new(&format!("org.example.n{number}"), "1.0.0");
+        let installed = soon(party.owner.install_plugin(plugin.pack().into())).await;
+        installed.expect("there is room");
+    }
+    let file = party.shown(&quiet("1.0.0"), "en").await;
+    let added = soon(party.owner.add_plugin(&file, |_| ())).await;
+    assert_eq!(added, Err(AddPluginError::Full));
+    let plugins = list(&party.owner).await;
+    assert_eq!(plugins.len(), MAX_PLUGINS);
+    assert!(plugins.iter().all(|plugin| plugin.info.id != MUSIC));
+    let newer = TestPlugin::new("org.example.n1", "1.1.0");
+    let file = party.shown(&newer, "en").await;
+    let added = soon(party.owner.add_plugin(&file, |_| ())).await;
+    assert_eq!(added, Ok(()));
+    party.server.shutdown().await;
+}
+
 /// Somebody installs something else between the file and the approval.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nothing_is_approved_but_what_was_shown() {
@@ -432,7 +467,7 @@ async fn whoever_does_not_own_the_party_is_told_so_before_anything_is_sent() {
     party.server.shutdown().await;
 }
 
-/// The session ends while the file goes up.
+/// The session is over before anything is sent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn without_a_connection_the_caller_hears_it_at_once() {
     let party = Party::new(219).await;

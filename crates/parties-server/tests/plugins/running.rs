@@ -15,7 +15,7 @@ use parties_testkit::TestPlugin;
 use super::common::plugins::runs;
 use super::common::temp::TempDatabase;
 use super::common::{Client, Harness, Login, OWNER_SEED, config};
-use super::{MUSIC, enable, kept, last_entry, listed, log, remove, set, state, text};
+use super::{MUSIC, enable, kept, last_entry, listed, log, remove, restarted, set, state, text};
 
 /// A plugin that asks for nothing and needs nothing.
 fn plain(version: &str) -> TestPlugin {
@@ -216,6 +216,35 @@ fn a_plugin_that_may_have_ended_the_server_is_off_and_the_owner_reads_why() {
             (info.state(), &info.reason[..]),
             (PluginState::Off, "is off")
         );
+        assert_eq!(info.cause(), PluginCause::TurnedOff);
+        assert!(!turned_all_off(&h.plugin_list(owner)));
+        h.check();
+    }
+}
+
+/// It is off already. Whoever turns it off all the same has read why, and
+/// nothing is left to say, also after a restart.
+#[test]
+fn turning_off_what_the_server_turned_off_settles_it() {
+    for because in [OffBecause::EndedPreparing, OffBecause::EndedOften] {
+        let (mut h, _) = running();
+        let id = kept(&h).id.clone();
+        h.plugins.found = Some((because, id));
+        let mut h = h.restart();
+        h.plugins.found = None;
+        let owner = h.join(OWNER_SEED, "Owner");
+        let info = h.plugin_list(owner).remove(0).info;
+        assert_ne!(info.cause(), PluginCause::TurnedOff);
+
+        h.ok(owner, enable(false));
+        let settled = last_entry(&h);
+        assert!(settled.actor.is_some(), "somebody did it: {settled:?}");
+        // Once more changes nothing.
+        h.ok(owner, enable(false));
+        assert_eq!(last_entry(&h).id, settled.id);
+        let (mut h, owner) = restarted(h);
+        let info = h.plugin_list(owner).remove(0).info;
+        assert_eq!(info.state(), PluginState::Off);
         assert_eq!(info.cause(), PluginCause::TurnedOff);
         assert!(!turned_all_off(&h.plugin_list(owner)));
         h.check();

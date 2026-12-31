@@ -142,8 +142,14 @@ async fn started(dir: &TempDir) -> (TestServer, Raw) {
     (server, owner)
 }
 
-/// Announces what `sha512` and `size` say; the token. A test asks faster
-/// than the server lets an owner ask, and waits when it is told to.
+/// Waits as the server says that was asked too often. A test asks faster than
+/// the server lets an owner ask.
+async fn wait_as_told(status: &v2::Status, begin: Instant) {
+    assert!(begin.elapsed() < LONG, "never allowed: {status:?}");
+    tokio::time::sleep(Duration::from_millis(status.retry_after_ms.into())).await;
+}
+
+/// Announces what `sha512` and `size` say; the token.
 async fn announce(by: &mut Raw, size: usize, sha512: Bytes) -> Result<Bytes, v2::Status> {
     let body = Body::InstallPlugin(v2::InstallPlugin {
         size: size as u64,
@@ -159,9 +165,7 @@ async fn announce(by: &mut Raw, size: usize, sha512: Bytes) -> Result<Bytes, v2:
         if status.code() != StatusCode::RateLimited {
             return Err(status);
         }
-        assert!(begin.elapsed() < LONG, "never allowed: {status:?}");
-        let wait = u64::from(status.retry_after_ms);
-        tokio::time::sleep(Duration::from_millis(wait)).await;
+        wait_as_told(&status, begin).await;
     }
 }
 
@@ -256,17 +260,22 @@ async fn list(by: &mut Raw) -> Vec<ListedPlugin> {
             begin.elapsed() < LONG,
             "one is still on its way: {plugins:?}"
         );
-        // Pages are answered ten times a second.
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
 }
 
 async fn list_now(by: &mut Raw) -> Vec<ListedPlugin> {
-    let mut frames = by.bulk(Body::ListPlugins(v2::ListPlugins::default())).await;
-    assert_eq!(frames.len(), 1);
-    match frames.remove(0).payload {
-        Some(Payload::ListPlugins(page)) => listed(page).expect("within the limits"),
-        other => panic!("ListPlugins answers with a list, not {other:?}"),
+    let begin = Instant::now();
+    loop {
+        let mut frames = by.bulk(Body::ListPlugins(v2::ListPlugins::default())).await;
+        assert_eq!(frames.len(), 1);
+        let answer = frames.remove(0);
+        if let Some(Payload::ListPlugins(page)) = answer.payload {
+            return listed(page).expect("within the limits");
+        }
+        let status = answer.status.expect("a refusal has a status");
+        assert_eq!(status.code(), StatusCode::RateLimited, "{status:?}");
+        wait_as_told(&status, begin).await;
     }
 }
 

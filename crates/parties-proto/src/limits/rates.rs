@@ -55,7 +55,8 @@ pub enum RateClass {
     ChatSend,
     /// History and member pages.
     Pages,
-    /// Reads that may go through a whole table, and many pictures at once.
+    /// Reads that may go through a whole table, many pictures at once, and the
+    /// list of the plugins.
     HeavyPages,
     /// Search.
     Search,

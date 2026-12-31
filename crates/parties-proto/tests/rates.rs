@@ -10,7 +10,7 @@ use parties_proto::request::rate_class;
 use parties_proto::v2::client_frame::Body;
 use parties_proto::v2::{
     AuditAction, AuditTarget, AuditTargetKind, FetchAuditLog, FetchPicture, ListMembers,
-    SendMessage,
+    ListPlugins, SendMessage,
 };
 
 #[test]
@@ -99,6 +99,10 @@ fn a_read_that_goes_through_a_whole_table_is_a_heavy_one() {
         (audit(kick, 7, None), RateClass::HeavyPages),
         (pictures(LIGHT_PICTURE_FETCH), RateClass::Pages),
         (pictures(LIGHT_PICTURE_FETCH + 1), RateClass::HeavyPages),
+        (
+            Body::ListPlugins(ListPlugins::default()),
+            RateClass::HeavyPages,
+        ),
         // The class of any other request is that of its kind.
         (
             Body::SendMessage(SendMessage::default()),

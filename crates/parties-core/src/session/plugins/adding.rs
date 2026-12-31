@@ -43,9 +43,8 @@ impl SessionHandle {
         path: PathBuf,
         language: &str,
     ) -> Result<PluginFile, PluginFileError> {
-        let reading = timeout(PLUGIN_READ_TIMEOUT, read_apart(path, language.to_owned()));
-        let too_late = |_| Err(PluginFileError::Io(ErrorKind::TimedOut));
-        let mut file = reading.await.unwrap_or_else(too_late)?;
+        let spoken = language.to_owned();
+        let mut file = in_time(move || read(path, &spoken)).await?;
         let list = self.list_plugins(language).await;
         let list = list.map_err(PluginFileError::List)?;
         if let Some(plugin) = list.plugins.iter().find(|one| one.info.id == file.id) {
@@ -58,10 +57,11 @@ impl SessionHandle {
     /// waits until the server has checked it, and approves what was shown.
     /// `on_step` is told of every step, and at most every
     /// [`TRANSFER_PROGRESS_INTERVAL`]
-    /// how much was sent. The plugin is turned on by nobody.
+    /// how much was sent. This does not turn on a plugin that is new.
     ///
     /// Dropping the call stops it. What the server had whole by then may be
-    /// installed, and waits for approval: the list says.
+    /// installed, and from [`AddStep::Approving`] on it may be approved as well:
+    /// the list says.
     ///
     /// # Errors
     ///
@@ -162,16 +162,25 @@ impl From<TransferError> for AddPluginError {
     }
 }
 
-/// Does it on a thread that may wait, when no other file is read.
-async fn read_apart(path: PathBuf, language: String) -> Result<PluginFile, PluginFileError> {
-    let place = READING.acquire().await.ok();
-    let reading = tokio::task::spawn_blocking(move || {
-        let _place = place;
-        read(path, &language)
-    });
-    // The runtime is shutting down.
-    let stopped = |_| Err(PluginFileError::Io(ErrorKind::Interrupted));
-    reading.await.unwrap_or_else(stopped)
+/// Reads a file on a thread that may wait, when no other one is read, and gives
+/// up after [`PLUGIN_READ_TIMEOUT`].
+async fn in_time<T: Send + 'static>(
+    read: impl FnOnce() -> Result<T, PluginFileError> + Send + 'static,
+) -> Result<T, PluginFileError> {
+    let reading = async {
+        let place = READING.acquire().await.ok();
+        let reading = tokio::task::spawn_blocking(move || {
+            let _place = place;
+            read()
+        });
+        // The runtime is shutting down.
+        let stopped = |_| Err(PluginFileError::Io(ErrorKind::Interrupted));
+        reading.await.unwrap_or_else(stopped)
+    };
+    let too_late = |_| Err(PluginFileError::Io(ErrorKind::TimedOut));
+    timeout(PLUGIN_READ_TIMEOUT, reading)
+        .await
+        .unwrap_or_else(too_late)
 }
 
 /// Reads and checks the file at `path`.
@@ -225,5 +234,71 @@ fn replaces(file: &mut PluginFile, plugin: &ListedPlugin) {
         .collect();
     for ability in &mut file.abilities {
         ability.approved = approved.contains(ability.capability.as_str());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use core::time::Duration;
+
+    use tokio::task::JoinHandle;
+    use tokio::time::Instant;
+
+    use super::*;
+
+    type Reading = JoinHandle<Result<u32, PluginFileError>>;
+
+    /// Reads a file that gives a number once the test says so. The channel says
+    /// when a thread began with it.
+    fn slow_file(number: u32) -> (Reading, mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (begins, begun) = mpsc::channel();
+        let (go_on, may) = mpsc::channel();
+        let reading = tokio::spawn(in_time(move || {
+            begins.send(()).expect("the test listens");
+            may.recv().expect("the test says so");
+            Ok(number)
+        }));
+        (reading, begun, go_on)
+    }
+
+    /// Lets everything run that does not wait for time or for a thread.
+    async fn settle() {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// The clock stands still but where the test moves it, for a thread is busy
+    /// all the while. The one place is of the whole program, so this is one
+    /// test.
+    #[tokio::test(start_paused = true)]
+    async fn one_file_is_read_at_a_time_and_none_is_waited_for_longer_than_a_minute() {
+        let begin = Instant::now();
+        let too_late = Ok(Err(PluginFileError::Io(ErrorKind::TimedOut)));
+        let (hung, begun, let_go) = slow_file(1);
+        settle().await;
+        begun.recv().expect("it is read at once");
+        let (second, second_begun, _second) = slow_file(2);
+        settle().await;
+        tokio::time::advance(PLUGIN_READ_TIMEOUT - Duration::from_millis(1)).await;
+        settle().await;
+        assert!(!hung.is_finished() && !second.is_finished());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        settle().await;
+        assert!(hung.is_finished() && second.is_finished());
+        assert_eq!(hung.await.map_err(drop), too_late.clone());
+        assert_eq!(second.await.map_err(drop), too_late);
+        assert_eq!(begin.elapsed(), PLUGIN_READ_TIMEOUT);
+        assert!(second_begun.try_recv().is_err(), "another one was read");
+
+        // The thread that hangs keeps the place, though nobody waits for it.
+        let (third, third_begun, third_goes_on) = slow_file(3);
+        settle().await;
+        assert!(third_begun.try_recv().is_err(), "two are read at a time");
+        let_go.send(()).expect("it still hangs");
+        third_goes_on.send(()).expect("it is not given up");
+        assert_eq!(third.await.expect("no panic"), Ok(3));
     }
 }

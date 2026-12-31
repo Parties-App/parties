@@ -465,7 +465,10 @@ impl World {
         if request.enabled {
             self.plugin_facts(&plugin)?;
         }
-        if plugin.enabled == request.enabled {
+        // The server turned it off, and somebody says that it stays off: that
+        // is settled then.
+        let is_settled = plugin.off_because.is_none();
+        if plugin.enabled == request.enabled && is_settled {
             return Ok(Reply::Empty);
         }
         let mut changes = AuditChanges::new();

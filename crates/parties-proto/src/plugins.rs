@@ -9,6 +9,7 @@
 mod activities;
 mod list;
 pub mod page;
+mod reach;
 mod readable;
 
 use core::fmt;
@@ -34,7 +35,9 @@ pub use self::activities::{
     check_activity, check_answer, check_answer_text, check_command, check_status, check_text,
     check_timed,
 };
+pub(crate) use self::list::ListReader;
 pub use self::list::{ListedPlugin, listed, page, turned_all_off};
+pub use self::reach::is_all_of_the_internet;
 pub use self::readable::{Lines, readable};
 
 /// Why a message about plugins is refused. It names what is wrong and never

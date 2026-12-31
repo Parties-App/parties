@@ -2671,7 +2671,7 @@ pub mod plugin_setting_change {
 pub struct ConfigurePlugin {
     #[prost(string, tag = "1")]
     pub plugin_id: ::prost::alloc::string::String,
-    /// 1 to 16.
+    /// 1 to 32.
     #[prost(message, repeated, tag = "2")]
     pub changes: ::prost::alloc::vec::Vec<PluginSettingChange>,
 }
@@ -2831,8 +2831,9 @@ pub struct PluginInfo {
     /// What it asks for.
     #[prost(message, repeated, tag = "16")]
     pub abilities: ::prost::alloc::vec::Vec<PluginAbility>,
-    /// The owner approved all that a version before this one asked for: what is
-    /// not approved now is new in this one.
+    /// The owner approved all that a version of it asked for: one before this one
+    /// or this one itself, also when that was nothing. What is not approved now is
+    /// new since then.
     #[prost(bool, tag = "17")]
     pub is_update: bool,
     /// SHA-512 of its package, for `ApprovePlugin`.

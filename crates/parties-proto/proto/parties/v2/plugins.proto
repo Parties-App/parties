@@ -276,7 +276,7 @@ message PluginSettingChange {
 // `Status.plugin_setting`.
 message ConfigurePlugin {
   string plugin_id = 1;
-  // 1 to 16.
+  // 1 to 32.
   repeated PluginSettingChange changes = 2;
 }
 
@@ -517,8 +517,9 @@ message PluginInfo {
   PluginCause cause = 15;
   // What it asks for.
   repeated PluginAbility abilities = 16;
-  // The owner approved all that a version before this one asked for: what is
-  // not approved now is new in this one.
+  // The owner approved all that a version of it asked for: one before this one
+  // or this one itself, also when that was nothing. What is not approved now is
+  // new since then.
   bool is_update = 17;
   // SHA-512 of its package, for `ApprovePlugin`.
   bytes sha512 = 18;

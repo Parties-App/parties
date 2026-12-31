@@ -703,6 +703,17 @@ other request on a bulk stream, gets the status `INVALID`.
 | Otherwise | A part of the request's page: the result in `Response` with the number of the request. The receiver appends the repeated fields of the page in the order received (the names of former members, section 5.6, follow the entries); every other field of the page is sent in one frame only, as in `Ready` |
 | End of the stream | The end of the result. A stream that is reset has no result, whatever arrived |
 
+An entry can be much larger in memory than in its frame: a small message
+repeated in it takes two bytes there and more than a hundred here. So a client
+looks at each entry when its frame comes, and holds at most one frame as it was
+sent. The lists within a message, a report and an entry of the audit log are cut
+behind the first that is too much, so that whoever reads the entry still sees
+that it breaks the rule. The roles of a member or of a join code are cut behind
+as many as the state of a server can hold (16,384), and who used a join code
+behind 1000. A plugin that breaks a rule is reduced to its id at once. Of the
+whole list of the plugins a client holds at most 40 MiB, reckoned in memory
+(`MAX_PLUGIN_LIST_MEMORY`), and gives up a longer one.
+
 A request with a `limit` gets at most that many entries; 0 asks for the
 default, and more than the maximum reads as the maximum (section 9). A client
 closes a stream that carries more entries than it asked for. A page says
@@ -897,11 +908,11 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Presence, typing, voice state | 20/s, burst 40 | `SetPresence`, `Typing`, `AckRead`, `SetVoiceState`, `UpdateTrack`, `Subscribe`, `Unsubscribe`, `LinkReport` |
 | Join, leave, move | 5/s, burst 30 | `JoinVoice`, `LeaveVoice`, `PublishTrack`, `UnpublishTrack` |
 | Chat send | 10 per 5 s, burst 12, plus per-channel slow mode | `SendMessage`, `EditMessage`, `AddReaction`, `RemoveReaction`, `BeginUpload` |
-| History and member pages | 10/s, burst 40 | Every bulk request but the search and the heavy reads; `ListKeys`, `FetchServerStats`; `ListPlugins`, `FetchPluginLog` |
+| History and member pages | 10/s, burst 40 | Every bulk request but the search and the heavy reads; `ListKeys`, `FetchServerStats`; `FetchPluginLog` |
 | Activities of plugins | 1 in 2 s, burst 4 | `StartActivity`, `EndActivity`; any request that names a kind the server does not know |
 | Pages of plugins | 2/s, burst 8 | Opening a stream `0x05`; its answer is the end of the page with `RATE_LIMITED` |
 | Commands of plugins | 1/s, burst 5; at most 2 of a member without an answer | `RunCommand` |
-| Heavy reads | 2/s, burst 4 | `ListMembers` with a query; `FetchAuditLog` for an action, or for a kind of target without its id; `FetchPicture` of more than 4 pictures |
+| Heavy reads | 2/s, burst 4 | `ListMembers` with a query; `FetchAuditLog` for an action, or for a kind of target without its id; `FetchPicture` of more than 4 pictures; `ListPlugins` |
 | Search | 2/s, burst 4, for each connection and again for the member over all of theirs; at most 2 of a member under way | `SearchMessages` |
 | Administrative changes | 10/s, burst 40 | Every request of Structure, Roles and Moderation; of Server all but `FetchServerStats`; `DeleteMessage`, `PinMessage`, `UnpinMessage`; the member's own `UpdateProfile`, `LinkKey`, `UnlinkKey`; of Plugins all but `ListPlugins` and `FetchPluginLog` |
 | Keyframe requests | 4/s, burst 4 | The keyframe request datagram |
@@ -920,8 +931,8 @@ track and, with a stream on, more. What bounds the cost instead:
 - a page has at most 100 rows (200 of members), read in the order of their
   ids, and leaves on a stream the connection's flow control paces;
 - a heavy read is one whose cost grows with the server and not with the page,
-  or that carries many pictures (at most 16 of 128 KiB, by their hashes), so it
-  has a small budget of its own (see below);
+  or that carries many pictures (at most 16 of 128 KiB, by their hashes) or the
+  list of the plugins, so it has a small budget of its own (see below);
 - a chat send is a transaction. Its burst is ten files announced for one
   message, the message, and one more;
 - a search may take a second, so it keeps a small budget;
@@ -946,6 +957,12 @@ only a retention that is off by default, and a million entries were chosen.
 | Entries of one actor, 1 in 50, with an action that has none | 5 ms, 6 ms | 68 ms, 100 ms |
 | Entries with a kind of target that all have: all are sorted | 8 ms, 10 ms | 79 ms, 94 ms |
 | 16 pictures of 128 KiB | 7 to 8 ms, 15 ms | 7 to 9 ms, 11 ms |
+
+The list of the plugins is not in the table. The largest there can be, 37 MiB,
+was copied in 16 to 18 ms with a release build, once and by itself (2026-12-31).
+Whoever has the page "Plugins" open asks for it every 10 seconds and after each
+change of their own. That is a twentieth of the budget, and four changes in a
+row are its burst; more of them wait half a second each in the client.
 
 What may take more than about 5 ms is a heavy read. The budget bounds the
 share of one connection, not the length of one read: at the largest size a

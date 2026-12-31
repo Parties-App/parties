@@ -57,6 +57,11 @@ pub const MAX_PLUGIN_CHANNELS: usize = 1000;
 /// every setting.
 pub const MAX_PLUGIN_PAGE_ENTRIES: usize = MAX_PLUGINS * (1 + MAX_PLUGIN_SETTINGS);
 
+/// What a client holds of the list of the plugins at most, in bytes: what the
+/// values take in memory, which is more than on the wire. The largest list there
+/// is fits.
+pub const MAX_PLUGIN_LIST_MEMORY: usize = 40 * 1024 * 1024;
+
 /// How many commands a plugin has at most (21 section 3).
 pub const MAX_PLUGIN_COMMANDS: usize = 16;
 

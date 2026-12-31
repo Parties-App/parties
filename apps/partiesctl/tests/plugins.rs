@@ -80,7 +80,6 @@ fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
     assert_eq!(approved["plugin"]["unapproved"], json!([]));
     assert_eq!(approved["plugin"]["state"], "off");
     assert_eq!(approved["plugin"]["cause"], "turned_off");
-    assert_eq!(approved["plugin"]["folder_size"], 0);
     assert_eq!(setting(&approved, "volume")["value"], "5");
 
     let set = f.json(&["plugins", "set", MUSIC, "volume", "7"]);
@@ -103,7 +102,9 @@ fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let list = f.json(&["plugins", "list"]);
-        if list["plugins"][0]["state"] == "failed" {
+        // Its files are counted by and by after it was installed.
+        let plugin = &list["plugins"][0];
+        if plugin["state"] == "failed" && plugin["folder_size"] == 0 {
             break;
         }
         assert!(Instant::now() < deadline, "it does not fail: {list}");

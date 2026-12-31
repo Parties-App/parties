@@ -304,7 +304,7 @@ impl Element {
 }
 
 /// Where the file of a picture comes from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Picture {
     /// The package, by the path below `assets/`.
     Packed(String),

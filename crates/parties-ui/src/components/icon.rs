@@ -143,6 +143,10 @@ pub enum Icon {
     Previous,
     /// The end of a row that opens a page.
     Next,
+    /// Leads out of the window, to the browser.
+    ArrowOut,
+    SkipForward,
+    PokerChip,
 }
 
 impl Icon {
@@ -264,6 +268,9 @@ impl Icon {
             Self::Parties => regular::SQUARES_FOUR,
             Self::Previous => regular::CARET_LEFT,
             Self::Next => regular::CARET_RIGHT,
+            Self::ArrowOut => regular::ARROW_SQUARE_OUT,
+            Self::SkipForward => regular::SKIP_FORWARD,
+            Self::PokerChip => regular::POKER_CHIP,
         }
     }
 

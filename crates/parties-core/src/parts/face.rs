@@ -2,7 +2,7 @@
 
 use core::fmt::{self, Write};
 
-use parties_plugin_api::{Face, TextValue};
+use parties_plugin_api::{Face, Spent, TextValue};
 use parties_proto::bytes::Bytes;
 use parties_proto::limits::{MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_ANSWER_CHARS};
 use parties_proto::text::is_forbidden_in_names;
@@ -41,7 +41,9 @@ pub struct CommandText {
 }
 
 impl PluginFace {
-    pub(crate) fn new(mut face: Face, sha512: [u8; 64]) -> Self {
+    /// The part `face` as the server names it: by its hash.
+    #[must_use]
+    pub fn new(mut face: Face, sha512: [u8; 64]) -> Self {
         let icon = Bytes::from(core::mem::take(&mut face.icon));
         Self { face, icon, sha512 }
     }
@@ -120,7 +122,7 @@ impl PluginFace {
         moment: impl Fn(&PluginMoment) -> String,
     ) -> Option<String> {
         let mut line = Cut::new(MAX_ACTIVITY_STATUS_CHARS, true);
-        self.write(language, text, member, moment, &mut line)?;
+        self.tell(language, text, member, moment, &mut line)?;
         Some(line.text)
     }
 
@@ -136,31 +138,35 @@ impl PluginFace {
         moment: impl Fn(&PluginMoment) -> String,
     ) -> Option<String> {
         let mut answer = Cut::new(MAX_PLUGIN_ANSWER_CHARS, false);
-        self.write(language, text, member, moment, &mut answer)?;
+        self.tell(language, text, member, moment, &mut answer)?;
         Some(answer.text)
     }
 
-    fn write(
+    /// Writes a text of a page to `to`, as it is: whoever draws the page makes
+    /// it readable and cuts it, with all others of the page. It ends where `to`
+    /// returns an error. For the rest it is [`Self::line`].
+    pub fn tell(
         &self,
         language: &str,
         text: &PluginText,
         member: impl Fn(u64) -> String,
         moment: impl Fn(&PluginMoment) -> String,
-        to: &mut Cut,
-    ) -> Option<()> {
+        to: &mut impl Write,
+    ) -> Option<Spent> {
         match text.kind.as_ref()? {
             Kind::Plain(plain) => {
-                // An error says that it is cut.
-                let _ = to.write_str(plain);
-                Some(())
+                let is_cut = to.write_str(plain).is_err();
+                Some(Spent {
+                    is_cut,
+                    ..Spent::default()
+                })
             }
             Kind::Message(message) => {
                 let arguments = message.arguments.iter();
                 let arguments = arguments.filter_map(|argument| value(argument, &member, &moment));
                 let arguments: Vec<_> = arguments.collect();
                 let texts = &self.face.texts;
-                texts.write(language, &message.id, &arguments, to)?;
-                Some(())
+                texts.write(language, &message.id, &arguments, to)
             }
         }
     }

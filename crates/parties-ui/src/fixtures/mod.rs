@@ -20,6 +20,7 @@ mod own_picture;
 mod party_admin;
 mod party_pages;
 mod people;
+pub mod plugin_pages;
 mod reports;
 mod rooms;
 mod strip;
@@ -27,8 +28,7 @@ mod voice;
 
 use std::path::{Path, PathBuf};
 
-pub(crate) use self::own_picture::crop_of;
-use self::own_picture::picture_size;
+pub(crate) use self::own_picture::{crop_of, picture_size};
 use self::{canvas::watched_stream, chat::clips_chat};
 pub use self::{
     canvas::{MIXED, canvas_pictures, glass_canvas},

@@ -255,6 +255,11 @@ pub struct PluginPageNews {
     /// What differs from the page that was given out before, however many
     /// there were between the two.
     pub page: Option<Difference>,
+    /// The page that was given out before, when [`page`](Self::page) says that
+    /// there is another one: for [`Page::said_after`](drawing::Page::said_after).
+    /// None for the first page of a run that is given out, whatever a run before
+    /// it showed. It is the page itself and no copy, and nothing here keeps it.
+    pub before: Option<Arc<drawing::Page>>,
     /// The pictures of the package came, are those of another version, or are
     /// gone: there was no place for them beside those of the next one.
     pub packed: bool,
@@ -341,9 +346,10 @@ impl PluginPage {
         self.board.state()
     }
 
-    /// The page as it is after what [`next`](Self::next) gave.
+    /// The page as it is after what [`next`](Self::next) gave. Whoever keeps it
+    /// shares it and copies nothing.
     #[must_use]
-    pub fn page(&self) -> &drawing::Page {
+    pub const fn page(&self) -> &Arc<drawing::Page> {
         &self.shown
     }
 
@@ -371,9 +377,12 @@ impl PluginPage {
             let (mut news, newest) = self.board.news().await?;
             if let Some(newest) = newest {
                 let difference = Difference::between(&self.shown, &newest.page);
-                self.shown = newest.page;
-                self.run = newest.run;
-                news.page = (!difference.is_empty()).then_some(difference);
+                let before = core::mem::replace(&mut self.shown, newest.page);
+                let run_before = core::mem::replace(&mut self.run, newest.run);
+                if !difference.is_empty() {
+                    news.page = Some(difference);
+                    news.before = (run_before == newest.run).then_some(before);
+                }
             }
             // A page may draw the same once more.
             if news != PluginPageNews::default() {

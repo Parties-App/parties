@@ -21,6 +21,7 @@ pub mod looks;
 pub mod own;
 pub mod own_camera;
 pub mod own_window;
+pub mod page;
 pub mod people;
 pub mod phone;
 pub mod phone_chat;

@@ -18,6 +18,7 @@ mod me;
 mod moves;
 mod party;
 mod party_rules;
+mod plugin_texts;
 mod reports;
 mod share_limit;
 mod share_note;
@@ -41,6 +42,7 @@ pub(in crate::live) use self::chat::{
 };
 pub(in crate::live) use self::moves::{rooms_of, rooms_to_choose, take_into};
 use self::party::PartyView;
+pub use self::plugin_texts::PluginTexts;
 pub(in crate::live) use self::reports::report_excerpt;
 pub(in crate::live) use self::share_note::{NoteBasis, note_basis};
 pub(in crate::live) use self::sound::{sensitivity_db, sound_ways, volume_percent};

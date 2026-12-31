@@ -31,7 +31,6 @@ live = [
     "dep:parties-store",
     "dep:parties-transport",
     "dep:tokio",
-    "dep:image",
     "dep:serde_json",
 ]
 # The window as a test drives it: lurq's embedded MCP server (screenshots,
@@ -42,7 +41,7 @@ live = [
 # end-to-end runner (`apps/parties-e2e`) is what it is for.
 # `timings` is the toolkit's recorder of presented frames, which the contact
 # sheet is made from.
-mcp = ["window", "capture", "timings", "lurq/mcp", "dep:serde_json", "dep:image", "dep:tokio"]
+mcp = ["window", "capture", "timings", "lurq/mcp", "dep:serde_json", "dep:tokio"]
 
 [dependencies]
 # The texts: which language is in use, and the formatting of a message.
@@ -77,6 +76,9 @@ emojis = "0.9"
 # Apache-2.0): what of a text can be under the pointer
 # (`components/link_place.rs`). lurq brings the same crate.
 unicode-segmentation = "1.12"
+# What a page of a plugin is, which `components/plugin_page` draws. It knows
+# no code of a plugin and nothing that runs one.
+parties-plugin-api = { path = "../parties-plugin-api" }
 # `live`: the client engine. Its sessions, their state and its typed
 # requests are what the window is fed from.
 parties-core = { path = "../parties-core", optional = true }
@@ -98,11 +100,12 @@ parties-transport = { path = "../parties-transport", optional = true }
 # `live`: the runtime the driver runs on (MIT): its task, the bounded queue
 # of effects, the timer of the notices.
 tokio = { version = "1.44", default-features = false, features = ["macros", "rt", "sync", "time"], optional = true }
+# Decodes the pictures of a plugin's page to the size they are shown at.
 # `live`: cuts the picture the user chose down to the square that is kept
 # and encodes it, and makes the small copy of an image of a message that
 # the chat draws (MIT OR Apache-2.0). lurq decodes pictures with the same
 # crate and the same four codecs, so this adds nothing to the build.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 # `live`: reads the file with the licences of what others made. `mcp`: what
 # the tools answer with (MIT OR Apache-2.0). lurq's MCP server brings the
 # crate already.

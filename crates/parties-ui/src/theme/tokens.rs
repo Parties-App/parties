@@ -9,7 +9,7 @@ use lurq::node::color::Color;
 use parties_l10n::Language;
 
 use super::{
-    color::{Rgb, rgba},
+    color::{Rgb, over, rgba},
     glass::opaque,
     lights::LightId,
     metrics::Fit,
@@ -414,6 +414,21 @@ impl Tokens {
         self
     }
 
+    /// The ground of a page that covers what is behind it: what a panel that is
+    /// read looks like in its middle, over the darkest of the backdrop.
+    pub fn ground(&self) -> Color {
+        let glass = self.panel_reading;
+        let [top, bottom] =
+            [glass.fill_top, glass.fill_bottom].map(|fill| over(fill, self.backdrop.base));
+        let middle = |top: u8, bottom: u8| top.midpoint(bottom);
+        Color::new(
+            middle(top.r(), bottom.r()),
+            middle(top.g(), bottom.g()),
+            middle(top.b(), bottom.b()),
+            u8::MAX,
+        )
+    }
+
     /// These tokens for a phone: its panels throw a shadow. None lies beside
     /// another there, which the shadow would end on in a hard edge.
     pub const fn with_panel_shadows(mut self) -> Self {
@@ -445,6 +460,26 @@ impl Tokens {
 mod tests {
     use super::super::color::over;
     use super::*;
+
+    #[test]
+    fn the_ground_of_a_page_is_closed_in_every_light() {
+        for light in LightId::ALL {
+            let tokens = Tokens::for_light(light);
+            assert_eq!(tokens.ground().a(), 255);
+            // A panel without glass has the colour it has over black.
+            assert_eq!(tokens.without_backdrop_blur().ground().a(), 255);
+        }
+        // The `color/ground` of `docs/design/specs/plugins.md`.
+        let night = Tokens::for_light(LightId::Night).ground();
+        let designed = rgba(0x1417_1CFF);
+        for (built, drawn) in [
+            (night.r(), designed.r()),
+            (night.g(), designed.g()),
+            (night.b(), designed.b()),
+        ] {
+            assert!(built.abs_diff(drawn) <= 1, "{night:?}");
+        }
+    }
 
     #[test]
     fn what_floats_throws_a_shadow_and_what_lies_beside_another_none() {

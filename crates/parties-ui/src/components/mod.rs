@@ -63,6 +63,7 @@
 //!   way to them is. `kept_reports`: what of them is shown while they load
 //!   anew, and `note_field`: the field for the note of a report, both on the
 //!   desktop and the phone.
+//! - [`plugin_page`]: the page of a plugin, in the place it is given.
 //! - [`phone`]: the other root, for a screen held in the hand; tabs with
 //!   stacked pages in place of panels side by side.
 //! - [`surface`], [`avatar`], [`icon`]: the pieces they are built from.
@@ -141,6 +142,7 @@ pub mod picture_crop;
 mod picture_menu;
 pub mod picture_viewer;
 mod picture_viewing;
+pub mod plugin_page;
 pub mod pop_out;
 mod press_shield;
 pub mod profile_card;

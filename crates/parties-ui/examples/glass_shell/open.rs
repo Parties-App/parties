@@ -17,6 +17,8 @@ use parties_ui::{
 
 use crate::usage;
 
+#[path = "open/page.rs"]
+pub mod page;
 #[path = "open/reports.rs"]
 mod reports;
 #[path = "open/viewer.rs"]
@@ -215,6 +217,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
                 None => usage(&format!("unknown dialog about a key: {name}")),
             }
         }
+        other if page::page(Some(other), None).is_some() => {}
         other if fixtures::app::show_updates(model, other) => {}
         other if viewer::open(model, other) => {}
         other if reports::open(model, other) => {}
@@ -223,7 +226,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              join-code-ask, join-code, kick, join, crop, phrase, qr, list, pick-holder, pick-roles, nickname, \
              message-menu, picture-menu[-corner], viewer[-<state>], music, music-card, people-<count>, \
              people-<count>-music, strip-<streams>-<people>[-popped], canvas-<streams>[-mixed|-of-<shared>|-apart-<streams>], \
-             quiet-members, newest-<count>, newest-quiet, \
+             quiet-members, page-music[-<w>x<h>], page-poker[-<w>x<h>], newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
              share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, \
              keys-not-on-system, keys-off, no-talk-not-on-system, no-talk-off, keys-on-linux, keys-in-front, \

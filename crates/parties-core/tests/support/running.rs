@@ -244,7 +244,7 @@ impl Drawer {
         if let Some(difference) = news.page {
             assert!(!difference.is_empty());
             self.drawn = self.drawn.apply(difference).expect("it is of this page");
-            assert_eq!(&self.drawn, self.page.page());
+            assert_eq!(&self.drawn, &**self.page.page());
         }
         self.states.extend(news.state);
         self.pictures.extend(news.pictures);

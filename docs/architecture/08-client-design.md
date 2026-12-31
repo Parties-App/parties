@@ -5104,6 +5104,48 @@ of a given height lurq 0.88 bounds the lines that wrapped by that height, so it
 does not follow the caret below them (read in its source and seen in tests,
 `phone_report_sheet.rs` and `reports_dialog.rs`).
 
+### 6.8 The page of a plugin
+
+What such a page is and what a plugin can do with it is in
+[21](21-plugins.md), sections 5.2 and 5.7. This is how the client draws one
+(`components/plugin_page/`). No screen opens one yet.
+
+**A node is a component.** Each hears of nothing but itself, by the key the
+page gives it: `PageBoard::show` wakes the nodes the `Difference` names, what
+holds one that came, went or moved, and those whose text, length or fading
+became another one through others. lurq carries the rest over as it is, and so
+what is under the pointer, has the keyboard, is scrolled or is being pressed
+stays so when a new page comes. What gives a node a new identity is another
+place to lie in: a node that moves into another row is a new component, and only
+the keyboard is handed over to it. A key that becomes another kind of thing
+keeps its component.
+
+**Which thread does what.** `show`, `set_texts`, `set_picture`, `set_people`,
+`set_speaking` and `set_seen` can be called from any thread, and the first
+three are not for the window's: texts are made there and pictures measured. They
+make a whole new state (`shown.rs`) and swap it in, so the window never waits
+for them and never sees half a page. Pictures are decoded on one thread for all
+pages (`pictures/decoding.rs`), which also tells the window of them, all that
+came together at once.
+
+**What a page cannot do to the window.** Its root is clipped to its place, with
+all shadows, rings and scrolls. It opens no layer. The names of its nodes begin
+with `page:` for the window and cannot be taken for ours. It has no key of its
+own, so every shortcut works while the keyboard is in it. The work it causes has
+bounds of its own: the rest after a page and after a picture, 64 clocks and bars
+at once, 64 faded nodes (21, section 5.7).
+
+**Its look is ours.** Words for colours are tokens (`look.rs`), roles of texts
+are `TextRole`s, buttons and links are `control()` and `edgeless_stop()`, and
+symbols are icons of `components/icon.rs` under the names of a page
+(`symbols.rs`). A test holds the list in 21 against that table.
+
+**How it is checked.** `tests/plugin_page_*.rs` lay pages out without a window
+and read what is drawn; `tests/live_plugin_page_texts.rs` has the texts of a real
+package. `examples/plugin_page_load.rs` measures. `glass_shell --open page-music`
+and `page-poker`, with `-340x404` behind for the least size, show two pages made
+in Rust.
+
 ## 7. Platform shells
 
 | Concern | Windows | macOS | iOS |

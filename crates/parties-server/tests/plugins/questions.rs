@@ -30,7 +30,7 @@ fn ask_as<T>(
 fn wanted(h: &mut Harness, owner: Client, asks: &str, on: &[ChannelId]) {
     let package = TestPlugin::new(MUSIC, "1.0.0").with_settings(SETTINGS);
     h.install(owner, &package.asking(&format!("{asks} = true")));
-    h.ok(owner, approve("1.0.0", &[asks]));
+    h.ok(owner, approve(h, "1.0.0", &[asks]));
     h.ok(owner, set(&[("token", secret("hush"))]));
     h.ok(owner, channels(on));
     h.ok(owner, enable(true));

@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_api::{Package, PackageError, Parts};
+use parties_plugin_host::folder_size;
 use parties_proto::limits::{CONTENT_HASH_LEN, MAX_PLUGIN_PACKAGE_LEN};
 use sha2::{Digest, Sha512};
 
@@ -308,6 +309,19 @@ impl PluginStore {
     /// Where a part of an installed plugin lies.
     pub fn part(&self, plugin: &PluginId, sha512: &[u8; CONTENT_HASH_LEN]) -> PathBuf {
         PartsFolder::of(&self.folder(plugin)).part(sha512)
+    }
+
+    /// How long the files in the folder of a plugin are together. `None`: they
+    /// cannot be counted, and the log says why.
+    pub fn count_files(&self, plugin: &PluginId) -> Option<u64> {
+        match folder_size(&self.files(plugin)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(0),
+            Err(error) => {
+                tracing::warn!(%plugin, %error, "the files of a plugin cannot be counted");
+                None
+            }
+            Ok(size) => Some(size),
+        }
     }
 
     /// The folder a plugin keeps things in.

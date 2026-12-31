@@ -4,8 +4,8 @@ use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::plugin_argument::Value as Argument;
 use parties_proto::v2::plugin_text::Kind;
 use parties_proto::v2::{
-    Activity, ActivityStatus, PluginLogLine, PluginLogSource, PluginSetting, PluginSettingKind,
-    PluginState, PluginUsage,
+    Activity, ActivityStatus, PluginAbility, PluginCause, PluginLogLine, PluginLogSource,
+    PluginSetting, PluginSettingKind, PluginState, PluginUsage,
 };
 use serde_json::{Value, json};
 
@@ -27,6 +27,21 @@ pub(in crate::render) const fn state_name(state: PluginState) -> &'static str {
         PluginState::Checking => "checking",
         PluginState::Unreadable => "unreadable",
     }
+}
+
+/// The name of why a plugin is off or failed.
+const fn cause_name(cause: PluginCause) -> Option<&'static str> {
+    Some(match cause {
+        PluginCause::Unspecified => return None,
+        PluginCause::TurnedOff => "turned_off",
+        PluginCause::EndedPreparing => "ended_preparing",
+        PluginCause::EndedOften => "ended_often",
+        PluginCause::NoRoom => "no_room",
+        PluginCause::Fault => "fault",
+        PluginCause::Server => "server",
+        PluginCause::Memory => "memory",
+        PluginCause::NoAnswer => "no_answer",
+    })
 }
 
 /// The name of what a setting holds.
@@ -54,6 +69,7 @@ pub(in crate::render) const fn log_source_name(source: PluginLogSource) -> &'sta
 
 fn setting(setting: &PluginSetting) -> Value {
     let shown = !setting.value.is_empty() && setting.kind() != PluginSettingKind::Secret;
+    let choices = setting.choices.iter().map(|choice| &choice.value);
     json!({
         "key": setting.key,
         "label": setting.label,
@@ -66,7 +82,7 @@ fn setting(setting: &PluginSetting) -> Value {
         "least": setting.least,
         "most": setting.most,
         "step": setting.step,
-        "choices": setting.choices,
+        "choices": choices.collect::<Vec<_>>(),
     })
 }
 
@@ -141,6 +157,8 @@ pub(in crate::render) fn line_of(status: &ActivityStatus) -> String {
 
 fn plugin(plugin: &ListedPlugin) -> Value {
     let info = &plugin.info;
+    let abilities = info.abilities.iter();
+    let written = |one: &PluginAbility| one.capability.clone();
     json!({
         "id": info.id,
         "version": info.version,
@@ -150,12 +168,15 @@ fn plugin(plugin: &ListedPlugin) -> Value {
         "notice": (!info.notice.is_empty()).then_some(&info.notice),
         "enabled": info.enabled,
         "state": state_name(info.state()),
+        "cause": cause_name(info.cause()),
         "reason": info.reason,
         "retry_in_ms": (info.retry_in_ms > 0).then_some(info.retry_in_ms),
         "usage": info.usage.as_ref().map(usage),
-        "capabilities": info.capabilities,
-        "unapproved": info.unapproved,
+        "capabilities": abilities.clone().map(written).collect::<Vec<_>>(),
+        "unapproved": abilities.filter(|one| !one.approved).map(written).collect::<Vec<_>>(),
         "channel_ids": ids(&info.channel_ids),
+        "works_elsewhere": info.works_elsewhere,
+        "folder_size": info.folder_size,
         "settings": plugin.settings.iter().map(setting).collect::<Vec<_>>(),
     })
 }

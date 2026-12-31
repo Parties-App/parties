@@ -42,7 +42,7 @@ use parties_perm::{ChannelId, Permissions, Timestamp, UserId};
 use parties_plugin_api::manifest::PluginId;
 use parties_proto::plugins::{self, PluginError};
 use parties_proto::request::{Area, RequestKind};
-use parties_proto::v2::{self, response::Payload};
+use parties_proto::v2::{self, PluginSettingFault, response::Payload};
 
 pub use self::install::PluginTicket;
 pub use self::pages::OpenedPage;
@@ -60,7 +60,7 @@ use crate::audit::{AuditAction, AuditChanges, AuditEntry, AuditTarget};
 use crate::model::ChannelKind;
 use crate::outcome::Outcome;
 use crate::plugins::{
-    InstalledPlugin, OffBecause, PackageState, Packages, PartyClock, PluginFacts,
+    InstalledPlugin, OffBecause, PackageState, Packages, PartyClock, PluginFacts, Viewer,
 };
 use crate::storage::{StorageError, StoredValue, Tx};
 
@@ -93,7 +93,12 @@ pub(super) struct PluginDesk {
 
 impl From<PluginError> for Reject {
     fn from(error: PluginError) -> Self {
-        Self::invalid(&error.to_string())
+        match &error {
+            PluginError::SettingTooLong { key } => {
+                Self::setting(key, PluginSettingFault::TooLong, "it is too long")
+            }
+            _ => Self::invalid(&error.to_string()),
+        }
     }
 }
 
@@ -153,7 +158,7 @@ impl World {
         let package = self.package_state(&plugin.id);
         package.facts().ok_or_else(|| {
             let lacking = plugin.lacking(package);
-            Reject::precondition(&lacking.map(|(_, reason)| reason).unwrap_or_default())
+            Reject::precondition(&lacking.map(|lacking| lacking.reason).unwrap_or_default())
         })
     }
 
@@ -179,19 +184,19 @@ impl World {
         plugin.cloned().ok_or_else(Reject::not_found)
     }
 
-    /// Writes a plugin with its entry in the log, and keeps it.
+    /// Writes a plugin with its entries in the log, and keeps it.
     fn store_plugin(
         &mut self,
         plugin: InstalledPlugin,
         settings: &[(String, Option<StoredValue>)],
-        entry: &AuditEntry,
+        entries: &[AuditEntry],
     ) -> Result<(), Reject> {
         self.persist_plugins(|tx| {
             tx.put_plugin(&plugin)?;
             for (key, value) in settings {
                 tx.put_plugin_setting(plugin.number, key, value.as_ref())?;
             }
-            tx.audit(entry)
+            entries.iter().try_for_each(|entry| tx.audit(entry))
         })?;
         self.d.plugins.insert(plugin.id.clone(), plugin);
         self.plugins_changed();
@@ -365,7 +370,10 @@ impl World {
         plugins::check_approve(request)?;
         let mut plugin = self.plugin_named(&request.plugin_id)?;
         let facts = self.plugin_facts(&plugin)?;
-        if request.version != facts.version || !same(facts.asked(), &request.capabilities) {
+        let is_what_was_shown = request.sha512[..] == facts.sha512[..]
+            && request.version == facts.version
+            && same(facts.asked(), &request.capabilities);
+        if !is_what_was_shown {
             return Err(Reject::conflict(
                 "the installed package is another version or asks for something else",
             ));
@@ -377,9 +385,10 @@ impl World {
         let mut changes = AuditChanges::new();
         changes.added("approved", unapproved);
         plugin.approved = facts.asked().iter().cloned().collect();
+        plugin.was_approved = true;
         let target = AuditTarget::Plugin(plugin.number);
         let entry = self.audit_by(auth, AuditAction::PluginApproved, target, changes, reason);
-        self.store_plugin(plugin, &[], &entry)?;
+        self.store_plugin(plugin, &[], &[entry])?;
         Ok(Reply::Empty)
     }
 
@@ -431,7 +440,7 @@ impl World {
             reason,
         );
         let id = plugin.id.clone();
-        self.store_plugin(plugin, &[], &entry)?;
+        self.store_plugin(plugin, &[], &[entry])?;
         self.plugin_configured(&id);
         Ok(Reply::Empty)
     }
@@ -465,7 +474,7 @@ impl World {
         plugin.off_because = None;
         let target = AuditTarget::Plugin(plugin.number);
         let entry = self.audit_by(auth, AuditAction::PluginEnabled, target, changes, reason);
-        self.store_plugin(plugin, &[], &entry)?;
+        self.store_plugin(plugin, &[], &[entry])?;
         Ok(Reply::Empty)
     }
 
@@ -510,12 +519,21 @@ impl World {
     }
 
     /// `ListPlugins`.
-    pub(super) fn list_plugins(&mut self, auth: &Authorized) -> Result<Payload, Reject> {
-        let sees = |channel| self.sees(auth.user(), channel);
+    pub(super) fn list_plugins(
+        &mut self,
+        auth: &Authorized,
+        request: &v2::ListPlugins,
+    ) -> Result<Payload, Reject> {
+        let viewer = Viewer {
+            language: &request.language,
+            sees: |channel| self.sees(auth.user(), channel),
+            now: self.now,
+        };
         let listed = self.d.plugins.values();
         let listed = listed.map(|plugin| {
-            let package = self.package_state(&plugin.id);
-            plugin.listed(package, self.run_state(&plugin.id), self.now, sees)
+            let id = &plugin.id;
+            let (run, size) = (self.run_state(id), self.folder_size(id));
+            plugin.listed(self.package_state(id), run, size, &viewer)
         });
         Ok(Payload::ListPlugins(plugins::page(listed.collect())))
     }

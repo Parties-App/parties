@@ -12,8 +12,8 @@ use parties_testkit::TestPlugin;
 use super::common::plugins::{announce, facts};
 use super::common::{Client, Harness};
 use super::{
-    MUSIC, approve, channels, enable, kept, last_entry, listed, music, remove, secret, set, state,
-    text,
+    MUSIC, approve, asked, channels, enable, kept, last_entry, listed, music, remove, secret, set,
+    state, text, unapproved,
 };
 
 fn token(h: &mut Harness, by: Client, package: &[u8]) -> [u8; 16] {
@@ -29,15 +29,30 @@ fn token(h: &mut Harness, by: Client, package: &[u8]) -> [u8; 16] {
 fn an_approval_is_for_the_package_the_owner_was_shown() {
     let (mut h, owner) = Harness::open();
     h.install(owner, &music("1.0.0"));
+    // The same version asking for the same, and another file.
+    let another = facts(&music("1.0.0").with_settings("").pack()).sha512;
+    let mut other_file = approve(&h, "1.0.0", &["voice-play"]);
+    if let Body::ApprovePlugin(approval) = &mut other_file {
+        approval.sha512 = another.to_vec().into();
+    }
     for body in [
-        approve("0.9.0", &["voice-play"]),
-        approve("1.0.0", &[]),
-        approve("1.0.0", &["voice-play", "chat-read"]),
-        approve("1.0.0", &["chat-read"]),
+        other_file,
+        approve(&h, "0.9.0", &["voice-play"]),
+        approve(&h, "1.0.0", &[]),
+        approve(&h, "1.0.0", &["voice-play", "chat-read"]),
+        approve(&h, "1.0.0", &["chat-read"]),
     ] {
         h.refused_whole(owner, body, StatusCode::Conflict);
     }
     assert_eq!(state(&mut h, owner), PluginState::NeedsApproval);
+    // Also when nothing is left to approve: the owner was shown another file.
+    h.ok(owner, approve(&h, "1.0.0", &["voice-play"]));
+    h.ok(owner, approve(&h, "1.0.0", &["voice-play"]));
+    h.refused_whole(
+        owner,
+        approve(&h, "0.9.0", &["voice-play"]),
+        StatusCode::Conflict,
+    );
 }
 
 #[test]
@@ -45,7 +60,7 @@ fn an_update_keeps_what_the_new_version_still_has() {
     let (mut h, owner) = Harness::open();
     let general = h.channel("general");
     h.install(owner, &music("1.0.0"));
-    h.ok(owner, approve("1.0.0", &["voice-play"]));
+    h.ok(owner, approve(&h, "1.0.0", &["voice-play"]));
     let values = [
         ("greeting", text("hello")),
         ("token", secret("hush")),
@@ -116,14 +131,14 @@ label = "label"
     h.install(owner, &third);
     let info = listed(&mut h, owner);
     assert_eq!(info.state(), PluginState::NeedsApproval);
-    assert_eq!(info.unapproved, ["chat-post"]);
-    h.ok(owner, approve("3.0.0", &["voice-play", "chat-post"]));
+    assert_eq!(unapproved(&info), ["chat-post"]);
+    h.ok(owner, approve(&h, "3.0.0", &["voice-play", "chat-post"]));
     assert_eq!(state(&mut h, owner), PluginState::Preparing);
 
     // What it did not ask for in between is asked again.
     h.install(owner, &music("4.0.0"));
     h.install(owner, &third);
-    assert_eq!(listed(&mut h, owner).unapproved, ["chat-post"]);
+    assert_eq!(unapproved(&listed(&mut h, owner)), ["chat-post"]);
     h.check();
 }
 
@@ -287,7 +302,7 @@ fn nothing_is_left_out_of_the_log_in_silence() {
         .collect();
     let plugin = music("1.0.0").asking(&format!("voice-play = true\nnetwork = {places:?}"));
     h.install(owner, &plugin);
-    let asked = listed(&mut h, owner).capabilities;
+    let asked: Vec<String> = asked(&listed(&mut h, owner)).map(str::to_owned).collect();
     assert_eq!(asked.len(), 33);
     let logged = |h: &Harness, field: &str, removed: bool| -> Vec<String> {
         let entry = last_entry(h);
@@ -305,7 +320,7 @@ fn nothing_is_left_out_of_the_log_in_silence() {
     };
     assert_eq!(logged(&h, "asks_for", false), asked);
     let capabilities: Vec<&str> = asked.iter().map(String::as_str).collect();
-    h.ok(owner, approve("1.0.0", &capabilities));
+    h.ok(owner, approve(&h, "1.0.0", &capabilities));
     assert_eq!(logged(&h, "approved", false), asked);
 
     let made: Vec<_> = (0..20)

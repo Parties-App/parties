@@ -79,6 +79,8 @@ fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
     let approved = f.json(&["plugins", "approve", MUSIC, "--yes"]);
     assert_eq!(approved["plugin"]["unapproved"], json!([]));
     assert_eq!(approved["plugin"]["state"], "off");
+    assert_eq!(approved["plugin"]["cause"], "turned_off");
+    assert_eq!(approved["plugin"]["folder_size"], 0);
     assert_eq!(setting(&approved, "volume")["value"], "5");
 
     let set = f.json(&["plugins", "set", MUSIC, "volume", "7"]);

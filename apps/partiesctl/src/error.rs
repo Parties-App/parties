@@ -148,7 +148,9 @@ pub const fn status_name(error: &RequestError) -> Option<&'static str> {
         RequestError::PermissionDenied { .. } => "PERMISSION_DENIED",
         RequestError::NotFound { .. } => "NOT_FOUND",
         RequestError::RateLimited { .. } => "RATE_LIMITED",
-        RequestError::Invalid { .. } => "INVALID",
+        RequestError::Invalid { .. }
+        | RequestError::RefusedSetting { .. }
+        | RequestError::RefusedPackage { .. } => "INVALID",
         RequestError::Conflict { .. } => "CONFLICT",
         RequestError::LimitExceeded { .. } => "LIMIT_EXCEEDED",
         RequestError::FailedPrecondition { .. } => "FAILED_PRECONDITION",
@@ -158,21 +160,6 @@ pub const fn status_name(error: &RequestError) -> Option<&'static str> {
         RequestError::Aborted { .. } => "ABORTED",
         _ => return None,
     })
-}
-
-/// The text the server sent with a status. Untrusted.
-fn server_message(error: &RequestError) -> &str {
-    match error {
-        RequestError::PermissionDenied { message, .. }
-        | RequestError::NotFound { message }
-        | RequestError::Invalid { message }
-        | RequestError::Conflict { message }
-        | RequestError::LimitExceeded { message }
-        | RequestError::FailedPrecondition { message }
-        | RequestError::Internal { message }
-        | RequestError::UnknownStatus { message, .. } => message,
-        _ => "",
-    }
 }
 
 impl CtlError {
@@ -415,7 +402,7 @@ fn request_text(error: &RequestError) -> String {
         }
         _ => {}
     }
-    let message = server_message(error);
+    let message = error.server_message();
     if !message.is_empty() {
         text.push_str("\n  the server says: ");
         text.push_str(&visible(message));
@@ -428,7 +415,7 @@ fn request_json(request: &RequestError, error: &mut Map<String, Value>) {
         return;
     };
     error.insert("status".to_owned(), json!(status));
-    error.insert("server_message".to_owned(), json!(server_message(request)));
+    error.insert("server_message".to_owned(), json!(request.server_message()));
     let (missing, rule) = match request {
         RequestError::PermissionDenied { missing, rule, .. } => (
             permission_names(*missing),

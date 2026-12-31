@@ -24,9 +24,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use wasmtime::component::HasData;
 use wasmtime_wasi::filesystem::WasiFilesystemCtxView;
 
+use crate::limits::MAX_FILES;
 use crate::open::Places;
 
-pub(crate) use all::{AllFiles, Part};
+pub(crate) use all::{AllFiles, Part, Shown};
 use ledger::Ledger;
 pub(crate) use ledger::Quota;
 pub(crate) use listings::Listings;
@@ -49,6 +50,17 @@ impl Disk for SystemDisk {
     fn free(&self, folder: &Path) -> std::io::Result<u64> {
         fs4::available_space(folder)
     }
+}
+
+/// How long the files in the folder of a plugin are together, counted now: for
+/// one that does not run. Takes as long as the disk does.
+///
+/// # Errors
+///
+/// When something cannot be looked at, or there is more than a plugin can have
+/// made.
+pub fn folder_size(folder: &Path) -> std::io::Result<u64> {
+    contents::contents(folder, MAX_FILES).map(|(found, _)| found.bytes)
 }
 
 /// The books of one folder, shared by all that is open in it.

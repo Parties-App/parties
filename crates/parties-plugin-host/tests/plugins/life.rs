@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use parties_plugin_host::limits::MAX_ENDS_UNHEARD;
 use parties_plugin_host::world::{Activity, ChatMessage, Passage, Presence};
-use parties_plugin_host::{Busy, End, Failure, PageError, Patience, StartError};
+use parties_plugin_host::{Busy, End, Failure, PageError, Patience, StartError, folder_size};
 
 use crate::common::{
     CHANNEL, Escape, MANIFEST, MEMBER, code, escape, host, member, new_activity, new_host,
@@ -213,7 +213,14 @@ async fn what_it_takes_is_told_while_it_runs() {
     assert!(ran >= Duration::from_millis(100), "{after:?}");
     assert!(after.processor <= after.running, "{after:?}");
     escape.expect(&[("file std write a 5000", "ok")]).await;
-    assert_eq!(meter.read().disk, 5000);
+    assert_eq!(meter.read().disk, Some(5000));
+    // The files stay, and so does what is known of them.
+    escape.run.stop();
+    let _ = escape.ended().await;
+    let left = folder_size(escape.files.0.path()).expect("it can be counted");
+    // It writes down that it was told to end.
+    assert!(left > 5000, "{left}");
+    assert_eq!(meter.read().disk, Some(left));
 }
 
 #[tokio::test]

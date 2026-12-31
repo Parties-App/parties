@@ -77,7 +77,7 @@ fn a_secret_is_in_no_answer_entry_error_or_debug_output() {
     let entry = last_entry(&h);
     assert!(!format!("{entry:?}").contains(SECRET));
     assert!(entry.changes[0].secret);
-    let page = h.page(owner, Body::ListPlugins(v2::ListPlugins {}));
+    let page = h.page(owner, Body::ListPlugins(v2::ListPlugins::default()));
     assert!(!format!("{page:?}").contains(SECRET));
     let log = h.page(owner, Body::FetchAuditLog(v2::FetchAuditLog::default()));
     assert!(!format!("{log:?}").contains(SECRET));

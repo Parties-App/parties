@@ -1,5 +1,6 @@
 //! `plugin.toml`: what a plugin says about itself (section 3).
 
+mod ability;
 mod asked;
 mod depth;
 mod section;
@@ -25,7 +26,7 @@ use crate::{ApiVersion, NetworkRule};
 
 use section::Section;
 
-pub use asked::{Asked, AskedError};
+pub use asked::Asked;
 pub use section::{Fault, ManifestError};
 pub use setting::{Choice, Setting, SettingKind};
 pub use value::ValueError;

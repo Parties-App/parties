@@ -266,6 +266,7 @@ async fn read_packages(
         ..Packages::default()
     };
     let mut lacking = Vec::new();
+    let plugins: Vec<_> = installed.iter().map(|(plugin, _)| plugin.clone()).collect();
     for (plugin, sha512) in installed {
         if world.is_closed() {
             return Vec::new();
@@ -301,7 +302,25 @@ async fn read_packages(
     let act: HostAction = Box::new(move |world, now| world.serve_plugins(packages, &gone, now));
     // A world that has ended needs no plugins.
     let _ = world.send(Command::Host { act }).await;
+    // Nobody waits for this, and a disk can take its time.
+    for plugin in plugins {
+        count_files(world, store, plugin).await;
+    }
     lacking
+}
+
+/// Counts the files of a plugin and tells the world.
+async fn count_files(world: &mpsc::Sender<Command>, store: &PluginStore, plugin: PluginId) {
+    if world.is_closed() {
+        return;
+    }
+    let (store, id) = (store.clone(), plugin.clone());
+    if let Some(Some(size)) = on_disk(move || store.count_files(&id)).await {
+        let act: HostAction =
+            Box::new(move |world, now| world.plugin_folder_counted(&plugin, size, now));
+        // A world that has ended wants to know nothing.
+        let _ = world.send(Command::Host { act }).await;
+    }
 }
 
 /// Runs work on files on a thread for that. `None` when the runtime ends or
@@ -396,7 +415,10 @@ async fn install(
     let checked = on_disk(move || (check(incoming.path(), &sha512), incoming)).await;
     let (checked, incoming) = checked.ok_or_else(failed)?;
     let CheckedPackage { facts, parts } = checked.map_err(|error| match error {
-        NotThePackage::Broken(error) => refused(v2::StatusCode::Invalid, &error.to_string()),
+        NotThePackage::Broken(error) => v2::Status {
+            plugin_package: error.fault().unwrap_or_default().into(),
+            ..refused(v2::StatusCode::Invalid, &error.to_string())
+        },
         NotThePackage::Folder(_) | NotThePackage::Read(_) | NotThePackage::Hash => {
             tracing::error!(%error, "a package that arrived whole cannot be read back");
             failed()
@@ -426,10 +448,13 @@ async fn install(
             tracing::error!(%error, "a package that was not installed cannot be removed");
         }
     } else {
-        let tidied = on_disk_patiently(move || store.replaced(&plugin, &placed)).await;
+        let (place, id) = (store.clone(), plugin.clone());
+        let tidied = on_disk_patiently(move || place.replaced(&id, &placed)).await;
         if let Some(Err(error)) = tidied {
             tracing::warn!(%error, "parts of the version before are there until the next start");
         }
+        // One that was removed without its files finds them again.
+        count_files(&shared.world, &store, plugin).await;
     }
     drop(ticket);
     installed

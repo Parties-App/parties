@@ -1,7 +1,8 @@
 //! A package that is taken can be listed, approved and set up: nothing of what
 //! it may say is refused at one of those later.
 
-use parties_proto::plugins::{check_approve, listed, page};
+use parties_perm::Timestamp;
+use parties_proto::plugins::{ListedPlugin, check_approve, listed, page};
 use parties_testkit::TestPlugin;
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -26,23 +27,24 @@ fn told(plugin: &TestPlugin) -> Option<(PluginFacts, ListedPlugin)> {
         enabled: true,
         off_because: None,
         approved: BTreeSet::new(),
+        was_approved: false,
         channels: BTreeSet::new(),
         settings: BTreeMap::new(),
     };
-    let sent = installed.listed(PackageState::Read(&facts), None, Timestamp(0), |_| true);
+    let viewer = Viewer {
+        language: "pt-BR",
+        sees: |_| true,
+        now: Timestamp(0),
+    };
+    let sent = installed.listed(PackageState::Read(&facts), None, None, &viewer);
     let read = listed(page(vec![sent.clone()])).expect("a list");
     assert_eq!(
         read,
         std::slice::from_ref(&sent),
         "a client reads all of it"
     );
-    let approve = v2::ApprovePlugin {
-        plugin_id: sent.info.id.clone(),
-        version: sent.info.version.clone(),
-        capabilities: sent.info.capabilities.clone(),
-    };
-    assert_eq!(check_approve(&approve), Ok(()));
-    for (setting, _) in &facts.settings {
+    assert_eq!(check_approve(&sent.approval()), Ok(()));
+    for setting in &facts.settings {
         if let Some(value) = setting.kind.default_value() {
             let kept = setting.kind.read(&value);
             assert_eq!(kept.as_ref(), Ok(&value), "{setting:?}");
@@ -52,8 +54,8 @@ fn told(plugin: &TestPlugin) -> Option<(PluginFacts, ListedPlugin)> {
     Some((facts, sent))
 }
 
-/// What whoever sets it up has to know comes in English, as its name does, and
-/// what it does not say is empty.
+/// What whoever sets it up has to know comes in their language where the plugin
+/// has it, and what it does not say is empty.
 #[test]
 fn a_notice_and_the_hints_of_settings_are_told() {
     let setting = |key: &str, hint: &str| {
@@ -72,9 +74,9 @@ fn a_notice_and_the_hints_of_settings_are_told() {
     let (_, without) = told(&plugin).expect("a package");
     assert_eq!(without.info.notice, "");
     let (_, sent) = told(&plugin.with_notice("terms")).expect("a package");
-    assert_eq!(sent.info.notice, "The service has terms");
+    assert_eq!(sent.info.notice, "Os termos");
     let hints: Vec<_> = sent.settings.iter().map(|setting| &setting.hint).collect();
-    assert_eq!(hints, ["On its page", ""]);
+    assert_eq!(hints, ["Na pagina", ""]);
     assert_eq!(sent.settings[0].label, "A setting");
 }
 
@@ -111,6 +113,7 @@ fn the_largest_manifest_is_listed_and_approved() {
         ));
     let (facts, sent) = told(&plugin).expect("a package");
     assert_eq!(facts.asked().len(), 36);
+    assert_eq!(sent.info.abilities.len(), 36);
     assert_eq!(sent.settings.len(), 32);
 }
 

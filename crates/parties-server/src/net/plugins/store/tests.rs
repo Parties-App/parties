@@ -46,6 +46,7 @@ fn known(version: Option<&str>) -> BTreeMap<PluginId, InstalledPlugin> {
         enabled: true,
         off_because: None,
         approved: Default::default(),
+        was_approved: false,
         channels: Default::default(),
         settings: BTreeMap::new(),
     });

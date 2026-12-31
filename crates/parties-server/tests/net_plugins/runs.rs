@@ -3,7 +3,7 @@
 
 use core::time::Duration;
 
-use parties_proto::v2::{PluginLogSource, event};
+use parties_proto::v2::{PluginCause, PluginLogSource, event};
 use parties_server::net::Patience;
 use tokio::time::Instant;
 
@@ -65,14 +65,12 @@ fn token(value: &str) -> Value {
     })
 }
 
-fn approve(plugin_id: &str, version: &str) -> Body {
-    Body::ApprovePlugin(v2::ApprovePlugin {
-        plugin_id: plugin_id.to_owned(),
-        version: version.to_owned(),
-        capabilities: ["voice-play", "voice-listen", "chat-post", "commands"]
-            .map(str::to_owned)
-            .into(),
-    })
+/// The owner approves what the list says the plugin asks for.
+pub async fn approve(owner: &mut Raw, plugin_id: &str) {
+    let plugins = list_now(owner).await;
+    let plugin = plugins.iter().find(|plugin| plugin.info.id == plugin_id);
+    let approval = plugin.expect("it is listed").approval();
+    owner.ok(Body::ApprovePlugin(approval)).await;
 }
 
 pub fn enable(plugin_id: &str, enabled: bool) -> Body {
@@ -98,7 +96,7 @@ pub async fn installed_and_on(
 ) {
     let installed = install(owner, &plugin.pack()).await;
     installed.expect("installed");
-    owner.ok(approve(id, "1.0.0")).await;
+    approve(owner, id).await;
     owner.ok(of(id, "token", token(secret))).await;
     if !orders.is_empty() {
         let orders = Value::Text(orders.to_owned());
@@ -155,7 +153,7 @@ async fn a_plugin_runs_asks_is_updated_turned_off_and_removed() {
     let first = obedient("1.0.0");
     install(&mut owner, &first).await.expect("installed");
     until(&mut owner, MUSIC, PluginState::NeedsApproval).await;
-    owner.ok(approve(MUSIC, "1.0.0")).await;
+    approve(&mut owner, MUSIC).await;
     let (server, mut owner) = restarted(server, &dir).await;
     owner.ok(enable(MUSIC, true)).await;
     let info = until(&mut owner, MUSIC, PluginState::NeedsSettings).await;
@@ -266,11 +264,27 @@ async fn a_plugin_that_fails_is_listed_with_a_reason_and_tried_again() {
     let mut owner = sign_in(&server, OWNER, None).await.expect("a member");
     turned_on(&mut owner, MUSIC, "hush", "trap").await;
     let faults = [
-        ("trap", "broke off", "it was told to"),
-        ("give-up-after setting token", "gave up", "text hush"),
-        ("strain loop", "does not answer", "does not answer"),
+        ("trap", "broke off", "it was told to", PluginCause::Fault),
+        (
+            "give-up-after setting token",
+            "gave up",
+            "text hush",
+            PluginCause::Fault,
+        ),
+        (
+            "strain memory 512;trap",
+            "more memory than it may",
+            "MiB of memory",
+            PluginCause::Memory,
+        ),
+        (
+            "strain loop",
+            "does not answer",
+            "does not answer",
+            PluginCause::NoAnswer,
+        ),
     ];
-    for (order, reason, logged) in faults {
+    for (order, reason, logged, cause) in faults {
         owner.ok(orders(order)).await;
         // The settings may come to a run that is failing already.
         owner.ok(enable(MUSIC, false)).await;
@@ -280,6 +294,7 @@ async fn a_plugin_that_fails_is_listed_with_a_reason_and_tried_again() {
         assert!(!info.reason.contains("hush"), "{}", info.reason);
         assert!((1..=5000).contains(&info.retry_in_ms), "{info:?}");
         assert!(info.usage.is_none());
+        assert_eq!(info.cause(), cause, "{order}");
         until_logged(&mut owner, MUSIC, logged).await;
     }
     // Nobody turns it on again: it comes back by itself.

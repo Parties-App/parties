@@ -86,7 +86,7 @@ pub use engine::HostError;
 #[cfg(feature = "server")]
 pub use {
     deeds::Deeds,
-    files::{Disk, SystemDisk},
+    files::{Disk, SystemDisk, folder_size},
     host::{Code, HostOptions, PluginHost},
     log::{Log, LogLine, LogSource},
     network::{Block, Networks, Outside, Resolver, SystemNetworks, SystemResolver},

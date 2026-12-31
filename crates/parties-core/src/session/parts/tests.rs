@@ -39,6 +39,7 @@ impl SessionHandle {
             reader,
             pictures: Arc::new(PictureStore::new(None)),
             binding: ChannelBinding::of(None),
+            plugin_lists: Default::default(),
             shared: Weak::new(),
         };
         (session, stands)

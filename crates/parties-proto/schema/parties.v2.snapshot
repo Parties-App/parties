@@ -137,6 +137,27 @@ enum parties.v2.PictureFormat
   1 PICTURE_FORMAT_JPEG
   2 PICTURE_FORMAT_PNG
 
+enum parties.v2.PluginAbilityKind
+  0 PLUGIN_ABILITY_KIND_UNSPECIFIED
+  1 PLUGIN_ABILITY_KIND_VOICE_PLAY
+  2 PLUGIN_ABILITY_KIND_VOICE_LISTEN
+  3 PLUGIN_ABILITY_KIND_CHAT_POST
+  4 PLUGIN_ABILITY_KIND_CHAT_READ
+  5 PLUGIN_ABILITY_KIND_COMMANDS
+  6 PLUGIN_ABILITY_KIND_DISK
+  7 PLUGIN_ABILITY_KIND_NETWORK
+
+enum parties.v2.PluginCause
+  0 PLUGIN_CAUSE_UNSPECIFIED
+  1 PLUGIN_CAUSE_TURNED_OFF
+  2 PLUGIN_CAUSE_ENDED_PREPARING
+  3 PLUGIN_CAUSE_ENDED_OFTEN
+  4 PLUGIN_CAUSE_NO_ROOM
+  5 PLUGIN_CAUSE_FAULT
+  6 PLUGIN_CAUSE_SERVER
+  7 PLUGIN_CAUSE_MEMORY
+  8 PLUGIN_CAUSE_NO_ANSWER
+
 enum parties.v2.PluginCommandOutcome
   0 PLUGIN_COMMAND_OUTCOME_UNSPECIFIED
   1 PLUGIN_COMMAND_OUTCOME_ANSWERED
@@ -160,6 +181,27 @@ enum parties.v2.PluginOpens
   1 PLUGIN_OPENS_PAGE
   2 PLUGIN_OPENS_NOTHING
 
+enum parties.v2.PluginPackageFault
+  0 PLUGIN_PACKAGE_FAULT_UNSPECIFIED
+  1 PLUGIN_PACKAGE_FAULT_NO_PACKAGE
+  2 PLUGIN_PACKAGE_FAULT_DAMAGED
+  3 PLUGIN_PACKAGE_FAULT_TOO_LARGE
+  4 PLUGIN_PACKAGE_FAULT_NEWER
+  5 PLUGIN_PACKAGE_FAULT_OLDER
+
+enum parties.v2.PluginSettingFault
+  0 PLUGIN_SETTING_FAULT_UNSPECIFIED
+  1 PLUGIN_SETTING_FAULT_UNKNOWN
+  2 PLUGIN_SETTING_FAULT_KIND
+  3 PLUGIN_SETTING_FAULT_TOO_LONG
+  4 PLUGIN_SETTING_FAULT_NOT_A_LINE
+  5 PLUGIN_SETTING_FAULT_NOT_A_NUMBER
+  6 PLUGIN_SETTING_FAULT_OUT_OF_RANGE
+  7 PLUGIN_SETTING_FAULT_NOT_A_STEP
+  8 PLUGIN_SETTING_FAULT_NOT_A_VALUE
+  9 PLUGIN_SETTING_FAULT_TOO_MANY_ROLES
+  10 PLUGIN_SETTING_FAULT_NO_SUCH_ROLE
+
 enum parties.v2.PluginSettingKind
   0 PLUGIN_SETTING_KIND_UNSPECIFIED
   1 PLUGIN_SETTING_KIND_TEXT
@@ -181,6 +223,12 @@ enum parties.v2.PluginState
   9 PLUGIN_STATE_RUNNING
   10 PLUGIN_STATE_FAILED
   reserved 5
+
+enum parties.v2.PluginTransport
+  0 PLUGIN_TRANSPORT_UNSPECIFIED
+  1 PLUGIN_TRANSPORT_HTTP
+  2 PLUGIN_TRANSPORT_TCP
+  3 PLUGIN_TRANSPORT_UDP
 
 enum parties.v2.Presence
   0 PRESENCE_UNSPECIFIED
@@ -282,6 +330,7 @@ message parties.v2.ApprovePlugin
   1 plugin_id: string
   2 version: string
   3 capabilities: repeated string
+  4 sha512: bytes
 
 message parties.v2.AssignRole
   1 user_id: uint64
@@ -798,6 +847,7 @@ message parties.v2.ListMembers
   5 user_ids: repeated uint64
 
 message parties.v2.ListPlugins
+  1 language: string
 
 message parties.v2.ListReports
   1 before_id: uint64
@@ -970,6 +1020,14 @@ message parties.v2.Plugin
   6 code: message parties.v2.PluginPart
   7 commands: repeated string
 
+message parties.v2.PluginAbility
+  1 kind: enum parties.v2.PluginAbilityKind
+  2 capability: string
+  3 approved: bool
+  4 commands: repeated string
+  5 disk: uint64
+  6 network: message parties.v2.PluginReach
+
 message parties.v2.PluginArgument
   1 name: string
   2 text: string (oneof value)
@@ -979,6 +1037,10 @@ message parties.v2.PluginArgument
 
 message parties.v2.PluginChanged
   1 plugin: message parties.v2.Plugin
+
+message parties.v2.PluginChoice
+  1 value: string
+  2 label: string
 
 message parties.v2.PluginEntry
   1 plugin: message parties.v2.PluginInfo (oneof kind)
@@ -993,12 +1055,21 @@ message parties.v2.PluginInfo
   6 enabled: bool
   7 state: enum parties.v2.PluginState
   8 reason: string
-  9 capabilities: repeated string
-  10 unapproved: repeated string
   11 channel_ids: repeated uint64
   12 usage: message parties.v2.PluginUsage
   13 retry_in_ms: uint64
   14 notice: string
+  15 cause: enum parties.v2.PluginCause
+  16 abilities: repeated message parties.v2.PluginAbility
+  17 is_update: bool
+  18 sha512: bytes
+  19 folder_size: optional uint64
+  20 works_elsewhere: bool
+  21 channel_kinds: repeated enum parties.v2.ChannelKind
+  reserved 9
+  reserved 10
+  reserved name capabilities
+  reserved name unapproved
 
 message parties.v2.PluginLogLine
   1 at_ms: uint64
@@ -1024,6 +1095,12 @@ message parties.v2.PluginPartName
   1 plugin_id: string
   2 sha512: bytes
 
+message parties.v2.PluginReach
+  1 transport: enum parties.v2.PluginTransport
+  2 host: string
+  3 below: bool
+  4 port: uint32
+
 message parties.v2.PluginRemoved
   1 plugin_id: string
 
@@ -1041,13 +1118,19 @@ message parties.v2.PluginSetting
   8 least: double
   9 most: double
   10 step: double
-  11 choices: repeated string
   12 hint: string
+  13 choices: repeated message parties.v2.PluginChoice
+  14 is_missing: bool
+  reserved 11
 
 message parties.v2.PluginSettingChange
   1 key: string
   2 text: string (oneof value)
   3 secret: message parties.v2.PluginSecret (oneof value)
+
+message parties.v2.PluginSettingRefusal
+  1 key: string
+  2 fault: enum parties.v2.PluginSettingFault
 
 message parties.v2.PluginText
   1 plain: string (oneof kind)
@@ -1377,6 +1460,8 @@ message parties.v2.Status
   3 retry_after_ms: uint32
   4 missing_permissions: uint64
   5 rule: enum parties.v2.HierarchyRule
+  6 plugin_setting: message parties.v2.PluginSettingRefusal
+  7 plugin_package: enum parties.v2.PluginPackageFault
 
 message parties.v2.SubmitReport
   1 message_id: uint64 (oneof subject)

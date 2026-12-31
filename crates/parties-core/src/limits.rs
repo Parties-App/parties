@@ -156,6 +156,7 @@ pub use self::transfers::{
 pub mod disk;
 pub mod pages;
 pub mod parts;
+pub mod plugin_admin;
 pub mod plugin_pages;
 pub mod requests;
 mod transfers;

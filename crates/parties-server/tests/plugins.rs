@@ -12,6 +12,8 @@ mod commands;
 mod common;
 #[path = "plugins/installing.rs"]
 mod installing;
+#[path = "plugins/listing.rs"]
+mod listing;
 #[path = "plugins/lives.rs"]
 mod lives;
 #[path = "plugins/messages.rs"]
@@ -34,8 +36,9 @@ use common::{Client, Harness, OWNER_SEED};
 use parties_perm::ChannelId;
 use parties_plugin_api::manifest::PluginId;
 use parties_proto::ids::SessionId;
+use parties_proto::limits::MAX_PLUGIN_SETTING_LEN;
 use parties_proto::v2::plugin_setting_change::Value;
-use parties_proto::v2::{self, PluginState, StatusCode, client_frame::Body};
+use parties_proto::v2::{self, PluginSettingFault, PluginState, StatusCode, client_frame::Body};
 use parties_server::audit::AuditAction;
 use parties_server::plugins::{InstalledPlugin, SettingValue};
 use parties_server::world::AskingPlugin;
@@ -86,8 +89,11 @@ fn music(version: &str) -> TestPlugin {
         .with_settings(SETTINGS)
 }
 
-fn approve(version: &str, capabilities: &[&str]) -> Body {
+/// What the owner says who was shown the package that is there now.
+fn approve(h: &Harness, version: &str, capabilities: &[&str]) -> Body {
+    let music = PluginId::parse(MUSIC).and_then(|id| h.plugins.packages.get(&id));
     Body::ApprovePlugin(v2::ApprovePlugin {
+        sha512: music.map_or([0; 64], |facts| facts.sha512).to_vec().into(),
         plugin_id: MUSIC.to_owned(),
         version: version.to_owned(),
         capabilities: capabilities.iter().map(ToString::to_string).collect(),
@@ -167,6 +173,17 @@ fn listed(h: &mut Harness, by: Client) -> v2::PluginInfo {
     plugins.remove(0).info
 }
 
+/// All a plugin asks for, in writing.
+fn asked(info: &v2::PluginInfo) -> impl Iterator<Item = &str> {
+    info.abilities.iter().map(|one| one.capability.as_str())
+}
+
+/// Of that, what the owner has not approved.
+fn unapproved(info: &v2::PluginInfo) -> Vec<&str> {
+    let waits = info.abilities.iter().filter(|one| !one.approved);
+    waits.map(|one| one.capability.as_str()).collect()
+}
+
 fn last_entry(h: &Harness) -> parties_server::audit::AuditEntry {
     h.world.storage().audit_log(1).expect("the log").remove(0)
 }
@@ -189,11 +206,11 @@ fn a_plugin_waits_for_one_thing_after_the_other_and_every_restart_finds_it_the_s
     assert_eq!(info.name, "A plugin of the tests");
     assert_eq!(info.summary, "It does nothing");
     assert_eq!((&info.version[..], info.enabled), ("1.0.0", false));
-    assert_eq!(info.capabilities, ["voice-play"]);
-    assert_eq!(info.unapproved, ["voice-play"]);
+    assert!(asked(&info).eq(["voice-play"]));
+    assert_eq!(unapproved(&info), ["voice-play"]);
 
     let (mut h, owner) = restarted(h);
-    h.ok(owner, approve("1.0.0", &["voice-play"]));
+    h.ok(owner, approve(&h, "1.0.0", &["voice-play"]));
     assert_eq!(state(&mut h, owner), PluginState::Off);
 
     let (mut h, owner) = restarted(h);
@@ -243,7 +260,7 @@ fn every_change_is_in_the_log_once_and_what_changes_nothing_is_not() {
     assert_eq!(entry.target_name, MUSIC);
     let steps = [
         (
-            approve("1.0.0", &["voice-play"]),
+            approve(&h, "1.0.0", &["voice-play"]),
             AuditAction::PluginApproved,
         ),
         (
@@ -275,21 +292,30 @@ fn a_setting_takes_what_its_kind_takes_and_all_of_a_request_or_nothing() {
     let (mut h, owner) = Harness::open();
     h.install(owner, &music("1.0.0"));
     let everyone = h.everyone().0;
+    let longer_than_any = "x".repeat(MAX_PLUGIN_SETTING_LEN + 1);
+    let unknown_role = format!("{everyone},4242");
+    use PluginSettingFault as Fault;
     let refused = [
-        ("greeting", text("more than twenty characters")),
-        ("greeting", secret("hello")),
-        ("token", text("said aloud")),
-        ("token", secret("")),
-        ("volume", text("11")),
-        ("volume", text("0.5")),
-        ("volume", text("NaN")),
-        ("loud", text("yes")),
-        ("look", text("pink")),
-        ("djs", text("everybody")),
-        ("tone", text("low")),
-        ("origin", text("local")),
+        (
+            "greeting",
+            text("more than twenty characters"),
+            Fault::TooLong,
+        ),
+        ("greeting", text(&longer_than_any), Fault::TooLong),
+        ("greeting", secret("hello"), Fault::Kind),
+        ("token", text("said aloud"), Fault::Kind),
+        ("token", secret(""), Fault::NotALine),
+        ("volume", text("11"), Fault::OutOfRange),
+        ("volume", text("0.5"), Fault::NotAStep),
+        ("volume", text("NaN"), Fault::NotANumber),
+        ("loud", text("yes"), Fault::NotAValue),
+        ("look", text("pink"), Fault::NotAValue),
+        ("djs", text("everybody"), Fault::NotAValue),
+        ("djs", text(&unknown_role), Fault::NoSuchRole),
+        ("tone", text("low"), Fault::Unknown),
+        ("origin", text("local"), Fault::Unknown),
     ];
-    for (key, value) in refused {
+    for (key, value, fault) in refused {
         let body = set(&[("greeting", text("good")), (key, value.clone())]);
         // `greeting` twice is refused for that alone.
         let body = if key == "greeting" {
@@ -297,10 +323,10 @@ fn a_setting_takes_what_its_kind_takes_and_all_of_a_request_or_nothing() {
         } else {
             body
         };
-        h.refused_whole(owner, body, StatusCode::Invalid);
+        let status = h.refused_whole(owner, body, StatusCode::Invalid);
+        let refusal = status.plugin_setting.expect("it names the setting");
+        assert_eq!((&refusal.key[..], refusal.fault()), (key, fault));
     }
-    let unknown = format!("{everyone},4242");
-    h.refused_whole(owner, set(&[("djs", text(&unknown))]), StatusCode::NotFound);
 
     h.ok(
         owner,
@@ -335,7 +361,7 @@ fn a_setting_takes_what_its_kind_takes_and_all_of_a_request_or_nothing() {
 fn a_plugin_whose_package_is_gone_is_off_until_it_is_installed_again() {
     let (mut h, owner) = Harness::open();
     h.install(owner, &music("1.0.0"));
-    h.ok(owner, approve("1.0.0", &["voice-play"]));
+    h.ok(owner, approve(&h, "1.0.0", &["voice-play"]));
     h.ok(
         owner,
         set(&[("token", secret("hush")), ("greeting", text("hello"))]),
@@ -355,7 +381,7 @@ fn a_plugin_whose_package_is_gone_is_off_until_it_is_installed_again() {
 
     for body in [
         enable(true),
-        approve("1.0.0", &["voice-play"]),
+        approve(&h, "1.0.0", &["voice-play"]),
         set(&[("greeting", text("again"))]),
         channels(&[h.channel("general")]),
     ] {
@@ -388,7 +414,7 @@ fn until_the_packages_are_read_there_is_the_list_and_nothing_else() {
     for body in [
         announce(&music("2.0.0").pack()),
         enable(false),
-        approve("1.0.0", &["voice-play"]),
+        approve(&h, "1.0.0", &["voice-play"]),
         set(&[("greeting", text("again"))]),
         channels(&[h.channel("general")]),
         remove(false),

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use parties_plugin_api::Manifest;
 use parties_plugin_host::limits::{KEPT_OPEN_FILES, MAX_OPEN_FILES};
-use parties_plugin_host::{HostOptions, PluginHost, Start, StartError};
+use parties_plugin_host::{End, Failure, HostOptions, PluginHost, Start, StartError};
 
 use crate::common::{Escape, MANIFEST, Party, code, escape, host, reason};
 
@@ -18,6 +18,7 @@ async fn it_gets_the_memory_of_its_manifest_and_no_more() {
     // Whoever does not ask first breaks off, and the owner reads why.
     escape.tell(1, "strain page 8");
     let (end, _) = escape.ended().await;
+    assert!(matches!(end, End::Failed(Failure::Memory(_))), "{end:?}");
     let reason = reason(&end);
     assert!(
         reason.contains("more than its 32 MiB of memory"),

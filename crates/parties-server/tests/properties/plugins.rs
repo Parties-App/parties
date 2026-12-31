@@ -353,6 +353,7 @@ impl PluginRequest {
                         .filter(|_| !stale)
                         .map_or("0.0.1".to_owned(), |facts| facts.version.clone()),
                     capabilities: facts.map_or(Vec::new(), |facts| facts.asked().to_vec()),
+                    sha512: facts.map_or([0; 64], |facts| facts.sha512).to_vec().into(),
                     plugin_id,
                 })
             }
@@ -397,7 +398,7 @@ impl PluginRequest {
                 plugin_id: a_plugin(h, *plugin),
                 keep_files: *keep_files,
             }),
-            Self::List => Body::ListPlugins(v2::ListPlugins {}),
+            Self::List => Body::ListPlugins(v2::ListPlugins::default()),
             Self::Write {
                 plugin,
                 channel,
@@ -407,7 +408,7 @@ impl PluginRequest {
                 if let Some(channel) = pick(channels, *channel) {
                     writes(h, &plugin, channel, *deletes);
                 }
-                Body::ListPlugins(v2::ListPlugins {})
+                Body::ListPlugins(v2::ListPlugins::default())
             }
             Self::Start { at } => {
                 let (plugin, channel) = at.plugin(h, channels);
@@ -424,18 +425,18 @@ impl PluginRequest {
             Self::Give { at } => {
                 let (plugin, channel) = at.plugin(h, channels);
                 h.leaves_open(by, &plugin, channel);
-                Body::ListPlugins(v2::ListPlugins {})
+                Body::ListPlugins(v2::ListPlugins::default())
             }
             Self::Answer { plugin, works } => {
                 let plugin = a_plugin(h, *plugin);
                 let words = plain("a word");
                 let answer = if *works { Ok(words) } else { Err(words) };
                 h.answers_all(&plugin, Some(answer));
-                Body::ListPlugins(v2::ListPlugins {})
+                Body::ListPlugins(v2::ListPlugins::default())
             }
             Self::Scene { which } => {
                 begins(h, *which, channels);
-                Body::ListPlugins(v2::ListPlugins {})
+                Body::ListPlugins(v2::ListPlugins::default())
             }
             Self::Acts {
                 plugin,
@@ -448,7 +449,7 @@ impl PluginRequest {
                 {
                     acts(h, &plugin, channel, by, *what);
                 }
-                Body::ListPlugins(v2::ListPlugins {})
+                Body::ListPlugins(v2::ListPlugins::default())
             }
             Self::Page { which, opens } => {
                 if *opens {
@@ -460,7 +461,7 @@ impl PluginRequest {
                         h.close_page(page);
                     }
                 }
-                Body::ListPlugins(v2::ListPlugins {})
+                Body::ListPlugins(v2::ListPlugins::default())
             }
             Self::Log { plugin, runs } => {
                 let plugin_id = a_plugin(h, *plugin);

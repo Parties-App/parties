@@ -60,7 +60,6 @@ mod wish;
 
 use std::sync::{Arc, Weak};
 
-use parties_identity::handshake::Exporter;
 use parties_proto::text;
 use parties_proto::v2::{self, Response, client_frame::Body};
 use tokio::sync::{mpsc, oneshot};
@@ -72,7 +71,7 @@ pub use self::flags::FlagsTaken;
 use self::pages::PageCommand;
 use self::parts::PartAsk;
 use self::pictures::{OwnPicture, PictureReply};
-use self::plugins::PluginPackage;
+use self::plugins::{PluginLists, PluginPackage};
 pub use self::reader::{ChangeStream, SessionReader, Update};
 use self::requests::Asked;
 use self::rooms::{Destination, Pressed};
@@ -156,6 +155,7 @@ pub struct SessionHandle {
     /// The picture cache of the engine.
     pictures: Arc<PictureStore>,
     binding: ChannelBinding,
+    plugin_lists: PluginLists,
     /// Where the presses about the voice room are counted. The engine holds
     /// its handles, so a handle does not hold the engine.
     shared: Weak<Shared>,
@@ -169,6 +169,7 @@ impl Clone for SessionHandle {
             reader: self.reader.clone(),
             pictures: Arc::clone(&self.pictures),
             binding: self.binding.clone(),
+            plugin_lists: self.plugin_lists.clone(),
             shared: Weak::clone(&self.shared),
         }
     }
@@ -196,6 +197,7 @@ impl SessionHandle {
             reader,
             pictures: shared.pictures(),
             binding,
+            plugin_lists: PluginLists::default(),
             shared: Arc::downgrade(shared),
         }
     }
@@ -216,20 +218,6 @@ impl SessionHandle {
     #[must_use]
     pub fn reader(&self) -> SessionReader {
         self.reader.clone()
-    }
-
-    /// The channel binding of the connection the session is on right now
-    /// (the TLS exporter, `docs/architecture/03-protocol-v2.md` section
-    /// 4.1), or `None` while it is on none. It is what a proof names that
-    /// is made for this connection after the sign-in: the proof of
-    /// `LinkKey`, which a key that is added to the account makes
-    /// (`parties_identity::key_link`).
-    ///
-    /// A session that reconnects has another binding afterwards: a proof
-    /// made for the old one is refused by the server, and is made again.
-    #[must_use]
-    pub fn channel_binding(&self) -> Option<Exporter> {
-        self.binding.get()
     }
 
     /// Runs a bulk request on a stream of its own and returns its page,

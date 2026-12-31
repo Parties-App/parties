@@ -2620,16 +2620,20 @@ pub struct InstallPluginResult {
     pub upload_token: ::prost::bytes::Bytes,
 }
 /// Approves what a plugin asks for. Only the owner. CONFLICT when the version
-/// or the capabilities are not those of the installed package: then the owner
-/// was shown something else.
+/// or the capabilities are not those of the installed package, or it is another
+/// file: then the owner was shown something else.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ApprovePlugin {
     #[prost(string, tag = "1")]
     pub plugin_id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub version: ::prost::alloc::string::String,
+    /// `PluginAbility.capability` of every one.
     #[prost(string, repeated, tag = "3")]
     pub capabilities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// SHA-512 of the package that was shown.
+    #[prost(bytes = "bytes", tag = "4")]
+    pub sha512: ::prost::bytes::Bytes,
 }
 /// A secret on its way to the server. It is not printed.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2661,7 +2665,8 @@ pub mod plugin_setting_change {
     }
 }
 /// Changes settings of a plugin: all of those named or none. Needs
-/// `ManageServer`.
+/// `ManageServer`. INVALID because of one of them names it in
+/// `Status.plugin_setting`.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ConfigurePlugin {
     #[prost(string, tag = "1")]
@@ -2703,14 +2708,66 @@ pub struct RemovePlugin {
 }
 /// Lists the plugins of the server. Needs `ManageServer`. The one request of
 /// this area that travels on a bulk stream.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ListPlugins {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListPlugins {
+    /// Of whoever reads the list, a tag of BCP 47: "en", "pt-BR". What a package
+    /// says comes in it, or in "pt" for "pt-BR", or in English, the first of them
+    /// that has the text. A tag that is empty or none is English.
+    #[prost(string, tag = "1")]
+    pub language: ::prost::alloc::string::String,
+}
 /// Asks for the last lines of the log of a plugin. Only the owner: what a
 /// plugin writes there may be what somebody said to it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FetchPluginLog {
     #[prost(string, tag = "1")]
     pub plugin_id: ::prost::alloc::string::String,
+}
+/// A place in the network a plugin may reach: an entry of `network` of its
+/// manifest.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginReach {
+    #[prost(enumeration = "PluginTransport", tag = "1")]
+    pub transport: i32,
+    /// A name, or an address. Empty: every one.
+    #[prost(string, tag = "2")]
+    pub host: ::prost::alloc::string::String,
+    /// Every name below the host, and not the host itself.
+    #[prost(bool, tag = "3")]
+    pub below: bool,
+    /// 0: every port. Always 0 for HTTP.
+    #[prost(uint32, tag = "4")]
+    pub port: u32,
+}
+/// One thing a plugin asks for.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginAbility {
+    /// Of a kind the client does not know it shows `capability` as it is.
+    #[prost(enumeration = "PluginAbilityKind", tag = "1")]
+    pub kind: i32,
+    /// The same in writing, as `ApprovePlugin` repeats it.
+    #[prost(string, tag = "2")]
+    pub capability: ::prost::alloc::string::String,
+    /// The owner approved it. One that is not approved holds the plugin back.
+    #[prost(bool, tag = "3")]
+    pub approved: bool,
+    /// COMMANDS: their names, without the slash.
+    #[prost(string, repeated, tag = "4")]
+    pub commands: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// DISK: the most its files may have, in bytes.
+    #[prost(uint64, tag = "5")]
+    pub disk: u64,
+    /// NETWORK
+    #[prost(message, optional, tag = "6")]
+    pub network: ::core::option::Option<PluginReach>,
+}
+/// The setting because of which `ConfigurePlugin` changed nothing.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginSettingRefusal {
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(enumeration = "PluginSettingFault", tag = "2")]
+    pub fault: i32,
 }
 /// What a plugin that runs takes of the machine.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2734,13 +2791,13 @@ pub struct PluginUsage {
 }
 /// One installed plugin. What comes from the package is empty while the
 /// server has not read the package.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginInfo {
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub version: ::prost::alloc::string::String,
-    /// Name, summary and publisher, in English.
+    /// In the language of the request, but for the publisher, who has one name.
     #[prost(string, tag = "3")]
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
@@ -2752,15 +2809,9 @@ pub struct PluginInfo {
     pub enabled: bool,
     #[prost(enumeration = "PluginState", tag = "7")]
     pub state: i32,
-    /// The state in words, in English.
+    /// The state in words, in English: for logs and for `partiesctl`.
     #[prost(string, tag = "8")]
     pub reason: ::prost::alloc::string::String,
-    /// What it asks for.
-    #[prost(string, repeated, tag = "9")]
-    pub capabilities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// Of those, what the owner has not approved.
-    #[prost(string, repeated, tag = "10")]
-    pub unapproved: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// The channels it works in, of those the member may see.
     #[prost(uint64, repeated, tag = "11")]
     pub channel_ids: ::prost::alloc::vec::Vec<u64>,
@@ -2770,16 +2821,49 @@ pub struct PluginInfo {
     /// After a fault: how long until it is tried again. 0: not by itself.
     #[prost(uint64, tag = "13")]
     pub retry_in_ms: u64,
-    /// What whoever sets it up has to know, in English. Empty: nothing.
+    /// What whoever sets it up has to know, in the language of the request.
+    /// Empty: nothing.
     #[prost(string, tag = "14")]
     pub notice: ::prost::alloc::string::String,
+    /// Why it is in this state.
+    #[prost(enumeration = "PluginCause", tag = "15")]
+    pub cause: i32,
+    /// What it asks for.
+    #[prost(message, repeated, tag = "16")]
+    pub abilities: ::prost::alloc::vec::Vec<PluginAbility>,
+    /// The owner approved all that a version before this one asked for: what is
+    /// not approved now is new in this one.
+    #[prost(bool, tag = "17")]
+    pub is_update: bool,
+    /// SHA-512 of its package, for `ApprovePlugin`.
+    #[prost(bytes = "bytes", tag = "18")]
+    pub sha512: ::prost::bytes::Bytes,
+    /// The files in its folder, in bytes, also while it does not run. Not set:
+    /// they are not counted yet, or cannot be.
+    #[prost(uint64, optional, tag = "19")]
+    pub folder_size: ::core::option::Option<u64>,
+    /// It works in channels besides `channel_ids`, which the member may not see.
+    #[prost(bool, tag = "20")]
+    pub works_elsewhere: bool,
+    /// The kinds of channels it can work in.
+    #[prost(enumeration = "ChannelKind", repeated, tag = "21")]
+    pub channel_kinds: ::prost::alloc::vec::Vec<i32>,
+}
+/// A value of a choice.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginChoice {
+    #[prost(string, tag = "1")]
+    pub value: ::prost::alloc::string::String,
+    /// What it is called, in the language of the request.
+    #[prost(string, tag = "2")]
+    pub label: ::prost::alloc::string::String,
 }
 /// One setting of a plugin.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginSetting {
     #[prost(string, tag = "1")]
     pub key: ::prost::alloc::string::String,
-    /// What it is, in English.
+    /// What it is, in the language of the request.
     #[prost(string, tag = "2")]
     pub label: ::prost::alloc::string::String,
     #[prost(enumeration = "PluginSettingKind", tag = "3")]
@@ -2806,12 +2890,16 @@ pub struct PluginSetting {
     pub most: f64,
     #[prost(double, tag = "10")]
     pub step: f64,
-    /// Choice: the values to choose from.
-    #[prost(string, repeated, tag = "11")]
-    pub choices: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// A line that says more about it, in English. Empty: there is none.
+    /// A line that says more about it, in the language of the request. Empty:
+    /// there is none.
     #[prost(string, tag = "12")]
     pub hint: ::prost::alloc::string::String,
+    /// Choice: the values to choose from.
+    #[prost(message, repeated, tag = "13")]
+    pub choices: ::prost::alloc::vec::Vec<PluginChoice>,
+    /// The plugin waits for a value of it.
+    #[prost(bool, tag = "14")]
+    pub is_missing: bool,
 }
 /// One entry of the list: a plugin, or a setting of the plugin before it.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3107,6 +3195,255 @@ impl PluginState {
             "PLUGIN_STATE_PREPARING" => Some(Self::Preparing),
             "PLUGIN_STATE_RUNNING" => Some(Self::Running),
             "PLUGIN_STATE_FAILED" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
+/// Why a plugin is in its state, where the state alone does not say it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginCause {
+    Unspecified = 0,
+    /// Off: nobody turned it on yet, or somebody turned it off, or its package was
+    /// lost.
+    TurnedOff = 1,
+    /// Off: the server ended while it prepared this plugin.
+    EndedPreparing = 2,
+    /// Off: the server ended again and again while plugins ran, and turned all of
+    /// them off.
+    EndedOften = 3,
+    /// Failed: there is no room for it beside the others.
+    NoRoom = 4,
+    /// Failed: the plugin ended with a fault, or is made so that it cannot run.
+    Fault = 5,
+    /// Failed: the server cannot do its part, and the plugin is not to blame.
+    Server = 6,
+    /// Failed: the plugin asked for more memory than it may have, and broke off.
+    Memory = 7,
+    /// Failed: the plugin took too long to answer.
+    NoAnswer = 8,
+}
+impl PluginCause {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_CAUSE_UNSPECIFIED",
+            Self::TurnedOff => "PLUGIN_CAUSE_TURNED_OFF",
+            Self::EndedPreparing => "PLUGIN_CAUSE_ENDED_PREPARING",
+            Self::EndedOften => "PLUGIN_CAUSE_ENDED_OFTEN",
+            Self::NoRoom => "PLUGIN_CAUSE_NO_ROOM",
+            Self::Fault => "PLUGIN_CAUSE_FAULT",
+            Self::Server => "PLUGIN_CAUSE_SERVER",
+            Self::Memory => "PLUGIN_CAUSE_MEMORY",
+            Self::NoAnswer => "PLUGIN_CAUSE_NO_ANSWER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_CAUSE_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_CAUSE_TURNED_OFF" => Some(Self::TurnedOff),
+            "PLUGIN_CAUSE_ENDED_PREPARING" => Some(Self::EndedPreparing),
+            "PLUGIN_CAUSE_ENDED_OFTEN" => Some(Self::EndedOften),
+            "PLUGIN_CAUSE_NO_ROOM" => Some(Self::NoRoom),
+            "PLUGIN_CAUSE_FAULT" => Some(Self::Fault),
+            "PLUGIN_CAUSE_SERVER" => Some(Self::Server),
+            "PLUGIN_CAUSE_MEMORY" => Some(Self::Memory),
+            "PLUGIN_CAUSE_NO_ANSWER" => Some(Self::NoAnswer),
+            _ => None,
+        }
+    }
+}
+/// What kind of thing a plugin asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginAbilityKind {
+    Unspecified = 0,
+    /// To play sound in voice channels.
+    VoicePlay = 1,
+    /// To hear what is said there.
+    VoiceListen = 2,
+    /// To write messages.
+    ChatPost = 3,
+    /// To read messages.
+    ChatRead = 4,
+    /// To answer `commands`.
+    Commands = 5,
+    /// To keep more files than a plugin may without asking: `disk` bytes.
+    Disk = 6,
+    /// To reach `network`.
+    Network = 7,
+}
+impl PluginAbilityKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_ABILITY_KIND_UNSPECIFIED",
+            Self::VoicePlay => "PLUGIN_ABILITY_KIND_VOICE_PLAY",
+            Self::VoiceListen => "PLUGIN_ABILITY_KIND_VOICE_LISTEN",
+            Self::ChatPost => "PLUGIN_ABILITY_KIND_CHAT_POST",
+            Self::ChatRead => "PLUGIN_ABILITY_KIND_CHAT_READ",
+            Self::Commands => "PLUGIN_ABILITY_KIND_COMMANDS",
+            Self::Disk => "PLUGIN_ABILITY_KIND_DISK",
+            Self::Network => "PLUGIN_ABILITY_KIND_NETWORK",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_ABILITY_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_ABILITY_KIND_VOICE_PLAY" => Some(Self::VoicePlay),
+            "PLUGIN_ABILITY_KIND_VOICE_LISTEN" => Some(Self::VoiceListen),
+            "PLUGIN_ABILITY_KIND_CHAT_POST" => Some(Self::ChatPost),
+            "PLUGIN_ABILITY_KIND_CHAT_READ" => Some(Self::ChatRead),
+            "PLUGIN_ABILITY_KIND_COMMANDS" => Some(Self::Commands),
+            "PLUGIN_ABILITY_KIND_DISK" => Some(Self::Disk),
+            "PLUGIN_ABILITY_KIND_NETWORK" => Some(Self::Network),
+            _ => None,
+        }
+    }
+}
+/// How a plugin reaches a place in the network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginTransport {
+    Unspecified = 0,
+    /// HTTPS and HTTP.
+    Http = 1,
+    Tcp = 2,
+    Udp = 3,
+}
+impl PluginTransport {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_TRANSPORT_UNSPECIFIED",
+            Self::Http => "PLUGIN_TRANSPORT_HTTP",
+            Self::Tcp => "PLUGIN_TRANSPORT_TCP",
+            Self::Udp => "PLUGIN_TRANSPORT_UDP",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_TRANSPORT_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_TRANSPORT_HTTP" => Some(Self::Http),
+            "PLUGIN_TRANSPORT_TCP" => Some(Self::Tcp),
+            "PLUGIN_TRANSPORT_UDP" => Some(Self::Udp),
+            _ => None,
+        }
+    }
+}
+/// Why the value for a setting is refused. The bounds are in `PluginSetting`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginSettingFault {
+    Unspecified = 0,
+    /// The plugin has no such setting, or none any more.
+    Unknown = 1,
+    /// It is a secret and came as another value, or the other way round.
+    Kind = 2,
+    TooLong = 3,
+    /// It is no line of plain characters.
+    NotALine = 4,
+    NotANumber = 5,
+    /// Below the least or above the most.
+    OutOfRange = 6,
+    /// Between two steps.
+    NotAStep = 7,
+    /// Neither on nor off, none of the choices, or no list of roles.
+    NotAValue = 8,
+    TooManyRoles = 9,
+    /// One of the roles is not there, or not any more.
+    NoSuchRole = 10,
+}
+impl PluginSettingFault {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_SETTING_FAULT_UNSPECIFIED",
+            Self::Unknown => "PLUGIN_SETTING_FAULT_UNKNOWN",
+            Self::Kind => "PLUGIN_SETTING_FAULT_KIND",
+            Self::TooLong => "PLUGIN_SETTING_FAULT_TOO_LONG",
+            Self::NotALine => "PLUGIN_SETTING_FAULT_NOT_A_LINE",
+            Self::NotANumber => "PLUGIN_SETTING_FAULT_NOT_A_NUMBER",
+            Self::OutOfRange => "PLUGIN_SETTING_FAULT_OUT_OF_RANGE",
+            Self::NotAStep => "PLUGIN_SETTING_FAULT_NOT_A_STEP",
+            Self::NotAValue => "PLUGIN_SETTING_FAULT_NOT_A_VALUE",
+            Self::TooManyRoles => "PLUGIN_SETTING_FAULT_TOO_MANY_ROLES",
+            Self::NoSuchRole => "PLUGIN_SETTING_FAULT_NO_SUCH_ROLE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_SETTING_FAULT_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_SETTING_FAULT_UNKNOWN" => Some(Self::Unknown),
+            "PLUGIN_SETTING_FAULT_KIND" => Some(Self::Kind),
+            "PLUGIN_SETTING_FAULT_TOO_LONG" => Some(Self::TooLong),
+            "PLUGIN_SETTING_FAULT_NOT_A_LINE" => Some(Self::NotALine),
+            "PLUGIN_SETTING_FAULT_NOT_A_NUMBER" => Some(Self::NotANumber),
+            "PLUGIN_SETTING_FAULT_OUT_OF_RANGE" => Some(Self::OutOfRange),
+            "PLUGIN_SETTING_FAULT_NOT_A_STEP" => Some(Self::NotAStep),
+            "PLUGIN_SETTING_FAULT_NOT_A_VALUE" => Some(Self::NotAValue),
+            "PLUGIN_SETTING_FAULT_TOO_MANY_ROLES" => Some(Self::TooManyRoles),
+            "PLUGIN_SETTING_FAULT_NO_SUCH_ROLE" => Some(Self::NoSuchRole),
+            _ => None,
+        }
+    }
+}
+/// Why a package is not installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginPackageFault {
+    Unspecified = 0,
+    /// It is no package of a plugin.
+    NoPackage = 1,
+    /// It is damaged, or breaks a rule packages have.
+    Damaged = 2,
+    /// It has more bytes than a package may.
+    TooLarge = 3,
+    /// It is made for a newer server.
+    Newer = 4,
+    /// It is made for an older server, whose plugins this one does not run.
+    Older = 5,
+}
+impl PluginPackageFault {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_PACKAGE_FAULT_UNSPECIFIED",
+            Self::NoPackage => "PLUGIN_PACKAGE_FAULT_NO_PACKAGE",
+            Self::Damaged => "PLUGIN_PACKAGE_FAULT_DAMAGED",
+            Self::TooLarge => "PLUGIN_PACKAGE_FAULT_TOO_LARGE",
+            Self::Newer => "PLUGIN_PACKAGE_FAULT_NEWER",
+            Self::Older => "PLUGIN_PACKAGE_FAULT_OLDER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_PACKAGE_FAULT_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_PACKAGE_FAULT_NO_PACKAGE" => Some(Self::NoPackage),
+            "PLUGIN_PACKAGE_FAULT_DAMAGED" => Some(Self::Damaged),
+            "PLUGIN_PACKAGE_FAULT_TOO_LARGE" => Some(Self::TooLarge),
+            "PLUGIN_PACKAGE_FAULT_NEWER" => Some(Self::Newer),
+            "PLUGIN_PACKAGE_FAULT_OLDER" => Some(Self::Older),
             _ => None,
         }
     }
@@ -4074,6 +4411,12 @@ pub struct Status {
     /// Permission denied: the hierarchy rule that refused, if one did.
     #[prost(enumeration = "HierarchyRule", tag = "5")]
     pub rule: i32,
+    /// Invalid: the setting of a plugin that was refused.
+    #[prost(message, optional, tag = "6")]
+    pub plugin_setting: ::core::option::Option<PluginSettingRefusal>,
+    /// Invalid: what is wrong with the package of a plugin.
+    #[prost(enumeration = "PluginPackageFault", tag = "7")]
+    pub plugin_package: i32,
 }
 /// The response to one request. On the control stream every request gets
 /// exactly one. On a bulk stream the result of the request may take several

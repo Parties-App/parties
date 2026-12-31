@@ -224,6 +224,8 @@ message Status {
   uint32 retry_after_ms = 3;
   uint64 missing_permissions = 4;
   Rule   rule = 5;            // the hierarchy rule (H1 to H10) that refused, if one did
+  PluginSettingRefusal plugin_setting = 6; // which setting of a plugin was refused, and why
+  PluginPackageFault   plugin_package = 7; // what is wrong with the package of a plugin
 }
 ```
 
@@ -381,7 +383,10 @@ computer: `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, and
 The fifth is `FetchPluginLog`, for a plugin may write there what it was told.
 
 `PluginState` has no number 5: a server that ran no plugins said "waits" with
-it.
+it. `PluginInfo` has no 9 and 10 and `PluginSetting` no 11: they were what a
+plugin asks for and the values of a choice as text alone, and are now 16
+(`abilities`) and 13 (`choices`) in fields. No event tells anybody that
+the list of the plugins changed: a client that shows it asks again.
 
 ### 5.5 Event catalogue
 
@@ -746,7 +751,8 @@ The package of a plugin comes the same way, after `InstallPlugin` in place of
 `BeginUpload`. `accepted` always names the offset 0: such an upload does not
 resume, and its token is good for one attempt within 60 seconds. `completed`
 comes after the server checked the package and installed it, and names the
-plugin; `INVALID` says in words which rule the package breaks
+plugin; `INVALID` says in words which rule the package breaks, and in
+`Status.plugin_package` what kind of fault that is
 ([21](21-plugins.md) section 6).
 
 **Download** (`0x03`): the client writes the attachment id and an optional
@@ -881,7 +887,7 @@ the long-header form, and the four bytes after it are not a QUIC version.
 | Reports | Of one member 10 within 10 minutes and 20 open ones; 200 open ones of all who are no longer members; 2000 on a server; a settled one is kept for 30 days (`parties_proto::limits`; [07](07-server-management.md) section 12) |
 | Join code, as text | At most 292 characters; 1024 characters as pasted, with white space and line breaks |
 | Local token | 32 bytes |
-| Plugins | 32 on a server; a package of 64 MiB, one on its way at a time, which has to begin within 60 s; 32 settings each, a value of 8 KiB at most (a text or a secret of 1024 characters), 16 of them in one `ConfigurePlugin`; 37 capabilities; 1000 channels in one `SetPluginChannels`; the newest 200 lines of a log, 1 KiB each and 48 KiB together; 10 messages written or deleted by one of them in 10 seconds; 64 activities, 4 of them started by one member; a line for each of 128 characters, another one once a second; 2 commands of a member without an answer, for 10 seconds; 1000 characters behind a command and in its answer. 4 pages open on a connection; a message of a page of 16 KiB, one to a page of 64 KiB, a picture of 512 KiB in parts of 16 KiB. What a package may hold is in [21](21-plugins.md) sections 3 and 7, what goes over a page in sections 4.3 and 6 |
+| Plugins | 32 on a server; a package of 64 MiB, one on its way at a time, which has to begin within 60 s; 32 settings each, a value of 8 KiB at most (a text or a secret of 1024 characters), all 32 of them in one `ConfigurePlugin`; 38 capabilities; 1000 channels in one `SetPluginChannels`; the newest 200 lines of a log, 1 KiB each and 48 KiB together; 10 messages written or deleted by one of them in 10 seconds; 64 activities, 4 of them started by one member; a line for each of 128 characters, another one once a second; 2 commands of a member without an answer, for 10 seconds; 1000 characters behind a command and in its answer. 4 pages open on a connection; a message of a page of 16 KiB, one to a page of 64 KiB, a picture of 512 KiB in parts of 16 KiB. What a package may hold is in [21](21-plugins.md) sections 3 and 7, what goes over a page in sections 4.3 and 6 |
 
 ### Rate classes
 

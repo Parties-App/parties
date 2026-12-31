@@ -1,7 +1,7 @@
 //! Strategies for the answers to requests.
 
 use parties_proto::v2::{
-    MessageResult, PublishTrackResult, Response, RoleResult, Status, response,
+    MessageResult, PluginSettingRefusal, PublishTrackResult, Response, RoleResult, Status, response,
 };
 use proptest::option;
 use proptest::prelude::*;
@@ -11,14 +11,24 @@ use super::{
 };
 
 fn status() -> BoxedStrategy<Status> {
-    (enumeration(), text(60), any::<u32>(), mask(), enumeration())
+    let refusal = (text(32), enumeration());
+    let refusal = refusal.prop_map(|(key, fault)| PluginSettingRefusal { key, fault });
+    (
+        (enumeration(), text(60), any::<u32>(), mask(), enumeration()),
+        (option::of(refusal), enumeration()),
+    )
         .prop_map(
-            |(code, message, retry_after_ms, missing_permissions, rule)| Status {
+            |(
+                (code, message, retry_after_ms, missing_permissions, rule),
+                (plugin_setting, plugin_package),
+            )| Status {
                 code,
                 message,
                 retry_after_ms,
                 missing_permissions,
                 rule,
+                plugin_setting,
+                plugin_package,
             },
         )
         .boxed()

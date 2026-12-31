@@ -11,7 +11,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::*;
-use crate::plugins::{Ear, Gauge};
+use crate::plugins::{Ear, FailedBecause, Gauge};
 
 mod mark;
 
@@ -107,6 +107,7 @@ impl Machine for Fake {
         if *self.broken.lock().expect("a flag") {
             return Err(Fault {
                 reason: "no code".to_owned(),
+                because: FailedBecause::Plugin,
                 again: false,
             });
         }
@@ -134,7 +135,10 @@ impl Machine for Fake {
             tokio::task::yield_now().await;
             note(&self.asking, "runs".to_owned());
         }
-        if let RunState::Failed { reason, retry_at } = state {
+        if let RunState::Failed {
+            reason, retry_at, ..
+        } = state
+        {
             let again = if retry_at.is_some() { "again" } else { "never" };
             note(&self.happened, format!("failed {plugin} {again}: {reason}"));
         }

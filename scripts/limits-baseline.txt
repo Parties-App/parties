@@ -29,7 +29,7 @@
 649 0 apps/parties-setup/src/install.rs
 1609 7 apps/partiesctl/src/cli.rs
 0 2 apps/partiesctl/src/connect.rs
-684 1 apps/partiesctl/src/error.rs
+671 1 apps/partiesctl/src/error.rs
 1048 0 apps/partiesctl/src/exec.rs
 0 2 apps/partiesctl/src/local.rs
 1019 0 apps/partiesctl/src/render/json.rs
@@ -66,7 +66,7 @@
 672 0 crates/parties-core/src/reconnect.rs
 1365 0 crates/parties-core/src/session/chat.rs
 1313 0 crates/parties-core/src/session/media.rs
-666 0 crates/parties-core/src/session/mod.rs
+654 0 crates/parties-core/src/session/mod.rs
 1317 0 crates/parties-core/src/session/task.rs
 882 0 crates/parties-core/src/session/transfers.rs
 3155 0 crates/parties-core/src/session/video.rs
@@ -149,7 +149,7 @@
 954 1 crates/parties-server/src/world/server.rs
 0 1 crates/parties-server/src/world/session.rs
 854 0 crates/parties-server/src/world/structure.rs
-1063 0 crates/parties-server/src/world/view.rs
+1041 0 crates/parties-server/src/world/view.rs
 688 0 crates/parties-server/src/world/voice.rs
 1389 0 crates/parties-server/tests/admission.rs
 1610 0 crates/parties-server/tests/authorization.rs
@@ -210,7 +210,7 @@
 2907 0 crates/parties-ui/src/live/route/video_tests.rs
 883 0 crates/parties-ui/src/live/route/video.rs
 879 0 crates/parties-ui/src/live/source.rs
-876 0 crates/parties-ui/src/live/text.rs
+790 0 crates/parties-ui/src/live/text.rs
 0 1 crates/parties-ui/src/mcp/frames.rs
 1045 0 crates/parties-ui/src/mcp/sheet.rs
 952 0 crates/parties-ui/src/model/party_admin.rs

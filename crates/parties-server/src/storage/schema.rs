@@ -366,7 +366,8 @@ CREATE TABLE plugins (
     version   TEXT    NOT NULL,
     sha512    BLOB    NOT NULL,         -- of the package
     enabled   INTEGER NOT NULL,
-    off_because INTEGER                -- why the server turned it off; NULL when it did not
+    off_because INTEGER,               -- why the server turned it off; NULL when it did not
+    was_approved INTEGER NOT NULL      -- of some version all it asked for was approved
 );
 
 -- What the owner approved.

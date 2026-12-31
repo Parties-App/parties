@@ -855,7 +855,7 @@ impl World {
             Body::ListJoinCodes(request) => Ok(self.list_join_codes(auth, &request)),
             Body::FetchAuditLog(request) => self.fetch_audit_log(auth, &request),
             Body::ListReports(request) => self.list_reports(auth, request),
-            Body::ListPlugins(_) => self.list_plugins(auth),
+            Body::ListPlugins(request) => self.list_plugins(auth, &request),
             Body::FetchPicture(request) => self.fetch_picture(&request),
             Body::FetchTrackPreview(request) => self.fetch_track_preview(auth, request),
             _ => Err(Reject::invalid(

@@ -153,7 +153,7 @@ impl AskingPlugin<'_> {
                     .world
                     .read(|storage| storage.plugin_secret(number, key));
                 // A failure is in the outcome.
-                secret.ok()??.0
+                secret.ok()??.says().to_owned()
             }
             None => kind.default_value()?,
         };

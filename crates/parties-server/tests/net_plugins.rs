@@ -241,9 +241,15 @@ async fn list(by: &mut Raw) -> Vec<ListedPlugin> {
     let begin = Instant::now();
     loop {
         let plugins = list_now(by).await;
-        let mut states = plugins.iter().map(|plugin| plugin.info.state());
         let on_its_way = [PluginState::Checking, PluginState::Preparing];
-        if !states.any(|state| on_its_way.contains(&state)) {
+        // The files are counted when the packages are read, if there is a
+        // folder to read from.
+        let is_on_its_way = |plugin: &ListedPlugin| {
+            let state = plugin.info.state();
+            let is_counted = plugin.info.folder_size.is_some();
+            on_its_way.contains(&state) || !(is_counted || state == PluginState::Unreadable)
+        };
+        if !plugins.iter().any(is_on_its_way) {
             return plugins;
         }
         assert!(
@@ -256,7 +262,7 @@ async fn list(by: &mut Raw) -> Vec<ListedPlugin> {
 }
 
 async fn list_now(by: &mut Raw) -> Vec<ListedPlugin> {
-    let mut frames = by.bulk(Body::ListPlugins(v2::ListPlugins {})).await;
+    let mut frames = by.bulk(Body::ListPlugins(v2::ListPlugins::default())).await;
     assert_eq!(frames.len(), 1);
     match frames.remove(0).payload {
         Some(Payload::ListPlugins(page)) => listed(page).expect("within the limits"),
@@ -300,6 +306,7 @@ async fn a_plugin_from_its_installation_to_its_removal_with_a_restart_after_each
                 plugin_id: plugin_id.clone(),
                 version: "1.0.0".to_owned(),
                 capabilities: vec!["voice-play".to_owned()],
+                sha512: sha512(&first).to_vec().into(),
             }),
             PluginState::Off,
         ),

@@ -60,7 +60,12 @@ async fn the_folder_of_a_plugin_goes_with_it_or_waits_for_its_next_installation(
     assert!(on_disk(&dir).iter().eq(&left), "a start leaves it too");
     install(&mut owner, &package).await.expect("installed");
     assert_eq!(std::fs::read(&kept).expect("its file"), b"one");
+    // They are counted for it at once, though it does not run.
+    let plugin = super::list_now(&mut owner).await.remove(0);
+    assert_eq!(plugin.info.folder_size, Some(3));
+    let (server, mut owner) = restarted(server, &dir).await;
     let plugin = list(&mut owner).await.remove(0);
+    assert_eq!(plugin.info.folder_size, Some(3));
     assert!(!plugin.settings.iter().any(|setting| setting.is_set));
 
     owner.ok(remove(false)).await;
@@ -268,7 +273,9 @@ async fn a_server_whose_host_turned_plugins_off_offers_none_and_reads_nothing() 
     assert!(!offered(&owner));
     let status = install(&mut owner, &package).await.expect_err("refused");
     assert_eq!(status.code(), StatusCode::Unsupported);
-    let answer = owner.bulk(Body::ListPlugins(v2::ListPlugins {})).await;
+    let answer = owner
+        .bulk(Body::ListPlugins(v2::ListPlugins::default()))
+        .await;
     let status = answer[0].status.clone().expect("a refusal");
     assert_eq!(status.code(), StatusCode::Unsupported);
     assert_eq!(on_disk(&dir), found, "nothing there was touched");

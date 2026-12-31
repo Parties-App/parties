@@ -162,13 +162,20 @@ somebody looks. What the documents left open and the crate settles:
 - **Plugins.** The mirror holds whether the server has plugins (of one that
   offers none it takes in nothing about them), those that run, and their
   activities in the channels the user sees, each with its line
-  (`parties_core::Plugins`); the time of the party is in no state yet, for
-  nothing shows time that passes. What breaks a bound of
+  (`parties_core::Plugins`), with the pages the session has open and the clock
+  of the party (`PartyClock`, one for a session, over every connection). What breaks a bound of
   [21](21-plugins.md) section 4.3 is left out, or is an activity without a line,
   and an answer to a command that does counts as none. More plugins or
   activities than a server may have end the connection, as every table that is
   too full. Starting, ending and commands are typed requests, and nothing in the
   window makes them yet.
+- **Pages of plugins.** Opening and closing one are commands to the session
+  (`SessionHandle::open_page`), which decides when each is asked for and what
+  its end means. Each page has a task for its stream and a desk where that and
+  the reader of the page meet; what a page says and hears goes past the session,
+  so a page that pours, or that nobody reads, holds up nothing else. The bounds
+  are in `parties_core::limits::pages`, and what becomes of a page in
+  [21](21-plugins.md) section 6. Nothing in the window opens one yet.
 - **Reports.** The mirror holds whether the server takes reports (the feature
   `reports`) and how many open ones the member may read
   (`SessionState::reports`); `Change::Reports` says when the number is another.

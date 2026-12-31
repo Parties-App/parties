@@ -236,6 +236,16 @@
 //!   ([`VideoStream::viewers`]), and per stream the statistics of its
 //!   diagnostics card ([`SessionReader::video_diagnostics`]).
 //!
+//! # Pages of plugins
+//!
+//! A member opens a page of a running activity
+//! ([`SessionHandle::open_page`]), and the page and the plugin on the server
+//! say bytes to each other ([`page`]). A [`Page`] is read like a stream of
+//! events and closed by dropping it. The engine opens it again when the plugin,
+//! the server or the connection was gone for a while, and says so: a page then
+//! begins anew. Which pages there are and how they stand is state
+//! ([`Plugins::pages`]), and so is the time of the party ([`Plugins::time`]).
+//!
 //! # Server query
 //!
 //! A server answers one small signed datagram about itself to anybody who
@@ -431,6 +441,7 @@ pub mod error;
 pub mod fuzzing;
 pub mod key_touch;
 pub mod limits;
+pub mod page;
 pub mod pictures;
 pub mod platform;
 pub mod query;
@@ -464,6 +475,9 @@ pub use connect::{Connect, ServerRef, TrustPrompt};
 pub use diagnostics::{DiagnosticsControl, LinkDiagnostics, SessionDiagnostics, TrackDiagnostics};
 pub use engine::{Engine, EngineConfig, EngineState, SessionId, SessionSummary, StateReader};
 pub use error::{ConnectError, EngineError, KeyChange, NamedKey, RequestError};
+pub use page::{
+    ArrivedPicture, NotSent, OpenPageError, Page, PageEvent, PageId, PageOver, PageState, PageView,
+};
 /// The local token of a running server, for
 /// [`ServerRef::with_local_token`]: 32 bytes that wipe themselves when
 /// dropped and stay out of `Debug`.
@@ -479,8 +493,9 @@ pub use request::{BulkRequest, Request};
 pub use resolve::Resolver;
 pub use session::{ChangeStream, FlagsTaken, SessionHandle, SessionReader, Update};
 pub use state::{
-    Change, ChangeBatch, ConnectionState, DisconnectReason, FormerNames, MAX_FORMER_NAMES, Plugins,
-    Removal, RemovalKind, Reports, Row, SessionState, Table, VoiceDiagnostics, VoiceIntent,
+    Change, ChangeBatch, ConnectionState, DisconnectReason, FormerNames, MAX_FORMER_NAMES,
+    PartyClock, Plugins, Removal, RemovalKind, Reports, Row, SessionState, Table, VoiceDiagnostics,
+    VoiceIntent,
 };
 pub use transfer::inline::InlineLookup;
 pub use transfer::{

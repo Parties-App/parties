@@ -4,8 +4,8 @@
 > parts and checks them (section 3), and `parties-pack` makes a package of a folder. The crate `parties-plugin-host` runs a server part in its sandbox: its life, its folder and its limits
 > (sections 4.1 to 4.3) are built, with the network and all interfaces but `voice`, which refuses.
 > **Step P2 is begun:** a server takes plugins in, keeps them, and their owner approves, sets up, turns on and removes them (section 6 "State and requests", section 8), with requests and with `partiesctl plugins`.
-> **They run on it** (section 4.4 "As built"): a plugin learns of the party, its settings and the rights of members, and who comes and goes in the voice channels it is on for. It writes into their chats and deletes what it wrote. Members start its activities and end them, everybody who sees the channel has them with their line, and members give it commands and get its answers (sections 4.1, 6 and 8). A client opens pages of an activity, and the two sides exchange messages and pictures over a stream of each (section 6); that is built in the protocol and the server, and no client opens one yet. Sound is answered as if the activity were not there.
-> The window shows what a plugin wrote with its name, and has nothing else for plugins yet. The engine under it (`parties-core`) keeps the plugins and their activities and sends the requests; `partiesctl plugins` lists activities and ends them.
+> **They run on it** (section 4.4 "As built"): a plugin learns of the party, its settings and the rights of members, and who comes and goes in the voice channels it is on for. It writes into their chats and deletes what it wrote. Members start its activities and end them, everybody who sees the channel has them with their line, and members give it commands and get its answers (sections 4.1, 6 and 8). A client opens pages of an activity, and the two sides exchange messages and pictures over a stream of each (section 6); that is built in the protocol, the server and the engine of the client (`parties-core`), and nothing in the window opens one yet. Sound is answered as if the activity were not there.
+> The window shows what a plugin wrote with its name, and has nothing else for plugins yet. The engine under it (`parties-core`) keeps the plugins and their activities, sends the requests and carries the pages; `partiesctl plugins` lists activities and ends them.
 > The owner decided on 2026-12-30 that plugins run as machine code only, and inside the server and the client, not in processes of their own.
 > What was tried, on one PC, is in section 14.
 > The interface itself is in the crate, in [wit/](../../crates/parties-plugin-api/wit/): [types.wit](../../crates/parties-plugin-api/wit/types.wit), [server.wit](../../crates/parties-plugin-api/wit/server.wit),
@@ -509,7 +509,7 @@ All of it belongs to the feature `plugins` ([03](03-protocol-v2.md) section 11).
 | Opening a page | 2 a second, burst 8. One more ends with `RATE_LIMITED`, and 50 such answers within 10 seconds, those to requests included, close the connection |
 | Requests of the owner | As administrative changes; `ListPlugins` and `FetchPluginLog` as the pages of [03](03-protocol-v2.md) |
 
-**The plugin stream** (built in the protocol and the server; the client opens none yet), type `0x05`, both ways, opened by the client: one for each view. This is the channel between the two parts.
+**The plugin stream** (built in the protocol, the server and the engine of the client; the window opens none yet), type `0x05`, both ways, opened by the client: one for each view. This is the channel between the two parts.
 
 1. The client opens it and names the activity and the language (`OpenPage`), within 10 seconds. The server checks the rights, and the plugin gets `view-opened`. The first the client gets is the time; before it nothing is open.
 2. From then on both write frames `[length varint][frame]`: `PageClientFrame` and `PageServerFrame` of `plugins.proto`, below.
@@ -541,11 +541,38 @@ A frame neither side knows is passed over. Why a page ends, or does not open:
 | `RATE_LIMITED` | Pages were opened too fast | Tries again when it is told to |
 | One the client does not know | The server is newer | As with `BUSY`: closes the page and lets the user try again, never by itself |
 
-**What a client knows of the plugin comes on another stream, and there is no order between the two.** The news that the plugin runs again may be there before the end of the page, and then no other comes. So a client looks at what it knows when the page ends, and waits only if the plugin does not run by that. If it knows less than the server and asks too early, the answer is `NOT_RUNNING`, and the news is still on its way. It asks once for each time it learns that the plugin runs, and once by itself.
+**What a client knows of the plugin comes on another stream, and there is no order between the two.** The news that the plugin runs again may be there before the end of the page, and then no other comes. So a client looks at what it knows when the page ends, and waits only if the plugin does not run by that. If it knows less than the server and asks too early, the answer is `NOT_RUNNING`, and the news is still on its way. It asks once for each time it learns that the plugin runs, and once by itself. The server says so for every run, also when nothing of the plugin is another.
 
 A page whose stream is reset with `CANCELLED` ended as with `TOO_SLOW`: the client did not take the reason in time, or the server needed the memory.
 
 No end but one closes the connection: a frame that is longer than any of its kind may be, or cannot be read, is a violation of the protocol as on every stream ([03](03-protocol-v2.md) section 3). A fifth page of a connection is reset with `LIMIT_EXCEEDED`, one of a client that does not name the feature with `NOT_ALLOWED`, and a stream on which nothing is asked for with `MALFORMED`. When a client closes a page, it ends its side; the server hands on what came before that, tells the plugin, and ends its own side: from then on there is room for another page.
+
+**In the engine of the client (built).** `SessionHandle::open_page` gives a page to whoever shows it, and dropping it closes it. It has a number of its own (`PageId`) that stays when the stream behind it is another. How it stands is in the state (`Plugins::pages`): opening, open, or waiting for its plugin; one that is over leaves the state and says why once, to its reader and as `Change::PageOver`.
+
+| | |
+|---|---|
+| A page that opens again | Says to its reader that it begins (`PageEvent::Began`), as it does the first time. What the plugin said before and nobody took is gone, and what was said to it may never have arrived. Until the reader has taken this, nothing it says is sent, so nothing meant for the run before reaches the new one |
+| How often | By itself eight times (`MAX_PAGE_ATTEMPTS`): after 0.25 s, then twice as long each time, 30 s at most; then the page is over (`GaveUp`). What counts is in the table below. "Too often" is waited for as long as the server says, 10 s at most. A stream that ends without a word, and a fifth page, are opened again too. The client also keeps to the rate of section 4.3 itself |
+| After the connection was lost | It is asked for as soon as the session is back, if the activity is still there. If the plugin does not run then, it waits, and is asked for with the news that it does. Without the activity it is over |
+| When the activity goes from the state | A page with a stream leaves it to the server to say so, for there is no order between the two streams. One that waits for its plugin is over |
+| When the user leaves, is removed, or the party does not come back | It is over. Of a member who is removed the server may end the page first, and the reason is then that the activity ended |
+| Sending | Answers at once: sent, or why not. After "no room" or "too often" the page is told once when that message would go. "Sent" means that it is on its way, not that the plugin had it |
+| What the plugin says | Waits until the reader takes it, 256 KiB of messages and 64 KiB of parts of pictures, with the names of these beside it, and only what was taken is said to be. A page nobody reads is ended by the server as too slow, and is over after its eight attempts |
+| Pictures | A page asks for as many as it likes; the client asks the server for them at its rate, and the page needs no clock for that. It gets the last 64 it asked for since it began, as the server does, and nothing of any other: not of one it asked for before those, even if that was on its way, nor of one it never asked for. Those are passed over, and what they took on the way is said to be taken like the rest. A page that begins anew asks for its pictures again. They are put together while they are read, so whoever waits for one has to go on reading. One at a time is under way, 512 KiB at most |
+| A server that breaks a rule | Loses that page for good (`ServerFault`): more than was taken, parts that make no picture, a time or an unknown frame more often than 50 times a second and 200 at once, something else than the time or the end first. Only a frame that cannot be read ends the connection |
+| A server that says nothing | Has 10 s to open a page, then it is asked again; and 10 s to end its side of one that was closed, then the client no longer waits. Its place is free after that |
+
+How a stream goes, and what that costs the page of its eight attempts:
+
+| The stream went because | It is asked for again | Counts |
+|---|---|---|
+| The server ended or reset it for a reason that is not for good, or said nothing | After the wait that grows | Yes |
+| The plugin was started again, and the connection stayed | After that wait, as soon as the client knows that it runs | Yes |
+| The connection was lost, and the plugin runs when the session is back, whether it was started again meanwhile or not | At once | No |
+| The connection was lost, and the plugin runs some time after the session is back | At once, with that news | No |
+| The connection was lost before the server answered an attempt | As in the two rows above | No, and that attempt is given back |
+
+A page that was open for five minutes has all eight again, however its stream went. Nothing else gives one back but the last row. So a page is asked for eight times by itself, and besides at most twice for each new connection: once at its start, and once for the attempt the one before took with it. A server that lets a page open and drops the connection is held back by the session, which waits before it comes back, and stays away after four connections in a row that held for less than five seconds (`ReconnectPolicy`).
 
 **A page is of a connection, not of a member.** Somebody with two devices has two pages with a number each, and the plugin is told the same member for both. What a member may send in a second they share.
 
@@ -554,7 +581,7 @@ No end but one closes the connection: a frame that is longer than any of its kin
 | Order and loss | As sent, nothing lost: it is a QUIC stream. A lost packet of a plugin holds up neither voice nor chat nor another page |
 | Priority | Below video, above bulk requests and files |
 | Streams | Four views open per connection. The server grants 13 bidirectional streams in place of 9 to clients with the feature |
-| Client to server | 16 KiB a message; 40 a second, burst 80, for all pages of a member together. The client refuses what is over (`send` is false), and what would leave more than 64 messages or 256 KiB untaken. The server hands on at that rate and closes nothing for a burst that arrives late; what is beyond the 64 and 256 KiB ends the page |
+| Client to server | 16 KiB a message; 40 a second, burst 80, for all pages of a member together. The client refuses what is over (`send` is false), and what would leave more than 64 messages or 256 KiB untaken. A client counts what it sends in all its pages of a party together, also over a new connection; what another device of the member sends it does not know. The server hands on at that rate and closes nothing for a burst that arrives late; what is beyond the 64 and 256 KiB ends the page |
 | Server to client | 64 KiB a message; 512 KiB at once and then 128 KiB a second. At most 1 MiB of messages waits for one view; then the view is closed, and the client opens it again and gets a fresh start |
 | Pictures | Go beside the messages, one part of 16 KiB after the other and only as fast as the client reads. They do not count as waiting messages, and a message goes before the next part |
 | Who is speaking | The server writes the member and the view on every message it hands to the plugin. The client part cannot claim to be somebody else |
@@ -565,7 +592,7 @@ What the parts say to each other is theirs: bytes, which our SDK fills with a Ru
 
 **The time of the party** is a clock of the server in milliseconds, set to the time of day when the server starts and steady from then on, so that a corrected system clock moves nothing. The protocol had none a client could use, so it is new: `Ready`, `ActivityStarted` and `ActivityUpdated` carry the
 server's time (**built**, and `time.now` of a plugin is the same clock), and a plugin stream begins with it and repeats it every 30 seconds (**built**). The client adds half the round trip QUIC measured, keeps the difference to its own steady clock, and lets the shown time never run
-backwards. A clock of the computer that is wrong does no harm. How exact it is depends on the path; some tens of milliseconds are assumed, and enough for a card game and a track.
+backwards (**built**, `PartyClock`). A clock of the computer that is wrong does no harm. Of the last eight times the server told, the one that was held up least counts, with half of the shortest round trip among them, so a time that was held up and a path that is slow for a while move nothing. A new connection begins anew with the time it is told first. The price of never going back: a server whose clock turns out to be behind what was shown (one that lied, or was started again with a clock that had been put back) leaves the time standing until it has caught up, however long that is. How exact it is depends on the path; some tens of milliseconds are assumed, and enough for a card game and a track.
 
 **Sound.** A plugin that plays has a track of the kind auxiliary in the voice channel, without a session and with its activity named. The rules for
 auxiliary sound hold: deafened members get none. The plugin writes samples; the plugin host paces them (**built**) and encodes Opus (stereo, 128 kbit/s,
@@ -816,7 +843,7 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 | Step | Result | Shows |
 |---|---|---|
 | P1 | API crate (built), plugin host with the limits and our layer before files (built), network and the rest of our interfaces but `voice` (built); a test plugin that tries to get out (built) | Every line of sections 4.2 and 4.3 has a test that fails without it, but for what says "not tried": the internet, the authorities of the system, and other systems than Windows |
-| P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4) (built). Protocol, state, permission, installation, settings, `partiesctl plugins` (built). Messages of plugins, and who comes and goes in a room (built). Activities and commands (built). The plugin stream in the protocol and the server (built), then in `parties-core` | Two headless clients and a test plugin talk to each other |
+| P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4) (built). Protocol, state, permission, installation, settings, `partiesctl plugins` (built). Messages of plugins, and who comes and goes in a room (built). Activities and commands (built). The plugin stream in the protocol and the server (built), and in `parties-core` (built) | Two headless clients and a test plugin talk to each other |
 | P3 | Client part in the engine: cache, compiler, the note, pages compared, limits; the entitlement on macOS (section 4.4) | A page from a server, headless |
 | P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins", the mark and the picture of messages of plugins | The test plugin in the window |
 | P5 | **Poker**, with the SDK as it turns out to be needed | A round between clients |

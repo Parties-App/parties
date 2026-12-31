@@ -320,6 +320,7 @@ impl SessionTask {
     /// into anew: the user's stay there is over.
     pub(super) fn is_lost_for_good(&mut self, reason: DisconnectReason) {
         self.shared.audio.left(self.id);
+        self.pages_left();
         self.set_connection(ConnectionState::Disconnected(reason));
     }
 

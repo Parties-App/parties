@@ -24,7 +24,7 @@ use parties_identity::{Host, JoinCode, JoinLink, SigningKey};
 use parties_proto::media::video::VideoStreamHeader;
 use parties_server::net::limits::NetLimits;
 use parties_server::net::police::{ArrivalClock, VideoClock};
-use parties_server::net::{NetConfig, Server, server_transport, wall_clock};
+use parties_server::net::{NetConfig, PluginConfig, Server, server_transport, wall_clock};
 use parties_server::settings::{PublicAddress, WorldConfig};
 use parties_server::{Storage, World};
 use parties_transport::CongestionControl;
@@ -142,6 +142,34 @@ pub fn secret(whole: &str) -> JoinCode {
         .clone()
 }
 
+/// The world in the folder, a new one when there is none.
+fn world(dir: &TempDir, listen: SocketAddr, key: &SigningKey) -> World {
+    let mut storage = Storage::open(&dir.path().join("parties.db")).expect("the database opens");
+    let pending = storage.pending_migrations();
+    if !pending.expect("the schema version is readable").is_empty() {
+        storage.migrate().expect("the database migrates");
+    }
+    let mut config = WorldConfig::new(key.public_key());
+    // Reached where it listens: the port is the one it is given.
+    config.public_address = Some(PublicAddress {
+        host: Host::from_ip(listen.ip()).expect("an address of one host"),
+        port: None,
+    });
+    World::open(storage, config, wall_clock()).expect("the world opens")
+}
+
+fn net_config(dir: &TempDir, listen: SocketAddr, limits: NetLimits) -> NetConfig {
+    NetConfig {
+        listen: vec![listen],
+        transport: server_transport(CongestionControl::default()),
+        limits,
+        files_dir: dir.path().join("files"),
+        uploads_dir: dir.path().join("tmp"),
+        plugins: Some(PluginConfig::new(dir.path().join("plugins"))),
+        owner_code_file: None,
+    }
+}
+
 impl RealServer {
     /// Starts a new server with the identity key of `seed`: an empty
     /// world, no owner, and the join code that makes one.
@@ -185,41 +213,12 @@ impl RealServer {
     ) -> Self {
         let dir = TempDir::new("server");
         let key = Arc::new(key(seed));
-        let mut storage =
-            Storage::open(&dir.path().join("parties.db")).expect("the database opens");
-        if !storage
-            .pending_migrations()
-            .expect("the schema version is readable")
-            .is_empty()
-        {
-            storage.migrate().expect("the database migrates");
-        }
-        let mut config = WorldConfig::new(key.public_key());
-        // Reached where it listens: the port is the one it is given.
-        config.public_address = Some(PublicAddress {
-            host: Host::from_ip(listen.ip()).expect("an address of one host"),
-            port: None,
-        });
-        let mut world = World::open(storage, config, wall_clock()).expect("the world opens");
+        let mut world = world(&dir, listen, &key);
         let (secret, _) = world.issue_owner_code(wall_clock());
         let owner_code = secret.expect("a join code for the owner");
-        let server = Server::start_with_video_clock(
-            world,
-            Arc::clone(&key),
-            NetConfig {
-                listen: vec![listen],
-                transport: server_transport(CongestionControl::default()),
-                limits,
-                files_dir: dir.path().join("files"),
-                uploads_dir: dir.path().join("tmp"),
-                plugins: Some(parties_server::net::PluginConfig::new(
-                    dir.path().join("plugins"),
-                )),
-                owner_code_file: None,
-            },
-            video_clock,
-        )
-        .expect("the server starts");
+        let config = net_config(&dir, listen, limits);
+        let server = Server::start_with_video_clock(world, Arc::clone(&key), config, video_clock)
+            .expect("the server starts");
         let address = server.local_addrs()[0];
         Self {
             server,
@@ -227,6 +226,21 @@ impl RealServer {
             key,
             owner_code,
             dir,
+        }
+    }
+
+    /// Stops the server and starts it again where it was, with what it had.
+    /// Without plugins, its host turned them off meanwhile.
+    pub async fn restarted(self, with_plugins: bool) -> Self {
+        // What was only in its memory is gone.
+        drop(soon(self.server.shutdown()).await.expect("stopped"));
+        let world = world(&self.dir, self.address, &self.key);
+        let mut config = net_config(&self.dir, self.address, NetLimits::default());
+        config.plugins = config.plugins.filter(|_| with_plugins);
+        let server = Server::start(world, Arc::clone(&self.key), config);
+        Self {
+            server: server.expect("the server starts again"),
+            ..self
         }
     }
 

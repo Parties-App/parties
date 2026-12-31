@@ -15,7 +15,9 @@ use parties_proto::v2::{self, Activity, ActivityStatus, Plugin};
 
 use super::SessionState;
 use super::change::{Change, Row};
+use super::party_clock::PartyClock;
 use super::table::{Table, TableFull};
+use crate::page::{PageId, PageView};
 
 /// What a session knows of the plugins of its server.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -30,6 +32,11 @@ pub struct Plugins {
     /// The activities in the channels the member may view, by id. One stays
     /// while its plugin starts anew.
     pub activities: Table<u64, Activity>,
+    /// The pages the session has open. One that is over is not among them any
+    /// more ([`Change::PageOver`] says why it left).
+    pub pages: Table<PageId, PageView>,
+    /// The clock of the server, the same one in every copy of the state.
+    pub time: PartyClock,
 }
 
 impl SessionState {
@@ -37,7 +44,10 @@ impl SessionState {
     /// has none and speaks of some is not believed.
     pub(super) fn plugins_are(&mut self, offered: bool) {
         if !offered {
-            self.plugins = Plugins::default();
+            let had = core::mem::take(&mut self.plugins);
+            // Both are the session's own and no word of the server.
+            self.plugins.pages = had.pages;
+            self.plugins.time = had.time;
         }
         self.plugins.offered = offered;
     }

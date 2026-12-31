@@ -1,33 +1,24 @@
 //! The requests about plugins, and a package on its way to the real server
 //! (`docs/architecture/21-plugins.md` sections 6 and 8).
 
-#[path = "../../parties-plugin-host/tests/common/guest.rs"]
-mod guest;
+#[path = "support/playing.rs"]
+mod playing;
 mod support;
 
 use core::time::Duration;
 
-use parties_core::{Connect, RequestError, ServerRef, SessionHandle, SessionReader, TransferError};
+use parties_core::{RequestError, ServerRef, SessionHandle, TransferError};
 use parties_identity::{Host, JoinLink};
 use parties_proto::bytes::Bytes;
 use parties_proto::plugins::listed;
 use parties_proto::v2::{self, PluginState};
 use parties_testkit::{ImpairedRelay, LinkImpairment, TestPlugin};
+use playing::{MUSIC, plays_in, sign_in};
 use support::real::RealServer;
 use support::{Client, soon, wait_for};
 
-const MUSIC: &str = "org.example.music";
-
 fn music(version: &str) -> Bytes {
     TestPlugin::new(MUSIC, version).pack().into()
-}
-
-async fn sign_in(client: &Client, reference: ServerRef) -> SessionHandle {
-    let connected = soon(client.engine.connect(reference)).await;
-    let Connect::Connected(session) = connected.expect("the server admits it") else {
-        panic!("a link vouches for the key");
-    };
-    client.engine.session(session).expect("the session")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -197,41 +188,6 @@ async fn a_connection_that_is_lost_half_way_ends_the_call() {
             matches!(end, Err(TransferError::Disconnected)),
             "by the server: {by_server}, {end:?}"
         );
-    }
-}
-
-/// Turns the plugin of the tests on in a channel, and waits until it runs.
-async fn plays_in(owner: &SessionHandle, reader: &mut SessionReader, channel: u64) {
-    let settings = "[activity]\nchannels = [\"text\"]\nopens = \"nothing\"\n\
-                    [[command]]\nname = \"obey\"\nsummary = \"label\"\n";
-    let plugin = TestPlugin::new(MUSIC, "1.0.0")
-        .asking("voice-play = true\nvoice-listen = true\nchat-post = true")
-        .with_settings(settings)
-        .with_server(guest::escape());
-    let installed = soon(owner.install_plugin(plugin.pack().into())).await;
-    installed.expect("installed");
-    let plugin_id = MUSIC.to_owned();
-    let approve = v2::ApprovePlugin {
-        plugin_id: plugin_id.clone(),
-        version: "1.0.0".to_owned(),
-        capabilities: ["voice-play", "voice-listen", "chat-post", "commands"]
-            .map(str::to_owned)
-            .into(),
-    };
-    soon(owner.request(approve)).await.expect("approved");
-    let on = v2::SetPluginChannels {
-        plugin_id: plugin_id.clone(),
-        channel_ids: vec![channel],
-    };
-    soon(owner.request(on)).await.expect("on there");
-    let enabled = true;
-    let enable = v2::EnablePlugin { plugin_id, enabled };
-    soon(owner.request(enable)).await.expect("on");
-    // The server compiles it.
-    let begin = std::time::Instant::now();
-    while !reader.snapshot().plugins.running.contains_key(MUSIC) {
-        assert!(begin.elapsed() < Duration::from_secs(60), "it never runs");
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 

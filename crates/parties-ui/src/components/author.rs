@@ -46,8 +46,17 @@ pub(crate) fn called_by_plugin(message: Column, entry: &Message) -> Column {
     if !entry.by_plugin() {
         return message;
     }
-    let author = msg::chat_plugin_author(&entry.author);
+    let author = said_author(&entry.author, &entry.avatar);
     message.called(&msg::common_list_next(&author, &entry.time))
+}
+
+/// The name of an author where it is read out and not seen.
+pub(crate) fn said_author(name: &str, picture: &AuthorPicture) -> String {
+    if picture.is_plugin() {
+        msg::chat_plugin_author(name)
+    } else {
+        name.to_owned()
+    }
 }
 
 /// A line that has the name of an author in it.
@@ -55,20 +64,32 @@ pub(crate) trait Marked {
     /// Puts the word "Plugin" after the name if a plugin has it. The word never
     /// gives way, the name does, and it is no button.
     fn marked(self, tokens: &Tokens, by_plugin: bool) -> Self;
+
+    /// The same on a phone, where the role of the mark in the window is larger
+    /// than some of the names it stands beside.
+    fn marked_on_phone(self, tokens: &Tokens, by_plugin: bool) -> Self;
 }
 
 impl Marked for Row {
     fn marked(self, tokens: &Tokens, by_plugin: bool) -> Self {
-        if by_plugin {
-            self.child(plugin_mark(tokens))
-        } else {
-            self
-        }
+        with_mark(self, tokens, by_plugin.then_some(TextRole::Control))
+    }
+
+    fn marked_on_phone(self, tokens: &Tokens, by_plugin: bool) -> Self {
+        with_mark(self, tokens, by_plugin.then_some(TextRole::Micro))
     }
 }
 
-fn plugin_mark(tokens: &Tokens) -> Row {
-    let word = fixed(TextRole::Control, tokens.text_secondary, msg::chat_plugin());
+/// `line` with the word in the role `word`, or as it is without one.
+fn with_mark(line: Row, tokens: &Tokens, word: Option<TextRole>) -> Row {
+    match word {
+        Some(role) => line.child(plugin_mark(tokens, role)),
+        None => line,
+    }
+}
+
+fn plugin_mark(tokens: &Tokens, role: TextRole) -> Row {
+    let word = fixed(role, tokens.text_secondary, msg::chat_plugin());
     Row::new()
         .class("plugin-mark")
         .height(MARK)

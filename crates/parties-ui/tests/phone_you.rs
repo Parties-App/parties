@@ -127,8 +127,7 @@ fn one_of_three_segments_is_chosen_and_acts_at_once() {
 #[test]
 fn the_rows_say_what_there_is_and_lead_there() {
     let mut state = me();
-    "214 MB".clone_into(&mut state.storage.kept);
-    state.storage.keeps_files = true;
+    state.storage = glass_storage("both").expect("a state");
     let mut phone = you(state);
     assert_eq!(rows(&phone), PAGES.map(|page| format!("phone-you-{page}")));
     assert_eq!(value(&mut phone, "voice"), None);
@@ -138,13 +137,14 @@ fn the_rows_say_what_there_is_and_lead_there() {
     assert_eq!(value(&mut phone, "notifications").as_deref(), Some("Off"));
     let light = phone.window.model.light().label();
     assert_eq!(value(&mut phone, "appearance").as_deref(), Some(light));
-    assert_eq!(value(&mut phone, "storage").as_deref(), Some("214 MB"));
+    // How much it is together, and not of what.
+    assert_eq!(value(&mut phone, "storage").as_deref(), Some("119.4 MB"));
     assert_eq!(value(&mut phone, "about"), None);
 
     phone.change(|state| {
         state.keys.keys = other_keys();
         state.app.switches = vec![AppSwitch::NoticeStreams];
-        state.storage.keeps_files = false;
+        state.storage = glass_storage("no-place").expect("a state");
     });
     assert_eq!(value(&mut phone, "keys").as_deref(), Some("3 keys"));
     assert_eq!(value(&mut phone, "notifications").as_deref(), Some("On"));
@@ -191,10 +191,28 @@ fn the_rows_say_what_there_is_and_lead_there() {
 }
 
 #[test]
+fn what_is_kept_fits_its_row_at_every_size() {
+    for size in SIZES {
+        for (state, says) in [
+            ("both", Some("119.4 MB")),
+            ("pictures", Some("96.0 MB")),
+            ("plugins", Some("23.4 MB")),
+            ("nothing", Some("Nothing kept right now")),
+            ("no-place", None),
+        ] {
+            let mut full = full();
+            full.storage = glass_storage(state).expect("a state");
+            let mut phone = you_at(full, size);
+            assert_eq!(value(&mut phone, "storage").as_deref(), says);
+            assert_eq!(cut(&phone), [""; 0], "{state} at {size:?}");
+        }
+    }
+}
+
+#[test]
 fn a_value_gives_way_before_the_name_does() {
     let mut state = me();
-    LONG.clone_into(&mut state.storage.kept);
-    state.storage.keeps_files = true;
+    state.storage.total = Some(LONG.to_owned());
     let phone = you(state);
     assert_eq!(cut(&phone), [LONG]);
 }
@@ -416,8 +434,7 @@ fn full() -> ShellState {
     state.keys.keys = other_keys();
     state.app.language = Some("English".to_owned());
     state.app.do_not_disturb = true;
-    // With what plugins take, too, the row lets go of the end of it.
-    state.storage = glass_storage("pictures").expect("a state");
+    state.storage = glass_storage("both").expect("a state");
     state
 }
 

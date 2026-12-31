@@ -1,9 +1,15 @@
 //! The signs of an author in a window: the picture beside a message, and the
 //! word "Plugin" beside the name of a plugin.
 
-use lurq::app::Tree;
+use lurq::{
+    app::Tree,
+    layout::quad::{Quad, QuadContent},
+};
 
-use super::audit::{self, Node};
+use super::{
+    audit::{self, Node},
+    close,
+};
 
 /// The square a plugin has in place of the round picture of a member.
 pub const SQUARE: &str = "plugin-picture";
@@ -39,4 +45,35 @@ pub fn text(tree: &Tree, id: &str, words: &str) -> Node {
     let at = (0..nodes.len()).find(|at| is_meant(*at));
     let at = at.unwrap_or_else(|| panic!("{words:?} is not in {id}"));
     nodes.into_iter().nth(at).expect("it was found")
+}
+
+/// The texts in the element `id`, in the order they are read in.
+pub fn read_in(tree: &Tree, id: &str) -> Vec<String> {
+    let nodes = audit::nodes(tree);
+    let is_meant = |at: usize| nodes[at].is_text() && audit::is_in(&nodes, at, id);
+    let meant = (0..nodes.len()).filter(|at| is_meant(*at));
+    meant.filter_map(|at| nodes[at].text.clone()).collect()
+}
+
+/// The word of the mark in `id` is no larger than `name` beside it, and its line
+/// is no higher than the mark. `quads` is what is painted, so many pixels `below`
+/// where it is laid out.
+pub fn is_word_in_measure(tree: &mut Tree, (quads, below): (&[Quad], f32), id: &str, name: &str) {
+    let size = |node: &Node| {
+        let painted = quads.iter().find_map(|quad| match &quad.content {
+            QuadContent::Text { style, .. }
+                if close(quad.x, node.rect.x) && close(quad.y, node.rect.y + below) =>
+            {
+                Some(style.font_size)
+            }
+            _ => None,
+        });
+        painted.unwrap_or_else(|| panic!("{:?} is not painted in {id}", node.text))
+    };
+    let mark = one(tree, id, MARK).rect;
+    let word = text(tree, id, "Plugin");
+    let (of_word, of_name) = (size(&word), size(&text(tree, id, name)));
+    assert!(of_word <= of_name, "{id}: {of_word} beside {of_name}");
+    assert!(word.rect.h <= mark.h, "{id}: a line of {}", word.rect.h);
+    assert!(word.rect.is_within(&mark), "{id}: {:?}", word.rect);
 }

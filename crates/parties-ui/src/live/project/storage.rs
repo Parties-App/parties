@@ -18,6 +18,13 @@ pub(super) fn storage_settings(
             || StorageSettings::not_kept().to_owned(),
             |kept| said(&kept),
         ),
+        total: kept.map(|kept| {
+            if kept.files() > 0 {
+                text::size(kept.bytes())
+            } else {
+                StorageSettings::nothing_kept().to_owned()
+            }
+        }),
         can_clear: kept.is_some_and(|kept| kept.files() > 0),
         keeps_files: kept.is_some(),
     }

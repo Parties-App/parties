@@ -13,7 +13,7 @@ use common::{
     phone::SIZE,
     phone_chat,
 };
-use live_support::{BulkStream, GENERAL, Live, TestServer, snapshot};
+use live_support::{BulkStream, GENERAL, Live, POLL, TestServer, snapshot, soon};
 use parties_perm::Permissions;
 use parties_proto::bytes::BytesMut;
 use parties_proto::frame::FrameCodec;
@@ -384,6 +384,41 @@ async fn the_icon_comes_to_the_messages_on_show_and_goes_with_the_plugin() {
     peer.event(event::Body::PluginChanged(changed)).await;
     live.until("the plugin back", |state| !pictures(state)[0].is_gone)
         .await;
+    live.core.stop().await;
+    server.shutdown().await;
+}
+
+/// Every session has its own icons; without an end to them the client would hold
+/// those of each it ever had.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_icons_of_a_party_go_with_its_session() {
+    let (server, mut peer, live, asks_face) = reads().await;
+    asks_face.gives(&running().1).await;
+    let state = live
+        .until("the icon", |state| pictures(state)[0].icon.is_some())
+        .await;
+    let icon = pictures(&state).remove(0).icon.expect("an icon");
+    drop(state);
+    let held = std::sync::Arc::downgrade(&icon.bytes);
+    drop(icon);
+    assert!(held.strong_count() > 0, "the chat on show has it");
+
+    live.dispatch(Command::AskLeaveParty);
+    live.dispatch(Command::AcceptPrompt);
+    let (request, ()) = peer
+        .expect(|body| matches!(body, v2::client_frame::Body::LeaveServer(_)).then_some(()))
+        .await;
+    peer.ok(request, None).await;
+    live.until("Home without the party", |state| {
+        state.home.parties.is_empty()
+    })
+    .await;
+    soon(async {
+        while held.strong_count() > 0 {
+            tokio::time::sleep(POLL).await;
+        }
+    })
+    .await;
     live.core.stop().await;
     server.shutdown().await;
 }

@@ -155,11 +155,14 @@ somebody looks. What the documents left open and the crate settles:
   the same names ([03](03-protocol-v2.md) section 5.6). A row of the chat says
   that a plugin wrote it (`ChatMessage::plugin_id`): it mentions nobody, its
   menu has no report, and on a phone neither its picture nor its name leads to
-  a card. It has the letter of its name in place of a picture until the client
-  has the icon of the plugin ([21](21-plugins.md) section 7). Until then nothing
-  that is seen tells it from a message of a member with the same name. Step P4
-  gives it a square picture and the word "Plugin" beside the name (decided on
-  2026-12-31, [the spec](../design/specs/plugins.md)).
+  a card. Its picture is square where that of a member is round, and the word
+  "Plugin" stands beside its name: in the message, in the line that is answered,
+  over the composer, in the lists of pinned and of found messages, in the menu of
+  a phone and in the viewer of pictures ([the spec](../design/specs/plugins.md)).
+  Both hang on that id and on no name. In the square is the icon of the plugin,
+  or a symbol ([21](21-plugins.md) section 6). A picture is made of an icon when
+  the first message that needs it is on show, one for all of them, and goes with
+  the session (`live::source::IconBook`).
 - **Plugins.** The mirror holds whether the server has plugins (of one that
   offers none it takes in nothing about them), those that run, and their
   activities in the channels the user sees, each with its line
@@ -193,8 +196,9 @@ somebody looks. What the documents left open and the crate settles:
   by the formatter of our own texts. What was fetched
   is in the cache on disk that the pictures are in (below), and every rule is in
   [21](21-plugins.md) section 7, the bounds in `parties_core::limits`.
-  `Change::Plugins` says when a face came or went. Nothing in the window draws
-  one yet.
+  `Change::Plugins` says when a face came or went. Of a face the window draws the
+  icon, beside what the plugin wrote; of its texts, of assets and of code nothing
+  yet.
 - **Reports.** The mirror holds whether the server takes reports (the feature
   `reports`) and how many open ones the member may read
   (`SessionState::reports`); `Change::Reports` says when the number is another.
@@ -3662,7 +3666,8 @@ has four parts, three of them pure:
   left; a setting takes 68) has no room for one more without starting to
   scroll. A client whose engine was given no folder says
   "Nothing is kept on this computer" there and offers neither. A phone has
-  what is in use and "Clear", and no limit to choose.
+  what is in use and "Clear", and no limit to choose; the row that leads there
+  says how much it is together, the bytes of both added up ("119.4 MB").
 - **Streams are state, frames are not.** The room the user is in lists
   the streams the session mirrors (who shares what, what was announced,
   and for the user's own how many watch); every other room lists who

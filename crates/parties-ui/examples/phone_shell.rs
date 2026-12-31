@@ -54,7 +54,8 @@
 //!   `trust` and `key-changed` about the key of a party, and `first-start`,
 //!   `backup` and `restore` of the first run.
 //!   `plugin-chat` is a channel plugins write in, `plugin-answer` an answer to
-//!   one with a long name and `plugin-sheet` the sheet of a message of one;
+//!   one with a long name, `plugin-sheet` the sheet of a message of one and
+//!   `plugin-picture` the viewer on a picture of one;
 //!   `storage`, `storage-nothing` and `storage-no-place` say what is kept.
 //!   `report-sheet` is the sheet that reports a message, just opened,
 //!   `report-sheet-refused` one about a person that was refused,

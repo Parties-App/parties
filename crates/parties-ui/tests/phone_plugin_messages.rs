@@ -4,9 +4,9 @@
 mod common;
 
 use common::{
-    authors::{MARK, SQUARE, SYMBOL, one, text, within},
+    authors::{MARK, SQUARE, SYMBOL, is_word_in_measure, one, text, within},
     close,
-    looks::{SIZES, cut, look, restless},
+    looks::{SIZES, cut, look, restless, texts},
     phone::Phone,
     phone_chat::{open, open_at},
 };
@@ -58,9 +58,16 @@ fn row(id: MessageId) -> String {
 }
 
 /// The mark in `place` is whole and stands after `name`.
-fn is_marked(phone: &mut Phone, place: &str, name: &str) {
+fn is_marked(phone: &mut Phone, place: &str, named: &str) {
+    let below = if phone.exists("sheet") {
+        phone.in_sheet(place).1 - phone.bounds(place).1
+    } else {
+        0.0
+    };
+    let quads = phone.window.quads();
     let tree = &mut phone.window.tree;
-    let name = text(tree, place, name).rect;
+    is_word_in_measure(tree, (&quads, below), place, named);
+    let name = text(tree, place, named).rect;
     let word = text(tree, place, "Plugin").rect;
     let mark = one(tree, place, MARK).rect;
     assert_eq!(mark.h, 18.0, "{place}");
@@ -183,4 +190,25 @@ fn a_message_of_a_plugin_is_called_by_who_wrote_it_and_when() {
     let name = called(MESSAGE_PLUGIN_GONE);
     assert_eq!(name.as_deref(), Some("Queue, plugin, 21:25"));
     assert_eq!(called(MESSAGE_NAMESAKE), None, "as it was before");
+}
+
+#[test]
+fn the_line_that_is_answered_is_read_by_what_stands_in_it() {
+    let long = long_name();
+    for size in SIZES {
+        let phone = open_at(only(&[MESSAGE_ANSWER]), size);
+        let read = texts(&phone, &format!("{}-answers", row(MESSAGE_ANSWER)));
+        assert_eq!(read[..2], [long.as_str(), "Plugin"], "{size:?}");
+        assert!(read[2].starts_with("Four seats are left"), "{read:?}");
+    }
+}
+
+/// One would be read in place of the excerpt.
+#[cfg(feature = "mcp")]
+#[test]
+fn the_line_that_is_answered_has_no_name_of_its_own() {
+    let mut phone = open(only(&[MESSAGE_ANSWER]));
+    let line = format!("{}-answers", row(MESSAGE_ANSWER));
+    let line = phone.window.tree.get_element_by_id_mut(&line);
+    assert_eq!(line.expect("a line").description("a11y_name"), None);
 }

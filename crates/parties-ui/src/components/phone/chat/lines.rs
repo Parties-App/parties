@@ -117,7 +117,7 @@ pub(super) fn purpose(tokens: &Tokens, model: &ShellModel) -> Option<Row> {
                 .spacing(GAP)
                 .align_items(Alignment::Center)
                 .child(text(TextRole::Caption, tokens.text_secondary, &words))
-                .marked(tokens, by_plugin),
+                .marked_on_phone(tokens, by_plugin),
         )
         .child(close);
     Some(line)

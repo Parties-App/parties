@@ -388,7 +388,7 @@ fn heading(tokens: &Tokens, navigation: &Navigation, entry: &Message) -> Row {
         .spacing(GAP)
         .align_items(Alignment::Center)
         .child(author)
-        .marked(tokens, entry.by_plugin())
+        .marked_on_phone(tokens, entry.by_plugin())
         .child(fixed(TextRole::Micro, tokens.text_muted, &entry.time));
     if entry.edited {
         let edited = fixed(TextRole::Micro, tokens.text_muted, msg::chat_edited());
@@ -422,7 +422,7 @@ fn answered(tokens: &Tokens, props: &ChatLineProps, id: u64, reply: &ReplyRefere
                     tokens.text_secondary,
                     &reply.author,
                 ))
-                .marked(tokens, reply.avatar.is_plugin()),
+                .marked_on_phone(tokens, reply.avatar.is_plugin()),
         )
         .child(excerpt(TextRole::Caption, tokens.text_muted, &reply.excerpt).flex(1.0));
     let id = format!("message-{id}-answers");

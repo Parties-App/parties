@@ -2,7 +2,7 @@
 //!
 //! Nothing is asked for here: the engine has the face of every plugin of the
 //! party fetched by itself, at its own pace and within its own bounds
-//! (`docs/architecture/21-plugins.md` section 9), and what it has is in the
+//! (`docs/architecture/21-plugins.md` section 7), and what it has is in the
 //! state of the session. A picture is made of an icon when the first message
 //! that needs it is shown, once for all of them, and goes with the face: at
 //! most one of `MAX_ICON_LEN` for each face the session holds.

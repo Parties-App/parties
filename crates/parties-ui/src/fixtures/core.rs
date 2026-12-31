@@ -12,7 +12,7 @@ use self::own_voice::{
     close_menus_of_the_room, hear_on, open_sound_menu, own_activity, set_muted, toggle_sound,
 };
 use self::{admin::AdminCore, middle::Middle};
-use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat, hotkeys};
+use super::{FIXTURE_FINGERPRINT, FIXTURE_PHRASE, app, chat::other_chat, hotkeys, storage};
 use crate::{
     commands::{AdminCommand, Command},
     model::{
@@ -20,8 +20,8 @@ use crate::{
         Corner, CreateIdentity, History, HotkeyClash, JoinDialog, JoinHolds, JoinServer, KeyDialog,
         KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname, NicknameOf, Onboarding,
         PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, Presence, Prompt, RestoreMethod,
-        RoomId, RoomMember, RoomRef, Secret, ShellState, StorageSettings, StreamSource, Streams,
-        Toast, ToastKind, UserId, View, VoiceBlockMenu, Watching,
+        RoomId, RoomMember, RoomRef, Secret, ShellState, StreamSource, Streams, Toast, ToastKind,
+        UserId, View, VoiceBlockMenu, Watching,
     },
     msg,
 };
@@ -313,10 +313,7 @@ impl FixtureCore {
             Command::SetBackdropBlur(blur) => state.backdrop_blur = blur,
             Command::SetReduceMotion(on) => state.reduce_motion = on,
             Command::ShowSettingsPage(page) => state.settings_page = page,
-            Command::ClearStorage => {
-                StorageSettings::nothing_kept().clone_into(&mut state.storage.kept);
-                state.storage.can_clear = false;
-            }
+            Command::ClearStorage => storage::clear(&mut state.storage),
             Command::CommitDisplayName => commit_display_name(state),
             Command::RemoveKey(key) => {
                 state.keys.remove(key);

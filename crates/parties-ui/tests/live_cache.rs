@@ -273,6 +273,7 @@ async fn the_next_run_shows_an_image_without_a_fetch_until_the_cache_is_cleared(
         StorageSettings {
             limit: "256 MB".to_owned(),
             kept: StorageSettings::nothing_kept().to_owned(),
+            total: Some(StorageSettings::nothing_kept().to_owned()),
             can_clear: false,
             keeps_files: true,
         }
@@ -516,6 +517,7 @@ async fn a_client_that_keeps_no_pictures_says_so_and_offers_nothing() {
         StorageSettings {
             limit: "256 MB".to_owned(),
             kept: StorageSettings::not_kept().to_owned(),
+            total: None,
             can_clear: false,
             keeps_files: false,
         }

@@ -302,9 +302,9 @@ impl CodecChoice {
     }
 }
 
-/// What the Storage page shows and edits: the pictures kept on this
-/// computer (the profile pictures of others and the images of chats), so
-/// that they are not fetched again.
+/// What the Storage page shows and edits: the files kept on this computer, so
+/// that they are not fetched again. They are pictures (the profile pictures of
+/// others and the images of chats) and the parts of plugins.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StorageSettings {
     /// The most room pictures and plugins may take together, ready to show:
@@ -313,6 +313,10 @@ pub struct StorageSettings {
     /// How much is kept right now, ready to show: "38.2 MB in 412 pictures,
     /// 23.1 MB for plugins", or [`StorageSettings::nothing_kept`].
     pub kept: String,
+    /// How much that is together, ready to show: "61.3 MB", or
+    /// [`StorageSettings::nothing_kept`]. `None` of a client that keeps no
+    /// files.
+    pub total: Option<String>,
     /// There is something to clear.
     pub can_clear: bool,
     /// Files are kept on this device at all. A client that was given no

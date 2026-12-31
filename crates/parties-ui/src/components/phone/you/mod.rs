@@ -133,10 +133,7 @@ fn value(model: &ShellModel, page: OwnPage) -> Option<String> {
         OwnPage::Keys => Some(msg::phone_keys_count(keys::count(model))),
         OwnPage::Notifications => Some(notices(&model.app()).to_owned()),
         OwnPage::Appearance => Some(model.light().label().to_owned()),
-        OwnPage::Storage => {
-            let storage = model.storage();
-            storage.keeps_files.then_some(storage.kept)
-        }
+        OwnPage::Storage => model.storage().total,
         OwnPage::NameAndPicture | OwnPage::Voice | OwnPage::About => None,
     }
 }

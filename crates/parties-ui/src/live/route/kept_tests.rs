@@ -44,6 +44,7 @@ fn the_page_says_what_is_kept() {
         StorageSettings {
             limit: "256 MB".to_owned(),
             kept: "38.1 MB in 412 pictures".to_owned(),
+            total: Some("38.1 MB".to_owned()),
             can_clear: true,
             keeps_files: true,
         }
@@ -54,16 +55,30 @@ fn the_page_says_what_is_kept() {
     // named.
     let both = page(&keeping_both((412, 96 * MIB), (9, 23 * MIB)));
     assert_eq!(both.kept, "96.0 MB in 412 pictures, 23.0 MB for plugins");
+    assert_eq!(both.total.as_deref(), Some("119.0 MB"));
     let plugins = page(&keeping_both((0, 0), (9, 23 * MIB)));
     assert_eq!(plugins.kept, "23.0 MB for plugins");
     assert!(both.can_clear && plugins.can_clear && !plugins.is_empty());
+    // The bytes are added up and not what is said of them, which is rounded
+    // down: "96.0" and "23.4" would be "119.4".
+    let both = page(&keeping_both(
+        (412, 96 * MIB + 72 * 1024),
+        (9, 23 * MIB + 481 * 1024),
+    ));
+    assert_eq!(both.kept, "96.0 MB in 412 pictures, 23.4 MB for plugins");
+    assert_eq!(both.total.as_deref(), Some("119.5 MB"));
     // Nothing kept: nothing to clear.
     let empty = page(&keeping(0, 0));
+    assert_eq!(
+        empty.total.as_deref(),
+        Some(StorageSettings::nothing_kept())
+    );
     assert_eq!(empty.kept, StorageSettings::nothing_kept());
     assert!(!empty.can_clear && empty.keeps_files && empty.is_empty());
     // An engine without a folder keeps none, and the page says so.
     let none = page(&sources(vec![]));
     assert_eq!(none.kept, StorageSettings::not_kept());
+    assert_eq!(none.total, None);
     assert!(!none.can_clear && !none.keeps_files && !none.is_empty());
     // The limit is the row of the database, whatever the engine says.
     let mut sources = keeping(0, 0);

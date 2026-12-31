@@ -1,7 +1,9 @@
 //! Plugins in the chat: one that goes by the name of a member, one with a long
 //! name and no icon yet, and one that was removed since.
 
-use super::{Pictures, chat::message, glass_shell, own_picture::sample_picture};
+use super::{
+    ATTACHMENT_SCOREBOARD, Pictures, chat::message, glass_shell, own_picture::sample_picture,
+};
 use crate::{
     model::{
         AuthorPicture, Avatar, ChatItem, Message, MessageId, PluginPicture, ReplyReference,
@@ -102,5 +104,18 @@ pub fn glass_plugin_chat(pictures: &Pictures) -> ShellState {
         .into_iter()
         .chain(said.into_iter().map(ChatItem::from))
         .collect();
+    state
+}
+
+/// The same party, where the plugin with the name of a member wrote with a
+/// picture (`ATTACHMENT_SCOREBOARD`). No server of ours lets one attach a file;
+/// the window draws what another may send.
+pub fn glass_plugin_picture(pictures: &Pictures) -> ShellState {
+    let shell = glass_shell(pictures);
+    let with_picture = shell.chat.message_of_picture(ATTACHMENT_SCOREBOARD);
+    let mut state = glass_plugin_chat(pictures);
+    if let (Some(from), Some(message)) = (with_picture, state.chat.message_mut(MESSAGE_PLUGIN)) {
+        message.attachments.clone_from(&from.attachments);
+    }
     state
 }

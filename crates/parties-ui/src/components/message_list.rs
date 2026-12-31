@@ -354,7 +354,8 @@ fn message(
         block = block.ref_element(anchor.clone());
     }
     if let Some(reply) = &entry.reply_to {
-        content = content.child(reply_reference(tokens, reply));
+        let line = reply_reference(tokens, reply);
+        content = content.child(line.id(format!("message-{}-answers", entry.id.0)));
     }
     // Home and End are for the ends of the chat where a message has
     // nothing in it to go to.

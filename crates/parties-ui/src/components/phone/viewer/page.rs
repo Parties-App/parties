@@ -26,6 +26,7 @@ use super::{is_not_there, strip::Pages};
 use crate::{
     commands::Command,
     components::{
+        author::said_author,
         control::{Role, Said},
         phone::over_picture::{CLOSEST, fitted},
         picture::{picture as pictured, pixels},
@@ -276,7 +277,8 @@ impl PageProps {
     /// of how many it is.
     fn name(&self, page: &PicturePage) -> String {
         let viewer = &self.viewer;
-        let sent = msg::picture_sent(&viewer.author, &viewer.day, &viewer.time);
+        let author = said_author(&viewer.author, &viewer.avatar);
+        let sent = msg::picture_sent(&author, &viewer.day, &viewer.time);
         let mut said = vec![page.name.clone(), sent];
         if viewer.count > 1 {
             said.push(msg::picture_count(self.place + 1, viewer.count));

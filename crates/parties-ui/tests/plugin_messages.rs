@@ -8,7 +8,7 @@ use std::{io::Cursor, time::Duration};
 
 use common::{
     Harness, audit,
-    authors::{MARK, SQUARE, SYMBOL, one, text, within},
+    authors::{MARK, SQUARE, SYMBOL, is_word_in_measure, one, read_in, text, within},
     close,
 };
 use lurq::{
@@ -72,9 +72,9 @@ fn row(id: MessageId) -> String {
 }
 
 /// The mark in `place` stands `gap` after `name` and is whole.
-fn is_marked(shell: &mut Harness, place: &str, name: &str, gap: f32) {
+fn is_marked(shell: &mut Harness, place: &str, named: &str, gap: f32) {
     let whole = one(&mut shell.tree, &row(MESSAGE_PLUGIN), MARK).width();
-    let name = text(&shell.tree, place, name).rect;
+    let name = text(&shell.tree, place, named).rect;
     let mark = one(&mut shell.tree, place, MARK).rect;
     assert_eq!(mark.h, MARK_HEIGHT, "{place}");
     assert_eq!(mark.w, whole, "{place}: the mark gave way");
@@ -83,6 +83,8 @@ fn is_marked(shell: &mut Harness, place: &str, name: &str, gap: f32) {
     assert!(close(word.x - mark.x, 6.0) && close(mark.w - word.w, 12.0));
     let (mark, name) = (mark.y + mark.h / 2.0, name.y + name.h / 2.0);
     assert!((mark - name).abs() <= 1.0, "{place}: on one line");
+    let quads = shell.quads();
+    is_word_in_measure(&mut shell.tree, (&quads, 0.0), place, named);
 }
 
 /// The square in `place` is so large, with these corners and a line over it.
@@ -366,4 +368,25 @@ fn a_message_of_a_plugin_is_called_by_who_wrote_it_and_when() {
         Some("Maks, plugin, 21:20")
     );
     assert_eq!(called(MESSAGE_NAMESAKE), None, "as it was before");
+}
+
+#[test]
+fn the_line_that_is_answered_is_read_by_what_stands_in_it() {
+    let state = state();
+    let excerpt = state.chat.message(MESSAGE_PLUGIN).expect("a message");
+    for size in SIZES {
+        let shell = open(state.clone(), size);
+        let read = read_in(&shell.tree, &format!("{}-answers", row(MESSAGE_ANSWER)));
+        assert_eq!(read, [PLUGIN_NAMESAKE, "Plugin", &excerpt.text], "{size:?}");
+    }
+}
+
+/// One would be read in place of the excerpt.
+#[cfg(feature = "mcp")]
+#[test]
+fn the_line_that_is_answered_has_no_name_of_its_own() {
+    let mut shell = open(state(), SIZES[1]);
+    let line = format!("{}-answers", row(MESSAGE_ANSWER));
+    let line = shell.tree.get_element_by_id_mut(&line).expect("a line");
+    assert_eq!(line.description("a11y_name"), None);
 }

@@ -153,7 +153,7 @@ fn about(tokens: &Tokens, entry: &Message) -> Column {
             tokens.text_secondary,
             &entry.author,
         ))
-        .marked(tokens, entry.by_plugin());
+        .marked_on_phone(tokens, entry.by_plugin());
     Column::new()
         .width(FILL)
         .spacing(2.0)

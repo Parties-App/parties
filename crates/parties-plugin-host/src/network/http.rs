@@ -88,7 +88,9 @@ impl WasiHttpHooks for WebHooks {
             let interest = interest.ok_or(Error::HttpProtocolError)?;
             let answer = send(&reach, request, options, interest).await?;
             let _turn = turn.lock().await;
-            // The runtime comes back when the plugin has nothing left to do.
+            // The runtime comes back when the plugin has nothing left to do, or
+            // gives the thread back in between, as at the end of each slice:
+            // then one more answer is there while it still takes the last.
             yield_now().await;
             Ok(answer)
         })

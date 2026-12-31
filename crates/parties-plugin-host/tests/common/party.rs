@@ -1,6 +1,7 @@
 //! The server as a plugin of a test sees it.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use parties_plugin_host::world::{
@@ -53,6 +54,8 @@ pub struct Party {
     done: mpsc::UnboundedSender<Done>,
     pub credits: Mutex<Vec<Credit>>,
     pub now: Mutex<u64>,
+    /// How long it takes to say it.
+    pub now_takes: Mutex<Duration>,
     pub sounds: Mutex<Vec<Sound>>,
     /// The channels of activities are voice channels.
     pub is_voice: Mutex<bool>,
@@ -70,6 +73,7 @@ impl Party {
             done,
             credits: Mutex::default(),
             now: Mutex::new(1000),
+            now_takes: Mutex::default(),
             sounds: Mutex::default(),
             is_voice: Mutex::new(true),
             answers: Mutex::default(),
@@ -174,6 +178,7 @@ impl World for Party {
 
     fn now_ms(&self) -> u64 {
         self.reached("now");
+        std::thread::sleep(*self.now_takes.lock().expect("a time"));
         *self.now.lock().expect("the clock")
     }
 

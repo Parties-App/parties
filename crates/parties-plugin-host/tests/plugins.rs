@@ -2,6 +2,8 @@
 //! section 4).
 
 mod common;
+#[path = "common/straight.rs"]
+mod made;
 
 #[path = "plugins/bounds.rs"]
 mod bounds;
@@ -27,6 +29,8 @@ mod quota;
 mod requests;
 #[path = "plugins/sound.rs"]
 mod sound;
+#[path = "plugins/straight.rs"]
+mod straight;
 #[path = "plugins/strain.rs"]
 mod strain;
 #[path = "plugins/talk.rs"]

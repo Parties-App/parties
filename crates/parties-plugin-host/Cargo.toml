@@ -19,7 +19,8 @@ default = ["client", "server"]
 # The client part of a plugin, one for each page: no WASI, no window. A server
 # runs it too, for a client that may not run code (section 13).
 client = ["runtime"]
-# The server part of a plugin: WASI, its folder and our interfaces.
+# The server part of a plugin: WASI, its folder and our interfaces. The hook
+# where its code calls the host is for WASI, whose functions are not ours.
 server = [
     "runtime",
     "dep:async-trait",
@@ -38,6 +39,7 @@ server = [
     "dep:wasmtime-wasi",
     "dep:wasmtime-wasi-http",
     "tokio/net",
+    "wasmtime/call-hook",
 ]
 # What both need: the engine, its compiler and a thread for each plugin.
 runtime = [

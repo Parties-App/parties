@@ -69,7 +69,7 @@ jobs:
       - run: cargo fmt --all --check
       # Workspaces of their own.
       - run: cargo fmt --check --manifest-path apps/parties-android/Cargo.toml
-      - run: cargo fmt --check --manifest-path plugins/Cargo.toml
+      - run: cargo fmt --all --check --manifest-path plugins/Cargo.toml
       - run: pwsh scripts/check-limits.ps1
 
   # Also the code for macOS, which nobody compiles on a PC. A machine with a

@@ -67,13 +67,12 @@ fn author_of(name: &str) -> UserId {
     UserId(place.map_or(0, |place| place as u64 + 1))
 }
 
-fn message(id: u64, author: &str, avatar: &Avatar, time: &str, text: &str) -> Message {
+pub(super) fn message(id: u64, author: &str, avatar: &Avatar, time: &str, text: &str) -> Message {
     Message {
         id: MessageId(id),
         author_id: author_of(author),
-        by_plugin: false,
         author: author.to_owned(),
-        avatar: avatar.clone(),
+        avatar: avatar.clone().into(),
         time: time.to_owned(),
         text: text.to_owned(),
         reply_to: None,
@@ -115,7 +114,7 @@ pub(super) fn clips_chat(
             reply_to: Some(ReplyReference {
                 message: Some(MessageId(1)),
                 author: "IceTroll".to_owned(),
-                avatar: ice_troll.clone(),
+                avatar: ice_troll.clone().into(),
                 excerpt: scoreboard.to_owned(),
             }),
             pinned: true,

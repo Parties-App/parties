@@ -11,7 +11,7 @@ use lurq::{
 };
 
 use super::{
-    avatar::{AvatarLook, avatar},
+    author::{Marked, author_picture},
     control::{Grouped, Said, control},
     enter_does,
     icon::{Icon, icon},
@@ -23,7 +23,7 @@ use crate::{
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens,
-        typography::{excerpt, text, text_input},
+        typography::{excerpt, fixed, text, text_input},
     },
     view_model::ShellModel,
 };
@@ -211,7 +211,7 @@ fn summary(tokens: &Tokens, model: &ShellModel, entry: &MessageSummary) -> Butto
         .align_items(Alignment::Center)
         .hover_fill(hover)
         .on_click(model.command(Command::JumpToMessage(entry.message)))
-        .child(avatar(tokens, &entry.avatar, AvatarLook::plain(28.0)))
+        .child(author_picture(tokens, &entry.avatar, 28.0))
         .child(
             Column::new()
                 .flex(1.0)
@@ -221,7 +221,8 @@ fn summary(tokens: &Tokens, model: &ShellModel, entry: &MessageSummary) -> Butto
                         .spacing(8.0)
                         .align_items(Alignment::Center)
                         .child(text(TextRole::LabelStrong, tokens.text, &entry.author))
-                        .child(text(TextRole::Micro, tokens.text_muted, &entry.time)),
+                        .marked(tokens, entry.avatar.is_plugin())
+                        .child(fixed(TextRole::Micro, tokens.text_muted, &entry.time)),
                 )
                 .child(
                     excerpt(TextRole::Caption, tokens.text_secondary, &entry.excerpt).width(FILL),

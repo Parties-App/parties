@@ -24,7 +24,7 @@ const LARGE: f32 = 48.0;
 /// has another.
 const RING: f32 = 2.0;
 /// Opacity of the picture of someone who is offline.
-const DIMMED: f32 = 0.55;
+pub(super) const DIMMED: f32 = 0.55;
 
 /// How an avatar is drawn.
 #[derive(Clone, Copy, Debug)]
@@ -117,11 +117,11 @@ pub(crate) fn party_picture(picture: &Picture, size: f32, radius: f32) -> Row {
         .size(size, size)
         .rounded(radius)
         .clip()
-        .child(cut(picture, size))
+        .child(covering(picture, size))
 }
 
 /// `picture` covering a square of `size`, decoded no larger than it needs.
-fn cut(picture: &Picture, size: f32) -> lurq::ui::Picture {
+pub(super) fn covering(picture: &Picture, size: f32) -> lurq::ui::Picture {
     let decode_size = decode_size(size);
     pictured(picture)
         .downscale_to(decode_size, decode_size)
@@ -144,7 +144,7 @@ pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stac
                 .rounded(radius)
                 .clip()
                 .opacity(opacity)
-                .child(cut(picture, size)),
+                .child(covering(picture, size)),
         ),
         None => stack.child(
             Row::new()

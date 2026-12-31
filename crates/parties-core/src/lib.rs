@@ -23,7 +23,7 @@
 //! | [`chat`] | 03, 5.6; 08, 2 | [`Chat`]: the window of an open chat, as rows ([`ChatMessage`]); what is typed, read and sent ([`NewMessage`], [`Delivery`], [`ChatError`]); [`ChatDiagnostics`] |
 //! | [`transfer`] | 03, 7 | [`Transfer`]: an upload or a download as a row, with its progress; [`NewUpload`], [`TransferError`]. [`transfer::inline`]: an attachment fetched into memory to be shown in place ([`InlineLookup`]), and the cache it is kept in |
 //! | [`pictures`] | 13, 3 | Profile pictures by hash: [`PictureLookup`], the cache of the engine, the checks of the user's own picture |
-//! | [`cache`] | 08, 2 and 6.4 | The pictures kept on disk behind the two caches in memory, within a limit, sealed with a key their server gives at sign-in and in a folder of that server: [`CacheControl`], which is [`Engine::picture_cache`], [`CacheUsage`] |
+//! | [`cache`] | 08, 2 and 6.4 | The pictures and the parts of plugins kept on disk behind the caches in memory, within a limit, sealed with a key their server gives at sign-in and in a folder of that server: [`CacheControl`], which is [`Engine::picture_cache`], [`CacheUsage`] |
 //! | [`audio`] | 08, 2 and 4 | [`AudioControl`], which is [`Engine::audio`]: devices, settings, push-to-talk, members' volumes, the input meter. [`AudioHost`]: where the devices come from |
 //! | [`video`] | 08, 2 and 5; 03, 6.3 | [`VideoControl`], which is [`Engine::video`]: what can be shared, sharing and watching, the picture slots ([`VideoFrames`]). [`VideoHost`]: where sources and codecs come from. The pure parts: the state machine of a share, the subscriptions, the routing of frames |
 //! | `voice` (private) | 03, 6; 08, 2 | The decisions of the voice path as pure logic: the owner of the microphone, the gating table, speaking with hysteresis, the datagram backlog gate, loss and order |
@@ -478,7 +478,7 @@ pub use audio::{
     AudioState, CallDeviceKind, DeviceChoice, DeviceError, DeviceId, DeviceInfo, DeviceProblem,
     DeviceState, InputMode, PlayedSource, Playout, UserAudio,
 };
-pub use cache::{CacheControl, CacheCounters, CacheUsage};
+pub use cache::{CacheControl, CacheCounters, CacheUsage, Kept};
 pub use chat::{
     Chat, ChatDiagnostics, ChatError, ChatMessage, ChatReaction, Delivery, HistoryLoad, MessageKey,
     NewMessage, SearchQuery, SearchResults,

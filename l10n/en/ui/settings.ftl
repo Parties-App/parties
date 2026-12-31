@@ -176,11 +176,13 @@ hotkeys-held-back-linux = Shortcuts work while Parties is in front. In other app
 hotkeys-clash = { $keys } is the shortcut of { $action }. Which keeps it?
 
 storage-clear = Clear
+# What a screen reader calls the button "Clear".
+storage-clear-name = Clear pictures and plugins
 storage-encrypted = Encrypted with a key each party gives when you enter. Without the party they cannot be read.
-storage-pictures = Picture cache
-storage-pictures-hint = Profile pictures and chat images you have seen, kept so they show at once next time.
+storage-pictures = Pictures and plugins
+storage-pictures-hint = Pictures you have seen and the plugins of your parties, kept so they show at once next time.
 storage-keep = Keep up to
-storage-keep-hint = When full, the pictures you have not seen for the longest go first.
+storage-keep-hint = When full, what you have not used for the longest goes first. Plugins take half of it at most.
 storage-in-use = In use
 
 # What the bitrate is: the average of the stream.
@@ -258,7 +260,7 @@ video-looking-for-encoder = Checking this computer
 
 video-no-encoder = No encoder was found
 storage-nothing-kept = Nothing kept right now
-storage-not-kept = Pictures are not kept on this computer
+storage-not-kept = Nothing is kept on this computer
 
 # The colours of the light behind the window.
 light-night = Night
@@ -447,3 +449,12 @@ storage-pictures-kept = { $count ->
     [one] { $size } in 1 picture
    *[other] { $size } in { $count } pictures
 }
+
+# In the same place, for the plugins of all parties: their icons, texts and code.
+# $size (String) - the room they take: "23.4 MB"
+storage-plugins-kept = { $size } for plugins
+
+# In the same place, where there are both.
+# $pictures (String) - what storage-pictures-kept says
+# $plugins (String) - what storage-plugins-kept says
+storage-both-kept = { $pictures }, { $plugins }

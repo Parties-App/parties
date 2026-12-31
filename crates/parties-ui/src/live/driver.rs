@@ -111,15 +111,15 @@
 //! data and the view model's `apply`, which does not wait.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use parties_core::{
     CameraPreviewState, ChatError, Connect, ConnectError, EncoderSurvey, Engine, MessageKey,
-    NewMessage, PictureHash, PictureLookup, PlatformServices, RequestError, SearchQuery,
-    SessionHandle, SessionId, SessionState, VideoDiagnostics, VideoError, VideoFrames,
+    NewMessage, PlatformServices, RequestError, SearchQuery, SessionHandle, SessionId,
+    SessionState, VideoDiagnostics, VideoError, VideoFrames,
 };
 use parties_identity::PhraseV2;
 use parties_proto::bytes::Bytes;
@@ -135,7 +135,7 @@ use super::effect::{
 };
 use super::limits::{
     DIAGNOSTICS_SAMPLE_INTERVAL, DIAGNOSTICS_SETTLE, LINK_REPORT_TIMEOUT, MAX_DEFERRED_COMMANDS,
-    MAX_SHOWN_PICTURES, PICTURE_ASK_INTERVAL, TYPING_NOTICE_INTERVAL,
+    TYPING_NOTICE_INTERVAL,
 };
 use super::pictures::{FullNews, WantedFull, WantedPreview};
 use super::project::{NoteBasis, note_basis, project};
@@ -148,7 +148,7 @@ use super::route::{
     wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
 };
 use super::source::{
-    AudioData, ClientData, Pictures, SessionKey, SessionRead, SessionSource, Sources, Still,
+    AudioData, ClientData, IconBook, SessionKey, SessionRead, SessionSource, Sources, Still,
     Stills, UploadPictures, VideoData, party_id, reach_of, sessions_of,
 };
 use super::target::server_ref;
@@ -178,6 +178,7 @@ mod outside;
 mod pictures;
 mod presses;
 mod previews;
+mod profile_pictures;
 mod reports;
 mod requests;
 mod run;
@@ -196,6 +197,7 @@ use self::lookup::keep_lookup;
 use self::pictures::{keep_camera_preview, keep_pictures};
 use self::presses::Presses;
 use self::previews::{PreviewBook, keep_previews};
+use self::profile_pictures::PictureBook;
 pub(super) use self::run::{EffectQueues, Places, effect_queues};
 pub(super) use self::tasks::start_tasks;
 pub use self::thumbnails::ThumbnailCounters;
@@ -298,16 +300,6 @@ pub(super) enum Input {
     Encoders(Arc<EncoderSurvey>),
     /// Nothing but a new projection.
     Refresh,
-}
-
-/// The profile pictures the driver has for the window, and the ones it
-/// waits for.
-#[derive(Default)]
-struct PictureBook {
-    /// What the engine handed out, as the window draws it.
-    ready: Pictures,
-    /// When each picture that was not there was last asked for.
-    asked: BTreeMap<PictureHash, Instant>,
 }
 
 /// The stills of the streams of one session's room, as the window draws
@@ -471,6 +463,8 @@ pub(super) struct Shared {
     thumbnail_pictures: AtomicU64,
     thumbnail_rounds: AtomicU64,
     thumbnail_listings: AtomicU64,
+    /// The icons of the plugins of each session.
+    plugin_icons: Mutex<BTreeMap<u32, IconBook>>,
     /// The copies of the stills the engine holds, by session.
     stills: Mutex<BTreeMap<u32, SessionStills>>,
     /// Whether the statistics of the video are on show: a new sample of
@@ -600,6 +594,7 @@ impl Shared {
             thumbnail_pictures: AtomicU64::new(0),
             thumbnail_rounds: AtomicU64::new(0),
             thumbnail_listings: AtomicU64::new(0),
+            plugin_icons: Mutex::default(),
             stills: Mutex::default(),
             stats_shown: AtomicBool::new(false),
             kept_shown: AtomicBool::new(false),
@@ -1045,13 +1040,18 @@ impl Shared {
             // Nor a tile that could show a still.
             let mut stills = lock(&self.stills);
             stills.retain(|key, _| state.sessions.iter().any(|kept| kept.id.get() == *key));
+            // Nor a chat with messages of its plugins.
+            let mut icons = lock(&self.plugin_icons);
+            icons.retain(|key, _| state.sessions.iter().any(|kept| kept.id.get() == *key));
             state
                 .sessions
                 .iter()
                 .filter_map(|summary| {
                     let session = engine.session(summary.id)?;
                     let session_state = session.state();
+                    let icons = icons.entry(summary.id.get()).or_default();
                     let read = SessionRead {
+                        plugin_icons: icons.follow(&session_state.plugins),
                         rtt: session.voice_diagnostics().rtt,
                         video: VideoData {
                             diagnostics: session.video_diagnostics(),
@@ -1256,76 +1256,6 @@ impl Shared {
                 .set_pictures(session, stream.track, pictures)
                 .await;
         }
-    }
-
-    /// The profile pictures of the members the sessions mirror and the
-    /// pictures of their parties, as far as the engine has them. Nothing here waits: a picture the engine does
-    /// not hold yet is asked for, and the engine says when it arrived
-    /// ([`Shared::picture_arrived`]).
-    fn pictures<'a>(
-        &self,
-        sessions: impl Iterator<Item = (&'a SessionHandle, &'a SessionState)>,
-    ) -> Pictures {
-        let now = Instant::now();
-        let mut book = lock(&self.pictures);
-        let book = &mut *book;
-        let mut wanted = BTreeSet::new();
-        for (session, state) in sessions {
-            // The picture of the party first: the bound on how many are
-            // shown is for the members.
-            let hashes = core::iter::once(&state.settings.picture_sha512).chain(
-                state
-                    .members
-                    .values()
-                    .map(|member| &**member)
-                    .chain(core::iter::once(&*state.me))
-                    .map(|member| &member.picture_sha512),
-            );
-            for hash in hashes {
-                let Some(hash) = PictureHash::from_slice(hash) else {
-                    continue;
-                };
-                // Beyond the bound a member is drawn with their initials.
-                if wanted.len() >= MAX_SHOWN_PICTURES || !wanted.insert(hash) {
-                    continue;
-                }
-                let asked_lately = book
-                    .asked
-                    .get(&hash)
-                    .is_some_and(|asked| now.duration_since(*asked) < PICTURE_ASK_INTERVAL);
-                if book.ready.contains_key(&hash) || asked_lately {
-                    continue;
-                }
-                match session.picture(hash) {
-                    PictureLookup::Ready(picture) => {
-                        book.asked.remove(&hash);
-                        Arc::make_mut(&mut book.ready)
-                            .insert(hash, Picture::from_bytes(picture.bytes.to_vec()));
-                    }
-                    PictureLookup::Pending | PictureLookup::Unavailable => {
-                        book.asked.insert(hash, now);
-                    }
-                    PictureLookup::None => {}
-                }
-            }
-        }
-        // What neither a member nor a party has any more is not kept.
-        if book.ready.keys().any(|hash| !wanted.contains(hash)) {
-            Arc::make_mut(&mut book.ready).retain(|hash, _| wanted.contains(hash));
-        }
-        book.asked.retain(|hash, _| wanted.contains(hash));
-        Arc::clone(&book.ready)
-    }
-
-    /// The engine ended the fetch of a picture: the next turn asks for it.
-    fn picture_arrived(&self, hash: &PictureHash) {
-        lock(&self.pictures).asked.remove(hash);
-    }
-
-    /// The driver fell behind the changes of a session: every picture it
-    /// waits for is asked for again.
-    fn pictures_missed(&self) {
-        lock(&self.pictures).asked.clear();
     }
 
     /// The text of the composer changed. Called by whoever wrote it, on
@@ -2330,7 +2260,7 @@ impl Shared {
             // forgotten what it held of them in memory. What the window
             // draws right now stays on show: it is the window's copy.
             // Nothing is said: the page shows that nothing is kept.
-            Effect::ClearPictures => {
+            Effect::ClearStorage => {
                 engine.picture_cache().clear().await;
                 self.background(model, Input::Refresh);
                 None

@@ -274,7 +274,7 @@ fn a_list_is_as_wide_as_its_longest_choice_and_no_narrower_than_its_field() {
         ),
         (
             SettingsPage::Storage,
-            "storage-picture-limit",
+            "storage-limit",
             "A limit that takes many words to say, and then some more",
         ),
     ] {
@@ -317,8 +317,8 @@ fn a_list_is_as_wide_as_its_longest_choice_and_no_narrower_than_its_field() {
 #[test]
 fn a_list_that_scrolls_is_as_wide_as_its_longest_choice() {
     let mut shell = Harness::settings(SettingsPage::Storage);
-    shell.click("storage-picture-limit");
-    let field = shell.bounds("storage-picture-limit");
+    shell.click("storage-limit");
+    let field = shell.bounds("storage-limit");
     let mut state = shell.model.snapshot();
     let list = state.open_list.as_mut().expect("the list is open");
     let mut options = list.options.clone();

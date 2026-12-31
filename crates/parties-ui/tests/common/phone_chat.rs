@@ -24,9 +24,8 @@ pub fn message(id: u64) -> Message {
     Message {
         id: MessageId(id),
         author_id: UserId(2),
-        by_plugin: false,
         author: "IceTroll".to_owned(),
-        avatar: Avatar::monogram("I"),
+        avatar: Avatar::monogram("I").into(),
         time: "18:41".to_owned(),
         text: format!("This is message {id}.{more}"),
         reply_to: None,
@@ -194,7 +193,7 @@ pub fn kinds() -> ShellState {
     let answer = |message| ReplyReference {
         message,
         author: "Sara".to_owned(),
-        avatar: Avatar::monogram("S"),
+        avatar: Avatar::monogram("S").into(),
         excerpt: "Pinned both so they do not get buried.".to_owned(),
     };
     let file = |id, name: &str, download, can_show| Attachment::File {

@@ -151,7 +151,7 @@ impl Access {
     pub fn reports_message(&self, message: &Message) -> bool {
         self.takes_reports
             && !message.mine
-            && !message.by_plugin
+            && !message.by_plugin()
             && message.delivery == Delivery::Sent
     }
 

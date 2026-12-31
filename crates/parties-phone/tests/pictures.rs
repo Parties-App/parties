@@ -160,8 +160,8 @@ fn a_picture_is_on_the_phone_at_the_next_start() {
 
     let (client, party) = phone.first_run(&photos, &link);
     let storage = client.model().snapshot().storage;
-    assert!(storage.keeps_pictures && !storage.can_clear);
-    assert_eq!(storage.pictures_kept, StorageSettings::nothing_kept());
+    assert!(storage.keeps_files && !storage.can_clear);
+    assert_eq!(storage.kept, StorageSettings::nothing_kept());
     // Neither the phone nor the client makes a folder for nothing.
     assert!(!phone.pictures.parent().expect("it has one").exists());
 
@@ -226,8 +226,8 @@ fn without_a_folder_the_window_says_that_no_picture_is_kept() {
     let client = in_a_chat(data.path(), services(&photos, None), &link);
     sends(&client, &photos, FIRST);
     let storage = client.model().snapshot().storage;
-    assert!(!storage.keeps_pictures && !storage.can_clear);
-    assert_eq!(storage.pictures_kept, StorageSettings::not_kept());
+    assert!(!storage.keeps_files && !storage.can_clear);
+    assert_eq!(storage.kept, StorageSettings::not_kept());
     client.stop();
     runtime.block_on(server.shutdown()).expect("it stops");
 }

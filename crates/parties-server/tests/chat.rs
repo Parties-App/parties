@@ -212,8 +212,7 @@ fn a_message_is_sent_edited_and_deleted() {
             message_id: sent.id,
             author_id: c.ada.user.0,
             excerpt: "hello again".to_owned(),
-            deleted: false,
-            has_attachments: false,
+            ..Default::default()
         })
     );
 

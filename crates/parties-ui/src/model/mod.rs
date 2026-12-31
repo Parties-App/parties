@@ -132,7 +132,7 @@ pub use self::{
     party_profile::{PartyProfile, ProfileChange, ProfileProblem},
     paste::{MAX_PASTED_PICTURE_BYTES, MAX_PASTED_PICTURE_SIDE, Pasted, PastedPicture},
     picker::{PickMark, PickPurpose, PickRow, Picker},
-    picture::{Avatar, Picture},
+    picture::{AuthorPicture, Avatar, Picture, PluginPicture},
     picture_crop::{CropRegion, PictureCrop},
     picture_viewer::{FullPicture, PicturePage, PictureStep, PictureViewer},
     pop_out::{Desk, Edge, Monitor, PopOutPlace, Proportions, ScaledPlace, Surroundings},

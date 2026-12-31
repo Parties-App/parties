@@ -1,4 +1,4 @@
-//! How a person is drawn: a picture, or initials.
+//! How a person is drawn, a picture or initials, and how a plugin is.
 
 use std::sync::Arc;
 
@@ -26,6 +26,37 @@ impl Avatar {
         self.picture = picture;
         self
     }
+}
+
+/// What stands beside a message for whoever wrote it. That it was a plugin is
+/// said here and nowhere else: a member is drawn round and a plugin square, and
+/// beside the name of a plugin stands the word "Plugin", whatever names the two
+/// have.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AuthorPicture {
+    Member(Avatar),
+    Plugin(PluginPicture),
+}
+
+impl AuthorPicture {
+    pub const fn is_plugin(&self) -> bool {
+        matches!(self, Self::Plugin(_))
+    }
+}
+
+impl From<Avatar> for AuthorPicture {
+    fn from(avatar: Avatar) -> Self {
+        Self::Member(avatar)
+    }
+}
+
+/// How a plugin of the party is drawn: its icon, or a symbol while there is
+/// none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PluginPicture {
+    pub icon: Option<Picture>,
+    /// It does not run in the party now, for whatever reason.
+    pub is_gone: bool,
 }
 
 /// An encoded image (PNG, JPEG, WebP). Two pictures with the same `key` are

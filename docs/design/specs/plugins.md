@@ -379,8 +379,11 @@ Row, gap 12                            the message as it is today
 
 ```text
 mark: Row 18 high, hug, padding 0 6, radius/chip, one line menu_line inside, no fill
-  Text Control, text_secondary         "Plugin"
+  Text Control, text_secondary         "Plugin", 12/500/16
 ```
+
+**On a phone the word has the role Micro**, which is 12/500/16 there. Control is 14/500/20 on a phone: that is larger than the name in an answered line and in the head of the menu (13), and higher than the mark.
+The mark is the same everywhere: 18 high, its word 12, never larger than the name beside it.
 
 | Where a name of an author stands | Picture | Mark |
 |---|---|---|
@@ -391,23 +394,26 @@ mark: Row 18 high, hug, padding 0 6, radius/chip, one line menu_line inside, no 
 | The lists of pinned and of found messages | 28, radius/chip | after the name, gap 8 |
 | "Replying to `<name>`" over the field for a new message | none | after the words, gap 8 (not drawn) |
 | The head of the menu of a message on a phone | none | after the name, gap 8 (not drawn) |
+| The viewer of pictures, second line of its bar (desktop) | 28, radius/chip | after the name, gap 6, then "Today, 21:20" after another 6, all Caption `text_secondary`. For a plugin the line is these three parts and has no "·"; for a member it stays one text (not drawn) |
+| The viewer of pictures on a phone, the chip with who sent it | 28, radius/chip | after the name, gap 8, in the first line; the second stays (not drawn). What is read out says "`<name>`, plugin" in place of the name |
 
 - **What is cut is the name, never the mark.** The order in which a narrow line gives way: the excerpt of an answered message, then the name down to its first letters. Mark and time stay whole.
-- **The client puts the mark there, never the plugin.** It hangs on `ChatMessage::plugin_id`, not on the name. A plugin or a member with the name "Plugin" changes nothing of that. `ReplyReference` and
-  `MessageSummary` do not know yet who wrote the message: they need `by_plugin`, as `Message` has it.
+- **The client puts the mark there, never the plugin.** It hangs on `ChatMessage::plugin_id`, not on the name. A plugin or a member with the name "Plugin" changes nothing of that. `ReplyReference` has
+  the same id (`plugin_id`), and the lists of pinned and of found messages have the messages themselves.
 - When the message that is answered is not loaded, the line has no name and no mark, as today.
 
 | State | Picture |
 |---|---|
 | The icon of the plugin is there | `icon.png`, filling the square, under the line |
 | Not there yet, or the plugin brings none, or it cannot be read | `Puzzle` 20 `text_secondary` on `control` (11 in the picture of 16, 16 in that of 28). It takes the place of the letter that stands there today |
-| The plugin was removed from the party | `Puzzle` at 0.55, as the picture of somebody who left. The mark stays as it is |
+| The plugin does not run in the party now: it was removed, it is turned off, it is starting, or it is being updated | `Puzzle` at 0.55 with its square and line, as the picture of somebody who is offline. Name and mark stay as they are. A member's client is not told which of them it is, so all look the same and nothing says "removed". One whose activity is still there keeps its icon meanwhile. When it runs again, it has its icon again, without a motion |
 | The icon comes while the message is on show | it takes the place of the symbol at once, without a motion |
 
 **The mark is no button**: no hover, no focus, no pressed, no tooltip. The picture and the name of a plugin lead nowhere either, and have the usual pointer. The menu of the message is the one of today,
 without "Report". The mark has no colour of the light, so it looks the same in all eight; the drawing shows Night and Honey.
 
-**For assistive technology** the name of the message is "`<name>`, plugin, `<time>`", also in the answered line ("answers `<name>`, plugin"). The picture has no name of its own.
+**For assistive technology** the name of the message is "`<name>`, plugin, `<time>`". The answered line has no name of its own, for that would be read in place of the excerpt: it is read by what stands in it, which is
+the name, "Plugin" and the excerpt. The picture has no name of its own either.
 
 **Commands:** none that are new.
 
@@ -650,6 +656,9 @@ after "Clear" is, politely.
 
 **On a phone** (`you/storage.rs`) the panel has "In use" Label and the same line in Detail `text_muted`, and the wide button "Clear", 52. There is no limit to choose, as today. Without a place to keep files the line
 is alone, Body `text_secondary`: "Nothing is kept on this phone."
+
+**The row "Storage" on the page "You"** says only how much it is together: "119.4 MB", the bytes of both added first and then written as a size. No count and no words, for the page behind it has them. While nothing is
+kept it says "Nothing kept right now", and without a place to keep files it has no value.
 
 **Commands:** those of today, `OpenList(PictureCacheLimit)` and `ClearPictureCache`, whose names then say too little: `StorageLimit` and `ClearStorage`.
 

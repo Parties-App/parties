@@ -183,7 +183,7 @@ async fn storage_says(live: &Live, kept: &str) -> StorageSettings {
     live.dispatch(Command::ShowView(View::Settings));
     live.dispatch(Command::ShowSettingsPage(SettingsPage::Storage));
     live.until(&format!("the Storage page saying {kept:?}"), |state| {
-        state.settings_page == SettingsPage::Storage && state.storage.pictures_kept == kept
+        state.settings_page == SettingsPage::Storage && state.storage.kept == kept
     })
     .await
     .storage
@@ -271,10 +271,11 @@ async fn the_next_run_shows_an_image_without_a_fetch_until_the_cache_is_cleared(
     assert_eq!(
         page,
         StorageSettings {
-            picture_limit: "256 MB".to_owned(),
-            pictures_kept: StorageSettings::nothing_kept().to_owned(),
+            limit: "256 MB".to_owned(),
+            kept: StorageSettings::nothing_kept().to_owned(),
+            total: Some(StorageSettings::nothing_kept().to_owned()),
             can_clear: false,
-            keeps_pictures: true,
+            keeps_files: true,
         }
     );
     assert!(
@@ -282,7 +283,7 @@ async fn the_next_run_shows_an_image_without_a_fetch_until_the_cache_is_cleared(
         "nothing is created before something is kept"
     );
     // "Clear" has nothing to clear.
-    jonas.dispatch(Command::ClearPictureCache);
+    jonas.dispatch(Command::ClearStorage);
     jonas.settled().await;
 
     // He joins and looks at the channel: the image is fetched and drawn.
@@ -338,14 +339,14 @@ async fn the_next_run_shows_an_image_without_a_fetch_until_the_cache_is_cleared(
         .await;
     assert_eq!(transfers_started(&server), fetched);
     let page = storage_says(&jonas, &kept).await;
-    assert!(page.can_clear && page.keeps_pictures);
+    assert!(page.can_clear && page.keeps_files);
 
     // "Clear": the page says that nothing is kept, the button has nothing
     // more to do, and the folder holds no file.
-    jonas.dispatch(Command::ClearPictureCache);
+    jonas.dispatch(Command::ClearStorage);
     let state = jonas
         .until("an empty cache", |state| {
-            state.storage.pictures_kept == StorageSettings::nothing_kept()
+            state.storage.kept == StorageSettings::nothing_kept()
         })
         .await;
     assert!(!state.storage.can_clear);
@@ -385,7 +386,7 @@ async fn the_next_run_shows_an_image_without_a_fetch_until_the_cache_is_cleared(
         .await;
     assert!(files_in(&cache).is_empty(), "{:?}", files_in(&cache));
     let page = storage_says(&jonas, StorageSettings::nothing_kept()).await;
-    assert!(!page.can_clear && page.keeps_pictures);
+    assert!(!page.can_clear && page.keeps_files);
 
     jonas.core.stop().await;
     mila.core.stop().await;
@@ -394,14 +395,15 @@ async fn the_next_run_shows_an_image_without_a_fetch_until_the_cache_is_cleared(
 
 /// Writes a file of the cache into `dir` by hand, as an earlier run with
 /// some party left it: `len` bytes in the folder of a server, under a
-/// name of 64 hexadecimal digits made of `mark`, last used at `used`.
+/// name of 64 hexadecimal digits made of `mark` and `ending`, which says
+/// what it is, last used at `used`.
 /// Nobody has the key of such a file, and nothing reads it: it is
 /// counted and removed by its name.
-fn plant(dir: &Path, mark: u8, len: u64, used: u64) -> PathBuf {
+fn plant(dir: &Path, (mark, ending): (u8, &str), len: u64, used: u64) -> PathBuf {
     let name = format!("{mark:02x}").repeat(32);
     let folder = dir.join("5e".repeat(16)).join(&name[..2]);
     std::fs::create_dir_all(&folder).expect("a folder");
-    let path = folder.join(name);
+    let path = folder.join(name + ending);
     let file = std::fs::File::create(&path).expect("a file");
     file.set_len(len).expect("a length");
     file.set_modified(std::time::UNIX_EPOCH + core::time::Duration::from_secs(used))
@@ -413,8 +415,8 @@ fn plant(dir: &Path, mark: u8, len: u64, used: u64) -> PathBuf {
 async fn the_limit_is_chosen_from_a_list_and_a_lower_one_shrinks_the_cache_at_once() {
     let dir = TempDir::new("live-cache-limit");
     let cache = dir.path().join("pictures");
-    // Nine files of 8 MiB from earlier runs; the fourth was used longest
-    // ago.
+    // Nine pictures of 8 MiB from earlier runs, of which the fourth was used
+    // longest ago, and a part of a plugin.
     let planted: Vec<PathBuf> = (0..9_u8)
         .map(|mark| {
             let used = if mark == 3 {
@@ -422,19 +424,20 @@ async fn the_limit_is_chosen_from_a_list_and_a_lower_one_shrinks_the_cache_at_on
             } else {
                 5_000 + u64::from(mark)
             };
-            plant(&cache, mark + 1, 8 * MIB, used)
+            plant(&cache, (mark + 1, ""), 8 * MIB, used)
         })
         .collect();
+    let part = plant(&cache, (10, ".plugin"), 8 * MIB, 9_000);
 
     let live = client(10, "Jonas", Some(&cache), Vec::new()).await;
-    let page = storage_says(&live, "72.0 MB in 9 pictures").await;
-    assert_eq!(page.picture_limit, "256 MB");
+    let page = storage_says(&live, "72.0 MB in 9 pictures, 8.0 MB for plugins").await;
+    assert_eq!(page.limit, "256 MB");
     assert!(page.can_clear);
 
     // The field opens the list of limits, with the one in use marked.
-    live.dispatch(Command::OpenList(ListField::PictureCacheLimit));
+    live.dispatch(Command::OpenList(ListField::StorageLimit));
     let list = live.state().open_list.expect("the list is open");
-    assert_eq!(list.field, ListField::PictureCacheLimit);
+    assert_eq!(list.field, ListField::StorageLimit);
     let labels: Vec<&str> = list
         .options
         .iter()
@@ -450,21 +453,22 @@ async fn the_limit_is_chosen_from_a_list_and_a_lower_one_shrinks_the_cache_at_on
     assert_eq!(marked, [false, false, true, false, false, false, false]);
 
     // The smallest: the field says so at once, and the cache is within it
-    // as soon as the setting is written. The file used longest ago went.
+    // as soon as the setting is written. The two used longest ago went.
     live.dispatch(Command::ChooseListOption(0));
     let state = live.state();
-    assert_eq!(state.storage.picture_limit, "64 MB");
+    assert_eq!(state.storage.limit, "64 MB");
     assert_eq!(state.open_list, None);
     live.until("a smaller cache", |state| {
-        state.storage.pictures_kept == "64.0 MB in 8 pictures"
+        state.storage.kept == "56.0 MB in 7 pictures, 8.0 MB for plugins"
     })
     .await;
     live.settled().await;
     let there: Vec<bool> = planted.iter().map(|path| path.exists()).collect();
     assert_eq!(
         there,
-        [true, true, true, false, true, true, true, true, true]
+        [false, true, true, false, true, true, true, true, true]
     );
+    assert!(part.exists());
     assert_eq!(
         live.store(|store| store.storage_settings())
             .await
@@ -474,30 +478,33 @@ async fn the_limit_is_chosen_from_a_list_and_a_lower_one_shrinks_the_cache_at_on
     );
 
     // A larger one brings nothing back and removes nothing.
-    live.dispatch(Command::OpenList(ListField::PictureCacheLimit));
+    live.dispatch(Command::OpenList(ListField::StorageLimit));
     live.dispatch(Command::ChooseListOption(4));
-    assert_eq!(live.state().storage.picture_limit, "1 GB");
+    assert_eq!(live.state().storage.limit, "1 GB");
     live.settled().await;
     assert_eq!(files_in(&cache).len(), 8);
-    assert_eq!(live.state().storage.pictures_kept, "64.0 MB in 8 pictures");
+    assert_eq!(
+        live.state().storage.kept,
+        "56.0 MB in 7 pictures, 8.0 MB for plugins"
+    );
 
     // "Clear" empties it.
-    live.dispatch(Command::ClearPictureCache);
+    live.dispatch(Command::ClearStorage);
     live.until("an empty cache", |state| {
-        state.storage.pictures_kept == StorageSettings::nothing_kept() && !state.storage.can_clear
+        state.storage.kept == StorageSettings::nothing_kept() && !state.storage.can_clear
     })
     .await;
     live.settled().await;
     assert!(files_in(&cache).is_empty());
     // The limit is still the user's.
-    assert_eq!(live.state().storage.picture_limit, "1 GB");
+    assert_eq!(live.state().storage.limit, "1 GB");
     live.core.stop().await;
 
     // The next run starts with the limit the database kept... which, for
     // the client of a test, is in memory: the default again.
     let live = client(10, "Jonas", Some(&cache), Vec::new()).await;
     let page = storage_says(&live, StorageSettings::nothing_kept()).await;
-    assert_eq!(page.picture_limit, "256 MB");
+    assert_eq!(page.limit, "256 MB");
     live.core.stop().await;
 }
 
@@ -508,16 +515,17 @@ async fn a_client_that_keeps_no_pictures_says_so_and_offers_nothing() {
     assert_eq!(
         page,
         StorageSettings {
-            picture_limit: "256 MB".to_owned(),
-            pictures_kept: StorageSettings::not_kept().to_owned(),
+            limit: "256 MB".to_owned(),
+            kept: StorageSettings::not_kept().to_owned(),
+            total: None,
             can_clear: false,
-            keeps_pictures: false,
+            keeps_files: false,
         }
     );
     // The list does not open, and "Clear" does nothing.
-    live.dispatch(Command::OpenList(ListField::PictureCacheLimit));
+    live.dispatch(Command::OpenList(ListField::StorageLimit));
     assert_eq!(live.state().open_list, None);
-    live.dispatch(Command::ClearPictureCache);
+    live.dispatch(Command::ClearStorage);
     live.settled().await;
     assert_eq!(live.state().storage, page);
     assert!(live.state().toasts.is_empty());

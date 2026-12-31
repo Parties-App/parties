@@ -4,6 +4,7 @@
 //! Their components have the names a plugin has to have and no code behind
 //! them: for a server that reads packages, not for one that runs them.
 
+use parties_plugin_api::Package;
 use parties_plugin_api::fuzzing::{archive, component};
 
 const TEXTS: &str = "\
@@ -143,6 +144,18 @@ impl TestPlugin {
         archive(&files)
     }
 
+    /// Its face, as a server hands it to the clients, and the SHA-512 of it.
+    ///
+    /// # Panics
+    ///
+    /// When it was made into something that is no plugin.
+    #[must_use]
+    pub fn face(&self) -> (Vec<u8>, [u8; 64]) {
+        let package = Package::read(&self.pack()).expect("a package");
+        let face = &package.parts().face;
+        (face.bytes().to_vec(), *face.sha512())
+    }
+
     fn manifest(&self) -> String {
         let Self {
             id,
@@ -200,7 +213,6 @@ fn icon() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parties_plugin_api::Package;
 
     #[test]
     fn a_plugin_of_a_test_is_a_plugin() {

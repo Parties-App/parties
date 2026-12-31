@@ -13,6 +13,7 @@ use lurq::{
 use crate::{
     commands::Command,
     components::{
+        author::Marked,
         avatar::{AvatarLook, avatar},
         control::{Named, Role, Said, control},
         file_name::cut_name,
@@ -72,16 +73,18 @@ pub(super) fn typing(tokens: &Tokens, line: &str) -> Row {
 /// What the composer answers or edits, and the cross that gives it up.
 /// Nothing for a new message.
 pub(super) fn purpose(tokens: &Tokens, model: &ShellModel) -> Option<Row> {
-    let (glyph, words, way_out) = match model.composer_mode() {
+    let (glyph, words, by_plugin, way_out) = match model.composer_mode() {
         ComposerMode::Writing => return None,
         ComposerMode::Replying(reply) => (
             Icon::Reply,
             msg::chat_replying_to(&reply.author),
+            reply.by_plugin,
             Command::CancelReply,
         ),
         ComposerMode::Editing => (
             Icon::Edit,
             msg::chat_editing().to_owned(),
+            false,
             Command::CancelEdit,
         ),
     };
@@ -111,7 +114,10 @@ pub(super) fn purpose(tokens: &Tokens, model: &ShellModel) -> Option<Row> {
         .child(
             Row::new()
                 .flex(1.0)
-                .child(text(TextRole::Caption, tokens.text_secondary, &words)),
+                .spacing(GAP)
+                .align_items(Alignment::Center)
+                .child(text(TextRole::Caption, tokens.text_secondary, &words))
+                .marked_on_phone(tokens, by_plugin),
         )
         .child(close);
     Some(line)

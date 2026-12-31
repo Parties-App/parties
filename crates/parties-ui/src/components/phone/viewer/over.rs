@@ -12,7 +12,7 @@ use lurq::{
 use super::page::is_closer;
 use crate::{
     components::{
-        avatar::{AvatarLook, avatar},
+        author::{Marked, author_picture},
         control::{Named, Role, Said},
         icon::{Icon, icon},
         icon_button,
@@ -50,11 +50,17 @@ const TWICE: f32 = 2.0;
 
 /// Who sent the picture, and when.
 pub(super) fn sent_by(tokens: &Tokens, viewer: &PictureViewer) -> Row {
-    let when = msg::phone_picture_when(&viewer.day, &viewer.time);
+    let when = msg::picture_when(&viewer.day, &viewer.time);
+    let author = Row::new()
+        .max_width(FILL)
+        .spacing(GAP)
+        .align_items(Alignment::Center)
+        .child(excerpt(TextRole::Control, tokens.text, &viewer.author))
+        .marked_on_phone(tokens, viewer.avatar.is_plugin());
     let words = Column::new()
         .flex_shrink(1.0)
         .min_width(0.0)
-        .child(excerpt(TextRole::Control, tokens.text, &viewer.author))
+        .child(author)
         .child(excerpt(TextRole::Micro, tokens.text_secondary, &when).id("phone-viewer-when"));
     chip(tokens, TARGET, 0.0, GAP)
         .id("phone-viewer-from")
@@ -62,7 +68,7 @@ pub(super) fn sent_by(tokens: &Tokens, viewer: &PictureViewer) -> Row {
         .flex_shrink(1.0)
         .padding_left(BESIDE_AVATAR)
         .padding_right(AFTER_NAME)
-        .child(avatar(tokens, &viewer.avatar, AvatarLook::plain(AVATAR)))
+        .child(author_picture(tokens, &viewer.avatar, AVATAR))
         .child(words)
 }
 

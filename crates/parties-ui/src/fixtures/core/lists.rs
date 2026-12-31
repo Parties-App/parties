@@ -105,7 +105,7 @@ fn choices(state: &ShellState, field: ListField) -> Vec<String> {
         | ListField::MenuCameraFrameRate => [15, 30, 60].map(msg::common_fps).into(),
         ListField::NotificationSound => owned(&[msg::app_sound_chime(), msg::app_sound_off()]),
         ListField::Language => l10n::languages().into_iter().map(l10n::name).collect(),
-        ListField::PictureCacheLimit => StorageSettings::LIMITS_MIB
+        ListField::StorageLimit => StorageSettings::LIMITS_MIB
             .into_iter()
             .map(StorageSettings::limit_label)
             .collect(),
@@ -174,7 +174,7 @@ fn current(state: &ShellState, field: ListField) -> Option<String> {
         ListField::ShareFrameRate => state.video.share_frame_rate.clone(),
         ListField::NotificationSound => state.app.notification_sound.clone(),
         ListField::Language => state.app.language.clone().unwrap_or_default(),
-        ListField::PictureCacheLimit => state.storage.picture_limit.clone(),
+        ListField::StorageLimit => state.storage.limit.clone(),
         ListField::JoinPolicy => admin.join_policy.label().to_owned(),
         ListField::DefaultChannel => admin.default_channel.clone(),
         ListField::ChannelUserLimit => admin.channels.user_limit.clone(),
@@ -232,7 +232,7 @@ fn set(state: &mut ShellState, field: ListField, index: usize, label: String) {
                 state.app.language = Some(label);
             }
         }
-        ListField::PictureCacheLimit => state.storage.picture_limit = label,
+        ListField::StorageLimit => state.storage.limit = label,
         ListField::JoinPolicy => {
             if let Some(policy) = JOIN_POLICIES.get(index) {
                 admin.join_policy = *policy;

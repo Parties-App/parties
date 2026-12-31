@@ -192,7 +192,7 @@ async fn a_part_goes_on_with_the_next_connection() {
     // replaced while the connection was gone is heard of with the next.
     drop(asked);
     let files = soon(stage.client.engine.picture_cache().clear()).await;
-    assert_eq!(files.expect("it keeps files").files, 0);
+    assert_eq!(files.expect("it keeps files").files(), 0);
     let mut asked = stage.asks().await;
     let _fetch = Fetch::next(&stage.peer).await;
     stage.server.script(|script| script.ready.plugins.clear());

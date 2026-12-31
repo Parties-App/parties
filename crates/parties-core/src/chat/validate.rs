@@ -66,7 +66,8 @@ pub(crate) fn created(event: &v2::event::Body) -> Option<&v2::Message> {
 pub(crate) enum Flaw {
     /// The id is 0, or not one a server can assign.
     Id,
-    /// The id of the plugin that wrote it is longer than one can be.
+    /// The id of the plugin that wrote it, or the message it answers, is
+    /// longer than one can be.
     Plugin,
     /// The message is of another channel than the one it was sent for.
     Channel,
@@ -114,6 +115,14 @@ fn mentions(mentions: Option<&v2::Mentions>) -> Result<(), Flaw> {
     }
 }
 
+/// Checks the id of the plugin that wrote a message; empty is nobody's.
+fn plugin(id: &str) -> Result<(), Flaw> {
+    if id.is_empty() {
+        return Ok(());
+    }
+    plugins::check_id(id).map_err(|_| Flaw::Plugin)
+}
+
 /// Turns a message of a server into a row.
 ///
 /// `channel_id` is the channel the message was asked for or announced in,
@@ -131,19 +140,18 @@ pub(crate) fn message(
     if wire.channel_id == 0 || channel_id.is_some_and(|channel| channel != wire.channel_id) {
         return Err(Flaw::Channel);
     }
-    if !wire.plugin_id.is_empty() {
-        plugins::check_id(&wire.plugin_id).map_err(|_| Flaw::Plugin)?;
-    }
+    plugin(&wire.plugin_id)?;
     stored_text(&wire.text)?;
     if wire.attachments.len() > MAX_ATTACHMENTS_PER_MESSAGE {
         return Err(Flaw::Attachments);
     }
     wire.attachments.iter().try_for_each(attachment)?;
     mentions(wire.mentions.as_ref())?;
-    if let Some(reply) = &wire.reply_to
-        && (reply.excerpt.chars().count() > MAX_REPLY_EXCERPT_CHARS || reply.excerpt.contains('\0'))
-    {
-        return Err(Flaw::Reply);
+    if let Some(reply) = &wire.reply_to {
+        plugin(&reply.plugin_id)?;
+        if reply.excerpt.chars().count() > MAX_REPLY_EXCERPT_CHARS || reply.excerpt.contains('\0') {
+            return Err(Flaw::Reply);
+        }
     }
 
     if wire.reactions.len() > MAX_REACTIONS_PER_MESSAGE {
@@ -361,6 +369,26 @@ mod tests {
         let longest = "p".repeat(parties_proto::limits::MAX_PLUGIN_ID_LEN);
         assert!(super::message(said(&longest), None, &reader()).is_ok());
         let longer = super::message(said(&(longest + "p")), None, &reader());
+        assert_eq!(longer.unwrap_err(), Flaw::Plugin);
+    }
+
+    /// The id beside the message it answers is held to the same rule as the
+    /// one of the message.
+    #[test]
+    fn a_reply_says_which_plugin_wrote_the_original_by_an_id_that_can_be_one() {
+        let answering = |plugin: String| v2::Message {
+            reply_to: Some(v2::ReplyReference {
+                message_id: 1,
+                plugin_id: plugin,
+                ..v2::ReplyReference::default()
+            }),
+            ..wire(900)
+        };
+        let longest = "p".repeat(parties_proto::limits::MAX_PLUGIN_ID_LEN);
+        let row = super::message(answering(longest.clone()), None, &reader()).unwrap();
+        assert_eq!(row.reply_to.unwrap().plugin_id, longest);
+        assert!(row.plugin_id.is_empty(), "the answer is a member's");
+        let longer = super::message(answering(longest + "p"), None, &reader());
         assert_eq!(longer.unwrap_err(), Flaw::Plugin);
     }
 

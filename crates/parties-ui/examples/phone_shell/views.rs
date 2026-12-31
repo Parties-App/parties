@@ -10,7 +10,7 @@ use parties_ui::{
     },
 };
 
-use super::{held::Pose, licences, reports::Reported, viewer};
+use super::{held::Pose, licences, plugins::Plugins, reports::Reported, viewer};
 
 /// The keys of two parties that are none.
 const KEY: &str = "amber vessel orbit lunar candle river";
@@ -80,6 +80,7 @@ pub enum View {
     FirstStart,
     Backup,
     Restore,
+    Plugin(Plugins),
     Reported(Reported),
 }
 
@@ -150,7 +151,12 @@ impl View {
     /// Every view, those of the reports last.
     pub fn all() -> Vec<Self> {
         let reports = Reported::ALL.map(Self::Reported);
-        Self::ALL.into_iter().chain(reports).collect()
+        let plugins = Plugins::ALL.map(Self::Plugin);
+        Self::ALL
+            .into_iter()
+            .chain(plugins)
+            .chain(reports)
+            .collect()
     }
 
     pub const fn name(self) -> &'static str {
@@ -215,6 +221,7 @@ impl View {
             Self::FirstStart => "first-start",
             Self::Backup => "backup",
             Self::Restore => "restore",
+            Self::Plugin(view) => view.name(),
             Self::Reported(view) => view.name(),
         }
     }
@@ -228,6 +235,9 @@ impl View {
             return state;
         }
         if let Self::Reported(view) = self {
+            return view.state(pictures);
+        }
+        if let Self::Plugin(view) = self {
             return view.state(pictures);
         }
         let state = self.getting_in(pictures);
@@ -430,6 +440,7 @@ impl View {
                 "phone-licence-own",
             ],
             Self::Join => &["phone-join"],
+            Self::Plugin(view) => view.presses(),
             Self::Reported(view) => view.presses(),
             _ => &[],
         }
@@ -440,6 +451,7 @@ impl View {
         match self {
             Self::ChatSheet => Some(Command::OpenMessageMenu(MESSAGE_SARA)),
             Self::Sound | Self::SoundFilled => Some(Command::OpenSoundMenu),
+            Self::Plugin(view) => view.sends(),
             Self::Reported(view) => view.sends(),
             _ => None,
         }
@@ -495,6 +507,7 @@ impl View {
             Self::FirstStart => "phone-first-start",
             Self::Backup => "phone-write-down",
             Self::Restore => "phone-restore",
+            Self::Plugin(view) => view.shows(),
             Self::Reported(view) => view.shows(),
         }
     }
@@ -516,6 +529,7 @@ impl View {
                 | Self::MemberMusic
                 | Self::MemberMusicMuted
                 | Self::Question
+                | Self::Plugin(Plugins::Sheet)
         )
     }
 

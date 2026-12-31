@@ -137,7 +137,7 @@ async fn a_server_with_a_new_face_every_moment_is_not_kept_up_with() {
     // The plugin has the last face that came, and all else goes on.
     assert!(has_face(&stage.member.state(), &faces[burst - 1]));
     let kept = stage.client.engine.picture_cache().usage();
-    assert_eq!(kept.expect("it keeps files").files, burst);
+    assert_eq!(kept.expect("it keeps files").plugins.files, burst);
 }
 
 /// They are on the disk, and nothing is fetched. They are three, for the one a

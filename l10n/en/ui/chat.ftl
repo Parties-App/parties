@@ -14,6 +14,13 @@ chat-write-message = Write a message
 # $author (String) - who wrote the message
 chat-replying-to = Replying to { $author }
 
+# The mark beside the name of a plugin of the party, in the chat. Tight.
+chat-plugin = Plugin
+
+# What a screen reader says for a plugin that wrote a message.
+# $name (String) - the name of the plugin
+chat-plugin-author = { $name }, plugin
+
 chat-editing = Editing your message
 
 # Beside a file whose upload failed. Tight.
@@ -183,3 +190,7 @@ picture-count = { $number } of { $count }
 # $day (String) - the day as the rule over the messages names it: "Today"
 # $time (String) - the time of day
 picture-sent = { $author } · { $day }, { $time }
+# The same without the author, where the name stands by itself.
+# $day (String) - the day it was sent, as the chat names it: "Today"
+# $time (String) - the time of day, as the chat writes it: "18:41"
+picture-when = { $day }, { $time }

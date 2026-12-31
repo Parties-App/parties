@@ -11,7 +11,7 @@ use lurq::{
 
 use super::{
     super::{
-        avatar::{AvatarLook, avatar},
+        author::{Marked, author_picture},
         control::{Said, control},
         file_name::file_name,
         icon::{Icon, icon},
@@ -74,17 +74,16 @@ pub(super) fn bar(
             )
             .id("viewer-detail"),
         );
-    let sent = msg::picture_sent(&viewer.author, &viewer.day, &viewer.time);
     let about = Row::new()
         .flex(1.0)
         .spacing(10.0)
         .align_items(Alignment::Center)
-        .child(avatar(tokens, &viewer.avatar, AvatarLook::plain(AVATAR)))
+        .child(author_picture(tokens, &viewer.avatar, AVATAR))
         .child(
             Column::new()
                 .flex(1.0)
                 .child(file)
-                .child(excerpt(TextRole::Caption, tokens.text_secondary, &sent).id("viewer-sent")),
+                .child(sent(tokens, viewer)),
         );
     let mut bar = surfaced!(Row::new().id("viewer-bar").height(BAR), panel(tokens))
         .padding_left(10.0)
@@ -97,6 +96,26 @@ pub(super) fn bar(
         bar = bar.child(fixed(TextRole::Caption, tokens.text_secondary, &count).id("viewer-count"));
     }
     bar.child(save_button(tokens, model, viewer, "viewer-save").ref_element(save.clone()))
+}
+
+/// Who sent the picture and when: one line of text, and of a plugin its name,
+/// the mark and the time, of which the name gives way.
+fn sent(tokens: &Tokens, viewer: &PictureViewer) -> Element {
+    let caption = |words: &str| excerpt(TextRole::Caption, tokens.text_secondary, words);
+    if !viewer.avatar.is_plugin() {
+        let sent = msg::picture_sent(&viewer.author, &viewer.day, &viewer.time);
+        return caption(&sent).id("viewer-sent").into();
+    }
+    let when = msg::picture_when(&viewer.day, &viewer.time);
+    Row::new()
+        .id("viewer-sent")
+        .width(FILL)
+        .spacing(6.0)
+        .align_items(Alignment::Center)
+        .child(caption(&viewer.author))
+        .marked(tokens, true)
+        .child(fixed(TextRole::Caption, tokens.text_secondary, &when))
+        .into()
 }
 
 /// Saves the file of the picture, and saves it again; stops that while it

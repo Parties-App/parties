@@ -252,7 +252,7 @@ impl Stage {
         // The face alone, if there is one.
         let faces = self.member.state().plugins.faces.len();
         let kept = self.client.engine.picture_cache().usage();
-        assert_eq!(kept.expect("it keeps files").files, faces);
+        assert_eq!(kept.expect("it keeps files").plugins.files, faces);
         assert_eq!(files_in(self.folder.path()), faces);
     }
 

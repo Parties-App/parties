@@ -55,7 +55,7 @@ impl From<Avatar> for AuthorPicture {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PluginPicture {
     pub icon: Option<Picture>,
-    /// The party does not have it any more.
+    /// It does not run in the party now, for whatever reason.
     pub is_gone: bool,
 }
 

@@ -50,7 +50,7 @@ const TWICE: f32 = 2.0;
 
 /// Who sent the picture, and when.
 pub(super) fn sent_by(tokens: &Tokens, viewer: &PictureViewer) -> Row {
-    let when = msg::phone_picture_when(&viewer.day, &viewer.time);
+    let when = msg::picture_when(&viewer.day, &viewer.time);
     let author = Row::new()
         .max_width(FILL)
         .spacing(GAP)

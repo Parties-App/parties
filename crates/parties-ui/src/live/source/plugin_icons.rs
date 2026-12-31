@@ -44,8 +44,8 @@ impl Icon {
 }
 
 /// The plugins a party has, by their id. One without an icon has none yet; one
-/// that is not among them was removed, or turned off: a member is not told
-/// which.
+/// that is not among them does not run now: it was removed, turned off, starts or
+/// is being updated, and a member is not told which.
 #[derive(Debug, Default)]
 pub struct PluginIcons {
     by_id: BTreeMap<String, Option<Arc<Icon>>>,

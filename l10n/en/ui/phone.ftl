@@ -163,10 +163,6 @@ phone-licence-text = Text { $number } of { $count }
 phone-licence-no-text = Its text is missing in this copy of Parties.
 
 # A picture of a message at its full size.
-# Under the name of who sent it.
-# $day (String) - the day it was sent, as the chat names it: "Today"
-# $time (String) - the time of day, as the chat writes it: "18:41"
-phone-picture-when = { $day }, { $time }
 # In the button that saves the picture, for a moment once it is saved.
 phone-picture-saved = Saved
 # In the same button when saving broke off. A press tries again.

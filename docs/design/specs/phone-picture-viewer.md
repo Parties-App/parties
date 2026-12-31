@@ -273,7 +273,7 @@ New in `l10n/en/ui/phone.ftl`:
 
 | Key | Text |
 |---|---|
-| `phone-picture-when` | { $day }, { $time } |
+| `picture-when` | { $day }, { $time } |
 | `phone-picture-saved` | Saved |
 | `phone-picture-not-saved` | Not saved |
 

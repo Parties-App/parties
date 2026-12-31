@@ -106,7 +106,7 @@ fn sent(tokens: &Tokens, viewer: &PictureViewer) -> Element {
         let sent = msg::picture_sent(&viewer.author, &viewer.day, &viewer.time);
         return caption(&sent).id("viewer-sent").into();
     }
-    let when = msg::common_list_next(&viewer.day, &viewer.time);
+    let when = msg::picture_when(&viewer.day, &viewer.time);
     Row::new()
         .id("viewer-sent")
         .width(FILL)

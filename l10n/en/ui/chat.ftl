@@ -190,3 +190,7 @@ picture-count = { $number } of { $count }
 # $day (String) - the day as the rule over the messages names it: "Today"
 # $time (String) - the time of day
 picture-sent = { $author } · { $day }, { $time }
+# The same without the author, where the name stands by itself.
+# $day (String) - the day it was sent, as the chat names it: "Today"
+# $time (String) - the time of day, as the chat writes it: "18:41"
+picture-when = { $day }, { $time }

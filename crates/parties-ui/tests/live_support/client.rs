@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use parties_audio::device::virtual_device::VirtualBackend;
 use parties_core::{
-    Engine, EngineConfig, HeadlessPlatform, PlatformServices, StateReader, VideoControl, VideoHost,
+    Connect, Engine, EngineConfig, HeadlessPlatform, PlatformServices, ServerRef, SessionHandle,
+    StateReader, VideoControl, VideoHost,
 };
 use parties_identity::{JoinLink, PhraseV2};
 use parties_store::{IdentitySecret, Keystore, MemoryKeystore, NewKey, Store, Timestamp};
@@ -28,6 +29,9 @@ pub struct Live {
     /// The engine's video: where a test reads the picture slots past the
     /// window.
     pub video: VideoControl,
+    /// The session of [`Setup::joined`]: what a test asks the party for past
+    /// the window, as the same user from another place would.
+    pub session: Option<SessionHandle>,
 }
 
 /// What a [`Live`] starts with.
@@ -52,6 +56,8 @@ pub struct Setup {
     /// the software codecs too. No test opens a screen, a camera or a
     /// graphics card.
     pub video: Option<VideoHost>,
+    /// The party the engine is in before there is a window.
+    pub joined: Option<ServerRef>,
 }
 
 impl Default for Setup {
@@ -65,6 +71,7 @@ impl Default for Setup {
             config: config(),
             audio: None,
             video: None,
+            joined: None,
         }
     }
 }
@@ -119,6 +126,16 @@ impl Live {
             .expect("inside a runtime");
         let reader = engine.state();
         let video = engine.video();
+        let session = match setup.joined {
+            Some(server) => {
+                let connected = soon(engine.connect(server)).await;
+                let Connect::Connected(session) = connected.expect("the server admits it") else {
+                    panic!("a join code vouches for the key");
+                };
+                engine.session(session)
+            }
+            None => None,
+        };
         let core = LiveCore::start(engine, platform, setup.options)
             .await
             .expect("the database is readable");
@@ -128,6 +145,7 @@ impl Live {
             model,
             reader,
             video,
+            session,
         }
     }
 

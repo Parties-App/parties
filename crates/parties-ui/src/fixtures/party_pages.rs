@@ -29,6 +29,7 @@ pub fn glass_party_settings(pictures: &Pictures, page: PartySettingsPage) -> She
         }
         PartySettingsPage::Overview
         | PartySettingsPage::Channels
+        | PartySettingsPage::Plugins
         | PartySettingsPage::Reports
         | PartySettingsPage::Bans
         | PartySettingsPage::AuditLog => {}

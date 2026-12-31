@@ -15,6 +15,7 @@ pub enum PartySettingsPage {
     Channels,
     Roles,
     Members,
+    Plugins,
     JoinCodes,
     Reports,
     Bans,
@@ -22,11 +23,12 @@ pub enum PartySettingsPage {
 }
 
 impl PartySettingsPage {
-    pub const ALL: [PartySettingsPage; 8] = [
+    pub const ALL: [PartySettingsPage; 9] = [
         Self::Overview,
         Self::Channels,
         Self::Roles,
         Self::Members,
+        Self::Plugins,
         Self::JoinCodes,
         Self::Reports,
         Self::Bans,
@@ -40,6 +42,7 @@ impl PartySettingsPage {
             Self::Channels => msg::party_page_channels(),
             Self::Roles => msg::party_page_roles(),
             Self::Members => msg::party_page_members(),
+            Self::Plugins => msg::party_page_plugins(),
             Self::JoinCodes => msg::party_page_codes(),
             Self::Reports => msg::reports_title(),
             Self::Bans => msg::party_page_bans(),
@@ -62,6 +65,7 @@ impl PartySettingsPage {
             Self::Channels => msg::party_page_channels_summary(),
             Self::Roles => msg::party_page_roles_summary(),
             Self::Members => msg::party_page_members_summary(),
+            Self::Plugins => msg::party_page_plugins_summary(),
             Self::JoinCodes => msg::party_page_codes_summary(),
             Self::Reports => msg::reports_summary(),
             Self::Bans => msg::party_page_bans_summary(),
@@ -76,6 +80,7 @@ impl PartySettingsPage {
             Self::Channels => "channels",
             Self::Roles => "roles",
             Self::Members => "members",
+            Self::Plugins => "plugins",
             Self::JoinCodes => "join-codes",
             Self::Reports => "reports",
             Self::Bans => "bans",

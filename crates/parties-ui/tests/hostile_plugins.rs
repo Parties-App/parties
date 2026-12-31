@@ -1,0 +1,120 @@
+//! What a plugin says of itself stays in the place it has on the page and in
+//! its dialogs, whatever it is made of.
+
+mod common;
+
+use common::Harness;
+use parties_ui::{
+    fixtures::{
+        Pictures,
+        party_plugins::{
+            WORD_DUEL, edit, glass_plugin_channels, glass_plugin_remove, glass_plugins,
+        },
+    },
+    model::{PluginDialog, Prompt, ShellState},
+};
+
+/// As many bytes as the notice of a plugin may have, and more than any other
+/// text of one.
+const LONGEST: usize = 2000;
+/// As many bytes as the name of one may have that a client takes.
+const LONGEST_NAME: usize = 256;
+
+/// One word without end, letters of both directions, characters no font has,
+/// one cluster without end, joined people, and what turns the text around it.
+const REPEATED: [&str; 8] = [
+    "W",
+    "\u{5d0}b ",
+    "\u{10ffff}",
+    "\u{301}",
+    "\u{1f468}\u{200d}",
+    "\u{645}",
+    "\u{202e}\u{2066}x",
+    "\u{fdfd}",
+];
+
+fn long(piece: &str) -> String {
+    piece.repeat(LONGEST / piece.len())
+}
+
+/// `state` with every text of its plugins, and of its dialog, made of `text`.
+fn saying(mut state: ShellState, text: &str) -> ShellState {
+    edit(&mut state, |page| {
+        for row in &mut page.rows {
+            row.name = text.to_owned();
+        }
+        let chosen = page.chosen.as_mut().expect("a plugin");
+        chosen.name = text.to_owned();
+        chosen.about = text.to_owned();
+        chosen.channels = text.to_owned();
+        for notice in &mut chosen.notices {
+            notice.text = text.to_owned();
+        }
+        for ability in chosen.abilities.iter_mut().flatten() {
+            ability.what = text.to_owned();
+            ability.means = text.to_owned();
+        }
+    });
+    match &mut state.prompt {
+        Some(Prompt::Plugin(PluginDialog::Channels(dialog))) => {
+            dialog.name = text.to_owned();
+            for channel in &mut dialog.channels {
+                channel.name = text.to_owned();
+            }
+        }
+        Some(Prompt::Plugin(PluginDialog::Remove(dialog))) => dialog.name = text.to_owned(),
+        _ => {}
+    }
+    state
+}
+
+/// Whether the element is no further left and right than the one around it.
+fn is_across(shell: &mut Harness, id: &str, around: &str) -> bool {
+    let (inner, outer) = (shell.bounds(id), shell.bounds(around));
+    inner.0 >= outer.0 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5
+}
+
+#[test]
+fn no_text_of_a_plugin_leaves_its_place() {
+    let none = Pictures::none();
+    for piece in REPEATED {
+        let text = long(piece);
+        let mut shell = Harness::with(saying(glass_plugins(&none, WORD_DUEL), &text));
+        for id in ["plugin-row-0", "plugin-row-3"] {
+            assert!(is_across(&mut shell, id, "plugins-list"), "{piece:?}");
+            // A name takes one line, however long it is.
+            assert_eq!(shell.bounds(id).3, 56.0, "{piece:?}");
+        }
+        for id in [
+            "plugin-title",
+            "plugin-about",
+            "plugin-switch",
+            "plugin-notice-0",
+            "plugin-may-0",
+            "plugin-channels-hint",
+            "plugin-channels",
+            "plugin-remove",
+        ] {
+            assert!(is_across(&mut shell, id, "plugin-detail"), "{piece:?} {id}");
+        }
+    }
+}
+
+/// The buttons of a dialog are in the window whatever the plugin is called.
+#[test]
+fn no_name_pushes_the_buttons_of_a_dialog_away() {
+    let none = Pictures::none();
+    for piece in REPEATED {
+        let text = piece.repeat(LONGEST_NAME / piece.len());
+        let states = [
+            (glass_plugin_channels(&none), "plugin-channels-done"),
+            (glass_plugin_remove(&none), "prompt-accept"),
+        ];
+        for (state, button) in states {
+            let mut shell = Harness::with(saying(state, &text));
+            assert!(is_across(&mut shell, button, "prompt"), "{piece:?}");
+            let button = shell.bounds(button);
+            assert!(button.1 + button.3 < 900.0, "{piece:?}: {button:?}");
+        }
+    }
+}

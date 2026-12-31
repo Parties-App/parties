@@ -7,6 +7,7 @@
 mod account;
 mod camera;
 mod canvas;
+mod channel_settings;
 mod chat;
 mod chat_drawer;
 mod chat_end;
@@ -41,6 +42,7 @@ mod onboarding;
 mod own_camera;
 mod party_admin;
 mod party_pages;
+mod party_plugins;
 mod party_profile;
 mod paste;
 pub mod permission_copy;
@@ -71,6 +73,9 @@ pub use self::{
     canvas::{
         Arrangement, CANVAS_GAP, CanvasLayout, Cell, Lines, UNKNOWN_RATIO, arrange, nearest,
         picture_ratio,
+    },
+    channel_settings::{
+        AdminChannel, ChannelOverride, ChannelSettings, EffectiveCheck, OverrideState,
     },
     chat::{
         Attachment, Chat, ChatItem, Delivery, FilesComing, Message, Reaction, ReplyDraft,
@@ -122,13 +127,17 @@ pub use self::{
     },
     own_camera::{CameraSide, OwnCamera, OwnPicture},
     party_admin::{
-        AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog, AuditPart, Ban,
-        ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus, EffectiveCheck,
-        JoinCodeRow, JoinCodes, JoinPolicy, MemberFilter, MemberKey, MemberRow, NewJoinCode,
-        OverrideState, PartyAdmin, PartyMembers, PartyStats, Role, RoleColor, RoleHolder, RoleId,
-        RoleKind, Roles,
+        AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog, AuditPart, Ban, CodeEnds,
+        CodeFilter, CodeStatus, JoinCodeRow, JoinCodes, JoinPolicy, MemberFilter, MemberKey,
+        MemberRow, NewJoinCode, PartyAdmin, PartyMembers, PartyStats, Role, RoleColor, RoleHolder,
+        RoleId, RoleKind, Roles,
     },
     party_pages::{Access, PartySettingsPage},
+    party_plugins::{
+        AbilitySign, NoticeLook, PartyPlugins, PluginAbility, PluginApproval, PluginChannel,
+        PluginChannels, PluginDetail, PluginDialog, PluginHead, PluginNotice, PluginRemoval,
+        PluginRow, PluginTone, PluginsOffer, PluginsState, Press,
+    },
     party_profile::{PartyProfile, ProfileChange, ProfileProblem},
     paste::{MAX_PASTED_PICTURE_BYTES, MAX_PASTED_PICTURE_SIDE, Pasted, PastedPicture},
     picker::{PickMark, PickPurpose, PickRow, Picker},

@@ -1,11 +1,12 @@
 //! The party settings of the Glass design: Night Shift as its owner sees it.
 
 mod bans;
+mod profile;
 
 use parties_perm::{Permissions, defaults};
 
-use self::bans::bans;
-use super::{FIXTURE_PARTY_ADDRESS, Pictures, ROOM_GENERAL, party_profile};
+use self::{bans::bans, profile::party_profile};
+use super::{FIXTURE_PARTY_ADDRESS, Pictures, ROOM_GENERAL, party_plugins};
 use crate::model::{
     AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditFilter, AuditLog, AuditPart, Avatar,
     ChannelOverride, ChannelSettings, CodeEnds, CodeFilter, CodeStatus, EffectiveCheck,
@@ -79,6 +80,7 @@ pub(crate) fn party_admin(pictures: &Pictures) -> PartyAdmin {
         join_codes: join_codes(pictures),
         audit: audit(pictures),
         bans: bans(),
+        plugins: party_plugins::plugins().into(),
         channels: channels(pictures),
         reports: super::reports::reports(pictures),
     }

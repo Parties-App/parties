@@ -123,8 +123,8 @@ impl ViewState {
     }
 
     /// When time next changes what is on show: a notice leaves or comes, a
-    /// move takes so long that it is said, no key is seen, or a camera that is
-    /// to be off is not. A notice that waits for the user leaves at no time, and
+    /// move takes so long that it is said, no key is seen, a camera that is
+    /// to be off is not, or the page of the plugins looks again. A notice that waits for the user leaves at no time, and
     /// so begins no turn.
     pub fn next_expiry(&self) -> Option<i64> {
         let due = match self.microphone_away {
@@ -139,6 +139,7 @@ impl ViewState {
             .chain(self.moving.next_due())
             .chain(self.keys.next_due())
             .chain(self.own_camera.again_at)
+            .chain(self.admin.plugins.next_due())
             .min()
     }
 }

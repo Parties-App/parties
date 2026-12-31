@@ -3377,6 +3377,15 @@ has four parts, three of them pure:
   a key that stands beside a menu entry never reaches the window. The entry
   therefore has no key beside it (`window/menu.rs`), and Cmd+V comes to the
   window as a key. Not tried on a Mac.
+- **The page of the plugins** ([21](21-plugins.md) section 10.1; drawn in
+  [the specification](../design/specs/plugins.md)). One of the settings of the
+  party, of two cards that scroll by themselves. What is done on it is a
+  `PluginCommand`; its two dialogs are a `Prompt` (`AcceptPrompt` removes,
+  `CancelPrompt` closes). The core holds the list only while the page is open,
+  and what is under way apart from it, so an answer finds its change when the
+  page was left. It asks again every ten seconds while somebody can see the
+  page: `ViewState::next_expiry` names the moment, and nothing runs while it is
+  not on show.
 - **Reporting, and the page of the reports** ([07](07-server-management.md)
   section 12; drawn in
   [the specification](../design/specs/reports.md)). "Report" is in the menu of

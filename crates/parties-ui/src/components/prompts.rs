@@ -6,34 +6,35 @@
 //! draws the scrim and the glass around it.
 
 mod join_qr;
+mod pick;
+mod plugin;
 
 use lurq::{
-    components::{Button, Column, Rect, Row, ScrollVertical, Spacer},
+    components::{Button, Column, Row, Spacer},
     layout::{Alignment, layout_kind::Justify},
     node::Element,
 };
 
 use super::{
-    avatar::{AvatarLook, avatar},
-    control::{Grouped, Named, Off, Role as Kind, Said, control, filled},
+    control::{Named, Said, control, filled},
     icon::{Icon, icon},
     icon_button,
     list_popup::opens_list,
-    party_settings::{BUTTON, list_field, plain_button, primary_button, role_color},
+    party_settings::{BUTTON, list_field, plain_button, primary_button},
     report_dialog,
-    settings::{check_mark, switch},
+    settings::switch,
     settings_voice::field_label,
-    surface::{FILL, scrollbar, sentence, surfaced},
+    surface::{FILL, sentence, surfaced},
 };
 use crate::{
     commands::{AdminCommand, Command},
     model::{
-        AdminChannel, Confirm, CreateChannel, ListField, NewJoinCode, Nickname, PickMark, PickRow,
-        Picker, Prompt, RenameChannel, Role, shown_once,
+        AdminChannel, Confirm, CreateChannel, ListField, NewJoinCode, Nickname, PluginDialog,
+        Prompt, RenameChannel, Role, shown_once,
     },
     msg,
     theme::{
-        Animated, Surface, TextRole, Tokens,
+        Surface, TextRole, Tokens,
         tokens::{RADIUS_CHIP, RADIUS_CONTROL},
         typography::{paragraph, text, text_input},
     },
@@ -57,17 +58,8 @@ const CODE_BOX_PADDING: f32 = 14.0;
 const VALIDITY_LINE: f32 = 17.0;
 /// The text of a question: two lines.
 const QUESTION: f32 = 40.0;
-/// A person or a role to pick.
-const PICK_ROW: f32 = 40.0;
 /// The line under the title of a list to pick from.
 const EXPLANATION: f32 = 20.0;
-
-/// The height of the list of `picker`: its rows, up to as many as show
-/// before it scrolls. The search narrows the rows and not the list, so
-/// the dialog keeps its size while its field is typed into.
-fn pick_list(picker: &Picker) -> f32 {
-    picker.rows.len().clamp(1, Picker::VISIBLE_ROWS) as f32 * PICK_ROW
-}
 
 /// The size of the dialog of `prompt`.
 pub(crate) fn size(prompt: &Prompt) -> (f32, f32) {
@@ -100,13 +92,14 @@ pub(crate) fn size(prompt: &Prompt) -> (f32, f32) {
         Prompt::Confirm(_) => frame + 10.0 + QUESTION + 20.0 + BUTTON,
         Prompt::Report(report) => frame + report_dialog::height(report),
         Prompt::JoinQr(_) => frame + join_qr::HEIGHT,
+        Prompt::Plugin(dialog) => return (plugin::WIDTH, frame + plugin::height(dialog)),
         Prompt::Pick(picker) => {
             let search = if picker.searchable() {
                 FIELD + 10.0
             } else {
                 0.0
             };
-            frame + 6.0 + EXPLANATION + 14.0 + search + pick_list(picker) + 20.0 + BUTTON
+            frame + 6.0 + EXPLANATION + 14.0 + search + pick::pick_list(picker) + 20.0 + BUTTON
         }
     };
     (WIDTH, height)
@@ -125,6 +118,8 @@ pub(crate) fn name(prompt: &Prompt) -> &'static str {
         Prompt::Pick(_) => "pick",
         Prompt::Nickname(_) => "nickname",
         Prompt::JoinQr(_) => "join-qr",
+        Prompt::Plugin(PluginDialog::Channels(_)) => "plugin-places",
+        Prompt::Plugin(PluginDialog::Remove(_)) => "plugin-removal",
         Prompt::Report(_) => "report",
     }
 }
@@ -158,9 +153,10 @@ pub(crate) fn content(
         Prompt::JoinCode(code) if !code.is_made() => code_draft(tokens, model, column, code, roles),
         Prompt::JoinCode(code) => join_code(tokens, model, column, code, roles),
         Prompt::Confirm(confirm) => question(tokens, model, column, confirm),
-        Prompt::Pick(picker) => pick(tokens, model, column, picker),
+        Prompt::Pick(picker) => pick::pick(tokens, model, column, picker),
         Prompt::Nickname(nickname) => name_in_party(tokens, model, column, nickname),
         Prompt::JoinQr(qr) => join_qr::content(tokens, model, column, qr),
+        Prompt::Plugin(dialog) => plugin::content(tokens, model, column, dialog),
         Prompt::Report(report) => report_dialog::content(
             tokens,
             model,
@@ -545,22 +541,23 @@ fn join_code(
         )
 }
 
-/// A question, with the way out first and the way through in red.
-fn question(tokens: &Tokens, model: &ShellModel, column: Column, confirm: &Confirm) -> Column {
-    let accept = surfaced!(
+/// A button for what cannot be taken back.
+pub(super) fn danger_button(tokens: &Tokens, id: &'static str, label: &str) -> Button {
+    surfaced!(
         control(tokens)
-            .id("prompt-accept")
+            .id(id)
             .height(BUTTON)
             .padding_horizontal(14.0)
-            .align_items(Alignment::Center)
-            .on_click(model.command(Command::AcceptPrompt)),
+            .align_items(Alignment::Center),
         tokens.control_danger
     )
-    .child(text(
-        TextRole::LabelStrong,
-        tokens.danger_label,
-        &confirm.accept,
-    ));
+    .child(text(TextRole::LabelStrong, tokens.danger_label, label))
+}
+
+/// A question, with the way out first and the way through in red.
+fn question(tokens: &Tokens, model: &ShellModel, column: Column, confirm: &Confirm) -> Column {
+    let accept = danger_button(tokens, "prompt-accept", &confirm.accept)
+        .on_click(model.command(Command::AcceptPrompt));
     column
         .child(title(tokens, &confirm.title))
         .child(Spacer::new().height(10.0))
@@ -572,134 +569,6 @@ fn question(tokens: &Tokens, model: &ShellModel, column: Column, confirm: &Confi
         )
         .child(Spacer::new().height(20.0))
         .child(buttons(tokens, model, accept))
-}
-
-/// People or roles to pick from: one press picks, or several rows are
-/// ticked and saved.
-fn pick(tokens: &Tokens, model: &ShellModel, column: Column, picker: &Picker) -> Column {
-    let visible = picker.visible();
-    let height = pick_list(picker);
-    let list: Element = if visible.is_empty() {
-        Row::new()
-            .id("pick-empty")
-            .width(FILL)
-            .height(height)
-            .align_items(Alignment::Center)
-            .justify(Justify::Center)
-            .child(text(
-                TextRole::Detail,
-                tokens.text_muted,
-                msg::prompt_no_such_name(),
-            ))
-            .into()
-    } else {
-        let mut rows = Column::new().width(FILL).arrows();
-        for row in &visible {
-            rows = rows.child(pick_row(tokens, model, picker.multiple(), row));
-        }
-        if visible.len() > Picker::VISIBLE_ROWS {
-            ScrollVertical::new(rows)
-                .scrollbar(scrollbar(tokens))
-                .width(FILL)
-                .height(height)
-                .into()
-        } else {
-            Column::new().width(FILL).height(height).child(rows).into()
-        }
-    };
-
-    let mut column = column
-        .child(title(tokens, &picker.title()))
-        .child(Spacer::new().height(6.0))
-        .child(sentence(
-            EXPLANATION,
-            paragraph(
-                TextRole::Detail,
-                tokens.text_secondary,
-                &picker.explanation(),
-            )
-            .id("prompt-body"),
-        ))
-        .child(Spacer::new().height(14.0));
-    if picker.searchable() {
-        column = column
-            .child(name_field(
-                tokens,
-                model,
-                Icon::Search,
-                (msg::prompt_search_members(), msg::prompt_search_members()),
-            ))
-            .child(Spacer::new().height(10.0));
-    }
-    let ways_out = if picker.multiple() {
-        buttons(
-            tokens,
-            model,
-            accept_button(tokens, model, msg::common_save()),
-        )
-    } else {
-        // A press on a row is the pick: all that is left is not to.
-        Row::new()
-            .width(FILL)
-            .height(BUTTON)
-            .justify(Justify::End)
-            .child(
-                plain_button(tokens, "prompt-cancel", msg::common_cancel())
-                    .on_click(model.command(Command::CancelPrompt)),
-            )
-    };
-    column
-        .child(Column::new().id("pick-list").width(FILL).child(list))
-        .child(Spacer::new().height(20.0))
-        .child(ways_out)
-}
-
-fn pick_row(tokens: &Tokens, model: &ShellModel, multiple: bool, row: &PickRow) -> Button {
-    let mark: Element = match &row.mark {
-        PickMark::Person(person) => avatar(tokens, person, AvatarLook::plain(24.0)).into(),
-        PickMark::Role(color) => Row::new()
-            .size(24.0, 24.0)
-            .align_items(Alignment::Center)
-            .justify(Justify::Center)
-            .child(
-                Rect::new(10.0, 10.0)
-                    .rounded(5.0)
-                    .background(role_color(tokens, *color)),
-            )
-            .into(),
-    };
-    let mut line = control(tokens)
-        .role(if multiple {
-            Kind::Checkbox
-        } else {
-            Kind::Choice
-        })
-        .id(format!("pick-row-{}", row.id))
-        .width(FILL)
-        .height(PICK_ROW)
-        .padding_horizontal(8.0)
-        .spacing(10.0)
-        .rounded(tokens.row_hover.radius)
-        .align_items(Alignment::Center)
-        .child(mark)
-        .child(text(TextRole::Body, tokens.text, &row.name).id(format!("pick-row-{}-name", row.id)))
-        .child(Spacer::new().flex(1.0))
-        .child(text(TextRole::Caption, tokens.text_muted, &row.detail));
-    if multiple {
-        line = line
-            .checked(row.checked)
-            .child(check_mark(tokens, row.checked));
-        if row.checked {
-            line = line.class("checked");
-        }
-    }
-    if row.locked {
-        line.opacity(0.45).off().class("locked")
-    } else {
-        let hover = tokens.row_hover.fill;
-        line.hover_fill(hover)
-            .on_click(model.command(Command::Pick(row.id)))
-    }
 }
 
 /// The name someone goes by in a party: a field, and what an empty one

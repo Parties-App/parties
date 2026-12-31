@@ -236,7 +236,7 @@ impl Component for DialogLayer {
         } else if let Some(prompt) = prompt {
             let roles = model.party_admin().roles.list;
             let high = match prompt {
-                Prompt::Report(_) => Height::About,
+                Prompt::Report(_) | Prompt::Plugin(_) => Height::About,
                 _ => Height::AtLeast,
             };
             layer(
@@ -324,8 +324,8 @@ fn room(window: (f32, f32)) -> (f32, f32) {
 ///
 /// The others are as high as they are when each of their sentences takes
 /// the lines it takes in English. Where a sentence takes one more, the
-/// dialog grows at its lower edge ([`Height::AtLeast`]). The one about a
-/// report quotes others, and is as high as that makes it
+/// dialog grows at its lower edge ([`Height::AtLeast`]). The ones about a
+/// report and a plugin quote others, and are as high as that makes them
 /// ([`Height::About`]).
 fn layer(
     tokens: &Tokens,

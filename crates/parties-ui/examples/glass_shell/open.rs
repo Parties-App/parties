@@ -17,6 +17,8 @@ use parties_ui::{
 
 use crate::usage;
 
+#[path = "open/party_plugins.rs"]
+mod party_plugins;
 #[path = "open/plugins.rs"]
 mod plugins;
 #[path = "open/reports.rs"]
@@ -221,6 +223,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
         other if viewer::open(model, other) => {}
         other if reports::open(model, other) => {}
         other if plugins::open(model, other) => {}
+        other if party_plugins::open(model, other) => {}
         other => usage(&format!(
             "unknown --open {other}: use party-menu, channel-menu, profile, create-room, create-channel, rename, \
              join-code-ask, join-code, kick, join, crop, phrase, qr, list, pick-holder, pick-roles, nickname, \
@@ -231,6 +234,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, \
              keys-not-on-system, keys-off, no-talk-not-on-system, no-talk-off, keys-on-linux, keys-in-front, \
              talks-in-front, no-talk-in-front, key-<name>, plugin-chat, plugin-pinned, plugin-reply, plugin-menu, \
+             party-plugins[-<state>], \
              storage-<both|pictures|plugins|nothing|no-place>, \
              report[-person|-ready|-sending|-refused[-long]] or \
              reports-<message|person|settled|deleted|hidden|long|settling|loading|failed|none|none-open|refused>"

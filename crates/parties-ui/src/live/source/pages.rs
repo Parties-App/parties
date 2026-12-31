@@ -12,11 +12,17 @@ impl PartyData {
         self.reports.taken && self.may(Permissions::MANAGE_REPORTS)
     }
 
+    /// Whether the user manages the plugins: the server has them, and the user
+    /// has the permission.
+    pub fn manages_plugins(&self) -> bool {
+        self.plugins.offered && self.may(Permissions::MANAGE_SERVER)
+    }
+
     /// The pages of the party settings the user may open: each needs the
     /// permission its changes need, or its list does.
     pub fn settings_pages(&self) -> Vec<PartySettingsPage> {
         let needs = |page: PartySettingsPage| match page {
-            PartySettingsPage::Overview => Permissions::MANAGE_SERVER,
+            PartySettingsPage::Overview | PartySettingsPage::Plugins => Permissions::MANAGE_SERVER,
             PartySettingsPage::Channels => {
                 Permissions::MANAGE_CHANNELS.union(Permissions::MANAGE_ROLES)
             }
@@ -35,7 +41,11 @@ impl PartyData {
         };
         PartySettingsPage::ALL
             .into_iter()
-            .filter(|page| *page != PartySettingsPage::Reports || self.reports.taken)
+            .filter(|page| match page {
+                PartySettingsPage::Reports => self.reports.taken,
+                PartySettingsPage::Plugins => self.plugins.offered,
+                _ => true,
+            })
             .filter(|page| needs(*page).iter().any(|permission| self.may(permission)))
             .collect()
     }

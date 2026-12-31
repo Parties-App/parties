@@ -35,6 +35,7 @@
 pub mod client;
 pub mod deaf_key;
 mod patience;
+pub mod plugins;
 pub mod query;
 pub mod real;
 pub mod relay;

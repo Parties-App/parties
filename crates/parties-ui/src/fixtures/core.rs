@@ -19,9 +19,9 @@ use crate::{
         AdminChannel, Avatar, BackupPhrase, CenterView, ChannelId, Chat, CheckedPhrase, Confirm,
         Corner, CreateIdentity, History, HotkeyClash, JoinDialog, JoinHolds, JoinServer, KeyDialog,
         KeyHome, ListField, MAX_TOASTS, MessageId, MusicHeard, Nickname, NicknameOf, Onboarding,
-        PHRASE_WORDS, PartyId, PartyLink, PartySettingsPage, Presence, Prompt, RestoreMethod,
-        RoomId, RoomMember, RoomRef, Secret, ShellState, StreamSource, Streams, Toast, ToastKind,
-        UserId, View, VoiceBlockMenu, Watching,
+        PHRASE_WORDS, PartyId, PartySettingsPage, Presence, Prompt, RestoreMethod, RoomId,
+        RoomMember, RoomRef, Secret, ShellState, StreamSource, Streams, Toast, ToastKind, UserId,
+        View, VoiceBlockMenu, Watching,
     },
     msg,
 };
@@ -439,7 +439,7 @@ impl FixtureCore {
             Command::MoveMention(by) => chat::move_mention(state, by),
             Command::PickMention(place) => chat::pick_mention(state, place),
             Command::CloseMentions => chat::close_mentions(state),
-            Command::RetryParty(party) => retry_party(state, party),
+            Command::RetryParty(party) => retried::retry_party(state, party),
             Command::JoinWithCode => open_join(state, Secret::default()),
             Command::JoinWithLink(link) => open_join(state, link),
             Command::CancelJoin => state.join = None,
@@ -462,6 +462,7 @@ impl FixtureCore {
             Command::ClosePartySettings => state.party_settings = None,
             Command::Admin(command) => self.admin.command(state, command),
             Command::Reports(command) => reports::handle(state, command),
+            Command::Plugins(command) => party_plugins::handle(state, command),
         }
         self.middle.follow(state);
         reports::follow(state);
@@ -958,19 +959,6 @@ fn continue_join(state: &mut ShellState) {
     }
 }
 
-/// An offline party is tried again: its row says so. So is one at whose
-/// address somebody else answers; the fixture has no key to show for it.
-fn retry_party(state: &mut ShellState, party: PartyId) {
-    if let Some(card) = state.home.parties.iter_mut().find(|card| card.id == party)
-        && matches!(
-            card.link,
-            PartyLink::Offline { .. } | PartyLink::OtherServer
-        )
-    {
-        card.link = PartyLink::Reconnecting { attempt: 1 };
-    }
-}
-
 fn toggle_reaction(state: &mut ShellState, message: MessageId, index: usize) {
     // The chip is the reaction with its emoji: pressing it is reacting
     // with that emoji, or taking the reaction back.
@@ -993,8 +981,10 @@ mod middle;
 pub(super) mod moves;
 mod own_picture;
 mod own_voice;
+mod party_plugins;
 mod pictures;
 mod reports;
+mod retried;
 mod streams;
 #[cfg(test)]
 mod tests;

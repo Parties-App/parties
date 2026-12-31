@@ -121,6 +121,10 @@ impl AdminCore {
                 super::super::reports::send(state, dialog);
                 None
             }
+            Prompt::Plugin(dialog) => {
+                super::super::party_plugins::remove(state, &dialog);
+                None
+            }
             Prompt::Confirm(confirm) => match confirm.action {
                 // The shell restarts the client.
                 ConfirmAction::RestartToUpdate => None,

@@ -118,6 +118,7 @@ impl ViewState {
                     self.keys.removing.retain(|removing| removing != key);
                 }
                 Effect::Reports(ask) => self.report_not_asked(ask),
+                Effect::Plugins(ask) => self.plugins_not_asked(ask),
                 Effect::Chat(ask) => {
                     if let ChatCall::Send { draft, .. } = &ask.call {
                         self.going_out.came_back(ask.chat, &draft.uploads);

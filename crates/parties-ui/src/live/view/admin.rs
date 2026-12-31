@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use parties_proto::v2;
 
-use super::{PartyPages, ProfileDraft, ReportsView, Saves};
+use super::{PartyPages, PluginsView, ProfileDraft, ReportsView, Saves};
 use crate::model::{
     AdminChannel, AuditFilter, CodeFilter, MemberFilter, NewJoinCode, Role, RoleId,
 };
@@ -44,6 +44,7 @@ pub struct AdminView {
     pub pages: BTreeMap<u64, PartyPages>,
     pub saves: Saves,
     pub reports: ReportsView,
+    pub plugins: PluginsView,
 }
 
 impl Default for AdminView {
@@ -68,6 +69,7 @@ impl Default for AdminView {
             pages: BTreeMap::new(),
             saves: Saves::default(),
             reports: ReportsView::default(),
+            plugins: PluginsView::default(),
         }
     }
 }

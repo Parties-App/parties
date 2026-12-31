@@ -3,6 +3,7 @@
 
 mod audit_words;
 mod bans;
+mod colors;
 mod no_admin;
 
 use parties_perm::Permissions;
@@ -11,6 +12,7 @@ use parties_proto::v2::{self, AuditAction, ChannelKind, JoinCodeState, overwrite
 
 use self::audit_words::audit_words;
 use self::bans::ban_rows;
+pub(in crate::live) use self::colors::{role_color, wire_color};
 use self::no_admin::no_admin;
 use super::super::lists::{codes_per_member_label, user_limit_label};
 use super::super::source::PartyData;
@@ -19,6 +21,7 @@ use super::super::view::{PartyPages, ProfileDraft, ViewState};
 use super::online_count;
 use super::party::{PartyView, count, joined, people_in, presence};
 use super::party_rules::resolve;
+use super::plugins::plugins;
 use super::reports::reports;
 use crate::model::{
     AdminChannel, AuditActor, AuditEntry, AuditLog, AuditPart, ChannelId, ChannelOverride,
@@ -31,45 +34,6 @@ use crate::msg;
 /// The row of the role list that stands for the owner. No role of a server
 /// has the id 0.
 pub(in crate::live) const OWNER_ROW: RoleId = RoleId(0);
-
-/// The colour each swatch of the role editor is on the wire, 0xRRGGBB.
-const SWATCHES: [(RoleColor, u32); 8] = [
-    (RoleColor::Amber, 0x00F5_A623),
-    (RoleColor::Pink, 0x00E8_619B),
-    (RoleColor::Blue, 0x004A_90E2),
-    (RoleColor::Violet, 0x008E_6CEF),
-    (RoleColor::Teal, 0x002B_B5A8),
-    (RoleColor::Green, 0x004C_AF50),
-    (RoleColor::Red, 0x00E5_484D),
-    (RoleColor::Grey, 0x008A_8F98),
-];
-
-/// The colour a swatch is on the wire.
-pub(in crate::live) fn wire_color(color: RoleColor) -> u32 {
-    SWATCHES
-        .iter()
-        .find(|(swatch, _)| *swatch == color)
-        .map_or(0, |(_, rgb)| *rgb)
-}
-
-/// The swatch nearest to a colour of the wire. No colour (0) is grey.
-pub(in crate::live) fn role_color(rgb: u32) -> RoleColor {
-    if rgb == 0 {
-        return RoleColor::Grey;
-    }
-    let channels = |rgb: u32| [(rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff];
-    let wanted = channels(rgb);
-    SWATCHES
-        .iter()
-        .min_by_key(|(_, swatch)| {
-            channels(*swatch)
-                .iter()
-                .zip(wanted)
-                .map(|(a, b)| a.abs_diff(b).pow(2))
-                .sum::<u32>()
-        })
-        .map_or(RoleColor::Grey, |(color, _)| *color)
-}
 
 pub(super) fn party_admin(
     party: Option<&PartyView<'_>>,
@@ -137,6 +101,7 @@ pub(super) fn party_admin(
         },
         bans: ban_rows(data, pages),
         reports: reports(party),
+        plugins: plugins(party),
         channels: channel_settings(party, view, now_ms),
         roles: Roles { list, draft },
     }

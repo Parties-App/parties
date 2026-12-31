@@ -2,8 +2,8 @@
 //! question before something that cannot be taken back.
 
 use super::{
-    AdminChannel, KeyKind, MessageId, NewJoinCode, PartyId, Picker, ReportDialog, ReportId, Secret,
-    UserId,
+    AdminChannel, KeyKind, MessageId, NewJoinCode, PartyId, Picker, PluginDialog, ReportDialog,
+    ReportId, Secret, UserId,
 };
 use crate::msg;
 
@@ -26,6 +26,8 @@ pub enum Prompt {
     JoinQr(JoinQr),
     /// "Report this message", or a person.
     Report(ReportDialog),
+    /// Where a plugin works, or the question before it is removed.
+    Plugin(PluginDialog),
 }
 
 impl Prompt {
@@ -40,7 +42,11 @@ impl Prompt {
             // The note of a join code that is not made yet.
             Self::JoinCode(code) if !code.is_made() => Some(&code.note),
             Self::Report(report) => Some(&report.note),
-            Self::JoinCode(_) | Self::Confirm(_) | Self::Pick(_) | Self::JoinQr(_) => None,
+            Self::JoinCode(_)
+            | Self::Confirm(_)
+            | Self::Pick(_)
+            | Self::JoinQr(_)
+            | Self::Plugin(_) => None,
         }
     }
 
@@ -53,7 +59,11 @@ impl Prompt {
             Self::Pick(picker) if picker.searchable() => picker.search = name,
             Self::JoinCode(code) if !code.is_made() => code.note = name,
             Self::Report(report) => report.set_note(name),
-            Self::JoinCode(_) | Self::Confirm(_) | Self::Pick(_) | Self::JoinQr(_) => {}
+            Self::JoinCode(_)
+            | Self::Confirm(_)
+            | Self::Pick(_)
+            | Self::JoinQr(_)
+            | Self::Plugin(_) => {}
         }
     }
 
@@ -69,7 +79,8 @@ impl Prompt {
             | Self::JoinCode(_)
             | Self::Pick(_)
             | Self::JoinQr(_)
-            | Self::Report(_) => false,
+            | Self::Report(_)
+            | Self::Plugin(_) => false,
         }
     }
 }

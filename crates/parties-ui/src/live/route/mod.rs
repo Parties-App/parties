@@ -17,6 +17,7 @@ mod attach;
 mod away;
 mod camera;
 mod card;
+mod channel_order;
 mod chat;
 mod devices;
 mod first_run;
@@ -36,6 +37,7 @@ mod pages;
 mod phone_camera;
 mod picks;
 mod pictures;
+mod plugins;
 mod profile;
 mod reading;
 mod reports;
@@ -357,72 +359,6 @@ fn wire_presence(presence: Presence) -> v2::Presence {
     }
 }
 
-/// Swaps a channel with the one above or under it in the list of its
-/// kind. At the end of the list nothing moves, and neither does a channel
-/// across categories: one request orders the channels of one parent.
-fn move_channel(
-    view: &ViewState,
-    sources: &Sources,
-    channel: AdminChannel,
-    up: bool,
-) -> Vec<Effect> {
-    let Some((party, session)) = front(view, sources) else {
-        return Vec::new();
-    };
-    let data = &session.data;
-    let kind = match channel {
-        AdminChannel::Voice(_) => ChannelKind::Voice,
-        AdminChannel::Text(_) => ChannelKind::Text,
-    };
-    let Some(row) = channel_row(data, channel) else {
-        return Vec::new();
-    };
-    let listed = data.channels_of(kind);
-    let other = listed
-        .iter()
-        .position(|entry| entry.id == row.id)
-        .and_then(|at| if up { at.checked_sub(1) } else { Some(at + 1) })
-        .and_then(|to| listed.get(to));
-    let Some(other) = other.filter(|other| other.parent_id == row.parent_id) else {
-        return Vec::new();
-    };
-    // Every channel of the parent, in the order they have, with the two
-    // in each other's place.
-    let mut siblings: Vec<&v2::Channel> = data
-        .channels
-        .values()
-        .filter(|entry| entry.parent_id == row.parent_id)
-        .map(|entry| &**entry)
-        .collect();
-    siblings.sort_by_key(|entry| (entry.position, entry.id));
-    let channel_ids = siblings
-        .into_iter()
-        .map(|entry| {
-            if entry.id == row.id {
-                other.id
-            } else if entry.id == other.id {
-                row.id
-            } else {
-                entry.id
-            }
-        })
-        .collect();
-    vec![ask(
-        party,
-        session,
-        PartyRequest::ReorderChannels(v2::ReorderChannels {
-            parent_id: row.parent_id,
-            channel_ids,
-        }),
-        if kind == ChannelKind::Voice {
-            msg::failed_move_room()
-        } else {
-            msg::failed_move_channel()
-        },
-        Then::Nothing,
-    )]
-}
-
 /// Goes through with the small dialog.
 fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
     let Some(prompt) = view.prompt.take() else {
@@ -434,6 +370,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
         // The code was shown; closing the dialog is all that is left.
         Prompt::JoinCode(code) if code.is_made() => return Vec::new(),
         Prompt::Report(report) => return reports::send(view, sources, report),
+        Prompt::Plugin(dialog) => return plugins::remove(view, sources, dialog),
         // A party of the list, connected or not.
         Prompt::Confirm(Confirm {
             action: ConfirmAction::ForgetParty(PartyId(party)),
@@ -531,7 +468,9 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
         // One request makes the code the dialog asked about. The dialog
         // opens again with the code once the party made it.
         Prompt::JoinCode(code) => vec![make_code(party, session, &code, Then::ShowCodeInPrompt)],
-        Prompt::JoinQr(_) | Prompt::Nickname(_) | Prompt::Report(_) => Vec::new(),
+        Prompt::JoinQr(_) | Prompt::Nickname(_) | Prompt::Report(_) | Prompt::Plugin(_) => {
+            Vec::new()
+        }
         Prompt::Pick(picker) => picks::accept(view, party, session, picker),
         Prompt::Confirm(confirm) => match confirm.action {
             ConfirmAction::LeaveParty => {
@@ -1048,7 +987,7 @@ pub fn route(
             Some((party, session)) => picks::pick(view, party, session, id),
             None => Vec::new(),
         },
-        Command::MoveChannel { channel, up } => move_channel(view, sources, channel, up),
+        Command::MoveChannel { channel, up } => channel_order::move_channel(view, sources, channel, up),
         Command::EditPartyName(PartyId(party)) => {
             ask_own_name(view, sources, party);
             Vec::new()
@@ -1246,6 +1185,7 @@ pub fn route(
         }
         Command::Admin(command) => admin::route(view, sources, command, now_ms),
         Command::Reports(command) => reports::route(view, sources, command, now_ms),
+        Command::Plugins(command) => plugins::route(view, sources, command),
 
         // Sharing, the share dialog and the stream on show.
         Command::ChooseShare(_)

@@ -246,6 +246,10 @@
 //! begins anew. Which pages there are and how they stand is state
 //! ([`Plugins::pages`]), and so is the time of the party ([`Plugins::time`]).
 //!
+//! [`SessionHandle::run_page`] does all of it for whoever draws: it fetches the
+//! program of the page, runs it, connects it with the plugin, and gives out
+//! checked pages ([`plugin_page`]). That needs the feature `run-plugins`.
+//!
 //! What a client shows of a plugin and runs of it are its [`parts`]. The face of
 //! each that runs, its icon and texts, is state ([`Plugins::faces`]); the
 //! pictures, the sounds and the program of its pages are fetched for whoever
@@ -451,6 +455,7 @@ pub mod page;
 pub mod parts;
 pub mod pictures;
 pub mod platform;
+pub mod plugin_page;
 pub mod query;
 pub mod reconnect;
 pub mod request;
@@ -494,6 +499,10 @@ pub use parts::{
 };
 pub use pictures::{Picture, PictureError, PictureHash, PictureLookup, PictureUpdate};
 pub use platform::{HeadlessPlatform, PlatformServices};
+pub use plugin_page::{
+    Acted, CodeFault, PageContext, PageMember, PageSound, PluginPage, PluginPageEnd,
+    PluginPageNews, PluginPageState, RunPage, RunPageError,
+};
 pub use query::{
     Lookups, QueryControl, QueryCounters, QueryFailure, QueryPolicy, QueryState, Reach,
     ServerAnswer, ServerDetails,

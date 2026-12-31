@@ -42,6 +42,13 @@ pub struct EngineConfig {
     /// engine creates it when it first writes, and writes nowhere else.
     /// `None`, the default, keeps nothing on disk: a bot, a test.
     pub picture_cache: Option<PathBuf>,
+    /// The folder where the engine writes down which code of a plugin it
+    /// compiles or runs, for as long as it does. When it finds a note of a
+    /// client that ended meanwhile, the page of that code does not open
+    /// without the word of the person ([`crate::plugin_page`]). A folder of
+    /// its own, which several clients may have at a time; the engine creates
+    /// it. `None`, the default, writes nothing and finds nothing.
+    pub page_notes: Option<PathBuf>,
 }
 
 impl Default for EngineConfig {
@@ -56,6 +63,7 @@ impl Default for EngineConfig {
             resolver: Resolver::system(),
             runtime: None,
             picture_cache: None,
+            page_notes: None,
         }
     }
 }

@@ -16,6 +16,10 @@ fuzzing = []
 # The network of the noise suppression, some 36 MB: only the clients turn it
 # on (docs/architecture/12-decisions.md, decision D-47).
 denoise = ["parties-audio/denoise"]
+# Runs the pages of plugins, and brings a compiler of machine code: the clients
+# for computers turn it on. The iPhone lets nobody run such code, and Android
+# waits for a trial (docs/architecture/21-plugins.md section 5.6).
+run-plugins = ["dep:parties-plugin-host"]
 
 [dependencies]
 # The wire schema: messages, the request table, limits, close codes.
@@ -23,6 +27,9 @@ parties-proto = { path = "../parties-proto" }
 # The parts of a plugin and their limits: the same rules the server held its
 # package to.
 parties-plugin-api = { path = "../parties-plugin-api" }
+# The sandbox of the pages. Only its side of a client: with that of the server
+# come the files and connections of a plugin.
+parties-plugin-host = { path = "../parties-plugin-host", default-features = false, features = ["client"], optional = true }
 # Permission bits and resolution, for the permissions the server does not
 # send and for previews.
 parties-perm = { path = "../parties-perm" }
@@ -73,6 +80,11 @@ thiserror = { version = "2", default-features = false, features = ["std"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# The pages of plugins are tested wherever the tests of this crate are built.
+parties-core = { path = ".", features = ["run-plugins"] }
+# A page for the tests: the core module of a test plugin as a component
+# (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT), as `parties-plugin-host` does it.
+wit-component = "0.254"
 # With the network of the noise suppression, as in the clients.
 parties-audio = { path = "../parties-audio", features = ["denoise"] }
 # The tests run a scripted server and the engine in one process, on several

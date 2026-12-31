@@ -24,7 +24,7 @@ fn page() -> OpenPage {
     assert!(shared.next().is_some());
     OpenPage {
         shared,
-        shown: Page::default(),
+        shown: Arc::default(),
         memory: Arc::new(Memory::new(0)),
         ran: Arc::default(),
     }
@@ -67,6 +67,21 @@ fn what_a_page_is_refused_wakes_nobody() {
     assert_eq!(heard(&mut page, no_sound), silent);
     let nothing = |shared: &Shared| assert_eq!(shared.next(), None);
     assert_eq!(heard(&mut page, nothing), silent);
+}
+
+/// Whoever only has a hand of it finds out that there is nothing to act on.
+#[test]
+fn a_hand_does_nothing_to_a_page_that_is_closed_or_over() {
+    let press = || Action::Pressed("press".to_owned());
+    let page = page();
+    let hand = page.hand();
+    assert!(hand.act(press()));
+    page.shared.say(|desk| desk.end = Some(PageEnd::NoAnswer));
+    assert!(!hand.act(press()));
+    let closed = self::page();
+    let hand = closed.hand();
+    drop(closed);
+    assert!(!hand.act(press()));
 }
 
 #[test]

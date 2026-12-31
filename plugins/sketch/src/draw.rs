@@ -2,7 +2,7 @@
 
 use crate::bindings::parties::plugin::types::Text;
 use crate::bindings::parties::plugin::ui::{
-    Align, Button, Element, Justify, Label, Length, Node, Style, TextRole, Weight,
+    Align, Button, Element, Justify, Label, Length, Link, Node, Picture, Style, TextRole, Weight,
 };
 
 /// What the next page is.
@@ -17,10 +17,17 @@ pub enum Drawing {
     Twins,
     /// So many texts of 1,000 bytes.
     Long(u32),
+    /// What it was answered, and what these words name: `packed:` and `given:`
+    /// a picture, `member:` somebody, `link:` a page of the web. Each is the
+    /// key of its node.
+    Table(Vec<String>),
 }
 
 impl Drawing {
     pub fn of(how: &str) -> Self {
+        if let Some(words) = how.strip_prefix("table ") {
+            return Self::Table(words.split(' ').map(str::to_owned).collect());
+        }
         let (what, count) = how.split_once(' ').unwrap_or((how, "0"));
         let count = count.parse().expect("a number");
         match what {
@@ -67,7 +74,28 @@ impl Drawing {
                 let root = node("root", Element::Column, (1..=*count).collect());
                 [root].into_iter().chain(lines).collect()
             }
+            Self::Table(words) => {
+                let named = words.iter().map(|word| node(word, named(word), Vec::new()));
+                let children = (1..=words.len() as u32 + 1).collect();
+                let root = node("root", Element::Column, children);
+                let answer = node("answer", text(answer), Vec::new());
+                [root, answer].into_iter().chain(named).collect()
+            }
         }
+    }
+}
+
+fn named(word: &str) -> Element {
+    let (kind, name) = word.split_once(':').expect("a kind and a name");
+    match kind {
+        "packed" => Element::Image(Picture::Packed(name.to_owned())),
+        "given" => Element::Image(Picture::Given(name.to_owned())),
+        "member" => Element::Avatar(name.parse().expect("a number")),
+        "link" => Element::Link(Link {
+            label: Text::Plain("A link".to_owned()),
+            url: name.to_owned(),
+        }),
+        _ => button(name),
     }
 }
 

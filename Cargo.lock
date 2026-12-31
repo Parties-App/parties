@@ -4619,11 +4619,13 @@ dependencies = [
  "hkdf",
  "hmac",
  "parties-audio",
+ "parties-core",
  "parties-encdec",
  "parties-identity",
  "parties-media",
  "parties-perm",
  "parties-plugin-api",
+ "parties-plugin-host",
  "parties-proto",
  "parties-server",
  "parties-store",
@@ -4637,6 +4639,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "wit-component",
 ]
 
 [[package]]

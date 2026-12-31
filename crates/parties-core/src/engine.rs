@@ -2,6 +2,7 @@
 //! (`docs/architecture/08-client-design.md` section 2).
 
 mod config;
+mod disk;
 mod summary;
 mod voice;
 
@@ -21,12 +22,13 @@ use tokio::sync::watch;
 use crate::audio::AudioControl;
 use crate::audio::service::AudioService;
 use crate::cache::seal::{ServerFolder, ServerKeys};
-use crate::cache::{CacheControl, DiskCache, mib};
+use crate::cache::{CacheControl, mib};
 use crate::connect::{Connect, ServerRef};
 use crate::diagnostics::DiagnosticsControl;
 use crate::error::{ConnectError, EngineError, NamedKey, RequestError};
 use crate::pictures::{self, Picture, PictureError, PictureHash, PictureStore, PictureUpdate};
 use crate::platform::{PlatformServices, unix_seconds};
+use crate::plugin_page::PluginPages;
 use crate::query::{QueryControl, QueryService};
 use crate::request::{BulkRequest, Request};
 use crate::session::pictures::OwnPicture;
@@ -119,6 +121,8 @@ pub(crate) struct Shared {
     /// The profile pictures the engine holds, by hash: one cache for all
     /// sessions.
     pub pictures: Arc<PictureStore>,
+    /// What the pages of plugins share, whichever session they are of.
+    pub plugin_pages: Arc<PluginPages>,
     /// The video of the engine: where sources and codecs come from, and
     /// where the pictures of each stream are read.
     pub video: VideoService,
@@ -397,20 +401,9 @@ impl Engine {
         // Making the host opens nothing: no device is touched before a
         // caller lists what can be shared or starts a share.
         let video = VideoService::new(platform.video_host());
-        // The pictures on disk: limited to what the client database says.
-        // The folder is read on the blocking pool; until then the cache
-        // answers file by file.
-        let disk = config.picture_cache.clone().map(|dir| {
-            let limit = store.storage_settings().unwrap_or_else(|error| {
-                tracing::warn!(%error, "the storage settings could not be read");
-                Default::default()
-            });
-            let disk = Arc::new(DiskCache::in_folder(dir, mib(limit.picture_cache_mib)));
-            let now = u64::try_from(platform.now().unix_millis() / 1000).unwrap_or(0);
-            let opened = Arc::clone(&disk);
-            drop(runtime.spawn_blocking(move || opened.open(now)));
-            disk
-        });
+        let disk = config.picture_cache.clone();
+        let disk = disk.map(|dir| disk::picture_cache(dir, &store, &*platform, &runtime));
+        let plugin_pages = Arc::new(PluginPages::new(config.page_notes.clone()));
         Ok(Self {
             shared: Arc::new(Shared {
                 platform,
@@ -425,6 +418,7 @@ impl Engine {
                 microphone: Mutex::new(Microphone::default()),
                 flags: Mutex::new(UserFlags::default()),
                 pictures: Arc::new(PictureStore::new(disk)),
+                plugin_pages,
                 video,
                 queries: QueryService::new(),
                 diagnostics: watch::Sender::new(false),
@@ -831,14 +825,12 @@ impl Engine {
         self.shared.shutdown.send_replace(true);
         self.shared.audio.shutdown();
         let mut state = self.shared.state.subscribe();
-        let ended = tokio::time::timeout(
-            CLOSE_TIMEOUT,
-            state.wait_for(|state| state.sessions.is_empty()),
-        )
-        .await
-        .is_ok();
-        if !ended {
-            tracing::warn!("sessions were still ending when the engine closed");
+        let ended = async {
+            self.shared.plugin_pages.close(&self.shared.runtime).await;
+            let _ = state.wait_for(|state| state.sessions.is_empty()).await;
+        };
+        if tokio::time::timeout(CLOSE_TIMEOUT, ended).await.is_err() {
+            tracing::warn!("sessions or pages were still ending when the engine closed");
         }
         // `None`: the runtime is ending, and the log stays for the next
         // start.
@@ -851,6 +843,7 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.shared.shutdown.send_replace(true);
+        self.shared.plugin_pages.end();
         // The devices close and the audio worker stops.
         self.shared.audio.shutdown();
     }

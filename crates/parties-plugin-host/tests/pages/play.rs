@@ -7,8 +7,9 @@ use parties_plugin_host::client::{Member, PageEnd};
 use parties_plugin_host::limits::WAKE_AFTER_AT_LEAST;
 use parties_proto::plugins::page::PageError;
 use parties_proto::v2::PageCredit;
+use thread_priority::{ThreadPriority, get_current_thread_priority, set_current_thread_priority};
 
-use crate::sketch::{NOW, Sketch, context, text};
+use crate::sketch::{NOW, Sketch, context, load, new_host, start, text};
 
 fn keys(page: &Page) -> Vec<&str> {
     page.nodes().iter().map(|node| node.key.as_str()).collect()
@@ -151,4 +152,26 @@ async fn what_the_page_takes_can_be_asked_for() {
     assert!(after.memory >= before.memory + (5 << 20), "{after:?}");
     assert!(after.processor >= before.processor);
     assert!(!after.processor.is_zero());
+}
+
+/// Nothing a page does comes before a thread that carries a voice.
+#[tokio::test]
+async fn a_page_runs_on_a_thread_of_low_priority() {
+    let lowest = std::thread::spawn(|| {
+        set_current_thread_priority(ThreadPriority::Min).expect("it may be lowered");
+        get_current_thread_priority().expect("it has one")
+    });
+    let lowest = lowest.join().expect("it has one");
+    let host = new_host();
+    let (seen, sees) = std::sync::mpsc::channel();
+    let mut start = start(load(&host).await, "en");
+    // The page itself asks for the time.
+    start.now = std::sync::Arc::new(move || {
+        let priority = get_current_thread_priority();
+        let _ = seen.send(priority.expect("it has one"));
+        NOW
+    });
+    let mut sketch = Sketch::with(host.open(start).expect("a place"));
+    assert_eq!(sketch.ask("time").await, NOW.to_string());
+    assert_eq!(sees.recv().expect("it asked"), lowest);
 }

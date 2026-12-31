@@ -106,6 +106,8 @@ impl State {
                 client::send(heard.as_bytes());
                 return false;
             }
+            // The same, on the page.
+            "show" => self.answer = std::mem::take(&mut self.heard).join(" "),
             // So many messages of so many bytes, and how many were sent.
             "send" => {
                 let data = vec![b'x'; number(1)];

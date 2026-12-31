@@ -1,10 +1,13 @@
 //! What reaches the client from outside its window and what it tells the phone
-//! back: links, the clipboard, files and the time zone.
+//! back: links, the clipboard, files and the time zone, and that no code of a
+//! plugin gets in.
 #![cfg(not(target_os = "android"))]
 
 #[path = "common/chat.rs"]
 mod chat;
 mod common;
+#[path = "outside/plugin_page.rs"]
+mod plugin_page;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};

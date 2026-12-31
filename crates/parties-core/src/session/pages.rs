@@ -23,6 +23,8 @@ use tokio::task::JoinSet;
 use self::stream::{Asked, Line};
 use super::task::SessionTask;
 use super::{Command, SessionHandle};
+#[cfg(feature = "run-plugins")]
+use crate::engine::Shared;
 use crate::limits::MAX_OPEN_PAGES;
 use crate::page::{
     Desk, Known, Life, Next, OpenPageError, Pace, Page, PageId, PageOver, PageState, PageView,
@@ -100,6 +102,12 @@ impl SessionHandle {
         let sent = self.commands.send(command).await;
         sent.map_err(|_| OpenPageError::NoSuchSession)?;
         answer.await.map_err(|_| OpenPageError::NoSuchSession)?
+    }
+
+    /// The engine of the session, while it is there.
+    #[cfg(feature = "run-plugins")]
+    pub(crate) fn engine(&self) -> Option<Arc<Shared>> {
+        self.shared.upgrade()
     }
 
     /// Closes a page, whoever has it. What was sent on it before is still

@@ -1,0 +1,147 @@
+//! What runs the pages of plugins: what all of them share, and the begin of
+//! one.
+//!
+//! Each page has a task ([`driver`]) that fetches its parts, has the code made
+//! ready ([`code`]) and carries what is said between the page, its link to the
+//! server ([`crate::page`]) and whoever draws ([`super::board`]). The page
+//! itself runs on a thread of the host, behind those that carry voices.
+
+mod code;
+mod driver;
+mod given;
+mod instance;
+mod notes;
+mod parts;
+mod standing;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use parties_plugin_host::client::Sending;
+use parties_plugin_host::limits::MAX_HOST_PAGES;
+use tokio::runtime::Handle;
+use tokio::sync::watch;
+
+use self::code::Codes;
+use self::driver::Driver;
+use self::given::GivenRoom;
+use super::board::Board;
+use super::{PluginPage, RunPage, RunPageError};
+use crate::engine::SessionId;
+use crate::limits::{MAX_OPEN_PAGES, MAX_PLUGIN_PAGES};
+use crate::session::SessionHandle;
+
+/// The SHA-512 of a part of a plugin.
+type Hash = [u8; 64];
+
+// The host has a place for each.
+const _: () = assert!(MAX_PLUGIN_PAGES <= MAX_HOST_PAGES);
+
+/// What the pages of all sessions of an engine share. The host of the plugins
+/// is made with the first page.
+pub(crate) struct PluginPages {
+    codes: Codes,
+    given: GivenRoom,
+    parties: Mutex<BTreeMap<SessionId, Party>>,
+    /// How many there are in all parties.
+    open: watch::Sender<usize>,
+}
+
+/// What the pages of one session share.
+#[derive(Default)]
+struct Party {
+    open: usize,
+    /// What they send. It stays while the session does, so that a page that is
+    /// closed and opened again may not send more.
+    sending: Sending,
+}
+
+/// The place of a page among those that may run.
+struct Place {
+    pages: Arc<PluginPages>,
+    session: SessionId,
+}
+
+impl PluginPages {
+    /// With the folder of the notes, if there is one.
+    pub fn new(notes: Option<PathBuf>) -> Self {
+        Self {
+            codes: Codes::new(notes),
+            given: GivenRoom::default(),
+            parties: Mutex::default(),
+            open: watch::Sender::new(0),
+        }
+    }
+
+    /// Parties ends because somebody wants it to.
+    pub fn end(&self) {
+        self.codes.end();
+    }
+
+    /// The same, and resolves once no page is left. The disk is not waited for
+    /// on the thread of the caller.
+    pub async fn close(self: &Arc<Self>, runtime: &Handle) {
+        let pages = Arc::clone(self);
+        // It fails only with the runtime.
+        let _ = runtime.spawn_blocking(move || pages.end()).await;
+        // It never fails: this has the sender.
+        let _ = self.open.subscribe().wait_for(|open| *open == 0).await;
+    }
+
+    fn parties(&self) -> MutexGuard<'_, BTreeMap<SessionId, Party>> {
+        self.parties.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A place for a page of this session, and what counts what it sends.
+    fn place(
+        self: &Arc<Self>,
+        session: SessionId,
+        is_there: impl Fn(SessionId) -> bool,
+    ) -> Option<(Place, Sending)> {
+        let mut parties = self.parties();
+        parties.retain(|session, party| party.open > 0 || is_there(*session));
+        let party = parties.entry(session).or_default();
+        if *self.open.borrow() >= MAX_PLUGIN_PAGES || party.open >= MAX_OPEN_PAGES {
+            return None;
+        }
+        party.open += 1;
+        self.open.send_modify(|open| *open += 1);
+        let place = Place {
+            pages: Arc::clone(self),
+            session,
+        };
+        Some((place, party.sending.clone()))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if let Some(party) = self.pages.parties().get_mut(&self.session) {
+            party.open = party.open.saturating_sub(1);
+        }
+        self.pages.open.send_modify(|open| *open -= 1);
+    }
+}
+
+pub(super) fn begin(session: &SessionHandle, wanted: RunPage) -> Result<PluginPage, RunPageError> {
+    let shared = session.engine().ok_or(RunPageError::NoSuchSession)?;
+    if !shared.has_session(session.id()) {
+        return Err(RunPageError::NoSuchSession);
+    }
+    let is_there = |session| shared.has_session(session);
+    let place = shared.plugin_pages.place(session.id(), is_there);
+    let (place, sending) = place.ok_or(RunPageError::TooMany)?;
+    let activity_id = wanted.activity_id;
+    let board = Arc::new(Board::new(wanted.context.clone()));
+    let driver = Driver::new(session.clone(), &shared, Arc::clone(&board), &wanted);
+    shared.runtime.spawn(driver.drive(place, sending));
+    Ok(PluginPage {
+        activity_id,
+        board,
+        shown: Arc::default(),
+    })
+}
+
+#[cfg(test)]
+mod tests;

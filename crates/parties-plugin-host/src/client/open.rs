@@ -12,6 +12,7 @@ use tokio::sync::Notify;
 use super::desk::{Context, Desk, Input, Member, News};
 use super::life::Life;
 use super::{PageCode, PageHost, PartyTime, Sending};
+use crate::compiler::behind_voices;
 use crate::limits::{MAX_PAGE_FAULTS, MAX_PAGE_MEMORY_MB, PAGE_PROCESSOR_PERCENT};
 use crate::memory::Memory;
 use crate::meter::{Count, lock};
@@ -138,13 +139,26 @@ impl Shared {
     }
 }
 
+/// Acts on a page for a person. It does not keep the page open.
+#[derive(Clone)]
+pub struct Hand(Arc<Shared>);
+
+impl Hand {
+    /// A person did something, as with [`OpenPage::act`]. A page that is over
+    /// hears of nothing any more.
+    pub fn act(&self, action: Action) -> bool {
+        let is_open = |desk: &Desk| !desk.closed && desk.end.is_none();
+        self.0.tell(|desk| is_open(desk) && desk.action(action))
+    }
+}
+
 /// A page that is open. Dropping it closes it at once; its place among those
 /// that are open is free again a moment later, or when
 /// [`close`](Self::close) answers.
 pub struct OpenPage {
     shared: Arc<Shared>,
     /// The page as whoever shows it has it.
-    shown: Page,
+    shown: Arc<Page>,
     memory: Arc<Memory>,
     /// Microseconds.
     ran: Arc<Count>,
@@ -176,6 +190,7 @@ impl PageHost {
         std::thread::Builder::new()
             .name("plugin-page".into())
             .spawn(move || {
+                behind_voices();
                 // A fault of ours that a page finds ends the page and not the
                 // program, whose other threads go on.
                 let end = catch_unwind(AssertUnwindSafe(|| life.live()));
@@ -186,7 +201,7 @@ impl PageHost {
             })?;
         Ok(OpenPage {
             shared,
-            shown: Page::default(),
+            shown: Arc::default(),
             memory,
             ran,
         })
@@ -207,7 +222,7 @@ impl OpenPage {
             };
             if let Some(newest) = newest {
                 let difference = Difference::between(&self.shown, &newest);
-                self.shown = newest;
+                self.shown = Arc::new(newest);
                 news.page = (!difference.is_empty()).then_some(difference);
             }
             if news != News::default() {
@@ -225,6 +240,18 @@ impl OpenPage {
     #[must_use]
     pub fn page(&self) -> &Page {
         &self.shown
+    }
+
+    /// The same, for whoever goes on having it when the next one is there.
+    #[must_use]
+    pub fn page_to_keep(&self) -> Arc<Page> {
+        Arc::clone(&self.shown)
+    }
+
+    /// Something to act on the page with, for whoever does not hold it.
+    #[must_use]
+    pub fn hand(&self) -> Hand {
+        Hand(Arc::clone(&self.shared))
     }
 
     /// Its place, the language or the look of the client changed.
@@ -261,7 +288,7 @@ impl OpenPage {
     /// A person did something. Whether the page will hear of it: it does not
     /// when it is no thing a person can do, or when 64 others wait.
     pub fn act(&self, action: Action) -> bool {
-        self.shared.tell(|desk| desk.action(action))
+        self.hand().act(action)
     }
 
     /// What the page takes of the machine.

@@ -5,7 +5,7 @@
 > (sections 4.1 to 4.3) are built, with the network and all interfaces but `voice`, which refuses.
 > **Step P2 is begun:** a server takes plugins in, keeps them, and their owner approves, sets up, turns on and removes them (section 6 "State and requests", section 8), with requests and with `partiesctl plugins`.
 > **They run on it** (section 4.4 "As built"): a plugin learns of the party, its settings and the rights of members, and who comes and goes in the voice channels it is on for. It writes into their chats and deletes what it wrote. Members start its activities and end them, everybody who sees the channel has them with their line, and members give it commands and get its answers (sections 4.1, 6 and 8). A client opens pages of an activity, and the two sides exchange messages and pictures over a stream of each (section 6); that is built in the protocol, the server and the engine of the client (`parties-core`), and nothing in the window opens one yet. Sound is answered as if the activity were not there.
-> **Step P3 is begun:** the server gives the parts of a plugin to its members, and the engine of the client fetches, checks and keeps them (section 7). `crates/parties-plugin-host` runs a client part and checks its pages (section 5.5), without a window. The two are not joined yet, so no client runs one.
+> **Step P3 is begun:** the server gives the parts of a plugin to its members, and the engine of the client fetches, checks and keeps them (section 7). `crates/parties-plugin-host` runs a client part and checks its pages (section 5.5), and the engine joins the two: it opens the page of an activity as a whole (section 5.6). Nothing in the window asks it to yet.
 > The window shows what a plugin wrote with its name, and has nothing else for plugins yet. The engine under it (`parties-core`) keeps the plugins with their faces and their activities, sends the requests and carries the pages; `partiesctl plugins` lists activities and ends them.
 > The owner decided on 2026-12-30 that plugins run as machine code only, and inside the server and the client, not in processes of their own.
 > What was tried, on one PC, is in section 14.
@@ -378,7 +378,7 @@ What a process of its own would have held back is not held back (decision 2). Wh
 | Only the owner of a party installs plugins (section 8) | Yes |
 | **No plugin keeps a server from starting.** Before the server compiles a package for the first time it writes down that it does so, and takes the note away afterwards. When it starts and finds the note, that plugin is off, with the reason "The server ended while it prepared this plugin" | Yes |
 | The note is gone once the package is compiled, so it does not hold off a plugin that ends the server while it runs. For that the server writes down that plugins run before the first of them does, and counts: when it ended three times within ten minutes without being told to, while plugins ran, it starts with all of them off and tells the owner. It does not know which one it was | Yes |
-| The client does the same for a client part | P3 |
+| **No plugin ends a client twice without being asked for.** The client writes a note as well, before it compiles a client part, and keeps it for as long as a page of that code is open. After an end in between, that code does not open again without the word of the person ("As built in the client" below) | Yes |
 | The security releases of wasmtime are ours to follow, and to pass on | From P2 on |
 
 **What machine code needs of the systems.** None of it was tried but on Windows, where the host starts, and where a process that was forbidden to make code said so in words:
@@ -409,6 +409,17 @@ What a process of its own would have held back is not held back (decision 2). Wh
 | Pages | The world says who has one, counts them, and ends them; it knows nothing of what goes over them. A page belongs to a connection, an activity and one run. What goes over it has a path beside the world (`net/plugins/pages.rs`): from the stream to the queue of the plugin and back, each page in a task of its own, so that none waits for another. The plugin hears of the end from the world, behind all it was handed before, and once |
 | What a plugin asks | Goes to the world like a request of a member: one question a millisecond, 100 of them at once after a pause; `members` in parts of 1,000 |
 | The log | In memory, the newest 1 MiB of each. It begins anew with the server |
+
+**As built in the client** (`crates/parties-core/src/plugin_page/run/notes.rs`):
+
+| | |
+|---|---|
+| The note | A file of its own for each code that is compiled or runs, in the folder `cache/pages` of the data directory: the version of Parties and the hash of the code. It is on the disk before the compiler begins, and goes when the last page of the code has closed. All pages of a code have one. The compiler keeps it until it is done, also when nobody waits for the page any more |
+| Whose it is | The client holds a lock on the file, which the system takes away when the process ends, however it does. So one that is held says that a client runs, and one that nobody holds that its client ended. Several clients can have the folder at a time |
+| What is found | A page whose code is named by such a note does not open: it is over at once, with the reason that Parties ended while it was open, before anything is fetched. The caller may ask for it once more and say that the person wants it all the same. Then the note goes when the client has written its own. A note says nothing to another version of Parties, which takes it away, and nothing about another code, an update of the plugin for example |
+| No count | One end is enough, and there is no more to it: nothing here opens by itself. What the client ended of is not known. It may have been the computer, or another part of Parties. So every code asks that was open, compiled, or waiting for the compiler at that moment |
+| An end somebody wants | `Engine::close`, or dropping the engine, takes all notes away at once, that of the compiler too, and writes no other |
+| What cannot be written or read | Keeps nobody out: the page opens, and the log says that the next start will not know. A disk that does not answer is waited for five seconds. Whether the system keeps locks on a folder in a network was not tried |
 
 **When the disk or the database refuses.** What protects the server does not depend on them:
 
@@ -509,7 +520,25 @@ In `crates/parties-plugin-host`, feature `client` (`src/client/`), and `crates/p
 | Compiling | One client part at a time in the whole process. What it takes is held against the pages, as with plugins of the server. A server part has the thread of its host and does not wait for client parts; a server that runs both (section 13) gives its pages a part of the share of its plugins (section 5.2), but has to give both one turn at the compiler as well, or the memory of section 4.3 is needed twice |
 | What it takes | Its memory and the time its code ran can be asked for |
 
-**Not built yet:** the note of section 4.4, and anything in the client that opens such a page.
+### 5.6 In the engine of the client
+
+`SessionHandle::run_page` of `parties-core` opens the page of an activity as a whole (`src/plugin_page/`), behind the feature `run-plugins`. The desktop client has it. Android gets it with P7, and the iPhone never does (section 13): there the same call answers that this
+device runs no pages, and a test holds that neither has wasmtime in it (`crates/parties-plugin-host/tests/sides.rs`).
+
+| | |
+|---|---|
+| What whoever draws has | A `PluginPage`: how it stands; the page, and what differs from the one that was taken before, so that a slow drawer gets the newest; the files of its pictures, those of the package and those the plugin gave; the members it names, with name and picture, also those who left; the sounds to be heard now, each with its file. What a person does goes in, and the place, the language and the look |
+| Links | Pressing one gives it back to the caller. It is not opened, and the plugin does not hear of it |
+| How it stands | On its way, with how many bytes are there; being compiled; connecting; open; over, with the reason as a type and never as words of the plugin. **Open** is said with the first page of a run. In every other state what was drawn last stands still, and what is done to it goes nowhere |
+| Begins anew | Whenever its link does (section 6): a lost connection, a restart of the server, a fault of the plugin. The page is new to the plugin then, so it gets a new run of the same code, and what was drawn stays until that has drawn |
+| An update | The activity outlasts it. When the plugin runs with other parts, the page fetches and compiles those while the old one stands still, and begins with them. What cannot be had or does not run ends it, with that reason. Eight times without having been open for five minutes in between, and it gives up |
+| Its ends | That it was closed here; that the session left, with the reason of the session, a kick for example; that the activity ended or the plugin was turned off; that the member may not; and each fault of its parts, its code, its run and its link by itself. The stream often says less than the state of the session a moment later, so an end waits up to half a second for that |
+| When it is over | That is said last. By then its thread is at its end, and its code, its files, its note and its place are given back. Two things may last longer: the compiler finishes what it began, for up to 20 seconds, although nobody waits (a component cannot be left half compiled), and a file somebody drew stays while they have it |
+| Shared | One host for all sessions, made with the first page. A code is compiled once for all pages that have it at a time, by its hash, and goes with the last of them; the next one compiles it again. Each session still fetches its parts from its own server, also when the code is there already, so that no server learns what a member has from another one |
+| Bounds | Four pages in a session, 16 in all of them, those that are still ending included. The pictures plugins gave have 64 MiB in all pages together; one more is as one that is not there. Four sounds wait to be heard. What a person does waits at the host, 64 at most (section 5.2). What the plugin says is taken from the stream only while the page has room for a longest message, so it waits at the server beyond that. What the page says counts as not taken until the stream has it: so up to twice what section 6 allows waits here in all, once at the page and once at the stream. `parties_core::limits::plugin_pages` |
+| Voice comes first | The thread of a page and that of the compiler have the lowest priority the system gives without asking. On Windows that of a page was seen to have it. How voice fares beside sixteen pages that take all they get was not measured |
+
+**Not built yet:** anything in the window that opens such a page, and the entitlement on macOS (section 4.4). The engine was tried on Windows only so far, not on macOS or Linux.
 
 ## 6. Protocol
 
@@ -665,7 +694,7 @@ without a picture. It offers to report one, which the server refuses. (With the 
 
 ## 7. The parts in the client
 
-**Built** in the protocol, the server and the engine of the client, without the compiler. No picture of a plugin is decoded and nothing is drawn yet.
+**Built** in the protocol, the server and the engine of the client, up to the bytes of the code; what compiles and runs them is section 5.6. No picture of a plugin is decoded and nothing is drawn yet.
 
 1. `Ready` or `PluginChanged` names the SHA-512 and the size of the face, the assets and the code.
 2. The **face** is fetched as soon as the client sees the plugin, for the line under a channel, the commands and the messages need its icon and texts. Assets and code are fetched
@@ -897,7 +926,7 @@ Everything that parses what comes from outside (package, parts, pages, frames) g
 | | |
 |---|---|
 | `crates/parties-plugin-api` | **Built.** The WIT, the manifest, the package and its parts: reading, checking, limits. No runtime. With it the program `parties-pack`, which needs nothing the crate does not have |
-| `crates/parties-plugin-host` | wasmtime for both sides; features `server` (WASI, sound) and `client`. The only crate that names wasmtime. **Built:** the feature `server` without `voice`, and `audio` without Opus: the server is given samples. What is behind our interfaces is the trait `World`, which `parties-server` implements. The feature `client`: a client part, its pages, their check and what differs between them (section 5.5) |
+| `crates/parties-plugin-host` | wasmtime for both sides; features `server` (WASI, sound) and `client`. The only crate that names wasmtime. **Built:** the feature `server` without `voice`, and `audio` without Opus: the server is given samples. What is behind our interfaces is the trait `World`, which `parties-server` implements. The feature `client`: a client part, its pages, their check and what differs between them (section 5.5), which `parties-core` runs in the client (section 5.6) |
 | `crates/parties-opus` | Our Opus wrapper, taken out of `parties-audio`, because the plugin host needs it without devices |
 | `parties-proto`, `parties-server`, `parties-core`, `parties-ui` | Their share: messages, state and rights; streams and cache; the renderer of pages |
 | `plugins/` | A workspace of its own, for `wasm32-wasip2` and, for client parts, `wasm32-unknown-unknown`: `escape/` (**built**: it tries to get out of the sandbox, and the tests of the plugin host tell it how), `sketch/` (**built**: a client part that draws right and wrong pages, as those tests tell it), `sdk/` (`parties-plugin`), `poker/`, `music/` |
@@ -910,7 +939,7 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 |---|---|---|
 | P1 | API crate (built), plugin host with the limits and our layer before files (built), network and the rest of our interfaces but `voice` (built); a test plugin that tries to get out (built) | Every line of sections 4.2 and 4.3 has a test that fails without it, but for what says "not tried": the internet, the authorities of the system, and other systems than Windows |
 | P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4) (built). Protocol, state, permission, installation, settings, `partiesctl plugins` (built). Messages of plugins, and who comes and goes in a room (built). Activities and commands (built). The plugin stream in the protocol and the server (built), and in `parties-core` (built) | Two headless clients and a test plugin talk to each other |
-| P3 | Compiler, pages compared, limits (built, section 5.5). In the engine: the parts and their cache (built, section 7), the note, and joining the two; the entitlement on macOS (section 4.4) | A page from a server, headless |
+| P3 | Compiler, pages compared, limits (built, section 5.5). In the engine: the parts and their cache (built, section 7), the note (built, section 4.4), and joining the two (built, section 5.6). The entitlement on macOS (section 4.4) | A page from a server, headless |
 | P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins", the mark and the picture of messages of plugins. Section 5.2 leaves to it: to put what messages become through `plugins::readable`, and then to cut it, each and all of a page together; to show the whole address of a link before it is opened; to put what is written into a field through the same function; to divide by no `timed` and no shares of nothing | The test plugin in the window |
 | P5 | **Poker**, with the SDK as it turns out to be needed | A round between clients |
 | P6 | Sound: `parties-opus`, `audio.play`, the volume; **music from SoundCloud** | A track heard in a room, with a key of the owner's |

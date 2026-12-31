@@ -826,12 +826,7 @@ impl Shell {
             setup.audio.clone(),
             setup.video.clone(),
         ));
-        // The pictures the engine keeps on disk live in the data directory,
-        // unless whoever set the engine up named another folder.
-        let mut engine_config = setup.engine.clone();
-        engine_config
-            .picture_cache
-            .get_or_insert_with(|| setup.data.picture_cache());
+        let engine_config = setup.data.for_engine(setup.engine.clone());
         let engine = Engine::with_config(Arc::clone(&platform), store, engine_config)?;
         let audio = engine.audio();
         let state = engine.state();

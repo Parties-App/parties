@@ -16,7 +16,8 @@
 //! happens at each.
 //!
 //! Those of voice are in [`voice`], those of the open pages of plugins in
-//! [`pages`], and those of the parts of plugins in [`parts`].
+//! [`pages`], those of the pages that run in [`plugin_pages`], and those of the
+//! parts of plugins in [`parts`].
 //!
 //! # Audio service
 //!
@@ -155,6 +156,7 @@ pub use self::transfers::{
 pub mod disk;
 pub mod pages;
 pub mod parts;
+pub mod plugin_pages;
 pub mod requests;
 mod transfers;
 pub mod voice;
@@ -162,6 +164,7 @@ pub mod voice;
 pub use disk::*;
 pub use pages::*;
 pub use parts::*;
+pub use plugin_pages::*;
 pub use requests::*;
 pub use voice::*;
 

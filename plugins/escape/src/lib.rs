@@ -69,6 +69,10 @@ impl bindings::Guest for Escape {
             match event {
                 Event::ViewMessage(message) => {
                     let text = String::from_utf8_lossy(&message.data).into_owned();
+                    if text.starts_with("pressed ") {
+                        party::pressed(&message, &text);
+                        continue;
+                    }
                     let answer = if text == "whose" {
                         party::origin_of(&message)
                     } else {

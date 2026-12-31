@@ -15,7 +15,8 @@
 //!   5d0c...9e/               one folder for each server: 32 lowercase
 //!                            hexadecimal digits, from its identity key
 //!     3f/                    one folder for each first byte of a name
-//!       3f9a...c2            a file: 64 lowercase hexadecimal digits
+//!       3f9a...c2            a picture: 64 lowercase hexadecimal digits
+//!       3fd1...07.plugin     a part of a plugin
 //!     new/
 //!       1234-7.part          a file while it is written
 //!     key-check              the mark of the key the folder was filled
@@ -41,8 +42,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::entry::Entry;
 use super::index::Found;
-use super::seal::{Entry, FileName, ServerFolder};
+use super::seal::ServerFolder;
 
 /// The folder of the files that are being written.
 const NEW_DIR: &str = "new";
@@ -191,7 +193,7 @@ impl Folder {
 
     /// Where a file is.
     pub(crate) fn path(&self, entry: &Entry) -> PathBuf {
-        let name = entry.name.name();
+        let name = entry.file_name();
         self.server(&entry.server).join(&name[..2]).join(name)
     }
 
@@ -253,10 +255,10 @@ impl Files for Folder {
                 };
                 for entry in entries(&fan.path())? {
                     let name = entry.file_name();
-                    let Some(name) = name
+                    let Some(entry_of) = name
                         .to_str()
                         .filter(|name| name.starts_with(fan_name))
-                        .and_then(FileName::from_name)
+                        .and_then(|name| Entry::named(server, name))
                     else {
                         // Not a file of the cache: it is left alone.
                         continue;
@@ -272,7 +274,7 @@ impl Files for Folder {
                         continue;
                     }
                     found.push(Found {
-                        entry: Entry { server, name },
+                        entry: entry_of,
                         len: metadata.len(),
                         // A time in the future is no later than now.
                         recorded: metadata.modified().map_or(0, to_unix).min(now),
@@ -371,6 +373,7 @@ impl Files for Folder {
 
 #[cfg(test)]
 mod tests {
+    use super::super::entry::Kind;
     use super::super::seal::tests::keys;
     use super::*;
     use crate::pictures::PictureHash;
@@ -378,7 +381,7 @@ mod tests {
     #[test]
     fn a_file_lives_in_the_folder_of_its_server_and_of_its_first_byte() {
         let folder = Folder::new(PathBuf::from("root"));
-        let entry = keys(3).entry(&PictureHash::of(b"a picture"));
+        let entry = keys(3).entry(Kind::Picture, &PictureHash::of(b"a picture"));
         let server = entry.server.name();
         let name = entry.name.name();
         assert_eq!((server.len(), name.len()), (32, 64));

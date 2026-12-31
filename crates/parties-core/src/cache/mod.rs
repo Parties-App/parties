@@ -1,7 +1,8 @@
-//! The pictures kept on disk: profile pictures and the attachments that
-//! are shown in place, so that a client that starts again, or enters a
-//! party again, does not fetch them a second time
-//! (`docs/architecture/08-client-design.md` sections 2 and 6.4).
+//! The files kept on disk: profile pictures, the attachments that are shown
+//! in place, and the parts of plugins ([`crate::parts`]), so that a client
+//! that starts again, or enters a party again, does not fetch them a second
+//! time (`docs/architecture/08-client-design.md` sections 2 and 6.4). Where
+//! this speaks of pictures, a part of a plugin is meant too.
 //!
 //! The engine holds pictures in memory ([`crate::pictures`],
 //! [`crate::transfer::inline`]); those caches are the first level and keep
@@ -39,7 +40,8 @@
 //!   [`files`]; nothing is written outside the folder.
 //! - **The bound.** The bytes of all files of all servers, as they are on
 //!   disk, stay within a limit the client database keeps
-//!   (`parties_store::StorageSettings`), and there are at most
+//!   (`parties_store::StorageSettings`), those of the parts of plugins
+//!   within half of it, and there are at most
 //!   [`DISK_CACHE_MAX_FILES`](crate::limits::DISK_CACHE_MAX_FILES)
 //!   files. A write that would pass a bound first removes the files that
 //!   were used longest ago, whichever server they are of and whether or
@@ -69,6 +71,8 @@
 //! Every call that touches the disk blocks; the engine makes them on the
 //! blocking pool. [`CacheControl::usage`] never waits.
 
+mod control;
+pub(crate) mod entry;
 pub(crate) mod files;
 pub(crate) mod index;
 pub(crate) mod seal;
@@ -79,27 +83,23 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use parties_identity::PublicKey;
+use parties_plugin_api::limits::{MAX_ASSETS_LEN, MAX_CODE_LEN, MAX_FACE_LEN};
 use parties_proto::bytes::Bytes;
 use parties_store::settings::PICTURE_CACHE_RANGE_MIB;
 use thiserror::Error;
 use tokio::sync::watch;
 
+pub use self::control::CacheControl;
+use self::entry::{Entry, Kind};
 use self::files::{Files, Folder};
 pub use self::index::CacheUsage;
 use self::index::{Index, Refused};
-use self::seal::{
-    CHECK_LEN, CacheSecret, Entry, NONCE_LEN, SEAL_OVERHEAD, ServerFolder, ServerKeys,
-};
-use crate::engine::Shared;
+use self::seal::{CHECK_LEN, CacheSecret, NONCE_LEN, SEAL_OVERHEAD, ServerFolder, ServerKeys};
 use crate::limits::{
-    DISK_CACHE_MAX_FILE_LEN, DISK_CACHE_MAX_FILES, DISK_CACHE_PART_STALE, DISK_CACHE_RECORD_AFTER,
+    DISK_CACHE_MAX_FILES, DISK_CACHE_PART_STALE, DISK_CACHE_PLUGIN_SHARE, DISK_CACHE_RECORD_AFTER,
     DISK_CACHE_REST,
 };
 use crate::pictures::PictureHash;
-
-/// The longest file of the cache as it is on disk: the longest content
-/// and what sealing adds.
-const MAX_SEALED_LEN: u64 = DISK_CACHE_MAX_FILE_LEN + SEAL_OVERHEAD;
 
 /// The fewest bytes the cache on disk may be limited to: the floor of the
 /// setting.
@@ -116,11 +116,14 @@ pub const fn mib(mebibytes: u32) -> u64 {
 }
 
 // What the floor is for: a cache on disk that holds at least twice what
-// the engine holds of such files in memory, and the longest file it
-// keeps seven times (eight, but for the few bytes sealing adds to each).
+// the engine holds of such files in memory, and the longest
+// picture it keeps seven times (eight, but for the few bytes sealing adds
+// to each). And of the parts of plugins those of the largest one.
 const _: () = assert!(
     MIN_CACHE_BYTES >= 2 * crate::limits::INLINE_CACHE_BYTES as u64
-        && MIN_CACHE_BYTES >= 7 * MAX_SEALED_LEN
+        && MIN_CACHE_BYTES >= 7 * Kind::Picture.max_sealed_len()
+        && MIN_CACHE_BYTES / DISK_CACHE_PLUGIN_SHARE
+            >= (MAX_FACE_LEN + MAX_ASSETS_LEN + MAX_CODE_LEN) as u64 + 3 * SEAL_OVERHEAD
 );
 
 /// Why a file was not written to the cache on disk. Nobody is told: the
@@ -352,7 +355,7 @@ impl DiskCache {
         // work: it goes unread.
         let (found, too_long): (Vec<_>, Vec<_>) = found
             .into_iter()
-            .partition(|file| file.len <= MAX_SEALED_LEN);
+            .partition(|file| file.len <= file.entry.kind.max_sealed_len());
         for file in &too_long {
             let _ = self.files.remove(&file.entry);
         }
@@ -392,10 +395,32 @@ impl DiskCache {
         self.publish();
     }
 
+    /// The picture with this hash: [`DiskCache::get_file`].
+    pub(crate) fn get(&self, keys: &ServerKeys, hash: &PictureHash, now: u64) -> Option<Bytes> {
+        self.get_file(Kind::Picture, keys, hash, now)
+    }
+
+    /// Keeps a picture: [`DiskCache::put_file`].
+    pub(crate) fn put(
+        &self,
+        keys: &ServerKeys,
+        hash: PictureHash,
+        bytes: &[u8],
+        now: u64,
+    ) -> Result<(), CacheError> {
+        self.put_file(Kind::Picture, keys, hash, bytes, now)
+    }
+
     /// The bytes with this hash, when the cache holds them for the server
     /// of `keys`. They have the hash: a file that does not open with the
     /// keys, or opens to other bytes, is removed and is not there.
-    pub(crate) fn get(&self, keys: &ServerKeys, hash: &PictureHash, now: u64) -> Option<Bytes> {
+    pub(crate) fn get_file(
+        &self,
+        kind: Kind,
+        keys: &ServerKeys,
+        hash: &PictureHash,
+        now: u64,
+    ) -> Option<Bytes> {
         if keys.revoked() {
             return None;
         }
@@ -403,8 +428,8 @@ impl DiskCache {
             let _changing = self.changing();
             self.check_folder(keys);
         }
-        let entry = keys.entry(hash);
-        let sealed = match self.files.read(&entry, MAX_SEALED_LEN) {
+        let entry = keys.entry(kind, hash);
+        let sealed = match self.files.read(&entry, kind.max_sealed_len()) {
             Ok(sealed) => sealed,
             Err(error) => {
                 let unusable = error.kind() == std::io::ErrorKind::InvalidData;
@@ -462,20 +487,21 @@ impl DiskCache {
     ///
     /// A [`CacheError`]; the cache holds what it held before, less what
     /// made room.
-    pub(crate) fn put(
+    pub(crate) fn put_file(
         &self,
+        kind: Kind,
         keys: &ServerKeys,
         hash: PictureHash,
         bytes: &[u8],
         now: u64,
     ) -> Result<(), CacheError> {
-        if bytes.len() as u64 > DISK_CACHE_MAX_FILE_LEN {
+        if bytes.len() as u64 > kind.max_len() {
             return Err(CacheError::TooLong);
         }
         if PictureHash::of(bytes) != hash {
             return Err(CacheError::HashMismatch);
         }
-        let entry = keys.entry(&hash);
+        let entry = keys.entry(kind, &hash);
         let len = bytes.len() as u64 + SEAL_OVERHEAD;
         let _changing = self.changing();
         // Under the lock: the folder of the server is not removed between
@@ -574,79 +600,5 @@ impl DiskCache {
     }
 }
 
-/// The pictures an engine keeps on disk: how much there is, and the one
-/// control that empties it. From [`Engine::picture_cache`](crate::Engine::picture_cache).
-///
-/// The limit is a setting of the client database
-/// (`parties_store::StorageSettings`); the engine reads it when it starts
-/// and follows it when it changes
-/// ([`Engine::with_store`](crate::Engine::with_store)).
-#[derive(Clone)]
-pub struct CacheControl {
-    shared: Arc<Shared>,
-}
-
-impl core::fmt::Debug for CacheControl {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("CacheControl")
-            .field("usage", &self.usage())
-            .finish_non_exhaustive()
-    }
-}
-
-impl CacheControl {
-    pub(crate) const fn new(shared: Arc<Shared>) -> Self {
-        Self { shared }
-    }
-
-    fn disk(&self) -> Option<&Arc<DiskCache>> {
-        self.shared.pictures.disk.as_ref()
-    }
-
-    /// How many files and bytes the cache on disk holds, and its limit.
-    /// `None` for an engine that keeps nothing on disk. Never waits.
-    ///
-    /// Right after the start the folder is still being read, and the
-    /// numbers are of what was read or written since; a host that shows
-    /// them follows [`CacheControl::watch`].
-    #[must_use]
-    pub fn usage(&self) -> Option<CacheUsage> {
-        self.disk().map(|disk| disk.usage())
-    }
-
-    /// The usage as it changes: a receiver that holds the latest.
-    #[must_use]
-    pub fn watch(&self) -> Option<watch::Receiver<CacheUsage>> {
-        self.disk().map(|disk| disk.watch())
-    }
-
-    /// What the cache on disk did so far. All zero for an engine that
-    /// keeps nothing on disk.
-    #[must_use]
-    pub fn counters(&self) -> CacheCounters {
-        self.disk().map(|disk| disk.counters()).unwrap_or_default()
-    }
-
-    /// Empties the cache: every file on disk is removed, and the engine
-    /// forgets the pictures and attachments it holds in memory, so that
-    /// nothing of what was kept is handed out again. What a caller was
-    /// handed before is the caller's. Whatever is asked for afterwards is
-    /// fetched from its server again.
-    ///
-    /// Returns once the files are gone, with what the cache holds then.
-    pub async fn clear(&self) -> Option<CacheUsage> {
-        self.shared.pictures.forget();
-        let disk = Arc::clone(self.disk()?);
-        self.shared
-            .runtime
-            .spawn_blocking(move || {
-                disk.clear();
-                disk.usage()
-            })
-            .await
-            .ok()
-    }
-}
-
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

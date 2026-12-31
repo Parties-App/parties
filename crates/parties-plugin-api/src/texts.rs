@@ -10,6 +10,7 @@ use parties_proto::text::{self, TextError};
 
 use crate::limits::{MAX_MESSAGE_BRACKETS, MAX_MESSAGE_LEN, MAX_NAMED_TEXT_CHARS};
 use crate::line::{self, LineError};
+use crate::message::{key_of, unknown_in};
 
 /// Why a file of texts is refused. A line counts from 1.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -36,6 +37,16 @@ pub enum TextsError {
     TooManyBrackets {
         /// Where the message starts.
         line: usize,
+    },
+    /// A message uses what texts of plugins do not have.
+    #[error("the message {key} at line {line} uses {what}, which the texts of a plugin cannot")]
+    Unknown {
+        /// Where the message starts.
+        line: usize,
+        /// Its key, with the `-` of a term.
+        key: String,
+        /// What it uses.
+        what: &'static str,
     },
     /// English lacks a text that the manifest names.
     #[error("the message {0} is missing, which the manifest names")]
@@ -110,6 +121,10 @@ pub(crate) fn check(data: &[u8], named: &Named<'_>, complete: bool) -> Result<()
             error: errors.first().map(ToString::to_string).unwrap_or_default(),
         })?;
         for entry in &parsed.body {
+            if let Some(what) = unknown_in(entry) {
+                let key = key_of(message).to_owned();
+                return Err(TextsError::Unknown { line, key, what });
+            }
             let ast::Entry::Message(message) = entry else {
                 continue;
             };
@@ -196,7 +211,7 @@ fn check_named(key: &str, value: Option<&Pattern<&str>>, is_name: bool) -> Resul
 /// the next one starts. The one thing that is refused though Fluent allows it
 /// is a line inside of `{ }` that starts with a letter, `-` or `#` in its
 /// first column.
-fn messages(source: &str) -> impl Iterator<Item = (usize, &str)> {
+pub(crate) fn messages(source: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut rest = source;
     let mut line = 1;
     iter::from_fn(move || {
@@ -339,7 +354,13 @@ mod tests {
 
     #[test]
     fn brackets_in_brackets_end_nothing() {
-        for (open, close) in [("{", "}"), ("A(", ")")] {
+        // A function is refused, but not before it was read.
+        let function = |key: &str| TextsError::Unknown {
+            line: 1,
+            key: key.to_owned(),
+            what: "a function",
+        };
+        for (open, close, most) in [("{", "}", Ok(())), ("A(", ")", Err(function("deep")))] {
             let nested = |depth: usize| {
                 format!(
                     "deep = {{ {} 1 {} }}",
@@ -353,7 +374,7 @@ mod tests {
                     &Named::default(),
                     true
                 ),
-                Ok(())
+                most
             );
             assert_eq!(
                 check(

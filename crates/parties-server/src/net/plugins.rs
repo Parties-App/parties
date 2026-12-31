@@ -5,10 +5,11 @@
 //!
 //! 1. it is read and checked where it lies, in `incoming/`;
 //! 2. the world says whether it may be installed;
-//! 3. it is put in its place, and the one before is set aside;
+//! 3. it is put in its place with its parts, which the clients fetch
+//!    ([`super::files::downloads`]), and the one before is set aside;
 //! 4. the world makes a plugin of it, in the database first;
-//! 5. the one before stays beside it until the next start, or comes back when
-//!    the world refused.
+//! 5. the one before stays beside it until the next start and its parts go, or
+//!    it comes back when the world refused.
 //!
 //! At a start the server listens before it has read the packages of the
 //! installed plugins, which may be large; until then nothing is done with
@@ -24,6 +25,7 @@
 //! that ends the server from doing so for ever.
 
 mod engine;
+mod mending;
 mod notes;
 pub(super) mod pages;
 mod party;
@@ -51,10 +53,11 @@ use crate::storage::StorageError;
 use crate::world::PluginTicket;
 
 use self::engine::Engine;
+use self::mending::{Lacking, mend};
 use self::notes::{Found, Notes};
 use self::pages::AllPages;
 pub(crate) use self::store::PluginStore;
-use self::store::{Incoming, NotThePackage, check};
+use self::store::{CheckedPackage, Incoming, NotThePackage, check};
 use super::command::{Command, HostAction, refused};
 use super::files::{Expected, UploadEnd, answer, ask, receive, upload_refused};
 use super::{Shared, wall_clock};
@@ -65,6 +68,9 @@ use super::{Shared, wall_clock};
 const TRIES: usize = 6;
 const BETWEEN_TRIES: Duration = Duration::from_millis(200);
 
+/// See [`PluginConfig::mended_after`].
+const MENDED_AFTER: Duration = Duration::from_secs(60);
+
 /// How a server runs plugins.
 #[derive(Clone, Debug)]
 pub struct PluginConfig {
@@ -74,6 +80,9 @@ pub struct PluginConfig {
     pub options: HostOptions,
     /// How long one may keep others waiting.
     pub patience: Patience,
+    /// How long after the parts of a package could not be written that is tried
+    /// again for the first time. Then each wait is twice as long, up to an hour.
+    pub mended_after: Duration,
 }
 
 impl PluginConfig {
@@ -85,6 +94,7 @@ impl PluginConfig {
             dir,
             options: HostOptions::default(),
             patience: Patience::default(),
+            mended_after: MENDED_AFTER,
         }
     }
 }
@@ -103,7 +113,8 @@ pub(crate) struct Plugins {
 /// The plugins of a server that has begun to run.
 #[derive(Debug)]
 pub(super) struct RunningPlugins {
-    /// Reads the packages, if there are any.
+    /// Reads the packages, if there are any, and writes the parts of those that
+    /// lack them.
     reading: Option<JoinHandle<()>>,
     keeper: JoinHandle<()>,
     stop: Option<oneshot::Sender<()>>,
@@ -218,15 +229,26 @@ pub(super) fn run(world: &mpsc::Sender<Command>, opened: Opened) -> RunningPlugi
     };
     let (stop, stopped) = oneshot::channel();
     RunningPlugins {
-        reading: to_read.map(|to_read| tokio::spawn(read_packages(world.clone(), store, to_read))),
+        reading: to_read.map(|to_read| {
+            let (world, after) = (world.clone(), config.mended_after);
+            tokio::spawn(async move {
+                let lacking = read_packages(&world, &store, to_read).await;
+                mend(world, store, lacking, after).await;
+            })
+        }),
         keeper: tokio::spawn(runs::keep(Arc::new(engine), wanted, stopped)),
         stop: Some(stop),
     }
 }
 
 /// Reads the packages of the installed plugins, one after the other, and
-/// tells the world. Ends early when the world does.
-async fn read_packages(world: mpsc::Sender<Command>, store: PluginStore, to_read: ToRead) {
+/// tells the world. Ends early when the world does. Gives those whose parts
+/// could not be written.
+async fn read_packages(
+    world: &mpsc::Sender<Command>,
+    store: &PluginStore,
+    to_read: ToRead,
+) -> Vec<Lacking> {
     let ToRead {
         installed,
         gone,
@@ -243,13 +265,19 @@ async fn read_packages(world: mpsc::Sender<Command>, store: PluginStore, to_read
         ended_often: found.ended_often,
         ..Packages::default()
     };
+    let mut lacking = Vec::new();
     for (plugin, sha512) in installed {
         if world.is_closed() {
-            return;
+            return Vec::new();
         }
         let (store, id) = (store.clone(), plugin.clone());
         match on_disk(move || store.read_installed(&id, &sha512)).await {
-            Some(Ok(facts)) => packages.read.push(facts),
+            Some(Ok(read)) => {
+                packages.read.push(read.facts);
+                if !read.has_parts {
+                    lacking.push(Lacking { plugin, sha512 });
+                }
+            }
             Some(Err(error)) if error.is_lost() => tracing::warn!(
                 %plugin,
                 %error,
@@ -273,6 +301,7 @@ async fn read_packages(world: mpsc::Sender<Command>, store: PluginStore, to_read
     let act: HostAction = Box::new(move |world, now| world.serve_plugins(packages, &gone, now));
     // A world that has ended needs no plugins.
     let _ = world.send(Command::Host { act }).await;
+    lacking
 }
 
 /// Runs work on files on a thread for that. `None` when the runtime ends or
@@ -365,8 +394,8 @@ async fn install(
 ) -> Result<PluginId, v2::Status> {
     let sha512 = ticket.sha512;
     let checked = on_disk(move || (check(incoming.path(), &sha512), incoming)).await;
-    let (facts, incoming) = checked.ok_or_else(failed)?;
-    let facts = facts.map_err(|error| match error {
+    let (checked, incoming) = checked.ok_or_else(failed)?;
+    let CheckedPackage { facts, parts } = checked.map_err(|error| match error {
         NotThePackage::Broken(error) => refused(v2::StatusCode::Invalid, &error.to_string()),
         NotThePackage::Folder(_) | NotThePackage::Read(_) | NotThePackage::Hash => {
             tracing::error!(%error, "a package that arrived whole cannot be read back");
@@ -384,17 +413,22 @@ async fn install(
     may?;
 
     let (place, id) = (store.clone(), plugin.clone());
-    let placed = on_disk(move || place.place(&id, &incoming)).await;
+    let placed = on_disk(move || place.place(&id, &incoming, &parts)).await;
     let placed = placed.ok_or_else(failed)?;
-    placed.map_err(|error| disk_failed(&error))?;
+    let placed = placed.map_err(|error| disk_failed(&error))?;
 
     let answer = ask(&shared, |reply| Command::PluginPlaced { ticket, reply }).await;
     let (ticket, installed) = answer.unzip();
     let installed = installed.unwrap_or_else(|| Err(failed()));
     if installed.is_err() {
-        let taken_back = on_disk(move || store.take_back(&plugin)).await;
+        let taken_back = on_disk(move || store.take_back(&plugin, &placed)).await;
         if let Some(Err(error)) = taken_back {
             tracing::error!(%error, "a package that was not installed cannot be removed");
+        }
+    } else {
+        let tidied = on_disk_patiently(move || store.replaced(&plugin, &placed)).await;
+        if let Some(Err(error)) = tidied {
+            tracing::warn!(%error, "parts of the version before are there until the next start");
         }
     }
     drop(ticket);

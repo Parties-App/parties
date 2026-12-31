@@ -6,6 +6,7 @@
 //!   app.parties.music/
 //!     package.pplug     the package that is installed
 //!     package.old       the one before, until the next start or update
+//!     parts/            what the clients fetch of it (`parts`)
 //!     files/            what the plugin keeps
 //!   incoming/           packages on their way
 //!   notes               what the server writes down about them
@@ -23,17 +24,22 @@
 //! Nothing in here keeps a server from starting. What cannot be tidied up is
 //! told in the log and tried again at the next start.
 
+mod parts;
+
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_api::{Package, PackageError};
+use parties_plugin_api::{Package, PackageError, Parts};
 use parties_proto::limits::{CONTENT_HASH_LEN, MAX_PLUGIN_PACKAGE_LEN};
 use sha2::{Digest, Sha512};
 
+use self::parts::PartsFolder;
+pub(crate) use self::parts::PlacedParts;
 use crate::ids::PluginNumber;
 use crate::plugins::{InstalledPlugin, PluginFacts};
 
@@ -71,6 +77,18 @@ impl NotThePackage {
 #[derive(Clone, Debug)]
 pub(crate) struct PluginStore {
     root: PathBuf,
+    /// Whoever changes what lies in the folder of a plugin has this: the parts
+    /// of a package are written again beside whatever is done with it.
+    changing: Arc<Mutex<()>>,
+}
+
+/// An installed package that was read.
+#[derive(Debug)]
+pub(crate) struct ReadPackage {
+    pub facts: PluginFacts,
+    /// The clients can fetch its parts. If not, [`PluginStore::mend`] is to be
+    /// tried.
+    pub has_parts: bool,
 }
 
 /// A package on its way. Its file goes when this is dropped, wherever that
@@ -107,12 +125,23 @@ fn tidied(what: &str, done: io::Result<()>) {
     }
 }
 
+/// What a package says, and what the clients fetch of it.
+#[derive(Debug)]
+pub(crate) struct CheckedPackage {
+    pub facts: PluginFacts,
+    pub parts: Parts,
+}
+
 /// Reads and checks the package at `path`, which has to have this hash.
 pub(crate) fn check(
     path: &Path,
     sha512: &[u8; CONTENT_HASH_LEN],
-) -> Result<PluginFacts, NotThePackage> {
-    Ok(PluginFacts::of(&open_package(path, sha512)?, *sha512))
+) -> Result<CheckedPackage, NotThePackage> {
+    let package = open_package(path, sha512)?;
+    Ok(CheckedPackage {
+        facts: PluginFacts::of(&package, *sha512),
+        parts: package.parts().clone(),
+    })
 }
 
 fn open_package(path: &Path, sha512: &[u8; CONTENT_HASH_LEN]) -> Result<Package, NotThePackage> {
@@ -140,6 +169,7 @@ impl PluginStore {
     ) -> (Self, Vec<PluginId>) {
         let store = Self {
             root: root.to_path_buf(),
+            changing: Arc::default(),
         };
         // Another program may hold a file in there. A package that arrives
         // has a name no other had, so what is left is in nobody's way.
@@ -169,34 +199,39 @@ impl PluginStore {
         (store, gone)
     }
 
+    fn changing(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Reads the installed package of a plugin, which the one before may be,
-    /// and leaves it alone in its place. Only that it cannot be read is an
-    /// error.
+    /// and leaves it alone in its place, with its parts. Only that it cannot be
+    /// read is an error.
     pub fn read_installed(
         &self,
         plugin: &PluginId,
         sha512: &[u8; CONTENT_HASH_LEN],
-    ) -> Result<PluginFacts, NotThePackage> {
+    ) -> Result<ReadPackage, NotThePackage> {
+        let _changing = self.changing();
         // It was made at the start: without it no plugin is lost, but a disk
         // is not there.
         fs::read_dir(&self.root).map_err(NotThePackage::Folder)?;
         let folder = self.folder(plugin);
         let (package, before) = (folder.join(PACKAGE), folder.join(PACKAGE_BEFORE));
-        let facts = match check(&package, sha512) {
-            Ok(facts) => {
+        let CheckedPackage { facts, parts } = match check(&package, sha512) {
+            Ok(checked) => {
                 tidied(
                     "the package before is still there",
                     gone(fs::remove_file(before)),
                 );
-                facts
+                checked
             }
             Err(error) => match check(&before, sha512) {
-                Ok(facts) => {
+                Ok(checked) => {
                     tidied(
                         "the package before cannot be brought back to its place",
                         fs::rename(before, package),
                     );
-                    facts
+                    checked
                 }
                 Err(other) if error.is_lost() && !other.is_lost() => return Err(other),
                 Err(_) => return Err(error),
@@ -206,7 +241,35 @@ impl PluginStore {
             "the folder a plugin keeps things in cannot be made",
             fs::create_dir_all(folder.join(FILES)),
         );
-        Ok(facts)
+        let folder = PartsFolder::of(&folder);
+        let has_parts = match folder.put(&parts) {
+            Ok(put) => {
+                tidied(
+                    "parts of a version before are still there",
+                    folder.keep_only(&put),
+                );
+                true
+            }
+            Err(error) => {
+                tracing::error!(%plugin, %error, "the parts of a plugin cannot be written: clients do not get them");
+                false
+            }
+        };
+        Ok(ReadPackage { facts, has_parts })
+    }
+
+    /// Writes the parts of the installed package, which could not be before.
+    /// Another package in its place is an error: an update is under way.
+    pub fn mend(
+        &self,
+        plugin: &PluginId,
+        sha512: &[u8; CONTENT_HASH_LEN],
+    ) -> Result<(), NotThePackage> {
+        let _changing = self.changing();
+        let folder = self.folder(plugin);
+        let package = open_package(&folder.join(PACKAGE), sha512)?;
+        PartsFolder::of(&folder).put(package.parts())?;
+        Ok(())
     }
 
     /// Packages the database knows nothing of: the server stopped before it
@@ -225,8 +288,9 @@ impl PluginStore {
     }
 
     fn remove_stray(&self, plugin: &PluginId) -> io::Result<()> {
+        let _changing = self.changing();
         gone(fs::remove_file(self.folder(plugin).join(PACKAGE_BEFORE)))?;
-        self.take_back(plugin)
+        self.bring_back(plugin, &PlacedParts::default())
     }
 
     /// The installed package of a plugin, wherever an update that is under way
@@ -239,6 +303,11 @@ impl PluginStore {
         let folder = self.folder(plugin);
         open_package(&folder.join(PACKAGE), sha512)
             .or_else(|error| open_package(&folder.join(PACKAGE_BEFORE), sha512).map_err(|_| error))
+    }
+
+    /// Where a part of an installed plugin lies.
+    pub fn part(&self, plugin: &PluginId, sha512: &[u8; CONTENT_HASH_LEN]) -> PathBuf {
+        PartsFolder::of(&self.folder(plugin)).part(sha512)
     }
 
     /// The folder a plugin keeps things in.
@@ -256,53 +325,100 @@ impl PluginStore {
         Incoming(self.root.join(INCOMING).join(name))
     }
 
-    /// Puts a package in the place of its plugin and makes the folder of
-    /// the plugin. The package that was there stays beside it, for the next
-    /// start or for [`PluginStore::take_back`]; on an error it is where it was.
-    pub fn place(&self, plugin: &PluginId, package: &Incoming) -> io::Result<()> {
+    /// Puts a package in the place of its plugin, with its parts, and makes the
+    /// folder of the plugin. The package that was there stays beside it, for
+    /// the next start or for [`PluginStore::take_back`], and so do its parts
+    /// until [`PluginStore::replaced`]; on an error all is where it was.
+    pub fn place(
+        &self,
+        plugin: &PluginId,
+        package: &Incoming,
+        parts: &Parts,
+    ) -> io::Result<PlacedParts> {
         // On the disk before it takes a place: a machine that loses its power
         // has the package whole, or the one before.
         let bytes = fs::OpenOptions::new().write(true).open(package.path())?;
         bytes.sync_all()?;
+        let _changing = self.changing();
         let folder = self.folder(plugin);
-        fs::create_dir_all(folder.join(FILES))?;
-        gone(fs::rename(
-            folder.join(PACKAGE),
-            folder.join(PACKAGE_BEFORE),
-        ))?;
+        let put = make_room(&folder, parts).inspect_err(|_| {
+            if !folder.join(PACKAGE).exists() {
+                tidied(
+                    "the folder of a plugin that was not installed is still there",
+                    remove_what_is_empty(&folder),
+                );
+            }
+        })?;
         let placed = fs::rename(package.path(), folder.join(PACKAGE));
         if placed.is_err()
-            && let Err(error) = self.take_back(plugin)
+            && let Err(error) = self.bring_back(plugin, &put)
         {
             tracing::error!(%plugin, %error, "the package before cannot be brought back");
         }
-        placed
+        placed.map(|()| put)
+    }
+
+    /// The package that was placed is installed: only its parts stay.
+    pub fn replaced(&self, plugin: &PluginId, placed: &PlacedParts) -> io::Result<()> {
+        let _changing = self.changing();
+        PartsFolder::of(&self.folder(plugin)).keep_only(placed)
     }
 
     /// The package that was placed is not installed after all: the one
     /// before comes back. Without one the folder goes, unless it is one that
     /// was kept.
-    pub fn take_back(&self, plugin: &PluginId) -> io::Result<()> {
-        let folder = self.folder(plugin);
-        let before = folder.join(PACKAGE_BEFORE);
-        if before.exists() {
-            return fs::rename(before, folder.join(PACKAGE));
-        }
-        gone(fs::remove_file(folder.join(PACKAGE)))?;
-        remove_if_empty(&folder.join(FILES))?;
-        remove_if_empty(&folder)
+    pub fn take_back(&self, plugin: &PluginId, placed: &PlacedParts) -> io::Result<()> {
+        let _changing = self.changing();
+        self.bring_back(plugin, placed)
     }
 
-    /// Removes the package of a plugin, and the folder it keeps things in
-    /// unless that is to stay.
+    fn bring_back(&self, plugin: &PluginId, placed: &PlacedParts) -> io::Result<()> {
+        let folder = self.folder(plugin);
+        let before = folder.join(PACKAGE_BEFORE);
+        let parts = PartsFolder::of(&folder);
+        if before.exists() {
+            fs::rename(before, folder.join(PACKAGE))?;
+            return parts.take_back(placed);
+        }
+        gone(fs::remove_file(folder.join(PACKAGE)))?;
+        parts.remove()?;
+        remove_what_is_empty(&folder)
+    }
+
+    /// Removes the package of a plugin and its parts, and the folder it keeps
+    /// things in unless that is to stay.
     pub fn remove(&self, plugin: &PluginId, keep_files: bool) -> io::Result<()> {
+        let _changing = self.changing();
         let folder = self.folder(plugin);
         if !keep_files {
             return gone(fs::remove_dir_all(folder));
         }
         gone(fs::remove_file(folder.join(PACKAGE_BEFORE)))?;
-        gone(fs::remove_file(folder.join(PACKAGE)))
+        gone(fs::remove_file(folder.join(PACKAGE)))?;
+        PartsFolder::of(&folder).remove()
     }
+}
+
+/// Writes the parts of a package that is to come into this folder, and sets the
+/// one before aside. On an error neither has happened, and the folders may be
+/// there.
+fn make_room(folder: &Path, parts: &Parts) -> io::Result<PlacedParts> {
+    fs::create_dir_all(folder.join(FILES))?;
+    let kept = PartsFolder::of(folder);
+    let put = kept.put(parts)?;
+    let aside = fs::rename(folder.join(PACKAGE), folder.join(PACKAGE_BEFORE));
+    if let Err(error) = gone(aside) {
+        kept.take_back(&put)?;
+        return Err(error);
+    }
+    Ok(put)
+}
+
+/// The folder of a plugin without a package, as far as nothing is in it.
+fn remove_what_is_empty(folder: &Path) -> io::Result<()> {
+    PartsFolder::of(folder).remove_if_empty()?;
+    remove_if_empty(&folder.join(FILES))?;
+    remove_if_empty(folder)
 }
 
 fn remove_if_empty(folder: &Path) -> io::Result<()> {

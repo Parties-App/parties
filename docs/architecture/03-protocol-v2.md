@@ -752,6 +752,25 @@ streams the file from disk. Its reply before the bytes gives the size, the
 offset and the SHA-512 of the whole file; a client checks what it holds in
 the end against the hash of the attachment record.
 
+In place of the attachment the header may name a part of a plugin
+(`plugin_part`: the id of the plugin and the SHA-512 of the part, as `Ready`
+names it), on a server with the feature `plugins`. Every member may have the
+parts of what is installed at the moment. Reply, offset, bounds and pace are
+those of an attachment. A refusal is one of these:
+
+| Status | When |
+|---|---|
+| `NOT_FOUND` | No such part, or not any more. That holds for whatever is named as the id of a plugin and is none |
+| `INVALID` | Both files are named, the id is empty or longer than 64 bytes, the hash has another length than 64 bytes, or the offset lies behind the end |
+| `UNSUPPORTED` | The server has no plugins |
+| `FAILED_PRECONDITION` | It has just started and still reads its packages |
+| `INTERNAL` | It cannot read the file. A part it could not write at its start it writes as soon as it can, and one it lost since then at the next start or update. So asking again later is right |
+
+What a client does with a part is in [21](21-plugins.md) section 7. A client
+that gives the stream no room for the reply has 30 seconds, as for every chunk
+that follows, and then the stream is reset; so it is with every reply on a
+transfer stream.
+
 **Picture upload** (`0x04`): after `picture_wanted` (of `Authenticate` and
 `UpdateProfile` for the member's own picture, of `UpdateServerSettings` for
 the picture of the server), the client writes the hash, the format and the
@@ -1056,7 +1075,7 @@ start at `0x100`, so a code means the same wherever it appears.
   | Feature | What it adds |
   |---|---|
   | `reports` | `SubmitReport`, `ListReports`, `SettleReport`, the event `ReportsChanged` and `Ready.open_reports`. The first servers and clients of 2.0 (up to 2.0.0-beta.4) do not know it: such a client is never sent the event, and to such a server a client offers no reports |
-  | `plugins` | The area Plugins of the requests, `plugins`, `activities` and `party_time_ms` of `Ready`, and the events `PluginChanged`, `PluginRemoved`, `ActivityStarted`, `ActivityUpdated` and `ActivityEnded`; and the streams `0x05`, 4 at a time ([21](21-plugins.md) section 6). A server whose host turned plugins off (`[plugins] enabled = false`) does not name it |
+  | `plugins` | The area Plugins of the requests, `plugins`, `activities` and `party_time_ms` of `Ready`, and the events `PluginChanged`, `PluginRemoved`, `ActivityStarted`, `ActivityUpdated` and `ActivityEnded`; `plugin_part` of a download; and the streams `0x05`, 4 at a time ([21](21-plugins.md) section 6). A server whose host turned plugins off (`[plugins] enabled = false`) does not name it |
 - Protobuf field numbers are never reused; removed fields are reserved. CI
   runs a breaking-change check on the schema. Both hold from the release of
   2.0.0: before it nothing shipped, and what development removed is not

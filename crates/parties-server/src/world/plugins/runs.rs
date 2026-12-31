@@ -82,6 +82,11 @@ impl Runs {
         }
     }
 
+    /// What is said about an installed plugin, also about one that is off.
+    pub(super) fn log(&mut self, plugin: &PluginId) -> &Log {
+        &self.kept.entry(plugin.clone()).or_default().log
+    }
+
     /// The plugin was removed.
     pub(super) fn forget(&mut self, plugin: &PluginId) {
         self.kept.remove(plugin);

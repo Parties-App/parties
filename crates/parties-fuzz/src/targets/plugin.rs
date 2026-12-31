@@ -4,8 +4,13 @@
 use core::mem::discriminant;
 
 use parties_audio::sounds::decode_wav;
-use parties_plugin_api::fuzzing::check_file;
-use parties_plugin_api::{Assets, Code, Face, Host, NetworkRule, Package, PackageError};
+use parties_plugin_api::fuzzing::{check_file, texts};
+use parties_plugin_api::limits::{
+    MAX_TEXT_CHARS, MAX_TEXT_DEPTH, MAX_TEXT_SOURCE_LEN, MAX_TEXT_STEPS,
+};
+use parties_plugin_api::{
+    Assets, Code, Face, Host, NetworkRule, Package, PackageError, TextValue, Texts,
+};
 
 use crate::alloc::bounded;
 use crate::{Reached, Shape, Target};
@@ -29,6 +34,11 @@ const WORDS: &[&[u8]] = &[
     b"../",
     b"\0asm\x0d\0\x01\0",
     b"{ $a ->\n *[b] ",
+    b"{ -t }",
+    b"{ a.b }",
+    b"{ \"\" }",
+    b"\n [one] ",
+    b"\nb = { a }",
     b"\\u12",
     b"[[setting]]\n",
     b"tcp://*:*",
@@ -95,6 +105,11 @@ fn one_file(name: &str, contents: &[u8]) -> (usize, u64) {
         let samples = decode_wav(contents).expect("a sound for the client");
         assert!(samples.len() <= 3 * 48_000);
     }
+    if let Some((texts, keys)) = bounded(most_held(contents.len()), || texts(contents)) {
+        for key in keys.iter().take(MOST_TOLD) {
+            assert!(tell(&texts, key), "a message of the file is not found");
+        }
+    }
     if let Ok(entry) = core::str::from_utf8(contents) {
         if let Ok(rule) = NetworkRule::parse(entry) {
             assert_eq!(NetworkRule::parse(&rule.to_string()), Ok(rule));
@@ -106,12 +121,61 @@ fn one_file(name: &str, contents: &[u8]) -> (usize, u64) {
     (name.len(), place(&checked))
 }
 
+/// How many messages of a file are told for one input.
+const MOST_TOLD: usize = 16;
+
+/// Puts a message together, with a number and with a word for what it may ask,
+/// and holds it to the budget of a text. `false` if there is none.
+fn tell(texts: &Texts, key: &str) -> bool {
+    let number = TextValue::Number(1.5);
+    let word = TextValue::Text("one".into());
+    [number, word].into_iter().all(|value| {
+        let arguments = ["a", "count", "member"].map(|name| (name, value.clone()));
+        let mut told = String::new();
+        // A message is parsed again wherever it is named: the memory is that of
+        // as many as may be open at once.
+        let most = MAX_TEXT_SOURCE_LEN * 32 + MAX_TEXT_DEPTH * 1024;
+        let spent = bounded(most, || texts.write("en", key, &arguments, &mut told));
+        let Some(spent) = spent else {
+            return false;
+        };
+        assert!(spent.steps <= MAX_TEXT_STEPS && spent.source <= MAX_TEXT_SOURCE_LEN);
+        assert_eq!(told.chars().count(), spent.characters);
+        assert!(spent.characters <= MAX_TEXT_CHARS);
+        true
+    })
+}
+
+/// What a client shows beside its own words is short.
+#[cfg(feature = "client")]
+fn is_shown(face: &Face, key: &str) {
+    use parties_proto::limits::{MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_ANSWER_CHARS};
+    let message = parties_proto::v2::PluginMessage {
+        id: key.to_owned(),
+        arguments: Vec::new(),
+    };
+    let shown = parties_core::fuzzing::plugin_says(face.clone(), message);
+    let [line, answer] = shown.expect("a message there is");
+    assert!(line.chars().count() <= MAX_ACTIVITY_STATUS_CHARS && !line.contains('\n'));
+    assert!(answer.chars().count() <= MAX_PLUGIN_ANSWER_CHARS);
+}
+
 /// What a client fetched from a server.
 fn plugin_part(data: &[u8]) -> Reached {
     let most = most_held(data.len());
     let face = bounded(most, || Face::read(data));
     if let Ok(face) = &face {
-        assert!(face.texts.contains_key("en"));
+        let english = face.texts.source("en").expect("every face has it");
+        let named = &face.manifest.plugin;
+        for key in [&named.name, &named.summary] {
+            assert!(tell(&face.texts, key), "what the manifest names is there");
+        }
+        let (_, keys) = texts(english.as_bytes()).expect("it was read");
+        for key in keys.iter().take(MOST_TOLD) {
+            assert!(tell(&face.texts, key), "a message of the file is not found");
+            #[cfg(feature = "client")]
+            is_shown(face, key);
+        }
     }
     let assets = bounded(most, || Assets::read(data));
     let code = bounded(most, || Code::read(data));

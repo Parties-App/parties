@@ -1,6 +1,10 @@
 //! What a request is answered with.
 
+use parties_proto::transfer::Download;
+
 use super::*;
+use crate::net::command::refused;
+use crate::net::files::downloads::FileToSend;
 
 impl WorldTask {
     /// Carries out a request, and answers it unless the world does that later.
@@ -63,6 +67,38 @@ impl WorldTask {
             .find_map(|frame| frame.status.as_ref());
         self.shared.requests.record(kind, status);
         let _ = reply.send(handled.frames);
+    }
+
+    /// The file a download names, if the session may have it.
+    pub(super) fn download(
+        &mut self,
+        session: SessionId,
+        wanted: Download,
+        now: Timestamp,
+    ) -> Result<FileToSend, v2::Status> {
+        match wanted {
+            Download::Attachment(attachment) => {
+                let (ticket, outcome) = self.world.download_ticket(session, attachment, now);
+                self.apply(outcome);
+                ticket.map(|ticket| FileToSend {
+                    path: self.shared.files.path(attachment),
+                    size: ticket.size,
+                    sha512: ticket.sha512,
+                })
+            }
+            Download::PluginPart { plugin, sha512 } => {
+                let ticket = self.world.part_ticket(session, &plugin, &sha512)?;
+                let plugins = self.shared.plugins.as_ref();
+                let plugins = plugins.ok_or_else(|| {
+                    refused(v2::StatusCode::Unsupported, "this server has no plugins")
+                })?;
+                Ok(FileToSend {
+                    path: plugins.store.part(&ticket.plugin, &sha512),
+                    size: ticket.size,
+                    sha512,
+                })
+            }
+        }
     }
 
     fn complete_stats(&mut self, response: &mut v2::Response) {

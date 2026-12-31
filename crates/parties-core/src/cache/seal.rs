@@ -75,6 +75,7 @@ use parties_proto::v2::Ready;
 use ring::{aead, hkdf, hmac};
 use sha2::{Digest, Sha256};
 
+use super::entry::{Entry, Kind};
 use crate::pictures::PictureHash;
 
 /// The label of the key that seals files.
@@ -195,26 +196,6 @@ impl core::fmt::Debug for FileName {
     }
 }
 
-/// A file of the cache: whose it is, and its name there. What the index
-/// counts and the folder holds; neither says which picture it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) struct Entry {
-    /// The folder of the server the file came from.
-    pub server: ServerFolder,
-    /// The name of the file in that folder.
-    pub name: FileName,
-}
-
-impl Entry {
-    /// What a file is sealed with besides its content: where it is.
-    fn bound(&self) -> [u8; FOLDER_LEN + NAME_LEN] {
-        let mut bound = [0; FOLDER_LEN + NAME_LEN];
-        bound[..FOLDER_LEN].copy_from_slice(&self.server.0);
-        bound[FOLDER_LEN..].copy_from_slice(&self.name.0);
-        bound
-    }
-}
-
 /// The cache key of a server, as the server gave it at sign-in. Held in
 /// memory only, never written anywhere, wiped when dropped, and not shown
 /// by `Debug`.
@@ -327,7 +308,7 @@ impl ServerKeys {
     }
 
     /// The file the content with this hash is kept in.
-    pub(crate) fn entry(&self, hash: &PictureHash) -> Entry {
+    pub(crate) fn entry(&self, kind: Kind, hash: &PictureHash) -> Entry {
         let key = hmac::Key::new(hmac::HMAC_SHA256, &self.name[..]);
         let tag = hmac::sign(&key, hash.as_bytes());
         let mut name = [0; NAME_LEN];
@@ -335,6 +316,7 @@ impl ServerKeys {
         Entry {
             server: self.folder,
             name: FileName(name),
+            kind,
         }
     }
 
@@ -450,7 +432,7 @@ pub(crate) mod tests {
     fn a_name_is_the_keyed_hash_of_the_content_hash_and_not_the_hash() {
         let keys = keys(3);
         let hash = PictureHash::of(b"a picture");
-        let entry = keys.entry(&hash);
+        let entry = keys.entry(Kind::Picture, &hash);
         // Against another implementation of HMAC.
         let mut mac =
             <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&keys.name[..]).expect("a key");
@@ -463,10 +445,19 @@ pub(crate) mod tests {
         assert!(!hex(hash.as_bytes()).contains(&name));
         assert_eq!(FileName::from_name(&name), Some(entry.name));
         // The same picture is another file for another server.
-        assert_ne!(super::tests::keys(4).entry(&hash).name, entry.name);
-        assert_ne!(super::tests::keys(4).entry(&hash).server, entry.server);
+        assert_ne!(
+            super::tests::keys(4).entry(Kind::Picture, &hash).name,
+            entry.name
+        );
+        assert_ne!(
+            super::tests::keys(4).entry(Kind::Picture, &hash).server,
+            entry.server
+        );
         // Another picture, another name.
-        assert_ne!(keys.entry(&PictureHash::of(b"another")).name, entry.name);
+        assert_ne!(
+            keys.entry(Kind::Picture, &PictureHash::of(b"another")).name,
+            entry.name
+        );
     }
 
     #[test]
@@ -496,7 +487,7 @@ pub(crate) mod tests {
     fn a_file_is_the_nonce_the_ciphertext_and_the_tag() {
         let keys = keys(3);
         let content = b"what a picture is made of, more or less".to_vec();
-        let entry = keys.entry(&PictureHash::of(&content));
+        let entry = keys.entry(Kind::Picture, &PictureHash::of(&content));
         let file = keys.seal(&entry, NONCE, &content).expect("sealed");
         assert_eq!(file.len(), content.len() + NONCE_LEN + TAG_LEN);
         assert_eq!(file.len() as u64, content.len() as u64 + SEAL_OVERHEAD);
@@ -520,7 +511,7 @@ pub(crate) mod tests {
     fn nothing_opens_but_what_was_sealed_under_that_name_with_that_key() {
         let keys = keys(3);
         let content = vec![0x5A; 1_000];
-        let entry = keys.entry(&PictureHash::of(&content));
+        let entry = keys.entry(Kind::Picture, &PictureHash::of(&content));
         let file = keys.seal(&entry, NONCE, &content).expect("sealed");
 
         // Another cache key for the same server.
@@ -528,11 +519,12 @@ pub(crate) mod tests {
         assert_eq!(wrong.open(&entry, file.clone()), None);
         // Moved to the name of another file, or to another server's
         // folder.
-        let other = keys.entry(&PictureHash::of(b"another"));
+        let other = keys.entry(Kind::Picture, &PictureHash::of(b"another"));
         assert_eq!(keys.open(&other, file.clone()), None);
         let elsewhere = Entry {
             server: ServerFolder::of(&server(4)),
             name: entry.name,
+            kind: Kind::Picture,
         };
         assert_eq!(keys.open(&elsewhere, file.clone()), None);
         // Any one bit: in the nonce, in the ciphertext, in the tag.

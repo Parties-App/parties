@@ -24,14 +24,18 @@
 //! file for a resume.
 //!
 //! The same stream carries the package of a plugin ([`super::plugins`]). What
-//! arrives on a picture stream is in [`super::pictures`].
+//! arrives on a picture stream is in [`super::pictures`], and what a download
+//! stream carries in [`downloads`].
+
+pub(super) mod downloads;
+mod replies;
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use parties_proto::bytes::{Bytes, BytesMut};
+use parties_proto::bytes::BytesMut;
 use parties_proto::codes::StreamResetCode;
 use parties_proto::frame::{FrameCodec, peek_frame};
 use parties_proto::ids::{AttachmentId, SessionId};
@@ -44,6 +48,8 @@ use sha2::{Digest, Sha512};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::oneshot;
 
+pub(super) use self::replies::answer;
+use self::replies::say;
 use super::Shared;
 use super::command::{Command, UploadOf, refused};
 use super::limits::{STREAM_HEADER_TIMEOUT, TRANSFER_IDLE_TIMEOUT};
@@ -212,32 +218,9 @@ pub(super) async fn ask<T>(
     answer.await.ok()
 }
 
-/// Writes a reply frame, finishes the server's side and stops the client's
-/// with `code`.
-pub(super) async fn answer<M: Message>(
-    writer: &mut FrameWriter<M>,
-    recv: &mut RecvStream,
-    reply: &M,
-    code: StreamResetCode,
-) {
-    if writer.send(reply).await.is_ok() {
-        let stream = writer.stream_mut();
-        if stream.finish().is_ok() {
-            let _ = tokio::time::timeout(TRANSFER_IDLE_TIMEOUT, stream.acknowledged()).await;
-        }
-    }
-    recv.stop(code);
-}
-
 pub(super) fn upload_refused(status: v2::Status) -> v2::UploadReply {
     v2::UploadReply {
         kind: Some(v2::upload_reply::Kind::Refused(status)),
-    }
-}
-
-fn download_refused(status: v2::Status) -> v2::DownloadReply {
-    v2::DownloadReply {
-        kind: Some(v2::download_reply::Kind::Refused(status)),
     }
 }
 
@@ -346,103 +329,6 @@ impl Transfer {
             }
         }
     }
-
-    /// A download stream (`0x03`).
-    pub async fn download(mut self) {
-        let Some(header) = self.header::<v2::DownloadHeader>().await else {
-            return;
-        };
-        let Self {
-            shared,
-            session,
-            send,
-            mut recv,
-        } = self;
-        let refusals = &shared.counters.transfers_refused;
-        let mut writer = FrameWriter::<v2::DownloadReply>::new(send, FrameCodec::TRANSFER);
-        let attachment = AttachmentId(header.attachment_id);
-        let ticket = ask(&shared, |reply| Command::DownloadTicket {
-            session,
-            attachment,
-            reply,
-        })
-        .await;
-        let ticket = match ticket {
-            Some(Ok(ticket)) => ticket,
-            Some(Err(status)) => {
-                refusals.fetch_add(1, Ordering::Relaxed);
-                let reply = download_refused(status);
-                return answer(&mut writer, &mut recv, &reply, StreamResetCode::NotAllowed).await;
-            }
-            None => return,
-        };
-        let Ok(mut progress) = TransferProgress::new(ticket.size, header.offset) else {
-            refusals.fetch_add(1, Ordering::Relaxed);
-            let reply = download_refused(refused(
-                v2::StatusCode::Invalid,
-                "the offset is beyond the end",
-            ));
-            return answer(&mut writer, &mut recv, &reply, StreamResetCode::NotAllowed).await;
-        };
-        let opened = tokio::fs::File::open(shared.files.path(attachment)).await;
-        let mut file = match opened {
-            Ok(file) => file,
-            Err(_) => {
-                tracing::error!(
-                    attachment = attachment.0,
-                    "an attachment is missing from the file store"
-                );
-                let reply =
-                    download_refused(refused(v2::StatusCode::Internal, "the file is missing"));
-                return answer(&mut writer, &mut recv, &reply, StreamResetCode::NotAllowed).await;
-            }
-        };
-        if file.seek(io::SeekFrom::Start(header.offset)).await.is_err() {
-            writer.stream_mut().reset(StreamResetCode::Cancelled);
-            return;
-        }
-        let accepted = v2::DownloadReply {
-            kind: Some(v2::download_reply::Kind::Accepted(v2::DownloadAccepted {
-                size: ticket.size,
-                offset: header.offset,
-                sha512: Bytes::copy_from_slice(&ticket.sha512),
-            })),
-        };
-        if writer.send(&accepted).await.is_err() {
-            return;
-        }
-        let send = writer.stream_mut();
-        let mut buffer = vec![0_u8; TRANSFER_CHUNK_LEN];
-        while !progress.is_complete() {
-            let want = progress.next_chunk_len().min(buffer.len());
-            let Some(slice) = buffer.get_mut(..want) else {
-                return send.reset(StreamResetCode::Cancelled);
-            };
-            let read = match file.read(slice).await {
-                Ok(0) | Err(_) => {
-                    tracing::error!(
-                        attachment = attachment.0,
-                        "an attachment is shorter than its record"
-                    );
-                    return send.reset(StreamResetCode::Cancelled);
-                }
-                Ok(read) => read,
-            };
-            let chunk = Bytes::copy_from_slice(slice.get(..read).unwrap_or_default());
-            let written =
-                tokio::time::timeout(TRANSFER_IDLE_TIMEOUT, send.write_chunk(chunk)).await;
-            if !matches!(written, Ok(Ok(()))) {
-                return send.reset(StreamResetCode::Cancelled);
-            }
-            if progress.advance(read).is_err() {
-                return send.reset(StreamResetCode::Cancelled);
-            }
-        }
-        if send.finish().is_ok() {
-            let _ = tokio::time::timeout(TRANSFER_IDLE_TIMEOUT, send.acknowledged()).await;
-        }
-        recv.stop(StreamResetCode::Cancelled);
-    }
 }
 
 /// What an upload was announced as, and where it is written.
@@ -504,7 +390,7 @@ pub(super) async fn receive(
             offset,
         })),
     };
-    if writer.send(&accepted).await.is_err() {
+    if !say(writer, &accepted).await {
         return UploadEnd::Interrupted;
     }
 

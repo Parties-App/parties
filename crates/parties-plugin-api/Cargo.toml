@@ -25,9 +25,12 @@ toml = { version = "1", default-features = false, features = ["std", "parse", "s
 # The lexer and the grammar of that crate (MIT OR Apache-2.0), to measure how
 # deep a manifest goes before anything is built of it.
 toml_parser = { version = "1.1", default-features = false, features = ["std"] }
-# The parser of Fluent files (Apache-2.0 OR MIT), the one the client reads
-# them with (`fluent-bundle`).
+# The parser of Fluent files (Apache-2.0 OR MIT), the one our own texts are read
+# with. What it makes of them is evaluated here.
 fluent-syntax = "0.12"
+# Which form of a word a language has for a number (Apache-2.0 OR MIT), the
+# crate our own texts are formatted with.
+intl_pluralrules = "7"
 # The tag of a language (MIT OR Apache-2.0), as `parties-l10n` reads it.
 unic-langid = { version = "0.9", default-features = false }
 # The versions of a plugin and of an interface (MIT OR Apache-2.0).

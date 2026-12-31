@@ -19,7 +19,7 @@ use parties_proto::query::{
 use parties_proto::request::RequestKind;
 use parties_proto::snapshot::ReadyAssembler;
 use parties_proto::stream::StreamType;
-use parties_proto::transfer::{self, TransferProgress};
+use parties_proto::transfer::{self, Download, TransferProgress};
 use parties_proto::v2::{
     BeginUpload, ClientFrame, ClientHandshake, DownloadHeader, DownloadReply, PictureUploadHeader,
     Ready, Response, ServerFrame, ServerHandshake, UploadHeader, UploadReply, client_frame,
@@ -472,7 +472,11 @@ fn transfer_header(data: &[u8]) -> Reached {
         }
         assert!(progress.finish().is_ok());
         assert!(progress.advance(1).is_err());
-        reached.push(true);
+        let file = transfer::downloaded(&header);
+        if let Ok(file) = &file {
+            assert_eq!(file.header(header.offset), header);
+        }
+        reached.push(file.is_ok_and(|file| matches!(file, Download::PluginPart { .. })));
     }
     let _ = message::<UploadReply>(data, 40);
     let _ = message::<DownloadReply>(data, 40);

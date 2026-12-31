@@ -114,7 +114,7 @@ mod seeds {
     };
     use parties_proto::prost::Message as _;
     use parties_proto::query::{QueryFlags, QueryInfo, QueryRequest};
-    use parties_proto::v2::{self, PictureFormat, client_frame, server_handshake};
+    use parties_proto::v2::{self, client_frame, server_handshake};
     use parties_proto::varint::VarInt;
     use proptest::strategy::{Strategy, ValueTree as _};
     use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
@@ -125,6 +125,7 @@ mod seeds {
     mod operator;
     mod plugins;
     mod said;
+    mod transfers;
     mod updates;
 
     type Seeds = Vec<Vec<u8>>;
@@ -138,7 +139,7 @@ mod seeds {
             ("client_handshake", client_handshakes()),
             ("server_handshake", server_handshakes()),
             ("bulk_answer", bulk_answers::all()),
-            ("transfer_header", transfer_headers()),
+            ("transfer_header", transfers::headers()),
             ("datagram", datagrams()),
             (
                 "video_header",
@@ -321,36 +322,6 @@ mod seeds {
             result(v2::auth_result::Outcome::Refusal(v2::AuthRefusal::default())).encode_to_vec(),
             v2::ServerHandshake {
                 kind: Some(server_handshake::Kind::Ready(fixtures::ready())),
-            }
-            .encode_to_vec(),
-        ]
-    }
-
-    fn transfer_headers() -> Seeds {
-        vec![
-            v2::UploadHeader {
-                token: Bytes::from_static(&[8; 32]),
-                resume: false,
-            }
-            .encode_to_vec(),
-            v2::BeginUpload {
-                channel_id: fixtures::general_channel(),
-                name: "notes.txt".to_owned(),
-                size: 12_000,
-                sha512: Bytes::from_static(&[9; 64]),
-                ..v2::BeginUpload::default()
-            }
-            .encode_to_vec(),
-            v2::PictureUploadHeader {
-                format: PictureFormat::Png.into(),
-                size: 20_000,
-                ..v2::PictureUploadHeader::default()
-            }
-            .encode_to_vec(),
-            parties_proto::transfer::preview_header(7, 9000).encode_to_vec(),
-            v2::DownloadHeader {
-                attachment_id: fixtures::message_id(1, 2),
-                offset: 500_000,
             }
             .encode_to_vec(),
         ]

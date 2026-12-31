@@ -10,13 +10,14 @@ use common::fixtures;
 use common::hex;
 use parties_proto::codes::StreamResetCode;
 use parties_proto::frame::{FrameCodec, FrameError};
+use parties_proto::ids::AttachmentId;
 use parties_proto::limits::{
     CONTENT_HASH_LEN, MAX_FILE_STREAMS, MAX_PICTURE_LEN, MAX_TRACK_PREVIEW_LEN,
     MAX_TRANSFER_FRAME_LEN, TRANSFER_CHUNK_LEN, UPLOAD_TOKEN_LEN,
 };
 use parties_proto::prost::Message as _;
 use parties_proto::stream::{StreamType, priority};
-use parties_proto::transfer::{self, TransferError, TransferHeader, TransferProgress};
+use parties_proto::transfer::{self, Download, TransferError, TransferHeader, TransferProgress};
 use parties_proto::v2::{
     Attachment, BeginUpload, BeginUploadResult, ClientFrame, DownloadAccepted, DownloadHeader,
     DownloadReply, Message, MessageResult, PictureFormat, PictureUploadHeader, Response,
@@ -269,10 +270,7 @@ fn an_attachment_is_announced_uploaded_resumed_sent_and_downloaded() {
     let mut up = BytesMut::new();
     let mut down = BytesMut::new();
     transfer::open(
-        &DownloadHeader {
-            attachment_id: attachment.id,
-            offset: 100_000,
-        },
+        &Download::Attachment(AttachmentId(attachment.id)).header(100_000),
         &mut up,
     )
     .expect("the header fits");
@@ -366,10 +364,7 @@ fn transfer_headers_golden_bytes() {
 
     let mut stream = BytesMut::new();
     transfer::open(
-        &DownloadHeader {
-            attachment_id: 300,
-            offset: 1000,
-        },
+        &Download::Attachment(AttachmentId(300)).header(1000),
         &mut stream,
     )
     .expect("fits");

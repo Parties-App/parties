@@ -17,6 +17,7 @@ use crate::archive::{self, Entry, Writer};
 use crate::component;
 use crate::limits::{MAX_ASSET_FILES, MAX_ASSETS_LEN, MAX_CODE_LEN, MAX_FACE_LEN, MAX_LANGUAGES};
 use crate::manifest::{FaceManifest, ManifestError};
+use crate::message::Texts;
 use crate::package::{PackageError, find};
 use crate::place::{self, Place};
 use crate::texts::Named;
@@ -132,8 +133,8 @@ pub struct Face {
     pub manifest: FaceManifest,
     /// The icon, a PNG.
     pub icon: Vec<u8>,
-    /// The Fluent files by the tags of their languages. English is there.
-    pub texts: BTreeMap<String, String>,
+    /// The texts, English among them.
+    pub texts: Texts,
 }
 
 impl Face {
@@ -152,12 +153,12 @@ impl Face {
         let manifest = FaceManifest::parse(manifest)?;
         let named = manifest.named();
         let icon = place::unpack(Place::Icon, find(&files, place::ICON)?, &named)?;
-        let mut texts = BTreeMap::new();
+        let mut texts = Texts::default();
         for (place, entry) in &files {
             if let Place::Texts(language) = place {
                 let text = String::from_utf8(place::unpack(*place, entry, &named)?)
                     .map_err(|_| PackageError::NotText(entry.name().to_owned()))?;
-                texts.insert((*language).to_owned(), text);
+                texts.insert(language, text);
             }
         }
         drop(named);

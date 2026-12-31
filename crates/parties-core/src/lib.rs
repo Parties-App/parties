@@ -246,6 +246,12 @@
 //! begins anew. Which pages there are and how they stand is state
 //! ([`Plugins::pages`]), and so is the time of the party ([`Plugins::time`]).
 //!
+//! What a client shows of a plugin and runs of it are its [`parts`]. The face of
+//! each that runs, its icon and texts, is state ([`Plugins::faces`]); the
+//! pictures, the sounds and the program of its pages are fetched for whoever
+//! asks ([`SessionHandle::plugin_assets`], [`SessionHandle::plugin_code`]). All
+//! of them are kept in the [`cache`].
+//!
 //! # Server query
 //!
 //! A server answers one small signed datagram about itself to anybody who
@@ -442,6 +448,7 @@ pub mod fuzzing;
 pub mod key_touch;
 pub mod limits;
 pub mod page;
+pub mod parts;
 pub mod pictures;
 pub mod platform;
 pub mod query;
@@ -482,6 +489,9 @@ pub use page::{
 /// [`ServerRef::with_local_token`]: 32 bytes that wipe themselves when
 /// dropped and stay out of `Debug`.
 pub use parties_transport::handshake::client::LocalToken;
+pub use parts::{
+    CommandText, PartError, PartKind, PartRequest, PluginAssets, PluginCode, PluginFace,
+};
 pub use pictures::{Picture, PictureError, PictureHash, PictureLookup, PictureUpdate};
 pub use platform::{HeadlessPlatform, PlatformServices};
 pub use query::{

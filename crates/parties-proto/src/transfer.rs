@@ -31,6 +31,8 @@
 //!   the same token and `resume` set: the client waits for `accepted`,
 //!   which names the offset the server holds the file up to, and sends from
 //!   there. A download names the offset it wants to start at.
+//! - **Of a plugin.** A download names a part of a plugin in place of an
+//!   attachment ([`downloaded`]); all else about it is the same.
 //! - **Cancelled.** Either side resets its half of the stream with
 //!   [`StreamResetCode::Cancelled`]. The server drops a cancelled upload.
 //! - **Sizes.** The stream carries exactly the bytes announced. One byte
@@ -50,12 +52,13 @@
 //! use bytes::BytesMut;
 //! use parties_proto::frame::FrameCodec;
 //! use parties_proto::stream::StreamType;
-//! use parties_proto::transfer::{self, TransferProgress};
+//! use parties_proto::ids::AttachmentId;
+//! use parties_proto::transfer::{self, Download, TransferProgress};
 //! use parties_proto::v2::DownloadHeader;
 //!
 //! // The client opens a download stream for the second half of a file.
 //! let mut stream = BytesMut::new();
-//! transfer::open(&DownloadHeader { attachment_id: 77, offset: 500 }, &mut stream)?;
+//! transfer::open(&Download::Attachment(AttachmentId(77)).header(500), &mut stream)?;
 //!
 //! // The server reads the type, then the header.
 //! let (stream_type, len) = StreamType::decode(&stream)?.expect("complete");
@@ -80,13 +83,16 @@ use thiserror::Error;
 
 use crate::codes::StreamResetCode;
 use crate::frame::{FrameCodec, FrameError};
+use crate::ids::AttachmentId;
 use crate::limits::{
     CONTENT_HASH_LEN, MAX_PICTURE_LEN, MAX_TRACK_PREVIEW_LEN, PICTURE_HASH_LEN, TRANSFER_CHUNK_LEN,
     UPLOAD_TOKEN_LEN,
 };
+use crate::plugins;
 use crate::stream::StreamType;
 use crate::v2::{
-    BeginUpload, DownloadHeader, PictureFormat, PictureUploadHeader, StatusCode, UploadHeader,
+    BeginUpload, DownloadHeader, PictureFormat, PictureUploadHeader, PluginPartName, StatusCode,
+    UploadHeader,
 };
 
 /// The first frame a client writes on a transfer stream.
@@ -155,6 +161,12 @@ pub enum TransferError {
         /// The largest size allowed.
         max: u64,
     },
+    /// A download names an attachment and a part of a plugin.
+    #[error("two files are named")]
+    TwoFiles,
+    /// What is named as the id of a plugin cannot be one.
+    #[error("a malformed id of a plugin")]
+    BadPluginId,
     /// The offset lies behind the end of the file.
     #[error("the offset {offset} lies behind the end of a file of {size} bytes")]
     OffsetBeyondEnd {
@@ -184,9 +196,11 @@ impl TransferError {
     #[must_use]
     pub const fn reset_code(&self) -> StreamResetCode {
         match self {
-            Self::BadToken { .. } | Self::BadHash { .. } | Self::UnknownFormat { .. } => {
-                StreamResetCode::Malformed
-            }
+            Self::BadToken { .. }
+            | Self::BadHash { .. }
+            | Self::UnknownFormat { .. }
+            | Self::TwoFiles
+            | Self::BadPluginId => StreamResetCode::Malformed,
             Self::BadSize { .. } | Self::Overrun { .. } => StreamResetCode::TooLarge,
             Self::OffsetBeyondEnd { .. } => StreamResetCode::NotAllowed,
             Self::Truncated { .. } => StreamResetCode::Cancelled,
@@ -202,6 +216,8 @@ impl TransferError {
             Self::BadToken { .. }
             | Self::BadHash { .. }
             | Self::UnknownFormat { .. }
+            | Self::TwoFiles
+            | Self::BadPluginId
             | Self::OffsetBeyondEnd { .. }
             | Self::Truncated { .. } => StatusCode::Invalid,
         }
@@ -217,6 +233,67 @@ impl TransferError {
 pub fn upload_token(header: &UploadHeader) -> Result<[u8; UPLOAD_TOKEN_LEN], TransferError> {
     <[u8; UPLOAD_TOKEN_LEN]>::try_from(&header.token[..]).map_err(|_| TransferError::BadToken {
         len: header.token.len(),
+    })
+}
+
+/// What a client downloads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Download {
+    /// The file of a message.
+    Attachment(AttachmentId),
+    /// A part of a plugin.
+    PluginPart {
+        /// The id of the plugin, as long as one may be and no more checked
+        /// than that.
+        plugin: String,
+        /// The hash of the part.
+        sha512: [u8; CONTENT_HASH_LEN],
+    },
+}
+
+impl Download {
+    /// The header that asks for this file from `offset` on.
+    #[must_use]
+    pub fn header(&self, offset: u64) -> DownloadHeader {
+        let (attachment_id, plugin_part) = match self {
+            Self::Attachment(attachment) => (attachment.0, None),
+            Self::PluginPart { plugin, sha512 } => {
+                let part = PluginPartName {
+                    plugin_id: plugin.clone(),
+                    sha512: bytes::Bytes::copy_from_slice(sha512),
+                };
+                (0, Some(part))
+            }
+        };
+        DownloadHeader {
+            attachment_id,
+            offset,
+            plugin_part,
+        }
+    }
+}
+
+/// What the header of a download names. Whether it is there, and whether the
+/// member may have it, is the server's to look up.
+///
+/// # Errors
+///
+/// [`TransferError::TwoFiles`], [`TransferError::BadPluginId`] or
+/// [`TransferError::BadHash`].
+pub fn downloaded(header: &DownloadHeader) -> Result<Download, TransferError> {
+    let Some(part) = &header.plugin_part else {
+        return Ok(Download::Attachment(AttachmentId(header.attachment_id)));
+    };
+    if header.attachment_id != 0 {
+        return Err(TransferError::TwoFiles);
+    }
+    plugins::check_id(&part.plugin_id).map_err(|_| TransferError::BadPluginId)?;
+    let sha512 = part.sha512[..].try_into();
+    Ok(Download::PluginPart {
+        plugin: part.plugin_id.clone(),
+        sha512: sha512.map_err(|_| TransferError::BadHash {
+            len: part.sha512.len(),
+        })?,
     })
 }
 

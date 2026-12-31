@@ -18,6 +18,7 @@ use super::change::{Change, Row};
 use super::party_clock::PartyClock;
 use super::table::{Table, TableFull};
 use crate::page::{PageId, PageView};
+use crate::parts::PluginFace;
 
 /// What a session knows of the plugins of its server.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,6 +30,11 @@ pub struct Plugins {
     pub offered: bool,
     /// The plugins that run, by id.
     pub running: Arc<BTreeMap<String, Arc<Plugin>>>,
+    /// The faces of the plugins, by id, as far as the client has them: that of
+    /// one that just started comes a little later ([`Change::Plugins`] says when),
+    /// or with the plugin if the session had it before.
+    /// The face of one that stopped stays while it has an activity.
+    pub faces: Arc<BTreeMap<String, Arc<PluginFace>>>,
     /// The activities in the channels the member may view, by id. One stays
     /// while its plugin starts anew.
     pub activities: Table<u64, Activity>,

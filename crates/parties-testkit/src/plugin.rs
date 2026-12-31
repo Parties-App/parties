@@ -87,7 +87,7 @@ impl TestPlugin {
     #[must_use]
     pub fn with_weight(mut self, len: usize) -> Self {
         // A section of a kind of its own, whose name has no letter.
-        let section = [vec![0], noise(len)].concat();
+        let section = [vec![0], noise(len, 0)].concat();
         let server = self
             .files
             .iter_mut()
@@ -97,7 +97,25 @@ impl TestPlugin {
             server.extend(leb128(section.len()));
             server.extend(section);
         }
-        self.with_file("assets/noise.png", [icon(), noise(len)].concat())
+        self.with_picture("noise.png", len, 0)
+    }
+
+    /// A picture that takes this many bytes more than its header, which no
+    /// package makes smaller. Another seed makes another picture.
+    #[must_use]
+    pub fn with_picture(self, name: &str, len: usize, seed: u64) -> Self {
+        let picture = [icon(), noise(len, seed)].concat();
+        self.with_file(&format!("assets/{name}"), picture)
+    }
+
+    /// A client part that does nothing, and activities whose page it is: after
+    /// the settings, which have none.
+    #[must_use]
+    pub fn with_client(mut self) -> Self {
+        let activity = "\n[activity]\nchannels = [\"text\"]\nopens = \"page\"\n";
+        self.settings.push_str(activity);
+        let client = component("parties:plugin/time@1.0.0", &["update", "page"]);
+        self.with_file("client.wasm", client)
     }
 
     /// The package.
@@ -124,9 +142,9 @@ impl TestPlugin {
     }
 }
 
-/// Bytes without a pattern, the same every time.
-fn noise(len: usize) -> Vec<u8> {
-    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+/// Bytes without a pattern, the same every time for a seed.
+fn noise(len: usize, seed: u64) -> Vec<u8> {
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15 ^ (seed << 1);
     let mut next = || {
         state ^= state << 13;
         state ^= state >> 7;

@@ -4,7 +4,9 @@ use parties_proto::bytes::Bytes;
 use parties_proto::v2;
 use tokio::sync::oneshot;
 
+use crate::parts::PartName;
 use crate::pictures::{PictureError, PictureHash};
+use crate::session::parts::PartEnd;
 use crate::transfer::worker::{Hashed, StreamFailure, WantedInline};
 use crate::transfer::{TransferError, TransferId};
 
@@ -48,6 +50,10 @@ pub(in crate::session) enum WorkerOutput {
         wanted: WantedInline,
         found: Option<Bytes>,
     },
+    /// The work on a part of a plugin ended.
+    Part { name: PartName, end: PartEnd },
+    /// The next part that did not come may be asked for again.
+    PartIsDue,
     /// A helper that has nothing to report.
     Quiet,
 }

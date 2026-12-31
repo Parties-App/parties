@@ -202,6 +202,16 @@ impl PluginFacts {
         &self.wire
     }
 
+    /// How long the part with this hash is, if it has such a part.
+    pub(crate) fn part_len(&self, sha512: &[u8; CONTENT_HASH_LEN]) -> Option<u64> {
+        let v2::Plugin {
+            face, assets, code, ..
+        } = &self.wire;
+        let mut parts = [face, assets, code].into_iter().flatten();
+        let part = parts.find(|part| part.sha512[..] == sha512[..]);
+        part.map(|part| part.size)
+    }
+
     /// Whether it asks to play sound in the voice channels.
     pub(crate) const fn plays_sound(&self) -> bool {
         self.plays_sound

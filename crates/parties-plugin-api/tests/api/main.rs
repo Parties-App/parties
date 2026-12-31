@@ -9,6 +9,7 @@ mod costs;
 mod differences;
 mod made;
 mod manifests;
+mod messages;
 mod packages;
 mod packing;
 mod page_sliders;

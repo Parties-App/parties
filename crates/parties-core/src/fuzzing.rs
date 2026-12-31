@@ -3,13 +3,16 @@
 use std::sync::LazyLock;
 
 use parties_identity::SigningKey;
+use parties_plugin_api::Face;
 use parties_proto::bytes::Bytes;
 use parties_proto::prost::Message as _;
 use parties_proto::v2;
 use parties_proto::v2::PictureFormat;
 
+use crate::cache::entry::Kind;
 use crate::cache::seal::{CacheSecret, FileName, NONCE_LEN, ServerFolder, ServerKeys};
 use crate::chat::validate::{self, Reader};
+use crate::parts::PluginFace;
 use crate::pictures::{self, PictureHash};
 
 /// Opens `file` as a file of the picture cache, under keys that never
@@ -17,14 +20,17 @@ use crate::pictures::{self, PictureHash};
 #[must_use]
 pub fn open_cached(file: &[u8]) -> Option<Vec<u8>> {
     let keys = keys()?;
-    keys.open(&keys.entry(&PictureHash::of(b"entry")), file.to_vec())
+    keys.open(
+        &keys.entry(Kind::Picture, &PictureHash::of(b"entry")),
+        file.to_vec(),
+    )
 }
 
 /// Seals `content` the way [`open_cached`] opens it.
 #[must_use]
 pub fn seal_cached(content: &[u8]) -> Option<Vec<u8>> {
     let keys = keys()?;
-    let entry = keys.entry(&PictureHash::of(b"entry"));
+    let entry = keys.entry(Kind::Picture, &PictureHash::of(b"entry"));
     keys.seal(&entry, [3; NONCE_LEN], content)
 }
 
@@ -43,6 +49,18 @@ pub fn cache_name(name: &str) -> Option<String> {
     ServerFolder::from_name(name)
         .map(|folder| folder.name())
         .or_else(|| FileName::from_name(name).map(|file| file.name()))
+}
+
+/// What the client shows of a message of a plugin: the line of an activity, and
+/// the answer to a command.
+#[must_use]
+pub fn plugin_says(face: Face, message: v2::PluginMessage) -> Option<[String; 2]> {
+    let face = PluginFace::new(face, [0; 64]);
+    let kind = Some(v2::plugin_text::Kind::Message(message));
+    let text = v2::PluginText { kind };
+    let member = |id: u64| format!("member {id}");
+    let line = face.line("en", &text, member)?;
+    Some([line, face.answer("en", &text, member)?])
 }
 
 /// The format and the size of a picture the client would keep.

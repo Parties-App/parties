@@ -19,7 +19,7 @@ pub const BUSY: &str = "org.example.busy";
 const PACKET: Duration = Duration::from_millis(20);
 
 /// Says one packet, and how long it took until the other heard it.
-async fn spoken(speaker: &Raw, listener: &Raw, track: u32, seq: u16) -> Duration {
+pub async fn spoken(speaker: &Raw, listener: &Raw, track: u32, seq: u16) -> Duration {
     let header = AudioHeader {
         track: TrackId(track),
         seq,

@@ -208,14 +208,12 @@ impl WorldTask {
                 self.apply(outcome);
                 let _ = reply.send((ticket, result));
             }
-            Command::DownloadTicket {
+            Command::Download {
                 session,
-                attachment,
+                wanted,
                 reply,
             } => {
-                let (result, outcome) = self.world.download_ticket(session, attachment, now);
-                self.apply(outcome);
-                let _ = reply.send(result);
+                let _ = reply.send(self.download(session, wanted, now));
             }
             Command::PictureWanted {
                 session,

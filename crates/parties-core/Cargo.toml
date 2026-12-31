@@ -20,6 +20,9 @@ denoise = ["parties-audio/denoise"]
 [dependencies]
 # The wire schema: messages, the request table, limits, close codes.
 parties-proto = { path = "../parties-proto" }
+# The parts of a plugin and their limits: the same rules the server held its
+# package to.
+parties-plugin-api = { path = "../parties-plugin-api" }
 # Permission bits and resolution, for the permissions the server does not
 # send and for previews.
 parties-perm = { path = "../parties-perm" }
@@ -81,6 +84,7 @@ tokio = { version = "1.44", default-features = false, features = ["fs", "io-util
 sha2 = { version = "0.11", default-features = false }
 # The impaired UDP relay: the voice tests put loss and reordering between
 # an engine and the test server.
+parties-plugin-api = { path = "../parties-plugin-api", features = ["fuzzing"] }
 parties-testkit = { path = "../parties-testkit" }
 # The real server, in process: the tests of the ownership claim and of the
 # chat run against what a server really answers, next to the scripted ones.

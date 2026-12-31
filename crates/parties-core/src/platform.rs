@@ -76,6 +76,11 @@ pub trait PlatformServices: Send + Sync + 'static {
     }
 }
 
+/// The wall clock in seconds since the Unix epoch.
+pub(crate) fn unix_seconds(platform: &dyn PlatformServices) -> u64 {
+    u64::try_from(platform.now().unix_millis() / 1000).unwrap_or(0)
+}
+
 /// The platform of a client without a shell: the test kit's bot,
 /// `partiesctl`, the tests of this crate.
 pub struct HeadlessPlatform {

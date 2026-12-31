@@ -9,7 +9,7 @@ use parties_identity::JoinCode;
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::codes::{CloseCode, StreamResetCode};
 use parties_proto::frame::FrameCodec;
-use parties_proto::ids::TrackId;
+use parties_proto::ids::{AttachmentId, TrackId};
 use parties_proto::media::datagram::{
     AudioFlags, AudioHeader, Datagram, KeyframeReason, KeyframeRequest,
 };
@@ -17,7 +17,7 @@ use parties_proto::media::video::{
     VideoCodecId, VideoFlags, VideoFrameHeader, VideoLayer, VideoStreamHeader,
 };
 use parties_proto::stream::StreamType;
-use parties_proto::transfer;
+use parties_proto::transfer::{self, Download};
 use parties_proto::v2::{self, client_frame::Body, event, response::Payload};
 use parties_transport::handshake::client::JoinCredential;
 use parties_transport::{ConnectionLost, FrameReader, Refusal};
@@ -694,10 +694,7 @@ async fn files_go_up_resume_and_come_down_with_their_hash() {
         .expect("a download stream");
     let mut header = BytesMut::new();
     transfer::open(
-        &v2::DownloadHeader {
-            attachment_id: attachment.id,
-            offset: 0,
-        },
+        &Download::Attachment(AttachmentId(attachment.id)).header(0),
         &mut header,
     )
     .expect("a header");

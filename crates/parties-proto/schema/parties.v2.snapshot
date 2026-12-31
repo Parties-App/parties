@@ -545,6 +545,7 @@ message parties.v2.DownloadAccepted
 message parties.v2.DownloadHeader
   1 attachment_id: uint64
   2 offset: uint64
+  3 plugin_part: message parties.v2.PluginPartName
 
 message parties.v2.DownloadReply
   1 accepted: message parties.v2.DownloadAccepted (oneof kind)
@@ -1006,6 +1007,10 @@ message parties.v2.PluginPage
 message parties.v2.PluginPart
   1 sha512: bytes
   2 size: uint64
+
+message parties.v2.PluginPartName
+  1 plugin_id: string
+  2 sha512: bytes
 
 message parties.v2.PluginRemoved
   1 plugin_id: string

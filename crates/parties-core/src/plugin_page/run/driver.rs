@@ -8,37 +8,36 @@
 use core::convert::Infallible;
 use std::sync::Arc;
 
-use parties_plugin_host::client::{Next, OpenError, PageEnd, PageStart, Sending};
+use parties_plugin_host::client::{Next, OpenError, PageEnd, PageStart};
 use parties_proto::plugins::page::ArrivedPicture;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{sleep, sleep_until, timeout};
 
+use super::Place;
 use super::code::{UsedCode, words};
 use super::instance::{self, Instance};
+use super::rounds::Rounds;
 use super::standing::{Standing, Wanted, behind, end_of, may_be_told_more, reason_away, standing};
-use super::{Hash, Place};
-use crate::engine::Shared;
-use crate::limits::{MAX_PAGE_ATTEMPTS, PAGE_END_WITHIN, PAGE_RETRY_MIN, PAGE_STAYED};
+use crate::limits::{PAGE_END_WITHIN, PAGE_RETRY_MIN};
 use crate::page::{OpenPageError, Page, PageEvent, PageState};
 use crate::parts::PluginAssets;
 use crate::plugin_page::board::{Board, Plain};
-use crate::plugin_page::{PageContext, PluginPageEnd, PluginPageState, RunPage};
+use crate::plugin_page::{PageContext, PluginPageEnd, PluginPageState};
 use crate::session::{SessionHandle, SessionReader};
 use crate::state::SessionState;
 
 /// See the module.
 pub(super) struct Driver {
-    pub(super) shared: Arc<Shared>,
+    runtime: Handle,
+    /// Set when the engine ends.
+    shutdown: watch::Receiver<bool>,
     pub(super) session: SessionHandle,
     pub(super) reader: SessionReader,
     pub(super) activity_id: u64,
     pub(super) board: Arc<Board>,
     pub(super) context: watch::Receiver<PageContext>,
-    /// The person wants the code there is now although Parties ended with it.
-    pub(super) all_the_same: bool,
-    /// The code they said it of.
-    pub(super) trusted: Option<Hash>,
     rounds: Rounds,
     /// The plugin of the activity, once that was seen.
     pub(super) plugin: Option<String>,
@@ -47,6 +46,10 @@ pub(super) struct Driver {
     pub(super) instance: Option<Instance>,
     /// The run before, until nothing of it is left.
     pub(super) closing: Option<JoinHandle<PageEnd>>,
+    /// Whether some code of it ran, and what that drew may still be shown.
+    pub(super) has_run: bool,
+    /// Free again after all of the above is gone.
+    pub(super) place: Place,
 }
 
 /// The parts the page runs on.
@@ -54,13 +57,6 @@ pub(super) struct Used {
     pub parts: Wanted,
     pub code: UsedCode,
     pub assets: Arc<PluginAssets>,
-}
-
-/// How often the page began a round, and since when it is open in this one.
-#[derive(Default)]
-struct Rounds {
-    count: u32,
-    since: Option<Instant>,
 }
 
 /// The page is over by the time this goes, whatever became of its task.
@@ -78,6 +74,8 @@ enum Step {
     Said(Next),
     Changed(Option<Arc<SessionState>>),
     Turned,
+    /// It is time to look for room for a picture.
+    AsksAgain,
 }
 
 /// What comes after a step.
@@ -88,88 +86,78 @@ enum Then {
     NewRound,
 }
 
-impl Rounds {
-    /// Another one begins.
-    fn begin(&mut self) -> Result<(), PluginPageEnd> {
-        let since = self.since.take();
-        if since.is_some_and(|since| since.elapsed() >= PAGE_STAYED) {
-            self.count = 0;
-        }
-        if self.count >= MAX_PAGE_ATTEMPTS {
-            return Err(PluginPageEnd::GaveUp);
-        }
-        self.count += 1;
-        Ok(())
-    }
-
-    /// The page has drawn something.
-    fn opened(&mut self) {
-        self.since.get_or_insert_with(Instant::now);
-    }
-}
-
 impl Driver {
     pub fn new(
         session: SessionHandle,
-        shared: &Arc<Shared>,
+        runtime: &Handle,
+        shutdown: watch::Receiver<bool>,
         board: Arc<Board>,
-        wanted: &RunPage,
+        activity_id: u64,
+        place: Place,
     ) -> Self {
         Self {
-            shared: Arc::clone(shared),
+            runtime: runtime.clone(),
+            shutdown,
             reader: session.reader(),
             session,
-            activity_id: wanted.activity_id,
+            activity_id,
             context: board.context(),
             board,
-            all_the_same: wanted.all_the_same,
-            trusted: None,
             rounds: Rounds::default(),
             plugin: None,
             used: None,
             link: None,
             instance: None,
             closing: None,
+            has_run: false,
+            place,
         }
     }
 
     /// Runs the page until it is over, which is said when nothing of it is
     /// left.
-    pub async fn drive(mut self, place: Place, sending: Sending) {
+    pub async fn drive(mut self) {
         let board = Arc::clone(&self.board);
         let _ends = Ends(Arc::clone(&board));
-        let mut shutdown = self.shared.shutdown();
+        let mut shutdown = self.shutdown.clone();
         let end = tokio::select! {
             biased;
             () = board.stopped() => PluginPageEnd::Closed,
             _ = shutdown.wait_for(|is_ending| *is_ending) => PluginPageEnd::Closed,
-            end = self.live(&sending) => end,
+            end = self.live() => end,
         };
         self.close().await;
-        if let Some(used) = self.used.take() {
-            used.code.release().await;
-        }
-        drop((self, place));
+        self.let_go().await;
+        drop(self);
         board.end(end);
     }
 
-    async fn live(&mut self, sending: &Sending) -> PluginPageEnd {
-        let Err(end) = self.go_round(sending).await;
+    /// Lets go of the parts it ran on. The pictures of what is drawn stay.
+    pub(super) async fn let_go(&mut self) {
+        if let Some(used) = self.used.take() {
+            used.code.release().await;
+        }
+    }
+
+    async fn live(&mut self) -> PluginPageEnd {
+        let Err(end) = self.go_round().await;
         end
     }
 
-    async fn go_round(&mut self, sending: &Sending) -> Result<Infallible, PluginPageEnd> {
+    async fn go_round(&mut self) -> Result<Infallible, PluginPageEnd> {
         loop {
-            self.rounds.begin()?;
+            // What has become of its activity says more than that it is enough.
             let parts = self.wanted().await?;
+            self.rounds.begin()?;
             if self.prepare(&parts).await? {
                 self.connect().await?;
-                self.follow(sending).await?;
+                self.follow().await?;
                 self.close().await;
             } else {
                 // The plugin is gone or another. The state says so in a moment.
                 sleep(PAGE_RETRY_MIN).await;
             }
+            self.rounds.end();
         }
     }
 
@@ -183,7 +171,7 @@ impl Driver {
     async fn halt(&mut self) {
         if let Some(instance) = self.instance.take() {
             self.board.say(Plain::halts);
-            self.closing = Some(self.shared.runtime.spawn(instance.page.close()));
+            self.closing = Some(self.runtime.spawn(instance.page.close()));
         }
         if let Some(closing) = &mut self.closing {
             // It fails only with the runtime.
@@ -226,12 +214,19 @@ impl Driver {
     }
 
     /// Carries what is said until the plugin has other parts.
-    async fn follow(&mut self, sending: &Sending) -> Result<(), PluginPageEnd> {
+    async fn follow(&mut self) -> Result<(), PluginPageEnd> {
         while let Some(link) = &mut self.link {
             let instance = &mut self.instance;
             // What the page has not taken waits at the link, and then at the
             // server.
             let may_hear = instance.as_ref().is_none_or(Instance::has_room);
+            let asks_again_at = instance.as_ref().and_then(Instance::asks_again_at);
+            let is_time = async {
+                match asks_again_at {
+                    Some(at) => sleep_until(at).await,
+                    None => core::future::pending().await,
+                }
+            };
             let said = async {
                 match instance {
                     Some(instance) => instance.next().await,
@@ -243,11 +238,12 @@ impl Driver {
                 next = said => Step::Said(next),
                 state = self.reader.changed() => Step::Changed(state),
                 _ = self.context.changed() => Step::Turned,
+                () = is_time => Step::AsksAgain,
             };
             let then = match step {
                 Step::Heard(event) => {
                     let event = event.ok_or(PluginPageEnd::Closed)?;
-                    self.hear(event, sending).await?
+                    self.hear(event).await?
                 }
                 Step::Said(next) => self.say(next)?,
                 Step::Changed(state) => {
@@ -260,6 +256,12 @@ impl Driver {
                     }
                     Then::GoOn
                 }
+                Step::AsksAgain => {
+                    if let Some(instance) = instance {
+                        instance.ask_again(&self.place.given, link);
+                    }
+                    Then::GoOn
+                }
             };
             if then == Then::NewRound {
                 return Ok(());
@@ -269,7 +271,7 @@ impl Driver {
     }
 
     /// The link says this.
-    async fn hear(&mut self, event: PageEvent, sending: &Sending) -> Result<Then, PluginPageEnd> {
+    async fn hear(&mut self, event: PageEvent) -> Result<Then, PluginPageEnd> {
         match event {
             PageEvent::Began => {
                 self.halt().await;
@@ -277,7 +279,7 @@ impl Driver {
                 if self.is_outdated(&state) {
                     return Ok(Then::NewRound);
                 }
-                self.begin(&state, sending).await?;
+                self.begin(&state).await?;
             }
             PageEvent::Room => {
                 if let (Some(instance), Some(link)) = (&mut self.instance, &self.link) {
@@ -297,21 +299,17 @@ impl Driver {
     }
 
     /// Runs the code for a link that is new to the plugin.
-    async fn begin(
-        &mut self,
-        state: &SessionState,
-        sending: &Sending,
-    ) -> Result<(), PluginPageEnd> {
-        let host = self.shared.plugin_pages.codes.host().await?;
+    async fn begin(&mut self, state: &SessionState) -> Result<(), PluginPageEnd> {
+        let host = self.place.pages.codes.host().await?;
         let used = self.used.as_ref().ok_or(PluginPageEnd::OurFault)?;
-        let code = used.code.get().ok_or(PluginPageEnd::OurFault)?;
+        let code = used.code.opens().await.ok_or(PluginPageEnd::OurFault)?;
         let context = self.context.borrow_and_update().clone();
         let clock = state.plugins.time.clone();
         let start = PageStart {
             code,
             context: instance::context(instance::me(state), context),
             now: Arc::new(move || clock.now_ms().unwrap_or(0)),
-            sending: sending.clone(),
+            sending: self.place.sending.clone(),
         };
         let page = host.open(start).map_err(|error: OpenError| {
             // There is a place for every page there may be.
@@ -319,24 +317,29 @@ impl Driver {
             PluginPageEnd::OurFault
         })?;
         self.instance = Some(Instance::new(page, Arc::clone(&used.assets), state));
+        self.has_run = true;
         Ok(())
     }
 
     /// A picture of the plugin came, or is none any more.
-    fn keep(&self, picture: &ArrivedPicture) {
+    fn keep(&mut self, picture: &ArrivedPicture) {
         let name = &picture.name;
-        if !self.instance.as_ref().is_some_and(|page| page.shows(name)) {
+        let instance = self.instance.as_mut();
+        let Some(instance) = instance.filter(|instance| instance.shows(name)) else {
             return;
-        }
-        let room = &self.shared.plugin_pages.given;
+        };
+        let mut homeless = None;
         let keep = || {
-            let kept = room.keep(picture.file.as_ref()?);
+            let file = picture.file.as_ref()?;
+            let kept = self.place.given.keep(file);
             if kept.is_none() {
-                tracing::warn!("a picture of a plugin has no room beside those of the other pages");
+                homeless = Some(file.len());
+                tracing::debug!("a picture of a plugin finds no room beside those of the others");
             }
             kept
         };
         self.board.say(|plain| plain.picture(name, keep));
+        instance.has_picture(name, homeless);
     }
 
     // --------------------------------------------------------------- the page
@@ -347,6 +350,7 @@ impl Driver {
             Next::News(news) => news,
             Next::Ended(end) => {
                 self.instance = None;
+                self.board.say(Plain::halts);
                 return Err(end_of_run(&end));
             }
         };
@@ -460,39 +464,12 @@ fn end_of_run(end: &PageEnd) -> PluginPageEnd {
 }
 
 #[cfg(test)]
-mod tests {
-    use core::time::Duration;
-
+pub(super) mod tests {
     use super::*;
     use crate::plugin_page::drawing::Size;
 
-    /// So many rounds and one more, and all of them again for a page that was
-    /// open for long enough, and not for one that waited as long.
-    #[tokio::test(start_paused = true)]
-    async fn a_page_begins_so_many_rounds() {
-        let mut rounds = Rounds::default();
-        for _ in 0..MAX_PAGE_ATTEMPTS - 1 {
-            assert_eq!(rounds.begin(), Ok(()));
-        }
-        sleep(2 * PAGE_STAYED).await;
-        assert_eq!(rounds.begin(), Ok(()));
-        rounds.opened();
-        sleep(PAGE_STAYED / 2).await;
-        // What it draws later is not when it opened.
-        rounds.opened();
-        sleep(PAGE_STAYED / 2).await;
-        for _ in 0..MAX_PAGE_ATTEMPTS {
-            assert_eq!(rounds.begin(), Ok(()));
-        }
-        rounds.opened();
-        sleep(PAGE_STAYED - Duration::from_secs(1)).await;
-        assert_eq!(rounds.begin(), Err(PluginPageEnd::GaveUp));
-    }
-
-    /// Whatever becomes of the task of a page, whoever draws it hears the end.
-    #[tokio::test]
-    async fn a_page_whose_task_is_gone_is_over() {
-        let context = PageContext {
+    pub fn context() -> PageContext {
+        PageContext {
             place: Size {
                 width: 1.0,
                 height: 1.0,
@@ -501,8 +478,13 @@ mod tests {
             dark: false,
             still: false,
             language: "en".to_owned(),
-        };
-        let board = Arc::new(Board::new(context));
+        }
+    }
+
+    /// Whatever becomes of the task of a page, whoever draws it hears the end.
+    #[tokio::test]
+    async fn a_page_whose_task_is_gone_is_over() {
+        let board = Arc::new(Board::new(context()));
         let ends = Ends(Arc::clone(&board));
         let task = tokio::spawn(async move {
             let _ends = ends;

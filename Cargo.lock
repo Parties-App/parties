@@ -4640,6 +4640,7 @@ dependencies = [
  "tokio",
  "tracing",
  "wit-component",
+ "wit-parser",
 ]
 
 [[package]]

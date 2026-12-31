@@ -24,6 +24,7 @@ fn page() -> (PluginPage, Arc<Board>) {
         activity_id: 1,
         board: Arc::clone(&board),
         shown: Arc::default(),
+        run: 0,
     };
     (page, board)
 }
@@ -85,10 +86,11 @@ async fn a_slow_drawer_gets_the_newest_page_and_what_differs() {
     nothing(&mut page).await;
     let first = drawn("0", "card");
     let kept = Arc::downgrade(&first);
-    board.say(|plain| plain.shows(first, &assets(), Box::new(|_| true)));
+    let assets = assets();
+    board.say(|plain| plain.shows(first, &assets, Box::new(|_| true)));
     for text in 1..=1000 {
         let next = drawn(&text.to_string(), "card");
-        board.say(|plain| plain.shows(next, &assets(), Box::new(|_| true)));
+        board.say(|plain| plain.shows(next, &assets, Box::new(|_| true)));
     }
     assert!(kept.upgrade().is_none(), "nobody takes that one any more");
     let first = news(&mut page).await;
@@ -97,8 +99,78 @@ async fn a_slow_drawer_gets_the_newest_page_and_what_differs() {
     assert!(first.page.is_some());
     nothing(&mut page).await;
     // The same once more is nothing new.
-    board.say(|plain| plain.shows(drawn("1000", "card"), &assets(), Box::new(|_| true)));
+    board.say(|plain| plain.shows(drawn("1000", "card"), &assets, Box::new(|_| true)));
     nothing(&mut page).await;
+}
+
+/// What a person did to a page the run before has drawn is not for the next
+/// one, also when that has drawn and whoever draws does not know it yet.
+#[tokio::test]
+async fn what_is_done_to_a_page_reaches_the_run_that_drew_it() {
+    let (mut page, board) = page();
+    let press = || Action::Pressed("text".to_owned());
+    let files = assets();
+    let shows = |text: &str| {
+        let page = drawn(text, "card");
+        board.say(|plain| plain.shows(page, &files, Box::new(|_| true)));
+    };
+    shows("a");
+    // Nothing was given out yet.
+    assert_eq!(page.act(press()), Acted::Refused);
+    news(&mut page).await;
+    assert_eq!(page.act(press()), Acted::Told);
+    shows("b");
+    assert_eq!(page.act(press()), Acted::Told);
+    board.say(Plain::halts);
+    shows("c");
+    assert_eq!(page.act(press()), Acted::Refused);
+    news(&mut page).await;
+    assert_eq!(page.act(press()), Acted::Told);
+    // The next one may draw the very same, and that is live as well.
+    board.say(Plain::halts);
+    shows("c");
+    assert_eq!(page.act(press()), Acted::Refused);
+    assert_eq!(news(&mut page).await.page, None);
+    assert_eq!(page.act(press()), Acted::Told);
+}
+
+/// Whoever draws hears when the pictures of the package came, are others or
+/// went, and which members the first page of a run names.
+#[tokio::test]
+async fn whoever_draws_hears_what_became_of_pictures_and_members() {
+    let (mut page, board) = page();
+    let ace = Picture::Packed("ace.png".to_owned());
+    let shows = |files: &Arc<PluginAssets>| {
+        let page = drawn("a", "card");
+        board.say(|plain| plain.shows(page, files, Box::new(|_| true)));
+    };
+    let [old, new] = [assets(), assets()];
+    shows(&old);
+    assert!(news(&mut page).await.packed);
+    // Another run of the same version.
+    board.say(Plain::halts);
+    shows(&old);
+    assert!(!news(&mut page).await.packed);
+    shows(&new);
+    assert!(news(&mut page).await.packed);
+    board.say(Plain::forget_assets);
+    assert_eq!(page.picture(&ace), None);
+    assert!(news(&mut page).await.packed);
+    board.say(Plain::forget_assets);
+    nothing(&mut page).await;
+
+    let member = PageMember {
+        user_id: 1,
+        name: "Ada".to_owned(),
+        picture: None,
+    };
+    let names = |members: &[PageMember]| board.say(|plain| plain.names(members.into()));
+    names(&[]);
+    nothing(&mut page).await;
+    names(&[member]);
+    assert!(news(&mut page).await.members);
+    names(&[]);
+    assert!(news(&mut page).await.members && page.members().is_empty());
 }
 
 #[tokio::test]
@@ -162,6 +234,7 @@ async fn nothing_is_left_of_a_page_that_is_over() {
     board.say(|plain| plain.shows(drawn("a", "card"), &files, Box::new(|_| true)));
     board.say(|plain| plain.picture("card", || Some(file)));
     let press = || Action::Pressed("text".to_owned());
+    news(&mut page).await;
     assert_eq!(page.act(press()), Acted::Told);
     board.say(Plain::halts);
     assert_eq!(page.act(press()), Acted::Refused);

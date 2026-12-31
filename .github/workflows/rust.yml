@@ -211,11 +211,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/deps-cache.sh push ${{ matrix.os }}
-      # The tests of `parties-plugin-host` compile a plugin, and need no network
-      # for it when its crates are there.
-      - name: Crates of the plugins
+      # The tests of `parties-plugin-host` compile a plugin and ask what the
+      # client for Android is made of, and need no network for it when the
+      # crates of these two workspaces are there.
+      - name: Crates of the other workspaces
         if: ${{ !cancelled() }}
-        run: cargo fetch --locked --manifest-path plugins/Cargo.toml
+        run: |
+          cargo fetch --locked --manifest-path plugins/Cargo.toml
+          cargo fetch --locked --manifest-path apps/parties-android/Cargo.toml
       # Two programs at a time: with four, a dozen of those that keep time with
       # a clock failed on Windows. One that fails runs once more, alone, and the
       # page of the run names it when it passes then.

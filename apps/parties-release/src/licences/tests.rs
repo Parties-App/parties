@@ -112,8 +112,8 @@ fn every_package_has_notices_of_what_is_in_it() {
     assert!(has(windows, "windows-service ") && !has(windows, "pulseaudio "));
     assert!(has(linux, "pulseaudio ") && !has(linux, "windows"));
     assert!(has(arm, "pulseaudio "));
-    // What runs the plugins is in the server alone.
-    for papers in [windows, linux, arm] {
+    // What runs the plugins is in the server and in the clients for desktops.
+    for papers in [windows, linux, arm, client, mac, desktop] {
         for name in [
             "wasmtime ",
             "cranelift-assembler-x64 ",
@@ -125,7 +125,8 @@ fn every_package_has_notices_of_what_is_in_it() {
         assert!(papers.notices.contains("LLVM Exceptions to the Apache 2.0"));
         assert!(papers.notices.contains("Copyright 2015, VIXL authors"));
     }
-    for papers in [client, mac, desktop, android, ios] {
+    // No code of a plugin runs on a phone.
+    for papers in [android, ios] {
         assert!(!has(papers, "wasmtime") && !has(papers, "cranelift"));
     }
     for name in [

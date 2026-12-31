@@ -98,6 +98,11 @@ impl Fetch {
         let (kind, send, recv): (_, _, RecvStream) =
             soon(incoming.accept()).await.expect("a stream with a type");
         assert_eq!(kind, StreamType::Download);
+        Some(Self::of(send, recv).await)
+    }
+
+    /// The download that was asked for on this stream.
+    pub async fn of(send: SendStream, recv: RecvStream) -> Self {
         let mut asked = FrameReader::<v2::DownloadHeader>::new(recv, FrameCodec::TRANSFER);
         let header = soon(asked.next())
             .await
@@ -105,12 +110,12 @@ impl Fetch {
             .expect("a header");
         assert_eq!((header.attachment_id, header.offset), (0, 0));
         let part = header.plugin_part.expect("a part of a plugin");
-        Some(Self {
+        Self {
             plugin: part.plugin_id,
             sha512: part.sha512,
             send,
             _asked: asked,
-        })
+        }
     }
 
     pub async fn says(&mut self, reply: impl Into<v2::DownloadReply>) {

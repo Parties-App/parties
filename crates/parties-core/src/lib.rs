@@ -500,8 +500,8 @@ pub use parts::{
 pub use pictures::{Picture, PictureError, PictureHash, PictureLookup, PictureUpdate};
 pub use platform::{HeadlessPlatform, PlatformServices};
 pub use plugin_page::{
-    Acted, CodeFault, PageContext, PageMember, PageSound, PluginPage, PluginPageEnd,
-    PluginPageNews, PluginPageState, RunPage, RunPageError,
+    Acted, CodeFault, CodeStage, PageCodeName, PageContext, PageMember, PageSound, PluginPage,
+    PluginPageEnd, PluginPageNews, PluginPageState, RunPage, RunPageError, UnexpectedEnd,
 };
 pub use query::{
     Lookups, QueryControl, QueryCounters, QueryFailure, QueryPolicy, QueryState, Reach,

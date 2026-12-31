@@ -572,8 +572,8 @@ Column at most 440 wide, padding 24, gap 4, align center
 | Its page was open | Open `<name>` again? | Parties ended unexpectedly while `<name>` was open. It may have been a power cut, or something else. |
 | Its code was being made ready, or waited for that | Open `<name>` again? | Parties ended unexpectedly while `<name>` was getting ready. It may have been a power cut, or something else. |
 
-- **The engine gives one reason for both** (`EndedWhileOpen`), for its note holds only the version and the hash of the code. The second sentence needs the note to say which of the two it was. Until then the first stands
-  in both cases.
+- **The engine says which of the two it was** (`PartiesEnded`, `during`), for its note holds that beside the version and the hash of the code. It names the code as well, and "Open anyway" gives that name back
+  (`RunPage::all_the_same`).
 - **It is asked when the page is opened**, and never by itself at the start of Parties: no page opens by itself. If several were open, each asks when it is opened.
 - It is asked of the code, not of the activity: the same plugin in another channel asks as well. An updated plugin does not ask, nor does another version of Parties.
 - **Neither button is filled**, for Parties recommends neither. No checkbox "Do not ask again".

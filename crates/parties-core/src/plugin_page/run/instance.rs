@@ -7,8 +7,9 @@ use parties_plugin_host::client::{self as host, News, Next, OpenPage};
 use parties_proto::limits::{MAX_PAGE_MESSAGE_LEN, PAGE_WINDOW};
 use parties_proto::plugins::page::{PageError, UnderWay, cost};
 use parties_proto::v2::{Member, PageCredit};
+use tokio::time::Instant;
 
-use super::given::AskedPictures;
+use super::given::{AskedPictures, GivenShare};
 use crate::page::{NotSent, Page};
 use crate::parts::PluginAssets;
 use crate::pictures::PictureHash;
@@ -29,7 +30,8 @@ pub(super) struct Instance {
     pictures: AskedPictures,
     /// Whom it names, and what it was told of them.
     named: BTreeSet<u64>,
-    members: Vec<PageMember>,
+    /// `None` before its first page.
+    members: Option<Vec<PageMember>>,
     /// The user, as it was told.
     me: host::Member,
     /// The directory all this is from.
@@ -71,7 +73,7 @@ impl Instance {
             outbox: VecDeque::new(),
             pictures: AskedPictures::default(),
             named: BTreeSet::new(),
-            members: Vec::new(),
+            members: None,
             me: me(state),
             directory: state.members.clone(),
         }
@@ -139,13 +141,31 @@ impl Instance {
         }
     }
 
+    /// One of them came, or is none any more. `homeless` is its length when
+    /// there was no room for it.
+    pub fn has_picture(&mut self, picture: &str, homeless: Option<usize>) {
+        self.pictures.came(picture, homeless);
+    }
+
+    /// When to [ask again](Self::ask_again).
+    pub fn asks_again_at(&self) -> Option<Instant> {
+        self.pictures.again_at()
+    }
+
+    /// Asks for a picture that found no room, if there is some now.
+    pub fn ask_again(&mut self, room: &GivenShare, link: &Page) {
+        if let Some(name) = self.pictures.again(room) {
+            let _ = link.ask_picture(&name);
+        }
+    }
+
     /// Whether the newest page shows this picture.
     pub fn shows(&self, picture: &str) -> bool {
         self.pictures.is_shown(picture)
     }
 
     /// The newest page names these. Everything about them, if anything is
-    /// another; the page hears of it as well.
+    /// another or it is the first page; the page hears of what is another.
     pub fn name(
         &mut self,
         named: BTreeSet<u64>,
@@ -155,20 +175,24 @@ impl Instance {
         self.directory = state.members.clone();
         let known = |id: &u64| member(state, *id);
         let members: Vec<PageMember> = self.named.iter().filter_map(known).collect();
-        if members == self.members {
+        if self.members.as_ref() == Some(&members) {
             return None;
         }
-        let told = members.iter().map(|member| host::Member {
-            id: member.user_id,
-            name: member.name.clone(),
-        });
-        self.page.members(told.collect());
-        self.members = members;
-        Some(self.members.as_slice().into())
+        if !members.is_empty() || self.members.is_some() {
+            let told = members.iter().map(|member| host::Member {
+                id: member.user_id,
+                name: member.name.clone(),
+            });
+            self.page.members(told.collect());
+        }
+        let shown = members.as_slice().into();
+        self.members = Some(members);
+        Some(shown)
     }
 
     /// The state of the session is another. As [`name`](Self::name), and the
-    /// page hears of another name of the user.
+    /// page hears of another name of the user. Before its first page it names
+    /// nobody, and that is no news of those the page before it names.
     pub fn look(
         &mut self,
         state: &SessionState,
@@ -183,6 +207,7 @@ impl Instance {
         if is_same && self.directory.same(&state.members) {
             return None;
         }
+        self.members.as_ref()?;
         let named = core::mem::take(&mut self.named);
         self.name(named, state)
     }

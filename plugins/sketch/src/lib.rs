@@ -59,6 +59,11 @@ impl State {
             Input::Context(context) => {
                 self.name = context.me.name;
                 // The only word it hears before the first page.
+                if context.language == "x-quiet" {
+                    // It says who the user is, and has nothing to show.
+                    client::send(self.name.as_bytes());
+                    return false;
+                }
                 strain::obey(&context.language);
                 "context".to_owned()
             }

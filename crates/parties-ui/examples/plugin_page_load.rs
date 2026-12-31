@@ -4,10 +4,14 @@
 //! cargo run --release -p parties-ui --example plugin_page_load
 //! ```
 //!
-//! It prints two times for each page: of [`PageBoard::show`], which is not on
-//! the window's thread, and of a pass of the window: its components, its layout
-//! and the list of what is drawn, without drawing it. The graphics card is
-//! not in these numbers, nor are the pictures of letters.
+//! It prints what each page costs by itself: the time of [`PageBoard::show`],
+//! which is not on the window's thread, and of the window until the page is
+//! drawn: its components, its layout and the list of what is drawn, without
+//! drawing it. The graphics card is not in these numbers, nor are the pictures of
+//! letters.
+//!
+//! Then it lets pages come by the clock, 30 times a second, and prints how much of
+//! its time the window worked, and the longest of its passes.
 
 use std::{
     sync::{
@@ -17,68 +21,145 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lurq::app::{App, Tree};
-use parties_plugin_api::page::{Difference, Page, Picture};
+use lurq::{
+    app::{App, Tree, component::Component, ctx::Ctx},
+    components::{Column, Stack},
+    node::Element,
+};
+use parties_plugin_api::page::{Page, Picture};
 use parties_ui::{
-    components::plugin_page::{PageBoard, PageGiven, PluginPageView},
+    components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{
         PARTY_MS, Told, cover,
         hostile::{
-            Hurt, all_moving, deep, full_of_pictures, full_of_text, long_list,
-            one_picture_everywhere,
+            Hurt, all_moving, another_first, crowded_out, crowding_messages, deep,
+            full_of_pictures, full_of_text, long_list, new_first, one_member_everywhere,
+            one_picture_everywhere, other_width,
         },
         people,
     },
-    theme,
+    theme::{self, LightId, Tokens},
 };
 
 /// How many pages follow the first one: ten seconds of 30 a second.
 const PAGES: u32 = 300;
 /// The same for a page that is made to hurt.
 const HURTING_PAGES: u32 = 10;
+/// How long pages come by the clock.
+const LONG: Duration = Duration::from_secs(4);
+/// Between two of them.
+const BETWEEN: Duration = Duration::from_millis(33);
+/// Between two frames of the window.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// The pages of the window, one below the other.
+struct Room;
+
+#[derive(Clone)]
+struct RoomProps(Vec<PageBoard>);
+
+/// It is mounted once.
+impl PartialEq for RoomProps {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Component for Room {
+    type Props = RoomProps;
+
+    fn create(_ctx: &mut Ctx) -> Self {
+        Self
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+        ctx.provide_if_changed(Tokens::for_light(LightId::default()));
+        let boards = ctx.props::<RoomProps>().0.clone();
+        let high = 708.0 / boards.len() as f32;
+        let pages = (0..).zip(boards).map(|(at, board)| {
+            let key: String = format!("page {at}");
+            let view = Element::component_keyed::<PluginPageView>(key, board);
+            Stack::new().size(1_108.0, high).child(view)
+        });
+        Column::new().with_children(pages)
+    }
+}
 
 struct Window {
     app: App,
     tree: Tree,
-    board: PageBoard,
-    page: Arc<Page>,
+    boards: Vec<PageBoard>,
     party_ms: Arc<AtomicU64>,
 }
 
 impl Window {
-    fn new() -> Self {
+    /// A page that has no other beside it and is drawn when it comes: for its
+    /// turns the time stands still.
+    fn alone() -> Self {
+        let now = Instant::now();
+        Self::with(1, |given| {
+            PageBoard::among(given, &PageTurns::by(move || now))
+        })
+    }
+
+    /// So many pages, which take their turns by the clock.
+    fn of(count: usize) -> Self {
+        Self::with(count, PageBoard::new)
+    }
+
+    fn with(count: usize, board: impl Fn(PageGiven) -> PageBoard) -> Self {
         let mut app = App::new();
         theme::install(&mut app);
         let mut tree = Tree::new();
-        tree.resize(1108, 708);
+        tree.resize(1_108, 708);
         let party_ms = Arc::new(AtomicU64::new(PARTY_MS));
-        let time = Arc::clone(&party_ms);
-        let board = PageBoard::new(PageGiven {
-            time: Arc::new(move || Some(time.load(Ordering::Relaxed))),
-            texts: Arc::new(Told::default()),
-            touch: false,
-            acts: Arc::new(|_| {}),
-        });
-        tree.mount_root::<PluginPageView>(&mut app, board.clone());
+        let given = || {
+            let time = Arc::clone(&party_ms);
+            PageGiven {
+                time: Arc::new(move || Some(time.load(Ordering::Relaxed))),
+                texts: Arc::new(Told {
+                    messages: crowding_messages().into_iter().collect(),
+                    ..Told::default()
+                }),
+                touch: false,
+                acts: Arc::new(|_| {}),
+            }
+        };
+        let boards: Vec<PageBoard> = (0..count).map(|_| board(given())).collect();
+        tree.mount_root::<Room>(&mut app, RoomProps(boards.clone()));
         tree.pass_headless(&mut app);
-        board.set_people(people());
+        for board in &boards {
+            board.set_people(people());
+        }
         Self {
             app,
             tree,
-            board,
-            page: Arc::default(),
+            boards,
             party_ms,
         }
     }
 
     /// How long `page` takes away from the window's thread and on it.
-    fn show(&mut self, page: Arc<Page>) -> (Duration, Duration) {
+    fn show(&mut self, page: &Arc<Page>) -> (Duration, Duration) {
         let started = Instant::now();
-        let difference = Difference::between(&self.page, &page);
-        // Whoever shows pages waits after each: here all follow at once.
-        let _ = self.board.show(&page, &difference);
-        self.page = page;
-        (started.elapsed(), self.pass())
+        self.boards[0].show(page);
+        (started.elapsed(), self.settle())
+    }
+
+    /// How long the window works until all that is asked for is drawn.
+    fn settle(&mut self) -> Duration {
+        let now = Instant::now();
+        (0..4).map(|_| self.frame(now)).sum()
+    }
+
+    /// As the window of the client: it draws only what changes.
+    fn frame(&mut self, now: Instant) -> Duration {
+        let took = self.tick(now);
+        let changes_at = self.tree.next_timeline_change();
+        if !self.tree.needs_redraw() && changes_at.is_none_or(|at| at > now + FRAME) {
+            return took;
+        }
+        took + self.pass()
     }
 
     fn pass(&mut self) -> Duration {
@@ -89,10 +170,16 @@ impl Window {
         }
         started.elapsed()
     }
+
+    fn tick(&mut self, now: Instant) -> Duration {
+        let started = Instant::now();
+        self.tree.tick_timers_at(now);
+        started.elapsed()
+    }
 }
 
 /// The median and the longest of some times, in milliseconds.
-fn told(mut times: Vec<Duration>) -> String {
+fn told(times: &mut [Duration]) -> String {
     times.sort_unstable();
     let millis = |time: Duration| time.as_secs_f64() * 1_000.0;
     let median = times.get(times.len() / 2).copied().unwrap_or_default();
@@ -105,27 +192,97 @@ fn told(mut times: Vec<Duration>) -> String {
 }
 
 fn measure(name: &str, pages: u32, page: impl Fn(u32) -> Arc<Page>) {
-    let mut window = Window::new();
-    let (made, first) = window.show(page(0));
+    let mut window = Window::alone();
+    let (made, first) = window.show(&page(0));
     println!(
         "{name}: first page: made {:.2} ms, window {:.2} ms",
         made.as_secs_f64() * 1_000.0,
         first.as_secs_f64() * 1_000.0
     );
-    let next = window.pass();
     let mut made = Vec::new();
     let mut drawn = Vec::new();
     for round in 1..=pages {
-        let (page, window) = window.show(page(round));
+        let (page, window) = window.show(&page(round));
         made.push(page);
         drawn.push(window);
     }
+    println!("  {pages} pages: made {}", told(&mut made));
+    println!("  {pages} pages: window {}", told(&mut drawn));
+}
+
+/// `change` is called for each page of the window, 30 times a second.
+fn share(name: &str, count: usize, change: impl Fn(&PageBoard, u32)) {
+    let mut window = Window::of(count);
+    let boards = window.boards.clone();
+    let changes = |round: u32| {
+        for (board, at) in boards.iter().zip(0_u32..) {
+            change(board, round + at);
+        }
+    };
+    changes(0);
+    // What the first drawing costs is said for each page by itself.
+    let begins = Instant::now();
+    while begins.elapsed() < LONG / 4 {
+        window.frame(Instant::now());
+        std::thread::sleep(FRAME);
+    }
+    let begun = Instant::now();
+    let mut passes = Vec::new();
+    let (mut round, mut given) = (0, Instant::now());
+    while begun.elapsed() < LONG {
+        if given.elapsed() >= BETWEEN {
+            given = Instant::now();
+            round += 1;
+            changes(round);
+        }
+        let took = window.frame(Instant::now());
+        passes.push(took);
+        std::thread::sleep(FRAME.saturating_sub(took));
+    }
+    let busy: Duration = passes.iter().sum();
+    let longest = passes.iter().max().copied().unwrap_or_default();
     println!(
-        "  the pass after it: {:.2} ms",
-        next.as_secs_f64() * 1_000.0
+        "{name}: the window works {:3.0} % of its time, longest {:.1} ms",
+        100.0 * busy.as_secs_f64() / begun.elapsed().as_secs_f64(),
+        longest.as_secs_f64() * 1_000.0
     );
-    println!("  {pages} pages: made {}", told(made));
-    println!("  {pages} pages: window {}", told(drawn));
+}
+
+/// Each of these changes little and costs the window much, or is one of many.
+fn shares() {
+    share("one new before 1,999 texts", 1, |board, round| {
+        board.show(&new_first(round, 1_999));
+    });
+    share("another one before 1,999 symbols", 1, |board, round| {
+        board.show(&another_first(round, 1_999));
+    });
+    share("another width for 256 KiB of texts", 1, |board, round| {
+        board.show(&other_width(round, 260));
+    });
+    share("1,900 texts crowded out and back", 1, |board, round| {
+        board.show(&crowded_out(round));
+    });
+    let everywhere = one_member_everywhere();
+    share("1,999 faces of one who speaks", 1, |board, round| {
+        if round == 0 {
+            board.show(&everywhere);
+        }
+        let speaks = round.is_multiple_of(2).then_some(1);
+        board.set_speaking(speaks.into_iter().collect());
+    });
+    // They are made before: that is not the window's work.
+    let pages: Vec<_> = (0..6)
+        .map(|round| match round % 2 {
+            0 => deep(Hurt::Mixed, round),
+            _ => long_list(round, 249),
+        })
+        .collect();
+    for count in [1, 2, 4] {
+        let name = format!("{count} full pages, each new all the time");
+        share(&name, count, |board, round| {
+            board.show(&pages[round as usize % pages.len()]);
+        });
+    }
 }
 
 fn main() {
@@ -156,6 +313,9 @@ fn main() {
     if is_asked("texts") {
         measure("256 KiB of texts", HURTING_PAGES, full_of_text);
     }
+    if is_asked("share") {
+        shares();
+    }
     if is_asked("moving") {
         moving();
     }
@@ -167,8 +327,8 @@ fn main() {
 
 /// Clocks and bars go on by themselves: ten seconds of them.
 fn moving() {
-    let mut window = Window::new();
-    let (_, first) = window.show(all_moving());
+    let mut window = Window::alone();
+    let (_, first) = window.show(&all_moving());
     println!(
         "1,999 clocks and bars: first {:.2} ms",
         first.as_secs_f64() * 1_000.0
@@ -179,9 +339,7 @@ fn moving() {
         clock += Duration::from_micros(16_667);
         window.party_ms.fetch_add(17, Ordering::Relaxed);
         window.tree.set_timer_clock(Some(clock));
-        let started = Instant::now();
-        window.tree.tick_timers_at(clock);
-        beats.push(started.elapsed() + window.pass());
+        beats.push(window.frame(clock));
     }
     // The bars hear in the first one how long they are.
     let first = beats.remove(0);
@@ -189,61 +347,59 @@ fn moving() {
         "  the frame after it: {:.2} ms",
         first.as_secs_f64() * 1_000.0
     );
-    println!("  599 frames: {}", told(beats));
+    println!("  599 frames: {}", told(&mut beats));
 }
 
 /// The same picture two thousand times.
 fn one_picture() {
-    let mut window = Window::new();
-    let (_, first) = window.show(one_picture_everywhere("it.png"));
+    let mut window = Window::alone();
+    let (_, first) = window.show(&one_picture_everywhere("it.png"));
     println!(
         "1,999 places of one picture: first {:.2} ms",
         first.as_secs_f64() * 1_000.0
     );
     let picture = Picture::Packed("it.png".to_owned());
     let started = Instant::now();
-    window
-        .board
-        .set_picture(&picture, Some(cover(1_024, [20, 40, 160], [250, 180, 90])));
-    println!("  given: {}", told(vec![started.elapsed()]));
+    window.boards[0].set_picture(&picture, Some(cover(1_024, [20, 40, 160], [250, 180, 90])));
+    println!("  given: {}", told(&mut [started.elapsed()]));
     let mut passes = Vec::new();
     for _ in 0..60 {
-        passes.push(window.pass());
+        passes.push(window.frame(Instant::now()));
         std::thread::sleep(Duration::from_millis(16));
     }
     println!(
         "  {} bytes made, window meanwhile: {}",
-        window.board.picture_bytes(),
-        told(passes)
+        window.boards[0].picture_bytes(),
+        told(&mut passes)
     );
 }
 
 /// The largest files there can be, until all that have room are there.
 fn pictures() {
-    let mut window = Window::new();
+    let mut window = Window::alone();
     let (page, names) = full_of_pictures(400.0);
-    window.show(page);
+    window.show(&page);
     let file = cover(4_096, [20, 40, 160], [250, 180, 90]);
     println!("64 pictures of 4,096 x 4,096, {} bytes each", file.len());
     let mut taken = Vec::new();
     for name in &names {
         let started = Instant::now();
-        window.board.set_picture(name, Some(file.clone()));
+        window.boards[0].set_picture(name, Some(file.clone()));
         taken.push(started.elapsed());
     }
-    println!("  given: {}", told(taken));
+    println!("  given: {}", told(&mut taken));
     let started = Instant::now();
     let (mut held, mut since) = (0, Instant::now());
     let mut passes = Vec::new();
     while since.elapsed() < Duration::from_secs(3) {
-        passes.push(window.pass());
-        if window.board.picture_bytes() != held {
-            held = window.board.picture_bytes();
+        passes.push(window.frame(Instant::now()));
+        if window.boards[0].picture_bytes() != held {
+            held = window.boards[0].picture_bytes();
             since = Instant::now();
         }
         std::thread::sleep(Duration::from_millis(16));
     }
     let all = started.elapsed().saturating_sub(since.elapsed());
     println!("  {held} bytes made in {:.1} s", all.as_secs_f64());
-    println!("  window meanwhile: {}", told(passes));
+    println!("  window meanwhile: {}", told(&mut passes));
 }

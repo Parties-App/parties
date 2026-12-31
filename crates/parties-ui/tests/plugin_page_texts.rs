@@ -9,7 +9,7 @@ use parties_plugin_api::{
     page::{Element, TextAlign, TextRole},
 };
 use parties_ui::{
-    fixtures::plugin_pages::{Thing, message},
+    fixtures::plugin_pages::{Thing, message, plain},
     theme::{TextRole as Ours, TypeScale},
 };
 
@@ -289,4 +289,28 @@ fn a_message_that_does_not_end_is_stopped() {
     assert_eq!(harness.text("it").len(), MAX_PAGE_TEXT_CHARS);
     let written = endless.0.load(std::sync::atomic::Ordering::Relaxed);
     assert_eq!(written, parties_plugin_api::limits::MAX_TEXT_CHARS);
+}
+
+#[test]
+fn one_line_is_one_line_whatever_breaks_are_in_the_text() {
+    let breaks = ["\n", "\r\n", "\u{2028}", "\u{2029}"];
+    let lines = breaks.map(|line_break| {
+        let text = ["a", "b", "c", "d"].join(line_break);
+        Thing::line(line_break.escape_debug().to_string(), TextRole::Body, &text)
+    });
+    let page = Thing::column("root").holding(lines).holding([
+        Thing::line("one", TextRole::Body, "a"),
+        Thing::words("two", TextRole::Body, 2, plain("a\nb\nc\nd")),
+        Thing::words("all", TextRole::Body, 0, plain("a\nb\nc\nd")),
+    ]);
+    let mut harness = PageHarness::new(page);
+    let high = harness.bounds("one")[3];
+    for line_break in breaks {
+        let key = line_break.escape_debug().to_string();
+        assert_eq!(harness.bounds(&key)[3], high, "{key}");
+        // And that there is more is seen.
+        assert_eq!(harness.text(&key), "a\u{2026}");
+    }
+    assert_eq!(harness.bounds("two")[3], 2.0 * high);
+    assert_eq!(harness.bounds("all")[3], 4.0 * high);
 }

@@ -193,6 +193,30 @@ fn beginning(text: &str, mut characters: usize, bytes: usize) -> &str {
     &text[..end]
 }
 
+/// A text that is [`readable`] without the breaks that would make more than so
+/// many lines of it, of which there is at least one. The toolkit begins a line at
+/// each break in a text that does not wrap or has all the room it wants, whatever
+/// it was told about lines.
+pub(super) fn first_lines(text: &str, lines: usize) -> Cow<'_, str> {
+    match text.match_indices('\n').nth(lines.saturating_sub(1)) {
+        Some((end, _)) => format!("{}\u{2026}", &text[..end]).into(),
+        None => text.into(),
+    }
+}
+
+/// At most `most` of the characters people see as one, the last of them an
+/// ellipsis if `text` has more.
+pub(super) fn short(text: &str, most: usize) -> Cow<'_, str> {
+    let Some((end, _)) = text.grapheme_indices(true).nth(most) else {
+        return text.into();
+    };
+    let (last, _) = text[..end]
+        .grapheme_indices(true)
+        .next_back()
+        .unwrap_or((0, ""));
+    format!("{}\u{2026}", &text[..last]).into()
+}
+
 /// Takes in as much of a text as one can have ([`MAX_TEXT_CHARS`]).
 struct Told {
     text: String,

@@ -10,7 +10,7 @@
 use lurq::{
     components::{Button, Column, Rect, Row, ScrollHorizontal, ScrollVertical, Stack, Text},
     layout::{
-        Alignment, StackAlignment,
+        StackAlignment,
         layout_kind::{Justify as Justified, SizeBounds},
     },
 };
@@ -24,7 +24,7 @@ const BAR: f32 = 3.0;
 /// What a node lies in, as far as it has to know that to lie there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stand {
-    /// In a line along this axis.
+    /// In a line along this axis, which stretches all it holds.
     Line(Axis),
     /// In a box of its own in such a line, which has its length already.
     Boxed(Axis),
@@ -61,8 +61,9 @@ pub(super) struct Sides {
     pub height: Side,
     /// Laid out only once the others made the stack as large as it is.
     waits: bool,
-    /// It is shorter than what is in it where its row has no room for that.
-    gives_way: bool,
+    /// It is shorter than what is in it where its row has no room for that: those
+    /// with the lowest number first.
+    gives_way: Option<i32>,
 }
 
 /// What holds a node lays it out by this: when it is another, that is drawn
@@ -93,13 +94,6 @@ pub(super) fn length(node: &Node, axis: Axis, line: Axis) -> Length {
     }
 }
 
-pub(super) const fn across(axis: Axis) -> Axis {
-    match axis {
-        Axis::Horizontal => Axis::Vertical,
-        Axis::Vertical => Axis::Horizontal,
-    }
-}
-
 /// The sides of `node`, which stands so.
 pub(super) fn sides(node: &Node, stand: Stand) -> Sides {
     let side = |axis| match stand {
@@ -109,7 +103,8 @@ pub(super) fn sides(node: &Node, stand: Stand) -> Sides {
             Length::Share(share) if share > 0.0 => Side::Whole,
             own => in_line(own, false),
         },
-        Stand::Boxed(line) => in_line(length(node, axis, line), false),
+        // The box is as long as the line is wide, and lays out along that.
+        Stand::Boxed(line) => in_line(length(node, axis, line), true),
         Stand::Stack(stand) if stand.whole[usize::from(axis == Axis::Vertical)] => Side::Whole,
         Stand::Stack(_) => in_line(length(node, axis, Axis::Vertical), false),
     };
@@ -117,7 +112,16 @@ pub(super) fn sides(node: &Node, stand: Stand) -> Sides {
         width: side(Axis::Horizontal),
         height: side(Axis::Vertical),
         waits: matches!(stand, Stand::Stack(InStack { waits: true, .. })),
-        gives_way: stand == Stand::Line(Axis::Horizontal) && gives_way(node),
+        gives_way: match stand {
+            Stand::Line(Axis::Horizontal) => gives_way(node),
+            // Without a length of its own it is no longer than its box.
+            Stand::Boxed(line) => {
+                let across = AXES.into_iter().find(|axis| *axis != line);
+                let is_open = |axis| length(node, axis, line) == Length::Content;
+                across.is_some_and(is_open).then_some(0)
+            }
+            _ => None,
+        },
     }
 }
 
@@ -137,47 +141,42 @@ const fn is_share(length: Length) -> bool {
 }
 
 /// Whether `node`, in a row, is as wide as the words in it. They are cut or wrap
-/// where there is no room for them, and do not push others out of the row.
-fn gives_way(node: &Node) -> bool {
-    let has_words = matches!(
-        node.element,
-        Element::Text(_) | Element::Link(_) | Element::Row | Element::Column | Element::Stack
-    );
-    has_words && node.style.width == Length::Content
+/// where there is no room for them, and do not push others out of the row. A
+/// link gives way last, for what it leads to has to stay to be read.
+fn gives_way(node: &Node) -> Option<i32> {
+    let order = match node.element {
+        Element::Text(_) | Element::Row | Element::Column | Element::Stack => 0,
+        Element::Link(_) => 1,
+        _ => return None,
+    };
+    (node.style.width == Length::Content).then_some(order)
 }
 
-/// How what lies in a line stands across it.
+/// How what lies in a line stands across it. The line stretches all of it. Where
+/// the page aligns it otherwise each lies in a box of its own, also what wants
+/// the whole across: what comes or goes beside it, or changes, leaves it what it
+/// was, and so a press, the focus and the pointer on it.
 pub(super) struct Line {
     pub axis: Axis,
-    pub align: Alignment,
-    /// Some want the whole across, others where the page aligns them: then
-    /// the line stretches all, and those others lie in a box each.
-    boxes: Option<Justified>,
+    /// Where what is in a box stands there.
+    pub boxes: Option<Justified>,
 }
 
 impl Line {
-    pub fn of(page: &Page, node: &Node, axis: Axis) -> Self {
-        let align = alignment(node.style.align);
-        let mut children = children_of(page, node);
-        let stretches = children.any(|child| is_share(length(child, across(axis), axis)));
-        let boxes = (stretches && align != Alignment::Stretch).then(|| justified(align));
-        Self {
-            axis,
-            align: if boxes.is_some() {
-                Alignment::Stretch
-            } else {
-                align
-            },
-            boxes,
-        }
+    pub const fn of(style: &Style, axis: Axis) -> Self {
+        let boxes = match style.align {
+            Align::Start => Some(Justified::Start),
+            Align::Center => Some(Justified::Center),
+            Align::End => Some(Justified::End),
+            Align::Stretch => None,
+        };
+        Self { axis, boxes }
     }
 
-    /// How `child` stands in it; and if in a box, how it is aligned there.
-    pub fn stand(&self, child: &Node) -> (Stand, Option<Justified>) {
-        let is_whole = is_share(length(child, across(self.axis), self.axis));
+    pub const fn stand(&self) -> Stand {
         match self.boxes {
-            Some(aligned) if !is_whole => (Stand::Boxed(self.axis), Some(aligned)),
-            _ => (Stand::Line(self.axis), None),
+            Some(_) => Stand::Boxed(self.axis),
+            None => Stand::Line(self.axis),
         }
     }
 }
@@ -198,7 +197,9 @@ pub(super) fn boxed_sides(child: &Node, axis: Axis) -> Sides {
         width,
         height,
         waits: false,
-        gives_way: axis == Axis::Horizontal && gives_way(child),
+        gives_way: (axis == Axis::Horizontal)
+            .then(|| gives_way(child))
+            .flatten(),
     }
 }
 
@@ -260,25 +261,8 @@ fn asks_for_all(child: &Node, axis: Axis, is_stretched: bool) -> bool {
     }
 }
 
-pub(super) fn children_of<'a>(page: &'a Page, node: &'a Node) -> impl Iterator<Item = &'a Node> {
+fn children_of<'a>(page: &'a Page, node: &'a Node) -> impl Iterator<Item = &'a Node> {
     (node.children.iter()).filter_map(|child| page.nodes().get(*child as usize))
-}
-
-pub(super) const fn alignment(align: Align) -> Alignment {
-    match align {
-        Align::Start => Alignment::Start,
-        Align::Center => Alignment::Center,
-        Align::End => Alignment::End,
-        Align::Stretch => Alignment::Stretch,
-    }
-}
-
-const fn justified(align: Alignment) -> Justified {
-    match align {
-        Alignment::Start | Alignment::Stretch => Justified::Start,
-        Alignment::Center => Justified::Center,
-        Alignment::End => Justified::End,
-    }
 }
 
 pub(super) const fn justify(justify: Justify) -> Justified {
@@ -342,7 +326,10 @@ macro_rules! placed {
                 if share.is_none() {
                     // Of the toolkit's own accord a text gives way, its height
                     // too, and one that was given a length.
-                    self = self.flex_shrink(if sides.gives_way { 1.0 } else { 0.0 });
+                    self = self.flex_shrink(if sides.gives_way.is_some() { 1.0 } else { 0.0 });
+                }
+                if let Some(order) = sides.gives_way {
+                    self = self.shrink_order(order);
                 }
                 if sides.waits {
                     self = self.drop_outside(SizeBounds::new());

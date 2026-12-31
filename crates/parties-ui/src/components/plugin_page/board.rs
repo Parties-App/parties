@@ -1,37 +1,30 @@
 //! What lies between whoever opened a page and what draws it.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::AtomicBool},
+    collections::{BTreeSet, HashMap},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
-use lurq::core::Signal;
-use parties_plugin_api::page::{Action, Difference, Element, Node, Page, Picture};
+use lurq::core::{ElementRef, Signal};
+use parties_plugin_api::page::{Action, Element, Node, Page, Picture};
 use parties_proto::bytes::Bytes;
 
 use super::{
     PageGiven,
     focus::Focus,
+    heart::Hand,
     moving::Beats,
     pictures::{Pictures, PixelSize, Pixels, Wish, decoding},
     place::{Stand, stand_of_root},
-    shown::Shown,
+    shown::{Shown, Wakes},
+    turns::PageTurns,
     words::made,
 };
 use crate::model::Avatar;
-
-/// What the window needs for a node that is new or somewhere else.
-const PLACED: Duration = Duration::from_micros(20);
-/// The same for one that is something else or looks different.
-const CHANGED: Duration = Duration::from_micros(40);
-/// What each of what such a node lies in adds: all of them are laid out anew.
-const A_LEVEL: Duration = Duration::from_micros(6);
-/// The same for a kilobyte of texts that are other ones: their lines are broken
-/// anew.
-const A_KIB_OF_TEXT: Duration = Duration::from_micros(110);
-/// How many times as long as that it takes until the next page may come.
-const REST: u32 = 3;
 
 /// Somebody a page shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,8 +36,12 @@ pub struct PagePerson {
 }
 
 /// The page that is shown, and all it is drawn with. Every copy is the same
-/// board. It takes everything from any thread; what says that it makes texts
-/// or reads pictures is not for the window's.
+/// board. It takes everything from any thread but the window's, for it makes
+/// texts and reads pictures; what is seen or not may come from there as well.
+///
+/// It takes whatever comes, as often as it comes, and draws the newest of it when
+/// it has its turn ([`super::turns`]). What the person reads and presses until
+/// then is the page that is drawn.
 #[derive(Clone)]
 pub struct PageBoard(Arc<Board>);
 
@@ -57,23 +54,40 @@ impl PartialEq for PageBoard {
 
 /// What the copies of a [`PageBoard`] share.
 pub(super) struct Board {
+    /// Another one for each board there was.
+    pub number: u64,
     given: PageGiven,
+    turns: PageTurns,
     /// Held by whoever changes the board for as long as that takes. What draws
     /// never waits for it.
     changing: Mutex<Texts>,
-    shown: Mutex<Arc<Shown>>,
+    pages: Mutex<Pages>,
     pub pictures: Mutex<Pictures>,
     pub beats: Beats,
     pub focus: Focus,
+    /// Where the page lies in the window.
+    pub place: ElementRef,
     /// The key of the root, and how it stands in the place of the page.
     root: Signal<Option<(Arc<str>, Stand)>>,
-    is_seen: Signal<bool>,
+    /// What shows the board, if anything does.
+    hand: Mutex<Option<Hand>>,
+    is_seen: AtomicBool,
     /// It waits for the thread that decodes pictures.
     pub is_in_line: AtomicBool,
 }
 
 /// What makes texts of messages now.
 struct Texts(Arc<dyn super::PageTexts>);
+
+/// The page the window draws, and the one that is to follow it.
+#[derive(Default)]
+struct Pages {
+    drawn: Arc<Shown>,
+    /// The same one, once that is drawn.
+    newest: Arc<Shown>,
+    /// What the window has to do to draw it. `None` when it did.
+    wakes: Option<Wakes>,
+}
 
 /// A node as it is to be drawn, and the page it is of.
 pub(super) struct Seen {
@@ -100,55 +114,53 @@ impl Seen {
         name.filter(|name| !name.is_empty())
     }
 
-    /// How much of it is seen. See [`MAX_FADED`](super::shown::MAX_FADED).
+    /// How much of it is seen, from 0 to 1.
     pub fn opacity(&self) -> f32 {
-        let opacity = self.node().style.opacity;
-        let is_faded = opacity <= 0.0 || self.shown.faded.contains(&self.index);
-        if is_faded { opacity } else { 1.0 }
+        self.shown.seen_at(self.index)
     }
 }
 
 impl PageBoard {
-    /// A board with nothing on it.
+    /// A board with nothing on it. It shares the thread of the window with all
+    /// others of the client.
     #[must_use]
     pub fn new(given: PageGiven) -> Self {
+        Self::among(given, &PageTurns::of_the_client())
+    }
+
+    /// One that shares it with the others of these turns alone.
+    #[must_use]
+    pub fn among(given: PageGiven, turns: &PageTurns) -> Self {
+        static NUMBERS: AtomicU64 = AtomicU64::new(0);
         Self(Arc::new(Board {
+            number: NUMBERS.fetch_add(1, Ordering::Relaxed),
             changing: Mutex::new(Texts(Arc::clone(&given.texts))),
             given,
-            shown: Mutex::default(),
+            turns: turns.clone(),
+            pages: Mutex::default(),
             pictures: Mutex::default(),
             beats: Beats::default(),
             focus: Focus::default(),
+            place: ElementRef::new(),
             root: Signal::new(None),
-            is_seen: Signal::new(true),
+            hand: Mutex::default(),
+            is_seen: AtomicBool::new(true),
             is_in_line: AtomicBool::new(false),
         }))
     }
 
-    /// Shows `page`, which differs by `difference` from the one before. It
-    /// makes the texts of its messages, and lets go of the pictures it does not
-    /// name.
-    ///
-    /// The next page is not to be shown before the time this answers with has gone
-    /// by: a page that is another one each time would else take all of the window's
-    /// thread. Only the newest is of use by then.
-    #[must_use]
-    pub fn show(&self, page: &Arc<Page>, difference: &Difference) -> Duration {
+    /// Shows `page` in the place of the one before. It makes the texts of its
+    /// messages, and lets go of the pictures it does not name.
+    pub fn show(&self, page: &Arc<Page>) {
         let texts = locked(&self.0.changing);
-        let before = self.0.shown();
-        let mut after = before.followed_by(page, difference);
+        let before = self.0.newest();
+        let mut after = Shown {
+            page: Arc::clone(page),
+            ..Shown::clone(&before)
+        };
         after.words = Arc::new(made(&after, &before, &*texts.0));
-        let after = Arc::new(after);
-        locked(&self.0.pictures).keep(&page.names());
-        *locked(&self.0.shown) = Arc::clone(&after);
-        after.wakes_after(&before, difference);
-        let stand = after.at(0).map(stand_of_root);
-        let root = after.key_at(0).zip(stand);
-        if self.0.root.with_untracked(|had| *had != root) {
-            self.0.root.set(root);
-        }
-        self.0.focus.hand_on(&before, &after);
-        rest_after(&after, difference)
+        self.0.follows(&after);
+        self.0.lets_go_of_pictures();
     }
 
     /// Other texts: another language, another name of a member, another
@@ -156,39 +168,29 @@ impl PageBoard {
     pub fn set_texts(&self, texts: Arc<dyn super::PageTexts>) {
         let mut changing = locked(&self.0.changing);
         *changing = Texts(texts);
-        let before = self.0.shown();
+        let mut after = Shown::clone(&self.0.newest());
         // Nothing of what was made before is as it was.
-        let without = Shown {
-            words: Arc::default(),
-            ..Shown::clone(&before)
-        };
-        let words = Arc::new(made(&without, &Shown::default(), &*changing.0));
-        self.0.change(|shown| shown.words = words);
-        self.0.shown().wakes_after(&before, &Difference::default());
+        after.words = Arc::new(made(&after, &Shown::default(), &*changing.0));
+        self.0.follows(&after);
     }
 
     /// The people the page shows, as they are now.
     pub fn set_people(&self, people: impl IntoIterator<Item = PagePerson>) {
         let _changing = locked(&self.0.changing);
         let people = people.into_iter().map(|person| (person.user_id, person));
-        let people: Arc<HashMap<_, _>> = Arc::new(people.collect());
-        let before = self.0.change(|shown| shown.people = Arc::clone(&people));
-        self.0.shown().wake_those(|node| match node.element {
-            Element::Avatar(id) => before.people.get(&id) != people.get(&id),
-            _ => false,
+        let people: HashMap<_, _> = people.collect();
+        self.0.follows(&Shown {
+            people: Arc::new(people),
+            ..Shown::clone(&self.0.newest())
         });
     }
 
     /// Who speaks now.
     pub fn set_speaking(&self, speaking: BTreeSet<u64>) {
         let _changing = locked(&self.0.changing);
-        let speaking = Arc::new(speaking);
-        let before = self
-            .0
-            .change(|shown| shown.speaking = Arc::clone(&speaking));
-        self.0.shown().wake_those(|node| match node.element {
-            Element::Avatar(id) => before.speaking.contains(&id) != speaking.contains(&id),
-            _ => false,
+        self.0.follows(&Shown {
+            speaking: Arc::new(speaking),
+            ..Shown::clone(&self.0.newest())
         });
     }
 
@@ -198,23 +200,18 @@ impl PageBoard {
     pub fn set_picture(&self, picture: &Picture, file: Option<Bytes>) {
         let _changing = locked(&self.0.changing);
         let names_it = |node: &Node| node.element.picture() == Some(picture);
-        let shown = self.0.shown();
-        if !shown.page.nodes().iter().any(names_it) {
+        if !self.0.newest().page.nodes().iter().any(names_it) {
             return;
         }
         locked(&self.0.pictures).set(picture, file);
         decoding::look_after(&self.0);
     }
 
-    /// Whether anybody sees the page. While nobody does, no clock and no bar of
-    /// it runs.
+    /// Whether anybody sees the page. While nobody does, nothing of it is
+    /// drawn, and no clock and no bar of it runs.
     pub fn set_seen(&self, is_seen: bool) {
-        if self.0.is_seen.with_untracked(|was| *was != is_seen) {
-            self.0.is_seen.set(is_seen);
-            if is_seen {
-                self.0.beats.wake_all();
-            }
-        }
+        self.0.is_seen.store(is_seen, Ordering::Release);
+        self.0.asks_for_turn();
     }
 
     pub(super) fn board(&self) -> &Arc<Board> {
@@ -237,7 +234,6 @@ impl PageBoard {
 
     /// The person pressed the node with this key.
     pub(super) fn pressed(&self, key: &str) {
-        // The page may have made another thing of it since it was drawn.
         let can_be = self
             .0
             .shown()
@@ -257,11 +253,7 @@ impl PageBoard {
     }
 
     pub(super) fn now_ms(&self) -> Option<u64> {
-        (self.0.given.time)()
-    }
-
-    pub(super) fn is_seen(&self) -> bool {
-        self.0.is_seen.get()
+        self.0.now_ms()
     }
 
     pub(super) fn pixels(&self, picture: &Picture, size: Option<PixelSize>) -> Pixels {
@@ -294,50 +286,163 @@ impl PageBoard {
     }
 }
 
-/// After what time the next page may come: three times what the window needs for
-/// one that differs by this, as it was measured on one PC
-/// (`docs/spikes/025-drawing-pages-of-plugins.md`).
-fn rest_after(shown: &Shown, difference: &Difference) -> Duration {
-    let places = |key: &str| shown.node(key).map(|(index, _)| index);
-    let new = || (difference.new.iter()).filter_map(|new| places(&new.key));
-    let changed = || (difference.changed.iter()).filter_map(|changed| places(&changed.key));
-    let placed = difference.new.len() + difference.moved.len();
-    let levels: usize = changed().map(|index| shown.depth_of(index)).sum();
-    let written = new().chain(changed());
-    let written: usize = written.map(|index| shown.text_of(index).len()).sum();
-    REST * (PLACED * times(placed)
-        + CHANGED * times(difference.changed.len())
-        + A_LEVEL * times(levels)
-        + A_KIB_OF_TEXT * times(written / 1_024))
-}
-
-fn times(count: usize) -> u32 {
-    u32::try_from(count).unwrap_or(u32::MAX)
-}
-
 impl Board {
+    /// The page the window draws.
     pub fn shown(&self) -> Arc<Shown> {
-        Arc::clone(&locked(&self.shown))
+        Arc::clone(&locked(&self.pages).drawn)
     }
 
-    /// Changes what is shown, and says what it was. Only for whoever holds
-    /// `changing`.
-    fn change(&self, change: impl FnOnce(&mut Shown)) -> Arc<Shown> {
-        let before = self.shown();
-        let mut after = Shown::clone(&before);
-        change(&mut after);
-        *locked(&self.shown) = Arc::new(after);
-        before
+    fn newest(&self) -> Arc<Shown> {
+        Arc::clone(&locked(&self.pages).newest)
     }
 
-    /// Draws anew what shows one of these, and says how long the window is to
-    /// have for others after that.
-    pub fn draw_anew(&self, pictures: &HashSet<Picture>) -> Duration {
+    fn now_ms(&self) -> Option<u64> {
+        (self.given.time)()
+    }
+
+    /// Has `next` drawn in the next turn, whatever was to be drawn in it before.
+    /// Only for whoever holds `changing`.
+    fn follows(self: &Arc<Self>, next: &Shown) {
+        loop {
+            let drawn = self.shown();
+            let (newest, wakes) = next.in_place_of(&drawn);
+            let mut pages = locked(&self.pages);
+            // The window can have had its turn meanwhile.
+            if Arc::ptr_eq(&pages.drawn, &drawn) {
+                pages.newest = Arc::new(newest);
+                pages.wakes = Some(wakes);
+                break;
+            }
+        }
+        self.asks_for_turn();
+    }
+
+    /// Something shows the board from now on. It draws the page as if there had
+    /// been none before.
+    pub fn begins(&self) {
+        let mut pages = locked(&self.pages);
+        pages.drawn = Arc::default();
+        pages.wakes = Some(Wakes::default());
+        drop(pages);
+        self.root.set(None);
+        self.focus.forget();
+    }
+
+    pub fn is_shown_by(&self, hand: Hand) {
+        *locked(&self.hand) = Some(hand);
+    }
+
+    pub fn is_shown_no_more(self: &Arc<Self>, number: u64) {
+        let mut hand = locked(&self.hand);
+        if hand.take_if(|hand| hand.is_of(number)).is_some() {
+            drop(hand);
+            lets(self.turns.leave(self));
+            lets(self.turns.end(self));
+        }
+    }
+
+    /// How long it is until something is to be drawn. `None` when nothing is.
+    fn wait(&self) -> Option<Duration> {
+        if !self.is_seen.load(Ordering::Acquire) {
+            return None;
+        }
+        if locked(&self.pages).wakes.is_some() {
+            return Some(Duration::ZERO);
+        }
+        self.beats.wait(self.now_ms(), self.turns.now())
+    }
+
+    /// Stands in the line if there is something to draw, or asks again when there
+    /// is.
+    pub fn asks_for_turn(self: &Arc<Self>) {
+        if locked(&self.hand).is_none() {
+            return;
+        }
+        let mut wait = self.wait();
+        if wait.is_some_and(|wait| wait.is_zero()) {
+            wait = Some(self.turns.ask(self));
+        } else {
+            lets(self.turns.leave(self));
+        }
+        if let (Some(hand), Some(wait)) = (&*locked(&self.hand), wait) {
+            hand.wakes_after(wait);
+        }
+    }
+
+    /// The window begins to draw: so does the page, if it has something to draw and
+    /// it is its turn.
+    pub fn begins_turn(self: &Arc<Self>) {
+        let is_now = self.wait().is_some_and(|wait| wait.is_zero());
+        if is_now && self.turns.take(self) {
+            self.draws();
+        }
+    }
+
+    /// All that the window did for the turn is done.
+    pub fn ends_turn(self: &Arc<Self>) {
+        lets(self.turns.end(self));
+        self.asks_for_turn();
+    }
+
+    fn draws(self: &Arc<Self>) {
+        let mut pages = locked(&self.pages);
+        let before = Arc::clone(&pages.drawn);
+        let after = Arc::clone(&pages.newest);
+        let wakes = pages.wakes.take();
+        pages.drawn = Arc::clone(&after);
+        drop(pages);
+        if let Some(wakes) = wakes {
+            let stand = after.at(0).map(stand_of_root);
+            let root = after.key_at(0).zip(stand);
+            if self.root.with_untracked(|had| *had != root) {
+                self.root.set(root);
+            }
+            for key in &wakes.together {
+                after.wake(key);
+            }
+            self.focus.hand_on(&before, &after);
+            self.beats.keep(|key| after.spots.contains_key(key));
+            self.beats.draw_next(wakes.each);
+            // The page before is not drawn any more, nor are its pictures.
+            decoding::look_after(self);
+        }
+        for key in self.beats.turn(self.now_ms(), self.turns.now()) {
+            after.wake(&key);
+        }
+    }
+
+    /// The node with this key was drawn without knowing something it knows now.
+    pub fn draws_again(self: &Arc<Self>, key: &Arc<str>) {
+        self.beats.draw_next([Arc::clone(key)]);
+        self.asks_for_turn();
+    }
+
+    /// Lets go of every picture that neither the page that is drawn names nor
+    /// the newest.
+    pub fn lets_go_of_pictures(&self) {
+        let (drawn, newest) = (self.shown(), self.newest());
+        locked(&self.pictures).keep(&[drawn.page.names(), newest.page.names()]);
+    }
+
+    /// Has the pictures drawn anew that changed.
+    pub fn draws_changed_pictures(self: &Arc<Self>) {
+        let changed = locked(&self.pictures).changes();
+        if changed.is_empty() {
+            return;
+        }
         let shows_one = |node: &Node| {
             let picture = node.element.picture();
-            picture.is_some_and(|picture| pictures.contains(picture))
+            picture.is_some_and(|picture| changed.contains(picture))
         };
-        REST * CHANGED * times(self.shown().wake_those(shows_one))
+        self.beats.draw_next(self.shown().keys_of(shows_one));
+        self.asks_for_turn();
+    }
+}
+
+/// Has whoever is next in the line ask.
+fn lets(next: Option<Arc<Board>>) {
+    if let Some(next) = next {
+        next.asks_for_turn();
     }
 }
 
@@ -354,9 +459,8 @@ mod tests {
     use super::*;
     use crate::fixtures::plugin_pages::{Thing, Told};
 
-    /// The window can have drawn a page that is not the newest any more.
     #[test]
-    fn a_press_counts_only_for_what_the_newest_page_can_have_pressed() {
+    fn a_press_counts_only_for_what_can_have_been_pressed() {
         let acted: Arc<Mutex<Vec<Action>>> = Arc::default();
         let acts = Arc::clone(&acted);
         let board = PageBoard::new(PageGiven {
@@ -378,9 +482,8 @@ mod tests {
             (Thing::column("it"), false),
             (Thing::column("another"), false),
         ] {
-            let page = thing.page();
-            let difference = Difference::between(&board.0.shown().page, &page);
-            let _ = board.show(&page, &difference);
+            board.show(&thing.page());
+            board.0.draws();
             board.pressed("it");
             let heard = locked(&acted).drain(..).count();
             assert_eq!(heard, usize::from(is_heard));

@@ -2,16 +2,24 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::page::PageHarness;
 use lurq::{
+    images::wait_for_decoded_images,
     layout::quad::{Quad, QuadContent},
     node::color::Color as Drawn,
 };
-use parties_plugin_api::page::{
-    Align, Color, Fill, Justify, Length, Sides, Style, TextRole, ThemeColor, Weight,
+use parties_plugin_api::{
+    limits::MAX_PAGE_NODES,
+    page::{
+        Align, Color, Fill, Justify, Length, Shadow, Sides, Style, TextRole, ThemeColor, Weight,
+    },
 };
 use parties_ui::{
-    fixtures::plugin_pages::Thing,
+    components::plugin_page::PagePerson,
+    fixtures::plugin_pages::{Thing, cover},
+    model::{Avatar, Picture as Face},
     theme::{LightId, Tokens},
 };
 
@@ -200,7 +208,7 @@ fn a_border_an_edge_a_shadow_and_an_opacity_are_drawn() {
     let mut harness = styled(|style| {
         style.border = Some(Color::Theme(ThemeColor::Accent));
         style.radius = 7.0;
-        style.shadow = true;
+        style.shadow = Some(Shadow::Large);
         style.fill = Some(Fill::Solid(Color::Theme(ThemeColor::Raised)));
     });
     let accent = Tokens::for_light(LightId::default()).accent;
@@ -229,44 +237,87 @@ fn a_border_an_edge_a_shadow_and_an_opacity_are_drawn() {
     );
 }
 
-#[test]
-fn what_is_faded_is_and_only_so_many_are() {
-    let faded = |key: String| {
-        block(&key)
-            .high(4.0)
-            .filled(ThemeColor::Accent)
-            .styled(|style| style.opacity = 0.5)
-    };
-    let things = (0..100).map(|at| faded(format!("{at}")));
-    let mut harness = alone(Thing::column("root of them").holding(things));
-    let is_faded = |harness: &mut PageHarness, at: usize| {
-        let look = harness.look(&at.to_string());
-        look.iter().any(|quad| (quad.opacity - 0.5).abs() < 0.01)
-    };
-    assert!(is_faded(&mut harness, 0) && is_faded(&mut harness, 63));
-    assert!(!is_faded(&mut harness, 64) && !is_faded(&mut harness, 99));
+/// How much of what lies in exactly the place of the node is seen, from 0 to
+/// 255: no quad is faded as a whole, unless it is a picture.
+fn seen(harness: &mut PageHarness, key: &str) -> Vec<u8> {
+    let look = harness.look(key);
+    assert!(look.iter().all(|quad| quad.opacity == 1.0));
+    let colors = look.iter().filter_map(|quad| match &quad.content {
+        QuadContent::Rect { color, .. } => Some(*color),
+        _ => None,
+    });
+    colors.map(|color| color.a()).collect()
 }
 
 #[test]
-fn one_that_is_faded_no_more_leaves_its_place_to_the_next() {
+fn all_that_is_faded_is_and_all_in_it_by_as_much_more() {
+    let faded = |thing: Thing, opacity| {
+        let thing = thing.filled(ThemeColor::Accent);
+        thing.styled(|style| style.opacity = opacity)
+    };
+    let things = (0..MAX_PAGE_NODES / 2 - 1).map(|at| {
+        // So low that all of them are in the window.
+        let inner = faded(block(&format!("in {at}")).high(0.25), 0.5);
+        faded(block(&at.to_string()).high(0.5), 0.5).holding([inner])
+    });
     let page = |opacity| {
-        let things = (0..65).map(|at| {
-            let of_it = if at == 0 { opacity } else { 0.5 };
-            let thing = block(&at.to_string()).filled(ThemeColor::Accent);
-            thing.high(4.0).styled(move |style| style.opacity = of_it)
-        });
-        Thing::stack("root").holding([Thing::column("all").holding(things)])
+        let things = Thing::column("things").holding(things.clone());
+        Thing::stack("root").holding([things.styled(|style| style.opacity = opacity)])
     };
-    let is_faded = |harness: &mut PageHarness| {
-        harness
-            .look("64")
-            .iter()
-            .any(|quad| (quad.opacity - 0.5).abs() < 0.01)
+    let mut harness = PageHarness::new(page(1.0));
+    for at in [0, 64, 500, 998] {
+        assert_eq!(seen(&mut harness, &at.to_string()), [128], "{at}");
+        assert_eq!(seen(&mut harness, &format!("in {at}")), [64], "{at}");
+    }
+    // What lies deep hears of it when what is around it is another.
+    harness.show(page(0.0));
+    assert_eq!(seen(&mut harness, "in 998"), [0]);
+}
+
+#[test]
+fn the_picture_of_a_member_is_faded_as_well() {
+    let page = |opacity| {
+        let face = Thing::avatar("face", 1, 40.0);
+        let face = face.styled(|style| style.opacity = opacity);
+        Thing::stack("root").holding([face])
     };
-    let mut harness = PageHarness::new(page(0.5));
-    assert!(!is_faded(&mut harness));
-    harness.show(page(1.0));
-    assert!(is_faded(&mut harness));
+    let mut harness = PageHarness::new(page(1.0));
+    let file = cover(40, [200, 2, 3], [1, 200, 3]);
+    let picture = Face::from_bytes(file.to_vec());
+    harness.board.set_people([PagePerson {
+        user_id: 1,
+        name: "Nora".to_owned(),
+        avatar: Avatar::monogram("Nora").with_picture(Some(picture)),
+    }]);
+    let mut seen = |opacity| {
+        harness.show(page(opacity));
+        assert!(wait_for_decoded_images(Duration::from_secs(60)));
+        harness.pass();
+        let quads = harness.quads();
+        let is_picture = |quad: &&Quad| matches!(quad.content, QuadContent::Image { .. });
+        quads.iter().find(is_picture).expect("a picture").opacity
+    };
+    assert_eq!([1.0, 0.5].map(&mut seen), [1.0, 0.5]);
+}
+
+#[test]
+fn a_shadow_is_small_or_large_or_none() {
+    let shadow = |shadow| {
+        let quads = styled(|style| style.shadow = shadow).quads();
+        quads.iter().find_map(|quad| match &quad.content {
+            QuadContent::BoxShadow(shadow) => Some((shadow.offset_y, shadow.blur, shadow.color)),
+            _ => None,
+        })
+    };
+    let large = Tokens::for_light(LightId::default()).menu.shadow;
+    let large = large.map(|shadow| (shadow.offset_y, shadow.blur, shadow.color));
+    assert!(large.is_some());
+    assert_eq!(shadow(None), None);
+    assert_eq!(
+        shadow(Some(Shadow::Small)),
+        Some((3.0, 8.0, Drawn::new(0, 0, 0, 0x59)))
+    );
+    assert_eq!(shadow(Some(Shadow::Large)), large);
 }
 
 #[test]

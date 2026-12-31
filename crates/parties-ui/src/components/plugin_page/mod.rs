@@ -2,20 +2,26 @@
 //! drawn with the things of the client: a [`Page`] in, and what a person did
 //! on it out.
 //!
-//! Whoever opens a page has a [`PageBoard`]. It gives the board the page, what
-//! differs from the one before, the files of its pictures, the people it shows
-//! and what makes texts of its messages, from any thread but the window's:
-//! texts and the measures of pictures are made there. [`PluginPageView`] shows
-//! the board in the place it is given, and knows no session.
+//! Whoever opens a page has a [`PageBoard`]. It gives the board the page, the
+//! files of its pictures, the people it shows and what makes texts of its
+//! messages, from any thread but the window's: texts and the measures of
+//! pictures are made there. [`PluginPageView`] shows the board in the place it
+//! is given, and knows no session.
 //!
 //! # How a new page changes only what differs
 //!
 //! Every node is a component of its own ([`node`]), known by its key, that
 //! hears of nothing but itself. A new page wakes those the
-//! [`Difference`](parties_plugin_api::page::Difference) names, and what holds
-//! one that came, went or moved. The toolkit carries the rest over as it is:
-//! what is under the pointer, has the focus, is scrolled or is being pressed
-//! stays so, for as long as it is in the same parent.
+//! [`Difference`](parties_plugin_api::page::Difference) to the one that is drawn
+//! names, and what holds one that came, went or moved. The toolkit carries the
+//! rest over as it is: what is under the pointer, has the focus, is scrolled or
+//! is being pressed stays so, for as long as it is in the same parent.
+//!
+//! # When it is drawn
+//!
+//! A page changes as often as it likes and may be made to hurt. So all pages
+//! together have a third of the time of the window's thread, and each has its
+//! turn ([`turns`]): the board keeps the newest page, and draws it then.
 //!
 //! # What is not drawn yet
 //!
@@ -24,6 +30,8 @@
 
 mod board;
 mod focus;
+mod heart;
+mod hint;
 mod holders;
 mod look;
 mod moving;
@@ -32,6 +40,7 @@ mod pictures;
 mod place;
 mod shown;
 mod symbols;
+mod turns;
 mod used;
 mod words;
 
@@ -40,7 +49,6 @@ use std::sync::Arc;
 use lurq::{
     app::{component::Component, ctx::Ctx},
     components::Stack,
-    core::ElementRef,
     layout::StackAlignment,
     node::Element,
 };
@@ -49,10 +57,11 @@ use parties_plugin_api::page::Action;
 pub use self::board::{PageBoard, PagePerson};
 pub use self::moving::PartyTime;
 pub use self::symbols::{SYMBOLS, symbol};
+pub use self::turns::PageTurns;
 pub use self::words::PageTexts;
 use self::{
     focus::Heir,
-    moving::Heart,
+    heart::Heart,
     node::{NodeProps, NodeView, id_of},
 };
 use super::surface::FILL;
@@ -77,29 +86,40 @@ pub struct PageGiven {
 
 /// Shows the page of a [`PageBoard`] in the whole place it lies in, and
 /// nothing outside of it.
-pub struct PluginPageView {
-    place: ElementRef,
-    board: PageBoard,
-}
+pub struct PluginPageView;
 
 impl Component for PluginPageView {
     type Props = PageBoard;
 
-    fn create(ctx: &mut Ctx) -> Self {
-        let board = ctx.props::<PageBoard>().clone();
-        board.board().focus.forget();
-        Self {
-            place: ElementRef::new(),
-            board,
-        }
+    fn create(_ctx: &mut Ctx) -> Self {
+        Self
     }
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+        // All that is drawn of a board is of that alone: of another one nothing
+        // is taken over.
         let board = ctx.props::<PageBoard>().clone();
-        let focus = &board.board().focus;
+        Element::component_keyed::<BoardView>(board.board().number.to_string(), board)
+    }
+}
+
+struct BoardView(PageBoard);
+
+impl Component for BoardView {
+    type Props = PageBoard;
+
+    fn create(ctx: &mut Ctx) -> Self {
+        let board = ctx.props::<PageBoard>().clone();
+        board.board().begins();
+        Self(board)
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+        let board = &self.0;
+        let (focus, place) = (&board.board().focus, &board.board().place);
         focus.page.get();
         if focus.goes_to(&Heir::Page) {
-            ctx.focus(&self.place);
+            ctx.focus(place);
             focus.forget();
         }
         let root = board.root().map(|(key, stand)| {
@@ -119,15 +139,15 @@ impl Component for PluginPageView {
             .height(FILL)
             // Tab does not stop at it: it has the focus while nothing else
             // that had it is left.
-            .ref_element(self.place.clone())
+            .ref_element(place.clone())
             .focusable(true)
             .clip()
             .stack_align(StackAlignment::TopStart)
             .with_children(root)
-            .child(Element::component_keyed::<Heart>("heart", board))
+            .child(Element::component_keyed::<Heart>("heart", board.clone()))
     }
 
     fn on_unmounted(&self) {
-        self.board.board().focus.forget();
+        self.0.board().focus.forget();
     }
 }

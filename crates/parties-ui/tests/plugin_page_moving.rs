@@ -210,3 +210,31 @@ fn what_becomes_something_else_runs_no_more() {
     });
     assert_eq!(drawn, 0);
 }
+
+#[test]
+fn when_the_time_of_the_party_goes_back_clocks_and_bars_do() {
+    let times = |start_ms, end_ms| Timed {
+        start_ms,
+        end_ms,
+        paused_at_ms: None,
+    };
+    let page = Thing::column("root").holding([
+        Thing::clock("up", TextRole::Number, PARTY_MS, true),
+        // It is over before the time goes back.
+        Thing::clock("down", TextRole::Number, PARTY_MS + 5_000, false),
+        bar(ProgressValue::Timed(times(PARTY_MS, PARTY_MS + 5_000))).wide(100.0),
+    ]);
+    let mut harness = PageHarness::new(page);
+    for _ in 0..10 {
+        harness.advance(1_000);
+    }
+    let both = |harness: &mut PageHarness| (harness.text("up"), harness.text("down"));
+    let said = |up: &str, down: &str| (up.to_owned(), down.to_owned());
+    assert_eq!(both(&mut harness), said("0:10", "0:00"));
+    assert_eq!(filled(&mut harness), 100.0);
+    harness.set_time(PARTY_MS + 1_000);
+    // It is seen with the next second of the one that goes on.
+    harness.advance(1_000);
+    assert_eq!(both(&mut harness), said("0:02", "0:03"));
+    assert_eq!(filled(&mut harness), 40.0);
+}

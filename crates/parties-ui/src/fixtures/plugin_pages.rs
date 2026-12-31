@@ -8,13 +8,14 @@ mod poker;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, PoisonError},
+    time::Instant,
 };
 
 use parties_plugin_api::{
     Spent,
     page::{
-        Action, Axis, Button, Clock, Color, Difference, Element, Fill, Label, Length, Link, Node,
-        Page, Picture, Progress, Scroll, Style, Text, TextAlign, TextRole, ThemeColor, Weight,
+        Action, Axis, Button, Clock, Color, Element, Fill, Label, Length, Link, Node, Page,
+        Picture, Progress, Scroll, Style, Text, TextAlign, TextRole, ThemeColor, Weight,
     },
 };
 use parties_proto::{
@@ -24,7 +25,7 @@ use parties_proto::{
 
 pub use self::{music::music_queue, poker::poker_session};
 use crate::{
-    components::plugin_page::{PageBoard, PageGiven, PagePerson, PageTexts},
+    components::plugin_page::{PageBoard, PageGiven, PagePerson, PageTexts, PageTurns},
     model::Avatar,
 };
 
@@ -291,9 +292,10 @@ pub fn board_of(page: &Arc<Page>, touch: bool) -> PageBoard {
         touch,
         acts: Arc::new(|_: Action| {}),
     };
-    let board = PageBoard::new(given);
-    // It is the only one: none has to wait for it.
-    let _ = board.show(page, &Difference::between(&Page::default(), page));
+    // Its time stands still, also that of its turns: all is drawn at once.
+    let now = Instant::now();
+    let board = PageBoard::among(given, &PageTurns::by(move || now));
+    board.show(page);
     board
 }
 

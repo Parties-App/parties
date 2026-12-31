@@ -16,20 +16,22 @@ use lurq::{
 use parties_plugin_api::page::{Button, Length, Link, Weight};
 
 use super::{
+    hint::with_hint,
     holders::padding,
-    look::{Dressed, color, role},
-    node::{Drawing, ICON, NodeView, covered},
+    look::{Dressed, role},
+    node::{Drawing, ICON, NodeView, covering},
+    pictures::Pixels,
     place::{Placed, Side},
     symbols::symbol,
 };
 use crate::{
     components::{
-        control::{INERT, Named, Off, Said, control, edgeless_stop, filled},
+        control::{Off, Said, control, edgeless_stop, filled},
         icon::{Icon, icon},
-        surface::surfaced,
+        surface::{FILL, surfaced},
     },
     theme::{
-        Animated, TextRole,
+        Animated, TextRole, Tokens,
         motion::clear,
         tokens::{RADIUS_CHIP, RADIUS_CONTROL},
         typography::text,
@@ -65,9 +67,12 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
         place = place.rounded(RADIUS_CONTROL);
     }
     let has_padding = of.node.style.padding != Default::default();
-    place = if has_padding {
+    place = if face.is_some() {
+        // The picture goes up to the edge.
+        place
+    } else if has_padding {
         place.padding_custom(padding(&of.node.style))
-    } else if is_bare || face.is_some() {
+    } else if is_bare {
         place
     } else {
         place.padding_horizontal(BUTTON_PADDING)
@@ -89,43 +94,54 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
         .min_size(least(is_touch), least(is_touch))
         .called(of.seen.name().unwrap_or(label))
         .ref_element(view.place())
-        .on_focus(focused(of, true))
-        .on_blur(focused(of, false));
+        .on_focus(focused(view, of, true))
+        .on_blur(focused(view, of, false));
 
-    let look = &of.look;
-    let ink = of
-        .node
-        .style
-        .ink
-        .map_or(own_ink, |ink| color(of.tokens, ink));
-    place = place.dressed(look);
+    let ink = of.paint.ink(&of.node.style, own_ink);
+    place = place.dressed(&of.look);
     if let Some(face) = face {
-        let pixels = view.pixels(of, face);
-        place = covered(place, of.tokens, pixels);
+        let radius = of.node.style.radius;
+        let radius = if radius > 0.0 { radius } else { RADIUS_CONTROL };
+        place = match view.pixels(of, face) {
+            Pixels::Nothing => place,
+            // Its own fill would shine through a second one.
+            Pixels::Later => place.background(of.paint.block.fill),
+            Pixels::Here(pixels) => {
+                let picture = covering(of, pixels, radius);
+                place.child(picture.flex(1.0).height(FILL))
+            }
+        };
     } else {
         place = place.with_children(sign.map(|sign| icon(sign, ICON, ink)));
         if !is_bare {
-            let words = text(TextRole::LabelStrong, ink, label);
-            place = place.child(words);
+            let role = label_role(is_touch, button.weight);
+            place = place.child(text(role, ink, label));
         }
     }
     place = if button.enabled {
         place.on_click(presses(of))
     } else {
-        place.off().opacity(INERT * of.look.opacity.unwrap_or(1.0))
+        // How pale it is comes with its colours.
+        place.off()
     };
     if is_bare {
-        // The node is the tooltip around it, so it has a name of its own to be found by.
-        let control = place.id(format!("page-control:{}", of.key));
-        control.hinted(label, true)
-    } else {
-        place.into()
+        place = with_hint(place, view, of);
+    }
+    place.into()
+}
+
+/// On a phone all buttons are wide, and there the labels of such are strong.
+const fn label_role(is_touch: bool, weight: Weight) -> TextRole {
+    match weight {
+        Weight::Primary => TextRole::LabelStrong,
+        _ if is_touch => TextRole::LabelStrong,
+        Weight::Normal | Weight::Quiet | Weight::Danger => TextRole::Label,
     }
 }
 
 /// The client's look of a button of this weight, and the colour of its words.
 fn weighed(of: &Drawing<'_>, button: &Button) -> (Pressed, Color) {
-    let tokens = of.tokens;
+    let tokens: &Tokens = &of.paint;
     match button.weight {
         Weight::Primary => (filled(tokens), tokens.on_accent),
         Weight::Normal => {
@@ -161,11 +177,7 @@ fn hovered(place: Pressed, button: &Button, fill: Color) -> Pressed {
 
 pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
     let is_touch = of.board.touch();
-    let ink = of
-        .node
-        .style
-        .ink
-        .map_or(of.tokens.accent_text, |ink| color(of.tokens, ink));
+    let ink = of.paint.ink(&of.node.style, of.paint.accent_text);
     let is_lit = view.lit.get();
     let line = if is_lit { ink } else { clear(ink) };
     let words =
@@ -175,16 +187,9 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
         let lit = view.lit.clone();
         move || lit.set(is_lit)
     };
-    let focuses = |is_focused: bool| {
-        let (lights, focused) = (lights(is_focused), focused(of, is_focused));
-        move || {
-            lights();
-            focused();
-        }
-    };
     // Its words stand where the page puts it, and nothing around them takes
     // room: so the ring is around it and not in it, as with a line of text.
-    let place = edgeless_stop(of.tokens)
+    let place = edgeless_stop(&of.paint)
         .cursor(CursorIcon::Pointer)
         .pressable()
         .spacing(LINK_GAP)
@@ -197,8 +202,8 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
         .on_mouse_enter(lights(true))
         .on_mouse_leave(lights(false))
         .ref_element(view.place())
-        .on_focus(focuses(true))
-        .on_blur(focuses(false))
+        .on_focus(focused(view, of, true))
+        .on_blur(focused(view, of, false))
         .on_click(presses(of));
     place
         .child(words)
@@ -206,10 +211,16 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
         .into()
 }
 
-/// Tells the page that the focus came to the node, or left it.
-fn focused(of: &Drawing<'_>, is_focused: bool) -> impl Fn() + Send + Sync + 'static {
+/// Tells the page and what is drawn that the focus came to the node, or left it.
+fn focused(
+    view: &NodeView,
+    of: &Drawing<'_>,
+    is_focused: bool,
+) -> impl Fn() + Send + Sync + 'static {
     let (board, key) = (of.board.clone(), Arc::clone(of.key));
+    let lit = view.lit.clone();
     move || {
+        lit.set(is_focused);
         let focus = &board.board().focus;
         if is_focused {
             focus.came(&key);

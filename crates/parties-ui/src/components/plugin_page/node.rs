@@ -3,16 +3,21 @@
 //! nothing else: so a new page draws what differs and keeps the rest.
 
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, OnceLock,
     atomic::{AtomicU64, Ordering},
 };
 
 use lurq::{
-    app::{component::Component, ctx::Ctx},
+    app::{
+        component::Component,
+        ctx::{Ctx, Timeout},
+    },
     components::{Rect, Row, Stack},
     core::{ElementRef, Signal},
-    layout::{StackAlignment, text_style::TextAlign as Drawn},
+    images::ImageData,
+    layout::{StackAlignment, layout_kind::SizeBounds, text_style::TextAlign as Drawn},
     node::{BackgroundSize, Element as Built},
+    ui::TOOLTIP_DELAY,
 };
 use parties_plugin_api::page::{
     Clock, Element, Label, Length, Node, Picture, Progress, Shape, TextAlign, TextRole as Role,
@@ -22,12 +27,13 @@ use super::{
     board::{PageBoard, Seen, locked},
     focus::Heir,
     holders,
-    look::{Dressed, Look, color, ink_of, role},
-    moving::{seconds_of, share_of, written},
+    look::{Dressed, Look, Paint, ink_of, role},
+    moving::{moves, seconds_of, share_of, written},
     pictures::{PixelSize, Pixels, Wish},
     place::{Placed, Side, Sides, Stand, sides},
     symbols::symbol,
     used,
+    words::first_lines,
 };
 use crate::{
     components::{
@@ -38,10 +44,7 @@ use crate::{
         tokens,
     },
     model::Avatar,
-    theme::{
-        Tokens,
-        typography::{figures, paragraph, text},
-    },
+    theme::typography::{figures, paragraph, text},
 };
 
 /// A symbol whose node does not say how large it is.
@@ -63,16 +66,16 @@ pub(super) struct NodeView {
     /// Where it is drawn, for a picture and a bar.
     place: ElementRef,
     size: Arc<Mutex<Option<PixelSize>>>,
-    /// Counts how often it is to be drawn anew though no page said so.
-    again: Signal<u32>,
     /// The pointer or the keyboard is on it.
     pub lit: Signal<bool>,
+    /// The pointer has to rest on it for that. Only what has a hint has one.
+    rest: OnceLock<Timeout>,
     board: PageBoard,
 }
 
 /// What a node is drawn from.
 pub(super) struct Drawing<'a> {
-    pub tokens: &'a Tokens,
+    pub paint: Paint<'a>,
     pub board: &'a PageBoard,
     pub key: &'a Arc<str>,
     pub seen: &'a Seen,
@@ -90,8 +93,8 @@ impl Component for NodeView {
             number: NUMBERS.fetch_add(1, Ordering::Relaxed),
             place: ElementRef::new(),
             size: Arc::default(),
-            again: ctx.signal(0),
             lit: ctx.signal(false),
+            rest: OnceLock::new(),
             board: ctx.props::<NodeProps>().board.clone(),
         }
     }
@@ -99,31 +102,31 @@ impl Component for NodeView {
     fn render(&self, ctx: &mut Ctx) -> impl Into<Built> {
         let tokens = tokens(ctx);
         let NodeProps { board, key, stand } = ctx.props::<NodeProps>().clone();
-        self.again.get();
         let Some(seen) = board.node(&key) else {
             // Its page went before what held it was drawn anew.
             return Built::from(Stack::new().size(0.0, 0.0));
         };
         let node = seen.node();
+        let paint = Paint::of(&tokens, seen.opacity());
         let of = Drawing {
-            tokens: &tokens,
             board: &board,
             key: &key,
             seen: &seen,
             node,
             sides: sides(node, stand),
-            look: Look::of(&tokens, &node.style, seen.opacity()),
+            look: Look::of(&paint, &node.style),
+            paint,
         };
         let is_bar =
             matches!(&node.element, Element::Progress(progress) if progress.shape == Shape::Bar);
         if is_bar || node.element.picture().is_some() {
-            self.watch(ctx);
+            self.watch(ctx, &of);
         }
         if node.element.picture().is_none() {
             board.wishes_none(self.number);
         }
         if !is_bar && !matches!(node.element, Element::Clock(_)) {
-            board.board().beats.due(self.number, None, &self.again);
+            board.board().beats.stays(&key);
         }
         match &node.element {
             Element::Row => holders::row(&of),
@@ -136,6 +139,9 @@ impl Component for NodeView {
             Element::Avatar(member) => face(&of, *member),
             Element::Button(button) => {
                 self.takes_focus(ctx, &of);
+                if button.bare {
+                    self.rests(ctx);
+                }
                 used::button(self, &of, button)
             }
             Element::Link(link) => {
@@ -155,7 +161,6 @@ impl Component for NodeView {
 
     fn on_unmounted(&self) {
         self.board.wishes_none(self.number);
-        self.board.board().beats.due(self.number, None, &self.again);
     }
 }
 
@@ -176,11 +181,12 @@ fn absent(of: &Drawing<'_>) -> Built {
 }
 
 fn words(of: &Drawing<'_>, label: &Label) -> Built {
-    let ink = ink_of(of.tokens, &of.node.style, label.role);
+    let ink = ink_of(&of.paint, &of.node.style, label.role);
+    let (letters, all) = (role(label.role), of.seen.text());
     let drawn = match label.lines {
-        1 => text(role(label.role), ink, of.seen.text()),
-        0 => paragraph(role(label.role), ink, of.seen.text()),
-        lines => paragraph(role(label.role), ink, of.seen.text()).max_lines(lines.into()),
+        0 => paragraph(letters, ink, all),
+        1 => text(letters, ink, &first_lines(all, 1)),
+        lines => paragraph(letters, ink, &first_lines(all, lines.into())).max_lines(lines.into()),
     };
     let drawn = match label.role {
         Role::Number => figures(drawn),
@@ -199,11 +205,7 @@ fn words(of: &Drawing<'_>, label: &Label) -> Built {
 }
 
 fn sign(of: &Drawing<'_>, name: &str) -> Built {
-    let ink = of
-        .node
-        .style
-        .ink
-        .map_or(of.tokens.text, |ink| color(of.tokens, ink));
+    let ink = of.paint.ink(&of.node.style, of.paint.text);
     let drawn = symbol(name).map(|one| icon(one, square(of.node, ICON), ink));
     let place = in_the_middle(of).with_children(drawn);
     named(place, of).into()
@@ -214,8 +216,9 @@ fn face(of: &Drawing<'_>, member: u64) -> Built {
     let nobody = Avatar::monogram("");
     let shown = person.map_or(&nobody, |person| &person.avatar);
     let look = AvatarLook::plain(square(of.node, AVATAR))
-        .speaking(of.seen.shown.speaking.contains(&member));
-    let place = in_the_middle(of).child(avatar(of.tokens, shown, look));
+        .speaking(of.seen.shown.speaking.contains(&member))
+        .on_page(of.paint.seen);
+    let place = in_the_middle(of).child(avatar(&of.paint, shown, look));
     let is_quiet = of.node.name.is_some();
     match person.filter(|_| !is_quiet) {
         Some(person) => place.role(Is::Image).called(&person.name).into(),
@@ -252,11 +255,7 @@ fn named(place: Stack, of: &Drawing<'_>) -> Stack {
 }
 
 fn divider(of: &Drawing<'_>) -> Built {
-    let ink = of
-        .node
-        .style
-        .ink
-        .map_or(of.tokens.divider, |ink| color(of.tokens, ink));
+    let ink = of.paint.ink(&of.node.style, of.paint.divider);
     Stack::new()
         .background(ink)
         .sized(of.sides)
@@ -267,9 +266,10 @@ fn divider(of: &Drawing<'_>) -> Built {
 impl NodeView {
     /// Hears how large its place is in pixels of the screen, which a picture
     /// is made for and a bar moves by.
-    fn watch(&self, ctx: &Ctx) {
+    fn watch(&self, ctx: &Ctx, of: &Drawing<'_>) {
         let scale = ctx.window().info().scale_factor;
-        let (size, again) = (Arc::clone(&self.size), self.again.clone());
+        let size = Arc::clone(&self.size);
+        let (board, key) = (Arc::downgrade(of.board.board()), Arc::clone(of.key));
         let hear = move |width: f32, height: f32| {
             let pixels = |side: f32| (side * scale).ceil().max(0.0) as u32;
             let now = Some((pixels(width), pixels(height)));
@@ -281,10 +281,24 @@ impl NodeView {
             hear(self.place.width(), self.place.height());
         }
         self.place.observe_rect(move |rect| {
-            if hear(rect.width, rect.height) {
-                again.update(|count| *count = count.wrapping_add(1));
+            let board = board.upgrade().filter(|_| hear(rect.width, rect.height));
+            if let Some(board) = board {
+                board.draws_again(&key);
             }
         });
+    }
+
+    /// The timer for as long as the pointer has to rest on it. The toolkit makes
+    /// one only while it draws.
+    fn rests(&self, ctx: &mut Ctx) {
+        self.rest.get_or_init(|| {
+            let lit = self.lit.clone();
+            ctx.create_timeout(TOOLTIP_DELAY, move || lit.set(true))
+        });
+    }
+
+    pub fn rest(&self) -> Option<Timeout> {
+        self.rest.get().cloned()
     }
 
     /// Takes the focus of what is gone, if it is to have that.
@@ -321,33 +335,46 @@ impl NodeView {
         let sides = proportioned(of.sides, own);
         let place = Stack::new().sized(sides).dressed(&of.look);
         let place = named(place.ref_element(self.place()), of);
-        covered(place, of.tokens, self.pixels(of, picture)).into()
+        let place = match self.pixels(of, picture) {
+            Pixels::Nothing => place,
+            Pixels::Later => place.background(of.paint.block.fill),
+            Pixels::Here(pixels) => {
+                let picture = covering(of, pixels, of.node.style.radius);
+                // It is as large as its place, once that has a size.
+                let whole = picture.width(FILL).height(FILL);
+                place.child(whole.drop_outside(SizeBounds::new()))
+            }
+        };
+        place.into()
     }
 
     fn bar(&self, of: &Drawing<'_>, progress: &Progress) -> Built {
         let length = self.known_size().map_or(0, |(width, _)| width) as f32;
-        let now = share_of(&progress.value, of.board.now_ms(), length);
-        let until = match now {
-            Some(now) => now.until_ms,
-            // As soon as the time is known.
-            None => Some(0),
-        };
-        of.board.board().beats.due(self.number, until, &self.again);
+        let time = of.board.now_ms();
+        let now = share_of(&progress.value, time, length);
+        let beats = &of.board.board().beats;
+        if moves(&progress.value) {
+            beats.moves(of.key, time, now.and_then(|now| now.until_ms));
+        } else {
+            beats.stays(of.key);
+        }
         let share = now.map_or(0.0, |now| now.is);
-        let ink = of
-            .node
-            .style
-            .ink
-            .map_or(of.tokens.accent, |ink| color(of.tokens, ink));
-        let track = Row::new()
+        let ink = of.paint.ink(&of.node.style, of.paint.accent);
+        let mut track = Row::new()
             .ref_element(self.place())
-            .background(of.tokens.switch_track)
+            .background(of.paint.switch_track)
             .rounded(ROUND)
             .clip()
             .sized(of.sides)
-            .dressed(&of.look)
-            .role(Is::Status)
-            .called(of.seen.name().unwrap_or_else(|| of.seen.text()));
+            .dressed(&of.look);
+        // An empty name says that nothing is read of it.
+        let called = match of.node.name {
+            Some(_) => of.seen.name(),
+            None => Some(of.seen.text()),
+        };
+        if let Some(called) = called {
+            track = track.role(Is::Status).called(called);
+        }
         let full = lurq::node::dimension::Dimension::Pct(share * 100.0);
         track
             .child(Rect::new(full, FILL).background(ink).rounded(ROUND))
@@ -355,12 +382,13 @@ impl NodeView {
     }
 
     fn clock(&self, of: &Drawing<'_>, clock: &Clock) -> Built {
-        let now = of.board.now_ms().map(|now| seconds_of(clock, now));
-        let until = now.map_or(Some(0), |now| now.until_ms);
-        of.board.board().beats.due(self.number, until, &self.again);
+        let party_ms = of.board.now_ms();
+        let now = party_ms.map(|now| seconds_of(clock, now));
+        let until = now.and_then(|now| now.until_ms);
+        of.board.board().beats.moves(of.key, party_ms, until);
         // Nothing is shown of a time that is not known.
         let time = now.map(|now| written(now.is)).unwrap_or_default();
-        let ink = ink_of(of.tokens, &of.node.style, clock.role);
+        let ink = ink_of(&of.paint, &of.node.style, clock.role);
         figures(text(role(clock.role), ink, &time))
             .padding_custom(holders::padding(&of.node.style))
             .sized(of.sides)
@@ -372,37 +400,17 @@ impl NodeView {
 /// Rounds the ends of anything that is as low as a bar.
 const ROUND: f32 = 999.0;
 
-/// `place` with a picture over all of it; grey while its pixels are to come.
-pub(super) fn covered<P: Covered>(place: P, tokens: &Tokens, pixels: Pixels) -> P {
-    match pixels {
-        Pixels::Nothing => place,
-        Pixels::Later => place.grey(tokens),
-        Pixels::Here(pixels) => place.showing(pixels),
-    }
+/// What covers a place with a picture. It is a thing of its own: the toolkit
+/// fades one that is nothing else without a layer, and the line around its place
+/// lies over it.
+pub(super) fn covering(of: &Drawing<'_>, pixels: ImageData, radius: f32) -> Stack {
+    Stack::new()
+        .rounded(radius)
+        .pointer_events_none()
+        .background_image(pixels)
+        .background_size(BackgroundSize::Cover)
+        .opacity(of.paint.seen)
 }
-
-/// What can be filled with a picture. A trait, because the builders of the
-/// toolkit share their methods by name only.
-pub(super) trait Covered: Sized {
-    fn grey(self, tokens: &Tokens) -> Self;
-    fn showing(self, pixels: lurq::images::ImageData) -> Self;
-}
-
-macro_rules! covered {
-    ($($builder:ty),* $(,)?) => {$(
-        impl Covered for $builder {
-            fn grey(self, tokens: &Tokens) -> Self {
-                self.background(tokens.block.fill)
-            }
-
-            fn showing(self, pixels: lurq::images::ImageData) -> Self {
-                self.background_image(pixels).background_size(BackgroundSize::Cover)
-            }
-        }
-    )*};
-}
-
-covered!(lurq::components::Button, Stack);
 
 /// The sides of a picture whose file has the size `own`: a side the page
 /// leaves open is as long as it is there, or follows from the other one.

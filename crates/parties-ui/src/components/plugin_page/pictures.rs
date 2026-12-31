@@ -78,12 +78,14 @@ pub(super) struct Job {
 }
 
 impl Pictures {
-    /// Lets go of every picture not among `names`.
-    pub fn keep(&mut self, names: &Names<'_>) {
-        self.files.retain(|picture, _| match picture {
+    /// Lets go of every picture that none of `pages` names.
+    pub fn keep(&mut self, pages: &[Names<'_>]) {
+        let is_named = |picture: &Picture, names: &Names<'_>| match picture {
             Picture::Packed(path) => names.packed.contains(&**path),
             Picture::Given(name) => names.given.contains(&**name),
-        });
+        };
+        self.files
+            .retain(|picture, _| pages.iter().any(|names| is_named(picture, names)));
         let files = &self.files;
         self.changed.retain(|picture| files.contains_key(picture));
     }

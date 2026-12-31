@@ -94,29 +94,3 @@ fn one_picture_in_two_thousand_places_is_made_in_a_few_sizes() {
         harness.pass();
     }
 }
-
-#[test]
-fn a_page_of_other_texts_has_the_next_one_wait_longer() {
-    let mut harness = PageHarness::new(Thing::row("before"));
-    harness.show_page(full_of_text(0));
-    harness.show_page(full_of_text(1));
-    // Breaking the lines of 256 KiB takes some 28 ms.
-    assert!(
-        harness.rest >= Duration::from_millis(80),
-        "{:?}",
-        harness.rest
-    );
-}
-
-#[test]
-fn changes_that_lie_deep_have_the_next_page_wait_longer() {
-    let mut harness = PageHarness::new(Thing::row("before"));
-    harness.show_page(deep(Hurt::Nothing, 0));
-    harness.show_page(deep(Hurt::Nothing, 1));
-    // Sixty-four of them take some 15 ms.
-    assert!(
-        harness.rest >= Duration::from_millis(40),
-        "{:?}",
-        harness.rest
-    );
-}

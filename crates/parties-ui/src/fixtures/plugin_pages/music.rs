@@ -4,14 +4,16 @@
 use std::sync::Arc;
 
 use parties_plugin_api::page::{
-    Align, Element, Justify, Page, Progress, ProgressValue, Shape, Sides, TextField, TextRole,
-    ThemeColor, Timed, Weight,
+    Align, Element, Justify, Page, Progress, ProgressValue, Shape, Sides, TextAlign, TextField,
+    TextRole, ThemeColor, Timed, Weight,
 };
 
 use super::{PARTY_MS, PageBoard, Picture, Thing, button, cover, people, plain};
 
 /// Narrower than this it is one column.
-const TWO_COLUMNS: f32 = 760.0;
+const TWO_COLUMNS: f32 = 860.0;
+/// Narrower than this the rows go without the length of their track.
+const LENGTHS: f32 = 380.0;
 
 struct Track {
     title: &'static str,
@@ -103,7 +105,12 @@ const fn track(
 /// The page for a place of this size, and a board with everything it shows.
 pub fn music_queue(width: f32, touch: bool) -> (Arc<Page>, PageBoard) {
     let is_wide = width >= TWO_COLUMNS;
-    let page = if is_wide { two_columns() } else { one_column() }.page();
+    let page = if is_wide {
+        two_columns()
+    } else {
+        one_column(width >= LENGTHS)
+    };
+    let page = page.page();
     let board = super::board_of(&page, touch);
     board.set_people(people());
     board.set_speaking([2].into());
@@ -125,13 +132,14 @@ fn ground(root: Thing) -> Thing {
 fn two_columns() -> Thing {
     let title = Thing::line("title", TextRole::Title, PLAYS.title);
     let artist = Thing::line("artist", TextRole::Body, PLAYS.artist).ink(ThemeColor::QuietInk);
-    let under = Thing::row("under")
-        .gap(10.0)
-        .holding([artist, link("track", TextRole::Label)]);
+    let under = Thing::row("under").filling().gap(10.0).styled(|style| {
+        middle(style);
+        style.justify = Justify::Between;
+    });
     let words = Thing::column("words")
         .gap(4.0)
         .filling()
-        .holding([title, under.styled(middle)]);
+        .holding([title, under.holding([artist, link("track")])]);
     let playing = Thing::column("playing")
         .wide(344.0)
         .reaching()
@@ -148,7 +156,7 @@ fn two_columns() -> Thing {
         .filling()
         .reaching()
         .gap(16.0)
-        .holding([search(), head(), queue(true)]);
+        .holding([search(), head(), queue(wide_row)]);
     ground(
         Thing::row("music")
             .gap(36.0)
@@ -157,15 +165,15 @@ fn two_columns() -> Thing {
     .holding([playing, queue])
 }
 
-fn one_column() -> Thing {
+fn one_column(has_lengths: bool) -> Thing {
     let title = Thing::line("title", TextRole::Heading, PLAYS.title).filling();
-    let artist = Thing::line("artist", TextRole::Caption, PLAYS.artist);
-    let under = Thing::row("under").gap(8.0).styled(middle);
-    let under = under.holding([artist, link("track", TextRole::Caption)]);
-    let words = Thing::column("words")
-        .filling()
-        .gap(4.0)
-        .holding([title, under, added_by()]);
+    let artist = Thing::line("artist", TextRole::Detail, PLAYS.artist).filling();
+    let words = Thing::column("words").filling().gap(2.0).holding([
+        title,
+        artist,
+        link("track"),
+        added_by(),
+    ]);
     let top = Thing::row("top")
         .filling()
         .gap(12.0)
@@ -194,7 +202,7 @@ fn one_column() -> Thing {
         block.holding([top, times(), foot]),
         search(),
         head(),
-        queue(false),
+        queue(|at, track| narrow_row(at, track, has_lengths)),
     ])
 }
 
@@ -215,18 +223,18 @@ fn playing_cover(side: f32, radius: f32) -> Thing {
     let cover = Thing::image("cover", &cover_of(0)).sized(side, side);
     cover.named("The cover of Slow Elevator").styled(|style| {
         style.radius = radius;
-        style.shadow = true;
     })
 }
 
-fn link(key: &str, role: TextRole) -> Thing {
-    let key = format!("{key} link");
-    Thing::link(
-        key,
-        role,
+/// It is not in the accent: on every row that would outshine the titles.
+fn link(of: &str) -> Thing {
+    let link = Thing::link(
+        format!("{of} link"),
+        TextRole::Caption,
         "SoundCloud",
         "https://soundcloud.com/paper-harbour/slow-elevator",
-    )
+    );
+    link.ink(ThemeColor::QuietInk)
 }
 
 /// The bar and the times under it. The clock counts up from where the track
@@ -313,8 +321,8 @@ fn head() -> Thing {
         .holding([next, sum])
 }
 
-fn queue(is_wide: bool) -> Thing {
-    let rows = (1..).zip(&WAIT).map(|(at, track)| row(at, track, is_wide));
+fn queue(row: impl Fn(usize, &Track) -> Thing) -> Thing {
+    let rows = (1..).zip(&WAIT).map(|(at, track)| row(at, track));
     Thing::scroll("queue")
         .filling()
         .reaching()
@@ -322,36 +330,13 @@ fn queue(is_wide: bool) -> Thing {
         .holding(rows)
 }
 
-fn row(at: usize, track: &Track, is_wide: bool) -> Thing {
+fn wide_row(at: usize, track: &Track) -> Thing {
     let key = |what: &str| format!("{what} {at}");
-    let side = if is_wide { 52.0 } else { 44.0 };
-    let cover = Thing::image(key("cover"), &cover_of(at)).sized(side, side);
-    let title = Thing::line(key("title"), TextRole::Strong, track.title).filling();
-    let artist = Thing::line(key("artist"), TextRole::Detail, track.artist);
     let words = Thing::column(key("words")).filling().gap(2.0);
-    let handle = Thing::icon(key("handle"), "grip").ink(ThemeColor::QuietInk);
-    let length = Thing::line(key("length"), TextRole::Number, track.length).wide(40.0);
-    let cross = Thing::sign(key("cross"), "close", &format!("Remove {}", track.title));
-    let row = Thing::row(key("track"))
-        .filling()
-        .gap(12.0)
-        .high(side + 20.0);
-    let row = row.filled(ThemeColor::Raised).styled(|style| {
-        middle(style);
-        style.radius = 12.0;
-        style.padding = Sides {
-            left: 10.0,
-            right: 10.0,
-            ..Sides::default()
-        };
-    });
-    let cover = cover.styled(|style| style.radius = 8.0);
-    let cross = cross.sized(32.0, 32.0);
-    if !is_wide {
-        let under = Thing::row(key("under")).filling().gap(8.0).styled(middle);
-        let under = under.holding([artist, link(&key("row"), TextRole::Caption)]);
-        return row.holding([handle, cover, words.holding([title, under]), length, cross]);
-    }
+    let words = words.holding([title(at, track), artist(at, track)]);
+    let link = Thing::row(key("link place"))
+        .wide(100.0)
+        .holding([link(&key("row"))]);
     let face = Thing::avatar(key("face"), track.by.0, 22.0).named("");
     let name = Thing::line(key("name"), TextRole::Detail, track.by.1).filling();
     let by = Thing::row(key("by"))
@@ -359,10 +344,70 @@ fn row(at: usize, track: &Track, is_wide: bool) -> Thing {
         .gap(8.0)
         .styled(middle)
         .holding([face, name]);
-    let plays_at = Thing::line(key("plays at"), TextRole::Detail, track.plays_at).wide(48.0);
-    let link = Thing::row(key("link place"))
-        .wide(100.0)
-        .holding([link(&key("row"), TextRole::Label)]);
-    let words = words.holding([title, artist]);
-    row.holding([handle, cover, words, link, by, length, plays_at, cross])
+    lying(at, 72.0, 10.0, 12.0).holding([
+        handle(at),
+        cover_in_row(at, 52.0),
+        words,
+        link,
+        by,
+        figures(&key("length"), track.length, 40.0),
+        figures(&key("plays at"), track.plays_at, 48.0),
+        cross(at, track),
+    ])
+}
+
+/// The link stands beside the artist.
+fn narrow_row(at: usize, track: &Track, has_length: bool) -> Thing {
+    let key = |what: &str| format!("{what} {at}");
+    let under = Thing::row(key("under")).filling().gap(8.0).styled(middle);
+    let under = under.holding([artist(at, track), link(&key("row"))]);
+    let words = Thing::column(key("words")).filling().gap(2.0);
+    let words = words.holding([title(at, track), under]);
+    let length = has_length.then(|| figures(&key("length"), track.length, 40.0));
+    let mut parts = vec![handle(at), cover_in_row(at, 44.0), words];
+    parts.extend(length);
+    parts.push(cross(at, track));
+    lying(at, 60.0, 6.0, 10.0).holding(parts)
+}
+
+fn lying(at: usize, height: f32, left: f32, gap: f32) -> Thing {
+    let row = Thing::row(format!("track {at}")).filling().high(height);
+    row.gap(gap).filled(ThemeColor::Raised).styled(|style| {
+        middle(style);
+        style.radius = 12.0;
+        style.padding.left = left;
+    })
+}
+
+fn handle(at: usize) -> Thing {
+    let handle = Thing::icon(format!("handle {at}"), "grip").sized(16.0, 16.0);
+    handle.ink(ThemeColor::QuietInk)
+}
+
+fn cover_in_row(at: usize, side: f32) -> Thing {
+    let cover = Thing::image(format!("cover {at}"), &cover_of(at)).sized(side, side);
+    cover.styled(|style| style.radius = 8.0)
+}
+
+fn title(at: usize, track: &Track) -> Thing {
+    Thing::line(format!("title {at}"), TextRole::Strong, track.title).filling()
+}
+
+fn artist(at: usize, track: &Track) -> Thing {
+    Thing::line(format!("artist {at}"), TextRole::Detail, track.artist)
+}
+
+/// Figures end in one line from row to row.
+fn figures(key: &str, figures: &str, width: f32) -> Thing {
+    let figures = Thing::line(key, TextRole::Detail, figures).wide(width);
+    figures.changed(|element| {
+        if let Element::Text(label) = element {
+            label.align = TextAlign::End;
+        }
+    })
+}
+
+fn cross(at: usize, track: &Track) -> Thing {
+    let remove = format!("Remove {}", track.title);
+    Thing::sign(format!("cross {at}"), "close", &remove).sized(32.0, 32.0)
 }

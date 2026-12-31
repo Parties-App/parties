@@ -5116,29 +5116,39 @@ What such a page is and what a plugin can do with it is in
 (`components/plugin_page/`). No screen opens one yet.
 
 **A node is a component.** Each hears of nothing but itself, by the key the
-page gives it: `PageBoard::show` wakes the nodes the `Difference` names, what
-holds one that came, went or moved, and those whose text, length or fading
-became another one through others. lurq carries the rest over as it is, and so
-what is under the pointer, has the keyboard, is scrolled or is being pressed
-stays so when a new page comes. What gives a node a new identity is another
-place to lie in: a node that moves into another row is a new component, and only
-the keyboard is handed over to it. A key that becomes another kind of thing
-keeps its component.
+page gives it. When a page is drawn, that wakes the nodes in which it differs
+from the one before, what holds one that came, went or moved, and those whose
+text, length or fading became another one through others. lurq carries the rest
+over as it is, and so what is under the pointer, has the keyboard, is scrolled
+or is being pressed stays so when a new page comes, whatever came, went or
+changed beside it: in a row or a column that does not stretch what it holds,
+each lies in a box of its own at any time, needed or not, for with a box that
+comes or goes the toolkit would take it for another one (`place.rs`). What
+gives a node a new identity is another parent: a node that moves into another
+row is a new component, and only the keyboard is handed over to it. A key that
+becomes another kind of thing keeps its component, and a view that is given
+another board begins anew.
 
 **Which thread does what.** `show`, `set_texts`, `set_picture`, `set_people`,
 `set_speaking` and `set_seen` can be called from any thread, and the first
-three are not for the window's: texts are made there and pictures measured. They
-make a whole new state (`shown.rs`) and swap it in, so the window never waits
-for them and never sees half a page. Pictures are decoded on one thread for all
-pages (`pictures/decoding.rs`), which also tells the window of them, all that
-came together at once.
+three are not for the window's: texts are made there and pictures measured.
+They make a whole new state (`shown.rs`) and leave it for the window, which
+draws the newest when the page has its turn (`turns.rs`, `heart.rs`; 21,
+section 5.7). So the window never waits for them and never sees half a page.
+Pictures are decoded on one thread for all pages (`pictures/decoding.rs`), the
+pages by turns.
 
 **What a page cannot do to the window.** Its root is clipped to its place, with
-all shadows, rings and scrolls. It opens no layer. The names of its nodes begin
-with `page:` for the window and cannot be taken for ours. It has no key of its
-own, so every shortcut works while the keyboard is in it. The work it causes has
-bounds of its own: the rest after a page and after a picture, 64 clocks and bars
-at once, 64 faded nodes (21, section 5.7).
+all shadows, rings and scrolls. One thing is drawn over the window: the hint of
+a button with a symbol alone (`hint.rs`). It looks like ours, so it is one line
+of 60 characters at most and lies inside of the page. The names of its nodes
+begin with `page:` for the window and cannot be taken for ours. It has no key of
+its own, so every shortcut works while the keyboard is in it. All pages together
+have a third of the time of the window's thread. And no node is drawn into a
+layer, which is a texture as large as the node: fading goes into the colours
+(`look.rs`), and the picture of a member is faded by itself. Only what is being
+pressed has one, as every control of ours. `tests/plugin_page_layers.rs` counts
+them.
 
 **Its look is ours.** Words for colours are tokens (`look.rs`), roles of texts
 are `TextRole`s, buttons and links are `control()` and `edgeless_stop()`, and
@@ -5146,10 +5156,11 @@ symbols are icons of `components/icon.rs` under the names of a page
 (`symbols.rs`). A test holds the list in 21 against that table.
 
 **How it is checked.** `tests/plugin_page_*.rs` lay pages out without a window
-and read what is drawn; `tests/live_plugin_page_texts.rs` has the texts of a real
-package. `examples/plugin_page_load.rs` measures. `glass_shell --open page-music`
-and `page-poker`, with `-340x404` behind for the least size, show two pages made
-in Rust.
+and read what is drawn, by a clock of their own;
+`tests/live_plugin_page_texts.rs` has the texts of a real package.
+`examples/plugin_page_load.rs` measures. `glass_shell --open page-music` and
+`page-poker`, with `-340x404` behind for the least size, show two pages made in
+Rust.
 
 ## 7. Platform shells
 

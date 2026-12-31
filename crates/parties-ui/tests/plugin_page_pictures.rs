@@ -149,7 +149,9 @@ fn what_the_page_does_not_show_any_more_is_let_go_of() {
     give(&mut harness, &packed("cover.png"), file.clone());
     wait_for_color(&mut harness, "it", RED);
     harness.show(Thing::row("root"));
-    assert_eq!(harness.board.picture_bytes(), 0);
+    wait_for(&mut harness, "room", |harness| {
+        harness.board.picture_bytes() == 0
+    });
     // Nor is the file taken of one the page does not name.
     harness
         .board

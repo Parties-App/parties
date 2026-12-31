@@ -430,8 +430,8 @@ exception, those of our own two plugins too ("SoundCloud", "Register at SoundClo
 ### The link
 
 ```text
-Row 28 high, hug, padding 0 6, gap 6, radius/chip; stands 6 to the left, so that its words are in line with the page
-  Text Body, accent_text               the words of the plugin, one line, cut with an ellipsis
+Row 28 high, hug, no padding, gap 6, radius/chip; its words are in line with the page
+  Text Body, accent_text               the words of the plugin, one line
   icon ArrowOut 14, accent_text
 ```
 
@@ -439,12 +439,15 @@ Row 28 high, hug, padding 0 6, gap 6, radius/chip; stands 6 to the left, so that
 |---|---|
 | At rest | as above |
 | Hover | a line under the words, the hand |
-| Focus | the line, and the ring of 2 inside in `focus_ring` |
+| Focus | the line, and the ring of 2 in `focus_ring` around the words, as with every bare line of text |
 | Pressed | the line, content at 0.72 |
 | The page takes no presses (connection lost) | none of these |
 
-A page may give the words another role and colour, as music does with "SoundCloud" (`text_muted`, under the pointer `accent_text`). The icon, the ring and the pressed look are the client's. On phones the
-place of the link is 44 high, the words are Body of the phone and the icon is 16.
+A page may give the words another role and colour, as music does with "SoundCloud" (`caption`, `quiet-ink`). Icon and line then have that colour too, and it stays under the pointer: a page chose it for the
+ground it lies on, where the accent might not be readable. The line says that it can be pressed. (The set "SoundCloud link" in the design file is `text_muted` and turns to the accent instead; what is written here counts.)
+The icon, the ring and the pressed look are the client's. On phones the place of the link is 44 high, the words are Body of the phone unless the page gives a role, and the icon is 16.
+
+**A link is cut last.** Where a row has too little room, the texts beside a link give way first, down to nothing, and only then its own words are cut with an ellipsis. The icon is never cut.
 
 ### The card
 
@@ -697,7 +700,13 @@ These things `client.wit` got for the drawings; each is small and general.
 | Where the lines of a text lie | `label.align`: `start`, `center`, `end`, for each line of a text that wraps and for the only one in a wider node | "Make the window larger, or stop watching a stream...", "Search for a track or paste a link..." |
 | A role for a link | `link.role`: one of the text roles | "SoundCloud" beside the artist. Without it: every link is Body |
 | Padding for each side | `padding: tuple<f32, f32, f32, f32>` | Everywhere. Without it: empty nodes that only take room |
+| Two shadows | `shadow: option<shadow>`: `small`, 3 down with 8 of blur (`shadow/card`), or `large`, that of a menu | The cards on the cloth have the small one. The large one is for what floats: a row that is lifted, the panel "Session" over the table. A cover has none |
 | A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no other field of the manifest can hold them. The page gets both in English, as the names of settings; a notice it can also read in the language of the client, if it has the face of the plugin |
+
+**Buttons.** The label of `primary` is LabelStrong (13/600), that of `normal`, `quiet` and `danger` is Label (13/500), as on the buttons of the client; on phones all four are LabelStrong, as the wide buttons there. A
+button that is off is at the client's 0.4 (the drawing has 0.45), always, however many of them a page has.
+
+**Colours.** A page has two inks, `ink` = `text` and `quiet-ink` = `text_secondary`. What the drawings of a page have in `text_muted` is `quiet-ink`. `line` is the client's `divider`, also around a block.
 
 `clock` gives `m:ss`. So a text beside it reads "Your turn" and then `0:06`; in the drawing the two stand as one line, which is a `row`.
 
@@ -720,6 +729,8 @@ Each thing of the two plugins was held against the types on 2026-12-31. These ar
   leaves.
 - **"Sit down" as one button in the form of a disc and a plate.** A button is a label with a symbol, or a picture. The disc is drawn, and the button stands under it.
 - **A text that is only for those who see it** (the bet in front of a seat, whose name says it already). It is so with an empty name, or in a group.
+- **Room for what lies outside a node.** The ring of whoever speaks and the ring of a link are drawn around them, and a scroll and everything with a `radius` cut what they hold. So a page leaves at least 4 between them and such an edge.
+- **Room for the scroll bar.** It is the client's thin one and lies over the content. Under a row that scrolls sideways a page leaves 8 in the scroll; in a queue no text and no symbol stands in the last 8 at the right.
 
 **What a page is not told:** where the pointer is. So the handle and the cross of a track are always seen by whoever may use them, and do not appear under the pointer.
 
@@ -862,7 +873,7 @@ Hands: High card, A pair of queens, Two pairs, queens and nines, Three queens, S
 | From 320 by 360 | **One column:** what plays small, the search, the queue. Beside a stream and on phones |
 | Lower than 360 | Only what plays, and the search |
 
-What goes first: "Plays at", then who added it, then the link in rows goes under the title beside the artist. Never: title, artist, SoundCloud and its link. SoundCloud's terms ask for them.
+What goes first: "Plays at", then who added it, then the link in rows goes under the title beside the artist, and below a width of 380 the length goes from the rows (the name of the row still says it). Never: title, artist, SoundCloud and its link. SoundCloud's terms ask for them.
 
 ### Structure, two columns
 
@@ -871,7 +882,7 @@ Row, padding 28, gap 36
   Column 344                        what plays
     cover 344, radius/menu
     title                           title, one line
-    Row                             artist body quiet; link "SoundCloud"
+    Row, justify between            artist body quiet; link "SoundCloud" caption quiet, at the right
     bar 3 high, times caption       progress, fixed to the position; the client moves it
     avatar 22, "Added by Nora"      detail
     Skip card 86 high, at the foot
@@ -881,9 +892,13 @@ Row, padding 28, gap 36
     queue, scrolls                  rows of 72, gap 6
 ```
 
-**Track row:** handle 16, cover 52, title `strong`, artist `detail`, link 100, avatar 22 and name 84, length 40, plays at 48, cross 32.
+**Track row:** handle 16, cover 52, title `strong`, artist `detail`, link 100, avatar 22 and name 84, length 40, plays at 48, cross 32. Length and "Plays at" are `detail` in `quiet-ink` with `align` `end`, so their figures end in one line; when a track of an hour or more waits (`1:02:33`), the length has 52 in all rows. The link "SoundCloud" is `caption` in
+`quiet-ink` in every row and beside what plays: the accent on each row would outshine the titles. Only "Register at SoundCloud", which is what that page is for, keeps the accent.
 
-**One column:** a block with cover 88, title, artist, link, who added it, the bar, the times, who voted and "Skip" or "Vote to skip" (376 by 200), the search 40, the head, rows of 60 without "Plays at" and without who added it. On phones rows of 64, cross 44, search 44.
+**One column:** padding 12; a block with cover 88 and beside it title, artist, link and who added it, each in a line of its own, then the bar, the times, who voted and "Skip" or "Vote to skip" (376 by 200), the search 40, the head, rows of 60 without "Plays at" and without who added it. On phones rows of 64, cross 44, search 44.
+
+**Track row in one column:** padding 0, at the left 6; gap 10; handle 16, cover 44, words fill, length 40, cross 32. The second line of the words is the artist (`detail`) and, 8 beside it, the link. At 400 the words have 198, at 380 still 178; "SoundCloud"
+with its icon takes about 91 of that. Below 380 the length goes, so at 340 there are 188 and at 320, the least, 168: about 69 for the artist, who is cut with an ellipsis when that is too little.
 
 ### States
 
@@ -941,7 +956,7 @@ In "Music / Playing", beside a stream and on the phone the same person is shown:
 | What moves | How | Less motion |
 |---|---|---|
 | The next track | Cover and words fade, 220 ms; its row leaves the queue and the others go up, 220 ms | Fades only |
-| A row that is dragged | Lies over the others with `shadow`; the others make room, 140 ms | At once |
+| A row that is dragged | Lies over the others with the large `shadow`; the others make room, 140 ms | At once |
 | Added | "Add" becomes "Added", 140 ms | the same |
 
 ### The status line

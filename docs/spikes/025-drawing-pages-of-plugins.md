@@ -9,7 +9,7 @@
 
 | Component | Version / build |
 |---|---|
-| Commit of Parties | `ea22f80e`, with the change that brings this report |
+| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review |
 | Rust toolchain | 1.97.1; the measurements in the profile `release` |
 | Key crates | lurq 0.90.0 with the features `canvas`, `image`, `markdown`, `router` |
 | Operating system | Windows 11, build 26300 |
@@ -23,7 +23,8 @@ The PC was in use, and other builds ran at times. Each program was held to 1.5 G
 
 **The cost of a page:** `examples/plugin_page_load.rs`, which is kept. It draws pages without a window (`pass_headless` and `resolve_quads`, so rebuilding, layout and what is to be drawn; not the graphics card, nor the pictures of letters).
 A page of a "list" is rows as in a queue of music; a "deep" one has 2,000 nodes, 32 levels and 64 texts at the end of its branches, which change with each page; "Nothing" has all shares 0, "Huge" sizes of 16,384, "Looks" fades, shadows, gradients and round corners.
-"Made" is what comparing and `PageBoard::show` take, which may be on any thread; "window" is the pass after it.
+"Made" is what `PageBoard::show` takes, which may be on any thread; "window" is all the passes after it until nothing more is asked for. Then, "share", pages come by the clock, each 33 ms after the last, for four seconds, to boards that take their turns; what is said is how
+much of that time the window worked. Each of these pages changes little and costs the window much.
 
 ```text
 cargo build --release -p parties-ui --example plugin_page_load
@@ -31,52 +32,69 @@ plugin_page_load list
 plugin_page_load deep
 plugin_page_load turns
 plugin_page_load texts
+plugin_page_load share
 plugin_page_load moving
 plugin_page_load pictures
 ```
 
 ```text
-list of 2,000 nodes, 3 change: first page: made 1.28 ms, window 50.32 ms
-  300 pages: made median    0.61 longest    1.17
-  300 pages: window median    0.86 longest    2.25
-list of 2,000 nodes, 30 change: first page: made 1.31 ms, window 47.91 ms
-  300 pages: made median    0.66 longest    1.11
-  300 pages: window median    2.54 longest    3.44
-list of 2,000 nodes, 249 change: first page: made 1.17 ms, window 48.35 ms
-  300 pages: made median    0.84 longest    1.39
-  300 pages: window median    8.62 longest   10.36
-[most memory 59 MiB]
-deep Content: first page: made 1.32 ms, window 37.13 ms
-  10 pages: window median    6.42 longest    7.66
-deep Shares: first page: made 1.16 ms, window 36.95 ms
-  10 pages: window median    7.10 longest    8.43
-deep Nothing: first page: made 1.55 ms, window 36.98 ms
-  10 pages: window median   15.43 longest   16.43
-deep Mixed: first page: made 1.27 ms, window 35.15 ms
-  10 pages: window median    6.30 longest    7.15
-deep Huge: first page: made 1.21 ms, window 34.26 ms
-  10 pages: window median    5.48 longest   12.72
-deep Looks: first page: made 1.21 ms, window 37.62 ms
-  10 pages: window median    7.12 longest    8.22
-[most memory 48 MiB]
-deep, turns with a list: first page: made 1.23 ms, window 37.27 ms
-  10 pages: made median    3.38 longest    3.93
-  10 pages: window median   34.57 longest   39.78
-[most memory 79 MiB]
-256 KiB of texts: first page: made 0.26 ms, window 49.38 ms
-  10 pages: window median   28.49 longest   30.75
-1,999 clocks and bars: first 38.63 ms
-  the frame after it: 37.57 ms
-  599 frames: median    0.85 longest    4.32
+list of 2,000 nodes, 3 change: first page: made 1.16 ms, window 48.48 ms
+  300 pages: made median    0.60 longest    1.13
+  300 pages: window median    1.21 longest    2.34
+list of 2,000 nodes, 30 change: first page: made 1.33 ms, window 48.55 ms
+  300 pages: made median    0.95 longest    1.43
+  300 pages: window median    5.75 longest    7.97
+list of 2,000 nodes, 249 change: first page: made 1.24 ms, window 50.81 ms
+  300 pages: made median    1.09 longest    3.52
+  300 pages: window median   17.34 longest   35.85
+[most memory 62 MiB]
+deep Content: first page: made 1.08 ms, window 43.00 ms
+  10 pages: window median   15.13 longest   18.25
+deep Shares: first page: made 1.22 ms, window 43.85 ms
+  10 pages: window median   15.32 longest   17.90
+deep Nothing: first page: made 1.26 ms, window 41.40 ms
+  10 pages: window median   40.81 longest   42.33
+deep Mixed: first page: made 1.34 ms, window 43.64 ms
+  10 pages: window median   14.91 longest   18.38
+deep Huge: first page: made 1.19 ms, window 42.06 ms
+  10 pages: window median   11.23 longest   31.39
+deep Looks: first page: made 1.10 ms, window 45.71 ms
+  10 pages: window median   16.26 longest   17.47
+[most memory 74 MiB]
+deep, turns with a list: first page: made 1.07 ms, window 48.08 ms
+  10 pages: made median    1.92 longest    2.08
+  10 pages: window median   42.57 longest   48.77
+[most memory 86 MiB]
+256 KiB of texts: first page: made 0.34 ms, window 54.10 ms
+  10 pages: window median   32.97 longest   34.40
+one new before 1,999 texts: the window works  33 % of its time, longest 100.7 ms
+another one before 1,999 symbols: the window works  32 % of its time, longest 83.3 ms
+another width for 256 KiB of texts: the window works  30 % of its time, longest 31.0 ms
+1,900 texts crowded out and back: the window works  27 % of its time, longest 84.2 ms
+1,999 faces of one who speaks: the window works  21 % of its time, longest 15.1 ms
+1 full pages, each new all the time: the window works  28 % of its time, longest 53.5 ms
+2 full pages, each new all the time: the window works  30 % of its time, longest 56.0 ms
+4 full pages, each new all the time: the window works  31 % of its time, longest 90.1 ms
+[most memory 205 MiB]
+1,999 clocks and bars: first 42.82 ms
+  the frame after it: 4.06 ms
+  599 frames: median    0.01 longest    4.04
 64 pictures of 4,096 x 4,096, 1979307 bytes each
-  given: median    0.00 longest    0.14
-  40960000 bytes made in 5.6 s
-  window meanwhile: median    0.10 longest    1.17
-1,999 places of one picture: first 11.30 ms
-  given: median    6.50 longest    6.50
-  52920 bytes made, window meanwhile: median    0.33 longest   33.17
-[most memory 164 MiB]
+  given: median    0.00 longest    0.03
+  40960000 bytes made in 5.4 s
+  window meanwhile: median    0.14 longest    1.17
+1,999 places of one picture: first 19.43 ms
+  given: median    6.71 longest    6.71
+  52920 bytes made, window meanwhile: median    7.73 longest   16.01
+[most memory 173 MiB]
 ```
+
+**Before the review** the client reckoned from what differs how long a page would take the window, and told whoever shows pages to wait three times as long. That held only for what it knew of. Measured by the reviewer in the same way: one new text before 1,999 took 86 ms a page and 258 % of the
+window's time, had the pages come as often as they were let; another symbol before 1,999 took 155 %, another width for 256 KiB of texts 94 %, texts crowded out and back 106 %. Two pages in one window took 85 % and four 91 %, for each kept its own rest. 1,999 places of one member took 150 to 206 ms each time they
+began or ended to speak. So nothing is reckoned any more: what a turn took is measured, and all pages share one rest.
+
+**What the review cost the single page:** one with a few changes takes about twice as long as before (30 changes 2.5 ms then, 249 changes 8.6 ms, a deep page 6 to 7 ms). Each thing in a row or a column that does not stretch it lies in a box of its own now, needed or not, or it would lose the press and
+the focus when something beside it changes; these boxes are laid out as well.
 
 Two numbers were wrong at first. The clocks cost nothing because their timer never ran, which a test now holds. And 256 KiB of new texts cost 1.35 ms because they were those of the page before in another order, which lurq had laid out already.
 
@@ -145,13 +163,12 @@ asks for frames: false
 
 | What | Value | How often measured, how to repeat |
 |---|---|---|
-| 2,000 nodes, a few changes, 30 times a second | 0.86 ms of the window's thread a page with 3 changes, 2.5 ms with 30: 3 and 8 % of its time | 300 pages each, `plugin_page_load list` |
-| 2,000 nodes, all new | 34 to 50 ms, once | six kinds of pages and a list |
-| The same each time | 35 ms a page, which `show` spreads to about a third of the window's time | 10 pages, `turns` |
-| 256 KiB of new texts | 28 ms | 10 pages, `texts` |
-| Decoding a picture of 4,096 by 4,096 | 87 ms on its own thread, and 1.2 ms at most of the window's meanwhile | 64 in a row, `pictures` |
-
-What `PageBoard::show` reckons with is taken from these: 20 µs for a node that is new or moved, 40 µs for one that changed and 6 µs for each level it lies in, 110 µs for a kilobyte of text, all of it three times.
+| 2,000 nodes, a few changes, 30 times a second | 1.2 ms of the window's thread a page with 3 changes, 5.8 ms with 30: 4 and 17 % of its time | 300 pages each, `plugin_page_load list` |
+| 2,000 nodes, all new | 41 to 51 ms, once | six kinds of pages and a list |
+| The same each time | 43 ms a page | 10 pages, `turns` |
+| Whatever changes, one page or four | 21 to 33 % of the window's time; a single turn up to 101 ms | 4 seconds each, `share` |
+| 256 KiB of new texts | 33 ms | 10 pages, `texts` |
+| Decoding a picture of 4,096 by 4,096 | 85 ms on its own thread, and 1.2 ms at most of the window's meanwhile | 64 in a row, `pictures` |
 
 ## Trial on a real machine
 
@@ -168,7 +185,10 @@ Pictures: `docs/spikes/assets/025/scene.png`
 ## Issues observed
 
 - A timer made with `ctx.create_timeout` does nothing until `.start()`, and says nothing about it.
-- lurq draws a group with an opacity into a layer of its own. Thousands of them were not tried on a graphics card; the client draws 64 of a page at most.
+- lurq draws whatever has an opacity and more than one thing in it into a layer, a texture as large as that. For 1,999 buttons as large as the page, which were off, the list of what is drawn had 1,999 of them, 5,982 MiB at 1,108 by 708 (counted from the list, not tried on a graphics card). So the client lets no
+  page have one: it fades the colours. `ui::Picture` draws more than one thing, so the picture of a member has its opacity on `PicturePart::Image` alone.
+- A text with `max_lines` that has all the room it wants still begins a line at each break in it, and one that does not wrap does too. The client takes the breaks out.
+- A timer has the length it was made with, and making one costs a pass. The board has one for each power of two.
 
 ## What this settles
 

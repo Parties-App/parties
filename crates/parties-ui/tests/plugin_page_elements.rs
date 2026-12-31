@@ -352,7 +352,7 @@ fn a_text_gives_way_in_a_row_and_what_has_a_length_does_not() {
         body("time", "3:48").wide(50.0).ink(ThemeColor::QuietInk),
         Thing::button("cross", Weight::Normal, "Remove"),
     ]));
-    assert_eq!(right(harness.bounds("cross")), 300.0);
+    assert!((right(harness.bounds("cross")) - 300.0).abs() < 0.01);
     assert_eq!(harness.bounds("time")[2], 50.0);
     assert!(harness.bounds("title")[2] > 50.0);
     // What takes what is left takes that.

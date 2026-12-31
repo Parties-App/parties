@@ -7,13 +7,13 @@ use parties_plugin_api::{
     limits::{MAX_MEASURE, MAX_PAGE_DEPTH, MAX_PAGE_NODES, MAX_PAGE_TEXT_CHARS, MAX_PAGE_TEXT_LEN},
     page::{
         Align, Axis, Color, Element, Fill, Justify, Length, Page, Picture, Progress, ProgressValue,
-        Scroll, Shape, TextRole, ThemeColor, Timed, Weight,
+        Scroll, Shadow, Shape, TextRole, ThemeColor, Timed, Weight,
     },
 };
 
 use parties_proto::limits::MAX_PAGE_PICTURES;
 
-use super::{PARTY_MS, Thing, plain};
+use super::{PARTY_MS, Thing, message, plain};
 
 /// What holds others, one in the other, in each branch of a deep page: the
 /// root is over them and a text at their end.
@@ -105,7 +105,7 @@ fn hurting(thing: Thing, hurt: Hurt, depth: usize) -> Thing {
         }
         Hurt::Looks => {
             style.opacity = 0.9;
-            style.shadow = true;
+            style.shadow = Some(Shadow::Large);
             style.radius = 40.0;
             style.fill = Some(Fill::Linear {
                 degrees: 30.0,
@@ -154,6 +154,71 @@ pub fn long_list(round: u32, changes: u32) -> Arc<Page> {
         .reaching()
         .holding(rows)
         .page()
+}
+
+/// A flat list of so many texts, with one that is new at the top each time.
+pub fn new_first(round: u32, count: u32) -> Arc<Page> {
+    let keys = std::iter::once(count + round).chain(1..count);
+    flat(keys.map(|key| Thing::line(format!("text {key}"), TextRole::Body, "x")))
+}
+
+/// A flat list of so many buttons, of which another one is first each time.
+pub fn another_first(round: u32, count: u32) -> Arc<Page> {
+    let first = round * 7 % count;
+    let keys = std::iter::once(first).chain((0..count).filter(|key| *key != first));
+    flat(keys.map(|key| Thing::sign(format!("sign {key}"), "close", "Remove")))
+}
+
+fn flat(things: impl IntoIterator<Item = Thing>) -> Arc<Page> {
+    let list = Thing::scroll("list").filling().reaching();
+    list.holding(things).page()
+}
+
+/// So many long texts in a column that is a pixel wider or narrower each time:
+/// one node differs, and all lines break elsewhere.
+pub fn other_width(round: u32, count: usize) -> Arc<Page> {
+    let words = "wide words wrap where a line ends and make the page long ";
+    let long: String = words.chars().cycle().take(990).collect();
+    let texts = (0..count).map(|at| {
+        let text = plain(&format!("{at:03} {long}"));
+        Thing::words(format!("text {at}"), TextRole::Title, 0, text)
+    });
+    let column = Thing::column("texts").wide(300.0 + (round % 150) as f32);
+    let column = column.styled(|style| style.align = Align::Stretch);
+    flat([column.holding(texts)])
+}
+
+/// Many short texts behind long ones that leave no more room than for them, and
+/// before all one that is short and long in turns: one node differs, and the
+/// short texts are there or not. Its messages are [`crowding_messages`].
+pub fn crowded_out(round: u32) -> Arc<Page> {
+    let line = |key: String, id: &str| Thing::words(key, TextRole::Body, 1, message(id));
+    let first = if round.is_multiple_of(2) {
+        "short"
+    } else {
+        "full"
+    };
+    let long = (0..65).map(|at| line(format!("long {at}"), "long"));
+    let short = (0..1_900).map(|at| line(format!("short {at}"), "short"));
+    let first = line("first".to_owned(), first);
+    flat(std::iter::once(first).chain(long).chain(short))
+}
+
+pub fn crowding_messages() -> Vec<(String, String)> {
+    // Four bytes a character.
+    let faces = |count| "\u{1F600}".repeat(count);
+    let messages = [
+        ("long", faces(MAX_PAGE_TEXT_CHARS)),
+        ("full", faces(536)),
+        ("short", "x".to_owned()),
+    ];
+    messages.map(|(id, text)| (id.to_owned(), text)).into()
+}
+
+/// One member in as many places as there can be.
+pub fn one_member_everywhere() -> Arc<Page> {
+    let places = 0..MAX_PAGE_NODES - 1;
+    flat(places.map(|at| Thing::avatar(format!("face {at}"), 1, 20.0)))
 }
 
 /// As much text as a page can have, in texts as long as one can be, which wrap.

@@ -128,7 +128,7 @@ pub fn node(key: &str, element: Element, children: Vec<u32>) -> Node {
             ink: None,
             border: None,
             radius: 0.0,
-            shadow: false,
+            shadow: None,
             opacity: 1.0,
             place: None,
             motion: None,

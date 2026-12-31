@@ -92,6 +92,15 @@ pub enum Justify {
     Between,
 }
 
+/// What a thing throws on what is behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shadow {
+    /// Of what lies on something, as a card on a table.
+    Small,
+    /// Of what floats over everything.
+    Large,
+}
+
 /// A measure for each side of a thing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sides {
@@ -128,8 +137,8 @@ pub struct Style {
     pub border: Option<Color>,
     /// Of its corners.
     pub radius: f32,
-    /// It throws one.
-    pub shadow: bool,
+    /// See [`Shadow`].
+    pub shadow: Option<Shadow>,
     /// 0 to 1.
     pub opacity: f32,
     /// Where it is in the scene it lies in. In anything else it says nothing.
@@ -154,7 +163,7 @@ impl Default for Style {
             ink: None,
             border: None,
             radius: 0.0,
-            shadow: false,
+            shadow: None,
             opacity: 1.0,
             place: None,
             motion: None,

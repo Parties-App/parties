@@ -6,7 +6,7 @@ use common::page::PageHarness;
 use lurq::layout::quad::Quad;
 use parties_plugin_api::{
     limits::MAX_MEASURE,
-    page::{Length, Sides, TextRole, ThemeColor, Weight},
+    page::{Length, Shadow, Sides, TextRole, ThemeColor, Weight},
 };
 use parties_ui::fixtures::plugin_pages::{
     Thing,
@@ -45,7 +45,7 @@ fn what_is_larger_than_its_place_is_cut_there() {
     let huge = Thing::row("huge")
         .sized(MAX_MEASURE, MAX_MEASURE)
         .filled(ThemeColor::Accent)
-        .styled(|style| style.shadow = true);
+        .styled(|style| style.shadow = Some(Shadow::Large));
     let far = Thing::button("far", Weight::Primary, "Far away");
     let sides = Sides {
         top: 0.0,
@@ -61,7 +61,7 @@ fn what_is_larger_than_its_place_is_cut_there() {
     let edge = Thing::row("edge")
         .filling()
         .reaching()
-        .styled(|style| style.shadow = true);
+        .styled(|style| style.shadow = Some(Shadow::Large));
     harness.show(edge.filled(ThemeColor::Raised));
     assert_stays(&mut harness, "a shadow at the edge");
 }

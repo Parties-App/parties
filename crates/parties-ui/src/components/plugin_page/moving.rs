@@ -1,198 +1,169 @@
-//! What moves by itself between two pages: clocks and bars, by the time of the
-//! party.
+//! What is drawn anew between two pages: clocks and bars, by the time of the
+//! party, and what something else than a page said it of, a picture that came
+//! or a member who speaks.
 //!
-//! Each says when it will look otherwise ([`Beats::due`]): a clock with its
-//! next second, a bar when it is a pixel of the screen longer. The page has
-//! one timer, for whichever is first, and none while nobody sees the page or
-//! nothing moves. What stands still because it is paused, over, or not begun
-//! asks for nothing, or for the moment it begins.
+//! What moves says when it will look otherwise ([`Beats::moves`]): a clock with
+//! its next second, a bar when it is a pixel of the screen longer. What stands
+//! still because it is paused or over asks for nothing, or for the moment it
+//! begins. All of it is drawn in the turns of the page ([`super::turns`]), and
+//! at most so many at once.
 
 use std::{
-    collections::BTreeMap,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
-use lurq::{
-    app::{
-        component::Component,
-        ctx::{Ctx, Timeout},
-    },
-    components::Stack,
-    core::Signal,
-    node::Element,
-};
 use parties_plugin_api::page::{Clock, ProgressValue, Timed};
 
-use super::board::{PageBoard, locked};
+use super::board::locked;
 
 /// The time of the party now, in milliseconds since 1970. `None` while it is
 /// not known.
 pub type PartyTime = Arc<dyn Fn() -> Option<u64> + Send + Sync>;
 
-/// How often a bar moves at most, in milliseconds: 30 times a second, as
-/// often as a page can change.
-const LEAST_BEAT_MS: u64 = 33;
-/// How much is drawn anew at once. There may be two thousand clocks and bars, and
-/// all at once they would hold up the window: what is left has the next turn, the
-/// longest due first.
-const MAX_AT_ONCE: usize = 64;
+/// How often what moves is drawn at most: 30 times a second, as often as a
+/// page can change.
+const LEAST_BEAT: Duration = Duration::from_millis(33);
+/// How much is drawn anew at once. There may be two thousand clocks, bars and
+/// members, and all at once they would hold up the window: what is left has the
+/// next turn, what was drawn longest ago first.
+pub(super) const MAX_AT_ONCE: usize = 64;
 /// The longest it waits. The clock of the party can be set meanwhile.
-const LONGEST_BEAT_MS: u64 = 60_000;
+const LONGEST_BEAT: Duration = Duration::from_secs(60);
 /// When to ask again for a time that is not known.
-const TIME_AGAIN_MS: u64 = 1_000;
+const TIME_AGAIN: Duration = Duration::from_secs(1);
 
-/// When what moves on a page is to be drawn anew, in the time of the party.
-pub(super) struct Beats {
-    dues: Mutex<BTreeMap<u64, Due>>,
-    /// The first of them that the timer knows of.
-    set_for_ms: AtomicU64,
-    /// Another one for each time the timer is set.
-    turn: Signal<u32>,
+/// What is to be drawn anew though no page says so, by the keys of its nodes.
+#[derive(Default)]
+pub(super) struct Beats(Mutex<Dues>);
+
+#[derive(Default)]
+struct Dues {
+    all: HashMap<Arc<str>, Due>,
+    /// How many there were, so that each knows which were before it.
+    count: u64,
+    /// When something that moves was drawn last.
+    beat: Option<Instant>,
 }
 
 struct Due {
-    at_ms: u64,
-    wakes: Signal<u32>,
+    number: u64,
+    when: When,
 }
 
-impl Default for Beats {
-    fn default() -> Self {
-        Self {
-            dues: Mutex::default(),
-            set_for_ms: AtomicU64::new(u64::MAX),
-            turn: Signal::new(0),
+enum When {
+    /// In the next turn.
+    Next,
+    /// As soon as the time of the party is known.
+    TimeKnown,
+    /// It was drawn at one time of the party, and looks otherwise from another
+    /// on. When the time is set back it does at once.
+    From { drawn_ms: u64, at_ms: u64 },
+}
+
+impl When {
+    /// How long it is until then. `None` while the time is not known.
+    fn wait(&self, now_ms: Option<u64>) -> Option<Duration> {
+        match (self, now_ms) {
+            (Self::Next, _) | (Self::TimeKnown, Some(_)) => Some(Duration::ZERO),
+            (Self::TimeKnown | Self::From { .. }, None) => None,
+            (Self::From { drawn_ms, at_ms }, Some(now)) => {
+                let is_back = now < *drawn_ms;
+                let wait = if is_back {
+                    0
+                } else {
+                    at_ms.saturating_sub(now)
+                };
+                Some(Duration::from_millis(wait))
+            }
         }
     }
 }
 
 impl Beats {
-    /// What has the number `of` looks otherwise from `at_ms` on, and is woken
-    /// then. `None` when it stays as it is.
-    pub fn due(&self, of: u64, at_ms: Option<u64>, wakes: &Signal<u32>) {
-        let Some(at_ms) = at_ms else {
-            locked(&self.dues).remove(&of);
-            return;
+    /// What has this key was drawn at `drawn_ms` of the party, or without its
+    /// time, and looks otherwise from `until_ms` on.
+    pub fn moves(&self, key: &Arc<str>, drawn_ms: Option<u64>, until_ms: Option<u64>) {
+        let when = match drawn_ms {
+            None => When::TimeKnown,
+            Some(drawn_ms) => When::From {
+                drawn_ms,
+                // What is over is not when the time is set back.
+                at_ms: until_ms.unwrap_or(u64::MAX),
+            },
         };
-        let wakes = wakes.clone();
-        locked(&self.dues).insert(of, Due { at_ms, wakes });
-        if at_ms < self.set_for_ms.load(Ordering::Acquire) {
-            self.next_turn();
+        locked(&self.0).put(Arc::clone(key), when);
+    }
+
+    /// It was drawn and stays as it is.
+    pub fn stays(&self, key: &str) {
+        locked(&self.0).all.remove(key);
+    }
+
+    /// These are to be drawn anew as soon as there is a turn.
+    pub fn draw_next(&self, keys: impl IntoIterator<Item = Arc<str>>) {
+        let mut dues = locked(&self.0);
+        for key in keys {
+            let waits = dues.all.get(&key);
+            if !waits.is_some_and(|due| matches!(due.when, When::Next)) {
+                dues.put(key, When::Next);
+            }
         }
     }
 
-    /// Wakes all that moves: nobody saw how it went on for a while.
-    pub fn wake_all(&self) {
-        self.wake_until(u64::MAX, usize::MAX);
+    /// Lets go of what is not on the page any more.
+    pub fn keep(&self, is_there: impl Fn(&str) -> bool) {
+        locked(&self.0).all.retain(|key, _| is_there(key));
     }
 
-    /// How long the timer waits now. `None` when nothing moves.
-    fn wait_ms(&self, now_ms: Option<u64>) -> Option<u64> {
-        let dues = locked(&self.dues);
-        let first = dues.values().map(|due| due.at_ms).min();
-        self.set_for_ms
-            .store(first.unwrap_or(u64::MAX), Ordering::Release);
-        let wait = |now| {
-            first.map(|first| {
-                first
-                    .saturating_sub(now)
-                    .clamp(LEAST_BEAT_MS, LONGEST_BEAT_MS)
-            })
-        };
-        match now_ms {
-            Some(now) => wait(now),
-            None => first.map(|_| TIME_AGAIN_MS),
+    /// How long it is until something is to be drawn. `None` when nothing is.
+    pub fn wait(&self, now_ms: Option<u64>, now: Instant) -> Option<Duration> {
+        let dues = locked(&self.0);
+        let mut first: Option<Duration> = None;
+        for due in dues.all.values() {
+            if matches!(due.when, When::Next) {
+                return Some(Duration::ZERO);
+            }
+            let wait = due.when.wait(now_ms).unwrap_or(TIME_AGAIN);
+            first = Some(first.map_or(wait, |first| first.min(wait)));
         }
+        let of_a_beat = dues.beat.map_or(Duration::ZERO, |beat| {
+            LEAST_BEAT.saturating_sub(now.saturating_duration_since(beat))
+        });
+        first.map(|first| first.min(LONGEST_BEAT).max(of_a_beat))
     }
 
-    fn rang(&self, now_ms: Option<u64>) {
-        if let Some(now) = now_ms {
-            self.wake_until(now, MAX_AT_ONCE);
-        }
-        self.next_turn();
-    }
-
-    fn next_turn(&self) {
-        self.turn.update(|turn| *turn = turn.wrapping_add(1));
-    }
-
-    /// Wakes what is due until then, at most so many. Each says anew when it is
-    /// due again.
-    fn wake_until(&self, until_ms: u64, most: usize) {
-        let mut dues = locked(&self.dues);
-        let due = dues.iter().filter(|(_, due)| due.at_ms <= until_ms);
-        let mut due: Vec<_> = due.map(|(of, due)| (due.at_ms, *of)).collect();
+    /// What is to be drawn now, at most [`MAX_AT_ONCE`]. What moves says anew
+    /// when it is due again.
+    pub fn turn(&self, now_ms: Option<u64>, now: Instant) -> Vec<Arc<str>> {
+        let mut dues = locked(&self.0);
+        let is_due = |due: &Due| due.when.wait(now_ms) == Some(Duration::ZERO);
+        let due = dues.all.iter().filter(|(_, due)| is_due(due));
+        let mut due: Vec<_> = due
+            .map(|(key, due)| (due.number, Arc::clone(key)))
+            .collect();
         due.sort_unstable();
-        due.truncate(most);
-        let woken = due.into_iter().filter_map(|(_, of)| dues.remove(&of));
-        let woken: Vec<_> = woken.map(|due| due.wakes).collect();
-        drop(dues);
-        for wakes in woken {
-            wakes.update(|count| *count = count.wrapping_add(1));
+        due.truncate(MAX_AT_ONCE);
+        let mut has_moved = false;
+        let turn = due.into_iter().map(|(_, key)| {
+            let due = dues.all.remove(&key);
+            has_moved |= due.is_some_and(|due| !matches!(due.when, When::Next));
+            key
+        });
+        let turn = turn.collect();
+        if has_moved {
+            dues.beat = Some(now);
         }
+        turn
     }
 }
 
-/// Holds the timer of a page.
-pub(super) struct Heart;
-
-impl Component for Heart {
-    type Props = PageBoard;
-
-    fn create(_ctx: &mut Ctx) -> Self {
-        Self
-    }
-
-    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-        let board = ctx.props::<PageBoard>().clone();
-        let beats = &board.board().beats;
-        let turn = beats.turn.get();
-        let wait_ms = if board.is_seen() {
-            beats.wait_ms(board.now_ms())
-        } else {
-            None
-        };
-        let timer = wait_ms.map(|wait_ms| {
-            let props = BeatProps { board, wait_ms };
-            Element::component_keyed::<Beat>(turn.to_string(), props)
-        });
-        Stack::new()
-            .size(0.0, 0.0)
-            .pointer_events_none()
-            .with_children(timer)
-    }
-}
-
-#[derive(Clone, PartialEq)]
-struct BeatProps {
-    board: PageBoard,
-    wait_ms: u64,
-}
-
-/// One wait. The toolkit keeps a timer for as long as what made it is there,
-/// so each is a thing of its own.
-struct Beat {
-    _timer: Timeout,
-}
-
-impl Component for Beat {
-    type Props = BeatProps;
-
-    fn create(ctx: &mut Ctx) -> Self {
-        let BeatProps { board, wait_ms } = ctx.props::<BeatProps>().clone();
-        let wait = Duration::from_millis(wait_ms);
-        let timer = ctx.create_timeout(wait, move || {
-            board.board().beats.rang(board.now_ms());
-        });
-        timer.start();
-        Self { _timer: timer }
-    }
-
-    fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-        Stack::new().size(0.0, 0.0)
+impl Dues {
+    fn put(&mut self, key: Arc<str>, when: When) {
+        self.count += 1;
+        let number = self.count;
+        self.all.insert(key, Due { number, when });
     }
 }
 
@@ -250,6 +221,14 @@ pub(super) fn share_of(
             is: 1.0 - now.is,
             ..now
         }),
+    }
+}
+
+/// Whether how full it is goes by the time.
+pub(super) fn moves(value: &ProgressValue) -> bool {
+    match value {
+        ProgressValue::Fixed(_) => false,
+        ProgressValue::Timed(timed) | ProgressValue::Left(timed) => timed.paused_at_ms.is_none(),
     }
 }
 

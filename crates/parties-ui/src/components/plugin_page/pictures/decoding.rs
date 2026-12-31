@@ -12,7 +12,6 @@ use std::{
         mpsc::{Receiver, Sender, channel},
     },
     thread,
-    time::Duration,
 };
 
 use image::{ImageFormat, ImageReader, Limits, RgbaImage, imageops::thumbnail};
@@ -58,28 +57,21 @@ fn work(boards: &Receiver<Weak<Board>>) {
             continue;
         };
         board.is_in_line.store(false, Ordering::Release);
-        let rest = one_turn(&board);
-        drop(board);
-        thread::sleep(rest);
+        one_turn(&board);
     }
 }
 
-/// Draws the pictures anew that changed, or else makes one. It answers with how
-/// long the window is to be left alone after that: thousands of nodes may show
-/// one picture, and a plugin can change it as often as it likes.
-fn one_turn(board: &Arc<Board>) -> Duration {
-    let changed = locked(&board.pictures).changes();
-    if !changed.is_empty() {
-        look_after(board);
-        return board.draw_anew(&changed);
-    }
+/// Lets go of what is of no use any more, makes one picture, and has all drawn
+/// that changed.
+fn one_turn(board: &Arc<Board>) {
+    board.lets_go_of_pictures();
     let job = locked(&board.pictures).next();
     if let Some(job) = job {
         let pixels = made(&job);
         locked(&board.pictures).take(&job, pixels);
         look_after(board);
     }
-    Duration::ZERO
+    board.draws_changed_pictures();
 }
 
 /// `None` for a file that is no picture. A decoder that panics over one says
@@ -93,11 +85,48 @@ fn survived<T>(work: impl FnOnce() -> Option<T>) -> Option<T> {
 }
 
 /// The size the header of a file states. `None` when it is neither a PNG nor
-/// a WebP, or larger than a picture can be.
+/// a WebP, or it or a frame in it is larger than a picture can be.
 pub(super) fn size_of(file: &[u8]) -> Option<PixelSize> {
+    let has_no_frames = png_size(file).is_some();
+    stated_by(file).filter(|_| has_no_frames || has_small_frames(file))
+}
+
+fn stated_by(file: &[u8]) -> Option<PixelSize> {
     let (width, height) = png_size(file).or_else(|| webp_size(file))?;
     let is_possible = |side| (1..=MAX_PICTURE_SIDE).contains(&side);
     (is_possible(width) && is_possible(height)).then_some((width, height))
+}
+
+/// Whether every frame of a WebP is as large at most as a picture can be. The
+/// header of the file can state less, and its decoder makes all the room for a
+/// lossy frame, 400 MB at most, before it compares the two.
+fn has_small_frames(file: &[u8]) -> bool {
+    const HEADER: &[u8; 12] = b"RIFF\0\0\0\0WEBP";
+    let is_small = |chunk: &[u8]| {
+        let begins = chunk.get(..18).unwrap_or(chunk);
+        let is_frame = chunk.starts_with(b"VP8 ");
+        !is_frame || stated_by(&[HEADER, begins].concat()).is_some()
+    };
+    let mut frames = chunks(file.get(HEADER.len()..).unwrap_or_default());
+    frames.all(|chunk| {
+        // A picture of one that moves has a chunk around it, with 16 bytes of
+        // its own.
+        let within = chunk.starts_with(b"ANMF").then(|| chunk.get(24..));
+        is_small(chunk) && chunks(within.flatten().unwrap_or_default()).all(is_small)
+    })
+}
+
+/// The chunks of a WebP: a name, the length in four bytes, and as much, padded to
+/// an even length.
+fn chunks(mut file: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::from_fn(move || {
+        let len: [u8; 4] = file.get(4..8)?.try_into().ok()?;
+        let len = usize::try_from(u32::from_le_bytes(len)).ok()?;
+        let end = len.saturating_add(8).min(file.len());
+        let chunk = &file[..end];
+        file = file.get(end + len % 2..).unwrap_or_default();
+        Some(chunk)
+    })
 }
 
 fn decoded(file: &[u8], size: PixelSize) -> Option<ImageData> {
@@ -107,7 +136,7 @@ fn decoded(file: &[u8], size: PixelSize) -> Option<ImageData> {
         ImageFormat::WebP
     };
     let mut reader = ImageReader::with_format(Cursor::new(file), format);
-    // What is in a file can be larger than its header says.
+    // What else a decoder makes room for is not in the header either.
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_PICTURE_SIDE);
     limits.max_image_height = Some(MAX_PICTURE_SIDE);
@@ -153,30 +182,7 @@ fn unshade(pixels: &mut RgbaImage) {
 
 #[cfg(test)]
 mod tests {
-    use parties_plugin_api::page::{Difference, Picture};
-
     use super::*;
-    use crate::components::plugin_page::{PageBoard, PageGiven};
-    use crate::fixtures::plugin_pages::{cover, hostile::one_picture_everywhere};
-
-    #[test]
-    fn a_picture_in_many_places_leaves_the_window_time_before_the_next() {
-        let board = PageBoard::new(PageGiven {
-            time: Arc::new(|| None),
-            texts: Arc::new(crate::fixtures::plugin_pages::Told::default()),
-            touch: false,
-            acts: Arc::new(|_| {}),
-        });
-        let page = one_picture_everywhere("it.png");
-        let _ = board.show(&page, &Difference::default());
-        let board = board.board();
-        assert_eq!(one_turn(board), Duration::ZERO);
-        let picture = Picture::Packed("it.png".to_owned());
-        locked(&board.pictures).set(&picture, Some(cover(4, [1, 2, 3], [4, 5, 6])));
-        // Drawing 1,999 nodes takes some 80 ms.
-        assert!(one_turn(board) >= Duration::from_millis(200));
-        assert_eq!(one_turn(board), Duration::ZERO);
-    }
 
     #[test]
     fn a_decoder_that_panics_says_that_it_is_no_picture() {
@@ -185,10 +191,68 @@ mod tests {
     }
 
     fn png(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+        file_of(ImageFormat::Png, width, height, pixel)
+    }
+
+    fn file_of(
+        format: ImageFormat,
+        width: u32,
+        height: u32,
+        pixel: impl Fn(u32, u32) -> [u8; 4],
+    ) -> Vec<u8> {
         let pixels = RgbaImage::from_fn(width, height, |x, y| image::Rgba(pixel(x, y)));
         let mut file = Cursor::new(Vec::new());
-        (pixels.write_to(&mut file, ImageFormat::Png)).expect("it is written");
+        (pixels.write_to(&mut file, format)).expect("it is written");
         file.into_inner()
+    }
+
+    #[test]
+    fn the_decoder_has_a_limit_of_its_own() {
+        for format in [ImageFormat::Png, ImageFormat::WebP] {
+            let line = |width| file_of(format, width, 1, |_, _| [1, 2, 3, 4]);
+            let has_one = |width| decoded(&line(width), (1, 1)).is_some();
+            assert!(has_one(MAX_PICTURE_SIDE), "{format:?}");
+            assert!(!has_one(MAX_PICTURE_SIDE + 1), "{format:?}");
+        }
+    }
+
+    fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let len = u32::try_from(data.len()).expect("it is short");
+        let padding = &[0][..data.len() % 2];
+        [kind, &len.to_le_bytes()[..], data, padding].concat()
+    }
+
+    /// A WebP whose header says that it has 4 by 4 pixels.
+    fn webp_of(chunks: &[Vec<u8>]) -> Vec<u8> {
+        let header = chunk(b"VP8X", &[0, 0, 0, 0, 3, 0, 0, 3, 0, 0]);
+        let data = [&b"WEBP"[..], &header, &chunks.concat()].concat();
+        chunk(b"RIFF", &data)
+    }
+
+    #[test]
+    fn a_frame_larger_than_the_header_of_its_file_says_is_none() {
+        let lossy = |side: u16| {
+            let [low, high] = side.to_le_bytes();
+            let header = [0x10, 0, 0, 0x9D, 0x01, 0x2A, low, high, low, high];
+            chunk(b"VP8 ", &[&header[..], &[0; 64]].concat())
+        };
+        let odd = chunk(b"ALPH", &[0; 3]);
+        let moving = |frame: Vec<u8>| chunk(b"ANMF", &[vec![0; 16], odd.clone(), frame].concat());
+        for (side, is_small) in [(4, true), (4096, true), (4097, false), (16383, false)] {
+            for frame in [lossy(side), moving(lossy(side))] {
+                let file = webp_of(&[odd.clone(), frame]);
+                assert_eq!(size_of(&file), is_small.then_some((4, 4)), "{side}");
+                for len in 0..file.len() {
+                    // It is no more than cut anywhere, and nothing panics.
+                    let _ = size_of(&file[..len]);
+                }
+            }
+        }
+        let large = file_of(ImageFormat::WebP, 300, 5, |_, _| [1, 2, 3, 4]);
+        // Its only chunk, behind the header of the file.
+        let file = webp_of(&[large[12..].to_vec()]);
+        assert_eq!(size_of(&file), Some((4, 4)));
+        assert!(decoded(&file, (4, 4)).is_none());
     }
 
     #[test]

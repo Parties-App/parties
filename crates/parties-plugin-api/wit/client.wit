@@ -235,6 +235,14 @@ interface ui {
     enum align { start, center, end, stretch }
     enum justify { start, center, end, between }
 
+    /// What a thing throws on what is behind it.
+    enum shadow {
+        /// Of what lies on something, as a card on a table.
+        small,
+        /// Of what floats over everything.
+        large,
+    }
+
     record style {
         width: length,
         height: length,
@@ -247,7 +255,7 @@ interface ui {
         ink: option<color>,
         border: option<color>,
         radius: f32,
-        shadow: bool,
+        shadow: option<shadow>,
         opacity: f32,
         /// Of what lies directly in a scene. In anything else it says nothing, and nor does that of `entrance`.
         place: option<place>,

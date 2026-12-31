@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use parties_plugin_api::page::{
-    Align, Axis, Color, Element, Fill, Justify, Page, Progress, ProgressValue, Scroll, Shape,
-    Sides, TextRole, Timed, Weight,
+    Align, Axis, Color, Element, Fill, Justify, Page, Progress, ProgressValue, Scroll, Shadow,
+    Shape, Sides, TextRole, Timed, Weight,
 };
 
 use super::{PARTY_MS, PageBoard, Thing, button, people, plain};
@@ -87,7 +87,7 @@ fn plate(thing: Thing) -> Thing {
         style.fill = Some(Fill::Solid(Color::Rgba(PLATE)));
         style.border = Some(Color::Rgba(PLATE_LINE));
         style.radius = 14.0;
-        style.shadow = true;
+        style.shadow = Some(Shadow::Large);
         style.padding = all(12.0);
     })
 }
@@ -109,7 +109,7 @@ fn seats() -> Thing {
         seat.styled(|style| {
             style.align = Align::Center;
             // The list they scroll in ends at its edge, and would cut it.
-            style.shadow = false;
+            style.shadow = None;
             style.opacity = if is_out { 0.4 } else { 1.0 };
         })
     });
@@ -121,7 +121,11 @@ fn seats() -> Thing {
         .filling()
         .gap(10.0)
         .holding(seats);
-    seats.styled(|style| style.padding = all(2.0))
+    seats.styled(|style| {
+        style.padding = all(2.0);
+        // For the bar of the scroll, which lies over what it holds.
+        style.padding.bottom = 8.0;
+    })
 }
 
 /// Whose turn it is, how long they have, and that as a bar.

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use parties_plugin_api::limits::MAX_PAGE_NODES;
 use parties_plugin_api::page::{
-    Changed, Difference, Element, Moved, New, Node, Page, PageFault, Spot, Style,
+    Changed, Difference, Element, Moved, New, Node, Page, PageFault, Shadow, Spot, Style,
 };
 use proptest::prelude::*;
 
@@ -306,7 +306,7 @@ fn tree(keys: &[u8], looks: &[(prop::sample::Index, u8)]) -> Page {
         match look {
             0 => {}
             1 => next.element = Element::Row,
-            2 => next.style.shadow = true,
+            2 => next.style.shadow = Some(Shadow::Small),
             _ => next.name = Some(plain("a")),
         }
         nodes.push(next);

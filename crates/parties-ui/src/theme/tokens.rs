@@ -51,6 +51,13 @@ pub const BLUR_CHIP: f32 = 24.0;
 /// something sharp ever moves behind a panel.
 pub const BLUR_ON_BACKDROP: bool = false;
 
+/// The shadow of a card that lies on a table.
+pub const CARD_SHADOW: Shadow = Shadow {
+    color: rgba(0x0000_0059),
+    offset_y: 3.0,
+    blur: 8.0,
+};
+
 /// The shadow of a menu, and of the panels of a phone.
 const FLOATING_SHADOW: Shadow = Shadow {
     color: rgba(0x0803_0573),

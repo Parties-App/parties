@@ -47,14 +47,10 @@ fn within<'a>(
     })
 }
 
-fn line_of(of: &Drawing<'_>, axis: Axis) -> Line {
-    Line::of(&of.seen.shown.page, of.node, axis)
-}
-
 /// What lies in a line, in a box of its own where [`Line`] says so.
 fn in_line<'a>(of: &'a Drawing<'_>, line: &'a Line) -> impl Iterator<Item = Built> + 'a {
-    within(of, |child| line.stand(child).0).map(|(child, key, built)| {
-        let Some(aligned) = line.stand(child).1 else {
+    within(of, |_| line.stand()).map(|(child, key, built)| {
+        let Some(aligned) = line.boxes else {
             return built;
         };
         let sides = boxed_sides(child, line.axis);
@@ -104,13 +100,13 @@ macro_rules! open_or_round {
 }
 
 pub(super) fn row(of: &Drawing<'_>) -> Built {
-    let line = line_of(of, Axis::Horizontal);
+    let line = Line::of(&of.node.style, Axis::Horizontal);
     let place = lined_row(of, &line).sized(of.sides).dressed(&of.look);
     grouped!(open_or_round!(place, of), of).into()
 }
 
 pub(super) fn column(of: &Drawing<'_>) -> Built {
-    let line = line_of(of, Axis::Vertical);
+    let line = Line::of(&of.node.style, Axis::Vertical);
     let place = lined_column(of, &line).sized(of.sides).dressed(&of.look);
     grouped!(open_or_round!(place, of), of).into()
 }
@@ -119,7 +115,7 @@ fn lined_row(of: &Drawing<'_>, line: &Line) -> Row {
     Row::new()
         .spacing(of.node.style.gap)
         .padding_custom(padding(&of.node.style))
-        .align_items(line.align)
+        .align_items(Alignment::Stretch)
         .justify(justify(of.node.style.justify))
         .with_children(in_line(of, line))
 }
@@ -128,7 +124,7 @@ fn lined_column(of: &Drawing<'_>, line: &Line) -> Column {
     Column::new()
         .spacing(of.node.style.gap)
         .padding_custom(padding(&of.node.style))
-        .align_items(line.align)
+        .align_items(Alignment::Stretch)
         .justify(justify(of.node.style.justify))
         .with_children(in_line(of, line))
 }
@@ -147,8 +143,8 @@ pub(super) fn stack(of: &Drawing<'_>) -> Built {
 
 /// What it holds is a row or a column as any other, and ends at its frame.
 pub(super) fn scroll(of: &Drawing<'_>, scroll: Scroll) -> Built {
-    let line = line_of(of, scroll.axis);
-    let bar = scrollbar(of.tokens);
+    let line = Line::of(&of.node.style, scroll.axis);
+    let bar = scrollbar(&of.paint);
     match scroll.axis {
         Axis::Horizontal => {
             let all = lined_row(of, &line).overflow_visible();

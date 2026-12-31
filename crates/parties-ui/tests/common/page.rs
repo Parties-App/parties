@@ -16,16 +16,16 @@ use lurq::{
         component::Component,
         ctx::Ctx,
         events::{KeyboardEvent, MouseButton, MouseEvent},
-        profiler::{Phase, RecordingOptions, SampleData},
+        profiler::{Phase, ProfilingHandle, RecordingOptions, SampleData},
     },
-    components::Stack,
+    components::{Column, Rect, Row, Stack},
     layout::quad::{Quad, QuadContent},
     node::{color::Color, dimension::Dimension},
 };
 use lurq::{core::Signal, node::Element};
-use parties_plugin_api::page::{Action, Difference, Page};
+use parties_plugin_api::page::{Action, Page};
 use parties_ui::{
-    components::plugin_page::{PageBoard, PageGiven, PluginPageView},
+    components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{PARTY_MS, Thing, Told},
     theme::{self, LightId, Tokens, TypeScale},
 };
@@ -41,6 +41,7 @@ struct RoomProps {
     behind: Arc<AtomicU64>,
     keys_behind: Arc<Mutex<Vec<String>>>,
     light: Signal<LightId>,
+    place: Option<[f32; 4]>,
 }
 
 /// It is mounted once.
@@ -63,8 +64,21 @@ impl Component for Room {
             behind,
             keys_behind,
             light,
+            place,
         } = ctx.props::<RoomProps>().clone();
         ctx.provide_if_changed(Tokens::for_light(light.get()));
+        let page = ctx.mount::<PluginPageView>(board);
+        let page = match place {
+            None => page,
+            Some([left, top, width, height]) => Column::new()
+                .child(Rect::new(width, top))
+                .child(
+                    Row::new()
+                        .child(Rect::new(left, height))
+                        .child(Stack::new().size(width, height).child(page)),
+                )
+                .into(),
+        };
         Stack::new()
             .width(Dimension::Pct(100.0))
             .height(Dimension::Pct(100.0))
@@ -75,7 +89,7 @@ impl Component for Room {
                 let mut keys = keys_behind.lock().expect("no panic");
                 keys.push(event.key.clone());
             })
-            .child(ctx.mount::<PluginPageView>(board))
+            .child(page)
     }
 }
 
@@ -88,14 +102,13 @@ pub struct PageHarness {
     pub acts: Arc<Mutex<Vec<Action>>>,
     pub texts: Arc<Told>,
     pub light: Signal<LightId>,
-    /// How long the page that is shown keeps the next one waiting.
-    pub rest: Duration,
     /// How many presses reached what the page lies on.
     pub behind: Arc<AtomicU64>,
     /// The keys that did.
     pub keys_behind: Arc<Mutex<Vec<String>>>,
     party_ms: Arc<AtomicU64>,
-    clock: Instant,
+    /// Of the timers of the window and of the turns of its pages.
+    clock: Arc<Mutex<Instant>>,
 }
 
 /// How the harness begins.
@@ -103,6 +116,9 @@ pub struct Begins {
     pub size: (u32, u32),
     pub touch: bool,
     pub messages: Vec<(String, String)>,
+    /// Where the page is in the window, and how large: all of it if this says
+    /// nothing.
+    pub place: Option<[f32; 4]>,
 }
 
 impl Default for Begins {
@@ -111,6 +127,7 @@ impl Default for Begins {
             size: (800, 600),
             touch: false,
             messages: Vec::new(),
+            place: None,
         }
     }
 }
@@ -127,9 +144,10 @@ impl PageHarness {
             theme::typography::install(&mut app, TypeScale::Phone);
         }
         let mut tree = tree_for(&app, false);
-        let clock = Instant::now();
-        tree.set_timer_clock(Some(clock));
-        tree.set_animation_clock(Some(clock));
+        let begun = Instant::now();
+        tree.set_timer_clock(Some(begun));
+        tree.set_animation_clock(Some(begun));
+        let clock = Arc::new(Mutex::new(begun));
         tree.resize(begins.size.0, begins.size.1);
         let party_ms = Arc::new(AtomicU64::new(PARTY_MS));
         let acts: Arc<Mutex<Vec<Action>>> = Arc::default();
@@ -138,13 +156,16 @@ impl PageHarness {
             ..Told::default()
         });
         let (time, heard) = (Arc::clone(&party_ms), Arc::clone(&acts));
-        let board = PageBoard::new(PageGiven {
+        let goes_by = Arc::clone(&clock);
+        let turns = PageTurns::by(move || *goes_by.lock().expect("no panic"));
+        let given = PageGiven {
             // 0 stands for a time that is not known.
             time: Arc::new(move || Some(time.load(Ordering::Relaxed)).filter(|now| *now > 0)),
             texts: Arc::clone(&texts) as _,
             touch: begins.touch,
             acts: Arc::new(move |action| heard.lock().expect("no panic").push(action)),
-        });
+        };
+        let board = PageBoard::among(given, &turns);
         let light = Signal::new(LightId::default());
         let behind = Arc::new(AtomicU64::new(0));
         let keys_behind: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -153,6 +174,7 @@ impl PageHarness {
             behind: Arc::clone(&behind),
             keys_behind: Arc::clone(&keys_behind),
             light: light.clone(),
+            place: begins.place,
         };
         tree.mount_root::<Room>(&mut app, props);
         let mut harness = Self {
@@ -163,7 +185,6 @@ impl PageHarness {
             acts,
             texts,
             light,
-            rest: Duration::ZERO,
             behind,
             keys_behind,
             party_ms,
@@ -189,17 +210,22 @@ impl PageHarness {
     }
 
     fn take(&mut self, page: Arc<Page>) {
-        let difference = Difference::between(&self.page, &page);
-        self.rest = self.board.show(&page, &difference);
+        self.board.show(&page);
         self.page = page;
     }
 
     /// Draws until nothing asks for more: what is measured is drawn once more
-    /// after that.
+    /// after that, and the page has a turn for each.
     pub fn pass(&mut self) {
+        let clock = self.clock();
         for _ in 0..4 {
             self.tree.pass_headless(&mut self.app);
+            self.tree.tick_timers_at(clock);
         }
+    }
+
+    fn clock(&self) -> Instant {
+        *self.clock.lock().expect("no panic")
     }
 
     pub fn set_time(&self, party_ms: u64) {
@@ -214,10 +240,11 @@ impl PageHarness {
 
     /// The same for the timers alone.
     pub fn advance_window(&mut self, millis: u64) {
-        self.clock += Duration::from_millis(millis);
-        self.tree.set_timer_clock(Some(self.clock));
-        self.tree.set_animation_clock(Some(self.clock));
-        self.tree.tick_timers_at(self.clock);
+        let clock = self.clock() + Duration::from_millis(millis);
+        *self.clock.lock().expect("no panic") = clock;
+        self.tree.set_timer_clock(Some(clock));
+        self.tree.set_animation_clock(Some(clock));
+        self.tree.tick_timers_at(clock);
         self.pass();
     }
 
@@ -249,31 +276,7 @@ impl PageHarness {
     /// that a timer has drawn at once count as one.
     pub fn drawn(&mut self, act: impl FnOnce(&mut Self)) -> usize {
         let profiling = self.tree.profiling_handle();
-        let options = RecordingOptions {
-            detailed: true,
-            ..RecordingOptions::default()
-        };
-        let started = profiling.start_recording(options).expect("none runs");
-        act(self);
-        let report = profiling.end(started.id).expect("it runs");
-        let is_node = |name: &str| name.ends_with("NodeView");
-        let of_a_timer = report.samples.iter().filter(|sample| match &sample.data {
-            SampleData::UiUpdate(update) => {
-                update.frame_id.is_none()
-                    && update.causes.iter().any(|cause| is_node(cause.component))
-            }
-            _ => false,
-        });
-        let spans = report.samples.iter().flat_map(|sample| match &sample.data {
-            SampleData::Pass(pass) => {
-                assert_eq!(pass.dropped_spans, 0);
-                &pass.spans[..]
-            }
-            _ => &[],
-        });
-        let drawn = spans.filter(|span| span.phase == Phase::Rebuild);
-        let in_a_pass = drawn.filter(|span| span.component.is_some_and(is_node));
-        in_a_pass.count() + of_a_timer.count()
+        nodes_drawn(&profiling, || act(self))
     }
 
     /// All that is drawn in exactly the place of the node: what is behind it
@@ -315,10 +318,8 @@ impl PageHarness {
     /// for its tools.
     #[cfg(feature = "mcp")]
     pub fn said(&mut self, key: &str, what: &str) -> Option<String> {
-        ["page", "page-control"].iter().find_map(|of| {
-            let element = self.tree.get_element_by_id_mut(&format!("{of}:{key}"))?;
-            element.description(what)
-        })
+        let element = self.tree.get_element_by_id_mut(&format!("page:{key}"))?;
+        element.description(what)
     }
 
     pub fn middle(&mut self, key: &str) -> (f32, f32) {
@@ -376,6 +377,35 @@ impl PageHarness {
     pub fn acted(&self) -> Vec<Action> {
         std::mem::take(&mut *self.acts.lock().expect("no panic"))
     }
+}
+
+/// How often nodes of pages are drawn while `act` goes on in the window with
+/// this profiling.
+pub fn nodes_drawn(profiling: &ProfilingHandle, act: impl FnOnce()) -> usize {
+    let options = RecordingOptions {
+        detailed: true,
+        ..RecordingOptions::default()
+    };
+    let started = profiling.start_recording(options).expect("none runs");
+    act();
+    let report = profiling.end(started.id).expect("it runs");
+    let is_node = |name: &str| name.ends_with("NodeView");
+    let of_a_timer = report.samples.iter().filter(|sample| match &sample.data {
+        SampleData::UiUpdate(update) => {
+            update.frame_id.is_none() && update.causes.iter().any(|cause| is_node(cause.component))
+        }
+        _ => false,
+    });
+    let spans = report.samples.iter().flat_map(|sample| match &sample.data {
+        SampleData::Pass(pass) => {
+            assert_eq!(pass.dropped_spans, 0);
+            &pass.spans[..]
+        }
+        _ => &[],
+    });
+    let drawn = spans.filter(|span| span.phase == Phase::Rebuild);
+    let in_a_pass = drawn.filter(|span| span.component.is_some_and(is_node));
+    in_a_pass.count() + of_a_timer.count()
 }
 
 fn holds(element: lurq::node::ElementRef<'_>, node: lurq::core::NodeId) -> bool {

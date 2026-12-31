@@ -9,8 +9,8 @@ use core::mem::discriminant;
 use parties_plugin_api::page::{
     Action, Align, Axis, Button, Changed, Clock, Color, Difference, Element, Entrance, Fill,
     Justify, Label, Length, Link, Moved, New, Node, Page, PageFault, Picture, Placement, Progress,
-    ProgressValue, Scroll, Shape as Look, Sides, Size, Slider, Spot, Style, Text, TextAlign,
-    TextField, TextRole, ThemeColor, Timed, Toggle, Weight,
+    ProgressValue, Scroll, Shadow, Shape as Look, Sides, Size, Slider, Spot, Style, Text,
+    TextAlign, TextField, TextRole, ThemeColor, Timed, Toggle, Weight,
 };
 use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
@@ -425,7 +425,7 @@ impl Bytes<'_> {
             ink: self.maybe(Self::color),
             border: self.maybe(Self::color),
             radius: self.number(),
-            shadow: self.is(),
+            shadow: self.maybe(|bytes| bytes.one_of(&[Shadow::Small, Shadow::Large])),
             opacity: self.number(),
             place: self.maybe(Self::placement),
             motion: None,

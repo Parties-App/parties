@@ -3,12 +3,10 @@
 
 mod common;
 
-use std::time::Duration;
-
 use common::page::{PageHarness, pressed};
 use lurq::app::events::ScrollPhase;
-use parties_plugin_api::page::{Element, Length, TextRole, Weight};
-use parties_ui::fixtures::plugin_pages::{Thing, hostile::long_list};
+use parties_plugin_api::page::{Align, Axis, Element, Length, TextRole, Weight};
+use parties_ui::fixtures::plugin_pages::Thing;
 
 /// Three buttons in a column that has another text over them each time.
 fn buttons(round: u32, order: &[&str]) -> Thing {
@@ -140,27 +138,6 @@ fn a_press_counts_for_what_the_page_has_when_it_ends() {
 }
 
 #[test]
-fn a_page_that_is_another_one_keeps_the_next_waiting_and_a_small_change_does_not() {
-    let mut harness = PageHarness::new(buttons(1, &["one", "two", "three"]));
-    harness.show_page(long_list(1, 30));
-    // All of its nodes are new: the window needs some 40 ms for them.
-    assert!(
-        harness.rest >= Duration::from_millis(100),
-        "{:?}",
-        harness.rest
-    );
-    // Pages come 30 times a second at most.
-    harness.show_page(long_list(2, 3));
-    assert!(
-        harness.rest < Duration::from_millis(33),
-        "{:?}",
-        harness.rest
-    );
-    harness.show_page(long_list(2, 3));
-    assert_eq!(harness.rest, Duration::ZERO);
-}
-
-#[test]
 fn a_key_that_went_and_came_back_before_anything_was_drawn_is_drawn_as_it_is_now() {
     let page = |text: Option<&str>| {
         let line = |text| Thing::line("it", TextRole::Body, text);
@@ -174,4 +151,91 @@ fn a_key_that_went_and_came_back_before_anything_was_drawn_is_drawn_as_it_is_now
     // And it hears of the next page as well.
     harness.show(page(Some("three")));
     assert_eq!(harness.text("it"), "three");
+}
+
+/// A button that is hovered, pressed and focused, and a list that is scrolled,
+/// with what comes and goes before and after them. While that is there, both of
+/// it and the button `ask` for something else than before.
+fn beside(
+    (align, axis): (Align, Axis),
+    beside: impl Fn(&str) -> Thing,
+    ask: impl Fn(Thing) -> Thing,
+    is_there: bool,
+) -> Thing {
+    let root = match axis {
+        Axis::Horizontal => Thing::row("root"),
+        Axis::Vertical => Thing::column("root"),
+    };
+    let root = root.sized(700.0, 500.0).styled(|style| style.align = align);
+    let rows = (0..40).map(|at| {
+        let text = format!("Row {at}");
+        Thing::line(format!("row {at}"), TextRole::Body, &text).high(40.0)
+    });
+    let list = Thing::scroll("list").sized(100.0, 100.0).holding(rows);
+    let button = |label| Thing::button("it", Weight::Normal, label);
+    root.holding(if is_there {
+        let [before, after] = ["before", "after"].map(|key| ask(beside(key)));
+        vec![before, ask(button("with it")), list, after]
+    } else {
+        vec![button("without"), list]
+    })
+}
+
+#[test]
+fn whatever_comes_or_goes_beside_it_what_is_used_is_the_same() {
+    let share = |thing: Thing| {
+        thing.styled(|style| {
+            style.width = Length::Share(1.0);
+            style.height = Length::Share(1.0);
+        })
+    };
+    type Made = fn(&str) -> Thing;
+    let kinds: [(&str, Made); 3] = [
+        ("a divider", |key| Thing::new(key, Element::Divider)),
+        ("a text", |key| Thing::line(key, TextRole::Body, "text")),
+        ("a block", |key| Thing::row(key)),
+    ];
+    for align in [Align::Start, Align::Center, Align::End, Align::Stretch] {
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            for (what, kind) in kinds {
+                let what = format!("{what}, {align:?} {axis:?}");
+                let stands = (align, axis);
+                keeps_all(&what, |is_there| beside(stands, kind, |it| it, is_there));
+                keeps_all(&what, |is_there| beside(stands, kind, share, is_there));
+            }
+        }
+    }
+}
+
+fn keeps_all(what: &str, page: impl Fn(bool) -> Thing) {
+    let mut harness = PageHarness::new(page(false));
+    let (x, y) = harness.middle("list");
+    harness.tree.mouse_move(x, y);
+    harness.tree.scroll(x, y, 0.0, -400.0, ScrollPhase::Scroll);
+    harness.pass();
+    harness.key("Tab");
+    assert_eq!(harness.focused().as_deref(), Some("it"), "{what}");
+    harness.advance(500);
+    let at_rest = harness.fill("it");
+    let scrolled =
+        |harness: &mut PageHarness| harness.bounds("row 20")[1] - harness.bounds("list")[1];
+    let (is, was_at) = (harness.node("it"), scrolled(&mut harness));
+    assert_eq!(was_at, 400.0, "{what}");
+    harness.press("it");
+    harness.advance(500);
+    let hovered = harness.fill("it");
+    assert_ne!(hovered, at_rest);
+    for is_there in [true, false, true] {
+        harness.show(page(is_there));
+        assert_eq!(harness.node("it"), is, "{what}");
+        assert_eq!(harness.focused().as_deref(), Some("it"), "{what}");
+        assert_eq!(scrolled(&mut harness), was_at, "{what}");
+    }
+    // The pointer did not move, and what is under it may have.
+    let at = harness.middle("it");
+    harness.tree.mouse_move(at.0, at.1);
+    harness.pass();
+    assert_eq!(harness.fill("it"), hovered, "{what}");
+    harness.let_go(at);
+    assert_eq!(harness.acted(), [pressed("it")], "{what}");
 }

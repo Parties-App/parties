@@ -32,6 +32,7 @@ fn page() -> (PluginPage, Arc<Board>) {
 fn drawn(text: &str, picture: &str) -> Arc<Page> {
     let node = |key: &str, element, children| Node {
         key: key.to_owned(),
+        name: None,
         element,
         style: crate::plugin_page::drawing::Style::default(),
         children,
@@ -40,6 +41,7 @@ fn drawn(text: &str, picture: &str) -> Arc<Page> {
         text: plain(text),
         role: TextRole::Body,
         lines: 0,
+        said: false,
     });
     let picture = Element::Image(Picture::Given(picture.to_owned()));
     let nodes = vec![

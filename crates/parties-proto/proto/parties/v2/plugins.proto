@@ -77,7 +77,26 @@ message PluginArgument {
     double number = 3;
     // Shown by the name of the member.
     uint64 member_id = 4;
+    // Shown in the language and the time zone of the user.
+    PluginMoment moment = 5;
   }
+}
+
+// A moment in the time of the party, before the year 10000.
+message PluginMoment {
+  uint64 at_ms = 1;
+  // What of it is shown. Of a part a client does not know it shows the day
+  // and the time.
+  PluginMomentPart part = 2;
+}
+
+enum PluginMomentPart {
+  PLUGIN_MOMENT_PART_UNSPECIFIED = 0;
+  // The time of day.
+  PLUGIN_MOMENT_PART_TIME = 1;
+  // The day, with its month and year.
+  PLUGIN_MOMENT_PART_DAY = 2;
+  PLUGIN_MOMENT_PART_DAY_AND_TIME = 3;
 }
 
 // A message of the language files in the face of the plugin. The client
@@ -358,6 +377,8 @@ message PluginInfo {
   PluginUsage usage = 12;
   // After a fault: how long until it is tried again. 0: not by itself.
   uint64 retry_in_ms = 13;
+  // What whoever sets it up has to know, in English. Empty: nothing.
+  string notice = 14;
 }
 
 // What a setting holds.
@@ -394,6 +415,8 @@ message PluginSetting {
   double step = 10;
   // Choice: the values to choose from.
   repeated string choices = 11;
+  // A line that says more about it, in English. Empty: there is none.
+  string hint = 12;
 }
 
 // One entry of the list: a plugin, or a setting of the plugin before it.

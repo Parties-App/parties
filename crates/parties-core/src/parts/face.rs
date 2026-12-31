@@ -8,7 +8,7 @@ use parties_proto::limits::{MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_ANSWER_CHARS};
 use parties_proto::text::is_forbidden_in_names;
 use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
-use parties_proto::v2::{PluginArgument, PluginText};
+use parties_proto::v2::{PluginArgument, PluginMoment, PluginText};
 
 /// The icon and the texts of a plugin that runs.
 ///
@@ -81,6 +81,13 @@ impl PluginFace {
         self.named(language, &self.face.manifest.plugin.summary)
     }
 
+    /// What whoever sets it up has to know, in a line. Few have one.
+    #[must_use]
+    pub fn notice(&self, language: &str) -> Option<String> {
+        let notice = self.face.manifest.plugin.notice.as_ref();
+        notice.map(|key| self.named(language, key))
+    }
+
     /// The commands it takes, in the order it names them.
     #[must_use]
     pub fn commands(&self, language: &str) -> Vec<CommandText> {
@@ -97,6 +104,9 @@ impl PluginFace {
     /// [`MAX_ACTIVITY_STATUS_CHARS`] characters, without those that draw nothing
     /// or turn the direction, for it stands beside words of the client.
     /// `member` says what to call a member, whether or not they are still there.
+    /// `moment` writes a moment of the time of the party as the client writes
+    /// those of its messages: in its own language, in the time zone of its user.
+    /// Nothing here knows that zone or guesses one.
     ///
     /// `None` for a message the plugin has in no language.
     #[must_use]
@@ -105,9 +115,10 @@ impl PluginFace {
         language: &str,
         text: &PluginText,
         member: impl Fn(u64) -> String,
+        moment: impl Fn(&PluginMoment) -> String,
     ) -> Option<String> {
         let mut line = Cut::new(MAX_ACTIVITY_STATUS_CHARS, true);
-        self.write(language, text, member, &mut line)?;
+        self.write(language, text, member, moment, &mut line)?;
         Some(line.text)
     }
 
@@ -120,9 +131,10 @@ impl PluginFace {
         language: &str,
         text: &PluginText,
         member: impl Fn(u64) -> String,
+        moment: impl Fn(&PluginMoment) -> String,
     ) -> Option<String> {
         let mut answer = Cut::new(MAX_PLUGIN_ANSWER_CHARS, false);
-        self.write(language, text, member, &mut answer)?;
+        self.write(language, text, member, moment, &mut answer)?;
         Some(answer.text)
     }
 
@@ -131,6 +143,7 @@ impl PluginFace {
         language: &str,
         text: &PluginText,
         member: impl Fn(u64) -> String,
+        moment: impl Fn(&PluginMoment) -> String,
         to: &mut Cut,
     ) -> Option<()> {
         match text.kind.as_ref()? {
@@ -141,7 +154,7 @@ impl PluginFace {
             }
             Kind::Message(message) => {
                 let arguments = message.arguments.iter();
-                let arguments = arguments.filter_map(|argument| value(argument, &member));
+                let arguments = arguments.filter_map(|argument| value(argument, &member, &moment));
                 let arguments: Vec<_> = arguments.collect();
                 let texts = &self.face.texts;
                 texts.write(language, &message.id, &arguments, to)?;
@@ -163,11 +176,13 @@ impl PluginFace {
 fn value<'a>(
     argument: &'a PluginArgument,
     member: &impl Fn(u64) -> String,
+    moment: &impl Fn(&PluginMoment) -> String,
 ) -> Option<(&'a str, TextValue<'a>)> {
     let value = match argument.value.as_ref()? {
         Value::Text(text) => TextValue::Text(text.as_str().into()),
         Value::Number(number) => TextValue::Number(*number),
         Value::MemberId(id) => TextValue::Text(member(*id).into()),
+        Value::Moment(at) => TextValue::Written(moment(at).into()),
     };
     Some((&argument.name, value))
 }

@@ -72,6 +72,22 @@ fn a_selection_takes_the_choice_of_a_number_or_a_word() {
     assert_eq!(texts.say("en", "fixed", &[]).as_deref(), Some("B 1"));
 }
 
+/// As the time of day, in whatever language: a plugin cannot count on what it
+/// is, so no choice is that of it, only the default.
+#[test]
+fn what_the_client_writes_is_shown_and_never_chosen() {
+    let texts = texts(
+        "at = { $when ->\n    [today] a word\n    [22] a number\n    [one] a form\n\
+         \u{20}  *[other] at { $when }\n}\n",
+    );
+    let at = |when| texts.say("en", "at", &[("when", when)]);
+    for written in ["today", "22", "one", "22:40"] {
+        let said = at(TextValue::Written(written.into()));
+        assert_eq!(said, Some(format!("at {written}")));
+    }
+    assert_eq!(at(word("today")).as_deref(), Some("a word"));
+}
+
 #[test]
 fn numbers_have_the_forms_of_the_language_the_text_is_in() {
     let forms =

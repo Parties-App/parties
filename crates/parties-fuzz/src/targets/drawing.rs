@@ -7,14 +7,14 @@
 use core::mem::discriminant;
 
 use parties_plugin_api::page::{
-    Align, Axis, Button, Changed, Clock, Color, Difference, Element, Entrance, Fill, Justify,
-    Label, Length, Link, Moved, New, Node, Page, PageFault, Picture, Placement, Progress,
-    ProgressValue, Shape as Look, Size, Slider, Spot, Style, Text, TextField, TextRole, ThemeColor,
-    Timed, Toggle, Weight,
+    Action, Align, Axis, Button, Changed, Clock, Color, Difference, Element, Entrance, Fill,
+    Justify, Label, Length, Link, Moved, New, Node, Page, PageFault, Picture, Placement, Progress,
+    ProgressValue, Scroll, Shape as Look, Sides, Size, Slider, Spot, Style, Text, TextField,
+    TextRole, ThemeColor, Timed, Toggle, Weight,
 };
 use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
-use parties_proto::v2::{PluginArgument, PluginMessage};
+use parties_proto::v2::{PluginArgument, PluginMessage, PluginMoment};
 
 use crate::alloc::bounded;
 use crate::{Reached, Shape, Target};
@@ -86,11 +86,13 @@ fn plugin_drawing(data: &[u8]) -> Reached {
         let difference = Difference::between(&shown, &page);
         assert_eq!(difference.is_empty(), shown == page);
         reached.push(Reached::at((
+            page.said_after(Some(&shown)).count().min(3),
             difference.gone.len().min(3),
             difference.new.len().min(3),
             difference.moved.len().min(3),
             difference.changed.len().min(3),
         )));
+        move_everything(&page);
         // Of a page it was not made for it makes a fault or one that keeps
         // every rule.
         if let Ok(other) = page.apply(difference.clone()) {
@@ -100,6 +102,35 @@ fn plugin_drawing(data: &[u8]) -> Reached {
         shown = page;
     }
     Reached::at(reached.iter().map(|place| place.0).collect::<Vec<_>>())
+}
+
+/// Every row before the first one of its list, to the end of it, before itself
+/// and before what is on no page.
+fn move_everything(page: &Page) {
+    let nodes = page.nodes();
+    for list in nodes {
+        let movable = matches!(list.element, Element::Scroll(Scroll { movable: true, .. }));
+        let keys: Vec<_> = (list.children.iter())
+            .map(|child| nodes[*child as usize].key.as_str())
+            .collect();
+        for (now, key) in keys.iter().enumerate() {
+            let is_moved = |before: Option<&str>| {
+                let action = Action::MovedTo((*key).to_owned(), before.map(str::to_owned));
+                let is_moved = page.takes(&action);
+                assert!(!is_moved || !page.has_it_there(&action));
+                is_moved
+            };
+            let is_last = now + 1 == keys.len();
+            assert_eq!(is_moved(None), movable && !is_last, "to the end");
+            let is_first = now == 0;
+            assert_eq!(
+                is_moved(Some(keys[0])),
+                movable && !is_first,
+                "to the front"
+            );
+            assert!(!is_moved(Some(key)) && !is_moved(Some("\u{202e}")));
+        }
+    }
 }
 
 /// What is left of the input.
@@ -176,6 +207,7 @@ impl Bytes<'_> {
             new: self.some(|bytes| New {
                 key: bytes.string(),
                 spot: bytes.spot(page),
+                name: bytes.maybe(Self::text),
                 element: bytes.element(),
                 style: bytes.maybe(Self::style).unwrap_or_default(),
             }),
@@ -185,6 +217,7 @@ impl Bytes<'_> {
             }),
             changed: self.some(|bytes| Changed {
                 key: bytes.key(page),
+                name: bytes.maybe(|bytes| bytes.maybe(Self::text)),
                 element: bytes.maybe(Self::element),
                 style: bytes.maybe(Self::style),
             }),
@@ -194,6 +227,7 @@ impl Bytes<'_> {
     fn node(&mut self) -> Node {
         Node {
             key: self.string(),
+            name: self.maybe(Self::text),
             element: self.element(),
             style: self.maybe(Self::style).unwrap_or_default(),
             children: (0..self.byte()).map(|_| self.byte().into()).collect(),
@@ -214,13 +248,25 @@ impl Bytes<'_> {
 
     fn argument(&mut self) -> PluginArgument {
         let name = self.string();
-        let value = match self.byte() % 4 {
+        let value = match self.byte() % 5 {
             0 => None,
             1 => Some(Value::Text(self.string())),
             2 => Some(Value::Number(self.number().into())),
+            4 => Some(Value::Moment(PluginMoment {
+                at_ms: self.moment(),
+                part: self.byte().into(),
+            })),
             _ => Some(Value::MemberId(self.byte().into())),
         };
         PluginArgument { name, value }
+    }
+
+    /// Mostly an early one, and behind 255 any there is.
+    fn moment(&mut self) -> u64 {
+        match self.byte() {
+            255 => u64::from_le_bytes(core::array::from_fn(|_| self.byte())),
+            early => early.into(),
+        }
     }
 
     fn timed(&mut self) -> Timed {
@@ -240,7 +286,14 @@ impl Bytes<'_> {
     }
 
     fn role(&mut self) -> TextRole {
-        self.one_of(&[TextRole::Title, TextRole::Body, TextRole::Number])
+        self.one_of(&[
+            TextRole::Title,
+            TextRole::Body,
+            TextRole::Number,
+            TextRole::Label,
+            TextRole::Detail,
+            TextRole::Strong,
+        ])
     }
 
     fn element(&mut self) -> Element {
@@ -252,11 +305,15 @@ impl Bytes<'_> {
                 width: self.number(),
                 height: self.number(),
             }),
-            4 => Element::Scroll(self.one_of(&[Axis::Vertical, Axis::Horizontal])),
+            4 => Element::Scroll(Scroll {
+                axis: self.one_of(&[Axis::Vertical, Axis::Horizontal]),
+                movable: self.is(),
+            }),
             5 => Element::Text(Label {
                 text: self.text(),
                 role: self.role(),
                 lines: self.byte(),
+                said: self.is(),
             }),
             6 => Element::Image(self.picture()),
             7 => Element::Icon(self.string()),
@@ -265,6 +322,7 @@ impl Bytes<'_> {
                 label: self.text(),
                 icon: self.maybe(Self::string),
                 face: self.maybe(Self::picture),
+                bare: self.is(),
                 weight: self.one_of(&[Weight::Normal, Weight::Danger]),
                 enabled: self.is(),
             }),
@@ -272,6 +330,8 @@ impl Bytes<'_> {
                 label: self.text(),
                 value: self.string(),
                 most: u16::from_le_bytes([self.byte(), self.byte()]),
+                icon: self.maybe(Self::string),
+                clear: self.is(),
             }),
             11 => Element::Slider(Slider {
                 label: self.text(),
@@ -354,7 +414,12 @@ impl Bytes<'_> {
             width: self.length(),
             height: self.length(),
             gap: self.number(),
-            padding: self.number(),
+            padding: Sides {
+                top: self.number(),
+                right: self.number(),
+                bottom: self.number(),
+                left: self.number(),
+            },
             align: self.one_of(&[Align::Start, Align::Stretch]),
             justify: self.one_of(&[Justify::Start, Justify::Between]),
             fill: self.maybe(Self::fill),

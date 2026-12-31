@@ -59,8 +59,9 @@ pub fn plugin_says(face: Face, message: v2::PluginMessage) -> Option<[String; 2]
     let kind = Some(v2::plugin_text::Kind::Message(message));
     let text = v2::PluginText { kind };
     let member = |id: u64| format!("member {id}");
-    let line = face.line("en", &text, member)?;
-    Some([line, face.answer("en", &text, member)?])
+    let moment = |moment: &v2::PluginMoment| format!("at {}", moment.at_ms);
+    let line = face.line("en", &text, member, moment)?;
+    Some([line, face.answer("en", &text, member, moment)?])
 }
 
 /// The format and the size of a picture the client would keep.

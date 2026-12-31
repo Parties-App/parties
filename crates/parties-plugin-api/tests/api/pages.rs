@@ -7,17 +7,20 @@ use parties_plugin_api::limits::{
 };
 use parties_plugin_api::page::{
     Button, Color, Element, Entrance, Fill, Label, Length, Link, Node, NodeFault, Page, PageFault,
-    Picture, Placement, Progress, ProgressValue, Shape, Size, Style, Text, TextField, TextRole,
-    Timed, Weight, is_packed_sound,
+    Picture, Placement, Progress, ProgressValue, Shape, Sides, Size, Style, Text, TextField,
+    TextRole, Timed, Weight, is_packed_sound,
 };
-use parties_proto::limits::{MAX_PAGE_PICTURE_NAME, MAX_PLUGIN_TEXT_ARGUMENTS};
+use parties_proto::limits::{
+    MAX_PAGE_PICTURE_NAME, MAX_PLUGIN_MOMENT_MS, MAX_PLUGIN_TEXT_ARGUMENTS,
+};
 use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
-use parties_proto::v2::{PluginArgument, PluginMessage};
+use parties_proto::v2::{PluginArgument, PluginMessage, PluginMoment, PluginMomentPart};
 
 pub fn node(key: &str, element: Element, children: &[u32]) -> Node {
     Node {
         key: key.to_owned(),
+        name: None,
         element,
         style: Style::default(),
         children: children.to_vec(),
@@ -49,7 +52,13 @@ pub fn label(text: Text) -> Element {
         text,
         role: TextRole::Body,
         lines: 0,
+        said: false,
     })
+}
+
+/// A picture that is decoration.
+pub fn image(picture: Picture) -> Element {
+    Element::Image(picture)
 }
 
 /// A column with one thing in it.
@@ -266,6 +275,10 @@ fn a_text_keeps_the_rules_of_every_text_of_a_plugin() {
     assert!(checked(numbers(MAX_PLUGIN_TEXT_ARGUMENTS, 1.0)).is_ok());
     assert!(checked(numbers(MAX_PLUGIN_TEXT_ARGUMENTS + 1, 1.0)).is_err());
     assert!(checked(numbers(1, f64::NAN)).is_err());
+    let part = PluginMomentPart::Day.into();
+    let moment = |at_ms| message(vec![Value::Moment(PluginMoment { at_ms, part })]);
+    assert!(checked(moment(MAX_PLUGIN_MOMENT_MS)).is_ok());
+    assert!(checked(moment(MAX_PLUGIN_MOMENT_MS + 1)).is_err());
     assert!(checked(Text::default()).is_err());
 }
 
@@ -314,9 +327,18 @@ fn every_number_of_a_style_is_in_its_range() {
         style.height = Length::Share(number);
     });
     has_range("gap", 0.0, MAX_MEASURE, |style, number| style.gap = number);
-    has_range("padding", 0.0, MAX_MEASURE, |style, number| {
-        style.padding = number;
-    });
+    type Side = fn(&mut Sides) -> &mut f32;
+    let sides: [(&str, Side); 4] = [
+        ("padding at the top", |sides| &mut sides.top),
+        ("padding at the right", |sides| &mut sides.right),
+        ("padding at the bottom", |sides| &mut sides.bottom),
+        ("padding at the left", |sides| &mut sides.left),
+    ];
+    for (what, side) in sides {
+        has_range(what, 0.0, MAX_MEASURE, |style, number| {
+            *side(&mut style.padding) = number;
+        });
+    }
     has_range("radius", 0.0, MAX_MEASURE, |style, number| {
         style.radius = number;
     });
@@ -423,6 +445,8 @@ fn a_field_takes_what_is_in_it() {
             label: plain("search"),
             value: "ї".repeat(len),
             most,
+            icon: None,
+            clear: false,
         }))
     };
     assert!(is_field(MAX_FIELD_CHARS, MAX_FIELD_CHARS.into()));
@@ -434,7 +458,7 @@ fn a_field_takes_what_is_in_it() {
 
 #[test]
 fn names_and_links_are_what_they_say() {
-    let packed = |name: &str| is_page(Element::Image(Picture::Packed(name.to_owned())));
+    let packed = |name: &str| is_page(image(Picture::Packed(name.to_owned())));
     assert!(packed("cards/ace.png"));
     assert!(packed("a.webp"));
     for name in [
@@ -446,7 +470,7 @@ fn names_and_links_are_what_they_say() {
     let long = "p".repeat(MAX_NAME_LEN - "assets/.png".len());
     assert!(packed(&format!("{long}.png")));
     assert!(!packed(&format!("{long}p.png")));
-    let given = |len: usize| is_page(Element::Image(Picture::Given("ї".repeat(len))));
+    let given = |len: usize| is_page(image(Picture::Given("ї".repeat(len))));
     assert!(!given(0));
     assert!(given(MAX_PAGE_PICTURE_NAME));
     assert!(!given(MAX_PAGE_PICTURE_NAME + 1));
@@ -482,10 +506,14 @@ fn the_face_and_the_symbol_of_a_button_are_looked_at() {
             label: plain("ace"),
             icon: icon.map(str::to_owned),
             face,
+            bare: true,
             weight: Weight::Quiet,
             enabled: true,
         }))
     };
+    // A symbol alone, too, where there is none, or a picture.
+    assert!(button(Some("card"), None));
+    assert!(button(None, None));
     assert!(button(
         Some("card"),
         Some(Picture::Packed("ace.png".to_owned()))
@@ -500,8 +528,8 @@ fn a_page_says_what_it_uses() {
     nodes[1].element = Element::Avatar(7);
     let named = vec![Value::MemberId(8), Value::Number(9.0), Value::MemberId(7)];
     nodes[2].element = label(message(named));
-    nodes[3].element = Element::Image(Picture::Given("cover".to_owned()));
-    nodes[4].element = Element::Image(Picture::Packed("a.png".to_owned()));
+    nodes[3].element = image(Picture::Given("cover".to_owned()));
+    nodes[4].element = image(Picture::Packed("a.png".to_owned()));
     let page = allowed(nodes);
     let names = page.names();
     assert_eq!(names.members.into_iter().collect::<Vec<_>>(), [7, 8]);
@@ -511,9 +539,10 @@ fn a_page_says_what_it_uses() {
 
 #[test]
 fn a_page_with_as_much_as_it_may_have_takes_a_few_mebibytes() {
-    // Beside its texts it has so many nodes with the longest message in each.
+    // Beside its texts it has so many nodes, each with two of the longest
+    // messages, one of them in its name.
     let node = size_of::<Node>() + size_of::<u32>();
     let arguments = MAX_PLUGIN_TEXT_ARGUMENTS * size_of::<PluginArgument>();
-    let most = MAX_PAGE_NODES * (node + arguments) + MAX_PAGE_TEXT_LEN;
+    let most = MAX_PAGE_NODES * (node + 2 * arguments) + MAX_PAGE_TEXT_LEN;
     assert!(most <= 3 * 1024 * 1024, "{most} bytes");
 }

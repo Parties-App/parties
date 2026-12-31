@@ -15,6 +15,9 @@ pub(super) fn face(face: &FaceManifest) -> String {
     text(&mut lines, "name", &plugin.name);
     text(&mut lines, "summary", &plugin.summary);
     text(&mut lines, "publisher", &plugin.publisher);
+    if let Some(notice) = &plugin.notice {
+        text(&mut lines, "notice", notice);
+    }
     if let Some(activity) = &face.activity {
         let channels: Vec<String> = activity.channels.iter().map(channel).collect();
         lines.push("[activity]".to_owned());

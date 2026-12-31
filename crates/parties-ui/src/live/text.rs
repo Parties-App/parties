@@ -36,7 +36,7 @@ pub use self::capture::camera_preview_failed;
 use self::capture::source_error_text;
 pub use self::chat::{chat_error_text, chat_refused, not_sent_text};
 use self::local_time::local;
-pub use self::local_time::{LocalOffset, set_local_offset};
+pub use self::local_time::{LocalOffset, moment, set_local_offset};
 pub(super) use self::local_time::{local_date, local_time};
 
 /// Milliseconds in a second, a minute, an hour and a day.

@@ -149,6 +149,12 @@ enum parties.v2.PluginLogSource
   2 PLUGIN_LOG_SOURCE_ERROR
   3 PLUGIN_LOG_SOURCE_SERVER
 
+enum parties.v2.PluginMomentPart
+  0 PLUGIN_MOMENT_PART_UNSPECIFIED
+  1 PLUGIN_MOMENT_PART_TIME
+  2 PLUGIN_MOMENT_PART_DAY
+  3 PLUGIN_MOMENT_PART_DAY_AND_TIME
+
 enum parties.v2.PluginOpens
   0 PLUGIN_OPENS_UNSPECIFIED
   1 PLUGIN_OPENS_PAGE
@@ -969,6 +975,7 @@ message parties.v2.PluginArgument
   2 text: string (oneof value)
   3 number: double (oneof value)
   4 member_id: uint64 (oneof value)
+  5 moment: message parties.v2.PluginMoment (oneof value)
 
 message parties.v2.PluginChanged
   1 plugin: message parties.v2.Plugin
@@ -991,6 +998,7 @@ message parties.v2.PluginInfo
   11 channel_ids: repeated uint64
   12 usage: message parties.v2.PluginUsage
   13 retry_in_ms: uint64
+  14 notice: string
 
 message parties.v2.PluginLogLine
   1 at_ms: uint64
@@ -1000,6 +1008,10 @@ message parties.v2.PluginLogLine
 message parties.v2.PluginMessage
   1 id: string
   2 arguments: repeated message parties.v2.PluginArgument
+
+message parties.v2.PluginMoment
+  1 at_ms: uint64
+  2 part: enum parties.v2.PluginMomentPart
 
 message parties.v2.PluginPage
   1 entries: repeated message parties.v2.PluginEntry
@@ -1030,6 +1042,7 @@ message parties.v2.PluginSetting
   9 most: double
   10 step: double
   11 choices: repeated string
+  12 hint: string
 
 message parties.v2.PluginSettingChange
   1 key: string

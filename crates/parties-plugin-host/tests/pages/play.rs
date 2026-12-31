@@ -2,14 +2,20 @@
 
 use std::time::Instant;
 
-use parties_plugin_api::page::{Action, Changed, Difference, Element, Page};
+use parties_plugin_api::page::{
+    Action, Axis, Changed, Difference, Element, Page, Picture, Scroll, Sides, TextRole,
+};
 use parties_plugin_host::client::{Member, PageEnd};
 use parties_plugin_host::limits::WAKE_AFTER_AT_LEAST;
 use parties_proto::plugins::page::PageError;
-use parties_proto::v2::PageCredit;
+use parties_proto::v2::plugin_argument::Value;
+use parties_proto::v2::plugin_text::Kind;
+use parties_proto::v2::{
+    PageCredit, PluginArgument, PluginMessage, PluginMoment, PluginMomentPart,
+};
 use thread_priority::{ThreadPriority, get_current_thread_priority, set_current_thread_priority};
 
-use crate::sketch::{NOW, Sketch, context, load, new_host, start, text};
+use crate::sketch::{NOW, Sketch, context, load, new_host, plain, start, text};
 
 fn keys(page: &Page) -> Vec<&str> {
     page.nodes().iter().map(|node| node.key.as_str()).collect()
@@ -41,6 +47,7 @@ async fn a_press_goes_to_the_server_part_and_its_answer_onto_the_page() {
     let expected = Difference {
         changed: vec![Changed {
             key: "answer".to_owned(),
+            name: None,
             element: Some(element(sketch.page.page(), "answer")),
             style: None,
         }],
@@ -88,6 +95,120 @@ async fn everything_that_happens_is_heard_in_its_order() {
         "members:1 pressed:a entered:b:text toggled:c:true moved:d:0.5 pressed:e context";
     assert_eq!(heard, expected);
     assert_eq!(sketch.ask("time").await, NOW.to_string());
+}
+
+/// The rows of the list, in their order.
+fn rows(page: &Page) -> Vec<&str> {
+    let nodes = page.nodes();
+    let queue = nodes.iter().find(|node| node.key == "queue");
+    let children = queue.expect("a list").children.iter();
+    children
+        .map(|row| nodes[*row as usize].key.as_str())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_row_that_a_person_moved_is_moved_by_the_plugin() {
+    let mut sketch = Sketch::open().await;
+    assert_eq!(sketch.ask("heard").await, "context");
+    sketch.tell("draw list a b c");
+    let is_list = |page: &Page| keys(page).contains(&"queue");
+    sketch.until(is_list).await;
+    assert_eq!(rows(sketch.page.page()), ["a", "b", "c"]);
+
+    let moved_to = |key: &str, before: Option<&str>| {
+        Action::MovedTo(key.to_owned(), before.map(str::to_owned))
+    };
+    // No row, what lies in one, no list, where it is, and before what is no row.
+    for (key, before) in [
+        ("x", None),
+        ("a name", Some("b")),
+        ("news", None),
+        ("a", Some("b")),
+        ("a", Some("a")),
+        ("a", Some("news")),
+    ] {
+        let is_heard = sketch.page.act(moved_to(key, before));
+        assert!(!is_heard, "{key} to {before:?}");
+    }
+    let before = sketch.page.page().clone();
+    assert!(sketch.page.act(moved_to("a", None)));
+    // It lies where it was until the plugin says otherwise.
+    assert_eq!(sketch.page.page(), &before);
+    let difference = sketch.news().await.page.expect("a page");
+    assert_eq!(difference.moved.len(), 1);
+    assert_eq!(difference.moved[0].key, "a");
+    let after = sketch.page.page();
+    assert_eq!(rows(after), ["b", "c", "a"]);
+    let said: Vec<_> = after.said_after(Some(&before)).cloned().collect();
+    assert_eq!(said, [plain("a moved")]);
+    // Between two others, by the name of the one behind it.
+    assert!(sketch.page.act(moved_to("a", Some("c"))));
+    sketch.until(|page| rows(page) == ["b", "a", "c"]).await;
+    // Of all that was asked for only this came to the plugin.
+    let heard = sketch.ask("heard").await;
+    assert_eq!(heard, "moved-to:a:the end moved-to:a:c");
+}
+
+/// Every word of a page gets out of the sandbox as the plugin said it.
+#[tokio::test]
+async fn a_page_says_everything_a_page_can_say() {
+    let mut sketch = Sketch::open().await;
+    sketch.tell("draw list a");
+    let is_list = |page: &Page| keys(page).contains(&"queue");
+    sketch.until(is_list).await;
+    let page = sketch.page.page();
+    let padding = Sides {
+        top: 8.0,
+        right: 12.0,
+        bottom: 16.0,
+        left: 20.0,
+    };
+    assert_eq!(page.nodes()[0].style.padding, padding);
+    let scroll = Scroll {
+        axis: Axis::Vertical,
+        movable: true,
+    };
+    assert_eq!(element(page, "queue"), Element::Scroll(scroll));
+    let Element::TextField(field) = element(page, "search") else {
+        panic!("a field");
+    };
+    assert_eq!(field.icon.as_deref(), Some("search"));
+    assert!(field.clear);
+    let cover = Picture::Packed("cover.png".to_owned());
+    assert_eq!(element(page, "cover"), Element::Image(cover));
+    let name = |key: &str| {
+        let node = page.nodes().iter().find(|node| node.key == key);
+        node.expect("a node").name.clone()
+    };
+    assert_eq!(name("cover"), Some(plain("A cover")));
+    assert_eq!(name("a"), Some(plain("Song a")));
+    assert_eq!(name("news"), None);
+    let Element::Button(skip) = element(page, "skip") else {
+        panic!("a button");
+    };
+    assert!(skip.bare);
+    let since = PluginMoment {
+        at_ms: 1_800_000_000_000,
+        part: PluginMomentPart::DayAndTime.into(),
+    };
+    let label = PluginMessage {
+        id: "skip".to_owned(),
+        arguments: vec![PluginArgument {
+            name: "since".to_owned(),
+            value: Some(Value::Moment(since)),
+        }],
+    };
+    assert_eq!(skip.label.kind, Some(Kind::Message(label)));
+    let role = |key: &str| match element(page, key) {
+        Element::Text(label) => (label.role, label.said),
+        Element::Clock(clock) => (clock.role, false),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(role("news"), (TextRole::Body, true));
+    assert_eq!(role("left"), (TextRole::Strong, false));
+    assert_eq!(role("a name"), (TextRole::Label, false));
+    assert_eq!(role("a place"), (TextRole::Detail, false));
 }
 
 #[tokio::test]

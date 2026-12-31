@@ -6,16 +6,16 @@
 /// number from 0 to 16384, a turn has 36000 degrees either way, a scale is 0 to 100, a share 0 to 1000, and an opacity
 /// 0 to 1.
 ///
-/// A message has 8 arguments, its id and the name of each argument 64 characters, a text among them 1,000, and a number
-/// among them is one: no infinity. What the client makes of a message it reads as below, cuts to 1,000 characters, and
-/// all of a page to 256 KiB once more. A `timed` does not end before it begins, and is paused within itself. One that
-/// ends when it begins is over: full as `timed`, empty as `left`.
+/// A message has 8 arguments, its id and the name of each argument 64 characters, a text among them 1,000, a number
+/// among them is one, no infinity, and a moment lies before the year 10000. What the client makes of a message it
+/// reads as below, cuts to 1,000 characters, and all of a page to 256 KiB once more. A `timed` does not end before it
+/// begins, and is paused within itself. One that ends when it begins is over: full as `timed`, empty as `left`.
 ///
-/// Whatever a text has in it, it is no fault, for a plugin shows texts it did not write. Texts, labels, the texts among
-/// the arguments of a message, what a message becomes and what is in a field are read so:
+/// Whatever a text has in it, it is no fault, for a plugin shows texts it did not write. Texts, labels, names of
+/// nodes, the texts among the arguments of a message, what a message becomes and what is in a field are read so:
 ///
 /// - a line break (U+000D U+000A, U+000D, U+000A, U+2028, U+2029) is one line feed in a `text`, and one space in a
-///   label and in a field;
+///   label, in the name of a node and in a field;
 /// - a tab (U+0009) is a space;
 /// - left out are all other control characters (U+0000 to U+001F, U+007F to U+009F), those that embed, override or
 ///   isolate a direction (U+202A to U+202E, U+2066 to U+2069), and U+FEFF in front of the text;
@@ -37,6 +37,18 @@ interface ui {
         /// The same thing in the next page has the same key. Unique in the page: what a person does names it. 1 to 128
         /// bytes.
         key: string,
+        /// What is read out to those who have pages read to them, in place of what stands there. Nobody sees it.
+        /// Of a node whose name is an empty text nothing is read.
+        ///
+        /// - A picture and a symbol without one are decoration, and nothing is read of them.
+        /// - An avatar without one is the name of its member.
+        /// - On a button, a link, a field, a slider, a toggle and a progress it takes the place of the label for
+        ///   reading; the label is still what is seen. On a text it takes the place of the text.
+        /// - On a row, a column, a stack, a scene and a scroll it makes a group of that name: what is in it is not read
+        ///   piece by piece. What can be used in it is still reached, under its own name, and a text in it that is
+        ///   `said` is still read out when it changes.
+        /// - A child of a `movable` scroll is called by it when it is moved.
+        name: option<text>,
         element: element,
         style: style,
         /// Only a row, a column, a stack, a scene and a scroll have any.
@@ -53,8 +65,9 @@ interface ui {
         /// No scene lies in another, at any depth.
         scene(size),
         /// A column, or a row, that scrolls.
-        scroll(axis),
+        scroll(scroll),
         text(label),
+        /// A picture. With a `name` it is one for those who do not see it, too.
         image(picture),
         /// A symbol of the client's own set: small letters, digits and `-`, 64 at most. One the client does not have
         /// stays empty.
@@ -85,14 +98,43 @@ interface ui {
     record size { width: f32, height: f32 }
     enum axis { horizontal, vertical }
 
+    record scroll {
+        axis: axis,
+        /// The user can give its children another order, with a pointer, a finger or the keyboard. The page does not
+        /// change by that: `update` hears `moved-to`, and until the plugin draws a new page the children are shown in
+        /// the order they had.
+        movable: bool,
+    }
+
     /// The roles of the client's own typography: a plugin picks a role, never a font or a size.
-    enum text-role { title, heading, body, caption, number }
+    enum text-role {
+        title,
+        heading,
+        body,
+        caption,
+        /// Figures of one width.
+        number,
+        /// The name of a thing in a list.
+        label,
+        /// What stands under such a name.
+        detail,
+        /// As `body`, and heavier.
+        strong,
+    }
 
     record label {
         text: text,
         role: text-role,
         /// Lines before it is cut; 0 for as many as it needs.
         lines: u8,
+        /// Read out to those who have pages read to them when it changes, after what is being said just then: the
+        /// `name` of the node, or its `text` without one. It changes when that was another one on the page before under
+        /// the same key, or when no text was there; another role, look or place is no change, and nor is `said` alone.
+        /// So a text that comes later is read out. What is on the first page of a run is not, whatever a run before it
+        /// showed. That happens once a second at most, for all of the page together: what changed again until then is
+        /// read out only as it is by then. It is read out whether or not it can be seen: one with an opacity of 0 or
+        /// without a size says what only those have to be told who do not see the page.
+        said: bool,
     }
 
     enum weight { primary, normal, quiet, danger }
@@ -100,19 +142,27 @@ interface ui {
     record button {
         label: text,
         icon: option<string>,
-        /// A picture in place of the label, which the names for the keyboard and for screen readers still use.
+        /// A picture in place of the label, which is still what the button is called.
         face: option<picture>,
+        /// Only the symbol is drawn. The label is what the button is called and what a hint under the pointer says.
+        /// Without an `icon`, or with a `face`, this says nothing.
+        bare: bool,
         weight: weight,
         enabled: bool,
     }
 
     record text-field {
+        /// While nothing is in the field it stands there.
         label: text,
         /// Written into the field when the page first has it, and when it differs from what the client part last heard.
         /// No longer than `most`.
         value: string,
         /// 1 to 1024 characters.
         most: u16,
+        /// A symbol in front of what is written, by the rule of `icon`.
+        icon: option<string>,
+        /// With a button that empties it. `update` hears of that as `typed`, with an empty text.
+        clear: bool,
     }
 
     /// `most` is at least 0.001 more than `least`, neither is further from 0 than 1000000000, and `value` is between
@@ -177,7 +227,8 @@ interface ui {
         width: length,
         height: length,
         gap: f32,
-        padding: f32,
+        /// At the top, at the right, at the bottom and at the left.
+        padding: tuple<f32, f32, f32, f32>,
         align: align,
         justify: justify,
         fill: option<fill>,
@@ -255,6 +306,14 @@ world client-part {
         entered(tuple<string, string>),
         moved(tuple<string, f32>),
         toggled(tuple<string, bool>),
+        /// The user moved a child of a `movable` scroll: its key, and the key of the child of the same scroll it is to
+        /// stand before; none for the end. On the newest page the client had then both were there, and the child was
+        /// somewhere else. The plugin may have drawn a newer one since, and that is why this is a neighbour and not a
+        /// number: a song that ended and left the queue makes every number behind it mean another place, and none of
+        /// the keys. When the neighbour is the one that is gone, the plugin decides. When the user moves the same child
+        /// several times in a row, `update` may hear of the last time only; and of none, when the child is back where
+        /// it was before `update` heard of any.
+        moved-to(tuple<string, option<string>>),
     }
 
     /// True asks for a new page.

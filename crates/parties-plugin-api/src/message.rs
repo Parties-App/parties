@@ -37,6 +37,10 @@ pub enum TextValue<'a> {
     Text(Cow<'a, str>),
     /// A number. It is shown in its plain form: `1000`, `0.5`, never `1e3`.
     Number(f64),
+    /// A text whoever shows it wrote, as a moment in the zone of its user. No
+    /// choice of a selection is that of such a text: its letters are not the
+    /// plugin's, and are others in another language.
+    Written(Cow<'a, str>),
 }
 
 /// The texts of a plugin in all of its languages.
@@ -399,7 +403,9 @@ impl<W: Write> Teller<'_, W> {
             }
             InlineExpression::NumberLiteral { .. } | InlineExpression::VariableReference { .. } => {
                 match value_of(inline, arguments) {
-                    Some(TextValue::Text(text)) => self.write_str(&text)?,
+                    Some(TextValue::Text(text) | TextValue::Written(text)) => {
+                        self.write_str(&text)?;
+                    }
                     Some(TextValue::Number(number)) => write!(self, "{number}")?,
                     None => self.missing(inline)?,
                 }
@@ -462,6 +468,7 @@ fn value_of<'a>(
             match &argument?.1 {
                 TextValue::Text(text) => TextValue::Text(Cow::Borrowed(text)),
                 TextValue::Number(number) => TextValue::Number(*number),
+                TextValue::Written(text) => TextValue::Written(Cow::Borrowed(text)),
             }
         }
         _ => return None,
@@ -470,7 +477,7 @@ fn value_of<'a>(
 }
 
 /// Whether a choice of a selection is that of this value: of a number by its
-/// value or by its category, of a text by its letters.
+/// value or by its category, of a text by its letters, of a written one never.
 fn is_choice(key: &VariantKey<&str>, value: &TextValue<'_>, plurals: Option<&PluralRules>) -> bool {
     match (key, value) {
         (VariantKey::Identifier { name }, TextValue::Text(text)) => name == text,
@@ -480,7 +487,9 @@ fn is_choice(key: &VariantKey<&str>, value: &TextValue<'_>, plurals: Option<&Plu
         (VariantKey::NumberLiteral { value }, TextValue::Number(number)) => {
             value.parse() == Ok(*number)
         }
-        (VariantKey::NumberLiteral { .. }, TextValue::Text(_)) => false,
+        (VariantKey::NumberLiteral { .. }, TextValue::Text(_)) | (_, TextValue::Written(_)) => {
+            false
+        }
     }
 }
 

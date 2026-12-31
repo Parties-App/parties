@@ -11,13 +11,17 @@ use serde_json::{Value, json};
 use support::{Actor, TempDir, TestServer, join, owner_of, text};
 
 const MUSIC: &str = "org.example.music";
+const TEXTS: &str = "name = Music\nsummary = Plays\nlabel = A setting\n\
+                     terms = The service has terms\nwhere = On its page\n";
 const SECRET: &str = "correct-horse";
 
 fn package(dir: &TempDir, version: &str, asks: &str) -> String {
     let settings = "[[setting]]\nkey = \"volume\"\nkind = \"number\"\nlabel = \"label\"\n\
                     least = 0\nmost = 10\nstep = 1\ndefault = 5\n\
-                    [[setting]]\nkey = \"token\"\nkind = \"secret\"\nlabel = \"label\"\n";
+                    [[setting]]\nkey = \"token\"\nkind = \"secret\"\nlabel = \"label\"\nhint = \"where\"\n";
     let bytes = TestPlugin::new(MUSIC, version)
+        .with_notice("terms")
+        .with_texts(TEXTS)
         .asking(asks)
         .with_settings(settings)
         .pack();
@@ -68,6 +72,9 @@ fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
     assert_eq!(plugin["id"], MUSIC);
     assert_eq!(plugin["state"], "needs_approval");
     assert_eq!(plugin["unapproved"], json!(["voice-play"]));
+    assert_eq!(plugin["notice"], "The service has terms");
+    assert_eq!(setting(&installed, "token")["hint"], "On its page");
+    assert_eq!(setting(&installed, "volume")["hint"], Value::Null);
 
     let approved = f.json(&["plugins", "approve", MUSIC, "--yes"]);
     assert_eq!(approved["plugin"]["unapproved"], json!([]));
@@ -102,7 +109,9 @@ fn a_plugin_is_installed_approved_set_up_turned_on_and_removed() {
     }
     let table = f.owner.run(&f.server.link(), &["plugins", "list"]).ok();
     let reason = "the code of the plugin cannot be compiled";
-    assert!(table.stdout.contains(reason), "{}", table.stdout);
+    for told in [reason, "The service has terms", "On its page"] {
+        assert!(table.stdout.contains(told), "{}", table.stdout);
+    }
     let log = f.json(&["plugins", "log", MUSIC]);
     assert_eq!(log, json!({ "lines": [] }), "it never ran");
     let off = f.json(&["plugins", "off", MUSIC]);

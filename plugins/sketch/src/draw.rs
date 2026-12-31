@@ -4,6 +4,7 @@ use crate::bindings::parties::plugin::types::Text;
 use crate::bindings::parties::plugin::ui::{
     Align, Button, Element, Justify, Label, Length, Link, Node, Picture, Style, TextRole, Weight,
 };
+use crate::list::List;
 
 /// What the next page is.
 #[derive(Default)]
@@ -21,12 +22,17 @@ pub enum Drawing {
     /// a picture, `member:` somebody, `link:` a page of the web. Each is the
     /// key of its node.
     Table(Vec<String>),
+    /// Rows with these keys, which can be moved.
+    List(List),
 }
 
 impl Drawing {
     pub fn of(how: &str) -> Self {
         if let Some(words) = how.strip_prefix("table ") {
             return Self::Table(words.split(' ').map(str::to_owned).collect());
+        }
+        if let Some(rows) = how.strip_prefix("list ") {
+            return Self::List(List::of(rows));
         }
         let (what, count) = how.split_once(' ').unwrap_or((how, "0"));
         let count = count.parse().expect("a number");
@@ -81,6 +87,7 @@ impl Drawing {
                 let answer = node("answer", text(answer), Vec::new());
                 [root, answer].into_iter().chain(named).collect()
             }
+            Self::List(list) => list.page(answer),
         }
     }
 }
@@ -88,8 +95,8 @@ impl Drawing {
 fn named(word: &str) -> Element {
     let (kind, name) = word.split_once(':').expect("a kind and a name");
     match kind {
-        "packed" => Element::Image(Picture::Packed(name.to_owned())),
-        "given" => Element::Image(Picture::Given(name.to_owned())),
+        "packed" => image(Picture::Packed(name.to_owned())),
+        "given" => image(Picture::Given(name.to_owned())),
         "member" => Element::Avatar(name.parse().expect("a number")),
         "link" => Element::Link(Link {
             label: Text::Plain("A link".to_owned()),
@@ -99,15 +106,20 @@ fn named(word: &str) -> Element {
     }
 }
 
-fn node(key: &str, element: Element, children: Vec<u32>) -> Node {
+fn image(picture: Picture) -> Element {
+    Element::Image(picture)
+}
+
+pub fn node(key: &str, element: Element, children: Vec<u32>) -> Node {
     Node {
         key: key.to_owned(),
+        name: None,
         element,
         style: Style {
             width: Length::Content,
             height: Length::Content,
             gap: 4.0,
-            padding: 0.0,
+            padding: (0.0, 0.0, 0.0, 0.0),
             align: Align::Start,
             justify: Justify::Start,
             fill: None,
@@ -125,10 +137,15 @@ fn node(key: &str, element: Element, children: Vec<u32>) -> Node {
 }
 
 fn text(says: &str) -> Element {
+    label(says, TextRole::Body, false)
+}
+
+pub fn label(says: &str, role: TextRole, said: bool) -> Element {
     Element::Text(Label {
         text: Text::Plain(says.to_owned()),
-        role: TextRole::Body,
+        role,
         lines: 0,
+        said,
     })
 }
 
@@ -137,6 +154,7 @@ fn button(says: &str) -> Element {
         label: Text::Plain(says.to_owned()),
         icon: None,
         face: None,
+        bare: false,
         weight: Weight::Primary,
         enabled: true,
     })

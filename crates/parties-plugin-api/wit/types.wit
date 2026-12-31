@@ -50,5 +50,26 @@ interface types {
         text(string),
         number(f64),
         member(member-id),
+        moment(moment),
+    }
+
+    /// A moment that stands in a sentence: "He joined at 22:40". The client writes it as it writes the times of the
+    /// messages in the chat, in the language and the time zone of its user, neither of which the plugin has to know. In
+    /// a selection of a language file it is a text that is like none of the choices, so the default one is taken. It
+    /// lies before the year 10000 (`at-ms` is 253402300799999 at most). A client from before there were moments shows
+    /// `{$name}` in its place, with the name of the argument.
+    record moment {
+        /// In the time of the party (`time.now`).
+        at-ms: u64,
+        part: moment-part,
+    }
+
+    /// What of it is written.
+    enum moment-part {
+        /// The time of day, without seconds: "22:40".
+        time,
+        /// The day, with its month and year: "14 Mar 2026".
+        day,
+        day-and-time,
     }
 }

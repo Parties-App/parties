@@ -178,8 +178,8 @@ interface activities {
     start: func(channel: channel-id, by: member-id) -> result<activity-id, start-error>;
     /// Members see at most one change a second, the last one. All lines of a plugin together have 8 KiB a second, and
     /// wait for their turn when that is not enough. A line with a text or an argument of more than 128 characters, with
-    /// more than eight arguments, with a number that is none, or whose time ends before it begins or is paused outside of
-    /// it, is left out, and the log says so.
+    /// more than eight arguments, with a number that is none, with a moment behind the year 9999, or whose time ends
+    /// before it begins or is paused outside of it, is left out, and the log says so.
     set-status: func(activity: activity-id, status: option<status>);
     end: func(activity: activity-id);
 }

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use super::{Element, Node, Page, PageFault, Style};
+use super::{Element, Node, Page, PageFault, Style, Text};
 use crate::limits::MAX_PAGE_NODES;
 
 /// What differs between two pages: exactly that, and the same page again when
@@ -27,7 +27,7 @@ pub struct Difference {
     /// Nodes that are somewhere else. One that only made room for another is
     /// not among them.
     pub moved: Vec<Moved>,
-    /// Nodes that are something else or look different.
+    /// Nodes that are something else, look different or have another name.
     pub changed: Vec<Changed>,
 }
 
@@ -47,6 +47,8 @@ pub struct New {
     pub key: String,
     /// Where it is.
     pub spot: Spot,
+    /// What is read out of it.
+    pub name: Option<Text>,
     /// What it is.
     pub element: Element,
     /// How it looks.
@@ -67,6 +69,9 @@ pub struct Moved {
 pub struct Changed {
     /// Its key.
     pub key: String,
+    /// What is read out of it now, if that is something else: a name, or that
+    /// it has none any more.
+    pub name: Option<Option<Text>>,
     /// What it is now, if that is something else.
     pub element: Option<Element>,
     /// How it looks now, if that is different.
@@ -93,6 +98,7 @@ impl Difference {
                 difference.new.push(New {
                     key: key.clone(),
                     spot: place.spot(),
+                    name: node.name.clone(),
                     element: node.element.clone(),
                     style: node.style.clone(),
                 });
@@ -105,11 +111,13 @@ impl Difference {
                 });
             }
             let earlier = &old.nodes[earlier.node];
+            let name = (earlier.name != node.name).then(|| node.name.clone());
             let element = (earlier.element != node.element).then(|| node.element.clone());
             let style = (earlier.style != node.style).then(|| node.style.clone());
-            if element.is_some() || style.is_some() {
+            if name.is_some() || element.is_some() || style.is_some() {
                 difference.changed.push(Changed {
                     key: key.clone(),
+                    name,
                     element,
                     style,
                 });
@@ -231,6 +239,7 @@ fn longest_rise(numbers: &[u32]) -> Vec<usize> {
 
 /// A node by itself, with the keys of what lies in it.
 struct Held {
+    name: Option<Text>,
     element: Element,
     style: Style,
     children: Vec<String>,
@@ -265,6 +274,7 @@ impl Page {
         }
         for new in difference.new {
             let node = Held {
+                name: new.name,
                 element: new.element,
                 style: new.style,
                 children: Vec::new(),
@@ -289,6 +299,7 @@ impl Page {
             let children = node.children.iter();
             let children = children.map(|child| self.nodes[*child as usize].key.clone());
             let held = Held {
+                name: node.name.clone(),
                 element: node.element.clone(),
                 style: node.style.clone(),
                 children: children.collect(),
@@ -306,14 +317,18 @@ fn change(held: &mut HashMap<String, Held>, changed: Vec<Changed>) -> Result<(),
     let mut seen = HashSet::with_capacity(changed.len());
     for Changed {
         key,
+        name,
         element,
         style,
     } in changed
     {
-        if element.is_none() && style.is_none() {
+        if name.is_none() && element.is_none() && style.is_none() {
             return Err(PageFault::Unfit("something in it changed and did not"));
         }
         let node = held.get_mut(&key).ok_or(UNKNOWN)?;
+        if let Some(name) = name {
+            node.name = name;
+        }
         if let Some(element) = element {
             node.element = element;
         }
@@ -378,6 +393,7 @@ fn listed(mut held: HashMap<String, Held>, root: Option<String>) -> Result<Vec<N
         next.extend(children.map(|child| (child, Some(place))));
         nodes.push(Node {
             key,
+            name: node.name,
             element: node.element,
             style: node.style,
             children: Vec::new(),

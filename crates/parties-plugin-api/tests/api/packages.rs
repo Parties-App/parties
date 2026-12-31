@@ -275,6 +275,14 @@ fn the_texts_the_manifest_names_are_there_in_english() {
     for (line, key) in [
         ("plugin-name = Music\n", "plugin-name"),
         ("plugin-summary = Plays music in a room\n", "plugin-summary"),
+        (
+            "plugin-notice = The service has terms of its own\n",
+            "plugin-notice",
+        ),
+        (
+            "setting-client-secret-hint = The service gives it to those who ask\n",
+            "setting-client-secret-hint",
+        ),
         ("setting-start = When somebody opens it\n", "setting-start"),
         ("start-stopped = Wait\n", "start-stopped"),
         ("command-play = Plays a track\n", "command-play"),

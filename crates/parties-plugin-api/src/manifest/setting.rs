@@ -17,6 +17,8 @@ pub struct Setting {
     pub key: String,
     /// The key of its text.
     pub label: String,
+    /// The key of a line that says more about it.
+    pub hint: Option<String>,
     /// The plugin stays off until it has a value.
     pub required: bool,
     /// What it holds.
@@ -81,7 +83,9 @@ impl Setting {
             _ => &[],
         };
         let choices = choices.iter().map(|choice| choice.label.as_str());
-        core::iter::once(self.label.as_str()).chain(choices)
+        core::iter::once(self.label.as_str())
+            .chain(self.hint.as_deref())
+            .chain(choices)
     }
 }
 
@@ -92,6 +96,7 @@ pub(super) fn read(sections: Vec<Section>) -> Result<Vec<Setting>, ManifestError
         let setting = Setting {
             key: section.need("key", |value| unlike(&mut keys, value))?,
             label: section.need("label", text_key)?,
+            hint: section.get("hint", text_key)?,
             required: section.get("required", flag)?.unwrap_or_default(),
             kind: kind(&mut section)?,
         };

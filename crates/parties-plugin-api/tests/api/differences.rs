@@ -91,6 +91,7 @@ fn a_node_that_changed_says_what_of_it() {
     let changed = |element: Option<Element>, style: Option<Style>| Difference {
         changed: vec![Changed {
             key: "text".to_owned(),
+            name: None,
             element,
             style,
         }],
@@ -130,6 +131,7 @@ fn a_difference_of_another_page_is_refused() {
     let new = |key: &str, spot: Spot| New {
         key: key.to_owned(),
         spot,
+        name: None,
         element: Element::Row,
         style: Style::default(),
     };
@@ -190,6 +192,7 @@ fn a_difference_of_another_page_is_refused() {
         Difference {
             changed: vec![Changed {
                 key: "x".to_owned(),
+                name: None,
                 element: None,
                 style: Some(Style::default()),
             }],
@@ -211,6 +214,7 @@ fn what_a_difference_makes_is_held_to_the_rules() {
             .map(|index| New {
                 key: index.to_string(),
                 spot: spot("root", index),
+                name: None,
                 element: Element::Divider,
                 style: Style::default(),
             })
@@ -230,6 +234,7 @@ fn a_difference_says_each_thing_once_and_no_more_than_there_is() {
             .iter()
             .map(|key| Changed {
                 key: (*key).to_owned(),
+                name: None,
                 element: None,
                 style: style.clone(),
             })
@@ -249,6 +254,7 @@ fn a_difference_says_each_thing_once_and_no_more_than_there_is() {
     let one_node = |key: &str, index: u32| New {
         key: key.to_owned(),
         spot: spot("root", index),
+        name: None,
         element: Element::Row,
         style: Style::default(),
     };
@@ -284,7 +290,7 @@ fn any_page() -> impl Strategy<Value = Page> {
     let keys = proptest::sample::subsequence(keys, 1..24).prop_shuffle();
     keys.prop_flat_map(|keys| {
         let count = keys.len();
-        let looks = proptest::collection::vec((any::<prop::sample::Index>(), 0..3_u8), count);
+        let looks = proptest::collection::vec((any::<prop::sample::Index>(), 0..4_u8), count);
         (Just(keys), looks).prop_map(|(keys, looks)| tree(&keys, &looks))
     })
 }
@@ -300,7 +306,8 @@ fn tree(keys: &[u8], looks: &[(prop::sample::Index, u8)]) -> Page {
         match look {
             0 => {}
             1 => next.element = Element::Row,
-            _ => next.style.shadow = true,
+            2 => next.style.shadow = true,
+            _ => next.name = Some(plain("a")),
         }
         nodes.push(next);
     }
@@ -335,9 +342,10 @@ proptest! {
         for one in &difference.changed {
             let (before, after) = (find(&old, &one.key), find(&new, &one.key));
             let (before, after) = before.zip(after).expect("in both");
+            prop_assert_eq!(one.name.is_some(), before.name != after.name);
             prop_assert_eq!(one.element.is_some(), before.element != after.element);
             prop_assert_eq!(one.style.is_some(), before.style != after.style);
-            prop_assert!(one.element.is_some() || one.style.is_some());
+            prop_assert!(one.name.is_some() || one.element.is_some() || one.style.is_some());
         }
         // Whoever has another parent has moved. The rest of those that did only
         // changed their order, of which the longest row stays.

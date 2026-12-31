@@ -28,7 +28,7 @@ people, plugins, tracks and covers in the drawing are invented.
 Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
 
 This spec has two parts, because two programs draw it. **Part one is the client's**: the line, the menu, the frame, the settings page. **Part two is the plugins'**:
-their pages, made only of what `client.wit` offers. What it does not offer yet is in the table "What a page still needs".
+their pages, made of what `client.wit` offers. What it got for these drawings is in the table "What a page has for this", and what it does not say as drawn in the list "What the types do not say".
 
 ## Words
 
@@ -672,23 +672,45 @@ is alone, Body `text_secondary`: "Nothing is kept on this phone."
 
 Colours, sizes and places here belong to the plugin. Fonts, focus rings, hover and the names for the keyboard are the client's (document 21, section 5.2).
 
-## What a page still needs
+## What a page has for this
 
-The drawings use only what `client.wit` has, and these. Each is small and general.
+These things `client.wit` got for the drawings; each is small and general.
 
-| What | Values | Who needs it, and what happens without |
+| What | Values | Who needs it, and what would happen without |
 |---|---|---|
 | Three more text roles | `label` = Label (13/500/17), `detail` = Detail (13/400/17), `strong` = BodyStrong (14/600/18). The five there are: `title` = HeadingLarge, `heading` = Title, `body` = Body, `caption` = Caption, `number` = BodyStrong with figures of one width. On phones the same roles of the phone | Every list. Without them names and their second lines are equally heavy |
-| A list whose rows can be moved | On `scroll`: `movable: bool`. Input `moved-to(key, place)`. The client draws the lifted row, the line where it lands and the keys Alt+Up and Alt+Down | The queue. Without it: buttons "Up" and "Down" in each row |
+| A list whose rows can be moved | On `scroll`: `movable: bool`. Input `moved-to(key, before)`: the row, and the row it is to stand before, none for the end; a neighbour means the same on a page the plugin drew meanwhile, and a number would not. The client draws the lifted row, the line where it lands and the keys Alt+Up and Alt+Down | The queue. Without it: buttons "Up" and "Down" in each row |
 | An icon and a clear button in a text field | `text-field.icon: option<string>`, `clear: bool`; the label shows as the placeholder while the field is empty | The search. Without it: the label above, and a button beside the field |
-| A name for a picture | `image` with `label: option<text>`; without one it is decoration | The cards. Without it nobody who cannot see them can play |
-| A text that is announced | `label.said: bool`: read out when it changes, politely, at most once a second | "Your turn", "You win 2,160" |
+| A name for whoever does not see it | `node.name: option<text>`, on every node: read in place of what stands there. Without one a picture and a symbol are decoration. On a row, a column, a stack, a scene and a scroll it makes a group | The cards: without it nobody who cannot see them can play. The seats, the pot, the rows of the queue, the cross in each |
+| A button of a symbol alone | `button.bare: bool`: the label is its name and the hint under the pointer | The cross of a track, of the panel "Session" |
+| A text that is announced | `label.said: bool`: read out when it changes, politely, at most once a second, also when nobody can see it (`opacity` 0) | "Your turn", "You win 2,160", "Night Bus Home was added" |
+| A moment in a text | An argument `moment` of a message: `time`, `day` or `day-and-time`, written by the client in the zone of its user | "Since 20:14", "Plays at", "No track can start before 22:40". Without it: nobody can say a time of day, for a page is not told the zone |
 | Padding for each side | `padding: tuple<f32, f32, f32, f32>` | Everywhere. Without it: empty nodes that only take room |
-| A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no field of the manifest can hold them |
+| A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no other field of the manifest can hold them. The page gets both in English, as the names of settings; a notice it can also read in the language of the client, if it has the face of the plugin |
 
 `clock` gives `m:ss`. So a text beside it reads "Your turn" and then `0:06`; in the drawing the two stand as one line, which is a `row`.
 
 **Already there, and enough:** the ring around a picture (`progress`, `ring`, `left`), what is dimmed (`opacity`), chips that slide (`motion`), cards that come from the deck (`entrance`), plates and plain shapes (`fill`, `border`, `radius`).
+
+### What the types do not say
+
+Each thing of the two plugins was held against the types on 2026-12-31. These are drawn or described below, and a page says them otherwise or leaves them to the client:
+
+- **A time that runs in the middle of a sentence** ("Nora has 0:06 to call with the last 1,880", "kept for 4:12."). `clock` is a node of its own and does not flow with the words. The plugin gives the
+  sentence anew every second, with the time as a text.
+- **Figures in groups and with a sign** ("2,160", "+2,160"). A number in a message is shown plain, `2160`. The plugin writes the figure itself and gives it as a text; the number beside it still chooses the form of the word.
+- **Lines of a text that wraps, each in the middle** ("Make the window larger, or stop watching a stream...", "Search for a track or paste a link..."). A text can stand in the middle as a whole; how its lines lie in it nothing says.
+- **The handle of a row as a thing of its own.** Rows of a `movable` scroll can be moved; at which part one takes them is the client's, and it calls the row by its name. The symbol of the handle can be drawn, and "Move Night Bus Home" is no name
+  of anything one can reach.
+- **An order for Tab that is not the one of the nodes,** which is the one they are drawn in: the slider before Least, Half and All in, which stand above it; and Fold before "Session", which on the upright page stands in the head.
+- **Where the focus goes:** to the next row after one was removed, from the last one to the search, into the panel "Session" when it opens; and that nothing under that panel is reached while it is open. A page can take the buttons under it away.
+- **Up and Down from row to row** in a queue whose rows this person may not move: only a `movable` one is a list with keys.
+- **How something leaves, and how the others follow.** There is an `entrance` and no exit, so the next cover can come up and the last one is gone at once. `motion` brings a thing to a new `place` in a scene; that rows of a column glide up when one leaves
+  nothing says.
+- **The role of a link.** A style can give it an `ink` and nothing gives it a role, so "SoundCloud" beside an artist is as large as every link.
+- **"Sit down" as one button in the form of a disc and a plate.** A button is a label with a symbol, or a picture. The disc is drawn, and the button stands under it.
+- **A text that is only for those who see it** (the bet in front of a seat, whose name says it already). It is so with an empty name, or in a group.
+- **Which colour the bar and the ring of `progress` have.** A style has an `ink`; that it is theirs as well `client.wit` does not say.
 
 **What a page is not told:** where the pointer is. So the handle and the cross of a track are always seen by whoever may use them, and do not appear under the pointer.
 
@@ -929,9 +951,7 @@ In "Music / Playing", beside a stream and on the phone the same person is shown:
 # What differs from the documents
 
 - `multi-streams.md`: the rule for the canvas gets a step before it (the column of a page), and Escape leaves an open page open.
-- Document 21, section 3: `hint` and `notice` in the manifest, see above.
 - Document 21, section 3: **the client id and the secret of music must not be `required`.** `required` keeps a plugin off, and then nobody could open the page that says what is missing.
-- Document 21, section 5.2 and `client.wit`: the table above.
 - Document 21, the rights of music: it says that someone else's track is skipped by a vote of half the room. Whoever has a role that the setting names skips it without a vote.
 - Document 21, section 10, the window of its own: its bar has three buttons and never goes away, unlike that of a stream.
 

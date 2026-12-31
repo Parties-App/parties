@@ -7,6 +7,7 @@ mod components;
 mod costs;
 mod made;
 mod manifests;
+mod messages;
 mod packages;
 mod packing;
 mod parts;

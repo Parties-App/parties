@@ -4719,15 +4719,28 @@ pub mod upload_reply {
         Refused(super::Status),
     }
 }
+/// A part of a plugin: its face, its assets or its code.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginPartName {
+    #[prost(string, tag = "1")]
+    pub plugin_id: ::prost::alloc::string::String,
+    /// SHA-512 of the part, as in the record of the plugin.
+    #[prost(bytes = "bytes", tag = "2")]
+    pub sha512: ::prost::bytes::Bytes,
+}
 /// The one thing a client writes on a download stream.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DownloadHeader {
+    /// 0 where a part of a plugin is named.
     #[prost(uint64, tag = "1")]
     pub attachment_id: u64,
     /// The offset in the file to start at: how much the client already holds.
     /// 0 for the whole file.
     #[prost(uint64, tag = "2")]
     pub offset: u64,
+    /// In place of an attachment, on a server with the feature `plugins`.
+    #[prost(message, optional, tag = "3")]
+    pub plugin_part: ::core::option::Option<PluginPartName>,
 }
 /// The download proceeds: the bytes of the file from `offset` to its end
 /// follow this frame.
@@ -4739,7 +4752,8 @@ pub struct DownloadAccepted {
     /// The offset the bytes start at: the one asked for.
     #[prost(uint64, tag = "2")]
     pub offset: u64,
-    /// SHA-512 of the whole file, as in the attachment record.
+    /// SHA-512 of the whole file, as in the attachment record or in the record
+    /// of the plugin.
     #[prost(bytes = "bytes", tag = "3")]
     pub sha512: ::prost::bytes::Bytes,
 }
@@ -4757,7 +4771,13 @@ pub mod download_reply {
         Accepted(super::DownloadAccepted),
         /// The download was refused; nothing follows. NOT_FOUND: no such
         /// attachment, its message was deleted, or the member may not read the
-        /// channel. INVALID: the offset lies behind the end of the file.
+        /// channel; or no such part, for the plugin was removed, or replaced by
+        /// another version, or what the header has for its id is none. INVALID:
+        /// the offset lies behind the end of the file, the header names two files,
+        /// the id of a plugin is empty or too long, or a hash has another length.
+        /// UNSUPPORTED: a part, of a server without plugins. FAILED_PRECONDITION:
+        /// the server has just started and is reading its plugins. INTERNAL: the
+        /// server cannot read the file.
         #[prost(message, tag = "2")]
         Refused(super::Status),
     }

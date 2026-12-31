@@ -8,6 +8,7 @@
 //! - [`Package`] is a `.pplug` file, read and checked as a whole;
 //! - [`Part`] is one of the up to three files a server makes of a package for
 //!   the clients, and [`Face`], [`Assets`] and [`Code`] read them back;
+//! - [`Texts`] are the languages of a plugin, and put its messages together;
 //! - [`pack`] makes a package of a folder, for the program `parties-pack`.
 //!
 //! The server installs with this crate and the client reads parts with it, so
@@ -27,6 +28,7 @@ pub mod limits;
 mod line;
 pub mod manifest;
 mod media;
+mod message;
 mod network;
 pub mod pack;
 mod package;
@@ -42,6 +44,7 @@ pub use cost::{CostError, check_cost};
 pub use line::LineError;
 pub use manifest::{Manifest, ManifestError};
 pub use media::{PictureError, SoundError};
+pub use message::{Spent, TextValue, Texts};
 pub use network::{Host, HostError, NetworkRule, NetworkRuleError, Target, Transport};
 pub use package::{Package, PackageError};
 pub use parts::{Assets, Code, Face, Part, Parts};

@@ -26,16 +26,16 @@ use std::sync::Arc;
 use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::codes::StreamResetCode;
 use parties_proto::frame::FrameCodec;
+use parties_proto::ids::AttachmentId;
 use parties_proto::limits::{
     CONTENT_HASH_LEN, MAX_TRANSFER_FRAME_LEN, TRANSFER_CHUNK_LEN, UPLOAD_TOKEN_LEN,
 };
 use parties_proto::prost::Message;
 use parties_proto::request::RequestKind;
 use parties_proto::stream::StreamType;
-use parties_proto::transfer::TransferProgress;
+use parties_proto::transfer::{Download, TransferProgress};
 use parties_proto::v2::{
-    self, DownloadHeader, DownloadReply, StatusCode, UploadHeader, UploadReply, download_reply,
-    upload_reply,
+    self, DownloadReply, StatusCode, UploadHeader, UploadReply, download_reply, upload_reply,
 };
 use parties_transport::{Connection, OpenStreamError, RecvStream, SendStream, StreamError};
 use sha2::{Digest, Sha512};
@@ -459,6 +459,25 @@ pub(crate) struct Wanted {
     pub path: PathBuf,
 }
 
+impl Wanted {
+    fn remote(&self) -> RemoteFile {
+        RemoteFile {
+            file: Download::Attachment(AttachmentId(self.attachment_id)),
+            size: self.size,
+            sha512: self.sha512,
+        }
+    }
+}
+
+/// A file of the server, as its record says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RemoteFile {
+    pub file: Download,
+    /// Its length in bytes.
+    pub size: u64,
+    pub sha512: Hash,
+}
+
 /// Opens the partial file of a download and reads what it holds, to
 /// continue behind it. A partial file that is longer than the attachment
 /// starts over.
@@ -510,7 +529,7 @@ pub(crate) async fn download(
     if offset < wanted.size {
         let fetched = fetch(
             &connection,
-            &wanted,
+            &wanted.remote(),
             offset,
             Sink::File(&mut file),
             &mut hasher,
@@ -571,8 +590,8 @@ async fn mark_as_downloaded(path: &Path) {
 enum Sink<'a> {
     /// The partial file of a download to a path.
     File(&'a mut tokio::fs::File),
-    /// Memory: an attachment that is shown in place. The caller has
-    /// checked that the file is short enough to be held whole.
+    /// Memory. The caller has checked that the file is short enough to be
+    /// held whole.
     Memory(&'a mut Vec<u8>),
 }
 
@@ -598,58 +617,55 @@ pub(crate) struct WantedInline {
     pub sha512: Hash,
 }
 
-/// Fetches an attachment into memory, whole; `received` counts its bytes.
-///
-/// The checks are those of a download to a path: the server must announce
-/// the size and the hash of the attachment record, send exactly that many
-/// bytes, and the bytes must have that hash. No more than the announced
-/// size is ever held, and nothing is handed out that does not pass.
+/// Fetches an attachment into memory ([`fetch_whole`]).
 pub(crate) async fn fetch_inline(
     connection: Connection,
     wanted: WantedInline,
     received: &AtomicU64,
 ) -> Result<Bytes, StreamFailure> {
-    let len = usize::try_from(wanted.size).map_err(|_| TransferError::Malformed)?;
-    let mut held = Vec::with_capacity(len);
-    let mut hasher = Sha512::new();
-    let target = Wanted {
-        attachment_id: wanted.attachment_id,
+    let remote = RemoteFile {
+        file: Download::Attachment(AttachmentId(wanted.attachment_id)),
         size: wanted.size,
         sha512: wanted.sha512,
-        // No file is written: the path names nothing.
-        path: PathBuf::new(),
     };
-    fetch(
-        &connection,
-        &target,
-        0,
-        Sink::Memory(&mut held),
-        &mut hasher,
-        received,
-    )
-    .await?;
+    fetch_whole(&connection, &remote, received).await
+}
+
+/// Fetches a file into memory, whole; `received` counts its bytes. That it is
+/// short enough to be held is the caller's to know.
+///
+/// The checks are those of a download to a path: the server must announce
+/// the size and the hash of the record, send exactly that many
+/// bytes, and the bytes must have that hash. No more than the announced
+/// size is ever held, and nothing is handed out that does not pass.
+pub(crate) async fn fetch_whole(
+    connection: &Connection,
+    remote: &RemoteFile,
+    received: &AtomicU64,
+) -> Result<Bytes, StreamFailure> {
+    let len = usize::try_from(remote.size).map_err(|_| TransferError::Malformed)?;
+    let mut held = Vec::with_capacity(len);
+    let mut hasher = Sha512::new();
+    let sink = Sink::Memory(&mut held);
+    fetch(connection, remote, 0, sink, &mut hasher, received).await?;
     let hash: Hash = hasher.finalize().into();
-    if hash != wanted.sha512 {
+    if hash != remote.sha512 {
         return Err(TransferError::HashMismatch.into());
     }
     Ok(Bytes::from(held))
 }
 
-/// Asks for the bytes of an attachment from `offset` on and writes them.
+/// Asks for the bytes of a file from `offset` on and writes them.
 async fn fetch(
     connection: &Connection,
-    wanted: &Wanted,
+    wanted: &RemoteFile,
     offset: u64,
     mut sink: Sink<'_>,
     hasher: &mut Sha512,
     progress: &AtomicU64,
 ) -> Result<(), StreamFailure> {
     let (mut send, mut replies) = open(connection, StreamType::Download).await?;
-    let header = DownloadHeader {
-        attachment_id: wanted.attachment_id,
-        offset,
-    };
-    write_header(&mut send, &header).await?;
+    write_header(&mut send, &wanted.file.header(offset)).await?;
     send.finish().map_err(StreamFailure::from)?;
 
     match replies
@@ -657,8 +673,8 @@ async fn fetch(
         .await?
         .and_then(|reply| reply.kind)
     {
-        // The file the server sends is the one of the attachment record,
-        // from where it was asked to start.
+        // The file the server sends is the one of the record, from where
+        // it was asked to start.
         Some(download_reply::Kind::Accepted(accepted))
             if accepted.size == wanted.size
                 && accepted.offset == offset
@@ -696,64 +712,4 @@ async fn fetch(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_partial_file_is_the_path_with_part_appended() {
-        assert_eq!(
-            part_path(Path::new("dir/report.pdf")),
-            PathBuf::from("dir/report.pdf.part")
-        );
-        assert_eq!(part_path(Path::new("noext")), PathBuf::from("noext.part"));
-    }
-
-    #[tokio::test]
-    async fn bytes_are_hashed_with_their_length() {
-        let bytes = Bytes::from_static(b"abc");
-        let hashed = hash_source(UploadSource::Bytes(bytes), Arc::default())
-            .await
-            .unwrap();
-        assert_eq!(hashed.size, 3);
-        // The first bytes of SHA-512("abc").
-        assert_eq!(hashed.sha512[..4], [0xdd, 0xaf, 0x35, 0xa1]);
-    }
-
-    #[tokio::test]
-    async fn a_file_that_is_not_there_is_an_error_of_the_file() {
-        let missing = UploadSource::Path(PathBuf::from("this/file/does/not/exist"));
-        assert_eq!(
-            hash_source(missing, Arc::default()).await,
-            Err(TransferError::Io(std::io::ErrorKind::NotFound))
-        );
-    }
-
-    #[tokio::test]
-    async fn a_source_is_read_in_pieces() {
-        let source = UploadSource::Bytes(Bytes::from_static(b"hello world"));
-        let mut reader = Source::open(&source).await.unwrap();
-        assert_eq!(reader.next(5).await.unwrap(), b"hello");
-        assert_eq!(reader.next(100).await.unwrap(), b" world");
-        assert!(reader.next(100).await.unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_status_becomes_the_typed_refusal() {
-        let status = v2::Status {
-            code: StatusCode::LimitExceeded as i32,
-            message: "quota".to_owned(),
-            ..v2::Status::default()
-        };
-        assert_eq!(
-            refused(&status, RequestKind::BeginUpload),
-            StreamFailure::Failed(TransferError::Refused(RequestError::LimitExceeded {
-                message: "quota".to_owned()
-            }))
-        );
-        // A refusal that says OK is not one.
-        assert_eq!(
-            refused(&v2::Status::default(), RequestKind::BeginUpload),
-            StreamFailure::Failed(TransferError::Malformed)
-        );
-    }
-}
+mod tests;

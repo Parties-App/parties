@@ -42,6 +42,7 @@
 //! sign-in refused for it), the task removes what the disk holds of the
 //! server and gives the keys up before it says that it is over.
 
+mod leaving;
 mod loss;
 mod offline;
 pub(crate) mod snapshot;
@@ -60,13 +61,11 @@ use parties_proto::v2::{
     server_frame::Kind,
 };
 use parties_store::{Store, StoreError, Timestamp};
-use parties_transport::{
-    ClientSession, Connection, ConnectionLost, FrameReadError, FrameReader, FrameWriteError,
-    ReceivedDatagram, StreamError,
-};
+use parties_transport::{ClientSession, Connection, FrameWriteError, ReceivedDatagram};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
-use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until, timeout};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
+use self::leaving::leave;
 use self::loss::{read_failed, reason_of_loss, write_failed};
 use super::chat::ChatHub;
 use super::flags::ServerFlags;
@@ -74,6 +73,7 @@ use super::inline::InlineJobs;
 use super::link::{self, Credentials};
 use super::media::Media;
 use super::pages::Pages;
+use super::parts::Parts;
 use super::pictures::PictureJobs;
 use super::transfers::Transfers;
 use super::video::{SessionVideo, codec_set};
@@ -88,7 +88,7 @@ use crate::engine::{EngineState, SessionId, Shared};
 use crate::error::RequestError;
 use crate::limits::{
     CODEC_ANNOUNCE_RETRY, CONTROL_END_GRACE, DATAGRAM_READ_BATCH, DIAGNOSTICS_INTERVAL,
-    LEAVE_TIMEOUT, SPEAKING_TICK, TRANSFER_PROGRESS_INTERVAL, VIDEO_TICK,
+    SPEAKING_TICK, TRANSFER_PROGRESS_INTERVAL, VIDEO_TICK,
 };
 use crate::pictures::PictureHash;
 use crate::reconnect::{Reconnect, Step, Verdict, verdict_of_loss};
@@ -157,44 +157,6 @@ async fn stopped(shutdown: &mut watch::Receiver<bool>) {
     let _ = shutdown.wait_for(|stop| *stop).await;
 }
 
-/// Leaves the server (`docs/architecture/03-protocol-v2.md` section 10):
-/// writes what is still queued on the control stream, finishes it, and
-/// waits for the server to end its side, which it does once the session
-/// is over there. Then the connection is closed with `NORMAL`. All of it
-/// takes at most [`LEAVE_TIMEOUT`]; a server that does not answer in that
-/// time is closed on all the same.
-///
-/// This end of the server's side is the answer to the leave, and only
-/// here is it read so: an end of the control stream the session did not
-/// ask for is the server's own stop, which the serve loop waits out
-/// ([`CONTROL_END_GRACE`]).
-async fn leave(live: &mut Live, control_rx: &mut FrameReader<ServerFrame>) {
-    let answered = timeout(LEAVE_TIMEOUT, async {
-        if live.control.flush().await.is_err() || live.control.stream_mut().finish().is_err() {
-            // The stream is gone, and the connection with it.
-            return false;
-        }
-        loop {
-            match control_rx.next().await {
-                // What the server still had queued: the session is
-                // leaving, and its requests fail with `Disconnected`.
-                Ok(Some(_)) => {}
-                Ok(None) => return true,
-                // The server closed the connection right after its end,
-                // before the end was read: the session is over there too.
-                Err(FrameReadError::Stream(StreamError::Connection(lost))) => {
-                    return lost == ConnectionLost::ClosedByPeer(CloseCode::Normal);
-                }
-                Err(_) => return false,
-            }
-        }
-    })
-    .await
-    .unwrap_or(false);
-    tracing::debug!(answered, "the session left the server");
-    live.connection.close(CloseCode::Normal);
-}
-
 /// The task of one session.
 pub(crate) struct SessionTask {
     pub(super) id: SessionId,
@@ -260,6 +222,8 @@ pub(crate) struct SessionTask {
     pub(super) transfers: Transfers,
     /// The open pages of plugins.
     pub(super) pages: Pages,
+    /// The parts of plugins to fetch.
+    pub(super) parts: Parts,
     /// The profile pictures to fetch and to send.
     pub(super) pictures: PictureJobs,
     /// The attachments to fetch into memory.
@@ -349,6 +313,7 @@ impl SessionTask {
             chat_diagnostics,
             transfers: Transfers::new(),
             pages: Pages::new(),
+            parts: Parts::default(),
             pictures: PictureJobs::new(),
             inline: InlineJobs::new(),
             cache: None,
@@ -431,6 +396,7 @@ impl SessionTask {
         self.transfers_shutdown();
         self.video_shutdown();
         self.pages_left();
+        self.parts_left();
         self.publish();
         self.shared.unregister(self.id);
         if let Some(done) = done {
@@ -584,12 +550,14 @@ impl SessionTask {
         // the keys the session holds.
         self.pictures_look();
         self.inline_look();
-        if let Some(live) = live {
+        if let Some(live) = live.as_deref_mut() {
             self.pictures_pump(live);
             // After the transfers: they take the file streams first.
             self.inline_pump(live);
             self.video_pump(live);
         }
+        // Last: plugins are in the way of nothing else.
+        self.parts_pump(live);
     }
 
     /// One attempt to come back: connect with the session's key as the
@@ -674,6 +642,7 @@ impl SessionTask {
             self.picture_requested();
         }
         self.pages_connected(&live.connection);
+        self.parts_connected();
         self.publish();
 
         // The voice of this connection.
@@ -777,6 +746,7 @@ impl SessionTask {
                     Some(Command::Video(command)) => self.video_command(Some(&mut live), command),
                     Some(Command::PluginPackage(package)) => self.send_plugin(Some(&live), package),
                     Some(Command::Page(command)) => self.page_command(command),
+                    Some(Command::Part(ask)) => self.part_asked(ask),
                     Some(Command::FetchPicture(hash)) => self.picture_wanted(hash),
                     Some(Command::FetchInline(wanted)) => self.inline_wanted(wanted),
                     Some(Command::OwnPicture { picture, reply }) => {

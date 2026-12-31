@@ -33,17 +33,29 @@ pub async fn sign_in(client: &Client, reference: ServerRef) -> SessionHandle {
 
 /// The plugin of the tests in this version.
 fn plugin(version: &str) -> TestPlugin {
-    let settings = "[activity]\nchannels = [\"text\"]\nopens = \"nothing\"\n\
-                    [[command]]\nname = \"obey\"\nsummary = \"label\"\n";
+    that_obeys(
+        version,
+        "[activity]\nchannels = [\"text\"]\nopens = \"nothing\"\n",
+    )
+}
+
+/// The same, with other lines before its command in the manifest.
+pub fn that_obeys(version: &str, manifest: &str) -> TestPlugin {
+    let command = "[[command]]\nname = \"obey\"\nsummary = \"label\"\n";
     TestPlugin::new(MUSIC, version)
         .asking("voice-play = true\nvoice-listen = true\nchat-post = true")
-        .with_settings(settings)
+        .with_settings(&format!("{manifest}{command}"))
         .with_server(guest::escape())
 }
 
 /// Turns the plugin of the tests on in a channel, and waits until it runs.
 pub async fn plays_in(owner: &SessionHandle, reader: &mut SessionReader, channel: u64) {
     installs(owner, "1.0.0").await;
+    turns_on(owner, reader, channel).await;
+}
+
+/// The same with the version 1.0.0 that is installed.
+pub async fn turns_on(owner: &SessionHandle, reader: &mut SessionReader, channel: u64) {
     let plugin_id = MUSIC.to_owned();
     let approve = v2::ApprovePlugin {
         plugin_id: plugin_id.clone(),

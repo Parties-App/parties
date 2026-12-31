@@ -46,6 +46,17 @@ fn face_files(manifest: &str) -> Vec<File> {
     })
 }
 
+/// A face with these languages as well.
+pub fn face_with(languages: &[(&str, &str)]) -> Result<Face, PackageError> {
+    let mut files = face_files(face_manifest());
+    let more = languages.iter().map(|(language, text)| {
+        let name = format!("l10n/{language}.ftl");
+        File::deflated(&name, text.as_bytes())
+    });
+    files.extend(more);
+    Face::read(&archive(&files))
+}
+
 #[test]
 fn a_part_holds_what_a_client_needs() {
     let plugin = Plugin::music();
@@ -55,8 +66,9 @@ fn a_part_holds_what_a_client_needs() {
     let face = Face::read(parts.face.bytes()).expect("the face");
     assert_eq!(face.manifest, package.manifest().face);
     assert_eq!(face.icon, plugin.files["icon.png"]);
-    assert_eq!(face.texts.keys().collect::<Vec<_>>(), ["en", "pt-BR"]);
-    assert_eq!(face.texts["en"].as_bytes(), plugin.files["l10n/en.ftl"]);
+    assert_eq!(face.texts.languages().collect::<Vec<_>>(), ["en", "pt-BR"]);
+    let english = face.texts.source("en").expect("it is there");
+    assert_eq!(english.as_bytes(), plugin.files["l10n/en.ftl"]);
 
     let assets = parts.assets.as_ref().expect("the assets");
     let assets = Assets::read(assets.bytes()).expect("the assets").files;
@@ -351,4 +363,15 @@ fn a_client_refuses_code_that_wants_more() {
         Assets::read(&archive(&[File::stored("client.wasm", b"")])),
         Err(error)
     );
+}
+
+/// A face whose English file has more to say.
+/// A face whose English says this as well.
+pub fn face_that_says(more: &str) -> Result<Face, PackageError> {
+    let mut english = Plugin::music().files["l10n/en.ftl"].clone();
+    english.extend_from_slice(more.as_bytes());
+    let mut files = face_files(face_manifest());
+    files.retain(|file| file.local.name != b"l10n/en.ftl");
+    files.push(File::deflated("l10n/en.ftl", &english));
+    Face::read(&archive(&files))
 }

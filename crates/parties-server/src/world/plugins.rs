@@ -21,13 +21,16 @@
 //! Nor does the world run a plugin. It says which are wanted and is told what
 //! became of them (`runs`), tells them who comes and goes (`rooms`), answers
 //! what they ask (`questions`), writes what they say (`messages`) and says who
-//! has a page of them open (`pages`).
+//! has a page of them open (`pages`). What the clients fetch of a plugin is
+//! the network part's to send, once the world said that there is such a part
+//! (`parts`).
 
 mod activities;
 mod commands;
 mod install;
 mod messages;
 mod pages;
+mod parts;
 mod questions;
 mod rooms;
 mod runs;
@@ -43,6 +46,7 @@ use parties_proto::v2::{self, response::Payload};
 
 pub use self::install::PluginTicket;
 pub use self::pages::OpenedPage;
+pub use self::parts::PartTicket;
 pub use self::questions::AskingPlugin;
 
 use self::activities::Activities;
@@ -109,16 +113,23 @@ impl World {
         if kind.area() != Area::Plugins {
             return Ok(());
         }
-        match &self.plugins {
-            None => Err(Reject::unsupported("this server has no plugins")),
-            Some(desk) if desk.is_reading && kind != RequestKind::ListPlugins => {
-                Err(Reject::precondition(
-                    "the server has just started and is reading the packages of its plugins: \
-                     try again in a moment",
-                ))
-            }
-            Some(_) => Ok(()),
+        match self.packages_read() {
+            Err(_) if self.plugins.is_some() && kind == RequestKind::ListPlugins => Ok(()),
+            read => read.map(drop),
         }
+    }
+
+    /// The plugins of a server that has read their packages.
+    fn packages_read(&self) -> Result<&PluginDesk, Reject> {
+        let desk = self.plugins.as_ref();
+        let desk = desk.ok_or_else(|| Reject::unsupported("this server has no plugins"))?;
+        if desk.is_reading {
+            return Err(Reject::precondition(
+                "the server has just started and is reading the packages of its plugins: \
+                 try again in a moment",
+            ));
+        }
+        Ok(desk)
     }
 
     fn plugin_desk(&mut self) -> Result<&mut PluginDesk, Reject> {

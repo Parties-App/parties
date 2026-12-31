@@ -176,6 +176,16 @@ somebody looks. What the documents left open and the crate settles:
   so a page that pours, or that nobody reads, holds up nothing else. The bounds
   are in `parties_core::limits::pages`, and what becomes of a page in
   [21](21-plugins.md) section 6. Nothing in the window opens one yet.
+- **Parts of plugins.** The session fetches the face of every plugin that runs
+  and has it in the mirror (`Plugins::faces`); assets and code are asked for
+  (`SessionHandle::plugin_assets`, `plugin_code`). One part is on its way at a
+  time, as a step among the transfers and after all of them. Its texts are put
+  together by `parties-plugin-api` (`Texts`), with a budget for each, and never
+  by the formatter of our own texts. What was fetched
+  is in the cache on disk that the pictures are in (below), and every rule is in
+  [21](21-plugins.md) section 7, the bounds in `parties_core::limits`.
+  `Change::Plugins` says when a face came or went. Nothing in the window draws
+  one yet.
 - **Reports.** The mirror holds whether the server takes reports (the feature
   `reports`) and how many open ones the member may read
   (`SessionState::reports`); `Change::Reports` says when the number is another.
@@ -547,6 +557,14 @@ somebody looks. What the documents left open and the crate settles:
     start. Nothing is
     created before the first write, nothing is written outside the folder,
     and an engine that was given no folder keeps nothing on disk.
+  - *Parts of plugins* ([21](21-plugins.md) section 7) are files of the same
+    cache, under the same seal and the same rules. The name of one ends in
+    `.plugin`, so that a run without a key knows them, too. One may have 16 MiB
+    where a picture has 8, and all of them together have half of the bound at
+    most. A client from before there were parts leaves these files alone and does
+    not count them: where somebody goes back to one, the folder may be over its
+    bound by up to half. "Clear" there, and leaving the party, remove them with
+    the rest.
   - *The bound* is a setting of the client database
     (`storage.picture_cache_mib`): 256 MiB unless set, 64 MiB at least
     (twice what the engine holds of such files in memory: less would save

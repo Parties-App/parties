@@ -476,6 +476,14 @@ fn texts_are_fluent() {
         error(deep.as_bytes()),
         TextsError::TooManyBrackets { line: 1 }
     );
+    // Who made it is told where it is.
+    let plugin = Plugin::music().with("l10n/pt-BR.ftl", b"one = 1\ntwo = { NUMBER($a) }\n");
+    let said = plugin.refused().to_string();
+    let named = "the message two at line 2 uses a function";
+    assert!(
+        said.contains("l10n/pt-BR.ftl") && said.contains(named),
+        "{said}"
+    );
 }
 
 #[test]

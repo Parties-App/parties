@@ -5,7 +5,8 @@
 > (sections 4.1 to 4.3) are built, with the network and all interfaces but `voice`, which refuses.
 > **Step P2 is begun:** a server takes plugins in, keeps them, and their owner approves, sets up, turns on and removes them (section 6 "State and requests", section 8), with requests and with `partiesctl plugins`.
 > **They run on it** (section 4.4 "As built"): a plugin learns of the party, its settings and the rights of members, and who comes and goes in the voice channels it is on for. It writes into their chats and deletes what it wrote. Members start its activities and end them, everybody who sees the channel has them with their line, and members give it commands and get its answers (sections 4.1, 6 and 8). A client opens pages of an activity, and the two sides exchange messages and pictures over a stream of each (section 6); that is built in the protocol, the server and the engine of the client (`parties-core`), and nothing in the window opens one yet. Sound is answered as if the activity were not there.
-> The window shows what a plugin wrote with its name, and has nothing else for plugins yet. The engine under it (`parties-core`) keeps the plugins and their activities, sends the requests and carries the pages; `partiesctl plugins` lists activities and ends them.
+> **Step P3 is begun:** the server gives the parts of a plugin to its members, and the engine of the client fetches, checks and keeps them (section 7). Nothing compiles or runs a client part yet.
+> The window shows what a plugin wrote with its name, and has nothing else for plugins yet. The engine under it (`parties-core`) keeps the plugins with their faces and their activities, sends the requests and carries the pages; `partiesctl plugins` lists activities and ends them.
 > The owner decided on 2026-12-30 that plugins run as machine code only, and inside the server and the client, not in processes of their own.
 > What was tried, on one PC, is in section 14.
 > The interface itself is in the crate, in [wit/](../../crates/parties-plugin-api/wit/): [types.wit](../../crates/parties-plugin-api/wit/types.wit), [server.wit](../../crates/parties-plugin-api/wit/server.wit),
@@ -66,7 +67,7 @@ A `.pplug` file is a ZIP with exactly these places; anything else in it is an er
 | `client.wasm` | The client part: there if, and only if, the activity opens a page | 4 MiB |
 | `icon.png` | 256 by 256 | 512 KiB |
 | `assets/` | May be missing. Pictures (`.png`, `.webp`) and sounds (`.wav`) for the client part, also in folders. A page names one by its path below `assets/`, such as `cards/ace.png`. A sound lasts three seconds at most and is what the client plays its own from: 16-bit PCM, mono, 48 kHz | Section 7 |
-| `l10n/<language>.ftl` | Its texts, Fluent like ours ([16](16-translation.md)). The language is a tag in its usual spelling (`en`, `pt-BR`). English must be there; the others fall back to it | 256 KiB each; a message 16 KiB with 64 opening brackets |
+| `l10n/<language>.ftl` | Its texts, in the part of Fluent ([16](16-translation.md)) that is described below. The language is a tag in its usual spelling (`en`, `pt-BR`). English must be there; the others fall back to it | 256 KiB each; a message 16 KiB with 64 opening brackets |
 | `LICENSES.txt` | What it is made of, in UTF-8 | 1 MiB |
 
 **The ZIP is read strictly**, so that there is one answer to what is in it. Names are ASCII letters, digits, `-`, `_` and `.` with `/` between folders, 128 characters at most, and no part of
@@ -76,6 +77,13 @@ header of each says what the directory says of it. Files are stored or deflated,
 the archive nor of a file. Of the extra fields only times and owners are let through (`0x000A`, `0x5455`, `0x5855`, `0x7855`, `0x7875`): another could give a file a second name, and then two programs see two packages. Every
 stated size is compared with its limit, and with what so many packed bytes can hold, before anything is unpacked; so are the sums, of the assets and of the icon with all texts (section 7). `parties-pack <folder> <file.pplug>`, a small
 program in `parties-plugin-api`, makes such a file of a folder and says what is wrong with it.
+
+**What a language file may use:** plain text, texts and numbers in braces (`{ "a" }`, `{ 5 }`), an argument (`{ $points }`), another message or an attribute of one (`{ hand }`, `{ hand.short }`), a term (`{ -poker }`), and a choice by an argument, a number or a text. The
+variants of a choice are numbers, words, or the plural categories of the language (`one`, `few`, `many`). There are no functions (`NUMBER`, `DATETIME`), and a term gets no arguments. A package that uses anything else is refused when it is packed and when it is installed, in words that name the
+message, and a face that reaches a client all the same breaks the rules (section 7). A number is shown in its plain form: `1000`, `0.5`. An argument, a message or a term that is missing, or that leads back to itself, stands there as Fluent shows it: `{$points}`, `{hand}`.
+
+These texts are a stranger's, and one of them must not cost a client its time. `Texts` in `parties-plugin-api` puts them together, for every reader there is, and the formatter of our own texts never sees them. One text has 1,000 steps (`MAX_TEXT_STEPS`: a piece of text or something in braces),
+goes 32 deep into messages, terms and choices (`MAX_TEXT_DEPTH`), reads 64 KiB of the file (`MAX_TEXT_SOURCE_LEN`) and writes 4,096 characters (`MAX_TEXT_CHARS`). Where one of them is used up, the text ends. The messages of a file are found once, when it is read.
 
 ```toml
 [plugin]
@@ -140,7 +148,7 @@ says only that there is one.
 
 At installation the server checks the whole package (sizes, names, pictures, that both components compile and import only what they may) and makes three **parts** for the clients
 from it, each named by its hash: the **face** (icon, texts, what a client needs of the manifest), the **assets**, and the **code** (`client.wasm`). The server part and the settings never leave the
-server; the texts of their labels do, being in the same files as the others. A server of today checks what can be seen without compiling, and knows the parts by their hash and size; it gives them out once there is a client part.
+server; the texts of their labels do, being in the same files as the others. A server of today checks what can be seen without compiling, and gives the parts to every member who asks for them by their hash (section 7).
 
 A part is a ZIP by the rules above, so one reader does for both. Its files stand in the order of their names, without times, and are packed as they are in the package: nothing is compressed a second time, so its bytes and its
 hash depend neither on the system nor on the version of a compressor in the server. The manifest of the face is `face.toml` (`[plugin]`, `[activity]` and `[[command]]`, as in `plugin.toml`). A client checks every rule again
@@ -483,7 +491,7 @@ All of it belongs to the feature `plugins` ([03](03-protocol-v2.md) section 11).
 | Requests of members | `StartActivity` (plugin, channel), `EndActivity`, `RunCommand` (plugin, channel, name, arguments), answered with what the plugin answers |
 | Requests of the owner | `InstallPlugin` (announces the file, as `BeginUpload` does), `ApprovePlugin` (the capabilities), `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`, `ListPlugins` (with what is not on and the reason, and the memory, disk and processor of one that runs), `FetchPluginLog` |
 
-`Ready` names only plugins that run, with the hash and the size of their parts, which cannot be fetched yet, and the activities whether or not their plugin runs at the moment. `PluginChanged` is sent when one begins to run, in this version or another, and `PluginRemoved` when it no longer does, also between a fault and the next try. Both go to every member whose client has the feature, whatever channels the plugin is on in. The events about an activity go only to those who see its channel. How the requests go, as built:
+`Ready` names only plugins that run, with the hash and the size of their parts (section 7), and the activities whether or not their plugin runs at the moment. `PluginChanged` is sent when one begins to run, in this version or another, and `PluginRemoved` when it no longer does, also between a fault and the next try. Both go to every member whose client has the feature, whatever channels the plugin is on in. The events about an activity go only to those who see its channel. How the requests go, as built:
 
 | | |
 |---|---|
@@ -624,14 +632,33 @@ without a picture. It offers to report one, which the server refuses. (With the 
 
 ## 7. The parts in the client
 
+**Built** in the protocol, the server and the engine of the client, without the compiler. No picture of a plugin is decoded and nothing is drawn yet.
+
 1. `Ready` or `PluginChanged` names the SHA-512 and the size of the face, the assets and the code.
 2. The **face** is fetched as soon as the client sees the plugin, for the line under a channel, the commands and the messages need its icon and texts. Assets and code are fetched
    when the user opens a page.
 3. For each, the engine looks into the cache of this party. What is there is checked against its hash and used. Otherwise it comes over a file stream (`0x03`, whose header names a part in place of an
    attachment), is checked against the hash, unpacked within the limits, and kept.
 
+**The server** keeps the parts of what is installed as files beside the package (section 8). Every member may have them, whatever channels the plugin is on in, and nobody those of a version that was replaced or of a plugin that is not there: `NOT_FOUND`. A server without plugins says `UNSUPPORTED`, and one that still reads its packages `FAILED_PRECONDITION`.
+A part goes as an attachment does: the same streams, four of a connection for all files, the same time for somebody who does not read, and behind voice, the chat, video and pages. One whose file was opened is sent to its end, whatever becomes of the plugin meanwhile.
+
+**How the engine goes about it, as built:**
+
+| | |
+|---|---|
+| When | One part of a session at a time, on a file stream that no upload, download or picture of the chat needs. What somebody asked for goes before the faces. A part that nobody wants any more ends before the next begins: the fetch at once, and what is done on the disk or to unpack it before its next step. In all sessions of an engine together two are read, unpacked or written at a time (`PART_WORK_AT_ONCE`). A server that offers no plugins is asked for nothing |
+| The face | Is in the state (`Plugins::faces`) with the icon and, in the language of the user, the name, the commands, the line of an activity and what a plugin answers. A text is in the language asked for (`pt-BR`), or its first part (`pt`), or English. A line has 128 characters at most and an answer 1,000; what a text may cost is in section 3. A session looks for 128 faces on the disk at once and then for one a minute (`FACE_READS`), and fetches 64 at once and then one in ten minutes (`FACE_FETCHES`): a server that changes its plugins all the time wears out no disk and pushes no other party's pictures out. Until then a plugin has the face it had |
+| Assets, code | `plugin_assets` and `plugin_code` of the session. All who ask at the same time wait for one fetch and get the same memory, with the bytes that came so far. It ends when the last of them is gone. Of four plugins at most assets are in use in a session, and of four code (`MAX_PARTS_IN_USE`, as many as pages); of eight in all sessions of the engine (`MAX_PARTS_IN_USE_OF_ALL`). One is in use until the last who has a piece of it lets go, also when it was replaced meanwhile or its session is over |
+| The time | 60 seconds, and one more for each 16 KiB: 18 minutes for the largest. A server that sends nothing for 60 seconds is not waited for any longer |
+| A lost connection | The part is fetched from the start on the next one. Whoever waits goes on waiting |
+| One that did not come | Is tried again after 5 seconds, then after twice as long each time, 10 minutes at most. One with another length or hash than was named: after 10 minutes. One that breaks a rule of a package, is the face of another plugin, or is named longer than such a part may be: not again, and neither is one that the reader fails on. The session remembers the 256 that failed last (`MAX_FAILED_PARTS`), whether or not the server still names them, and through every reconnect. Whoever asks meanwhile gets the reason at once. A plugin whose face is wrong runs all the same, without one |
+| An update, or a plugin that goes | Whoever waits for a part that is not named any more is told that it was replaced, and the fetch ends. The old face stays until the new one is there, and for as long as a plugin that does not run at the moment has an activity |
+| The session ends | The faces and what was held in memory go. A caller who still holds assets keeps them until they let go |
+
 The cache is the one for pictures ([08](08-client-design.md) section 2): files sealed with the cache key of the party, removed when the party refuses the member, inside the one size the user has
-set for it, and gone with "Clear". The same plugin of two parties is kept twice; in return no party can find out from another one's files what a user has. The compiled form is kept in memory only.
+set for it, and gone with "Clear". **The parts of plugins have half of that size at most** (`DISK_CACHE_PLUGIN_SHARE`): a part that does not fit removes older parts first, so plugins never push out the last pictures, and at the smallest size of 64 MiB the largest plugin fits. Nothing is reserved for them: pictures may have it all, and then the file that was used longest ago goes, of either kind.
+The name of such a file ends in `.plugin`. Whoever can read the disk learns from it that a party has plugins, and how long their parts are; not which. Without a folder, with a full disk, or with a server that gives no cache key, an engine holds up to 32 MiB of parts in memory (`PART_MEMORY_BYTES`), each for its session alone. The same plugin of two parties is kept twice; in return no party can find out from another one's files what a user has. The compiled form is kept in memory only.
 
 A new version of a plugin changes the hashes, of those parts that are different. Pages that are open are told, and open anew.
 
@@ -690,6 +717,7 @@ its owner trusts it with, and why hearing and reading are turned on for each cha
 
 | | |
 |---|---|
+| `<data_dir>/plugins/<id>/parts/` | The parts for the clients, each under its hash. They are made of the package when it is installed and at every start, where one that is missing or different is written again; one that both versions have is the same file. What the installed version does not have goes. Where they cannot be written at a start, the plugin runs without them and a client gets `INTERNAL`: the server tries again as it does with `notes`, six times within a second and then once a minute, until they are there or the package is not installed any more, and the log of the plugin tells the owner both. An installation that cannot write them is refused, and nothing of it stays. Nobody misses them in a backup |
 | `<data_dir>/plugins/<id>/package.pplug` and `files/` | The package and the folder of the plugin, owner-only like the rest of the directory. After an update the package before lies beside the new one as `package.old`, until the next start or the next update. The database says by its hash which of them is installed. So a server that was stopped in between, or a computer that lost its power before the database was on the disk, puts it right at the next start |
 | The start | The server listens first and then reads and checks its packages, one at a time and away from the world. Until that is done every plugin is listed as being checked, and every other request about plugins is `FAILED_PRECONDITION`. A package that is not there, or is not the one the database means, turns the plugin off, with an entry in the audit log. One that cannot be read (the disk fails, another program holds it, this version of the server refuses it) is listed so, the log of the server says why, and nothing about the plugin is changed: the next start tries again. Nothing in this folder keeps a server from starting |
 | The database | Id, version and hash of the package, whether it is on, what was approved, channels, settings and secrets; the names plugins wrote under, which stay when a plugin goes; the activities that run, each with its channel and who started it. A secret is there as readable as the key of the server is, and never in the log, the audit log or an answer. One that is replaced or removed is as a rule gone from the file once the server has stopped, and from later backups (`secure_delete` of SQLite). **That is no promise:** SQLite may leave a copy where it does not overwrite it, and until its log is written back the file of a running server still has it ([06](06-server-design.md) section 7). A backup made before keeps it, and what a disk or its file system keeps of older bytes is not ours to say. When a copy of the database got out, the secret is changed at its provider |
@@ -844,7 +872,7 @@ Each step is a pull request or a few, and leaves `main` able to be released.
 |---|---|---|
 | P1 | API crate (built), plugin host with the limits and our layer before files (built), network and the rest of our interfaces but `voice` (built); a test plugin that tries to get out (built) | Every line of sections 4.2 and 4.3 has a test that fails without it, but for what says "not tried": the internet, the authorities of the system, and other systems than Windows |
 | P2 | The plugin host in `parties-server`: more open files are asked for, the note before the first compilation and the count of ends (section 4.4), the unit for Linux without `MemoryDenyWriteExecute` (section 4.4) (built). Protocol, state, permission, installation, settings, `partiesctl plugins` (built). Messages of plugins, and who comes and goes in a room (built). Activities and commands (built). The plugin stream in the protocol and the server (built), and in `parties-core` (built) | Two headless clients and a test plugin talk to each other |
-| P3 | Client part in the engine: cache, compiler, the note, pages compared, limits; the entitlement on macOS (section 4.4) | A page from a server, headless |
+| P3 | Client part in the engine: the parts and their cache (built), compiler, the note, pages compared, limits; the entitlement on macOS (section 4.4) | A page from a server, headless |
 | P4 | The drawing in Mazok, then the renderer, the canvas, the frame, the page "Plugins", the mark and the picture of messages of plugins | The test plugin in the window |
 | P5 | **Poker**, with the SDK as it turns out to be needed | A round between clients |
 | P6 | Sound: `parties-opus`, `audio.play`, the volume; **music from SoundCloud** | A track heard in a room, with a key of the owner's |

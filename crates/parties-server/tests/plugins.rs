@@ -29,10 +29,11 @@ mod running;
 #[path = "plugins/secrets.rs"]
 mod secrets;
 
-use common::plugins::announce;
+use common::plugins::{announce, facts};
 use common::{Client, Harness, OWNER_SEED};
 use parties_perm::ChannelId;
 use parties_plugin_api::manifest::PluginId;
+use parties_proto::ids::SessionId;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, PluginState, StatusCode, client_frame::Body};
 use parties_server::audit::AuditAction;
@@ -399,6 +400,37 @@ fn until_the_packages_are_read_there_is_the_list_and_nothing_else() {
     assert_eq!(info.state(), PluginState::NeedsApproval);
     assert!(info.enabled);
     h.check();
+}
+
+/// The ticket for a part says what the package says, and only while a session
+/// asks.
+#[test]
+fn a_part_is_for_whoever_is_there_once_its_package_was_read() {
+    let (mut h, owner) = Harness::open();
+    let friend = h.join(2, "Friend");
+    h.install(owner, &music("1.0.0"));
+    let face = facts(&music("1.0.0").pack()).wire().face.clone();
+    let face = face.expect("a face");
+    let named: [u8; 64] = face.sha512[..].try_into().expect("a hash");
+    let ask = |h: &Harness, session, plugin| {
+        let ticket = h.world.part_ticket(session, plugin, &named);
+        ticket.map_err(|status| status.code())
+    };
+    let ticket = ask(&h, friend.session, MUSIC).expect("it is off, and there");
+    assert_eq!((ticket.plugin.as_str(), ticket.size), (MUSIC, face.size));
+    let nobody = SessionId(u64::MAX);
+    let gone = Err(StatusCode::NotFound);
+    assert_eq!(ask(&h, nobody, MUSIC), gone);
+    assert_eq!(ask(&h, friend.session, "org.example.other"), gone);
+
+    h.world.read_plugins();
+    let early = Err(StatusCode::FailedPrecondition);
+    assert_eq!(ask(&h, friend.session, MUSIC), early);
+    h.plugins.serve(&mut h.world, h.now);
+    assert!(ask(&h, friend.session, MUSIC).is_ok());
+
+    h.install(owner, &music("2.0.0"));
+    assert_eq!(ask(&h, friend.session, MUSIC), gone, "that version is gone");
 }
 
 /// It may be whole, so nothing about the plugin is changed.

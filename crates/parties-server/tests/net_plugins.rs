@@ -34,6 +34,8 @@ mod page_hangs;
 mod page_slow;
 #[path = "net_plugins/pages.rs"]
 mod pages;
+#[path = "net_plugins/parts.rs"]
+mod parts;
 #[path = "net_plugins/rooms.rs"]
 mod rooms;
 #[path = "net_plugins/runs.rs"]
@@ -80,13 +82,18 @@ fn place(dir: &TempDir) -> PathBuf {
 /// All files and folders under the folder of the plugins, by their names
 /// from there, in order. The server may be removing some of them: a folder
 /// that went since it was seen is named, without what was in it. Windows
-/// denies the access to one that is about to go.
+/// denies the access to one that is about to go. A part of a plugin is named by
+/// its place and not by its hash.
 fn on_disk(dir: &TempDir) -> Vec<String> {
     fn walk(root: &Path, folder: ReadDir, found: &mut Vec<String>) {
         for entry in folder {
             let path = entry.expect("an entry").path();
             let name = path.strip_prefix(root).expect("below the root");
-            found.push(name.to_string_lossy().replace('\\', "/"));
+            let name = name.to_string_lossy().replace('\\', "/");
+            found.push(match name.rsplit_once("/parts/") {
+                Some((plugin, _)) => format!("{plugin}/parts/*"),
+                None => name,
+            });
             if !path.is_dir() {
                 continue;
             }
@@ -111,12 +118,14 @@ fn on_disk(dir: &TempDir) -> Vec<String> {
 }
 
 const NOTHING: [&str; 2] = ["incoming", "notes"];
-const INSTALLED: [&str; 5] = [
+const INSTALLED: [&str; 7] = [
     "incoming",
     "notes",
     "org.example.music",
     "org.example.music/files",
     "org.example.music/package.pplug",
+    "org.example.music/parts",
+    "org.example.music/parts/*",
 ];
 
 /// Stops the server and starts it again over the same data. It has read the

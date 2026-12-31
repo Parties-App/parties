@@ -130,12 +130,16 @@ impl SessionHandle {
     }
 }
 
-/// The file streams a connection may have open at once.
-pub(super) fn file_streams() -> usize {
-    usize::try_from(MAX_FILE_STREAMS).unwrap_or(usize::MAX)
-}
-
 impl SessionTask {
+    /// Whether the connection has room for one more file stream: it has four
+    /// for the transfers, what is fetched into memory and the parts of plugins,
+    /// and the server resets a fifth.
+    pub(super) fn has_free_stream(&self) -> bool {
+        let fetches = self.inline.running() + self.parts.streams();
+        let in_use = self.transfers.streams_in_use() + fetches;
+        (in_use as u64) < MAX_FILE_STREAMS
+    }
+
     /// Someone asked for an attachment the cache does not hold.
     pub(super) fn inline_wanted(&mut self, wanted: WantedInline) {
         let Some(hash) = PictureHash::from_slice(&wanted.sha512) else {
@@ -225,9 +229,7 @@ impl SessionTask {
         if live.connection.close_reason().is_some() {
             return;
         }
-        while self.inline.in_flight.len() < MAX_ACTIVE_INLINE_FETCHES
-            && self.transfers.streams_in_use() + self.inline.in_flight.len() < file_streams()
-        {
+        while self.inline.in_flight.len() < MAX_ACTIVE_INLINE_FETCHES && self.has_free_stream() {
             let Some(wanted) = self.inline.wanted.pop_front() else {
                 return;
             };

@@ -15,8 +15,8 @@
 //! The bounds of the requests of a session are in [`requests`], with what
 //! happens at each.
 //!
-//! Those of voice are in [`voice`], and those of the open pages of plugins in
-//! [`pages`].
+//! Those of voice are in [`voice`], those of the open pages of plugins in
+//! [`pages`], and those of the parts of plugins in [`parts`].
 //!
 //! # Audio service
 //!
@@ -83,17 +83,9 @@
 //! | [`MAX_ACTIVE_INLINE_FETCHES`] | The rest waits, in the order it was asked for. A fetch also waits while the uploads and downloads of the session use the file streams of the connection: they go first |
 //! | [`MAX_MISSING_INLINE`], [`INLINE_RETRY_AFTER`] | A file that did not come, or was not the bytes of its hash, is not asked for again for this long. Beyond the bound the entry that runs out first is forgotten |
 //!
-//! # Pictures on disk
+//! # Files on disk
 //!
-//! | Bound | What happens when it is reached |
-//! |---|---|
-//! | The limit of the setting (`parties_store::StorageSettings`, 64 MiB to 4 GiB, 256 MiB unless set), over the files of all servers as they are on disk | Before a write that would pass it, the files that were used longest ago are removed, whichever server they are of. A limit that is lowered removes them at once |
-//! | [`DISK_CACHE_MAX_FILES`] | The same, by the count of files |
-//! | [`DISK_CACHE_MAX_FILE_LEN`] | Longer content is not written, and a file found in the folder that is longer than that and what sealing adds (28 bytes) is removed unread |
-//! | [`DISK_LOOKUP_BATCH`] | Further profile pictures wait for the next look at the disk; one look runs at a time, and one attachment is looked for at a time |
-//! | [`DISK_CACHE_RECORD_AFTER`] | A read writes the time of the use into the file only when what the file records is older than this |
-//! | [`DISK_CACHE_REST`] | After a write that failed nothing is written for this long. Pictures are shown from memory meanwhile |
-//! | [`DISK_CACHE_PART_STALE`] | A file that was being written and is older than this belongs to a client that stopped: the next start removes it |
+//! Those of the cache on disk are in [`disk`].
 //!
 //! # Video
 //!
@@ -160,12 +152,16 @@ pub use self::transfers::{
     MAX_UPLOADS, TRANSFER_BUFFER_LEN, TRANSFER_PROGRESS_INTERVAL, TRANSFER_STALL_TIMEOUT,
 };
 
+pub mod disk;
 pub mod pages;
+pub mod parts;
 pub mod requests;
 mod transfers;
 pub mod voice;
 
+pub use disk::*;
 pub use pages::*;
+pub use parts::*;
 pub use requests::*;
 pub use voice::*;
 
@@ -342,39 +338,6 @@ pub const MAX_MISSING_INLINE: usize = 256;
 
 /// How long an attachment that did not come is not asked for again.
 pub const INLINE_RETRY_AFTER: Duration = Duration::from_secs(60);
-
-// ---------------------------------------------------------------------
-// Pictures on disk
-// ---------------------------------------------------------------------
-
-/// How many files the cache on disk holds ([`crate::cache`]), whatever its
-/// limit in bytes: what the index of the cache holds in memory is bounded
-/// by it (some hundred bytes a file). A profile picture is usually some
-/// ten kilobytes, so the count is reached before the largest limit is.
-pub const DISK_CACHE_MAX_FILES: usize = 32_768;
-
-/// The longest content the cache on disk holds: the longest attachment
-/// that is fetched into memory. A profile picture is far shorter. The
-/// file of it is longer by what sealing adds, a nonce and a tag.
-pub const DISK_CACHE_MAX_FILE_LEN: u64 = MAX_INLINE_LEN;
-
-/// How many profile pictures are looked for on disk in one go.
-pub const DISK_LOOKUP_BATCH: usize = 32;
-
-/// How old the use a file records has to be before a read records a new
-/// one. A read is then a write once a day at most, and the order in which
-/// files go is off by no more than a day across runs. Within a run the
-/// order is exact: it is kept in memory.
-pub const DISK_CACHE_RECORD_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
-
-/// How long nothing is written to the cache on disk after a write failed:
-/// a full disk is not written to once for every picture.
-pub const DISK_CACHE_REST: Duration = Duration::from_secs(60);
-
-/// How old a file that was being written has to be before a start removes
-/// it: far longer than a write takes, so that the file of a second client
-/// that runs on the same folder is left alone.
-pub const DISK_CACHE_PART_STALE: Duration = Duration::from_secs(60 * 60);
 
 // ---------------------------------------------------------------------
 // Video

@@ -8,6 +8,7 @@ use parties_proto::bytes::Bytes;
 use parties_proto::ids::{AttachmentId, SessionId, TrackId};
 use parties_proto::request::RequestKind;
 use parties_proto::snapshot::ReadyFrames;
+use parties_proto::transfer::Download;
 use parties_proto::v2;
 use parties_transport::Refusal;
 use parties_transport::handshake::server::AdmissionRequest;
@@ -17,8 +18,9 @@ use crate::World;
 use crate::model::{PictureHash, PictureType};
 use crate::outcome::Outcome;
 use crate::plugins::PluginFacts;
-use crate::world::{DownloadTicket, HostError, PluginTicket, UploadTicket};
+use crate::world::{HostError, PluginTicket, UploadTicket};
 
+use super::files::downloads::FileToSend;
 use super::media::Peer;
 use super::outbox::Outbox;
 use super::plugins::PluginStore;
@@ -101,11 +103,11 @@ pub(crate) enum Command {
         ticket: PluginTicket,
         reply: oneshot::Sender<(PluginTicket, Result<PluginId, v2::Status>)>,
     },
-    /// A download stream named an attachment.
-    DownloadTicket {
+    /// A download stream named a file.
+    Download {
         session: SessionId,
-        attachment: AttachmentId,
-        reply: oneshot::Sender<Result<DownloadTicket, v2::Status>>,
+        wanted: Download,
+        reply: oneshot::Sender<Result<FileToSend, v2::Status>>,
     },
     /// Whether the session was asked for the picture with this hash.
     PictureWanted {

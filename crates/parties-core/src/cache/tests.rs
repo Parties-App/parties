@@ -1,14 +1,15 @@
 //! The cache on disk: first over a folder in memory that fails where a
 //! test says so, then over a real folder.
 
-use std::collections::BTreeMap;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+mod memory;
+mod parts;
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use self::memory::{Memory, MemoryFolder};
 use super::files::{Files, Folder};
-use super::index::Found;
 use super::seal::tests::{secret, server};
 use super::seal::{TAG_LEN, hex};
 use super::*;
@@ -46,142 +47,6 @@ fn enter(cache: &DiskCache, mark: u8) -> Arc<ServerKeys> {
     cache.enter(&secret(mark), &server(mark)).expect("the keys")
 }
 
-// ---------------------------------------------------------------------
-// A folder in memory
-// ---------------------------------------------------------------------
-
-#[derive(Default)]
-struct Memory {
-    files: Mutex<BTreeMap<Entry, (Vec<u8>, u64)>>,
-    marks: Mutex<BTreeMap<ServerFolder, Vec<u8>>>,
-    /// Every write fails while this is set, as on a disk that is full.
-    full: AtomicBool,
-    writes: AtomicU64,
-    touches: AtomicU64,
-}
-
-impl Memory {
-    fn files(&self) -> std::sync::MutexGuard<'_, BTreeMap<Entry, (Vec<u8>, u64)>> {
-        self.files.lock().expect("the lock")
-    }
-
-    fn marks(&self) -> std::sync::MutexGuard<'_, BTreeMap<ServerFolder, Vec<u8>>> {
-        self.marks.lock().expect("the lock")
-    }
-
-    fn holds(&self, entry: &Entry) -> bool {
-        self.files().contains_key(entry)
-    }
-
-    fn sealed(&self, entry: &Entry) -> Vec<u8> {
-        self.files().get(entry).expect("the file").0.clone()
-    }
-
-    fn recorded(&self, entry: &Entry) -> u64 {
-        self.files().get(entry).expect("the file").1
-    }
-
-    /// How many files the folder of a server holds.
-    fn of_server(&self, server: &ServerFolder) -> usize {
-        self.files()
-            .keys()
-            .filter(|entry| entry.server == *server)
-            .count()
-    }
-
-    /// A file of an earlier run: sealed with `keys`, in a folder that has
-    /// their mark.
-    fn plant(&self, keys: &ServerKeys, hash: &PictureHash, bytes: &[u8], recorded: u64) -> Entry {
-        let entry = keys.entry(hash);
-        let sealed = keys.seal(&entry, [0x5A; NONCE_LEN], bytes).expect("sealed");
-        self.files().insert(entry, (sealed, recorded));
-        self.marks().insert(keys.folder(), keys.check().to_vec());
-        entry
-    }
-}
-
-/// The folder a cache is given, and the same folder for the test to look
-/// into and to break.
-struct MemoryFolder(Arc<Memory>);
-
-impl Files for MemoryFolder {
-    fn scan(&self, _now: u64, _stale_after: u64, max: usize) -> io::Result<Vec<Found>> {
-        Ok(self
-            .0
-            .files()
-            .iter()
-            .take(max)
-            .map(|(entry, (bytes, recorded))| Found {
-                entry: *entry,
-                len: bytes.len() as u64,
-                recorded: *recorded,
-            })
-            .collect())
-    }
-
-    fn read(&self, entry: &Entry, max_len: u64) -> io::Result<Vec<u8>> {
-        match self.0.files().get(entry) {
-            Some((bytes, _)) if bytes.len() as u64 > max_len => {
-                Err(io::ErrorKind::InvalidData.into())
-            }
-            Some((bytes, _)) => Ok(bytes.clone()),
-            None => Err(io::ErrorKind::NotFound.into()),
-        }
-    }
-
-    fn write(&self, entry: &Entry, bytes: &[u8], now: u64) -> io::Result<()> {
-        if self.0.full.load(Ordering::Relaxed) {
-            return Err(io::ErrorKind::StorageFull.into());
-        }
-        self.0.writes.fetch_add(1, Ordering::Relaxed);
-        self.0.files().insert(*entry, (bytes.to_vec(), now));
-        Ok(())
-    }
-
-    fn remove(&self, entry: &Entry) -> io::Result<()> {
-        self.0.files().remove(entry);
-        Ok(())
-    }
-
-    fn touch(&self, entry: &Entry, now: u64) -> io::Result<()> {
-        self.0.touches.fetch_add(1, Ordering::Relaxed);
-        match self.0.files().get_mut(entry) {
-            Some(file) => {
-                file.1 = now;
-                Ok(())
-            }
-            None => Err(io::ErrorKind::NotFound.into()),
-        }
-    }
-
-    fn mark(&self, server: &ServerFolder, _max_len: u64) -> io::Result<Option<Vec<u8>>> {
-        Ok(self.0.marks().get(server).cloned())
-    }
-
-    fn set_mark(&self, server: &ServerFolder, mark: &[u8], _now: u64) -> io::Result<()> {
-        if self.0.full.load(Ordering::Relaxed) {
-            return Err(io::ErrorKind::StorageFull.into());
-        }
-        self.0
-            .marks()
-            .entry(*server)
-            .or_insert_with(|| mark.to_vec());
-        Ok(())
-    }
-
-    fn remove_server(&self, server: &ServerFolder) -> io::Result<()> {
-        self.0.files().retain(|entry, _| entry.server != *server);
-        self.0.marks().remove(server);
-        Ok(())
-    }
-
-    fn clear(&self) -> io::Result<()> {
-        self.0.files().clear();
-        self.0.marks().clear();
-        Ok(())
-    }
-}
-
 /// A cache of `limit` bytes over a folder in memory.
 fn in_memory(limit: u64) -> (DiskCache, Arc<Memory>) {
     let memory = Arc::new(Memory::default());
@@ -204,7 +69,7 @@ fn what_is_kept_is_read_back_and_counted() {
     let (a, bytes_a) = file(1, 100);
     assert_eq!(cache.get(&keys, &a, NOON), None);
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
-    let entry = keys.entry(&a);
+    let entry = keys.entry(Kind::Picture, &a);
     assert!(memory.holds(&entry));
     assert_eq!(cache.get(&keys, &a, NOON).as_deref(), Some(&bytes_a[..]));
     // What is counted is what the folder holds: the content and what
@@ -232,7 +97,7 @@ fn what_the_folder_holds_tells_nothing_of_the_picture() {
     let keys = enter(&cache, 1);
     let (a, bytes_a) = file(1, 1_000);
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
-    let entry = keys.entry(&a);
+    let entry = keys.entry(Kind::Picture, &a);
     let sealed = memory.sealed(&entry);
     // Not the bytes, and no run of them.
     assert_eq!(sealed.len(), bytes_a.len() + SEAL);
@@ -254,7 +119,7 @@ fn the_same_content_is_sealed_anew_each_time() {
     let (cache, memory) = in_memory(10_000);
     let keys = enter(&cache, 1);
     let (a, bytes_a) = file(1, 200);
-    let entry = keys.entry(&a);
+    let entry = keys.entry(Kind::Picture, &a);
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
     let first = memory.sealed(&entry);
     cache.clear();
@@ -295,7 +160,7 @@ fn a_write_that_would_pass_the_bound_removes_what_was_used_longest_ago() {
     // A read is a use: `b` is the oldest now.
     assert!(cache.get(&keys, &a, NOON).is_some());
     cache.put(&keys, d, &bytes_d, NOON).expect("kept");
-    let held = |hash: &PictureHash| memory.holds(&keys.entry(hash));
+    let held = |hash: &PictureHash| memory.holds(&keys.entry(Kind::Picture, hash));
     assert!(held(&a) && !held(&b) && held(&c) && held(&d));
     assert_eq!(cache.usage(), usage(3, 300, 300));
     assert_eq!(cache.counters().evicted, 1);
@@ -313,10 +178,10 @@ fn bytes_that_do_not_have_their_hash_are_not_written() {
         cache.put(&keys, a, &other, NOON),
         Err(CacheError::HashMismatch)
     ));
-    assert!(!memory.holds(&keys.entry(&a)));
+    assert!(!memory.holds(&keys.entry(Kind::Picture, &a)));
     assert_eq!(cache.usage().files, 0);
     // Nor a file longer than any the cache holds.
-    let long = vec![7; usize::try_from(DISK_CACHE_MAX_FILE_LEN).expect("a length") + 1];
+    let long = vec![7; usize::try_from(Kind::Picture.max_len()).expect("a length") + 1];
     assert!(matches!(
         cache.put(&keys, PictureHash::of(&long), &long, NOON),
         Err(CacheError::TooLong)
@@ -336,7 +201,7 @@ fn a_file_that_was_changed_on_disk_is_not_handed_out_and_is_removed() {
     let (cache, memory) = in_memory(1_000);
     let keys = enter(&cache, 1);
     let (a, bytes_a) = file(1, 100);
-    let entry = keys.entry(&a);
+    let entry = keys.entry(Kind::Picture, &a);
     // A bit of the nonce, of the sealed content, of the tag.
     for (round, at) in [3, 50, 99].into_iter().enumerate() {
         cache.put(&keys, a, &bytes_a, NOON).expect("kept");
@@ -357,7 +222,7 @@ fn a_torn_file_is_not_handed_out_and_is_removed() {
     let (cache, memory) = in_memory(1_000);
     let keys = enter(&cache, 1);
     let (a, bytes_a) = file(1, 100);
-    let entry = keys.entry(&a);
+    let entry = keys.entry(Kind::Picture, &a);
     // Its end is missing, as after a write that was cut off; one byte is
     // missing; less than a nonce and a tag is left; nothing is.
     for (round, left) in [60, 99, SEAL - 1, 0].into_iter().enumerate() {
@@ -385,16 +250,16 @@ fn a_file_under_the_name_of_another_is_not_handed_out_and_is_removed() {
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
     cache.put(&keys, b, &bytes_b, NOON).expect("kept");
     cache.put(&other, a, &bytes_a, NOON).expect("kept");
-    let entry = keys.entry(&a);
+    let entry = keys.entry(Kind::Picture, &a);
 
     // The file of `b`, which the same keys sealed, under the name of `a`.
-    let moved = memory.sealed(&keys.entry(&b));
+    let moved = memory.sealed(&keys.entry(Kind::Picture, &b));
     memory.files().insert(entry, (moved, NOON));
     assert_eq!(cache.get(&keys, &a, NOON), None);
     assert!(!memory.holds(&entry));
 
     // The file of the same picture from the folder of another server.
-    let foreign = memory.sealed(&other.entry(&a));
+    let foreign = memory.sealed(&other.entry(Kind::Picture, &a));
     memory.files().insert(entry, (foreign, NOON));
     assert_eq!(cache.get(&keys, &a, NOON), None);
     assert!(!memory.holds(&entry));
@@ -410,8 +275,8 @@ fn a_file_too_long_to_be_one_of_the_cache_is_removed_unread() {
     let (cache, memory) = in_memory(1_000);
     let keys = enter(&cache, 1);
     let (a, _) = file(1, 100);
-    let entry = keys.entry(&a);
-    let long = vec![7; usize::try_from(MAX_SEALED_LEN).expect("a length") + 1];
+    let entry = keys.entry(Kind::Picture, &a);
+    let long = vec![7; usize::try_from(Kind::Picture.max_sealed_len()).expect("a length") + 1];
     memory.files().insert(entry, (long, NOON));
     memory.marks().insert(keys.folder(), keys.check().to_vec());
     assert_eq!(cache.get(&keys, &a, NOON), None);
@@ -427,7 +292,7 @@ fn a_file_that_vanished_is_not_there_and_no_longer_counted() {
     let (b, bytes_b) = file(2, 100);
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
     cache.put(&keys, b, &bytes_b, NOON).expect("kept");
-    memory.files().remove(&keys.entry(&a));
+    memory.files().remove(&keys.entry(Kind::Picture, &a));
     assert_eq!(cache.get(&keys, &a, NOON), None);
     assert_eq!(cache.usage(), usage(1, 100, 1_000));
     // The other is untouched.
@@ -485,7 +350,11 @@ fn a_lowered_limit_shrinks_the_folder_at_once() {
     assert_eq!(cache.usage(), usage(2, 200, 250));
     // The newest two stayed.
     for (at, hash) in hashes.iter().enumerate() {
-        assert_eq!(memory.holds(&keys.entry(hash)), at >= 4, "file {at}");
+        assert_eq!(
+            memory.holds(&keys.entry(Kind::Picture, hash)),
+            at >= 4,
+            "file {at}"
+        );
     }
     // Raised again: nothing comes back by itself.
     cache.limit_to(1_000);
@@ -566,7 +435,7 @@ fn a_start_reads_the_folder_and_orders_it_by_what_the_files_record() {
     assert_eq!(cache.usage(), usage(3, 300, 350));
     let held: Vec<bool> = hashes
         .iter()
-        .map(|hash| memory.holds(&keys.entry(hash)))
+        .map(|hash| memory.holds(&keys.entry(Kind::Picture, hash)))
         .collect();
     assert_eq!(held, [false, false, true, true, true]);
     assert_eq!(cache.counters().evicted, 2);
@@ -614,7 +483,7 @@ fn a_file_somebody_else_wrote_is_found_and_counts_against_the_bound() {
     assert_eq!(cache.get(&keys, &c, NOON).as_deref(), Some(&bytes_c[..]));
     // It is counted from now on, and the oldest went for it.
     assert_eq!(cache.usage(), usage(2, 200, 250));
-    let held = |hash: &PictureHash| memory.holds(&keys.entry(hash));
+    let held = |hash: &PictureHash| memory.holds(&keys.entry(Kind::Picture, hash));
     assert!(!held(&a) && held(&b) && held(&c));
 }
 
@@ -634,7 +503,10 @@ fn the_same_picture_of_two_servers_is_two_files_under_one_bound() {
     cache.put(&first, a, &bytes_a, NOON).expect("kept");
     cache.put(&second, a, &bytes_a, NOON + 1).expect("kept");
     // Two files: other folders, other names, other bytes.
-    let (in_first, in_second) = (first.entry(&a), second.entry(&a));
+    let (in_first, in_second) = (
+        first.entry(Kind::Picture, &a),
+        second.entry(Kind::Picture, &a),
+    );
     assert_ne!(in_first.server, in_second.server);
     assert_ne!(in_first.name, in_second.name);
     assert_eq!(memory.files().len(), 2);
@@ -659,7 +531,10 @@ fn the_same_picture_of_two_servers_is_two_files_under_one_bound() {
     // And then the second server's own, when the first server writes.
     cache.put(&first, c, &bytes_c, NOON + 6).expect("kept");
     assert!(!memory.holds(&in_second));
-    assert!(memory.holds(&second.entry(&b)) && memory.holds(&second.entry(&c)));
+    assert!(
+        memory.holds(&second.entry(Kind::Picture, &b))
+            && memory.holds(&second.entry(Kind::Picture, &c))
+    );
     assert_eq!(cache.counters().evicted, 2);
 }
 
@@ -704,7 +579,11 @@ fn the_files_of_a_server_without_its_key_are_counted_and_go_by_their_age() {
     let (c, bytes_c) = file(3, 100);
     cache.put(&keys, c, &bytes_c, NOON + 30).expect("kept");
     assert!(!held(&new_entry));
-    assert!(held(&keys.entry(&a)) && held(&keys.entry(&b)) && held(&keys.entry(&c)));
+    assert!(
+        held(&keys.entry(Kind::Picture, &a))
+            && held(&keys.entry(Kind::Picture, &b))
+            && held(&keys.entry(Kind::Picture, &c))
+    );
     assert_eq!(cache.usage(), usage(3, 300, 300));
     assert_eq!(cache.counters().hits, 0);
     assert_eq!(cache.counters().evicted, 3);
@@ -773,7 +652,7 @@ fn a_session_with_another_key_opens_nothing_and_the_folder_is_emptied() {
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
     cache.put(&keys, b, &bytes_b, NOON).expect("kept");
     cache.put(&neighbour, a, &bytes_a, NOON).expect("kept");
-    let before = memory.sealed(&keys.entry(&a));
+    let before = memory.sealed(&keys.entry(Kind::Picture, &a));
 
     // The same server, another cache key: what a server that was set up
     // anew would give.
@@ -781,8 +660,11 @@ fn a_session_with_another_key_opens_nothing_and_the_folder_is_emptied() {
     assert_eq!(other.folder(), keys.folder());
     // The file of the picture is neither found under the name these keys
     // give it nor opened by them where it is.
-    assert_ne!(other.entry(&a), keys.entry(&a));
-    assert_eq!(other.open(&keys.entry(&a), before), None);
+    assert_ne!(
+        other.entry(Kind::Picture, &a),
+        keys.entry(Kind::Picture, &a)
+    );
+    assert_eq!(other.open(&keys.entry(Kind::Picture, &a), before), None);
 
     assert_eq!(cache.get(&other, &a, NOON), None);
     assert_eq!(cache.get(&other, &b, NOON), None);
@@ -830,10 +712,10 @@ fn a_folder_without_its_mark_is_emptied() {
 
 /// A directory of its own under the build's directory for test files,
 /// removed when dropped.
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         // The tests run from `<build directory>/<profile>/deps`; Cargo's
         // own directory for test files is `<build directory>/tmp`.
@@ -853,7 +735,7 @@ impl TempDir {
         Self(path)
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -937,7 +819,7 @@ fn nothing_is_created_before_the_first_write_and_a_file_tells_nothing_of_its_pic
     assert!(!root.exists(), "reading creates nothing");
 
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
-    let entry = keys.entry(&a);
+    let entry = keys.entry(Kind::Picture, &a);
     let server = entry.server.name();
     let name = entry.name.name();
     // One file, in the folder of its server and of its first byte, the
@@ -1054,7 +936,7 @@ fn a_file_changed_cut_short_or_moved_is_removed_when_it_is_read() {
         cache.put(&keys, *hash, bytes, NOON).expect("kept");
     }
     let folder = Folder::new(temp.path().to_owned());
-    let path = |at: usize| folder.path(&keys.entry(&files[at].0));
+    let path = |at: usize| folder.path(&keys.entry(Kind::Picture, &files[at].0));
 
     // One byte of the first changes.
     let mut changed = std::fs::read(path(0)).expect("the file");
@@ -1076,7 +958,7 @@ fn a_file_changed_cut_short_or_moved_is_removed_when_it_is_read() {
     );
     assert_eq!(
         pictures(temp.path()),
-        [place(&keys.entry(&files[3].0))],
+        [place(&keys.entry(Kind::Picture, &files[3].0))],
         "the three are gone"
     );
     assert_eq!(cache.usage(), usage(1, 1_000, 10_000));
@@ -1154,7 +1036,7 @@ fn a_read_records_its_use_in_the_file_when_the_record_is_old() {
         let cache = on_disk(temp.path(), 1_000);
         let keys = enter(&cache, 1);
         cache.put(&keys, a, &bytes_a, NOON - 2 * DAY).expect("kept");
-        Folder::new(temp.path().to_owned()).path(&keys.entry(&a))
+        Folder::new(temp.path().to_owned()).path(&keys.entry(Kind::Picture, &a))
     };
     assert_eq!(modified(&path), NOON - 2 * DAY);
     let sealed = std::fs::read(&path).expect("the file");
@@ -1206,7 +1088,11 @@ fn two_caches_on_one_folder_do_not_break_each_other() {
         .put(&second_keys, files[3].0, &files[3].1, NOON)
         .expect("kept");
     assert_eq!(first.get(&first_keys, &files[0].0, NOON), None);
-    assert!(!first.index().contains(&first_keys.entry(&files[0].0)));
+    assert!(
+        !first
+            .index()
+            .contains(&first_keys.entry(Kind::Picture, &files[0].0))
+    );
     // Whatever either hands out is what was kept.
     for (hash, bytes) in &files {
         for (cache, keys) in [(&first, &first_keys), (&second, &second_keys)] {
@@ -1272,7 +1158,7 @@ fn a_folder_of_another_key_is_emptied_on_disk_and_filled_anew() {
         let cache = on_disk(temp.path(), 10_000);
         let keys = enter(&cache, 1);
         cache.put(&keys, a, &bytes_a, NOON).expect("kept");
-        place(&keys.entry(&a))
+        place(&keys.entry(Kind::Picture, &a))
     };
     assert_eq!(pictures(temp.path()), [earlier.as_str()]);
 
@@ -1283,7 +1169,7 @@ fn a_folder_of_another_key_is_emptied_on_disk_and_filled_anew() {
     assert!(listing(temp.path()).is_empty(), "the folder is gone");
     assert_eq!(cache.usage(), usage(0, 0, 10_000));
     cache.put(&keys, a, &bytes_a, NOON).expect("kept");
-    let now = place(&keys.entry(&a));
+    let now = place(&keys.entry(Kind::Picture, &a));
     assert_ne!(now, earlier);
     assert_eq!(pictures(temp.path()), [now]);
     assert_eq!(cache.get(&keys, &a, NOON).as_deref(), Some(&bytes_a[..]));

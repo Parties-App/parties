@@ -47,9 +47,28 @@ const TEXTS: &str = "\
 name = Dice
 summary = Rolls dice
 sides = Sides
+    .one = Side
 rolled = { $count ->
     [one] { $member } rolled { \"\\u0031\" }
-   *[other] { $member } rolled { NUMBER($count, minimumFractionDigits: 0) }
+   *[other] { $member } rolled { $count } { sides.one }
+}
+";
+
+/// Texts that name each other more often than one text may, and one that a
+/// formatter without a budget goes through 121 times.
+const DEEP_TEXTS: &str = "\
+name = Dice
+summary = Rolls dice
+sides = Sides
+e = { \"\" }
+d = { e }{ e }{ e }{ e }{ e }{ e }{ e }{ e }{ e }{ e }{ e }
+x = { d }{ d }{ d }{ d }{ d }{ d }{ d }{ d }{ d }{ d }{ d }
+nested = { { x } }
+twice = { nested }{ nested }{ nested }{ nested }
+round = { round } { -term }
+-term = { $a ->
+    [1.0000000000000000000000] { round }
+   *[one] { 1.0000000000000000000000 }
 }
 ";
 
@@ -66,6 +85,7 @@ pub fn all() -> [(&'static str, Seeds); 3] {
     packages.extend(lies(&whole));
     packages.push(with("plugin.toml", deep(78)));
     packages.push([b"plugin.toml\0", deep(20).as_slice()].concat());
+    packages.push([b"l10n/en.ftl\0", DEEP_TEXTS.as_bytes()].concat());
     packages.extend(
         files()
             .iter()
@@ -80,6 +100,8 @@ pub fn all() -> [(&'static str, Seeds); 3] {
     ];
     parts.extend(bombs(&archive(&[("assets/a.png", &zeros)])));
     parts.push(deep_face());
+    let deep = Package::read(&with("l10n/en.ftl", DEEP_TEXTS.into())).expect("a plugin");
+    parts.push(deep.parts().face.bytes().to_vec());
     [
         ("plugin_package", packages),
         ("plugin_part", parts),

@@ -25,7 +25,6 @@ use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinSet;
 
 pub(super) use self::output::WorkerOutput;
-use super::inline::file_streams;
 use super::task::SessionTask;
 use super::wire::{Answer, Live};
 use crate::limits::{
@@ -566,9 +565,7 @@ impl SessionTask {
         let ids: Vec<TransferId> = self.transfers.rows.keys().copied().collect();
         for id in ids {
             let (uploads, downloads) = self.transfers.running();
-            // A fetch into memory holds a file stream too: the connection
-            // has four for all of them, and the server resets a fifth.
-            let stream_free = uploads + downloads + self.inline.running() < file_streams();
+            let stream_free = self.has_free_stream();
             let limit = self.upload_limit(id);
             let Some(entry) = self.transfers.rows.get_mut(&id) else {
                 continue;
@@ -727,6 +724,8 @@ impl SessionTask {
     pub(super) fn transfer_output(&mut self, output: WorkerOutput) {
         match output {
             WorkerOutput::Quiet => {}
+            WorkerOutput::Part { name, end } => self.part_ended(name, end),
+            WorkerOutput::PartIsDue => self.part_is_due(),
             WorkerOutput::Picture { reply, result } => self.picture_sent(reply, result),
             WorkerOutput::Inline { wanted, result } => self.inline_fetched(wanted, result),
             WorkerOutput::KeptPictures { found } => self.pictures_looked(found),

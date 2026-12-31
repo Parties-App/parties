@@ -1,0 +1,164 @@
+//! The parts of plugins the cache on disk did not take.
+
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
+
+use parties_proto::bytes::Bytes;
+
+use crate::engine::SessionId;
+use crate::limits::PART_MEMORY_BYTES;
+use crate::transfer::worker::Hash;
+
+struct Row {
+    /// Who has it: a party does not learn from another what a user has, here as
+    /// on the disk.
+    session: SessionId,
+    sha512: Hash,
+    bytes: Bytes,
+}
+
+/// Parts as they came, for all sessions of an engine: at most
+/// [`PART_MEMORY_BYTES`] of them, the one used longest ago first out.
+#[derive(Default)]
+pub(crate) struct PartMemory(Mutex<VecDeque<Row>>);
+
+impl PartMemory {
+    fn rows(&self) -> std::sync::MutexGuard<'_, VecDeque<Row>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn get(&self, session: SessionId, sha512: &Hash) -> Option<Bytes> {
+        let mut rows = self.rows();
+        let is_it = |row: &Row| row.session == session && row.sha512 == *sha512;
+        let row = rows.iter().position(is_it).and_then(|at| rows.remove(at))?;
+        let bytes = row.bytes.clone();
+        rows.push_back(row);
+        Some(bytes)
+    }
+
+    pub fn put(&self, session: SessionId, sha512: Hash, bytes: Bytes) {
+        if bytes.len() > PART_MEMORY_BYTES {
+            return;
+        }
+        // One lock for all of it: what another session adds meanwhile would not
+        // be counted.
+        let mut rows = self.rows();
+        rows.retain(|row| (row.session, row.sha512) != (session, sha512));
+        let mut held = bytes_of(&rows);
+        while held + bytes.len() > PART_MEMORY_BYTES {
+            let Some(oldest) = rows.pop_front() else {
+                break;
+            };
+            held -= oldest.bytes.len();
+        }
+        rows.push_back(Row {
+            session,
+            sha512,
+            bytes,
+        });
+    }
+
+    /// Forgets what this session has and `stays` is not true for.
+    pub fn keep_only(&self, session: SessionId, stays: impl Fn(&Hash) -> bool) {
+        let mut rows = self.rows();
+        rows.retain(|row| row.session != session || stays(&row.sha512));
+    }
+
+    /// How many bytes there are.
+    pub fn held(&self) -> usize {
+        bytes_of(&self.rows())
+    }
+
+    pub fn clear(&self) {
+        self.rows().clear();
+    }
+}
+
+fn bytes_of(rows: &VecDeque<Row>) -> usize {
+    rows.iter().map(|row| row.bytes.len()).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+
+    use super::*;
+
+    fn part(mark: u8, len: usize) -> (Hash, Bytes) {
+        ([mark; 64], Bytes::from(vec![mark; len]))
+    }
+
+    #[test]
+    fn the_oldest_part_goes_when_there_is_no_room() {
+        let (memory, one) = (PartMemory::default(), SessionId(1));
+        let half = PART_MEMORY_BYTES / 2;
+        for mark in [1, 2] {
+            let (hash, bytes) = part(mark, half);
+            memory.put(one, hash, bytes);
+        }
+        // Both fit to the byte, and the first was used last.
+        assert!(memory.get(one, &[2; 64]).is_some());
+        assert!(memory.get(one, &[1; 64]).is_some());
+        let (hash, bytes) = part(3, 1);
+        memory.put(one, hash, bytes);
+        let there = |mark: u8| memory.get(one, &[mark; 64]).is_some();
+        assert_eq!([1, 2, 3].map(there), [true, false, true]);
+        let (hash, bytes) = part(4, PART_MEMORY_BYTES + 1);
+        memory.put(one, hash, bytes);
+        assert_eq!([1, 3, 4].map(there), [true, true, false]);
+        memory.clear();
+        assert_eq!([1, 3].map(there), [false, false]);
+    }
+
+    /// The limit is one for all sessions, whatever they do at the same time.
+    #[test]
+    fn many_sessions_at_once_hold_no_more_than_one() {
+        const SESSIONS: u8 = 8;
+        let (memory, done) = (PartMemory::default(), AtomicBool::new(false));
+        let all = Bytes::from(vec![0; PART_MEMORY_BYTES / 5]);
+        thread::scope(|scope| {
+            let looks = scope.spawn(|| {
+                let mut most = 0;
+                while !done.load(Ordering::Relaxed) {
+                    most = most.max(memory.held());
+                }
+                most
+            });
+            let writers: Vec<_> = (0..SESSIONS)
+                .map(|session| {
+                    let (memory, all) = (&memory, &all);
+                    scope.spawn(move || {
+                        for turn in 0..5000_usize {
+                            let bytes = all.slice(turn % 7..);
+                            let mark = (turn % 11) as u8;
+                            memory.put(SessionId(session.into()), [mark; 64], bytes);
+                        }
+                    })
+                })
+                .collect();
+            for writer in writers {
+                writer.join().expect("it writes");
+            }
+            done.store(true, Ordering::Relaxed);
+            assert!(looks.join().expect("it looks") <= PART_MEMORY_BYTES);
+        });
+        assert!(memory.held() <= PART_MEMORY_BYTES);
+    }
+
+    #[test]
+    fn a_session_has_only_its_own() {
+        let (memory, one, two) = (PartMemory::default(), SessionId(1), SessionId(2));
+        for session in [one, two] {
+            let (hash, bytes) = part(1, 10);
+            memory.put(session, hash, bytes);
+        }
+        let (hash, bytes) = part(2, 10);
+        memory.put(one, hash, bytes);
+        assert_eq!(memory.get(two, &[2; 64]), None);
+        memory.keep_only(one, |hash| *hash == [2; 64]);
+        assert_eq!(memory.get(one, &[1; 64]), None);
+        assert!(memory.get(one, &[2; 64]).is_some());
+        assert!(memory.get(two, &[1; 64]).is_some());
+    }
+}

@@ -73,7 +73,7 @@ use thiserror::Error;
 pub use self::chat::{DownloadTicket, RETENTION_FIELD, UploadTicket};
 pub use self::moderation::{BanRequest, HostError};
 pub use self::notices::StartNotice;
-pub use self::plugins::{AskingPlugin, OpenedPage, PluginTicket};
+pub use self::plugins::{AskingPlugin, OpenedPage, PartTicket, PluginTicket};
 pub use self::search::{SearchBegun, SearchTicket};
 pub use self::server::{MIN_IDENTITY_LEVEL_UNSUPPORTED, NO_PUBLIC_ADDRESS};
 pub use self::session::CONFIGURED_OWNER_KEY;

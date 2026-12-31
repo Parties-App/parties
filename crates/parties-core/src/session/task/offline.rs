@@ -46,6 +46,10 @@ impl SessionTask {
                 self.page_command(command);
                 None
             }
+            Command::Part(ask) => {
+                self.part_asked(ask);
+                None
+            }
             Command::FetchPicture(hash) => {
                 self.picture_wanted(hash);
                 None

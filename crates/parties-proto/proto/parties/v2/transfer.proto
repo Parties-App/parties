@@ -87,12 +87,22 @@ message UploadReply {
 // Download (stream type 0x03)
 // ---------------------------------------------------------------------------
 
+// A part of a plugin: its face, its assets or its code.
+message PluginPartName {
+  string plugin_id = 1;
+  // SHA-512 of the part, as in the record of the plugin.
+  bytes sha512 = 2;
+}
+
 // The one thing a client writes on a download stream.
 message DownloadHeader {
+  // 0 where a part of a plugin is named.
   uint64 attachment_id = 1;
   // The offset in the file to start at: how much the client already holds.
   // 0 for the whole file.
   uint64 offset = 2;
+  // In place of an attachment, on a server with the feature `plugins`.
+  PluginPartName plugin_part = 3;
 }
 
 // The download proceeds: the bytes of the file from `offset` to its end
@@ -102,7 +112,8 @@ message DownloadAccepted {
   uint64 size = 1;
   // The offset the bytes start at: the one asked for.
   uint64 offset = 2;
-  // SHA-512 of the whole file, as in the attachment record.
+  // SHA-512 of the whole file, as in the attachment record or in the record
+  // of the plugin.
   bytes sha512 = 3;
 }
 
@@ -112,7 +123,13 @@ message DownloadReply {
     DownloadAccepted accepted = 1;
     // The download was refused; nothing follows. NOT_FOUND: no such
     // attachment, its message was deleted, or the member may not read the
-    // channel. INVALID: the offset lies behind the end of the file.
+    // channel; or no such part, for the plugin was removed, or replaced by
+    // another version, or what the header has for its id is none. INVALID:
+    // the offset lies behind the end of the file, the header names two files,
+    // the id of a plugin is empty or too long, or a hash has another length.
+    // UNSUPPORTED: a part, of a server without plugins. FAILED_PRECONDITION:
+    // the server has just started and is reading its plugins. INTERNAL: the
+    // server cannot read the file.
     Status refused = 2;
   }
 }

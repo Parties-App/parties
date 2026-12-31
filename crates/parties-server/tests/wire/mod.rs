@@ -21,7 +21,7 @@ use parties_proto::frame::FrameCodec;
 use parties_proto::stream::StreamType;
 use parties_proto::v2::{self, client_frame::Body, response::Payload, server_frame::Kind};
 use parties_server::net::limits::NetLimits;
-use parties_server::net::{NetConfig, Patience, Server, wall_clock};
+use parties_server::net::{NetConfig, Patience, PluginConfig, Server, wall_clock};
 use parties_server::settings::{PublicAddress, WorldConfig};
 use parties_server::{Storage, World};
 use parties_transport::handshake::client::{
@@ -192,18 +192,23 @@ fn config(listen: SocketAddr, dir: &Path, limits: NetLimits, transport: ServerCo
         limits,
         files_dir: dir.join("files"),
         uploads_dir: dir.join("tmp"),
-        plugins: Some(parties_server::net::PluginConfig::new(dir.join("plugins"))),
+        plugins: Some(PluginConfig::new(dir.join("plugins"))),
         owner_code_file: None,
     }
 }
 
 /// A server that waits for its plugins only as long as the test has time.
 pub fn start_with_patience(dir: &Path, patience: Patience) -> TestServer {
+    start_with_plugins(dir, |plugins| plugins.patience = patience)
+}
+
+/// A server that runs its plugins otherwise than others do.
+pub fn start_with_plugins(dir: &Path, change: impl FnOnce(&mut PluginConfig)) -> TestServer {
     let key = Arc::new(key(200));
     let world = open_world(dir, &key);
     let loopback = "127.0.0.1:0".parse().expect("an address");
     let mut config = config(loopback, dir, test_limits(), transport());
-    config.plugins.as_mut().expect("plugins").patience = patience;
+    change(config.plugins.as_mut().expect("plugins"));
     let server = Server::start(world, Arc::clone(&key), config).expect("the server starts");
     let address = server.local_addrs()[0];
     TestServer {
@@ -277,7 +282,17 @@ async fn sign_in_over(
     seed: u8,
     join: Option<JoinCredential>,
 ) -> Result<Raw, Refusal> {
-    let endpoint = client_endpoint();
+    sign_in_with(client_endpoint(), server, address, seed, join).await
+}
+
+/// The same from this socket.
+pub async fn sign_in_with(
+    endpoint: ClientEndpoint,
+    server: &TestServer,
+    address: SocketAddr,
+    seed: u8,
+    join: Option<JoinCredential>,
+) -> Result<Raw, Refusal> {
     let check = soon(endpoint.connect(address, &ServerTrust::pinned(server.key.public_key())))
         .await
         .expect("connected");

@@ -136,6 +136,18 @@ pub const MAX_MESSAGE_LEN: usize = 16 * KIB;
 /// The most opening brackets, `{` and `(`, of one message. They can stand in
 /// each other, and the parser of Fluent calls itself for each.
 pub const MAX_MESSAGE_BRACKETS: usize = 64;
+/// The most steps of putting one text together: the pieces of its messages, the
+/// choices of its selections and the messages it names, as often as each is
+/// looked at.
+pub const MAX_TEXT_STEPS: usize = 1000;
+/// How deep the messages, the selections and the brackets of one text may lie in
+/// each other.
+pub const MAX_TEXT_DEPTH: usize = 32;
+/// The most characters of one text. Who shows it may take fewer.
+pub const MAX_TEXT_CHARS: usize = 4096;
+/// The most bytes of the messages that are read for one text, one that is named
+/// twice counting twice.
+pub const MAX_TEXT_SOURCE_LEN: usize = 4 * MAX_MESSAGE_LEN;
 /// How long a sound lasts at most.
 pub const MAX_SOUND_SECONDS: u32 = 3;
 /// The most files of a package: the texts, the assets and the five others.

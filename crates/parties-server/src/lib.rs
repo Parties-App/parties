@@ -78,6 +78,7 @@
 //! | An upload stream opened with the token of a package | [`World::plugin_ticket`], then [`World::plugin_checked`] and, once the package is in its place, [`World::plugin_placed`] | [`world::PluginTicket`]; then whether to go on; then the id for `UploadCompleted`, or the status to refuse with |
 //! | The files of a removed plugin are gone | [`World::plugin_files_gone`] | An [`outcome::Outcome`] |
 //! | A download stream opened | [`World::download_ticket`] | [`world::DownloadTicket`]: which file, how long, which hash; or the status to refuse with |
+//! | A download stream opened that names a part of a plugin | [`World::part_ticket`] | [`world::PartTicket`]: whose part, how long; or the status to refuse with |
 //! | The host moderates | [`World::kick`], [`World::ban`], [`World::unban`], [`World::set_timeout`], [`World::set_server_mute`], [`World::set_server_deafen`] | A result and an [`outcome::Outcome`] |
 //! | The host starts a server without an owner | [`World::issue_owner_code`], then [`World::join_link`] with it | The join code that makes its bearer the owner |
 //! | A login presented the local token of this run from a loopback address ([`local::local_login`]) | [`World::admit_local`] | As [`World::admit`]; the session stands where the owner stands while it lasts |

@@ -1,20 +1,20 @@
 //! The engine: the sessions of a client and what they share
 //! (`docs/architecture/08-client-design.md` section 2).
 
+mod config;
 mod summary;
 mod voice;
 
 use core::net::SocketAddr;
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use parties_identity::PublicKey;
 use parties_proto::bytes::Bytes;
 use parties_proto::v2::PictureFormat;
 use parties_store::{PictureType, Store};
-use parties_transport::{ClientConfig, ClientEndpoint, EndpointError};
+use parties_transport::{ClientEndpoint, EndpointError};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
@@ -25,13 +25,10 @@ use crate::cache::{CacheControl, DiskCache, mib};
 use crate::connect::{Connect, ServerRef};
 use crate::diagnostics::DiagnosticsControl;
 use crate::error::{ConnectError, EngineError, NamedKey, RequestError};
-use crate::limits::{BULK_TIMEOUT, REQUEST_TIMEOUT};
 use crate::pictures::{self, Picture, PictureError, PictureHash, PictureStore, PictureUpdate};
-use crate::platform::PlatformServices;
-use crate::query::{QueryControl, QueryPolicy, QueryService};
-use crate::reconnect::ReconnectPolicy;
+use crate::platform::{PlatformServices, unix_seconds};
+use crate::query::{QueryControl, QueryService};
 use crate::request::{BulkRequest, Request};
-use crate::resolve::Resolver;
 use crate::session::pictures::OwnPicture;
 use crate::session::{SessionHandle, SessionReader};
 use crate::video::VideoControl;
@@ -39,6 +36,7 @@ use crate::video::service::VideoService;
 use crate::voice::flags::UserFlags;
 use crate::voice::microphone::{Microphone, Over};
 
+pub use self::config::EngineConfig;
 pub use self::summary::SessionSummary;
 
 /// The id of a session in its engine. It is local to this process and is
@@ -52,50 +50,6 @@ impl SessionId {
     #[must_use]
     pub const fn get(self) -> u32 {
         self.0
-    }
-}
-
-/// How an engine is set up. The defaults are those of the documents.
-#[derive(Clone, Debug)]
-pub struct EngineConfig {
-    /// The configuration of the transport: the profile of the protocol,
-    /// keep-alive, the handshake timeout.
-    pub transport: ClientConfig,
-    /// When a session comes back by itself.
-    pub reconnect: ReconnectPolicy,
-    /// How long a request waits for its response.
-    pub request_timeout: Duration,
-    /// How long a bulk request may take.
-    pub bulk_timeout: Duration,
-    /// The times of the server query: how often the saved parties are
-    /// asked, how long a query waits, how long an answer is held.
-    pub queries: QueryPolicy,
-    /// How the name of a host becomes addresses, for a connect, a
-    /// reconnect and a server query: the system's resolver by default.
-    pub resolver: Resolver,
-    /// The runtime the sessions run on. `None` takes the runtime
-    /// [`Engine::with_config`] is called in.
-    pub runtime: Option<Handle>,
-    /// The folder of the pictures kept on disk ([`crate::cache`]): the
-    /// profile pictures of others and the attachments that are shown in
-    /// place, so that they are not fetched again by the next run. The
-    /// engine creates it when it first writes, and writes nowhere else.
-    /// `None`, the default, keeps nothing on disk: a bot, a test.
-    pub picture_cache: Option<PathBuf>,
-}
-
-impl Default for EngineConfig {
-    fn default() -> Self {
-        Self {
-            transport: ClientConfig::default(),
-            reconnect: ReconnectPolicy::DEFAULT,
-            request_timeout: REQUEST_TIMEOUT,
-            bulk_timeout: BULK_TIMEOUT,
-            queries: QueryPolicy::DEFAULT,
-            resolver: Resolver::system(),
-            runtime: None,
-            picture_cache: None,
-        }
     }
 }
 
@@ -227,7 +181,7 @@ impl Shared {
     /// The wall clock in seconds since the Unix epoch, as the cache on
     /// disk records when a file was used.
     pub(crate) fn unix_seconds(&self) -> u64 {
-        u64::try_from(self.platform.now().unix_millis() / 1000).unwrap_or(0)
+        unix_seconds(&*self.platform)
     }
 
     /// Writes bytes a server sent, which passed their checks, to the cache
@@ -839,6 +793,14 @@ impl Engine {
     #[must_use]
     pub fn inline_cache_usage(&self) -> (usize, usize) {
         self.shared.pictures.inline.usage()
+    }
+
+    /// How many bytes of parts of plugins the engine holds in memory because
+    /// the disk did not take them, at most
+    /// [`PART_MEMORY_BYTES`](crate::limits::PART_MEMORY_BYTES).
+    #[must_use]
+    pub fn held_part_bytes(&self) -> usize {
+        self.shared.pictures.parts.memory.held()
     }
 }
 

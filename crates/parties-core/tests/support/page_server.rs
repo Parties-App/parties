@@ -17,7 +17,9 @@ use parties_proto::v2::{
     self, Activity, OpenPage, PageClientFrame, PageEnd, PageEndReason, PageServerFrame, Plugin,
     PluginPart, Ready, event,
 };
-use parties_transport::{FrameReader, FrameWriter, ServerConfig};
+use parties_transport::{
+    Connection, FrameReader, FrameWriter, RecvStream, SendStream, ServerConfig,
+};
 
 use super::support::{Client, GENERAL, Peer, STEP, TestServer, snapshot, soon};
 
@@ -122,6 +124,21 @@ impl Stage {
     }
 }
 
+/// The next page the client asks for. It asks for the face of the plugin as
+/// well, which this server does not send.
+async fn page_stream(connection: &Connection) -> (SendStream, RecvStream) {
+    loop {
+        let incoming = connection.accept_stream().await;
+        let incoming = incoming.expect("the connection is good");
+        let (kind, mut send, recv) = soon(incoming.accept()).await.expect("a stream with a type");
+        if kind == StreamType::Plugin {
+            return (send, recv);
+        }
+        assert_eq!(kind, StreamType::Download);
+        send.reset(StreamResetCode::Cancelled);
+    }
+}
+
 /// The server's side of a page.
 pub struct Side {
     pub open: OpenPage,
@@ -137,11 +154,8 @@ impl Side {
 
     /// The same, when it may take this long.
     pub async fn within(time: Duration, peer: &Peer) -> Self {
-        let incoming = tokio::time::timeout(time, peer.connection.accept_stream()).await;
-        let incoming = incoming.expect("a page is asked for in time");
-        let incoming = incoming.expect("the connection is good");
-        let (kind, send, recv) = soon(incoming.accept()).await.expect("a stream with a type");
-        assert_eq!(kind, StreamType::Plugin);
+        let page = tokio::time::timeout(time, page_stream(&peer.connection)).await;
+        let (send, recv) = page.expect("a page is asked for in time");
         let mut reader = FrameReader::<PageClientFrame>::new(recv, FrameCodec::PAGE_TO_SERVER);
         let first = soon(reader.next()).await.expect("the stream is good");
         let Some(FromPage::Open(open)) = first.and_then(|frame| frame.kind) else {
@@ -221,6 +235,6 @@ pub async fn is_over(page: &mut Page, reason: PageOver) {
 
 /// Nobody asks for a page.
 pub async fn nobody_asks(stage: &Stage) {
-    let asked = tokio::time::timeout(A_WHILE, stage.peer.connection.accept_stream()).await;
+    let asked = tokio::time::timeout(A_WHILE, page_stream(&stage.peer.connection)).await;
     assert!(asked.is_err(), "a page is asked for");
 }

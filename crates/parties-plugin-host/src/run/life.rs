@@ -4,10 +4,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+use async_trait::async_trait;
 use parties_plugin_api::manifest::{Capabilities, Setting};
+use tokio::task::yield_now;
 use tokio::time::sleep_until;
 use wasmtime::component::StreamReader;
-use wasmtime::{Engine, Store, UpdateDeadline};
+use wasmtime::{CallHook, CallHookHandler, Engine, Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::I32Exit;
 
 use super::{End, Failure, Patience, Shared};
@@ -17,7 +19,7 @@ use crate::files::{Disk, Folder, Part, Quota};
 use crate::host::Code;
 use crate::limits::MAX_FILES;
 use crate::memory::Memory;
-use crate::meter::{Metered, Share};
+use crate::meter::{Metered, Share, Slice};
 use crate::network::{AllNetwork, Outside, Reach};
 use crate::open::Places;
 use crate::plugin::Plugin;
@@ -103,7 +105,8 @@ impl Life {
             Ok(plugin) => plugin,
             Err(error) => return End::Failed(Failure::Folder(words::of(&error))),
         };
-        let code = execute(store(&self.engine, plugin), self.code, Arc::clone(&shared));
+        let store = store(&self.engine, plugin, self.share.slice());
+        let code = execute(store, self.code, Arc::clone(&shared));
         // In this order: code that never waits must not keep the others from
         // their turn.
         tokio::select! {
@@ -116,13 +119,41 @@ impl Life {
     }
 }
 
-fn store(engine: &Engine, plugin: Plugin) -> Store<Plugin> {
+fn store(engine: &Engine, plugin: Plugin, slice: Arc<Slice>) -> Store<Plugin> {
     let mut store = Store::new(engine, plugin);
     store.limiter(|plugin| &mut plugin.limiter);
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(|_| Ok(UpdateDeadline::Yield(1)));
+    store.call_hook_async(Looks(slice));
     engine::bound(&mut store);
     store
+}
+
+/// Looks at the slice before the host or wasmtime does anything for the code.
+///
+/// Most functions a plugin can call are of WASI and not ours, so this is not
+/// done in each of them but where all of them begin, with what wasmtime does
+/// for streams, tasks, handles and memories. It comes before the arguments are
+/// read, so that between two looks lies the work of one call.
+///
+/// A slice that ends in a loop comes by here too, on its way to wasmtime's own
+/// look, and so gives the thread back twice, the second time for nothing.
+struct Looks(Arc<Slice>);
+
+#[async_trait]
+impl CallHookHandler<Plugin> for Looks {
+    async fn handle_call_event(
+        &self,
+        mut store: StoreContextMut<'_, Plugin>,
+        event: CallHook,
+    ) -> wasmtime::Result<()> {
+        if matches!(event, CallHook::CallingHost) && self.0.is_over() {
+            yield_now().await;
+            // Or the code would give it back once more where it goes on.
+            store.set_epoch_deadline(1);
+        }
+        Ok(())
+    }
 }
 
 async fn execute(mut store: Store<Plugin>, code: Code, shared: Arc<Shared>) -> Came {
@@ -232,3 +263,6 @@ async fn wait(until: Option<Instant>, changed: impl Future<Output = ()>) {
         () = time => {}
     }
 }
+
+#[cfg(test)]
+mod tests;

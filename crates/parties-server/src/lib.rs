@@ -182,7 +182,8 @@
 //!     })),
 //! };
 //! let handled = world.handle(session, frame, now);
-//! let Some(Payload::CreateChannel(created)) = handled.response.payload else {
+//! let response = handled.response.expect("only a command of a plugin is answered later");
+//! let Some(Payload::CreateChannel(created)) = response.payload else {
 //!     panic!("carried out: the response carries the channel");
 //! };
 //! let lounge = created.channel.expect("the owner sees it").id;
@@ -200,7 +201,8 @@
 //!     })),
 //!     ..Default::default()
 //! };
-//! assert!(world.handle(session, say, now).response.status.is_none());
+//! let sent = world.handle(session, say, now).response.expect("answered at once");
+//! assert!(sent.status.is_none());
 //! let read = v2::ClientFrame {
 //!     request_id: 3,
 //!     body: Some(Body::FetchHistory(v2::FetchHistory {

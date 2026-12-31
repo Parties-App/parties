@@ -1,7 +1,7 @@
 //! Asks and does what our interfaces have, and what they must refuse.
 
 use crate::bindings::parties::plugin::activities::{self, StartError, Status};
-use crate::bindings::parties::plugin::events::{Activity, Command, Event, Presence};
+use crate::bindings::parties::plugin::events::{Activity, Command, Event, Presence, ViewMessage};
 use crate::bindings::parties::plugin::party::{self, Right};
 use crate::bindings::parties::plugin::settings::{self, Value};
 use crate::bindings::parties::plugin::types::{
@@ -9,7 +9,7 @@ use crate::bindings::parties::plugin::types::{
 };
 use crate::bindings::parties::plugin::{chat, commands, time, views, voice};
 use crate::bindings::wasi::clocks::monotonic_clock::wait_for;
-use crate::{number, told};
+use crate::{name, number, told};
 
 /// How long it waits before it tries again, in nanoseconds.
 const SHORTLY: u64 = 50_000_000;
@@ -43,6 +43,17 @@ pub fn place_of(command: &Command) -> String {
         id(command.room),
         id(command.activity),
     )
+}
+
+/// What the plugin learns of a message of a page beside its text.
+pub fn origin_of(message: &ViewMessage) -> String {
+    let ViewMessage {
+        view,
+        activity,
+        member,
+        ..
+    } = message;
+    format!("page {view} of {activity} by {member}")
 }
 
 fn who_and_where(presence: &Presence) -> String {
@@ -127,6 +138,16 @@ pub async fn ask(words: &[&str]) -> String {
         }
         ["send-all", activity, text] => {
             told(views::send_all(number(activity), text.as_bytes()).map(|()| ""))
+        }
+        // So many messages of this length to every page, each with its number.
+        ["pour", activity, count, len] => {
+            for index in 0..number(count) {
+                let text = format!("{index:<0$}", number(len) as usize);
+                if let Err(error) = views::send_all(number(activity), text.as_bytes()) {
+                    return format!("{index} then {}", name(&error));
+                }
+            }
+            "poured".to_owned()
         }
         ["picture", activity, name, side, len] => {
             let data = png(number(side) as u32, number(len) as usize);

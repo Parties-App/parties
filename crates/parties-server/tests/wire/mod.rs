@@ -261,13 +261,26 @@ pub async fn sign_in(
     seed: u8,
     join: Option<JoinCredential>,
 ) -> Result<Raw, Refusal> {
+    sign_in_over(server, server.address, seed, join).await
+}
+
+/// The same for a member who reaches the server at another address, as through
+/// a relay.
+pub async fn sign_in_at(server: &TestServer, address: SocketAddr, seed: u8) -> Raw {
+    let member = sign_in_over(server, address, seed, None).await;
+    member.expect("a member")
+}
+
+async fn sign_in_over(
+    server: &TestServer,
+    address: SocketAddr,
+    seed: u8,
+    join: Option<JoinCredential>,
+) -> Result<Raw, Refusal> {
     let endpoint = client_endpoint();
-    let check = soon(endpoint.connect(
-        server.address,
-        &ServerTrust::pinned(server.key.public_key()),
-    ))
-    .await
-    .expect("connected");
+    let check = soon(endpoint.connect(address, &ServerTrust::pinned(server.key.public_key())))
+        .await
+        .expect("connected");
     let ServerCheck::Trusted(trusted) = check else {
         panic!("the key is pinned");
     };

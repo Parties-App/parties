@@ -1,6 +1,6 @@
 //! What a plugin asks of the server, brought to the world and back.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -13,18 +13,19 @@ use parties_plugin_host::world::{
 };
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::Instant;
 
+use super::pages::Book;
 use crate::net::command::{Command, HostAction};
+use crate::net::pace::Pace;
 use crate::outcome::Outcome;
 use crate::plugins::{PartyClock, RunId};
 use crate::world::AskingPlugin;
 
 /// The most members the world is asked for at a time.
 const MAX_MEMBERS_ASKED: usize = 1000;
-/// A plugin asks the world once in this time on average: it stands in line
+/// How often in a second a plugin asks the world on average: it stands in line
 /// with the requests of the members.
-const BETWEEN_QUESTIONS: Duration = Duration::from_millis(1);
+const QUESTIONS_A_SECOND: u64 = 1000;
 /// It may be behind by this much, and then asks without a pause.
 const QUESTIONS_SAVED: Duration = Duration::from_millis(100);
 
@@ -39,8 +40,10 @@ pub(super) struct Party {
     /// Whether the plugin may ask already: it waits until the world knows that
     /// it runs, and tells it of all that changes after an answer.
     may_ask: watch::Receiver<bool>,
-    /// When the next question may be asked.
-    next: Mutex<Instant>,
+    /// How fast it asks.
+    questions: Pace,
+    /// The pages of this run.
+    book: Arc<Book>,
 }
 
 impl Party {
@@ -51,6 +54,7 @@ impl Party {
         world: mpsc::Sender<Command>,
         clock: PartyClock,
         may_ask: watch::Receiver<bool>,
+        book: Arc<Book>,
     ) -> Self {
         Self {
             plugin,
@@ -59,20 +63,9 @@ impl Party {
             clock,
             runtime: Handle::current(),
             may_ask,
-            next: Mutex::new(Instant::now()),
+            questions: Pace::new(QUESTIONS_A_SECOND, QUESTIONS_SAVED).without_savings(),
+            book,
         }
-    }
-
-    /// Waits until the plugin may ask again.
-    async fn turn(&self) {
-        let at = {
-            let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
-            let earliest = Instant::now().checked_sub(QUESTIONS_SAVED);
-            let at = earliest.map_or(*next, |earliest| earliest.max(*next));
-            *next = at + BETWEEN_QUESTIONS;
-            at
-        };
-        tokio::time::sleep_until(at).await;
     }
 
     /// Asks the world. `None` when nobody wants the plugin to run any more, or
@@ -81,7 +74,7 @@ impl Party {
         &self,
         question: impl FnOnce(&mut AskingPlugin<'_>) -> T + Send + 'static,
     ) -> Option<T> {
-        self.turn().await;
+        tokio::time::sleep_until(self.questions.turn(1)).await;
         // An error is that the run is over: the world says so.
         let _ = self.may_ask.clone().wait_for(|may| *may).await;
         let (reply, answer) = oneshot::channel();
@@ -157,14 +150,19 @@ impl Asked for Party {
         self.ask(move |world| world.end_activity(activity)).await;
     }
 
-    // The server has no pages and no sound of plugins yet
-    // (docs/architecture/21-plugins.md section 17).
+    /// A plugin that says too much waits here, whatever its pages do.
+    async fn send(&self, views: Vec<ViewId>, data: Vec<u8>) {
+        tokio::time::sleep_until(self.book.turn(&views, data.len())).await;
+        self.book.send(&views, &data.into());
+    }
 
-    async fn send(&self, _: Vec<ViewId>, _: Vec<u8>) {}
+    async fn set_picture(&self, activity: ActivityId, name: String, data: Option<Vec<u8>>) {
+        self.book.set_picture(activity, &name, data.map(Into::into));
+    }
 
-    async fn set_picture(&self, _: ActivityId, _: String, _: Option<Vec<u8>>) {}
-
-    fn taken(&self, _: Credit) {}
+    fn taken(&self, credit: Credit) {
+        self.book.taken(credit);
+    }
 
     fn command_answered(&self, command: CommandId, answer: Option<Result<PluginText, PluginText>>) {
         let (run, world) = (self.run, self.world.clone());
@@ -186,6 +184,9 @@ impl Asked for Party {
         let deleted = self.ask(move |world| world.delete_post(message)).await;
         deleted.unwrap_or(Err(PostError::NoSuchChannel))
     }
+
+    // The server has no sound of plugins yet
+    // (docs/architecture/21-plugins.md section 17).
 
     fn sound_started(&self, _: NewSound) -> Result<(), PlayError> {
         Err(PlayError::NoSuchActivity)

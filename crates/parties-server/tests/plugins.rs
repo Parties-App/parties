@@ -16,6 +16,8 @@ mod installing;
 mod lives;
 #[path = "plugins/messages.rs"]
 mod messages;
+#[path = "plugins/pages.rs"]
+mod pages;
 #[path = "plugins/questions.rs"]
 mod questions;
 #[path = "plugins/rights.rs"]

@@ -12,7 +12,7 @@ use parties_proto::media::datagram::{AudioFlags, AudioHeader, Datagram};
 use parties_proto::stream::StreamType;
 use parties_proto::v2::{self, client_frame::Body};
 use parties_server::net::limits::{
-    MAX_BIDI_STREAMS_PER_CONNECTION, MAX_TRANSFERS_PER_CONNECTION, NetLimits, UNAUTHENTICATED_GRACE,
+    MAX_BIDI_STREAMS_WITH_PLUGINS, MAX_TRANSFERS_PER_CONNECTION, NetLimits, UNAUTHENTICATED_GRACE,
 };
 use parties_server::outcome::Outcome;
 use parties_transport::handshake::client::{JoinCredential, ServerCheck};
@@ -190,11 +190,11 @@ async fn streams_that_never_send_cannot_take_more_than_their_share() {
     let connection = third.session.connection.clone();
 
     // The transport grants no more bidirectional streams than the
-    // connection task serves: the control stream, four bulk and four
-    // transfer streams, all of them held open in silence here.
+    // connection task serves: the control stream, four bulk, four transfer
+    // and four page streams, all of them held open in silence here.
     let mut held = Vec::new();
-    for kind in [StreamType::Bulk, StreamType::Download] {
-        for _ in 0..(MAX_BIDI_STREAMS_PER_CONNECTION - 1) / 2 {
+    for kind in [StreamType::Bulk, StreamType::Download, StreamType::Plugin] {
+        for _ in 0..(MAX_BIDI_STREAMS_WITH_PLUGINS - 1) / 3 {
             held.push(
                 soon(connection.open_stream(kind))
                     .await

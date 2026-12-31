@@ -55,6 +55,7 @@ impl World {
 
         for id in &affected {
             self.revoke_voice(*id, channels);
+            self.revoke_pages(*id, channels);
         }
 
         let mut differences = Vec::new();

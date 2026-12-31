@@ -473,6 +473,7 @@ fn garbage() -> impl Strategy<Value = Garbage> {
         Just(StreamType::Upload),
         Just(StreamType::Download),
         Just(StreamType::PictureUpload),
+        Just(StreamType::Plugin),
     ];
     prop_oneof![
         4 => (kind, bytes.clone()).prop_map(|(kind, bytes)| Garbage::Stream(kind, bytes)),

@@ -14,7 +14,7 @@ use parties_proto::v2::{ClientFrame, LeaveVoice, Response, ServerFrame, Status, 
 use parties_proto::varint::VarInt;
 use parties_transport::{
     ConnectionLost, FrameReadError, FrameReader, FrameWriter, IncomingStreamError, OpenStreamError,
-    ServerSession, Side, StreamError,
+    RecvStream, SendStream, ServerSession, Side, StreamError,
 };
 
 fn request(request_id: u32) -> ClientFrame {
@@ -160,6 +160,7 @@ async fn every_client_stream_type_can_be_opened_and_is_accepted_as_such() {
         StreamType::Upload,
         StreamType::Download,
         StreamType::PictureUpload,
+        StreamType::Plugin,
     ] {
         let (mut send, _recv) = soon(client.connection.open_stream(stream_type))
             .await
@@ -179,6 +180,32 @@ async fn every_client_stream_type_can_be_opened_and_is_accepted_as_such() {
             &b"what the stream carries"[..]
         );
     }
+}
+
+/// How many bidirectional streams a client can open and keep open.
+async fn opens(pair: &Pair, held: &mut Vec<(SendStream, RecvStream)>) -> usize {
+    let connection = &pair.client.connection;
+    let shortly = Duration::from_millis(200);
+    let next = || tokio::time::timeout(shortly, connection.open_stream(StreamType::Bulk));
+    while let Ok(stream) = next().await {
+        held.push(stream.expect("the connection is open"));
+    }
+    held.len()
+}
+
+#[tokio::test]
+async fn a_client_has_as_many_streams_as_it_was_granted_last() {
+    let pair = established().await;
+    let mut held = Vec::new();
+    let before = opens(&pair, &mut held).await;
+    // The control stream is one of them.
+    let granted = before as u64 + 1;
+    pair.session.connection.grant_streams(granted + 4);
+    // Waits for the news of it, however long that takes.
+    let connection = &pair.client.connection;
+    let next = soon(connection.open_stream(StreamType::Plugin)).await;
+    held.push(next.expect("one more"));
+    assert_eq!(opens(&pair, &mut held).await, before + 4);
 }
 
 #[tokio::test]

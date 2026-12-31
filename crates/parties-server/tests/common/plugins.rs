@@ -19,7 +19,7 @@ use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
 use sha2::{Digest, Sha512};
 
-use super::playing::{LeftOpen, Playing};
+use super::playing::{HeldPage, LeftOpen, Playing};
 use super::{Client, Harness};
 
 /// The packages that would lie on the disk.
@@ -42,6 +42,8 @@ pub struct Shelf {
     pub answers: Vec<(SessionId, v2::Response)>,
     /// The commands nobody waited for the answer of.
     pub left_open: Vec<LeftOpen>,
+    /// All pages that were opened.
+    pub pages: Vec<HeldPage>,
     /// The runs that failed and are not started again by themselves.
     pub given_up: BTreeSet<RunId>,
 }
@@ -57,6 +59,7 @@ impl Default for Shelf {
             playing: BTreeMap::new(),
             answers: Vec::new(),
             left_open: Vec::new(),
+            pages: Vec::new(),
             given_up: BTreeSet::new(),
         }
     }
@@ -69,6 +72,7 @@ impl Shelf {
         self.playing.clear();
         self.answers.clear();
         self.left_open.clear();
+        self.pages.clear();
         self.given_up.clear();
         if !self.offered {
             return;

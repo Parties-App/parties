@@ -1,5 +1,7 @@
 //! A small plugin, its parts, single files of it, and archives that lie.
 
+mod pages;
+
 use parties_plugin_api::Package;
 use parties_plugin_api::fuzzing::{archive, component};
 use parties_proto::prost::Message as _;
@@ -51,7 +53,7 @@ rolled = { $count ->
 }
 ";
 
-pub fn all() -> [(&'static str, Seeds); 2] {
+pub fn all() -> [(&'static str, Seeds); 3] {
     let whole = packed(&files());
     let package = Package::read(&whole).expect("a plugin");
     let parts = package.parts();
@@ -78,7 +80,11 @@ pub fn all() -> [(&'static str, Seeds); 2] {
     ];
     parts.extend(bombs(&archive(&[("assets/a.png", &zeros)])));
     parts.push(deep_face());
-    [("plugin_package", packages), ("plugin_part", parts)]
+    [
+        ("plugin_package", packages),
+        ("plugin_part", parts),
+        ("plugin_page", pages::all()),
+    ]
 }
 
 fn files() -> [(&'static str, Vec<u8>); 9] {

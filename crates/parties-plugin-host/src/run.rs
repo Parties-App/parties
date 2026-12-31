@@ -26,11 +26,11 @@ use crate::limits::{HANGING, STOPPING};
 use crate::log::Log;
 use crate::memory::Memory;
 use crate::network::Outside;
-use crate::queues::{Busy, PageError, Queues};
+use crate::queues::Queues;
 use crate::sounds::Sounds;
 use crate::stage::Stage;
 use crate::usage::Meter;
-use crate::world::{ChatMessage, MemberId, View, ViewId, ViewMessage, World};
+use crate::world::{ChatMessage, World};
 
 pub use self::line::Line;
 
@@ -352,57 +352,6 @@ impl Run {
     /// The settings were changed.
     pub fn configured(&self) {
         self.shared.tell(|inbox, now| inbox.queues.configured(now));
-    }
-
-    /// A member opens a page.
-    ///
-    /// # Errors
-    ///
-    /// When too much waits for the plugin, too many pages are open, or the
-    /// activity is over.
-    pub fn view_opened(&self, view: View) -> Result<(), Busy> {
-        self.shared.tell(|inbox, now| {
-            if !inbox.stage.has(view.activity) {
-                return Err(Busy);
-            }
-            let (id, activity) = (view.id, view.activity);
-            inbox.queues.view_opened(view, now)?;
-            inbox.stage.open(id, activity);
-            Ok(())
-        })
-    }
-
-    /// A page is closed. What it sent before is still told.
-    pub fn view_closed(&self, view: ViewId) {
-        self.shared.tell(|inbox, now| {
-            inbox.stage.close(view);
-            inbox.queues.view_closed(view, now);
-        });
-    }
-
-    /// A page sent something, for a member of whom the server knows that it is
-    /// theirs.
-    ///
-    /// # Errors
-    ///
-    /// When the page is not open, or its client does not keep to what it was
-    /// told. Then the server closes the page.
-    pub fn view_message(
-        &self,
-        view: ViewId,
-        member: MemberId,
-        data: Vec<u8>,
-    ) -> Result<(), PageError> {
-        self.shared.tell(|inbox, now| {
-            let activity = inbox.stage.activity_of(view).ok_or(PageError::Closed)?;
-            let message = ViewMessage {
-                view,
-                activity,
-                member,
-                data,
-            };
-            inbox.queues.message(message, now)
-        })
     }
 
     /// For whoever knows what happens in the party.

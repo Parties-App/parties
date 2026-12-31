@@ -138,9 +138,9 @@
 650 0 crates/parties-proto/tests/transfer.rs
 650 0 crates/parties-server/src/model.rs
 1072 0 crates/parties-server/src/net/admission.rs
-981 0 crates/parties-server/src/net/connection.rs
+829 0 crates/parties-server/src/net/connection.rs
 709 0 crates/parties-server/src/net/files.rs
-928 0 crates/parties-server/src/net/mod.rs
+892 0 crates/parties-server/src/net/mod.rs
 745 0 crates/parties-server/src/net/police.rs
 917 0 crates/parties-server/src/net/video.rs
 684 0 crates/parties-server/src/net/world_task.rs
@@ -175,7 +175,6 @@
 788 0 crates/parties-testkit/src/server.rs
 1405 0 crates/parties-testkit/src/stack.rs
 670 0 crates/parties-transport/src/congestion/model.rs
-645 0 crates/parties-transport/src/connection.rs
 657 0 crates/parties-transport/src/handshake/client.rs
 683 0 crates/parties-transport/src/handshake/server.rs
 651 0 crates/parties-transport/src/query.rs

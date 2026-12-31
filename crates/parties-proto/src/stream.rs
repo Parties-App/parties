@@ -30,6 +30,8 @@ pub mod priority {
     pub const VIDEO_KEYFRAME: i32 = 60;
     /// A video frame stream that carries a delta frame: above bulk.
     pub const VIDEO_DELTA: i32 = 50;
+    /// A page of a plugin: below video, above bulk.
+    pub const PLUGIN: i32 = 25;
     /// A bulk request: normal. It is also the priority a stream has when
     /// nothing sets one.
     pub const BULK: i32 = 0;
@@ -44,6 +46,7 @@ pub mod priority {
         match stream_type {
             StreamType::Control => CONTROL,
             StreamType::Bulk => BULK,
+            StreamType::Plugin => PLUGIN,
             StreamType::Upload | StreamType::Download | StreamType::PictureUpload => FILE,
             StreamType::VideoFrame => VIDEO_DELTA,
         }
@@ -68,6 +71,9 @@ pub enum StreamType {
     /// (`docs/architecture/13-profiles-access-and-hardware-keys.md`
     /// section 3.4). Opened by the client.
     PictureUpload,
+    /// `0x05`: one open page of a plugin, in both directions
+    /// (`docs/architecture/21-plugins.md` section 6). Opened by the client.
+    Plugin,
     /// `0x10`: one video frame. Opened by the publisher toward the server
     /// and by the server toward each viewer.
     VideoFrame,
@@ -99,12 +105,13 @@ impl UnknownStreamType {
 
 impl StreamType {
     /// Every stream type, in ascending order of its number.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Control,
         Self::Bulk,
         Self::Upload,
         Self::Download,
         Self::PictureUpload,
+        Self::Plugin,
         Self::VideoFrame,
     ];
 
@@ -117,6 +124,7 @@ impl StreamType {
             Self::Upload => 0x02,
             Self::Download => 0x03,
             Self::PictureUpload => 0x04,
+            Self::Plugin => 0x05,
             Self::VideoFrame => 0x10,
         }
     }
@@ -129,6 +137,7 @@ impl StreamType {
             0x02 => Self::Upload,
             0x03 => Self::Download,
             0x04 => Self::PictureUpload,
+            0x05 => Self::Plugin,
             0x10 => Self::VideoFrame,
             other => return Err(UnknownStreamType(other)),
         })
@@ -138,9 +147,12 @@ impl StreamType {
     #[must_use]
     pub const fn direction(self) -> StreamDirection {
         match self {
-            Self::Control | Self::Bulk | Self::Upload | Self::Download | Self::PictureUpload => {
-                StreamDirection::Bidirectional
-            }
+            Self::Control
+            | Self::Bulk
+            | Self::Upload
+            | Self::Download
+            | Self::PictureUpload
+            | Self::Plugin => StreamDirection::Bidirectional,
             Self::VideoFrame => StreamDirection::Unidirectional,
         }
     }

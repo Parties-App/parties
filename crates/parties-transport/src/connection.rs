@@ -14,6 +14,8 @@
 //! complete, and one frame must never wait for another: the caller reads
 //! each header in a task of its own.
 
+mod streams;
+
 use core::net::SocketAddr;
 use core::time::Duration;
 
@@ -24,7 +26,7 @@ use parties_proto::media::{
     AudioDatagram, AudioHeader, Datagram, DatagramError, KeyframeRequest, VideoFrameHeader,
     VideoStreamHeader,
 };
-use parties_proto::stream::{StreamDirection, StreamType};
+use parties_proto::stream::StreamType;
 use thiserror::Error;
 
 use parties_identity::handshake::Exporter;
@@ -32,9 +34,9 @@ use parties_identity::handshake::Exporter;
 use crate::close::{ConnectionLost, close, lost};
 use crate::handshake::ExporterUnavailable;
 use crate::stats::{self, ConnectionStats};
-use crate::stream::{
-    RecvStream, SendStream, StreamError, priority, read_exact, read_stream_type, read_varint,
-};
+use crate::stream::{RecvStream, SendStream, StreamError, priority, read_exact, read_varint};
+
+pub use self::streams::IncomingStream;
 
 /// Which end of a connection this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -296,54 +298,6 @@ impl Connection {
     }
 
     // -----------------------------------------------------------------
-    // Typed bidirectional streams (section 2)
-    // -----------------------------------------------------------------
-
-    /// Opens a bulk or file stream: writes its type and returns the two
-    /// halves. Only a client opens these. The call waits while the
-    /// connection has as many streams open as the server allows.
-    ///
-    /// # Errors
-    ///
-    /// [`OpenStreamError::NotAllowed`] on a server, for the control stream
-    /// and for a video frame stream.
-    pub async fn open_stream(
-        &self,
-        stream_type: StreamType,
-    ) -> Result<(SendStream, RecvStream), OpenStreamError> {
-        let allowed = self.side == Side::Client
-            && stream_type != StreamType::Control
-            && stream_type.direction() == StreamDirection::Bidirectional;
-        if !allowed {
-            return Err(OpenStreamError::NotAllowed(stream_type));
-        }
-        let (send, recv) = self.inner.open_bi().await.map_err(StreamError::lost)?;
-        let mut send = SendStream::new(send);
-        send.set_priority(priority::of(stream_type));
-        let mut prefix = BytesMut::with_capacity(8);
-        stream_type.encode(&mut prefix);
-        send.write_all(&prefix).await?;
-        Ok((send, RecvStream::new(recv, self.inner.clone())))
-    }
-
-    /// Waits for the next bidirectional stream the peer opens. Its type is
-    /// not read yet: see [`IncomingStream::accept`].
-    ///
-    /// A client grants its server no bidirectional stream, so on a client
-    /// this returns only when the connection is gone.
-    ///
-    /// # Errors
-    ///
-    /// [`ConnectionLost`] when the connection is gone.
-    pub async fn accept_stream(&self) -> Result<IncomingStream, ConnectionLost> {
-        let (send, recv) = self.inner.accept_bi().await.map_err(lost)?;
-        Ok(IncomingStream {
-            send: SendStream::new(send),
-            recv: RecvStream::new(recv, self.inner.clone()),
-        })
-    }
-
-    // -----------------------------------------------------------------
     // Video frame streams (section 6.3)
     // -----------------------------------------------------------------
 
@@ -407,44 +361,6 @@ impl Connection {
 /// `header_len` bytes.
 fn payload_room(header_len: usize) -> u64 {
     MAX_VIDEO_FRAME_STREAM_LEN.saturating_sub(u64::try_from(header_len).unwrap_or(u64::MAX))
-}
-
-/// A bidirectional stream the peer opened, before its type has been read.
-#[derive(Debug)]
-pub struct IncomingStream {
-    send: SendStream,
-    recv: RecvStream,
-}
-
-impl IncomingStream {
-    /// Reads the type of the stream and returns it with the two halves.
-    ///
-    /// # Errors
-    ///
-    /// An [`IncomingStreamError`]. The stream has then been reset: a type
-    /// this version does not know with `UNKNOWN_STREAM_TYPE`, the control
-    /// stream or a video frame stream with `NOT_ALLOWED`. The connection
-    /// stays open, and the caller goes on accepting.
-    pub async fn accept(self) -> Result<(StreamType, SendStream, RecvStream), IncomingStreamError> {
-        let Self { mut send, mut recv } = self;
-        let refusal = match read_stream_type(&mut recv).await? {
-            Some(Ok(stream_type))
-                if stream_type != StreamType::Control
-                    && stream_type.direction() == StreamDirection::Bidirectional =>
-            {
-                send.set_priority(priority::of(stream_type));
-                return Ok((stream_type, send, recv));
-            }
-            Some(Ok(stream_type)) => IncomingStreamError::NotAllowed(stream_type),
-            Some(Err(unknown)) => IncomingStreamError::UnknownType(unknown),
-            None => IncomingStreamError::Malformed,
-        };
-        if let Some(code) = refusal.reset_code() {
-            send.reset(code);
-            recv.stop(code);
-        }
-        Err(refusal)
-    }
 }
 
 /// The stream of one outgoing video frame, after its header.

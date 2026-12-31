@@ -2830,6 +2830,99 @@ pub struct FetchPluginLogResult {
     #[prost(message, repeated, tag = "1")]
     pub lines: ::prost::alloc::vec::Vec<PluginLogLine>,
 }
+/// The first thing a client writes: which page it opens. The server answers
+/// with the time, or with an end.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenPage {
+    #[prost(uint64, tag = "1")]
+    pub activity_id: u64,
+    /// Of whoever looks at it, a tag of BCP 47: "en", "pt-BR".
+    #[prost(string, tag = "2")]
+    pub language: ::prost::alloc::string::String,
+}
+/// A frame from a client on the stream of a page.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PageClientFrame {
+    #[prost(oneof = "page_client_frame::Kind", tags = "1, 2, 3, 4")]
+    pub kind: ::core::option::Option<page_client_frame::Kind>,
+}
+/// Nested message and enum types in `PageClientFrame`.
+pub mod page_client_frame {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Kind {
+        /// The first frame, and no other.
+        #[prost(message, tag = "1")]
+        Open(super::OpenPage),
+        /// A message for the plugin, 16 KiB at most.
+        #[prost(bytes, tag = "2")]
+        Message(::prost::bytes::Bytes),
+        /// How much more of what the server sent was taken: messages and parts of
+        /// pictures, each with its bytes and 64 for what is around it.
+        #[prost(uint32, tag = "3")]
+        Taken(u32),
+        /// The page wants the picture of the activity with this name, and whatever
+        /// takes its place later.
+        #[prost(string, tag = "4")]
+        Picture(::prost::alloc::string::String),
+    }
+}
+/// The plugin took so much more of what the page sent.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PageCredit {
+    #[prost(uint32, tag = "1")]
+    pub messages: u32,
+    /// The bytes in them.
+    #[prost(uint32, tag = "2")]
+    pub bytes: u32,
+}
+/// A part of a picture. The parts of one follow each other, with messages in
+/// between and never with those of another picture.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PagePicture {
+    /// On the first part only: which one it is, and how long it is in bytes. One
+    /// that was not whole yet is given up with that. A length of 0: there is none
+    /// with this name, or no more.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub len: u32,
+    /// 16 KiB at most.
+    #[prost(bytes = "bytes", tag = "3")]
+    pub data: ::prost::bytes::Bytes,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PageEnd {
+    #[prost(enumeration = "PageEndReason", tag = "1")]
+    pub reason: i32,
+    /// With RATE_LIMITED: how long to wait.
+    #[prost(uint32, tag = "2")]
+    pub retry_after_ms: u32,
+}
+/// A frame from the server on the stream of a page.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PageServerFrame {
+    #[prost(oneof = "page_server_frame::Kind", tags = "1, 2, 3, 4, 5")]
+    pub kind: ::core::option::Option<page_server_frame::Kind>,
+}
+/// Nested message and enum types in `PageServerFrame`.
+pub mod page_server_frame {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Kind {
+        /// The time of the party in milliseconds: first, and every 30 seconds.
+        #[prost(uint64, tag = "1")]
+        PartyTimeMs(u64),
+        /// A message of the plugin, 64 KiB at most.
+        #[prost(bytes, tag = "2")]
+        Message(::prost::bytes::Bytes),
+        #[prost(message, tag = "3")]
+        Taken(super::PageCredit),
+        #[prost(message, tag = "4")]
+        Picture(super::PagePicture),
+        /// The last frame.
+        #[prost(message, tag = "5")]
+        End(super::PageEnd),
+    }
+}
 /// What a press on an activity of a plugin does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -3035,6 +3128,67 @@ impl PluginLogSource {
             "PLUGIN_LOG_SOURCE_OUTPUT" => Some(Self::Output),
             "PLUGIN_LOG_SOURCE_ERROR" => Some(Self::Error),
             "PLUGIN_LOG_SOURCE_SERVER" => Some(Self::Server),
+            _ => None,
+        }
+    }
+}
+/// Why the server ends a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PageEndReason {
+    Unspecified = 0,
+    /// There is no such activity for whoever asks.
+    NotFound = 1,
+    /// They see the activity and may not take part in it, or no longer.
+    NotAllowed = 2,
+    /// The activity is over, or they no longer see it.
+    Over = 3,
+    /// The plugin has too much to do, or too many pages.
+    Busy = 4,
+    /// The plugin does not run at the moment. `PluginChanged` says when it does.
+    NotRunning = 5,
+    /// The run of the plugin that knew the page is over. The client opens it
+    /// again once the plugin runs.
+    Restarted = 6,
+    /// More waited for the page than may. The client opens it again.
+    TooSlow = 7,
+    /// The client broke a rule of this stream.
+    Broken = 8,
+    /// Pages are opened too fast.
+    RateLimited = 9,
+}
+impl PageEndReason {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PAGE_END_REASON_UNSPECIFIED",
+            Self::NotFound => "PAGE_END_REASON_NOT_FOUND",
+            Self::NotAllowed => "PAGE_END_REASON_NOT_ALLOWED",
+            Self::Over => "PAGE_END_REASON_OVER",
+            Self::Busy => "PAGE_END_REASON_BUSY",
+            Self::NotRunning => "PAGE_END_REASON_NOT_RUNNING",
+            Self::Restarted => "PAGE_END_REASON_RESTARTED",
+            Self::TooSlow => "PAGE_END_REASON_TOO_SLOW",
+            Self::Broken => "PAGE_END_REASON_BROKEN",
+            Self::RateLimited => "PAGE_END_REASON_RATE_LIMITED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PAGE_END_REASON_UNSPECIFIED" => Some(Self::Unspecified),
+            "PAGE_END_REASON_NOT_FOUND" => Some(Self::NotFound),
+            "PAGE_END_REASON_NOT_ALLOWED" => Some(Self::NotAllowed),
+            "PAGE_END_REASON_OVER" => Some(Self::Over),
+            "PAGE_END_REASON_BUSY" => Some(Self::Busy),
+            "PAGE_END_REASON_NOT_RUNNING" => Some(Self::NotRunning),
+            "PAGE_END_REASON_RESTARTED" => Some(Self::Restarted),
+            "PAGE_END_REASON_TOO_SLOW" => Some(Self::TooSlow),
+            "PAGE_END_REASON_BROKEN" => Some(Self::Broken),
+            "PAGE_END_REASON_RATE_LIMITED" => Some(Self::RateLimited),
             _ => None,
         }
     }

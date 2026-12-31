@@ -12,9 +12,12 @@ use std::sync::Arc;
 
 use parties_perm::Timestamp;
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_host::world::{Activity, ActivityId, Command, Passage};
+use parties_plugin_host::world::{Activity, ActivityId, Command, MemberId, Passage, View, ViewId};
 use parties_plugin_host::{Busy, Deeds, Log, Usage};
+use parties_proto::bytes::Bytes;
 use parties_proto::limits::CONTENT_HASH_LEN;
+
+use super::pages::PageEar;
 
 /// One time that a plugin was wanted. Turning it off and on, and installing
 /// another package, makes a new one; starting it again after a fault does not.
@@ -104,8 +107,8 @@ impl fmt::Debug for Gauge {
     }
 }
 
-/// Something a running plugin is told of.
-#[derive(Clone, Debug, PartialEq)]
+/// Something the run of a plugin is told of.
+#[derive(Clone, Debug)]
 pub enum News {
     /// Somebody came into one of its voice channels or left it.
     Passed(Passage),
@@ -115,6 +118,22 @@ pub enum News {
     Ended(ActivityId),
     /// A member gave it a command.
     Command(Command),
+    /// A member opened a page of an activity of it, and this is where the page
+    /// hears of what the plugin does.
+    Opened(View, PageEar),
+    /// A page sent something, for the member who has it.
+    Said {
+        /// The page.
+        view: ViewId,
+        /// Whose it is.
+        member: MemberId,
+        /// What it sent.
+        data: Bytes,
+    },
+    /// A page wants to know of the picture with this name.
+    Asked(ViewId, String),
+    /// A page is over.
+    Closed(ViewId),
 }
 
 type Hear = dyn Fn(News) -> Result<(), Busy> + Send + Sync;
@@ -124,8 +143,8 @@ type Hear = dyn Fn(News) -> Result<(), Busy> + Send + Sync;
 pub struct Ear(Arc<Hear>);
 
 impl Ear {
-    /// One that passes it on to this. Only a start and a command can be too
-    /// much for a plugin.
+    /// One that passes it on to this. Only a start, a command and a page can
+    /// be too much for a plugin.
     pub fn new(hear: impl Fn(News) -> Result<(), Busy> + Send + Sync + 'static) -> Self {
         Self(Arc::new(hear))
     }

@@ -22,7 +22,7 @@ pub use guest::escape;
 pub use party::{BREAKS, Done, Party, Sound};
 
 /// Nothing in these tests takes this long unless it hangs.
-const FOREVER: Duration = Duration::from_secs(30);
+pub const FOREVER: Duration = Duration::from_secs(30);
 /// The channel every activity is in.
 pub const CHANNEL: u64 = 7;
 /// The member whose page says what to do.
@@ -158,13 +158,17 @@ impl Escape {
         // It may run already.
         let _ = self.run.line().activity_started(new_activity(activity));
         self.run
+            .line()
             .view_opened(new_view(activity, view))
             .expect("room");
     }
 
     /// Tells the plugin something from a page.
     pub fn tell(&self, view: u64, text: &str) {
-        let told = self.run.view_message(view, MEMBER, text.into());
+        let told = self
+            .run
+            .line()
+            .view_message(view, MEMBER, text.to_owned().into());
         told.unwrap_or_else(|error| panic!("{text}: {error}"));
     }
 
@@ -172,7 +176,9 @@ impl Escape {
     pub async fn begin(&self, text: &str) {
         let before = self.credits();
         self.tell(1, text);
+        let start = Instant::now();
         while self.credits() == before {
+            assert!(start.elapsed() < FOREVER, "{text}: it takes nothing");
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
     }

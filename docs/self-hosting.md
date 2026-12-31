@@ -329,8 +329,23 @@ What all plugins together may take of your computer while they run stands under
 `[plugins]` in `server.toml`, with the values it has if you say nothing. The
 server needs more memory than `memory_mb` for them. It prepares one plugin at a
 time, which took about 150 MB for a large one and 1.3 GB in the worst case we
-found, and gives that back. And each plugin that runs may take some 200 MB
-beside it at the very worst, for its connections and for what it does at once.
+found, and gives that back. Beside `memory_mb` there may be, at the very worst:
+
+- for each plugin that runs, some 270 MB: its connections, what it does at
+  once, its prepared code, and the lists and sounds that wait for it;
+- for the pages of all plugins together 64 MB, however many plugins, pages and
+  members there are.
+
+These are sums of the limits, and a plugin that runs wild gets there. We have
+not measured what one takes that does not.
+
+| Your server | What that means |
+|---|---|
+| 1 GB of memory | `memory_mb = 256`, and one or two plugins. Then one takes 600 MB at the very worst, two 900 MB. A plugin that is large to prepare may not get through |
+| 32 plugins, the most there can be, with `memory_mb = 1024` | 10 GB at the very worst |
+
+What the pages of plugins cost in upload is under
+[What streams cost](#what-streams-cost).
 
 | Key | |
 |---|---|
@@ -383,6 +398,22 @@ Several streams add up. A home connection with 40 Mbit/s of upload carries
 one 8 Mbit/s stream to four people, with some room left. When it is full,
 voice suffers too.
 The download direction costs each stream once.
+
+**The pages of plugins cost upload, too**, for each member who has one open.
+What a plugin sends there depends on the plugin; the server holds it to this:
+
+| | At the most |
+|---|---|
+| One open page | 2 Mbit/s |
+| One plugin, over all its pages | 34 Mbit/s |
+| The pictures of all plugins together, beside that | 34 Mbit/s |
+
+So one plugin that runs wild sends 68 Mbit/s when enough members have its pages
+open, and every other one 34 Mbit/s more. `out_mbit` holds none of this back,
+it is for what plugins send to the internet. For a member's own connection the
+pages go behind voice and video, but they share your upload with everybody
+else. If yours is small, install only plugins you trust to be sparing, and turn
+off one that is not: `partiesctl stats` shows what the server sends.
 
 If your upload is small, lower what members may send, in kbit/s. For one
 role, or for the whole server whatever the roles say:

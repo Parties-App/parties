@@ -6,11 +6,13 @@ use std::sync::Arc;
 use parties_plugin_api::Manifest;
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::{
-    Code, CompileError, End, HostError, HostOptions, Patience, PluginHost, Run, Start, StartError,
+    Busy, Code, CompileError, End, HostError, HostOptions, Line, Patience, PluginHost, Run, Start,
+    StartError,
 };
 use tokio::sync::{Mutex, OnceCell, mpsc, oneshot, watch};
 
 use super::notes::Notes;
+use super::pages::Book;
 use super::party::Party;
 use super::runs::{Fault, Machine, Running};
 use super::store::{NotThePackage, PluginStore};
@@ -44,6 +46,8 @@ pub(super) struct Ready {
 /// A plugin that runs.
 pub(super) struct Live {
     run: Run,
+    /// Its open pages.
+    book: Arc<Book>,
     /// Whether it may ask the world.
     asks: watch::Sender<bool>,
 }
@@ -188,7 +192,9 @@ impl Machine for Engine {
         let host = host.ok_or_else(|| Fault::passing("the plugin host does not run"))?;
         let (asks, may_ask) = watch::channel(false);
         let world = self.world.clone();
-        let party = Party::new(plugin.clone(), wanted.id, world, self.clock, may_ask);
+        let book = Arc::new(Book::new());
+        let pages = Arc::clone(&book);
+        let party = Party::new(plugin.clone(), wanted.id, world, self.clock, may_ask, pages);
         let mut start = Start::new(
             code.code.clone(),
             code.manifest.clone(),
@@ -200,7 +206,7 @@ impl Machine for Engine {
         start.patience = self.patience;
         let run = host.start(start);
         let run = run.map_err(|error| Fault::of_the_start(&error))?;
-        Ok(Live { run, asks })
+        Ok(Live { run, book, asks })
     }
 
     async fn report(&self, plugin: &PluginId, run: RunId, state: RunState) {
@@ -255,6 +261,42 @@ impl Machine for Engine {
     }
 }
 
+/// Tells a run what happens. The book knows an activity and a page before the
+/// plugin does, and forgets them after it.
+fn tell(line: &Line, book: &Book, news: News) -> Result<(), Busy> {
+    match news {
+        News::Passed(passage) => line.passed(passage),
+        News::Started(activity) => {
+            let id = activity.id;
+            book.begin(id);
+            return line
+                .activity_started(activity)
+                .inspect_err(|_| book.end(id));
+        }
+        News::Ended(activity) => {
+            line.activity_ended(activity);
+            book.end(activity);
+        }
+        News::Command(command) => return line.command(command),
+        News::Opened(view, ear) => {
+            let id = view.id;
+            book.open(&view, ear);
+            return line.view_opened(view).inspect_err(|_| book.close(id));
+        }
+        // A page the plugin no longer has is closed, and its client was told
+        // how much it may send.
+        News::Said { view, member, data } => {
+            return line.view_message(view, member, data).map_err(|_| Busy);
+        }
+        News::Asked(view, picture) => book.picture(view, picture),
+        News::Closed(view) => {
+            line.view_closed(view);
+            book.close(view);
+        }
+    }
+    Ok(())
+}
+
 impl Running for Live {
     async fn ended(&mut self) -> End {
         self.run.ended().await
@@ -270,17 +312,10 @@ impl Running for Live {
 
     fn state(&self) -> RunState {
         let (meter, line) = (self.run.meter(), self.run.line());
+        let book = Arc::clone(&self.book);
         RunState::Running {
             gauge: Gauge::new(move || meter.read()),
-            ear: Ear::new(move |news| {
-                match news {
-                    News::Passed(passage) => line.passed(passage),
-                    News::Ended(activity) => line.activity_ended(activity),
-                    News::Started(activity) => return line.activity_started(activity),
-                    News::Command(command) => return line.command(command),
-                }
-                Ok(())
-            }),
+            ear: Ear::new(move |news| tell(&line, &book, news)),
         }
     }
 

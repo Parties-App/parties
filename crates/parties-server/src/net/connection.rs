@@ -9,17 +9,17 @@ use parties_proto::bytes::{Bytes, BytesMut};
 use parties_proto::codes::{CloseCode, StreamResetCode};
 use parties_proto::frame::FrameCodec;
 use parties_proto::ids::SessionId;
-use parties_proto::limits::{MAX_BUFFERED_VIDEO_INGRESS, MAX_BULK_STREAMS, MAX_FILE_STREAMS};
+use parties_proto::limits::MAX_BUFFERED_VIDEO_INGRESS;
 use parties_proto::media::datagram::{Datagram, KeyframeReason};
 use parties_proto::prost::Message as _;
 use parties_proto::request::RequestKind;
-use parties_proto::stream::StreamType;
 use parties_proto::v2::{self, response::Payload, server_frame::Kind};
+use parties_proto::version::FEATURE_PLUGINS;
 use parties_transport::handshake::server::Unauthenticated;
 use parties_transport::handshake::server::{Admission, AdmissionPolicy, AdmissionRequest};
 use parties_transport::{
-    Connection, FrameReader, FrameWriter, IncomingStream, IncomingVideoFrame, RecvStream, Refusal,
-    SendStream, ServerSession, StreamError, VideoFrameReader,
+    Connection, FrameReader, FrameWriter, IncomingVideoFrame, Refusal, ServerSession, StreamError,
+    VideoFrameReader,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::task::JoinSet;
@@ -29,14 +29,14 @@ use crate::routing::VideoLimits;
 
 use super::admission::{HandshakeEnd, Place};
 use super::command::{AdmitReply, Command, SessionGuard};
-use super::files;
 use super::limits::{
-    CLOSE_LINGER, LEAVE_LINGER, MAX_REQUESTS_IN_FLIGHT, MAX_VIDEO_FRAMES_IN_FLIGHT,
-    STREAM_HEADER_TIMEOUT, VIDEO_FRAME_TIMEOUT,
+    CLOSE_LINGER, LEAVE_LINGER, MAX_BIDI_STREAMS_WITH_PLUGINS, MAX_REQUESTS_IN_FLIGHT,
+    MAX_VIDEO_FRAMES_IN_FLIGHT, STREAM_HEADER_TIMEOUT, VIDEO_FRAME_TIMEOUT,
 };
 use super::media::{AudioRates, Peer, audio_route};
 use super::outbox::{Next, Outbox};
 use super::rate::{Charge, RequestRates, rate_class};
+use super::streams::streams;
 use super::video::{Action, ForwardedFrame, LimitReason, PathSampler, VideoPolicer};
 use super::{Counters, Shared};
 
@@ -145,8 +145,14 @@ async fn run_session(
         connection,
         control_tx,
         control_rx,
+        hello,
         ..
     } = session;
+    let is_known = |feature: &String| feature == FEATURE_PLUGINS;
+    let knows_plugins = shared.plugins.is_some() && hello.features.iter().any(is_known);
+    if knows_plugins {
+        connection.grant_streams(MAX_BIDI_STREAMS_WITH_PLUGINS);
+    }
     let peer = Arc::new(Peer::new(id, connection.clone(), shared.send_buffer));
     if shared
         .world
@@ -184,6 +190,7 @@ async fn run_session(
         Arc::clone(&outbox),
         rates,
         address,
+        knows_plugins,
     ));
     media.spawn(video_ingress(Arc::clone(shared), id, connection.clone()));
     let lost = tokio::select! {
@@ -490,165 +497,6 @@ async fn datagrams(shared: Arc<Shared>, peer: Arc<Peer>) {
             }
         }
     }
-}
-
-/// The bidirectional streams a client opens: bulk requests and transfers.
-async fn streams(
-    shared: Arc<Shared>,
-    session: SessionId,
-    connection: Connection,
-    outbox: Arc<Outbox>,
-    rates: Arc<Mutex<RequestRates>>,
-    address: IpAddr,
-) {
-    let bulk = Arc::new(Semaphore::new(
-        usize::try_from(MAX_BULK_STREAMS).unwrap_or(4),
-    ));
-    let transfers = Arc::new(Semaphore::new(
-        usize::try_from(MAX_FILE_STREAMS).unwrap_or(4),
-    ));
-    let mut handlers = JoinSet::new();
-    loop {
-        let incoming = tokio::select! {
-            incoming = connection.accept_stream() => incoming,
-            Some(_) = handlers.join_next(), if !handlers.is_empty() => continue,
-        };
-        let Ok(incoming) = incoming else {
-            return;
-        };
-        let context = StreamContext {
-            shared: Arc::clone(&shared),
-            session,
-            outbox: Arc::clone(&outbox),
-            rates: Arc::clone(&rates),
-            bulk: Arc::clone(&bulk),
-            transfers: Arc::clone(&transfers),
-            address,
-        };
-        handlers.spawn(stream(context, incoming));
-    }
-}
-
-struct StreamContext {
-    shared: Arc<Shared>,
-    session: SessionId,
-    outbox: Arc<Outbox>,
-    rates: Arc<Mutex<RequestRates>>,
-    bulk: Arc<Semaphore>,
-    transfers: Arc<Semaphore>,
-    /// The client's address: its share of the server's transfer slots.
-    address: IpAddr,
-}
-
-fn reset(send: &mut SendStream, recv: &mut RecvStream, code: StreamResetCode) {
-    send.reset(code);
-    recv.stop(code);
-}
-
-async fn stream(context: StreamContext, incoming: IncomingStream) {
-    let Ok(Ok((stream_type, mut send, mut recv))) =
-        tokio::time::timeout(STREAM_HEADER_TIMEOUT, incoming.accept()).await
-    else {
-        return;
-    };
-    match stream_type {
-        StreamType::Bulk => {
-            let Ok(permit) = Arc::clone(&context.bulk).try_acquire_owned() else {
-                reset(&mut send, &mut recv, StreamResetCode::LimitExceeded);
-                return;
-            };
-            bulk(&context, send, recv).await;
-            drop(permit);
-        }
-        StreamType::Upload | StreamType::Download | StreamType::PictureUpload => {
-            let permits = Arc::clone(&context.transfers)
-                .try_acquire_owned()
-                .ok()
-                .and_then(|own| Some((own, context.shared.transfer_slot(context.address)?)));
-            let Some(permits) = permits else {
-                Counters::add(&context.shared.counters.transfers_refused);
-                reset(&mut send, &mut recv, StreamResetCode::LimitExceeded);
-                return;
-            };
-            Counters::add(&context.shared.counters.transfers_started);
-            let transfer = files::Transfer {
-                shared: Arc::clone(&context.shared),
-                session: context.session,
-                send,
-                recv,
-            };
-            match stream_type {
-                StreamType::Upload => transfer.upload().await,
-                StreamType::Download => transfer.download().await,
-                _ => transfer.picture().await,
-            }
-            drop(permits);
-        }
-        StreamType::Control | StreamType::VideoFrame => {
-            reset(&mut send, &mut recv, StreamResetCode::NotAllowed);
-        }
-    }
-}
-
-/// One bulk request: a `ClientFrame` and FIN in, the frames of the page and
-/// FIN out.
-async fn bulk(context: &StreamContext, mut send: SendStream, recv: RecvStream) {
-    let mut reader = FrameReader::<v2::ClientFrame>::new(recv, FrameCodec::BULK);
-    let frame = match tokio::time::timeout(STREAM_HEADER_TIMEOUT, reader.next()).await {
-        Ok(Ok(Some(frame))) => frame,
-        Ok(Ok(None) | Err(_)) | Err(_) => {
-            send.reset(StreamResetCode::Malformed);
-            return;
-        }
-    };
-    let shared = &context.shared;
-    shared.traffic.add_in(frame.encoded_len());
-    let mut writer = FrameWriter::<v2::Response>::new(send, FrameCodec::BULK);
-    let charge = context
-        .rates
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .charge(rate_class(frame.body.as_ref()), shared.now_us());
-    match charge {
-        Charge::Pass => {}
-        Charge::Limited { retry_after_ms } => {
-            shared.counters.rate_limited.fetch_add(1, Ordering::Relaxed);
-            let refusal = v2::Response {
-                request_id: frame.request_id,
-                status: Some(v2::Status {
-                    retry_after_ms,
-                    ..status(v2::StatusCode::RateLimited, "rate limited")
-                }),
-                payload: None,
-            };
-            if writer.send(&refusal).await.is_ok() {
-                let _ = writer.stream_mut().finish();
-            }
-            return;
-        }
-        Charge::Close => {
-            context.outbox.abort(CloseCode::RateLimited);
-            return;
-        }
-    }
-    let (reply, answer) = oneshot::channel();
-    let command = Command::Bulk {
-        session: context.session,
-        frame: Box::new(frame),
-        reply,
-    };
-    if shared.world.send(command).await.is_err() {
-        return;
-    }
-    let Ok(frames) = answer.await else {
-        return;
-    };
-    for frame in &frames {
-        if writer.send(frame).await.is_err() {
-            return;
-        }
-    }
-    let _ = writer.stream_mut().finish();
 }
 
 /// Video frame streams from a publisher.

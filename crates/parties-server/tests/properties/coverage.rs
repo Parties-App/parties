@@ -1,8 +1,10 @@
 //! What the generator reaches: every kind of request, both carried out and
-//! refused, and whatever can happen to an activity or a command on its way.
+//! refused, and whatever can happen to an activity, a page or a command on its
+//! way.
 
 use std::collections::BTreeMap;
 
+use parties_proto::v2::PageEndReason;
 use parties_server::gate::{RequestKind, served_by_connection};
 use parties_server::ids::ActivityId;
 use parties_server::plugins::KeptActivity;
@@ -11,7 +13,7 @@ use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, TestRunner};
 
 use super::common::Harness;
-use super::common::playing::LeftOpen;
+use super::common::playing::{HeldPage, LeftOpen};
 use super::{Op, run, steps};
 
 /// How often each kind of request was carried out and refused.
@@ -21,8 +23,8 @@ pub struct Coverage {
     pub carried_out: BTreeMap<&'static str, u32>,
     pub refused: BTreeMap<&'static str, u32>,
     pub logins: (u32, u32),
-    /// How many steps something happened in while activities ran, or while
-    /// commands waited for their answer.
+    /// How many steps something happened in while activities ran, while pages
+    /// were open, or while commands waited for their answer.
     happened: BTreeMap<&'static str, u32>,
 }
 
@@ -30,6 +32,7 @@ pub struct Coverage {
 pub struct Before {
     activities: BTreeMap<ActivityId, KeptActivity>,
     commands: Vec<LeftOpen>,
+    pages: Vec<HeldPage>,
     given_up: usize,
 }
 
@@ -38,13 +41,14 @@ impl Before {
         Self {
             activities: h.durable().activities.clone(),
             commands: h.commands_under_way(),
+            pages: h.open_pages(),
             given_up: h.plugins.given_up.len(),
         }
     }
 }
 
 /// What has to happen in the hundred sequences, and how often at least.
-const HAPPENS: [(&str, u32); 10] = [
+const HAPPENS: [(&str, u32); 13] = [
     ("an activity runs", 2000),
     ("the server starts again", 20),
     ("the host takes the owner away", 20),
@@ -55,6 +59,9 @@ const HAPPENS: [(&str, u32); 10] = [
     ("an activity ends", 50),
     ("a command waits", 100),
     ("a run ends that owes an answer", 10),
+    ("a page is open", 1000),
+    ("a page is over", 20),
+    ("a page restarts", 5),
 ];
 
 impl Coverage {
@@ -67,6 +74,14 @@ impl Coverage {
         let mut open = before.commands.iter();
         let is_given_up = open.any(|open| h.is_given_up(open));
         happened("a run ends that owes an answer", is_given_up);
+        happened("a page is open", !before.pages.is_empty());
+        for (what, reason) in [
+            ("a page is over", PageEndReason::Over),
+            ("a page restarts", PageEndReason::Restarted),
+        ] {
+            let mut pages = before.pages.iter();
+            happened(what, pages.any(|page| page.end() == Some(reason)));
+        }
         let there = &before.activities;
         if there.is_empty() {
             return;

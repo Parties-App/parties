@@ -40,8 +40,9 @@ pub(super) struct Activities {
 struct Shown {
     /// The line everybody sees.
     status: Option<v2::ActivityStatus>,
-    /// Since when nobody is in its voice channel. The pages that will be open
-    /// count here as well, once there are any (section 6).
+    /// How many pages of it are open.
+    pages: usize,
+    /// Since when nobody is in its voice channel and none of those is there.
     alone_since: Option<Timestamp>,
 }
 
@@ -215,6 +216,7 @@ impl World {
         let is_alone = !self.rooms.contains_key(&channel);
         let shown = Shown {
             status: None,
+            pages: 0,
             alone_since: is_alone.then_some(self.now),
         };
         if let Some(desk) = &mut self.plugins {
@@ -274,6 +276,8 @@ impl World {
             if let Some(ear) = self.ear_of(&activity.plugin) {
                 let _ = ear.hear(News::Ended(id.0));
             }
+            // Behind the end: the pages closed with it.
+            self.pages_over(*id);
             self.emit_activity_ended(&activity);
         }
     }
@@ -337,15 +341,23 @@ impl World {
 
     /// Somebody came into a voice channel or left it.
     pub(super) fn room_changed(&mut self, room: ChannelId) {
-        let is_alone = !self.rooms.contains_key(&room);
-        let there = self.activities_where(|activity| activity.channel == room);
-        let (now, Some(desk)) = (self.now, &mut self.plugins) else {
+        for id in self.activities_where(|activity| activity.channel == room) {
+            self.pages_changed(id, |pages| pages);
+        }
+    }
+
+    /// So many pages of an activity are open from now on. Somebody is there
+    /// for it as long as there is one, or people are in its voice channel.
+    pub(super) fn pages_changed(&mut self, id: ActivityId, pages: impl FnOnce(usize) -> usize) {
+        let Some(activity) = self.d.activities.get(&id) else {
             return;
         };
-        for id in there {
-            if let Some(shown) = desk.activities.shown.get_mut(&id) {
-                shown.alone_since = is_alone.then_some(now);
-            }
+        let is_empty = !self.rooms.contains_key(&activity.channel);
+        let desk = self.plugins.as_mut();
+        if let Some(shown) = desk.and_then(|desk| desk.activities.shown.get_mut(&id)) {
+            shown.pages = pages(shown.pages);
+            let since = shown.alone_since.unwrap_or(self.now);
+            shown.alone_since = (is_empty && shown.pages == 0).then_some(since);
             self.deadline = None;
         }
     }

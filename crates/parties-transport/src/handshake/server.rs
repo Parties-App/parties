@@ -451,7 +451,7 @@ impl Unauthenticated {
 }
 
 /// A limit as the QUIC library takes it.
-fn clamp(value: u64) -> quinn::VarInt {
+pub(crate) fn clamp(value: u64) -> quinn::VarInt {
     quinn::VarInt::from_u64(value).unwrap_or(quinn::VarInt::MAX)
 }
 

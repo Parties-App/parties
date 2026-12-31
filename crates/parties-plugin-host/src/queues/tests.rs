@@ -1,6 +1,9 @@
 mod rooms;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use super::*;
+use crate::limits::{MAX_PAGE_LEN, MAX_PAGE_MESSAGES};
 use crate::world::{Member, Presence};
 
 const HANGING: Duration = Duration::from_secs(30);
@@ -30,12 +33,12 @@ fn view(id: ViewId) -> View {
     }
 }
 
-fn message(view: ViewId, len: usize) -> ViewMessage {
-    ViewMessage {
+fn message(view: ViewId, len: usize) -> Sent {
+    Sent {
         view,
         activity: 1,
         member: 1,
-        data: vec![0; len],
+        data: vec![0; len].into(),
     }
 }
 
@@ -158,14 +161,73 @@ fn a_page_has_room_for_so_many_messages_and_bytes() {
         queues.message(message(1, 1), now).expect("room");
     }
     assert_eq!(queues.message(message(1, 1), now), Err(PageError::Full));
-    for _ in 0..MAX_PAGE_LEN / MAX_MESSAGE_LEN {
-        let largest = message(2, MAX_MESSAGE_LEN);
+    for _ in 0..MAX_PAGE_LEN / MAX_PAGE_REQUEST_LEN {
+        let largest = message(2, MAX_PAGE_REQUEST_LEN);
         queues.message(largest, now).expect("room");
     }
     assert_eq!(queues.message(message(2, 1), now), Err(PageError::Full));
-    let too_long = message(2, MAX_MESSAGE_LEN + 1);
+    let too_long = message(2, MAX_PAGE_REQUEST_LEN + 1);
     assert_eq!(queues.message(too_long, now), Err(PageError::TooLong));
     assert_eq!(queues.message(message(3, 1), now), Err(PageError::Closed));
+    // As much again once the plugin took it.
+    told(&mut queues, now);
+    for _ in 0..MAX_PAGE_LEN / MAX_PAGE_REQUEST_LEN {
+        let largest = message(1, MAX_PAGE_REQUEST_LEN);
+        queues.message(largest, now).expect("room again");
+    }
+    assert_eq!(queues.message(message(1, 1), now), Err(PageError::Full));
+}
+
+/// Whoever gave them counts them until then.
+#[test]
+fn the_bytes_of_a_message_go_when_it_is_taken_or_never_will_be() {
+    static THERE: AtomicUsize = AtomicUsize::new(0);
+    struct Counted(Vec<u8>);
+    impl AsRef<[u8]> for Counted {
+        fn as_ref(&self) -> &[u8] {
+            &self.0
+        }
+    }
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            THERE.fetch_sub(self.0.len(), Ordering::SeqCst);
+        }
+    }
+    let there = || THERE.load(Ordering::SeqCst);
+    let now = Instant::now();
+    let mut queues = begun(now);
+    queues.view_opened(view(1), now).expect("room");
+    for len in [1, 10, 100] {
+        THERE.fetch_add(len, Ordering::SeqCst);
+        let data = Bytes::from_owner(Counted(vec![0; len]));
+        queues
+            .message(
+                Sent {
+                    data,
+                    ..message(1, 0)
+                },
+                now,
+            )
+            .expect("room");
+    }
+    assert_eq!(told(&mut queues, now)[..2], ["opened-1", "message-1"]);
+    assert_eq!(there(), 0, "all were taken");
+
+    THERE.fetch_add(1000, Ordering::SeqCst);
+    let data = Bytes::from_owner(Counted(vec![0; 1000]));
+    queues
+        .message(
+            Sent {
+                data,
+                ..message(1, 0)
+            },
+            now,
+        )
+        .expect("room");
+    queues.view_closed(1, now);
+    assert_eq!(there(), 1000, "it is still for the plugin");
+    drop(queues);
+    assert_eq!(there(), 0, "the run is over");
 }
 
 #[test]

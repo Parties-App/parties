@@ -29,8 +29,9 @@
 //! | [`VIDEO_BITRATE_WINDOW`], [`VIDEO_BITRATE_TOLERANCE`] | 2 s, 5/4 | A frame over the role's bitrate (a burst of the window) is reset with `LIMIT_EXCEEDED`, counted, and the track waits for its next keyframe |
 //! | [`VIDEO_FRAME_RATE_TOLERANCE`], [`VIDEO_FRAME_RATE_WINDOW`] | 5/4, burst of 1 s | A frame over the role's frame rate, likewise |
 //! | [`FRAMES_REFUSED_INTERVAL`] | 1 s per track | The publisher is told of refused frames with a `FramesRefused` event: the first at once, the ones of the second after it together, with their count. Per track one report waits at most, whatever is refused |
-//! | [`MAX_BIDI_STREAMS_PER_CONNECTION`], [`MAX_UNI_STREAMS_PER_CONNECTION`] | 9, 64 | Granted by the transport ([`super::server_transport`]): the client waits for a stream to end |
+//! | [`MAX_BIDI_STREAMS_PER_CONNECTION`], [`MAX_BIDI_STREAMS_WITH_PLUGINS`], [`MAX_UNI_STREAMS_PER_CONNECTION`] | 9, 13 for a client that knows plugins, 64 | Granted by the transport ([`super::server_transport`]): the client waits for a stream to end |
 //! | [`MAX_VIDEO_FRAMES_IN_FLIGHT`] | 48 per viewer | A frame for that viewer is dropped as if the transport had refused it: the viewer waits for a keyframe |
+//! | [`MAX_PAGES_HELD`] | 64 MiB for all pages of plugins | A page of the plugin of which most is held ends as too slow |
 //! | [`STREAM_HEADER_TIMEOUT`] | 10 s | A stream whose type or header has not arrived is reset |
 //! | [`VIDEO_FRAME_TIMEOUT`] | 5 s | A frame stream that has not ended is stopped with `CANCELLED` |
 //! | [`TRANSFER_IDLE_TIMEOUT`] | 30 s | A transfer that moves no byte for this long is reset; an upload can be resumed |
@@ -41,7 +42,7 @@
 use core::time::Duration;
 
 use parties_proto::limits::{
-    MAX_BULK_STREAMS, MAX_FILE_STREAMS, MAX_OUTBOX_BYTES, MAX_UNI_STREAMS,
+    MAX_BULK_STREAMS, MAX_FILE_STREAMS, MAX_OPEN_PAGES, MAX_OUTBOX_BYTES, MAX_UNI_STREAMS,
 };
 
 use super::rate::RateBudgets;
@@ -164,6 +165,10 @@ pub const MAX_TRANSFERS_PER_CONNECTION: usize = MAX_FILE_STREAMS as usize;
 /// one to end instead of having it reset.
 pub const MAX_BIDI_STREAMS_PER_CONNECTION: u64 = 1 + MAX_BULK_STREAMS + MAX_FILE_STREAMS;
 
+/// The same for a client that knows plugins, on a server that has any: its
+/// pages have streams of their own.
+pub const MAX_BIDI_STREAMS_WITH_PLUGINS: u64 = MAX_BIDI_STREAMS_PER_CONNECTION + MAX_OPEN_PAGES;
+
 /// The unidirectional streams (video frames) a client may have open toward
 /// the server at once: the protocol's 64. A publisher of a screen and a
 /// camera at 60 frames per second has about 36 frames under way on a path
@@ -218,6 +223,10 @@ pub const MAX_WORLD_SLEEP: Duration = Duration::from_secs(60);
 /// `RATE_LIMITED`. Publishers send one a minute.
 pub const MIN_TRACK_PREVIEW_INTERVAL: Duration = parties_proto::limits::MIN_TRACK_PREVIEW_INTERVAL;
 
+/// What all pages of plugins hold together, in bytes: what waits for them, what
+/// is under way to them, and what came from them and no plugin took.
+pub const MAX_PAGES_HELD: usize = 64 * 1024 * 1024;
+
 /// The bounds that a test or an operator may change.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetLimits {
@@ -253,6 +262,8 @@ pub struct NetLimits {
     pub max_transfers_per_address: usize,
     /// See [`MIN_TRACK_PREVIEW_INTERVAL`].
     pub min_track_preview_interval: Duration,
+    /// See [`MAX_PAGES_HELD`].
+    pub max_pages_held: usize,
     /// The requests of a connection, per rate class.
     pub rate_budgets: RateBudgets,
 }
@@ -276,6 +287,7 @@ impl Default for NetLimits {
             max_transfers: MAX_TRANSFERS,
             max_transfers_per_address: MAX_TRANSFERS_PER_ADDRESS,
             min_track_preview_interval: MIN_TRACK_PREVIEW_INTERVAL,
+            max_pages_held: MAX_PAGES_HELD,
             rate_budgets: RateBudgets::default(),
         }
     }

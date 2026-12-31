@@ -53,16 +53,16 @@ async fn it_hears_events_in_order() {
     };
     let started = escape.run.line().activity_started(resumed);
     started.expect("room");
-    escape.run.view_opened(new_view(1, 1)).expect("room");
+    escape.run.line().view_opened(new_view(1, 1)).expect("room");
     let line = escape.run.line();
     let presence = Presence {
         channel: 5,
         member: member(2),
     };
     line.passed(Passage::Joined(presence.clone()));
-    escape.run.view_opened(new_view(1, 2)).expect("room");
+    escape.run.line().view_opened(new_view(1, 2)).expect("room");
     line.passed(Passage::Left(presence));
-    escape.run.view_closed(2);
+    escape.run.line().view_closed(2);
     escape.run.chat_message(chat_message(9));
     until_heard(&mut escape, "chat-9").await;
     escape.run.configured();
@@ -249,7 +249,11 @@ async fn a_page_that_sends_without_end_holds_up_nobody() {
     // Longer than a plugin may hang.
     while start.elapsed() < Duration::from_secs(3) {
         for _ in 0..200 {
-            match escape.run.view_message(1, MEMBER, b"say flood".to_vec()) {
+            match escape
+                .run
+                .line()
+                .view_message(1, MEMBER, b"say flood"[..].into())
+            {
                 Ok(()) => sent += 1,
                 Err(PageError::Full) => refused += 1,
                 Err(other) => panic!("{other}"),
@@ -285,10 +289,13 @@ async fn a_message_is_paid_back_when_it_is_taken() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     // One reads and never takes the next.
     assert_eq!(escape.credits(), before);
-    let more = escape.run.view_message(1, MEMBER, b"say too much".to_vec());
+    let more = escape
+        .run
+        .line()
+        .view_message(1, MEMBER, b"say too much"[..].into());
     assert_eq!(more, Err(PageError::Full));
     // Nobody else is refused for it.
-    escape.run.view_opened(new_view(1, 2)).expect("room");
+    escape.run.line().view_opened(new_view(1, 2)).expect("room");
     escape.tell(2, "say something");
 }
 

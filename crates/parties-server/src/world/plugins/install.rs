@@ -12,7 +12,8 @@ use parties_proto::v2::{self, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
-use super::{CHANNELS_REMOVED, setting_field};
+use super::CHANNELS_REMOVED;
+use super::settings::setting_field;
 use crate::audit::{AuditAction, AuditChanges, AuditTarget};
 use crate::ids::PluginNumber;
 use crate::outcome::Outcome;

@@ -20,6 +20,7 @@
 //! each names the item it is the twin of, so that the other crate can use
 //! this one instead.
 
+mod pages;
 mod plugins;
 mod rates;
 mod reports;
@@ -27,6 +28,7 @@ mod text;
 
 use core::time::Duration;
 
+pub use self::pages::*;
 pub use self::plugins::*;
 pub use self::rates::*;
 pub use self::reports::*;

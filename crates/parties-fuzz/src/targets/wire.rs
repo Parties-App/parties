@@ -30,6 +30,7 @@ use parties_proto::varint::VarInt;
 use crate::alloc::bounded;
 use crate::{Reached, Shape, Target};
 
+mod pages;
 mod plugins;
 
 const NO_WORDS: &[&[u8]] = &[];
@@ -128,6 +129,14 @@ pub const TARGETS: &[Target] = &[
         inputs: 80_000,
         words: &[b"\xc0PARTYQ2", b"PQR2"],
     },
+    Target {
+        name: "plugin_page",
+        run: pages::plugin_page,
+        shape: Shape::Bytes,
+        max_len: 70_000,
+        inputs: 40_000,
+        words: NO_WORDS,
+    },
 ];
 
 /// Memory a decoder may hold for an input of `len` bytes.
@@ -205,6 +214,8 @@ fn frame(data: &[u8]) -> Reached {
         FrameCodec::CONTROL,
         FrameCodec::BULK,
         FrameCodec::TRANSFER,
+        FrameCodec::PAGE_TO_SERVER,
+        FrameCodec::PAGE_TO_CLIENT,
     ] {
         let mut stream = BytesMut::from(data);
         let peeked = peek_frame(data, codec.max_len());

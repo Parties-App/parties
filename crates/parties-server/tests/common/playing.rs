@@ -1,6 +1,8 @@
 //! The plugins that run, as the test plays them: what each was told of its
 //! activities and commands, and whether that is what the world has.
 
+mod pages;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -18,6 +20,7 @@ use parties_server::plugins::{Ear, News, RunId, RunState};
 
 use parties_testkit::TestPlugin;
 
+pub use self::pages::HeldPage;
 use super::plugins::runs;
 use super::{Client, Harness};
 
@@ -28,6 +31,8 @@ pub struct Told {
     pub activities: BTreeMap<u64, bool>,
     /// The commands it did not answer yet.
     pub commands: Vec<Command>,
+    /// The pages it knows, each with its activity.
+    pub pages: BTreeMap<u64, u64>,
 }
 
 /// A command that was given without waiting for its answer.
@@ -81,6 +86,10 @@ impl Playing {
                 assert!(before.is_some(), "it knows what ends");
             }
             News::Command(command) => told.commands.push(command),
+            News::Opened(view, _) => told.page_opened(view.id, view.activity),
+            News::Closed(view) => told.page_closed(view),
+            // The world hands on nothing that goes over a page.
+            News::Said { .. } | News::Asked(..) => unreachable!("{news:?}"),
         }
     }
 }
@@ -334,6 +343,7 @@ impl Harness {
             assert!(!given_up, "what failed for good has none");
         }
         self.check_commands();
+        self.check_pages();
     }
 }
 

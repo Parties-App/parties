@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
 
+use super::FOREVER;
+
 /// How a request ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ending {
@@ -37,12 +39,14 @@ pub struct Endings {
 impl Endings {
     /// Waits until this one is over.
     pub async fn of(&self, name: &str) -> Ending {
-        loop {
+        let start = Instant::now();
+        while start.elapsed() < FOREVER {
             if let Some(ending) = self.over.lock().expect("the endings").remove(name) {
                 return ending;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        panic!("{name} is not over: {}", self.going(name));
     }
 
     /// How far this one is, and whether it is the host that has not let go.

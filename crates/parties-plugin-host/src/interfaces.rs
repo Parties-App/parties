@@ -17,7 +17,7 @@ use crate::bindings::parties::plugin::party::{self, Channel, Right, RoleAnswer};
 use crate::bindings::parties::plugin::settings::{self, Value};
 use crate::bindings::parties::plugin::views::{self, PictureError, SendError};
 use crate::bindings::parties::plugin::{events, time, types};
-use crate::limits::MAX_MESSAGE_LEN;
+use crate::limits::MAX_PAGE_MESSAGE_LEN;
 use crate::plugin::Plugin;
 use crate::stage::PictureRefused;
 use crate::texts::wire_status;
@@ -176,7 +176,7 @@ async fn send(
     data: Vec<u8>,
 ) -> Result<(), SendError> {
     let views = views.ok_or(SendError::Closed)?;
-    if data.len() > MAX_MESSAGE_LEN {
+    if data.len() > MAX_PAGE_MESSAGE_LEN {
         return Err(SendError::TooLong);
     }
     if !views.is_empty() {

@@ -10,6 +10,18 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Nothing else is compiled in the same call of cargo that turns features of the
+# engine on: only then does `tests/plugin_page.rs` see the engine of a phone.
+# GitHub does not run it, for that compiles everything once more: there the
+# notices of `parties-release` say that a phone has nothing that runs plugins,
+# and the build of the client for Android that the engine compiles without it.
+alone = []
+
+[[test]]
+name = "plugin_page"
+required-features = ["alone"]
+
 [dependencies]
 # The engine: sessions, the mirror of each server's state, voice.
 parties-core = { path = "../parties-core" }

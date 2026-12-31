@@ -184,7 +184,7 @@ somebody looks. What the documents left open and the crate settles:
   around this one, a task for each page beside the sessions, and holds up none
   of them. Behind the feature `run-plugins`, which the desktop has. States, ends
   and bounds are in [21](21-plugins.md) section 5.6, and what a client that ended
-  with a page open asks at the next start in section 4.4.
+  while it had the code of a page asks at the next start in section 4.4.
 - **Parts of plugins.** The session fetches the face of every plugin that runs
   and has it in the mirror (`Plugins::faces`); assets and code are asked for
   (`SessionHandle::plugin_assets`, `plugin_code`). One part is on its way at a

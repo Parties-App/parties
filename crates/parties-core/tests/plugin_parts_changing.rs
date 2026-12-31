@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use parties_core::limits::{
     FACE_FETCHES, FACE_READS, MAX_PARTS_IN_USE, MAX_PARTS_IN_USE_OF_ALL, PART_TIME,
+    PART_VERSIONS_IN_A_PLACE,
 };
 use parties_core::{ConnectionState, PartError, SessionHandle, SessionState};
 use parties_plugin_api::Package;
@@ -255,24 +256,26 @@ async fn the_old_face_stays_until_the_new_one_is_there() {
     assert!(has_face(&stage.member.state(), &had));
 }
 
-/// What callers have of the versions before is in memory like the rest.
+/// What callers have of the versions before is in memory like the rest: two of
+/// them have a place together, and no more.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn parts_of_versions_that_were_replaced_are_in_use() {
-    let versions: Vec<_> = (0..=MAX_PARTS_IN_USE).map(version).collect();
+    let most = PART_VERSIONS_IN_A_PLACE * MAX_PARTS_IN_USE;
+    let versions: Vec<_> = (0..=most).map(version).collect();
     let mut stage = Stage::with(195, version(0), Vec::new(), PART_TIME).await;
     let files = versions
         .iter()
         .flat_map(|parts| [&parts.face, &parts.assets]);
     serves(&stage.peer, files.cloned().collect(), &Arc::default());
     let mut held = Vec::new();
-    for parts in &versions[..MAX_PARTS_IN_USE] {
+    for parts in &versions[..most] {
         stage.names(parts.plugin(CARDS)).await;
         let mut asked = stage.asks().await;
         let assets = soon(asked.ready()).await.expect("they come");
         // Only a picture of it, as a page has that shows one.
         held.push(assets.files["ace.png"].clone());
     }
-    stage.names(versions[MAX_PARTS_IN_USE].plugin(CARDS)).await;
+    stage.names(versions[most].plugin(CARDS)).await;
     let refused = soon(stage.member.plugin_assets(CARDS)).await;
     assert_eq!(refused.err(), Some(PartError::TooMany));
     // The same again is another one in memory for as long as nobody has it all.

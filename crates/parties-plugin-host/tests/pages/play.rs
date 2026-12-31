@@ -275,7 +275,9 @@ async fn what_the_page_takes_can_be_asked_for() {
     assert!(!after.processor.is_zero());
 }
 
-/// Nothing a page does comes before a thread that carries a voice.
+/// Nothing a page does comes before a thread that carries a voice. On Linux
+/// this shows only that the page has a thread that can be asked: every ordinary
+/// one is said to have the same priority there.
 #[tokio::test]
 async fn a_page_runs_on_a_thread_of_low_priority() {
     let lowest = std::thread::spawn(|| {

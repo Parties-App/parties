@@ -403,7 +403,7 @@ impl Engine {
         let video = VideoService::new(platform.video_host());
         let disk = config.picture_cache.clone();
         let disk = disk.map(|dir| disk::picture_cache(dir, &store, &*platform, &runtime));
-        let plugin_pages = Arc::new(PluginPages::new(config.page_notes.clone()));
+        let plugin_pages = Arc::new(PluginPages::new(config.page_notes.clone(), &runtime));
         Ok(Self {
             shared: Arc::new(Shared {
                 platform,
@@ -826,8 +826,8 @@ impl Engine {
         self.shared.audio.shutdown();
         let mut state = self.shared.state.subscribe();
         let ended = async {
-            self.shared.plugin_pages.close(&self.shared.runtime).await;
-            let _ = state.wait_for(|state| state.sessions.is_empty()).await;
+            let pages = self.shared.plugin_pages.close(&self.shared.runtime);
+            let _ = tokio::join!(pages, state.wait_for(|state| state.sessions.is_empty()));
         };
         if tokio::time::timeout(CLOSE_TIMEOUT, ended).await.is_err() {
             tracing::warn!("sessions or pages were still ending when the engine closed");

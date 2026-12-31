@@ -32,8 +32,10 @@ pub(super) struct Board {
 /// What lies on it.
 pub(super) struct Plain {
     state: PluginPageState,
+    /// The number of the run that draws, or draws next.
+    run: u64,
     /// The newest page, if it was not taken yet.
-    newest: Option<Arc<Page>>,
+    newest: Option<Drawn>,
     /// The pictures of the package the newest page is of.
     assets: Option<Arc<PluginAssets>>,
     /// The pictures its plugin gave, of those the newest page names.
@@ -45,11 +47,19 @@ pub(super) struct Plain {
     acts: Option<Acts>,
 }
 
+/// A page, and which run has drawn it.
+pub(super) struct Drawn {
+    pub run: u64,
+    pub page: Arc<Page>,
+}
+
 /// What was not taken yet.
 #[derive(Default)]
 struct Fresh {
     state: bool,
     members: bool,
+    /// The pictures of the package.
+    packed: bool,
     /// Of the pictures the newest page names, so no more than it can.
     pictures: BTreeSet<String>,
     sounds: VecDeque<PageSound>,
@@ -57,7 +67,11 @@ struct Fresh {
 
 impl Fresh {
     fn is_empty(&self) -> bool {
-        !self.state && !self.members && self.pictures.is_empty() && self.sounds.is_empty()
+        !self.state
+            && !self.members
+            && !self.packed
+            && self.pictures.is_empty()
+            && self.sounds.is_empty()
     }
 }
 
@@ -78,13 +92,19 @@ impl Board {
         }
     }
 
-    pub fn act(&self, action: Action) -> bool {
+    /// Somebody did this to a page of this run.
+    pub fn act(&self, run: u64, action: Action) -> bool {
         let plain = self.plain();
-        plain.acts.as_ref().is_some_and(|act| act(action))
+        plain.acts_of(run).is_some_and(|act| act(action))
+    }
+
+    /// Whether a page of this run is live.
+    pub fn is_live(&self, run: u64) -> bool {
+        self.plain().acts_of(run).is_some()
     }
 
     /// What is new, and the newest page. `None` once the end was taken.
-    pub async fn news(&self) -> Option<(PluginPageNews, Option<Arc<Page>>)> {
+    pub async fn news(&self) -> Option<(PluginPageNews, Option<Drawn>)> {
         loop {
             {
                 let mut plain = self.plain();
@@ -121,16 +141,24 @@ impl Board {
     }
 }
 
-fn take(plain: &mut Plain) -> (PluginPageNews, Option<Arc<Page>>) {
+impl Plain {
+    fn acts_of(&self, run: u64) -> Option<&Acts> {
+        self.acts.as_ref().filter(|_| self.run == run)
+    }
+}
+
+fn take(plain: &mut Plain) -> (PluginPageNews, Option<Drawn>) {
     let Fresh {
         state,
         members,
+        packed,
         pictures,
         sounds,
     } = core::mem::take(&mut plain.news);
     let news = PluginPageNews {
         state: state.then(|| plain.state.clone()),
         page: None,
+        packed,
         pictures: pictures.into_iter().collect(),
         members,
         sounds: sounds.into(),

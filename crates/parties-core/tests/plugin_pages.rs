@@ -84,11 +84,16 @@ async fn two_members_play_on_the_page_of_one_activity() {
             Some(len) => format!("party picture {} card 64 {len}", party.activity),
             None => format!("party no-picture {} card", party.activity),
         };
+        for page in [&mut owner, &mut member] {
+            page.pictures.clear();
+        }
         party.orders(&order).await;
         for page in [&mut owner, &mut member] {
+            // It can be had before the news of it is taken.
+            let is_told = |page: &Drawer| page.pictures.contains(&"card".to_owned());
             let has = |page: &Drawer| page.page.picture(&card).map(|file| file.len()) == len;
-            page.until("the picture", has).await;
-            assert!(page.pictures.contains(&"card".to_owned()));
+            page.until("the picture", |page| has(page) && is_told(page))
+                .await;
         }
     }
 

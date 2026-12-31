@@ -79,7 +79,7 @@ async fn a_page_that_misbehaves_ends_alone() {
         party.tells(activity, order).await;
         if end == PluginPageEnd::WrongPages {
             // One such page is left out, and what was drawn stays.
-            for _ in 0..20 {
+            while !matches!(bad.page.state(), PluginPageState::Over(_)) {
                 // It is asked for a page after each of these.
                 party.tells(activity, "answer once more").await;
                 tokio::time::sleep(BETWEEN_PAGES).await;

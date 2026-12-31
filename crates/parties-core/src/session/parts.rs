@@ -32,7 +32,7 @@ use super::wire::Live;
 use super::{Command, SessionHandle};
 use crate::parts::{
     Outcome, PartError, PartKind, PartName, PartRequest, PartSlot, PartSlots, PartTicket,
-    PluginAssets, PluginCode, Unpacked,
+    PluginAssets, PluginCode, SessionSlots, Unpacked,
 };
 use crate::state::Change;
 use crate::transfer::worker::Hash;
@@ -68,7 +68,7 @@ pub(super) struct Parts {
     handed_out: BTreeMap<PartName, HandedOut>,
     /// How much of what callers wait for, or have something of, may be in use:
     /// also of parts that are not named any more.
-    slots: PartSlots,
+    slots: SessionSlots,
     /// What is not looked for or fetched yet.
     waits: Waits,
     /// The parts that were looked for and are not kept. Of those the server
@@ -183,13 +183,13 @@ impl Parts {
 
     /// The slot of a part somebody asks for anew: the one it has if it is being
     /// unpacked for somebody who does not wait any more.
-    fn slot(&self, name: &PartName, of_all: &PartSlots) -> Option<Arc<PartSlot>> {
+    fn slot(&mut self, name: &PartName, of_all: &PartSlots) -> Option<Arc<PartSlot>> {
         let running = self
             .running
             .as_ref()
             .filter(|running| running.name == *name);
         let slot = running.and_then(|running| running.slot.as_ref()?.upgrade());
-        slot.or_else(|| PartSlot::take(&self.slots, of_all, name.kind))
+        slot.or_else(|| self.slots.take(of_all, &name.plugin, name.kind))
     }
 
     /// What the server names now changed: only that is wanted from here on.

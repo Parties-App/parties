@@ -84,7 +84,10 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 parties-core = { path = ".", features = ["run-plugins"] }
 # A page for the tests: the core module of a test plugin as a component
 # (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT), as `parties-plugin-host` does it.
-wit-component = "0.254"
+wit-component = { version = "0.254", features = ["dummy-module"] }
+# The interface of a plugin, for the smallest component that has all of it
+# (the same licences).
+wit-parser = { version = "0.254", default-features = false, features = ["std"] }
 # With the network of the noise suppression, as in the clients.
 parties-audio = { path = "../parties-audio", features = ["denoise"] }
 # The tests run a scripted server and the engine in one process, on several

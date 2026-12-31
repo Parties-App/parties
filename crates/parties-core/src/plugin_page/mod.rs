@@ -55,9 +55,11 @@ pub struct RunPage {
     pub activity_id: u64,
     /// Where it is shown.
     pub context: PageContext,
-    /// The person was told that Parties ended while this plugin was open
-    /// ([`PluginPageEnd::EndedWhileOpen`]), and wants it all the same.
-    pub all_the_same: bool,
+    /// The person was told that Parties ended while it had this code
+    /// ([`PluginPageEnd::PartiesEnded`]), and wants it all the same. It says
+    /// nothing about any other code the plugin has meanwhile, and holds for as
+    /// long as the engine is there.
+    pub all_the_same: Option<PageCodeName>,
 }
 
 /// Why no page is run.
@@ -149,11 +151,10 @@ pub enum PluginPageEnd {
     /// The code or the pictures could not be had.
     #[error("a part of the plugin is missing: {0}")]
     Part(#[from] PartError),
-    /// Parties ended while this code was made ready or a page of it was open,
-    /// and so nobody opens it without the word of the person
-    /// ([`RunPage::all_the_same`]).
-    #[error("Parties ended while this plugin was open")]
-    EndedWhileOpen,
+    /// Parties ended while it had the code of this page, and so nobody opens it
+    /// without the word of the person ([`RunPage::all_the_same`]).
+    #[error("Parties ended while it had the code of this page")]
+    PartiesEnded(UnexpectedEnd),
     /// The code does not run here.
     #[error("the code of the page does not run: {0}")]
     Code(#[from] CodeFault),
@@ -172,6 +173,36 @@ pub enum PluginPageEnd {
     /// Something is wrong with Parties and not with the plugin.
     #[error("a fault of the program itself ended the page")]
     OurFault,
+}
+
+/// What is known of an end of Parties that nobody wanted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UnexpectedEnd {
+    /// What Parties did with the code.
+    pub during: CodeStage,
+    /// Which code it was, for [`RunPage::all_the_same`].
+    pub code: PageCodeName,
+}
+
+/// What Parties does with the code of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CodeStage {
+    /// It is made ready to run, or waits for that or for the plugin.
+    GettingReady,
+    /// A page of it is open, or was a moment ago.
+    Open,
+}
+
+/// Names the code of a page. There is nothing to do with it but to give it
+/// back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PageCodeName(pub(crate) [u8; 64]);
+
+impl fmt::Debug for PageCodeName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PageCodeName").finish_non_exhaustive()
+    }
 }
 
 /// Why the code of a page cannot be made ready.
@@ -224,6 +255,9 @@ pub struct PluginPageNews {
     /// What differs from the page that was given out before, however many
     /// there were between the two.
     pub page: Option<Difference>,
+    /// The pictures of the package came, are those of another version, or are
+    /// gone: there was no place for them beside those of the next one.
+    pub packed: bool,
     /// The pictures the plugin gave under these names came, changed or went
     /// ([`PluginPage::picture`]).
     pub pictures: Vec<String>,
@@ -254,6 +288,8 @@ pub struct PluginPage {
     board: Arc<Board>,
     /// What was given out last.
     shown: Arc<drawing::Page>,
+    /// The run of the plugin that has drawn it.
+    run: u64,
 }
 
 impl fmt::Debug for PluginPage {
@@ -311,15 +347,17 @@ impl PluginPage {
         &self.shown
     }
 
-    /// The file of a picture the page shows. `None` while it is not there, and
-    /// for one there is not. Those of the package are there with the page.
+    /// The file of a picture the page shows, right now: the news of a change may
+    /// still wait to be [taken](Self::next). `None` while it is not there, and
+    /// for one there is not. Those of the package are there with the page; when
+    /// they change or go, [`PluginPageNews::packed`] says so.
     #[must_use]
     pub fn picture(&self, picture: &Picture) -> Option<Bytes> {
         self.board.picture(picture)
     }
 
-    /// The members the page names, by their ids. Somebody nobody knows is not
-    /// among them.
+    /// The members the page names, by their ids, right now as
+    /// [`picture`](Self::picture). Somebody nobody knows is not among them.
     #[must_use]
     pub fn members(&self) -> Arc<[PageMember]> {
         self.board.members()
@@ -332,8 +370,9 @@ impl PluginPage {
         loop {
             let (mut news, newest) = self.board.news().await?;
             if let Some(newest) = newest {
-                let difference = Difference::between(&self.shown, &newest);
-                self.shown = newest;
+                let difference = Difference::between(&self.shown, &newest.page);
+                self.shown = newest.page;
+                self.run = newest.run;
                 news.page = (!difference.is_empty()).then_some(difference);
             }
             // A page may draw the same once more.
@@ -343,12 +382,19 @@ impl PluginPage {
         }
     }
 
-    /// A person did this on the page as it was given out last.
+    /// A person did this on the page as it was given out last. Nobody hears of
+    /// what is done to a page of a run that is over, also when the plugin has
+    /// drawn another one by now.
     pub fn act(&self, action: Action) -> Acted {
         if let Some(link) = self.link(&action) {
-            return Acted::Open(link.clone());
+            let is_live = self.board.is_live(self.run);
+            return if is_live {
+                Acted::Open(link.clone())
+            } else {
+                Acted::Refused
+            };
         }
-        if self.board.act(action) {
+        if self.board.act(self.run, action) {
             Acted::Told
         } else {
             Acted::Refused
@@ -396,7 +442,7 @@ pub(crate) struct PluginPages;
 
 #[cfg(not(feature = "run-plugins"))]
 impl PluginPages {
-    pub fn new(_notes: Option<std::path::PathBuf>) -> Self {
+    pub fn new(_notes: Option<std::path::PathBuf>, _runtime: &tokio::runtime::Handle) -> Self {
         Self
     }
 

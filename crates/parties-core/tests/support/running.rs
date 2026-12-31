@@ -195,7 +195,7 @@ pub fn wanted(activity_id: u64) -> RunPage {
     RunPage {
         activity_id,
         context: context(),
-        all_the_same: false,
+        all_the_same: None,
     }
 }
 
@@ -208,6 +208,8 @@ pub struct Drawer {
     pub sounds: Vec<PageSound>,
     /// How often the members were others.
     pub members: usize,
+    /// How often the pictures of the package were others.
+    pub packed: usize,
 }
 
 impl Drawer {
@@ -223,6 +225,7 @@ impl Drawer {
             pictures: Vec::new(),
             sounds: Vec::new(),
             members: 0,
+            packed: 0,
         })
     }
 
@@ -247,6 +250,7 @@ impl Drawer {
         self.pictures.extend(news.pictures);
         self.sounds.extend(news.sounds);
         self.members += usize::from(news.members);
+        self.packed += usize::from(news.packed);
         true
     }
 

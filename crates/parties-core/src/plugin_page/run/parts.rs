@@ -4,15 +4,18 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use tokio::time::{Instant, timeout, timeout_at};
+use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::driver::{Driver, Used};
 use super::standing::{Standing, Wanted, standing};
-use crate::limits::{PAGE_ACTIVITY_WITHIN, PAGE_PROGRESS_EVERY};
+use crate::limits::{PAGE_ACTIVITY_WITHIN, PAGE_PLACE_WITHIN, PAGE_PROGRESS_EVERY, PAGE_RETRY_MIN};
 use crate::parts::{PartError, PartRequest, PluginAssets, PluginCode};
 use crate::plugin_page::board::Plain;
-use crate::plugin_page::{PluginPageEnd, PluginPageState};
+use crate::plugin_page::{CodeFault, PageCodeName, PluginPageEnd, PluginPageState, UnexpectedEnd};
 use crate::state::SessionState;
+
+/// The parts of a page, whole.
+type Fetched = (Arc<PluginCode>, Arc<PluginAssets>);
 
 impl Driver {
     /// Waits until the plugin of the activity runs. Its parts.
@@ -62,18 +65,17 @@ impl Driver {
     }
 
     async fn make_ready(&mut self, parts: &Wanted) -> Result<bool, PluginPageEnd> {
-        let shared = Arc::clone(&self.shared);
-        let codes = &shared.plugin_pages.codes;
-        if core::mem::take(&mut self.all_the_same) {
-            self.trusted = Some(parts.code);
-        }
-        let is_trusted = self.trusted == Some(parts.code);
-        if !is_trusted && codes.is_suspect(parts.code).await {
-            return Err(PluginPageEnd::EndedWhileOpen);
+        let codes = Arc::clone(&self.place.pages.codes);
+        if let Some(during) = codes.ended_with(parts.code).await {
+            let code = PageCodeName(parts.code);
+            return Err(PluginPageEnd::PartiesEnded(UnexpectedEnd { during, code }));
         }
         let (code, assets) = match self.fetch(parts).await {
             Ok(fetched) => fetched,
-            Err(PartError::Replaced | PartError::NoSuchPlugin) => return Ok(false),
+            // An update may have gone by between the state and the request.
+            Err(PartError::Replaced | PartError::NoSuchPlugin | PartError::NoSuchPart) => {
+                return Ok(false);
+            }
             Err(PartError::Ended) => return Err(self.left()),
             Err(error) => return Err(error.into()),
         };
@@ -81,10 +83,15 @@ impl Driver {
         let component = code.component.clone();
         // It has a place among the parts in use until the compiler is done.
         drop(code);
-        let code = codes.load(parts.code, component).await?;
-        if is_trusted {
-            codes.trust(parts.code).await;
-        }
+        let code = match codes.load(parts.code, component).await {
+            // What it ran on before may have the room, here and in the other
+            // pages of the plugin, which do the same.
+            Err(PluginPageEnd::Code(CodeFault::NoRoom)) if self.used.is_some() => {
+                self.let_go().await;
+                return Ok(false);
+            }
+            loaded => loaded?,
+        };
         let parts = parts.clone();
         let old = self.used.replace(Used {
             parts,
@@ -97,13 +104,29 @@ impl Driver {
         Ok(true)
     }
 
-    async fn fetch(
-        &mut self,
-        parts: &Wanted,
-    ) -> Result<(Arc<PluginCode>, Arc<PluginAssets>), PartError> {
+    /// The parts of an update have the place of those they replace. When there
+    /// are more versions in use than that is for, the pages of the plugin let go
+    /// of what they had, the pictures of what is drawn included, and wait a
+    /// moment for each other.
+    async fn fetch(&mut self, parts: &Wanted) -> Result<Fetched, PartError> {
+        let until = Instant::now() + PAGE_PLACE_WITHIN;
+        let is_update = self.has_run || self.used.is_some();
+        loop {
+            match self.fetch_now(parts).await {
+                Err(PartError::TooMany) if is_update && Instant::now() < until => {
+                    self.let_go().await;
+                    self.board.say(Plain::forget_assets);
+                    sleep(PAGE_RETRY_MIN).await;
+                }
+                fetched => return fetched,
+            }
+        }
+    }
+
+    async fn fetch_now(&mut self, parts: &Wanted) -> Result<Fetched, PartError> {
         let mut code = self.session.plugin_code(&parts.plugin).await?;
         let mut assets = match parts.assets {
-            Some(_) => Some(self.assets(&parts.plugin).await?),
+            Some(_) => Some(self.session.plugin_assets(&parts.plugin).await?),
             None => None,
         };
         loop {
@@ -133,18 +156,6 @@ impl Driver {
             }
         }
     }
-
-    /// Those of an update go beside those that are drawn, unless there is no
-    /// place for both.
-    async fn assets(&mut self, plugin: &str) -> Result<PartRequest<PluginAssets>, PartError> {
-        let asked = self.session.plugin_assets(plugin).await;
-        let (Err(PartError::TooMany), Some(used)) = (&asked, &mut self.used) else {
-            return asked;
-        };
-        used.assets = no_assets();
-        self.board.say(Plain::forget_assets);
-        self.session.plugin_assets(plugin).await
-    }
 }
 
 fn no_assets() -> Arc<PluginAssets> {
@@ -152,3 +163,6 @@ fn no_assets() -> Arc<PluginAssets> {
         files: BTreeMap::new(),
     })
 }
+
+#[cfg(test)]
+mod tests;

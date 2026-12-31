@@ -14,7 +14,7 @@ use crate::cache::files::Folder;
 use crate::cache::seal::tests::keys;
 use crate::cache::tests::TempDir;
 use crate::limits::PART_WORK_AT_ONCE;
-use crate::parts::{PartKind, PartSlots};
+use crate::parts::{PartKind, PartStore, SessionSlots};
 
 /// A platform whose clock a test sets, in seconds.
 #[derive(Default)]
@@ -140,8 +140,9 @@ fn what_nobody_wants_any_more_is_not_kept() {
 
     // The assets nobody waits for have no slot any more.
     let (name, bytes) = part(PartKind::Assets);
-    let (session, all) = (PartSlots::default(), PartSlots::default());
-    let slot = PartSlot::take(&session, &all, PartKind::Assets).expect("a slot");
+    let all = PartStore::default().slots;
+    let slot = SessionSlots::default().take(&all, "cards", PartKind::Assets);
+    let slot = slot.expect("a slot");
     let reading = desk.reading(&name, Some(&slot));
     drop(slot);
     let end = reading.run(Some(bytes), wanted_for(u32::MAX));

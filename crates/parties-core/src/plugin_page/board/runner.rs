@@ -7,18 +7,7 @@ use crate::plugin_page::PluginPageEnd;
 impl Board {
     pub fn new(context: PageContext) -> Self {
         Self {
-            plain: Mutex::new(Plain {
-                state: PluginPageState::Connecting,
-                newest: None,
-                assets: None,
-                given: BTreeMap::new(),
-                members: Arc::default(),
-                news: Fresh {
-                    state: true,
-                    ..Fresh::default()
-                },
-                acts: None,
-            }),
+            plain: Mutex::new(Plain::stands_so(PluginPageState::Connecting)),
             to_drawer: Notify::new(),
             context: watch::Sender::new(context),
             is_stopped: watch::Sender::new(false),
@@ -56,23 +45,30 @@ impl Board {
     /// The page is over: what it had goes, and the first reason stays.
     pub fn end(&self, end: PluginPageEnd) {
         self.say(|plain| {
-            *plain = Plain {
-                state: PluginPageState::Over(end),
-                newest: None,
-                assets: None,
-                given: BTreeMap::new(),
-                members: Arc::default(),
-                news: Fresh {
-                    state: true,
-                    ..Fresh::default()
-                },
-                acts: None,
-            };
+            *plain = Plain::stands_so(PluginPageState::Over(end));
         });
     }
 }
 
 impl Plain {
+    /// Nothing but this, which nobody knows yet.
+    fn stands_so(state: PluginPageState) -> Self {
+        Self {
+            state,
+            // Whoever draws begins with a page of none.
+            run: 1,
+            newest: None,
+            assets: None,
+            given: BTreeMap::new(),
+            members: Arc::default(),
+            news: Fresh {
+                state: true,
+                ..Fresh::default()
+            },
+            acts: None,
+        }
+    }
+
     /// It stands so.
     pub fn stands(&mut self, state: PluginPageState) {
         self.news.state |= self.state != state;
@@ -86,27 +82,36 @@ impl Plain {
         let is_named = |name: &str| given.contains(name);
         self.given.retain(|name, _| is_named(name));
         self.news.pictures.retain(|name| is_named(name));
-        self.assets = Some(Arc::clone(assets));
+        let had = self.assets.replace(Arc::clone(assets));
+        self.news.packed |= match &had {
+            Some(had) => !Arc::ptr_eq(had, assets) && (has_files(had) || has_files(assets)),
+            None => has_files(assets),
+        };
         self.acts = Some(acts);
-        self.newest = Some(page);
+        let run = self.run;
+        self.newest = Some(Drawn { run, page });
     }
 
     /// Nothing runs. What was drawn stays, but nobody hears of what is done to
     /// it, and what it has yet to be heard of comes too late.
     pub fn halts(&mut self) {
         self.acts = None;
+        self.run += 1;
         self.news.sounds.clear();
         self.stands(PluginPageState::Connecting);
     }
 
-    /// There is no place for the pictures of what is drawn.
+    /// There is no place for the pictures of the package beside those of the
+    /// version that replaces it.
     pub fn forget_assets(&mut self) {
-        self.assets = None;
+        let had = self.assets.take();
+        self.news.packed |= had.is_some_and(|had| has_files(&had));
     }
 
+    /// The page that runs names these members.
     pub fn names(&mut self, members: Arc<[PageMember]>) {
+        self.news.members |= self.members != members;
         self.members = members;
-        self.news.members = true;
     }
 
     /// The plugin gave this picture, or takes it back. `keep` is called when
@@ -128,6 +133,10 @@ impl Plain {
             });
         }
     }
+}
+
+fn has_files(assets: &PluginAssets) -> bool {
+    !assets.files.is_empty()
 }
 
 #[cfg(test)]

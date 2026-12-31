@@ -2,26 +2,35 @@
 //! (`docs/architecture/21-plugins.md` section 4.4).
 //!
 //! From before a code is compiled until its last page is closed there is a file
-//! that names the code and this version of Parties. Whoever wrote it holds a
-//! lock on it for as long, which the system takes away when the process ends,
-//! however it does. So a file nobody holds is of a client that ended, and one
-//! that is held says nothing: several clients have the folder at a time.
+//! that names the code and this version of Parties, and says once a page of it
+//! runs that one did. Whoever wrote it holds a lock on it for as long, which the
+//! system takes away when the process ends, however it does. So a file nobody
+//! holds is of a client that ended, and one that is held says nothing: several
+//! clients have the folder at a time.
 //!
 //! None of this keeps anybody from a page but a file that is found. What cannot
 //! be written or read is in the log.
+//!
+//! All of this waits for the disk, so none of it is done where somebody else
+//! would wait with it ([`Disk`]).
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::Hash;
+use super::disk::Disk;
 use crate::cache::seal::hex;
 use crate::limits::MAX_PAGE_NOTES;
+use crate::plugin_page::CodeStage;
 
 /// A note, and one that is not whole yet.
 const WRITTEN: &str = "note";
 const BEGUN: &str = "new";
+
+/// What a note says at its end once a page of the code runs.
+const OPEN: &str = "open\n";
 
 /// Longer than any note is.
 const MAX_NOTE_LEN: u64 = 512;
@@ -30,21 +39,37 @@ const MAX_NOTE_LEN: u64 = 512;
 pub(super) struct Notes {
     dir: PathBuf,
     version: &'static str,
+    disk: Disk,
     /// Those of this process. `None`: it ends, and leaves none.
-    held: Mutex<Option<Vec<Weak<Note>>>>,
+    held: Mutex<Option<Vec<Arc<Held>>>>,
 }
 
-/// A note that is on the disk until this is dropped.
+/// A note that is on the disk until this is dropped, or [taken
+/// away](Self::take_away) before.
 pub(super) struct Note {
+    held: Arc<Held>,
+    disk: Disk,
+}
+
+/// The file of a note, for whoever takes it away first.
+pub(super) struct Held {
     path: PathBuf,
-    file: Mutex<Option<File>>,
+    /// `None` once it is taken away.
+    file: Mutex<Option<Written>>,
+}
+
+struct Written {
+    file: File,
+    /// It was written that a page runs, or tried.
+    says_open: bool,
 }
 
 impl Notes {
-    pub fn new(dir: PathBuf, version: &'static str) -> Self {
+    pub fn new(dir: PathBuf, version: &'static str, disk: Disk) -> Self {
         Self {
             dir,
             version,
+            disk,
             held: Mutex::new(Some(Vec::new())),
         }
     }
@@ -69,11 +94,13 @@ impl Notes {
         let note = note.ok()?;
         let mut held = lock(&self.held);
         let Some(held) = held.as_mut() else {
-            // It ended meanwhile, and the note goes with this.
+            // It ended meanwhile, and nobody else will take this one away.
+            note.take_away();
             return None;
         };
-        held.retain(|note| note.strong_count() > 0);
-        held.push(Arc::downgrade(&note));
+        // What is about to be taken away has somebody who does it.
+        held.retain(|held| Arc::strong_count(held) > 1);
+        held.push(Arc::clone(&note.held));
         Some(note)
     }
 
@@ -98,28 +125,45 @@ impl Notes {
             let _ = fs::remove_file(&begun);
             return Err(error);
         }
-        let file = Mutex::new(Some(file));
-        Ok(Note { path, file })
+        // A loss of power could leave it without its name otherwise. It is there
+        // for every other end all the same.
+        if let Err(error) = sync(&self.dir) {
+            tracing::warn!(%error, "the folder of the notes about the pages cannot be synced");
+        }
+        let says_open = false;
+        let file = Mutex::new(Some(Written { file, says_open }));
+        Ok(Note {
+            held: Arc::new(Held { path, file }),
+            disk: self.disk.clone(),
+        })
     }
 
     fn text(&self, code: &Hash) -> String {
-        format!("{}\n{}\n", self.version, hex(code))
+        format!("{}\n", self.head(code))
     }
 
-    /// Whether Parties, in this version, ended while it compiled this code or
-    /// had a page of it open. Notes of other versions go.
-    pub fn is_found(&self, code: &Hash) -> bool {
-        !self.found(code).is_empty()
+    /// What every note about this code begins with that a client of this version
+    /// wrote.
+    fn head(&self, code: &Hash) -> String {
+        format!("{}\n{}", self.version, hex(code))
+    }
+
+    /// What Parties, in this version, did with this code when it ended; the
+    /// latter of the two when it ended more than once. `None`: it never did.
+    /// Notes of other versions go.
+    pub fn find(&self, code: &Hash) -> Option<CodeStage> {
+        let found = self.found(code);
+        found.into_iter().map(|(_, stage)| stage).max()
     }
 
     /// The person wants this code all the same.
     pub fn forget(&self, code: &Hash) {
-        for path in self.found(code) {
+        for (path, _) in self.found(code) {
             remove(&path);
         }
     }
 
-    fn found(&self, code: &Hash) -> Vec<PathBuf> {
+    fn found(&self, code: &Hash) -> Vec<(PathBuf, CodeStage)> {
         let entries = match fs::read_dir(&self.dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
@@ -130,38 +174,57 @@ impl Notes {
         };
         let paths = entries.filter_map(|entry| Some(entry.ok()?.path()));
         let notes = paths.filter(|path| has_extension(path, WRITTEN) || has_extension(path, BEGUN));
-        let wanted = self.text(code);
-        let is_wanted = |path: &PathBuf| self.is_of(path, &wanted);
-        notes.take(MAX_PAGE_NOTES).filter(is_wanted).collect()
+        let wanted = self.head(code);
+        let of_code = |path: PathBuf| {
+            let stage = self.stage_in(&path, &wanted)?;
+            Some((path, stage))
+        };
+        notes.take(MAX_PAGE_NOTES).filter_map(of_code).collect()
     }
 
-    /// Whether this is the note of a client that ended, and says this. One that
-    /// says nothing to this version goes, and so does one that was never whole.
-    fn is_of(&self, path: &Path, wanted: &str) -> bool {
+    /// What this note says, if it is of a client that ended, and of the code it
+    /// begins with this for. One that says nothing to this version goes, and so
+    /// does one that was never whole.
+    fn stage_in(&self, path: &Path, wanted: &str) -> Option<CodeStage> {
         let text = match left_behind(path) {
             Ok(Some(text)) => text,
-            Ok(None) => return false,
+            Ok(None) => return None,
             Err(error) => {
                 tracing::warn!(%error, "a note about a page of a plugin cannot be read");
-                return false;
+                return None;
             }
         };
         let is_ours = text.lines().next() == Some(self.version);
         if !is_ours || has_extension(path, BEGUN) {
             remove(path);
-            return false;
+            return None;
         }
-        text == wanted
+        // Whatever the end of the client or the disk made of the rest, it had
+        // this code.
+        let rest = text.strip_prefix(wanted)?;
+        let says = rest.strip_prefix('\n').unwrap_or_default();
+        Some(if says.starts_with(OPEN) {
+            CodeStage::Open
+        } else {
+            CodeStage::GettingReady
+        })
     }
 
     /// Parties ends because somebody wants it to: whatever runs until then
-    /// leaves no note, the compiler included.
-    pub fn end(&self) {
-        let held = lock(&self.held).take();
-        for note in held.iter().flatten().filter_map(Weak::upgrade) {
-            note.take_away();
-        }
+    /// leaves no note, the compiler included. Those there are, for whoever takes
+    /// them away.
+    pub fn end(&self) -> Vec<Arc<Held>> {
+        lock(&self.held).take().unwrap_or_default()
     }
+}
+
+/// Has the names in this folder on the disk. Windows has no such thing to ask
+/// for.
+fn sync(folder: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    File::open(folder)?.sync_all()?;
+    let _ = folder;
+    Ok(())
 }
 
 /// What a note says whose client ended. `None` while its client runs, and when
@@ -184,21 +247,48 @@ fn left_behind(path: &Path) -> io::Result<Option<String>> {
 }
 
 impl Note {
-    fn take_away(&self) {
-        let Some(file) = lock(&self.file).take() else {
+    /// A page of the code runs from here on. It is written once,
+    /// however often it is said.
+    pub fn opens(&self) {
+        let mut written = lock(&self.held.file);
+        let Some(written) = written.as_mut().filter(|written| !written.says_open) else {
             return;
         };
-        // One that cannot be removed says nothing at least.
-        if let Err(error) = file.set_len(0) {
-            tracing::warn!(%error, "a note about a page of a plugin cannot be emptied");
+        written.says_open = true;
+        let file = &mut written.file;
+        let said = file.write_all(OPEN.as_bytes());
+        if let Err(error) = said.and_then(|()| file.sync_all()) {
+            tracing::warn!(%error, "a note does not say that a page of a plugin is open");
         }
-        remove(&self.path);
+    }
+
+    pub fn take_away(&self) {
+        self.held.take_away();
     }
 }
 
 impl Drop for Note {
+    /// Whoever has it last may be the compiler or a thread that others need.
     fn drop(&mut self) {
-        self.take_away();
+        let held = Arc::clone(&self.held);
+        // Somebody may have done it, or be at it.
+        let is_away = held.file.try_lock().is_ok_and(|file| file.is_none());
+        if !is_away {
+            self.disk.later(move || held.take_away());
+        }
+    }
+}
+
+impl Held {
+    pub fn take_away(&self) {
+        let Some(written) = lock(&self.file).take() else {
+            return;
+        };
+        // One that cannot be removed says nothing at least.
+        if let Err(error) = written.file.set_len(0) {
+            tracing::warn!(%error, "a note about a page of a plugin cannot be emptied");
+        }
+        remove(&self.path);
     }
 }
 
@@ -221,4 +311,4 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

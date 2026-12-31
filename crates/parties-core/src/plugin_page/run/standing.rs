@@ -68,7 +68,7 @@ pub(super) fn reason_away(state: &SessionState) -> Option<DisconnectReason> {
 }
 
 /// What the end of its link is for a page. The link knows less than the state
-/// may say in a moment ([`is_told_more`]).
+/// may say in a moment ([`may_be_told_more`]).
 pub(super) fn end_of(over: PageOver) -> PluginPageEnd {
     match over {
         PageOver::NotFound => PluginPageEnd::NotFound,
@@ -111,7 +111,7 @@ pub(super) fn may_be_told_more(end: &PluginPageEnd) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::state::{Removal, RemovalKind};
     use core::time::Duration;
@@ -130,7 +130,7 @@ mod tests {
     }
 
     /// The plugin runs and has the activity.
-    fn playing() -> SessionState {
+    pub fn playing() -> SessionState {
         let id = "org.example.cards".to_owned();
         let address = PartyAddress::new(Host::parse("voice.example.org").unwrap(), 7800);
         let accepted = AuthOk {

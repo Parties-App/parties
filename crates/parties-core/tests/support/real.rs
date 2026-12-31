@@ -52,6 +52,20 @@ impl TempDir {
         &self.0
     }
 
+    /// Takes away the directories of a test process that was ended before it
+    /// could.
+    pub fn left_by(process: u32) {
+        let of_process = format!("-{process}-");
+        let entries = std::fs::read_dir(env!("CARGO_TARGET_TMPDIR"));
+        for entry in entries.into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("core-") && name.contains(&of_process) {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+
     /// A path inside the directory.
     pub fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)

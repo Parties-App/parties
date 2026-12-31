@@ -7,7 +7,8 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{STEP, join, server, shows, signed_in, started, tempdir};
+use common::server::started;
+use common::{STEP, join, server, shows, signed_in, tempdir};
 use parties_phone::call::CallNotice;
 use parties_phone::call_watch::CallDisplay;
 use parties_phone::client::Services;

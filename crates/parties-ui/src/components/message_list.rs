@@ -17,7 +17,7 @@ use lurq::{
 
 use super::{
     attachments::{Origin, attached},
-    avatar::{AvatarLook, avatar},
+    author::{Marked, author_picture, called_by_plugin},
     channel_list::{MENU_PADDING, MENU_ROW, MENU_RULE, menu_row},
     chat_scroll::ChatScroll,
     control::{Grouped, HasMenu, InGrid, Said, control, grid, grid_row, readable},
@@ -238,6 +238,7 @@ fn message(
         .spacing(8.0)
         .align_items(Alignment::Center)
         .child(text(TextRole::BodyStrong, tokens.text, &entry.author))
+        .marked(tokens, entry.by_plugin())
         .child(fixed(TextRole::Micro, tokens.text_muted, &entry.time));
     if entry.edited {
         heading = heading.child(
@@ -312,7 +313,7 @@ fn message(
     let row = Row::new()
         .width(FILL)
         .spacing(GUTTER)
-        .child(avatar(tokens, &entry.avatar, AvatarLook::plain(AVATAR)))
+        .child(author_picture(tokens, &entry.avatar, AVATAR))
         .child(body);
     let block = Column::new()
         .id(format!("message-{}", entry.id.0))
@@ -320,7 +321,7 @@ fn message(
         .width(FILL)
         .spacing(5.0)
         .has_menu(model, Command::OpenMessageMenu(entry.id));
-    let mut block = readable(tokens, model, block)
+    let mut block = readable(tokens, model, called_by_plugin(block, entry))
         .cell(line, 0)
         .focus_entry(newest);
     if came {
@@ -377,12 +378,13 @@ fn reply_reference(tokens: &Tokens, reply: &ReplyReference) -> Row {
         .spacing(6.0)
         .align_items(Alignment::Center)
         .child(icon(Icon::Reply, 14.0, tokens.text_muted))
-        .child(avatar(tokens, &reply.avatar, AvatarLook::plain(16.0)))
+        .child(author_picture(tokens, &reply.avatar, 16.0))
         .child(text(
             TextRole::CaptionStrong,
             tokens.text_secondary,
             &reply.author,
         ))
+        .marked(tokens, reply.avatar.is_plugin())
         .child(excerpt(TextRole::Caption, tokens.text_muted, &reply.excerpt).flex(1.0))
 }
 

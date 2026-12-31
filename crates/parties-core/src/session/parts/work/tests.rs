@@ -125,7 +125,7 @@ fn what_nobody_wants_any_more_is_not_kept() {
         let reading = desk.reading(&name, None);
         let end = reading.run(Some(bytes.clone()), wanted_for(steps));
         assert!(matches!(end, PartEnd::Stopped), "after {steps} steps");
-        assert_eq!(desk.disk().usage().files, 0);
+        assert_eq!(desk.disk().usage().files(), 0);
     }
     // One that is no part would be found out in the second step.
     let end = desk
@@ -136,7 +136,7 @@ fn what_nobody_wants_any_more_is_not_kept() {
         .reading(&name, None)
         .run(Some(bytes), wanted_for(u32::MAX));
     assert!(matches!(end, PartEnd::Here(_)));
-    assert_eq!(desk.disk().usage().files, 1);
+    assert_eq!(desk.disk().usage().files(), 1);
 
     // The assets nobody waits for have no slot any more.
     let (name, bytes) = part(PartKind::Assets);

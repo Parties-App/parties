@@ -6,7 +6,7 @@
 //! ([`FullPicture`]): the view model has them
 //! ([`ShellModel::full_picture`](crate::view_model::ShellModel::full_picture)).
 
-use super::{Attachment, Avatar, Chat, ChatItem, Message, MessageId, Picture, Transfer};
+use super::{Attachment, AuthorPicture, Chat, ChatItem, Message, MessageId, Picture, Transfer};
 
 /// What the viewer shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,7 +19,7 @@ pub struct PictureViewer {
     pub size: String,
     /// Who sent it.
     pub author: String,
-    pub avatar: Avatar,
+    pub avatar: AuthorPicture,
     /// The day it was sent, as the rule of the chat over its messages
     /// writes it, and the time of day.
     pub day: String,

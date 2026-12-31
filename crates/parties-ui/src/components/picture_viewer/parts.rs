@@ -11,7 +11,7 @@ use lurq::{
 
 use super::{
     super::{
-        avatar::{AvatarLook, avatar},
+        author::author_picture,
         control::{Said, control},
         file_name::file_name,
         icon::{Icon, icon},
@@ -79,7 +79,7 @@ pub(super) fn bar(
         .flex(1.0)
         .spacing(10.0)
         .align_items(Alignment::Center)
-        .child(avatar(tokens, &viewer.avatar, AvatarLook::plain(AVATAR)))
+        .child(author_picture(tokens, &viewer.avatar, AVATAR))
         .child(
             Column::new()
                 .flex(1.0)

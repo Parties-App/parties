@@ -25,7 +25,7 @@ pub enum ListField {
     Language,
     /// How much room the pictures kept on this computer may take, on the
     /// Storage page.
-    PictureCacheLimit,
+    StorageLimit,
     /// Who can join, and the text channel where the party says who joined, on the Overview
     /// page of a party's settings.
     JoinPolicy,
@@ -67,7 +67,7 @@ impl ListField {
         Self::ShareFrameRate,
         Self::NotificationSound,
         Self::Language,
-        Self::PictureCacheLimit,
+        Self::StorageLimit,
         Self::JoinPolicy,
         Self::DefaultChannel,
         Self::ChannelUserLimit,

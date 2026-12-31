@@ -259,7 +259,7 @@ fn a_message_that_leads_to_another_brings_it_into_view_each_time() {
         reply_to: Some(ReplyReference {
             message: Some(MessageId(20)),
             author: "Sara".to_owned(),
-            avatar: Avatar::monogram("S"),
+            avatar: Avatar::monogram("S").into(),
             excerpt: "Long ago".to_owned(),
         }),
         ..message(101)

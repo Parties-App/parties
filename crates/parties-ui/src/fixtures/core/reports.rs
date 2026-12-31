@@ -6,9 +6,9 @@ use crate::{
     commands::ReportCommand,
     fixtures::reports::show,
     model::{
-        CenterView, Confirm, ConfirmAction, Delivery, MessageId, MessageNow, PartySettingsPage,
-        Prompt, ReportActions, ReportDialog, ReportId, ReportOutcome, ReportSubject, ReportsState,
-        SettledReport, ShellState, ToastKind, UserId,
+        AuthorPicture, CenterView, Confirm, ConfirmAction, Delivery, MessageId, MessageNow,
+        PartySettingsPage, Prompt, ReportActions, ReportDialog, ReportId, ReportOutcome,
+        ReportSubject, ReportsState, SettledReport, ShellState, ToastKind, UserId,
     },
     msg,
 };
@@ -91,12 +91,15 @@ type About = (UserId, String, crate::model::Avatar, String);
 /// Who wrote a message that can be reported, and what it says.
 fn reported_message(state: &ShellState, id: MessageId) -> Option<About> {
     let message = state.chat.message(id)?;
+    let AuthorPicture::Member(avatar) = &message.avatar else {
+        return None;
+    };
     let theirs = !message.mine && message.delivery == Delivery::Sent;
     theirs.then(|| {
         (
             message.author_id,
             message.author.clone(),
-            message.avatar.clone(),
+            avatar.clone(),
             message.text.clone(),
         )
     })

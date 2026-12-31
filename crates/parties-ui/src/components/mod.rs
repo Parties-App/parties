@@ -84,6 +84,7 @@
 //! [`Command`](crate::commands::Command).
 
 mod attachments;
+mod author;
 pub mod avatar;
 pub mod camera_menu;
 mod card_place;

@@ -135,7 +135,7 @@ fn value(model: &ShellModel, page: OwnPage) -> Option<String> {
         OwnPage::Appearance => Some(model.light().label().to_owned()),
         OwnPage::Storage => {
             let storage = model.storage();
-            storage.keeps_pictures.then_some(storage.pictures_kept)
+            storage.keeps_files.then_some(storage.kept)
         }
         OwnPage::NameAndPicture | OwnPage::Voice | OwnPage::About => None,
     }

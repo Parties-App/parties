@@ -14,6 +14,13 @@ chat-write-message = Write a message
 # $author (String) - who wrote the message
 chat-replying-to = Replying to { $author }
 
+# The mark beside the name of a plugin of the party, in the chat. Tight.
+chat-plugin = Plugin
+
+# What a screen reader says for a plugin that wrote a message.
+# $name (String) - the name of the plugin
+chat-plugin-author = { $name }, plugin
+
 chat-editing = Editing your message
 
 # Beside a file whose upload failed. Tight.

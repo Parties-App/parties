@@ -22,6 +22,15 @@ fn found(mark: u8, len: u64, recorded: u64) -> Found {
     }
 }
 
+/// A cache of nothing but pictures.
+fn pictures(files: usize, bytes: u64, limit: u64) -> CacheUsage {
+    CacheUsage {
+        pictures: Kept { files, bytes },
+        limit,
+        ..CacheUsage::default()
+    }
+}
+
 /// Admits and inserts, as a write that succeeds does.
 fn store(index: &mut Index, mark: u8, len: u64, now: u64) -> Vec<Entry> {
     let gone = index.admit(&hash(mark), len, now).expect("admitted");
@@ -35,21 +44,14 @@ fn what_was_used_longest_ago_goes_first() {
     assert!(store(&mut index, 1, 100, 10).is_empty());
     assert!(store(&mut index, 2, 100, 11).is_empty());
     assert!(store(&mut index, 3, 100, 12).is_empty());
-    assert_eq!(
-        index.usage(),
-        CacheUsage {
-            files: 3,
-            bytes: 300,
-            limit: 300
-        }
-    );
+    assert_eq!(index.usage(), pictures(3, 300, 300));
     // A read of the first makes the second the oldest.
     assert!(!index.touch(hash(1), 100, 13, DAY));
     assert_eq!(index.order(), [hash(2), hash(3), hash(1)]);
     assert_eq!(store(&mut index, 4, 100, 14), [hash(2)]);
     // A longer file takes as many as it needs, oldest first.
     assert_eq!(store(&mut index, 5, 250, 15), [hash(3), hash(1), hash(4)]);
-    assert_eq!(index.usage().bytes, 250);
+    assert_eq!(index.usage().bytes(), 250);
     assert_eq!(index.order(), [hash(5)]);
 }
 
@@ -59,7 +61,7 @@ fn the_count_of_files_is_a_bound_too() {
     store(&mut index, 1, 1, 0);
     store(&mut index, 2, 1, 0);
     assert_eq!(store(&mut index, 3, 1, 0), [hash(1)]);
-    assert_eq!(index.usage().files, 2);
+    assert_eq!(index.usage().files(), 2);
 }
 
 #[test]
@@ -79,7 +81,7 @@ fn the_same_file_again_counts_once() {
     store(&mut index, 2, 40, 0);
     // Written again: nothing has to go for it, and it is the newest.
     assert!(store(&mut index, 1, 40, 1).is_empty());
-    assert_eq!(index.usage().bytes, 80);
+    assert_eq!(index.usage().bytes(), 80);
     assert_eq!(index.order(), [hash(2), hash(1)]);
 }
 
@@ -90,20 +92,13 @@ fn a_lowered_bound_shrinks_at_once() {
         store(&mut index, mark, 100, u64::from(mark));
     }
     assert_eq!(index.set_limit(250), [hash(1), hash(2), hash(3)]);
-    assert_eq!(
-        index.usage(),
-        CacheUsage {
-            files: 2,
-            bytes: 200,
-            limit: 250
-        }
-    );
+    assert_eq!(index.usage(), pictures(2, 200, 250));
     // Raised again: nothing comes back, nothing goes.
     assert!(index.set_limit(1_000).is_empty());
-    assert_eq!(index.usage().files, 2);
+    assert_eq!(index.usage().files(), 2);
     // Lowered to nothing: empty.
     assert_eq!(index.set_limit(0).len(), 2);
-    assert_eq!(index.usage().bytes, 0);
+    assert_eq!(index.usage().bytes(), 0);
 }
 
 #[test]
@@ -119,7 +114,7 @@ fn the_files_of_earlier_runs_come_before_those_of_this_one() {
         found(9, 100, 1),
     ]);
     assert!(gone.is_empty());
-    assert_eq!(index.usage().bytes, 400);
+    assert_eq!(index.usage().bytes(), 400);
     assert_eq!(index.order(), [hash(2), hash(3), hash(1), hash(9)]);
     // A read moves a file of an earlier run to the end.
     index.touch(hash(2), 100, 5_001, DAY);
@@ -136,7 +131,7 @@ fn a_folder_that_holds_too_much_is_cut_when_it_is_read() {
         found(4, 100, 40),
     ]);
     assert_eq!(gone, [hash(2), hash(3)]);
-    assert_eq!(index.usage().bytes, 200);
+    assert_eq!(index.usage().bytes(), 200);
 }
 
 #[test]
@@ -161,9 +156,9 @@ fn a_file_the_index_did_not_know_is_taken_in_when_it_is_read() {
     // Found on disk by a read: it counts from now on, and something
     // else goes for it.
     assert!(!index.touch(hash(3), 100, 1, DAY));
-    assert_eq!(index.usage().bytes, 300);
+    assert_eq!(index.usage().bytes(), 300);
     assert_eq!(index.trim(&hash(3)), [hash(1)]);
-    assert_eq!(index.usage().bytes, 200);
+    assert_eq!(index.usage().bytes(), 200);
     // The file that was just read is never the one that goes, even
     // when it alone is over the bound.
     index.touch(hash(4), 400, 2, DAY);
@@ -177,7 +172,7 @@ fn a_file_that_vanished_is_forgotten() {
     store(&mut index, 1, 100, 0);
     assert!(index.remove(&hash(1)));
     assert!(!index.remove(&hash(1)));
-    assert_eq!(index.usage().bytes, 0);
+    assert_eq!(index.usage().bytes(), 0);
 }
 
 #[test]
@@ -212,19 +207,12 @@ fn the_files_of_a_server_are_forgotten_together() {
     store(&mut index, 0x12, 50, 12);
     store(&mut index, 0x02, 100, 13);
     assert_eq!(index.remove_server(&hash(0x11).server), 2);
-    assert_eq!(
-        index.usage(),
-        CacheUsage {
-            files: 2,
-            bytes: 200,
-            limit: 1_000
-        }
-    );
+    assert_eq!(index.usage(), pictures(2, 200, 1_000));
     assert_eq!(index.order(), [hash(0x01), hash(0x02)]);
     // A server the index holds nothing of.
     assert_eq!(index.remove_server(&hash(0x31).server), 0);
     assert_eq!(index.remove_server(&hash(0x11).server), 0);
-    assert_eq!(index.usage().bytes, 200);
+    assert_eq!(index.usage().bytes(), 200);
 }
 
 #[test]
@@ -240,7 +228,7 @@ fn a_failed_write_gives_the_disk_a_rest() {
     index.rest_until(1_000);
     index.clear();
     assert!(index.admit(&hash(2), 100, 161).is_ok());
-    assert_eq!(index.usage().files, 0);
+    assert_eq!(index.usage().files(), 0);
 }
 
 // -----------------------------------------------------------------
@@ -375,8 +363,8 @@ proptest! {
                             index.insert(hash, len, now);
                             model.files.push((hash, len));
                             // Within both bounds after every write.
-                            prop_assert!(index.usage().bytes <= limit);
-                            prop_assert!(index.usage().files <= max_files);
+                            prop_assert!(index.usage().bytes() <= limit);
+                            prop_assert!(index.usage().files() <= max_files);
                         }
                     }
                 }
@@ -400,7 +388,7 @@ proptest! {
                     let gone = index.set_limit(limit);
                     let expected = model.make_room(0, 0, limit, max_files, None);
                     prop_assert_eq!(&gone, &expected);
-                    prop_assert!(index.usage().bytes <= limit);
+                    prop_assert!(index.usage().bytes() <= limit);
                 }
                 Step::Start { found } => {
                     let mut new = Vec::new();
@@ -447,7 +435,7 @@ proptest! {
             prop_assert_eq!(index.order(), order);
             prop_assert_eq!(
                 index.usage(),
-                CacheUsage { files: model.files.len(), bytes: model.bytes(), limit }
+                pictures(model.files.len(), model.bytes(), limit)
             );
         }
     }
@@ -479,7 +467,7 @@ fn parts_of_plugins_push_out_each_other_before_a_picture() {
     // A part that is longer than all of them may be is not taken, and nothing
     // went for it; a picture of that length is.
     assert_eq!(index.admit(&part(5), 51, 0), Err(Refused::TooLong));
-    assert_eq!(index.usage().bytes, 71);
+    assert_eq!(index.usage().bytes(), 71);
     // Half of the cache is not kept for them: the oldest goes, whatever it is.
     assert_eq!(store(&mut index, 6, 70, 0), [hash(1), part(3)]);
     assert_eq!(index.order(), [part(4), hash(6)]);
@@ -490,13 +478,13 @@ fn a_picture_and_a_part_of_one_name_are_two_files() {
     let mut index = Index::new(100, 100);
     store(&mut index, 1, 10, 0);
     store_part(&mut index, 1, 20, 0);
-    assert_eq!(index.usage().files, 2);
+    assert_eq!(index.usage().files(), 2);
     assert!(index.remove(&part(1)));
     assert!(index.contains(&hash(1)));
     // What went is not counted any more: their half is empty again.
     assert_eq!(store_part(&mut index, 2, 50, 0), []);
     index.remove_server(&hash(2).server);
-    assert_eq!(index.usage().bytes, 0);
+    assert_eq!(index.usage().bytes(), 0);
     assert_eq!(store_part(&mut index, 3, 50, 0), []);
     index.clear();
     assert_eq!(store_part(&mut index, 3, 50, 0), []);
@@ -515,4 +503,67 @@ fn what_the_folder_holds_and_a_lower_limit_are_held_to_the_half_of_parts() {
     assert_eq!(index.set_limit(80), []);
     assert_eq!(index.set_limit(58), [part(3)]);
     assert_eq!(index.order(), [hash(2)]);
+}
+
+/// The rows counted anew, each kind apart.
+fn counted(index: &Index) -> CacheUsage {
+    let of = |kind| {
+        let rows = index.rows.iter().filter(|(entry, _)| entry.kind == kind);
+        let lens: Vec<u64> = rows.map(|(_, row)| row.len).collect();
+        Kept {
+            files: lens.len(),
+            bytes: lens.iter().sum(),
+        }
+    };
+    CacheUsage {
+        pictures: of(Kind::Picture),
+        plugins: of(Kind::Plugin),
+        limit: index.usage.limit,
+    }
+}
+
+#[test]
+fn pictures_and_parts_of_plugins_are_counted_apart_whatever_happens_to_them() {
+    let mut index = Index::new(100, 100);
+    let says = |index: &Index, pictures: (usize, u64), plugins: (usize, u64)| {
+        let usage = index.usage();
+        assert_eq!(usage, counted(index), "it counts what it holds");
+        assert_eq!((usage.pictures.files, usage.pictures.bytes), pictures);
+        assert_eq!((usage.plugins.files, usage.plugins.bytes), plugins);
+        assert_eq!(usage.files(), pictures.0 + plugins.0);
+        assert_eq!(usage.bytes(), pictures.1 + plugins.1);
+    };
+    // What the folder holds at the start.
+    let files = [(hash(1), 30, 1), (part(2), 20, 2)];
+    let files = files.map(|(entry, len, recorded)| Found {
+        entry,
+        len,
+        recorded,
+    });
+    assert_eq!(index.merge(files), []);
+    says(&index, (1, 30), (1, 20));
+    // New ones, one in the place of one of the same name, and one that was
+    // read though the index did not know it.
+    store(&mut index, 3, 10, 3);
+    store_part(&mut index, 4, 10, 3);
+    store_part(&mut index, 4, 25, 4);
+    index.touch(part(5), 5, 5, DAY);
+    says(&index, (2, 40), (3, 50));
+    // A part pushes out a part, a picture whatever is the oldest.
+    assert_eq!(store_part(&mut index, 6, 15, 6), [part(2)]);
+    says(&index, (2, 40), (3, 45));
+    assert_eq!(store(&mut index, 7, 30, 7), [hash(1)]);
+    says(&index, (2, 40), (3, 45));
+    // A lower limit, a file that is gone, a party that was left, and all.
+    assert_eq!(index.set_limit(80), [part(4)]);
+    says(&index, (2, 40), (2, 20));
+    assert!(index.remove(&hash(3)) && index.remove(&part(5)));
+    says(&index, (1, 30), (1, 15));
+    index.touch(part(0x11), 5, 8, DAY);
+    index.touch(hash(0x12), 6, 8, DAY);
+    index.remove_server(&hash(0x11).server);
+    says(&index, (1, 30), (1, 15));
+    index.clear();
+    says(&index, (0, 0), (0, 0));
+    assert_eq!(index.usage().limit, 80, "the limit stays");
 }

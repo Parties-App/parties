@@ -2,7 +2,7 @@
 //! page says of them, what its list offers, where a limit goes, and when
 //! "Clear" asks for anything.
 
-use parties_core::CacheUsage;
+use parties_core::{CacheUsage, Kept};
 
 use super::super::lists::{choose, listed};
 use super::super::project::project;
@@ -16,15 +16,21 @@ fn go(view: &mut ViewState, sources: &Sources, command: Command) -> Vec<Effect> 
     route(view, sources, command, NOW)
 }
 
-/// A client whose engine keeps `files` files of `bytes` bytes on disk.
-fn keeping(files: usize, bytes: u64) -> Sources {
+/// A client whose engine keeps so many files and bytes of pictures and of
+/// plugins on disk.
+fn keeping_both(pictures: (usize, u64), plugins: (usize, u64)) -> Sources {
+    let kept = |(files, bytes)| Kept { files, bytes };
     let mut sources = sources(vec![]);
     sources.kept = Some(CacheUsage {
-        files,
-        bytes,
+        pictures: kept(pictures),
+        plugins: kept(plugins),
         limit: 256 * MIB,
     });
     sources
+}
+
+fn keeping(files: usize, bytes: u64) -> Sources {
+    keeping_both((files, bytes), (0, 0))
 }
 
 fn page(sources: &Sources) -> StorageSettings {
@@ -36,36 +42,40 @@ fn the_page_says_what_is_kept() {
     assert_eq!(
         page(&keeping(412, 40_055_603)),
         StorageSettings {
-            picture_limit: "256 MB".to_owned(),
-            pictures_kept: "38.1 MB in 412 pictures".to_owned(),
+            limit: "256 MB".to_owned(),
+            kept: "38.1 MB in 412 pictures".to_owned(),
             can_clear: true,
-            keeps_pictures: true,
+            keeps_files: true,
         }
     );
     // One is one.
-    assert_eq!(
-        page(&keeping(1, 2_048)).pictures_kept,
-        "2.0 KB in 1 picture"
-    );
+    assert_eq!(page(&keeping(1, 2_048)).kept, "2.0 KB in 1 picture");
+    // Files of plugins are no pictures, and what there is none of is not
+    // named.
+    let both = page(&keeping_both((412, 96 * MIB), (9, 23 * MIB)));
+    assert_eq!(both.kept, "96.0 MB in 412 pictures, 23.0 MB for plugins");
+    let plugins = page(&keeping_both((0, 0), (9, 23 * MIB)));
+    assert_eq!(plugins.kept, "23.0 MB for plugins");
+    assert!(both.can_clear && plugins.can_clear && !plugins.is_empty());
     // Nothing kept: nothing to clear.
     let empty = page(&keeping(0, 0));
-    assert_eq!(empty.pictures_kept, StorageSettings::nothing_kept());
-    assert!(!empty.can_clear && empty.keeps_pictures);
+    assert_eq!(empty.kept, StorageSettings::nothing_kept());
+    assert!(!empty.can_clear && empty.keeps_files && empty.is_empty());
     // An engine without a folder keeps none, and the page says so.
     let none = page(&sources(vec![]));
-    assert_eq!(none.pictures_kept, StorageSettings::not_kept());
-    assert!(!none.can_clear && !none.keeps_pictures);
+    assert_eq!(none.kept, StorageSettings::not_kept());
+    assert!(!none.can_clear && !none.keeps_files && !none.is_empty());
     // The limit is the row of the database, whatever the engine says.
     let mut sources = keeping(0, 0);
     sources.client.settings.storage.picture_cache_mib = 2048;
-    assert_eq!(page(&sources).picture_limit, "2 GB");
+    assert_eq!(page(&sources).limit, "2 GB");
 }
 
 #[test]
 fn a_limit_is_taken_from_the_list_and_written_at_once() {
     let mut sources = keeping(3, 5 * MIB);
     let mut view = ViewState::new(true, "Mila");
-    let offered = listed(ListField::PictureCacheLimit, &sources, &view).expect("a list");
+    let offered = listed(ListField::StorageLimit, &sources, &view).expect("a list");
     assert_eq!(
         offered.options,
         [
@@ -86,11 +96,11 @@ fn a_limit_is_taken_from_the_list_and_written_at_once() {
         go(
             &mut view,
             &sources,
-            Command::OpenList(ListField::PictureCacheLimit)
+            Command::OpenList(ListField::StorageLimit)
         )
         .is_empty()
     );
-    assert_eq!(view.open_list, Some(ListField::PictureCacheLimit));
+    assert_eq!(view.open_list, Some(ListField::StorageLimit));
     let effects = go(&mut view, &sources, Command::ChooseListOption(1));
     let [Effect::SaveSettings(saved)] = &effects[..] else {
         panic!("the settings are saved: {effects:?}");
@@ -99,20 +109,17 @@ fn a_limit_is_taken_from_the_list_and_written_at_once() {
     assert_eq!(view.open_list, None);
     // The page shows the limit before the database answered.
     write_through(&mut sources, &effects);
-    assert_eq!(
-        project(&sources, &view, NOW).storage.picture_limit,
-        "128 MB"
-    );
+    assert_eq!(project(&sources, &view, NOW).storage.limit, "128 MB");
     // The same limit again writes nothing; a place the list does not
     // have chooses nothing.
-    view.open_list = Some(ListField::PictureCacheLimit);
+    view.open_list = Some(ListField::StorageLimit);
     assert!(choose(&mut view, &sources, 1).is_empty());
-    view.open_list = Some(ListField::PictureCacheLimit);
+    view.open_list = Some(ListField::StorageLimit);
     assert!(choose(&mut view, &sources, 7).is_empty());
     // A limit that is on no list (a database written by hand) is shown as
     // it is, and marks nothing.
     sources.client.settings.storage.picture_cache_mib = 300;
-    let offered = listed(ListField::PictureCacheLimit, &sources, &view).expect("a list");
+    let offered = listed(ListField::StorageLimit, &sources, &view).expect("a list");
     assert_eq!(offered.current, "300 MB");
     assert!(!offered.options.contains(&offered.current));
 }
@@ -121,28 +128,36 @@ fn a_limit_is_taken_from_the_list_and_written_at_once() {
 fn a_client_that_keeps_nothing_has_no_limit_to_choose_and_nothing_to_clear() {
     let sources = sources(vec![]);
     let mut view = ViewState::new(true, "Mila");
-    assert_eq!(listed(ListField::PictureCacheLimit, &sources, &view), None);
+    assert_eq!(listed(ListField::StorageLimit, &sources, &view), None);
     go(
         &mut view,
         &sources,
-        Command::OpenList(ListField::PictureCacheLimit),
+        Command::OpenList(ListField::StorageLimit),
     );
     assert_eq!(view.open_list, None);
-    assert!(go(&mut view, &sources, Command::ClearPictureCache).is_empty());
+    assert!(go(&mut view, &sources, Command::ClearStorage).is_empty());
 }
 
 #[test]
 fn clear_asks_the_engine_only_while_something_is_kept() {
     let mut view = ViewState::new(true, "Mila");
     assert_eq!(
-        go(&mut view, &keeping(2, 4_096), Command::ClearPictureCache),
-        [Effect::ClearPictures]
+        go(&mut view, &keeping(2, 4_096), Command::ClearStorage),
+        [Effect::ClearStorage]
     );
-    assert!(go(&mut view, &keeping(0, 0), Command::ClearPictureCache).is_empty());
+    assert_eq!(
+        go(
+            &mut view,
+            &keeping_both((0, 0), (1, 4_096)),
+            Command::ClearStorage
+        ),
+        [Effect::ClearStorage]
+    );
+    assert!(go(&mut view, &keeping(0, 0), Command::ClearStorage).is_empty());
     // It waits its turn among the writes of the settings: a limit that
     // was set before it is in force when it runs.
-    assert!(Effect::ClearPictures.in_order());
-    assert!(!Effect::ClearPictures.sets_audio());
+    assert!(Effect::ClearStorage.in_order());
+    assert!(!Effect::ClearStorage.sets_audio());
 }
 
 #[test]

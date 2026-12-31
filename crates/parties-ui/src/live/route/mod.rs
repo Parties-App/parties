@@ -1111,8 +1111,8 @@ pub fn route(
             Vec::new()
         }
         // Only where something is kept: the button is deaf otherwise.
-        Command::ClearPictureCache => match sources.kept {
-            Some(kept) if kept.files > 0 => vec![Effect::ClearPictures],
+        Command::ClearStorage => match sources.kept {
+            Some(kept) if kept.files() > 0 => vec![Effect::ClearStorage],
             _ => Vec::new(),
         },
         Command::CommitDisplayName => commit_display_name(view, sources),

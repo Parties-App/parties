@@ -12,7 +12,7 @@ use lurq::layout::quad::QuadContent;
 use parties_ui::{
     Command,
     components::icon::Icon,
-    fixtures::{self, Pictures},
+    fixtures::{self, Pictures, glass_storage},
     model::{AppSwitch, Picture, Presence, SettingsPage, ShellState, View},
     theme::{LightId, Tokens, tokens::RADIUS_CONTROL},
     view_model::Abilities,
@@ -127,8 +127,8 @@ fn one_of_three_segments_is_chosen_and_acts_at_once() {
 #[test]
 fn the_rows_say_what_there_is_and_lead_there() {
     let mut state = me();
-    "214 MB".clone_into(&mut state.storage.pictures_kept);
-    state.storage.keeps_pictures = true;
+    "214 MB".clone_into(&mut state.storage.kept);
+    state.storage.keeps_files = true;
     let mut phone = you(state);
     assert_eq!(rows(&phone), PAGES.map(|page| format!("phone-you-{page}")));
     assert_eq!(value(&mut phone, "voice"), None);
@@ -144,7 +144,7 @@ fn the_rows_say_what_there_is_and_lead_there() {
     phone.change(|state| {
         state.keys.keys = other_keys();
         state.app.switches = vec![AppSwitch::NoticeStreams];
-        state.storage.keeps_pictures = false;
+        state.storage.keeps_files = false;
     });
     assert_eq!(value(&mut phone, "keys").as_deref(), Some("3 keys"));
     assert_eq!(value(&mut phone, "notifications").as_deref(), Some("On"));
@@ -193,8 +193,8 @@ fn the_rows_say_what_there_is_and_lead_there() {
 #[test]
 fn a_value_gives_way_before_the_name_does() {
     let mut state = me();
-    LONG.clone_into(&mut state.storage.pictures_kept);
-    state.storage.keeps_pictures = true;
+    LONG.clone_into(&mut state.storage.kept);
+    state.storage.keeps_files = true;
     let phone = you(state);
     assert_eq!(cut(&phone), [LONG]);
 }
@@ -336,26 +336,7 @@ fn the_switches_of_the_look_say_what_they_do() {
     );
 }
 
-// --- Storage and About ---
-
-#[test]
-fn kept_pictures_are_let_go_of_once_there_are_any() {
-    let mut state = me();
-    "214 MB".clone_into(&mut state.storage.pictures_kept);
-    state.storage.keeps_pictures = true;
-    state.storage.can_clear = true;
-    let mut phone = page(state, "storage");
-    phone.sent();
-    assert_eq!(texts(&phone, "phone-storage-kept"), ["In use", "214 MB"]);
-    phone.press("phone-storage-clear");
-    assert_eq!(phone.sent(), [Command::ClearPictureCache]);
-    assert!(phone.window.has_class("phone-storage-clear", "dim"));
-    phone.press("phone-storage-clear");
-    assert_eq!(phone.sent(), []);
-    phone.change(|state| state.storage.keeps_pictures = false);
-    let says = texts(&phone, "phone-storage-kept");
-    assert_eq!(says, ["Pictures are not kept on this phone."]);
-}
+// --- About ---
 
 #[test]
 fn about_says_which_application_this_is() {
@@ -435,8 +416,8 @@ fn full() -> ShellState {
     state.keys.keys = other_keys();
     state.app.language = Some("English".to_owned());
     state.app.do_not_disturb = true;
-    state.storage.keeps_pictures = true;
-    state.storage.can_clear = true;
+    // With what plugins take, too, the row lets go of the end of it.
+    state.storage = glass_storage("pictures").expect("a state");
     state
 }
 
@@ -446,7 +427,7 @@ fn long(state: &mut ShellState) {
         LONG.clone_into(&mut key.name);
         LONG.clone_into(&mut key.detail);
     }
-    LONG.clone_into(&mut state.storage.pictures_kept);
+    LONG.clone_into(&mut state.storage.kept);
     LONG.clone_into(&mut state.voice.input_device);
     state.voice.no_microphone = true;
 }

@@ -1,7 +1,7 @@
 //! The lists that hang from the header of a chat: the pinned messages and
 //! the search.
 
-use super::{Avatar, Message, MessageId, ReplyDraft};
+use super::{AuthorPicture, Message, MessageId, ReplyDraft};
 
 /// A list that hangs from the header of a chat.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,7 +26,7 @@ pub struct ChatSearch {
 pub struct MessageSummary {
     pub message: MessageId,
     pub author: String,
-    pub avatar: Avatar,
+    pub avatar: AuthorPicture,
     pub time: String,
     /// The start of its text.
     pub excerpt: String,

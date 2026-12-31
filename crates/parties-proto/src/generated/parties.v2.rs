@@ -819,6 +819,10 @@ pub struct ReplyReference {
     /// text is empty.
     #[prost(bool, tag = "5")]
     pub has_attachments: bool,
+    /// The id of the plugin that wrote the original (`Message.plugin_id`);
+    /// empty for every other, and from a server that does not say it here.
+    #[prost(string, tag = "6")]
+    pub plugin_id: ::prost::alloc::string::String,
 }
 /// One emoji on a message and how many members reacted with it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

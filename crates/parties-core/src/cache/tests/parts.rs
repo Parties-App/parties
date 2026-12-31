@@ -27,8 +27,17 @@ fn a_part_is_found_by_its_hash_and_for_its_server_alone() {
     assert!(kept.to_string_lossy().ends_with(".plugin"));
     // The next start of the client knows it, and what it is.
     let cache = DiskCache::in_folder(temp.path().to_owned(), MIN_CACHE_BYTES);
+    let watched = cache.watch();
     cache.open(NOON);
-    assert_eq!(cache.usage().files, 1);
+    let holds = CacheUsage {
+        plugins: Kept {
+            files: 1,
+            bytes: 5000,
+        },
+        limit: MIN_CACHE_BYTES,
+        ..CacheUsage::default()
+    };
+    assert_eq!((cache.usage(), *watched.borrow()), (holds, holds));
     let keys = enter(&cache, 1);
     assert_eq!(
         cache.get_file(PART, &keys, &part, NOON).as_deref(),
@@ -56,7 +65,7 @@ fn a_part_that_was_damaged_or_cut_short_is_not_there_and_goes() {
         assert_eq!(cache.get_file(PART, &keys, &part, NOON), None);
         assert!(!memory.holds(&entry));
     }
-    assert_eq!((cache.counters().rejected, cache.usage().bytes), (3, 0));
+    assert_eq!((cache.counters().rejected, cache.usage().bytes()), (3, 0));
 }
 
 /// A server that was set up anew gives another key: its folder is empty then,
@@ -108,7 +117,7 @@ fn a_part_may_be_as_long_as_the_largest_assets() {
         .expect("written");
     let next = DiskCache::in_folder(temp.path().to_owned(), MIN_CACHE_BYTES);
     next.open(NOON);
-    assert_eq!((next.usage().files, next.counters().rejected), (1, 1));
+    assert_eq!((next.usage().files(), next.counters().rejected), (1, 1));
     assert!(!folder.path(&entry).exists());
 }
 

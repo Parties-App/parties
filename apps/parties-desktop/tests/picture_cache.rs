@@ -47,7 +47,7 @@ async fn storage_says(shell: &parties_desktop::shell::Shell, kept: &str) -> Stor
     let model = shell.model();
     until(&format!("the Storage page saying {kept:?}"), || {
         model.dispatch(Command::ShowSettingsPage(SettingsPage::Storage));
-        model.snapshot().storage.pictures_kept == kept
+        model.snapshot().storage.kept == kept
     })
     .await;
     model.snapshot().storage
@@ -67,23 +67,23 @@ async fn the_pictures_live_in_the_data_directory_and_the_window_empties_them() {
 
     // The window of each says what its own folder holds.
     let page = storage_says(&first, "12.0 KB in 3 pictures").await;
-    assert_eq!(page.picture_limit, "256 MB");
-    assert!(page.can_clear && page.keeps_pictures);
+    assert_eq!(page.limit, "256 MB");
+    assert!(page.can_clear && page.keeps_files);
     assert!(kept.iter().all(|file| file.exists()));
     let page = storage_says(&second, StorageSettings::nothing_kept()).await;
-    assert!(page.keeps_pictures && !page.can_clear);
+    assert!(page.keeps_files && !page.can_clear);
     // A start that kept nothing made no folder for it.
     assert!(!trial.path().join("cache").exists());
 
     // "Clear" in the trial touches nothing of the other client.
-    second.model().dispatch(Command::ClearPictureCache);
+    second.model().dispatch(Command::ClearStorage);
     settled(&second).await;
     assert!(kept.iter().all(|file| file.exists()));
 
     // "Clear" in the first removes its files, and only what is the
     // cache's: the database and the logs beside it stay.
     first.model().dispatch(Command::ShowView(View::Settings));
-    first.model().dispatch(Command::ClearPictureCache);
+    first.model().dispatch(Command::ClearStorage);
     storage_says(&first, StorageSettings::nothing_kept()).await;
     settled(&first).await;
     assert!(kept.iter().all(|file| !file.exists()));

@@ -1,6 +1,6 @@
-//! "Storage": what the kept pictures take, and the button that lets go of
-//! them. The page is told to the state, which counts them only while it is in
-//! front.
+//! "Storage": what the kept pictures and plugins take, and the button that lets
+//! go of them. The page is told to the state, which counts them only while it is
+//! in front.
 
 use lurq::{
     app::{component::Component, ctx::Ctx},
@@ -12,6 +12,7 @@ use super::{inside, scrolls};
 use crate::{
     commands::Command,
     components::{
+        control::{Role, Said},
         phone::{
             buttons::{able, wide_button},
             frame::Frame,
@@ -40,23 +41,30 @@ impl Component for Storage {
         let frame = Frame::of(ctx);
         let model = ctx.props::<Navigation>().model().clone();
         let storage = model.storage();
-        let kept = if storage.keeps_pictures {
-            let value = Some(storage.pictures_kept.as_str());
-            words(&tokens, (msg::storage_in_use(), tokens.text), value)
+        let kept = |words: Column| words.id("phone-storage-kept").width(FILL).flex(0.0);
+        let content = if storage.keeps_files {
+            let name = (msg::storage_in_use(), tokens.text);
+            let plain = (tokens.control, tokens.text);
+            let clear = wide_button(&tokens, plain, None, msg::storage_clear());
+            let clear = able(
+                clear.id("phone-storage-clear"),
+                storage.can_clear,
+                model.command(Command::ClearStorage),
+            );
+            let said = kept(words(&tokens, name, Some(&storage.kept)));
+            let said = if storage.is_empty() {
+                said.role(Role::Status)
+            } else {
+                said
+            };
+            inside(Column::new())
+                .child(said)
+                .child(clear.called(msg::storage_clear_name()))
         } else {
             let line = msg::phone_pictures_not_kept();
-            Column::new().child(paragraph(TextRole::Body, tokens.text_secondary, line).width(FILL))
+            let line = paragraph(TextRole::Body, tokens.text_secondary, line).width(FILL);
+            inside(Column::new()).child(kept(Column::new().child(line)))
         };
-        let plain = (tokens.control, tokens.text);
-        let clear = wide_button(&tokens, plain, None, msg::storage_clear());
-        let clear = able(
-            clear.id("phone-storage-clear"),
-            storage.can_clear,
-            model.command(Command::ClearPictureCache),
-        );
-        let content = inside(Column::new())
-            .child(kept.id("phone-storage-kept").width(FILL).flex(0.0))
-            .child(clear);
         scrolls(&tokens, &frame, panels().child(panel(&tokens, content)))
     }
 }

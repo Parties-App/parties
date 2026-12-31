@@ -7,11 +7,11 @@ use parties_proto::v2::{self, overwrite::Target};
 use super::super::project;
 use crate::{
     live::{
-        source::{ChatData, PartyData, Sources},
+        source::{ChatData, PartyData, PluginIcons, Sources},
         testing::{EVERYONE, GENERAL, JONAS, ME, NOW, chat, data, message, one_party, role, table},
         view::ViewState,
     },
-    model::{Chat, ChatItem, MessageId, PartyId, UserId, View},
+    model::{AuthorPicture, Chat, ChatItem, MessageId, PartyId, UserId, View},
 };
 
 /// The chat of the window on the party with the id 1.
@@ -141,4 +141,75 @@ fn a_message_says_who_wrote_it_and_what_it_answers() {
             (UserId(JONAS), Some(None)),
         ]
     );
+}
+
+const RADIO: &str = "org.example.radio";
+/// The number the party gave the plugin as an author.
+const PLUGIN: u64 = 40;
+
+/// A message of Jonas that answers message 7, which the author `by` wrote.
+fn answers(by: u64, plugin_id: &str) -> v2::ReplyReference {
+    v2::ReplyReference {
+        message_id: 7,
+        author_id: by,
+        plugin_id: plugin_id.to_owned(),
+        excerpt: "now playing".to_owned(),
+        ..v2::ReplyReference::default()
+    }
+}
+
+#[test]
+fn a_plugin_is_told_by_its_id_wherever_a_message_is_named() {
+    let of_plugin = || {
+        let mut said = message(7, PLUGIN, "now playing");
+        RADIO.clone_into(&mut said.plugin_id);
+        said
+    };
+    let mut answer = message(8, JONAS, "what is on?");
+    answer.reply_to = Some(answers(PLUGIN, RADIO));
+    let mut sources = with_chat(chat(GENERAL, vec![of_plugin(), answer]));
+    let signs = |sources: &Sources| {
+        let party = &sources.sessions[0].data;
+        let draft = super::reply_draft(party, &of_plugin());
+        assert!(draft.by_plugin, "over the composer");
+        let listed = super::summary(party, &of_plugin(), NOW).avatar;
+        let chat = shown(sources);
+        let said = chat.message(MessageId(7)).expect("a message");
+        let answer = chat.message(MessageId(8)).expect("an answer");
+        assert!(said.by_plugin() && !answer.by_plugin());
+        let answered = answer.reply_to.as_ref().expect("a line").avatar.clone();
+        let signs = [said.avatar.clone(), answered, listed];
+        signs.map(|sign| match sign {
+            AuthorPicture::Plugin(plugin) => (plugin.icon.is_some(), plugin.is_gone),
+            AuthorPicture::Member(_) => panic!("a picture of a member"),
+        })
+    };
+    // The party does not have it, runs it, and its icon is here.
+    assert_eq!(signs(&sources), [(false, true); 3]);
+    data(&mut sources).plugin_icons = PluginIcons::with(&[(RADIO, None)]);
+    assert_eq!(signs(&sources), [(false, false); 3]);
+    data(&mut sources).plugin_icons = PluginIcons::with(&[(RADIO, Some(b"icon"))]);
+    assert_eq!(signs(&sources), [(true, false); 3]);
+}
+
+/// A server from before the answer said it leaves the id out, and a message
+/// that is gone has nobody. A name says nothing.
+#[test]
+fn an_answered_line_without_the_id_of_a_plugin_has_no_sign_of_one() {
+    let sources = party(|party| {
+        party.plugin_icons = PluginIcons::with(&[(RADIO, Some(b"icon"))]);
+    });
+    let party = &sources.sessions[0].data;
+    let older = super::reply_reference(party, &answers(PLUGIN, ""));
+    assert!(!older.avatar.is_plugin());
+    assert_eq!(older.excerpt, "now playing");
+    let deleted = v2::ReplyReference {
+        deleted: true,
+        ..answers(PLUGIN, RADIO)
+    };
+    let deleted = super::reply_reference(party, &deleted);
+    assert!(!deleted.avatar.is_plugin() && deleted.author.is_empty());
+    let member = super::summary(party, &message(9, JONAS, "Plugin"), NOW);
+    assert!(!member.avatar.is_plugin());
+    assert!(!super::reply_draft(party, &message(9, JONAS, "Plugin")).by_plugin);
 }

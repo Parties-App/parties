@@ -404,7 +404,7 @@ pub fn listed(field: ListField, sources: &Sources, view: &ViewState) -> Option<L
             language_label(settings.app.language.as_deref()),
         ),
         // A client that keeps no pictures on disk has no limit to choose.
-        ListField::PictureCacheLimit => {
+        ListField::StorageLimit => {
             sources.kept?;
             of(
                 StorageSettings::LIMITS_MIB
@@ -591,7 +591,7 @@ pub fn choose(view: &mut ViewState, sources: &Sources, index: usize) -> Vec<Effe
         }),
         // The engine follows the row: a lower limit removes at once what
         // is over it.
-        ListField::PictureCacheLimit => save(sources, |settings| {
+        ListField::StorageLimit => save(sources, |settings| {
             if let Some(limit) = StorageSettings::LIMITS_MIB.get(index) {
                 settings.storage.picture_cache_mib = *limit;
             }

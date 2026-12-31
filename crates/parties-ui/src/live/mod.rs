@@ -279,12 +279,12 @@
 //!   are made anew, off the window's thread. The page shows the limit,
 //!   which is a row of the client database
 //!   (`storage.picture_cache_mib`, chosen from the list
-//!   `PictureCacheLimit`) that the engine follows by itself, and what is
+//!   `StorageLimit`) that the engine follows by itself, and what is
 //!   kept right now, which every turn reads from the engine
 //!   ([`source::Sources::kept`]): two numbers the engine holds in memory.
 //!   A change of them starts a turn only while the page is in view
 //!   ([`route::kept_in_view`]). "Clear"
-//!   ([`Command::ClearPictureCache`](crate::Command)) removes every file
+//!   ([`Command::ClearStorage`](crate::Command)) removes every file
 //!   and makes the engine forget what it holds of them; the copies the
 //!   window draws at that moment are its own and stay until they are no
 //!   longer on show.
@@ -707,7 +707,7 @@
 //! | `JoinCodeRow::prefix` | Empty | The server keeps a code hashed and sends no part of it |
 //! | `ProfileCard::volume`, `ProfileCard::muted_for_me` in the next run | Set of the engine and heard at once; a new session starts from the default | A row in the client database |
 //! | The list `NotificationSound` | "Soft chime", the one set of cues there is, and "Off" | More sets of cues |
-//! | `StorageSettings` with an engine that was given no folder for pictures (`EngineConfig::picture_cache`) | "Pictures are not kept on this computer"; the list `PictureCacheLimit` does not open, and `ClearPictureCache` does nothing | Nothing in the window: the host names the folder, and the clients for desktops and phones do |
+//! | `StorageSettings` with an engine that was given no folder for pictures (`EngineConfig::picture_cache`) | "Pictures are not kept on this computer"; the list `StorageLimit` does not open, and `ClearStorage` does nothing | Nothing in the window: the host names the folder, and the clients for desktops and phones do |
 //! | The modes of a camera the system would not say (`Camera::modes` empty) | The two lists of the Video and sharing page offer every size and rate, and the camera runs at the closest it has | Nothing: the system is the one that knows |
 //! | Push to talk: the key itself | No command of the window carries a key going down or up. The input mode is the engine's; the shell calls [`LiveCore::set_talking`] for the key | Nothing: the key is the shell's |
 //! | A passkey or a hardware key (`CreateIdentity`, `RestoreIdentity`, `AddPasskey`, `AddHardwareKey`) in a core that was given no [`LiveOptions::authenticator`] | The dialog "Passkeys are not available here" (or "Hardware keys are not available here"), with the way around it | An [`authenticator::Authenticator`] from the shell: Windows has one, another system not yet |

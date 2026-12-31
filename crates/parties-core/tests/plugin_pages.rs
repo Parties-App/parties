@@ -14,15 +14,15 @@ use core::time::Duration;
 use parties_core::plugin_page::drawing::Picture;
 use parties_core::{
     Acted, DisconnectReason, EngineConfig, PluginPageEnd, PluginPageState, RemovalKind,
-    RunPageError,
+    RunPageError, ServerRef, SessionState,
 };
 use parties_perm::Permissions;
 use parties_proto::limits::MAX_OPEN_PAGES;
 use parties_proto::v2;
 use parties_testkit::LinkImpairment;
-use playing::{enable, starts, that_obeys};
+use playing::{enable, sign_in, starts, that_obeys};
 use running::*;
-use support::{config, soon, wait_for};
+use support::{Client, config, soon, wait_for};
 
 /// What one does is seen by the other, with pictures of the package and of the
 /// plugin, members and sounds.
@@ -401,5 +401,50 @@ async fn everything_of_a_page_is_given_back() {
         soon(gone).await;
     }
     Drawer::opens(member, party.activity).await;
+    party.server.shutdown().await;
+}
+
+/// A page that is open has all it needs in memory: "Clear" in the settings takes
+/// the files from the disk and nothing from the page. The next page has them
+/// fetched and kept again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_open_page_goes_on_when_the_kept_files_are_cleared() {
+    let party = Party::new(142).await;
+    let folder = support::real::TempDir::new("cleared");
+    let client = Client::with_config(
+        145,
+        EngineConfig {
+            picture_cache: Some(folder.path().to_owned()),
+            ..config()
+        },
+    );
+    let link = ServerRef::link(&party.server.link(None)).expect("a link");
+    let link = link.with_join_code(join_code(&party.owner).await);
+    let guest = sign_in(&client, link).await;
+    let knows = |state: &SessionState| state.plugins.activities.contains(party.activity);
+    wait_for(&mut guest.reader(), knows).await;
+    let mut page = Drawer::opens(&guest, party.activity).await;
+
+    let kept = client.engine.picture_cache();
+    // The face, the assets and the code.
+    let mut usage = kept.watch().expect("it has a folder");
+    let waits = usage.wait_for(|now| now.plugins.files == 3);
+    soon(waits).await.expect("the engine lives");
+    let left = kept.clear().await.expect("it has a folder");
+    assert_eq!((left.files(), left.bytes()), (0, 0));
+
+    party
+        .tells(party.activity, "draw table packed:ace.png")
+        .await;
+    let is_there = |page: &Drawer| page.drawn.nodes().len() == 3;
+    page.until("the table", is_there).await;
+    let picture = page.page.picture(&Picture::Packed("ace.png".to_owned()));
+    assert!(picture.expect("it has it still").starts_with(b"\x89PNG"));
+    page.page.stop().await;
+
+    // The face is in the state of the session, and nobody fetches it.
+    Drawer::opens(&guest, party.activity).await;
+    let waits = usage.wait_for(|now| now.plugins.files == 2);
+    soon(waits).await.expect("the engine lives");
     party.server.shutdown().await;
 }

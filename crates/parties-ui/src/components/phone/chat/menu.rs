@@ -10,6 +10,7 @@ use lurq::{
 use crate::{
     commands::{Command, ReportCommand},
     components::{
+        author::Marked,
         control::{Said, control},
         emoji_picker::cell_id,
         icon::{Icon, icon},
@@ -17,7 +18,7 @@ use crate::{
         phone::{
             buttons::able,
             connection_lost::lost_in_front,
-            frame::{Frame, TARGET},
+            frame::{Frame, GAP, TARGET},
             sheet_parts::{chosen, group_row, grouped, leads_on, sheet},
         },
         surface::FILL,
@@ -142,14 +143,21 @@ fn about(tokens: &Tokens, entry: &Message) -> Column {
         .class(EXCERPT_CLASS)
         .width(FILL)
         .max_lines(LINES);
-    Column::new()
+    let author = Row::new()
+        .id("phone-message-author")
         .width(FILL)
-        .spacing(2.0)
+        .spacing(GAP)
+        .align_items(Alignment::Center)
         .child(text(
             TextRole::CaptionStrong,
             tokens.text_secondary,
             &entry.author,
         ))
+        .marked(tokens, entry.by_plugin());
+    Column::new()
+        .width(FILL)
+        .spacing(2.0)
+        .child(author)
         .child(begins)
 }
 

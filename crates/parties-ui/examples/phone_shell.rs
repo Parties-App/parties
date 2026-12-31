@@ -53,6 +53,9 @@
 //!   over the space of the keyboard, `join-found` with the party of its code,
 //!   `trust` and `key-changed` about the key of a party, and `first-start`,
 //!   `backup` and `restore` of the first run.
+//!   `plugin-chat` is a channel plugins write in, `plugin-answer` an answer to
+//!   one with a long name and `plugin-sheet` the sheet of a message of one;
+//!   `storage`, `storage-nothing` and `storage-no-place` say what is kept.
 //!   `report-sheet` is the sheet that reports a message, just opened,
 //!   `report-sheet-refused` one about a person that was refused,
 //!   `report-sheet-writing` over the space of the keyboard, and
@@ -113,6 +116,8 @@ mod drawing;
 mod held;
 #[path = "phone_shell/licences.rs"]
 mod licences;
+#[path = "phone_shell/plugins.rs"]
+mod plugins;
 #[path = "phone_shell/reports.rs"]
 mod reports;
 #[path = "phone_shell/viewer.rs"]

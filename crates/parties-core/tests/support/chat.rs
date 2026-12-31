@@ -392,17 +392,14 @@ impl World {
                             .get(&send.channel_id)
                             .and_then(|messages| messages.get(&original))
                             .ok_or_else(|| status(StatusCode::NotFound))?;
+                        let quoted = &stored.message;
                         Some(v2::ReplyReference {
                             message_id: original,
-                            author_id: stored.message.author_id,
-                            excerpt: stored
-                                .message
-                                .text
-                                .chars()
-                                .take(MAX_REPLY_EXCERPT_CHARS)
-                                .collect(),
+                            author_id: quoted.author_id,
+                            excerpt: quoted.text.chars().take(MAX_REPLY_EXCERPT_CHARS).collect(),
                             deleted: false,
-                            has_attachments: !stored.message.attachments.is_empty(),
+                            has_attachments: !quoted.attachments.is_empty(),
+                            plugin_id: quoted.plugin_id.clone(),
                         })
                     }
                 };

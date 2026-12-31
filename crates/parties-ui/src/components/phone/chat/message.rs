@@ -18,7 +18,7 @@ use super::{
 use crate::{
     commands::Command,
     components::{
-        avatar::{AvatarLook, avatar},
+        author::{Marked, author_picture, called_by_plugin},
         control::{HasMenu, Said, control},
         icon::{Icon, icon},
         message_facts::{SENDING, is_worded, not_sent, system_words},
@@ -268,7 +268,7 @@ fn message(
 
     let rest = rests(model, window, Command::OpenMessageMenu(entry.id));
     let away = navigation.clone();
-    let mut block = Column::new()
+    let block = Column::new()
         .id(format!("message-{id}"))
         .class("message")
         .width(FILL)
@@ -283,6 +283,7 @@ fn message(
         .focusable(true)
         .focus_on_press(false)
         .ringed(tokens.focus_ring);
+    let mut block = called_by_plugin(block, entry);
     if lit {
         block = block
             .class("highlighted")
@@ -303,8 +304,8 @@ fn message(
 /// plugin wrote leads nowhere: it is no member.
 fn picture(tokens: &Tokens, model: &ShellModel, entry: &Message) -> Element {
     let id = format!("message-{}-picture", entry.id.0);
-    let picture = avatar(tokens, &entry.avatar, AvatarLook::plain(PICTURE));
-    if entry.by_plugin {
+    let picture = author_picture(tokens, &entry.avatar, PICTURE);
+    if entry.by_plugin() {
         return Row::new()
             .id(id)
             .size(TARGET, TARGET)
@@ -378,7 +379,7 @@ fn heading(tokens: &Tokens, navigation: &Navigation, entry: &Message) -> Row {
         .id(format!("message-{id}-author"))
         .flex_shrink(1.0)
         .child(text(TextRole::BodyStrong, tokens.text, &entry.author));
-    if !entry.by_plugin {
+    if !entry.by_plugin() {
         let card = Command::ToggleProfileCard(entry.author_id);
         author = author.on_click(navigation.model().command(card));
     }
@@ -387,6 +388,7 @@ fn heading(tokens: &Tokens, navigation: &Navigation, entry: &Message) -> Row {
         .spacing(GAP)
         .align_items(Alignment::Center)
         .child(author)
+        .marked(tokens, entry.by_plugin())
         .child(fixed(TextRole::Micro, tokens.text_muted, &entry.time));
     if entry.edited {
         let edited = fixed(TextRole::Micro, tokens.text_muted, msg::chat_edited());
@@ -409,12 +411,18 @@ fn answered(tokens: &Tokens, props: &ChatLineProps, id: u64, reply: &ReplyRefere
         .child(Rect::new(2.0, FILL).background(tokens.accent_line))
         .child(
             // However long the name is, some of what was said is there.
-            text(
-                TextRole::CaptionStrong,
-                tokens.text_secondary,
-                &reply.author,
-            )
-            .max_width(Dimension::Pct(50.0)),
+            Row::new()
+                .class("answered-author")
+                .max_width(Dimension::Pct(50.0))
+                .flex_shrink(1.0)
+                .spacing(GAP)
+                .align_items(Alignment::Center)
+                .child(text(
+                    TextRole::CaptionStrong,
+                    tokens.text_secondary,
+                    &reply.author,
+                ))
+                .marked(tokens, reply.avatar.is_plugin()),
         )
         .child(excerpt(TextRole::Caption, tokens.text_muted, &reply.excerpt).flex(1.0));
     let id = format!("message-{id}-answers");

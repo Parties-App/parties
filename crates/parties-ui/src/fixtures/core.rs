@@ -313,8 +313,8 @@ impl FixtureCore {
             Command::SetBackdropBlur(blur) => state.backdrop_blur = blur,
             Command::SetReduceMotion(on) => state.reduce_motion = on,
             Command::ShowSettingsPage(page) => state.settings_page = page,
-            Command::ClearPictureCache => {
-                StorageSettings::nothing_kept().clone_into(&mut state.storage.pictures_kept);
+            Command::ClearStorage => {
+                StorageSettings::nothing_kept().clone_into(&mut state.storage.kept);
                 state.storage.can_clear = false;
             }
             Command::CommitDisplayName => commit_display_name(state),

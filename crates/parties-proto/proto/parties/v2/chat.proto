@@ -67,6 +67,9 @@ message ReplyReference {
   // The original has attachments, which is all there is to show when its
   // text is empty.
   bool has_attachments = 5;
+  // The id of the plugin that wrote the original (`Message.plugin_id`);
+  // empty for every other, and from a server that does not say it here.
+  string plugin_id = 6;
 }
 
 // One emoji on a message and how many members reacted with it.

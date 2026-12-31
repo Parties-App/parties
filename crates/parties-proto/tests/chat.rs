@@ -251,6 +251,14 @@ fn message_state_golden_bytes() {
     };
     assert_golden(&reply, &hex("08 ac 02 20 01"));
 
+    let to_a_plugin = ReplyReference {
+        message_id: 300,
+        plugin_id: "a.b".to_owned(),
+        ..ReplyReference::default()
+    };
+    // ReplyReference.plugin_id = 6.
+    assert_golden(&to_a_plugin, &hex("08 ac 02 32 03 61 2e 62"));
+
     let token = Response {
         request_id: 4,
         status: None,
@@ -296,6 +304,7 @@ fn largest_message() -> Message {
             excerpt: widest(MAX_REPLY_EXCERPT_CHARS),
             deleted: false,
             has_attachments: true,
+            plugin_id: "a".repeat(MAX_PLUGIN_ID_LEN),
         }),
         attachments: vec![
             Attachment {

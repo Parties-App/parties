@@ -1428,17 +1428,15 @@ fn a_member_is_drawn_with_the_picture_the_engine_handed_out() {
     // The record names a picture the engine has not handed out yet:
     // initials, and nobody waits.
     let state = project(&sources, &view, NOW);
-    assert_eq!(messages(&state.chat)[0].avatar.picture, None);
-    assert_eq!(messages(&state.chat)[0].avatar.initials, "J");
+    let initials = crate::model::Avatar::monogram("J");
+    assert_eq!(messages(&state.chat)[0].avatar, initials.clone().into());
 
     // It arrives: every place that draws Jonas has it.
     let picture = Picture::from_bytes(bytes);
     data(&mut sources).pictures = Arc::new(BTreeMap::from([(hash, picture.clone())]));
     let state = project(&sources, &view, NOW);
-    assert_eq!(
-        messages(&state.chat)[0].avatar.picture,
-        Some(picture.clone())
-    );
+    let pictured = initials.with_picture(Some(picture.clone()));
+    assert_eq!(messages(&state.chat)[0].avatar, pictured.into());
     let jonas = state
         .members
         .groups

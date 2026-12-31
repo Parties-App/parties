@@ -3643,14 +3643,16 @@ has four parts, three of them pure:
     whoever can read that memory has it. The pictures a party shows its
     members are theirs to see; nothing takes back what was shown.
 - **The Storage page** of Settings is where the user bounds and empties
-  what is kept: one card, "Picture cache". "Keep up to" is a list of
+  what is kept: one card, "Pictures and plugins". "Keep up to" is a list of
   limits (64, 128, 256 and 512 MB, 1, 2 and 4 GB; a row of the client
   database, `storage.picture_cache_mib`); a lower limit removes what is
   over it at once. "In use" says what is kept now ("38.2 MB in 412
-  pictures", or "Nothing kept right now") and has "Clear", which removes
-  every file; the pictures the window draws at that moment stay on show,
-  being the window's own copies, and are fetched again when they are next
-  needed. The last line says what keeping them means: "Encrypted with a
+  pictures, 23.4 MB for plugins", either of the two alone, or "Nothing kept
+  right now") and has "Clear", which removes every file; the pictures the
+  window draws at that moment and an open page of a plugin stay on show,
+  being copies in memory, and are fetched again when they are next needed.
+  Whoever pressed "Clear" with a key is on the list of limits afterwards, for
+  the button is off then. The last line says what keeping them means: "Encrypted with a
   key each party gives when you enter. Without the party they cannot be
   read." A turn
   reads what is kept from the engine, which holds the numbers in memory;
@@ -3659,10 +3661,8 @@ has four parts, three of them pure:
   the window the design is drawn at already, and Appearance (8 pixels
   left; a setting takes 68) has no room for one more without starting to
   scroll. A client whose engine was given no folder says
-  "Pictures are not kept on this computer" there and offers neither. Not
-  built yet: the parts of plugins lie in the same cache, and with step P4 the
-  card is called "Pictures and plugins" and says how much each of the two
-  takes (decided on 2026-12-31, [the spec](../design/specs/plugins.md)).
+  "Nothing is kept on this computer" there and offers neither. A phone has
+  what is in use and "Clear", and no limit to choose.
 - **Streams are state, frames are not.** The room the user is in lists
   the streams the session mirrors (who shares what, what was announced,
   and for the user's own how many watch); every other room lists who

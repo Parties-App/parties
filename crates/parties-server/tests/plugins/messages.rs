@@ -442,6 +442,55 @@ fn members_react_to_it_answer_it_pin_it_and_find_it() {
     assert!(written(&mut h, owner, general).is_empty());
 }
 
+/// Whoever reads an answer to a plugin sees that it was one, also after the
+/// plugin was removed. An answer to a member with its name says nothing of
+/// the kind, and neither does one whose original is gone.
+#[test]
+fn an_answer_says_that_a_plugin_wrote_the_original() {
+    let (mut h, owner, general) = writing();
+    let ada = h.join(2, NAME);
+    let by_plugin = post(&mut h, general, "the next song").expect("written");
+    let by_member = h.send(ada, general, "the next song").id;
+    let answer = |h: &mut Harness, reply_to_id| {
+        let said = v2::SendMessage {
+            channel_id: general.0,
+            text: "thanks".to_owned(),
+            reply_to_id,
+            ..Default::default()
+        };
+        h.send_with(owner, said).id
+    };
+    let to_plugin = answer(&mut h, by_plugin);
+    let to_member = answer(&mut h, by_member);
+    h.check();
+
+    let quoted = |h: &mut Harness, client, answer: u64| {
+        let page = written(h, client, general);
+        let found = page.into_iter().find(|message| message.id == answer);
+        found.expect("the answer").reply_to.expect("it answers")
+    };
+    for client in [owner, ada] {
+        let reply = quoted(&mut h, client, to_plugin);
+        assert_eq!((reply.message_id, &reply.plugin_id[..]), (by_plugin, MUSIC));
+        assert_eq!(quoted(&mut h, client, to_member).plugin_id, "");
+    }
+
+    h.ok(owner, remove(false));
+    h.plugin_files_gone();
+    assert_eq!(quoted(&mut h, owner, to_plugin).plugin_id, MUSIC);
+    let mut h = h.restart();
+    let owner = h.join(OWNER_SEED, "Owner");
+    assert_eq!(quoted(&mut h, owner, to_plugin).plugin_id, MUSIC);
+
+    h.ok(owner, delete_message(by_plugin));
+    let gone = v2::ReplyReference {
+        message_id: by_plugin,
+        deleted: true,
+        ..Default::default()
+    };
+    assert_eq!(quoted(&mut h, owner, to_plugin), gone);
+}
+
 /// Without a bound a plugin that is installed again and again under new names
 /// would leave its traces for ever.
 #[test]

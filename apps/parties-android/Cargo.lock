@@ -3677,6 +3677,7 @@ dependencies = [
  "parties-identity",
  "parties-media",
  "parties-perm",
+ "parties-plugin-api",
  "parties-proto",
  "parties-store",
  "parties-transport",
@@ -3797,6 +3798,7 @@ version = "0.0.0"
 dependencies = [
  "flate2",
  "fluent-syntax",
+ "intl_pluralrules",
  "parties-proto",
  "semver",
  "sha2 0.11.1",

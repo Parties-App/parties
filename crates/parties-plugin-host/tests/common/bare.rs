@@ -43,7 +43,7 @@ const PAGE: &str = r#"
     (table (export "table") 1 funcref)
     (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) (i32.const 1024))
     (func (export "update")
-        (param $input i32) (param i64 i32 i32 i32 f32 i32 i32 i32 i32 i32) (result i32)
+        (param $input i32) (param i64 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)
         (if (i32.eq (local.get $input) (i32.const 1)) (then (call_indirect (i32.const 0))))
         (i32.const 0))
     (func (export "page") (result i32) (i32.const 16))"#;

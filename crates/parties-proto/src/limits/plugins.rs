@@ -91,6 +91,10 @@ pub const MAX_PLUGIN_TEXT_ARGUMENTS: usize = 8;
 /// characters.
 pub const MAX_PLUGIN_TEXT_KEY_CHARS: usize = 64;
 
+/// The last moment a message of a plugin can name, in milliseconds since the
+/// Unix epoch: the end of the year 9999 (21 section 4.3).
+pub const MAX_PLUGIN_MOMENT_MS: u64 = 253_402_300_799_999;
+
 /// How many lines of the log of a plugin `FetchPluginLog` gives at most (21
 /// section 6).
 pub const MAX_PLUGIN_LOG_LINES: usize = 200;

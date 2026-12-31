@@ -104,6 +104,7 @@ fn whatever_a_page_says_is_heard_with_one_wake() {
     assert_eq!(heard(&mut page, takes), once);
     let nodes = vec![Node {
         key: "root".to_owned(),
+        name: None,
         element: Element::Row,
         style: Style::default(),
         children: Vec::new(),

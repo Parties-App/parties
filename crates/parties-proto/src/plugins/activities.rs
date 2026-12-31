@@ -7,7 +7,8 @@
 use super::{PluginError, check_id, count, present, within};
 use crate::limits::{
     MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_ANSWER_CHARS, MAX_PLUGIN_COMMAND_ARGUMENT_CHARS,
-    MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_TEXT_ARGUMENTS, MAX_PLUGIN_TEXT_KEY_CHARS,
+    MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_MOMENT_MS, MAX_PLUGIN_TEXT_ARGUMENTS,
+    MAX_PLUGIN_TEXT_KEY_CHARS,
 };
 use crate::v2::plugin_argument::Value;
 use crate::v2::plugin_text::Kind;
@@ -131,6 +132,9 @@ fn check_argument(argument: &PluginArgument, most: usize) -> Result<(), PluginEr
     match &argument.value {
         Some(Value::Text(text)) => chars("an argument", text, most),
         Some(Value::Number(number)) if !number.is_finite() => Err(PluginError::NotFinite),
+        Some(Value::Moment(moment)) if moment.at_ms > MAX_PLUGIN_MOMENT_MS => {
+            Err(PluginError::LateMoment)
+        }
         _ => Ok(()),
     }
 }

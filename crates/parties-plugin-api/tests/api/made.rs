@@ -20,6 +20,7 @@ api = "1.0"
 name = "plugin-name"
 summary = "plugin-summary"
 publisher = "Parties"
+notice = "plugin-notice"
 
 [activity]
 channels = ["voice"]
@@ -40,6 +41,7 @@ connections = 64
 key = "client-secret"
 kind = "secret"
 label = "setting-client-secret"
+hint = "setting-client-secret-hint"
 required = true
 
 [[setting]]
@@ -59,7 +61,9 @@ const ENGLISH: &str = "\
 # What the owner reads before installing it
 plugin-name = Music
 plugin-summary = Plays music in a room
+plugin-notice = The service has terms of its own
 setting-client-secret = Secret of the application
+setting-client-secret-hint = The service gives it to those who ask
 setting-start = When somebody opens it
 start-queue = Go on with the queue
 start-stopped = Wait

@@ -93,6 +93,7 @@ fn one(names: &Names, plugin: &ListedPlugin) -> String {
         ("name", text_or_none(&info.name)),
         ("summary", text_or_none(&info.summary)),
         ("publisher", text_or_none(&info.publisher)),
+        ("notice", text_or_none(&info.notice)),
         ("version", text_or_none(&info.version)),
         ("on", yes_no(info.enabled)),
         ("state", state_name(info.state()).to_owned()),
@@ -123,7 +124,7 @@ fn one(names: &Names, plugin: &ListedPlugin) -> String {
     if !plugin.settings.is_empty() {
         let rows: Vec<Vec<String>> = plugin.settings.iter().map(setting_row).collect();
         text.push_str(&columns(
-            &["SETTING", "KIND", "REQUIRED", "VALUE", "WHAT"],
+            &["SETTING", "KIND", "REQUIRED", "VALUE", "WHAT", "HINT"],
             &rows,
         ));
     }
@@ -148,6 +149,7 @@ fn setting_row(setting: &PluginSetting) -> Vec<String> {
         yes_no(setting.required),
         value,
         text_or_none(&setting.label),
+        text_or_none(&setting.hint),
     ]
 }
 
@@ -156,8 +158,8 @@ mod tests {
     use parties_proto::v2::plugin_argument::Value as Argument;
     use parties_proto::v2::plugin_text::Kind;
     use parties_proto::v2::{
-        ActivityStatus, PluginArgument, PluginInfo, PluginLogSource, PluginMessage, PluginState,
-        PluginText,
+        ActivityStatus, PluginArgument, PluginInfo, PluginLogSource, PluginMessage, PluginMoment,
+        PluginMomentPart, PluginState, PluginText,
     };
 
     use super::*;
@@ -198,12 +200,18 @@ mod tests {
             name: name.to_owned(),
             value: Some(value),
         };
+        // All of it, whichever part a client would show.
+        let since = PluginMoment {
+            at_ms: 1_800_000_000_000,
+            part: PluginMomentPart::Time.into(),
+        };
         let message = PluginMessage {
             id: "playing".to_owned(),
             arguments: vec![
                 argument("who", Argument::MemberId(7)),
                 argument("what", Argument::Text("a\u{1b}[2Jsong\n".to_owned())),
                 argument("part", Argument::Number(1.5)),
+                argument("since", Argument::Moment(since)),
             ],
         };
         let names = Names {
@@ -236,7 +244,8 @@ mod tests {
             assert!(lines[1].contains(part), "{shown}");
         }
         assert!(lines[1].contains("playing who=member 7 what=a"), "{shown}");
-        assert!(lines[1].ends_with("part=1.5"), "{shown}");
+        let end = "part=1.5 since=2027-01-15 08:00:00Z";
+        assert!(lines[1].ends_with(end), "{shown}");
         assert!(lines[2].ends_with(NONE), "{shown}");
     }
 

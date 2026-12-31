@@ -52,6 +52,32 @@ fn told(plugin: &TestPlugin) -> Option<(PluginFacts, ListedPlugin)> {
     Some((facts, sent))
 }
 
+/// What whoever sets it up has to know comes in English, as its name does, and
+/// what it does not say is empty.
+#[test]
+fn a_notice_and_the_hints_of_settings_are_told() {
+    let setting = |key: &str, hint: &str| {
+        format!("[[setting]]\nkey = \"{key}\"\nkind = \"toggle\"\nlabel = \"label\"\n{hint}\n")
+    };
+    let settings = [setting("a", "hint = \"where\""), setting("b", "")].concat();
+    let texts = "name = Music\nsummary = Plays\nlabel = A setting\n\
+                 terms = The service has terms\nwhere = On its page\n";
+    let plugin = TestPlugin::new("org.example.music", "1.0.0")
+        .with_settings(&settings)
+        .with_texts(texts)
+        .with_file(
+            "l10n/pt.ftl",
+            b"terms = Os termos\nwhere = Na pagina\n".to_vec(),
+        );
+    let (_, without) = told(&plugin).expect("a package");
+    assert_eq!(without.info.notice, "");
+    let (_, sent) = told(&plugin.with_notice("terms")).expect("a package");
+    assert_eq!(sent.info.notice, "The service has terms");
+    let hints: Vec<_> = sent.settings.iter().map(|setting| &setting.hint).collect();
+    assert_eq!(hints, ["On its page", ""]);
+    assert_eq!(sent.settings[0].label, "A setting");
+}
+
 /// Everything as long and as often as the manifest lets it be.
 #[test]
 fn the_largest_manifest_is_listed_and_approved() {
@@ -68,15 +94,21 @@ fn the_largest_manifest_is_listed_and_approved() {
             // Three bytes a letter: what still fits the manifest.
             let default = "\u{20ac}".repeat(if n < 10 { 1024 } else { 1 });
             format!(
-                "[[setting]]\nkey = \"{key}\"\nkind = \"text\"\nlabel = \"label\"\ndefault = \"{default}\"\n"
+                "[[setting]]\nkey = \"{key}\"\nkind = \"text\"\nlabel = \"label\"\nhint = \"most\"\ndefault = \"{default}\"\n"
             )
         })
         .collect();
+    // Four bytes a letter, the most a line of a plugin may have.
+    let most = "\u{1f0a1}".repeat(200);
     let plugin = TestPlugin::new(&id, &version)
         .asking(&format!(
             "network = {network:?}\nvoice-play = true\nvoice-listen = true\nchat-post = true\nchat-read = true"
         ))
-        .with_settings(&settings);
+        .with_settings(&settings)
+        .with_notice("most")
+        .with_texts(&format!(
+            "name = Music\nsummary = Plays\nlabel = A setting\nmost = {most}\n"
+        ));
     let (facts, sent) = told(&plugin).expect("a package");
     assert_eq!(facts.asked().len(), 36);
     assert_eq!(sent.settings.len(), 32);

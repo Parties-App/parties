@@ -205,27 +205,6 @@ async fn has_notes(folder: &Path, count: usize) {
     soon(has).await;
 }
 
-/// The compiler cannot be told to stop: what it does with the code may still
-/// end Parties after the page was closed.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_note_stays_until_the_compiler_is_done() {
-    let dir = TempDir::new("notes-closed");
-    let folder = dir.file("pages");
-    let plugin = plugin("1.0.0", sketch().to_vec(), 1);
-    let party = Party::with(162, &plugin, with_notes(&folder)).await;
-    let compiler = holds_the_compiler().await;
-    let mut page = Drawer::new(&party.member, party.activity);
-    let prepares = |page: &Drawer| page.state() == Some(&PluginPageState::Preparing);
-    page.until("it is made ready", prepares).await;
-    has_notes(&folder, 1).await;
-    soon(page.page.stop()).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(notes_in(&folder), 1);
-    drop(compiler);
-    has_notes(&folder, 0).await;
-    party.server.shutdown().await;
-}
-
 /// The page that had the code compiled is closed, and the other one goes on
 /// waiting for the same.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

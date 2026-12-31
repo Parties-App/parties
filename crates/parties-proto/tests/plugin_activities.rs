@@ -17,8 +17,8 @@ use parties_proto::prost::Message as _;
 use parties_proto::snapshot::{ReadyAssembler, ReadyFrames};
 use parties_proto::v2::{
     ActivityStatus, ClientFrame, EndActivity, PluginArgument, PluginCommandOutcome, PluginMessage,
-    PluginText, PluginTimed, Ready, Response, RunCommand, RunCommandResult, ServerFrame,
-    StartActivity, client_frame::Body, plugin_argument::Value, plugin_text::Kind,
+    PluginMoment, PluginText, PluginTimed, Ready, Response, RunCommand, RunCommandResult,
+    ServerFrame, StartActivity, client_frame::Body, plugin_argument::Value, plugin_text::Kind,
     response::Payload, server_frame,
 };
 
@@ -114,6 +114,10 @@ fn argument(name: usize, value: Value) -> PluginArgument {
     }
 }
 
+fn moment(at_ms: u64, part: i32) -> PluginArgument {
+    argument(1, Value::Moment(PluginMoment { at_ms, part }))
+}
+
 /// The texts a plugin may give where `most` characters fit, and those it may
 /// not.
 fn texts(most: usize) -> (Vec<PluginText>, Vec<PluginText>) {
@@ -126,6 +130,9 @@ fn texts(most: usize) -> (Vec<PluginText>, Vec<PluginText>) {
         message(1, numbers(MAX_PLUGIN_TEXT_ARGUMENTS)),
         // Of a kind a later version has.
         message(1, vec![PluginArgument::default()]),
+        message(1, vec![moment(0, 0), moment(253_402_300_799_999, 3)]),
+        // A part of it a later version has.
+        message(1, vec![moment(1, 99)]),
     ];
     let bad = vec![
         PluginText::default(),
@@ -136,6 +143,9 @@ fn texts(most: usize) -> (Vec<PluginText>, Vec<PluginText>) {
         message(1, numbers(MAX_PLUGIN_TEXT_ARGUMENTS + 1)),
         message(1, vec![argument(1, Value::Number(f64::NAN))]),
         message(1, vec![argument(1, Value::Number(f64::INFINITY))]),
+        // The first one of the year 10000.
+        message(1, vec![moment(253_402_300_800_000, 1)]),
+        message(1, vec![moment(u64::MAX, 1)]),
     ];
     (good, bad)
 }

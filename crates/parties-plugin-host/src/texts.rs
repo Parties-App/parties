@@ -5,7 +5,7 @@ use parties_proto::v2::{self, plugin_argument, plugin_text::Kind};
 
 #[cfg(feature = "server")]
 use crate::bindings::server::parties::plugin::activities::Status;
-use crate::bindings::types::{ArgumentValue, Text, Timed};
+use crate::bindings::types::{ArgumentValue, MomentPart, Text, Timed};
 
 #[cfg(feature = "server")]
 pub(crate) fn wire_status(status: Status) -> v2::ActivityStatus {
@@ -46,5 +46,42 @@ fn wire_value(value: ArgumentValue) -> plugin_argument::Value {
         ArgumentValue::Text(text) => plugin_argument::Value::Text(text),
         ArgumentValue::Number(number) => plugin_argument::Value::Number(number),
         ArgumentValue::Member(member) => plugin_argument::Value::MemberId(member),
+        ArgumentValue::Moment(moment) => {
+            let part = match moment.part {
+                MomentPart::Time => v2::PluginMomentPart::Time,
+                MomentPart::Day => v2::PluginMomentPart::Day,
+                MomentPart::DayAndTime => v2::PluginMomentPart::DayAndTime,
+            };
+            plugin_argument::Value::Moment(v2::PluginMoment {
+                at_ms: moment.at_ms,
+                part: part.into(),
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use parties_proto::v2::PluginMomentPart;
+
+    use super::*;
+    use crate::bindings::types::Moment;
+
+    #[test]
+    fn a_moment_keeps_its_time_and_its_part() {
+        for (given, expected) in [
+            (MomentPart::Time, PluginMomentPart::Time),
+            (MomentPart::Day, PluginMomentPart::Day),
+            (MomentPart::DayAndTime, PluginMomentPart::DayAndTime),
+        ] {
+            let value = wire_value(ArgumentValue::Moment(Moment {
+                at_ms: 7,
+                part: given,
+            }));
+            let plugin_argument::Value::Moment(moment) = value else {
+                panic!("{value:?}");
+            };
+            assert_eq!((moment.at_ms, moment.part()), (7, expected));
+        }
     }
 }

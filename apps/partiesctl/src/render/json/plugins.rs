@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::{id, ids};
 use crate::output::PluginOutput;
+use crate::text::time;
 
 /// The name of the state of a plugin.
 pub(in crate::render) const fn state_name(state: PluginState) -> &'static str {
@@ -56,6 +57,7 @@ fn setting(setting: &PluginSetting) -> Value {
     json!({
         "key": setting.key,
         "label": setting.label,
+        "hint": (!setting.hint.is_empty()).then_some(&setting.hint),
         "kind": setting_kind_name(setting.kind()),
         "required": setting.required,
         "is_set": setting.is_set,
@@ -128,6 +130,7 @@ pub(in crate::render) fn line_of(status: &ActivityStatus) -> String {
                     Some(Argument::Text(text)) => text.clone(),
                     Some(Argument::Number(number)) => number.to_string(),
                     Some(Argument::MemberId(member)) => format!("member {member}"),
+                    Some(Argument::Moment(moment)) => time(moment.at_ms),
                 };
                 format!(" {}={value}", argument.name)
             });
@@ -144,6 +147,7 @@ fn plugin(plugin: &ListedPlugin) -> Value {
         "name": info.name,
         "summary": info.summary,
         "publisher": info.publisher,
+        "notice": (!info.notice.is_empty()).then_some(&info.notice),
         "enabled": info.enabled,
         "state": state_name(info.state()),
         "reason": info.reason,

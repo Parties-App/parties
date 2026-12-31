@@ -9,8 +9,8 @@ use core::mem::discriminant;
 use parties_plugin_api::page::{
     Action, Align, Axis, Button, Changed, Clock, Color, Difference, Element, Entrance, Fill,
     Justify, Label, Length, Link, Moved, New, Node, Page, PageFault, Picture, Placement, Progress,
-    ProgressValue, Scroll, Shape as Look, Sides, Size, Slider, Spot, Style, Text, TextField,
-    TextRole, ThemeColor, Timed, Toggle, Weight,
+    ProgressValue, Scroll, Shape as Look, Sides, Size, Slider, Spot, Style, Text, TextAlign,
+    TextField, TextRole, ThemeColor, Timed, Toggle, Weight,
 };
 use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
@@ -113,16 +113,13 @@ fn move_everything(page: &Page) {
         let keys: Vec<_> = (list.children.iter())
             .map(|child| nodes[*child as usize].key.as_str())
             .collect();
-        for (now, key) in keys.iter().enumerate() {
+        for key in &keys {
             let is_moved = |before: Option<&str>| {
                 let action = Action::MovedTo((*key).to_owned(), before.map(str::to_owned));
-                let is_moved = page.takes(&action);
-                assert!(!is_moved || !page.has_it_there(&action));
-                is_moved
+                page.takes(&action)
             };
-            let is_last = now + 1 == keys.len();
-            assert_eq!(is_moved(None), movable && !is_last, "to the end");
-            let is_first = now == 0;
+            assert_eq!(is_moved(None), movable, "to the end");
+            let is_first = *key == keys[0];
             assert_eq!(
                 is_moved(Some(keys[0])),
                 movable && !is_first,
@@ -313,6 +310,7 @@ impl Bytes<'_> {
                 text: self.text(),
                 role: self.role(),
                 lines: self.byte(),
+                align: self.one_of(&[TextAlign::Start, TextAlign::Center, TextAlign::End]),
                 said: self.is(),
             }),
             6 => Element::Image(self.picture()),
@@ -363,6 +361,7 @@ impl Bytes<'_> {
             15 => Element::Link(Link {
                 label: self.text(),
                 url: self.string(),
+                role: self.role(),
             }),
             _ => Element::Divider,
         }

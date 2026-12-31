@@ -7,7 +7,7 @@ use parties_plugin_api::limits::{
 };
 use parties_plugin_api::page::{
     Button, Element, Link, Node, NodeFault, Page, PageFault, Picture, Progress, ProgressValue,
-    Shape, Slider, Text, TextField, Toggle, Weight,
+    Shape, Slider, Text, TextField, TextRole, Toggle, Weight,
 };
 use parties_proto::limits::{MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURES, MAX_PLUGIN_TEXT_KEY_CHARS};
 use parties_proto::text::FORBIDDEN_IN_NAMES;
@@ -62,6 +62,7 @@ fn labelled(text: &Text) -> [Node; 8] {
         Element::Link(Link {
             label: label_of(),
             url: "https://example.org".to_owned(),
+            role: TextRole::Body,
         }),
     ]
     .map(|element| node("it", element, &[]));
@@ -178,6 +179,42 @@ fn what_is_read_of_a_node_is_its_name_or_its_text() {
     }
 }
 
+/// Of what a person can use they always hear what it is. Of everything else an
+/// empty name says that nothing is read, also one that only the page emptied.
+#[test]
+fn an_empty_name_hides_nothing_that_can_be_used() {
+    let label = plain("Label");
+    for node in labelled(&label)
+        .into_iter()
+        .filter(|node| node.name.is_none())
+    {
+        let is_used = matches!(
+            node.element,
+            Element::Button(_)
+                | Element::Link(_)
+                | Element::TextField(_)
+                | Element::Slider(_)
+                | Element::Toggle(_)
+        );
+        for name in ["", "\u{202e}\u{feff}"] {
+            let named = Node {
+                name: Some(plain(name)),
+                ..node.clone()
+            };
+            let page = allowed(alone(named));
+            let read = page.nodes()[1].read().cloned();
+            let expected = if is_used { &label } else { &plain("") };
+            assert_eq!(read.as_ref(), Some(expected), "{:?}", node.element);
+        }
+        // A message is not empty as far as anybody knows here.
+        let named = Node {
+            name: Some(message(Vec::new())),
+            ..node
+        };
+        assert_eq!(named.read(), named.name.as_ref());
+    }
+}
+
 #[test]
 fn every_name_and_value_counts() {
     let field = TextField {
@@ -196,6 +233,7 @@ fn every_name_and_value_counts() {
     let link = Link {
         label: plain(""),
         url: format!("https://example.org/{}", "x".repeat(980)),
+        role: TextRole::Body,
     };
     let button = Button {
         label: plain(&"x".repeat(950)),
@@ -385,8 +423,8 @@ fn a_link_has_a_length() {
     let link = |len: usize| {
         let start = "https://example.org/";
         let url = format!("{start}{}", "x".repeat(len - start.len()));
-        let label = plain("more");
-        with(Element::Link(Link { label, url }), |_| {})
+        let (label, role) = (plain("more"), TextRole::Body);
+        with(Element::Link(Link { label, url, role }), |_| {})
     };
     allowed(link(MAX_PAGE_LINK_LEN));
     assert_eq!(fault(link(MAX_PAGE_LINK_LEN + 1)), NodeFault::Link);

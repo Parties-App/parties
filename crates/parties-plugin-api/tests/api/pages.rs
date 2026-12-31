@@ -7,8 +7,8 @@ use parties_plugin_api::limits::{
 };
 use parties_plugin_api::page::{
     Button, Color, Element, Entrance, Fill, Label, Length, Link, Node, NodeFault, Page, PageFault,
-    Picture, Placement, Progress, ProgressValue, Shape, Sides, Size, Style, Text, TextField,
-    TextRole, Timed, Weight, is_packed_sound,
+    Picture, Placement, Progress, ProgressValue, Shape, Sides, Size, Style, Text, TextAlign,
+    TextField, TextRole, Timed, Weight, is_packed_sound,
 };
 use parties_proto::limits::{
     MAX_PAGE_PICTURE_NAME, MAX_PLUGIN_MOMENT_MS, MAX_PLUGIN_TEXT_ARGUMENTS,
@@ -52,6 +52,7 @@ pub fn label(text: Text) -> Element {
         text,
         role: TextRole::Body,
         lines: 0,
+        align: TextAlign::Start,
         said: false,
     })
 }
@@ -483,6 +484,7 @@ fn names_and_links_are_what_they_say() {
         is_page(Element::Link(Link {
             label: plain("more"),
             url: url.to_owned(),
+            role: TextRole::Body,
         }))
     };
     assert!(link("https://example.org/a"));

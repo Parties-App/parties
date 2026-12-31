@@ -136,9 +136,9 @@ fn a_row_is_moved_on_the_page_the_client_took_last() {
     // The last place of a row is the one that counts.
     assert!(desk.action(moved_to("a", None)));
     assert!(desk.action(moved_to("b", Some("a"))));
-    // Where it is, before what is no row, and what is none.
+    // Before itself, before what is no row, and what is none.
     for (key, before) in [
-        ("c", None),
+        ("a", Some("a")),
         ("a", Some("x")),
         ("a", Some("list")),
         ("x", None),
@@ -150,55 +150,59 @@ fn a_row_is_moved_on_the_page_the_client_took_last() {
     assert_eq!(all(&mut desk), expected.map(Input::Action));
 
     // The client has the old order until it takes the new one.
-    desk.publish(list(["b", "c", "a"]));
+    desk.publish(list(["b", "c", "x"]));
     assert!(desk.action(moved_to("a", None)));
     desk.news();
     assert!(!desk.action(moved_to("a", None)));
-    assert!(desk.action(moved_to("a", Some("b"))));
+    assert!(desk.action(moved_to("x", Some("b"))));
     // Once it has it, nothing new does not take it away.
     desk.news();
     assert!(desk.action(moved_to("c", None)));
 }
 
+/// The plugin has the first move by then, and the page shows it later or
+/// already: either way the last wish of the person is where the row is to stand.
 #[test]
-fn a_move_that_is_taken_back_is_not_heard_of() {
-    // Before the row that follows it, and before itself.
-    for back in [Some("b"), Some("a")] {
-        let mut desk = desk_with(["a", "b", "c"]);
-        assert!(desk.action(moved_to("a", Some("c"))));
-        assert!(!desk.action(moved_to("a", back)));
-        assert_eq!(all(&mut desk), []);
-    }
-    // Also when something came in between, which stays, as the moves of others
-    // do; and whatever cannot be done takes nothing back.
+fn a_row_that_is_put_back_after_its_move_was_heard_is_heard_of_again() {
+    let there = moved_to("b", None);
+    let back = moved_to("b", Some("c"));
+    let hears = |desk: &mut Desk, action: &Action| {
+        assert!(desk.action(action.clone()));
+        assert_eq!(all(desk), [Input::Action(action.clone())]);
+    };
+    // The page the client has shows nothing of it yet.
     let mut desk = desk_with(["a", "b", "c"]);
-    for action in [
-        moved_to("c", Some("a")),
-        moved_to("b", None),
-        pressed("c"),
-        moved_to("c", Some("b")),
-    ] {
-        assert!(desk.action(action));
-    }
-    assert!(!desk.action(moved_to("b", Some("x"))));
-    assert!(!desk.action(moved_to("c", None)));
-    let expected = [moved_to("b", None), pressed("c")];
-    assert_eq!(all(&mut desk), expected.map(Input::Action));
+    hears(&mut desk, &there);
+    hears(&mut desk, &back);
+    // There is one that does, and the client did not take it yet.
+    let mut desk = desk_with(["a", "b", "c"]);
+    hears(&mut desk, &there);
+    desk.publish(list(["a", "c", "b"]));
+    hears(&mut desk, &back);
+    // It did, and the person puts it back twice.
+    let mut desk = desk_with(["a", "b", "c"]);
+    hears(&mut desk, &there);
+    desk.publish(list(["a", "c", "b"]));
+    desk.news();
+    hears(&mut desk, &back);
+    hears(&mut desk, &there);
 }
 
-/// What nobody hears of leaves its place to others, and no more than that.
+/// Also when the last one leads back to where it was. One before the move of
+/// another row stays, for that row may stand beside it.
 #[test]
-fn a_move_that_is_taken_back_makes_room() {
+fn of_two_moves_of_a_row_the_last_one_waits() {
     let mut desk = desk_with(["a", "b", "c"]);
-    assert!(desk.action(moved_to("a", None)));
-    let fill = |desk: &mut Desk| (0..100).filter(|_| desk.action(pressed("b"))).count();
-    assert_eq!(fill(&mut desk), MAX_PAGE_ACTIONS - 1);
-    assert!(!desk.action(moved_to("a", Some("b"))));
-    assert_eq!(fill(&mut desk), 1);
-    // The second time nothing is there to take back.
-    assert!(!desk.action(moved_to("a", Some("b"))));
-    assert_eq!(fill(&mut desk), 0);
-    assert_eq!(all(&mut desk).len(), MAX_PAGE_ACTIONS);
+    let back = moved_to("b", Some("c"));
+    assert!(desk.action(moved_to("b", None)));
+    assert!(desk.action(back.clone()));
+    assert_eq!(all(&mut desk), [Input::Action(back.clone())]);
+
+    let moves = [moved_to("b", None), moved_to("a", Some("b")), back];
+    for action in moves.clone() {
+        assert!(desk.action(action));
+    }
+    assert_eq!(all(&mut desk), moves.map(Input::Action));
 }
 
 #[test]

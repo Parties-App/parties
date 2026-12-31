@@ -104,6 +104,8 @@ impl PluginFace {
     /// [`MAX_ACTIVITY_STATUS_CHARS`] characters, without those that draw nothing
     /// or turn the direction, for it stands beside words of the client.
     /// `member` says what to call a member, whether or not they are still there.
+    /// The name is shown and chooses nothing: a member may be called like one of
+    /// the choices of a selection.
     /// `moment` writes a moment of the time of the party as the client writes
     /// those of its messages: in its own language, in the time zone of its user.
     /// Nothing here knows that zone or guesses one.
@@ -181,7 +183,7 @@ fn value<'a>(
     let value = match argument.value.as_ref()? {
         Value::Text(text) => TextValue::Text(text.as_str().into()),
         Value::Number(number) => TextValue::Number(*number),
-        Value::MemberId(id) => TextValue::Text(member(*id).into()),
+        Value::MemberId(id) => TextValue::Written(member(*id).into()),
         Value::Moment(at) => TextValue::Written(moment(at).into()),
     };
     Some((&argument.name, value))

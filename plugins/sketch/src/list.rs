@@ -6,7 +6,8 @@ use crate::bindings::parties::plugin::types::{
     Argument, ArgumentValue, Message, Moment, MomentPart, Text,
 };
 use crate::bindings::parties::plugin::ui::{
-    Axis, Button, Clock, Element, Node, Picture, Scroll, TextField, TextRole, Weight,
+    Axis, Button, Clock, Element, Link, Node, Picture, Scroll, TextAlign, TextField, TextRole,
+    Weight,
 };
 use crate::draw::{label, node};
 
@@ -31,7 +32,7 @@ impl List {
     }
 
     pub fn page(&self, says: &str) -> Vec<Node> {
-        let mut root = node("root", Element::Column, vec![1, 2, 3, 4, 5, 6]);
+        let mut root = node("root", Element::Column, vec![1, 2, 3, 4, 5, 6, 7]);
         root.style.padding = (8.0, 12.0, 16.0, 20.0);
         let search = Element::TextField(TextField {
             label: Text::Plain("Search".to_owned()),
@@ -69,31 +70,38 @@ impl List {
             up: true,
             role: TextRole::Strong,
         });
+        let link = Element::Link(Link {
+            label: Text::Plain("SoundCloud".to_owned()),
+            url: "https://soundcloud.com".to_owned(),
+            role: TextRole::Caption,
+        });
         let queue = Element::Scroll(Scroll {
             axis: Axis::Vertical,
             movable: true,
         });
-        let first = 7;
+        let first = 8;
         let rows = (0..).map(|row| first + 3 * row).take(self.0.len());
+        let news = label(says, TextRole::Body, TextAlign::Center, true);
         let mut nodes = vec![
             root,
-            node("news", label(says, TextRole::Body, true), Vec::new()),
+            node("news", news, Vec::new()),
             node("search", search, Vec::new()),
             cover,
             node("left", left, Vec::new()),
             node("skip", skip, Vec::new()),
+            node("link", link, Vec::new()),
             node("queue", queue, rows.clone().collect()),
         ];
         for ((key, row), place) in self.0.iter().zip(rows).zip(1..) {
             let place = format!("place {place}");
-            let place = label(&place, TextRole::Detail, false);
+            let place = label(&place, TextRole::Detail, TextAlign::End, false);
             let mut whole = node(key, Element::Column, vec![row + 1, row + 2]);
             whole.name = Some(Text::Plain(format!("Song {key}")));
             nodes.extend([
                 whole,
                 node(
                     &format!("{key} name"),
-                    label(key, TextRole::Label, false),
+                    label(key, TextRole::Label, TextAlign::Start, false),
                     Vec::new(),
                 ),
                 node(&format!("{key} place"), place, Vec::new()),

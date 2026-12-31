@@ -47,8 +47,12 @@ interface types {
     }
 
     variant argument-value {
+        /// In a selection of a language file it takes the choice that is called so: with "game" in `$kind` that of
+        /// `[game]`.
         text(string),
         number(f64),
+        /// The client writes the name. In a selection it is like none of the choices, so the default one is taken,
+        /// whatever somebody calls themselves.
         member(member-id),
         moment(moment),
     }

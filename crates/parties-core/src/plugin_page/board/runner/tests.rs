@@ -1,7 +1,7 @@
 use core::time::Duration;
 
 use super::*;
-use crate::plugin_page::drawing::{Element, Label, Node, Size, TextRole};
+use crate::plugin_page::drawing::{Element, Label, Node, Size, TextAlign, TextRole};
 use crate::plugin_page::{Acted, PluginPage};
 
 fn context() -> PageContext {
@@ -42,6 +42,7 @@ fn drawn(text: &str, picture: &str) -> Arc<Page> {
         text: plain(text),
         role: TextRole::Body,
         lines: 0,
+        align: TextAlign::Start,
         said: false,
     });
     let picture = Element::Image(Picture::Given(picture.to_owned()));

@@ -38,16 +38,20 @@ interface ui {
         /// bytes.
         key: string,
         /// What is read out to those who have pages read to them, in place of what stands there. Nobody sees it.
-        /// Of a node whose name is an empty text nothing is read.
+        /// An empty text, also one of which nothing is left and a message that becomes one, says that nothing is read
+        /// of the node; but on a button, a link, a field, a slider and a toggle it counts as no name, for nobody could
+        /// tell what they use.
         ///
         /// - A picture and a symbol without one are decoration, and nothing is read of them.
         /// - An avatar without one is the name of its member.
+        /// - A clock without one is the time it shows, when it is reached. It is never read out by itself.
         /// - On a button, a link, a field, a slider, a toggle and a progress it takes the place of the label for
         ///   reading; the label is still what is seen. On a text it takes the place of the text.
         /// - On a row, a column, a stack, a scene and a scroll it makes a group of that name: what is in it is not read
         ///   piece by piece. What can be used in it is still reached, under its own name, and a text in it that is
         ///   `said` is still read out when it changes.
-        /// - A child of a `movable` scroll is called by it when it is moved.
+        /// - A child of a `movable` scroll is called by it when it is moved; without one, by the texts in it, in their
+        ///   order.
         name: option<text>,
         element: element,
         style: style,
@@ -70,7 +74,7 @@ interface ui {
         /// A picture. With a `name` it is one for those who do not see it, too.
         image(picture),
         /// A symbol of the client's own set: small letters, digits and `-`, 64 at most. One the client does not have
-        /// stays empty.
+        /// stays empty. Which there are is for document 21 to say (`docs/architecture/21-plugins.md`, section 5.2).
         icon(string),
         /// The picture of a member and the ring that says they speak. The client part gets neither.
         avatar(member-id),
@@ -127,15 +131,21 @@ interface ui {
         role: text-role,
         /// Lines before it is cut; 0 for as many as it needs.
         lines: u8,
+        /// Where its lines lie in the node: each of several, and the only one of a text in a node that is wider.
+        align: text-align,
         /// Read out to those who have pages read to them when it changes, after what is being said just then: the
         /// `name` of the node, or its `text` without one. It changes when that was another one on the page before under
         /// the same key, or when no text was there; another role, look or place is no change, and nor is `said` alone.
         /// So a text that comes later is read out. What is on the first page of a run is not, whatever a run before it
-        /// showed. That happens once a second at most, for all of the page together: what changed again until then is
-        /// read out only as it is by then. It is read out whether or not it can be seen: one with an opacity of 0 or
-        /// without a size says what only those have to be told who do not see the page.
+        /// showed, and nor is one that became empty. That happens once a second at most, for all of the page together:
+        /// what changed again until then is read out only as it is by then. It is read out whether or not it can be
+        /// seen: one with an opacity of 0 or without a size says what only those have to be told who do not see the
+        /// page.
         said: bool,
     }
+
+    /// `start` and `end` are the sides they are in `align`.
+    enum text-align { start, center, end }
 
     enum weight { primary, normal, quiet, danger }
 
@@ -145,7 +155,8 @@ interface ui {
         /// A picture in place of the label, which is still what the button is called.
         face: option<picture>,
         /// Only the symbol is drawn. The label is what the button is called and what a hint under the pointer says.
-        /// Without an `icon`, or with a `face`, this says nothing.
+        /// Without an `icon`, or with a `face`, this says nothing. When the client does not have the symbol, the label
+        /// is drawn.
         bare: bool,
         weight: weight,
         enabled: bool,
@@ -172,6 +183,7 @@ interface ui {
     /// steps is shown where it is, and stays there until the slider is moved.
     record slider { label: text, value: f32, least: f32, most: f32, step: f32, enabled: bool }
     record toggle { label: text, on: bool, enabled: bool }
+    /// The bar and the ring have the colour `ink` of the style; without one, the accent.
     record progress { label: text, shape: shape, value: progress-value }
     enum shape {
         bar,
@@ -195,7 +207,7 @@ interface ui {
     }
 
     /// An `http` or `https` address the client also opens from a message, of 2048 bytes at most.
-    record link { label: text, url: string }
+    record link { label: text, url: string, role: text-role }
 
     /// The client's palette, which follows its theme, or a colour of the plugin's own.
     variant color {
@@ -239,9 +251,11 @@ interface ui {
         opacity: f32,
         /// Of what lies directly in a scene. In anything else it says nothing, and nor does that of `entrance`.
         place: option<place>,
-        /// How it comes to new values. Without it, at once.
+        /// How it comes to new values. Without it, at once. To another place it moves only as what lies directly in a
+        /// scene: in a row, a column or a scroll what follows is at once where it belongs.
         motion: option<motion>,
-        /// Where it comes from when it first appears.
+        /// Where it comes from when it first appears. There is nothing of the kind for the end: what the next page
+        /// leaves out is gone at once.
         entrance: option<entrance>,
     }
 
@@ -307,12 +321,15 @@ world client-part {
         moved(tuple<string, f32>),
         toggled(tuple<string, bool>),
         /// The user moved a child of a `movable` scroll: its key, and the key of the child of the same scroll it is to
-        /// stand before; none for the end. On the newest page the client had then both were there, and the child was
-        /// somewhere else. The plugin may have drawn a newer one since, and that is why this is a neighbour and not a
-        /// number: a song that ended and left the queue makes every number behind it mean another place, and none of
-        /// the keys. When the neighbour is the one that is gone, the plugin decides. When the user moves the same child
-        /// several times in a row, `update` may hear of the last time only; and of none, when the child is back where
-        /// it was before `update` heard of any.
+        /// stand before, which is another one; none for the end. On the newest page the client had then both were
+        /// there, and the child may have stood just there: the user may have put it back after `update` heard of an
+        /// earlier move that no page shows yet. So what counts is the order the plugin has, and only when the child is
+        /// there in that as well is there nothing to do. When the server part keeps the order, the client part hands
+        /// every move on and compares nothing: what it knows may be older than a move that is on its way. The plugin
+        /// may have drawn a newer page since, and that is why this is a neighbour and not a number: a song that ended
+        /// and left the queue makes every number behind it mean another place, and none of the keys. When the neighbour
+        /// is the one that is gone, the plugin decides. When the user moves the same child several times in a row,
+        /// `update` may hear of the last time only.
         moved-to(tuple<string, option<string>>),
     }
 

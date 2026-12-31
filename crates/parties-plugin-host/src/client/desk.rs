@@ -143,9 +143,6 @@ impl Desk {
 
     /// Whether it waits for the page now.
     pub(super) fn action(&mut self, action: Action) -> bool {
-        if self.shown.has_it_there(&action) {
-            self.forget_moves_of(action.key());
-        }
         if !self.shown.takes(&action) {
             return false;
         }
@@ -161,16 +158,6 @@ impl Desk {
         self.actions += 1;
         self.inputs.push_back(Input::Action(action));
         true
-    }
-
-    /// Somebody put this back where the page has it: the page does not hear
-    /// that it was away, also when something else was done in between.
-    fn forget_moves_of(&mut self, key: &str) {
-        let before = self.inputs.len();
-        self.inputs.retain(
-            |input| !matches!(input, Input::Action(Action::MovedTo(moved, _)) if moved == key),
-        );
-        self.actions -= before - self.inputs.len();
     }
 
     /// The server part took what the page sent.

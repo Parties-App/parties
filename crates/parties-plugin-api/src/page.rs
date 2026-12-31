@@ -35,6 +35,7 @@ pub use self::style::{
     Align, Color, Curve, Entrance, Fill, Justify, Length, Motion, Placement, Sides, Style,
     ThemeColor,
 };
+use self::words::is_empty;
 pub use crate::place::is_packed_sound;
 
 /// A page that keeps every rule. The one that was there before the first has no
@@ -73,7 +74,8 @@ impl Page {
     /// in the order they have on it: of each that is to be [`said`](Label::said)
     /// what is [read of it](Node::read), if that was another one under its key
     /// before, or none. Where it lies, how it looks and whether it can be seen
-    /// does not matter.
+    /// does not matter. One that is empty is left out; a message may still
+    /// become an empty text, which is for whoever makes texts of them to see.
     ///
     /// On the first page of a run nothing is said, and `before` is `None`. A
     /// page is the first one when it comes with the news that its run is open,
@@ -92,63 +94,36 @@ impl Page {
             .collect();
         let has_changed = move |key, text| before.is_some() && earlier.get(key) != Some(&text);
         labels(self)
-            .filter(move |(key, said, text)| *said && has_changed(*key, *text))
+            .filter(|(_, said, text)| *said && !is_empty(text))
+            .filter(move |(key, _, text)| has_changed(*key, *text))
             .map(|(_, _, text)| text)
     }
 
-    /// Whether an action is one a person can do on this page, and one its
-    /// plugin has to hear of. Of all but [`Action::MovedTo`] only the action
+    /// Whether an action is one a person can do on this page. Of all but [`Action::MovedTo`] only the action
     /// itself is looked at.
     #[must_use]
     pub fn takes(&self, action: &Action) -> bool {
         action.is_possible()
             && match action {
-                Action::MovedTo(key, before) => {
-                    self.place_in_list(key, before.as_deref()) == Some(Place::Other)
-                }
+                Action::MovedTo(key, before) => self.is_moved_in_a_list(key, before.as_deref()),
                 _ => true,
             }
     }
 
-    /// Whether an action puts something in a list where this page has it.
-    #[must_use]
-    pub fn has_it_there(&self, action: &Action) -> bool {
-        match action {
-            Action::MovedTo(key, before) => {
-                self.place_in_list(key, before.as_deref()) == Some(Place::Same)
-            }
-            _ => false,
-        }
-    }
-
-    /// The place before `before`, or at the end, for what has this key, in the
-    /// list whose things can be moved that has both.
-    fn place_in_list(&self, key: &str, before: Option<&str>) -> Option<Place> {
+    /// Whether a list whose things can be moved has what has this key, and
+    /// another one with that of `before`, if there is one. It may stand there
+    /// already.
+    fn is_moved_in_a_list(&self, key: &str, before: Option<&str>) -> bool {
         let mut lists = self
             .nodes
             .iter()
             .filter(|node| matches!(node.element, Element::Scroll(Scroll { movable: true, .. })));
-        lists.find_map(|list| {
+        lists.any(|list| {
             let keys = || (list.children.iter()).map(|child| &*self.nodes[*child as usize].key);
-            let now = keys().position(|one| one == key)?;
-            let place = match before {
-                None => list.children.len(),
-                Some(before) => keys().position(|one| one == before)?,
-            };
-            // Before itself, and before the one that follows it already.
-            let is_same = place == now || place == now + 1;
-            Some(if is_same { Place::Same } else { Place::Other })
+            let has = |wanted: &str| keys().any(|one| one == wanted);
+            has(key) && before.is_none_or(|before| before != key && has(before))
         })
     }
-}
-
-/// Where something in a list is to be.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Place {
-    /// Where it is.
-    Same,
-    /// Somewhere else.
-    Other,
 }
 
 /// What a page uses and its client has to bring. The sounds are not among it:
@@ -180,11 +155,17 @@ pub struct Node {
 
 impl Node {
     /// What is read out of it to whoever does not see it: its name, or the text
-    /// of its element. A picture and a symbol without a name are decoration; an
-    /// avatar without one is the name of its member.
+    /// of its element. A picture and a symbol without a name are decoration, an
+    /// avatar without one is the name of its member, and a clock its time.
+    ///
+    /// With an empty name nothing is read of it. Something a person can use has
+    /// its own text then. A name that is a message may still become an empty
+    /// text, and whoever makes texts of messages does the same with it.
     #[must_use]
     pub fn read(&self) -> Option<&Text> {
-        self.name.as_ref().or_else(|| self.element.text())
+        let counts = |name: &&Text| !(self.element.is_used() && is_empty(name));
+        let name = self.name.as_ref().filter(counts);
+        name.or_else(|| self.element.text())
     }
 
     /// Its name and the text of its element.
@@ -287,6 +268,20 @@ impl Element {
         )
     }
 
+    /// Whether a person can do something with it, for which they have to know
+    /// what it is.
+    #[must_use]
+    pub fn is_used(&self) -> bool {
+        matches!(
+            self,
+            Self::Button(_)
+                | Self::Link(_)
+                | Self::TextField(_)
+                | Self::Slider(_)
+                | Self::Toggle(_)
+        )
+    }
+
     /// The text a person reads of it.
     #[must_use]
     pub fn text(&self) -> Option<&Text> {
@@ -375,8 +370,21 @@ pub struct Label {
     pub role: TextRole,
     /// Lines before it is cut; 0 for as many as it needs.
     pub lines: u8,
+    /// Where its lines lie in the node, one line in a wider node too.
+    pub align: TextAlign,
     /// It is read out when it changes ([`Page::said_after`]).
     pub said: bool,
+}
+
+/// Where the lines of a text lie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlign {
+    /// At the side of [`Align::Start`].
+    Start,
+    /// In the middle.
+    Center,
+    /// At the side of [`Align::End`].
+    End,
 }
 
 /// How much a button wants to be pressed.
@@ -505,4 +513,6 @@ pub struct Link {
     /// One of those `parties_proto::links::is_link` takes. A person is shown
     /// all of it before it is opened, for the label is the plugin's word.
     pub url: String,
+    /// What it is for.
+    pub role: TextRole,
 }

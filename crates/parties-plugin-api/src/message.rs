@@ -33,13 +33,14 @@ const FRACTION_DIGITS: usize = 15;
 /// What an argument of a text is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TextValue<'a> {
-    /// A text, which is shown as it is.
+    /// A text, which is shown as it is. In a selection it takes the choice that
+    /// is called so.
     Text(Cow<'a, str>),
     /// A number. It is shown in its plain form: `1000`, `0.5`, never `1e3`.
     Number(f64),
-    /// A text whoever shows it wrote, as a moment in the zone of its user. No
-    /// choice of a selection is that of such a text: its letters are not the
-    /// plugin's, and are others in another language.
+    /// A text whoever shows it wrote, as a moment in the zone of its user or the
+    /// name of a member. No choice of a selection is that of such a text: its
+    /// letters are not the plugin's.
     Written(Cow<'a, str>),
 }
 

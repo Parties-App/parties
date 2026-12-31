@@ -3,7 +3,7 @@
 use parties_plugin_api::page::{
     Action, Align, Axis, Button, Clock, Color, Curve, Element, Entrance, Fill, Justify, Label,
     Length, Link, Motion, Node, Picture, Placement, Progress, ProgressValue, Scroll, Shape, Sides,
-    Size, Slider, Style, TextField, TextRole, ThemeColor, Toggle, Weight,
+    Size, Slider, Style, TextAlign, TextField, TextRole, ThemeColor, Toggle, Weight,
 };
 
 use super::desk::{Context, Input, Member};
@@ -76,6 +76,11 @@ fn element(element: ui::Element) -> Element {
             text: wire_text(label.text),
             role: role(label.role),
             lines: label.lines,
+            align: match label.align {
+                ui::TextAlign::Start => TextAlign::Start,
+                ui::TextAlign::Center => TextAlign::Center,
+                ui::TextAlign::End => TextAlign::End,
+            },
             said: label.said,
         }),
         ui::Element::Image(shown) => Element::Image(picture(shown)),
@@ -134,6 +139,7 @@ fn element(element: ui::Element) -> Element {
         ui::Element::Link(link) => Element::Link(Link {
             label: wire_text(link.label),
             url: link.url,
+            role: role(link.role),
         }),
         ui::Element::Divider => Element::Divider,
     }

@@ -67,6 +67,11 @@ pub(super) fn clean(node: &mut Node) {
     }
 }
 
+/// Whether nothing is left of a text. Of a message nobody here can say.
+pub(super) fn is_empty(text: &Text) -> bool {
+    matches!(&text.kind, Some(Kind::Plain(text)) if text.is_empty())
+}
+
 fn clean_text(text: &mut Text, lines: Lines) {
     match &mut text.kind {
         None => {}

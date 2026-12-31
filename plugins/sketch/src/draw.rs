@@ -2,7 +2,8 @@
 
 use crate::bindings::parties::plugin::types::Text;
 use crate::bindings::parties::plugin::ui::{
-    Align, Button, Element, Justify, Label, Length, Link, Node, Picture, Style, TextRole, Weight,
+    Align, Button, Element, Justify, Label, Length, Link, Node, Picture, Style, TextAlign,
+    TextRole, Weight,
 };
 use crate::list::List;
 
@@ -101,6 +102,7 @@ fn named(word: &str) -> Element {
         "link" => Element::Link(Link {
             label: Text::Plain("A link".to_owned()),
             url: name.to_owned(),
+            role: TextRole::Body,
         }),
         _ => button(name),
     }
@@ -137,14 +139,15 @@ pub fn node(key: &str, element: Element, children: Vec<u32>) -> Node {
 }
 
 fn text(says: &str) -> Element {
-    label(says, TextRole::Body, false)
+    label(says, TextRole::Body, TextAlign::Start, false)
 }
 
-pub fn label(says: &str, role: TextRole, said: bool) -> Element {
+pub fn label(says: &str, role: TextRole, align: TextAlign, said: bool) -> Element {
     Element::Text(Label {
         text: Text::Plain(says.to_owned()),
         role,
         lines: 0,
+        align,
         said,
     })
 }

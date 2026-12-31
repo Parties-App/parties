@@ -679,12 +679,14 @@ These things `client.wit` got for the drawings; each is small and general.
 | What | Values | Who needs it, and what would happen without |
 |---|---|---|
 | Three more text roles | `label` = Label (13/500/17), `detail` = Detail (13/400/17), `strong` = BodyStrong (14/600/18). The five there are: `title` = HeadingLarge, `heading` = Title, `body` = Body, `caption` = Caption, `number` = BodyStrong with figures of one width. On phones the same roles of the phone | Every list. Without them names and their second lines are equally heavy |
-| A list whose rows can be moved | On `scroll`: `movable: bool`. Input `moved-to(key, before)`: the row, and the row it is to stand before, none for the end; a neighbour means the same on a page the plugin drew meanwhile, and a number would not. The client draws the lifted row, the line where it lands and the keys Alt+Up and Alt+Down | The queue. Without it: buttons "Up" and "Down" in each row |
+| A list whose rows can be moved | On `scroll`: `movable: bool`. Input `moved-to(key, before)`: the row, and the row it is to stand before, none for the end; a neighbour means the same on a page the plugin drew meanwhile, and a number would not. The row may stand there already, when it is put back. The client draws the lifted row, the line where it lands and the keys Alt+Up and Alt+Down | The queue. Without it: buttons "Up" and "Down" in each row |
 | An icon and a clear button in a text field | `text-field.icon: option<string>`, `clear: bool`; the label shows as the placeholder while the field is empty | The search. Without it: the label above, and a button beside the field |
 | A name for whoever does not see it | `node.name: option<text>`, on every node: read in place of what stands there. Without one a picture and a symbol are decoration. On a row, a column, a stack, a scene and a scroll it makes a group | The cards: without it nobody who cannot see them can play. The seats, the pot, the rows of the queue, the cross in each |
-| A button of a symbol alone | `button.bare: bool`: the label is its name and the hint under the pointer | The cross of a track, of the panel "Session" |
+| A button of a symbol alone | `button.bare: bool`: the label is its name and the hint under the pointer, and is drawn when the client does not have the symbol | The cross of a track, of the panel "Session" |
 | A text that is announced | `label.said: bool`: read out when it changes, politely, at most once a second, also when nobody can see it (`opacity` 0) | "Your turn", "You win 2,160", "Night Bus Home was added" |
 | A moment in a text | An argument `moment` of a message: `time`, `day` or `day-and-time`, written by the client in the zone of its user | "Since 20:14", "Plays at", "No track can start before 22:40". Without it: nobody can say a time of day, for a page is not told the zone |
+| Where the lines of a text lie | `label.align`: `start`, `center`, `end`, for each line of a text that wraps and for the only one in a wider node | "Make the window larger, or stop watching a stream...", "Search for a track or paste a link..." |
+| A role for a link | `link.role`: one of the text roles | "SoundCloud" beside the artist. Without it: every link is Body |
 | Padding for each side | `padding: tuple<f32, f32, f32, f32>` | Everywhere. Without it: empty nodes that only take room |
 | A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no other field of the manifest can hold them. The page gets both in English, as the names of settings; a notice it can also read in the language of the client, if it has the face of the plugin |
 
@@ -699,18 +701,16 @@ Each thing of the two plugins was held against the types on 2026-12-31. These ar
 - **A time that runs in the middle of a sentence** ("Nora has 0:06 to call with the last 1,880", "kept for 4:12."). `clock` is a node of its own and does not flow with the words. The plugin gives the
   sentence anew every second, with the time as a text.
 - **Figures in groups and with a sign** ("2,160", "+2,160"). A number in a message is shown plain, `2160`. The plugin writes the figure itself and gives it as a text; the number beside it still chooses the form of the word.
-- **Lines of a text that wraps, each in the middle** ("Make the window larger, or stop watching a stream...", "Search for a track or paste a link..."). A text can stand in the middle as a whole; how its lines lie in it nothing says.
-- **The handle of a row as a thing of its own.** Rows of a `movable` scroll can be moved; at which part one takes them is the client's, and it calls the row by its name. The symbol of the handle can be drawn, and "Move Night Bus Home" is no name
-  of anything one can reach.
+- **The handle of a row as a thing of its own.** Rows of a `movable` scroll can be moved; at which part one takes them is the client's, and it calls the row by its name. The symbol of the handle can be drawn; it has no
+  name of its own.
 - **An order for Tab that is not the one of the nodes,** which is the one they are drawn in: the slider before Least, Half and All in, which stand above it; and Fold before "Session", which on the upright page stands in the head.
-- **Where the focus goes:** to the next row after one was removed, from the last one to the search, into the panel "Session" when it opens; and that nothing under that panel is reached while it is open. A page can take the buttons under it away.
+- **Where the focus goes:** from the last row to the search when it is removed, into the panel "Session" when it opens; and that nothing under that panel is reached while it is open. A page can take the buttons under it away. What has the focus and is gone hands it on by a
+  rule of the client (document 21, section 17, step P4): to the next in the same list, or else to the one before, and from an empty list to the page.
 - **Up and Down from row to row** in a queue whose rows this person may not move: only a `movable` one is a list with keys.
-- **How something leaves, and how the others follow.** There is an `entrance` and no exit, so the next cover can come up and the last one is gone at once. `motion` brings a thing to a new `place` in a scene; that rows of a column glide up when one leaves
-  nothing says.
-- **The role of a link.** A style can give it an `ink` and nothing gives it a role, so "SoundCloud" beside an artist is as large as every link.
+- **How something leaves, and how the others follow.** There is an `entrance` and no exit, so the next cover can come up and the last one is gone at once. `motion` brings a thing to a new `place` in a scene only; the rows of a column do not glide up when one
+  leaves.
 - **"Sit down" as one button in the form of a disc and a plate.** A button is a label with a symbol, or a picture. The disc is drawn, and the button stands under it.
 - **A text that is only for those who see it** (the bet in front of a seat, whose name says it already). It is so with an empty name, or in a group.
-- **Which colour the bar and the ring of `progress` have.** A style has an `ink`; that it is theirs as well `client.wit` does not say.
 
 **What a page is not told:** where the pointer is. So the handle and the cross of a track are always seen by whoever may use them, and do not appear under the pointer.
 
@@ -927,7 +927,7 @@ In "Music / Playing", beside a stream and on the phone the same person is shown:
 
 **Search** begins 400 ms after the last letter, or at once with Enter. A link is recognized by itself. Nothing is searched for fewer than two characters.
 
-**Names for assistive technology.** Row: "Night Bus Home, Paper Comets, 3:48, added by Frost, place 1 of 7". Cross: "Remove Night Bus Home". Handle: "Move Night Bus Home". Link: "Low Tide at SoundCloud, opens in the browser". The button of the skip card: "Skip Low Tide", "Vote to skip Low Tide, 2 of 4 votes" or "Take back my vote to skip Low Tide, 3 of 4 votes"; the pictures and rings have no names of their own. Announced: "Night Bus Home was added", a change of the votes, not a new track.
+**Names for assistive technology.** Row: "Night Bus Home, Paper Comets, 3:48, added by Frost, place 1 of 7". Cross: "Remove Night Bus Home". The row is what is moved, and it is called by its name; the handle has none. Link: "Low Tide at SoundCloud, opens in the browser". The button of the skip card: "Skip Low Tide", "Vote to skip Low Tide, 2 of 4 votes" or "Take back my vote to skip Low Tide, 3 of 4 votes"; the pictures and rings have no names of their own. Announced: "Night Bus Home was added", a change of the votes, not a new track.
 
 | What moves | How | Less motion |
 |---|---|---|

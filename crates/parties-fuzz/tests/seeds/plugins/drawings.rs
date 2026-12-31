@@ -5,7 +5,7 @@
 use super::super::Seeds;
 
 pub fn all() -> Seeds {
-    let text = |key: &str, text: &str| node(key, &[&[5, 2], &string(text), &[1, 2, 1]], &[]);
+    let text = |key: &str, text: &str| node(key, &[&[5, 2], &string(text), &[1, 2, 1, 1]], &[]);
     let card = |key: &str, x: u8| {
         let packed = [&[6, 1][..], &string("cards/a.webp")].concat();
         // 40 points wide, and in the scene at `x`, 8 with a scale of 1.
@@ -38,6 +38,7 @@ pub fn all() -> Seeds {
             &[15, 2],
             &string("Page")[..],
             &string("https://example.org/a"),
+            &[4],
         ];
         page(&[
             node("root", &[&[1]], &[1, 2, 3, 4, 5]),
@@ -56,7 +57,7 @@ pub fn all() -> Seeds {
         &[3, 7],
         &string("count"),
         &[2, 24],
-        &[1, 0, 1],
+        &[1, 0, 0, 1],
     ];
     vec![
         [greeting("Hello"), greeting("Hello again")].concat(),
@@ -149,7 +150,7 @@ fn other_name(name: Option<&str>) -> Vec<u8> {
 /// A text that is read out by its name, a symbol that is one for everybody or
 /// for nobody, and a button of a symbol alone.
 fn player(says: &str, sees: u8) -> Vec<u8> {
-    let points = [&[5, 2][..], &string("+40"), &[1, 1, 1]].concat();
+    let points = [&[5, 2][..], &string("+40"), &[1, 1, 2, 1]].concat();
     let skip = [
         &[9, 2][..],
         &string("Skip"),
@@ -184,7 +185,7 @@ fn moment(at_ms: u64) -> Vec<u8> {
         &string("when"),
         &[4, 255],
         &at_ms.to_le_bytes(),
-        &[3, 1, 0, 0],
+        &[3, 1, 0, 0, 0],
     ]
     .concat()
 }
@@ -194,7 +195,7 @@ fn moment(at_ms: u64) -> Vec<u8> {
 fn queue(rows: [&str; 3]) -> Vec<u8> {
     let cover = [&[6, 0], &string("cover")[..]].concat();
     let name = [&[2][..], &string("A cover")].concat();
-    let row = |key: &str| node(key, &[&[5, 2], &string(key), &[3, 1, 0]], &[]);
+    let row = |key: &str| node(key, &[&[5, 2], &string(key), &[3, 1, 0, 0]], &[]);
     let [first, second, third] = rows.map(row);
     page(&[
         node("root", &[&[0]], &[1, 2, 3]),

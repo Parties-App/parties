@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use parties_plugin_api::page::{
-    Action, Axis, Changed, Difference, Element, Page, Picture, Scroll, Sides, TextRole,
+    Action, Axis, Changed, Difference, Element, Page, Picture, Scroll, Sides, TextAlign, TextRole,
 };
 use parties_plugin_host::client::{Member, PageEnd};
 use parties_plugin_host::limits::WAKE_AFTER_AT_LEAST;
@@ -119,12 +119,11 @@ async fn a_row_that_a_person_moved_is_moved_by_the_plugin() {
     let moved_to = |key: &str, before: Option<&str>| {
         Action::MovedTo(key.to_owned(), before.map(str::to_owned))
     };
-    // No row, what lies in one, no list, where it is, and before what is no row.
+    // No row, what lies in one, no list, and before itself and what is no row.
     for (key, before) in [
         ("x", None),
         ("a name", Some("b")),
         ("news", None),
-        ("a", Some("b")),
         ("a", Some("a")),
         ("a", Some("news")),
     ] {
@@ -145,9 +144,12 @@ async fn a_row_that_a_person_moved_is_moved_by_the_plugin() {
     // Between two others, by the name of the one behind it.
     assert!(sketch.page.act(moved_to("a", Some("c"))));
     sketch.until(|page| rows(page) == ["b", "a", "c"]).await;
+    // Where it is already: the plugin hears of it, and nothing moves.
+    assert!(sketch.page.act(moved_to("a", Some("c"))));
     // Of all that was asked for only this came to the plugin.
     let heard = sketch.ask("heard").await;
-    assert_eq!(heard, "moved-to:a:the end moved-to:a:c");
+    assert_eq!(heard, "moved-to:a:the end moved-to:a:c moved-to:a:c");
+    assert_eq!(rows(sketch.page.page()), ["b", "a", "c"]);
 }
 
 /// Every word of a page gets out of the sandbox as the plugin said it.
@@ -201,14 +203,22 @@ async fn a_page_says_everything_a_page_can_say() {
     };
     assert_eq!(skip.label.kind, Some(Kind::Message(label)));
     let role = |key: &str| match element(page, key) {
-        Element::Text(label) => (label.role, label.said),
-        Element::Clock(clock) => (clock.role, false),
+        Element::Clock(clock) => clock.role,
+        Element::Link(link) => link.role,
         other => panic!("{other:?}"),
     };
-    assert_eq!(role("news"), (TextRole::Body, true));
-    assert_eq!(role("left"), (TextRole::Strong, false));
-    assert_eq!(role("a name"), (TextRole::Label, false));
-    assert_eq!(role("a place"), (TextRole::Detail, false));
+    assert_eq!(role("left"), TextRole::Strong);
+    assert_eq!(role("link"), TextRole::Caption);
+    let look = |key: &str| match element(page, key) {
+        Element::Text(label) => (label.role, label.align, label.said),
+        other => panic!("{other:?}"),
+    };
+    let news = (TextRole::Body, TextAlign::Center, true);
+    assert_eq!(look("news"), news);
+    let name = (TextRole::Label, TextAlign::Start, false);
+    assert_eq!(look("a name"), name);
+    let place = (TextRole::Detail, TextAlign::End, false);
+    assert_eq!(look("a place"), place);
 }
 
 #[tokio::test]

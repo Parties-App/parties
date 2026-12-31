@@ -38,6 +38,12 @@ since = { $when ->
     [now] from now on
    *[other] since { $when }
 }
+plays = { $what ->
+    [game] A game
+    [one] One of them
+    [7] Seven
+   *[other] { $what }
+} is on
 only-parts =
     .label = here
 ";
@@ -153,6 +159,25 @@ fn a_message_is_put_together_with_its_arguments() {
     let who = ("who", Value::Text("{ -room }".to_owned()));
     let half = line("en", message("won", &[who])).expect("a line");
     assert!(half.starts_with("{ -room } won "), "{half}");
+}
+
+/// A plugin names a choice on purpose, and nobody takes one by what they call
+/// themselves.
+#[test]
+fn a_member_who_is_called_like_a_choice_is_shown_by_that_name() {
+    let face = face();
+    let says = |what: Value, name: &str| {
+        let text = message("plays", &[("what", what)]);
+        let member = |_| name.to_owned();
+        let line = face.line("en", &text, member, moment);
+        assert_eq!(line, face.answer("en", &text, member, moment));
+        line.expect("a line")
+    };
+    let game = Value::Text("game".to_owned());
+    assert_eq!(says(game, "nobody"), "A game is on");
+    for name in ["game", "one", "7"] {
+        assert_eq!(says(Value::MemberId(7), name), format!("{name} is on"));
+    }
 }
 
 /// The zone is that of whoever shows the text, at the moment that is named.

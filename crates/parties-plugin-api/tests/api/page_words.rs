@@ -3,8 +3,8 @@
 //! it.
 
 use parties_plugin_api::page::{
-    Action, Axis, Button, Changed, Clock, Difference, Element, Label, Node, Page, Picture, Scroll,
-    Sides, Style, Text, TextField, TextRole, Weight,
+    Action, Axis, Button, Changed, Clock, Difference, Element, Label, Link, Node, Page, Picture,
+    Scroll, Sides, Style, Text, TextAlign, TextField, TextRole, Weight,
 };
 use parties_proto::v2::plugin_argument::Value;
 
@@ -40,23 +40,17 @@ fn moved_to(key: &str, before: Option<&str>) -> Action {
 #[test]
 fn a_row_of_a_movable_list_goes_to_every_place_there_is() {
     let page = list(true);
-    // Before itself and before the one that follows it, it is already.
-    for (key, here) in [
-        ("a", [Some("a"), Some("b")]),
-        ("b", [Some("b"), Some("c")]),
-        ("c", [Some("c"), None]),
-    ] {
+    for key in ["a", "b", "c"] {
+        // Where it is as well: before the one that follows it, or at the end.
+        // Nothing stands before itself.
         for before in [Some("a"), Some("b"), Some("c"), None] {
-            let action = moved_to(key, before);
-            let is_here = here.contains(&before);
-            assert_eq!(page.takes(&action), !is_here, "{key} to {before:?}");
-            assert_eq!(page.has_it_there(&action), is_here, "{key} to {before:?}");
+            let is_taken = page.takes(&moved_to(key, before));
+            assert_eq!(is_taken, before != Some(key), "{key} to {before:?}");
         }
         // The rows of other lists, what lies in a row, the list, and nothing.
         for before in ["d", "f", "inside", "list", "root", "x", "", "a\u{202e}"] {
             let action = moved_to(key, Some(before));
             assert!(!page.takes(&action), "{key} to {before}");
-            assert!(!page.has_it_there(&action), "{key} to {before}");
         }
     }
 }
@@ -70,12 +64,11 @@ fn nothing_else_of_a_page_is_moved() {
         for before in [None, Some("a"), Some("e"), Some(key)] {
             let action = moved_to(key, before);
             assert!(!page.takes(&action), "{key} to {before:?}");
-            assert!(!page.has_it_there(&action), "{key} to {before:?}");
         }
     }
     for page in [list(false), Page::default()] {
         assert!(!page.takes(&moved_to("a", None)));
-        assert!(!page.has_it_there(&moved_to("a", Some("b"))));
+        assert!(!page.takes(&moved_to("a", Some("b"))));
     }
 }
 
@@ -86,15 +79,14 @@ fn of_other_actions_only_the_action_is_looked_at() {
     assert!(page.takes(&Action::Pressed("x".to_owned())));
     assert!(page.takes(&Action::Moved("x".to_owned(), 1.0)));
     assert!(!page.takes(&Action::Moved("x".to_owned(), f32::NAN)));
-    assert!(!page.has_it_there(&Action::Pressed("a".to_owned())));
 }
 
 fn line(text: Text, said: bool) -> Element {
-    let (role, lines) = (TextRole::Body, 0);
     Element::Text(Label {
         text,
-        role,
-        lines,
+        role: TextRole::Body,
+        lines: 0,
+        align: TextAlign::Start,
         said,
     })
 }
@@ -143,6 +135,7 @@ fn the_look_of_a_text_and_that_it_is_said_are_no_change() {
         text: plain("a"),
         role: TextRole::Title,
         lines: 2,
+        align: TextAlign::Center,
         said: true,
     };
     let after = lines(&[("b", Element::Divider), ("a", Element::Text(label))]);
@@ -195,6 +188,23 @@ fn of_a_text_with_a_name_the_name_is_said() {
     assert!(said(&page(None, "+40"), &page(Some("+40"), "40")).is_empty());
 }
 
+/// A line that is cleared has nothing to say. What stands there afterwards is
+/// another text, also when it is the one from before.
+#[test]
+fn of_a_text_that_became_empty_nothing_is_said() {
+    let of = |text: &str| lines(&[("a", line(plain(text), true))]);
+    let (full, empty) = (of("Added"), of(""));
+    assert!(said(&full, &empty).is_empty());
+    assert_eq!(said(&empty, &full), [plain("Added")]);
+    // One of which nothing is left is empty, and so is what an empty name says.
+    assert!(said(&full, &of("\u{202e}")).is_empty());
+    let mut nodes = lines(&[("a", line(plain("Removed"), true))])
+        .nodes()
+        .to_vec();
+    nodes[1].name = Some(plain("\u{202e}"));
+    assert!(said(&full, &allowed(nodes)).is_empty());
+}
+
 /// Each thing a node can say, changed by itself.
 #[test]
 fn every_word_of_a_node_makes_a_difference() {
@@ -218,14 +228,19 @@ fn every_word_of_a_node_makes_a_difference() {
             enabled: true,
         })
     };
-    let text = |role| {
-        let (text, lines, said) = (plain("a"), 0, false);
+    let aligned = |role, align| {
         Element::Text(Label {
-            text,
+            text: plain("a"),
             role,
-            lines,
-            said,
+            lines: 0,
+            align,
+            said: false,
         })
+    };
+    let text = |role| aligned(role, TextAlign::Start);
+    let link = |role| {
+        let (label, url) = (plain("a"), "https://example.org".to_owned());
+        Element::Link(Link { label, url, role })
     };
     let clock = |role| {
         let (target_ms, up) = (0, true);
@@ -246,6 +261,15 @@ fn every_word_of_a_node_makes_a_difference() {
         (label(plain("a")), line(plain("a"), true)),
         (text(TextRole::Body), text(TextRole::Strong)),
         (text(TextRole::Label), text(TextRole::Detail)),
+        (
+            text(TextRole::Body),
+            aligned(TextRole::Body, TextAlign::Center),
+        ),
+        (
+            aligned(TextRole::Body, TextAlign::Center),
+            aligned(TextRole::Body, TextAlign::End),
+        ),
+        (link(TextRole::Body), link(TextRole::Detail)),
         (clock(TextRole::Number), clock(TextRole::Label)),
     ] {
         let expected = Changed {

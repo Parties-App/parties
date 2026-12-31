@@ -18,7 +18,9 @@ pub enum Action {
     /// A toggle was turned on or off.
     Toggled(String, bool),
     /// Something in a list whose things can be moved is to stand before this
-    /// other one, or at the end. The page has it where it was.
+    /// other one, or at the end. The page has it where it was, which may be
+    /// just there: its plugin may have heard of an earlier move the page does
+    /// not show yet.
     MovedTo(String, Option<String>),
 }
 

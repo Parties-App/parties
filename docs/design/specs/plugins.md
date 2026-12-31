@@ -16,6 +16,11 @@ Source: `design/plugins.mazok`, frames:
 | Frame / What it says, own window, whole screen | `58g7lr` |
 | Party settings / Plugins | `b700kt` |
 | Phones / Overview (six screens of 390 by 844) | `j9bbcf` |
+| Chat / Messages of plugins: with the same name as a member, answered, without a picture, removed since, a long name, the lists | `atcov5` |
+| Frame / A link of a page: the card, in the least page, a long address, other letters, the states | `nrkuks` |
+| Frame / Parties ended unexpectedly | `qrh01m` |
+| Settings / Storage: both kinds, one kind, nothing kept, nothing can be kept, the states | `nzrwfk` |
+| Phones / Link, question, chat and storage | `iait2c` |
 
 Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
 people, plugins, tracks and covers in the drawing are invented.
@@ -28,7 +33,9 @@ their pages, made only of what `client.wit` offers. What it does not offer yet i
 ## Words
 
 - **Activity**: one running plugin in one channel. **Page**: what it shows to one person. **Frame**: the bar of the client around the page.
-- The application never says "plugin" to somebody who plays. It says "Activities", "Poker", "Music". "Plugins" stands only in the settings of the party.
+- To somebody who plays the application says "Activities", "Poker", "Music" and not "plugin": in the line, in the menu, in the frame, in every question and in what the frame says. The word stands in
+  three places only: "Plugin" beside the name of one that writes in the chat, for there it says who no member is; the page "Plugins" in the settings of the party; and "Pictures and plugins" on the page
+  Storage of the client's own settings.
 
 ---
 
@@ -223,10 +230,15 @@ The values are in `design/plugins.mazok`; the names on the right are those of th
 | `color/hairline`, `switch_track`, `field`, `scrim` | #FFFFFF13, #FFFFFF2A, #FFFFFF0F, #05070A99 | as today |
 | `radius/chip, control, block, menu, panel, sheet` | 8, 12, 14, 16, 20, 28 | radii |
 | `duration/fast, base, slow` | 140, 220, 320 ms | `duration::FAST, BASE, SLOW` |
+| `font/code` | Geist Mono | the family of the roles Code and CodeLarge |
+| `honey/base, wash, accent` | #0C0B09, #71501A, #FFD27A | the light Honey, only to show the chat in a second one |
+
+The ring of the keyboard is `focus_ring` of the theme (#A9E4FF in Night) and on a filled button `on_accent`; the older frames draw it in `color/accent`.
 
 Tokens that end in `_solid` (`panel_solid`, `menu_solid`, `plate_solid`) are the same colours without glass, for the kit of the drawing.
 
-Text roles, desktop: HeadingLarge 24/600/30, HeadingPage 17/600/20, Title 15/600/20, Body 14/400/20, BodyStrong 14/600/18, Label 13/500/17, LabelStrong 13/600/17, Detail 13/400/17, Control 12/500/16, Caption 12/400/16.
+Text roles, desktop: HeadingLarge 24/600/30, HeadingPage 17/600/20, Title 15/600/20, Body 14/400/20, BodyStrong 14/600/18, Label 13/500/17, LabelStrong 13/600/17, Detail 13/400/17, Control 12/500/16, Caption 12/400/16,
+CaptionStrong 12/600/16, Micro 11/400/14 (drawn at 12, the least the check of the drawing takes), CodeLarge 17/500/22 with 1 between the letters, Code 12/400/16. On a phone each has its size of `phone-frame.md`.
 
 ## States
 
@@ -249,7 +261,7 @@ Text roles, desktop: HeadingLarge 24/600/30, HeadingPage 17/600/20, Title 15/600
 | Plays sound, and the user is muted by a moderator | You are muted here, so you cannot start it | none |
 | Failed | It did not start. Try again., danger | Start |
 
-**The frame says**, in the middle of the page: Title, Body `text_secondary`, at most 440 wide, and one button. The bar stays as it is.
+**The frame says**, in the middle of the page: Title, Body `text_secondary`, at most 440 wide, and one button, or two under the question after an unexpected end. The bar stays as it is.
 
 | When | Title | Text | Button |
 |---|---|---|---|
@@ -264,6 +276,7 @@ Text roles, desktop: HeadingLarge 24/600/30, HeadingPage 17/600/20, Title 15/600
 | Somebody ended it | `<who>` ended `<name>` | It stopped for everybody in `<channel>`. | Close |
 | It ended by itself | `<name>` is over | | Close |
 | The right was taken away | You cannot open this here any more | | Close |
+| Parties ended while its code was open or being made ready | Open `<name>` again? | See "After an unexpected end" | Close; Open anyway |
 | Connection lost | the page stays, at 0.52, and takes no presses; the client says it as it does today | | |
 | iPhone, no place free | `<name>` is full | Too many people have it open on a phone. Try again in a while. | Try again |
 
@@ -301,7 +314,7 @@ A stopped plugin says why in its notice, in words and never as the text of an er
 |---|---|
 | Line under the channel | A stop between the channel and its people; Enter opens; the menu key or Shift+F10 opens its menu |
 | Menu | Opens with the focus on the first button; Up and Down go between the buttons; Escape closes and gives the focus back |
-| The page | Tab goes from the bar into the page and out of it again; the order is that of the nodes. **Escape in the page belongs to the client:** the whole screen goes back to the canvas, the canvas to the tiles. The page stays open there, and the line shows it as open |
+| The page | Tab goes from the bar into the page and out of it again; the order is that of the nodes. **Escape in the page belongs to the client:** the whole screen goes back to the canvas, the canvas to the tiles. The page stays open there, and the line shows it as open. While the card of a link is up, Escape closes the card and nothing else |
 | Plugin list | Up and Down choose, Tab goes to the detail |
 
 The global shortcuts (mute, push to talk) work while a page has the focus, also in a text field, as they do elsewhere.
@@ -330,7 +343,9 @@ The column of a page changes its width once, when the first picture comes or the
 | End for everybody | `EndActivity` |
 | Volume | New: `SetActivityVolume` (party, plugin), local, beside the volumes of members |
 | Own window, Bring back, Whole screen | The ones of the streams, with an activity as what is meant |
-| Anything on the page | `PluginInput` (view, key, what) |
+| Anything on the page | `PluginInput` (view, key, what). Not a link: the plugin does not hear of it |
+| A link of the page, and what the card offers | New, see "A link on a page" |
+| Open anyway | `OpenActivity` that says the person wants it all the same, see "After an unexpected end" |
 | Add, approve | `InstallPlugin`, `ApprovePlugin` |
 | Save changes | `ConfigurePlugin` with all that changed |
 | Channels, the switch, Remove | `SetPluginChannels`, `EnablePlugin`, `RemovePlugin` (with "keep its files") |
@@ -341,9 +356,315 @@ Only view: the open menu, the chosen plugin in the list, changes that are not sa
 
 ## Assets
 
-Icons that exist: `Music`, `PopOut`, `PopIn`, `Fullscreen`, `FullscreenExit`, `Speaker`, `Plug`, `File`, `Trash`, `Globe`, `Chat`, `Plus`, `Close`, `More`, `CaretRight`. New ones, all Phosphor regular: `Activities` (`SHAPES`), `PokerChip` (`POKER_CHIP`), `SkipForward` (`SKIP_FORWARD`), `ArrowOut` (`ARROW_SQUARE_OUT`), `SignOut` (`SIGN_OUT`), `Puzzle` (`PUZZLE_PIECE`) for a plugin whose own picture is not there yet. "Read messages" has `Watching`.
+Icons that exist: `Music`, `PopOut`, `PopIn`, `Fullscreen`, `FullscreenExit`, `Speaker`, `Plug`, `File`, `Trash`, `Globe`, `Chat`, `Plus`, `Close`, `More`, `CaretRight`. New ones, all Phosphor regular: `Activities` (`SHAPES`), `PokerChip` (`POKER_CHIP`), `SkipForward` (`SKIP_FORWARD`), `ArrowOut` (`ARROW_SQUARE_OUT`), `SignOut` (`SIGN_OUT`), `Puzzle` (`PUZZLE_PIECE`) for a plugin whose own picture is not there yet. "Read messages" has `Watching`. The chat and Storage take `Reply`, `Storage`, `Trash` and
+`CaretDown`, which exist; a link of a page takes `ArrowOut`.
 
 A plugin's `icon.png` stands in the signs of 34, 40, 44 and 48, filling them, radius/chip or radius/control. In the line and in the bar (16 and 18) it is drawn in its own colours, not in the accent. The drawing shows symbols there because our two have them.
+
+## A message of a plugin in the chat
+
+A plugin may have the name of a member, and even that member's picture. Two things tell them apart, and both are the client's: **a member is always round and a plugin always square**, and beside
+the name of a plugin stands the word "Plugin".
+
+```text
+Row, gap 12                            the message as it is today
+  picture 36 by 36, radius/chip, one line menu_line inside, over the picture
+  Column flex 1, gap 3
+    Row, gap 8, align center
+      Text BodyStrong, text            the name; shrinks, one line, cut with an ellipsis
+      mark                             never shrinks
+      Text Micro, text_muted           the time, then "edited" and the pin as today; none of them shrinks
+    message                            Body, as today
+```
+
+```text
+mark: Row 18 high, hug, padding 0 6, radius/chip, one line menu_line inside, no fill
+  Text Control, text_secondary         "Plugin"
+```
+
+| Where a name of an author stands | Picture | Mark |
+|---|---|---|
+| A message (desktop) | 36, radius/chip | after the name, gap 8 |
+| A message (phone, `chat/message.rs`) | 36, radius/chip, in its place of 44 | after the name, gap 8; the name is BodyStrong of the phone |
+| The line of the message that is answered (desktop) | 16, radius 4 | after the name, gap 6, before the excerpt |
+| The same on a phone | none, as today | after the name, gap 8. Name and mark together have at most half of the line, as the name alone has today |
+| The lists of pinned and of found messages | 28, radius/chip | after the name, gap 8 |
+| "Replying to `<name>`" over the field for a new message | none | after the words, gap 8 (not drawn) |
+| The head of the menu of a message on a phone | none | after the name, gap 8 (not drawn) |
+
+- **What is cut is the name, never the mark.** The order in which a narrow line gives way: the excerpt of an answered message, then the name down to its first letters. Mark and time stay whole.
+- **The client puts the mark there, never the plugin.** It hangs on `ChatMessage::plugin_id`, not on the name. A plugin or a member with the name "Plugin" changes nothing of that. `ReplyReference` and
+  `MessageSummary` do not know yet who wrote the message: they need `by_plugin`, as `Message` has it.
+- When the message that is answered is not loaded, the line has no name and no mark, as today.
+
+| State | Picture |
+|---|---|
+| The icon of the plugin is there | `icon.png`, filling the square, under the line |
+| Not there yet, or the plugin brings none, or it cannot be read | `Puzzle` 20 `text_secondary` on `control` (11 in the picture of 16, 16 in that of 28). It takes the place of the letter that stands there today |
+| The plugin was removed from the party | `Puzzle` at 0.55, as the picture of somebody who left. The mark stays as it is |
+| The icon comes while the message is on show | it takes the place of the symbol at once, without a motion |
+
+**The mark is no button**: no hover, no focus, no pressed, no tooltip. The picture and the name of a plugin lead nowhere either, and have the usual pointer. The menu of the message is the one of today,
+without "Report". The mark has no colour of the light, so it looks the same in all eight; the drawing shows Night and Honey.
+
+**For assistive technology** the name of the message is "`<name>`, plugin, `<time>`", also in the answered line ("answers `<name>`, plugin"). The picture has no name of its own.
+
+**Commands:** none that are new.
+
+| Key | Text |
+|---|---|
+| `chat-plugin` | Plugin |
+| `chat-plugin-author` | { $name }, plugin |
+
+## A link on a page
+
+The words of a link are the plugin's and can say anything. So a press opens a card that says where it leads, and only "Open" there goes to the browser. This holds for every link of every page without an
+exception, those of our own two plugins too ("SoundCloud", "Register at SoundCloud").
+
+### The link
+
+```text
+Row 28 high, hug, padding 0 6, gap 6, radius/chip; stands 6 to the left, so that its words are in line with the page
+  Text Body, accent_text               the words of the plugin, one line, cut with an ellipsis
+  icon ArrowOut 14, accent_text
+```
+
+| State | Look |
+|---|---|
+| At rest | as above |
+| Hover | a line under the words, the hand |
+| Focus | the line, and the ring of 2 inside in `focus_ring` |
+| Pressed | the line, content at 0.72 |
+| The page takes no presses (connection lost) | none of these |
+
+A page may give the words another role and colour, as music does with "SoundCloud" (`text_muted`, under the pointer `accent_text`). The icon, the ring and the pressed look are the client's. On phones the
+place of the link is 44 high, the words are Body of the phone and the icon is 16.
+
+### The card
+
+It lies in the middle of the page, over a `scrim` that covers the page and **not the bar above it**: whole screen, the three dots and the cross stay in reach. The rest of the window is not covered and goes on.
+
+```text
+Column 480 wide, or the page less 32; padding 24, gap 12; menu as a dialog, radius/panel, one line menu_line, shadow/menu
+  Text HeadingPage, text               "Open this page in your browser?"
+  Text CodeLarge, text                 the host, alone; margin 4 above; wraps at any letter
+  box                                  fill, field, one line, radius/control, padding 12; as high as the address, at most 152, then it scrolls
+    Text Code, text_secondary          the whole address, wraps at any letter
+  notice                               only for other letters, see below; padding 12, gap 2, radius/control
+  Row, gap 8, margin 8 above
+    plain button 34                    "Copy address"
+    space
+    plain button 34                    "Cancel"
+    filled button 34                   "Open"
+```
+
+- **Least page, 340 by 404:** below a width of 420 of the page the padding is 16 and the last margin 4; the card is then 308 wide and its three buttons still fit side by side. Card and page keep 16 between them at every
+  side. When the content is higher than that leaves, everything above the buttons scrolls as one and the buttons stay.
+- **What is shown is what is opened.** The address stands as the plugin gave it, whole, up to 2,048 bytes, and is never shortened with an ellipsis. `is_link` has refused every other scheme and letters that turn
+  the direction of the text; it is asked again before the browser is.
+- **The host** is what is between `//` and the next `/`, `\`, `?` or `#` (a browser reads `\` as `/`), without a name and password before an `@` and with the port if there is one. So `https://parties.app@harbour-works.example/` shows
+  `harbour-works.example`.
+
+**Other letters.** A host may have letters that are not ASCII, and the browser then goes to another spelling of it that begins with `xn--`. The code computes that form with the same rules the browser has
+(`idna` is in the workspace already through `url`); it is never put together by hand and never taken from the plugin.
+
+| The host | The notice |
+|---|---|
+| Only ASCII | none |
+| Other letters that imitate none: every part of the host stays within one alphabet and is not made of look-alikes alone ("müllers-cafe.example") | `block` with its line: "Your browser goes to" Caption `text_secondary`, the form with `xn--` Code `text` |
+| Letters that pass for others: a part mixes Latin letters with those of another alphabet, or is made only of letters of another alphabet that look like Latin ones | `warning_fill`, `warning_line`: "Look closely at this address" LabelStrong `warning_text`; "Some of its letters are from another alphabet and only look like the ones you know. Your browser goes to" Caption `text_secondary`; the form with `xn--` Code `text` |
+| The form cannot be computed | the link opens nothing and the card does not come; the page has given a wrong address |
+
+The rule has one home, beside `is_link` in `parties_proto::links`, and tests with both kinds. "Open" stays possible in every row: the card says what it knows and forbids nothing.
+
+### States of its parts
+
+| Element | Hover | Pressed | Focus | Disabled |
+|---|---|---|---|---|
+| Copy address, Cancel | `control_hover` | 0.72 | ring inside, `focus_ring` | does not exist |
+| Open | the hand only, as every filled button | 0.72 | ring inside, `on_accent` | does not exist |
+| Address that scrolls | scrollbar 4 as elsewhere | | ring inside, `focus_ring` | |
+| Address that fits | is no stop | | | |
+
+The text of the address can be selected with the pointer.
+
+### Behaviour
+
+- **A second press.** For the first 480 ms (`motion::WORD_RESTS`) after the card came, "Open" takes neither a press nor a key. So the other half of a double click on the link, or an Enter that is held, opens nothing.
+  The button does not look different in that time.
+- **Open** closes the card and gives the address to the browser of the system. If there is none, the notice of today says so (`link-not-opened`). The page stays as it is.
+- **Copy address** puts it on the clipboard with the notice "Address copied"; the card stays.
+- **Escape, "Cancel", or a press beside the card** (on the page, not on the bar) opens nothing and closes the card. After each, also after "Open", the focus is on the link again. If the plugin took the link away
+  meanwhile, it is on the first stop of the page, and without one on the cross of the bar.
+- **The card belongs to the page it came from.** It closes without opening anything when the page ends for whatever reason, is closed, restarts, or goes to another place (own window, whole screen). What the
+  frame then says comes in its place. It stays when the plugin only draws something else under it, and then still shows and opens the address that was pressed.
+- One card for each page at a time; while it is up, the page takes no presses and goes on drawing under the scrim.
+- The plugin is told neither that the link was pressed nor what became of it.
+
+**Keyboard.** Enter on the link opens the card with the focus on "Open". A card the pointer opened shows no ring until the first Tab. Tab goes through the address, if it scrolls, "Copy address", "Cancel", "Open", and
+round; it does not leave the card. On the address the arrows, Page Up, Page Down, Home and End scroll. The global shortcuts work.
+
+**Motion.** `Enter::Dialog` and `Exit::Dialog`, the scrim with `Enter::Layer`; with less motion a fade.
+
+**For assistive technology.** The link: "`<words>`, opens in the browser", a link. The card: a dialog named by its title, described by the host, the notice and the address in this order. The box: "Address".
+
+**On a phone** the card is the sheet every question is there (`phone-frame.md`), over the whole screen with its tab bar: title HeadingLarge, host CodeLarge, address Code in a box of at most 184, notice with
+Title, Detail and Code, then wide buttons of 52 under each other, gap 8: "Open" filled, "Copy address", "Cancel". It goes down by a finger, by a tap beside it and by the way back, and each means "Cancel".
+
+**Contrast**, worked out by hand from the colours laid over each other, because the check of the drawing could not measure all of it:
+
+| Text | On | Ratio |
+|---|---|---|
+| Title and host, `text` | the card, #1A1F27 | 15.1 |
+| Address, `text_secondary` | `field` over it, #272C34 | 8.8 |
+| Title of the yellow notice, `warning_text` | `warning_fill` over it, #2C2C28 | 10.2 |
+| Its words, `text_secondary`, and the `xn--` form, `text` | the same | 8.8 and 12.8 |
+| Copy address, Cancel, `text` | `control` over it, #2C3138 | 11.9 |
+| Open, `on_accent` | `accent` | 13.0 |
+| Address on a phone | `field` over the sheet #161D26 | 9.1 |
+
+The card of the client is glass and lets something through. Over a page that is all white, under the scrim, the address still has 7.1. The other seven lights change only `accent`, which was not worked out for them here;
+the filled button is today's.
+
+### Commands
+
+| Action | Command |
+|---|---|
+| Press on a link | New: `AskPageLink` (page, address): shows the card. The engine hands the link to the client (`Acted::Open`) |
+| Open | New: `OpenPageLink` (page): opens what the card shows, by the way of `OpenLink`, and closes it. The rest of 480 ms is a rule of this command, not of the button |
+| Copy address | New: `CopyPageLink` (page), with the notice `copied-address` |
+| Cancel, Escape, beside it | New: `LeavePageLink` (page) |
+
+All are state of the window; nothing goes to the party. The card is a layer of `model::layer`, above the page and below the dialogs of the window.
+
+| Key | Text |
+|---|---|
+| `page-link-title` | Open this page in your browser? |
+| `page-link-open` | Open |
+| `page-link-copy` | Copy address |
+| `common-cancel` | Cancel (exists) |
+| `copied-address` | Address copied (exists) |
+| `link-not-opened` | exists |
+| `page-link-goes-to` | Your browser goes to |
+| `page-link-alike-title` | Look closely at this address |
+| `page-link-alike` | Some of its letters are from another alphabet and only look like the ones you know. Your browser goes to |
+| `page-link-address` | Address (only for assistive technology) |
+| `page-link-out` | { $words }, opens in the browser (only for assistive technology) |
+
+## After an unexpected end
+
+When Parties ended by itself while the code of a page was open or being made ready, that page is not opened again without the word of the person. What ended Parties is not known: it may have been the plugin, another
+part of Parties, or the computer. So the page asks, and blames nobody.
+
+It is what the frame says, in the middle of the page, and no dialog. Nothing is fetched and nothing runs before the answer.
+
+```text
+Column at most 440 wide, padding 24, gap 4, align center
+  Text Title, text                     "Open Poker again?"
+  Text Body, text_secondary, centred   the sentence; wraps
+  Row, gap 8, margin 12 above
+    plain button 34                    "Close"
+    plain button 34                    "Open anyway"
+```
+
+| When | Title | Text |
+|---|---|---|
+| Its page was open | Open `<name>` again? | Parties ended unexpectedly while `<name>` was open. It may have been a power cut, or something else. |
+| Its code was being made ready, or waited for that | Open `<name>` again? | Parties ended unexpectedly while `<name>` was getting ready. It may have been a power cut, or something else. |
+
+- **The engine gives one reason for both** (`EndedWhileOpen`), for its note holds only the version and the hash of the code. The second sentence needs the note to say which of the two it was. Until then the first stands
+  in both cases.
+- **It is asked when the page is opened**, and never by itself at the start of Parties: no page opens by itself. If several were open, each asks when it is opened.
+- It is asked of the code, not of the activity: the same plugin in another channel asks as well. An updated plugin does not ask, nor does another version of Parties.
+- **Neither button is filled**, for Parties recommends neither. No checkbox "Do not ask again".
+- **Close** closes the page for the user, as the cross in the bar does. The activity goes on, and the next opening asks again.
+- **Open anyway** opens it at once and goes on with "Getting `<name>` ready" where that is due. If Parties ends again, it asks again.
+- The question whether to open a plugin of this party at all comes before this one, if it is due.
+- In the least page of 340 by 404 the text is the width of the page less 48; both buttons still fit side by side.
+
+| Element | Hover | Pressed | Focus | Disabled |
+|---|---|---|---|---|
+| Close, Open anyway | `control_hover` | 0.72 | ring inside, `focus_ring` | does not exist |
+
+**Keyboard.** A page that a key opened has the focus on "Close": Enter pressed twice must not be what opens it. Tab goes to "Open anyway" and on into the bar. Escape does what it does on every page.
+
+**For assistive technology.** Title and sentence are read out politely when they come, once; the group has the title as its name. The buttons: "Close `<name>`", "Open `<name>` anyway".
+
+**On a phone** the same stands between the head and the tab bar: Title and Body of the phone, padding 24 32, gap 6, margin 14 above the buttons, these 44 high with padding 0 18. An iPhone shows it once finished pages are built
+there, if its engine can say it at all: there the code runs on the server.
+
+| Action | Command |
+|---|---|
+| Close | `CloseActivity` |
+| Open anyway | `OpenActivity` with "all the same" (`RunPage::all_the_same`) |
+
+| Key | Text |
+|---|---|
+| `activity-ended-title` | Open { $name } again? |
+| `activity-ended-open` | Parties ended unexpectedly while { $name } was open. It may have been a power cut, or something else. |
+| `activity-ended-ready` | Parties ended unexpectedly while { $name } was getting ready. It may have been a power cut, or something else. |
+| `activity-ended-anyway` | Open anyway |
+| `common-close` | Close (exists) |
+
+## Storage
+
+The card "Picture cache" of the client's settings becomes "Pictures and plugins", for both lie in the same files under the same limit. Its build stays (`settings_storage.rs`): only texts change, and the line under "In use"
+says two numbers.
+
+```text
+card, padding 28
+  Text HeadingPage, text               "Pictures and plugins"
+  Text Detail, text_muted              what is kept, and why
+  Row, at least 44 high, gap 16        "Keep up to" Label, hint Caption text_muted | list field 148 by 44, icon Storage 16
+  line
+  Row, at least 44 high, gap 16        "In use" Label, what is kept Caption text_muted | plain button 34 with Trash 13, "Clear"
+  line
+  Text Caption, text_muted             the encryption, as today
+```
+
+**What the line under "In use" says:**
+
+| Kept | Text | List | Clear |
+|---|---|---|---|
+| Pictures and plugins | 96 MB in 412 pictures, 23 MB for plugins | on | on |
+| Only pictures | 96 MB in 412 pictures | on | on |
+| Only plugins | 23 MB for plugins | on | on |
+| Nothing | Nothing kept right now | on | off |
+| Parties has no place to keep files | Nothing is kept on this computer | off | off |
+
+- Something of which there is nothing is not named: never "0 pictures" and never "0 MB for plugins".
+- Parts of plugins are not counted as pictures: what the engine says today is one number for all files (`CacheUsage`). It needs both kinds apart, files and bytes. The folder knows them by the ending `.plugin`.
+- "For plugins" is icons, texts, assets and code of the plugins of all parties, not what a plugin keeps on the server.
+- Off is as today: at 0.45, no stop for the keyboard, deaf.
+
+**Clear** removes both at once and without a question, as today: all of it is fetched again when it is needed. A page that is open stays open and keeps its pictures; it is fetched again at its next opening. The line then says
+"Nothing kept right now", and the focus, which was on "Clear", goes to the list.
+
+| Element | Hover | Pressed | Focus | Disabled |
+|---|---|---|---|---|
+| List of limits | the hand only, as today | 0.72 | ring inside, `focus_ring` | 0.45 |
+| Clear | `control_hover` | 0.72 | ring inside, `focus_ring` | 0.45 |
+
+**Keyboard:** the list, then "Clear". **For assistive technology:** the list is "Pictures and plugins, keep up to, 512 MB"; the button is "Clear pictures and plugins". A change of the numbers is not announced; "Nothing kept right now"
+after "Clear" is, politely.
+
+**On a phone** (`you/storage.rs`) the panel has "In use" Label and the same line in Detail `text_muted`, and the wide button "Clear", 52. There is no limit to choose, as today. Without a place to keep files the line
+is alone, Body `text_secondary`: "Nothing is kept on this phone."
+
+**Commands:** those of today, `OpenList(PictureCacheLimit)` and `ClearPictureCache`, whose names then say too little: `StorageLimit` and `ClearStorage`.
+
+| Key | Text |
+|---|---|
+| `storage-pictures` | Pictures and plugins |
+| `storage-pictures-hint` | Pictures you have seen and the plugins of your parties, kept so they show at once next time. |
+| `storage-keep-hint` | When full, what you have not used for the longest goes first. Plugins take half of it at most. |
+| `storage-pictures-kept` | { $size } in 1 picture; { $size } in { $count } pictures (exists) |
+| `storage-plugins-kept` | { $size } for plugins |
+| `storage-both-kept` | { $pictures }, { $plugins }: the two before, in this order. A key of its own, so that a language can join them in another way |
+| `storage-not-kept` | Nothing is kept on this computer |
+| `phone-pictures-not-kept` | Nothing is kept on this phone. |
+| `storage-clear-name` | Clear pictures and plugins (only for assistive technology) |
+| `storage-keep`, `storage-in-use`, `storage-clear`, `storage-encrypted`, `storage-nothing-kept` | as they are |
 
 ---
 
@@ -602,6 +923,7 @@ In "Music / Playing", beside a stream and on the phone the same person is shown:
 
 - **A list whose rows are moved**, with the lifted row, the line where it lands and the keys. What exists is `on_drag_move` and `on_drag_end`, which our picture of the camera uses; it can be built from them in `parties-ui`, and lurq having it would be better.
 - **A field that hides what is typed**, for secrets, if `Input` cannot: not looked at.
+- **To be looked at, not known to be missing:** a text that wraps at any letter, for an address without spaces, and a dialog that lies over one part of the window and not over all of it. Neither was tried with lurq.
 - Nothing else. The ring exists in `parties-ui` as an SVG arc (`components/phone/ring.rs`), and would have to be drawn 30 times a second while it runs out; whether that is cheap enough was not measured.
 
 # What differs from the documents
@@ -619,3 +941,10 @@ In "Music / Playing", beside a stream and on the phone the same person is shown:
 2. **Skipping:** whoever added the track, and whoever has a role that the setting names for the queue, skips at once; everybody else votes, and without named roles that includes those who may bring sound.
 3. **One page at a time** is on the canvas; another activity stays as its line or in a window of its own, and music goes on playing.
 4. **On older servers** the owner of the party presses "Allow everybody"; no party gets the permission by itself.
+
+Decided by the owner of the project on 2026-12-31, each out of two or three drawings:
+
+5. **A message of a plugin** has a square picture and the word "Plugin" in a frame beside the name, not a symbol and not a block around the message. The chat may say the word for that.
+6. **A link of a page** is shown whole in a card in the middle of the page before it opens, not in one beside the pointer.
+7. **After an unexpected end** the page asks first ("Open Poker again?") and then says what happened, not the other way round.
+8. **Storage** says pictures and plugins as two numbers, not as one sum.

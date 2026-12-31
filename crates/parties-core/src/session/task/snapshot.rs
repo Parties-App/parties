@@ -24,8 +24,11 @@ pub(crate) fn first_state(
 ) -> (SessionState, Option<CacheSecret>) {
     let mut ready = core::mem::take(&mut session.ready);
     let cache_key = CacheSecret::take(&mut ready);
+    let time = ready.party_time_ms;
     let mut state = SessionState::new(server_key, address, Some(party), ready, &session.accepted);
     state.use_features(&session.server.features);
+    let round_trip = session.connection.rtt();
+    state.plugins.time.begins(time, round_trip);
     (state, cache_key)
 }
 
@@ -41,8 +44,11 @@ impl SessionTask {
         // The key is taken out before the snapshot goes anywhere.
         let key = CacheSecret::take(&mut ready);
         self.enter_cache(key);
+        let time = ready.party_time_ms;
         self.state.install(ready, accepted);
         self.state.use_features(features);
+        let round_trip = live.connection.rtt();
+        self.state.plugins.time.begins(time, round_trip);
         self.batch.push(Change::Reset);
         self.batch.push(Change::Connection);
         self.record_connected();

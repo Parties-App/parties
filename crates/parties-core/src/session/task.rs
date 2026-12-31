@@ -42,6 +42,7 @@
 //! sign-in refused for it), the task removes what the disk holds of the
 //! server and gives the keys up before it says that it is over.
 
+mod loss;
 mod offline;
 pub(crate) mod snapshot;
 
@@ -66,11 +67,13 @@ use parties_transport::{
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until, timeout};
 
+use self::loss::{read_failed, reason_of_loss, write_failed};
 use super::chat::ChatHub;
 use super::flags::ServerFlags;
 use super::inline::InlineJobs;
 use super::link::{self, Credentials};
 use super::media::Media;
+use super::pages::Pages;
 use super::pictures::PictureJobs;
 use super::transfers::Transfers;
 use super::video::{SessionVideo, codec_set};
@@ -255,6 +258,8 @@ pub(crate) struct SessionTask {
     chat_diagnostics: watch::Sender<ChatDiagnostics>,
     /// The uploads and downloads.
     pub(super) transfers: Transfers,
+    /// The open pages of plugins.
+    pub(super) pages: Pages,
     /// The profile pictures to fetch and to send.
     pub(super) pictures: PictureJobs,
     /// The attachments to fetch into memory.
@@ -343,6 +348,7 @@ impl SessionTask {
             chat_stale: Vec::new(),
             chat_diagnostics,
             transfers: Transfers::new(),
+            pages: Pages::new(),
             pictures: PictureJobs::new(),
             inline: InlineJobs::new(),
             cache: None,
@@ -424,6 +430,7 @@ impl SessionTask {
         // the uploads of messages that were never sent go with it.
         self.transfers_shutdown();
         self.video_shutdown();
+        self.pages_left();
         self.publish();
         self.shared.unregister(self.id);
         if let Some(done) = done {
@@ -546,6 +553,7 @@ impl SessionTask {
                 }
                 // The user is in a room of another server, or in none.
                 Ok(()) = self.engine.changed() => self.follow_destination_offline(),
+                news = self.pages.changed() => self.page_news(news),
             }
             self.pump(None);
             self.publish();
@@ -571,6 +579,7 @@ impl SessionTask {
     fn pump(&mut self, mut live: Option<&mut Live>) {
         self.transfers_pump(live.as_deref_mut());
         self.chat_pump(live.as_deref_mut());
+        self.pages_look();
         // What is kept on disk is read with or without a connection, with
         // the keys the session holds.
         self.pictures_look();
@@ -624,6 +633,7 @@ impl SessionTask {
                     self.video_job_done(done);
                 }
                 Ok(()) = self.engine.changed() => self.follow_destination_offline(),
+                news = self.pages.changed() => self.page_news(news),
             }
             self.pump(None);
             self.publish();
@@ -663,6 +673,7 @@ impl SessionTask {
             // with (docs/architecture/13 section 3.2).
             self.picture_requested();
         }
+        self.pages_connected(&live.connection);
         self.publish();
 
         // The voice of this connection.
@@ -765,6 +776,7 @@ impl SessionTask {
                     Some(Command::Transfer(command)) => self.transfer_command(command),
                     Some(Command::Video(command)) => self.video_command(Some(&mut live), command),
                     Some(Command::PluginPackage(package)) => self.send_plugin(Some(&live), package),
+                    Some(Command::Page(command)) => self.page_command(command),
                     Some(Command::FetchPicture(hash)) => self.picture_wanted(hash),
                     Some(Command::FetchInline(wanted)) => self.inline_wanted(wanted),
                     Some(Command::OwnPicture { picture, reply }) => {
@@ -830,6 +842,7 @@ impl SessionTask {
                 Some(output) = self.transfers.workers.join_next(), if !self.transfers.workers.is_empty() => {
                     self.worker_ended(output);
                 }
+                news = self.pages.changed() => self.page_news(news),
                 _ = progress.tick(), if self.transfers.moving() => {
                     self.transfer_progress();
                 }
@@ -914,6 +927,7 @@ impl SessionTask {
         self.chat_disconnected();
         self.transfers_disconnected();
         self.pictures_disconnected();
+        self.pages_disconnected();
         // Nothing is shared or watched without a connection.
         self.video_disconnected();
         // The rejoin tells the next connection's room the codecs anew.
@@ -1076,6 +1090,7 @@ impl SessionTask {
             Some(Kind::Event(event)) => {
                 let before = self.own_channel();
                 let first = self.batch.len();
+                self.pages_hear(&event, live.connection.rtt());
                 self.state.apply(event, &mut self.batch)?;
                 self.after_event(first);
                 // The session's own voice state says where the user is: a
@@ -1328,96 +1343,5 @@ impl SessionTask {
                 tracing::warn!(session, %error, "a record of the session was not written");
             }
         });
-    }
-}
-
-/// Why a session that does not come back is disconnected, when its
-/// connection ended in a way another session would retry on: the close
-/// code of the server (`SERVER_SHUTDOWN`, `RATE_LIMITED`, ...) where it
-/// sent one. A connection that ended without a word (it timed out, the
-/// server lost its state) has no reason of its own among
-/// [`DisconnectReason`], because every other session comes back from it;
-/// it is reported as [`DisconnectReason::Internal`], "the connection
-/// failed".
-fn reason_of_loss(lost: Option<&ConnectionLost>) -> DisconnectReason {
-    match lost {
-        Some(ConnectionLost::ClosedByPeer(code)) => DisconnectReason::Closed(*code),
-        Some(ConnectionLost::ClosedByPeerUnknown(code)) => DisconnectReason::UnknownClose(*code),
-        Some(ConnectionLost::ClosedLocally) => DisconnectReason::Local,
-        Some(ConnectionLost::VersionMismatch) => DisconnectReason::Incompatible,
-        Some(
-            ConnectionLost::TimedOut | ConnectionLost::Reset | ConnectionLost::Transport { .. },
-        )
-        | None => DisconnectReason::Internal,
-    }
-}
-
-/// What a failed read of the control stream means.
-fn read_failed(connection: &Connection, error: &FrameReadError) -> Verdict {
-    match error {
-        FrameReadError::Stream(StreamError::Connection(lost)) => verdict_of_loss(lost),
-        // A frame too long or one that does not decode: the transport has
-        // closed the connection with `PROTOCOL_VIOLATION`.
-        FrameReadError::Frame(_) | FrameReadError::Truncated => {
-            Verdict::Stop(DisconnectReason::ServerFault)
-        }
-        // The server reset the control stream and kept the connection.
-        FrameReadError::Stream(_) => {
-            connection.close(CloseCode::ProtocolViolation);
-            Verdict::Stop(DisconnectReason::ServerFault)
-        }
-    }
-}
-
-/// What a failed write on the control stream means.
-fn write_failed(connection: &Connection, error: &FrameWriteError) -> Verdict {
-    match error {
-        FrameWriteError::Stream(StreamError::Connection(lost)) => verdict_of_loss(lost),
-        // The server asked this end to stop sending on the control
-        // stream.
-        FrameWriteError::Stream(_) => {
-            connection.close(CloseCode::ProtocolViolation);
-            Verdict::Stop(DisconnectReason::ServerFault)
-        }
-        // Flushing encodes nothing.
-        FrameWriteError::Frame(_) => Verdict::Stop(DisconnectReason::Internal),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_session_that_does_not_come_back_says_what_ended_its_connection() {
-        // A close code of the server, whatever a client does after it.
-        for code in [
-            CloseCode::ServerShutdown,
-            CloseCode::RateLimited,
-            CloseCode::SlowConsumer,
-            CloseCode::AuthTimeout,
-        ] {
-            assert_eq!(
-                reason_of_loss(Some(&ConnectionLost::ClosedByPeer(code))),
-                DisconnectReason::Closed(code)
-            );
-        }
-        assert_eq!(
-            reason_of_loss(Some(&ConnectionLost::ClosedByPeerUnknown(99))),
-            DisconnectReason::UnknownClose(99)
-        );
-        // A connection that ended without a word has no reason of its own.
-        for silent in [
-            Some(ConnectionLost::TimedOut),
-            Some(ConnectionLost::Reset),
-            Some(ConnectionLost::Transport {
-                code: 1,
-                reason: String::new(),
-                by_peer: true,
-            }),
-            None,
-        ] {
-            assert_eq!(reason_of_loss(silent.as_ref()), DisconnectReason::Internal);
-        }
     }
 }

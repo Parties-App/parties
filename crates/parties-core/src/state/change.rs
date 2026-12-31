@@ -7,6 +7,7 @@ use parties_proto::v2;
 use crate::LeaveCause;
 use crate::chat::{Chat, ChatMessage, MessageKey};
 use crate::error::RequestError;
+use crate::page::{PageId, PageOver, PageView};
 use crate::pictures::PictureHash;
 use crate::transfer::{Transfer, TransferId};
 use crate::video::{Music, MusicEnd, Share, ShareEnd, ShareKind, VideoStream};
@@ -72,6 +73,18 @@ pub enum Change {
     Plugins,
     /// An activity of a plugin.
     Activity(Row<u64, v2::Activity>),
+    /// A page of a plugin was opened, or stands otherwise than before
+    /// ([`Plugins::pages`](crate::Plugins::pages)).
+    Page(Row<PageId, PageView>),
+    /// A page is over and left the state: said once for every page.
+    PageOver {
+        /// The page.
+        page: PageId,
+        /// The activity it was of.
+        activity_id: u64,
+        /// Why.
+        reason: PageOver,
+    },
     /// [`SessionState::voice`](crate::SessionState::voice) changed: the
     /// mute and deafen flags, or the voice channel the session comes back
     /// to.

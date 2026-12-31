@@ -42,6 +42,10 @@ impl SessionTask {
                 self.send_plugin(None, package);
                 None
             }
+            Command::Page(command) => {
+                self.page_command(command);
+                None
+            }
             Command::FetchPicture(hash) => {
                 self.picture_wanted(hash);
                 None

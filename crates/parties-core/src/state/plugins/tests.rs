@@ -152,11 +152,17 @@ fn a_second_snapshot_takes_the_place_of_the_first() {
 fn a_server_that_offers_no_plugins_has_none_whatever_it_says() {
     let mut state = session(vec![plugin(MUSIC, "1.0.0")], vec![activity(1, None)]);
     assert!(state.plugins.offered && !state.reports.taken);
+    let clock = state.plugins.time.clone();
     let ready = snapshot(vec![plugin(MUSIC, "1.0.0")], vec![activity(1, None)]);
     state.install(ready, &AuthOk::default());
     uses(&mut state, &["time-travel", "reports"]);
     assert!(state.reports.taken);
-    assert_eq!(state.plugins, Plugins::default());
+    // The clock is the session's, which goes on.
+    let nothing = Plugins {
+        time: clock,
+        ..Plugins::default()
+    };
+    assert_eq!(state.plugins, nothing);
     assert!(!state.plugins.offered);
     for said in [
         runs(plugin(MUSIC, "1.0.0")),
@@ -165,7 +171,7 @@ fn a_server_that_offers_no_plugins_has_none_whatever_it_says() {
     ] {
         assert_eq!(send(&mut state, said), Ok(vec![]));
     }
-    assert_eq!(state.plugins, Plugins::default());
+    assert_eq!(state.plugins, nothing);
 }
 
 #[test]

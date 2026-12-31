@@ -82,7 +82,8 @@ mcp = ["parties-ui/mcp", "dep:serde_json"]
 parties-encdec = { path = "../../crates/parties-encdec" }
 # The engine: sessions, the mirror of each server's state, voice, and the
 # network of the noise suppression, which only the clients carry.
-parties-core = { path = "../../crates/parties-core", features = ["denoise"] }
+# It runs the pages of plugins (docs/architecture/21-plugins.md section 5.6).
+parties-core = { path = "../../crates/parties-core", features = ["denoise", "run-plugins"] }
 # The client database, the keystore trait and its operating-system
 # implementation.
 parties-store = { path = "../../crates/parties-store" }

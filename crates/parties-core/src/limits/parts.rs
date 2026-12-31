@@ -14,6 +14,7 @@
 //! | [`FACE_READS`], [`FACE_FETCHES`] | A session looks for so many faces where they may be kept, and fetches so many, at once and then one after the other. The rest wait: until then a plugin that was updated has the face it had. A face the session had before costs nothing, as long as it is kept: only a server that changes its plugins all the time gets there |
 //! | [`MAX_KEPT_FACES`], [`KEPT_FACE_BYTES`] | So many faces that are not shown stay with a session, the last each plugin had, for when it runs again or goes back to that version. The one that went longest ago makes room, and would be looked for and fetched as if it were new. All of them go with the session |
 //! | [`MAX_PARTS_IN_USE`] | One more plugin whose assets, or whose code, somebody wants or has is refused with [`PartError::TooMany`](crate::PartError::TooMany). A part counts until the last who has a piece of it lets go, also one of a version that was replaced |
+//! | [`PART_VERSIONS_IN_A_PLACE`] | The part that replaces another has the place of that one, so an update is not refused for what is still in use of the version before. One more version needs a place of its own while somebody has something of both |
 //! | [`MAX_PARTS_IN_USE_OF_ALL`] | The same, over all sessions of the engine |
 //! | [`PART_MEMORY_BYTES`] | Without a disk to keep them on, or with a full one, the engine holds so much of the parts in memory. The one used longest ago goes, and is fetched again when it is asked for |
 //! | [`MAX_ACTIVITY_STATUS_CHARS`](parties_proto::limits::MAX_ACTIVITY_STATUS_CHARS), [`MAX_PLUGIN_ANSWER_CHARS`](parties_proto::limits::MAX_PLUGIN_ANSWER_CHARS) | A line or an answer that is longer once it is put together is cut there |
@@ -77,6 +78,11 @@ pub const PART_WORK_AT_ONCE: usize = 2;
 /// of how many the code: as many as it may have pages open. The assets of each
 /// are up to 64 MiB unpacked.
 pub const MAX_PARTS_IN_USE: usize = MAX_OPEN_PAGES;
+
+/// How many versions of a part have one of these places together: the one that
+/// was replaced, and the one that replaces it. So the assets of a session are up
+/// to 512 MiB unpacked, and those of all of them 1 GiB.
+pub const PART_VERSIONS_IN_A_PLACE: usize = 2;
 
 /// The same for all sessions of the engine together.
 pub const MAX_PARTS_IN_USE_OF_ALL: usize = 2 * MAX_PARTS_IN_USE;

@@ -9,6 +9,7 @@
 //! | `crash-reports/` | Crash reports that wait to be sent and what they are counted with (`parties-crash`). Not there while the user has them switched off, nor in a build that sends none |
 //! | `keystore/` | Identity keys, only with `--keystore file` |
 //! | `cache/pictures/` | The profile pictures and chat images the engine keeps so that it does not fetch them again (`parties_core::cache`), one folder for each party, each file sealed with a key that party gives at sign-in and that is never written here. Made when the first one is kept; safe to delete while the client does not run |
+//! | `cache/pages/` | Which code of a plugin the client compiles or runs, a small file for each and only for as long as it does. One that stays is of a client that ended meanwhile, and that plugin asks before its page opens again (`parties_core::plugin_page`) |
 //! | `parties-<hash>.sock`, `.lock` | What keeps a second client from starting, only on a Linux without a directory of the session (`parties_update::desktop::pipe_name`) |
 //!
 //! By default it is the per-user application data folder of the operating
@@ -19,6 +20,8 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+use parties_core::EngineConfig;
 
 /// The name of the client's folder in the application data folder.
 pub const APP_DIR_NAME: &str = "Parties";
@@ -87,6 +90,22 @@ impl DataDir {
     #[must_use]
     pub fn picture_cache(&self) -> PathBuf {
         self.root.join("cache").join("pictures")
+    }
+
+    /// The folder where the engine writes down which code of a plugin runs.
+    #[must_use]
+    pub fn page_notes(&self) -> PathBuf {
+        self.root.join("cache").join("pages")
+    }
+
+    /// An engine that keeps its files here, unless whoever set it up named
+    /// other folders.
+    #[must_use]
+    pub fn for_engine(&self, mut config: EngineConfig) -> EngineConfig {
+        let pictures = &mut config.picture_cache;
+        pictures.get_or_insert_with(|| self.picture_cache());
+        config.page_notes.get_or_insert_with(|| self.page_notes());
+        config
     }
 
     /// The folder updates are fetched into and verified in, before they
@@ -158,6 +177,15 @@ mod tests {
             dir.crash_reports(),
             Path::new("trial").join("crash-reports")
         );
+        let engine = dir.for_engine(EngineConfig {
+            page_notes: Some(PathBuf::from("elsewhere")),
+            ..EngineConfig::default()
+        });
+        assert_eq!(engine.picture_cache, Some(dir.picture_cache()));
+        assert_eq!(engine.page_notes, Some(PathBuf::from("elsewhere")));
+        let engine = dir.for_engine(EngineConfig::default());
+        let pages = Path::new("trial").join("cache").join("pages");
+        assert_eq!(engine.page_notes, Some(pages));
         assert!(DataDir::default_at(PathBuf::from("x")).is_default());
     }
 

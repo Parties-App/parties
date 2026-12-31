@@ -1,0 +1,254 @@
+use core::time::Duration;
+
+use super::*;
+use crate::plugin_page::drawing::{Element, Label, Node, Size, TextRole};
+use crate::plugin_page::{Acted, PluginPage};
+
+fn context() -> PageContext {
+    PageContext {
+        place: Size {
+            width: 800.0,
+            height: 600.0,
+        },
+        touch: false,
+        dark: false,
+        still: false,
+        language: "en".to_owned(),
+    }
+}
+
+/// The page as its drawer has it, and the board behind it.
+fn page() -> (PluginPage, Arc<Board>) {
+    let board = Arc::new(Board::new(context()));
+    let page = PluginPage {
+        activity_id: 1,
+        board: Arc::clone(&board),
+        shown: Arc::default(),
+        run: 0,
+    };
+    (page, board)
+}
+
+/// A page with this text and a picture of this name.
+fn drawn(text: &str, picture: &str) -> Arc<Page> {
+    let node = |key: &str, element, children| Node {
+        key: key.to_owned(),
+        element,
+        style: crate::plugin_page::drawing::Style::default(),
+        children,
+    };
+    let text = Element::Text(Label {
+        text: plain(text),
+        role: TextRole::Body,
+        lines: 0,
+    });
+    let picture = Element::Image(Picture::Given(picture.to_owned()));
+    let nodes = vec![
+        node("root", Element::Column, vec![1, 2]),
+        node("text", text, Vec::new()),
+        node("picture", picture, Vec::new()),
+    ];
+    Arc::new(Page::check(nodes).expect("a page"))
+}
+
+fn plain(text: &str) -> crate::plugin_page::drawing::Text {
+    let kind = parties_proto::v2::plugin_text::Kind::Plain(text.to_owned());
+    crate::plugin_page::drawing::Text { kind: Some(kind) }
+}
+
+fn assets() -> Arc<PluginAssets> {
+    let files = [("ace.png".to_owned(), Bytes::from_static(b"ace"))];
+    Arc::new(PluginAssets {
+        files: files.into(),
+    })
+}
+
+async fn news(page: &mut PluginPage) -> PluginPageNews {
+    let next = tokio::time::timeout(Duration::from_secs(10), page.next());
+    let news = next.await.expect("there is something");
+    news.expect("it is not over")
+}
+
+async fn nothing(page: &mut PluginPage) {
+    let next = tokio::time::timeout(Duration::from_millis(20), page.next());
+    assert!(next.await.is_err());
+}
+
+/// However slow whoever draws is, there is one page for them, and it is the
+/// newest.
+#[tokio::test]
+async fn a_slow_drawer_gets_the_newest_page_and_what_differs() {
+    let (mut page, board) = page();
+    assert_eq!(
+        news(&mut page).await.state,
+        Some(PluginPageState::Connecting)
+    );
+    nothing(&mut page).await;
+    let first = drawn("0", "card");
+    let kept = Arc::downgrade(&first);
+    let assets = assets();
+    board.say(|plain| plain.shows(first, &assets, Box::new(|_| true)));
+    for text in 1..=1000 {
+        let next = drawn(&text.to_string(), "card");
+        board.say(|plain| plain.shows(next, &assets, Box::new(|_| true)));
+    }
+    assert!(kept.upgrade().is_none(), "nobody takes that one any more");
+    let first = news(&mut page).await;
+    assert_eq!(first.state, Some(PluginPageState::Open));
+    assert_eq!(page.page(), &*drawn("1000", "card"));
+    assert!(first.page.is_some());
+    nothing(&mut page).await;
+    // The same once more is nothing new.
+    board.say(|plain| plain.shows(drawn("1000", "card"), &assets, Box::new(|_| true)));
+    nothing(&mut page).await;
+}
+
+/// What a person did to a page the run before has drawn is not for the next
+/// one, also when that has drawn and whoever draws does not know it yet.
+#[tokio::test]
+async fn what_is_done_to_a_page_reaches_the_run_that_drew_it() {
+    let (mut page, board) = page();
+    let press = || Action::Pressed("text".to_owned());
+    let files = assets();
+    let shows = |text: &str| {
+        let page = drawn(text, "card");
+        board.say(|plain| plain.shows(page, &files, Box::new(|_| true)));
+    };
+    shows("a");
+    // Nothing was given out yet.
+    assert_eq!(page.act(press()), Acted::Refused);
+    news(&mut page).await;
+    assert_eq!(page.act(press()), Acted::Told);
+    shows("b");
+    assert_eq!(page.act(press()), Acted::Told);
+    board.say(Plain::halts);
+    shows("c");
+    assert_eq!(page.act(press()), Acted::Refused);
+    news(&mut page).await;
+    assert_eq!(page.act(press()), Acted::Told);
+    // The next one may draw the very same, and that is live as well.
+    board.say(Plain::halts);
+    shows("c");
+    assert_eq!(page.act(press()), Acted::Refused);
+    assert_eq!(news(&mut page).await.page, None);
+    assert_eq!(page.act(press()), Acted::Told);
+}
+
+/// Whoever draws hears when the pictures of the package came, are others or
+/// went, and which members the first page of a run names.
+#[tokio::test]
+async fn whoever_draws_hears_what_became_of_pictures_and_members() {
+    let (mut page, board) = page();
+    let ace = Picture::Packed("ace.png".to_owned());
+    let shows = |files: &Arc<PluginAssets>| {
+        let page = drawn("a", "card");
+        board.say(|plain| plain.shows(page, files, Box::new(|_| true)));
+    };
+    let [old, new] = [assets(), assets()];
+    shows(&old);
+    assert!(news(&mut page).await.packed);
+    // Another run of the same version.
+    board.say(Plain::halts);
+    shows(&old);
+    assert!(!news(&mut page).await.packed);
+    shows(&new);
+    assert!(news(&mut page).await.packed);
+    board.say(Plain::forget_assets);
+    assert_eq!(page.picture(&ace), None);
+    assert!(news(&mut page).await.packed);
+    board.say(Plain::forget_assets);
+    nothing(&mut page).await;
+
+    let member = PageMember {
+        user_id: 1,
+        name: "Ada".to_owned(),
+        picture: None,
+    };
+    let names = |members: &[PageMember]| board.say(|plain| plain.names(members.into()));
+    names(&[]);
+    nothing(&mut page).await;
+    names(&[member]);
+    assert!(news(&mut page).await.members);
+    names(&[]);
+    assert!(news(&mut page).await.members && page.members().is_empty());
+}
+
+#[tokio::test]
+async fn so_many_sounds_wait_and_one_more_is_left_out() {
+    let (mut page, board) = page();
+    let file = Bytes::from_static(b"wav");
+    let sounds = |count: usize| {
+        board.say(|plain| {
+            for index in 0..count {
+                plain.sound(&index.to_string(), &file);
+            }
+        });
+    };
+    for count in [MAX_WAITING_SOUNDS, MAX_WAITING_SOUNDS + 1] {
+        sounds(count);
+        let heard = news(&mut page).await.sounds;
+        assert_eq!(heard.len(), MAX_WAITING_SOUNDS);
+        assert_eq!(heard[MAX_WAITING_SOUNDS - 1].name, "3");
+    }
+    // A run that ended is not heard any more.
+    sounds(1);
+    board.say(Plain::halts);
+    nothing(&mut page).await;
+}
+
+/// Pictures of the plugin are kept for as long as the newest page names them.
+#[tokio::test]
+async fn a_picture_goes_with_the_page_that_named_it() {
+    let (mut page, board) = page();
+    let card = Picture::Given("card".to_owned());
+    let shows = |picture: &str| {
+        let page = drawn("a", picture);
+        board.say(|plain| plain.shows(page, &assets(), Box::new(|_| true)));
+    };
+    let file = Bytes::from_static(b"card");
+    shows("card");
+    board.say(|plain| plain.picture("card", || Some(file.clone())));
+    assert_eq!(news(&mut page).await.pictures, ["card"]);
+    assert_eq!(page.picture(&card), Some(file.clone()));
+    // Between two runs it stays, and the next one may still name it.
+    board.say(Plain::halts);
+    assert_eq!(page.picture(&card), Some(file.clone()));
+    shows("card");
+    assert_eq!(page.picture(&card), Some(file.clone()));
+    // The room of the one before is free before there is another.
+    let before = page.picture(&card).map(|file| file.as_ptr());
+    board.say(|plain| plain.picture("card", || None));
+    assert!(before.is_some() && page.picture(&card).is_none());
+    board.say(|plain| plain.picture("card", || Some(file.clone())));
+    shows("other");
+    assert_eq!(page.picture(&card), None);
+    assert!(news(&mut page).await.pictures.is_empty());
+}
+
+/// The first reason stays, everything else goes, and it is said once.
+#[tokio::test]
+async fn nothing_is_left_of_a_page_that_is_over() {
+    let (mut page, board) = page();
+    let (files, card) = (assets(), Arc::<[u8]>::from([1; 10]));
+    let file = Bytes::from_owner(Arc::clone(&card));
+    board.say(|plain| plain.shows(drawn("a", "card"), &files, Box::new(|_| true)));
+    board.say(|plain| plain.picture("card", || Some(file)));
+    let press = || Action::Pressed("text".to_owned());
+    news(&mut page).await;
+    assert_eq!(page.act(press()), Acted::Told);
+    board.say(Plain::halts);
+    assert_eq!(page.act(press()), Acted::Refused);
+
+    board.end(PluginPageEnd::ActivityEnded);
+    board.end(PluginPageEnd::OurFault);
+    board.say(|plain| plain.shows(drawn("b", "card"), &files, Box::new(|_| true)));
+    let over = PluginPageState::Over(PluginPageEnd::ActivityEnded);
+    let last = news(&mut page).await;
+    assert_eq!((last.state, last.page), (Some(over.clone()), None));
+    assert_eq!(page.next().await, None);
+    assert_eq!(page.state(), over);
+    assert_eq!(page.act(press()), Acted::Refused);
+    assert_eq!(Arc::strong_count(&files), 1);
+    assert_eq!(Arc::strong_count(&card), 1);
+    page.stop().await;
+}

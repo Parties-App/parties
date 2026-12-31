@@ -35,7 +35,7 @@ use tokio::sync::watch;
 pub use self::face::{CommandText, PluginFace};
 pub(crate) use self::held::PartMemory;
 use self::slots::held;
-pub(crate) use self::slots::{PartSlot, PartSlots, PartStore};
+pub(crate) use self::slots::{PartSlot, PartSlots, PartStore, SessionSlots};
 use crate::transfer::TransferError;
 use crate::transfer::worker::Hash;
 
@@ -77,7 +77,8 @@ pub enum PartError {
     /// The plugin has no such part.
     #[error("the plugin has no such part")]
     NoSuchPart,
-    /// The parts of as many plugins are in use as may be: in this session
+    /// The parts of as many plugins are in use as may be, or more than two
+    /// versions of one that was updated: in this session
     /// ([`MAX_PARTS_IN_USE`](crate::limits::MAX_PARTS_IN_USE)) or in all of the
     /// engine
     /// ([`MAX_PARTS_IN_USE_OF_ALL`](crate::limits::MAX_PARTS_IN_USE_OF_ALL)).

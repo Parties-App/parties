@@ -114,6 +114,44 @@ async fn whoever_waits_for_the_compiler_is_told_after_a_while() {
     assert_eq!(compile(3).await, Ok(()));
 }
 
+/// Whoever holds something with the code knows by it how long the compiler is at
+/// work, also when nobody waits any more.
+#[tokio::test]
+async fn the_code_is_let_go_of_when_the_compiler_is_done_with_it() {
+    let (enter, entered) = channel();
+    let (leave, left) = channel::<()>();
+    let held = move |_: &[u8]| {
+        enter.send(()).expect("somebody waits");
+        left.recv().expect("somebody lets it go");
+        Ok(())
+    };
+    let processor = Arc::new(Mutex::new(Processor::new(100, Instant::now())));
+    let compiler =
+        Compiler::<(), CompileError>::start(held, processor, Turns::default()).expect("a thread");
+    let code: Arc<[u8]> = Arc::new([1]);
+    let given = Given(Arc::clone(&code));
+    let compiling = compiler.begin(given).await.expect("it begins");
+    entered.recv().expect("it works");
+    drop(compiling);
+    assert_eq!(Arc::strong_count(&code), 2);
+    leave.send(()).expect("it waits");
+    // The next one is begun after the end of the first.
+    let second = compiler.begin(Given(Arc::clone(&code))).await;
+    let second = second.expect("it begins");
+    assert_eq!(Arc::strong_count(&code), 2);
+    leave.send(()).expect("it waits");
+    assert_eq!(second.result().await, Ok(()));
+    assert_eq!(Arc::strong_count(&code), 1);
+}
+
+struct Given(Arc<[u8]>);
+
+impl AsRef<[u8]> for Given {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 #[tokio::test]
 async fn what_a_host_compiled_stays_within_the_room_of_all() {
     let host = PageHost::new(PageHostOptions::default()).expect("it starts");

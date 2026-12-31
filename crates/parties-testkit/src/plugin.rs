@@ -111,11 +111,17 @@ impl TestPlugin {
     /// A client part that does nothing, and activities whose page it is: after
     /// the settings, which have none.
     #[must_use]
-    pub fn with_client(mut self) -> Self {
+    pub fn with_client(self) -> Self {
+        let client = component("parties:plugin/time@1.0.0", &["update", "page"]);
+        self.with_page(client)
+    }
+
+    /// The same with this client part, one that does something.
+    #[must_use]
+    pub fn with_page(mut self, component: Vec<u8>) -> Self {
         let activity = "\n[activity]\nchannels = [\"text\"]\nopens = \"page\"\n";
         self.settings.push_str(activity);
-        let client = component("parties:plugin/time@1.0.0", &["update", "page"]);
-        self.with_file("client.wasm", client)
+        self.with_file("client.wasm", component)
     }
 
     /// The package.

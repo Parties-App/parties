@@ -1,7 +1,7 @@
 //! The plugin that tries to get out of the sandbox of the server.
 
 #[path = "building.rs"]
-mod building;
+pub mod building;
 #[path = "program.rs"]
 pub mod program;
 

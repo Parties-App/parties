@@ -37,7 +37,7 @@ pub enum CompileError {
 }
 
 struct Job<T, E> {
-    code: Vec<u8>,
+    code: Box<dyn AsRef<[u8]> + Send>,
     begins: oneshot::Sender<()>,
     answer: oneshot::Sender<Result<T, E>>,
 }
@@ -77,11 +77,14 @@ impl<T: Send + 'static, E: From<CompileError> + Send + 'static> Compiler<T, E> {
 
     /// Hands over code. This answers when its turn has come and the compiler
     /// works on it.
-    pub(crate) async fn begin(&self, code: Vec<u8>) -> Result<Compiling<T, E>, E> {
+    pub(crate) async fn begin(
+        &self,
+        code: impl AsRef<[u8]> + Send + 'static,
+    ) -> Result<Compiling<T, E>, E> {
         let (begins, has_begun) = oneshot::channel();
         let (answer, result) = oneshot::channel();
         let job = Job {
-            code,
+            code: Box::new(code),
             begins,
             answer,
         };
@@ -98,26 +101,36 @@ fn work<T, E: From<CompileError>>(
     turns: &Mutex<()>,
     mut jobs: mpsc::Receiver<Job<T, E>>,
 ) {
-    // It may take a minute, and voices do not wait. Where the system
-    // refuses, the share of the processor is what holds.
-    let _ = set_current_thread_priority(ThreadPriority::Min);
+    // It may take a minute.
+    behind_voices();
     while let Some(job) = jobs.blocking_recv() {
+        let Job {
+            code,
+            begins,
+            answer,
+        } = job;
         let turn = lock(turns);
-        if job.answer.is_closed() {
+        if answer.is_closed() {
             continue;
         }
-        let _ = job.begins.send(());
+        let _ = begins.send(());
         let start = Instant::now();
         // The code comes from a stranger, and what a compiler does not
         // expect of it must not cost the next plugin the compiler.
-        let compiled = catch_unwind(AssertUnwindSafe(|| compile(&job.code)));
+        let compiled = catch_unwind(AssertUnwindSafe(|| compile((*code).as_ref())));
         lock(processor).worked(start.elapsed(), Instant::now());
         drop(turn);
+        // Whoever hears of the end is to find nothing of the work.
+        drop(code);
         // Whoever asked may have given up.
-        let _ = job
-            .answer
-            .send(compiled.unwrap_or_else(|_| Err(CompileError::Broken.into())));
+        let _ = answer.send(compiled.unwrap_or_else(|_| Err(CompileError::Broken.into())));
     }
+}
+
+/// Puts this thread behind those that carry voices, which do not wait. Where
+/// the system refuses, the share of the processor is what holds.
+pub(crate) fn behind_voices() {
+    let _ = set_current_thread_priority(ThreadPriority::Min);
 }
 
 /// Compiles a component that was looked at before: the compiler has no bound

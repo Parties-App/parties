@@ -33,6 +33,13 @@ pub fn word_for(event: &Event) -> String {
     }
 }
 
+/// Tells every page of the activity what somebody pressed on theirs.
+pub fn pressed(message: &ViewMessage, what: &str) {
+    let text = format!("answer {} {what}", message.member);
+    // They may all be closed by now.
+    let _ = views::send_all(message.activity, text.as_bytes());
+}
+
 /// Who gave a command and where, as the plugin learns it.
 pub fn place_of(command: &Command) -> String {
     let id = |id: Option<u64>| id.map_or_else(|| "none".to_owned(), |id| id.to_string());
@@ -136,7 +143,8 @@ pub async fn ask(words: &[&str]) -> String {
             let data = vec![b'm'; number(len) as usize];
             told(views::send(number(view), &data).map(|()| ""))
         }
-        ["send-all", activity, text] => {
+        ["send-all", activity, text @ ..] => {
+            let text = text.join(" ");
             told(views::send_all(number(activity), text.as_bytes()).map(|()| ""))
         }
         // So many messages of this length to every page, each with its number.

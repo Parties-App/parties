@@ -156,6 +156,11 @@ impl Side {
     pub async fn within(time: Duration, peer: &Peer) -> Self {
         let page = tokio::time::timeout(time, page_stream(&peer.connection)).await;
         let (send, recv) = page.expect("a page is asked for in time");
+        Self::of(send, recv).await
+    }
+
+    /// The page that is asked for on this stream.
+    pub async fn of(send: SendStream, recv: RecvStream) -> Self {
         let mut reader = FrameReader::<PageClientFrame>::new(recv, FrameCodec::PAGE_TO_SERVER);
         let first = soon(reader.next()).await.expect("the stream is good");
         let Some(FromPage::Open(open)) = first.and_then(|frame| frame.kind) else {

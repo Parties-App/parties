@@ -177,6 +177,14 @@ somebody looks. What the documents left open and the crate settles:
   so a page that pours, or that nobody reads, holds up nothing else. The bounds
   are in `parties_core::limits::pages`, and what becomes of a page in
   [21](21-plugins.md) section 6. Nothing in the window opens one yet.
+- **Pages that run.** `SessionHandle::run_page` does all of it for whoever draws:
+  it fetches code and pictures, compiles the code, runs it, connects it with the
+  plugin and gives out checked pages with what differs, pictures, members and
+  sounds (`parties_core::plugin_page`). It is the caller of the two bullets
+  around this one, a task for each page beside the sessions, and holds up none
+  of them. Behind the feature `run-plugins`, which the desktop has. States, ends
+  and bounds are in [21](21-plugins.md) section 5.6, and what a client that ended
+  while it had the code of a page asks at the next start in section 4.4.
 - **Parts of plugins.** The session fetches the face of every plugin that runs
   and has it in the mirror (`Plugins::faces`); assets and code are asked for
   (`SessionHandle::plugin_assets`, `plugin_code`). One part is on its way at a
@@ -855,6 +863,7 @@ somebody looks. What the documents left open and the crate settles:
 | Servers: name, address, pinned server key, order | Client database |
 | Preferences, the profile picture, per-user volumes and local mutes, window state, drafts | Client database |
 | The profile pictures of other members and the images of chats that were on show | Files in the folder `cache/pictures` of the data directory, one folder for each party, each file sealed with a key that party gives at sign-in, within the limit the user set (sections 2 and 6.4). A cache: the client works without it, and it may be deleted while the client does not run |
+| Which code of a plugin is compiled or runs right now | A small file for each in the folder `cache/pages` of the data directory, until its last page is closed ([21](21-plugins.md) section 4.4) |
 | Crash reports that wait to be sent | The folder `crash-reports` of the data directory ([11](11-quality-and-release.md) section 8). Deleted when the user switches them off |
 | The cache key of a party | Nowhere: in memory while a session of the party is signed in, and given again by the party at the next sign-in |
 

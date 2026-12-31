@@ -59,6 +59,11 @@ impl State {
             Input::Context(context) => {
                 self.name = context.me.name;
                 // The only word it hears before the first page.
+                if context.language == "x-quiet" {
+                    // It says who the user is, and has nothing to show.
+                    client::send(self.name.as_bytes());
+                    return false;
+                }
                 strain::obey(&context.language);
                 "context".to_owned()
             }
@@ -106,6 +111,8 @@ impl State {
                 client::send(heard.as_bytes());
                 return false;
             }
+            // The same, on the page.
+            "show" => self.answer = std::mem::take(&mut self.heard).join(" "),
             // So many messages of so many bytes, and how many were sent.
             "send" => {
                 let data = vec![b'x'; number(1)];

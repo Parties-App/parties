@@ -36,7 +36,7 @@ use crate::words;
 
 pub use self::calls::{PartyTime, Sending};
 pub use self::desk::{Context, Member, News};
-pub use self::open::{Next, OpenError, OpenPage, PageEnd, PageStart, PageUsage};
+pub use self::open::{Hand, Next, OpenError, OpenPage, PageEnd, PageStart, PageUsage};
 
 /// One client part is compiled at a time in the whole process, however many
 /// hosts there are.
@@ -141,12 +141,19 @@ impl PageHost {
     /// longer than 20 seconds, nor for longer than that for its own. It is
     /// called within a tokio runtime with timers.
     ///
+    /// The code is let go of when the compiler is done with it. That is before
+    /// this answers, but not when this gives up or is not waited for: whatever
+    /// holds the code can so say how long the compiler works on it.
+    ///
     /// # Errors
     ///
     /// A [`LoadError`]: it is no client part, asks for something it is not
     /// given, or takes too much.
-    pub async fn load(&self, code: Vec<u8>) -> Result<PageCode, LoadError> {
-        if code.len() > MAX_CODE_LEN {
+    pub async fn load(
+        &self,
+        code: impl AsRef<[u8]> + Send + 'static,
+    ) -> Result<PageCode, LoadError> {
+        if code.as_ref().len() > MAX_CODE_LEN {
             return Err(LoadError::TooLarge);
         }
         in_time(&self.compiler, code).await
@@ -156,7 +163,7 @@ impl PageHost {
 /// Waits for the compiler, for its turn and for its work each only so long.
 async fn in_time<T: Send + 'static>(
     compiler: &Compiler<T, LoadError>,
-    code: Vec<u8>,
+    code: impl AsRef<[u8]> + Send + 'static,
 ) -> Result<T, LoadError> {
     let compiling = timeout(COMPILING_CLIENT, compiler.begin(code)).await;
     let compiling = compiling.map_err(|_| LoadError::Busy)??;

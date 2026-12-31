@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 #[path = "../../../parties-plugin-host/tests/common/guest.rs"]
-mod guest;
+pub mod guest;
 
 use core::time::Duration;
 
@@ -113,6 +113,18 @@ pub async fn obeys(
     channel_id: u64,
     order: &str,
 ) -> Result<String, RequestError> {
+    match answers(member, channel_id, order).await? {
+        Some(plugin_text::Kind::Plain(text)) => Ok(text),
+        other => panic!("it says {other:?}"),
+    }
+}
+
+/// The same for one that may not live to say anything.
+pub async fn answers(
+    member: &SessionHandle,
+    channel_id: u64,
+    order: &str,
+) -> Result<Option<plugin_text::Kind>, RequestError> {
     let run = v2::RunCommand {
         plugin_id: MUSIC.to_owned(),
         channel_id,
@@ -120,10 +132,7 @@ pub async fn obeys(
         arguments: order.to_owned(),
     };
     let done = soon(member.request(run)).await?;
-    match done.text.and_then(|text| text.kind) {
-        Some(plugin_text::Kind::Plain(text)) => Ok(text),
-        other => panic!("it says {other:?}"),
-    }
+    Ok(done.text.and_then(|text| text.kind))
 }
 
 /// Opens a page and waits until it is open.

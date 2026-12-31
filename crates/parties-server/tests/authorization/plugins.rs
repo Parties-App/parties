@@ -6,11 +6,13 @@ use parties_proto::v2::{self, StatusCode, client_frame::Body};
 use parties_server::gate::RequestKind;
 use parties_testkit::TestPlugin;
 
+use super::common::playing::{command, end, player, start};
 use super::common::plugins::announce;
 use super::common::{Client, code};
 use super::{Fixture, send};
 
 const ID: &str = "org.example.dice";
+const GAME: &str = "org.example.game";
 
 fn dice() -> TestPlugin {
     TestPlugin::new(ID, "1.0.0")
@@ -18,8 +20,29 @@ fn dice() -> TestPlugin {
         .with_settings("[[setting]]\nkey = \"greeting\"\nkind = \"text\"\nlabel = \"label\"")
 }
 
+/// A plugin that runs in the text channel.
+fn game(f: &mut Fixture) {
+    let game = player(GAME, "1.0.0", "\"text\"", 1);
+    f.h.play(f.owner, &game, &[f.text]);
+}
+
 /// One valid request of a kind about plugins, for a server that has one.
 pub fn prepare(f: &mut Fixture, kind: RequestKind) -> Body {
+    match kind {
+        RequestKind::StartActivity => {
+            game(f);
+            return start(GAME, f.text);
+        }
+        RequestKind::EndActivity => {
+            game(f);
+            return end(f.h.start(f.actor, GAME, f.text));
+        }
+        RequestKind::RunCommand => {
+            game(f);
+            return command(GAME, f.text, "play");
+        }
+        _ => {}
+    }
     f.h.install(f.owner, &dice());
     let plugin_id = ID.to_owned();
     match kind {

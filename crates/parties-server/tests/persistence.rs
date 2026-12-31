@@ -601,7 +601,7 @@ fn a_failed_write_changes_nothing_and_is_reported() {
             },
             h.now,
         );
-        assert_eq!(code(&handled.response), StatusCode::Internal);
+        assert_eq!(code(&handled.response.unwrap()), StatusCode::Internal);
         assert!(
             handled.outcome.storage_error.is_some(),
             "the error is handed out for the log"

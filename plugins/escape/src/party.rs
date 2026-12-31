@@ -1,12 +1,18 @@
 //! Asks and does what our interfaces have, and what they must refuse.
 
-use crate::bindings::parties::plugin::activities::{self, Status};
-use crate::bindings::parties::plugin::events::{Event, Presence};
+use crate::bindings::parties::plugin::activities::{self, StartError, Status};
+use crate::bindings::parties::plugin::events::{Activity, Command, Event, Presence};
 use crate::bindings::parties::plugin::party::{self, Right};
 use crate::bindings::parties::plugin::settings::{self, Value};
-use crate::bindings::parties::plugin::types::{Argument, ArgumentValue, Member, Message, Text};
+use crate::bindings::parties::plugin::types::{
+    Argument, ArgumentValue, Member, Message, Text, Timed,
+};
 use crate::bindings::parties::plugin::{chat, commands, time, views, voice};
+use crate::bindings::wasi::clocks::monotonic_clock::wait_for;
 use crate::{number, told};
+
+/// How long it waits before it tries again, in nanoseconds.
+const SHORTLY: u64 = 50_000_000;
 
 /// An event in one word.
 pub fn word_for(event: &Event) -> String {
@@ -25,6 +31,18 @@ pub fn word_for(event: &Event) -> String {
         Event::ChatMessage(message) => format!("chat-{}", message.id),
         Event::Stopping => "stopping".to_owned(),
     }
+}
+
+/// Who gave a command and where, as the plugin learns it.
+pub fn place_of(command: &Command) -> String {
+    let id = |id: Option<u64>| id.map_or_else(|| "none".to_owned(), |id| id.to_string());
+    format!(
+        "{} in {} room {} activity {}",
+        command.member.id,
+        command.channel,
+        id(command.room),
+        id(command.activity),
+    )
 }
 
 fn who_and_where(presence: &Presence) -> String {
@@ -84,6 +102,17 @@ pub async fn ask(words: &[&str]) -> String {
         ["status-message", activity, text, count] => {
             status(activity, message(text, number(count) as usize))
         }
+        ["status-timed", activity, start, end, paused] => {
+            let progress = Timed {
+                start_ms: number(start),
+                end_ms: number(end),
+                paused_at_ms: (*paused != "none").then(|| number(paused)),
+            };
+            let text = Text::Plain("timed".to_owned());
+            let progress = Some(progress);
+            activities::set_status(number(activity), Some(&Status { text, progress }));
+            "ok".to_owned()
+        }
         ["no-status", activity] => {
             activities::set_status(number(activity), None);
             "ok".to_owned()
@@ -129,6 +158,20 @@ fn status(activity: &str, text: Text) -> String {
     };
     activities::set_status(number(activity), Some(&status));
     "ok".to_owned()
+}
+
+/// Gives an activity a line as long as may be, ends it, and starts another in
+/// its place as soon as it can.
+pub async fn replace(activity: &Activity) {
+    let longest = "\u{1F0A1}".repeat(128);
+    status(&activity.id.to_string(), message(&longest, 8));
+    // Long enough for the line to be seen.
+    wait_for(SHORTLY / 10).await;
+    activities::end(activity.id);
+    let start = || activities::start(activity.channel, activity.started_by);
+    while matches!(start(), Err(StartError::TooMany)) {
+        wait_for(SHORTLY).await;
+    }
 }
 
 /// The start of a square picture, and zeros. Its header is all that is read.

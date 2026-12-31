@@ -1,18 +1,20 @@
 //! The requests about plugins, and a package on its way to the real server
 //! (`docs/architecture/21-plugins.md` sections 6 and 8).
 
+#[path = "../../parties-plugin-host/tests/common/guest.rs"]
+mod guest;
 mod support;
 
 use core::time::Duration;
 
-use parties_core::{Connect, RequestError, ServerRef, SessionHandle, TransferError};
+use parties_core::{Connect, RequestError, ServerRef, SessionHandle, SessionReader, TransferError};
 use parties_identity::{Host, JoinLink};
 use parties_proto::bytes::Bytes;
 use parties_proto::plugins::listed;
 use parties_proto::v2::{self, PluginState};
 use parties_testkit::{ImpairedRelay, LinkImpairment, TestPlugin};
 use support::real::RealServer;
-use support::{Client, soon};
+use support::{Client, soon, wait_for};
 
 const MUSIC: &str = "org.example.music";
 
@@ -196,4 +198,90 @@ async fn a_connection_that_is_lost_half_way_ends_the_call() {
             "by the server: {by_server}, {end:?}"
         );
     }
+}
+
+/// Turns the plugin of the tests on in a channel, and waits until it runs.
+async fn plays_in(owner: &SessionHandle, reader: &mut SessionReader, channel: u64) {
+    let settings = "[activity]\nchannels = [\"text\"]\nopens = \"nothing\"\n\
+                    [[command]]\nname = \"obey\"\nsummary = \"label\"\n";
+    let plugin = TestPlugin::new(MUSIC, "1.0.0")
+        .asking("voice-play = true\nvoice-listen = true\nchat-post = true")
+        .with_settings(settings)
+        .with_server(guest::escape());
+    let installed = soon(owner.install_plugin(plugin.pack().into())).await;
+    installed.expect("installed");
+    let plugin_id = MUSIC.to_owned();
+    let approve = v2::ApprovePlugin {
+        plugin_id: plugin_id.clone(),
+        version: "1.0.0".to_owned(),
+        capabilities: ["voice-play", "voice-listen", "chat-post", "commands"]
+            .map(str::to_owned)
+            .into(),
+    };
+    soon(owner.request(approve)).await.expect("approved");
+    let on = v2::SetPluginChannels {
+        plugin_id: plugin_id.clone(),
+        channel_ids: vec![channel],
+    };
+    soon(owner.request(on)).await.expect("on there");
+    let enabled = true;
+    let enable = v2::EnablePlugin { plugin_id, enabled };
+    soon(owner.request(enable)).await.expect("on");
+    // The server compiles it.
+    let begin = std::time::Instant::now();
+    while !reader.snapshot().plugins.running.contains_key(MUSIC) {
+        assert!(begin.elapsed() < Duration::from_secs(60), "it never runs");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Without a window: what a program that uses the engine has of a plugin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_activity_and_the_answer_to_a_command_reach_the_state_of_the_session() {
+    let server = RealServer::start(205);
+    let client = Client::new(25);
+    let link = ServerRef::link(&server.link(None)).expect("a link");
+    let owner = sign_in(&client, link.with_join_code(server.owner_code())).await;
+    let mut reader = client.reader(owner.id());
+    let state = reader.snapshot();
+    assert!(state.plugins.offered && state.plugins.running.is_empty());
+    let channel = state.channels_of(v2::ChannelKind::Text)[0].id;
+    plays_in(&owner, &mut reader, channel).await;
+    let commands = &reader.snapshot().plugins.running[MUSIC].commands;
+    assert_eq!(*commands, ["obey"]);
+
+    let start = v2::StartActivity {
+        plugin_id: MUSIC.to_owned(),
+        channel_id: channel,
+    };
+    let started = soon(owner.request(start.clone())).await.expect("it starts");
+    let id = started.activity_id;
+    wait_for(&mut reader, |state| state.plugins.activities.contains(id)).await;
+    let again = soon(owner.request(start)).await;
+    assert!(
+        matches!(again, Err(RequestError::Conflict { .. })),
+        "{again:?}"
+    );
+
+    let order = v2::RunCommand {
+        plugin_id: MUSIC.to_owned(),
+        channel_id: channel,
+        name: "obey".to_owned(),
+        arguments: format!("party status {id} a-song"),
+    };
+    let done = soon(owner.request(order)).await.expect("it answers");
+    assert_eq!(done.outcome(), v2::PluginCommandOutcome::Answered);
+    let said = done.text.and_then(|text| text.kind);
+    let ok = v2::plugin_text::Kind::Plain("ok".to_owned());
+    assert_eq!(said, Some(ok));
+    wait_for(&mut reader, |state| {
+        let activity = state.plugins.activities.get(id);
+        activity.is_some_and(|activity| activity.status.is_some())
+    })
+    .await;
+
+    let end = v2::EndActivity { activity_id: id };
+    soon(owner.request(end)).await.expect("it ends");
+    wait_for(&mut reader, |state| state.plugins.activities.is_empty()).await;
+    server.shutdown().await;
 }

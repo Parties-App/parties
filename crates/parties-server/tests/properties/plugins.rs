@@ -1,20 +1,54 @@
 //! The requests about plugins, as the generator draws them.
 
-use std::time::Duration;
-
 use parties_perm::ChannelId;
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_host::Usage;
 use parties_plugin_host::world::PostError;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, client_frame::Body};
-use parties_server::plugins::RunState;
+use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
 use proptest::prelude::*;
 
-use super::common::plugins::{announce, facts, runs};
-use super::common::{Client, Harness};
+use super::common::playing::{command, end, failed, line, plain, start};
+use super::common::plugins::{announce, facts};
+use super::common::{Client, Harness, OWNER_SEED};
 use super::pick;
+
+/// A plugin and a channel, for what a member does with the one in the other.
+#[derive(Clone, Copy, Debug)]
+pub struct Place {
+    plugin: u8,
+    channel: u8,
+    /// Before it, the owner turns this package on there.
+    turned_on: Option<u8>,
+}
+
+fn place() -> impl Strategy<Value = Place> {
+    let some = any::<u8>();
+    (some, some, prop::option::weighted(0.5, 0u8..9)).prop_map(|(plugin, channel, turned_on)| {
+        Place {
+            plugin,
+            channel,
+            turned_on,
+        }
+    })
+}
+
+impl Place {
+    /// Both by name. The plugin runs, if it is one that is wanted.
+    fn plugin(self, h: &mut Harness, channels: &[ChannelId]) -> (String, ChannelId) {
+        let channel = pick(channels, self.channel).unwrap_or(ChannelId(1));
+        let plugin = match self.turned_on {
+            Some(which) => {
+                turns_on(h, &package(which), &[channel]);
+                plugin_id(which)
+            }
+            None => a_plugin(h, self.plugin),
+        };
+        runs(h, &plugin);
+        (plugin, channel)
+    }
+}
 
 /// A request about plugins.
 #[derive(Clone, Debug)]
@@ -52,11 +86,46 @@ pub enum PluginRequest {
         channel: u8,
         deletes: bool,
     },
+    Start {
+        at: Place,
+    },
+    End {
+        activity: u8,
+    },
+    Command {
+        at: Place,
+        known: bool,
+    },
+    /// Before it, somebody gives a command and does not wait for the answer.
+    Give {
+        at: Place,
+    },
+    /// Before it, a plugin that is wanted answers all that wait.
+    Answer {
+        plugin: u8,
+        works: bool,
+    },
+    /// Before it, activities begin in the first channels, and a command waits
+    /// for its answer.
+    Scene {
+        which: u8,
+    },
+    /// Before it, a plugin that is wanted does something with its activities.
+    Acts {
+        plugin: u8,
+        channel: u8,
+        what: u8,
+    },
     /// `runs`: before it, a plugin that is wanted runs, or fails.
     Log {
         plugin: u8,
         runs: bool,
     },
+}
+
+/// A plugin that is on in the first channels runs, and has activities there.
+pub fn scene() -> impl Strategy<Value = PluginRequest> {
+    (0u8..6).prop_map(|which| PluginRequest::Scene { which })
 }
 
 pub fn requests() -> impl Strategy<Value = PluginRequest> {
@@ -68,50 +137,66 @@ pub fn requests() -> impl Strategy<Value = PluginRequest> {
         6 => (some, 0u8..6).prop_map(|(plugin, what)| PluginRequest::Configure { plugin, what }),
         3 => (some, prop::collection::vec(some, 0..4))
             .prop_map(|(plugin, channels)| PluginRequest::Channels { plugin, channels }),
-        2 => (some, any::<bool>()).prop_map(|(plugin, on)| PluginRequest::Enable { plugin, on }),
-        2 => (some, any::<bool>()).prop_map(|(plugin, keep_files)| PluginRequest::Remove { plugin, keep_files }),
+        5 => (some, prop::bool::weighted(0.4)).prop_map(|(plugin, on)| PluginRequest::Enable { plugin, on }),
+        3 => (some, any::<bool>()).prop_map(|(plugin, keep_files)| PluginRequest::Remove { plugin, keep_files }),
         1 => Just(PluginRequest::List),
         4 => (some, some, any::<bool>())
             .prop_map(|(plugin, channel, deletes)| PluginRequest::Write { plugin, channel, deletes }),
-        2 => (some, any::<bool>()).prop_map(|(plugin, runs)| PluginRequest::Log { plugin, runs }),
+        4 => (some, any::<bool>()).prop_map(|(plugin, runs)| PluginRequest::Log { plugin, runs }),
+        6 => place().prop_map(|at| PluginRequest::Start { at }),
+        2 => some.prop_map(|activity| PluginRequest::End { activity }),
+        3 => (place(), prop::bool::weighted(0.8))
+            .prop_map(|(at, known)| PluginRequest::Command { at, known }),
+        3 => place().prop_map(|at| PluginRequest::Give { at }),
+        1 => (some, any::<bool>()).prop_map(|(plugin, works)| PluginRequest::Answer { plugin, works }),
+        8 => scene(),
+        3 => (some, some, 0u8..4)
+            .prop_map(|(plugin, channel, what)| PluginRequest::Acts { plugin, channel, what }),
     ]
+}
+
+fn plugin_id(which: u8) -> String {
+    format!("org.example.plugin{}", which % 3)
 }
 
 /// Three plugins in four versions each, which ask for different things and
 /// have different settings.
-fn package(which: u8) -> Vec<u8> {
-    let id = format!("org.example.plugin{}", which % 3);
+fn package(which: u8) -> TestPlugin {
+    let id = plugin_id(which);
     let (asks, settings) = match which / 3 {
         0 => ("", ""),
         1 => ("chat-post = true", TWO_SETTINGS),
         2 => ("chat-read = true\nchat-post = true", TWO_SETTINGS),
         _ => ("", ONE_SETTING),
     };
+    let activity = match which / 3 {
+        0 => ACTIVITY_ANYWHERE,
+        1 => ACTIVITY_IN_VOICE,
+        _ => "",
+    };
+    let settings = format!("{activity}{settings}{COMMAND}");
     let plugin = TestPlugin::new(&id, &format!("{}.0.0", which / 3 + 1));
-    plugin.asking(asks).with_settings(settings).pack()
+    plugin.asking(asks).with_settings(&settings)
 }
 
+const ACTIVITY_ANYWHERE: &str =
+    "[activity]\nchannels = [\"voice\", \"text\"]\nper-channel = 2\nopens = \"nothing\"\n";
+const ACTIVITY_IN_VOICE: &str = "[activity]\nchannels = [\"voice\"]\nopens = \"nothing\"\n";
+const COMMAND: &str = "[[command]]\nname = \"play\"\nsummary = \"label\"\n";
 const ONE_SETTING: &str = "[[setting]]\nkey = \"greeting\"\nkind = \"text\"\nlabel = \"label\"\n";
 const TWO_SETTINGS: &str = "\
 [[setting]]\nkey = \"greeting\"\nkind = \"text\"\nlabel = \"label\"\n\
 [[setting]]\nkey = \"token\"\nkind = \"secret\"\nlabel = \"label\"\n";
 
+/// Every other time one that has activities, if there is one.
 fn a_plugin(h: &Harness, index: u8) -> String {
-    let ids: Vec<&PluginId> = h.durable().plugins.keys().collect();
+    let d = h.durable();
+    let mut ids: Vec<&PluginId> = d.activities.values().map(|one| &one.plugin).collect();
+    if ids.is_empty() || index % 4 < 2 {
+        ids = d.plugins.keys().collect();
+    }
     let known = pick(&ids, index).filter(|_| index != 255);
     known.map_or_else(|| "org.example.unknown".to_owned(), ToString::to_string)
-}
-
-fn running() -> RunState {
-    let usage = Usage {
-        memory: 0,
-        memory_limit: 0,
-        disk: 0,
-        disk_limit: 0,
-        processor: Duration::ZERO,
-        running: Duration::ZERO,
-    };
-    runs(usage, |_| ())
 }
 
 /// A plugin that is wanted writes, and it is taken exactly where the owner lets
@@ -137,21 +222,94 @@ fn writes(h: &mut Harness, plugin: &str, channel: ChannelId, deletes: bool) {
     }
 }
 
-fn failed() -> RunState {
-    RunState::Failed {
-        reason: "it failed".to_owned(),
-        retry_at: None,
+/// A plugin that is wanted runs, if it does not yet.
+fn runs(h: &mut Harness, plugin: &str) -> bool {
+    let is_wanted = (h.plugins.runs.wanted.keys()).any(|wanted| wanted.as_str() == plugin);
+    if is_wanted && h.playing(plugin).is_none() {
+        h.plays(plugin);
+    }
+    is_wanted
+}
+
+/// The owner turns a package on in the first four channels, starts what it has
+/// there and gives it a command.
+fn begins(h: &mut Harness, which: u8, channels: &[ChannelId]) {
+    let first = &channels[..channels.len().min(4)];
+    turns_on(h, &package(which), first);
+    let plugin = plugin_id(which);
+    if let Some(owner) = owner_of(h)
+        && runs(h, &plugin)
+    {
+        for channel in first {
+            h.request(owner, start(&plugin, *channel));
+        }
+        if let Some(channel) = first.first() {
+            h.leaves_open(owner, &plugin, *channel);
+        }
     }
 }
 
+/// The owner, if one is there.
+fn owner_of(h: &Harness) -> Option<Client> {
+    let owner = h.durable().owner?;
+    let mut mirrors = h.mirrors.iter();
+    let (session, _) = mirrors.find(|(_, mirror)| mirror.user == owner.0)?;
+    Some(Client {
+        seed: OWNER_SEED,
+        session: *session,
+        user: owner,
+    })
+}
+
+/// The owner turns a plugin on in these channels, as far as that goes.
+fn turns_on(h: &mut Harness, plugin: &TestPlugin, channels: &[ChannelId]) {
+    let Some(owner) = owner_of(h) else {
+        return;
+    };
+    let Ok(plugin) = h.install_with(owner, plugin, "") else {
+        return;
+    };
+    h.approve_all(owner, &plugin);
+    let plugin_id = plugin.to_string();
+    let turn_on = v2::EnablePlugin {
+        plugin_id: plugin_id.clone(),
+        enabled: true,
+    };
+    h.ok(owner, Body::EnablePlugin(turn_on));
+    let on = v2::SetPluginChannels {
+        plugin_id,
+        channel_ids: channels.iter().map(|channel| channel.0).collect(),
+    };
+    // The channel may be one the owner does not have, or a category.
+    h.request(owner, Body::SetPluginChannels(on));
+}
+
+/// A plugin does something with its activities.
+fn acts(h: &mut Harness, plugin: &str, channel: ChannelId, by: u64, what: u8) {
+    let Some(playing) = h.playing(plugin) else {
+        return;
+    };
+    let one = playing.told().activities.keys().next().copied();
+    let act = |world: &mut AskingPlugin<'_>| match (what, one) {
+        (1, Some(activity)) => world.end_activity(activity),
+        (2, Some(activity)) => {
+            world.set_status(activity, Some(line(&format!("in {}", channel.0))));
+        }
+        (3, Some(activity)) => world.set_status(activity, None),
+        _ => drop(world.start_activity(channel.0, by)),
+    };
+    let done = h.plugin_asks(plugin, playing.run, act);
+    assert!(done.is_some(), "it is wanted");
+}
+
 impl PluginRequest {
-    pub fn body(&self, h: &mut Harness, channels: &[ChannelId]) -> Body {
+    pub fn body(&self, h: &mut Harness, by: Client, channels: &[ChannelId]) -> Body {
         // Sooner or later the files of what was removed are gone.
         if !matches!(self, Self::Install { arrives: false, .. }) {
             h.plugin_files_gone();
         }
         match self {
-            Self::Install { which, .. } => announce(&package(*which)),
+            Self::Install { which, .. } => announce(&package(*which).pack()),
             Self::Approve { plugin, stale } => {
                 let plugin_id = a_plugin(h, *plugin);
                 let of =
@@ -218,11 +376,60 @@ impl PluginRequest {
                 }
                 Body::ListPlugins(v2::ListPlugins {})
             }
+            Self::Start { at } => {
+                let (plugin, channel) = at.plugin(h, channels);
+                start(&plugin, channel)
+            }
+            Self::End { activity } => {
+                let there: Vec<u64> = h.durable().activities.keys().map(|id| id.0).collect();
+                end(pick(&there, *activity).unwrap_or(1))
+            }
+            Self::Command { at, known } => {
+                let (plugin, channel) = at.plugin(h, channels);
+                command(&plugin, channel, if *known { "play" } else { "stop" })
+            }
+            Self::Give { at } => {
+                let (plugin, channel) = at.plugin(h, channels);
+                h.leaves_open(by, &plugin, channel);
+                Body::ListPlugins(v2::ListPlugins {})
+            }
+            Self::Answer { plugin, works } => {
+                let plugin = a_plugin(h, *plugin);
+                let words = plain("a word");
+                let answer = if *works { Ok(words) } else { Err(words) };
+                h.answers_all(&plugin, Some(answer));
+                Body::ListPlugins(v2::ListPlugins {})
+            }
+            Self::Scene { which } => {
+                begins(h, *which, channels);
+                Body::ListPlugins(v2::ListPlugins {})
+            }
+            Self::Acts {
+                plugin,
+                channel,
+                what,
+            } => {
+                let plugin = a_plugin(h, *plugin);
+                let members: Vec<u64> = h.durable().members.keys().map(|user| user.0).collect();
+                if let (Some(channel), Some(by)) = (pick(channels, *channel), pick(&members, *what))
+                {
+                    acts(h, &plugin, channel, by, *what);
+                }
+                Body::ListPlugins(v2::ListPlugins {})
+            }
             Self::Log { plugin, runs } => {
                 let plugin_id = a_plugin(h, *plugin);
                 if (h.plugins.runs.wanted.keys()).any(|wanted| wanted.as_str() == plugin_id) {
-                    let state = if *runs { running() } else { failed() };
-                    h.plugin_became(&plugin_id, h.plugin_run(&plugin_id), state);
+                    if *runs {
+                        h.plays(&plugin_id);
+                    } else {
+                        // Every other time it is to start again by itself.
+                        let retry_at = (plugin % 2 == 0).then_some(h.now);
+                        let run = h.plugin_run(&plugin_id);
+                        // Its host says that no answer comes any more.
+                        h.answers_all(&plugin_id, None);
+                        h.plugin_became(&plugin_id, run, failed(retry_at));
+                    }
                 }
                 Body::FetchPluginLog(v2::FetchPluginLog { plugin_id })
             }
@@ -241,7 +448,7 @@ impl PluginRequest {
         let token = token.try_into().expect("a token");
         let ticket = h.world.plugin_ticket(by.session, &token, h.now);
         let ticket = ticket.expect("the token is good");
-        let facts = facts(&package(*which));
+        let facts = facts(&package(*which).pack());
         if h.world.plugin_checked(&ticket, facts.clone()).is_ok() {
             let (installed, outcome) = h.world.plugin_placed(&ticket, h.now);
             h.absorb(outcome);

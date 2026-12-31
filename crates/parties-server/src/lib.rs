@@ -14,7 +14,7 @@
 //! | Module | Document, section | What it holds |
 //! |---|---|---|
 //! | [`plugins`] | 21, 6, 8 | What the server keeps of its plugins, and what it says of them |
-//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 72 requests, events, time |
+//! | [`world`] | 06, 5; 02, 5 | [`World`]: the single writer. Admission, the handlers of all 75 requests, events, time |
 //! | [`gate`] | 05, 7.1 | [`gate::requirement`]: what every request needs, as one exhaustive `match` |
 //! | [`routing`] | 06, 5.3 | [`routing::RoutingTable`]: the immutable snapshot media forwarding reads |
 //! | [`outcome`] | 06, 5.2 | What a call hands back: events with their recipients, sessions to close, a new routing table, files to delete |

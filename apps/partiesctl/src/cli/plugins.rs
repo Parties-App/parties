@@ -104,6 +104,21 @@ pub(super) fn grammar() -> Grammar {
             )
             .arg(plugin_arg()),
         )
+        .subcommand(leaf(
+            "activities",
+            "List what runs of the plugins in the channels, and who started it",
+        ))
+        .subcommand(
+            leaf(
+                "end",
+                "End an activity (ManageChannels in its channel; MuteMembers for one with sound)",
+            )
+            .arg(
+                positional("activity", "Its id, as `plugins activities` shows it")
+                    .value_name("ACTIVITY")
+                    .value_parser(values::id),
+            ),
+        )
         .subcommand(
             leaf(
                 "remove",
@@ -151,6 +166,10 @@ pub(super) fn command(name: &str, leaf: &ArgMatches) -> Result<PluginCommand, St
             }
         }
         "log" => PluginCommand::Log { id: id()? },
+        "activities" => PluginCommand::Activities,
+        "end" => PluginCommand::End {
+            activity: required(leaf, "activity")?,
+        },
         "remove" => PluginCommand::Remove {
             id: id()?,
             keep_files: is_set(leaf, "keep-files"),
@@ -218,6 +237,8 @@ mod tests {
             ("on org.example.music", enable(true)),
             ("off org.example.music", enable(false)),
             ("log org.example.music", PluginCommand::Log { id: id() }),
+            ("activities", PluginCommand::Activities),
+            ("end 42", PluginCommand::End { activity: 42 }),
             ("remove org.example.music", remove(false)),
             ("remove org.example.music --keep-files", remove(true)),
         ] {
@@ -231,6 +252,8 @@ mod tests {
             "install",
             "approve",
             "log",
+            "end",
+            "end org.example.music",
             "on ../music",
             "on Org.Example.Music",
             "set org.example.music",

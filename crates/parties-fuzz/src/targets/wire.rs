@@ -23,7 +23,7 @@ use parties_proto::transfer::{self, TransferProgress};
 use parties_proto::v2::{
     BeginUpload, ClientFrame, ClientHandshake, DownloadHeader, DownloadReply, PictureUploadHeader,
     Ready, Response, ServerFrame, ServerHandshake, UploadHeader, UploadReply, client_frame,
-    response, server_frame, server_handshake,
+    response, server_handshake,
 };
 use parties_proto::varint::VarInt;
 
@@ -256,6 +256,9 @@ fn client_frame(data: &[u8]) -> Reached {
     if let client_frame::Body::BeginUpload(request) = body {
         let _ = transfer::check_begin_upload(request, 1 << 30);
     }
+    if let client_frame::Body::RunCommand(request) = body {
+        return plugins::command(request);
+    }
     Reached::at((RequestKind::of(body) as u32, collector.is_ok()))
 }
 
@@ -263,14 +266,10 @@ fn server_frame(data: &[u8]) -> Reached {
     let Some(frame) = message::<ServerFrame>(data, FROM_SERVER) else {
         return Reached::at("malformed");
     };
-    if let Some(server_frame::Kind::Response(Response {
-        payload: Some(response::Payload::FetchPluginLog(log)),
-        ..
-    })) = frame.kind
-    {
-        return plugins::log(data.len(), log);
-    }
-    Reached::at(frame.kind.as_ref().map(discriminant))
+    let Some(kind) = &frame.kind else {
+        return Reached::at("empty");
+    };
+    plugins::said(data.len(), kind).unwrap_or_else(|| Reached::at(discriminant(kind)))
 }
 
 fn client_handshake(data: &[u8]) -> Reached {
@@ -288,6 +287,9 @@ fn server_handshake(data: &[u8]) -> Reached {
     let Some(server_handshake::Kind::Ready(ready)) = frame.kind else {
         return Reached::at(place);
     };
+    for activity in &ready.activities {
+        plugins::line("a snapshot", activity, data.len());
+    }
     // The same part again and again, as a hostile server would send it: the
     // assembler ends it by its number of frames or of items.
     let mut assembler = ReadyAssembler::new();

@@ -12,7 +12,7 @@ use std::time::UNIX_EPOCH;
 
 use parties_perm::Timestamp;
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_host::{Log, LogLine, LogSource, Posts};
+use parties_plugin_host::{Deeds, Log, LogLine, LogSource};
 use parties_proto::ids::SessionId;
 use parties_proto::limits::CONTENT_HASH_LEN;
 use parties_proto::plugins;
@@ -48,7 +48,7 @@ pub(super) struct Runs {
 #[derive(Debug, Default)]
 struct Kept {
     log: Arc<Log>,
-    posts: Arc<Posts>,
+    deeds: Arc<Deeds>,
 }
 
 #[derive(Debug)]
@@ -88,10 +88,20 @@ impl Runs {
         self.decided = true;
     }
 
+    /// Whether something about the plugins is as it is to be has to be looked at
+    /// again, though nothing was decided.
+    pub(super) fn look_again(&mut self) {
+        self.reported = true;
+    }
+
+    /// The run of a plugin that is wanted.
+    pub(super) fn current_run(&self, plugin: &PluginId) -> Option<RunId> {
+        self.current.get(plugin).map(|current| current.wanted.id)
+    }
+
     /// Whether this is the run of the plugin that is wanted.
     pub(super) fn is_current(&self, plugin: &PluginId, run: RunId) -> bool {
-        let current = self.current.get(plugin);
-        current.is_some_and(|current| current.wanted.id == run)
+        self.current_run(plugin) == Some(run)
     }
 
     /// Brings the runs in line with who is wanted, each with the hash of its
@@ -110,7 +120,7 @@ impl Runs {
                 sha512: *sha512,
                 configuration: 0,
                 log: Arc::clone(&kept.log),
-                posts: Arc::clone(&kept.posts),
+                deeds: Arc::clone(&kept.deeds),
             };
             let state = RunState::Preparing;
             let run = CurrentRun {
@@ -183,6 +193,9 @@ impl World {
             gone: runs.removals.clone(),
             settled,
         });
+        // Before the clients hear that the plugin does not run.
+        self.settle_activities();
+        self.settle_commands();
         self.tell_running_plugins();
         runs
     }
@@ -250,8 +263,12 @@ impl World {
             && let Some(current) = runs.current.get_mut(plugin)
             && current.wanted.id == run
         {
+            let begins = matches!(state, RunState::Running { .. });
             current.state = state;
             runs.reported = true;
+            if begins {
+                self.resume_activities(plugin);
+            }
         }
         self.finish()
     }

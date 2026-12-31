@@ -21,6 +21,8 @@
 mod common;
 #[path = "properties/coverage.rs"]
 mod coverage;
+#[path = "properties/drawn.rs"]
+mod drawn;
 #[path = "properties/plugins.rs"]
 mod plugins;
 #[path = "properties/reports.rs"]
@@ -30,7 +32,8 @@ use common::{
     Client, Harness, Login, OWNER_SEED, code, exporter, key, picture_bytes, public_key, secret_of,
     sha512,
 };
-use coverage::{Coverage, config};
+use coverage::{Before, Coverage, config};
+use drawn::{EMOJI, MASKS, MEMBER_SEEDS, SPARE_SEEDS, WORDS};
 use parties_identity::LinkStatement;
 use parties_perm::{ChannelId, Permissions, RoleId, Timestamp, UserId};
 use parties_proto::bytes::Bytes;
@@ -43,39 +46,6 @@ use parties_server::world::BanRequest;
 use plugins::PluginRequest;
 use proptest::prelude::*;
 use reports::ReportRequest;
-
-/// The masks requests draw from: single bits, combinations, the bit that
-/// bypasses everything, a server-scope bit that an overwrite refuses.
-const MASKS: [Permissions; 16] = [
-    Permissions::EMPTY,
-    Permissions::VIEW_CHANNEL,
-    Permissions::CONNECT,
-    Permissions::SPEAK,
-    Permissions::VIEW_CHANNEL.union(Permissions::CONNECT),
-    Permissions::STREAM_SCREEN,
-    Permissions::STREAM_CAMERA.union(Permissions::USE_AUX_AUDIO),
-    Permissions::SEND_MESSAGES,
-    Permissions::MANAGE_CHANNELS,
-    Permissions::MANAGE_ROLES,
-    Permissions::MANAGE_ROLES.union(Permissions::MANAGE_CHANNELS),
-    Permissions::MANAGE_SERVER,
-    Permissions::CREATE_JOIN_CODES.union(Permissions::MANAGE_JOIN_CODES),
-    Permissions::KICK_MEMBERS.union(Permissions::MANAGE_REPORTS),
-    Permissions::ADMINISTRATOR,
-    Permissions::BYPASS_USER_LIMIT.union(Permissions::SPEAK),
-];
-
-/// The seeds of the keys that sign in, besides the owner's.
-const MEMBER_SEEDS: std::ops::RangeInclusive<u8> = 2..=7;
-
-/// The seeds of the keys members link to their accounts.
-const SPARE_SEEDS: [u8; 3] = [60, 61, 62];
-
-/// The emoji reactions draw from; the last one is not an emoji.
-const EMOJI: [&str; 4] = ["\u{1F44D}", "\u{1F389}", "\u{2764}\u{FE0F}", "abc"];
-
-/// The words searches draw from; the last one is not a query.
-const WORDS: [&str; 4] = ["alpha", "hello", "nowhere", ""];
 
 #[derive(Clone, Debug)]
 enum Credential {
@@ -435,10 +405,10 @@ fn request() -> impl Strategy<Value = Request> {
                 parent,
                 user_limit
             }),
-        1 => any::<u8>().prop_map(|channel| Request::DeleteChannel { channel }),
+        3 => any::<u8>().prop_map(|channel| Request::DeleteChannel { channel }),
         2 => (any::<Option<u8>>(), any::<u8>(), prop::bool::weighted(0.1))
             .prop_map(|(parent, rotate, drop_one)| Request::ReorderChannels { parent, rotate, drop_one }),
-        4 => (any::<u8>(), prop::bool::weighted(0.1), target(), 0u8..16, 0u8..16).prop_map(
+        4 => (any::<u8>(), prop::bool::weighted(0.1), target(), 0u8..17, 0u8..17).prop_map(
             |(channel, stale, target, allow, deny)| Request::SetOverwrite {
                 channel,
                 stale,
@@ -451,8 +421,8 @@ fn request() -> impl Strategy<Value = Request> {
         1 => any::<u8>().prop_map(|channel| Request::Sync { channel }),
     ];
     let roles = prop_oneof![
-        2 => (0u8..16, any::<bool>()).prop_map(|(mask, limits)| Request::CreateRole { mask, limits }),
-        2 => (any::<u8>(), prop::bool::weighted(0.1), prop::option::of(0u8..16), any::<bool>())
+        2 => (0u8..17, any::<bool>()).prop_map(|(mask, limits)| Request::CreateRole { mask, limits }),
+        2 => (any::<u8>(), prop::bool::weighted(0.1), prop::option::of(0u8..17), any::<bool>())
             .prop_map(|(role, stale, mask, limits)| Request::UpdateRole { role, stale, mask, limits }),
         1 => any::<u8>().prop_map(|role| Request::DeleteRole { role }),
         1 => (any::<u8>(), prop::bool::weighted(0.1))
@@ -537,7 +507,7 @@ fn request() -> impl Strategy<Value = Request> {
         5 => moderation,
         3 => bulk,
         2 => reports::requests().prop_map(Request::Report),
-        3 => plugins::requests().prop_map(Request::Plugin),
+        10 => plugins::requests().prop_map(Request::Plugin),
     ]
 }
 
@@ -570,6 +540,16 @@ fn op() -> impl Strategy<Value = Op> {
         1 => (any::<u8>(), 0u8..3).prop_map(|(pick, which)| Op::Picture { pick, which }),
         1 => Just(Op::Disown),
     ]
+}
+
+/// So many steps. Half of the sequences begin with activities that run, for the
+/// rest of it to happen to them.
+fn steps(count: std::ops::Range<usize>) -> impl Strategy<Value = Vec<Op>> {
+    let scene = plugins::scene().prop_map(Request::Plugin);
+    let scene = scene.prop_map(|request| Op::Request { pick: 0, request });
+    let begin = prop::option::weighted(0.5, scene);
+    let steps = (begin, prop::collection::vec(op(), count));
+    steps.prop_map(|(begin, steps)| begin.into_iter().chain(steps).collect())
 }
 
 /// Picks one of a list by an index of any size; `None` for an empty list.
@@ -882,7 +862,7 @@ impl Run {
             }
             Request::Plugin(request) => {
                 let channels = self.channels();
-                request.body(&mut self.h, &channels)
+                request.body(&mut self.h, client, &channels)
             }
             Request::ListKeys => Body::ListKeys(v2::ListKeys {}),
             Request::LinkKey { spare, valid } => {
@@ -1499,6 +1479,7 @@ impl Run {
     }
 
     fn apply(&mut self, op: &Op) {
+        let before = Before::of(&self.h);
         match op {
             Op::Advance(millis) => self.h.advance(u64::from(*millis)),
             Op::Login { seed, credential } => {
@@ -1795,6 +1776,7 @@ impl Run {
         self.sync_clients();
         self.h.check();
         self.h.check_chat();
+        self.coverage.happened_to(&before, op, &self.h);
     }
 
     /// After a restart: the member with the first key comes back at once
@@ -1857,7 +1839,7 @@ proptest! {
 
     #[test]
     fn no_sequence_of_calls_makes_storage_views_or_routing_disagree_with_the_world(
-        ops in prop::collection::vec(op(), 1..70)
+        ops in steps(1..70)
     ) {
         run(&ops);
     }

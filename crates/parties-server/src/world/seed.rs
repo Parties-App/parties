@@ -88,6 +88,7 @@ pub(super) fn seed(
         uploads: BTreeMap::new(),
         plugins: BTreeMap::new(),
         removed_plugins: BTreeMap::new(),
+        activities: BTreeMap::new(),
         plugin_authors: BTreeMap::new(),
         owner_code: None,
     };

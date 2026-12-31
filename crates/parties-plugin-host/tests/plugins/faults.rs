@@ -74,7 +74,7 @@ async fn a_fault_of_the_server_ends_one_plugin_and_leaves_the_rest_as_it_was() {
             tokio::time::sleep(FREE_DISK_KNOWN).await;
             disk.0.store(true, Ordering::Relaxed);
         }
-        escape.run.command(command(1)).expect("room");
+        escape.run.line().command(command(1)).expect("room");
         *escape.party.breaks_at.lock().expect("a place") = Some(place);
         escape.tell(1, how);
         let (end, _) = escape.ended().await;
@@ -85,7 +85,7 @@ async fn a_fault_of_the_server_ends_one_plugin_and_leaves_the_rest_as_it_was() {
         let answers = escape.party.answers.lock().expect("the answers").clone();
         assert_eq!(answers, [(1, None)], "{place}");
         // Whoever still holds the run may go on asking it.
-        escape.run.activity_ended(1);
+        escape.run.line().activity_ended(1);
         escape.run.stop();
     }
     // The compiler goes on too, and what it made works.

@@ -11,12 +11,12 @@ use parties_plugin_host::{
 use tokio::sync::{Mutex, OnceCell, mpsc, oneshot, watch};
 
 use super::notes::Notes;
-use super::party::{Party, PartyClock};
+use super::party::Party;
 use super::runs::{Fault, Machine, Running};
 use super::store::{NotThePackage, PluginStore};
 use super::{on_disk, on_disk_patiently};
 use crate::net::command::{Command, HostAction};
-use crate::plugins::{Ear, Gauge, RunId, RunState, WantedRun};
+use crate::plugins::{Ear, Gauge, News, PartyClock, RunId, RunState, WantedRun};
 
 /// The longest reason the compiler may give, in characters.
 const MAX_REASON: usize = 200;
@@ -196,7 +196,7 @@ impl Machine for Engine {
             Arc::new(party),
         );
         start.log = Arc::clone(&wanted.log);
-        start.posts = Arc::clone(&wanted.posts);
+        start.deeds = Arc::clone(&wanted.deeds);
         start.patience = self.patience;
         let run = host.start(start);
         let run = run.map_err(|error| Fault::of_the_start(&error))?;
@@ -269,10 +269,18 @@ impl Running for Live {
     }
 
     fn state(&self) -> RunState {
-        let (meter, rooms) = (self.run.meter(), self.run.rooms());
+        let (meter, line) = (self.run.meter(), self.run.line());
         RunState::Running {
             gauge: Gauge::new(move || meter.read()),
-            ear: Ear::new(move |passage| rooms.passed(passage)),
+            ear: Ear::new(move |news| {
+                match news {
+                    News::Passed(passage) => line.passed(passage),
+                    News::Ended(activity) => line.activity_ended(activity),
+                    News::Started(activity) => return line.activity_started(activity),
+                    News::Command(command) => return line.command(command),
+                }
+                Ok(())
+            }),
         }
     }
 

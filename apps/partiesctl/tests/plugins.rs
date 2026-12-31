@@ -1,5 +1,7 @@
 //! `partiesctl plugins`, against a real server.
 
+#[path = "../../../crates/parties-plugin-host/tests/common/guest.rs"]
+mod guest;
 mod support;
 
 use std::time::{Duration, Instant};
@@ -224,6 +226,23 @@ fn what_the_server_refuses_is_said_and_nothing_is_guessed() {
     }
 }
 
+#[test]
+fn a_server_without_plugins_says_the_same_to_every_question_about_them() {
+    let dir = TempDir::new("plugins-none");
+    let server = TestServer::start_without_plugins();
+    let (owner, _) = owner_of(&server, &dir);
+    for args in [
+        &["plugins", "list"][..],
+        &["plugins", "activities"],
+        &["plugins", "end", "7"],
+        &["plugins", "log", MUSIC],
+    ] {
+        let refused = owner.run(&server.link(), args);
+        assert_eq!(refused.code, 5, "{args:?}: {}", refused.stderr);
+        assert!(refused.stderr.contains("UNSUPPORTED"), "{args:?}");
+    }
+}
+
 /// Without its package nobody knows what a plugin asks for, and nothing is
 /// not what it asks for.
 #[test]
@@ -257,4 +276,60 @@ fn a_plugin_that_lost_its_package_is_not_put_to_the_owner_for_a_yes() {
     let approved = f.owner.run_stdin(&link, &approve, "y\n").ok();
     assert!(approved.stdout.contains("off"), "{}", approved.stdout);
     f.json(&["plugins", "remove", MUSIC]);
+}
+
+/// What runs of a plugin is seen and ended by whoever keeps the server.
+#[test]
+fn an_activity_is_listed_and_ended() {
+    let f = Fixture::new("plugins-activities");
+    let none = json!({ "activities": [] });
+    assert_eq!(f.json(&["plugins", "activities"]), none);
+    let settings = "[[setting]]\nkey = \"orders\"\nkind = \"text\"\nlabel = \"label\"\n\
+                    [activity]\nchannels = [\"text\"]\nopens = \"nothing\"\n\
+                    [[command]]\nname = \"obey\"\nsummary = \"label\"\n";
+    let plugin = TestPlugin::new(MUSIC, "1.0.0")
+        .asking("voice-play = true\nvoice-listen = true\nchat-post = true")
+        .with_settings(settings)
+        .with_server(guest::escape());
+    let path = f.dir.file("music.pplug");
+    std::fs::write(&path, plugin.pack()).expect("written");
+    f.json(&["plugins", "install", &path]);
+    f.json(&["plugins", "approve", MUSIC, "--yes"]);
+    let channels = f.json(&["channel", "list"]);
+    let mut channels = channels["channels"].as_array().expect("some").iter();
+    let general = channels.find(|channel| channel["kind"] == "text");
+    let general = text(&general.expect("a text channel")["id"]);
+    f.json(&["plugins", "channels", MUSIC, &general]);
+    let members = f.json(&["member", "list"]);
+    let me = text(&members["members"][0]["user_id"]);
+    f.json(&["plugins", "on", MUSIC]);
+    let orders = format!("party start {general} {me}");
+    f.json(&["plugins", "set", MUSIC, "orders", &orders]);
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let running = loop {
+        let running = f.json(&["plugins", "activities"]);
+        if running != none {
+            break running;
+        }
+        let list = f.json(&["plugins", "list"]);
+        assert!(Instant::now() < deadline, "nothing starts: {list}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let activity = &running["activities"][0];
+    assert_eq!(activity["plugin_id"], MUSIC);
+    assert_eq!(activity["channel_id"], json!(general));
+    assert_eq!(activity["started_by"], json!(me));
+    let id = text(&activity["id"]);
+    let table = f
+        .owner
+        .run(&f.server.link(), &["plugins", "activities"])
+        .ok();
+    assert!(table.stdout.contains(&id), "{}", table.stdout);
+
+    let ended = f.json(&["plugins", "end", &id]);
+    assert_eq!(ended, json!({ "ok": true }));
+    assert_eq!(f.json(&["plugins", "activities"]), none);
+    let again = f.owner.run(&f.server.link(), &["plugins", "end", &id]);
+    assert_ne!(again.code, 0, "it is over");
 }

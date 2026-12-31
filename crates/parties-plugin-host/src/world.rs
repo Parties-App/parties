@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 
-pub use crate::bindings::parties::plugin::activities::{StartError, Status};
+pub use crate::bindings::parties::plugin::activities::StartError;
 pub use crate::bindings::parties::plugin::audio::{Layout, PlayError};
 pub use crate::bindings::parties::plugin::chat::PostError;
 pub use crate::bindings::parties::plugin::events::{
@@ -12,8 +12,10 @@ pub use crate::bindings::parties::plugin::events::{
 pub use crate::bindings::parties::plugin::party::{Channel, Right, RoleAnswer};
 pub use crate::bindings::parties::plugin::settings::Value;
 pub use crate::bindings::parties::plugin::types::{
-    ActivityId, Argument, ArgumentValue, ChannelId, Member, MemberId, Message, Text, Timed, ViewId,
+    ActivityId, ChannelId, Member, MemberId, ViewId,
 };
+pub use parties_proto::v2::{ActivityStatus, PluginText};
+
 use crate::queues::Credit;
 
 /// Somebody came into a voice channel, or left it.
@@ -59,16 +61,18 @@ pub trait World: Send + Sync + 'static {
     /// the kind `roles`. None when they gave nothing.
     async fn setting(&self, key: &str) -> Option<Value>;
     /// Starts an activity for a member. The caller of the run is told of it
-    /// with [`Run::activity_started`](crate::Run::activity_started) before
+    /// with [`Line::activity_started`](crate::Line::activity_started) before
     /// this answers, so that the plugin can use it at once.
     async fn start_activity(
         &self,
         channel: ChannelId,
         by: MemberId,
     ) -> Result<ActivityId, StartError>;
-    /// The new status line of a running activity. It comes at most once a
-    /// second for each.
-    async fn set_status(&self, activity: ActivityId, status: Option<Status>);
+    /// The new status line of a running activity, which keeps the rules of
+    /// [`check_status`](parties_proto::plugins::check_status). It comes at most
+    /// once a second for each, and all of them together are held to
+    /// [`STATUS_LEN_A_SECOND`](crate::limits::STATUS_LEN_A_SECOND).
+    async fn set_status(&self, activity: ActivityId, status: Option<ActivityStatus>);
     /// Ends a running activity of the plugin.
     async fn end_activity(&self, activity: ActivityId);
     /// A message of 64 KiB at most to these open pages.
@@ -81,10 +85,12 @@ pub trait World: Send + Sync + 'static {
     /// again. This must not wait.
     fn taken(&self, credit: Credit);
     /// What became of a command, once for each that
-    /// [`Run::command`](crate::Run::command) took: the answer, or none when
+    /// [`Line::command`](crate::Line::command) took: the answer, or none when
     /// the plugin had none in ten seconds or ended before. An answer that is an
-    /// error says why the command did not work. This must not wait.
-    fn command_answered(&self, command: CommandId, answer: Option<Result<Text, Text>>);
+    /// error says why the command did not work. Its text keeps the rules of
+    /// [`check_answer_text`](parties_proto::plugins::check_answer_text). This
+    /// must not wait.
+    fn command_answered(&self, command: CommandId, answer: Option<Result<PluginText, PluginText>>);
     /// Writes into a channel in the name of the plugin, and answers with the
     /// number of the message. The text has as many characters as any server
     /// may allow, and is not empty.

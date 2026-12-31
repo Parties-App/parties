@@ -16,11 +16,12 @@ use parties_proto::limits::{
     MAX_AUDIT_VALUE_CHARS, MAX_DESCRIPTION_CHARS, MAX_DISPLAY_NAME_CHARS, MAX_JOIN_CODE_TEXT_LEN,
     MAX_LABEL_CHARS, MAX_NAME_CHARS, MAX_REASON_CHARS, MAX_TOPIC_CHARS,
 };
+use parties_proto::plugins::check_answer;
 use parties_proto::v2::event::Body;
 use parties_proto::v2::response::Payload;
 use parties_proto::v2::{
-    AuditEntry, Ban, Channel, FetchServerStatsResult, JoinCode, Member, Ready, Response, Role,
-    ServerSettings,
+    AuditEntry, Ban, Channel, FetchServerStatsResult, JoinCode, Member, PluginCommandOutcome,
+    Ready, Response, Role, RunCommandResult, ServerSettings,
 };
 use parties_transport::handshake::client::ServerGreeting;
 
@@ -65,7 +66,8 @@ pub(super) fn of_event(mut body: Body) -> Body {
         Body::ServerUpdated(updated) => updated.settings.iter_mut().for_each(settings),
         Body::JoinCodeChanged(changed) => changed.join_code.iter_mut().for_each(join_code),
         Body::Removed(removed) => cut(&mut removed.reason, MAX_REASON_CHARS),
-        // Without a text, or with those of a message.
+        // Without a text, or with those of a message or of plugins, which
+        // [`super::plugins`] checks.
         Body::MemberLeft(_)
         | Body::PresenceUpdated(_)
         | Body::PermissionsUpdated(_)
@@ -79,6 +81,9 @@ pub(super) fn of_event(mut body: Body) -> Body {
         | Body::ReportsChanged(_)
         | Body::PluginChanged(_)
         | Body::PluginRemoved(_)
+        | Body::ActivityStarted(_)
+        | Body::ActivityUpdated(_)
+        | Body::ActivityEnded(_)
         | Body::MessageCreated(_)
         | Body::MessageUpdated(_)
         | Body::MessageDeleted(_)
@@ -122,11 +127,13 @@ pub(crate) fn of_result(response: &mut Response) {
         Payload::FetchAuditLog(page) => page.entries.iter_mut().for_each(audit_entry),
         Payload::ListReports(page) => page.reports.iter_mut().for_each(cut_report),
         Payload::FetchServerStats(stats) => server_stats(stats),
+        Payload::RunCommand(answer) => command_answer(answer),
         // Without a text, or with those of messages and plugins.
         Payload::UpdateProfile(_)
         | Payload::LinkReport(_)
         | Payload::PublishTrack(_)
         | Payload::InstallPlugin(_)
+        | Payload::StartActivity(_)
         | Payload::ListPlugins(_)
         | Payload::FetchPluginLog(_)
         | Payload::SendMessage(_)
@@ -181,6 +188,16 @@ fn audit_entry(entry: &mut AuditEntry) {
     cut(&mut entry.reason, MAX_REASON_CHARS);
 }
 
+/// An answer of a plugin that breaks a rule is none.
+fn command_answer(answer: &mut RunCommandResult) {
+    if check_answer(answer).is_err() {
+        *answer = RunCommandResult {
+            outcome: PluginCommandOutcome::NoAnswer.into(),
+            text: None,
+        };
+    }
+}
+
 fn server_stats(stats: &mut FetchServerStatsResult) {
     cut(&mut stats.server_version, MAX_HOST_TEXT_CHARS);
     if let Some(host) = &mut stats.host {
@@ -195,7 +212,7 @@ fn server_stats(stats: &mut FetchServerStatsResult) {
 mod tests {
     use parties_proto::v2::{
         AccountKey, AuditChange, AuditTarget, CreateJoinCodeResult, HostConfiguration,
-        ListKeysResult, Removed,
+        ListKeysResult, PluginText, Removed, plugin_text,
     };
 
     use super::*;
@@ -259,6 +276,28 @@ mod tests {
         assert_eq!(made.code.chars().count(), MAX_JOIN_CODE_TEXT_LEN);
         let label = made.join_code.expect("the code").label;
         assert_eq!(label.chars().count(), MAX_LABEL_CHARS);
+    }
+
+    #[test]
+    fn an_answer_of_a_plugin_that_is_too_long_is_none() {
+        let answered = |text: String| {
+            answer(Payload::RunCommand(RunCommandResult {
+                outcome: PluginCommandOutcome::Answered.into(),
+                text: Some(PluginText {
+                    kind: Some(plugin_text::Kind::Plain(text)),
+                }),
+            }))
+        };
+        let Payload::RunCommand(whole) = answered("done".to_owned()) else {
+            panic!("the answer stays what it is");
+        };
+        assert_eq!(whole.outcome(), PluginCommandOutcome::Answered);
+        assert!(whole.text.is_some());
+        let Payload::RunCommand(none) = answered(long()) else {
+            panic!("the answer stays what it is");
+        };
+        assert_eq!(none.outcome(), PluginCommandOutcome::NoAnswer);
+        assert_eq!(none.text, None);
     }
 
     #[test]

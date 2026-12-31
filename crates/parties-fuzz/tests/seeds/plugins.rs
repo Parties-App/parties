@@ -171,9 +171,76 @@ fn replaced(bytes: &[u8], from: &[u8; 4], to: &[u8; 4]) -> Vec<u8> {
     bytes
 }
 
+/// What a server says of plugins, beside what the strategy for frames has.
+pub fn said() -> Seeds {
+    [logs(), texts()].concat()
+}
+
+/// A command as a server takes it, and one with too much behind it.
+pub fn sent() -> Seeds {
+    let frames = [10, 1001].map(|len| {
+        let command = v2::RunCommand {
+            plugin_id: "org.example.dice".to_owned(),
+            channel_id: 7,
+            name: "roll".to_owned(),
+            arguments: "x".repeat(len),
+        };
+        v2::ClientFrame {
+            request_id: 1,
+            reason: String::new(),
+            body: Some(v2::client_frame::Body::RunCommand(command)),
+        }
+    });
+    frames.map(|frame| frame.encode_to_vec()).to_vec()
+}
+
+/// The line of an activity and an answer to a command, each once as a reader
+/// takes it and once with too long a text; the strategy for frames has only
+/// the former.
+fn texts() -> Seeds {
+    let text = |len: usize| {
+        let kind = v2::plugin_text::Kind::Plain("x".repeat(len));
+        Some(v2::PluginText { kind: Some(kind) })
+    };
+    let line = |len: usize, end_ms: u64| {
+        let updated = v2::ActivityUpdated {
+            activity_id: 7,
+            status: Some(v2::ActivityStatus {
+                text: text(len),
+                progress: Some(v2::PluginTimed {
+                    start_ms: 1000,
+                    end_ms,
+                    paused_at_ms: Some(1500),
+                }),
+            }),
+            party_time_ms: 1_700_000_000_000,
+        };
+        v2::server_frame::Kind::Event(v2::Event {
+            seq: 1,
+            body: Some(v2::event::Body::ActivityUpdated(updated)),
+        })
+    };
+    // The last one ends before it began.
+    let mut frames = vec![line(10, 2000), line(1001, 2000), line(10, 999)];
+    for len in [10, 1001] {
+        let answer = v2::RunCommandResult {
+            outcome: v2::PluginCommandOutcome::Answered.into(),
+            text: text(len),
+        };
+        frames.push(v2::server_frame::Kind::Response(v2::Response {
+            request_id: 1,
+            status: None,
+            payload: Some(v2::response::Payload::RunCommand(answer)),
+        }));
+    }
+    let frames = frames.into_iter();
+    let frames = frames.map(|kind| v2::ServerFrame { kind: Some(kind) }.encode_to_vec());
+    frames.collect()
+}
+
 /// Answers with the log of a plugin, which the strategy for frames has not: one
 /// a reader takes, and one with a line that is too long.
-pub fn logs() -> Seeds {
+fn logs() -> Seeds {
     let texts = ["a track is ready".to_owned(), "x".repeat(1025)];
     let frames = texts.map(|text| {
         let line = v2::PluginLogLine {

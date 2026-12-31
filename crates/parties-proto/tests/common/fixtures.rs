@@ -486,7 +486,7 @@ pub fn ready() -> Ready {
         read_states: read_states(),
         picture_cache_key: Bytes::from_static(&[0xC3; 32]),
         open_reports: 2,
-        plugins: vec![plugins::music()],
+        ..plugins::ready()
     }
 }
 

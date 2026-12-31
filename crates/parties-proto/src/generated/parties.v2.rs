@@ -2410,11 +2410,178 @@ pub struct PluginChanged {
     #[prost(message, optional, tag = "1")]
     pub plugin: ::core::option::Option<Plugin>,
 }
-/// A plugin no longer runs.
+/// A plugin no longer runs. Its activities are ended one by one, or stay for
+/// the next time it runs.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginRemoved {
     #[prost(string, tag = "1")]
     pub plugin_id: ::prost::alloc::string::String,
+}
+/// An argument of a message of a plugin.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PluginArgument {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(oneof = "plugin_argument::Value", tags = "2, 3, 4")]
+    pub value: ::core::option::Option<plugin_argument::Value>,
+}
+/// Nested message and enum types in `PluginArgument`.
+pub mod plugin_argument {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Value {
+        #[prost(string, tag = "2")]
+        Text(::prost::alloc::string::String),
+        #[prost(double, tag = "3")]
+        Number(f64),
+        /// Shown by the name of the member.
+        #[prost(uint64, tag = "4")]
+        MemberId(u64),
+    }
+}
+/// A message of the language files in the face of the plugin. The client
+/// formats it in the language of its user.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PluginMessage {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "2")]
+    pub arguments: ::prost::alloc::vec::Vec<PluginArgument>,
+}
+/// A text of a plugin that a person reads.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PluginText {
+    #[prost(oneof = "plugin_text::Kind", tags = "1, 2")]
+    pub kind: ::core::option::Option<plugin_text::Kind>,
+}
+/// Nested message and enum types in `PluginText`.
+pub mod plugin_text {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Kind {
+        /// As it is.
+        #[prost(string, tag = "1")]
+        Plain(::prost::alloc::string::String),
+        #[prost(message, tag = "2")]
+        Message(super::PluginMessage),
+    }
+}
+/// A stretch of time that is shown as it passes. All times of plugins are of
+/// one clock, the time of the party: milliseconds since the Unix epoch, set
+/// when the server starts and steady from then on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginTimed {
+    #[prost(uint64, tag = "1")]
+    pub start_ms: u64,
+    /// Not before the start.
+    #[prost(uint64, tag = "2")]
+    pub end_ms: u64,
+    /// It stands still at this moment, which is none outside of the two. Not
+    /// set: it goes on.
+    #[prost(uint64, optional, tag = "3")]
+    pub paused_at_ms: ::core::option::Option<u64>,
+}
+/// The line everybody sees for an activity.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ActivityStatus {
+    #[prost(message, optional, tag = "1")]
+    pub text: ::core::option::Option<PluginText>,
+    /// Not set: nothing passes.
+    #[prost(message, optional, tag = "2")]
+    pub progress: ::core::option::Option<PluginTimed>,
+}
+/// One run of a plugin in one channel.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Activity {
+    /// Time-sortable.
+    #[prost(uint64, tag = "1")]
+    pub id: u64,
+    #[prost(string, tag = "2")]
+    pub plugin_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "3")]
+    pub channel_id: u64,
+    /// The member who started it. They may have left the party since.
+    #[prost(uint64, tag = "4")]
+    pub started_by: u64,
+    /// Not set: the plugin has said nothing.
+    #[prost(message, optional, tag = "5")]
+    pub status: ::core::option::Option<ActivityStatus>,
+}
+/// An activity began, or a channel became visible that has one.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ActivityStarted {
+    #[prost(message, optional, tag = "1")]
+    pub activity: ::core::option::Option<Activity>,
+    /// The time of the party.
+    #[prost(uint64, tag = "2")]
+    pub party_time_ms: u64,
+}
+/// The status of an activity is another one. At most once a second for each.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ActivityUpdated {
+    #[prost(uint64, tag = "1")]
+    pub activity_id: u64,
+    /// Not set: there is none any more.
+    #[prost(message, optional, tag = "2")]
+    pub status: ::core::option::Option<ActivityStatus>,
+    /// The time of the party.
+    #[prost(uint64, tag = "3")]
+    pub party_time_ms: u64,
+}
+/// An activity is over. Those of a channel the member no longer sees go with
+/// it and are not named.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ActivityEnded {
+    #[prost(uint64, tag = "1")]
+    pub activity_id: u64,
+}
+/// Starts an activity of a plugin in a channel. Needs `UseActivities`, in a
+/// voice channel `Connect` as well, and there, when the plugin may play sound,
+/// `UseAuxAudio`, to be in the room and not to be muted by a moderator.
+/// NOT_FOUND when no plugin of this name works in the channel at the moment.
+/// CONFLICT when the channel has as many of the plugin as it may.
+/// LIMIT_EXCEEDED for the bounds of a server and of a member.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StartActivity {
+    #[prost(string, tag = "1")]
+    pub plugin_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub channel_id: u64,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StartActivityResult {
+    #[prost(uint64, tag = "1")]
+    pub activity_id: u64,
+}
+/// Ends an activity: one the member started, or with `ManageChannels` any, or
+/// with `MuteMembers` any of a plugin that may play sound.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct EndActivity {
+    #[prost(uint64, tag = "1")]
+    pub activity_id: u64,
+}
+/// Gives a plugin a command, written in a channel it works in. Needs what
+/// `StartActivity` needs, but nothing for sound. LIMIT_EXCEEDED when two of the
+/// member are under way, or the plugin has too much to do.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RunCommand {
+    #[prost(string, tag = "1")]
+    pub plugin_id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub channel_id: u64,
+    /// As `Plugin.commands` has it, without the slash.
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    /// What was written behind it, as it is.
+    #[prost(string, tag = "4")]
+    pub arguments: ::prost::alloc::string::String,
+}
+/// Only the client that gave the command gets it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RunCommandResult {
+    #[prost(enumeration = "PluginCommandOutcome", tag = "1")]
+    pub outcome: i32,
+    /// What the plugin says. Not set when it said nothing.
+    #[prost(message, optional, tag = "2")]
+    pub text: ::core::option::Option<PluginText>,
 }
 /// Announces a package. Only the owner. With the id of a plugin that is
 /// installed it is an update: the settings the new manifest still has and the
@@ -2692,6 +2859,42 @@ impl PluginOpens {
             "PLUGIN_OPENS_UNSPECIFIED" => Some(Self::Unspecified),
             "PLUGIN_OPENS_PAGE" => Some(Self::Page),
             "PLUGIN_OPENS_NOTHING" => Some(Self::Nothing),
+            _ => None,
+        }
+    }
+}
+/// What became of a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginCommandOutcome {
+    Unspecified = 0,
+    /// The plugin answered.
+    Answered = 1,
+    /// It did not work, and the plugin says why.
+    Failed = 2,
+    /// The plugin said nothing in ten seconds, or ended before.
+    NoAnswer = 3,
+}
+impl PluginCommandOutcome {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_COMMAND_OUTCOME_UNSPECIFIED",
+            Self::Answered => "PLUGIN_COMMAND_OUTCOME_ANSWERED",
+            Self::Failed => "PLUGIN_COMMAND_OUTCOME_FAILED",
+            Self::NoAnswer => "PLUGIN_COMMAND_OUTCOME_NO_ANSWER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_COMMAND_OUTCOME_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_COMMAND_OUTCOME_ANSWERED" => Some(Self::Answered),
+            "PLUGIN_COMMAND_OUTCOME_FAILED" => Some(Self::Failed),
+            "PLUGIN_COMMAND_OUTCOME_NO_ANSWER" => Some(Self::NoAnswer),
             _ => None,
         }
     }
@@ -3457,7 +3660,7 @@ pub struct ClientFrame {
     pub reason: ::prost::alloc::string::String,
     #[prost(
         oneof = "client_frame::Body",
-        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 257, 258, 259, 260, 261, 262, 266"
+        tags = "16, 17, 18, 19, 20, 21, 22, 32, 33, 34, 35, 36, 37, 38, 39, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 128, 129, 130, 131, 132, 133, 134, 160, 161, 162, 163, 164, 165, 192, 193, 194, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266"
     )]
     pub body: ::core::option::Option<client_frame::Body>,
 }
@@ -3615,12 +3818,14 @@ pub mod client_frame {
         #[prost(message, tag = "261")]
         RemovePlugin(super::RemovePlugin),
         /// Only on a bulk stream.
-        ///
-        /// 263 to 265 are kept for `StartActivity`, `EndActivity` and
-        /// `RunCommand`, which are designed and not built
-        /// (docs/architecture/21-plugins.md section 6).
         #[prost(message, tag = "262")]
         ListPlugins(super::ListPlugins),
+        #[prost(message, tag = "263")]
+        StartActivity(super::StartActivity),
+        #[prost(message, tag = "264")]
+        EndActivity(super::EndActivity),
+        #[prost(message, tag = "265")]
+        RunCommand(super::RunCommand),
         #[prost(message, tag = "266")]
         FetchPluginLog(super::FetchPluginLog),
     }
@@ -3673,7 +3878,7 @@ pub struct Response {
     /// The typed result, for the requests that have one.
     #[prost(
         oneof = "response::Payload",
-        tags = "16, 18, 19, 35, 64, 65, 73, 97, 128, 129, 132, 133, 134, 160, 161, 192, 193, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 262, 266"
+        tags = "16, 18, 19, 35, 64, 65, 73, 97, 128, 129, 132, 133, 134, 160, 161, 192, 193, 196, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 256, 262, 263, 265, 266"
     )]
     pub payload: ::core::option::Option<response::Payload>,
 }
@@ -3751,6 +3956,10 @@ pub mod response {
         InstallPlugin(super::InstallPluginResult),
         #[prost(message, tag = "262")]
         ListPlugins(super::PluginPage),
+        #[prost(message, tag = "263")]
+        StartActivity(super::StartActivityResult),
+        #[prost(message, tag = "265")]
+        RunCommand(super::RunCommandResult),
         #[prost(message, tag = "266")]
         FetchPluginLog(super::FetchPluginLogResult),
     }
@@ -3765,7 +3974,7 @@ pub struct Event {
     pub seq: u64,
     #[prost(
         oneof = "event::Body",
-        tags = "16, 17, 18, 19, 20, 32, 33, 34, 35, 36, 37, 38, 64, 65, 66, 67, 68, 96, 97, 128, 129, 130, 160, 161, 162, 192, 193, 256, 257"
+        tags = "16, 17, 18, 19, 20, 32, 33, 34, 35, 36, 37, 38, 64, 65, 66, 67, 68, 96, 97, 128, 129, 130, 160, 161, 162, 192, 193, 256, 257, 258, 259, 260"
     )]
     pub body: ::core::option::Option<event::Body>,
 }
@@ -3837,10 +4046,14 @@ pub mod event {
         /// Plugins, 256 to 287.
         #[prost(message, tag = "256")]
         PluginChanged(super::PluginChanged),
-        /// 258 to 260 are kept for `ActivityStarted`, `ActivityUpdated` and
-        /// `ActivityEnded`.
         #[prost(message, tag = "257")]
         PluginRemoved(super::PluginRemoved),
+        #[prost(message, tag = "258")]
+        ActivityStarted(super::ActivityStarted),
+        #[prost(message, tag = "259")]
+        ActivityUpdated(super::ActivityUpdated),
+        #[prost(message, tag = "260")]
+        ActivityEnded(super::ActivityEnded),
     }
 }
 /// The outcome of a request.
@@ -4225,6 +4438,15 @@ pub struct Ready {
     /// "plugins" (docs/architecture/21-plugins.md section 6).
     #[prost(message, repeated, tag = "20")]
     pub plugins: ::prost::alloc::vec::Vec<Plugin>,
+    /// The activities of plugins in the channels the member may view, whether or
+    /// not their plugin runs at the moment. None for a client that does not name
+    /// the feature "plugins".
+    #[prost(message, repeated, tag = "21")]
+    pub activities: ::prost::alloc::vec::Vec<Activity>,
+    /// The time of the party (`PluginTimed`) when the snapshot was made. 0 for a
+    /// client that does not name the feature "plugins".
+    #[prost(uint64, tag = "22")]
+    pub party_time_ms: u64,
 }
 /// Why a login was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use parties_plugin_host::limits::MAX_ENDS_UNHEARD;
 use parties_plugin_host::world::{Activity, ChatMessage, Passage, Presence};
 use parties_plugin_host::{Busy, End, Failure, PageError, Patience, StartError};
 
@@ -45,21 +46,22 @@ async fn until_heard(escape: &mut Escape, what: &str) {
 async fn it_hears_events_in_order() {
     let host = new_host();
     let code = host.compile(escape().to_vec()).await.expect("it compiles");
-    let mut escape = Escape::start_in(&host, code, MANIFEST, |start| {
-        start.activities = vec![Activity {
-            resumed: true,
-            ..new_activity(1)
-        }];
-    });
+    let mut escape = Escape::start_in(&host, code, MANIFEST, |_| {});
+    let resumed = Activity {
+        resumed: true,
+        ..new_activity(1)
+    };
+    let started = escape.run.line().activity_started(resumed);
+    started.expect("room");
     escape.run.view_opened(new_view(1, 1)).expect("room");
-    let rooms = escape.run.rooms();
+    let line = escape.run.line();
     let presence = Presence {
         channel: 5,
         member: member(2),
     };
-    rooms.passed(Passage::Joined(presence.clone()));
+    line.passed(Passage::Joined(presence.clone()));
     escape.run.view_opened(new_view(1, 2)).expect("room");
-    rooms.passed(Passage::Left(presence));
+    line.passed(Passage::Left(presence));
     escape.run.view_closed(2);
     escape.run.chat_message(chat_message(9));
     until_heard(&mut escape, "chat-9").await;
@@ -181,7 +183,7 @@ async fn nothing_is_left_of_a_plugin_that_ended() {
         assert!(Arc::strong_count(&escape.party) > 1);
         escape.begin(how).await;
         // The plugin that stands still is to notice that it does.
-        let _ = escape.run.activity_started(new_activity(2));
+        let _ = escape.run.line().activity_started(new_activity(2));
         let _ = escape.ended().await;
         drop(escape.run);
         assert_eq!(Arc::strong_count(&escape.party), 1, "{how}");
@@ -328,12 +330,36 @@ async fn a_plugin_that_does_not_fit_is_not_started() {
 async fn there_are_sixty_four_activities_at_a_time() {
     let escape = Escape::start().await;
     for id in 2..=64 {
-        escape.run.activity_started(new_activity(id)).expect("room");
+        escape
+            .run
+            .line()
+            .activity_started(new_activity(id))
+            .expect("room");
     }
-    let more = escape.run.activity_started(new_activity(65));
+    let more = escape.run.line().activity_started(new_activity(65));
     assert_eq!(more, Err(Busy));
-    escape.run.activity_ended(3);
-    escape.run.activity_started(new_activity(65)).expect("room");
+    escape.run.line().activity_ended(3);
+    escape
+        .run
+        .line()
+        .activity_started(new_activity(65))
+        .expect("room");
+}
+
+/// Somebody who starts and ends activities without a pause holds up nobody
+/// but themselves.
+#[tokio::test]
+async fn none_begins_while_the_ends_of_too_many_wait() {
+    let escape = Escape::start().await;
+    escape.begin("strain sleep").await;
+    let line = escape.run.line();
+    for id in 1000..1000 + MAX_ENDS_UNHEARD as u64 {
+        line.activity_started(new_activity(id)).expect("room");
+        line.activity_ended(id);
+    }
+    for _ in 0..100 {
+        assert_eq!(line.activity_started(new_activity(2)), Err(Busy));
+    }
 }
 
 #[tokio::test]

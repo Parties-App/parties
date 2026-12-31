@@ -15,7 +15,7 @@ const CROWD: u64 = MAX_LATE_PEOPLE as u64 + 1;
 fn whoever_is_forgotten_at_the_bound_is_asked_for_after_all_that_waits() {
     let now = Instant::now();
     // The first event of the run still waits.
-    let mut queues = Queues::new(Vec::new(), now);
+    let mut queues = Queues::new(now);
     for id in 0..MAX_EVENTS as u64 {
         queues.passed(joined(id), now);
     }
@@ -71,7 +71,7 @@ fn the_first_that_waits_keeps_its_place_and_only_the_second_moves() {
 fn it_stands_also_behind_those_who_found_no_room() {
     let now = Instant::now();
     let mut queues = begun(now);
-    queues.activity_started(activity(1), now);
+    queues.activity_started(activity(1), now).expect("room");
     queues.view_opened(view(1), now).expect("room");
     let _ = told(&mut queues, now);
     for id in 0..MAX_EVENTS as u64 {
@@ -175,7 +175,7 @@ impl Party {
     fn new() -> Self {
         let now = Instant::now();
         Self {
-            queues: Queues::new(Vec::new(), now),
+            queues: Queues::new(now),
             now,
             there: BTreeSet::new(),
             on: BTreeSet::from([1]),

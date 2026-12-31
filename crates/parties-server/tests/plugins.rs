@@ -3,11 +3,17 @@
 //! (`docs/architecture/21-plugins.md` sections 6 and 8). How the package
 //! arrives and lies on the disk is in `net_plugins.rs`.
 
+#[path = "plugins/activities.rs"]
+mod activities;
 #[path = "plugins/before.rs"]
 mod before;
+#[path = "plugins/commands.rs"]
+mod commands;
 mod common;
 #[path = "plugins/installing.rs"]
 mod installing;
+#[path = "plugins/lives.rs"]
+mod lives;
 #[path = "plugins/messages.rs"]
 mod messages;
 #[path = "plugins/questions.rs"]
@@ -29,6 +35,7 @@ use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, PluginState, StatusCode, client_frame::Body};
 use parties_server::audit::AuditAction;
 use parties_server::plugins::{InstalledPlugin, SettingValue};
+use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
 
 const MUSIC: &str = "org.example.music";
@@ -130,6 +137,15 @@ fn log() -> Body {
     Body::FetchPluginLog(v2::FetchPluginLog {
         plugin_id: MUSIC.to_owned(),
     })
+}
+
+impl Harness {
+    /// The plugin asks something, or tells the server to do it.
+    fn ask_music<T>(&mut self, question: impl FnOnce(&mut AskingPlugin<'_>) -> T) -> T {
+        let run = self.plugin_run(MUSIC);
+        let answer = self.plugin_asks(MUSIC, run, question);
+        answer.expect("it is wanted")
+    }
 }
 
 fn kept(h: &Harness) -> &InstalledPlugin {

@@ -1,4 +1,5 @@
-//! Who comes into the voice channels of a plugin and leaves them.
+//! Who comes into the voice channels of a plugin and leaves them, and a
+//! channel that goes.
 //!
 //! A plugin asks who is in a channel and is told of every change after the
 //! answer. For that nobody keeps a list of what it knows: the answer and the
@@ -11,7 +12,7 @@ use parties_proto::ids::SessionId;
 use parties_proto::names;
 
 use super::super::World;
-use crate::plugins::{Ear, RunState};
+use crate::plugins::{Ear, News, RunState};
 
 impl World {
     /// The session of somebody sits elsewhere than before, or nowhere: tells
@@ -23,6 +24,9 @@ impl World {
         to: Option<ChannelId>,
     ) {
         self.emit_voice(session, from, to);
+        for room in from.into_iter().chain(to) {
+            self.room_changed(room);
+        }
         let Some(user) = self.session_user(session).filter(|_| from != to) else {
             return;
         };
@@ -36,7 +40,7 @@ impl World {
     }
 
     /// With how many sessions somebody is in a voice channel.
-    fn devices_in(&self, room: ChannelId, user: UserId) -> usize {
+    pub(super) fn devices_in(&self, room: ChannelId, user: UserId) -> usize {
         let sessions = self.rooms.get(&room).into_iter().flatten();
         let theirs = sessions.filter(|session| self.session_user(**session) == Some(user));
         theirs.count()
@@ -56,7 +60,8 @@ impl World {
             },
         };
         for ear in ears {
-            ear.hear(passage(presence.clone()));
+            // Nobody who comes or goes is too much for a plugin.
+            let _ = ear.hear(News::Passed(passage(presence.clone())));
         }
     }
 
@@ -66,7 +71,7 @@ impl World {
         on.map(|plugin| &plugin.id)
     }
 
-    fn ear_of(&self, plugin: &PluginId) -> Option<Ear> {
+    pub(super) fn ear_of(&self, plugin: &PluginId) -> Option<Ear> {
         match self.run_state(plugin)? {
             RunState::Running { ear, .. } => Some(ear.clone()),
             RunState::Preparing | RunState::Failed { .. } => None,
@@ -75,7 +80,7 @@ impl World {
 
     /// The name somebody goes by, or went by: whoever is removed leaves their
     /// room when they are no member any more. Empty when the database fails.
-    fn name_of(&mut self, user: UserId) -> String {
+    pub(super) fn name_of(&mut self, user: UserId) -> String {
         if let Some(member) = self.d.members.get(&user) {
             return names::shown(&member.display_name, &member.nickname).to_owned();
         }
@@ -83,12 +88,17 @@ impl World {
         former.unwrap_or_default().remove(&user).unwrap_or_default()
     }
 
-    /// Forgets a channel. The plugins that were on for it are to ask again
-    /// where they are.
+    /// Forgets a channel, and what runs there. The plugins that were on for it
+    /// are to ask again where they are.
     pub(in crate::world) fn forget_channel(&mut self, channel: ChannelId) {
+        let there = self.activities_where(|activity| activity.channel == channel);
+        self.activities_gone(&there);
+        self.d.channels.remove(&channel);
         let were_on: Vec<PluginId> = self.plugins_on_for(channel).cloned().collect();
-        self.d.forget_channel(channel);
         for plugin in were_on {
+            if let Some(plugin) = self.d.plugins.get_mut(&plugin) {
+                plugin.channels.remove(&channel);
+            }
             self.plugin_configured(&plugin);
         }
     }

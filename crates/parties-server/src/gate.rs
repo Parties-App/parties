@@ -31,6 +31,8 @@ use parties_proto::v2::{self, HierarchyRule, Status, StatusCode, client_frame::B
 
 pub use parties_proto::request::{Area, RequestKind};
 
+use crate::ids::ActivityId;
+
 /// Whether a request is administrative: carried out, it writes one entry to
 /// the audit log, with the reason of its frame
 /// (`docs/architecture/07-server-management.md` sections 5 and 6).
@@ -53,6 +55,8 @@ pub const fn is_administrative(kind: RequestKind) -> bool {
         | RequestKind::LeaveServer => true,
         RequestKind::FetchServerStats | RequestKind::SubmitReport => false,
         RequestKind::ListPlugins | RequestKind::FetchPluginLog => false,
+        // What a member does with a plugin that is there.
+        RequestKind::StartActivity | RequestKind::EndActivity | RequestKind::RunCommand => false,
         _ => matches!(
             kind.area(),
             Area::Moderation | Area::Structure | Area::Roles | Area::Plugins
@@ -89,6 +93,9 @@ pub enum Place {
     /// In the channel that holds this message. A message that does not
     /// exist, or whose channel the member may not view, is `NOT_FOUND`.
     Message(MessageId),
+    /// In the channel of this activity of a plugin. An activity that does not
+    /// exist, or whose channel the member may not view, is `NOT_FOUND`.
+    Activity(ActivityId),
     /// In the voice channel the session is in. A session that is in none
     /// is refused with `FAILED_PRECONDITION`.
     VoiceChannel,
@@ -229,6 +236,9 @@ const READ_CHAT: Permissions = Permissions::VIEW_CHANNEL.union(Permissions::READ
 /// | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, `FetchPluginLog` | Server | `ManageServer` | The owner alone |
 /// | `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | Channels the member may not view are not named |
 /// | `SetPluginChannels` | Server | `ManageServer` | `ViewChannel` in each; the owner alone adds one where a plugin hears or reads |
+/// | `StartActivity` | Channel | `UseActivities` | `Connect` in a voice channel; there, when the plugin plays sound, `UseAuxAudio`, being in the room and not being muted by a moderator |
+/// | `EndActivity` | Channel of the activity | none for one's own | `ManageChannels` for someone else's, or `MuteMembers` when the plugin plays sound |
+/// | `RunCommand` | Channel | `UseActivities` | `Connect` in a voice channel |
 /// | `FetchHistory`, `FetchPins` | Channel | `ViewChannel`, `ReadMessageHistory` | |
 /// | `SearchMessages` | Channel when it names one, else server | `ViewChannel`, `ReadMessageHistory` in the channel; none server-wide | Searches only the channels where the member holds both |
 /// | `ListMembers`, `FetchPicture` | Server | none: every member may ask | |
@@ -405,6 +415,21 @@ pub fn requirement(body: &Body) -> Requirement {
         Body::RemovePlugin(_) => server(K::RemovePlugin, Permissions::MANAGE_SERVER),
         Body::ListPlugins(_) => server(K::ListPlugins, Permissions::MANAGE_SERVER),
         Body::FetchPluginLog(_) => server(K::FetchPluginLog, Permissions::MANAGE_SERVER),
+        Body::StartActivity(request) => channel(
+            K::StartActivity,
+            request.channel_id,
+            Permissions::USE_ACTIVITIES,
+        ),
+        Body::EndActivity(request) => at(
+            K::EndActivity,
+            Place::Activity(ActivityId(request.activity_id)),
+            Permissions::EMPTY,
+        ),
+        Body::RunCommand(request) => channel(
+            K::RunCommand,
+            request.channel_id,
+            Permissions::USE_ACTIVITIES,
+        ),
 
         Body::FetchHistory(request) => channel(K::FetchHistory, request.channel_id, READ_CHAT),
         Body::SearchMessages(request) => {

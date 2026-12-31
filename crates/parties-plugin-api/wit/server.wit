@@ -168,14 +168,18 @@ interface activities {
         running,
         /// This member may not start one there.
         not-allowed,
+        /// The server has 64, or this member started four. Or 64 that are over wait for the plugin to hear of it. Or the
+        /// plugin started ten in the last ten seconds.
         too-many,
     }
 
     /// For somebody who asked for it, as with a command: the server asks for their rights, not for the plugin's. The
     /// activity can be used at once, and `activity-started` comes as well.
     start: func(channel: channel-id, by: member-id) -> result<activity-id, start-error>;
-    /// Members see at most one change a second, the last one. A line with a text or an argument of more than 128
-    /// characters, or with more than eight arguments, is left out, and the log says so.
+    /// Members see at most one change a second, the last one. All lines of a plugin together have 8 KiB a second, and
+    /// wait for their turn when that is not enough. A line with a text or an argument of more than 128 characters, with
+    /// more than eight arguments, with a number that is none, or whose time ends before it begins or is paused outside of
+    /// it, is left out, and the log says so.
     set-status: func(activity: activity-id, status: option<status>);
     end: func(activity: activity-id);
 }

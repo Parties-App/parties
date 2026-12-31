@@ -14,6 +14,7 @@ use parties_proto::names;
 
 use super::super::World;
 use super::super::routes::plays_aux_audio;
+use super::activities::manages_activity;
 use crate::model::{ChannelKind, ChannelState};
 use crate::outcome::Outcome;
 use crate::plugins::{InstalledPlugin, RunId, SettingValue};
@@ -113,17 +114,11 @@ impl AskingPlugin<'_> {
         let held = perm.in_channel(channel, self.world.now);
         match right {
             Right::ManageActivity => {
-                let mutes = held.contains(Permissions::MUTE_MEMBERS) && self.plays_sound();
-                mutes || held.contains(Permissions::MANAGE_CHANNELS)
+                manages_activity(held, self.world.plays_sound(&self.plugin.id))
             }
             Right::Write => held.contains(Permissions::SEND_MESSAGES),
             Right::PlaySound => plays_aux_audio(held, member),
         }
-    }
-
-    fn plays_sound(&self) -> bool {
-        let facts = self.world.package_state(&self.plugin.id).facts();
-        facts.is_some_and(|facts| facts.plays_sound())
     }
 
     /// Whether a member has one of the roles a setting names. Roles that are

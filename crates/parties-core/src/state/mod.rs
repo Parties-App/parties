@@ -15,8 +15,10 @@ mod apply;
 mod change;
 mod connection;
 mod former;
+mod gone;
 mod leaving;
 mod perms;
+mod plugins;
 mod reports;
 mod table;
 pub(crate) mod texts;
@@ -32,6 +34,7 @@ use parties_proto::v2::{
     self, AuthOk, Channel, ChannelKind, Member, ReadState, Ready, Role, ServerSettings, Track,
     VoiceState,
 };
+use parties_proto::version::{FEATURE_PLUGINS, FEATURE_REPORTS};
 use parties_store::{PartyAddress, PartyId};
 
 use crate::chat::Chat;
@@ -41,6 +44,7 @@ use crate::video::{Music, Share, ShareKind, VideoStream};
 pub use self::change::{Change, ChangeBatch, Row};
 pub use self::connection::{ConnectionState, DisconnectReason, Removal, RemovalKind};
 pub use self::former::{FormerNames, MAX_FORMER_NAMES};
+pub use self::plugins::Plugins;
 pub use self::reports::Reports;
 pub use self::table::Table;
 pub use self::voice::VoiceDiagnostics;
@@ -136,6 +140,8 @@ pub struct SessionState {
     /// Whether the server takes reports, and how many open ones the member
     /// may read.
     pub reports: Reports,
+    /// The plugins that run on the server, and what runs of them where.
+    pub plugins: Plugins,
     /// The user's voice intent on this server.
     pub voice: VoiceIntent,
     /// The sessions of the user's voice room that are speaking right now,
@@ -208,6 +214,7 @@ impl SessionState {
             channel_permissions: Arc::default(),
             limits: RoleLimits::NONE,
             reports: Reports::default(),
+            plugins: Plugins::default(),
             voice: VoiceIntent::default(),
             speaking: Arc::default(),
             chats: Table::default(),
@@ -219,6 +226,14 @@ impl SessionState {
         };
         state.install(ready, accepted);
         state
+    }
+
+    /// Takes in which optional features the connection uses, once its snapshot
+    /// is installed.
+    pub(crate) fn use_features(&mut self, features: &[String]) {
+        let names = |wanted: &str| features.iter().any(|feature| feature == wanted);
+        self.reports.taken = names(FEATURE_REPORTS);
+        self.plugins_are(names(FEATURE_PLUGINS));
     }
 
     /// Replaces the mirror with a state snapshot. What belongs to the
@@ -237,6 +252,7 @@ impl SessionState {
         self.server_session_id = accepted.session_id;
         self.seq = ready.seq;
         self.reports_of(&ready);
+        self.plugins_of(ready.plugins, ready.activities);
         self.settings = Arc::new(ready.settings.unwrap_or_default());
         self.owner_id = ready.owner_id;
         self.everyone_role_id = ready.everyone_role_id;

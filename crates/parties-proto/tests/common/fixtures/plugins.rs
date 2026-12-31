@@ -3,7 +3,9 @@
 use bytes::Bytes;
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::{
-    Plugin, PluginInfo, PluginOpens, PluginPart, PluginSetting, PluginSettingKind, PluginState,
+    Activity, ActivityStatus, Plugin, PluginArgument, PluginInfo, PluginMessage, PluginOpens,
+    PluginPart, PluginSetting, PluginSettingKind, PluginState, PluginText, PluginTimed, Ready,
+    plugin_argument, plugin_text,
 };
 
 fn part(first: u8, size: u64) -> PluginPart {
@@ -23,6 +25,48 @@ pub fn music() -> Plugin {
         assets: None,
         code: Some(part(0xC0, 900_000)),
         commands: vec!["play".to_owned(), "skip".to_owned()],
+    }
+}
+
+/// What it plays for a room: a track in the middle, which stands still.
+pub fn playing() -> Activity {
+    let argument = |name: &str, value| PluginArgument {
+        name: name.to_owned(),
+        value: Some(value),
+    };
+    let message = PluginMessage {
+        id: "playing".to_owned(),
+        arguments: vec![
+            argument("track", plugin_argument::Value::Text("Clouds".to_owned())),
+            argument("left", plugin_argument::Value::Number(3.0)),
+            argument("by", plugin_argument::Value::MemberId(12)),
+        ],
+    };
+    Activity {
+        id: 77_001,
+        plugin_id: "app.parties.music".to_owned(),
+        channel_id: 9,
+        started_by: 12,
+        status: Some(ActivityStatus {
+            text: Some(PluginText {
+                kind: Some(plugin_text::Kind::Message(message)),
+            }),
+            progress: Some(PluginTimed {
+                start_ms: 1_800_000_000_000,
+                end_ms: 1_800_000_200_000,
+                paused_at_ms: Some(1_800_000_100_000),
+            }),
+        }),
+    }
+}
+
+/// What a snapshot says of plugins.
+pub fn ready() -> Ready {
+    Ready {
+        plugins: vec![music()],
+        activities: vec![playing()],
+        party_time_ms: 1_800_000_123_456,
+        ..Ready::default()
     }
 }
 

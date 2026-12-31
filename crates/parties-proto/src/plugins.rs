@@ -6,6 +6,8 @@
 //! What an id, a capability or the value of a setting looks like is the
 //! concern of `parties-plugin-api`, which reads the packages.
 
+mod activities;
+
 use core::fmt;
 use std::collections::HashSet;
 
@@ -25,6 +27,10 @@ use crate::v2::{
     ApprovePlugin, ConfigurePlugin, FetchPluginLogResult, InstallPlugin, Plugin, PluginEntry,
     PluginInfo, PluginLogLine, PluginPage, PluginPart, PluginSecret, PluginSetting,
     SetPluginChannels,
+};
+
+pub use self::activities::{
+    check_activity, check_answer, check_answer_text, check_command, check_status,
 };
 
 /// The longest text of a list that is for people, in bytes: 200 characters
@@ -51,6 +57,16 @@ pub enum PluginError {
         /// How many it may have.
         max: usize,
     },
+    /// A text for people is too long.
+    #[error("{what} has {found} characters; at most {most} are allowed")]
+    TooManyChars {
+        /// Which text.
+        what: &'static str,
+        /// How many characters it has.
+        found: usize,
+        /// How many it may have.
+        most: usize,
+    },
     /// There are too many of something.
     #[error("{found} {what}; at most {max} are allowed")]
     TooMany {
@@ -76,9 +92,12 @@ pub enum PluginError {
         /// The size announced.
         size: u64,
     },
-    /// A number of a setting is infinite, or none at all.
-    #[error("the numbers of a setting are not finite")]
+    /// A number is infinite, or none at all.
+    #[error("a number is not finite")]
     NotFinite,
+    /// Something passes backwards, or stands still outside of its time.
+    #[error("what passes ends before it begins, or stands still outside of that")]
+    BadTime,
     /// A setting in a list has no plugin before it.
     #[error("a setting without its plugin")]
     Stray,

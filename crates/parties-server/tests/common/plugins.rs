@@ -6,18 +6,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use parties_perm::Timestamp;
 use parties_plugin_api::Package;
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_host::Usage;
 use parties_plugin_host::world::Passage;
+use parties_plugin_host::{Busy, Usage};
+use parties_proto::ids::SessionId;
 use parties_proto::plugins::{ListedPlugin, listed};
 use parties_proto::v2::{self, StatusCode, client_frame::Body, response::Payload};
 use parties_server::World;
 use parties_server::plugins::{
-    Ear, Gauge, OffBecause, Packages, PluginFacts, PluginRuns, RunId, RunState,
+    Ear, Gauge, News, OffBecause, Packages, PluginFacts, PluginRuns, RunId, RunState,
 };
 use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
 use sha2::{Digest, Sha512};
 
+use super::playing::{LeftOpen, Playing};
 use super::{Client, Harness};
 
 /// The packages that would lie on the disk.
@@ -34,6 +36,14 @@ pub struct Shelf {
     /// What the next start finds in the notes of the one before; a plugin with
     /// [`OffBecause::EndedPreparing`].
     pub found: Option<(OffBecause, PluginId)>,
+    /// The runs that go on.
+    pub playing: BTreeMap<PluginId, Playing>,
+    /// The answers to commands, until somebody looks at them.
+    pub answers: Vec<(SessionId, v2::Response)>,
+    /// The commands nobody waited for the answer of.
+    pub left_open: Vec<LeftOpen>,
+    /// The runs that failed and are not started again by themselves.
+    pub given_up: BTreeSet<RunId>,
 }
 
 impl Default for Shelf {
@@ -44,6 +54,10 @@ impl Default for Shelf {
             found: None,
             unreadable: BTreeSet::new(),
             offered: true,
+            playing: BTreeMap::new(),
+            answers: Vec::new(),
+            left_open: Vec::new(),
+            given_up: BTreeSet::new(),
         }
     }
 }
@@ -51,6 +65,11 @@ impl Default for Shelf {
 impl Shelf {
     /// What the start of the network part tells a world.
     pub fn serve(&mut self, world: &mut World, now: Timestamp) {
+        // What ran has ended with the world before, and so has every session.
+        self.playing.clear();
+        self.answers.clear();
+        self.left_open.clear();
+        self.given_up.clear();
         if !self.offered {
             return;
         }
@@ -76,15 +95,23 @@ impl Shelf {
         assert!(outcome.storage_error.is_none());
         assert!(outcome.events.is_empty());
         assert!(outcome.plugins.is_some(), "the start says who is to run");
-        self.heard(outcome.plugins);
+        self.heard(outcome.plugins, outcome.answers);
     }
 
-    /// What the runner of the plugins hears.
-    pub fn heard(&mut self, runs: Option<PluginRuns>) {
+    /// What the runner of the plugins and the connections hear.
+    pub fn heard(&mut self, runs: Option<PluginRuns>, answers: Vec<(SessionId, v2::Response)>) {
+        self.answers.extend(answers);
         let Some(runs) = runs else { return };
         for plugin in runs.gone.keys() {
             self.packages.remove(plugin);
         }
+        let wanted = &runs.wanted;
+        let is_wanted = |plugin: &PluginId, playing: &mut Playing| {
+            wanted
+                .get(plugin)
+                .is_some_and(|wanted| wanted.id == playing.run)
+        };
+        self.playing.retain(is_wanted);
         self.runs = runs;
     }
 }
@@ -105,6 +132,19 @@ pub fn announce(package: &[u8]) -> Body {
 
 /// A run that takes this much and hears who comes and goes with this.
 pub fn runs(usage: Usage, hear: impl Fn(Passage) + Send + Sync + 'static) -> RunState {
+    runs_and_hears(usage, move |news| {
+        if let News::Passed(passage) = news {
+            hear(passage);
+        }
+        Ok(())
+    })
+}
+
+/// A run that takes this much and hears everything with this.
+pub fn runs_and_hears(
+    usage: Usage,
+    hear: impl Fn(News) -> Result<(), Busy> + Send + Sync + 'static,
+) -> RunState {
     RunState::Running {
         gauge: Gauge::new(move || usage),
         ear: Ear::new(hear),
@@ -166,6 +206,19 @@ impl Harness {
     /// Something became of a run, as whoever runs plugins says it.
     pub fn plugin_became(&mut self, plugin: &str, run: RunId, state: RunState) {
         let plugin = PluginId::parse(plugin).expect("an id");
+        self.plugins.playing.remove(&plugin);
+        if matches!(state, RunState::Failed { retry_at: None, .. }) {
+            self.plugins.given_up.insert(run);
+        } else {
+            self.plugins.given_up.remove(&run);
+        }
+        let state = if matches!(state, RunState::Running { .. }) {
+            let (playing, state) = Playing::listen(run, state);
+            self.plugins.playing.insert(plugin.clone(), playing);
+            state
+        } else {
+            state
+        };
         let outcome = (self.world).plugin_reported(&plugin, run, state, self.now);
         self.absorb(outcome);
     }

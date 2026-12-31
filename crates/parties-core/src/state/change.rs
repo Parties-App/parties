@@ -67,6 +67,11 @@ pub enum Change {
     /// ([`SessionState::reports`](crate::SessionState::reports)). A view that
     /// shows the reports fetches them again.
     Reports,
+    /// Which plugins run changed, or something about one of them
+    /// ([`Plugins::running`](crate::Plugins::running)).
+    Plugins,
+    /// An activity of a plugin.
+    Activity(Row<u64, v2::Activity>),
     /// [`SessionState::voice`](crate::SessionState::voice) changed: the
     /// mute and deafen flags, or the voice channel the session comes back
     /// to.

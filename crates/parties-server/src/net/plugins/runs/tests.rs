@@ -187,7 +187,7 @@ fn runs(wanted: &[(&str, u64, u64)]) -> PluginRuns {
             sha512: [0; CONTENT_HASH_LEN],
             configuration: *configuration,
             log: Arc::default(),
-            posts: Arc::default(),
+            deeds: Arc::default(),
         };
         (id(name), run)
     };

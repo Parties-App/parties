@@ -9,6 +9,8 @@
 //! | `RemovePlugin` | Forgets it; its files go afterwards |
 //! | `ListPlugins` | All of them, with what each does or waits for |
 //! | `FetchPluginLog` | The last a plugin wrote |
+//! | `StartActivity`, `EndActivity` | What runs of a plugin in a channel (`activities`) |
+//! | `RunCommand` | Handed to the plugin, and answered when it does (`commands`) |
 //!
 //! The world never touches a package. The network part reads and checks it
 //! and asks here before and after it puts the file in its place: only then
@@ -19,6 +21,8 @@
 //! became of them (`runs`), tells them who comes and goes (`rooms`), answers
 //! what they ask (`questions`) and writes what they say (`messages`).
 
+mod activities;
+mod commands;
 mod install;
 mod messages;
 mod questions;
@@ -37,6 +41,8 @@ use parties_proto::v2::{self, response::Payload};
 pub use self::install::PluginTicket;
 pub use self::questions::AskingPlugin;
 
+use self::activities::Activities;
+use self::commands::OpenCommands;
 use self::install::Install;
 use self::runs::Runs;
 use super::World;
@@ -45,7 +51,8 @@ use crate::audit::{AuditAction, AuditChanges, AuditEntry, AuditTarget};
 use crate::model::ChannelKind;
 use crate::outcome::Outcome;
 use crate::plugins::{
-    InstalledPlugin, OffBecause, PackageState, Packages, PluginFacts, Secret, SettingValue,
+    InstalledPlugin, OffBecause, PackageState, Packages, PartyClock, PluginFacts, Secret,
+    SettingValue,
 };
 use crate::storage::{StorageError, StoredValue, Tx};
 
@@ -66,6 +73,12 @@ pub(super) struct PluginDesk {
     install: Option<Install>,
     /// The plugins that run or are to.
     runs: Runs,
+    /// What of the activities is not in the database.
+    activities: Activities,
+    /// The commands without an answer.
+    commands: OpenCommands,
+    /// The time of the party, where a network part keeps it.
+    clock: Option<PartyClock>,
 }
 
 impl From<PluginError> for Reject {
@@ -213,6 +226,24 @@ impl World {
             is_reading: true,
             ..PluginDesk::default()
         });
+        self.show_activities();
+    }
+
+    /// The clock the plugins of this server go by is this one. Before the
+    /// server has plugins there is none to keep.
+    pub fn keep_party_time(&mut self, clock: PartyClock) {
+        if let Some(desk) = &mut self.plugins {
+            desk.clock = Some(clock);
+        }
+    }
+
+    /// The time of the party, in milliseconds since the Unix epoch; 0 where
+    /// there are no plugins.
+    pub(super) fn party_time(&self) -> u64 {
+        let desk = self.plugins.as_ref();
+        desk.map_or(0, |desk| {
+            desk.clock.map_or(self.now.0, |clock| clock.now_ms())
+        })
     }
 
     /// From now on the server takes requests about plugins. `packages` is
@@ -242,11 +273,14 @@ impl World {
         for plugin in gone {
             self.forget_removed(plugin);
         }
-        self.plugins = Some(PluginDesk {
-            facts,
-            unreadable,
-            ..PluginDesk::default()
-        });
+        if self.plugins.is_none() {
+            self.read_plugins();
+        }
+        if let Some(desk) = &mut self.plugins {
+            desk.is_reading = false;
+            desk.facts = facts;
+            desk.unreadable = unreadable;
+        }
         let installed: Vec<_> = self.d.plugins.values().cloned().collect();
         for plugin in installed {
             let is_there = !matches!(self.package_state(&plugin.id), PackageState::Missing);
@@ -540,6 +574,8 @@ impl World {
             tx.remove_plugin(&plugin, request.keep_files)?;
             tx.audit(&entry)
         })?;
+        let its = self.activities_where(|activity| activity.plugin == plugin.id);
+        self.activities_gone(&its);
         self.d.plugins.remove(&plugin.id);
         let desk = self.plugin_desk()?;
         desk.facts.remove(&plugin.id);

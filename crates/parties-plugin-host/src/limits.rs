@@ -21,6 +21,10 @@ pub const MAX_EVENTS: usize = 1024;
 /// The most who came or went that are remembered beyond that, each with where
 /// they are now. Were there more, the plugin is told to ask who is where.
 pub const MAX_LATE_PEOPLE: usize = 1024;
+/// How many activities are over and unheard of by the plugin when no other
+/// begins until it took one. More can wait: those that ran by then end too, at
+/// most `parties_plugin_api::limits::MAX_ACTIVITIES`.
+pub const MAX_ENDS_UNHEARD: usize = 64;
 /// The most pages one plugin has open. With [`MAX_PAGE_LEN`] it bounds what
 /// waits of all of them to 128 MiB.
 pub const MAX_VIEWS: usize = 512;
@@ -252,10 +256,21 @@ pub const MAX_LOG_LEN: usize = MIB;
 pub const MAX_MESSAGE_LEN: usize = 64 * KIB;
 /// The time between two status lines of an activity.
 pub const STATUS_EVERY: Duration = Duration::from_secs(1);
-/// The most characters of a status line, and of an argument of one.
-pub const MAX_STATUS_CHARS: usize = 128;
-/// The most arguments of a status line.
-pub const MAX_TEXT_ARGUMENTS: usize = 8;
+/// The bytes of status lines a plugin may show in a second, all its activities
+/// together: 64 kbit/s for each client. So all of them can change their line
+/// once a second as long as it has about 64 bytes.
+pub const STATUS_LEN_A_SECOND: u32 = 8 * 1024;
+/// What it may save up of them. The longest line, which has some 6.5 KiB, fits
+/// twice.
+pub const STATUS_LEN_AT_ONCE: u32 = 16 * 1024;
+/// What each line counts beside its own length, for what is around it on its
+/// way.
+pub const STATUS_OVERHEAD: u32 = 64;
+/// The most activities a plugin starts by itself in [`STARTS_IN`], those the
+/// server refuses included. It ends no more than were started.
+pub const MAX_STARTS: usize = 10;
+/// See [`MAX_STARTS`].
+pub const STARTS_IN: Duration = Duration::from_secs(10);
 /// The largest picture, in bytes.
 pub const MAX_PICTURE_LEN: usize = 512 * KIB;
 /// The most pixels on a side of one.
@@ -286,8 +301,6 @@ pub const WAITING_FOR_COMPILER: usize = 1;
 pub const ANSWERING: Duration = Duration::from_secs(10);
 /// The most commands that wait for an answer: as many as events may.
 pub const MAX_OPEN_COMMANDS: usize = MAX_EVENTS;
-/// The most characters of an answer.
-pub const MAX_ANSWER_CHARS: usize = 1000;
 /// The most messages a plugin posts or deletes in [`POSTS_IN`].
 pub const MAX_POSTS: usize = 10;
 /// See [`MAX_POSTS`].

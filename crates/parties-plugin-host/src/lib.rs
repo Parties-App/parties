@@ -9,7 +9,7 @@
 //!   caller implements it;
 //! - [`Restarts`] says when one that failed is started again;
 //! - [`Log`] keeps what it wrote, and [`Meter`] says what it takes;
-//! - [`Posts`] counts what it writes into the chat.
+//! - [`Deeds`] counts what it writes into the chat and what it starts.
 //!
 //! A plugin is the code of a stranger. Whatever it does, it does not reach
 //! outside of its folder and to no address its manifest does not name, it holds
@@ -24,6 +24,7 @@
 mod bindings;
 mod bucket;
 mod commands;
+mod deeds;
 mod engine;
 mod events;
 mod files;
@@ -40,25 +41,25 @@ mod output;
 mod pause;
 mod plugin;
 mod pool;
-mod posts;
 mod processor;
 mod queues;
 mod restarts;
 mod run;
 mod sounds;
 mod stage;
+mod texts;
 mod usage;
 mod words;
 pub mod world;
 
+pub use deeds::Deeds;
 pub use engine::HostError;
 pub use files::{Disk, SystemDisk};
 pub use host::{Code, CompileError, HostOptions, PluginHost};
 pub use log::{Log, LogLine, LogSource};
 pub use network::{Block, Networks, Outside, Resolver, SystemNetworks, SystemResolver};
-pub use posts::Posts;
 pub use queues::{Busy, Credit, PageError};
 pub use restarts::Restarts;
-pub use run::{End, Failure, Patience, Rooms, Run, Start, StartError};
+pub use run::{End, Failure, Line, Patience, Run, Start, StartError};
 pub use usage::{Meter, Usage};
 pub use world::World;

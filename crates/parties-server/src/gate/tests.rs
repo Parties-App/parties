@@ -3,8 +3,8 @@
 use super::*;
 
 #[test]
-fn the_catalogue_has_seventy_two_requests_and_the_bulk_ones_are_never_audited() {
-    assert_eq!(RequestKind::ALL.len(), 72);
+fn the_catalogue_has_seventy_five_requests_and_the_bulk_ones_are_never_audited() {
+    assert_eq!(RequestKind::ALL.len(), 75);
     for &kind in RequestKind::ALL {
         if kind.is_bulk() {
             assert!(!is_administrative(kind), "{}", kind.name());
@@ -23,9 +23,14 @@ fn the_catalogue_has_seventy_two_requests_and_the_bulk_ones_are_never_audited() 
             );
         }
         if kind.area() == Area::Plugins {
-            // The log and the list of the plugins are only read.
+            // The log and the list of the plugins are only read, and what runs
+            // of one belongs to the members.
             let reads = kind.is_bulk() || kind == RequestKind::FetchPluginLog;
-            assert_eq!(is_administrative(kind), !reads, "{}", kind.name());
+            let uses = matches!(
+                kind,
+                RequestKind::StartActivity | RequestKind::EndActivity | RequestKind::RunCommand
+            );
+            assert_eq!(is_administrative(kind), !reads && !uses, "{}", kind.name());
         }
         if matches!(kind.area(), Area::Session | Area::Voice) {
             assert_eq!(

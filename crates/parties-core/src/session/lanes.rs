@@ -100,7 +100,9 @@ const fn index(class: RateClass) -> usize {
         RateClass::HeavyPages => 4,
         RateClass::Search => 5,
         RateClass::Admin => 6,
-        RateClass::KeyframeRequest => 7,
+        RateClass::Activity => 7,
+        RateClass::Command => 8,
+        RateClass::KeyframeRequest => 9,
     }
 }
 

@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::limits::{
-    MAX_EVENTS, MAX_LATE_PEOPLE, MAX_MESSAGE_LEN, MAX_PAGE_LEN, MAX_PAGE_MESSAGES, MAX_VIEWS,
+    MAX_ENDS_UNHEARD, MAX_EVENTS, MAX_LATE_PEOPLE, MAX_MESSAGE_LEN, MAX_PAGE_LEN,
+    MAX_PAGE_MESSAGES, MAX_VIEWS,
 };
 use crate::world::{
     Activity, ActivityId, ChannelId, ChatMessage, Command, Event, MemberId, Passage, SoundEnd,
@@ -95,11 +96,10 @@ pub(crate) struct Queues {
 }
 
 impl Queues {
-    /// Those of a new run. `there` are the activities that run already.
-    pub(crate) fn new(there: Vec<Activity>, now: Instant) -> Self {
-        let there = there.into_iter().map(Event::ActivityStarted);
+    /// Those of a new run.
+    pub(crate) fn new(now: Instant) -> Self {
         Self {
-            events: std::iter::once(Event::Configured).chain(there).collect(),
+            events: VecDeque::from([Event::Configured]),
             ordinary: 0,
             late: VecDeque::new(),
             pages: BTreeMap::new(),
@@ -157,18 +157,26 @@ impl Queues {
         self.events.iter().chain(late)
     }
 
-    pub(crate) fn activity_started(&mut self, activity: Activity, now: Instant) {
+    /// An activity began. It is told with its end also when it is over before
+    /// the plugin takes this: the plugin may know its number from the answer to
+    /// its own start or from a command, and would believe in it for ever. So
+    /// that few wait, none begins while the plugin has the ends of
+    /// [`MAX_ENDS_UNHEARD`] others before it.
+    pub(crate) fn activity_started(
+        &mut self,
+        activity: Activity,
+        now: Instant,
+    ) -> Result<(), Busy> {
+        let is_end = |event: &&Event| matches!(event, Event::ActivityEnded(_));
+        if self.events.iter().filter(is_end).count() >= MAX_ENDS_UNHEARD {
+            return Err(Busy);
+        }
         self.vital(Event::ActivityStarted(activity), now);
+        Ok(())
     }
 
-    /// The activity is over, and with it whatever the plugin was to hear of
-    /// it. Its pages were closed before.
+    /// The activity is over. Its pages were closed before.
     pub(crate) fn activity_ended(&mut self, id: ActivityId, now: Instant) {
-        let started = |event: &Event| matches!(event, Event::ActivityStarted(new) if new.id == id);
-        if self.events.iter().any(started) {
-            self.forget(id);
-            return;
-        }
         for late in std::mem::take(&mut self.late) {
             match late.key {
                 // The ends of its pages come before its own.
@@ -188,33 +196,6 @@ impl Queues {
     pub(crate) fn sound_ends(&self) -> usize {
         let is_end = |event: &&Event| matches!(event, Event::SoundEnded(_));
         self.events.iter().filter(is_end).count()
-    }
-
-    /// The plugin never hears of this activity.
-    fn forget(&mut self, id: ActivityId) {
-        let mut unknown = Vec::new();
-        for event in std::mem::take(&mut self.events) {
-            let ordinary = is_ordinary(&event);
-            let belongs = match &event {
-                Event::ActivityStarted(activity) => activity.id == id,
-                Event::ViewOpened(view) if view.activity == id => {
-                    unknown.push(view.id);
-                    true
-                }
-                Event::ViewClosed(view) => unknown.contains(view),
-                _ => false,
-            };
-            if !belongs {
-                self.events.push_back(event);
-            } else if ordinary {
-                self.ordinary -= 1;
-            }
-        }
-        for view in unknown {
-            self.pages.remove(&view);
-            self.late.retain(|late| late.key != Key::View(view));
-        }
-        self.refill();
     }
 
     pub(crate) fn view_opened(&mut self, view: View, now: Instant) -> Result<(), Busy> {
@@ -455,8 +436,8 @@ impl Queues {
 }
 
 /// Whether an event counts to [`MAX_EVENTS`]. The others are few: there are 64
-/// activities at a time, one that ends before the plugin heard of it is not
-/// told of, and nobody plays while too many ends of sounds wait.
+/// activities at a time, none begins while too many ends of others wait, and
+/// nobody plays while too many ends of sounds do.
 fn is_ordinary(event: &Event) -> bool {
     !matches!(
         event,

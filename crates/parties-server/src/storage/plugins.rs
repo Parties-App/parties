@@ -18,7 +18,7 @@ pub(crate) enum StoredValue {
     Secret(Secret),
 }
 
-fn plugin_id(table: &'static str, text: &str) -> Result<PluginId, StorageError> {
+pub(super) fn plugin_id(table: &'static str, text: &str) -> Result<PluginId, StorageError> {
     PluginId::parse(text).ok_or_else(|| corrupt(table, "plugin_id is no id of a plugin"))
 }
 

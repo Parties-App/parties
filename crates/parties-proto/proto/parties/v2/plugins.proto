@@ -59,9 +59,145 @@ message PluginChanged {
   Plugin plugin = 1;
 }
 
-// A plugin no longer runs.
+// A plugin no longer runs. Its activities are ended one by one, or stay for
+// the next time it runs.
 message PluginRemoved {
   string plugin_id = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Activities
+// ---------------------------------------------------------------------------
+
+// An argument of a message of a plugin.
+message PluginArgument {
+  string name = 1;
+  oneof value {
+    string text = 2;
+    double number = 3;
+    // Shown by the name of the member.
+    uint64 member_id = 4;
+  }
+}
+
+// A message of the language files in the face of the plugin. The client
+// formats it in the language of its user.
+message PluginMessage {
+  string id = 1;
+  repeated PluginArgument arguments = 2;
+}
+
+// A text of a plugin that a person reads.
+message PluginText {
+  oneof kind {
+    // As it is.
+    string plain = 1;
+    PluginMessage message = 2;
+  }
+}
+
+// A stretch of time that is shown as it passes. All times of plugins are of
+// one clock, the time of the party: milliseconds since the Unix epoch, set
+// when the server starts and steady from then on.
+message PluginTimed {
+  uint64 start_ms = 1;
+  // Not before the start.
+  uint64 end_ms = 2;
+  // It stands still at this moment, which is none outside of the two. Not
+  // set: it goes on.
+  optional uint64 paused_at_ms = 3;
+}
+
+// The line everybody sees for an activity.
+message ActivityStatus {
+  PluginText text = 1;
+  // Not set: nothing passes.
+  PluginTimed progress = 2;
+}
+
+// One run of a plugin in one channel.
+message Activity {
+  // Time-sortable.
+  uint64 id = 1;
+  string plugin_id = 2;
+  uint64 channel_id = 3;
+  // The member who started it. They may have left the party since.
+  uint64 started_by = 4;
+  // Not set: the plugin has said nothing.
+  ActivityStatus status = 5;
+}
+
+// An activity began, or a channel became visible that has one.
+message ActivityStarted {
+  Activity activity = 1;
+  // The time of the party.
+  uint64 party_time_ms = 2;
+}
+
+// The status of an activity is another one. At most once a second for each.
+message ActivityUpdated {
+  uint64 activity_id = 1;
+  // Not set: there is none any more.
+  ActivityStatus status = 2;
+  // The time of the party.
+  uint64 party_time_ms = 3;
+}
+
+// An activity is over. Those of a channel the member no longer sees go with
+// it and are not named.
+message ActivityEnded {
+  uint64 activity_id = 1;
+}
+
+// Starts an activity of a plugin in a channel. Needs `UseActivities`, in a
+// voice channel `Connect` as well, and there, when the plugin may play sound,
+// `UseAuxAudio`, to be in the room and not to be muted by a moderator.
+// NOT_FOUND when no plugin of this name works in the channel at the moment.
+// CONFLICT when the channel has as many of the plugin as it may.
+// LIMIT_EXCEEDED for the bounds of a server and of a member.
+message StartActivity {
+  string plugin_id = 1;
+  uint64 channel_id = 2;
+}
+
+message StartActivityResult {
+  uint64 activity_id = 1;
+}
+
+// Ends an activity: one the member started, or with `ManageChannels` any, or
+// with `MuteMembers` any of a plugin that may play sound.
+message EndActivity {
+  uint64 activity_id = 1;
+}
+
+// Gives a plugin a command, written in a channel it works in. Needs what
+// `StartActivity` needs, but nothing for sound. LIMIT_EXCEEDED when two of the
+// member are under way, or the plugin has too much to do.
+message RunCommand {
+  string plugin_id = 1;
+  uint64 channel_id = 2;
+  // As `Plugin.commands` has it, without the slash.
+  string name = 3;
+  // What was written behind it, as it is.
+  string arguments = 4;
+}
+
+// What became of a command.
+enum PluginCommandOutcome {
+  PLUGIN_COMMAND_OUTCOME_UNSPECIFIED = 0;
+  // The plugin answered.
+  PLUGIN_COMMAND_OUTCOME_ANSWERED = 1;
+  // It did not work, and the plugin says why.
+  PLUGIN_COMMAND_OUTCOME_FAILED = 2;
+  // The plugin said nothing in ten seconds, or ended before.
+  PLUGIN_COMMAND_OUTCOME_NO_ANSWER = 3;
+}
+
+// Only the client that gave the command gets it.
+message RunCommandResult {
+  PluginCommandOutcome outcome = 1;
+  // What the plugin says. Not set when it said nothing.
+  PluginText text = 2;
 }
 
 // ---------------------------------------------------------------------------

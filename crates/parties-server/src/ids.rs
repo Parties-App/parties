@@ -98,6 +98,11 @@ pub struct ReportId(pub u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PluginNumber(pub u64);
 
+/// Identifies an activity of a plugin. Time-sortable, like the identifiers of
+/// the protocol: it says when the activity began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ActivityId(pub u64);
+
 /// Assigns track identifiers.
 ///
 /// A track id is the only identifier on the media plane, where it travels as

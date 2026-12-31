@@ -257,7 +257,8 @@ A plugin is a file that ends in `.pplug`. **This version of the server runs
 plugins, and your members see only what they write:** a plugin can learn who is
 in the party, what they may do, and who comes into the voice channels it is on
 for. It can write into the chats of its channels if you approved that, under its
-own name. It cannot play or show anything; a later version adds that. A message
+own name. What a plugin does in a channel, and its commands, no app can start
+yet, and it cannot play or show anything; later versions add that. A message
 of a plugin notifies nobody, and whoever may delete messages can delete it. What
 it wrote stays when you remove the plugin.
 
@@ -273,6 +274,8 @@ sudo partiesctl --local --identity admin.key plugins channels app.example.music 
 sudo partiesctl --local --identity admin.key plugins on app.example.music
 sudo partiesctl --local --identity admin.key plugins list
 sudo partiesctl --local --identity admin.key plugins log app.example.music
+sudo partiesctl --local --identity admin.key plugins activities
+sudo partiesctl --local --identity admin.key plugins end <activity id>
 ```
 
 `approve` shows what the plugin asks for, such as the web sites it wants to
@@ -306,7 +309,21 @@ not plain English into `?` on its way through a pipe, without a word. Enter
 `list` says whether a plugin runs, how much memory, disk and processor it
 takes, and if it does not run, why, and when the server tries again. `log`
 shows what the plugin itself wrote lately; only the owner may read it, for a
-secret can be in there. The log is gone when the server restarts.
+secret can be in there. The log is gone when the server restarts. `activities`
+lists what plugins do in your channels at the moment, and `end` ends one of
+them.
+
+On a server that you set up before it could have plugins, nobody but
+administrators may start anything of a plugin or use its commands: the
+permission for that did not exist yet, and an update changes no role. Give it
+to everybody once. The quotation marks belong there, without them PowerShell
+leaves `@everyone` out:
+
+```sh
+sudo partiesctl --local --identity admin.key role update '@everyone' --grant UseActivities
+```
+
+A server that is set up with this version or a later one has it from the start.
 
 What all plugins together may take of your computer while they run stands under
 `[plugins]` in `server.toml`, with the values it has if you say nothing. The

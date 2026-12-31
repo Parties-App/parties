@@ -61,13 +61,17 @@ pub enum RateClass {
     Search,
     /// Administrative changes.
     Admin,
+    /// Starting and ending activities of plugins.
+    Activity,
+    /// Commands of plugins.
+    Command,
     /// Keyframe requests, per session (03 section 6.4).
     KeyframeRequest,
 }
 
 impl RateClass {
     /// Every rate class, in the order the design document lists them.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Presence,
         Self::Join,
         Self::ChatSend,
@@ -75,6 +79,8 @@ impl RateClass {
         Self::HeavyPages,
         Self::Search,
         Self::Admin,
+        Self::Activity,
+        Self::Command,
         Self::KeyframeRequest,
     ];
 
@@ -89,6 +95,8 @@ impl RateClass {
             Self::HeavyPages => RATE_HEAVY_PAGES,
             Self::Search => RATE_SEARCH,
             Self::Admin => RATE_ADMIN,
+            Self::Activity => RATE_ACTIVITY,
+            Self::Command => RATE_COMMAND,
             Self::KeyframeRequest => RATE_KEYFRAME_REQUEST,
         }
     }
@@ -117,11 +125,22 @@ pub const RATE_HEAVY_PAGES: RateLimit = RateLimit::per_second(2, 4);
 /// more counts against [`RATE_HEAVY_PAGES`].
 pub const LIGHT_PICTURE_FETCH: usize = 4;
 
-/// Search (03 section 9), and what the server does not know: the smallest.
+/// Search (03 section 9).
 pub const RATE_SEARCH: RateLimit = RateLimit::per_second(2, 4);
 
 /// Administrative changes (03 section 9).
 pub const RATE_ADMIN: RateLimit = RateLimit::per_second(10, 40);
+
+/// Starting and ending activities (21 section 6), and what the server does not
+/// know: the smallest.
+pub const RATE_ACTIVITY: RateLimit = RateLimit {
+    count: 1,
+    period: Duration::from_secs(2),
+    burst: 4,
+};
+
+/// Commands of plugins (21 section 6).
+pub const RATE_COMMAND: RateLimit = RateLimit::per_second(1, 5);
 
 /// Keyframe requests: 4 per second per session, burst 4 (03 sections 6.4
 /// and 9).

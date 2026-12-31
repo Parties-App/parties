@@ -125,6 +125,12 @@ enum parties.v2.PictureFormat
   1 PICTURE_FORMAT_JPEG
   2 PICTURE_FORMAT_PNG
 
+enum parties.v2.PluginCommandOutcome
+  0 PLUGIN_COMMAND_OUTCOME_UNSPECIFIED
+  1 PLUGIN_COMMAND_OUTCOME_ANSWERED
+  2 PLUGIN_COMMAND_OUTCOME_FAILED
+  3 PLUGIN_COMMAND_OUTCOME_NO_ANSWER
+
 enum parties.v2.PluginLogSource
   0 PLUGIN_LOG_SOURCE_UNSPECIFIED
   1 PLUGIN_LOG_SOURCE_OUTPUT
@@ -226,6 +232,29 @@ message parties.v2.AccountKey
 message parties.v2.AckRead
   1 channel_id: uint64
   2 message_id: uint64
+
+message parties.v2.Activity
+  1 id: uint64
+  2 plugin_id: string
+  3 channel_id: uint64
+  4 started_by: uint64
+  5 status: message parties.v2.ActivityStatus
+
+message parties.v2.ActivityEnded
+  1 activity_id: uint64
+
+message parties.v2.ActivityStarted
+  1 activity: message parties.v2.Activity
+  2 party_time_ms: uint64
+
+message parties.v2.ActivityStatus
+  1 text: message parties.v2.PluginText
+  2 progress: message parties.v2.PluginTimed
+
+message parties.v2.ActivityUpdated
+  1 activity_id: uint64
+  2 status: message parties.v2.ActivityStatus
+  3 party_time_ms: uint64
 
 message parties.v2.AddReaction
   1 message_id: uint64
@@ -433,6 +462,9 @@ message parties.v2.ClientFrame
   260 enable_plugin: message parties.v2.EnablePlugin (oneof body)
   261 remove_plugin: message parties.v2.RemovePlugin (oneof body)
   262 list_plugins: message parties.v2.ListPlugins (oneof body)
+  263 start_activity: message parties.v2.StartActivity (oneof body)
+  264 end_activity: message parties.v2.EndActivity (oneof body)
+  265 run_command: message parties.v2.RunCommand (oneof body)
   266 fetch_plugin_log: message parties.v2.FetchPluginLog (oneof body)
   reserved 197
   reserved name list_sessions
@@ -515,6 +547,9 @@ message parties.v2.EnablePlugin
   1 plugin_id: string
   2 enabled: bool
 
+message parties.v2.EndActivity
+  1 activity_id: uint64
+
 message parties.v2.Event
   1 seq: uint64
   16 member_joined: message parties.v2.MemberJoined (oneof body)
@@ -546,6 +581,9 @@ message parties.v2.Event
   193 join_code_changed: message parties.v2.JoinCodeChanged (oneof body)
   256 plugin_changed: message parties.v2.PluginChanged (oneof body)
   257 plugin_removed: message parties.v2.PluginRemoved (oneof body)
+  258 activity_started: message parties.v2.ActivityStarted (oneof body)
+  259 activity_updated: message parties.v2.ActivityUpdated (oneof body)
+  260 activity_ended: message parties.v2.ActivityEnded (oneof body)
 
 message parties.v2.FetchAuditLog
   1 before_id: uint64 (oneof anchor)
@@ -880,6 +918,12 @@ message parties.v2.Plugin
   6 code: message parties.v2.PluginPart
   7 commands: repeated string
 
+message parties.v2.PluginArgument
+  1 name: string
+  2 text: string (oneof value)
+  3 number: double (oneof value)
+  4 member_id: uint64 (oneof value)
+
 message parties.v2.PluginChanged
   1 plugin: message parties.v2.Plugin
 
@@ -906,6 +950,10 @@ message parties.v2.PluginLogLine
   1 at_ms: uint64
   2 source: enum parties.v2.PluginLogSource
   3 text: string
+
+message parties.v2.PluginMessage
+  1 id: string
+  2 arguments: repeated message parties.v2.PluginArgument
 
 message parties.v2.PluginPage
   1 entries: repeated message parties.v2.PluginEntry
@@ -937,6 +985,15 @@ message parties.v2.PluginSettingChange
   1 key: string
   2 text: string (oneof value)
   3 secret: message parties.v2.PluginSecret (oneof value)
+
+message parties.v2.PluginText
+  1 plain: string (oneof kind)
+  2 message: message parties.v2.PluginMessage (oneof kind)
+
+message parties.v2.PluginTimed
+  1 start_ms: uint64
+  2 end_ms: uint64
+  3 paused_at_ms: optional uint64
 
 message parties.v2.PluginUsage
   1 memory: uint64
@@ -1001,6 +1058,8 @@ message parties.v2.Ready
   18 picture_cache_key: bytes
   19 open_reports: uint32
   20 plugins: repeated message parties.v2.Plugin
+  21 activities: repeated message parties.v2.Activity
+  22 party_time_ms: uint64
 
 message parties.v2.RemovePicture
   1 user_id: uint64
@@ -1093,6 +1152,8 @@ message parties.v2.Response
   233 list_reports: message parties.v2.ReportPage (oneof payload)
   256 install_plugin: message parties.v2.InstallPluginResult (oneof payload)
   262 list_plugins: message parties.v2.PluginPage (oneof payload)
+  263 start_activity: message parties.v2.StartActivityResult (oneof payload)
+  265 run_command: message parties.v2.RunCommandResult (oneof payload)
   266 fetch_plugin_log: message parties.v2.FetchPluginLogResult (oneof payload)
   reserved 197
   reserved name list_sessions
@@ -1136,6 +1197,16 @@ message parties.v2.RoleResult
 
 message parties.v2.RoleUpdated
   1 roles: repeated message parties.v2.Role
+
+message parties.v2.RunCommand
+  1 plugin_id: string
+  2 channel_id: uint64
+  3 name: string
+  4 arguments: string
+
+message parties.v2.RunCommandResult
+  1 outcome: enum parties.v2.PluginCommandOutcome
+  2 text: message parties.v2.PluginText
 
 message parties.v2.SearchMessages
   1 query: string
@@ -1228,6 +1299,13 @@ message parties.v2.SetVoiceState
 message parties.v2.SettleReport
   1 report_id: uint64
   2 outcome: enum parties.v2.ReportState
+
+message parties.v2.StartActivity
+  1 plugin_id: string
+  2 channel_id: uint64
+
+message parties.v2.StartActivityResult
+  1 activity_id: uint64
 
 message parties.v2.Status
   1 code: enum parties.v2.StatusCode

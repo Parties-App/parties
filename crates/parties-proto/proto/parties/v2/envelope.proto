@@ -141,10 +141,9 @@ message ClientFrame {
     RemovePlugin remove_plugin = 261;
     // Only on a bulk stream.
     ListPlugins list_plugins = 262;
-    // 263 to 265 are kept for `StartActivity`, `EndActivity` and
-    // `RunCommand`, which are designed and not built
-    // (docs/architecture/21-plugins.md section 6).
-
+    StartActivity start_activity = 263;
+    EndActivity end_activity = 264;
+    RunCommand run_command = 265;
     FetchPluginLog fetch_plugin_log = 266;
   }
 }
@@ -274,6 +273,8 @@ message Response {
     // Plugins.
     InstallPluginResult install_plugin = 256;
     PluginPage list_plugins = 262;
+    StartActivityResult start_activity = 263;
+    RunCommandResult run_command = 265;
     FetchPluginLogResult fetch_plugin_log = 266;
   }
 }
@@ -330,7 +331,8 @@ message Event {
     // Plugins, 256 to 287.
     PluginChanged plugin_changed = 256;
     PluginRemoved plugin_removed = 257;
-    // 258 to 260 are kept for `ActivityStarted`, `ActivityUpdated` and
-    // `ActivityEnded`.
+    ActivityStarted activity_started = 258;
+    ActivityUpdated activity_updated = 259;
+    ActivityEnded activity_ended = 260;
   }
 }

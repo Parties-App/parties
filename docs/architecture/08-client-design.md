@@ -159,6 +159,16 @@ somebody looks. What the documents left open and the crate settles:
   has the icon of the plugin ([21](21-plugins.md) section 7). Until then nothing
   that is seen tells it from a message of a member with the same name: a quiet
   mark beside the name belongs to the design of step P4, with the picture.
+- **Plugins.** The mirror holds whether the server has plugins (of one that
+  offers none it takes in nothing about them), those that run, and their
+  activities in the channels the user sees, each with its line
+  (`parties_core::Plugins`); the time of the party is in no state yet, for
+  nothing shows time that passes. What breaks a bound of
+  [21](21-plugins.md) section 4.3 is left out, or is an activity without a line,
+  and an answer to a command that does counts as none. More plugins or
+  activities than a server may have end the connection, as every table that is
+  too full. Starting, ending and commands are typed requests, and nothing in the
+  window makes them yet.
 - **Reports.** The mirror holds whether the server takes reports (the feature
   `reports`) and how many open ones the member may read
   (`SessionState::reports`); `Change::Reports` says when the number is another.

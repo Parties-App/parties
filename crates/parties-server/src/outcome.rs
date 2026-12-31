@@ -61,6 +61,9 @@ pub struct Outcome {
     /// increase. Each recipient gets its events in this order, and before
     /// the response to the request that caused them.
     pub events: Vec<Delivery>,
+    /// Answers to requests that were taken without one, each for the session
+    /// that made it: what became of a command of a plugin.
+    pub answers: Vec<(SessionId, v2::Response)>,
     /// The sessions to close, after their events have been written.
     pub closes: Vec<SessionClose>,
     /// The new routing table, when the call changed how media is routed.
@@ -89,6 +92,7 @@ impl Outcome {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
+            && self.answers.is_empty()
             && self.closes.is_empty()
             && self.routing.is_none()
             && self.hello.is_none()
@@ -103,7 +107,8 @@ impl Outcome {
 pub struct Handled {
     /// The response for the session that made the request. It is written
     /// to that session's outbox after the events of [`Handled::outcome`].
-    pub response: v2::Response,
+    /// `None` when it comes with a later call ([`Outcome::answers`]).
+    pub response: Option<v2::Response>,
     /// The events the request caused and everything else to carry out.
     pub outcome: Outcome,
 }

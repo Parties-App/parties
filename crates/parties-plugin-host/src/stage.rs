@@ -5,16 +5,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-use parties_plugin_api::limits::{MAX_ACTIVITIES, MAX_TEXT_KEY_LEN};
+use parties_plugin_api::limits::MAX_ACTIVITIES;
 use parties_proto::picture;
+use parties_proto::prost::Message as _;
 
 use crate::bucket::Bucket;
 use crate::limits::{
     MAX_PICTURE_LEN, MAX_PICTURE_NAME, MAX_PICTURE_SIDE, MAX_PICTURES, MAX_PICTURES_LEN,
-    MAX_STATUS_CHARS, MAX_TEXT_ARGUMENTS, PICTURES_A_SECOND, PICTURES_AT_ONCE, STATUS_EVERY,
+    PICTURES_A_SECOND, PICTURES_AT_ONCE, STATUS_EVERY, STATUS_LEN_A_SECOND, STATUS_LEN_AT_ONCE,
+    STATUS_OVERHEAD,
 };
 use crate::memory::Memory;
-use crate::world::{ActivityId, ArgumentValue, Status, Text, ViewId};
+use crate::world::{ActivityId, ActivityStatus, ViewId};
 
 /// Why a picture is not taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +35,10 @@ pub(crate) struct Stage {
     pictures: usize,
     pace: Bucket,
     memory: Arc<Memory>,
+    /// The bytes of status lines it may show.
+    lines: Bucket,
+    /// Given to the next line that begins to wait.
+    next_turn: u64,
 }
 
 #[derive(Debug, Default)]
@@ -42,7 +48,17 @@ struct OnStage {
     /// When its status line changed last.
     shown_at: Option<Instant>,
     /// The line to show next.
-    next_line: Option<Option<Status>>,
+    next_line: Option<Waiting>,
+}
+
+/// A line that is to be shown.
+#[derive(Debug)]
+struct Waiting {
+    /// Its place among those of the other activities. Another line in its
+    /// place keeps it, so that every activity has its turn.
+    turn: u64,
+    /// None takes away the one that is there.
+    line: Option<ActivityStatus>,
 }
 
 impl Stage {
@@ -52,11 +68,18 @@ impl Stage {
             f64::from(PICTURES_AT_ONCE),
             now,
         );
+        let lines = Bucket::new(
+            f64::from(STATUS_LEN_A_SECOND),
+            f64::from(STATUS_LEN_AT_ONCE),
+            now,
+        );
         Self {
             activities: BTreeMap::new(),
             pictures: 0,
             pace,
             memory,
+            lines,
+            next_turn: 0,
         }
     }
 
@@ -112,32 +135,53 @@ impl Stage {
     }
 
     /// The status line the activity is to have.
-    pub(crate) fn set_status(&mut self, id: ActivityId, status: Option<Status>) {
-        if let Some(activity) = self.activities.get_mut(&id) {
-            activity.next_line = Some(status);
-        }
+    pub(crate) fn set_status(&mut self, id: ActivityId, line: Option<ActivityStatus>) {
+        let Some(activity) = self.activities.get_mut(&id) else {
+            return;
+        };
+        let turn = activity.next_line.as_ref().map(|waiting| waiting.turn);
+        let turn = turn.unwrap_or_else(|| {
+            self.next_turn += 1;
+            self.next_turn
+        });
+        activity.next_line = Some(Waiting { turn, line });
     }
 
-    /// When the next line is to be shown.
+    /// When the next line is to be shown, for one who has taken those that are
+    /// [`due`](Self::due).
     pub(crate) fn next_status_at(&self, now: Instant) -> Option<Instant> {
+        if let Some((_, waiting)) = self.next_in_turn(now) {
+            return Some(now + self.lines.until(cost(waiting)));
+        }
         let waiting = self.activities.values();
         let waiting = waiting.filter(|activity| activity.next_line.is_some());
         waiting.map(|activity| activity.free_at(now)).min()
     }
 
-    /// The lines whose time has come.
-    pub(crate) fn due(&mut self, now: Instant) -> Vec<(ActivityId, Option<Status>)> {
+    /// The lines whose time has come, as far as the plugin may show them now.
+    pub(crate) fn due(&mut self, now: Instant) -> Vec<(ActivityId, Option<ActivityStatus>)> {
         let mut due = Vec::new();
-        for (id, activity) in &mut self.activities {
-            if activity.free_at(now) > now {
-                continue;
+        while let Some((id, waiting)) = self.next_in_turn(now) {
+            let cost = cost(waiting);
+            if self.lines.saved(now) < cost {
+                break;
             }
-            if let Some(status) = activity.next_line.take() {
+            self.lines.take(cost);
+            if let Some(activity) = self.activities.get_mut(&id) {
                 activity.shown_at = Some(now);
-                due.push((*id, status));
+                due.extend(activity.next_line.take().map(|waiting| (id, waiting.line)));
             }
         }
         due
+    }
+
+    /// The line that waits longest of those that may be shown, as far as their
+    /// own activities are concerned.
+    fn next_in_turn(&self, now: Instant) -> Option<(ActivityId, &Waiting)> {
+        let free = self.activities.iter();
+        let free = free.filter(|(_, activity)| activity.free_at(now) <= now);
+        let waiting = free.filter_map(|(id, activity)| Some((*id, activity.next_line.as_ref()?)));
+        waiting.min_by_key(|(_, waiting)| waiting.turn)
     }
 
     /// Checks a picture for a running activity and counts it. An empty one
@@ -193,45 +237,20 @@ impl OnStage {
     }
 }
 
+/// What a line takes of what the plugin may show.
+fn cost(waiting: &Waiting) -> f64 {
+    let line = waiting.line.as_ref();
+    let len = line.map_or(0, ActivityStatus::encoded_len);
+    let len = u32::try_from(len).unwrap_or(u32::MAX);
+    f64::from(len) + f64::from(STATUS_OVERHEAD)
+}
+
 fn has_allowed_size(data: &[u8]) -> bool {
     let size = picture::png_size(data)
         .or_else(|| picture::webp_size(data))
         .or_else(|| picture::jpeg_size(data));
     let allowed = 1..=MAX_PICTURE_SIDE;
     size.is_some_and(|(width, height)| allowed.contains(&width) && allowed.contains(&height))
-}
-
-/// What is wrong with a status line. How long a message of the plugin gets is
-/// known to the client alone, which formats and cuts it; here its parts are
-/// held to the same length.
-pub(crate) fn status_fault(status: &Status) -> Option<&'static str> {
-    text_fault(&status.text, MAX_STATUS_CHARS)
-}
-
-/// What is wrong with a text that has `most` characters at most, as has every
-/// argument of a message.
-pub(crate) fn text_fault(text: &Text, most: usize) -> Option<&'static str> {
-    let too_long = |text: &str, most: usize| text.chars().count() > most;
-    match text {
-        Text::Plain(text) if too_long(text, most) => Some("its text is too long"),
-        Text::Plain(_) => None,
-        Text::Message(message) => {
-            if too_long(&message.id, MAX_TEXT_KEY_LEN) {
-                return Some("the name of its message is too long");
-            }
-            if message.arguments.len() > MAX_TEXT_ARGUMENTS {
-                return Some("it has too many arguments");
-            }
-            let long = message.arguments.iter().any(|argument| {
-                let value = match &argument.value {
-                    ArgumentValue::Text(text) => text.as_str(),
-                    _ => "",
-                };
-                too_long(&argument.name, MAX_TEXT_KEY_LEN) || too_long(value, most)
-            });
-            long.then_some("an argument is too long")
-        }
-    }
 }
 
 #[cfg(test)]

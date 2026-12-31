@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use parties_plugin_api::Manifest;
-use parties_plugin_host::world::{Activity, Command, Member, Status, View};
+use parties_plugin_host::world::{Activity, ActivityStatus, Command, Member, View};
 use parties_plugin_host::{Code, End, HostOptions, Log, PluginHost, Run, Start};
 use tempfile::TempDir;
 use tokio::sync::{OnceCell, mpsc};
@@ -102,7 +102,7 @@ pub struct Escape {
     done: mpsc::UnboundedReceiver<Done>,
     answers: HashMap<u64, Vec<String>>,
     /// The status lines that came while something else was waited for.
-    pub statuses: Vec<(u64, Option<Status>)>,
+    pub statuses: Vec<(u64, Option<ActivityStatus>)>,
 }
 
 impl Escape {
@@ -156,7 +156,7 @@ impl Escape {
     /// Starts an activity if it is not there, and opens a page of it.
     pub async fn open_page(&mut self, activity: u64, view: u64) {
         // It may run already.
-        let _ = self.run.activity_started(new_activity(activity));
+        let _ = self.run.line().activity_started(new_activity(activity));
         self.run
             .view_opened(new_view(activity, view))
             .expect("room");

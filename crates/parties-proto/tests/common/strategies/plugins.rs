@@ -1,10 +1,13 @@
 //! Strategies for plugins.
 
 use parties_proto::v2::{
-    ApprovePlugin, ConfigurePlugin, EnablePlugin, FetchPluginLog, InstallPlugin, Plugin,
-    PluginChanged, PluginEntry, PluginInfo, PluginPage, PluginPart, PluginRemoved, PluginSecret,
-    PluginSetting, PluginSettingChange, PluginUsage, RemovePlugin, SetPluginChannels, client_frame,
-    event, plugin_entry, plugin_setting_change, response,
+    Activity, ActivityEnded, ActivityStarted, ActivityStatus, ActivityUpdated, ApprovePlugin,
+    ConfigurePlugin, EnablePlugin, EndActivity, FetchPluginLog, InstallPlugin, Plugin,
+    PluginArgument, PluginChanged, PluginEntry, PluginInfo, PluginMessage, PluginPage, PluginPart,
+    PluginRemoved, PluginSecret, PluginSetting, PluginSettingChange, PluginText, PluginTimed,
+    PluginUsage, RemovePlugin, RunCommand, RunCommandResult, SetPluginChannels, StartActivity,
+    StartActivityResult, client_frame, event, plugin_argument, plugin_entry, plugin_setting_change,
+    plugin_text, response,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -45,7 +48,48 @@ fn change() -> impl Strategy<Value = PluginSettingChange> {
     (text(32), value).prop_map(|(key, value)| PluginSettingChange { key, value })
 }
 
-/// What the owner and those who administer ask.
+/// A text of a plugin.
+fn plugin_text() -> impl Strategy<Value = PluginText> {
+    let value = option::of(prop_oneof![
+        text(100).prop_map(plugin_argument::Value::Text),
+        (-1e9..1e9_f64).prop_map(plugin_argument::Value::Number),
+        id().prop_map(plugin_argument::Value::MemberId),
+    ]);
+    let argument = (text(32), value).prop_map(|(name, value)| PluginArgument { name, value });
+    let message = (text(64), vec(argument, 0..4))
+        .prop_map(|(id, arguments)| plugin_text::Kind::Message(PluginMessage { id, arguments }));
+    option::of(prop_oneof![
+        text(100).prop_map(plugin_text::Kind::Plain),
+        message
+    ])
+    .prop_map(|kind| PluginText { kind })
+}
+
+fn status() -> impl Strategy<Value = ActivityStatus> {
+    let timed = (any::<u64>(), any::<u64>(), option::of(any::<u64>()));
+    let timed = timed.prop_map(|(start_ms, end_ms, paused_at_ms)| PluginTimed {
+        start_ms,
+        end_ms,
+        paused_at_ms,
+    });
+    (option::of(plugin_text()), option::of(timed))
+        .prop_map(|(text, progress)| ActivityStatus { text, progress })
+}
+
+/// An activity of a plugin.
+pub fn activity() -> BoxedStrategy<Activity> {
+    (id(), text(64), id(), id(), option::of(status()))
+        .prop_map(|(id, plugin_id, channel_id, started_by, status)| Activity {
+            id,
+            plugin_id,
+            channel_id,
+            started_by,
+            status,
+        })
+        .boxed()
+}
+
+/// What members and those who administer ask.
 pub fn plugin_request() -> BoxedStrategy<client_frame::Body> {
     prop_oneof![
         (any::<u64>(), blob(64)).prop_map(|(size, sha512)| {
@@ -79,6 +123,25 @@ pub fn plugin_request() -> BoxedStrategy<client_frame::Body> {
         text(64).prop_map(|plugin_id| {
             client_frame::Body::FetchPluginLog(FetchPluginLog { plugin_id })
         }),
+        (text(64), id()).prop_map(|(plugin_id, channel_id)| {
+            client_frame::Body::StartActivity(StartActivity {
+                plugin_id,
+                channel_id,
+            })
+        }),
+        id().prop_map(|activity_id| {
+            client_frame::Body::EndActivity(EndActivity { activity_id })
+        }),
+        (text(64), id(), text(32), text(200)).prop_map(
+            |(plugin_id, channel_id, name, arguments)| {
+                client_frame::Body::RunCommand(RunCommand {
+                    plugin_id,
+                    channel_id,
+                    name,
+                    arguments,
+                })
+            }
+        ),
     ]
     .boxed()
 }
@@ -89,6 +152,22 @@ pub fn plugin_event() -> BoxedStrategy<event::Body> {
         option::of(plugin())
             .prop_map(|plugin| event::Body::PluginChanged(PluginChanged { plugin })),
         text(64).prop_map(|plugin_id| event::Body::PluginRemoved(PluginRemoved { plugin_id })),
+        (option::of(activity()), any::<u64>()).prop_map(|(activity, party_time_ms)| {
+            event::Body::ActivityStarted(ActivityStarted {
+                activity,
+                party_time_ms,
+            })
+        }),
+        (id(), option::of(status()), any::<u64>()).prop_map(
+            |(activity_id, status, party_time_ms)| {
+                event::Body::ActivityUpdated(ActivityUpdated {
+                    activity_id,
+                    status,
+                    party_time_ms,
+                })
+            }
+        ),
+        id().prop_map(|activity_id| event::Body::ActivityEnded(ActivityEnded { activity_id })),
     ]
     .boxed()
 }
@@ -171,6 +250,19 @@ fn setting() -> impl Strategy<Value = PluginSetting> {
                 choices,
             },
         )
+}
+
+/// What starting an activity and giving a command answer with.
+pub fn plugin_result() -> BoxedStrategy<response::Payload> {
+    prop_oneof![
+        id().prop_map(|activity_id| {
+            response::Payload::StartActivity(StartActivityResult { activity_id })
+        }),
+        (enumeration(), option::of(plugin_text())).prop_map(|(outcome, text)| {
+            response::Payload::RunCommand(RunCommandResult { outcome, text })
+        }),
+    ]
+    .boxed()
 }
 
 /// The page of `ListPlugins`.

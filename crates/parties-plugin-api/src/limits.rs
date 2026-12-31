@@ -49,7 +49,7 @@ pub const MAX_CONNECTIONS: u32 = 128;
 pub const DEFAULT_CONNECTIONS: u32 = 32;
 /// The most activities on a server, and so the most of one plugin in one
 /// channel.
-pub const MAX_ACTIVITIES: u32 = 64;
+pub const MAX_ACTIVITIES: u32 = wire::MAX_ACTIVITIES as u32;
 
 // Section 4.3: what a server part may cost to compile and to keep. The
 // numbers beside them are those of a component of 8.8 MB with a renderer of
@@ -159,7 +159,7 @@ pub const ID_PARTS: core::ops::RangeInclusive<usize> = 2..=8;
 /// The most characters of the version of a plugin.
 pub const MAX_VERSION_LEN: usize = wire::MAX_PLUGIN_VERSION_LEN;
 /// The most characters of the key of a text.
-pub const MAX_TEXT_KEY_LEN: usize = 64;
+pub const MAX_TEXT_KEY_LEN: usize = wire::MAX_PLUGIN_TEXT_KEY_CHARS;
 /// The most characters of a text the manifest names.
 pub const MAX_NAMED_TEXT_CHARS: usize = 200;
 /// The most entries of `network`.

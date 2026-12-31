@@ -24,6 +24,7 @@ impl Storage {
             "reports",
             "plugins",
             "plugin_authors",
+            "plugin_activities",
         ] {
             let value: Option<i64> =
                 self.connection

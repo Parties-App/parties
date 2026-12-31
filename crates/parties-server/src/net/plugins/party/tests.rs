@@ -1,6 +1,7 @@
 //! How fast a plugin may ask, with a clock of the test.
 
 use super::*;
+use crate::net::wall_clock;
 
 /// The world has more to do than to answer one plugin that asks as fast as it
 /// can.
@@ -18,7 +19,8 @@ async fn a_plugin_that_asks_without_end_waits_for_its_turn() {
     });
     let plugin = PluginId::parse("org.example.music").expect("an id");
     let (_asks, may_ask) = watch::channel(true);
-    let party = Party::new(plugin, RunId(1), world, PartyClock::start(), may_ask);
+    let clock = PartyClock::start(wall_clock());
+    let party = Party::new(plugin, RunId(1), world, clock, may_ask);
     let ask = async |times: u32| {
         let begin = Instant::now();
         for _ in 0..times {
@@ -53,7 +55,8 @@ async fn a_plugin_the_world_does_not_know_of_waits_with_its_questions() {
     let (asks, may_ask) = watch::channel(false);
     let start = |may_ask| {
         let (plugin, world) = (plugin.clone(), world.clone());
-        let party = Party::new(plugin, RunId(1), world, PartyClock::start(), may_ask);
+        let clock = PartyClock::start(wall_clock());
+        let party = Party::new(plugin, RunId(1), world, clock, may_ask);
         tokio::spawn(async move { party.in_voice(1).await })
     };
     let first = start(may_ask);

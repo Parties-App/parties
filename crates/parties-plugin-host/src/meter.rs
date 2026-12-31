@@ -50,13 +50,12 @@ impl Slice {
     }
 
     /// Whether the plugin is to give the thread back.
-    #[cfg(feature = "client")]
     pub(crate) fn is_over(&self) -> bool {
         self.ticks.get() != self.began.get()
     }
 
     /// Ends it, as the clock does.
-    #[cfg(all(test, feature = "client"))]
+    #[cfg(test)]
     pub(crate) fn end(&self) {
         self.ticks.add(1);
     }
@@ -191,7 +190,6 @@ impl Share {
     }
 
     /// The slice in which it runs, for what the host does for it.
-    #[cfg(feature = "client")]
     pub(crate) fn slice(&self) -> Arc<Slice> {
         Arc::clone(&self.slice)
     }

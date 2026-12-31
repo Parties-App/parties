@@ -452,7 +452,11 @@ A client checks a name as the server checks that of a member (section 9,
 
 **Messages of plugins.** A plugin that runs on the server writes messages
 ([21](21-plugins.md) section 6). `Message.plugin_id` is then the id of the
-plugin, at most 64 bytes; it is empty for every other message. `author_id` is a
+plugin, at most 64 bytes; it is empty for every other message, and so is
+`ReplyReference.plugin_id`, which says the same of the message that is answered.
+A client marks an author as a plugin by these two and never by a name. A server
+from before the second leaves it out, and the answered line then has the name
+alone. `author_id` is a
 number the server gave the plugin as an author. No member has it, now or later,
 and its name comes in `former_members` wherever the message does, so a client
 that does not know the field shows the text with the name. The lists of

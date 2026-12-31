@@ -96,7 +96,7 @@ pub(super) fn send(state: &mut ShellState, id: MessageId) -> bool {
     let reply_to = state.chat.replying.take().map(|reply| ReplyReference {
         message: Some(reply.message),
         avatar: state.chat.message(reply.message).map_or_else(
-            || Avatar::monogram(&reply.author),
+            || Avatar::monogram(&reply.author).into(),
             |entry| entry.avatar.clone(),
         ),
         author: reply.author,
@@ -105,9 +105,8 @@ pub(super) fn send(state: &mut ShellState, id: MessageId) -> bool {
     state.chat.items.push(ChatItem::from(Message {
         id,
         author_id: state.me.user,
-        by_plugin: false,
         author: state.me.name.clone(),
-        avatar: state.me.avatar.clone(),
+        avatar: state.me.avatar.clone().into(),
         time: "now".to_owned(),
         text,
         reply_to,
@@ -256,9 +255,8 @@ pub(super) fn load_older(state: &mut ShellState) {
         ChatItem::from(Message {
             id: MessageId(id),
             author_id: UserId(user),
-            by_plugin: false,
             author: author.to_owned(),
-            avatar: Avatar::monogram(author),
+            avatar: Avatar::monogram(author).into(),
             time: time.to_owned(),
             text: text.to_owned(),
             reply_to: None,

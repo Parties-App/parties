@@ -92,7 +92,7 @@ use tokio::sync::watch;
 pub use self::control::CacheControl;
 use self::entry::{Entry, Kind};
 use self::files::{Files, Folder};
-pub use self::index::CacheUsage;
+pub use self::index::{CacheUsage, Kept};
 use self::index::{Index, Refused};
 use self::seal::{CHECK_LEN, CacheSecret, NONCE_LEN, SEAL_OVERHEAD, ServerFolder, ServerKeys};
 use crate::limits::{
@@ -266,13 +266,12 @@ impl DiskCache {
         self.entered.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Tells whoever follows the usage what it is now.
+    /// Tells whoever follows the usage what it is now. It is read inside: of
+    /// two threads that tell, the later one tells the later usage.
     fn publish(&self) {
-        let usage = self.index().usage();
         self.usage.send_if_modified(|held| {
-            let changed = *held != usage;
-            *held = usage;
-            changed
+            let before = core::mem::replace(held, self.index().usage());
+            before != *held
         });
     }
 

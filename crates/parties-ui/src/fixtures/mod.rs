@@ -20,8 +20,10 @@ mod own_picture;
 mod party_admin;
 mod party_pages;
 mod people;
+pub mod plugins;
 mod reports;
 mod rooms;
+mod storage;
 mod strip;
 mod voice;
 
@@ -45,6 +47,7 @@ pub use self::{
     party_pages::glass_party_settings,
     people::{glass_people, glass_quiet_members},
     reports::{REPORT_IVAN, REPORT_MAKS, REPORT_SETTLED, glass_report_dialog, glass_reports},
+    storage::{STORAGE_STATES, glass_storage},
     strip::glass_strip,
     voice::{glass_room, going_in, going_in_elsewhere, unheard},
 };
@@ -57,8 +60,8 @@ use crate::{
         MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink,
         PartyName, PartyProfile, PartyTab, Picture, Presence, Profile, RestoreIdentity, RoomId,
         RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker,
-        ShareSource, ShellState, StorageSettings, StreamSource, StreamStats, StreamView, Switcher,
-        TextChannel, TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceSettings, Watching,
+        ShareSource, ShellState, StreamSource, StreamStats, StreamView, Switcher, TextChannel,
+        TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceSettings, Watching,
     },
     theme::LightId,
 };
@@ -289,12 +292,7 @@ pub fn glass_shell(pictures: &Pictures) -> ShellState {
         },
         hotkeys: hotkeys::glass(),
         app: app::glass(),
-        storage: StorageSettings {
-            picture_limit: StorageSettings::limit_label(256),
-            pictures_kept: msg::storage_pictures_kept(412, "38.2 MB"),
-            can_clear: true,
-            keeps_pictures: true,
-        },
+        storage: storage::glass(),
         party: PartyHeader {
             name: "Night Shift".to_owned(),
             icon: PartyIcon::Moon,

@@ -1,8 +1,8 @@
 //! The chat panel's data: messages, attachments, reactions, system lines.
 
 use super::{
-    Avatar, ChannelId, ChatDrawer, ChatEnd, FileKind, MessageId, Picture, PictureViewer, Unseen,
-    UserId,
+    AuthorPicture, ChannelId, ChatDrawer, ChatEnd, FileKind, MessageId, Picture, PictureViewer,
+    Unseen, UserId,
 };
 use crate::msg;
 
@@ -146,6 +146,8 @@ impl Chat {
 pub struct ReplyDraft {
     pub message: MessageId,
     pub author: String,
+    /// A plugin of the party wrote it.
+    pub by_plugin: bool,
     /// The start of its text.
     pub excerpt: String,
 }
@@ -158,6 +160,7 @@ impl ReplyDraft {
         Self {
             message: message.id,
             author: message.author.clone(),
+            by_plugin: message.by_plugin(),
             excerpt: message.text.chars().take(Self::EXCERPT_MAX).collect(),
         }
     }
@@ -197,11 +200,8 @@ pub struct Message {
     pub id: MessageId,
     /// Who wrote it, whatever name they go by now.
     pub author_id: UserId,
-    /// A plugin of the party wrote it: its author is no member, so there is no
-    /// card to open and nobody to report.
-    pub by_plugin: bool,
     pub author: String,
-    pub avatar: Avatar,
+    pub avatar: AuthorPicture,
     pub time: String,
     pub text: String,
     pub reply_to: Option<ReplyReference>,
@@ -223,13 +223,21 @@ pub struct Message {
     pub mentions_me: bool,
 }
 
+impl Message {
+    /// Whether a plugin of the party wrote it: its author is no member, so
+    /// there is no card to open and nobody to report.
+    pub const fn by_plugin(&self) -> bool {
+        self.avatar.is_plugin()
+    }
+}
+
 /// The message a reply answers, shown as one line above it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReplyReference {
     /// The message it answers. `None` once that one was deleted.
     pub message: Option<MessageId>,
     pub author: String,
-    pub avatar: Avatar,
+    pub avatar: AuthorPicture,
     pub excerpt: String,
 }
 

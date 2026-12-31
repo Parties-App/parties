@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use parties_core::{
-    CacheUsage, Connect, ConnectionState, DisconnectReason, EngineConfig, InlineLookup, NewMessage,
-    NewUpload, PictureHash, PictureLookup, ServerRef, SessionHandle,
+    CacheUsage, Connect, ConnectionState, DisconnectReason, EngineConfig, InlineLookup, Kept,
+    NewMessage, NewUpload, PictureHash, PictureLookup, ServerRef, SessionHandle,
 };
 use parties_proto::bytes::Bytes;
 use parties_proto::v2::{self, ChannelKind};
@@ -408,7 +408,7 @@ async fn kept(client: &Client, files: usize) -> CacheUsage {
                 .picture_cache()
                 .usage()
                 .expect("the client keeps pictures");
-            if usage.files == files {
+            if usage.files() == files {
                 return usage;
             }
             tokio::time::sleep(LOOK).await;
@@ -538,7 +538,7 @@ async fn entering_a_party_again_fetches_nothing() {
     let usage = kept(&jonas.client, 2).await;
     // What the folder holds: both, and what sealing adds to each.
     assert_eq!(
-        usage.bytes,
+        usage.bytes(),
         (party.picture.len() + party.image.len()) as u64 + 2 * SEAL
     );
     assert_eq!(usage.limit, 256 * MIB);
@@ -605,7 +605,7 @@ async fn the_next_run_of_the_client_fetches_nothing() {
     let client = keeping(10, dir.path());
     let usage = kept(&client, 2).await;
     assert_eq!(
-        usage.bytes,
+        usage.bytes(),
         (party.picture.len() + party.image.len()) as u64 + 2 * SEAL
     );
     assert_eq!(client.engine.picture_cache().counters(), Default::default());
@@ -618,7 +618,7 @@ async fn the_next_run_of_the_client_fetches_nothing() {
     let counters = jonas.client.engine.picture_cache().counters();
     assert_eq!((counters.hits, counters.misses), (2, 0));
     assert_eq!((counters.stored, counters.rejected), (0, 0));
-    assert_eq!(kept(&jonas.client, 2).await.files, 2);
+    assert_eq!(kept(&jonas.client, 2).await.files(), 2);
     // Reading changed nothing of what the folder holds.
     let after: Vec<Vec<u8>> = pictures_in(dir.path())
         .iter()
@@ -735,7 +735,7 @@ async fn emptying_the_cache_makes_the_next_entry_fetch_again() {
     let mut watched = control.watch().expect("the client keeps pictures");
     watched.borrow_and_update();
     let usage = soon(control.clear()).await.expect("emptied");
-    assert_eq!((usage.files, usage.bytes), (0, 0));
+    assert_eq!((usage.files(), usage.bytes()), (0, 0));
     assert_eq!(usage.limit, 256 * MIB);
     assert!(files_in(dir.path()).is_empty());
     assert!(folders_in(dir.path()).is_empty());
@@ -794,7 +794,7 @@ async fn a_lowered_limit_shrinks_the_folder_at_once() {
 
     let client = keeping(10, dir.path());
     let usage = kept(&client, 9).await;
-    assert_eq!((usage.bytes, usage.limit), (72 * MIB, 256 * MIB));
+    assert_eq!((usage.bytes(), usage.limit), (72 * MIB, 256 * MIB));
 
     // The setting goes down to its floor: when the write returns the
     // folder is within it, and the file used longest ago is the one that
@@ -808,14 +808,11 @@ async fn a_lowered_limit_shrinks_the_folder_at_once() {
         .await
         .expect("stored");
     let usage = client.engine.picture_cache().usage().expect("kept");
-    assert_eq!(
-        usage,
-        CacheUsage {
-            files: 8,
-            bytes: 64 * MIB,
-            limit: 64 * MIB
-        }
-    );
+    let pictures = Kept {
+        files: 8,
+        bytes: 64 * MIB,
+    };
+    assert_eq!((usage.pictures, usage.limit), (pictures, 64 * MIB));
     let there: Vec<bool> = planted.iter().map(|path| path.exists()).collect();
     assert_eq!(
         there,
@@ -845,7 +842,7 @@ async fn a_lowered_limit_shrinks_the_folder_at_once() {
         .await
         .expect("stored");
     let usage = client.engine.picture_cache().usage().expect("kept");
-    assert_eq!((usage.files, usage.limit), (8, 1024 * MIB));
+    assert_eq!((usage.files(), usage.limit), (8, 1024 * MIB));
     assert_eq!(client.engine.picture_cache().counters().evicted, 1);
 }
 
@@ -878,7 +875,7 @@ async fn a_client_starts_within_the_limit_its_database_holds() {
     assert_eq!(files_in(dir.path()).len(), 38);
     let client = keeping(10, dir.path());
     let usage = kept(&client, 32).await;
-    assert_eq!((usage.bytes, usage.limit), (256 * MIB, 256 * MIB));
+    assert_eq!((usage.bytes(), usage.limit), (256 * MIB, 256 * MIB));
     files_left(dir.path(), 32).await;
 }
 
@@ -946,7 +943,7 @@ async fn with_another_key_nothing_opens_and_everything_is_fetched_again() {
     let now = pictures_in(dir.path());
     assert_eq!(now.len(), 2);
     assert!(now.iter().all(|file| !earlier.contains(file)), "{now:?}");
-    assert_eq!(kept(&jonas.client, 2).await.files, 2);
+    assert_eq!(kept(&jonas.client, 2).await.files(), 2);
 
     drop(jonas);
     let second_key = party.stop_reading_cache_key().await;
@@ -994,7 +991,7 @@ async fn in_two(dir: &Path, first: &Party, second: &Party) -> InTwo {
     assert_eq!(after.streams, before.streams + 1);
     let usage = kept(&client, 4).await;
     assert_eq!(
-        usage.bytes,
+        usage.bytes(),
         2 * ((first.picture.len() + first.image.len()) as u64 + 2 * SEAL)
     );
     assert_eq!(client.engine.picture_cache().counters().hits, 0);
@@ -1087,7 +1084,7 @@ async fn removed_from_one_of_two(name: &str, seeds: (u8, u8), ban: bool) {
     assert_eq!(folder_content(dir.path(), &jonas.second_folder), untouched);
     let usage = kept(&jonas.client, 2).await;
     assert_eq!(
-        usage.bytes,
+        usage.bytes(),
         (second.picture.len() + second.image.len()) as u64 + 2 * SEAL
     );
     let served = second.served();
@@ -1142,7 +1139,7 @@ async fn a_member_banned_while_away_keeps_nothing_once_the_sign_in_is_refused() 
     .await;
     assert!(refused.is_err(), "a banned member is not admitted");
     assert_eq!(folders_in(dir.path()), [second_folder]);
-    assert_eq!(kept(&client, 2).await.files, 2);
+    assert_eq!(kept(&client, 2).await.files(), 2);
     assert_eq!(client.engine.picture_cache().counters().hits, 0);
 
     // The second party is entered as before, and nothing is fetched.
@@ -1184,7 +1181,7 @@ async fn leaving_a_party_removes_what_was_kept_of_it() {
     assert!(removed);
     assert_eq!(folders_in(dir.path()), [jonas.second_folder.as_str()]);
     assert_eq!(folder_content(dir.path(), &jonas.second_folder), untouched);
-    assert_eq!(kept(&jonas.client, 2).await.files, 2);
+    assert_eq!(kept(&jonas.client, 2).await.files(), 2);
     let served = second.served();
     second.show_in(&jonas.second).await;
     assert_eq!(second.served(), served);
@@ -1193,7 +1190,7 @@ async fn leaving_a_party_removes_what_was_kept_of_it() {
     let usage = soon(jonas.client.engine.picture_cache().clear())
         .await
         .expect("emptied");
-    assert_eq!((usage.files, usage.bytes), (0, 0));
+    assert_eq!((usage.files(), usage.bytes()), (0, 0));
     assert!(folders_in(dir.path()).is_empty());
 
     drop(jonas);

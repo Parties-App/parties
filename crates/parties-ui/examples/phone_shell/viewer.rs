@@ -7,7 +7,7 @@ use parties_ui::{
     model::{Attachment, ChatItem, FullPicture, ShellState, Transfer},
 };
 
-use super::{drawing, views::View};
+use super::{drawing, plugins::Plugins, views::View};
 
 const WIDE: (u32, u32) = (1376, 768);
 const TALL: (u32, u32) = (1080, 1920);
@@ -20,9 +20,10 @@ const MORE: u64 = 3;
 pub fn open(model: &ShellModel, view: View) {
     let ready = FullPicture::Ready;
     let (attachment, pixels, full) = match view {
-        View::Picture | View::PictureTurned | View::PictureSaving => {
-            (ATTACHMENT_SCOREBOARD, WIDE, ready)
-        }
+        View::Picture
+        | View::PictureTurned
+        | View::PictureSaving
+        | View::Plugin(Plugins::Viewer) => (ATTACHMENT_SCOREBOARD, WIDE, ready),
         View::PictureOfSeveral => (SECOND, TALL, ready),
         View::PictureLoading => (ATTACHMENT_SCOREBOARD, WIDE, FullPicture::Coming(42)),
         View::PictureNotLoaded => (ATTACHMENT_SCOREBOARD, WIDE, FullPicture::Failed),

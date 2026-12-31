@@ -3,7 +3,7 @@
 
 use parties_ui::{
     Command, ShellModel,
-    fixtures::ATTACHMENT_SCOREBOARD,
+    fixtures::{ATTACHMENT_SCOREBOARD, plugins::glass_plugin_picture},
     model::{Attachment, ChatItem, FullPicture, Transfer},
 };
 
@@ -24,6 +24,10 @@ pub fn open(model: &ShellModel, name: &str) -> bool {
         // of 1280 by 800.
         "picture-menu-corner" => menu(Some((1270.0, 790.0))),
         "viewer" => full(model, (1376, 768), 0),
+        "viewer-plugin" => {
+            model.apply(glass_plugin_picture(&super::pictures()));
+            full(model, (1376, 768), 0);
+        }
         "viewer-tall" => full(model, (1472, 3149), 3),
         "viewer-small" => full(model, (96, 96), 0),
         "viewer-menu" => {

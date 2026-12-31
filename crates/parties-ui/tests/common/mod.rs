@@ -11,6 +11,7 @@
 
 pub mod at_rest;
 pub mod audit;
+pub mod authors;
 pub mod canvas;
 pub mod chat;
 pub mod dice;

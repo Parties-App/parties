@@ -126,8 +126,8 @@ phone-keys-hint = A key is how a party knows that it is you. There is no passwor
 phone-this-phone = This phone
 phone-used-now = Used now
 phone-notify-hint = Notices come while you are in a voice room.
-# In place of what the kept pictures take, where there is no room for them.
-phone-pictures-not-kept = Pictures are not kept on this phone.
+# In place of what the kept files take, where the application has no place for any.
+phone-pictures-not-kept = Nothing is kept on this phone.
 # The button in the field that searches the members.
 phone-clear-search = Clear the search
 # Beside the number of the version.
@@ -163,10 +163,6 @@ phone-licence-text = Text { $number } of { $count }
 phone-licence-no-text = Its text is missing in this copy of Parties.
 
 # A picture of a message at its full size.
-# Under the name of who sent it.
-# $day (String) - the day it was sent, as the chat names it: "Today"
-# $time (String) - the time of day, as the chat writes it: "18:41"
-phone-picture-when = { $day }, { $time }
 # In the button that saves the picture, for a moment once it is saved.
 phone-picture-saved = Saved
 # In the same button when saving broke off. A press tries again.

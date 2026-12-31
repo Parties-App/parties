@@ -61,15 +61,46 @@ pub(crate) struct Found {
     pub recorded: u64,
 }
 
-/// How much the cache holds.
+/// How much the cache holds of one kind, of all servers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CacheUsage {
-    /// How many files, of all servers.
+pub struct Kept {
+    /// How many files.
     pub files: usize,
     /// How many bytes they are together, as they are on disk.
     pub bytes: u64,
-    /// The most bytes the cache keeps.
+}
+
+/// How much the cache holds: pictures and the parts of plugins apart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CacheUsage {
+    /// Profile pictures and pictures of the chat.
+    pub pictures: Kept,
+    /// The parts of plugins. How many files a plugin is says nothing about how
+    /// many plugins there are.
+    pub plugins: Kept,
+    /// The most bytes the cache keeps, of both together.
     pub limit: u64,
+}
+
+impl CacheUsage {
+    /// How many files there are of both kinds.
+    #[must_use]
+    pub const fn files(&self) -> usize {
+        self.pictures.files + self.plugins.files
+    }
+
+    /// How many bytes both kinds take.
+    #[must_use]
+    pub const fn bytes(&self) -> u64 {
+        self.pictures.bytes + self.plugins.bytes
+    }
+
+    fn of_kind(&mut self, kind: Kind) -> &mut Kept {
+        match kind {
+            Kind::Picture => &mut self.pictures,
+            Kind::Plugin => &mut self.plugins,
+        }
+    }
 }
 
 /// Why a file is not stored.
@@ -88,10 +119,8 @@ pub(crate) enum Refused {
 #[derive(Debug)]
 pub(crate) struct Index {
     rows: BTreeMap<Entry, Row>,
-    bytes: u64,
-    /// Those of the parts of plugins.
-    plugin_bytes: u64,
-    limit: u64,
+    /// What the rows are together, and the bound on their bytes.
+    usage: CacheUsage,
     max_files: usize,
     /// The number of the last use.
     uses: u64,
@@ -103,21 +132,18 @@ impl Index {
     pub(crate) fn new(limit: u64, max_files: usize) -> Self {
         Self {
             rows: BTreeMap::new(),
-            bytes: 0,
-            plugin_bytes: 0,
-            limit,
+            usage: CacheUsage {
+                limit,
+                ..CacheUsage::default()
+            },
             max_files: max_files.max(1),
             uses: 0,
             resting_until: 0,
         }
     }
 
-    pub(crate) fn usage(&self) -> CacheUsage {
-        CacheUsage {
-            files: self.rows.len(),
-            bytes: self.bytes,
-            limit: self.limit,
-        }
+    pub(crate) const fn usage(&self) -> CacheUsage {
+        self.usage
     }
 
     pub(crate) fn contains(&self, entry: &Entry) -> bool {
@@ -131,14 +157,13 @@ impl Index {
 
     /// The most bytes the parts of plugins may have together.
     const fn plugin_limit(&self) -> u64 {
-        self.limit / DISK_CACHE_PLUGIN_SHARE
+        self.usage.limit / DISK_CACHE_PLUGIN_SHARE
     }
 
     fn put_row(&mut self, entry: Entry, row: Row) {
-        self.bytes += row.len;
-        if entry.kind == Kind::Plugin {
-            self.plugin_bytes += row.len;
-        }
+        let kept = self.usage.of_kind(entry.kind);
+        kept.files += 1;
+        kept.bytes += row.len;
         self.rows.insert(entry, row);
     }
 
@@ -166,15 +191,15 @@ impl Index {
             _ => 0,
         };
         let more = more.map_or(0, |(_, len)| len);
-        while self.plugin_bytes.saturating_add(more_parts) > self.plugin_limit() {
+        while self.usage.plugins.bytes.saturating_add(more_parts) > self.plugin_limit() {
             let Some(oldest) = self.oldest(keep, |entry| entry.kind == Kind::Plugin) else {
                 break;
             };
             self.remove(&oldest);
             gone.push(oldest);
         }
-        while self.bytes.saturating_add(more) > self.limit
-            || self.rows.len().saturating_add(more_files) > self.max_files
+        while self.usage.bytes().saturating_add(more) > self.usage.limit
+            || self.usage.files().saturating_add(more_files) > self.max_files
         {
             let Some(oldest) = self.oldest(keep, |_| true) else {
                 break;
@@ -266,7 +291,7 @@ impl Index {
             return Err(Refused::Resting);
         }
         let most = match entry.kind {
-            Kind::Picture => self.limit,
+            Kind::Picture => self.usage.limit,
             Kind::Plugin => self.plugin_limit(),
         };
         if len > most {
@@ -301,10 +326,9 @@ impl Index {
     pub(crate) fn remove(&mut self, entry: &Entry) -> bool {
         match self.rows.remove(entry) {
             Some(row) => {
-                self.bytes -= row.len;
-                if entry.kind == Kind::Plugin {
-                    self.plugin_bytes -= row.len;
-                }
+                let kept = self.usage.of_kind(entry.kind);
+                kept.files -= 1;
+                kept.bytes -= row.len;
                 true
             }
             None => false,
@@ -325,15 +349,17 @@ impl Index {
     /// Sets the bound. Returns the files that are over it now: the caller
     /// deletes them.
     pub(crate) fn set_limit(&mut self, limit: u64) -> Vec<Entry> {
-        self.limit = limit;
+        self.usage.limit = limit;
         self.make_room(None, None)
     }
 
     /// Forgets every file, and that a write failed.
     pub(crate) fn clear(&mut self) {
         self.rows.clear();
-        self.bytes = 0;
-        self.plugin_bytes = 0;
+        self.usage = CacheUsage {
+            limit: self.usage.limit,
+            ..CacheUsage::default()
+        };
         self.resting_until = 0;
     }
 

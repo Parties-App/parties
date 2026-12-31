@@ -284,8 +284,9 @@ pub enum Effect {
     /// came on show, or left it. The engine asks them how they are only
     /// while somebody does.
     WatchParties(bool),
-    /// Remove every picture the engine keeps, on disk and in memory.
-    ClearPictures,
+    /// Remove every picture and every part of a plugin the engine keeps, on
+    /// disk and in memory.
+    ClearStorage,
 }
 
 impl Effect {
@@ -323,7 +324,7 @@ impl Effect {
                 | Self::WatchParties(_)
                 // After a limit that was set before it, and before one
                 // that is set after it.
-                | Self::ClearPictures
+                | Self::ClearStorage
         ) || matches!(self, Self::Chat(ask) if ask.call.in_order())
             || matches!(self, Self::Updater(ask) if ask.in_order())
     }

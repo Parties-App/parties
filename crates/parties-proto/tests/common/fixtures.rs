@@ -612,8 +612,7 @@ pub fn messages() -> Vec<Message> {
                 message_id: message_id(80, 0),
                 author_id: user(3),
                 excerpt: ask.clone(),
-                deleted: false,
-                has_attachments: false,
+                ..ReplyReference::default()
             }),
             edited_at_ms: NOW_UNIX_MS - 78 * MINUTE_MS,
             ..text_message(

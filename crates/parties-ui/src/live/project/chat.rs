@@ -50,9 +50,9 @@ use super::super::view::{Drawer, Picked, ViewState};
 use super::party::PartyView;
 use crate::l10n::{Part, split_stressed, stressed};
 use crate::model::{
-    Avatar, ChannelId, Chat, ChatDrawer, ChatItem, ChatSearch, Delivery, MentionTarget, Message,
-    MessageId, MessageSummary, Reaction, ReplyDraft, ReplyReference, RoleId, SystemLine,
-    SystemPart, UserId,
+    AuthorPicture, Avatar, ChannelId, Chat, ChatDrawer, ChatItem, ChatSearch, Delivery,
+    MentionTarget, Message, MessageId, MessageSummary, Reaction, ReplyDraft, ReplyReference,
+    RoleId, SystemLine, SystemPart, UserId,
 };
 use crate::msg;
 
@@ -109,6 +109,17 @@ pub(in crate::live) fn author_name(data: &PartyData, user_id: u64) -> String {
         "" if user_id == 0 || !data.members_partial => msg::chat_former_member().to_owned(),
         "" => msg::chat_unknown_member().to_owned(),
         name => name.to_owned(),
+    }
+}
+
+/// What stands beside a message: the picture of the plugin that wrote it, or
+/// of the member. It goes by the id of the plugin (`Message.plugin_id`) and not
+/// by the name, which two authors may have.
+fn author_picture(data: &PartyData, plugin_id: &str, user_id: u64, name: &str) -> AuthorPicture {
+    if plugin_id.is_empty() {
+        AuthorPicture::Member(data.avatar(user_id, name))
+    } else {
+        AuthorPicture::Plugin(data.plugin_icons.picture_of(plugin_id))
     }
 }
 
@@ -240,6 +251,7 @@ pub(in crate::live) fn reply_draft(data: &PartyData, message: &ChatMessage) -> R
     ReplyDraft {
         message: MessageId(message.key.get()),
         author: author_name(data, message.author_id),
+        by_plugin: !message.plugin_id.is_empty(),
         excerpt: excerpt(data, message),
     }
 }
@@ -249,7 +261,7 @@ fn summary(data: &PartyData, message: &ChatMessage, now_ms: i64) -> MessageSumma
     let author = author_name(data, message.author_id);
     MessageSummary {
         message: MessageId(message.key.get()),
-        avatar: data.avatar(message.author_id, &author),
+        avatar: author_picture(data, &message.plugin_id, message.author_id, &author),
         author,
         time: text::day_or_clock(now_ms, sent_at(message)),
         excerpt: excerpt(data, message),
@@ -293,14 +305,14 @@ fn reply_reference(data: &PartyData, reply: &v2::ReplyReference) -> ReplyReferen
         return ReplyReference {
             message: None,
             author: String::new(),
-            avatar: Avatar::monogram(""),
+            avatar: Avatar::monogram("").into(),
             excerpt: msg::chat_quoted_deleted().to_owned(),
         };
     }
     let author = author_name(data, reply.author_id);
     ReplyReference {
         message: Some(MessageId(reply.message_id)),
-        avatar: data.avatar(reply.author_id, &author),
+        avatar: author_picture(data, &reply.plugin_id, reply.author_id, &author),
         author,
         excerpt: if reply.excerpt.is_empty() && reply.has_attachments {
             msg::chat_quoted_file().to_owned()
@@ -338,8 +350,7 @@ fn message_row(
     Message {
         id: MessageId(message.key.get()),
         author_id: UserId(message.author_id),
-        by_plugin: !message.plugin_id.is_empty(),
-        avatar: data.avatar(message.author_id, &author),
+        avatar: author_picture(data, &message.plugin_id, message.author_id, &author),
         author,
         time: text::clock(sent_at(message)),
         text: shown_text(&message.text, data),

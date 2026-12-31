@@ -22,6 +22,9 @@
 //! ([`UploadPictures`]), made from the file on this device: nothing is
 //! fetched for it.
 //!
+//! The icons of the plugins of a party are part of its state, as files: what
+//! the window draws of them is [`PluginIcons`].
+//!
 //! The statistics of a session's video are not part of its state either
 //! ([`VideoData`]): the engine publishes them beside it, and the driver
 //! reads them with the state. The pictures of a stream are no source at
@@ -30,7 +33,9 @@
 
 mod identity;
 mod pages;
+mod plugin_icons;
 mod ranks;
+mod transfers;
 
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +45,7 @@ use parties_core::{
     AudioSettings, AudioState, CacheUsage, CameraPreviewState, Chat, ChatMessage, ConnectionState,
     DeviceState, EncoderSurvey, EngineState, FormerNames, MessageKey, Music, PictureHash,
     QueryState, Reach, Reports, SessionState, SessionSummary, Share, ShareKind as VideoKind, Table,
-    Transfer, TransferKind, TransferStatus, UserAudio, VideoDiagnostics, VideoStream, VoiceIntent,
+    UserAudio, VideoDiagnostics, VideoStream, VoiceIntent,
 };
 use parties_identity::PublicKey;
 use parties_perm::{Permissions, RoleLimits};
@@ -50,6 +55,8 @@ use parties_store::{
 };
 
 pub use self::identity::{IdentityData, StoredKey};
+pub use self::plugin_icons::{IconBook, PluginIcons};
+pub use self::transfers::TransferData;
 use super::diagnostics::DiagnosticsData;
 use crate::model::{Avatar, PartyIcon, Picture};
 
@@ -163,53 +170,6 @@ impl ChatData {
     /// The id of the newest message of the server in the window.
     pub fn newest_id(&self) -> Option<u64> {
         self.newest_first().find_map(|row| row.key.server_id())
-    }
-}
-
-/// An upload or a download of a session, as the window shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TransferData {
-    /// The number of the transfer in its session.
-    pub id: u64,
-    pub kind: TransferKind,
-    /// The name of the file. Data, not a path.
-    pub name: String,
-    /// The length of the file in bytes; 0 while an upload has not been
-    /// read.
-    pub size: u64,
-    pub transferred: u64,
-    pub status: TransferStatus,
-    /// What the party found the file to be (`type/subtype`), once it has
-    /// all of an upload; empty until then, and for a download. A word of
-    /// the party: it chooses the sign of the file and nothing else.
-    pub media_type: String,
-}
-
-impl TransferData {
-    /// The parts of a transfer the window shows.
-    pub fn of(transfer: &Transfer) -> Self {
-        Self {
-            id: transfer.id.get(),
-            kind: transfer.kind,
-            name: transfer.name.clone(),
-            size: transfer.size,
-            transferred: transfer.transferred,
-            status: transfer.status.clone(),
-            media_type: transfer
-                .attachment
-                .as_ref()
-                .map(|attachment| attachment.media_type.clone())
-                .unwrap_or_default(),
-        }
-    }
-
-    /// How far the transfer is, in percent.
-    pub fn percent(&self) -> u8 {
-        if self.size == 0 {
-            return 0;
-        }
-        let done = u128::from(self.transferred.min(self.size)) * 100 / u128::from(self.size);
-        u8::try_from(done).unwrap_or(100)
     }
 }
 
@@ -477,16 +437,13 @@ impl SessionSource {
         uploads: &UploadPictures,
     ) -> Self {
         let key = SessionKey(summary.id.get());
-        let mut data = PartyData::of(&read.state, read.rtt, read.video, pictures);
+        let party = read.state.party.or(summary.party).and_then(party_id);
+        let mut data = PartyData::of(read, pictures);
         data.upload_pictures = uploads
             .range((key, u64::MIN)..=(key, u64::MAX))
             .map(|((_, upload), picture)| (*upload, picture.clone()))
             .collect();
-        Self {
-            key,
-            party: read.state.party.or(summary.party).and_then(party_id),
-            data,
-        }
+        Self { key, party, data }
     }
 }
 
@@ -505,6 +462,8 @@ pub struct SessionRead {
     pub rtt: Option<Duration>,
     /// The statistics of its video.
     pub video: VideoData,
+    /// The icons of its plugins, as the window draws them.
+    pub plugin_icons: Arc<PluginIcons>,
 }
 
 /// The sessions of `engine` that `read` can give.
@@ -586,21 +545,18 @@ pub struct PartyData {
     /// The pictures of the images of messages the driver has made: the
     /// same map for every session.
     pub previews: Previews,
+    /// Which plugins the party has, with their icons.
+    pub plugin_icons: Arc<PluginIcons>,
     /// The copies of the images attached to the message being written in
     /// this session, by the number of their upload.
     pub upload_pictures: BTreeMap<u64, Picture>,
 }
 
 impl PartyData {
-    /// The parts of a session's state the window shows, with the
-    /// round-trip time of its voice diagnostics, the statistics of its
-    /// video and the pictures the engine has handed out.
-    pub fn of(
-        state: &SessionState,
-        rtt: Option<Duration>,
-        video: VideoData,
-        (pictures, previews): (&Pictures, &Previews),
-    ) -> Self {
+    /// The parts of a session the window shows, with the pictures the engine
+    /// has handed out.
+    pub fn of(read: SessionRead, (pictures, previews): (&Pictures, &Previews)) -> Self {
+        let state = &*read.state;
         Self {
             connection: state.connection.clone(),
             server_key: state.server_key,
@@ -623,7 +579,7 @@ impl PartyData {
             streams: state.streams.clone(),
             shares: state.shares.clone(),
             music: state.music.clone(),
-            video,
+            video: read.video,
             read_states: state.read_states.clone(),
             server_permissions: state.server_permissions,
             channel_permissions: Arc::clone(&state.channel_permissions),
@@ -635,7 +591,7 @@ impl PartyData {
                 .map_or(state.limits, |room| state.limits_in(room)),
             voice: state.voice.clone(),
             speaking: Arc::clone(&state.speaking),
-            rtt,
+            rtt: read.rtt,
             chats: state
                 .chats
                 .values()
@@ -648,6 +604,7 @@ impl PartyData {
                 .collect(),
             pictures: Arc::clone(pictures),
             previews: Arc::clone(previews),
+            plugin_icons: read.plugin_icons,
             upload_pictures: BTreeMap::new(),
         }
     }

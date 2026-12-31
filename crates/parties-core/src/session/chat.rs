@@ -1000,17 +1000,7 @@ impl SessionTask {
         // What the line above a reply shows, as far as the window knows
         // the original.
         let reply_to = message.reply_to.map(|id| match open.window.get(id) {
-            Some(original) => v2::ReplyReference {
-                message_id: id,
-                author_id: original.author_id,
-                excerpt: original
-                    .text
-                    .chars()
-                    .take(parties_proto::limits::MAX_REPLY_EXCERPT_CHARS)
-                    .collect(),
-                deleted: false,
-                has_attachments: !original.attachments.is_empty(),
-            },
+            Some(original) => original.quoted(id),
             None => v2::ReplyReference {
                 message_id: id,
                 ..v2::ReplyReference::default()

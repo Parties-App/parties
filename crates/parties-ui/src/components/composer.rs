@@ -62,6 +62,7 @@ use lurq::{
 };
 
 use super::{
+    author::Marked,
     avatar::{AvatarLook, avatar},
     control::{Named, Said, control, filled},
     icon::{Icon, icon},
@@ -338,7 +339,11 @@ impl Component for Composer {
                     &tokens,
                     &model,
                     Icon::Reply,
-                    (&msg::chat_replying_to(&reply.author), &reply.excerpt),
+                    (
+                        &msg::chat_replying_to(&reply.author),
+                        reply.by_plugin,
+                        &reply.excerpt,
+                    ),
                     Command::CancelReply,
                 ))
                 .child(field),
@@ -347,7 +352,7 @@ impl Component for Composer {
                     &tokens,
                     &model,
                     Icon::Edit,
-                    (msg::chat_editing(), ""),
+                    (msg::chat_editing(), false, ""),
                     Command::CancelEdit,
                 ))
                 .child(field),
@@ -368,7 +373,7 @@ fn mode_bar(
     tokens: &Tokens,
     model: &ShellModel,
     glyph: Icon,
-    (label, quote): (&str, &str),
+    (label, by_plugin, quote): (&str, bool, &str),
     way_out: Command,
 ) -> Row {
     Row::new()
@@ -382,6 +387,7 @@ fn mode_bar(
         .child(
             text(TextRole::CaptionStrong, tokens.text_secondary, label).id("composer-mode-label"),
         )
+        .marked(tokens, by_plugin)
         .child(
             // The start of the message above, which has all of it.
             excerpt(TextRole::Caption, tokens.text_muted, quote).flex(1.0),

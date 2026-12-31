@@ -187,7 +187,7 @@ async fn has_all(member: &SessionHandle, plugin: &TestPlugin, version: &str) {
 async fn kept(client: &Client, files: usize) {
     let cache = client.engine.picture_cache();
     let mut usage = cache.watch().expect("it keeps files");
-    let there = soon(usage.wait_for(|usage| usage.files == files)).await;
+    let there = soon(usage.wait_for(|usage| usage.plugins.files == files)).await;
     there.expect("the engine runs");
 }
 
@@ -248,7 +248,7 @@ async fn every_part_is_fetched_once_and_found_at_the_next_start() {
 
     // "Clear" is of the disk: what is in use stays, and the rest comes anew.
     let cleared = soon(client.engine.picture_cache().clear()).await;
-    assert_eq!(cleared.expect("it keeps files").files, 0);
+    assert_eq!(cleared.expect("it keeps files").files(), 0);
     has_all(&member, &plugin, "1.0.0").await;
     assert_eq!(party.fetched(), 2);
 

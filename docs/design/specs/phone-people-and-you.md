@@ -601,7 +601,7 @@ never does, it wraps. A sheet higher than the window scrolls in itself.
 | Voice | `sensitivity_signal()`, `output_volume_signal()`, `SetNoiseSuppression(bool)`, `TestMicrophone` |
 | Notifications | `SetAppSwitch(switch, bool)` with `NoticeMentions`, `NoticeRoom`, `NoticeStreams` |
 | Appearance | `SetLight(id)`, `SetBackdropBlur(bool)`, `SetReduceMotion(bool)`, `SetShowChatImages(bool)` |
-| Storage | `ClearPictureCache` |
+| Storage | `ClearStorage` |
 
 The level of the microphone is measured only while `switcher.view` is `Settings` and `settings_page` is `VoiceAndAudio`, and the size of the
 cache only on `Storage`: that is why You sends both (`phone-frame.md`, places). Leaving the page ends a running test.
@@ -641,7 +641,7 @@ Texts with "computer", "Windows Hello" or "Esc" in them are not used on the phon
 | `phone-your-picture` | Your picture |
 | `phone-take-photo`, `phone-choose-photo` | Take a photo; Choose from photos |
 | `phone-photo-failed` | The camera of your phone could not be opened. Try again, or choose a photo. |
-| `phone-pictures-not-kept`, `phone-clear-search` | Pictures are not kept on this phone.; Clear the search (as built) |
+| `phone-pictures-not-kept`, `phone-clear-search` | Nothing is kept on this phone.; Clear the search (as built) |
 
 ## Assets
 

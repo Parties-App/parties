@@ -177,7 +177,7 @@ impl Component for Settings {
                 }
             }
             SettingsPage::Storage => {
-                for card in storage_cards(&tokens, &model) {
+                for card in storage_cards(&tokens, &model, ctx.focus_handle()) {
                     content = content.child(card);
                 }
             }

@@ -22,11 +22,12 @@ mod reports;
 mod share_limit;
 mod share_note;
 mod sound;
+mod storage;
 mod updates;
 mod video;
 mod voices;
 
-use parties_core::{CacheUsage, ConnectionState, DeviceError, DeviceProblem, DeviceState, Reach};
+use parties_core::{ConnectionState, DeviceError, DeviceProblem, DeviceState, Reach};
 use parties_proto::v2::ChannelKind;
 use parties_store::settings as stored;
 
@@ -44,6 +45,7 @@ use self::party::PartyView;
 pub(in crate::live) use self::reports::report_excerpt;
 pub(in crate::live) use self::share_note::{NoteBasis, note_basis};
 pub(in crate::live) use self::sound::{sensitivity_db, sound_ways, volume_percent};
+use self::storage::storage_settings;
 pub(in crate::live) use self::video::{codec_choice, picker_resolution, stream_source};
 use super::cameras;
 use super::limits::ROOM_PREVIEW_AVATARS;
@@ -55,8 +57,8 @@ use super::view::ViewState;
 use crate::model::{
     Access, ChannelId, Chat, Home, IdentityCard, InputMode, KeyStorage, MemberList, Onboarding,
     PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink, PartyName, PartyTab, PictureCrop,
-    Presence, Profile, Reconnecting, RoomPreview, ShellState, StorageSettings, Switcher,
-    VideoSettings, View, VoiceSettings,
+    Presence, Profile, Reconnecting, RoomPreview, ShellState, Switcher, VideoSettings, View,
+    VoiceSettings,
 };
 use crate::msg;
 use crate::theme::LightId;
@@ -564,24 +566,6 @@ fn video_settings(sources: &Sources, view: &ViewState) -> VideoSettings {
 /// A bitrate in whole Mbps, as the slider of the page holds it.
 pub fn mbps(kbps: u32) -> i32 {
     i32::try_from((kbps.saturating_add(500) / 1000).max(1)).unwrap_or(i32::MAX)
-}
-
-/// The Storage page: the limit the database keeps, and what the engine
-/// says it keeps on disk right now.
-fn storage_settings(
-    storage: &stored::StorageSettings,
-    kept: Option<CacheUsage>,
-) -> StorageSettings {
-    StorageSettings {
-        picture_limit: StorageSettings::limit_label(storage.picture_cache_mib),
-        pictures_kept: match kept {
-            None => StorageSettings::not_kept().to_owned(),
-            Some(kept) if kept.files == 0 => StorageSettings::nothing_kept().to_owned(),
-            Some(kept) => msg::storage_pictures_kept(kept.files, &text::size(kept.bytes)),
-        },
-        can_clear: kept.is_some_and(|kept| kept.files > 0),
-        keeps_pictures: kept.is_some(),
-    }
 }
 
 #[cfg(test)]

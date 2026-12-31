@@ -42,6 +42,7 @@ use core::time::Duration;
 use std::sync::Arc;
 use std::time::Instant;
 
+use parties_proto::limits::MAX_REPLY_EXCERPT_CHARS;
 use parties_proto::text::TextError;
 use parties_proto::v2;
 use thiserror::Error;
@@ -216,6 +217,18 @@ impl ChatMessage {
             pinned: false,
             system: None,
             delivery: Delivery::Sending,
+        }
+    }
+
+    /// What the line above an answer to this message shows, whose id is `id`.
+    pub(crate) fn quoted(&self, id: u64) -> v2::ReplyReference {
+        v2::ReplyReference {
+            message_id: id,
+            author_id: self.author_id,
+            excerpt: self.text.chars().take(MAX_REPLY_EXCERPT_CHARS).collect(),
+            deleted: false,
+            has_attachments: !self.attachments.is_empty(),
+            plugin_id: self.plugin_id.clone(),
         }
     }
 }
@@ -446,4 +459,26 @@ pub struct ChatDiagnostics {
     /// Transfers a server broke: more bytes than announced, a reply that
     /// is not one, a download that is not the attachment.
     pub transfers_refused: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_answer_quotes_says_whether_a_plugin_wrote_it() {
+        let words = "a".repeat(MAX_REPLY_EXCERPT_CHARS);
+        let key = MessageKey::of_id(700).expect("a key");
+        let longer = NewMessage::text(words.clone() + "b");
+        let said = |plugin_id: &str| ChatMessage {
+            plugin_id: plugin_id.to_owned(),
+            ..ChatMessage::unsent(key, (4, 9), 0, &longer)
+        };
+        let quoted = said("org.example.radio").quoted(700);
+        assert_eq!((quoted.message_id, quoted.author_id), (700, 9));
+        assert_eq!(quoted.excerpt, words);
+        assert_eq!(quoted.plugin_id, "org.example.radio");
+        assert!(!quoted.deleted && !quoted.has_attachments);
+        assert!(said("").quoted(700).plugin_id.is_empty());
+    }
 }

@@ -1,5 +1,6 @@
 //! Chat messages for those who see their channel.
 
+use parties_perm::UserId;
 use parties_proto::bytes::Bytes;
 use parties_proto::ids::SessionId;
 use parties_proto::v2::{self, event::Body};
@@ -56,6 +57,7 @@ impl World {
                     excerpt: reply.excerpt.clone(),
                     deleted: reply.deleted,
                     has_attachments: reply.has_attachments,
+                    plugin_id: self.plugin_id_of(reply.author),
                 }
             }),
             attachments: message.attachments.iter().map(wire_attachment).collect(),
@@ -63,10 +65,7 @@ impl World {
             mentions: Some(wire_mentions(&message.mentions)),
             edited_at_ms: message.edited_at.map_or(0, |edited| edited.0),
             pinned: message.pinned,
-            plugin_id: self
-                .plugin_of(message.author)
-                .map(|author| author.plugin.to_string())
-                .unwrap_or_default(),
+            plugin_id: self.plugin_id_of(message.author),
             system: message.system.map(|notice| v2::SystemNotice {
                 kind: Some(match notice {
                     SystemNotice::MemberJoined { user, code_creator } => {
@@ -78,6 +77,13 @@ impl World {
                 }),
             }),
         }
+    }
+
+    /// The id of the plugin that is this author, also of one that was removed;
+    /// empty for a member and for the server.
+    fn plugin_id_of(&self, author: Option<UserId>) -> String {
+        let plugin = self.plugin_of(author);
+        plugin.map_or_else(String::new, |author| author.plugin.to_string())
     }
 
     /// A message for the response to `session`; nothing when the session

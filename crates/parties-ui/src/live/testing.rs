@@ -314,6 +314,7 @@ pub fn party_data(name: &str) -> PartyData {
         transfers: BTreeMap::new(),
         pictures: Arc::default(),
         previews: Arc::default(),
+        plugin_icons: Arc::default(),
         upload_pictures: BTreeMap::new(),
     }
 }

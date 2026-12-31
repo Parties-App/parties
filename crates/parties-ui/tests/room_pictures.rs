@@ -13,8 +13,8 @@ use lurq::{images::wait_for_decoded_images, layout::quad::QuadContent};
 use parties_ui::{
     fixtures::{self, Pictures, sample_picture},
     model::{
-        ChatItem, Member, MemberActions, MemberKey, ProfileCard, RoomActivity, RoomMember, RoomRef,
-        ShellState, UserId,
+        AuthorPicture, ChatItem, Member, MemberActions, MemberKey, ProfileCard, RoomActivity,
+        RoomMember, RoomRef, ShellState, UserId,
     },
 };
 
@@ -40,8 +40,10 @@ fn pictured(mut state: ShellState) -> ShellState {
         face.picture = Some(sample_picture());
     }
     for item in &mut state.chat.items {
-        if let ChatItem::Message(message) = item {
-            message.avatar.picture = Some(sample_picture());
+        if let ChatItem::Message(message) = item
+            && let AuthorPicture::Member(avatar) = &mut message.avatar
+        {
+            avatar.picture = Some(sample_picture());
         }
     }
     state

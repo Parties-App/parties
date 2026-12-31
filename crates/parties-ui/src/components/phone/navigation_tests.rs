@@ -38,6 +38,7 @@ fn replying() -> ShellState {
     state.chat.replying = Some(ReplyDraft {
         message: MessageId(3),
         author: "Sara".to_owned(),
+        by_plugin: false,
         excerpt: "Hello".to_owned(),
     });
     state

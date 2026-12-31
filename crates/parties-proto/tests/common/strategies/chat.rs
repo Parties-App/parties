@@ -41,13 +41,14 @@ fn attachment() -> BoxedStrategy<Attachment> {
 
 /// A chat message: any combination of what a message can hold.
 pub fn message() -> BoxedStrategy<Message> {
-    let reply = (id(), id(), text(100), any::<[bool; 2]>()).prop_map(
-        |(message_id, author_id, excerpt, flags)| ReplyReference {
+    let reply = (id(), id(), text(100), any::<[bool; 2]>(), text(100)).prop_map(
+        |(message_id, author_id, excerpt, flags, plugin_id)| ReplyReference {
             message_id,
             author_id,
             excerpt,
             deleted: flags[0],
             has_attachments: flags[1],
+            plugin_id,
         },
     );
     let reaction = (text(4), any::<u32>(), any::<bool>()).prop_map(|(emoji, count, me)| Reaction {

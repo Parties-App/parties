@@ -56,9 +56,9 @@ fn in_memory(limit: u64) -> (DiskCache, Arc<Memory>) {
 
 fn usage(files: usize, bytes: u64, limit: u64) -> CacheUsage {
     CacheUsage {
-        files,
-        bytes,
+        pictures: Kept { files, bytes },
         limit,
+        ..CacheUsage::default()
     }
 }
 
@@ -88,7 +88,7 @@ fn what_is_kept_is_read_back_and_counted() {
     // The same bytes again are not written again.
     cache.put(&keys, a, &bytes_a, NOON).expect("kept already");
     assert_eq!(memory.writes.load(Ordering::Relaxed), 1);
-    assert_eq!(cache.usage().bytes, 100);
+    assert_eq!(cache.usage().bytes(), 100);
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn bytes_that_do_not_have_their_hash_are_not_written() {
         Err(CacheError::HashMismatch)
     ));
     assert!(!memory.holds(&keys.entry(Kind::Picture, &a)));
-    assert_eq!(cache.usage().files, 0);
+    assert_eq!(cache.usage().files(), 0);
     // Nor a file longer than any the cache holds.
     let long = vec![7; usize::try_from(Kind::Picture.max_len()).expect("a length") + 1];
     assert!(matches!(
@@ -237,7 +237,7 @@ fn a_torn_file_is_not_handed_out_and_is_removed() {
         assert!(!memory.holds(&entry));
         assert_eq!(cache.counters().rejected, round as u64 + 1);
     }
-    assert_eq!(cache.usage().bytes, 0);
+    assert_eq!(cache.usage().bytes(), 0);
 }
 
 #[test]
@@ -332,7 +332,7 @@ fn a_full_disk_costs_one_failed_write_and_then_none_for_a_while() {
     assert_eq!(memory.writes.load(Ordering::Relaxed), 1);
     // Then it is.
     cache.put(&keys, c, &bytes_c, NOON + rest).expect("kept");
-    assert_eq!(cache.usage().files, 2);
+    assert_eq!(cache.usage().files(), 2);
 }
 
 #[test]

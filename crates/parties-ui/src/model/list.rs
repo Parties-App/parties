@@ -23,9 +23,9 @@ pub enum ListField {
     /// The language of the interface, on the same page of a program that
     /// has more than one.
     Language,
-    /// How much room the pictures kept on this computer may take, on the
-    /// Storage page.
-    PictureCacheLimit,
+    /// How much room the pictures and plugins kept on this computer may take,
+    /// on the Storage page.
+    StorageLimit,
     /// Who can join, and the text channel where the party says who joined, on the Overview
     /// page of a party's settings.
     JoinPolicy,
@@ -67,7 +67,7 @@ impl ListField {
         Self::ShareFrameRate,
         Self::NotificationSound,
         Self::Language,
-        Self::PictureCacheLimit,
+        Self::StorageLimit,
         Self::JoinPolicy,
         Self::DefaultChannel,
         Self::ChannelUserLimit,

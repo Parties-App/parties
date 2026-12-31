@@ -1154,6 +1154,7 @@ message parties.v2.ReplyReference
   3 excerpt: string
   4 deleted: bool
   5 has_attachments: bool
+  6 plugin_id: string
 
 message parties.v2.Report
   1 id: uint64

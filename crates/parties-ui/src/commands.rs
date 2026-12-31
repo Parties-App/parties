@@ -219,9 +219,9 @@ pub enum Command {
     SetReduceMotion(bool),
     /// Open a page of Settings.
     ShowSettingsPage(SettingsPage),
-    /// Remove every picture kept on this computer ("Clear" on the Storage
-    /// page): the profile pictures of others and the images of chats.
-    ClearPictureCache,
+    /// Remove every picture and every part of a plugin kept on this device
+    /// ("Clear" on the Storage page).
+    ClearStorage,
     /// Go back to having no picture.
     RemovePicture,
     /// Open the list of a field that shows one of several choices.

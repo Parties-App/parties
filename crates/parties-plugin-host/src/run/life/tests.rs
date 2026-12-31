@@ -11,6 +11,7 @@ use super::*;
 use crate::commands::Commands;
 use crate::files::SystemDisk;
 use crate::host::{HostOptions, PluginHost};
+use crate::meter::lock;
 use crate::queues::{Credit, Queues};
 use crate::run::Inbox;
 use crate::sounds::Sounds;
@@ -22,7 +23,11 @@ mod straight;
 
 /// A party of nobody, which counts how often it is asked for the time.
 #[derive(Default)]
-struct Empty(AtomicU32);
+struct Empty {
+    asked: AtomicU32,
+    /// What ends while it says the time, once.
+    ends: Mutex<Option<(Engine, Arc<Slice>)>>,
+}
 
 #[async_trait]
 impl World for Empty {
@@ -63,7 +68,11 @@ impl World for Empty {
     async fn set_picture(&self, _: ActivityId, _: String, _: Option<Vec<u8>>) {}
 
     fn now_ms(&self) -> u64 {
-        self.0.fetch_add(1, Ordering::Relaxed);
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        if let Some((engine, slice)) = lock(&self.ends).take() {
+            engine.increment_epoch();
+            slice.end();
+        }
         0
     }
 
@@ -222,9 +231,39 @@ async fn a_slice_that_is_over_ends_before_the_host_does_anything() {
     // One for what it says before.
     for _ in 0..2 {
         assert!(poll(work.as_mut()).is_pending());
-        assert_eq!(world.0.load(Ordering::Relaxed), 0);
+        assert_eq!(world.asked.load(Ordering::Relaxed), 0);
     }
     slice.begin();
     assert!(poll(work.as_mut()).is_ready());
-    assert_eq!(world.0.load(Ordering::Relaxed), 1);
+    assert_eq!(world.asked.load(Ordering::Relaxed), 1);
+}
+
+/// Says the time twice, and goes round a few times behind that.
+const TWICE_AND_ON: Call = Call {
+    name: "twice and on",
+    ready: "",
+    call: "(drop (call $now)) (drop (call $now))
+        (local.set $two (i32.const 0))
+        (loop $again
+            (local.set $two (i32.add (local.get $two) (i32.const 1)))
+            (br_if $again (i32.lt_u (local.get $two) (i32.const 3))))",
+    starts: true,
+};
+
+/// Both the calls and the code between them look, and one slice ends for one
+/// of them only.
+#[tokio::test]
+async fn a_slice_that_ended_at_a_call_does_not_end_again_behind_it() {
+    let host = PluginHost::new(&HostOptions::default()).expect("it starts");
+    let code = compiled(&host, &TWICE_AND_ON, 1, When::Running).await;
+    let still = still(&host);
+    let (world, slice) = (still.world, still.slice);
+    *lock(&world.ends) = Some((host.engine.clone(), Arc::clone(&slice)));
+    let mut work = pin!(execute(still.store, code, still.shared));
+    assert!(poll(work.as_mut()).is_pending());
+    // Not before the first call, and not behind the second.
+    assert_eq!(world.asked.load(Ordering::Relaxed), 1);
+    slice.begin();
+    assert!(poll(work.as_mut()).is_ready());
+    assert_eq!(world.asked.load(Ordering::Relaxed), 2);
 }

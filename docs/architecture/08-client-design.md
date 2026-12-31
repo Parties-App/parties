@@ -157,8 +157,9 @@ somebody looks. What the documents left open and the crate settles:
   menu has no report, and on a phone neither its picture nor its name leads to
   a card. It has the letter of its name in place of a picture until the client
   has the icon of the plugin ([21](21-plugins.md) section 7). Until then nothing
-  that is seen tells it from a message of a member with the same name: a quiet
-  mark beside the name belongs to the design of step P4, with the picture.
+  that is seen tells it from a message of a member with the same name. Step P4
+  gives it a square picture and the word "Plugin" beside the name (decided on
+  2026-12-31, [the spec](../design/specs/plugins.md)).
 - **Plugins.** The mirror holds whether the server has plugins (of one that
   offers none it takes in nothing about them), those that run, and their
   activities in the channels the user sees, each with its line
@@ -3658,7 +3659,10 @@ has four parts, three of them pure:
   the window the design is drawn at already, and Appearance (8 pixels
   left; a setting takes 68) has no room for one more without starting to
   scroll. A client whose engine was given no folder says
-  "Pictures are not kept on this computer" there and offers neither.
+  "Pictures are not kept on this computer" there and offers neither. Not
+  built yet: the parts of plugins lie in the same cache, and with step P4 the
+  card is called "Pictures and plugins" and says how much each of the two
+  takes (decided on 2026-12-31, [the spec](../design/specs/plugins.md)).
 - **Streams are state, frames are not.** The room the user is in lists
   the streams the session mirrors (who shares what, what was announced,
   and for the user's own how many watch); every other room lists who

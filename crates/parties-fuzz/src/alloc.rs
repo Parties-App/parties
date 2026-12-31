@@ -74,6 +74,13 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+/// What this thread allocated and did not free, less what it freed for others;
+/// always 0 when [`Counting`] is not the allocator of the program.
+#[must_use]
+pub fn live() -> isize {
+    LIVE.get()
+}
+
 /// Runs `work` and gives back its result and the most bytes this thread
 /// held at once beyond what it held before; 0 when [`Counting`] is not the
 /// allocator of the program.

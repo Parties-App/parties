@@ -5,11 +5,13 @@ use std::fs;
 use std::path::PathBuf;
 
 use parties_perm::Timestamp;
+use parties_plugin_host::world::{Activity, Member, View};
 use parties_testkit::TestPlugin;
 use sha2::{Digest, Sha512};
 
 use super::super::{BETWEEN_TRIES, TRIES};
 use super::*;
+use crate::plugins::{PageEar, PageNews};
 
 struct Folder(PathBuf);
 
@@ -100,6 +102,65 @@ async fn a_removal_nobody_heard_of_is_not_settled() {
     let plugin = PluginId::parse("org.example.music").expect("an id");
     assert!(engine.remove(&plugin, false).await, "there was nothing");
     assert!(!engine.removed(&plugin).await);
+}
+
+/// The book would keep the pictures and the pages of everything that ever was.
+#[test]
+fn the_book_forgets_what_the_plugin_is_told_the_end_of() {
+    let (line, book) = (Line::default(), Book::new());
+    let view = |id| View {
+        id,
+        activity: 1,
+        member: Member {
+            id: 1,
+            name: String::new(),
+        },
+        language: "en".into(),
+    };
+    let open = |id| {
+        let (sender, heard) = std::sync::mpsc::channel();
+        let ear = PageEar::new(move |news| {
+            let _ = sender.send(news);
+        });
+        book.open(&view(id), ear);
+        heard
+    };
+    let shown = |id| {
+        let heard = open(id);
+        assert_eq!(tell(&line, &book, News::Asked(id, "cover".into())), Ok(()));
+        match heard.try_recv() {
+            Ok(PageNews::Picture(_, picture)) => picture.is_some(),
+            other => panic!("not {other:?}"),
+        }
+    };
+    book.begin(1);
+    book.set_picture(1, "cover", Some("four".into()));
+    assert!(shown(11));
+
+    let heard = open(12);
+    book.send(&[12], &"there".into());
+    assert!(heard.try_recv().is_ok());
+    assert_eq!(tell(&line, &book, News::Closed(12)), Ok(()));
+    let gone = std::sync::mpsc::TryRecvError::Disconnected;
+    assert_eq!(heard.try_recv().map(drop), Err(gone), "nobody has its ear");
+
+    assert_eq!(tell(&line, &book, News::Ended(1)), Ok(()));
+    assert!(!shown(13), "the pictures went with it");
+
+    // What the plugin did not get is not there either.
+    let new = Activity {
+        id: 2,
+        channel: 1,
+        started_by: 1,
+        resumed: false,
+    };
+    assert_eq!(tell(&line, &book, News::Started(new)), Err(Busy));
+    let (sender, heard) = std::sync::mpsc::channel::<PageNews>();
+    let ear = PageEar::new(move |news| {
+        let _ = sender.send(news);
+    });
+    assert_eq!(tell(&line, &book, News::Opened(view(14), ear)), Err(Busy));
+    assert_eq!(heard.try_recv().map(drop), Err(gone));
 }
 
 /// If the compiler ended the server then, the next one would not know why. Its

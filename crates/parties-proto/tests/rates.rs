@@ -27,6 +27,7 @@ fn rate_classes_are_pinned() {
         (RateClass::Admin,           10, second,                 40),
         (RateClass::Activity,        1, Duration::from_secs(2),  4),
         (RateClass::Command,         1, second,                  5),
+        (RateClass::OpenPage,        2, second,                  8),
         (RateClass::KeyframeRequest, 4, second,                  4),
     ];
     assert_eq!(RateClass::ALL.len(), expected.len());

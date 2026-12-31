@@ -1,5 +1,6 @@
-//! Every number the design document fixes, pinned: stream types, close
-//! codes, stream reset codes, limits, rate classes, the ALPN token.
+//! Every number the design document fixes, pinned: close codes, stream reset
+//! codes, limits, rate classes, the ALPN token. The types of the streams are in
+//! `stream_types.rs`.
 //!
 //! These values are the protocol. If one of these tests fails, the change
 //! breaks deployed peers, and `docs/architecture/03-protocol-v2.md` has to
@@ -12,84 +13,12 @@ use parties_proto::codes::{
 };
 use parties_proto::limits::{self, PageLimit, RateClass};
 use parties_proto::request::{Area, RequestKind};
-use parties_proto::stream::{StreamDirection, StreamType, UnknownStreamType, priority};
+use parties_proto::stream::StreamType;
 use parties_proto::varint::VarInt;
 use parties_proto::version;
 
 const KIB: usize = 1024;
 const MIB: u64 = 1024 * 1024;
-
-// ---------------------------------------------------------------------------
-// Stream types (section 2)
-// ---------------------------------------------------------------------------
-
-#[rustfmt::skip]
-const STREAM_TYPES: &[(StreamType, u32, StreamDirection, bool)] = &[
-    (StreamType::Control,       0x00, StreamDirection::Bidirectional,  true),
-    (StreamType::Bulk,          0x01, StreamDirection::Bidirectional,  false),
-    (StreamType::Upload,        0x02, StreamDirection::Bidirectional,  false),
-    (StreamType::Download,      0x03, StreamDirection::Bidirectional,  false),
-    (StreamType::PictureUpload, 0x04, StreamDirection::Bidirectional,  false),
-    (StreamType::VideoFrame,    0x10, StreamDirection::Unidirectional, false),
-];
-
-#[test]
-fn stream_types_are_pinned() {
-    assert_eq!(StreamType::ALL.len(), STREAM_TYPES.len());
-    for (&(stream_type, code, direction, before_auth), listed) in
-        STREAM_TYPES.iter().zip(StreamType::ALL)
-    {
-        assert_eq!(listed, stream_type);
-        assert_eq!(stream_type.code(), code, "{stream_type:?}");
-        assert_eq!(stream_type.direction(), direction, "{stream_type:?}");
-        assert_eq!(
-            stream_type.allowed_before_authentication(),
-            before_auth,
-            "{stream_type:?}"
-        );
-        assert_eq!(StreamType::from_code(u64::from(code)), Ok(stream_type));
-        assert_eq!(
-            StreamType::try_from(VarInt::from_u32(code)),
-            Ok(stream_type)
-        );
-        assert_eq!(VarInt::from(stream_type).get(), u64::from(code));
-
-        // Every type is one byte on the wire: the byte is the number.
-        let mut encoded = Vec::new();
-        stream_type.encode(&mut encoded);
-        assert_eq!(encoded, [u8::try_from(code).expect("one byte")]);
-        assert_eq!(StreamType::decode(&encoded), Ok(Some((stream_type, 1))));
-    }
-}
-
-#[test]
-fn an_unknown_stream_type_resets_the_stream_and_keeps_the_connection() {
-    let known: Vec<u64> = STREAM_TYPES.iter().map(|row| u64::from(row.1)).collect();
-    for code in (0..0x40).filter(|code| !known.contains(code)) {
-        let error = StreamType::from_code(code).expect_err("not a stream type");
-        assert_eq!(error, UnknownStreamType(code));
-        assert_eq!(error.reset_code(), StreamResetCode::UnknownStreamType);
-        let byte = u8::try_from(code).expect("one byte");
-        assert_eq!(StreamType::decode(&[byte]), Err(UnknownStreamType(code)));
-    }
-    // A type from a newer version may need more than one byte.
-    assert_eq!(
-        StreamType::decode(&[0x7B, 0xBD]),
-        Err(UnknownStreamType(15_293))
-    );
-}
-
-#[test]
-fn a_stream_type_that_has_not_arrived_yet_is_not_an_error() {
-    assert_eq!(StreamType::decode(&[]), Ok(None));
-    // The first byte of a two-byte integer.
-    assert_eq!(StreamType::decode(&[0x40]), Ok(None));
-    // The type may be written on more bytes than it needs.
-    assert_eq!(
-        StreamType::decode(&[0x40, 0x10]),
-        Ok(Some((StreamType::VideoFrame, 2)))
-    );
-}
 
 // ---------------------------------------------------------------------------
 // Close codes and stream reset codes (section 10)
@@ -269,9 +198,11 @@ fn limits_after_authentication_are_pinned() {
     assert_eq!(limits::MAX_READY_FRAMES, 16);
     assert_eq!(limits::MAX_READY_ITEMS, 16_384);
     assert_eq!(limits::MAX_OUTBOX_BYTES, 2048 * KIB);
-    // 1 control, 4 bulk and 4 file streams leave spare.
+    assert_eq!(limits::MAX_OPEN_PAGES, 4);
+    // 1 control, 4 bulk, 4 file and 4 page streams leave spare.
     const {
-        assert!(1 + limits::MAX_BULK_STREAMS + limits::MAX_FILE_STREAMS < limits::MAX_BIDI_STREAMS);
+        let others = limits::MAX_BULK_STREAMS + limits::MAX_FILE_STREAMS + limits::MAX_OPEN_PAGES;
+        assert!(1 + others < limits::MAX_BIDI_STREAMS);
     }
     // The largest snapshot fits the outbox with its length prefixes, and
     // leaves nearly as much room again for the events behind it.
@@ -430,8 +361,13 @@ fn every_request_has_its_number_and_its_rate_class() {
         assert_eq!(kind.stream_type(), stream, "{kind:?}");
     }
     // Every class has a kind of request; but keyframe requests are
-    // datagrams, and what makes a read a heavy one is not its kind.
-    let without = [RateClass::KeyframeRequest, RateClass::HeavyPages];
+    // datagrams, a page is opened by its stream, and what makes a read a heavy
+    // one is not its kind.
+    let without = [
+        RateClass::KeyframeRequest,
+        RateClass::OpenPage,
+        RateClass::HeavyPages,
+    ];
     for class in RateClass::ALL {
         let used = REQUESTS.iter().any(|row| row.3 == class);
         assert_eq!(used, !without.contains(&class), "{class:?}");
@@ -439,32 +375,6 @@ fn every_request_has_its_number_and_its_rate_class() {
     // `ListSessions` has no row: it is reserved, not implemented.
     assert_eq!(RequestKind::from_field_number(197), None);
     assert_eq!(RequestKind::from_field_number(0), None);
-}
-
-#[test]
-fn stream_priorities_are_ordered_as_the_document_orders_them() {
-    // Control above video, keyframes above delta frames, video above bulk,
-    // files last (section 2).
-    const {
-        assert!(priority::CONTROL > priority::VIDEO_KEYFRAME);
-        assert!(priority::VIDEO_KEYFRAME > priority::VIDEO_DELTA);
-        assert!(priority::VIDEO_DELTA > priority::BULK);
-        assert!(priority::BULK > priority::FILE);
-    }
-    #[rustfmt::skip]
-    let expected = [
-        (StreamType::Control,       100),
-        (StreamType::Bulk,          0),
-        (StreamType::Upload,        -50),
-        (StreamType::Download,      -50),
-        (StreamType::PictureUpload, -50),
-        (StreamType::VideoFrame,    50),
-    ];
-    for ((stream_type, value), listed) in expected.into_iter().zip(StreamType::ALL) {
-        assert_eq!(listed, stream_type);
-        assert_eq!(priority::of(stream_type), value, "{stream_type:?}");
-    }
-    assert_eq!(priority::VIDEO_KEYFRAME, 60);
 }
 
 #[test]

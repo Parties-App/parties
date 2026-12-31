@@ -397,6 +397,7 @@ the code, which also knows the voice channel of a session),
 | `FetchPluginLog` | Server | None: the owner alone, and no role gives it | A plugin may write there what it was told, a secret too |
 | `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | The list leaves out the channels the member may not see |
 | `StartActivity`, `RunCommand` | Channel | `ViewChannel`, `UseActivities`; in a voice channel `Connect` | To start one of a plugin that may play sound, in a voice channel: `UseAuxAudio`, being in it with any device, and not being muted by a moderator. The same is asked of a member for whom a plugin starts one |
+| A page of an activity (stream `0x05`) | Channel of the activity | As `RunCommand` | Asked again whenever a right changes: the page is over as soon as one is gone ([21](21-plugins.md) section 6). A channel the member may not see is `NOT_FOUND` |
 | `EndActivity` | Channel of the activity | `ManageChannels`, or `MuteMembers` when its plugin may play sound | Or whoever started it, as long as they see the channel |
 | `SetPluginChannels` | Server, and every channel named | `ManageServer`; `ViewChannel` in the channel | A channel the member may not see is `NOT_FOUND`, and stays as it is without a word. For a plugin that asks to hear or to read, only the owner adds one |
 
@@ -428,8 +429,9 @@ new snapshot.
 | `ViewChannel` or `Connect` on their current voice channel | They are removed from the channel |
 | `Speak` | Their voice is no longer forwarded; the client shows why |
 | `StreamScreen`, `StreamCamera`, `UseAuxAudio` | The server unpublishes those tracks |
+| `UseActivities`, or `Connect` on a voice channel | Their open pages of activities there are over |
 | A text permission | Later requests are refused |
-| `ViewChannel` on a text channel | The channel disappears from their client |
+| `ViewChannel` on a text channel | The channel disappears from their client, and open pages of activities in it are over |
 
 ## 8. Moderation state
 

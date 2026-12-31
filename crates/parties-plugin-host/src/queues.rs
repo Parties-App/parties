@@ -7,9 +7,12 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
+use parties_proto::plugins::page::{PageError as Broken, Untaken};
+use parties_proto::v2::PageCredit;
+
 use crate::limits::{
-    MAX_ENDS_UNHEARD, MAX_EVENTS, MAX_LATE_PEOPLE, MAX_MESSAGE_LEN, MAX_PAGE_LEN,
-    MAX_PAGE_MESSAGES, MAX_VIEWS,
+    MAX_ENDS_UNHEARD, MAX_EVENTS, MAX_LATE_PEOPLE, MAX_PAGE_REQUEST_LEN, MAX_VIEWS,
 };
 use crate::world::{
     Activity, ActivityId, ChannelId, ChatMessage, Command, Event, MemberId, Passage, SoundEnd,
@@ -28,7 +31,7 @@ pub enum PageError {
     #[error("the page is not open")]
     Closed,
     /// The message is too long.
-    #[error("a message has {MAX_MESSAGE_LEN} bytes at most")]
+    #[error("a message of a page has {MAX_PAGE_REQUEST_LEN} bytes at most")]
     TooLong,
     /// More waits already than its client was allowed to send. It is no
     /// client of ours, and the page is to be closed.
@@ -45,11 +48,21 @@ pub struct Credit {
     pub bytes: usize,
 }
 
+/// What a page sent. Whoever gave the bytes learns from their end that the
+/// plugin has them, or never will.
+#[derive(Debug)]
+pub(crate) struct Sent {
+    pub view: ViewId,
+    pub activity: ActivityId,
+    pub member: MemberId,
+    pub data: Bytes,
+}
+
 /// One open page, or one the plugin was not told the end of yet.
 #[derive(Debug, Default)]
 struct Page {
-    messages: VecDeque<ViewMessage>,
-    bytes: usize,
+    messages: VecDeque<Sent>,
+    untaken: Untaken,
     /// The plugin knows of it.
     told: bool,
     closed: bool,
@@ -230,17 +243,15 @@ impl Queues {
         self.now_waits(now);
     }
 
-    pub(crate) fn message(&mut self, message: ViewMessage, now: Instant) -> Result<(), PageError> {
+    pub(crate) fn message(&mut self, message: Sent, now: Instant) -> Result<(), PageError> {
         let open = self.pages.get_mut(&message.view);
         let page = open.filter(|page| !page.closed).ok_or(PageError::Closed)?;
-        let len = message.data.len();
-        if len > MAX_MESSAGE_LEN {
-            return Err(PageError::TooLong);
-        }
-        if page.messages.len() >= MAX_PAGE_MESSAGES || page.bytes + len > MAX_PAGE_LEN {
-            return Err(PageError::Full);
-        }
-        page.bytes += len;
+        page.untaken
+            .send(message.data.len())
+            .map_err(|error| match error {
+                Broken::TooLong => PageError::TooLong,
+                _ => PageError::Full,
+            })?;
         if page.told && page.messages.is_empty() {
             self.turns.push_back(message.view);
         }
@@ -393,11 +404,22 @@ impl Queues {
         let page = self.pages.get_mut(&view)?;
         let message = page.messages.pop_front()?;
         let bytes = message.data.len();
-        page.bytes -= bytes;
+        let taken = PageCredit {
+            messages: 1,
+            bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
+        };
+        let counted = page.untaken.take(taken);
+        debug_assert!(counted.is_ok(), "it was counted when it came");
         if !page.messages.is_empty() {
             self.turns.push_back(view);
         }
         let credit = (!page.closed).then_some(Credit { view, bytes });
+        let message = ViewMessage {
+            view,
+            activity: message.activity,
+            member: message.member,
+            data: message.data.to_vec(),
+        };
         Some((Event::ViewMessage(message), credit))
     }
 

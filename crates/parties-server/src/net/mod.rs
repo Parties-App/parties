@@ -41,6 +41,7 @@ mod listening;
 pub mod media;
 pub mod metrics;
 pub mod outbox;
+mod pace;
 pub mod pictures;
 mod plugins;
 pub mod police;
@@ -48,10 +49,11 @@ mod probe;
 pub mod query;
 pub mod rate;
 mod search;
+mod streams;
 pub mod video;
 mod world_task;
 
-use core::net::{IpAddr, SocketAddr};
+use core::net::SocketAddr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -309,25 +311,6 @@ pub(crate) struct Shared {
 /// and that setting: the world's task publishes it when it changes.
 pub(crate) type QueryFacts = (QueryInfo, QueryVisibility);
 
-/// A global transfer slot of one address, given back when dropped.
-pub(crate) struct TransferSlot {
-    shared: Arc<Shared>,
-    address: AddressKey,
-    _permit: tokio::sync::OwnedSemaphorePermit,
-}
-
-impl Drop for TransferSlot {
-    fn drop(&mut self) {
-        let mut holders = lock(&self.shared.transfer_holders);
-        if let Some(held) = holders.get_mut(&self.address) {
-            *held = held.saturating_sub(1);
-            if *held == 0 {
-                holders.remove(&self.address);
-            }
-        }
-    }
-}
-
 /// An upload a stream carries ([`Shared::start_upload`]): while it lives,
 /// no other stream carries the upload. Dropping it frees the upload, also
 /// when the task of the stream is aborted because its connection ended:
@@ -412,25 +395,6 @@ impl Shared {
 
     pub fn query_responder(&self) -> std::sync::MutexGuard<'_, QueryResponder> {
         lock(&self.query_responder)
-    }
-
-    /// One of the server's transfer slots for a stream from `address`:
-    /// `None` when every slot is taken, or when that address holds its
-    /// share ([`limits::MAX_TRANSFERS_PER_ADDRESS`]) already.
-    pub fn transfer_slot(self: &Arc<Self>, address: IpAddr) -> Option<TransferSlot> {
-        let key = AddressKey::of(address);
-        let mut holders = lock(&self.transfer_holders);
-        let held = holders.get(&key).copied().unwrap_or(0);
-        if held >= self.limits.max_transfers_per_address {
-            return None;
-        }
-        let permit = Arc::clone(&self.transfers).try_acquire_owned().ok()?;
-        holders.insert(key, held + 1);
-        Some(TransferSlot {
-            shared: Arc::clone(self),
-            address: key,
-            _permit: permit,
-        })
     }
 
     /// Registers an upload a stream carries; `None` when another stream
@@ -550,8 +514,8 @@ impl Server {
         let info = server_info(world.hello_info(), config.plugins.is_some())
             .map_err(|_| NetError::ServerInfo)?;
         let files = FileStore::open(&config.files_dir, &config.uploads_dir)?;
-        let plugins = config.plugins;
-        let plugins = plugins.map(|config| plugins::open(&mut world, config));
+        let open = |plugins| plugins::open(&mut world, plugins, config.limits.max_pages_held);
+        let plugins = config.plugins.map(open);
         let (plugins, opened) = plugins.transpose().map_err(NetError::Storage)?.unzip();
         let searches = SearchDesk::start(world.searcher()?).map_err(|_| NetError::WorldThread)?;
 

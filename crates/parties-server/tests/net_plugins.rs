@@ -22,6 +22,18 @@ mod log;
 mod messages;
 #[path = "net_plugins/notes.rs"]
 mod notes;
+#[path = "net_plugins/page.rs"]
+mod page;
+#[path = "net_plugins/page_bounds.rs"]
+mod page_bounds;
+#[path = "net_plugins/page_ends.rs"]
+mod page_ends;
+#[path = "net_plugins/page_hangs.rs"]
+mod page_hangs;
+#[path = "net_plugins/page_slow.rs"]
+mod page_slow;
+#[path = "net_plugins/pages.rs"]
+mod pages;
 #[path = "net_plugins/rooms.rs"]
 mod rooms;
 #[path = "net_plugins/runs.rs"]

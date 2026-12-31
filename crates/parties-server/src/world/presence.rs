@@ -21,6 +21,7 @@ impl World {
         let mark = self.outbox.mark();
         self.leave_voice(id);
         self.outbox.exclude_since(mark, id);
+        self.pages_of_gone(id);
         let Some(session) = self.sessions.remove(&id) else {
             return;
         };

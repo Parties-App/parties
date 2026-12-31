@@ -33,6 +33,7 @@ parts in more detail:
 | Socket wrapper | Inside the QUIC endpoint's I/O | Recognising server-query datagrams and handing them to a query task, which answers from a cached snapshot and signs each reply over the request's token (`ServerEndpoint::bind_with_queries`, `net::query`) |
 | Admission | One task on the endpoint's accept loop | Connection counters, the delay after failed authentications, Retry policy |
 | Connection task | One per connection | Handshake state machine, control stream parsing, rate limits, outbox, media ingress for that peer |
+| Page of a plugin | One task per open page, within that of its stream ([21](21-plugins.md) sections 4.4 and 6) | What waits for the plugin and for the client of that page, and the pace of both |
 | World task | Exactly one | All community state; authorization; event fan-out; routing snapshots |
 | Track forwarder | One per published video track | Ingress reorder buffer, per-viewer gates, keyframe request coalescing |
 | Storage | The world's own connection, on its thread: every write, and the reads of a bounded page | SQLite |

@@ -205,6 +205,7 @@ encoding gives its input back; memory is bounded by the length of the input
 | Addresses in the text of a message, and what the browser may be given | Peer | `message_links` |
 | Words of a search: every text a member can send is one, and none takes seconds in a small database | Peer | `chat_search` |
 | The manifest of an update, unsigned and behind a good signature; the list of features; the package an installer carries, and the channel that a client, an installer and a disk image say they were made for | Download, and what the release command signs | `update_manifest`, `update_features`, `update_package` |
+| The frames of an open page of a plugin, both halves of it | Member; server | `plugin_page` |
 | A package of a plugin and each kind of file in it (manifest, Fluent texts, components, pictures, sounds); the parts of it that a client fetches | Whoever made the plugin; server | `plugin_package`, `plugin_part` |
 | `server.toml` with the environment, files and values of `partiesctl`, metrics requests | Operator | `server_config`, `operator_files`, `operator_values`, `metrics_request` |
 

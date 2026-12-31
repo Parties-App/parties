@@ -27,16 +27,22 @@ opens = "nothing"
 "#;
 pub const NO_ANSWER: (Outcome, String) = (Outcome::NoAnswer, String::new());
 
-fn player(version: &str) -> TestPlugin {
-    obedient_as(MUSIC, version).with_settings(&format!("{SETTINGS}{PLAYS}"))
+pub fn player(version: &str) -> TestPlugin {
+    player_as(MUSIC, version)
 }
 
-/// The limits, but for how often one starts activities and gives commands.
+fn player_as(id: &str, version: &str) -> TestPlugin {
+    obedient_as(id, version).with_settings(&format!("{SETTINGS}{PLAYS}"))
+}
+
+/// The limits, but for how often one starts activities, opens their pages and
+/// gives commands.
 pub fn as_fast_as_it_goes() -> NetLimits {
     let any = RateLimit::per_second(1000, 1000);
     let limits = test_limits();
     let rate_budgets = limits.rate_budgets.clone();
     let rate_budgets = rate_budgets.with(RateClass::Activity, any);
+    let rate_budgets = rate_budgets.with(RateClass::OpenPage, any);
     NetLimits {
         rate_budgets: rate_budgets.with(RateClass::Command, any),
         ..limits
@@ -45,18 +51,26 @@ pub fn as_fast_as_it_goes() -> NetLimits {
 
 /// The plugin runs in these channels.
 pub async fn plays(owner: &mut Raw, channel_ids: &[u64]) {
-    installed_and_on(owner, &player("1.0.0"), MUSIC, "hush", "").await;
+    plays_as(owner, MUSIC, channel_ids).await;
+}
+
+pub async fn plays_as(owner: &mut Raw, id: &str, channel_ids: &[u64]) {
+    installed_and_on(owner, &player_as(id, "1.0.0"), id, "hush", "").await;
     let channels = v2::SetPluginChannels {
-        plugin_id: MUSIC.to_owned(),
+        plugin_id: id.to_owned(),
         channel_ids: channel_ids.into(),
     };
     owner.ok(Body::SetPluginChannels(channels)).await;
-    until(owner, MUSIC, PluginState::Running).await;
+    until(owner, id, PluginState::Running).await;
 }
 
 fn start_in(channel_id: u64) -> Body {
+    start_of(MUSIC, channel_id)
+}
+
+fn start_of(id: &str, channel_id: u64) -> Body {
     Body::StartActivity(v2::StartActivity {
-        plugin_id: MUSIC.to_owned(),
+        plugin_id: id.to_owned(),
         channel_id,
     })
 }
@@ -75,7 +89,11 @@ pub fn command(channel_id: u64, name: &str, arguments: &str) -> Body {
 }
 
 pub async fn started(by: &mut Raw, channel: u64) -> u64 {
-    match by.ok(start_in(channel)).await {
+    started_as(by, MUSIC, channel).await
+}
+
+pub async fn started_as(by: &mut Raw, id: &str, channel: u64) -> u64 {
+    match by.ok(start_of(id, channel)).await {
         Some(Payload::StartActivity(started)) => started.activity_id,
         other => panic!("it starts: {other:?}"),
     }
@@ -118,7 +136,7 @@ async fn next_of(by: &mut Raw) -> event::Body {
 }
 
 /// A text channel that only the owner and this member see.
-async fn hidden_channel(owner: &mut Raw, member: u64) -> u64 {
+pub async fn hidden_channel(owner: &mut Raw, member: u64) -> u64 {
     let target = |target, allow: Permissions, deny: Permissions| v2::Overwrite {
         allow: allow.bits(),
         deny: deny.bits(),

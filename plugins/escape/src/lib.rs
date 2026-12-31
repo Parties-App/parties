@@ -5,9 +5,9 @@
 //! how, and answers the page with what came of it. What it is told to do and
 //! what must come of it is in `crates/parties-plugin-host/tests/`.
 //!
-//! In a server that has no pages it does what its setting `orders` says, one
-//! after the other with a `;` between, when it starts and whenever its settings
-//! change, and writes what came of each into its log
+//! It does what its setting `orders` says as well, one after the other with a
+//! `;` between, when it starts and whenever its settings change, and writes
+//! what came of each into its log
 //! (`crates/parties-server/tests/net_plugins/`). A member has it do something
 //! with the command `obey`, and hears from `where` how a command reached it.
 //! It answers no other command.
@@ -69,7 +69,11 @@ impl bindings::Guest for Escape {
             match event {
                 Event::ViewMessage(message) => {
                     let text = String::from_utf8_lossy(&message.data).into_owned();
-                    let answer = obey(&mut state, text).await?;
+                    let answer = if text == "whose" {
+                        party::origin_of(&message)
+                    } else {
+                        obey(&mut state, text).await?
+                    };
                     // The page may be closed by now.
                     let _ = views::send(message.view, answer.as_bytes());
                 }

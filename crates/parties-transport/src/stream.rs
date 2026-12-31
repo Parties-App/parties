@@ -29,38 +29,10 @@ use thiserror::Error;
 
 use crate::close::{ConnectionLost, close, lost};
 
-/// The send priority of each kind of stream
-/// (`docs/architecture/03-protocol-v2.md` section 2, column "Priority").
-/// Data of a stream with a higher priority is sent first. Datagrams are not
-/// streams: the QUIC library puts them into a packet ahead of any stream
-/// data.
-pub mod priority {
-    use parties_proto::stream::StreamType;
-
-    /// The control stream: highest.
-    pub const CONTROL: i32 = 100;
-    /// A video frame stream that carries a keyframe.
-    pub const VIDEO_KEYFRAME: i32 = 60;
-    /// A video frame stream that carries a delta frame.
-    pub const VIDEO_DELTA: i32 = 50;
-    /// A bulk request: normal. It is also the priority a stream has when
-    /// nothing sets one.
-    pub const BULK: i32 = 0;
-    /// A file transfer or a profile picture upload: lowest.
-    pub const FILE: i32 = -50;
-
-    /// The priority of a stream of the given type. A video frame stream
-    /// starts as a delta frame; the keyframe flag of its header raises it.
-    #[must_use]
-    pub const fn of(stream_type: StreamType) -> i32 {
-        match stream_type {
-            StreamType::Control => CONTROL,
-            StreamType::Bulk => BULK,
-            StreamType::Upload | StreamType::Download | StreamType::PictureUpload => FILE,
-            StreamType::VideoFrame => VIDEO_DELTA,
-        }
-    }
-}
+/// The send priority of each kind of stream. Data of a stream with a higher
+/// priority is sent first. Datagrams are not streams: the QUIC library puts
+/// them into a packet ahead of any stream data.
+pub use parties_proto::stream::priority;
 
 /// Why an operation on a stream failed. The connection stays open unless
 /// the error is [`StreamError::Connection`].

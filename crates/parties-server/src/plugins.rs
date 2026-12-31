@@ -12,6 +12,7 @@
 
 mod activities;
 mod clock;
+mod pages;
 mod runs;
 
 use core::fmt;
@@ -35,6 +36,7 @@ use self::activities::ActivityRules;
 
 pub use self::activities::KeptActivity;
 pub use self::clock::PartyClock;
+pub use self::pages::{PageEar, PageNews};
 pub use self::runs::{
     Ear, Gauge, News, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun,
 };

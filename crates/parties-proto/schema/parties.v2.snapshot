@@ -120,6 +120,18 @@ enum parties.v2.KeyAlgorithm
   2 KEY_ALGORITHM_WEBAUTHN_ES256
   3 KEY_ALGORITHM_WEBAUTHN_ED25519
 
+enum parties.v2.PageEndReason
+  0 PAGE_END_REASON_UNSPECIFIED
+  1 PAGE_END_REASON_NOT_FOUND
+  2 PAGE_END_REASON_NOT_ALLOWED
+  3 PAGE_END_REASON_OVER
+  4 PAGE_END_REASON_BUSY
+  5 PAGE_END_REASON_NOT_RUNNING
+  6 PAGE_END_REASON_RESTARTED
+  7 PAGE_END_REASON_TOO_SLOW
+  8 PAGE_END_REASON_BROKEN
+  9 PAGE_END_REASON_RATE_LIMITED
+
 enum parties.v2.PictureFormat
   0 PICTURE_FORMAT_UNSPECIFIED
   1 PICTURE_FORMAT_JPEG
@@ -868,11 +880,44 @@ message parties.v2.NewMemberPolicy
   2 require_role: bool
   3 restricted: uint64
 
+message parties.v2.OpenPage
+  1 activity_id: uint64
+  2 language: string
+
 message parties.v2.Overwrite
   1 role_id: uint64 (oneof target)
   2 user_id: uint64 (oneof target)
   3 allow: uint64
   4 deny: uint64
+
+message parties.v2.PageClientFrame
+  1 open: message parties.v2.OpenPage (oneof kind)
+  2 message: bytes (oneof kind)
+  3 taken: uint32 (oneof kind)
+  4 picture: string (oneof kind)
+  reserved 5
+
+message parties.v2.PageCredit
+  1 messages: uint32
+  2 bytes: uint32
+
+message parties.v2.PageEnd
+  1 reason: enum parties.v2.PageEndReason
+  2 retry_after_ms: uint32
+
+message parties.v2.PagePicture
+  1 name: string
+  2 len: uint32
+  3 data: bytes
+
+message parties.v2.PageServerFrame
+  1 party_time_ms: uint64 (oneof kind)
+  2 message: bytes (oneof kind)
+  3 taken: message parties.v2.PageCredit (oneof kind)
+  4 picture: message parties.v2.PagePicture (oneof kind)
+  5 end: message parties.v2.PageEnd (oneof kind)
+  reserved 6
+  reserved 7
 
 message parties.v2.PasswordKdf
   1 algorithm: enum parties.v2.KdfAlgorithm

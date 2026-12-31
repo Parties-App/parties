@@ -65,13 +65,15 @@ pub enum RateClass {
     Activity,
     /// Commands of plugins.
     Command,
+    /// Opening pages of plugins.
+    OpenPage,
     /// Keyframe requests, per session (03 section 6.4).
     KeyframeRequest,
 }
 
 impl RateClass {
     /// Every rate class, in the order the design document lists them.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Presence,
         Self::Join,
         Self::ChatSend,
@@ -81,6 +83,7 @@ impl RateClass {
         Self::Admin,
         Self::Activity,
         Self::Command,
+        Self::OpenPage,
         Self::KeyframeRequest,
     ];
 
@@ -97,6 +100,7 @@ impl RateClass {
             Self::Admin => RATE_ADMIN,
             Self::Activity => RATE_ACTIVITY,
             Self::Command => RATE_COMMAND,
+            Self::OpenPage => RATE_OPEN_PAGE,
             Self::KeyframeRequest => RATE_KEYFRAME_REQUEST,
         }
     }
@@ -141,6 +145,9 @@ pub const RATE_ACTIVITY: RateLimit = RateLimit {
 
 /// Commands of plugins (21 section 6).
 pub const RATE_COMMAND: RateLimit = RateLimit::per_second(1, 5);
+
+/// Opening pages of plugins (21 section 6): four, and once more.
+pub const RATE_OPEN_PAGE: RateLimit = RateLimit::per_second(2, 8);
 
 /// Keyframe requests: 4 per second per session, burst 4 (03 sections 6.4
 /// and 9).

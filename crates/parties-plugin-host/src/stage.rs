@@ -7,13 +7,13 @@ use std::time::Instant;
 
 use parties_plugin_api::limits::MAX_ACTIVITIES;
 use parties_proto::picture;
+use parties_proto::plugins::page::check_picture_name;
 use parties_proto::prost::Message as _;
 
 use crate::bucket::Bucket;
 use crate::limits::{
-    MAX_PICTURE_LEN, MAX_PICTURE_NAME, MAX_PICTURE_SIDE, MAX_PICTURES, MAX_PICTURES_LEN,
-    PICTURES_A_SECOND, PICTURES_AT_ONCE, STATUS_EVERY, STATUS_LEN_A_SECOND, STATUS_LEN_AT_ONCE,
-    STATUS_OVERHEAD,
+    MAX_PAGE_PICTURE_LEN, MAX_PAGE_PICTURES, MAX_PICTURE_SIDE, MAX_PICTURES_LEN, PICTURES_A_SECOND,
+    PICTURES_AT_ONCE, STATUS_EVERY, STATUS_LEN_A_SECOND, STATUS_LEN_AT_ONCE, STATUS_OVERHEAD,
 };
 use crate::memory::Memory;
 use crate::world::{ActivityId, ActivityStatus, ViewId};
@@ -206,13 +206,15 @@ impl Stage {
             self.release(before.unwrap_or(0));
             return Ok(());
         }
-        let named = (1..=MAX_PICTURE_NAME).contains(&name.chars().count());
-        if !named || data.len() > MAX_PICTURE_LEN || !has_allowed_size(data) {
+        if check_picture_name(name).is_err()
+            || data.len() > MAX_PAGE_PICTURE_LEN
+            || !has_allowed_size(data)
+        {
             return Err(PictureRefused::Invalid);
         }
         let is_new = before.is_none();
         let after = self.pictures - before.unwrap_or(0) + data.len();
-        let too_many = is_new && activity.pictures.len() >= MAX_PICTURES;
+        let too_many = is_new && activity.pictures.len() >= MAX_PAGE_PICTURES;
         if too_many || after > MAX_PICTURES_LEN {
             return Err(PictureRefused::TooMany);
         }

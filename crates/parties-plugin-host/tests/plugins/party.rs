@@ -149,7 +149,7 @@ async fn it_sends_only_to_open_pages_and_no_more_than_fits() {
             ("party send-all 9 text", "refused closed"),
         ])
         .await;
-    escape.run.view_closed(2);
+    escape.run.line().view_closed(2);
     escape.expect(&[("party send 2 1", "refused closed")]).await;
     escape.run.line().activity_ended(5);
     escape

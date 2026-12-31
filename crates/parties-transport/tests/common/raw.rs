@@ -298,7 +298,11 @@ pub async fn auth_result(control: &mut Control) -> Result<(), i32> {
 
 /// Sends `Hello` and reads `HelloAck`.
 pub async fn greet(control: &mut Control) -> HelloAck {
-    control.send(&hello()).await;
+    greet_with(control, &hello()).await
+}
+
+async fn greet_with(control: &mut Control, hello: &ClientHandshake) -> HelloAck {
+    control.send(hello).await;
     let message: ServerHandshake = control.receive().await.expect("a HelloAck arrives");
     match message.kind {
         Some(server_handshake::Kind::HelloAck(hello_ack)) => hello_ack,
@@ -309,8 +313,17 @@ pub async fn greet(control: &mut Control) -> HelloAck {
 /// The whole handshake by hand: returns the control stream after the last
 /// `Ready` frame.
 pub async fn sign_in(connection: &quinn::Connection, user: &SigningKey) -> Control {
+    sign_in_with(connection, user, &hello()).await
+}
+
+/// The same with a `Hello` of the test's choosing.
+pub async fn sign_in_with(
+    connection: &quinn::Connection,
+    user: &SigningKey,
+    hello: &ClientHandshake,
+) -> Control {
     let mut control = Control::open(connection).await;
-    let hello_ack = greet(&mut control).await;
+    let hello_ack = greet_with(&mut control, hello).await;
     let server_key = PublicKey::from_slice(&hello_ack.server_identity).expect("a key");
     control
         .send(&authenticate(connection, user, &server_key))

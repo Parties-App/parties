@@ -437,3 +437,98 @@ message PluginLogLine {
 message FetchPluginLogResult {
   repeated PluginLogLine lines = 1;
 }
+
+// ---------------------------------------------------------------------------
+// Pages: the stream 0x05, one for each open page of an activity
+// ---------------------------------------------------------------------------
+
+// The first thing a client writes: which page it opens. The server answers
+// with the time, or with an end.
+message OpenPage {
+  uint64 activity_id = 1;
+  // Of whoever looks at it, a tag of BCP 47: "en", "pt-BR".
+  string language = 2;
+}
+
+// A frame from a client on the stream of a page.
+message PageClientFrame {
+  oneof kind {
+    // The first frame, and no other.
+    OpenPage open = 1;
+    // A message for the plugin, 16 KiB at most.
+    bytes message = 2;
+    // How much more of what the server sent was taken: messages and parts of
+    // pictures, each with its bytes and 64 for what is around it.
+    uint32 taken = 3;
+    // The page wants the picture of the activity with this name, and whatever
+    // takes its place later.
+    string picture = 4;
+  }
+  // What a person did on a finished page (section 13 there).
+  reserved 5;
+}
+
+// The plugin took so much more of what the page sent.
+message PageCredit {
+  uint32 messages = 1;
+  // The bytes in them.
+  uint32 bytes = 2;
+}
+
+// A part of a picture. The parts of one follow each other, with messages in
+// between and never with those of another picture.
+message PagePicture {
+  // On the first part only: which one it is, and how long it is in bytes. One
+  // that was not whole yet is given up with that. A length of 0: there is none
+  // with this name, or no more.
+  string name = 1;
+  uint32 len = 2;
+  // 16 KiB at most.
+  bytes data = 3;
+}
+
+// Why the server ends a page.
+enum PageEndReason {
+  PAGE_END_REASON_UNSPECIFIED = 0;
+  // There is no such activity for whoever asks.
+  PAGE_END_REASON_NOT_FOUND = 1;
+  // They see the activity and may not take part in it, or no longer.
+  PAGE_END_REASON_NOT_ALLOWED = 2;
+  // The activity is over, or they no longer see it.
+  PAGE_END_REASON_OVER = 3;
+  // The plugin has too much to do, or too many pages.
+  PAGE_END_REASON_BUSY = 4;
+  // The plugin does not run at the moment. `PluginChanged` says when it does.
+  PAGE_END_REASON_NOT_RUNNING = 5;
+  // The run of the plugin that knew the page is over. The client opens it
+  // again once the plugin runs.
+  PAGE_END_REASON_RESTARTED = 6;
+  // More waited for the page than may. The client opens it again.
+  PAGE_END_REASON_TOO_SLOW = 7;
+  // The client broke a rule of this stream.
+  PAGE_END_REASON_BROKEN = 8;
+  // Pages are opened too fast.
+  PAGE_END_REASON_RATE_LIMITED = 9;
+}
+
+message PageEnd {
+  PageEndReason reason = 1;
+  // With RATE_LIMITED: how long to wait.
+  uint32 retry_after_ms = 2;
+}
+
+// A frame from the server on the stream of a page.
+message PageServerFrame {
+  oneof kind {
+    // The time of the party in milliseconds: first, and every 30 seconds.
+    uint64 party_time_ms = 1;
+    // A message of the plugin, 64 KiB at most.
+    bytes message = 2;
+    PageCredit taken = 3;
+    PagePicture picture = 4;
+    // The last frame.
+    PageEnd end = 5;
+  }
+  // A finished page and the sounds to play with it (section 13 there).
+  reserved 6, 7;
+}

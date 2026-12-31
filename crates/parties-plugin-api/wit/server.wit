@@ -202,9 +202,18 @@ interface views {
         too-many,
     }
 
-    /// Arrives once, whole, and behind what was sent to the view before. A view that does not keep up is closed.
+    /// Arrives once, whole, and behind what was sent to the view before. A view gets 512 KiB at once and then 128 KiB a
+    /// second, each message with 64 bytes for what is around it. What is above that waits for the view, 1 MiB at most and
+    /// for 30 seconds; a view for which more waits is closed.
+    ///
+    /// So a view that reads and is sent no more than it gets stays open if its line carries within 30 seconds what is said:
+    /// 160 kbit/s for 512 KiB at once, 1.1 Mbit/s for 128 KiB every second, and as much again while pictures come. The one
+    /// exception is a server whose views together hold more than 64 MiB: then those of the plugin with most of it are closed.
+    ///
+    /// This does not wait for the view. It waits while the plugin says more than 4 MiB a second to all its views together,
+    /// with 4 MiB at once, and the wait counts to the 30 seconds after which a plugin that takes no event is ended.
     send: func(view: view-id, data: list<u8>) -> result<_, send-error>;
-    /// The same to every open view of the activity.
+    /// The same to every open view of the activity, and it counts for each of them.
     send-all: func(activity: activity-id, data: list<u8>) -> result<_, send-error>;
     /// A picture the pages of the activity may name, such as the cover of a track. The same name again replaces it, an
     /// empty one removes it. It is sent to a client when its page names it, and is gone with the activity.

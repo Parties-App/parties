@@ -20,10 +20,12 @@
 //!
 //! The plugins that are wanted run in tasks of their own, which one place owns
 //! ([`runs`]); [`engine`] compiles and starts them, [`party`] answers what they
-//! ask, and [`notes`] keeps one that ends the server from doing so for ever.
+//! ask, [`pages`] are what members have open of them, and [`notes`] keeps one
+//! that ends the server from doing so for ever.
 
 mod engine;
 mod notes;
+pub(super) mod pages;
 mod party;
 mod runs;
 mod store;
@@ -50,6 +52,7 @@ use crate::world::PluginTicket;
 
 use self::engine::Engine;
 use self::notes::{Found, Notes};
+use self::pages::AllPages;
 pub(crate) use self::store::PluginStore;
 use self::store::{Incoming, NotThePackage, check};
 use super::command::{Command, HostAction, refused};
@@ -93,6 +96,8 @@ pub(crate) struct Plugins {
     pub store: PluginStore,
     /// Which of them the world wants to run: only the last counts.
     pub wanted: watch::Sender<PluginRuns>,
+    /// What their open pages have in common.
+    pub pages: AllPages,
 }
 
 /// The plugins of a server that has begun to run.
@@ -147,6 +152,7 @@ struct ToRead {
 pub(super) fn open(
     world: &mut World,
     config: PluginConfig,
+    max_pages_held: usize,
 ) -> Result<(Plugins, Opened), StorageError> {
     let durable = world.durable();
     let (store, gone) = PluginStore::open(&config.dir, &durable.plugins, &durable.removed_plugins);
@@ -176,6 +182,7 @@ pub(super) fn open(
     let plugins = Plugins {
         store: store.clone(),
         wanted: sender,
+        pages: AllPages::new(clock, max_pages_held),
     };
     let opened = Opened {
         config,

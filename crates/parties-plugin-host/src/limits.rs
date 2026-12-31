@@ -5,16 +5,18 @@
 use std::time::Duration;
 
 use parties_plugin_api::limits::MAX_CONNECTIONS;
+// The clients hold these as well: messages of a page to its plugin and back,
+// and pictures.
+pub use parties_proto::limits::{
+    MAX_PAGE_LEN, MAX_PAGE_MESSAGE_LEN, MAX_PAGE_MESSAGES, MAX_PAGE_PICTURE_LEN,
+    MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURES, MAX_PAGE_REQUEST_LEN,
+};
 
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
 
 // Section 4.1: the queues.
 
-/// The most messages of one page that wait for the plugin.
-pub const MAX_PAGE_MESSAGES: usize = 64;
-/// The most bytes of them.
-pub const MAX_PAGE_LEN: usize = 256 * KIB;
 /// The most other events that wait. What starts and ends activities and the
 /// plugin itself has a place beside them.
 pub const MAX_EVENTS: usize = 1024;
@@ -252,8 +254,6 @@ pub const MAX_LOG_LEN: usize = MIB;
 
 // Section 4.3: what a plugin says to people.
 
-/// The largest message to a page.
-pub const MAX_MESSAGE_LEN: usize = 64 * KIB;
 /// The time between two status lines of an activity.
 pub const STATUS_EVERY: Duration = Duration::from_secs(1);
 /// The bytes of status lines a plugin may show in a second, all its activities
@@ -271,14 +271,8 @@ pub const STATUS_OVERHEAD: u32 = 64;
 pub const MAX_STARTS: usize = 10;
 /// See [`MAX_STARTS`].
 pub const STARTS_IN: Duration = Duration::from_secs(10);
-/// The largest picture, in bytes.
-pub const MAX_PICTURE_LEN: usize = 512 * KIB;
 /// The most pixels on a side of one.
 pub const MAX_PICTURE_SIDE: u32 = 1024;
-/// The most characters of its name.
-pub const MAX_PICTURE_NAME: usize = 128;
-/// The most pictures of an activity.
-pub const MAX_PICTURES: usize = 64;
 /// The most bytes of the pictures of a plugin. They count to its memory.
 pub const MAX_PICTURES_LEN: usize = 32 * MIB;
 /// How many pictures a second a plugin may give.

@@ -101,6 +101,7 @@ targets! {
     datagram
     video_header
     server_query
+    plugin_page
     text_rules
     join_link
     join_code

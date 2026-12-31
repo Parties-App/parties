@@ -7,6 +7,7 @@
 //! concern of `parties-plugin-api`, which reads the packages.
 
 mod activities;
+pub mod page;
 
 use core::fmt;
 use std::collections::HashSet;

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use parties_proto::limits::{
-    MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_TEXT_ARGUMENTS, MAX_PLUGIN_TEXT_KEY_CHARS,
+    MAX_ACTIVITY_STATUS_CHARS, MAX_PAGE_PICTURE_NAME, MAX_PLUGIN_TEXT_ARGUMENTS,
+    MAX_PLUGIN_TEXT_KEY_CHARS,
 };
 use parties_proto::plugins::check_status;
 use parties_proto::v2::plugin_argument::Value;
@@ -206,7 +207,7 @@ fn an_activity_has_sixty_four_pictures_and_a_plugin_so_many_a_second() {
     // The number, however long one waits.
     let hour = start + Duration::from_secs(3600);
     let has = stage.activities[&1].pictures.len();
-    for index in has..MAX_PICTURES {
+    for index in has..MAX_PAGE_PICTURES {
         assert_eq!(again(&mut stage, &format!("cover-{index}"), hour), Ok(()));
     }
     let hour = hour + Duration::from_secs(3600);
@@ -244,13 +245,13 @@ fn what_is_no_picture_is_refused() {
         ("a", b"\x89PNG\r\n\x1a\n".to_vec()),
         ("a", png(MAX_PICTURE_SIDE + 1, 100)),
         ("a", png(0, 100)),
-        ("a", png(8, MAX_PICTURE_LEN + 1)),
+        ("a", png(8, MAX_PAGE_PICTURE_LEN + 1)),
         ("", png(8, 100)),
     ];
     for (name, data) in refused {
         assert_eq!(stage.set_picture(1, name, &data, start), invalid);
     }
-    let name = "n".repeat(MAX_PICTURE_NAME + 1);
+    let name = "n".repeat(MAX_PAGE_PICTURE_NAME + 1);
     assert_eq!(stage.set_picture(1, &name, &png(8, 100), start), invalid);
     assert_eq!(stage.set_picture(7, "a", &png(8, 100), start), invalid);
 }

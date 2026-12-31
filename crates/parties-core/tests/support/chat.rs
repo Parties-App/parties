@@ -1589,6 +1589,6 @@ async fn stream_of(
             reply(&mut send, &answer).await?;
             send.finish()
         }
-        StreamType::Control | StreamType::VideoFrame => Ok(()),
+        StreamType::Control | StreamType::Plugin | StreamType::VideoFrame => Ok(()),
     }
 }

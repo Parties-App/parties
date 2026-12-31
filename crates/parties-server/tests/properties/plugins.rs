@@ -1,14 +1,16 @@
 //! The requests about plugins, as the generator draws them.
 
-use parties_perm::ChannelId;
+use parties_perm::{ChannelId, UserId};
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::world::PostError;
+use parties_proto::ids::SessionId;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::{self, client_frame::Body};
 use parties_server::world::AskingPlugin;
 use parties_testkit::TestPlugin;
 use proptest::prelude::*;
 
+use super::common::mirror::Mirror;
 use super::common::playing::{command, end, failed, line, plain, start};
 use super::common::plugins::{announce, facts};
 use super::common::{Client, Harness, OWNER_SEED};
@@ -116,6 +118,12 @@ pub enum PluginRequest {
         channel: u8,
         what: u8,
     },
+    /// Before it, a page of an activity is opened by whoever asks, or one of
+    /// the open pages is closed.
+    Page {
+        which: u8,
+        opens: bool,
+    },
     /// `runs`: before it, a plugin that is wanted runs, or fails.
     Log {
         plugin: u8,
@@ -150,8 +158,11 @@ pub fn requests() -> impl Strategy<Value = PluginRequest> {
         3 => place().prop_map(|at| PluginRequest::Give { at }),
         1 => (some, any::<bool>()).prop_map(|(plugin, works)| PluginRequest::Answer { plugin, works }),
         8 => scene(),
-        3 => (some, some, 0u8..4)
-            .prop_map(|(plugin, channel, what)| PluginRequest::Acts { plugin, channel, what }),
+        3 => (some, some, 0u8..8).prop_map(|(plugin, channel, what)| match what {
+            0..4 => PluginRequest::Acts { plugin, channel, what },
+            4..7 => PluginRequest::Page { which: plugin, opens: true },
+            _ => PluginRequest::Page { which: plugin, opens: false },
+        }),
     ]
 }
 
@@ -246,19 +257,41 @@ fn begins(h: &mut Harness, which: u8, channels: &[ChannelId]) {
         if let Some(channel) = first.first() {
             h.leaves_open(owner, &plugin, *channel);
         }
+        // Everybody who is there looks at one.
+        for client in everybody(h) {
+            opens_page(h, client, which);
+        }
     }
+}
+
+/// Somebody opens a page of one of the activities, and has it exactly when they
+/// may and its plugin runs.
+fn opens_page(h: &mut Harness, by: Client, which: u8) {
+    let activities: Vec<u64> = h.durable().activities.keys().map(|id| id.0).collect();
+    let Some(activity) = pick(&activities, which) else {
+        assert!(h.open_page(by, 1).is_err(), "there is nothing to open");
+        return;
+    };
+    let may = h.may_open_page(by, activity);
+    let opened = h.open_page(by, activity);
+    assert_eq!(opened.is_ok(), may, "{opened:?}");
 }
 
 /// The owner, if one is there.
 fn owner_of(h: &Harness) -> Option<Client> {
     let owner = h.durable().owner?;
-    let mut mirrors = h.mirrors.iter();
-    let (session, _) = mirrors.find(|(_, mirror)| mirror.user == owner.0)?;
-    Some(Client {
+    everybody(h).into_iter().find(|client| client.user == owner)
+}
+
+/// All who are signed in. Nothing goes by the seed of these.
+fn everybody(h: &Harness) -> Vec<Client> {
+    let mirrors = h.mirrors.iter();
+    let client = |(session, mirror): (&SessionId, &Mirror)| Client {
         seed: OWNER_SEED,
         session: *session,
-        user: owner,
-    })
+        user: UserId(mirror.user),
+    };
+    mirrors.map(client).collect()
 }
 
 /// The owner turns a plugin on in these channels, as far as that goes.
@@ -414,6 +447,18 @@ impl PluginRequest {
                 if let (Some(channel), Some(by)) = (pick(channels, *channel), pick(&members, *what))
                 {
                     acts(h, &plugin, channel, by, *what);
+                }
+                Body::ListPlugins(v2::ListPlugins {})
+            }
+            Self::Page { which, opens } => {
+                if *opens {
+                    opens_page(h, by, *which);
+                } else {
+                    let pages = h.open_pages();
+                    let one = pick(&pages.iter().collect::<Vec<_>>(), *which);
+                    if let Some(page) = one {
+                        h.close_page(page);
+                    }
                 }
                 Body::ListPlugins(v2::ListPlugins {})
             }

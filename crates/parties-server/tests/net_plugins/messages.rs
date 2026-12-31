@@ -2,7 +2,7 @@
 //! today and one that knows no feature of the protocol.
 
 #[path = "../../../parties-transport/tests/common/mod.rs"]
-mod transport;
+pub mod transport;
 
 use parties_plugin_host::limits::{MAX_LOG_LINES, POSTS_IN};
 use parties_proto::v2::server_frame::Kind as Frame;
@@ -16,13 +16,13 @@ use super::*;
 const NAME: &str = "A plugin of the tests";
 
 /// A client that names no feature when it signs in.
-struct Old {
-    client: raw::Client,
+pub struct Old {
+    pub client: raw::Client,
     control: raw::Control,
 }
 
 impl Old {
-    async fn sign_in(server: &TestServer, seed: u8) -> Self {
+    pub async fn sign_in(server: &TestServer, seed: u8) -> Self {
         let client = raw::connect(server.address).await;
         let control = raw::sign_in(&client.connection, &wire::key(seed)).await;
         Self { client, control }

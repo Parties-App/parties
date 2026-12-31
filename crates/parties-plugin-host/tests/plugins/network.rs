@@ -6,13 +6,14 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use parties_plugin_host::limits::MAX_LOOKUPS;
 use parties_plugin_host::{End, Failure, HostOptions, Outside, PluginHost};
 
 use crate::common::endings::asks_when_quiet;
 use crate::common::outside::{Home, LOCALHOST, Names, outside, servers, until};
-use crate::common::{Escape, MANIFEST, escape as escape_code};
+use crate::common::{Escape, FOREVER, MANIFEST, escape as escape_code};
 
 /// Lets a plugin ask for everything, so that only the addresses are in the
 /// way.
@@ -264,12 +265,16 @@ async fn nobody_comes_in_but_on_the_ports_the_host_names() {
 
 /// Comes in as soon as somebody listens, and says hello.
 fn visit(port: u16) -> String {
+    let start = Instant::now();
     let mut stream = loop {
         match TcpStream::connect((LOCALHOST, port)) {
             Ok(stream) => break stream,
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+            Err(error) => assert!(start.elapsed() < FOREVER, "nobody listens: {error}"),
         }
+        std::thread::sleep(Duration::from_millis(5));
     };
+    let patience = Some(FOREVER);
+    stream.set_read_timeout(patience).expect("it is open");
     stream.write_all(b"hello").expect("it hears");
     stream.shutdown(Shutdown::Write).expect("it is open");
     let mut answer = String::new();

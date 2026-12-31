@@ -1,4 +1,4 @@
-//! Framing of control and bulk streams
+//! Framing of the streams that carry messages
 //! (`docs/architecture/03-protocol-v2.md` section 3).
 //!
 //! A stream carries frames of `[length varint][protobuf message]`. The
@@ -50,7 +50,7 @@ use thiserror::Error;
 use crate::codes::CloseCode;
 use crate::limits::{
     MAX_BULK_FRAME_LEN, MAX_CONTROL_FRAME_LEN, MAX_CONTROL_FRAME_LEN_PRE_AUTH,
-    MAX_TRANSFER_FRAME_LEN,
+    MAX_PAGE_CLIENT_FRAME_LEN, MAX_PAGE_SERVER_FRAME_LEN, MAX_TRANSFER_FRAME_LEN,
 };
 use crate::varint::VarInt;
 
@@ -129,6 +129,12 @@ impl FrameCodec {
     /// The headers and replies of a file transfer stream: 4 KiB. The bytes
     /// of the file are not framed ([`crate::transfer`]).
     pub const TRANSFER: Self = Self::new(MAX_TRANSFER_FRAME_LEN);
+
+    /// What a client writes on the stream of a page ([`crate::plugins::page`]).
+    pub const PAGE_TO_SERVER: Self = Self::new(MAX_PAGE_CLIENT_FRAME_LEN);
+
+    /// What a server writes there.
+    pub const PAGE_TO_CLIENT: Self = Self::new(MAX_PAGE_SERVER_FRAME_LEN);
 
     /// A codec whose frames carry at most `max_len` bytes of message.
     #[must_use]

@@ -195,6 +195,7 @@ impl World {
         });
         // Before the clients hear that the plugin does not run.
         self.settle_activities();
+        self.settle_pages();
         self.settle_commands();
         self.tell_running_plugins();
         runs
@@ -258,6 +259,11 @@ impl World {
         now: Timestamp,
     ) -> Outcome {
         self.begin(now);
+        let desk = self.plugins.as_ref();
+        if desk.is_some_and(|desk| desk.runs.is_current(plugin, run)) {
+            // Whatever became of it, the run that knew them is no more.
+            self.pages_restart(plugin);
+        }
         let runs = self.plugins.as_mut().map(|desk| &mut desk.runs);
         if let Some(runs) = runs
             && let Some(current) = runs.current.get_mut(plugin)

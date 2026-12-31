@@ -13,6 +13,8 @@
 //! closes it, its client leaves ([`Command::Leave`]), or its connection
 //! reports the end through [`SessionGuard`].
 
+mod answers;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -141,35 +143,8 @@ impl WorldTask {
                 kind,
                 permit,
             } => {
-                let handled = self.world.handle(session, *frame, now);
-                let mut response = handled.response;
-                let mut outcome = handled.outcome;
-                // A request that ends its own session (`LeaveServer`) is
-                // answered before the session closes: the close goes out
-                // after the response.
-                let own_close = outcome
-                    .closes
-                    .iter()
-                    .position(|close| close.session == session)
-                    .map(|index| outcome.closes.remove(index));
-                self.apply(outcome);
-                if kind == Some(RequestKind::FetchServerStats) {
-                    self.complete_stats(&mut response);
-                }
-                self.shared.requests.record(kind, response.status.as_ref());
+                self.request(session, *frame, kind, now);
                 drop(permit);
-                self.send(
-                    session,
-                    &v2::ServerFrame {
-                        kind: Some(Kind::Response(response)),
-                    },
-                );
-                if let Some(close) = own_close {
-                    self.apply(Outcome {
-                        closes: vec![close],
-                        ..Outcome::default()
-                    });
-                }
             }
             Command::Bulk {
                 session,
@@ -303,22 +278,6 @@ impl WorldTask {
                 let _ = reply.send(());
             }
         }
-    }
-
-    /// The answer to a bulk request.
-    fn answer_bulk(
-        &mut self,
-        kind: Option<RequestKind>,
-        handled: BulkHandled,
-        reply: oneshot::Sender<Vec<v2::Response>>,
-    ) {
-        self.apply(handled.outcome);
-        let status = handled
-            .frames
-            .iter()
-            .find_map(|frame| frame.status.as_ref());
-        self.shared.requests.record(kind, status);
-        let _ = reply.send(handled.frames);
     }
 
     /// `SearchMessages`: begun here and answered in
@@ -560,37 +519,6 @@ impl WorldTask {
         }
     }
 
-    fn complete_stats(&mut self, response: &mut v2::Response) {
-        let Some(Payload::FetchServerStats(stats)) = response.payload.as_mut() else {
-            return;
-        };
-        stats.unauthenticated_connections = self.shared.table().unauthenticated();
-        let (ingress, egress) = self.bandwidth();
-        stats.ingress_bps = ingress;
-        stats.egress_bps = egress;
-    }
-
-    /// Bits per second in and out, over a window of about ten seconds: the
-    /// rate since the window started, which starts again every ten seconds.
-    fn bandwidth(&mut self) -> (u64, u64) {
-        let traffic = &self.shared.traffic;
-        let ingress = traffic.ingress.load(Ordering::Relaxed);
-        let egress = traffic.egress.load(Ordering::Relaxed);
-        let (start, start_in, start_out) = self.bandwidth_mark;
-        let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        if elapsed_ms >= 1000 {
-            let rate = |bytes: u64| bytes.saturating_mul(8_000) / elapsed_ms;
-            self.bandwidth = (
-                rate(ingress.saturating_sub(start_in)),
-                rate(egress.saturating_sub(start_out)),
-            );
-        }
-        if elapsed_ms >= 10_000 {
-            self.bandwidth_mark = (std::time::Instant::now(), ingress, egress);
-        }
-        self.bandwidth
-    }
-
     fn encode(&self, frame: &v2::ServerFrame) -> Option<Bytes> {
         let mut bytes = BytesMut::new();
         match self.codec.encode(frame, &mut bytes) {
@@ -633,6 +561,9 @@ impl WorldTask {
                     self.push(recipient, bytes.clone(), &mut overflowed);
                 }
             }
+        }
+        for (session, response) in outcome.answers {
+            self.answer(session, Some(RequestKind::RunCommand), response);
         }
         let mut media_changed = false;
         for close in outcome.closes {

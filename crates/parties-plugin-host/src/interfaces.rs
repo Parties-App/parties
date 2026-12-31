@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parties_plugin_api::manifest::SettingKind;
+use parties_proto::plugins::check_status;
 
 use crate::bindings::parties::plugin::activities::{self, StartError, Status};
 use crate::bindings::parties::plugin::party::{self, Channel, Right, RoleAnswer};
@@ -18,7 +19,8 @@ use crate::bindings::parties::plugin::views::{self, PictureError, SendError};
 use crate::bindings::parties::plugin::{events, time, types};
 use crate::limits::MAX_MESSAGE_LEN;
 use crate::plugin::Plugin;
-use crate::stage::{PictureRefused, status_fault};
+use crate::stage::PictureRefused;
+use crate::texts::wire_status;
 use crate::world::{ActivityId, ChannelId, Member, MemberId, ViewId, World};
 
 pub use audio::Sound;
@@ -80,6 +82,9 @@ impl activities::Host for Plugin {
         channel: ChannelId,
         by: MemberId,
     ) -> wasmtime::Result<Result<ActivityId, StartError>> {
+        if !self.shared.deeds.start(Instant::now()) {
+            return Ok(Err(StartError::TooMany));
+        }
         Ok(self.shared.world.start_activity(channel, by).await)
     }
 
@@ -88,7 +93,8 @@ impl activities::Host for Plugin {
         activity: ActivityId,
         status: Option<Status>,
     ) -> wasmtime::Result<()> {
-        if let Some(fault) = status.as_ref().and_then(status_fault) {
+        let status = status.map(wire_status);
+        if let Some(Err(fault)) = status.as_ref().map(check_status) {
             let line = format!("a status line was not shown: {fault}");
             self.shared.log.note(&line);
             return Ok(());

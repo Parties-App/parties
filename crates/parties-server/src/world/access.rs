@@ -286,6 +286,9 @@ pub(super) enum Reply {
     Channel(ChannelId, fn(v2::ChannelResult) -> Payload),
     /// A chat message as it is now, in the result type of the request.
     Message(Box<StoredMessage>, fn(v2::MessageResult) -> Payload),
+    /// The answer comes with a later call, in
+    /// [`Outcome::answers`](crate::outcome::Outcome::answers).
+    Later,
     /// The settings as they are now, and whether the server asks for the
     /// bytes of the picture the request named.
     Settings { picture_wanted: bool },
@@ -343,8 +346,8 @@ impl Authorized {
     }
 
     /// The channel the requirement was evaluated in: the one the request
-    /// names, the one of the message it names, or the session's voice
-    /// channel. `None` for a server-wide requirement and for one that was
+    /// names, the one of the message or activity it names, or the session's
+    /// voice channel. `None` for a server-wide requirement and for one that was
     /// evaluated in the voice channels of another member.
     pub(super) const fn channel(&self) -> Option<ChannelId> {
         self.channel
@@ -418,6 +421,10 @@ impl World {
         };
         let (channel, held) =
             match requirement.place {
+                Place::Activity(id) => {
+                    let activity = self.d.activities.get(&id).ok_or_else(Reject::not_found)?;
+                    (Some(activity.channel), visible(activity.channel)?)
+                }
                 Place::Server => (None, perm.server_wide(now)),
                 Place::Channel(id) => (Some(id), visible(id)?),
                 Place::Message(_) => {

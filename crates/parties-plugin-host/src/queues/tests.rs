@@ -67,7 +67,7 @@ fn command(id: u64) -> Command {
 
 /// One whose first event was taken.
 fn begun(now: Instant) -> Queues {
-    let mut queues = Queues::new(Vec::new(), now);
+    let mut queues = Queues::new(now);
     assert_eq!(told(&mut queues, now), ["configured"]);
     queues
 }
@@ -99,12 +99,19 @@ fn told(queues: &mut Queues, now: Instant) -> Vec<String> {
 #[test]
 fn a_run_begins_with_its_settings_and_what_runs_already() {
     let now = Instant::now();
-    let mut queues = Queues::new(vec![activity(1), activity(2)], now);
+    let with_two = || {
+        let mut queues = Queues::new(now);
+        for id in [1, 2] {
+            queues.activity_started(activity(id), now).expect("room");
+        }
+        queues
+    };
+    let mut queues = with_two();
     queues.stop(now);
     // What is asked of a plugin that has not begun waits for its first event.
     let events = told(&mut queues, now);
     assert_eq!(events, ["configured", "stopping"]);
-    let mut queues = Queues::new(vec![activity(1), activity(2)], now);
+    let mut queues = with_two();
     assert_eq!(
         told(&mut queues, now),
         ["configured", "started-1", "started-2"]
@@ -206,7 +213,8 @@ fn a_full_queue_refuses_what_can_be_refused_and_keeps_the_last_state_of_the_rest
     queues.chat_message(chat, now);
     assert_eq!(queues.chat_left_out(), None);
     // What decides over an activity always finds room.
-    queues.activity_started(activity(9), now);
+    let started = queues.activity_started(activity(9), now);
+    assert_eq!(started, Ok(()));
     let events = told(&mut queues, now);
     let rest: Vec<_> = events
         .iter()
@@ -254,25 +262,59 @@ fn when_too_many_came_and_went_the_plugin_is_told_to_ask_who_is_there() {
     assert!(queues.pages.is_empty());
 }
 
+/// The plugin may know its number already: from the answer to its own start, or
+/// from a command that waits. It would believe in it for ever.
 #[test]
-fn an_activity_that_ended_unheard_is_not_told_of() {
+fn an_activity_that_ended_unheard_is_told_with_its_start_and_its_end() {
     let now = Instant::now();
     let mut queues = begun(now);
-    for id in 0..100_000 {
-        queues.activity_started(activity(id), now);
-        queues.activity_ended(id, now);
-    }
-    assert!(!queues.waits());
-    queues.activity_started(activity(1), now);
+    let mut named = command(7);
+    named.activity = Some(1);
+    queues.command(named, now).expect("room");
+    queues.activity_started(activity(1), now).expect("room");
     queues.view_opened(view(4), now).expect("room");
     queues.message(message(4, 1), now).expect("room");
     queues.view_closed(4, now);
-    queues.passed(joined(2), now);
-    queues.activity_started(activity(2), now);
+    queues.activity_started(activity(2), now).expect("room");
     queues.activity_ended(1, now);
     let events = told(&mut queues, now);
-    assert_eq!(events, ["joined-2", "started-2"]);
+    assert_eq!(
+        events,
+        [
+            "command-7",
+            "started-1",
+            "opened-4",
+            "message-4",
+            "closed-4",
+            "started-2",
+            "ended-1"
+        ]
+    );
     assert_eq!((queues.ordinary, queues.pages.len()), (0, 0));
+}
+
+#[test]
+fn so_many_ends_of_activities_wait_and_then_none_begins() {
+    let now = Instant::now();
+    let mut queues = begun(now);
+    let most = MAX_ENDS_UNHEARD as u64;
+    for id in 0..most {
+        queues.activity_started(activity(id), now).expect("room");
+        queues.activity_ended(id, now);
+    }
+    for _ in 0..1000 {
+        assert_eq!(queues.activity_started(activity(most), now), Err(Busy));
+    }
+    assert_eq!(queues.events.len(), 2 * MAX_ENDS_UNHEARD);
+    // The start of the first makes no room, its end does.
+    let _ = queues.take(now);
+    assert_eq!(queues.activity_started(activity(most), now), Err(Busy));
+    let _ = queues.take(now);
+    assert_eq!(queues.activity_started(activity(most), now), Ok(()));
+    let events = told(&mut queues, now);
+    let ends = events.iter().filter(|word| word.starts_with("ended"));
+    assert_eq!(ends.count(), MAX_ENDS_UNHEARD - 1);
+    assert_eq!(events.last().map(String::as_str), Some("started-64"));
 }
 
 #[test]
@@ -295,7 +337,8 @@ fn stopping_comes_before_what_waits_and_nothing_comes_behind_it() {
     queues.stop(now);
     assert_eq!(told(&mut queues, now), ["stopping"]);
     assert!(queues.is_over());
-    queues.activity_started(activity(1), now);
+    let started = queues.activity_started(activity(1), now);
+    assert_eq!(started, Ok(()), "nobody has to know that it is over");
     assert_eq!(told(&mut queues, now), Vec::<String>::new());
     assert!(!queues.waits());
 }

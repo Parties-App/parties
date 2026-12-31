@@ -119,7 +119,7 @@ async fn a_sound_ends_when_all_of_it_was_sent() {
 #[tokio::test]
 async fn a_sound_ends_with_its_activity() {
     let mut escape = start().await;
-    let started = escape.run.activity_started(new_activity(2));
+    let started = escape.run.line().activity_started(new_activity(2));
     started.expect("room");
     escape
         .expect(&[
@@ -129,7 +129,7 @@ async fn a_sound_ends_with_its_activity() {
         .await;
     // It waits for room, and hears that none will come.
     escape.tell(1, "sound write 9600000 5000");
-    escape.run.activity_ended(2);
+    escape.run.line().activity_ended(2);
     let written = escape.answer(1).await;
     assert!(written.ends_with(" then dropped"), "{written}");
     until("it ends", || end_of(&escape, 1).is_some()).await;
@@ -221,7 +221,7 @@ async fn sounds_count_to_what_is_held_for_a_plugin() {
     // the others are of a page each.
     let mut played = 0;
     for activity in 2..60 {
-        let started = escape.run.activity_started(new_activity(activity));
+        let started = escape.run.line().activity_started(new_activity(activity));
         started.expect("room");
         let answer = escape.ask(&format!("sound keep {activity} stereo")).await;
         if answer == "refused busy" {

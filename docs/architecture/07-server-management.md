@@ -183,10 +183,11 @@ settings, channels, turned on or off, removed. The target has the id of the
 plugin as its name. A setting is there by its key with both values, a secret as
 "changed", also one that an update dropped. Channels that were added and
 channels that were taken away are there by their ids, as an overwrite is, for
-whoever may read the log. A message of a plugin that a moderator deleted is
-there as every other, with the id of the plugin besides. The entry about a
-package that was found missing or changed at a start has no actor; one that only
-could not be read makes none. The server's own word has no actor either when it
+whoever may read the log. That somebody started or ended an activity is not
+there. A message of a plugin that a moderator deleted is there as every other,
+with the id of the plugin besides. The entry about a package that was found
+missing or changed at a start has no actor; one that only could not be read
+makes none. The server's own word has no actor either when it
 turns plugins off because it ended while they ran ([21](21-plugins.md) section
 4.4).
 
@@ -216,6 +217,7 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   plugins list | install <file> | approve <id> | set <id> <key> [<value>]
          | channels <id> <channel>... | on <id> | off <id>
          | remove <id> [--keep-files] | log <id>
+         | activities | end <activity>
   stats
   permissions                         the names the options take for permissions
   identity new | show                 make a key file; show its public key
@@ -271,6 +273,11 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   says whether a plugin runs, what it takes of the machine, and why it does not
   run and when it is tried again. `log` prints the newest lines a plugin wrote,
   with what the server says of its runs; control characters are shown and not obeyed.
+  `activities` lists what plugins do in the channels the identity sees, with who
+  started it and its line, and `end` ends one: that needs `ManageChannels` in
+  its channel, or `MuteMembers` for a plugin that may play sound. A line that
+  the plugin has in several languages is shown by its name in the package and
+  what is put into it.
 - `--json` output for scripts: one object per line, identifiers as strings.
   The exit code tells the failures apart: 2 bad arguments, 3 could not
   connect or not admitted, 4 server key not trusted, 5 refused by the server

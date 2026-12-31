@@ -10,6 +10,8 @@
 //! nothing is, and it may be missing. A plugin that is on and lacks nothing is
 //! wanted, and does what the [`RunState`] of its run says.
 
+mod activities;
+mod clock;
 mod runs;
 
 use core::fmt;
@@ -27,8 +29,15 @@ use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::{self, PluginOpens, PluginSettingKind, PluginState};
 
 use crate::ids::PluginNumber;
+use crate::model::ChannelKind;
 
-pub use self::runs::{Ear, Gauge, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun};
+use self::activities::ActivityRules;
+
+pub use self::activities::KeptActivity;
+pub use self::clock::PartyClock;
+pub use self::runs::{
+    Ear, Gauge, News, OffBecause, PluginRuns, Removal, RunId, RunState, WantedRun,
+};
 
 /// What the server keeps of a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +108,8 @@ pub struct PluginFacts {
     /// It asks to hear voices or to read messages.
     overhears: bool,
     plays_sound: bool,
+    /// Where its activities run, if it has any.
+    activity: Option<ActivityRules>,
     /// Its settings and their labels.
     settings: Vec<(Setting, String)>,
     /// What the clients are told of it while it runs.
@@ -170,6 +181,7 @@ impl PluginFacts {
                 .into_iter()
                 .any(|capability| capabilities.has(capability)),
             plays_sound: capabilities.has(Capability::VoicePlay),
+            activity: face.activity.as_ref().map(ActivityRules::from),
             settings: settings
                 .iter()
                 .map(|setting| (setting.clone(), english(&setting.label)))
@@ -191,6 +203,18 @@ impl PluginFacts {
     /// Whether it asks to play sound in the voice channels.
     pub(crate) const fn plays_sound(&self) -> bool {
         self.plays_sound
+    }
+
+    /// How many of its activities can run at a time in a channel of this
+    /// kind.
+    pub(crate) fn activities_in(&self, kind: ChannelKind) -> usize {
+        let rules = self.activity.as_ref();
+        rules.map_or(0, |rules| rules.most_in(kind))
+    }
+
+    /// Whether it has a command of this name.
+    pub(crate) fn has_command(&self, name: &str) -> bool {
+        self.wire.commands.iter().any(|command| command == name)
     }
 
     /// All it asks for, in writing.

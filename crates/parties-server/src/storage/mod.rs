@@ -23,12 +23,14 @@
 //! executable that owns the data directory; [`Storage::pending_migrations`]
 //! tells it whether one is due.
 
+mod activities;
 mod audit;
 mod bans;
 mod chat;
 mod file;
 mod former;
 mod ids;
+mod pictures;
 mod plugins;
 mod reports;
 mod schema;
@@ -62,8 +64,7 @@ pub use search::{SearchError, SearchHits, Searcher};
 use crate::bounds::STORAGE_BUSY_TIMEOUT_MS;
 use crate::model::{
     AccountKey, ChannelKind, ChannelState, Durable, JoinCodeRecord, KeyAlgorithm, MemberState,
-    OwnerCode, PictureCacheKey, PictureHash, PictureInfo, PictureType, RoleState, limits_from_json,
-    limits_to_json,
+    OwnerCode, PictureCacheKey, PictureHash, RoleState, limits_from_json, limits_to_json,
 };
 use crate::settings::{JoinPassword, JoinPolicy, QueryVisibility, Settings};
 
@@ -537,6 +538,7 @@ impl Storage {
             plugins: self.load_plugins()?,
             removed_plugins: self.load_removed_plugins()?,
             plugin_authors: self.load_plugin_authors()?,
+            activities: self.load_activities()?,
         }))
     }
 
@@ -760,28 +762,6 @@ impl Storage {
             }
         }
         Ok(codes)
-    }
-
-    fn load_pictures(&self) -> Result<BTreeMap<PictureHash, PictureInfo>, StorageError> {
-        const TABLE: &str = "pictures";
-        let mut statement = self
-            .connection
-            .prepare_cached("SELECT hash, size, media_type, added_at FROM pictures")?;
-        let mut rows = statement.query([])?;
-        let mut pictures = BTreeMap::new();
-        while let Some(row) = rows.next()? {
-            let hash: Vec<u8> = row.get(0)?;
-            let hash = PictureHash::from_slice(&hash)
-                .ok_or_else(|| corrupt(TABLE, "hash does not have 64 bytes"))?;
-            let info = PictureInfo {
-                size: loaded_u32(TABLE, "size", row.get(1)?)?,
-                media_type: PictureType::from_code(row.get(2)?)
-                    .ok_or_else(|| corrupt(TABLE, "media_type is unknown"))?,
-                added_at: Timestamp(loaded(row.get(3)?)),
-            };
-            pictures.insert(hash, info);
-        }
-        Ok(pictures)
     }
 
     fn load_settings(&self) -> Result<(Settings, Option<UserId>, Option<OwnerCode>), StorageError> {
@@ -1406,40 +1386,6 @@ impl Tx<'_> {
     pub(crate) fn delete_join_code(&self, code: JoinCodeId) -> Result<(), StorageError> {
         self.tx
             .execute("DELETE FROM join_codes WHERE id = ?1", [stored(code.0)])?;
-        Ok(())
-    }
-
-    /// Stores a picture: its record and its bytes.
-    pub(crate) fn put_picture(
-        &self,
-        hash: &PictureHash,
-        info: &PictureInfo,
-        data: &[u8],
-    ) -> Result<(), StorageError> {
-        self.tx
-            .prepare_cached(
-                "INSERT INTO pictures (hash, size, media_type, added_at, data) \
-                 VALUES (?1, ?2, ?3, ?4, ?5) \
-                 ON CONFLICT(hash) DO UPDATE SET size = excluded.size, \
-                 media_type = excluded.media_type, added_at = excluded.added_at, \
-                 data = excluded.data",
-            )?
-            .execute(params![
-                hash.as_bytes().as_slice(),
-                info.size,
-                info.media_type.code(),
-                stored_time(info.added_at),
-                data,
-            ])?;
-        Ok(())
-    }
-
-    /// Forgets a picture no member refers to any more.
-    pub(crate) fn delete_picture(&self, hash: &PictureHash) -> Result<(), StorageError> {
-        self.tx.execute(
-            "DELETE FROM pictures WHERE hash = ?1",
-            [hash.as_bytes().as_slice()],
-        )?;
         Ok(())
     }
 }

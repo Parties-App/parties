@@ -300,6 +300,9 @@ requests! {
         EnablePlugin = 260, Admin;
         RemovePlugin = 261, Admin;
         ListPlugins = 262, Pages;
+        StartActivity = 263, Activity;
+        EndActivity = 264, Activity;
+        RunCommand = 265, Command;
         FetchPluginLog = 266, Pages;
     }
 }

@@ -95,6 +95,14 @@ pub const MAX_FORMER_MEMBERS: usize = 100_000;
 /// cannot write.
 pub const MAX_PLUGIN_AUTHORS: usize = 1024;
 
+/// How long an activity of a plugin goes on with nobody there, in
+/// milliseconds (`docs/architecture/21-plugins.md` section 4.1).
+pub const ACTIVITY_ALONE_MS: u64 = 30 * 60 * 1000;
+
+/// When the database refused that activities are over: how long until it is
+/// asked again, in milliseconds.
+pub const ACTIVITY_END_AGAIN_MS: u64 = 60 * 1000;
+
 /// How many sessions above the cap on sessions the owner and a local
 /// session may take: one seat is kept for whoever has to be able to get in
 /// when the server is full (`docs/architecture/07-server-management.md`

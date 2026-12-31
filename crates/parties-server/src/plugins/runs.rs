@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use parties_perm::Timestamp;
 use parties_plugin_api::manifest::PluginId;
-use parties_plugin_host::world::Passage;
-use parties_plugin_host::{Log, Posts, Usage};
+use parties_plugin_host::world::{Activity, ActivityId, Command, Passage};
+use parties_plugin_host::{Busy, Deeds, Log, Usage};
 use parties_proto::limits::CONTENT_HASH_LEN;
 
 /// One time that a plugin was wanted. Turning it off and on, and installing
@@ -33,8 +33,8 @@ pub struct WantedRun {
     pub configuration: u64,
     /// Where it writes.
     pub log: Arc<Log>,
-    /// How much it wrote into the chat lately.
-    pub posts: Arc<Posts>,
+    /// What it did lately.
+    pub deeds: Arc<Deeds>,
 }
 
 /// The files of a removed plugin that are to go.
@@ -70,8 +70,8 @@ pub enum RunState {
     Running {
         /// What it takes of the machine.
         gauge: Gauge,
-        /// What hears who comes into its voice channels and leaves them. Of
-        /// everything after this report nothing is left out.
+        /// What hears of the party. Of everything after this report nothing
+        /// is left out.
         ear: Ear,
     },
     /// It does not run.
@@ -104,18 +104,39 @@ impl fmt::Debug for Gauge {
     }
 }
 
-/// Tells a running plugin who comes and goes, without waiting for it.
+/// Something a running plugin is told of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum News {
+    /// Somebody came into one of its voice channels or left it.
+    Passed(Passage),
+    /// An activity of it began, or was there before this run.
+    Started(Activity),
+    /// An activity of it is over.
+    Ended(ActivityId),
+    /// A member gave it a command.
+    Command(Command),
+}
+
+type Hear = dyn Fn(News) -> Result<(), Busy> + Send + Sync;
+
+/// Tells a running plugin what happens, without waiting for it.
 #[derive(Clone)]
-pub struct Ear(Arc<dyn Fn(Passage) + Send + Sync>);
+pub struct Ear(Arc<Hear>);
 
 impl Ear {
-    /// One that passes it on to this.
-    pub fn new(hear: impl Fn(Passage) + Send + Sync + 'static) -> Self {
+    /// One that passes it on to this. Only a start and a command can be too
+    /// much for a plugin.
+    pub fn new(hear: impl Fn(News) -> Result<(), Busy> + Send + Sync + 'static) -> Self {
         Self(Arc::new(hear))
     }
 
-    pub(crate) fn hear(&self, passage: Passage) {
-        (self.0)(passage);
+    /// Tells it.
+    ///
+    /// # Errors
+    ///
+    /// [`Busy`]: so much waits for the plugin already that it is not told.
+    pub fn hear(&self, news: News) -> Result<(), Busy> {
+        (self.0)(news)
     }
 }
 

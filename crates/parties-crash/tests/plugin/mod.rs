@@ -11,8 +11,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use parties_plugin_api::Manifest;
 use parties_plugin_host::world::{
-    ActivityId, Channel, ChannelId, CommandId, Member, MemberId, NewSound, PlayError, PostError,
-    Right, RoleAnswer, SoundEnd, SoundId, StartError, Status, Text, Value, ViewId, World,
+    ActivityId, ActivityStatus, Channel, ChannelId, CommandId, Member, MemberId, NewSound,
+    PlayError, PluginText, PostError, Right, RoleAnswer, SoundEnd, SoundId, StartError, Value,
+    ViewId, World,
 };
 use parties_plugin_host::{Credit, End, Failure, HostOptions, PluginHost, Start};
 use tokio::time::timeout;
@@ -99,7 +100,7 @@ impl World for Orders {
         Err(StartError::NoSuchChannel)
     }
 
-    async fn set_status(&self, _: ActivityId, _: Option<Status>) {}
+    async fn set_status(&self, _: ActivityId, _: Option<ActivityStatus>) {}
 
     async fn end_activity(&self, _: ActivityId) {}
 
@@ -113,7 +114,7 @@ impl World for Orders {
 
     fn taken(&self, _: Credit) {}
 
-    fn command_answered(&self, _: CommandId, _: Option<Result<Text, Text>>) {}
+    fn command_answered(&self, _: CommandId, _: Option<Result<PluginText, PluginText>>) {}
 
     async fn post(&self, _: ChannelId, _: String) -> Result<u64, PostError> {
         Err(PostError::NoSuchChannel)

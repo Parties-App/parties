@@ -170,6 +170,8 @@ pub fn snapshot() -> Ready {
         picture_cache_key: vec![0xC3; 32].into(),
         open_reports: 3,
         plugins: Vec::new(),
+        activities: Vec::new(),
+        party_time_ms: 0,
     }
 }
 

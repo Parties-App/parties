@@ -223,4 +223,11 @@ message Ready {
   // The plugins that run. None for a client that does not name the feature
   // "plugins" (docs/architecture/21-plugins.md section 6).
   repeated Plugin plugins = 20;
+  // The activities of plugins in the channels the member may view, whether or
+  // not their plugin runs at the moment. None for a client that does not name
+  // the feature "plugins".
+  repeated Activity activities = 21;
+  // The time of the party (`PluginTimed`) when the snapshot was made. 0 for a
+  // client that does not name the feature "plugins".
+  uint64 party_time_ms = 22;
 }

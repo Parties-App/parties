@@ -39,6 +39,7 @@ impl Drop for TempDatabase {
 
 /// Takes the tables of plugins out of a database again, as before version 4.
 pub const WITHOUT_PLUGINS: &str = "\
+DROP TABLE plugin_activities;
 DROP TABLE removed_plugins;
 DROP TABLE plugin_settings;
 DROP TABLE plugin_channels;

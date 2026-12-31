@@ -212,6 +212,8 @@ pub enum PluginOutput {
     One(Box<ListedPlugin>),
     /// `plugins log`: the last lines of its log, the oldest first.
     Log(Vec<v2::PluginLogLine>),
+    /// `plugins activities`
+    Activities(Vec<v2::Activity>),
 }
 
 /// The picture of the server.

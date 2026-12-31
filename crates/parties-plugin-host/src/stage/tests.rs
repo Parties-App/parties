@@ -1,7 +1,14 @@
 use std::time::Duration;
 
+use parties_proto::limits::{
+    MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_TEXT_ARGUMENTS, MAX_PLUGIN_TEXT_KEY_CHARS,
+};
+use parties_proto::plugins::check_status;
+use parties_proto::v2::plugin_argument::Value;
+use parties_proto::v2::plugin_text::Kind;
+use parties_proto::v2::{PluginArgument, PluginMessage, PluginText, PluginTimed};
+
 use super::*;
-use crate::world::{Argument, Message};
 
 const MIB: usize = 1024 * 1024;
 
@@ -11,9 +18,11 @@ fn stage(now: Instant) -> Stage {
     stage
 }
 
-fn plain(text: &str) -> Status {
-    Status {
-        text: Text::Plain(text.to_owned()),
+fn plain(text: &str) -> ActivityStatus {
+    ActivityStatus {
+        text: Some(PluginText {
+            kind: Some(Kind::Plain(text.to_owned())),
+        }),
         progress: None,
     }
 }
@@ -48,27 +57,133 @@ fn the_first_line_is_shown_at_once_and_the_last_a_second_later() {
     assert_eq!(stage.due(start + 2 * STATUS_EVERY), [(1, None)]);
 }
 
-#[test]
-fn the_parts_of_a_line_have_a_length() {
-    let message = |arguments| Status {
-        text: Text::Message(Message {
-            id: "playing".into(),
-            arguments,
+/// The longest line there is, with this in it.
+fn longest(number: usize) -> ActivityStatus {
+    let argument = PluginArgument {
+        name: "\u{1F0A1}".repeat(MAX_PLUGIN_TEXT_KEY_CHARS),
+        value: Some(Value::Text("\u{1F0A1}".repeat(MAX_ACTIVITY_STATUS_CHARS))),
+    };
+    let mut arguments = vec![argument; MAX_PLUGIN_TEXT_ARGUMENTS];
+    let last = arguments.last_mut().expect("some");
+    let digits = format!("{number:04}");
+    let rest = "\u{1F0A1}".repeat(MAX_ACTIVITY_STATUS_CHARS - digits.len());
+    last.value = Some(Value::Text(digits + &rest));
+    let passes = PluginTimed {
+        start_ms: 1,
+        end_ms: u64::MAX,
+        paused_at_ms: Some(u64::MAX),
+    };
+    let line = ActivityStatus {
+        text: Some(PluginText {
+            kind: Some(Kind::Message(PluginMessage {
+                id: "\u{1F0A1}".repeat(MAX_PLUGIN_TEXT_KEY_CHARS),
+                arguments,
+            })),
         }),
-        progress: None,
+        progress: Some(passes),
     };
-    let argument = |len| Argument {
-        name: "track".into(),
-        value: ArgumentValue::Text("\u{e4}".repeat(len)),
-    };
-    let most = MAX_STATUS_CHARS;
-    assert_eq!(status_fault(&plain(&"\u{e4}".repeat(most))), None);
-    assert!(status_fault(&plain(&"a".repeat(most + 1))).is_some());
-    let most_arguments = vec![argument(most); MAX_TEXT_ARGUMENTS];
-    assert_eq!(status_fault(&message(most_arguments)), None);
-    let more = vec![argument(1); MAX_TEXT_ARGUMENTS + 1];
-    assert!(status_fault(&message(more)).is_some());
-    assert!(status_fault(&message(vec![argument(most + 1)])).is_some());
+    assert_eq!(check_status(&line), Ok(()));
+    line
+}
+
+/// What the lines a plugin shows come to, in what it is reckoned by.
+fn length(lines: &[(ActivityId, Option<ActivityStatus>)]) -> usize {
+    let len = |line: &Option<ActivityStatus>| line.as_ref().map_or(0, ActivityStatus::encoded_len);
+    let lines = lines.iter().map(|(_, line)| len(line));
+    lines.map(|len| len + STATUS_OVERHEAD as usize).sum()
+}
+
+#[test]
+fn as_many_lines_are_shown_as_the_plugin_has_bytes_for() {
+    let start = Instant::now();
+    let mut stage = stage(start);
+    assert!((2..=3).all(|id| stage.start(id)));
+    for id in 1..=3 {
+        stage.set_status(id, Some(longest(0)));
+    }
+    let shown = stage.due(start);
+    assert_eq!(shown.len(), 2, "what it saved up");
+    let missing = 3 * length(&shown) / 2 - STATUS_LEN_AT_ONCE as usize;
+    // Exactly when there is enough for it, and not before.
+    let at = stage.next_status_at(start).expect("one waits");
+    let wait = Duration::from_secs_f64(missing as f64 / f64::from(STATUS_LEN_A_SECOND));
+    assert!((at - start).abs_diff(wait) < Duration::from_micros(1));
+    let short = Duration::from_millis(1);
+    assert_eq!(stage.due(at - short), []);
+    assert_eq!(stage.due(at + short), [(3, Some(longest(0)))]);
+    assert_eq!(stage.next_status_at(at + short), None);
+}
+
+/// Every activity changes its line all the time, each line as long as it may
+/// be.
+#[test]
+fn all_activities_have_their_turn_and_the_last_line_of_each_is_shown() {
+    let start = Instant::now();
+    let mut stage = stage(start);
+    let ids = 1..=u64::from(MAX_ACTIVITIES);
+    assert!(ids.clone().skip(1).all(|id| stage.start(id)));
+    let mut shown = Vec::new();
+    let mut now = start;
+    let busy = Duration::from_secs(60);
+    let mut changes = 0;
+    while now - start < busy {
+        changes += 1;
+        for id in ids.clone() {
+            stage.set_status(id, Some(longest(changes)));
+        }
+        shown.extend(stage.due(now));
+        now += Duration::from_millis(100);
+    }
+    let allowed = STATUS_LEN_AT_ONCE as usize + 60 * STATUS_LEN_A_SECOND as usize;
+    assert!(length(&shown) <= allowed, "{} bytes", length(&shown));
+    assert!(length(&shown) > allowed * 9 / 10, "it uses what it has");
+    let had_a_turn: BTreeSet<_> = shown.iter().map(|(id, _)| *id).collect();
+    assert_eq!(had_a_turn.len(), ids.clone().count());
+
+    // It falls silent: what each said last comes.
+    let mut last = BTreeMap::new();
+    while let Some(at) = stage.next_status_at(now) {
+        now = at + Duration::from_micros(1);
+        assert!(now - start < 2 * busy, "it takes less than a minute");
+        let due = stage.due(now);
+        assert!(!due.is_empty(), "it is woken for something");
+        last.extend(due);
+    }
+    assert_eq!(last.len(), ids.count());
+    assert!(
+        last.into_values()
+            .all(|line| line == Some(longest(changes)))
+    );
+}
+
+/// So they can all go on with the clock of a game, say.
+#[test]
+fn short_lines_change_once_a_second_in_every_activity() {
+    let start = Instant::now();
+    let mut stage = stage(start);
+    let ids = 1..=u64::from(MAX_ACTIVITIES);
+    assert!(ids.clone().skip(1).all(|id| stage.start(id)));
+    for second in 0..60 {
+        for id in ids.clone() {
+            stage.set_status(id, Some(plain(&format!("{second:060}"))));
+        }
+        let shown = stage.due(start + second * STATUS_EVERY);
+        assert_eq!(shown.len(), ids.clone().count(), "in second {second}");
+    }
+}
+
+/// A line that waits is not in the way of an activity that ended, nor the
+/// other way round.
+#[test]
+fn what_waits_goes_with_its_activity() {
+    let start = Instant::now();
+    let mut stage = stage(start);
+    stage.set_status(1, Some(plain("one")));
+    assert!(stage.end(1).is_some());
+    assert_eq!(stage.next_status_at(start), None);
+    assert_eq!(stage.due(start), []);
+    stage.set_status(1, Some(plain("nobody's")));
+    assert_eq!(stage.next_status_at(start), None);
 }
 
 #[test]

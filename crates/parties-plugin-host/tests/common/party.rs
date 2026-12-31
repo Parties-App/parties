@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use parties_plugin_host::world::{
-    ActivityId, Channel, ChannelId, CommandId, Member, MemberId, NewSound, PlayError, PostError,
-    Right, RoleAnswer, SoundEnd, SoundId, StartError, Status, Text, Value, ViewId,
+    ActivityId, ActivityStatus, Channel, ChannelId, CommandId, Member, MemberId, NewSound,
+    PlayError, PluginText, PostError, Right, RoleAnswer, SoundEnd, SoundId, StartError, Value,
+    ViewId,
 };
 use parties_plugin_host::{Credit, World};
 use tokio::sync::mpsc;
@@ -19,7 +20,7 @@ pub enum Done {
         views: Vec<ViewId>,
         text: String,
     },
-    Status(ActivityId, Option<Status>),
+    Status(ActivityId, Option<ActivityStatus>),
     Started(ChannelId, MemberId),
     Ended(ActivityId),
     Picture {
@@ -30,7 +31,7 @@ pub enum Done {
 }
 
 /// What became of a command.
-pub type Answer = Option<Result<Text, Text>>;
+pub type Answer = Option<Result<PluginText, PluginText>>;
 
 /// What a room hears.
 #[derive(Clone, Debug, PartialEq)]
@@ -147,7 +148,7 @@ impl World for Party {
         }
     }
 
-    async fn set_status(&self, activity: ActivityId, status: Option<Status>) {
+    async fn set_status(&self, activity: ActivityId, status: Option<ActivityStatus>) {
         self.reached("status");
         self.did(Done::Status(activity, status));
     }

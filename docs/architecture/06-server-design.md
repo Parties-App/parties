@@ -371,6 +371,7 @@ binary; the server backs up the database file before applying one.
 | `audit_log` | Actor, action, target, changes, reason, time |
 | `reports` | Who reported whom, the reason and the note, a copy of the message it is about, and how it was settled (below) |
 | `plugins`, `plugin_capabilities`, `plugin_channels`, `plugin_settings`, `removed_plugins` | The installed plugins with the hash of their package, what the owner approved, where they work, and the settings somebody gave a value, secrets among them; and the removed ones whose files are still to go (below) |
+| `plugin_activities` | What plugins do in channels at the moment, each with who started it (below) |
 | `plugin_authors` | The names plugins wrote messages under, each with the id of the plugin and the number that stands as the author in `messages` (below) |
 | `server_settings` | Runtime settings, with a revision counter; and four rows that are no settings: the server's identity key, the owner, the hash of the join code that makes one, and the cache key (below) |
 | `address_events` | Short-lived records for rate limiting, expired on schedule |
@@ -414,11 +415,15 @@ from the database for a page. The times of settled reports are among the
 deadlines the world wakes up for. The end of a membership removes, in the same
 transaction, the open reports that are too many of former members.
 
-**Plugins.** The fourth migration (2026-12-30) adds the six tables of plugins
+**Plugins.** The fourth migration (2026-12-30) adds the seven tables of plugins
 ([21](21-plugins.md) section 8) and touches nothing else: no role gets
 `UseActivities` by it. A plugin goes with its rows, and with a channel go the
-rows that name it. The value of a secret is in `plugin_settings` as it is; the
-world, whose state is what a `Debug` could print, holds only that there is one.
+rows that name it. A row of `plugin_activities` is there as long as the
+activity is ([21](21-plugins.md) section 4.1) and says nothing of what it does:
+its line is in memory only. The world holds all of them, at most 64, and the
+time one ends with nobody there is among the deadlines it wakes up for. The
+value of a secret is in `plugin_settings` as it is; the world, whose state is
+what a `Debug` could print, holds only that there is one.
 The packages are files. The database says by the hash which of them is
 installed: a row is written once the package is in its place, and a removal
 leaves one in `removed_plugins` until the files are gone. The names in

@@ -8,7 +8,9 @@
 //! In a server that has no pages it does what its setting `orders` says, one
 //! after the other with a `;` between, when it starts and whenever its settings
 //! change, and writes what came of each into its log
-//! (`crates/parties-server/tests/net_plugins/`).
+//! (`crates/parties-server/tests/net_plugins/`). A member has it do something
+//! with the command `obey`, and hears from `where` how a command reached it.
+//! It answers no other command.
 
 mod files;
 mod given;
@@ -28,7 +30,8 @@ mod bindings {
 
 use bindings::parties::plugin::events::Event;
 use bindings::parties::plugin::settings::{self, Value};
-use bindings::parties::plugin::views;
+use bindings::parties::plugin::types::Text;
+use bindings::parties::plugin::{commands, views};
 use wit_bindgen::StreamReader;
 
 /// The most events it remembers.
@@ -45,6 +48,8 @@ struct State {
     heard: Vec<String>,
     /// It goes on after `stopping`.
     stubborn: bool,
+    /// It gives each activity a long line, ends it and starts the next.
+    floods: bool,
     /// What it holds on to.
     held: strain::Held,
     /// What it has open.
@@ -68,7 +73,19 @@ impl bindings::Guest for Escape {
                     // The page may be closed by now.
                     let _ = views::send(message.view, answer.as_bytes());
                 }
+                Event::ActivityStarted(activity) if state.floods => {
+                    party::replace(&activity).await;
+                }
                 Event::Configured => follow_orders(&mut state).await?,
+                Event::Command(command) if command.name == "obey" => {
+                    let answer = obey(&mut state, command.arguments).await?;
+                    // Whoever gave it may wait no longer.
+                    let _ = commands::answer(command.id, Ok(&Text::Plain(answer)));
+                }
+                Event::Command(command) if command.name == "where" => {
+                    let place = Text::Plain(party::place_of(&command));
+                    let _ = commands::answer(command.id, Ok(&place));
+                }
                 Event::Stopping if state.stubborn => strain::sleep_forever().await,
                 Event::Stopping => {
                     std::fs::write("/stopped", state.heard.join(" "))
@@ -103,6 +120,10 @@ async fn obey(state: &mut State, text: String) -> Result<String, String> {
         ["exit", code] => std::process::exit(number(code) as i32),
         ["stubborn"] => {
             state.stubborn = true;
+            "ok".to_owned()
+        }
+        ["flood"] => {
+            state.floods = true;
             "ok".to_owned()
         }
         ["party", words @ ..] => party::ask(words).await,

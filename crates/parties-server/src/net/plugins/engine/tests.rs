@@ -38,7 +38,7 @@ impl Folder {
             store,
             notes: Arc::new(notes),
             world: mpsc::channel(1).0,
-            clock: PartyClock::start(),
+            clock: PartyClock::start(Timestamp(0)),
             host: OnceCell::new(),
             turn: Arc::default(),
         }
@@ -118,7 +118,7 @@ async fn nothing_is_compiled_when_only_the_note_before_it_fails() {
         sha512: Sha512::digest(&package).into(),
         configuration: 0,
         log: Arc::default(),
-        posts: Arc::default(),
+        deeds: Arc::default(),
     };
 
     // It can be written again before the note that comes after the compiler.

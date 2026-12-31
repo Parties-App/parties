@@ -93,6 +93,7 @@ fn serve(
     world: World,
     key: &Arc<SigningKey>,
     dir: &TempDir,
+    has_plugins: bool,
 ) -> Server {
     let config = NetConfig {
         listen: vec!["127.0.0.1:0".parse().expect("an address")],
@@ -105,9 +106,8 @@ fn serve(
         },
         files_dir: dir.path().join("files"),
         uploads_dir: dir.path().join("tmp"),
-        plugins: Some(parties_server::net::PluginConfig::new(
-            dir.path().join("plugins"),
-        )),
+        plugins: has_plugins
+            .then(|| parties_server::net::PluginConfig::new(dir.path().join("plugins"))),
         owner_code_file: None,
     };
     let _inside = runtime.enter();
@@ -119,6 +119,15 @@ impl TestServer {
     /// that makes one. Its host configured the loopback address as the
     /// server's public one.
     pub fn start() -> Self {
+        Self::start_with(true)
+    }
+
+    /// One whose host turned plugins off.
+    pub fn start_without_plugins() -> Self {
+        Self::start_with(false)
+    }
+
+    fn start_with(has_plugins: bool) -> Self {
         let dir = TempDir::new("server");
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -138,7 +147,7 @@ impl TestServer {
         let mut world = open_world(storage, &key);
         let (secret, _) = world.issue_owner_code(wall_clock());
         let secret = secret.expect("a join code for the owner");
-        let server = serve(&runtime, world, &key, &dir);
+        let server = serve(&runtime, world, &key, &dir, has_plugins);
         let address = server.local_addrs()[0];
         let first_code = JoinLink::new(
             Host::from_ip(address.ip()).expect("an address of one host"),
@@ -167,7 +176,7 @@ impl TestServer {
         let world = self.runtime.block_on(server.shutdown()).expect("stopped");
         meanwhile(self.dir.path());
         let world = open_world(world.into_storage(), &self.key);
-        let server = serve(&self.runtime, world, &self.key, &self.dir);
+        let server = serve(&self.runtime, world, &self.key, &self.dir, true);
         self.address = server.local_addrs()[0];
         self.server = Some(server);
     }

@@ -4,14 +4,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parties_proto::limits::MAX_MESSAGE_CHARS_CEILING;
+use parties_proto::plugins::check_answer_text;
 use wasmtime::component::{Accessor, HasSelf};
 
 use crate::bindings::parties::plugin::chat::{self, PostError};
 use crate::bindings::parties::plugin::commands;
-use crate::limits::MAX_ANSWER_CHARS;
+use crate::bindings::parties::plugin::types::Text;
 use crate::plugin::Plugin;
-use crate::stage::text_fault;
-use crate::world::{ChannelId, CommandId, Text, World};
+use crate::texts::wire_text;
+use crate::world::{ChannelId, CommandId, World};
 
 impl commands::Host for Plugin {
     async fn answer(
@@ -19,8 +20,9 @@ impl commands::Host for Plugin {
         command: CommandId,
         answer: Result<Text, Text>,
     ) -> wasmtime::Result<bool> {
+        let answer = answer.map(wire_text).map_err(wire_text);
         let (Ok(text) | Err(text)) = &answer;
-        if let Some(fault) = text_fault(text, MAX_ANSWER_CHARS) {
+        if let Err(fault) = check_answer_text(text) {
             let line = format!("the answer to a command was not given: {fault}");
             self.shared.log.note(&line);
             return Ok(false);
@@ -40,7 +42,7 @@ impl Plugin {
         if !self.capabilities.chat_post {
             return Err(PostError::NoSuchChannel);
         }
-        if !self.shared.posts.take(Instant::now()) {
+        if !self.shared.deeds.post(Instant::now()) {
             return Err(PostError::TooMany);
         }
         Ok(Arc::clone(&self.shared.world))

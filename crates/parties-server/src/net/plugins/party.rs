@@ -7,16 +7,17 @@ use async_trait::async_trait;
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::Credit;
 use parties_plugin_host::world::{
-    ActivityId, Channel, ChannelId, CommandId, Member, MemberId, NewSound, PlayError, PostError,
-    Right, RoleAnswer, SoundEnd, SoundId, StartError, Status, Text, Value, ViewId, World as Asked,
+    ActivityId, ActivityStatus, Channel, ChannelId, CommandId, Member, MemberId, NewSound,
+    PlayError, PluginText, PostError, Right, RoleAnswer, SoundEnd, SoundId, StartError, Value,
+    ViewId, World as Asked,
 };
+use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::net::command::{Command, HostAction};
-use crate::net::wall_clock;
 use crate::outcome::Outcome;
-use crate::plugins::RunId;
+use crate::plugins::{PartyClock, RunId};
 use crate::world::AskingPlugin;
 
 /// The most members the world is asked for at a time.
@@ -27,34 +28,14 @@ const BETWEEN_QUESTIONS: Duration = Duration::from_millis(1);
 /// It may be behind by this much, and then asks without a pause.
 const QUESTIONS_SAVED: Duration = Duration::from_millis(100);
 
-/// The clock of the party: the time of day when the server started, and from
-/// then on steady.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct PartyClock {
-    at_start: u64,
-    start: std::time::Instant,
-}
-
-impl PartyClock {
-    pub fn start() -> Self {
-        Self {
-            at_start: wall_clock().0,
-            start: std::time::Instant::now(),
-        }
-    }
-
-    fn now_ms(&self) -> u64 {
-        let passed = u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.at_start.saturating_add(passed)
-    }
-}
-
 /// The server as one run of a plugin sees it.
 pub(super) struct Party {
     plugin: PluginId,
     run: RunId,
     world: mpsc::Sender<Command>,
     clock: PartyClock,
+    /// Where what must not wait goes on its way to the world.
+    runtime: Handle,
     /// Whether the plugin may ask already: it waits until the world knows that
     /// it runs, and tells it of all that changes after an answer.
     may_ask: watch::Receiver<bool>,
@@ -63,6 +44,7 @@ pub(super) struct Party {
 }
 
 impl Party {
+    /// One for a run that starts from a task.
     pub fn new(
         plugin: PluginId,
         run: RunId,
@@ -75,6 +57,7 @@ impl Party {
             run,
             world,
             clock,
+            runtime: Handle::current(),
             may_ask,
             next: Mutex::new(Instant::now()),
         }
@@ -156,17 +139,26 @@ impl Asked for Party {
         self.clock.now_ms()
     }
 
-    // The server has no activities, pages, commands and sound of
-    // plugins yet (docs/architecture/21-plugins.md section 17): to a plugin
-    // none of its channels can take one.
-
-    async fn start_activity(&self, _: ChannelId, _: MemberId) -> Result<ActivityId, StartError> {
-        Err(StartError::NoSuchChannel)
+    async fn start_activity(
+        &self,
+        channel: ChannelId,
+        by: MemberId,
+    ) -> Result<ActivityId, StartError> {
+        let started = self.ask(move |world| world.start_activity(channel, by));
+        started.await.unwrap_or(Err(StartError::NoSuchChannel))
     }
 
-    async fn set_status(&self, _: ActivityId, _: Option<Status>) {}
+    async fn set_status(&self, activity: ActivityId, status: Option<ActivityStatus>) {
+        self.ask(move |world| world.set_status(activity, status))
+            .await;
+    }
 
-    async fn end_activity(&self, _: ActivityId) {}
+    async fn end_activity(&self, activity: ActivityId) {
+        self.ask(move |world| world.end_activity(activity)).await;
+    }
+
+    // The server has no pages and no sound of plugins yet
+    // (docs/architecture/21-plugins.md section 17).
 
     async fn send(&self, _: Vec<ViewId>, _: Vec<u8>) {}
 
@@ -174,7 +166,16 @@ impl Asked for Party {
 
     fn taken(&self, _: Credit) {}
 
-    fn command_answered(&self, _: CommandId, _: Option<Result<Text, Text>>) {}
+    fn command_answered(&self, command: CommandId, answer: Option<Result<PluginText, PluginText>>) {
+        let (run, world) = (self.run, self.world.clone());
+        let act: HostAction =
+            Box::new(move |world, now| world.command_answered(run, command, answer, now));
+        // A plugin has so many commands at a time, and each is answered once.
+        self.runtime.spawn(async move {
+            // A world that has ended has nobody left to tell.
+            let _ = world.send(Command::Host { act }).await;
+        });
+    }
 
     async fn post(&self, channel: ChannelId, text: String) -> Result<u64, PostError> {
         let posted = self.ask(move |world| world.post(channel, &text)).await;

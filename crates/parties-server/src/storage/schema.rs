@@ -402,6 +402,15 @@ CREATE TABLE plugin_authors (
     UNIQUE (plugin_id, name)
 );
 
+-- What runs of a plugin in a channel, or is to go on when the server is back.
+-- When it began is in the id.
+CREATE TABLE plugin_activities (
+    id         INTEGER PRIMARY KEY,
+    plugin     INTEGER NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    started_by INTEGER NOT NULL         -- who may be no member any more
+);
+
 -- Removed, but the files are still there: a start finishes it.
 CREATE TABLE removed_plugins (
     plugin_id  TEXT    PRIMARY KEY,

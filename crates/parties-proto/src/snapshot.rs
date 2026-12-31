@@ -108,6 +108,7 @@ fn items(ready: &Ready) -> usize {
         + ready.members.len()
         + ready.read_states.len()
         + ready.plugins.len()
+        + ready.activities.len()
 }
 
 /// Merges `part` into `snapshot`. The pattern names every field, so a field
@@ -135,6 +136,8 @@ fn merge(snapshot: &mut Ready, part: Ready) {
         picture_cache_key,
         open_reports,
         plugins,
+        activities,
+        party_time_ms,
     } = part;
 
     // Fields sent in one frame only: a frame that sets one supplies it.
@@ -171,6 +174,9 @@ fn merge(snapshot: &mut Ready, part: Ready) {
     if open_reports != 0 {
         snapshot.open_reports = open_reports;
     }
+    if party_time_ms != 0 {
+        snapshot.party_time_ms = party_time_ms;
+    }
 
     // Repeated fields: appended in the order received.
     snapshot.roles.extend(roles);
@@ -181,6 +187,7 @@ fn merge(snapshot: &mut Ready, part: Ready) {
     snapshot.members.extend(members);
     snapshot.read_states.extend(read_states);
     snapshot.plugins.extend(plugins);
+    snapshot.activities.extend(activities);
     snapshot.more = false;
 }
 
@@ -312,6 +319,8 @@ impl ReadyFrames {
             picture_cache_key,
             open_reports,
             plugins,
+            activities,
+            party_time_ms,
         } = snapshot;
 
         // The fields that are sent once open the first frame.
@@ -327,6 +336,7 @@ impl ReadyFrames {
             member_count,
             picture_cache_key,
             open_reports,
+            party_time_ms,
             ..Ready::default()
         };
         let mut packer = Packer::new(head, budget)?;
@@ -355,6 +365,9 @@ impl ReadyFrames {
         }
         for entry in plugins {
             packer.push(entry, |part: &mut Ready| &mut part.plugins)?;
+        }
+        for entry in activities {
+            packer.push(entry, |part: &mut Ready| &mut part.activities)?;
         }
 
         let parts = packer.finish();

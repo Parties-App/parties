@@ -7,8 +7,8 @@ use proptest::option;
 use proptest::prelude::*;
 
 use super::{
-    channel, channel_permissions, id, mask, member, plugin, role, role_limits, server_settings,
-    track, voice_state,
+    activity, channel, channel_permissions, id, mask, member, plugin, role, role_limits,
+    server_settings, track, voice_state,
 };
 
 /// A snapshot in one piece: `more` is not set.
@@ -43,7 +43,7 @@ pub fn ready() -> BoxedStrategy<Ready> {
                 vec(any::<u8>(), 32).prop_map(Bytes::from)
             ],
             any::<u32>(),
-            vec(plugin(), 0..3),
+            (vec(plugin(), 0..3), vec(activity(), 0..3), any::<u64>()),
         ),
     )
         .prop_map(
@@ -57,7 +57,7 @@ pub fn ready() -> BoxedStrategy<Ready> {
                     read_states,
                     picture_cache_key,
                     open_reports,
-                    plugins,
+                    (plugins, activities, party_time_ms),
                 ),
             )| Ready {
                 more: false,
@@ -80,6 +80,8 @@ pub fn ready() -> BoxedStrategy<Ready> {
                 picture_cache_key,
                 open_reports,
                 plugins,
+                activities,
+                party_time_ms,
             },
         )
         .boxed()

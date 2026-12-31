@@ -61,6 +61,13 @@ pub enum PluginCommand {
         /// The plugin.
         id: String,
     },
+    /// `plugins activities`
+    Activities,
+    /// `plugins end ACTIVITY`
+    End {
+        /// The activity.
+        activity: u64,
+    },
     /// `plugins remove ID`
     Remove {
         /// The plugin.

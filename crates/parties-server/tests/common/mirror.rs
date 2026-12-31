@@ -18,6 +18,7 @@ pub struct Mirror {
     pub limits: v2::RoleLimits,
     pub open_reports: u32,
     pub plugins: BTreeMap<String, v2::Plugin>,
+    pub activities: BTreeMap<u64, v2::Activity>,
     pub voice: BTreeMap<u64, v2::VoiceState>,
     pub tracks: BTreeMap<u32, v2::Track>,
     pub members: BTreeMap<u64, v2::Member>,
@@ -85,6 +86,11 @@ impl Mirror {
                 .iter()
                 .map(|plugin| (plugin.id.clone(), plugin.clone()))
                 .collect(),
+            activities: ready
+                .activities
+                .iter()
+                .map(|activity| (activity.id, activity.clone()))
+                .collect(),
             voice: ready
                 .voice_states
                 .iter()
@@ -118,6 +124,9 @@ impl Mirror {
         }
         for track in self.tracks.values() {
             self.known(track.channel_id, "the channel of a track");
+        }
+        for activity in self.activities.values() {
+            self.known(activity.channel_id, "the channel of an activity");
         }
         assert_eq!(
             self.channel_permissions.keys().collect::<Vec<_>>(),
@@ -265,6 +274,7 @@ impl Mirror {
                 // With the channel goes what was in it.
                 self.voice.retain(|_, state| state.channel_id != id);
                 self.tracks.retain(|_, track| track.channel_id != id);
+                self.activities.retain(|_, one| one.channel_id != id);
                 self.messages.remove(&id);
             }
             event::Body::RoleCreated(created) => {
@@ -387,6 +397,23 @@ impl Mirror {
                 let before = self.plugins.remove(&removed.plugin_id);
                 assert!(before.is_some(), "it was running");
             }
+            event::Body::ActivityStarted(started) => {
+                let activity = started.activity.clone().expect("an activity");
+                self.known(activity.channel_id, "the channel of an activity");
+                assert_ne!(started.party_time_ms, 0, "there is a time of the party");
+                let before = self.activities.insert(activity.id, activity);
+                assert_eq!(before, None, "an activity starts once");
+            }
+            event::Body::ActivityUpdated(updated) => {
+                let known = self.activities.get_mut(&updated.activity_id);
+                let activity = known.expect("a line of a known activity");
+                assert_ne!(activity.status, updated.status, "it is another line");
+                activity.status.clone_from(&updated.status);
+            }
+            event::Body::ActivityEnded(ended) => {
+                let before = self.activities.remove(&ended.activity_id);
+                assert!(before.is_some(), "the end of a known activity");
+            }
         }
     }
 
@@ -432,5 +459,8 @@ fn event_name(event: &v2::Event) -> &'static str {
         event::Body::ReportsChanged(_) => "ReportsChanged",
         event::Body::PluginChanged(_) => "PluginChanged",
         event::Body::PluginRemoved(_) => "PluginRemoved",
+        event::Body::ActivityStarted(_) => "ActivityStarted",
+        event::Body::ActivityUpdated(_) => "ActivityUpdated",
+        event::Body::ActivityEnded(_) => "ActivityEnded",
     }
 }

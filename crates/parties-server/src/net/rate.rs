@@ -23,7 +23,7 @@ use super::limits::{RATE_LIMIT_STRIKE_WINDOW, RATE_LIMIT_STRIKES};
 /// says what the request is.
 #[must_use]
 pub fn rate_class(body: Option<&Body>) -> RateClass {
-    body.map_or(RateClass::Search, request::rate_class)
+    body.map_or(RateClass::Activity, request::rate_class)
 }
 
 /// What to do with a request.
@@ -81,7 +81,9 @@ const fn index(class: RateClass) -> usize {
         RateClass::HeavyPages => 4,
         RateClass::Search => 5,
         RateClass::Admin => 6,
-        RateClass::KeyframeRequest => 7,
+        RateClass::Activity => 7,
+        RateClass::Command => 8,
+        RateClass::KeyframeRequest => 9,
     }
 }
 

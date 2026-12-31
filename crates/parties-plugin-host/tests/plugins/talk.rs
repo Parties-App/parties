@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parties_plugin_host::limits::{ANSWERING, MAX_OPEN_COMMANDS};
-use parties_plugin_host::world::Text;
-use parties_plugin_host::{Busy, Posts};
+use parties_plugin_host::world::PluginText;
+use parties_plugin_host::{Busy, Deeds};
+use parties_proto::v2::plugin_text::Kind;
 
 use crate::common::outside::until;
 use crate::common::{Escape, MANIFEST, command};
@@ -15,9 +16,9 @@ type Answer = (u64, Option<Result<String, String>>);
 
 fn answers(escape: &Escape) -> Vec<Answer> {
     let answers = escape.party.answers.lock().expect("the answers");
-    let text = |text: &Text| match text {
-        Text::Plain(text) => text.clone(),
-        Text::Message(message) => message.id.clone(),
+    let text = |text: &PluginText| match text.kind.as_ref().expect("a text") {
+        Kind::Plain(text) => text.clone(),
+        Kind::Message(message) => message.id.clone(),
     };
     let answers = answers.iter().map(|(id, answer)| {
         let answer = answer.as_ref();
@@ -32,9 +33,9 @@ fn answers(escape: &Escape) -> Vec<Answer> {
 #[tokio::test]
 async fn a_command_is_answered_once() {
     let mut escape = Escape::start().await;
-    escape.run.command(command(1)).expect("room");
-    escape.run.command(command(2)).expect("room");
-    assert_eq!(escape.run.command(command(2)), Err(Busy));
+    escape.run.line().command(command(1)).expect("room");
+    escape.run.line().command(command(2)).expect("room");
+    assert_eq!(escape.run.line().command(command(2)), Err(Busy));
     let long = "x".repeat(1001);
     escape
         .expect(&[
@@ -50,7 +51,8 @@ async fn a_command_is_answered_once() {
         (2, Some(Err("no".to_owned()))),
     ];
     assert_eq!(answers(&escape), expected);
-    let line = "the answer to a command was not given: its text is too long";
+    let line = "the answer to a command was not given: \
+        a text has 1001 characters; at most 1000 are allowed";
     assert_eq!(escape.lines(), [line]);
     let heard = escape.ask("heard").await;
     assert_eq!(heard.matches("command-deal").count(), 2, "{heard}");
@@ -60,7 +62,7 @@ async fn a_command_is_answered_once() {
 async fn a_command_that_nobody_answers_is_told_of_after_ten_seconds() {
     let mut escape = Escape::start().await;
     let start = Instant::now();
-    escape.run.command(command(1)).expect("room");
+    escape.run.line().command(command(1)).expect("room");
     while answers(&escape).is_empty() {
         assert!(start.elapsed() < ANSWERING * 2, "nobody says anything");
         tokio::time::sleep(ANSWERING / 100).await;
@@ -75,7 +77,7 @@ async fn whatever_ends_a_plugin_its_commands_are_told_of() {
     for how in ["trap", "stop", "drop"] {
         let mut escape = Escape::start().await;
         escape.expect(&[("say", "say")]).await;
-        escape.run.command(command(1)).expect("room");
+        escape.run.line().command(command(1)).expect("room");
         let party = escape.party.clone();
         match how {
             "trap" => escape.tell(1, "trap"),
@@ -89,7 +91,7 @@ async fn whatever_ends_a_plugin_its_commands_are_told_of() {
         }
         escape.ended().await;
         assert_eq!(answers(&escape), [(1, None)], "{how}");
-        assert_eq!(escape.run.command(command(2)), Err(Busy), "{how}");
+        assert_eq!(escape.run.line().command(command(2)), Err(Busy), "{how}");
     }
 }
 
@@ -98,7 +100,7 @@ async fn only_so_many_commands_wait_for_an_answer() {
     let mut escape = Escape::start().await;
     for id in 0..MAX_OPEN_COMMANDS as u64 {
         // It hears of each, and there is room for the next.
-        while escape.run.command(command(id)).is_err() {
+        while escape.run.line().command(command(id)).is_err() {
             tokio::task::yield_now().await;
         }
         if id % 100 == 0 {
@@ -107,7 +109,7 @@ async fn only_so_many_commands_wait_for_an_answer() {
     }
     escape.expect(&[("say", "say")]).await;
     let one_more = command(MAX_OPEN_COMMANDS as u64);
-    assert_eq!(escape.run.command(one_more), Err(Busy));
+    assert_eq!(escape.run.line().command(one_more), Err(Busy));
     assert_eq!(answers(&escape), []);
 }
 
@@ -149,11 +151,11 @@ async fn a_plugin_writes_ten_messages_in_ten_seconds() {
 /// as it can be started.
 #[tokio::test]
 async fn a_plugin_that_is_started_again_has_no_ten_messages_more() {
-    let posts = Arc::new(Posts::default());
+    let deeds = Arc::new(Deeds::default());
     for answer in ["ok 1", "refused too-many"] {
         let manifest = format!("{MANIFEST}\n[capabilities]\nchat-post = true\n");
-        let kept = Arc::clone(&posts);
-        let mut escape = Escape::start_with(&manifest, |start| start.posts = kept).await;
+        let kept = Arc::clone(&deeds);
+        let mut escape = Escape::start_with(&manifest, |start| start.deeds = kept).await;
         escape.expect(&[("party post 7 hello", answer)]).await;
         if answer == "ok 1" {
             for id in 2..=10 {

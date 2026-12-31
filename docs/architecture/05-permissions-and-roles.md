@@ -133,9 +133,11 @@ Seven bits belong to features that are planned and not built
 ([09](09-feature-parity.md)): `ManageExpressions` (custom emoji),
 `ApproveMembers` (the join policy "approval"), `EmbedLinks` (link previews),
 `PrioritySpeaker`, `RequestToSpeak` (moderated channels),
-`SetChannelStatus` and `UseActivities` (plugins run, and members cannot use one yet). Nothing enforces them yet; the role and overwrite
-editors do not offer them, and a role keeps what it holds of them
-(`Permissions::PLANNED` in `parties-perm`).
+`SetChannelStatus` and `UseActivities`. Nothing enforces them yet but the
+last: the server asks for it when somebody starts an activity or gives a command
+(section 7.2), and the window has nothing to do either with. So the role and
+overwrite editors do not offer it with the others, `partiesctl` does, and a role
+keeps what it holds of them (`Permissions::PLANNED` in `parties-perm`).
 
 The bit values, names, groups and scopes never change once released.
 `parties-perm` pins every one of them in a test and keeps the same table as
@@ -394,6 +396,8 @@ the code, which also knows the voice channel of a session),
 | `InstallPlugin`, `ApprovePlugin`, `RemovePlugin` | Server | None: the owner alone, and no role gives it. Asked again when the package has arrived | It brings foreign code onto the computer ([21](21-plugins.md) section 8) |
 | `FetchPluginLog` | Server | None: the owner alone, and no role gives it | A plugin may write there what it was told, a secret too |
 | `ConfigurePlugin`, `EnablePlugin`, `ListPlugins` | Server | `ManageServer` | The list leaves out the channels the member may not see |
+| `StartActivity`, `RunCommand` | Channel | `ViewChannel`, `UseActivities`; in a voice channel `Connect` | To start one of a plugin that may play sound, in a voice channel: `UseAuxAudio`, being in it with any device, and not being muted by a moderator. The same is asked of a member for whom a plugin starts one |
+| `EndActivity` | Channel of the activity | `ManageChannels`, or `MuteMembers` when its plugin may play sound | Or whoever started it, as long as they see the channel |
 | `SetPluginChannels` | Server, and every channel named | `ManageServer`; `ViewChannel` in the channel | A channel the member may not see is `NOT_FOUND`, and stays as it is without a word. For a plugin that asks to hear or to read, only the owner adds one |
 
 ### 7.3 Visibility
@@ -403,7 +407,9 @@ world filters the `Ready` snapshot and every event per recipient: a hidden
 channel's name, members, voice states, tracks and messages are never sent.
 When a member gains or loses `ViewChannel`, they receive a channel-created or
 channel-deleted event for it. A channel created this way is followed by the
-voice states and tracks in it; with a deleted channel the client drops them.
+voice states, tracks and activities of plugins in it; with a deleted channel the
+client drops them. Only when the channel is really deleted do tracks and
+activities end one by one before it.
 The overwrite that hides a channel is not shown to the member it hides the
 channel from.
 

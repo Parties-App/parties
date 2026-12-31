@@ -1,11 +1,11 @@
 //! Plugins and their settings.
 
 use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::{PluginLogLine, PluginSetting, PluginSettingKind, PluginUsage};
+use parties_proto::v2::{Activity, PluginLogLine, PluginSetting, PluginSettingKind, PluginUsage};
 
 use super::{NONE, columns, fields, named, text_or_none, yes_no};
 use crate::output::{Names, PluginOutput};
-use crate::render::json::plugins::{log_source_name, setting_kind_name, state_name};
+use crate::render::json::plugins::{line_of, log_source_name, setting_kind_name, state_name};
 use crate::text::{duration, time, visible};
 
 const HEADERS: [&str; 5] = ["ID", "NAME", "VERSION", "ON", "STATE"];
@@ -15,7 +15,25 @@ pub(super) fn output(names: &Names, output: &PluginOutput) -> String {
         PluginOutput::List(plugins) => list(names, plugins),
         PluginOutput::One(plugin) => one(names, plugin),
         PluginOutput::Log(lines) => lines.iter().map(log_line).collect(),
+        PluginOutput::Activities(running) => activities(names, running),
     }
+}
+
+fn activities(names: &Names, running: &[Activity]) -> String {
+    let rows: Vec<Vec<String>> = running
+        .iter()
+        .map(|activity| {
+            let line = activity.status.as_ref().map(line_of);
+            vec![
+                activity.id.to_string(),
+                visible(&activity.plugin_id).into_owned(),
+                named(&names.channels, activity.channel_id),
+                named(&names.members, activity.started_by),
+                text_or_none(&line.unwrap_or_default()),
+            ]
+        })
+        .collect();
+    columns(&["ID", "PLUGIN", "CHANNEL", "STARTED BY", "STATUS"], &rows)
 }
 
 fn log_line(line: &PluginLogLine) -> String {
@@ -135,7 +153,12 @@ fn setting_row(setting: &PluginSetting) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use parties_proto::v2::{PluginInfo, PluginLogSource, PluginState};
+    use parties_proto::v2::plugin_argument::Value as Argument;
+    use parties_proto::v2::plugin_text::Kind;
+    use parties_proto::v2::{
+        ActivityStatus, PluginArgument, PluginInfo, PluginLogSource, PluginMessage, PluginState,
+        PluginText,
+    };
 
     use super::*;
 
@@ -166,6 +189,55 @@ mod tests {
         plugin.info.retry_in_ms = 29_001;
         let shown = one(&Names::default(), &plugin);
         assert!(shown.contains("failed") && shown.contains("30s"), "{shown}");
+    }
+
+    /// The line of an activity is the plugin's as well.
+    #[test]
+    fn an_activity_is_a_row_with_its_channel_who_started_it_and_its_line() {
+        let argument = |name: &str, value| PluginArgument {
+            name: name.to_owned(),
+            value: Some(value),
+        };
+        let message = PluginMessage {
+            id: "playing".to_owned(),
+            arguments: vec![
+                argument("who", Argument::MemberId(7)),
+                argument("what", Argument::Text("a\u{1b}[2Jsong\n".to_owned())),
+                argument("part", Argument::Number(1.5)),
+            ],
+        };
+        let names = Names {
+            channels: [(4, "Stage".to_owned())].into(),
+            members: [(7, "Mila".to_owned())].into(),
+            ..Names::default()
+        };
+        let activity = Activity {
+            id: 9,
+            plugin_id: "org.example.music".to_owned(),
+            channel_id: 4,
+            started_by: 7,
+            status: Some(ActivityStatus {
+                text: Some(PluginText {
+                    kind: Some(Kind::Message(message)),
+                }),
+                progress: None,
+            }),
+        };
+        let bare = Activity {
+            status: None,
+            ..activity.clone()
+        };
+        let output = PluginOutput::Activities(vec![activity, bare]);
+        let shown = super::output(&names, &output);
+        let lines: Vec<&str> = shown.lines().collect();
+        assert_eq!(lines.len(), 3, "{shown}");
+        assert!(!shown.contains('\u{1b}'));
+        for part in ["9 ", "org.example.music", "Stage (4)", "Mila (7)"] {
+            assert!(lines[1].contains(part), "{shown}");
+        }
+        assert!(lines[1].contains("playing who=member 7 what=a"), "{shown}");
+        assert!(lines[1].ends_with("part=1.5"), "{shown}");
+        assert!(lines[2].ends_with(NONE), "{shown}");
     }
 
     /// What a plugin writes comes from a stranger.

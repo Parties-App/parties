@@ -3,16 +3,15 @@
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use parties_perm::{ChannelId, Permissions};
-use parties_plugin_host::Usage;
 use parties_plugin_host::world::{Passage, Presence};
 use parties_proto::v2::{self, ChannelKind, client_frame::Body};
 use parties_server::plugins::RunState;
 use parties_testkit::TestPlugin;
 use proptest::prelude::*;
 
+use super::common::playing::NOTHING;
 use super::common::plugins::runs;
 use super::common::{Client, Harness, Login};
 use super::{MUSIC, channels, enable};
@@ -51,16 +50,8 @@ fn starts(h: &mut Harness, heard: &Heard) {
         let line = format!("{word} {channel} {}", member.name);
         heard.0.lock().expect("a list").push(line);
     };
-    let usage = Usage {
-        memory: 0,
-        memory_limit: 0,
-        disk: 0,
-        disk_limit: 0,
-        processor: Duration::ZERO,
-        running: Duration::ZERO,
-    };
     let run = h.plugin_run(MUSIC);
-    h.plugin_became(MUSIC, run, runs(usage, hear));
+    h.plugin_became(MUSIC, run, runs(NOTHING, hear));
 }
 
 fn rooms() -> Rooms {

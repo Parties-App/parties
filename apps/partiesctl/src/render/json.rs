@@ -42,7 +42,7 @@
 //! | `permissions` | `{"permissions": [{"name", "bit", "group", "scope", "grants"}]}` |
 //! | `identity show`, `identity new` | `{"identity": {"public_key", "fingerprint"}}` |
 //! | `settings picture show`, `settings picture set` | `{"picture": {"sha512", "format" (`jpeg`, `png`), "size"}}`; `{"picture": null}` for a server without a picture |
-//! | `plugins list` | `{"plugins": [<plugin>]}` |
+//! | `plugins list`, `plugins activities` | `{"plugins": [<plugin>]}`, `{"activities": [<activity>]}` |
 //! | `plugins install`, `approve`, `set`, `channels`, `on`, `off` | `{"plugin": <plugin>}` |
 //! | Every other command | `{"ok": true}` |
 //!
@@ -56,10 +56,10 @@
 //! | ban | `id`, `created_at_ms`, `user_id`, `display_name`, `actor_id`, `reason`, `expires_at_ms` |
 //! | join code | `id`, `created_at_ms`, `label`, `creator_id`, `max_uses`, `uses`, `expires_at_ms`, `role_ids`, `state` (`active`, `spent`, `expired`, `revoked`), `redeemed_by` |
 //! | entry | `id`, `at_ms`, `actor_id` (`null` for the server itself), `local` (whether it was done by a local session, `--local`, under that member), `action`, `target` (`{"kind", "id", "name"}`), `changes` (`[{"field", "before", "after", "secret"}]`), `reason` |
+//! | activity | `id`, `plugin_id`, `channel_id`, `started_by`, `status` (its line, or `null`; of a text its package has in several languages the name there) |
 //! | plugin | `id`, `version`, `name`, `summary`, `publisher`, `enabled`, `state` (`off`, `needs_approval`, `needs_settings`, `install_again`, `waiting`), `reason`, `capabilities`, `unapproved`, `channel_ids`, `settings` (each `key`, `label`, `kind`, `required`, `is_set`, `value`, `most_chars`, `least`, `most`, `step`, `choices`; the value of a secret is always `null`) |
 //!
-//! An error is written to standard error as
-//! `{"error": {"kind", "exit_code", "message", ...}}`
+//! An error is written to standard error as `{"error": {"kind", "exit_code", "message", ...}}`
 //! ([`CtlError::json`](crate::error::CtlError::json)).
 
 use parties_perm::Permissions;

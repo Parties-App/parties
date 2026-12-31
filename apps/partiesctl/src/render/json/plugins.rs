@@ -1,12 +1,15 @@
 //! Plugins and their settings.
 
 use parties_proto::plugins::ListedPlugin;
+use parties_proto::v2::plugin_argument::Value as Argument;
+use parties_proto::v2::plugin_text::Kind;
 use parties_proto::v2::{
-    PluginLogLine, PluginLogSource, PluginSetting, PluginSettingKind, PluginState, PluginUsage,
+    Activity, ActivityStatus, PluginLogLine, PluginLogSource, PluginSetting, PluginSettingKind,
+    PluginState, PluginUsage,
 };
 use serde_json::{Value, json};
 
-use super::ids;
+use super::{id, ids};
 use crate::output::PluginOutput;
 
 /// The name of the state of a plugin.
@@ -92,6 +95,43 @@ pub(super) fn output(output: &PluginOutput) -> Value {
         PluginOutput::One(one) => json!({ "plugin": plugin(one) }),
         PluginOutput::Log(lines) => {
             json!({ "lines": lines.iter().map(log_line).collect::<Vec<_>>() })
+        }
+        PluginOutput::Activities(activities) => {
+            json!({ "activities": activities.iter().map(activity).collect::<Vec<_>>() })
+        }
+    }
+}
+
+fn activity(activity: &Activity) -> Value {
+    json!({
+        "id": id(activity.id),
+        "plugin_id": activity.plugin_id,
+        "channel_id": id(activity.channel_id),
+        "started_by": id(activity.started_by),
+        "status": activity.status.as_ref().map(line_of),
+    })
+}
+
+/// The line of an activity. A text the plugin has in several languages is in
+/// its package, which this program does not have: that one is its name there
+/// with what is put into it.
+pub(in crate::render) fn line_of(status: &ActivityStatus) -> String {
+    let text = status.text.as_ref().and_then(|text| text.kind.as_ref());
+    match text {
+        None => String::new(),
+        Some(Kind::Plain(text)) => text.clone(),
+        Some(Kind::Message(message)) => {
+            let arguments = message.arguments.iter();
+            let arguments = arguments.map(|argument| {
+                let value = match &argument.value {
+                    None => String::new(),
+                    Some(Argument::Text(text)) => text.clone(),
+                    Some(Argument::Number(number)) => number.to_string(),
+                    Some(Argument::MemberId(member)) => format!("member {member}"),
+                };
+                format!(" {}={value}", argument.name)
+            });
+            format!("{}{}", message.id, arguments.collect::<String>())
         }
     }
 }

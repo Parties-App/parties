@@ -84,6 +84,9 @@ pub const REQUESTS: &[&str] = &[
     "enable_plugin",
     "remove_plugin",
     "list_plugins",
+    "start_activity",
+    "end_activity",
+    "run_command",
     "fetch_plugin_log",
 ];
 
@@ -118,4 +121,7 @@ pub const EVENTS: &[&str] = &[
     "join_code_changed",
     "plugin_changed",
     "plugin_removed",
+    "activity_started",
+    "activity_updated",
+    "activity_ended",
 ];

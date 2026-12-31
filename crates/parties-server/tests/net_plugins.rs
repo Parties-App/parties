@@ -2,10 +2,14 @@
 //! place, after a restart and gone
 //! (`docs/architecture/21-plugins.md` section 8).
 
+#[path = "net_plugins/activities.rs"]
+mod activities;
 #[path = "net_plugins/broken.rs"]
 mod broken;
 #[path = "net_plugins/ends.rs"]
 mod ends;
+#[path = "net_plugins/flood.rs"]
+mod flood;
 #[path = "../../parties-plugin-host/tests/common/guest.rs"]
 mod guest;
 #[path = "net_plugins/kept.rs"]

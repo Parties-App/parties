@@ -20,6 +20,7 @@
 
 pub mod events;
 pub mod mirror;
+pub mod playing;
 pub mod plugins;
 pub mod temp;
 
@@ -338,7 +339,7 @@ impl Harness {
         }
         self.removed_attachments
             .extend(outcome.removed_attachments.iter().copied());
-        self.plugins.heard(outcome.plugins);
+        self.plugins.heard(outcome.plugins, outcome.answers);
         if let Some(routing) = outcome.routing {
             self.published_routing = Some(routing);
         }
@@ -450,9 +451,8 @@ impl Harness {
             },
             self.now,
         );
-        assert_eq!(handled.response.request_id, request_id);
         self.absorb(handled.outcome);
-        handled.response
+        self.answered(request_id, handled.response)
     }
 
     /// One bulk request of a client: the frames of its stream, put together
@@ -827,7 +827,7 @@ impl Harness {
             .expect("the database holds a server");
         assert_eq!(&stored, d, "the database holds what the world holds");
         check_durable(d);
-
+        self.check_activities();
         // The routing table is what the state says it is.
         assert!(
             self.world

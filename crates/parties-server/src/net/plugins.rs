@@ -44,13 +44,12 @@ use tokio::sync::{Mutex, OnceCell, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::World;
-use crate::plugins::{Packages, PluginRuns};
+use crate::plugins::{Packages, PartyClock, PluginRuns};
 use crate::storage::StorageError;
 use crate::world::PluginTicket;
 
 use self::engine::Engine;
 use self::notes::{Found, Notes};
-use self::party::PartyClock;
 pub(crate) use self::store::PluginStore;
 use self::store::{Incoming, NotThePackage, check};
 use super::command::{Command, HostAction, refused};
@@ -134,6 +133,7 @@ pub(super) struct Opened {
     to_read: Option<ToRead>,
     notes: Arc<Notes>,
     store: PluginStore,
+    clock: PartyClock,
 }
 
 /// The packages to read, and what else the world is told with them.
@@ -169,6 +169,9 @@ pub(super) fn open(
             found,
         })
     };
+    // One clock for what plugins ask and for what clients are told.
+    let clock = PartyClock::start(wall_clock());
+    world.keep_party_time(clock);
     let (sender, wanted) = watch::channel(PluginRuns::default());
     let plugins = Plugins {
         store: store.clone(),
@@ -180,6 +183,7 @@ pub(super) fn open(
         to_read,
         notes: Arc::new(notes),
         store,
+        clock,
     };
     Ok((plugins, opened))
 }
@@ -193,6 +197,7 @@ pub(super) fn run(world: &mpsc::Sender<Command>, opened: Opened) -> RunningPlugi
         to_read,
         notes,
         store,
+        clock,
     } = opened;
     let engine = Engine {
         options: config.options,
@@ -200,7 +205,7 @@ pub(super) fn run(world: &mpsc::Sender<Command>, opened: Opened) -> RunningPlugi
         store: store.clone(),
         notes,
         world: world.clone(),
-        clock: PartyClock::start(),
+        clock,
         host: OnceCell::new(),
         turn: Arc::new(Mutex::new(())),
     };

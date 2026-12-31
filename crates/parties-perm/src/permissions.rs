@@ -204,7 +204,8 @@ impl Permissions {
     /// (custom emoji), `ApproveMembers` (the join policy "approval"),
     /// `EmbedLinks` (link previews), `PrioritySpeaker`, `RequestToSpeak`
     /// (moderated channels), `SetChannelStatus` (the status line of a voice
-    /// channel) and `UseActivities` (plugins). Nothing reads them yet: a role editor does not offer
+    /// channel) and `UseActivities` (plugins). Nothing reads them yet, but for the last one: the
+    /// server asks for it, and the window has nothing to use it for. A role editor does not offer
     /// them, and a role keeps what it holds of them.
     pub const PLANNED: Self = Self(
         Self::MANAGE_EXPRESSIONS.0

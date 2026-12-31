@@ -7,10 +7,11 @@
 //! the other side of a connection that may still take what was sent.
 
 mod life;
+mod line;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
@@ -18,20 +19,20 @@ use parties_plugin_api::Manifest;
 use tokio::sync::{Notify, oneshot};
 
 use crate::commands::Commands;
+use crate::deeds::Deeds;
 use crate::files::{Disk, SystemDisk};
 use crate::host::{Code, PluginHost};
 use crate::limits::{HANGING, STOPPING};
 use crate::log::Log;
 use crate::memory::Memory;
 use crate::network::Outside;
-use crate::posts::Posts;
 use crate::queues::{Busy, PageError, Queues};
 use crate::sounds::Sounds;
 use crate::stage::Stage;
 use crate::usage::Meter;
-use crate::world::{
-    Activity, ActivityId, ChatMessage, Command, MemberId, Passage, View, ViewId, ViewMessage, World,
-};
+use crate::world::{ChatMessage, MemberId, View, ViewId, ViewMessage, World};
+
+pub use self::line::Line;
 
 /// How long a plugin may keep others waiting. The server has the values of
 /// the document; tests have shorter ones.
@@ -66,12 +67,10 @@ pub struct Start {
     pub outside: Outside,
     /// The log of the plugin, which goes on over its runs.
     pub log: Arc<Log>,
-    /// How much it wrote into the chat lately, which goes on in the same way.
-    pub posts: Arc<Posts>,
+    /// What it did lately, which goes on in the same way.
+    pub deeds: Arc<Deeds>,
     /// The server.
     pub world: Arc<dyn World>,
-    /// The activities that were there before, with `resumed`.
-    pub activities: Vec<Activity>,
     /// How long it may keep others waiting.
     pub patience: Patience,
 }
@@ -87,9 +86,8 @@ impl Start {
             disk: Arc::new(SystemDisk),
             outside: Outside::default(),
             log: Arc::default(),
-            posts: Arc::default(),
+            deeds: Arc::default(),
             world,
-            activities: Vec::new(),
             patience: Patience::default(),
         }
     }
@@ -156,7 +154,7 @@ pub(crate) struct Shared {
     /// A sound or a command waits for its time.
     pub(crate) due: Notify,
     pub(crate) log: Arc<Log>,
-    pub(crate) posts: Arc<Posts>,
+    pub(crate) deeds: Arc<Deeds>,
     pub(crate) world: Arc<dyn World>,
 }
 
@@ -253,12 +251,10 @@ impl PluginHost {
         let open_places = open_places.ok_or(StartError::OpenFiles)?;
         let used = Arc::new(Memory::new(usize::try_from(bytes).unwrap_or(usize::MAX)));
         let now = Instant::now();
-        let mut stage = Stage::new(Arc::clone(&used), now);
-        let mut activities = start.activities;
-        activities.retain(|activity| stage.start(activity.id));
+        let stage = Stage::new(Arc::clone(&used), now);
         let shared = Arc::new(Shared {
             inbox: Mutex::new(Inbox {
-                queues: Queues::new(activities, now),
+                queues: Queues::new(now),
                 stage,
                 sounds: Sounds::default(),
                 commands: Commands::default(),
@@ -270,7 +266,7 @@ impl PluginHost {
             status: Notify::new(),
             due: Notify::new(),
             log: start.log,
-            posts: start.posts,
+            deeds: start.deeds,
             world: start.world,
         });
         let (disk_place, share) = (self.disk_place(), self.share(limits.processor_percent));
@@ -358,38 +354,6 @@ impl Run {
         self.shared.tell(|inbox, now| inbox.queues.configured(now));
     }
 
-    /// An activity began.
-    ///
-    /// # Errors
-    ///
-    /// When there are 64 already, or one has this number.
-    pub fn activity_started(&self, activity: Activity) -> Result<(), Busy> {
-        self.shared.tell(|inbox, now| {
-            if !inbox.stage.start(activity.id) {
-                return Err(Busy);
-            }
-            inbox.queues.activity_started(activity, now);
-            Ok(())
-        })
-    }
-
-    /// An activity is over. Its pages close with it, and its sound ends.
-    pub fn activity_ended(&self, activity: ActivityId) {
-        self.shared.tell(|inbox, now| {
-            let Some(views) = inbox.stage.end(activity) else {
-                return;
-            };
-            for view in views {
-                inbox.queues.view_closed(view, now);
-            }
-            if let Some(end) = inbox.sounds.cut_off(activity) {
-                inbox.queues.sound_ended(end, now);
-            }
-            inbox.queues.activity_ended(activity, now);
-        });
-        self.shared.due.notify_one();
-    }
-
     /// A member opens a page.
     ///
     /// # Errors
@@ -441,29 +405,10 @@ impl Run {
         })
     }
 
-    /// For whoever knows who comes into the voice channels and leaves them.
+    /// For whoever knows what happens in the party.
     #[must_use]
-    pub fn rooms(&self) -> Rooms {
-        Rooms(Arc::downgrade(&self.shared))
-    }
-
-    /// Somebody gave a command of the plugin. What became of it is told with
-    /// [`World::command_answered`], in ten seconds or little more.
-    ///
-    /// # Errors
-    ///
-    /// When too much waits for the plugin, too many commands have no answer,
-    /// one of them has this number, or the plugin has ended.
-    pub fn command(&self, command: Command) -> Result<(), Busy> {
-        self.shared.tell(|inbox, now| {
-            let id = command.id;
-            inbox.commands.check(id)?;
-            inbox.queues.command(command, now)?;
-            inbox.commands.begin(id, now);
-            Ok(())
-        })?;
-        self.shared.due.notify_one();
-        Ok(())
+    pub fn line(&self) -> Line {
+        Line(Arc::downgrade(&self.shared))
     }
 
     /// Somebody wrote in a channel the plugin may read. It is left out when
@@ -471,24 +416,6 @@ impl Run {
     pub fn chat_message(&self, message: ChatMessage) {
         self.shared
             .tell(|inbox, now| inbox.queues.chat_message(message, now));
-    }
-}
-
-/// Tells a plugin who comes into its voice channels and leaves them. It keeps
-/// nothing of a run that is over.
-#[derive(Clone)]
-pub struct Rooms(Weak<Shared>);
-
-impl Rooms {
-    /// Somebody came or went, in a channel the plugin is on for. This does not
-    /// wait for the plugin: more than it has room for is kept as where each is
-    /// now ([`MAX_EVENTS`](crate::limits::MAX_EVENTS)), and beyond
-    /// [`MAX_LATE_PEOPLE`](crate::limits::MAX_LATE_PEOPLE) it is told to ask
-    /// who is where.
-    pub fn passed(&self, passage: Passage) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.tell(|inbox, now| inbox.queues.passed(passage, now));
-        }
     }
 }
 

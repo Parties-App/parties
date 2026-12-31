@@ -179,6 +179,22 @@ impl Run<'_> {
                 let lines = self.log(id).await?;
                 return Ok(Output::Plugins(PluginOutput::Log(lines)));
             }
+            PluginCommand::Activities => {
+                let plugins = &self.state().plugins;
+                if !plugins.offered {
+                    // What it answers to every request about them.
+                    return Err(RequestError::Unsupported.into());
+                }
+                let activities = plugins.activities.values();
+                let activities = activities.map(|activity| v2::Activity::clone(activity));
+                let activities = PluginOutput::Activities(activities.collect());
+                return Ok(Output::Plugins(activities));
+            }
+            PluginCommand::End { activity } => {
+                let activity_id = *activity;
+                self.ask(v2::EndActivity { activity_id }).await?;
+                return Ok(Output::Done);
+            }
             PluginCommand::Install { .. } => {
                 let package = secrets
                     .package

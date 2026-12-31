@@ -8,6 +8,7 @@
 //! deeply that generating a snapshot overflows the stack of a test thread
 //! in a debug build.
 
+mod answers;
 mod chat;
 mod moderation;
 mod pages;
@@ -23,12 +24,11 @@ use parties_proto::media::{
 use parties_proto::v2::{
     AddReaction, AssignRole, BeginUpload, Channel, ChannelPermissions, ClientFrame, CreateJoinCode,
     EditMessage, Event, FetchAuditLog, FetchHistory, FetchPicture, JoinVoice, LimitCaps,
-    ListMembers, ListPlugins, Member, MessageCreated, MessageEdit, MessageResult, MessageUpdated,
-    NewMemberPolicy, Overwrite, PermissionsUpdated, PresenceUpdated, PublishTrack,
-    PublishTrackResult, ReactionChanged, Removed, Response, Role, RoleLimits, RoleResult,
-    RoleUpdated, SearchMessages, SendMessage, ServerFrame, ServerSettings, SetOverwrite,
-    SetVoiceState, Status, Subscribe, Track, UpdateChannel, UpdateProfile, UpdateRole, VoiceState,
-    VoiceStateUpdated, client_frame, event, fetch_audit_log, fetch_history, overwrite, response,
+    ListMembers, ListPlugins, Member, MessageCreated, MessageEdit, MessageUpdated, NewMemberPolicy,
+    Overwrite, PermissionsUpdated, PresenceUpdated, PublishTrack, ReactionChanged, Removed, Role,
+    RoleLimits, RoleUpdated, SearchMessages, SendMessage, ServerFrame, ServerSettings,
+    SetOverwrite, SetVoiceState, Subscribe, Track, UpdateChannel, UpdateProfile, UpdateRole,
+    VoiceState, VoiceStateUpdated, client_frame, event, fetch_audit_log, fetch_history, overwrite,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -705,41 +705,9 @@ pub fn client_frame() -> BoxedStrategy<ClientFrame> {
         .boxed()
 }
 
-fn status() -> BoxedStrategy<Status> {
-    (enumeration(), text(60), any::<u32>(), mask(), enumeration())
-        .prop_map(
-            |(code, message, retry_after_ms, missing_permissions, rule)| Status {
-                code,
-                message,
-                retry_after_ms,
-                missing_permissions,
-                rule,
-            },
-        )
-        .boxed()
-}
-
 /// A response or an event of any area.
 pub fn server_frame() -> BoxedStrategy<ServerFrame> {
-    let payload = prop_oneof![
-        option::of(track())
-            .prop_map(|track| { response::Payload::PublishTrack(PublishTrackResult { track }) }),
-        option::of(role()).prop_map(|role| response::Payload::UpdateRole(RoleResult { role })),
-        (option::of(message()), former_members()).prop_map(|(message, former_members)| {
-            response::Payload::SendMessage(MessageResult {
-                message,
-                former_members,
-            })
-        }),
-        bulk_page(),
-    ];
-    let response = (any::<u32>(), option::of(status()), option::of(payload)).prop_map(
-        |(request_id, status, payload)| Response {
-            request_id,
-            status,
-            payload,
-        },
-    );
+    let response = answers::response();
     let body = prop_oneof![
         option::of(voice_state())
             .prop_map(|state| event::Body::VoiceStateUpdated(VoiceStateUpdated { state })),

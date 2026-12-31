@@ -10,7 +10,6 @@ use parties_proto::limits::{
     MAX_MESSAGE_CHARS_CEILING, MAX_REPORT_NOTE_CHARS,
 };
 use parties_proto::v2::{Ready, Report, ReportedMessage, ReportsChanged};
-use parties_proto::version::FEATURE_REPORTS;
 
 use super::SessionState;
 use super::change::Change;
@@ -31,11 +30,6 @@ pub struct Reports {
 }
 
 impl SessionState {
-    /// Takes in which optional features the connection uses.
-    pub(crate) fn use_features(&mut self, features: &[String]) {
-        self.reports.taken = takes_reports(features);
-    }
-
     /// Takes in the number of a new snapshot.
     pub(super) fn reports_of(&mut self, ready: &Ready) {
         self.reports.open = ready.open_reports;
@@ -47,10 +41,6 @@ impl SessionState {
             changes.push(Change::Reports);
         }
     }
-}
-
-fn takes_reports(features: &[String]) -> bool {
-    features.iter().any(|feature| feature == FEATURE_REPORTS)
 }
 
 /// The longest text of a message any server allows, in characters.
@@ -81,16 +71,6 @@ mod tests {
     use parties_proto::v2::Mentions;
 
     use super::*;
-
-    #[test]
-    fn a_server_from_before_the_reports_takes_none() {
-        assert!(!takes_reports(&[]));
-        assert!(!takes_reports(&["time-travel".to_owned()]));
-        assert!(takes_reports(&[
-            "time-travel".to_owned(),
-            "reports".to_owned()
-        ]));
-    }
 
     #[test]
     fn what_a_report_quotes_is_cut_to_what_a_message_may_hold() {

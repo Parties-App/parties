@@ -33,8 +33,8 @@ use parties_proto::v2;
 pub use cache_key::PictureCacheKey;
 pub use upload::PendingUpload;
 
-use crate::ids::BanId;
-use crate::plugins::{InstalledPlugin, PluginAuthor};
+use crate::ids::{ActivityId, BanId};
+use crate::plugins::{InstalledPlugin, KeptActivity, PluginAuthor};
 use crate::settings::Settings;
 
 /// SHA-512 of a profile picture: how a picture is addressed everywhere
@@ -510,6 +510,8 @@ pub struct Durable {
     /// author of a message: no member ever has one of these. At most
     /// [`MAX_PLUGIN_AUTHORS`](crate::bounds::MAX_PLUGIN_AUTHORS).
     pub plugin_authors: BTreeMap<UserId, PluginAuthor>,
+    /// What plugins run in the channels.
+    pub activities: BTreeMap<ActivityId, KeptActivity>,
     /// The join code that makes its bearer the owner, while the server has
     /// no owner and the host issued one.
     pub owner_code: Option<OwnerCode>,
@@ -532,14 +534,6 @@ impl Durable {
             .collect();
         children.sort_by_key(|channel| (channel.position, channel.id));
         children
-    }
-
-    /// Forgets a channel, and with it that plugins work in it.
-    pub(crate) fn forget_channel(&mut self, channel: ChannelId) {
-        self.channels.remove(&channel);
-        for plugin in self.plugins.values_mut() {
-            plugin.channels.remove(&channel);
-        }
     }
 }
 

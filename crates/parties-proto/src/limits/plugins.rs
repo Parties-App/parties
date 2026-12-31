@@ -65,6 +65,32 @@ pub const MAX_PLUGIN_COMMANDS: usize = 16;
 /// section 3).
 pub const MAX_PLUGIN_COMMAND_LEN: usize = 32;
 
+/// How many characters may be written behind the name of a command.
+pub const MAX_PLUGIN_COMMAND_ARGUMENT_CHARS: usize = 1000;
+
+/// How many characters a plugin may answer a command with (21 section 4.3).
+pub const MAX_PLUGIN_ANSWER_CHARS: usize = 1000;
+
+/// How many commands of one member are under way at a time (21 section 6).
+pub const MAX_PLUGIN_COMMANDS_UNDER_WAY: usize = 2;
+
+/// How many activities a server has at a time (21 section 4.3).
+pub const MAX_ACTIVITIES: usize = 64;
+
+/// How many of them one member started, of those they see (21 section 4.3).
+pub const MAX_ACTIVITIES_STARTED: usize = 4;
+
+/// How many characters the status of an activity has at most, and an argument
+/// of it (21 section 4.3).
+pub const MAX_ACTIVITY_STATUS_CHARS: usize = 128;
+
+/// How many arguments a message of a plugin has at most (21 section 4.3).
+pub const MAX_PLUGIN_TEXT_ARGUMENTS: usize = 8;
+
+/// The longest name of a message of a plugin and of an argument of one, in
+/// characters.
+pub const MAX_PLUGIN_TEXT_KEY_CHARS: usize = 64;
+
 /// How many lines of the log of a plugin `FetchPluginLog` gives at most (21
 /// section 6).
 pub const MAX_PLUGIN_LOG_LINES: usize = 200;

@@ -34,7 +34,7 @@ fn files(plugin: &Plugin, belongs: impl Fn(&str) -> bool) -> Vec<File> {
 
 fn face_manifest() -> &'static str {
     "[plugin]\nid = \"app.parties.music\"\nversion = \"1.0.0\"\napi = \"1.0\"\nname = \"plugin-name\"\n\
-     summary = \"plugin-summary\"\npublisher = \"Parties\"\n\
+     summary = \"plugin-summary\"\npublisher = \"Parties\"\nnotice = \"plugin-notice\"\n\
      [activity]\nchannels = [\"voice\"]\nper-channel = 1\nopens = \"page\"\n\
      [[command]]\nname = \"play\"\nsummary = \"command-play\"\narguments = \"command-play-arguments\"\n"
 }
@@ -116,7 +116,7 @@ fn a_part_is_named_by_its_hash() {
     assert_eq!(face.sha512()[..], Sha512::digest(face.bytes())[..]);
 }
 
-/// Made on 2026-12-29. When this fails, every client fetches every face again:
+/// Made on 2026-12-31. When this fails, every client fetches every face again:
 /// that is allowed with a change of the format and not by accident.
 #[test]
 fn a_part_has_the_same_bytes_on_every_system() {
@@ -128,7 +128,7 @@ fn a_part_has_the_same_bytes_on_every_system() {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    assert_eq!(hex, "61c6517b9be4a1c5");
+    assert_eq!(hex, "335a2980536dfa2c");
 }
 
 #[test]

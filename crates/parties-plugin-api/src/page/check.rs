@@ -11,8 +11,8 @@ use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
 
 use super::{
-    Element, Entrance, Fill, Length, Node, Page, Picture, Placement, ProgressValue, Size, Slider,
-    Style, Text, words,
+    Element, Entrance, Fill, Length, Node, Page, Picture, Placement, ProgressValue, Sides, Size,
+    Slider, Style, Text, words,
 };
 use crate::limits::{
     MAX_DEGREES, MAX_FIELD_CHARS, MAX_ICON_NAME_LEN, MAX_MEASURE, MAX_PAGE_DEPTH, MAX_PAGE_KEY_LEN,
@@ -124,7 +124,7 @@ impl Page {
             contents.add(node)?;
         }
         for node in &mut nodes {
-            words::clean(&mut node.element);
+            words::clean(node);
         }
         Ok(Self {
             nodes: in_order(nodes),
@@ -223,11 +223,11 @@ impl<'a> Contents<'a> {
         if !self.keys.insert(&node.key) {
             return Err(broken(NodeFault::KeyTwice));
         }
-        self.len += node.key.len() + texts_len(&node.element);
+        self.len += node.key.len() + texts_len(node);
         if self.len > MAX_PAGE_TEXT_LEN {
             return Err(PageFault::TooMuchText);
         }
-        self.members.extend(node.element.members());
+        self.members.extend(node.members());
         if self.members.len() > MAX_PAGE_MEMBERS {
             return Err(PageFault::TooManyMembers);
         }
@@ -237,17 +237,22 @@ impl<'a> Contents<'a> {
         if self.pictures.len() > MAX_PAGE_PICTURES {
             return Err(PageFault::TooManyPictures);
         }
+        node.texts()
+            .try_for_each(words::check_text)
+            .map_err(broken)?;
         check_element(&node.element).map_err(broken)?;
         check_style(&node.style).map_err(broken)
     }
 }
 
-/// The bytes of the names and texts of an element.
-fn texts_len(element: &Element) -> usize {
+/// The bytes of the texts of a node and of the names of its pictures and
+/// symbols.
+fn texts_len(node: &Node) -> usize {
+    let element = &node.element;
     let own = match element {
         Element::Icon(name) => name.len(),
         Element::Button(button) => button.icon.as_ref().map_or(0, String::len),
-        Element::TextField(field) => field.value.len(),
+        Element::TextField(field) => field.value.len() + field.icon.as_ref().map_or(0, String::len),
         Element::Link(link) => link.url.len(),
         _ => 0,
     };
@@ -255,7 +260,7 @@ fn texts_len(element: &Element) -> usize {
         Some(Picture::Packed(name) | Picture::Given(name)) => name.len(),
         None => 0,
     };
-    own + picture + element.text().map_or(0, text_len)
+    own + picture + node.texts().map(text_len).sum::<usize>()
 }
 
 fn text_len(text: &Text) -> usize {
@@ -276,7 +281,6 @@ fn text_len(text: &Text) -> usize {
 }
 
 fn check_element(element: &Element) -> Result<(), NodeFault> {
-    element.text().map_or(Ok(()), words::check_text)?;
     if let Some(picture) = element.picture() {
         check_picture(picture)?;
     }
@@ -287,7 +291,8 @@ fn check_element(element: &Element) -> Result<(), NodeFault> {
         Element::TextField(field) => {
             let takes = (1..=MAX_FIELD_CHARS).contains(&field.most);
             let fits = takes && words::fits_field(&field.value, field.most);
-            fits.then_some(()).ok_or(NodeFault::Field)
+            fits.then_some(()).ok_or(NodeFault::Field)?;
+            field.icon.as_deref().map_or(Ok(()), check_icon)
         }
         Element::Slider(slider) => check_slider(slider),
         Element::Progress(progress) => match &progress.value {
@@ -358,11 +363,15 @@ fn check_style(style: &Style) -> Result<(), NodeFault> {
             Length::Pixels(pixels) => within("a length", pixels, 0.0, MAX_MEASURE)?,
         }
     }
-    for (what, measure) in [
-        ("its gap", style.gap),
-        ("its padding", style.padding),
-        ("its radius", style.radius),
-    ] {
+    let Sides {
+        top,
+        right,
+        bottom,
+        left,
+    } = style.padding;
+    let padding = [top, right, bottom, left].map(|side| ("its padding", side));
+    let others = [("its gap", style.gap), ("its radius", style.radius)];
+    for (what, measure) in padding.into_iter().chain(others) {
         within(what, measure, 0.0, MAX_MEASURE)?;
     }
     within("its opacity", style.opacity, 0.0, 1.0)?;

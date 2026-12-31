@@ -70,6 +70,9 @@ pub struct About {
     pub summary: String,
     /// Who made it, as they call themselves.
     pub publisher: String,
+    /// The key of what whoever sets it up has to know, such as the terms of a
+    /// service it uses.
+    pub notice: Option<String>,
 }
 
 /// The id of a plugin: a reversed domain name such as `app.parties.music`. It
@@ -285,6 +288,7 @@ impl FaceManifest {
             publisher: plugin.need("publisher", |value| {
                 Ok(text::server_name(string(value)?)?.into_owned())
             })?,
+            notice: plugin.get("notice", text_key)?,
         };
         plugin.finish()?;
         Ok(Self {
@@ -299,7 +303,13 @@ impl FaceManifest {
             .commands
             .iter()
             .flat_map(|command| [Some(&command.summary), command.arguments.as_ref()]);
-        [Some(&self.plugin.name), Some(&self.plugin.summary)]
+        let About {
+            name,
+            summary,
+            notice,
+            ..
+        } = &self.plugin;
+        [Some(name), Some(summary), notice.as_ref()]
             .into_iter()
             .chain(commands)
             .flatten()

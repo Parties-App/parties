@@ -15,6 +15,7 @@ mod bindings {
 }
 
 mod draw;
+mod list;
 mod strain;
 
 use std::cell::RefCell;
@@ -85,6 +86,15 @@ impl State {
             Input::Entered((key, text)) => format!("entered:{key}:{text}"),
             Input::Moved((key, value)) => format!("moved:{key}:{value}"),
             Input::Toggled((key, on)) => format!("toggled:{key}:{on}"),
+            Input::MovedTo((key, before)) => {
+                if let Drawing::List(list) = &mut self.drawing {
+                    list.move_to(&key, before.as_deref());
+                }
+                let before = before.as_deref().unwrap_or("the end");
+                self.answer = format!("{key} moved");
+                self.heard.push(format!("moved-to:{key}:{before}"));
+                return true;
+            }
         };
         let is_first = self.heard.is_empty() && heard == "context";
         self.heard.push(heard);

@@ -307,6 +307,7 @@ fn largest(number: usize) -> ListedPlugin {
                 running_ms: u64::MAX,
             }),
             retry_in_ms: u64::MAX,
+            notice: words(200),
         },
         settings: (0..MAX_PLUGIN_SETTINGS)
             .map(|n| PluginSetting {
@@ -321,6 +322,7 @@ fn largest(number: usize) -> ListedPlugin {
                 most: 2.0,
                 step: 1.0,
                 choices: vec!["c".repeat(32); MAX_PLUGIN_CHOICES],
+                hint: words(200),
             })
             .collect(),
     }
@@ -363,6 +365,33 @@ fn a_list_that_is_too_long_is_refused_while_it_comes() {
     );
 }
 
+/// The first two fields of a setting, as a client had them that knows no hint.
+#[derive(Clone, PartialEq, prost::Message)]
+struct OlderSetting {
+    #[prost(string, tag = "1")]
+    key: String,
+    #[prost(string, tag = "2")]
+    label: String,
+}
+
+/// A plugin likewise, without a notice.
+#[derive(Clone, PartialEq, prost::Message)]
+struct OlderInfo {
+    #[prost(string, tag = "1")]
+    id: String,
+}
+
+#[test]
+fn a_client_that_knows_neither_notice_nor_hint_goes_on() {
+    let ListedPlugin { info, settings } = fixtures::plugins::listed_music();
+    assert!(!info.notice.is_empty() && !settings[0].hint.is_empty());
+    let older = OlderSetting::decode(&settings[0].encode_to_vec()[..]).expect("a setting");
+    let expected = [settings[0].key.clone(), settings[0].label.clone()];
+    assert_eq!([older.key, older.label], expected);
+    let older = OlderInfo::decode(&info.encode_to_vec()[..]).expect("a plugin");
+    assert_eq!(older.id, info.id);
+}
+
 #[test]
 fn a_list_keeps_settings_with_their_plugin() {
     let music = fixtures::plugins::listed_music();
@@ -398,11 +427,17 @@ fn a_list_keeps_settings_with_their_plugin() {
 #[test]
 fn a_plugin_that_cannot_be_read_is_listed_by_its_id_beside_the_others() {
     type Break = fn(&mut ListedPlugin);
-    let breaks: [(&str, Break); 7] = [
+    let breaks: [(&str, Break); 9] = [
         ("not finite", |odd| odd.settings[0].step = f64::NAN),
         ("not finite", |odd| odd.settings[1].most = f64::INFINITY),
         ("the summary has 801 bytes", |odd| {
             odd.info.summary = "x".repeat(801);
+        }),
+        ("the notice has 801 bytes", |odd| {
+            odd.info.notice = "x".repeat(801);
+        }),
+        ("the hint of a setting has 801 bytes", |odd| {
+            odd.settings[1].hint = "x".repeat(801);
         }),
         ("the key of a setting is missing", |odd| {
             odd.settings[0].key.clear();

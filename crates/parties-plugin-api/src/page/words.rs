@@ -11,7 +11,7 @@ use parties_proto::text::is_forbidden_in_names;
 use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
 
-use super::{Element, NodeFault, Text};
+use super::{Element, Node, NodeFault, Text};
 use crate::limits::{MAX_PAGE_KEY_LEN, MAX_PAGE_TEXT_CHARS};
 use crate::shown::shown;
 
@@ -33,7 +33,7 @@ pub(super) fn fits_field(text: &str, most: u16) -> bool {
     text.len() <= most * 4 && text.chars().count() <= most
 }
 
-/// Checks the text of an element, before [`clean`] and as long as it is then.
+/// Checks a text of a node, before [`clean`] and as long as it is then.
 pub(super) fn check_text(text: &Text) -> Result<(), NodeFault> {
     plugins::check_text(text, MAX_PAGE_TEXT_CHARS).map_err(NodeFault::Text)?;
     let Some(Kind::Message(message)) = &text.kind else {
@@ -49,17 +49,31 @@ pub(super) fn check_text(text: &Text) -> Result<(), NodeFault> {
     Ok(())
 }
 
-/// Leaves of what a person reads in an element what can be read. Only a text by
+/// Leaves of what a person reads of a node what can be read. Only a text by
 /// itself has several lines; the others stand on something or are read out.
-pub(super) fn clean(element: &mut Element) {
-    let lines = match element {
+pub(super) fn clean(node: &mut Node) {
+    let lines = match node.element {
         Element::Text(_) => Lines::Many,
         _ => Lines::One,
     };
-    if let Element::TextField(field) = element {
+    if let Element::TextField(field) = &mut node.element {
         mend(&mut field.value, Lines::One);
     }
-    match element.text_mut().and_then(|text| text.kind.as_mut()) {
+    if let Some(name) = &mut node.name {
+        clean_text(name, Lines::One);
+    }
+    if let Some(text) = node.element.text_mut() {
+        clean_text(text, lines);
+    }
+}
+
+/// Whether nothing is left of a text. Of a message nobody here can say.
+pub(super) fn is_empty(text: &Text) -> bool {
+    matches!(&text.kind, Some(Kind::Plain(text)) if text.is_empty())
+}
+
+fn clean_text(text: &mut Text, lines: Lines) {
+    match &mut text.kind {
         None => {}
         Some(Kind::Plain(text)) => mend(text, lines),
         Some(Kind::Message(message)) => {

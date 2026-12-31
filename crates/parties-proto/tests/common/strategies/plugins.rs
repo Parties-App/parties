@@ -3,11 +3,11 @@
 use parties_proto::v2::{
     Activity, ActivityEnded, ActivityStarted, ActivityStatus, ActivityUpdated, ApprovePlugin,
     ConfigurePlugin, EnablePlugin, EndActivity, FetchPluginLog, InstallPlugin, Plugin,
-    PluginArgument, PluginChanged, PluginEntry, PluginInfo, PluginMessage, PluginPage, PluginPart,
-    PluginRemoved, PluginSecret, PluginSetting, PluginSettingChange, PluginText, PluginTimed,
-    PluginUsage, RemovePlugin, RunCommand, RunCommandResult, SetPluginChannels, StartActivity,
-    StartActivityResult, client_frame, event, plugin_argument, plugin_entry, plugin_setting_change,
-    plugin_text, response,
+    PluginArgument, PluginChanged, PluginEntry, PluginInfo, PluginMessage, PluginMoment,
+    PluginPage, PluginPart, PluginRemoved, PluginSecret, PluginSetting, PluginSettingChange,
+    PluginText, PluginTimed, PluginUsage, RemovePlugin, RunCommand, RunCommandResult,
+    SetPluginChannels, StartActivity, StartActivityResult, client_frame, event, plugin_argument,
+    plugin_entry, plugin_setting_change, plugin_text, response,
 };
 use proptest::collection::vec;
 use proptest::option;
@@ -54,6 +54,9 @@ fn plugin_text() -> impl Strategy<Value = PluginText> {
         text(100).prop_map(plugin_argument::Value::Text),
         (-1e9..1e9_f64).prop_map(plugin_argument::Value::Number),
         id().prop_map(plugin_argument::Value::MemberId),
+        (any::<u64>(), enumeration()).prop_map(|(at_ms, part)| {
+            plugin_argument::Value::Moment(PluginMoment { at_ms, part })
+        }),
     ]);
     let argument = (text(32), value).prop_map(|(name, value)| PluginArgument { name, value });
     let message = (text(64), vec(argument, 0..4))
@@ -196,14 +199,14 @@ fn info() -> impl Strategy<Value = PluginInfo> {
     (
         (text(64), text(20), text(64), text(200), text(64)),
         (any::<bool>(), enumeration(), text(60)),
-        (option::of(usage()), any::<u64>()),
+        (option::of(usage()), any::<u64>(), text(200)),
         (vec(text(60), 0..6), vec(text(60), 0..6), vec(id(), 0..6)),
     )
         .prop_map(
             |(
                 (id, version, name, summary, publisher),
                 (enabled, state, reason),
-                (usage, retry_in_ms),
+                (usage, retry_in_ms, notice),
                 (capabilities, unapproved, channel_ids),
             )| PluginInfo {
                 id,
@@ -219,20 +222,21 @@ fn info() -> impl Strategy<Value = PluginInfo> {
                 channel_ids,
                 usage,
                 retry_in_ms,
+                notice,
             },
         )
 }
 
 fn setting() -> impl Strategy<Value = PluginSetting> {
     (
-        (text(32), text(200), enumeration()),
+        (text(32), text(200), text(200), enumeration()),
         (any::<bool>(), any::<bool>(), text(200), any::<u32>()),
         (-1e9..1e9_f64, -1e9..1e9_f64, 0.0..1e3_f64),
         vec(text(32), 0..5),
     )
         .prop_map(
             |(
-                (key, label, kind),
+                (key, label, hint, kind),
                 (required, is_set, value, most_chars),
                 (least, most, step),
                 choices,
@@ -248,6 +252,7 @@ fn setting() -> impl Strategy<Value = PluginSetting> {
                 most,
                 step,
                 choices,
+                hint,
             },
         )
 }

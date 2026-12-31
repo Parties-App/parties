@@ -6,8 +6,8 @@ use parties_plugin_api::limits::{
     MAX_PAGE_TEXT_LEN,
 };
 use parties_plugin_api::page::{
-    Button, Element, Link, NodeFault, Page, PageFault, Picture, Progress, ProgressValue, Shape,
-    Slider, Text, TextField, Toggle, Weight,
+    Button, Element, Link, Node, NodeFault, Page, PageFault, Picture, Progress, ProgressValue,
+    Shape, Slider, Text, TextField, TextRole, Toggle, Weight,
 };
 use parties_proto::limits::{MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURES, MAX_PLUGIN_TEXT_KEY_CHARS};
 use parties_proto::text::FORBIDDEN_IN_NAMES;
@@ -15,18 +15,22 @@ use parties_proto::v2::plugin_argument::Value;
 use parties_proto::v2::plugin_text::Kind;
 use parties_proto::v2::{PluginArgument, PluginMessage};
 
-use crate::pages::{allowed, fault, is_page, label, message, node, plain, refused, wide, with};
+use crate::pages::{
+    allowed, fault, image, is_page, label, message, node, plain, refused, wide, with,
+};
 
-/// Everything a person can read or hear, with this as what they do. That a new
-/// kind is asked whether it has one is for the compiler, in `Element::text`.
-fn labelled(text: &Text) -> [Element; 7] {
+/// Everything a person can read or hear, with this as what they do: a node with
+/// each element that has a text, and one with a name. That a new kind is asked
+/// whether it has a text is for the compiler, in `Element::text`.
+fn labelled(text: &Text) -> [Node; 8] {
     let label_of = || text.clone();
-    [
+    let [text, button, field, slider, toggle, progress, link] = [
         label(label_of()),
         Element::Button(Button {
             label: label_of(),
             icon: None,
             face: None,
+            bare: false,
             weight: Weight::Normal,
             enabled: true,
         }),
@@ -34,6 +38,8 @@ fn labelled(text: &Text) -> [Element; 7] {
             label: label_of(),
             value: String::new(),
             most: 1,
+            icon: None,
+            clear: true,
         }),
         Element::Slider(Slider {
             label: label_of(),
@@ -56,39 +62,156 @@ fn labelled(text: &Text) -> [Element; 7] {
         Element::Link(Link {
             label: label_of(),
             url: "https://example.org".to_owned(),
+            role: TextRole::Body,
         }),
     ]
+    .map(|element| node("it", element, &[]));
+    let named = Node {
+        name: Some(label_of()),
+        ..node("it", Element::Row, &[])
+    };
+    [text, button, field, slider, toggle, progress, link, named]
+}
+
+/// A page with only this in it.
+fn alone(node: Node) -> Vec<Node> {
+    vec![crate::pages::node("root", Element::Column, &[1]), node]
+}
+
+/// A field with this symbol in front of what is written.
+fn field_with(icon: &str) -> Element {
+    Element::TextField(TextField {
+        label: plain("search"),
+        value: String::new(),
+        most: 9,
+        icon: Some(icon.to_owned()),
+        clear: true,
+    })
+}
+
+#[test]
+fn the_symbol_of_a_field_has_a_name_of_a_symbol() {
+    assert!(is_page(field_with("arrow-left-2")));
+    assert!(is_page(field_with(&"i".repeat(MAX_ICON_NAME_LEN))));
+    let long = "i".repeat(MAX_ICON_NAME_LEN + 1);
+    for name in ["", "Search", "a/b", &long] {
+        assert!(!is_page(field_with(name)), "{name:?}");
+    }
 }
 
 /// Whether so many bytes for each of these are counted: as many as fit into a
 /// page pass, and a tenth more do not.
 fn counts(len: usize, element: Element) {
+    counts_node(len, &node("it", element, &[]));
+}
+
+fn counts_node(len: usize, one: &Node) {
     let page = |count: usize| {
         let mut nodes = wide(count + 1);
         for node in &mut nodes[1..] {
-            node.element = element.clone();
+            *node = Node {
+                key: node.key.clone(),
+                ..one.clone()
+            };
         }
         nodes
     };
     // The keys and what else is in it take a part.
     allowed(page(MAX_PAGE_TEXT_LEN * 9 / 10 / len));
     let more = page(MAX_PAGE_TEXT_LEN * 11 / 10 / len);
-    assert_eq!(refused(more), PageFault::TooMuchText, "{element:?}");
+    assert_eq!(refused(more), PageFault::TooMuchText, "{one:?}");
 }
 
 #[test]
-fn every_label_is_held_to_the_rules_of_a_text() {
-    for element in labelled(&plain(&"x".repeat(MAX_PAGE_TEXT_CHARS))) {
-        assert!(is_page(element.clone()), "{element:?}");
-        counts(MAX_PAGE_TEXT_CHARS, element);
+fn every_label_and_every_name_is_held_to_the_rules_of_a_text() {
+    for node in labelled(&plain(&"x".repeat(MAX_PAGE_TEXT_CHARS))) {
+        allowed(alone(node.clone()));
+        counts_node(MAX_PAGE_TEXT_CHARS, &node);
     }
-    for element in labelled(&plain(&"x".repeat(MAX_PAGE_TEXT_CHARS + 1))) {
-        let is_long = matches!(fault(with(element.clone(), |_| {})), NodeFault::Text(_));
-        assert!(is_long, "{element:?}");
+    for node in labelled(&plain(&"x".repeat(MAX_PAGE_TEXT_CHARS + 1))) {
+        let is_long = matches!(fault(alone(node.clone())), NodeFault::Text(_));
+        assert!(is_long, "{node:?}");
     }
-    for element in labelled(&message(vec![Value::MemberId(7)])) {
-        let page = allowed(with(element.clone(), |_| {}));
-        assert!(page.names().members.contains(&7), "{element:?}");
+    for node in labelled(&message(vec![Value::MemberId(7)])) {
+        let page = allowed(alone(node.clone()));
+        assert!(page.names().members.contains(&7), "{node:?}");
+    }
+}
+
+/// Neither takes the place of the other in the sum, nor among the members.
+#[test]
+fn a_label_counts_beside_the_name_of_its_node() {
+    let of = |member: u64| message(vec![Value::MemberId(member)]);
+    let both = |name: Text, text: Text| Node {
+        name: Some(name),
+        ..node("it", label(text), &[])
+    };
+    let half = || plain(&"x".repeat(MAX_PAGE_TEXT_CHARS / 2));
+    counts_node(MAX_PAGE_TEXT_CHARS, &both(half(), half()));
+    let page = allowed(alone(both(of(7), of(8))));
+    let members: Vec<_> = page.names().members.into_iter().collect();
+    assert_eq!(members, [7, 8]);
+    for (name, text) in [(Text::default(), of(1)), (of(1), Text::default())] {
+        assert!(matches!(fault(alone(both(name, text))), NodeFault::Text(_)));
+    }
+}
+
+#[test]
+fn what_is_read_of_a_node_is_its_name_or_its_text() {
+    let read = |name: Option<&str>, element| {
+        let node = Node {
+            name: name.map(plain),
+            ..node("it", element, &[])
+        };
+        node.read().cloned()
+    };
+    let text = || label(plain("+40"));
+    assert_eq!(read(None, text()), Some(plain("+40")));
+    assert_eq!(read(Some("You won 40"), text()), Some(plain("You won 40")));
+    for element in [
+        Element::Row,
+        Element::Icon("heart".to_owned()),
+        image(Picture::Given("cover".to_owned())),
+        Element::Avatar(7),
+    ] {
+        assert_eq!(read(None, element.clone()), None, "{element:?}");
+        assert_eq!(read(Some("a"), element), Some(plain("a")));
+    }
+}
+
+/// Of what a person can use they always hear what it is. Of everything else an
+/// empty name says that nothing is read, also one that only the page emptied.
+#[test]
+fn an_empty_name_hides_nothing_that_can_be_used() {
+    let label = plain("Label");
+    for node in labelled(&label)
+        .into_iter()
+        .filter(|node| node.name.is_none())
+    {
+        let is_used = matches!(
+            node.element,
+            Element::Button(_)
+                | Element::Link(_)
+                | Element::TextField(_)
+                | Element::Slider(_)
+                | Element::Toggle(_)
+        );
+        for name in ["", "\u{202e}\u{feff}"] {
+            let named = Node {
+                name: Some(plain(name)),
+                ..node.clone()
+            };
+            let page = allowed(alone(named));
+            let read = page.nodes()[1].read().cloned();
+            let expected = if is_used { &label } else { &plain("") };
+            assert_eq!(read.as_ref(), Some(expected), "{:?}", node.element);
+        }
+        // A message is not empty as far as anybody knows here.
+        let named = Node {
+            name: Some(message(Vec::new())),
+            ..node
+        };
+        assert_eq!(named.read(), named.name.as_ref());
     }
 }
 
@@ -98,15 +221,25 @@ fn every_name_and_value_counts() {
         label: plain(""),
         value: "x".repeat(1000),
         most: MAX_FIELD_CHARS,
+        icon: None,
+        clear: false,
+    };
+    // Without its symbol more of these fit than are tried.
+    let short_field = TextField {
+        value: "x".repeat(200),
+        icon: Some("i".repeat(MAX_ICON_NAME_LEN)),
+        ..field.clone()
     };
     let link = Link {
         label: plain(""),
         url: format!("https://example.org/{}", "x".repeat(980)),
+        role: TextRole::Body,
     };
     let button = Button {
         label: plain(&"x".repeat(950)),
         icon: Some("i".repeat(50)),
         face: None,
+        bare: false,
         weight: Weight::Normal,
         enabled: true,
     };
@@ -123,6 +256,7 @@ fn every_name_and_value_counts() {
     };
     // Each about 1,000 bytes, so that 250 of them fit and 270 do not.
     counts(1000, Element::TextField(field));
+    counts(200 + MAX_ICON_NAME_LEN, Element::TextField(short_field));
     counts(1000, Element::Link(link));
     counts(1000, Element::Button(button));
     counts(1000, message("m", vec![argument("a", 1000)]));
@@ -131,8 +265,8 @@ fn every_name_and_value_counts() {
     // The names of pictures and symbols are shorter.
     for element in [
         Element::Icon("i".repeat(MAX_ICON_NAME_LEN)),
-        Element::Image(Picture::Given("p".repeat(MAX_PAGE_PICTURE_NAME))),
-        Element::Image(Picture::Packed(format!("{}.png", "p".repeat(100)))),
+        image(Picture::Given("p".repeat(MAX_PAGE_PICTURE_NAME))),
+        image(Picture::Packed(format!("{}.png", "p".repeat(100)))),
     ] {
         let mut nodes = wide(MAX_PAGE_NODES);
         // Together with the names they are too long, and without them not.
@@ -180,17 +314,18 @@ fn what_names_something_has_nothing_hidden_in_it() {
             Picture::Given(name.clone()),
             Picture::Packed(format!("{name}.png")),
         ] {
-            assert!(!is_page(Element::Image(picture)), "{name:?}");
+            assert!(!is_page(image(picture)), "{name:?}");
         }
         assert!(!is_page(Element::Icon(name.clone())), "{name:?}");
+        assert!(!is_page(field_with(name)), "{name:?}");
         for (what, text) in [
             ("a message", says(name, "a", "x")),
             ("an argument", says("m", name, "x")),
         ] {
-            for element in labelled(&text) {
-                let found = fault(with(element.clone(), |_| {}));
+            for node in labelled(&text) {
+                let found = fault(alone(node.clone()));
                 let is_named = matches!(found, NodeFault::Name(named, _) if named == what);
-                assert!(is_named, "{element:?}: {found}");
+                assert!(is_named, "{node:?}: {found}");
             }
         }
     }
@@ -233,16 +368,16 @@ const ENGLAND: &str = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{
 
 #[test]
 fn what_a_person_reads_is_mended_and_never_a_fault() {
-    let element_of = |page: &Page| page.nodes()[1].element.clone();
+    let node_of = |page: &Page| page.nodes()[1].clone();
     for (said, lines, line) in SAID {
         for text in [plain, |text: &str| says("m", "a", text)] {
             let [first, others @ ..] = labelled(&text(said));
-            let page = allowed(with(first, |_| {}));
-            assert_eq!(element_of(&page), label(text(lines)), "{said:?}");
+            let page = allowed(alone(first));
+            assert_eq!(node_of(&page).element, label(text(lines)), "{said:?}");
             let expected = labelled(&text(line));
-            for (element, expected) in others.into_iter().zip(&expected[1..]) {
-                let page = allowed(with(element, |_| {}));
-                assert_eq!(&element_of(&page), expected, "{said:?}");
+            for (node, expected) in others.into_iter().zip(&expected[1..]) {
+                let page = allowed(alone(node));
+                assert_eq!(&node_of(&page), expected, "{said:?}");
                 // What was read is a page, and the same one.
                 assert_eq!(allowed(page.nodes().to_vec()), page, "{said:?}");
             }
@@ -252,10 +387,12 @@ fn what_a_person_reads_is_mended_and_never_a_fault() {
                 label: plain("search"),
                 value: value.to_owned(),
                 most: 16,
+                icon: None,
+                clear: false,
             })
         };
         let page = allowed(with(field(said), |_| {}));
-        assert_eq!(element_of(&page), field(line), "{said:?}");
+        assert_eq!(node_of(&page).element, field(line), "{said:?}");
     }
 }
 
@@ -270,6 +407,8 @@ fn a_text_is_as_long_as_it_was_said() {
         label: plain("search"),
         value: hidden(count),
         most: 9,
+        icon: None,
+        clear: false,
     };
     assert!(is_page(Element::TextField(field(9))));
     assert!(!is_page(Element::TextField(field(10))));
@@ -284,8 +423,8 @@ fn a_link_has_a_length() {
     let link = |len: usize| {
         let start = "https://example.org/";
         let url = format!("{start}{}", "x".repeat(len - start.len()));
-        let label = plain("more");
-        with(Element::Link(Link { label, url }), |_| {})
+        let (label, role) = (plain("more"), TextRole::Body);
+        with(Element::Link(Link { label, url, role }), |_| {})
     };
     allowed(link(MAX_PAGE_LINK_LEN));
     assert_eq!(fault(link(MAX_PAGE_LINK_LEN + 1)), NodeFault::Link);
@@ -296,7 +435,7 @@ fn a_page_names_as_many_given_pictures_as_there_are() {
     let page = |count: usize| {
         let mut nodes = wide(count + 1);
         for (index, node) in nodes[1..].iter_mut().enumerate() {
-            node.element = Element::Image(Picture::Given(index.to_string()));
+            node.element = image(Picture::Given(index.to_string()));
         }
         nodes
     };

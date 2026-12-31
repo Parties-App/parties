@@ -222,7 +222,7 @@ impl OpenPage {
             };
             if let Some(newest) = newest {
                 let difference = Difference::between(&self.shown, &newest);
-                self.shown = Arc::new(newest);
+                self.shown = newest;
                 news.page = (!difference.is_empty()).then_some(difference);
             }
             if news != News::default() {
@@ -286,7 +286,8 @@ impl OpenPage {
     }
 
     /// A person did something. Whether the page will hear of it: it does not
-    /// when it is no thing a person can do, or when 64 others wait.
+    /// when it is no thing a person can do on the [page](Self::page) as it is
+    /// ([`Page::takes`]), or when 64 others wait.
     pub fn act(&self, action: Action) -> bool {
         self.hand().act(action)
     }

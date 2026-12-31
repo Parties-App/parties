@@ -14,6 +14,7 @@ mod packages;
 mod packing;
 mod page_sliders;
 mod page_texts;
+mod page_words;
 mod pages;
 mod parts;
 mod random;

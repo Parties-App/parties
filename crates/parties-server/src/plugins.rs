@@ -103,8 +103,8 @@ pub struct PluginFacts {
     pub version: String,
     /// The hash of the package these facts are from.
     pub sha512: [u8; CONTENT_HASH_LEN],
-    /// Name, summary and publisher, in English.
-    words: [String; 3],
+    /// Name, summary, publisher and notice, in English.
+    words: [String; 4],
     /// All it asks for, in writing.
     asked: Vec<String>,
     /// It asks to hear voices or to read messages.
@@ -112,8 +112,8 @@ pub struct PluginFacts {
     plays_sound: bool,
     /// Where its activities run, if it has any.
     activity: Option<ActivityRules>,
-    /// Its settings and their labels.
-    settings: Vec<(Setting, String)>,
+    /// Its settings, each with its label and its hint in English.
+    settings: Vec<(Setting, [String; 2])>,
     /// What the clients are told of it while it runs.
     wire: v2::Plugin,
 }
@@ -168,6 +168,7 @@ impl PluginFacts {
         } = package.manifest();
         let about = &face.plugin;
         let english = |key: &str| package.english(key).unwrap_or_default().to_owned();
+        let maybe = |key: &Option<String>| key.as_deref().map(english).unwrap_or_default();
         Self {
             wire: wire_plugin(face, package.parts()),
             id: about.id.clone(),
@@ -177,6 +178,7 @@ impl PluginFacts {
                 english(&about.name),
                 english(&about.summary),
                 about.publisher.clone(),
+                maybe(&about.notice),
             ],
             asked: capabilities.asked().iter().map(Asked::to_string).collect(),
             overhears: [Capability::VoiceListen, Capability::ChatRead]
@@ -186,7 +188,10 @@ impl PluginFacts {
             activity: face.activity.as_ref().map(ActivityRules::from),
             settings: settings
                 .iter()
-                .map(|setting| (setting.clone(), english(&setting.label)))
+                .map(|setting| {
+                    let words = [english(&setting.label), maybe(&setting.hint)];
+                    (setting.clone(), words)
+                })
                 .collect(),
         }
     }
@@ -341,7 +346,8 @@ impl InstalledPlugin {
             }
         };
         let facts = package.facts();
-        let [name, summary, publisher] = facts.map(|facts| facts.words.clone()).unwrap_or_default();
+        let [name, summary, publisher, notice] =
+            facts.map(|facts| facts.words.clone()).unwrap_or_default();
         let channels = self.channels.iter().filter(|channel| sees(**channel));
         let info = v2::PluginInfo {
             id: self.id.to_string(),
@@ -359,13 +365,14 @@ impl InstalledPlugin {
             channel_ids: channels.map(|channel| channel.0).collect(),
             usage,
             retry_in_ms,
+            notice,
         };
         let settings = facts.map_or(&[][..], |facts| &facts.settings).iter();
         ListedPlugin {
             info,
             settings: settings
-                .map(|(setting, label)| {
-                    wire_setting(setting, label, self.settings.get(&setting.key))
+                .map(|(setting, words)| {
+                    wire_setting(setting, words, self.settings.get(&setting.key))
                 })
                 .collect(),
         }
@@ -405,7 +412,11 @@ fn wire_usage(usage: Usage) -> v2::PluginUsage {
     }
 }
 
-fn wire_setting(setting: &Setting, label: &str, given: Option<&SettingValue>) -> v2::PluginSetting {
+fn wire_setting(
+    setting: &Setting,
+    [label, hint]: &[String; 2],
+    given: Option<&SettingValue>,
+) -> v2::PluginSetting {
     let value = match given {
         Some(SettingValue::Plain(value)) => value.clone(),
         Some(SettingValue::Secret) => String::new(),
@@ -413,7 +424,8 @@ fn wire_setting(setting: &Setting, label: &str, given: Option<&SettingValue>) ->
     };
     let wire = v2::PluginSetting {
         key: setting.key.clone(),
-        label: label.to_owned(),
+        label: label.clone(),
+        hint: hint.clone(),
         required: setting.required,
         is_set: given.is_some(),
         value,

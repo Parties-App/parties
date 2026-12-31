@@ -2422,7 +2422,7 @@ pub struct PluginRemoved {
 pub struct PluginArgument {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    #[prost(oneof = "plugin_argument::Value", tags = "2, 3, 4")]
+    #[prost(oneof = "plugin_argument::Value", tags = "2, 3, 4, 5")]
     pub value: ::core::option::Option<plugin_argument::Value>,
 }
 /// Nested message and enum types in `PluginArgument`.
@@ -2436,7 +2436,20 @@ pub mod plugin_argument {
         /// Shown by the name of the member.
         #[prost(uint64, tag = "4")]
         MemberId(u64),
+        /// Shown in the language and the time zone of the user.
+        #[prost(message, tag = "5")]
+        Moment(super::PluginMoment),
     }
+}
+/// A moment in the time of the party, before the year 10000.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PluginMoment {
+    #[prost(uint64, tag = "1")]
+    pub at_ms: u64,
+    /// What of it is shown. Of a part a client does not know it shows the day
+    /// and the time.
+    #[prost(enumeration = "PluginMomentPart", tag = "2")]
+    pub part: i32,
 }
 /// A message of the language files in the face of the plugin. The client
 /// formats it in the language of its user.
@@ -2753,6 +2766,9 @@ pub struct PluginInfo {
     /// After a fault: how long until it is tried again. 0: not by itself.
     #[prost(uint64, tag = "13")]
     pub retry_in_ms: u64,
+    /// What whoever sets it up has to know, in English. Empty: nothing.
+    #[prost(string, tag = "14")]
+    pub notice: ::prost::alloc::string::String,
 }
 /// One setting of a plugin.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2789,6 +2805,9 @@ pub struct PluginSetting {
     /// Choice: the values to choose from.
     #[prost(string, repeated, tag = "11")]
     pub choices: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// A line that says more about it, in English. Empty: there is none.
+    #[prost(string, tag = "12")]
+    pub hint: ::prost::alloc::string::String,
 }
 /// One entry of the list: a plugin, or a setting of the plugin before it.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2952,6 +2971,40 @@ impl PluginOpens {
             "PLUGIN_OPENS_UNSPECIFIED" => Some(Self::Unspecified),
             "PLUGIN_OPENS_PAGE" => Some(Self::Page),
             "PLUGIN_OPENS_NOTHING" => Some(Self::Nothing),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PluginMomentPart {
+    Unspecified = 0,
+    /// The time of day.
+    Time = 1,
+    /// The day, with its month and year.
+    Day = 2,
+    DayAndTime = 3,
+}
+impl PluginMomentPart {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "PLUGIN_MOMENT_PART_UNSPECIFIED",
+            Self::Time => "PLUGIN_MOMENT_PART_TIME",
+            Self::Day => "PLUGIN_MOMENT_PART_DAY",
+            Self::DayAndTime => "PLUGIN_MOMENT_PART_DAY_AND_TIME",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PLUGIN_MOMENT_PART_UNSPECIFIED" => Some(Self::Unspecified),
+            "PLUGIN_MOMENT_PART_TIME" => Some(Self::Time),
+            "PLUGIN_MOMENT_PART_DAY" => Some(Self::Day),
+            "PLUGIN_MOMENT_PART_DAY_AND_TIME" => Some(Self::DayAndTime),
             _ => None,
         }
     }

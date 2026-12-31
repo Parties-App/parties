@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, PoisonError, RwLock};
 
-use super::{DAY, HOUR, MINUTE, SECOND};
+use parties_proto::v2::{PluginMoment, PluginMomentPart};
+
+use super::{DAY, HOUR, MINUTE, SECOND, clock, date, date_time};
 
 /// How far the user's clock is ahead of UTC at an instant: from
 /// milliseconds since the Unix epoch to seconds east of UTC. It is asked
@@ -52,6 +54,17 @@ pub(in crate::live) fn local_time(unix_ms: i64) -> (i64, i64, i64) {
         in_day % HOUR / MINUTE,
         in_day % MINUTE / SECOND,
     )
+}
+
+/// A moment a text of a plugin names, in the words of the times of messages.
+/// Of a part this version does not know the day and the time are written.
+pub fn moment(moment: &PluginMoment) -> String {
+    let unix_ms = i64::try_from(moment.at_ms).unwrap_or(i64::MAX);
+    match moment.part() {
+        PluginMomentPart::Time => clock(unix_ms),
+        PluginMomentPart::Day => date(unix_ms),
+        PluginMomentPart::DayAndTime | PluginMomentPart::Unspecified => date_time(unix_ms),
+    }
 }
 
 /// A day of the proleptic Gregorian calendar, from days since 1970-01-01.

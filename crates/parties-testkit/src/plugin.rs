@@ -17,6 +17,8 @@ label = A setting
 pub struct TestPlugin {
     id: String,
     version: String,
+    /// The line of its notice, if it has one.
+    notice: String,
     capabilities: String,
     settings: String,
     files: Vec<(String, Vec<u8>)>,
@@ -36,10 +38,18 @@ impl TestPlugin {
         Self {
             id: id.to_owned(),
             version: version.to_owned(),
+            notice: String::new(),
             capabilities: String::new(),
             settings: String::new(),
             files: files.map(|(name, file)| (name.to_owned(), file)).into(),
         }
+    }
+
+    /// The key of its notice.
+    #[must_use]
+    pub fn with_notice(mut self, key: &str) -> Self {
+        self.notice = format!("notice = \"{key}\"\n");
+        self
     }
 
     /// The lines under `[capabilities]` of its manifest.
@@ -137,13 +147,14 @@ impl TestPlugin {
         let Self {
             id,
             version,
+            notice,
             capabilities,
             settings,
             ..
         } = self;
         format!(
             "[plugin]\nid = \"{id}\"\nversion = \"{version}\"\napi = \"1.0\"\nname = \"name\"\n\
-             summary = \"summary\"\npublisher = \"The tests\"\n[capabilities]\n{capabilities}\n{settings}\n"
+             summary = \"summary\"\npublisher = \"The tests\"\n{notice}[capabilities]\n{capabilities}\n{settings}\n"
         )
     }
 }

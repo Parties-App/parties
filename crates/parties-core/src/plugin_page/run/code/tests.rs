@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use tokio::sync::mpsc::unbounded_channel;
 use tokio::time::{sleep, timeout};
 use wit_component::{ComponentEncoder, StringEncoding, dummy_module, embed_component_metadata};
 use wit_parser::{ManglingAndAbi, Resolve};
@@ -166,6 +167,46 @@ async fn whoever_goes_takes_a_code_from_nobody() {
     drop(last);
     folder.empties().await;
     assert_eq!(Arc::strong_count(&codes), 1);
+}
+
+/// The compiler cannot be told to stop: what it does with a code may still end
+/// Parties after the last page that waited for it was closed. The host lets go of
+/// the code when it is done, and the note goes with that.
+#[tokio::test]
+async fn the_note_stays_until_the_compiler_is_done() {
+    let folder = Folder::new();
+    let (is_given, mut given) = unbounded_channel();
+    // Here the test is the compiler, and nothing comes of what it was given.
+    let code = move |_, code: Noted| -> CodeMade {
+        is_given.send(code).expect("the test has it");
+        Box::pin(core::future::pending())
+    };
+    let makes = Makes {
+        code: Arc::new(code),
+        ..Makes::default()
+    };
+    let codes = Codes::with(Some(folder.notes()), Handle::current(), makes);
+    let codes = Arc::new(codes);
+    let mut page = Box::pin(codes.load(CODE, BYTES));
+    let compiler = tokio::select! {
+        _ = &mut page => panic!("nothing came of it"),
+        code = given.recv() => code.expect("it is given"),
+    };
+    assert_eq!(compiler.as_ref(), BYTES);
+    drop(page);
+    // Its task goes, and with it all but the compiler that has the note.
+    let ends = async {
+        while Arc::strong_count(&codes) > 1 {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let ended = timeout(Duration::from_secs(10), ends).await;
+    ended.expect("nobody waits for the compiler");
+    // Time enough for whoever would take the note away.
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(folder.files().len(), 1);
+    drop(compiler);
+    folder.empties().await;
 }
 
 /// The word of the person is about one code, and holds for as long as the

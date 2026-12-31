@@ -44,6 +44,7 @@ fn a_manifest_says_what_is_written() {
         ("plugin-name", "plugin-summary")
     );
     assert_eq!(plugin.publisher, "Parties");
+    assert_eq!(plugin.notice.as_deref(), Some("plugin-notice"));
     let activity = Activity {
         channels: vec![ChannelKind::Voice],
         per_channel: 1,
@@ -76,12 +77,14 @@ fn a_manifest_says_what_is_written() {
         Setting {
             key: "client-secret".into(),
             label: "setting-client-secret".into(),
+            hint: Some("setting-client-secret-hint".into()),
             required: true,
             kind: SettingKind::Secret { most: 1024 },
         },
         Setting {
             key: "start".into(),
             label: "setting-start".into(),
+            hint: None,
             required: false,
             kind: SettingKind::Choice {
                 choices: vec![
@@ -99,7 +102,7 @@ fn a_manifest_says_what_is_written() {
         arguments: Some("command-play-arguments".into()),
     };
     assert_eq!(manifest.face.commands, [command]);
-    assert_eq!(manifest.text_keys().count(), 8);
+    assert_eq!(manifest.text_keys().count(), 10);
 }
 
 #[test]
@@ -365,7 +368,9 @@ fn a_text_is_the_key_of_a_message() {
     for (from, key) in [
         ("\"plugin-name\"", "plugin.name"),
         ("\"plugin-summary\"", "plugin.summary"),
+        ("\"plugin-notice\"", "plugin.notice"),
         ("\"setting-start\"", "setting[2].label"),
+        ("\"setting-client-secret-hint\"", "setting[1].hint"),
         ("\"start-queue\"", "setting[2].choices[1].label"),
         ("\"command-play\"", "command[1].summary"),
         ("\"command-play-arguments\"", "command[1].arguments"),

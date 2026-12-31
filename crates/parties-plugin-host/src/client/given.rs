@@ -2,8 +2,8 @@
 
 use parties_plugin_api::page::{
     Action, Align, Axis, Button, Clock, Color, Curve, Element, Entrance, Fill, Justify, Label,
-    Length, Link, Motion, Node, Picture, Placement, Progress, ProgressValue, Shape, Size, Slider,
-    Style, TextField, TextRole, ThemeColor, Toggle, Weight,
+    Length, Link, Motion, Node, Picture, Placement, Progress, ProgressValue, Scroll, Shape, Sides,
+    Size, Slider, Style, TextAlign, TextField, TextRole, ThemeColor, Toggle, Weight,
 };
 
 use super::desk::{Context, Input, Member};
@@ -25,6 +25,7 @@ pub(super) fn input(input: Input) -> wit::Input {
             Action::Entered(key, text) => wit::Input::Entered((key, text)),
             Action::Moved(key, value) => wit::Input::Moved((key, value)),
             Action::Toggled(key, on) => wit::Input::Toggled((key, on)),
+            Action::MovedTo(key, before) => wit::Input::MovedTo((key, before)),
         },
     }
 }
@@ -51,6 +52,7 @@ fn member(member: Member) -> types::Member {
 pub(super) fn node(node: ui::Node) -> Node {
     Node {
         key: node.key,
+        name: node.name.map(wire_text),
         element: element(node.element),
         style: style(node.style),
         children: node.children,
@@ -63,20 +65,32 @@ fn element(element: ui::Element) -> Element {
         ui::Element::Column => Element::Column,
         ui::Element::Stack => Element::Stack,
         ui::Element::Scene(ui::Size { width, height }) => Element::Scene(Size { width, height }),
-        ui::Element::Scroll(ui::Axis::Horizontal) => Element::Scroll(Axis::Horizontal),
-        ui::Element::Scroll(ui::Axis::Vertical) => Element::Scroll(Axis::Vertical),
+        ui::Element::Scroll(scroll) => Element::Scroll(Scroll {
+            axis: match scroll.axis {
+                ui::Axis::Horizontal => Axis::Horizontal,
+                ui::Axis::Vertical => Axis::Vertical,
+            },
+            movable: scroll.movable,
+        }),
         ui::Element::Text(label) => Element::Text(Label {
             text: wire_text(label.text),
             role: role(label.role),
             lines: label.lines,
+            align: match label.align {
+                ui::TextAlign::Start => TextAlign::Start,
+                ui::TextAlign::Center => TextAlign::Center,
+                ui::TextAlign::End => TextAlign::End,
+            },
+            said: label.said,
         }),
-        ui::Element::Image(picture) => Element::Image(self::picture(picture)),
+        ui::Element::Image(shown) => Element::Image(picture(shown)),
         ui::Element::Icon(name) => Element::Icon(name),
         ui::Element::Avatar(member) => Element::Avatar(member),
         ui::Element::Button(button) => Element::Button(Button {
             label: wire_text(button.label),
             icon: button.icon,
             face: button.face.map(picture),
+            bare: button.bare,
             weight: match button.weight {
                 ui::Weight::Primary => Weight::Primary,
                 ui::Weight::Normal => Weight::Normal,
@@ -89,6 +103,8 @@ fn element(element: ui::Element) -> Element {
             label: wire_text(field.label),
             value: field.value,
             most: field.most,
+            icon: field.icon,
+            clear: field.clear,
         }),
         ui::Element::Slider(slider) => Element::Slider(Slider {
             label: wire_text(slider.label),
@@ -123,6 +139,7 @@ fn element(element: ui::Element) -> Element {
         ui::Element::Link(link) => Element::Link(Link {
             label: wire_text(link.label),
             url: link.url,
+            role: role(link.role),
         }),
         ui::Element::Divider => Element::Divider,
     }
@@ -142,15 +159,24 @@ fn role(role: ui::TextRole) -> TextRole {
         ui::TextRole::Body => TextRole::Body,
         ui::TextRole::Caption => TextRole::Caption,
         ui::TextRole::Number => TextRole::Number,
+        ui::TextRole::Label => TextRole::Label,
+        ui::TextRole::Detail => TextRole::Detail,
+        ui::TextRole::Strong => TextRole::Strong,
     }
 }
 
 fn style(style: ui::Style) -> Style {
+    let (top, right, bottom, left) = style.padding;
     Style {
         width: length(style.width),
         height: length(style.height),
         gap: style.gap,
-        padding: style.padding,
+        padding: Sides {
+            top,
+            right,
+            bottom,
+            left,
+        },
         align: match style.align {
             ui::Align::Start => Align::Start,
             ui::Align::Center => Align::Center,
@@ -250,7 +276,7 @@ mod tests {
             width: ui::Length::Share(1.0),
             height: ui::Length::Pixels(2.0),
             gap: 3.0,
-            padding: 4.0,
+            padding: (4.0, 4.25, 4.5, 4.75),
             align: ui::Align::End,
             justify: ui::Justify::Between,
             fill: Some(ui::Fill::Linear((5.0, color(10), color(20)))),
@@ -282,7 +308,12 @@ mod tests {
             width: Length::Share(1.0),
             height: Length::Pixels(2.0),
             gap: 3.0,
-            padding: 4.0,
+            padding: Sides {
+                top: 4.0,
+                right: 4.25,
+                bottom: 4.5,
+                left: 4.75,
+            },
             align: Align::End,
             justify: Justify::Between,
             fill: Some(Fill::Linear {

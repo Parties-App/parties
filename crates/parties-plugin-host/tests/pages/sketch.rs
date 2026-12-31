@@ -8,7 +8,7 @@ mod program;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use parties_plugin_api::page::{Element, Page, Size};
+use parties_plugin_api::page::{Element, Page, Size, Text};
 use parties_plugin_host::client::{
     Context, LoadError, Member, News, Next, OpenPage, PageCode, PageEnd, PageHost, PageHostOptions,
     PageStart, Sending,
@@ -198,6 +198,13 @@ impl Sketch {
                 return end;
             }
         }
+    }
+}
+
+/// A text a plugin wrote itself.
+pub fn plain(text: &str) -> Text {
+    Text {
+        kind: Some(Kind::Plain(text.to_owned())),
     }
 }
 

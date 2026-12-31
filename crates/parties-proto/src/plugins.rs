@@ -99,6 +99,9 @@ pub enum PluginError {
     /// A number is infinite, or none at all.
     #[error("a number is not finite")]
     NotFinite,
+    /// A moment nobody writes the year of with four digits.
+    #[error("a moment lies behind the year 9999")]
+    LateMoment,
     /// Something passes backwards, or stands still outside of its time.
     #[error("what passes ends before it begins, or stands still outside of that")]
     BadTime,
@@ -343,6 +346,7 @@ fn check_info(info: &PluginInfo) -> Result<(), PluginError> {
     within("the version", &info.version, MAX_PLUGIN_VERSION_LEN)?;
     within("the name", &info.name, MAX_NAME_LEN)?;
     within("the summary", &info.summary, MAX_WORDS_LEN)?;
+    within("the notice", &info.notice, MAX_WORDS_LEN)?;
     within("the publisher", &info.publisher, MAX_NAME_LEN)?;
     within("the reason", &info.reason, MAX_WORDS_LEN)?;
     check_capabilities(&info.capabilities)?;
@@ -357,6 +361,7 @@ fn check_setting(setting: &PluginSetting) -> Result<(), PluginError> {
         MAX_PLUGIN_SETTING_KEY_LEN,
     )?;
     within("the label of a setting", &setting.label, MAX_WORDS_LEN)?;
+    within("the hint of a setting", &setting.hint, MAX_WORDS_LEN)?;
     within(
         "the value of a setting",
         &setting.value,

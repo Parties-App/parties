@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::mem::take;
+use std::sync::Arc;
 
 use parties_plugin_api::limits::MAX_PAGE_MEMBERS;
 use parties_plugin_api::page::{Action, Difference, Page, PageFault, Size, is_packed_sound};
@@ -82,7 +83,9 @@ pub(super) struct Desk {
     /// there is.
     refused: Option<usize>,
     /// The newest page, if the client does not have it.
-    newest: Option<Page>,
+    newest: Option<Arc<Page>>,
+    /// The one the client took last, on which a person acts.
+    shown: Arc<Page>,
     /// All but the page.
     said: News,
     /// Nobody holds the page any more.
@@ -140,7 +143,7 @@ impl Desk {
 
     /// Whether it waits for the page now.
     pub(super) fn action(&mut self, action: Action) -> bool {
-        if !action.is_possible() {
+        if !self.shown.takes(&action) {
             return false;
         }
         if let Some(Input::Action(last)) = self.inputs.back_mut()
@@ -169,7 +172,10 @@ impl Desk {
     }
 
     /// Everything the page said, and its newest page if there is one.
-    pub(super) fn news(&mut self) -> (News, Option<Page>) {
+    pub(super) fn news(&mut self) -> (News, Option<Arc<Page>>) {
+        if let Some(newest) = &self.newest {
+            self.shown = Arc::clone(newest);
+        }
         (take(&mut self.said), self.newest.take())
     }
 
@@ -233,7 +239,7 @@ impl Desk {
 
     /// A page takes the place of one that nobody took yet.
     pub(super) fn publish(&mut self, page: Page) {
-        self.newest = Some(page);
+        self.newest = Some(Arc::new(page));
     }
 
     pub(super) fn fault(&mut self, fault: PageFault) {

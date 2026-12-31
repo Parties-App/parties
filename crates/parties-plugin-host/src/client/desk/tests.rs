@@ -2,6 +2,8 @@
 
 use parties_proto::limits::{MAX_PAGE_MESSAGE_LEN, MAX_PAGE_REQUEST_LEN, PAGE_TAKEN_AT_LEAST};
 
+use parties_plugin_api::page::{Axis, Element, Node, Scroll, Style};
+
 use super::*;
 
 pub(in crate::client) fn context(language: &str) -> Context {
@@ -90,6 +92,117 @@ fn of_what_is_typed_and_moved_only_the_last_waits() {
         pressed("a"),
     ];
     assert_eq!(all(&mut desk), expected.map(Input::Action));
+}
+
+/// A list whose rows can be moved, in this order.
+fn list(rows: [&str; 3]) -> Page {
+    let node = |key: &str, element, children| Node {
+        key: key.to_owned(),
+        name: None,
+        element,
+        style: Style::default(),
+        children,
+    };
+    let list = Element::Scroll(Scroll {
+        axis: Axis::Vertical,
+        movable: true,
+    });
+    let rows = rows.map(|key| node(key, Element::Divider, Vec::new()));
+    let nodes = [node("list", list, vec![1, 2, 3])].into_iter().chain(rows);
+    Page::check(nodes.collect()).expect("a page")
+}
+
+fn moved_to(key: &str, before: Option<&str>) -> Action {
+    Action::MovedTo(key.to_owned(), before.map(str::to_owned))
+}
+
+/// A desk whose client has a list with these rows.
+fn desk_with(rows: [&str; 3]) -> Desk {
+    let mut desk = desk();
+    desk.publish(list(rows));
+    desk.news();
+    desk
+}
+
+#[test]
+fn a_row_is_moved_on_the_page_the_client_took_last() {
+    let mut desk = desk();
+    // Before there is a page, and while nobody took it.
+    assert!(!desk.action(moved_to("a", None)));
+    desk.publish(list(["a", "b", "c"]));
+    assert!(!desk.action(moved_to("a", None)));
+    desk.news();
+    assert!(desk.action(moved_to("a", Some("c"))));
+    // The last place of a row is the one that counts.
+    assert!(desk.action(moved_to("a", None)));
+    assert!(desk.action(moved_to("b", Some("a"))));
+    // Before itself, before what is no row, and what is none.
+    for (key, before) in [
+        ("a", Some("a")),
+        ("a", Some("x")),
+        ("a", Some("list")),
+        ("x", None),
+        ("list", Some("a")),
+    ] {
+        assert!(!desk.action(moved_to(key, before)), "{key} to {before:?}");
+    }
+    let expected = [moved_to("a", None), moved_to("b", Some("a"))];
+    assert_eq!(all(&mut desk), expected.map(Input::Action));
+
+    // The client has the old order until it takes the new one.
+    desk.publish(list(["b", "c", "x"]));
+    assert!(desk.action(moved_to("a", None)));
+    desk.news();
+    assert!(!desk.action(moved_to("a", None)));
+    assert!(desk.action(moved_to("x", Some("b"))));
+    // Once it has it, nothing new does not take it away.
+    desk.news();
+    assert!(desk.action(moved_to("c", None)));
+}
+
+/// The plugin has the first move by then, and the page shows it later or
+/// already: either way the last wish of the person is where the row is to stand.
+#[test]
+fn a_row_that_is_put_back_after_its_move_was_heard_is_heard_of_again() {
+    let there = moved_to("b", None);
+    let back = moved_to("b", Some("c"));
+    let hears = |desk: &mut Desk, action: &Action| {
+        assert!(desk.action(action.clone()));
+        assert_eq!(all(desk), [Input::Action(action.clone())]);
+    };
+    // The page the client has shows nothing of it yet.
+    let mut desk = desk_with(["a", "b", "c"]);
+    hears(&mut desk, &there);
+    hears(&mut desk, &back);
+    // There is one that does, and the client did not take it yet.
+    let mut desk = desk_with(["a", "b", "c"]);
+    hears(&mut desk, &there);
+    desk.publish(list(["a", "c", "b"]));
+    hears(&mut desk, &back);
+    // It did, and the person puts it back twice.
+    let mut desk = desk_with(["a", "b", "c"]);
+    hears(&mut desk, &there);
+    desk.publish(list(["a", "c", "b"]));
+    desk.news();
+    hears(&mut desk, &back);
+    hears(&mut desk, &there);
+}
+
+/// Also when the last one leads back to where it was. One before the move of
+/// another row stays, for that row may stand beside it.
+#[test]
+fn of_two_moves_of_a_row_the_last_one_waits() {
+    let mut desk = desk_with(["a", "b", "c"]);
+    let back = moved_to("b", Some("c"));
+    assert!(desk.action(moved_to("b", None)));
+    assert!(desk.action(back.clone()));
+    assert_eq!(all(&mut desk), [Input::Action(back.clone())]);
+
+    let moves = [moved_to("b", None), moved_to("a", Some("b")), back];
+    for action in moves.clone() {
+        assert!(desk.action(action));
+    }
+    assert_eq!(all(&mut desk), moves.map(Input::Action));
 }
 
 #[test]
@@ -235,6 +348,6 @@ fn of_sounds_and_pages_nobody_takes_few_wait() {
     let (news, page) = desk.news();
     assert_eq!(news.sounds.len(), PAGE_SOUNDS_A_SECOND);
     assert_eq!(news.fault, Some(PageFault::TooDeep));
-    assert_eq!(page, Some(Page::default()));
+    assert_eq!(page.as_deref(), Some(&Page::default()));
     assert_eq!(desk.news(), (News::default(), None));
 }

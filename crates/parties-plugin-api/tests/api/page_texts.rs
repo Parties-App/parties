@@ -199,7 +199,9 @@ fn what_names_something_has_nothing_hidden_in_it() {
 /// Whoever writes a plugin has no other list than the one in the WIT.
 #[test]
 fn the_wit_lists_what_no_name_has() {
-    let wit = include_str!("../../wit/client.wit").replace("\n/// ", " ");
+    // Git may have given the file the line ends of Windows.
+    let wit = include_str!("../../wit/client.wit").replace('\r', "");
+    let wit = wit.replace("\n/// ", " ");
     let (_, listed) = wit.split_once("and all of these: ").expect("a list");
     let (listed, _) = listed.split_once('.').expect("an end");
     let expected = FORBIDDEN_IN_NAMES.iter().map(|&(first, last)| {

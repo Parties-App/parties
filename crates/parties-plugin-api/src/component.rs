@@ -1,5 +1,5 @@
 //! What a part of a plugin is made of, read without compiling it: that it is
-//! a component, what it imports and exports, and how much code it has.
+//! a component, what it imports and exports, and what it costs.
 //!
 //! Only the names are compared. Whether a component is valid and its types
 //! are those of the interface shows when wasmtime compiles and links it.
@@ -9,9 +9,7 @@ use wasmparser::{ComponentExternalKind, ComponentTypeRef, Encoding, Parser, Payl
 
 use crate::ApiVersion;
 use crate::cost::{CostError, check_cost};
-use crate::limits::{
-    MAX_CLIENT_FUNCTION_LEN, MAX_CLIENT_FUNCTIONS, MAX_CLIENT_MODULES, MAX_COMPONENT_DEPTH,
-};
+use crate::limits::MAX_COMPONENT_DEPTH;
 use crate::manifest::{Capabilities, Capability};
 use crate::shown::shown;
 
@@ -83,15 +81,6 @@ pub enum ComponentError {
     /// Its modules and components lie too deep in each other.
     #[error("more than {MAX_COMPONENT_DEPTH} modules and components in it lie in each other")]
     TooDeep,
-    /// It has more modules and components inside than allowed.
-    #[error("it has more than {MAX_CLIENT_MODULES} modules and components inside")]
-    TooManyModules,
-    /// It has more functions than allowed.
-    #[error("it has more than {MAX_CLIENT_FUNCTIONS} functions")]
-    TooManyFunctions,
-    /// One of its functions is larger than allowed.
-    #[error("one of its functions has {0} bytes, {MAX_CLIENT_FUNCTION_LEN} are allowed")]
-    FunctionTooLarge(usize),
     /// It takes too much to compile it or to keep it.
     #[error(transparent)]
     Cost(#[from] CostError),
@@ -120,37 +109,24 @@ pub(crate) fn check_server(
         }
         _ => import.of_wasi(),
     };
-    check(data, import, &["run"], |_| Ok(()))?;
-    Ok(check_cost(data)?)
+    check(data, import, &["run"])
 }
 
 /// Checks `client.wasm`: it is given its side of our interface and nothing
-/// else, and is small enough to be compiled in a client.
-pub(crate) fn check_client(data: &[u8], api: ApiVersion) -> Result<(), ComponentError> {
+/// else, and is small enough to be compiled and kept, by the same bounds as a
+/// server part.
+///
+/// # Errors
+///
+/// A [`ComponentError`] with the first rule that is broken.
+pub fn check_client(data: &[u8], api: ApiVersion) -> Result<(), ComponentError> {
     let import = |import: &Import<'_>| {
         if import.package != "parties:plugin" || !CLIENT.contains(&import.interface) {
             return Err(ComponentError::Import(import.shown()));
         }
         import.of_api(api)
     };
-    let (mut functions, mut modules) = (0, 0);
-    check(data, import, &["update", "page"], |code| {
-        match code {
-            Code::Module => modules += 1,
-            Code::Functions(count) => functions = count.saturating_add(functions),
-            Code::Body(len) if len > MAX_CLIENT_FUNCTION_LEN => {
-                return Err(ComponentError::FunctionTooLarge(len));
-            }
-            Code::Body(_) => {}
-        }
-        if modules > MAX_CLIENT_MODULES {
-            return Err(ComponentError::TooManyModules);
-        }
-        if functions > MAX_CLIENT_FUNCTIONS {
-            return Err(ComponentError::TooManyFunctions);
-        }
-        Ok(())
-    })
+    check(data, import, &["update", "page"])
 }
 
 /// An interface a component imports: `wasi:http/client@0.3.0`.
@@ -213,24 +189,12 @@ impl<'a> Import<'a> {
     }
 }
 
-/// What there is to compile.
-enum Code {
-    /// A module or a component inside.
-    Module,
-    /// So many functions more: those of a module, or the ones that lead into
-    /// a component and out of it.
-    Functions(u32),
-    /// The body of one of them, in bytes.
-    Body(usize),
-}
-
-/// Goes through a component. `import` judges the interfaces it imports,
-/// `code` what there is to compile in it and in what it contains.
+/// Checks a component by the interfaces it imports, which `import` judges, the
+/// functions it has to have, and what it costs.
 fn check(
     data: &[u8],
     import: impl Fn(&Import<'_>) -> Result<(), ComponentError>,
     wanted: &[&'static str],
-    mut code: impl FnMut(Code) -> Result<(), ComponentError>,
 ) -> Result<(), ComponentError> {
     let mut exported = vec![false; wanted.len()];
     // How many modules and components the parser is inside of. What those
@@ -249,12 +213,8 @@ fn check(
                 if inside > MAX_COMPONENT_DEPTH {
                     return Err(ComponentError::TooDeep);
                 }
-                code(Code::Module)?;
             }
             Payload::End(_) => inside = inside.saturating_sub(1),
-            Payload::CodeSectionStart { count, .. } => code(Code::Functions(count))?,
-            Payload::CodeSectionEntry(body) => code(Code::Body(body.range().len()))?,
-            Payload::ComponentCanonicalSection(section) => code(Code::Functions(section.count()))?,
             Payload::ComponentImportSection(section) if inside == 0 => {
                 for imported in section {
                     let imported = imported.map_err(broken)?;
@@ -275,7 +235,7 @@ fn check(
     }
     match wanted.iter().zip(exported).find(|(_, exported)| !exported) {
         Some((name, _)) => Err(ComponentError::Export(name)),
-        None => Ok(()),
+        None => Ok(check_cost(data)?),
     }
 }
 

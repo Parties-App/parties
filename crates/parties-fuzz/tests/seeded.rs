@@ -123,6 +123,7 @@ targets! {
     update_package
     plugin_package
     plugin_part
+    plugin_drawing
     #[cfg(feature = "client")] chat_message
     #[cfg(feature = "client")] video_stream
     #[cfg(feature = "client")] annexb

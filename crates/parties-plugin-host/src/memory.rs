@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use parties_plugin_api::limits::{MAX_SERVER_MEMORIES, MAX_SERVER_TABLES};
+use parties_plugin_api::limits::{MAX_PART_MEMORIES, MAX_PART_TABLES};
 use wasmtime::ResourceLimiter;
 
 use crate::limits::TABLE_ELEMENT_LEN;
@@ -48,10 +48,15 @@ impl Memory {
         used.bytes = used.bytes.saturating_sub(amount);
     }
 
-    /// Whether its code asked for more than it may have, which most programs
-    /// do not survive.
-    pub(crate) fn was_refused(&self) -> bool {
-        self.lock().refused
+    /// Adds to the reason of an end that its code asked for more than it may
+    /// have, which most programs do not survive.
+    pub(crate) fn explain(&self, reason: &mut String) {
+        if self.lock().refused {
+            let most = self.limit / (1024 * 1024);
+            reason.push_str(&format!(
+                "; it asked for more than its {most} MiB of memory"
+            ));
+        }
     }
 
     pub(crate) fn used(&self) -> usize {
@@ -134,11 +139,11 @@ impl ResourceLimiter for Limiter {
     // they have by then of these two not.
 
     fn tables(&self) -> usize {
-        MAX_SERVER_TABLES
+        MAX_PART_TABLES
     }
 
     fn memories(&self) -> usize {
-        MAX_SERVER_MEMORIES
+        MAX_PART_MEMORIES
     }
 }
 
@@ -153,7 +158,12 @@ mod tests {
         assert!(limiter.memory_growing(0, 600, None).expect("an answer"));
         assert!(limiter.table_growing(0, 10, None).expect("an answer"));
         assert!(!limiter.memory_growing(0, 300, None).expect("an answer"));
-        assert!(memory.was_refused());
+        let mut reason = "it broke off".to_owned();
+        memory.explain(&mut reason);
+        assert!(
+            reason.ends_with("more than its 0 MiB of memory"),
+            "{reason}"
+        );
         assert!(memory.take(240));
         assert!(!memory.take(1));
         memory.give_back(240);

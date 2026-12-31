@@ -12,11 +12,12 @@ use std::time::Instant;
 use parties_plugin_api::manifest::SettingKind;
 use parties_proto::plugins::check_status;
 
-use crate::bindings::parties::plugin::activities::{self, StartError, Status};
-use crate::bindings::parties::plugin::party::{self, Channel, Right, RoleAnswer};
-use crate::bindings::parties::plugin::settings::{self, Value};
-use crate::bindings::parties::plugin::views::{self, PictureError, SendError};
-use crate::bindings::parties::plugin::{events, time, types};
+use crate::bindings::server::parties::plugin::activities::{self, StartError, Status};
+use crate::bindings::server::parties::plugin::party::{self, Channel, Right, RoleAnswer};
+use crate::bindings::server::parties::plugin::settings::{self, Value};
+use crate::bindings::server::parties::plugin::views::{self, PictureError, SendError};
+use crate::bindings::server::parties::plugin::{events, time};
+use crate::bindings::types;
 use crate::limits::MAX_PAGE_MESSAGE_LEN;
 use crate::plugin::Plugin;
 use crate::stage::PictureRefused;

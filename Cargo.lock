@@ -4932,6 +4932,7 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "wasmtime-wasi-http",
+ "wat",
  "wit-component",
  "wit-parser",
 ]

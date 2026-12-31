@@ -1,10 +1,10 @@
-//! What a server part may cost to compile and to keep: each bound is reached
+//! What a part may cost to compile and to keep: each bound is reached
 //! and then passed by one.
 
 use parties_plugin_api::limits::{
-    INSTANCE_ITEM_LEN, MAX_FUNCTION_VALUES, MAX_INSTANCE_STATE_LEN, MAX_SERVER_BODIES_LEN,
-    MAX_SERVER_FUNCTION_LEN, MAX_SERVER_FUNCTIONS, MAX_SERVER_INSTANCES, MAX_SERVER_MEMORIES,
-    MAX_SERVER_MODULES, MAX_SERVER_SETUP, MAX_SERVER_TABLES, MAX_SERVER_TYPES,
+    INSTANCE_ITEM_LEN, MAX_FUNCTION_VALUES, MAX_INSTANCE_STATE_LEN, MAX_PART_BODIES_LEN,
+    MAX_PART_FUNCTION_LEN, MAX_PART_FUNCTIONS, MAX_PART_INSTANCES, MAX_PART_MEMORIES,
+    MAX_PART_MODULES, MAX_PART_SETUP, MAX_PART_TABLES, MAX_PART_TYPES,
 };
 use parties_plugin_api::{ComponentError, CostError, PackageError, check_cost};
 use proptest::prelude::*;
@@ -22,7 +22,7 @@ use crate::made::Plugin;
 #[test]
 fn a_server_part_has_a_bound_on_its_functions() {
     let empty = function(0, |_| {});
-    let most = vec![empty; MAX_SERVER_FUNCTIONS];
+    let most = vec![empty; MAX_PART_FUNCTIONS];
     assert_eq!(cost(&[module(0, 0, &most)]), Ok(()));
     // Those of all modules count, and those that lead into it and out of it.
     let one = module(0, 0, &most[..1]);
@@ -49,17 +49,17 @@ fn long(len: usize) -> Function {
 
 #[test]
 fn a_function_and_all_of_them_have_a_length() {
-    let longest = long(MAX_SERVER_FUNCTION_LEN);
+    let longest = long(MAX_PART_FUNCTION_LEN);
     assert_eq!(
         cost(&[module(0, 0, std::slice::from_ref(&longest))]),
         Ok(())
     );
-    let one_more = MAX_SERVER_FUNCTION_LEN + 1;
+    let one_more = MAX_PART_FUNCTION_LEN + 1;
     assert_eq!(
         cost(&[module(0, 0, &[long(one_more)])]),
         Err(CostError::FunctionLen(one_more))
     );
-    let mut most = vec![longest; MAX_SERVER_BODIES_LEN / MAX_SERVER_FUNCTION_LEN];
+    let mut most = vec![longest; MAX_PART_BODIES_LEN / MAX_PART_FUNCTION_LEN];
     assert_eq!(cost(&[module(0, 0, &most)]), Ok(()));
     most.push(function(0, |_| {}));
     assert_eq!(cost(&[module(0, 0, &most)]), Err(CostError::Bodies));
@@ -76,8 +76,8 @@ fn types_have_a_number_and_a_width() {
         module.section(&types);
         cost(&[module])
     };
-    assert_eq!(types(MAX_SERVER_TYPES), Ok(()));
-    assert_eq!(types(MAX_SERVER_TYPES + 1), Err(CostError::Types));
+    assert_eq!(types(MAX_PART_TYPES), Ok(()));
+    assert_eq!(types(MAX_PART_TYPES + 1), Err(CostError::Types));
     let widest = MAX_FUNCTION_VALUES;
     assert_eq!(cost(&[module(widest, widest, &[])]), Ok(()));
     let refused = Err(CostError::Values);
@@ -103,7 +103,7 @@ fn globals(count: usize) -> Module {
 
 #[test]
 fn what_is_set_up_at_the_start_is_counted_together() {
-    let most = globals(MAX_SERVER_SETUP);
+    let most = globals(MAX_PART_SETUP);
     assert_eq!(cost(std::slice::from_ref(&most)), Ok(()));
     let refused = Err(CostError::Setup);
     assert_eq!(cost(&[most.clone(), globals(1)]), refused);
@@ -118,8 +118,8 @@ fn what_is_set_up_at_the_start_is_counted_together() {
         module.section(&elements);
         cost(&[module])
     };
-    assert_eq!(elements(MAX_SERVER_SETUP - 1), Ok(()));
-    assert_eq!(elements(MAX_SERVER_SETUP), refused);
+    assert_eq!(elements(MAX_PART_SETUP - 1), Ok(()));
+    assert_eq!(elements(MAX_PART_SETUP), refused);
 }
 
 const TABLE: TableType = TableType {
@@ -154,15 +154,15 @@ fn holding(memories: usize, tables: usize) -> Module {
 #[test]
 fn modules_memories_and_tables_have_a_number() {
     let empty = |count| component(&vec![module(0, 0, &[]); count], 0);
-    let most = empty(MAX_SERVER_MODULES);
+    let most = empty(MAX_PART_MODULES);
     assert_eq!(check_cost(most.as_slice()), Ok(()));
-    let beyond = empty(MAX_SERVER_MODULES + 1);
+    let beyond = empty(MAX_PART_MODULES + 1);
     assert_eq!(check_cost(beyond.as_slice()), Err(CostError::Modules));
     let mut beyond = most;
     beyond.section(&NestedComponentSection(&Component::new()));
     assert_eq!(check_cost(beyond.as_slice()), Err(CostError::Modules));
 
-    let (memories, tables) = (MAX_SERVER_MEMORIES, MAX_SERVER_TABLES);
+    let (memories, tables) = (MAX_PART_MEMORIES, MAX_PART_TABLES);
     assert_eq!(
         cost(&[holding(memories, tables - 1), holding(0, 1)]),
         Ok(())
@@ -195,7 +195,7 @@ fn table(room: Option<u64>, write: impl FnOnce(&mut ElementSection)) -> Module {
 fn functions_put_into_tables_count_where_the_compiler_cannot_lay_them_out() {
     const LAID_OUT: u64 = 1024 * 1024;
     let numbers = |count: usize| Elements::Functions(vec![0; count].into());
-    let (most, many) = (MAX_SERVER_SETUP - 1, 100_000);
+    let (most, many) = (MAX_PART_SETUP - 1, 100_000);
     let refused = Err(CostError::Setup);
     let at = ConstExpr::i32_const;
     let active = |room, offset: &ConstExpr, count| {
@@ -266,19 +266,19 @@ fn a_long_expression_counts_with_each_step() {
         cost(&[module])
     };
     let refused = Err(CostError::Setup);
-    assert_eq!(global(MAX_SERVER_SETUP - 2), Ok(()));
-    assert_eq!(global(MAX_SERVER_SETUP), refused);
+    assert_eq!(global(MAX_PART_SETUP - 2), Ok(()));
+    assert_eq!(global(MAX_PART_SETUP), refused);
     let mut data = Module::new();
-    data.section(DataSection::new().active(0, &sum(MAX_SERVER_SETUP), [1]));
+    data.section(DataSection::new().active(0, &sum(MAX_PART_SETUP), [1]));
     assert_eq!(cost(&[data]), refused);
     let nothing = || ConstExpr::ref_null(wasm_encoder::HeapType::FUNC);
     let mut elements = ElementSection::new();
     let numbers = Elements::Functions(vec![].into());
-    elements.active(Some(0), &sum(MAX_SERVER_SETUP), numbers);
+    elements.active(Some(0), &sum(MAX_PART_SETUP), numbers);
     let mut module = Module::new();
     module.section(&elements);
     assert_eq!(cost(&[module]), refused);
-    let long = (0..=MAX_SERVER_SETUP).fold(nothing(), |long, _| long.with_i32_add());
+    let long = (0..=MAX_PART_SETUP).fold(nothing(), |long, _| long.with_i32_add());
     let mut elements = ElementSection::new();
     elements.passive(Elements::Expressions(
         RefType::FUNCREF,
@@ -295,9 +295,9 @@ fn a_long_expression_counts_with_each_step() {
 #[test]
 fn there_are_only_so_many_instances() {
     let small = [module(0, 0, &[])];
-    let most = component(&small, MAX_SERVER_INSTANCES);
+    let most = component(&small, MAX_PART_INSTANCES);
     assert_eq!(check_cost(most.as_slice()), Ok(()));
-    let beyond = component(&small, MAX_SERVER_INSTANCES + 1).finish();
+    let beyond = component(&small, MAX_PART_INSTANCES + 1).finish();
     assert_eq!(check_cost(&beyond), Err(CostError::Instances));
     // Those of components are instances too.
     let mut whole = most;
@@ -314,7 +314,7 @@ fn there_are_only_so_many_instances() {
 /// What is kept for all of the instances: functions, imports and globals.
 #[test]
 fn what_instances_take_is_bounded_together() {
-    let items = MAX_INSTANCE_STATE_LEN / INSTANCE_ITEM_LEN / MAX_SERVER_INSTANCES;
+    let items = MAX_INSTANCE_STATE_LEN / INSTANCE_ITEM_LEN / MAX_PART_INSTANCES;
     let state = |functions: usize, imports: usize, globals: usize| {
         let mut module = Module::new();
         let mut types = TypeSection::new();
@@ -337,7 +337,7 @@ fn what_instances_take_is_bounded_together() {
             numbers.global(NUMBER, &ConstExpr::i32_const(0));
         }
         module.section(&numbers).section(&code);
-        check_cost(component(&[module], MAX_SERVER_INSTANCES).as_slice())
+        check_cost(component(&[module], MAX_PART_INSTANCES).as_slice())
     };
     assert_eq!(state(items - 200, 100, 100), Ok(()));
     let refused = Err(CostError::InstanceState);

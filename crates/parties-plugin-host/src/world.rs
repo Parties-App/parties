@@ -2,18 +2,16 @@
 
 use async_trait::async_trait;
 
-pub use crate::bindings::parties::plugin::activities::StartError;
-pub use crate::bindings::parties::plugin::audio::{Layout, PlayError};
-pub use crate::bindings::parties::plugin::chat::PostError;
-pub use crate::bindings::parties::plugin::events::{
+pub use crate::bindings::server::parties::plugin::activities::StartError;
+pub use crate::bindings::server::parties::plugin::audio::{Layout, PlayError};
+pub use crate::bindings::server::parties::plugin::chat::PostError;
+pub use crate::bindings::server::parties::plugin::events::{
     Activity, ChatMessage, Command, CommandId, EndReason, Event, Presence, SoundEnd, SoundId, View,
     ViewMessage,
 };
-pub use crate::bindings::parties::plugin::party::{Channel, Right, RoleAnswer};
-pub use crate::bindings::parties::plugin::settings::Value;
-pub use crate::bindings::parties::plugin::types::{
-    ActivityId, ChannelId, Member, MemberId, ViewId,
-};
+pub use crate::bindings::server::parties::plugin::party::{Channel, Right, RoleAnswer};
+pub use crate::bindings::server::parties::plugin::settings::Value;
+pub use crate::bindings::types::{ActivityId, ChannelId, Member, MemberId, ViewId};
 pub use parties_proto::v2::{ActivityStatus, PluginText};
 
 use crate::queues::Credit;

@@ -2,10 +2,11 @@
 
 use unic_langid::LanguageIdentifier;
 
-use crate::archive::Entry;
+use crate::archive::{Entry, allowed_name};
 use crate::limits::{
     MAX_ASSET_FILES, MAX_ASSETS_UNPACKED_LEN, MAX_CODE_LEN, MAX_FACE_LEN, MAX_ICON_LEN,
-    MAX_LANGUAGES, MAX_LICENCES_LEN, MAX_MANIFEST_LEN, MAX_SERVER_CODE_LEN, MAX_TEXTS_LEN,
+    MAX_LANGUAGES, MAX_LICENCES_LEN, MAX_MANIFEST_LEN, MAX_NAME_LEN, MAX_SERVER_CODE_LEN,
+    MAX_TEXTS_LEN,
 };
 use crate::package::PackageError;
 use crate::texts::Named;
@@ -83,6 +84,32 @@ impl<'a> Place<'a> {
             Self::Texts(_) => MAX_TEXTS_LEN,
             Self::Asset(..) => MAX_ASSETS_UNPACKED_LEN,
         }
+    }
+}
+
+/// Whether a picture of a package can have this name in a page: its path below
+/// `assets/`.
+pub(crate) fn is_packed_picture(name: &str) -> bool {
+    matches!(asset_kind(name), Some(AssetKind::Png | AssetKind::Webp))
+}
+
+/// Whether a sound of a package can have this name in a page: its path below
+/// `assets/`.
+#[must_use]
+pub fn is_packed_sound(name: &str) -> bool {
+    asset_kind(name) == Some(AssetKind::Wav)
+}
+
+fn asset_kind(name: &str) -> Option<AssetKind> {
+    // Before a longer one is made of it.
+    if name.len() > MAX_NAME_LEN {
+        return None;
+    }
+    let path = format!("assets/{name}");
+    allowed_name(path.as_bytes()).ok()?;
+    match Place::of(&path)? {
+        Place::Asset(_, kind) => Some(kind),
+        _ => None,
     }
 }
 

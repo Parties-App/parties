@@ -1,5 +1,6 @@
 //! `plugins/escape`, built and running, and a party that only a test has.
 
+pub mod alone;
 pub mod endings;
 pub mod grown;
 mod guest;

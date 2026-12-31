@@ -59,7 +59,13 @@ pub fn check_status(status: &ActivityStatus) -> Result<(), PluginError> {
     status.progress.as_ref().map_or(Ok(()), check_timed)
 }
 
-fn check_timed(timed: &PluginTimed) -> Result<(), PluginError> {
+/// Checks a stretch of time that is shown as it passes.
+///
+/// # Errors
+///
+/// [`PluginError::BadTime`]: it ends before it begins, or stands still outside
+/// of it.
+pub fn check_timed(timed: &PluginTimed) -> Result<(), PluginError> {
     let whole = timed.start_ms..=timed.end_ms;
     let is_outside = |at: &u64| !whole.contains(at);
     if whole.is_empty() || timed.paused_at_ms.as_ref().is_some_and(is_outside) {
@@ -95,7 +101,11 @@ pub fn check_answer_text(text: &PluginText) -> Result<(), PluginError> {
 
 /// Checks a text of a plugin that has `most` characters at most, as has every
 /// argument of a message. A kind this version does not know is not there.
-fn check_text(text: &PluginText, most: usize) -> Result<(), PluginError> {
+///
+/// # Errors
+///
+/// A [`PluginError`] with the first rule that is broken.
+pub fn check_text(text: &PluginText, most: usize) -> Result<(), PluginError> {
     match &text.kind {
         None => Err(PluginError::Missing("a text")),
         Some(Kind::Plain(text)) => chars("a text", text, most),

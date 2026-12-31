@@ -3,7 +3,7 @@
 
 use wasmtime::component::{Access, HasSelf, StreamReader};
 
-use crate::bindings::parties::plugin::voice::{self, Heard, ListenError};
+use crate::bindings::server::parties::plugin::voice::{self, Heard, ListenError};
 use crate::plugin::Plugin;
 use crate::world::ActivityId;
 

@@ -80,12 +80,12 @@ mod tests {
         assert!(!commands.answer(9, last));
         assert!(commands.answer(1, last));
         assert!(!commands.answer(1, last));
-        assert_eq!(commands.expired(end), []);
+        assert_eq!(commands.expired(end), [0_u64; 0]);
         // Too late, though nobody was told of it yet.
         let end = end + Duration::from_secs(1);
         assert!(!commands.answer(2, end));
         assert_eq!(commands.expired(end), [2]);
-        assert_eq!(commands.expired(end), []);
+        assert_eq!(commands.expired(end), [0_u64; 0]);
         assert_eq!(commands.close(), [3]);
         assert_eq!(commands.check(4), Err(Busy));
     }

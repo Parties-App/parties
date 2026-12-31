@@ -1,0 +1,240 @@
+//! What waits between a page and its client, each at its bound and beyond.
+
+use parties_proto::limits::{MAX_PAGE_MESSAGE_LEN, MAX_PAGE_REQUEST_LEN, PAGE_TAKEN_AT_LEAST};
+
+use super::*;
+
+pub(in crate::client) fn context(language: &str) -> Context {
+    Context {
+        me: member(1),
+        place: Size {
+            width: 1.0,
+            height: 1.0,
+        },
+        touch: false,
+        dark: false,
+        still: false,
+        language: language.to_owned(),
+    }
+}
+
+fn member(id: u64) -> Member {
+    Member {
+        id,
+        name: format!("member-{id}"),
+    }
+}
+
+/// A desk whose page has heard of its place.
+fn desk() -> Desk {
+    let mut desk = Desk::new(context("en"));
+    assert_eq!(desk.next(), Some(Input::Context(context("en"))));
+    desk
+}
+
+fn all(desk: &mut Desk) -> Vec<Input> {
+    std::iter::from_fn(|| desk.next()).collect()
+}
+
+fn pressed(key: &str) -> Action {
+    Action::Pressed(key.to_owned())
+}
+
+fn typed(key: &str, text: &str) -> Action {
+    Action::Typed(key.to_owned(), text.to_owned())
+}
+
+#[test]
+fn only_the_newest_place_and_names_wait() {
+    let mut desk = desk();
+    desk.context(context("de"));
+    assert!(desk.action(pressed("a")));
+    desk.members(vec![member(1)]);
+    desk.context(context("uk"));
+    desk.members(vec![member(2)]);
+    let expected = [
+        Input::Context(context("uk")),
+        Input::Action(pressed("a")),
+        Input::Members(vec![member(2)]),
+    ];
+    assert_eq!(all(&mut desk), expected);
+    let many = |count: usize| (0..count as u64).map(member).collect();
+    desk.members(many(MAX_PAGE_MEMBERS + 1));
+    let most = Input::Members(many(MAX_PAGE_MEMBERS));
+    assert_eq!(all(&mut desk), [most]);
+}
+
+#[test]
+fn of_what_is_typed_and_moved_only_the_last_waits() {
+    let mut desk = desk();
+    let moved = |value| Action::Moved("volume".to_owned(), value);
+    for action in [
+        typed("name", "o"),
+        typed("name", "ol"),
+        typed("other", "x"),
+        // It is not before what came in between.
+        typed("name", "ole"),
+        moved(0.1),
+        moved(0.2),
+        pressed("a"),
+        pressed("a"),
+    ] {
+        assert!(desk.action(action));
+    }
+    let expected = [
+        typed("name", "ol"),
+        typed("other", "x"),
+        typed("name", "ole"),
+        moved(0.2),
+        pressed("a"),
+        pressed("a"),
+    ];
+    assert_eq!(all(&mut desk), expected.map(Input::Action));
+}
+
+#[test]
+fn so_many_actions_wait() {
+    let mut desk = desk();
+    let count = (0..100).filter(|_| desk.action(pressed("a"))).count();
+    assert_eq!(count, MAX_PAGE_ACTIONS);
+    desk.next().expect("one waits");
+    assert!(desk.action(typed("a", "")));
+    assert!(!desk.action(pressed("a")));
+    // What takes the place of the last needs none.
+    assert!(desk.action(typed("a", "b")));
+    all(&mut desk);
+    assert!(!desk.action(Action::Moved("a".to_owned(), f32::NAN)));
+    assert_eq!(all(&mut desk), []);
+}
+
+#[test]
+fn the_server_part_says_so_much_and_the_server_hears_what_was_taken() {
+    let mut desk = desk();
+    let long = vec![0; MAX_PAGE_MESSAGE_LEN];
+    assert_eq!(
+        desk.message(&[&long[..], &[0]].concat()),
+        Err(PageError::TooLong)
+    );
+    let mut left = PAGE_WINDOW;
+    while left >= cost(long.len()) {
+        desk.message(&long).expect("there is room");
+        left -= cost(long.len());
+    }
+    let rest = vec![0; left - cost(0)];
+    desk.message(&rest).expect("exactly as much as fits");
+    assert_eq!(desk.message(&[]), Err(PageError::NoRoom));
+
+    // Every byte is given back, a little later at most.
+    let mut given_back = 0;
+    while let Some(Input::Message(_)) = desk.next() {
+        let (news, _) = desk.news();
+        given_back += news.taken.map_or(0, |taken| taken as usize);
+    }
+    assert!(given_back > PAGE_WINDOW - PAGE_TAKEN_AT_LEAST);
+    desk.message(&long).expect("there is room again");
+}
+
+#[test]
+fn what_nobody_told_the_server_adds_up() {
+    let mut desk = desk();
+    let half = vec![0; PAGE_TAKEN_AT_LEAST];
+    for _ in 0..3 {
+        desk.message(&half).expect("there is room");
+    }
+    all(&mut desk);
+    let (news, _) = desk.news();
+    assert_eq!(news.taken, Some(3 * cost(half.len()) as u32));
+    assert_eq!(desk.news(), (News::default(), None));
+}
+
+#[test]
+fn a_page_sends_until_nobody_takes_it_and_hears_when_somebody_did() {
+    let mut desk = desk();
+    let long = || vec![0; MAX_PAGE_REQUEST_LEN];
+    let send = |desk: &mut Desk, data: Vec<u8>| desk.send(&data, || true);
+    // 256 KiB of them.
+    let count = (0..100).filter(|_| send(&mut desk, long())).count();
+    assert_eq!(count, 16);
+    assert!(!send(&mut desk, vec![0]));
+    assert_eq!(all(&mut desk), []);
+    // Room for the short one and not for the long one that was refused.
+    let taken = |messages, bytes| PageCredit { messages, bytes };
+    desk.taken(taken(1, 100)).expect("it was sent");
+    assert_eq!(all(&mut desk), []);
+    desk.taken(taken(1, long().len() as u32))
+        .expect("it was sent");
+    assert_eq!(all(&mut desk), [Input::Room]);
+    // It is told once, and not when it was not refused.
+    desk.taken(taken(1, 1)).expect("it was sent");
+    assert_eq!(all(&mut desk), []);
+}
+
+#[test]
+fn a_page_that_hears_nothing_is_told_once_that_there_is_room() {
+    let mut desk = desk();
+    let long = vec![0; MAX_PAGE_REQUEST_LEN];
+    while desk.send(&long, || true) {}
+    // It is busy, and somebody takes one after the other: each time there is
+    // room for what is refused again.
+    for _ in 0..100 {
+        let taken = PageCredit {
+            messages: 1,
+            bytes: MAX_PAGE_REQUEST_LEN as u32,
+        };
+        desk.taken(taken).expect("it was sent");
+        while desk.send(&long, || true) {}
+        drop(desk.news());
+    }
+    assert_eq!(all(&mut desk), [Input::Room]);
+}
+
+#[test]
+fn a_message_that_is_never_sent_waits_for_no_room() {
+    let mut desk = desk();
+    assert!(!desk.send(&vec![0; MAX_PAGE_REQUEST_LEN + 1], || true));
+    // Nor does one that was only too early.
+    assert!(!desk.send(&[0], || false));
+    assert!(desk.send(&[0], || true));
+    let taken = PageCredit {
+        messages: 1,
+        bytes: 1,
+    };
+    desk.taken(taken).expect("it was sent");
+    assert_eq!(all(&mut desk), []);
+}
+
+#[test]
+fn a_server_that_takes_what_it_was_not_sent_makes_nothing_grow() {
+    let mut desk = desk();
+    let mut sent = 0;
+    for _ in 0..1000 {
+        if desk.send(&vec![0; MAX_PAGE_REQUEST_LEN], || true) {
+            sent += 1;
+            let taken = PageCredit {
+                messages: 1,
+                bytes: MAX_PAGE_REQUEST_LEN as u32,
+            };
+            desk.taken(taken).expect("it was counted");
+        }
+    }
+    assert_eq!(sent, MAX_PAGE_MESSAGES);
+    let (news, _) = desk.news();
+    assert_eq!(news.messages.len(), MAX_PAGE_MESSAGES);
+    assert!(desk.send(&[0], || true));
+}
+
+#[test]
+fn of_sounds_and_pages_nobody_takes_few_wait() {
+    let mut desk = desk();
+    for _ in 0..100 {
+        desk.cue("deal.wav");
+        desk.publish(Page::default());
+        desk.fault(PageFault::Empty);
+        desk.fault(PageFault::TooDeep);
+    }
+    let (news, page) = desk.news();
+    assert_eq!(news.sounds.len(), PAGE_SOUNDS_A_SECOND);
+    assert_eq!(news.fault, Some(PageFault::TooDeep));
+    assert_eq!(page, Some(Page::default()));
+    assert_eq!(desk.news(), (News::default(), None));
+}

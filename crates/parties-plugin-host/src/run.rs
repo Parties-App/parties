@@ -269,12 +269,15 @@ impl PluginHost {
             deeds: start.deeds,
             world: start.world,
         });
-        let (disk_place, share) = (self.disk_place(), self.share(limits.processor_percent));
+        let (disk_place, share) = (
+            self.disk_place(),
+            self.machine.share(limits.processor_percent),
+        );
         let meter = Meter {
             memory: Arc::clone(&used),
             disk: disk_place.shown(),
             disk_limit: u64::from(limits.disk_mb) * 1024 * 1024,
-            processor: share.0.ran(),
+            processor: share.ran(),
             since: now,
         };
         let (sender, end) = oneshot::channel();

@@ -1,5 +1,5 @@
-//! What a server part costs the host to compile and to keep, read before
-//! either (docs/architecture/21-plugins.md, section 4.3).
+//! What a part of a plugin, for a server or a client, costs the host to compile
+//! and to keep, read before either (docs/architecture/21-plugins.md, section 4.3).
 //!
 //! No compiler has a bound of its own for that: a component of a few kilobytes
 //! can make it take gigabytes. What drives the cost is counted here instead,
@@ -15,29 +15,29 @@ use wasmparser::{
 
 use crate::limits::{
     INSTANCE_ITEM_LEN, MAX_CODE_WEIGHT, MAX_FUNCTION_VALUES, MAX_FUNCTION_WEIGHT,
-    MAX_INSTANCE_STATE_LEN, MAX_LOOP_DEPTH, MAX_SERVER_BODIES_LEN, MAX_SERVER_FUNCTION_LEN,
-    MAX_SERVER_FUNCTIONS, MAX_SERVER_INSTANCES, MAX_SERVER_MEMORIES, MAX_SERVER_MODULES,
-    MAX_SERVER_SETUP, MAX_SERVER_TABLES, MAX_SERVER_TYPES,
+    MAX_INSTANCE_STATE_LEN, MAX_LOOP_DEPTH, MAX_PART_BODIES_LEN, MAX_PART_FUNCTION_LEN,
+    MAX_PART_FUNCTIONS, MAX_PART_INSTANCES, MAX_PART_MEMORIES, MAX_PART_MODULES, MAX_PART_SETUP,
+    MAX_PART_TABLES, MAX_PART_TYPES,
 };
 use crate::shown::shown;
 
 /// The most functions of a table wasmtime lays out while it compiles.
 const MAX_LAID_OUT: u64 = 1024 * 1024;
 
-/// Why a server part costs too much.
+/// Why a part costs too much.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CostError {
     /// It is no component, or damaged.
     #[error("it is no component, or damaged: {0}")]
     Broken(String),
     /// Too many functions, those that lead into it and out of it included.
-    #[error("it has more than {MAX_SERVER_FUNCTIONS} functions")]
+    #[error("it has more than {MAX_PART_FUNCTIONS} functions")]
     Functions,
     /// Too much code.
-    #[error("its functions have more than {MAX_SERVER_BODIES_LEN} bytes together")]
+    #[error("its functions have more than {MAX_PART_BODIES_LEN} bytes together")]
     Bodies,
     /// One of the functions is too large.
-    #[error("one of its functions has {0} bytes, {MAX_SERVER_FUNCTION_LEN} are allowed")]
+    #[error("one of its functions has {0} bytes, {MAX_PART_FUNCTION_LEN} are allowed")]
     FunctionLen(usize),
     /// One of the functions branches too much for the values it has.
     #[error("one of its functions has too many branches for the number of its values")]
@@ -49,28 +49,28 @@ pub enum CostError {
     #[error("more than {MAX_LOOP_DEPTH} loops in it lie in each other")]
     Loops,
     /// Too many types.
-    #[error("it has more than {MAX_SERVER_TYPES} types")]
+    #[error("it has more than {MAX_PART_TYPES} types")]
     Types,
     /// A function that is given or gives too much.
     #[error("one of its functions is given or gives more than {MAX_FUNCTION_VALUES} values")]
     Values,
     /// Too much that is set up when it starts.
     #[error(
-        "it has more than {MAX_SERVER_SETUP} globals, pieces of data, functions put into tables \
+        "it has more than {MAX_PART_SETUP} globals, pieces of data, functions put into tables \
          and steps to compute them"
     )]
     Setup,
     /// Too many modules and components inside.
-    #[error("it has more than {MAX_SERVER_MODULES} modules and components inside")]
+    #[error("it has more than {MAX_PART_MODULES} modules and components inside")]
     Modules,
     /// Too many memories.
-    #[error("it has more than {MAX_SERVER_MEMORIES} memories")]
+    #[error("it has more than {MAX_PART_MEMORIES} memories")]
     Memories,
     /// Too many tables.
-    #[error("it has more than {MAX_SERVER_TABLES} tables")]
+    #[error("it has more than {MAX_PART_TABLES} tables")]
     Tables,
     /// Too many instances.
-    #[error("it makes more than {MAX_SERVER_INSTANCES} instances")]
+    #[error("it makes more than {MAX_PART_INSTANCES} instances")]
     Instances,
     /// Too much to keep for each instance.
     #[error("its instances have too many functions, imports and globals")]
@@ -173,7 +173,7 @@ impl Cost {
                 count(
                     &mut self.memories,
                     more,
-                    MAX_SERVER_MEMORIES,
+                    MAX_PART_MEMORIES,
                     CostError::Memories,
                 )?;
             }
@@ -202,7 +202,7 @@ impl Cost {
                     count(
                         &mut self.types,
                         types.len(),
-                        MAX_SERVER_TYPES,
+                        MAX_PART_TYPES,
                         CostError::Types,
                     )?;
                     for kind in types {
@@ -236,13 +236,13 @@ impl Cost {
             }
             Payload::CodeSectionEntry(code) => {
                 let len = code.range().len();
-                if len > MAX_SERVER_FUNCTION_LEN {
+                if len > MAX_PART_FUNCTION_LEN {
                     return Err(CostError::FunctionLen(len));
                 }
                 count(
                     &mut self.bodies,
                     len,
-                    MAX_SERVER_BODIES_LEN,
+                    MAX_PART_BODIES_LEN,
                     CostError::Bodies,
                 )?;
                 let weight = body::weigh(module, module.known, &code)?;
@@ -264,7 +264,7 @@ impl Cost {
         count(
             &mut self.functions,
             size(more),
-            MAX_SERVER_FUNCTIONS,
+            MAX_PART_FUNCTIONS,
             CostError::Functions,
         )
     }
@@ -272,7 +272,7 @@ impl Cost {
     fn enter(&mut self, inside: Inside) -> Result<(), CostError> {
         self.only_outermost()?;
         self.inside.push(inside);
-        count(&mut self.modules, 1, MAX_SERVER_MODULES, CostError::Modules)
+        count(&mut self.modules, 1, MAX_PART_MODULES, CostError::Modules)
     }
 
     /// Code in the components inside would be compiled once and run as often
@@ -315,14 +315,14 @@ impl Cost {
         count(
             &mut self.instances,
             1,
-            MAX_SERVER_INSTANCES,
+            MAX_PART_INSTANCES,
             CostError::Instances,
         )
     }
 
     fn tables(&mut self, section: SectionLimited<'_, Table<'_>>) -> Result<(), CostError> {
         let more = size(section.count());
-        count(&mut self.tables, more, MAX_SERVER_TABLES, CostError::Tables)?;
+        count(&mut self.tables, more, MAX_PART_TABLES, CostError::Tables)?;
         for table in section {
             let table = table?;
             let room = match table.init {
@@ -411,7 +411,7 @@ impl Cost {
     fn expression(&mut self, expression: &ConstExpr<'_>) -> Result<(), CostError> {
         for operator in expression.get_operators_reader().into_iter().skip(2) {
             operator?;
-            count(&mut self.setup, 1, MAX_SERVER_SETUP, CostError::Setup)?;
+            count(&mut self.setup, 1, MAX_PART_SETUP, CostError::Setup)?;
         }
         Ok(())
     }
@@ -421,7 +421,7 @@ impl Cost {
         count(
             &mut self.setup,
             size(more),
-            MAX_SERVER_SETUP,
+            MAX_PART_SETUP,
             CostError::Setup,
         )
     }

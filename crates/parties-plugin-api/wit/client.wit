@@ -1,5 +1,31 @@
 /// What a page is made of. The client part describes the page; the client lays it out, draws it and moves it. A value
 /// that changed under the same key moves there by itself when its style has a `motion`.
+///
+/// A page that breaks a rule is not shown, and with the tenth the page is closed. It has 2,000 nodes at most, which lie
+/// 32 deep in each other, and 256 KiB of names and texts together. A text has 1,000 characters. Every measure is a
+/// number from 0 to 16384, a turn has 36000 degrees either way, a scale is 0 to 100, a share 0 to 1000, and an opacity
+/// 0 to 1.
+///
+/// A message has 8 arguments, its id and the name of each argument 64 characters, a text among them 1,000, and a number
+/// among them is one: no infinity. What the client makes of a message it reads as below, cuts to 1,000 characters, and
+/// all of a page to 256 KiB once more. A `timed` does not end before it begins, and is paused within itself. One that
+/// ends when it begins is over: full as `timed`, empty as `left`.
+///
+/// Whatever a text has in it, it is no fault, for a plugin shows texts it did not write. Texts, labels, the texts among
+/// the arguments of a message, what a message becomes and what is in a field are read so:
+///
+/// - a line break (U+000D U+000A, U+000D, U+000A, U+2028, U+2029) is one line feed in a `text`, and one space in a
+///   label and in a field;
+/// - a tab (U+0009) is a space;
+/// - left out are all other control characters (U+0000 to U+001F, U+007F to U+009F), those that embed, override or
+///   isolate a direction (U+202A to U+202E, U+2066 to U+2069), and U+FEFF in front of the text;
+/// - everything else stays: marks of a direction, joiners, soft hyphens, the tags of flags.
+///
+/// Lengths count before that. What names something is another matter: with a character that is not seen in a key, in
+/// the id of a message, in the name of an argument, a picture or a symbol, the page breaks a rule. Those are the
+/// control characters and all of these: U+00AD, U+034F, U+0600-0605, U+061C, U+06DD, U+070F, U+0890-0891, U+08E2,
+/// U+115F-1160, U+17B4-17B5, U+180E, U+200B-200F, U+2028-202E, U+2060-206F, U+2800, U+3164, U+FEFF, U+FFA0,
+/// U+FFF0-FFFB, U+110BD, U+110CD, U+13430-1343F, U+1BCA0-1BCA3, U+1D173-1D17A, U+E0000-E00FF, U+E01F0-E0FFF.
 interface ui {
     use types.{member-id, text, timed};
 
@@ -8,10 +34,12 @@ interface ui {
     type node-index = u32;
 
     record node {
-        /// The same thing in the next page has the same key. Unique in the page: what a person does names it.
+        /// The same thing in the next page has the same key. Unique in the page: what a person does names it. 1 to 128
+        /// bytes.
         key: string,
         element: element,
         style: style,
+        /// Only a row, a column, a stack, a scene and a scroll have any.
         children: list<node-index>,
     }
 
@@ -21,13 +49,15 @@ interface ui {
         /// Children on top of each other.
         stack,
         /// A picture with coordinates of its own, which is scaled as a whole to the place it gets. Children are placed
-        /// by `style.place`, and every number and text in it is measured in its coordinates.
+        /// by `style.place`, and every number and text in it is measured in its coordinates. Each side is 1 to 16384.
+        /// No scene lies in another, at any depth.
         scene(size),
         /// A column, or a row, that scrolls.
         scroll(axis),
         text(label),
         image(picture),
-        /// A symbol of the client's own set.
+        /// A symbol of the client's own set: small letters, digits and `-`, 64 at most. One the client does not have
+        /// stays empty.
         icon(string),
         /// The picture of a member and the ring that says they speak. The client part gets neither.
         avatar(member-id),
@@ -38,15 +68,17 @@ interface ui {
         progress(progress),
         /// Counts down or up without a new page for each second.
         clock(clock),
-        /// Opens in the browser of the user, by the client's rules for links.
+        /// Opens in the browser of the user, by the client's rules for links. The user is shown the whole address
+        /// first.
         link(link),
         divider,
     }
 
     variant picture {
-        /// A PNG or WebP of the package, by its name.
+        /// A PNG or WebP of the package, by its path below `assets/`: `cards/ace.png`, not `assets/cards/ace.png`.
         packed(string),
-        /// One the server part gave the activity with `views.set-picture`, by its name.
+        /// One the server part gave the activity with `views.set-picture`, by its name. A page names 64 different ones
+        /// at most, as many as an activity has.
         given(string),
     }
 
@@ -77,11 +109,17 @@ interface ui {
     record text-field {
         label: text,
         /// Written into the field when the page first has it, and when it differs from what the client part last heard.
+        /// No longer than `most`.
         value: string,
-        /// At most 1024 characters.
+        /// 1 to 1024 characters.
         most: u16,
     }
 
+    /// `most` is at least 0.001 more than `least`, neither is further from 0 than 1000000000, and `value` is between
+    /// them. It stands at `least`, at each whole number of steps from there, and at `most`, which is always
+    /// reached: with a step longer than the slider there are only the two ends. A `step` of 0 lets it stand anywhere;
+    /// any other is at least 0.001, and at least a millionth of the end that is further from 0. A `value` between two
+    /// steps is shown where it is, and stays there until the slider is moved.
     record slider { label: text, value: f32, least: f32, most: f32, step: f32, enabled: bool }
     record toggle { label: text, on: bool, enabled: bool }
     record progress { label: text, shape: shape, value: progress-value }
@@ -106,6 +144,7 @@ interface ui {
         role: text-role,
     }
 
+    /// An `http` or `https` address the client also opens from a message, of 2048 bytes at most.
     record link { label: text, url: string }
 
     /// The client's palette, which follows its theme, or a colour of the plugin's own.
@@ -126,7 +165,7 @@ interface ui {
     variant length {
         /// As large as what is in it.
         content,
-        /// A share of what is left over.
+        /// A share of what is left over. When all shares there are 0, nobody gets any of it.
         share(f32),
         pixels(f32),
     }
@@ -147,7 +186,7 @@ interface ui {
         radius: f32,
         shadow: bool,
         opacity: f32,
-        /// Within a scene.
+        /// Of what lies directly in a scene. In anything else it says nothing, and nor does that of `entrance`.
         place: option<place>,
         /// How it comes to new values. Without it, at once.
         motion: option<motion>,
@@ -155,7 +194,7 @@ interface ui {
         entrance: option<entrance>,
     }
 
-    /// The middle of the thing, in the coordinates of the scene.
+    /// The middle of the thing, in the coordinates of the scene. `x` and `y` are -16384 to 16384.
     record place { x: f32, y: f32, degrees: f32, scale: f32, above: s16 }
 
     enum curve { linear, smooth, settle }
@@ -165,12 +204,16 @@ interface ui {
 
 /// All a client part can ask of the client.
 interface client {
-    /// To the server part of the plugin, behind what was sent before. At most 16 KiB. False when it was not sent:
-    /// too much at once, or the server part has not taken what was sent before.
+    /// To the server part of the plugin, behind what was sent before. At most 16 KiB. False when it was not sent: it is
+    /// longer; or the server part has not taken what was sent before, of which 64 messages or 256 KiB wait, and then
+    /// `update` hears of it with `room`; or it is too much at once. All pages the user has open in the party, also
+    /// those of other plugins, send 40 a second together, and 80 at once after a quiet time. No `room` tells of that:
+    /// try again a little later (`wake-after`).
     send: func(data: list<u8>) -> bool;
     /// `update` is called with `tick` after this long, once; a later call replaces an earlier one. At least 33 ms.
     wake-after: func(ms: u32);
-    /// A sound of the package, at most three seconds long, at the volume of the client's own sounds. Four a second.
+    /// A sound of the package, by its path below `assets/`, at most three seconds long, at the volume of the client's
+    /// own sounds. Four a second; one more is not heard.
     cue: func(name: string);
 }
 
@@ -199,10 +242,11 @@ world client-part {
         context(context),
         /// From the server part.
         message(list<u8>),
-        /// The names of the members the page names, once it does, and again when one of them changes.
+        /// The names of the members the page names, once it does, and again when one of them changes. It names 2,000 at
+        /// most.
         members(list<member>),
         tick,
-        /// `send` said false because of what was not taken yet, and now there is room again.
+        /// `send` said false because of what was not taken yet, and now there is room for what was refused.
         room,
         /// By the key of the node.
         pressed(string),
@@ -215,5 +259,6 @@ world client-part {
 
     /// True asks for a new page.
     export update: func(input: input) -> bool;
+    /// It is asked for 30 times a second at most: all that changed since the last time is one page.
     export page: func() -> list<node>;
 }

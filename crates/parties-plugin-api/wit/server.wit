@@ -196,7 +196,7 @@ interface views {
     }
 
     enum picture-error {
-        /// Not a PNG, JPEG or WebP, or larger than 512 KiB or 1024 by 1024 pixels.
+        /// Not a PNG, JPEG or WebP, or larger than 512 KiB or 1024 by 1024 pixels, or of a name there cannot be.
         invalid,
         /// The activity has 64, or the plugin 32 MiB of them, already.
         too-many,
@@ -216,7 +216,8 @@ interface views {
     /// The same to every open view of the activity, and it counts for each of them.
     send-all: func(activity: activity-id, data: list<u8>) -> result<_, send-error>;
     /// A picture the pages of the activity may name, such as the cover of a track. The same name again replaces it, an
-    /// empty one removes it. It is sent to a client when its page names it, and is gone with the activity.
+    /// empty one removes it. It is sent to a client when its page names it, and is gone with the activity. The name has 1
+    /// to 128 characters, none of them a control character or one that nobody sees; with another it is `invalid`.
     set-picture: func(activity: activity-id, name: string, data: list<u8>) -> result<_, picture-error>;
 }
 

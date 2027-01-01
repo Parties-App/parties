@@ -158,15 +158,16 @@ async fn a_package_that_is_there_already_is_not_sent_again() {
         assert_eq!(info.state(), PluginState::Off);
     }
 
+    let asks = |id, version, what| TestPlugin::new(id, version).asking(what);
+
     // They were shown one thing as new, and now nothing of it is approved: the
     // version between the two asked for nothing.
     let id = "org.example.three";
-    let asks = |version, what| TestPlugin::new(id, version).asking(what);
-    let first = asks("1.0.0", "chat-post = true");
+    let first = asks(id, "1.0.0", "chat-post = true");
     let first = party.shown(&first, "en").await;
     let added = soon(owner.add_plugin(&first, |_| ())).await;
     added.expect("added");
-    let more = asks("1.2.0", "chat-post = true\nvoice-play = true");
+    let more = asks(id, "1.2.0", "chat-post = true\nvoice-play = true");
     let update = party.shown(&more, "en").await;
     installs(owner, &TestPlugin::new(id, "1.1.0")).await;
     installs(owner, &more).await;
@@ -174,6 +175,19 @@ async fn a_package_that_is_there_already_is_not_sent_again() {
     assert_eq!(end, Err(AddPluginError::PartyChanged));
     let info = now(id).await.info;
     assert!(info.abilities.iter().all(|one| !one.approved));
+
+    // They were shown two things as new, and one of them is approved by now.
+    let id = "org.example.four";
+    let both = asks(id, "1.1.0", "chat-post = true\nvoice-play = true");
+    let new = party.shown(&both, "en").await;
+    installs(owner, &asks(id, "1.0.0", "chat-post = true")).await;
+    let approval = now(id).await.approval();
+    soon(owner.request(approval)).await.expect("approved");
+    installs(owner, &both).await;
+    let end = soon(owner.add_plugin(&new, |_| ())).await;
+    assert_eq!(end, Ok(()));
+    let info = now(id).await.info;
+    assert!(info.abilities.iter().all(|one| one.approved));
     party.server.shutdown().await;
 }
 

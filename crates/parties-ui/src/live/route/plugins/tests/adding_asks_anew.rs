@@ -98,6 +98,8 @@ fn a_question_that_is_seen_or_is_the_first_has_no_notice() {
     let mut page = Page::with(&two());
     let number = page.sends(sketch(false));
     is_outdated(&mut page, number);
+    // The time is looked at for another reason.
+    page.settle(Outcome::Tick);
     page.wait(1);
     page.go(Command::ClosePartySettings);
     page.wait(1);
@@ -123,7 +125,7 @@ fn what_arrived_before_the_answer_was_lost_ends_as_added() {
     page.press(PluginCommand::AddAgain(failed));
     let (number, call) = page.step();
     assert!(matches!(call, AddingCall::Send { turns_on: true, .. }));
-    // Nothing was sent, so no step comes before the end.
+    page.answers(number, AddingDone::Arrived);
     page.answers(number, ADDED);
     assert!(!page.holds() && page.toasts().is_empty());
     assert_eq!(page.view.prompt, None);

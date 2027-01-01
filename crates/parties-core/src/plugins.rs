@@ -111,21 +111,17 @@ impl PluginFile {
     }
 
     /// The party has this very package by now, and the person who was asked
-    /// about the file has answered all there is to ask of it: everything is
-    /// approved, or just what they were shown as new is not.
+    /// about the file has answered all there is to ask of it: nothing is open but
+    /// what they were shown as new.
     pub(crate) fn has_arrived(&self, now: &PluginInfo) -> bool {
         let is_read = !matches!(
             now.state(),
             PluginState::Checking | PluginState::Unreadable | PluginState::InstallAgain
         );
         let approved = InstalledPlugin::from(now).approved;
-        let names = |is_open: &dyn Fn(&PluginAbility) -> bool| -> Vec<&str> {
-            let open = self.abilities.iter().filter(|one| is_open(one));
-            open.map(|one| &one.capability[..]).collect()
-        };
-        let open = names(&|one| !approved.contains(&one.capability));
-        let asked = names(&|one| !one.approved);
-        is_read && now.sha512[..] == self.sha512 && (open.is_empty() || open == asked)
+        let abilities = self.abilities.iter();
+        let mut open = abilities.filter(|one| !approved.contains(&one.capability));
+        is_read && now.sha512[..] == self.sha512 && open.all(|one| !one.approved)
     }
 
     /// What the file was when it was read.

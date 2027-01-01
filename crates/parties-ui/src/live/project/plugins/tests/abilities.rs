@@ -100,7 +100,7 @@ fn every_capability_has_its_row() {
         (
             vec![disk],
             Files,
-            "Keep 200.0 MB of files on this server",
+            "Keep 200 MB of files on this server",
             "In its own folder. It sees no others.",
         ),
         (

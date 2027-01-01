@@ -80,6 +80,86 @@ pub fn glass_no_plugins(pictures: &Pictures) -> ShellState {
     state
 }
 
+/// The page with a plugin that stands so, and with what is said of that.
+fn glass_plugins_saying(
+    pictures: &Pictures,
+    chosen: &str,
+    stands: &str,
+    notice: PluginNotice,
+) -> ShellState {
+    let mut state = glass_plugins(pictures, chosen);
+    edit(&mut state, |page| {
+        for row in page.rows.iter_mut().filter(|row| row.id == chosen) {
+            stands.clone_into(&mut row.stands);
+            row.tone = match notice.look {
+                NoticeLook::Danger => PluginTone::Danger,
+                NoticeLook::Warning => PluginTone::Warning,
+                NoticeLook::Line | NoticeLook::Neutral => PluginTone::Muted,
+            };
+        }
+        if let Some(chosen) = &mut page.chosen {
+            chosen.notices = vec![notice];
+        }
+    });
+    state
+}
+
+/// A plugin that has no room beside the others.
+pub fn glass_plugins_without_room(pictures: &Pictures) -> ShellState {
+    let notice = PluginNotice {
+        look: NoticeLook::Warning,
+        title: msg::plugins_without_room().to_owned(),
+        text: msg::plugins_without_room_text().to_owned(),
+    };
+    glass_plugins_saying(pictures, POKER, msg::plugins_is_without_room(), notice)
+}
+
+/// A plugin that stopped and is not started again.
+pub fn glass_plugins_stopped_for_good(pictures: &Pictures) -> ShellState {
+    let notice = PluginNotice {
+        look: NoticeLook::Danger,
+        title: msg::plugins_stopped().to_owned(),
+        text: crate::l10n::sentences(msg::plugins_because_fault(), msg::plugins_stopped_retry()),
+    };
+    glass_plugins_saying(pictures, WORD_DUEL, msg::plugins_is_stopped(), notice)
+}
+
+/// A plugin that was added and asks for the first time.
+pub fn glass_plugins_new(pictures: &Pictures) -> ShellState {
+    let notice = PluginNotice {
+        look: NoticeLook::Warning,
+        title: msg::plugins_new().to_owned(),
+        text: msg::plugins_new_text().to_owned(),
+    };
+    let new = msg::plugins_is_new();
+    let mut state = glass_plugins_saying(pictures, QUIZ_NIGHT, new, notice);
+    edit(&mut state, |page| {
+        let Some(chosen) = &mut page.chosen else {
+            return;
+        };
+        if let PluginHead::Approve { turns_on, .. } = &mut chosen.head {
+            *turns_on = true;
+        }
+        for ability in chosen.abilities.iter_mut().flatten() {
+            ability.is_new = false;
+        }
+    });
+    state
+}
+
+/// A plugin that runs and has a word of its own to say.
+pub fn glass_plugins_with_its_word(pictures: &Pictures) -> ShellState {
+    let words = "Chips are for play and worth nothing. A table that nobody sits at closes.";
+    let notice = PluginNotice {
+        look: NoticeLook::Warning,
+        title: msg::plugins_says().to_owned(),
+        text: words.to_owned(),
+    };
+    let mut state = glass_plugins_saying(pictures, POKER, msg::plugins_is_on(), notice);
+    edit(&mut state, |page| page.rows[0].tone = PluginTone::Muted);
+    state
+}
+
 /// The dialog of the channels of the plugin on show.
 pub fn glass_plugin_channels(pictures: &Pictures) -> ShellState {
     let mut state = glass_plugins(pictures, POKER);
@@ -145,14 +225,15 @@ pub(super) fn plugin(id: &str) -> Option<PluginDetail> {
     );
     let keeps = ability(
         AbilitySign::Files,
-        msg::plugins_may_keep("200.0 MB"),
+        msg::plugins_may_keep(&msg::common_megabytes(200)),
         msg::plugins_may_keep_hint(),
     );
-    let detail = |name: &str, head: PluginHead, about: String, uses: String| PluginDetail {
+    let detail = |name: &str, head: PluginHead, about: [&str; 3], uses: String| PluginDetail {
         id: id.to_owned(),
         name: name.to_owned(),
         icon: None,
-        about,
+        summary: about[0].to_owned(),
+        version: msg::plugins_about(about[1], about[2]),
         head,
         notices: Vec::new(),
         abilities: Some(Vec::new()),
@@ -165,7 +246,7 @@ pub(super) fn plugin(id: &str) -> Option<PluginDetail> {
         POKER => detail(
             "Poker",
             turned(true),
-            msg::plugins_about("For 2 to 9 people, with play chips.", "1.0.0", "Parties"),
+            ["For 2 to 9 people, with play chips.", "1.0.0", "Parties"],
             msg::plugins_uses_both("41.0 MB", "2.0 MB"),
         ),
         WORD_DUEL => PluginDetail {
@@ -181,7 +262,7 @@ pub(super) fn plugin(id: &str) -> Option<PluginDetail> {
             ..detail(
                 "Word Duel",
                 turned(true),
-                msg::plugins_about("Two teams, one word.", "0.4.2", "Harbour Works"),
+                ["Two teams, one word.", "0.4.2", "Harbour Works"],
                 msg::plugins_uses_files("48.0 MB"),
             )
         },
@@ -211,7 +292,7 @@ pub(super) fn plugin(id: &str) -> Option<PluginDetail> {
                         turns_on: false,
                         press: Press::Acts,
                     },
-                    msg::plugins_about("Questions for the whole room.", "2.0.0", "Harbour Works"),
+                    ["Questions for the whole room.", "2.0.0", "Harbour Works"],
                     msg::plugins_uses_files("5.5 MB"),
                 )
             }
@@ -219,7 +300,7 @@ pub(super) fn plugin(id: &str) -> Option<PluginDetail> {
         READING_CORNER => detail(
             "Reading Corner",
             turned(false),
-            msg::plugins_about("One page at a time, together.", "1.1.0", "Mila"),
+            ["One page at a time, together.", "1.1.0", "Mila"],
             msg::plugins_uses_unknown().to_owned(),
         ),
         _ => return None,

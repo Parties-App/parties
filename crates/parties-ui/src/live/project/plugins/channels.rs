@@ -38,25 +38,28 @@ fn seen(data: &PartyData) -> impl Iterator<Item = (AdminChannel, &v2::Channel)> 
 }
 
 /// The channels a plugin can work in, and in which it does. One it works in
-/// is there whatever its kind, so that it can be turned off. A plugin that
-/// says no kind works in voice channels, where activities are.
+/// is there whatever its kind, so that it can be turned off, and so is one of
+/// those that are `shown`: it can be turned on again. A plugin that says no
+/// kind works in voice channels, where activities are.
 pub(super) fn offered(
     data: &PartyData,
     info: &PluginInfo,
     on: &BTreeSet<u64>,
+    shown: &[PluginChannel],
 ) -> Vec<PluginChannel> {
     let kinds: Vec<ChannelKind> = info.channel_kinds().collect();
     let works_in = |channel: AdminChannel| match channel {
         AdminChannel::Voice(_) => kinds.is_empty() || kinds.contains(&ChannelKind::Voice),
         AdminChannel::Text(_) => kinds.contains(&ChannelKind::Text),
     };
+    let is_shown = |channel: AdminChannel| shown.iter().any(|row| row.channel == channel);
     seen(data)
         .map(|(id, channel)| PluginChannel {
             channel: id,
             name: channel.name.clone(),
             on: on.contains(&channel.id),
         })
-        .filter(|channel| channel.on || works_in(channel.channel))
+        .filter(|row| row.on || works_in(row.channel) || is_shown(row.channel))
         .collect()
 }
 

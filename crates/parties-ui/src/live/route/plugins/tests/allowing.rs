@@ -2,10 +2,11 @@
 
 use parties_perm::Permissions;
 
-use super::super::super::super::effect::{Ask, PartyRequest};
+use super::super::super::super::effect::{Answer, Ask, PartyRequest};
 use super::super::super::super::source::PartyData;
 use super::super::super::super::testing::{EVERYONE, role, table};
 use super::*;
+use crate::commands::AdminCommand;
 use crate::model::PluginsOffer;
 
 #[test]
@@ -43,6 +44,41 @@ fn everyone(party: &PartyData) -> Permissions {
 fn allow(party: &mut PartyData, permissions: Permissions) {
     let everyone = role(EVERYONE, "everyone", 0, permissions);
     party.roles = table(vec![everyone], |role| role.id);
+}
+
+/// The role was looked at on "Roles" before, and is changed there afterwards:
+/// the editor does not offer this permission, so nobody would see it go.
+#[test]
+fn a_later_save_of_the_role_leaves_the_permission_there() {
+    let mut page = Page::with(&two());
+    let select = AdminCommand::SelectRole(RoleId(EVERYONE));
+    page.go(Command::Admin(select));
+    let before = everyone(data(&mut page.sources));
+    let first = page.press(PluginCommand::AllowEverybody);
+    let more = before | Permissions::USE_ACTIVITIES;
+    allow(data(&mut page.sources), more);
+    page.turn();
+    let [Effect::Request(ask)] = first.as_slice() else {
+        panic!("one request was expected, not {first:?}");
+    };
+    page.settle(Outcome::Request {
+        party: 1,
+        failed: ask.failed.clone(),
+        then: ask.then.clone(),
+        result: Ok(Answer::Saved(1)),
+    });
+
+    let ban = AdminCommand::SetRolePermission(Permissions::BAN_MEMBERS, true);
+    page.go(Command::Admin(ban));
+    let effects = page.go(Command::Admin(AdminCommand::SaveRole));
+    let [Effect::Request(ask)] = effects.as_slice() else {
+        panic!("one request was expected, not {effects:?}");
+    };
+    let PartyRequest::UpdateRole(update) = &ask.request else {
+        panic!("not a role: {:?}", ask.request);
+    };
+    let sent = more | Permissions::BAN_MEMBERS;
+    assert_eq!(update.permissions, Some(sent.bits()));
 }
 
 #[test]

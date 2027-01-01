@@ -26,10 +26,9 @@ use super::super::source::PartyData;
 use super::super::text;
 use super::super::view::{HeldPlugin, PluginWish, PluginsPage};
 use super::party::PartyView;
-use crate::l10n::sentences;
 use crate::model::{
-    PartyPlugins, PluginApproval, PluginChannels, PluginDetail, PluginDialog, PluginHead,
-    PluginRemoval, PluginRow, PluginsOffer, PluginsState, Press,
+    PartyPlugins, PluginApproval, PluginChannel, PluginChannels, PluginDetail, PluginDialog,
+    PluginHead, PluginRemoval, PluginRow, PluginsOffer, PluginsState, Press,
 };
 use crate::msg;
 
@@ -38,22 +37,25 @@ pub(in crate::live) fn is_checking(info: &v2::PluginInfo) -> bool {
     info.state() == PluginState::Checking
 }
 
-/// Whether the switch of a plugin does something: there is a package, and the
-/// server has read it.
-pub(in crate::live) fn turns(info: &v2::PluginInfo) -> bool {
+/// Whether the channels of a plugin can be chosen: there is a package, and
+/// the server has read it. Without one it refuses every channel.
+pub(in crate::live) fn takes_channels(info: &v2::PluginInfo) -> bool {
     !matches!(
         info.state(),
-        PluginState::Checking
-            | PluginState::Unreadable
-            | PluginState::InstallAgain
-            | PluginState::NeedsApproval
+        PluginState::Checking | PluginState::Unreadable | PluginState::InstallAgain
     )
 }
 
-/// Whether the owner can approve a plugin: it asks, and this version knows
-/// everything it asks for.
+/// Whether the switch of a plugin does something: as for its channels, and
+/// nothing waits for approval.
+pub(in crate::live) fn turns(info: &v2::PluginInfo) -> bool {
+    takes_channels(info) && info.state() != PluginState::NeedsApproval
+}
+
+/// Whether the owner can approve a plugin: it asks, and the page says what
+/// for, all of which this version knows.
 pub(in crate::live) fn approves(info: &v2::PluginInfo) -> bool {
-    info.state() == PluginState::NeedsApproval && knows_all(&info.abilities)
+    info.state() == PluginState::NeedsApproval && said::is_read(info) && knows_all(&info.abilities)
 }
 
 /// Whether the server turned a plugin off with all the others.
@@ -154,12 +156,13 @@ fn detail(party: &PartyView<'_>, held: &HeldPlugin) -> PluginDetail {
         id: info.id.clone(),
         name: plugin_name(info),
         icon: party.data.plugin_icons.picture_of(&info.id).icon,
-        about: about(info),
+        summary: words(&info.summary),
+        version: version(info),
         head: head(&held.plugin, is_owner, under_way),
         notices: stands::notices(held, is_owner, party.now_ms),
         abilities: said::is_read(info).then(|| abilities::abilities(info)),
         channels: channels::named(party.data, &on, info.works_elsewhere),
-        channels_open: !is_checking(info),
+        channels_open: takes_channels(info),
         uses: uses(info),
         removes: is_owner.then(|| !is_checking(info) && under_way.is_none()),
     }
@@ -197,15 +200,13 @@ fn head(plugin: &ListedPlugin, is_owner: bool, under_way: Option<PluginWish>) ->
     }
 }
 
-/// "Plays a round. Version 1.2.0, made by Night Shift."
-fn about(info: &v2::PluginInfo) -> String {
-    let (summary, version) = (words(&info.summary), line(&info.version));
-    let publisher = line(&info.publisher);
-    match (summary.is_empty(), version.is_empty(), publisher.is_empty()) {
-        (_, true, _) => summary,
-        (false, false, false) => msg::plugins_about(&summary, &version, &publisher),
-        (true, false, _) => msg::plugins_about_version(&version),
-        (false, false, true) => sentences(&summary, &msg::plugins_about_version(&version)),
+/// "Version 1.2.0, made by Night Shift."
+fn version(info: &v2::PluginInfo) -> String {
+    let (version, publisher) = (line(&info.version), line(&info.publisher));
+    match (version.is_empty(), publisher.is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => msg::plugins_about_version(&version),
+        (false, false) => msg::plugins_about(&version, &publisher),
     }
 }
 
@@ -220,17 +221,19 @@ fn uses(info: &v2::PluginInfo) -> String {
     }
 }
 
-/// "Where a plugin works", as things are now.
+/// "Where a plugin works", as things are now. A channel that is `shown`
+/// already stays, for as long as the party has it.
 pub(in crate::live) fn channels_dialog(
     data: &PartyData,
     info: &v2::PluginInfo,
     wished: Option<&BTreeSet<u64>>,
+    shown: &[PluginChannel],
 ) -> PluginDialog {
     let on = wished.map_or_else(|| info.channel_ids.iter().copied().collect(), Clone::clone);
     PluginDialog::Channels(PluginChannels {
         plugin: info.id.clone(),
         name: plugin_name(info),
-        channels: channels::offered(data, info, &on),
+        channels: channels::offered(data, info, &on, shown),
         elsewhere: info.works_elsewhere,
     })
 }

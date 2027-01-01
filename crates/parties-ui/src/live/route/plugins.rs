@@ -8,7 +8,7 @@
 //!
 //! A change is asked for once: what is under way for a plugin is held until
 //! the party answered and a list says what came of it (`PluginsView`), also
-//! when the page is left meanwhile.
+//! when the page is left meanwhile or another party comes to the front.
 
 use std::collections::BTreeSet;
 
@@ -21,16 +21,16 @@ use super::super::effect::{
 };
 use super::super::project::plugins::{
     allows_everybody, approves, channel_id, channels_dialog, is_checking, is_off_with_all,
-    plugin_name, removal_dialog, turns,
+    plugin_name, removal_dialog, takes_channels, turns,
 };
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::text;
-use super::super::view::{PluginWish, ViewState};
+use super::super::view::{PluginWish, ViewState, WishAnswered};
 use super::{ask, front};
 use crate::commands::PluginCommand;
 use crate::model::{
-    AdminChannel, PartySettingsPage, PluginApproval, PluginDialog, PluginRemoval, Prompt, RoleId,
-    View,
+    AdminChannel, PartySettingsPage, PluginApproval, PluginChannel, PluginDialog, PluginRemoval,
+    Prompt, RoleId, View,
 };
 use crate::msg;
 
@@ -72,17 +72,15 @@ pub(super) fn route(
             None
         }
         PluginCommand::Select(id) => {
-            if plugin(view, &id).is_some()
-                && let Some(page) = &mut view.admin.plugins.page
-            {
-                page.chosen = Some(id);
+            if let Some(page) = &mut view.admin.plugins.page {
+                page.choose(&id);
             }
             None
         }
         PluginCommand::Turn { plugin, on } => turn(view, key, &plugin, on),
         PluginCommand::Approve { approval, turns_on } => approve(view, session, approval, turns_on),
         PluginCommand::ChooseChannels(id) => {
-            if let Some(dialog) = channels(view, session, &id) {
+            if let Some(dialog) = channels(view, session, &id, &[]) {
                 view.prompt = Some(dialog);
             }
             None
@@ -154,11 +152,18 @@ fn approve(
     })
 }
 
-/// The dialog of the channels of a plugin, as things are now.
-fn channels(view: &ViewState, session: &SessionSource, id: &str) -> Option<Prompt> {
-    let info = plugin(view, id).filter(|info| !is_checking(info))?;
+/// The dialog of the channels of a plugin, as things are now, with the rows
+/// that are `shown` already.
+fn channels(
+    view: &ViewState,
+    session: &SessionSource,
+    id: &str,
+    shown: &[PluginChannel],
+) -> Option<Prompt> {
+    let info = plugin(view, id).filter(|info| takes_channels(info))?;
     let wished = view.admin.plugins.wished(session.key, id);
-    Some(Prompt::Plugin(channels_dialog(&session.data, info, wished)))
+    let dialog = channels_dialog(&session.data, info, wished, shown);
+    Some(Prompt::Plugin(dialog))
 }
 
 /// A switch of the dialog of the channels: it takes effect at once, together
@@ -189,7 +194,7 @@ fn set_channel(
         return None;
     }
     let plugins = &mut view.admin.plugins;
-    let channels = plugins.set_channels(session.key, plugin.clone(), channels)?;
+    let channels = plugins.set_channels(session.key, &plugin, channels)?;
     Some(send_channels(&session.data, session.key, plugin, &channels))
 }
 
@@ -285,6 +290,7 @@ fn allow_everybody(
 /// this module says, and the dialog as things are now. Both go with the page,
 /// and the dialog with its plugin.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
+    view.admin.plugins.follow_sessions(sources);
     let Some((_, session)) = open_page(view, sources) else {
         view.admin.plugins.leave_page();
         if matches!(view.prompt, Some(Prompt::Plugin(_))) {
@@ -295,11 +301,9 @@ pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     let awake = view.shown && session.data.connection.is_connected();
     let plugins = &mut view.admin.plugins;
     if (plugins.page.as_ref()).is_none_or(|page| page.session != session.key) {
-        plugins.leave_page();
         plugins.open_page(session.key);
     }
-    let asked =
-        (plugins.page.as_mut()).and_then(|page| page.follow(awake, &session.data.plugins.running));
+    let asked = plugins.follow(awake, &session.data.plugins.running);
     dialog_upkeep(view, session);
     asked
         .map(|ask| Effect::Plugins(Box::new(ask)))
@@ -313,7 +317,9 @@ fn dialog_upkeep(view: &mut ViewState, session: &SessionSource) {
     };
     let id = dialog.plugin().to_owned();
     match dialog {
-        PluginDialog::Channels(_) => view.prompt = channels(view, session, &id),
+        PluginDialog::Channels(open) => {
+            view.prompt = channels(view, session, &id, &open.channels);
+        }
         PluginDialog::Remove(removal) => {
             let removal = plugin(view, &id).map(|info| PluginRemoval {
                 keep_files: removal.keep_files,
@@ -327,7 +333,7 @@ fn dialog_upkeep(view: &mut ViewState, session: &SessionSource) {
 }
 
 /// What the party answered. What it did not do is said wherever the user is
-/// by now.
+/// by now, unless nobody waits for it any more.
 pub(super) fn settle(
     view: &mut ViewState,
     sources: &Sources,
@@ -337,25 +343,27 @@ pub(super) fn settle(
     let PluginAnswer { session, done } = answer;
     let plugins = &mut view.admin.plugins;
     let refused = match done {
-        PluginDone::Listed(whom, result) => {
-            plugins.listed(whom, result.ok(), now_ms);
+        PluginDone::Listed(number, result) => {
+            plugins.listed(session, number, result.ok(), now_ms);
             None
         }
         PluginDone::Turned { plugin, on, result } => {
-            plugins.answered(session, &plugin.id, result.is_ok());
+            let is_waited_for = plugins.answered(session, &plugin.id, result.is_ok());
             let failed = if on {
                 msg::failed_turn_on_plugin(&plugin.name)
             } else {
                 msg::failed_turn_off_plugin(&plugin.name)
             };
-            result.err().map(|error| (failed, error))
+            let error = result.err().filter(|_| is_waited_for);
+            error.map(|error| (failed, error))
         }
         PluginDone::TurnedOff { asked, failed } => {
             let taken = failed.as_ref().map_or(asked.len(), |(place, _)| *place);
+            let mut is_waited_for = false;
             for (place, plugin) in asked.iter().enumerate() {
-                plugins.answered(session, &plugin.id, place < taken);
+                is_waited_for |= plugins.answered(session, &plugin.id, place < taken);
             }
-            failed.and_then(|(place, error)| {
+            failed.filter(|_| is_waited_for).and_then(|(place, error)| {
                 let plugin = asked.get(place)?;
                 Some((msg::failed_turn_off_plugin(&plugin.name), error))
             })
@@ -365,14 +373,15 @@ pub(super) fn settle(
             result,
             turned_on,
         } => {
-            plugins.answered(session, &plugin.id, result.is_ok());
-            match (result, turned_on) {
+            let is_waited_for = plugins.answered(session, &plugin.id, result.is_ok());
+            let refused = match (result, turned_on) {
                 (Err(error), _) => Some((msg::failed_approve_plugin(&plugin.name), error)),
                 (Ok(()), Some(Err(error))) => {
                     Some((msg::failed_turn_on_plugin(&plugin.name), error))
                 }
                 (Ok(()), Some(Ok(())) | None) => None,
-            }
+            };
+            refused.filter(|_| is_waited_for)
         }
         PluginDone::ChannelsSet {
             plugin,
@@ -380,25 +389,27 @@ pub(super) fn settle(
             result,
         } => {
             let taken = result.is_ok().then_some(channels.as_slice());
-            let newer = plugins.channels_answered(session, &plugin.id, taken);
-            let data = sources.sessions.iter().find(|one| one.key == session);
-            match (newer, data) {
-                (Some(channels), Some(source)) => {
-                    return send_channels(&source.data, session, plugin, &channels);
+            match plugins.channels_answered(session, &plugin.id, taken) {
+                WishAnswered::Newer(channels) => {
+                    let source = sources.sessions.iter().find(|one| one.key == session);
+                    let send = |source: &SessionSource| {
+                        send_channels(&source.data, session, plugin, &channels)
+                    };
+                    // Without a session the upkeep of this turn ends the wish.
+                    return source.map(send).unwrap_or_default();
                 }
-                // The party is gone, and what was wished for it with it.
-                (Some(_), None) => {
-                    plugins.channels_answered(session, &plugin.id, None);
+                WishAnswered::Over => {
+                    let failed = msg::failed_save_plugin_channels(&plugin.name);
+                    result.err().map(|error| (failed, error))
                 }
-                (None, _) => {}
+                WishAnswered::Nobodys => None,
             }
-            let failed = msg::failed_save_plugin_channels(&plugin.name);
-            result.err().map(|error| (failed, error))
         }
         PluginDone::Removed { plugin, result } => {
-            plugins.answered(session, &plugin.id, result.is_ok());
+            let is_waited_for = plugins.answered(session, &plugin.id, result.is_ok());
             let failed = msg::failed_remove_plugin(&plugin.name);
-            result.err().map(|error| (failed, error))
+            let error = result.err().filter(|_| is_waited_for);
+            error.map(|error| (failed, error))
         }
     };
     if let Some((failed, error)) = refused {

@@ -4,10 +4,8 @@ use std::collections::BTreeMap;
 
 use parties_proto::v2;
 
-use super::{PartyPages, PluginsView, ProfileDraft, ReportsView, Saves};
-use crate::model::{
-    AdminChannel, AuditFilter, CodeFilter, MemberFilter, NewJoinCode, Role, RoleId,
-};
+use super::{PartyPages, PluginsView, ProfileDraft, ReportsView, RoleDraft, Saves};
+use crate::model::{AdminChannel, AuditFilter, CodeFilter, MemberFilter, NewJoinCode, RoleId};
 
 /// The window's own part of the party settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,10 +15,10 @@ pub struct AdminView {
     pub member_search: String,
     pub channel_name: String,
     pub channel_topic: String,
-    /// The role in the editor, as the user has edited it.
-    pub role_draft: Option<Role>,
-    /// What the user typed into the name field of the role editor since
-    /// the draft was last made: the name of the draft once there is one.
+    /// The role in the editor, and what the user changed on it.
+    pub role_draft: Option<RoleDraft>,
+    /// What the user typed into the name field of the role editor and did
+    /// not save.
     pub role_name_typed: Option<String>,
     pub member_filter: MemberFilter,
     pub role_filter: Option<RoleId>,

@@ -107,7 +107,7 @@ impl Component for PartyPlugins {
         let outline = plugins.state == PluginsState::Loading && says_it_waits;
         let detail = match &plugins.chosen {
             Some(chosen) => detail::card(&tokens, &model, chosen, plugins.is_owner),
-            None => detail::none(&tokens, plugins.state),
+            None => detail::none(&tokens),
         };
         page.with_children(notices::over_both(&tokens, &model, &plugins))
             .child(

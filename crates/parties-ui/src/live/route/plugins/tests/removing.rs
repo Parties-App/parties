@@ -56,6 +56,7 @@ fn the_question_stays_until_the_party_answered() {
     assert_eq!(removal(&page), None);
     // It is gone at once, and the next is on show.
     assert_eq!(page.names(), ["Poker"]);
+    assert_eq!(page.shown().chosen.expect("a plugin").id, POKER);
     page.lists(&two()[1..]);
     assert_eq!(page.names(), ["Poker"]);
     assert_eq!(page.toasts(), Vec::<String>::new());

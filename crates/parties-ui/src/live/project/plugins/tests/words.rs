@@ -8,24 +8,30 @@ use crate::live::testing::{GENERAL, channel, table};
 use crate::model::PluginDialog;
 
 #[test]
-fn the_line_under_the_name_says_what_is_known() {
+fn the_lines_under_the_name_say_what_is_known() {
+    // A summary may have no full stop: nothing of ours follows it.
     let lines = [
         (
-            "Plays a round.",
+            "Plays a round",
             "Harbour Works",
-            "Plays a round. Version 1.2.0, made by Harbour Works.",
+            "Version 1.2.0, made by Harbour Works.",
         ),
-        ("Plays a round.", "", "Plays a round. Version 1.2.0"),
-        ("", "Harbour Works", "Version 1.2.0"),
+        ("Plays a round", "", "Version 1.2.0"),
+        ("", "Harbour Works", "Version 1.2.0, made by Harbour Works."),
         ("", "", "Version 1.2.0"),
     ];
-    for (summary, publisher, line) in lines {
+    for (summary, publisher, version) in lines {
         let (_, detail) = owner(|info| {
             summary.clone_into(&mut info.summary);
             publisher.clone_into(&mut info.publisher);
         });
-        assert_eq!(detail.about, line);
+        assert_eq!(
+            (detail.summary.as_str(), detail.version.as_str()),
+            (summary, version)
+        );
     }
+    let (_, detail) = owner(|info| info.version.clear());
+    assert_eq!(detail.version, "");
 }
 
 /// Before the server has read a package it has no name, no summary and no
@@ -45,10 +51,14 @@ fn a_plugin_that_was_not_read_goes_by_its_id() {
             info.publisher.clear();
         });
         assert_eq!((row.name.as_str(), detail.name.as_str()), (MUSIC, MUSIC));
-        assert_eq!(detail.about, "Version 1.2.0");
+        assert_eq!(
+            (detail.summary.as_str(), detail.version.as_str()),
+            ("", "Version 1.2.0")
+        );
         assert_eq!(detail.abilities, None);
+        // The server refuses every channel of such a plugin.
+        assert!(!detail.channels_open, "{state:?}");
         let at_rest = state == PluginState::Checking;
-        assert_eq!(detail.channels_open, !at_rest, "{state:?}");
         assert_eq!(detail.removes, Some(!at_rest), "{state:?}");
     }
 }
@@ -124,7 +134,7 @@ fn the_dialog_has_the_channels_the_plugin_can_work_in() {
         plugin.info.channel_ids = on.to_vec();
         plugin.info.works_elsewhere = true;
         let party = &sources.sessions[0].data;
-        let PluginDialog::Channels(dialog) = channels_dialog(party, &plugin.info, None) else {
+        let PluginDialog::Channels(dialog) = channels_dialog(party, &plugin.info, None, &[]) else {
             panic!("the dialog of the channels");
         };
         assert!(dialog.elsewhere);

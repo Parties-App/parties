@@ -22,7 +22,7 @@ pub struct NamedPlugin {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginCall {
-    List(ListFor),
+    List(ListNumber),
     Turn {
         plugin: NamedPlugin,
         on: bool,
@@ -46,15 +46,9 @@ pub enum PluginCall {
     },
 }
 
-/// Who waits for a list.
+/// Which of the lists the window asked for: no two have the same number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ListFor {
-    /// The number of the page.
-    pub page: u32,
-    /// How many answers to changes the page had heard when it asked. A list
-    /// that comes after one more is from before that change.
-    pub heard: u64,
-}
+pub struct ListNumber(pub u64);
 
 /// What a call about plugins led to.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,7 +59,7 @@ pub struct PluginAnswer {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginDone {
-    Listed(ListFor, Result<PluginList, RequestError>),
+    Listed(ListNumber, Result<PluginList, RequestError>),
     Turned {
         plugin: NamedPlugin,
         on: bool,

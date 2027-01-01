@@ -473,6 +473,16 @@ fn plugins() -> Vec<Screen> {
         ("all off, and nobody may", offers),
         ("failed", failed),
         ("none", party_plugins::glass_no_plugins(&none)),
+        ("no room", party_plugins::glass_plugins_without_room(&none)),
+        (
+            "stopped for good",
+            party_plugins::glass_plugins_stopped_for_good(&none),
+        ),
+        ("a new one", party_plugins::glass_plugins_new(&none)),
+        (
+            "its own word",
+            party_plugins::glass_plugins_with_its_word(&none),
+        ),
         (
             "a manager",
             party_plugins::glass_plugins_of_a_manager(&none),

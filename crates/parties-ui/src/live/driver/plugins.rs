@@ -13,7 +13,7 @@ impl Shared {
         let handle = Self::handle(engine, ask.session);
         let party = Party(handle.as_ref());
         let done = match ask.call {
-            PluginCall::List(whom) => PluginDone::Listed(whom, party.list().await),
+            PluginCall::List(number) => PluginDone::Listed(number, party.list().await),
             PluginCall::Turn { plugin, on } => PluginDone::Turned {
                 result: party.turn(&plugin, on).await,
                 plugin,
@@ -98,11 +98,59 @@ impl Party<'_> {
     /// than a party takes. Gives the first that failed, and tries none after
     /// it.
     async fn turn_off(&self, plugins: &[NamedPlugin]) -> Option<(usize, RequestError)> {
-        for (place, plugin) in plugins.iter().enumerate() {
-            if let Err(error) = self.turn(plugin, false).await {
-                return Some((place, error));
-            }
+        let turn = |plugin: NamedPlugin| async move { self.turn(&plugin, false).await };
+        one_by_one(plugins, turn).await
+    }
+}
+
+async fn one_by_one<Turned>(
+    plugins: &[NamedPlugin],
+    turn: impl Fn(NamedPlugin) -> Turned,
+) -> Option<(usize, RequestError)>
+where
+    Turned: Future<Output = Result<(), RequestError>>,
+{
+    for (place, plugin) in plugins.iter().enumerate() {
+        if let Err(error) = turn(plugin.clone()).await {
+            return Some((place, error));
         }
-        None
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// Turns three plugins off, of which this one fails. Gives those that
+    /// were asked for, and what came of it.
+    async fn turned_off(fails: Option<&str>) -> (Vec<String>, Option<(usize, RequestError)>) {
+        let plugins = ["chess", "music", "poker"].map(|id| NamedPlugin {
+            id: id.to_owned(),
+            name: id.to_owned(),
+        });
+        let asked = RefCell::new(Vec::new());
+        let turn = |plugin: NamedPlugin| {
+            let result = match fails == Some(plugin.id.as_str()) {
+                true => Err(RequestError::NoSuchSession),
+                false => Ok(()),
+            };
+            asked.borrow_mut().push(plugin.id);
+            core::future::ready(result)
+        };
+        let failed = one_by_one(&plugins, turn).await;
+        (asked.into_inner(), failed)
+    }
+
+    #[tokio::test]
+    async fn no_plugin_is_turned_off_after_the_first_that_failed() {
+        let (asked, failed) = turned_off(Some("music")).await;
+        assert_eq!(asked, ["chess", "music"]);
+        assert_eq!(failed, Some((1, RequestError::NoSuchSession)));
+        let (asked, failed) = turned_off(None).await;
+        assert_eq!(asked, ["chess", "music", "poker"]);
+        assert_eq!(failed, None);
     }
 }

@@ -88,11 +88,13 @@ fn turn(state: &mut ShellState, id: &str, on: bool) {
     });
 }
 
-/// "Remove" in its dialog: the plugin goes, and the first is on show.
+/// "Remove" in its dialog: the plugin goes, and the next is on show.
 pub(super) fn remove(state: &mut ShellState, dialog: &PluginDialog) {
     let id = dialog.plugin().to_owned();
     edit(state, |page| {
+        let place = page.rows.iter().position(|row| row.id == id);
         page.rows.retain(|row| row.id != id);
-        page.chosen = page.rows.first().and_then(|row| plugin(&row.id));
+        let next = place.and_then(|place| page.rows.get(place).or(page.rows.last()));
+        page.chosen = next.and_then(|row| plugin(&row.id));
     });
 }

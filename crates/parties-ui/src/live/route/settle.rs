@@ -7,12 +7,10 @@ use parties_core::{
     CameraPreviewState, ConnectionState, DisconnectReason, RequestError, VideoError,
 };
 use parties_identity::JoinLink;
-use parties_perm::Permissions;
 use parties_proto::v2;
 
 use super::super::effect::{Connected, Effect, Outcome, Page, PageKind, Rows};
 use super::super::lists::lifetime_label;
-use super::super::project::role_color;
 use super::super::source::{PartyData, SessionSource, Sources};
 use super::super::text;
 use super::super::view::{PartyPages, ViewState, WatchedStream};
@@ -24,8 +22,7 @@ use super::{
 };
 use crate::l10n::sentences;
 use crate::model::{
-    CodeEnds, KeyDialog, NewJoinCode, Onboarding, PartyId, Role, RoleId, RoleKind, TrustDialog,
-    TrustKind, View,
+    CodeEnds, KeyDialog, NewJoinCode, Onboarding, PartyId, RoleId, TrustDialog, TrustKind, View,
 };
 use crate::msg;
 
@@ -90,25 +87,6 @@ fn new_code(
             },
         ),
     })
-}
-
-/// A role of the wire as the role editor holds it.
-fn edited_role(data: &PartyData, role: &v2::Role) -> Role {
-    Role {
-        id: RoleId(role.id),
-        name: role.name.clone(),
-        color: role_color(role.color),
-        kind: if role.id == data.everyone_role_id {
-            RoleKind::Everyone
-        } else {
-            RoleKind::Custom
-        },
-        member_count: 0,
-        hoisted: role.hoisted,
-        mentionable: role.mentionable,
-        permissions: Permissions::from_bits_truncate(role.permissions),
-        holders: Vec::new(),
-    }
 }
 
 /// The rows of a bulk request go into the pages of their party.

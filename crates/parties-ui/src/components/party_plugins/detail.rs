@@ -10,14 +10,14 @@ use super::super::{
     control::{INERT, Off, Role, Said, Waits, control},
     icon::{Icon, icon},
     party_settings::{plain_button, primary_button},
-    prompts::danger_button,
+    profile_card::action,
     settings::switch,
     surface::{FILL, gap, glass, scrollbar},
 };
 use super::{does, list::sign, notices, title};
 use crate::{
     commands::PluginCommand,
-    model::{AbilitySign, PluginAbility, PluginDetail, PluginHead, PluginsState, Press},
+    model::{AbilitySign, PluginAbility, PluginDetail, PluginHead, Press},
     msg,
     theme::{
         TextRole, Tokens,
@@ -32,17 +32,9 @@ const PADDING: (f32, f32) = (24.0, 28.0);
 /// A row of "What it may do", and the row of the channels.
 const ROW: f32 = 48.0;
 
-/// The card while no plugin is chosen: there is none, or no list yet.
-pub(super) fn none(tokens: &Tokens, state: PluginsState) -> Stack {
-    let words = (state == PluginsState::Ready).then(|| {
-        paragraph(TextRole::Body, tokens.text_secondary, msg::plugins_choose()).id("plugins-choose")
-    });
-    let content = Column::new()
-        .width(FILL)
-        .padding_vertical(PADDING.0)
-        .padding_horizontal(PADDING.1)
-        .with_children(words);
-    glass(&tokens.panel_reading, content)
+/// The card while no plugin is on show: there is none, or no list yet.
+pub(super) fn none(tokens: &Tokens) -> Stack {
+    glass(&tokens.panel_reading, Column::new().width(FILL))
         .id("plugin-detail")
         .height(FILL)
 }
@@ -111,14 +103,16 @@ fn rule(tokens: &Tokens, above: f32, below: f32) -> Column {
 }
 
 fn head(tokens: &Tokens, model: &ShellModel, plugin: &PluginDetail) -> Row {
-    let about = (!plugin.about.is_empty()).then(|| {
-        paragraph(TextRole::Detail, tokens.text_secondary, &plugin.about).id("plugin-about")
-    });
+    let line = |id: &str, words: &str| {
+        let words = (!words.is_empty()).then_some(words)?;
+        Some(paragraph(TextRole::Detail, tokens.text_secondary, words).id(id))
+    };
     let words = Column::new()
         .flex(1.0)
         .spacing(2.0)
         .child(paragraph(TextRole::HeadingPage, tokens.text, &plugin.name).id("plugin-title"))
-        .with_children(about);
+        .with_children(line("plugin-summary", &plugin.summary))
+        .with_children(line("plugin-version", &plugin.version));
     let row = Row::new()
         .width(FILL)
         .spacing(14.0)
@@ -139,7 +133,7 @@ fn due(tokens: &Tokens, model: &ShellModel, plugin: &PluginDetail) -> Option<But
             };
             let line = control(tokens)
                 .switched(*on)
-                .called(&msg::plugins_switch(&plugin.name))
+                .called(&plugin.name)
                 .id("plugin-switch")
                 .min_height(24.0)
                 .spacing(14.0)
@@ -206,9 +200,8 @@ const fn glyph(sign: AbilitySign) -> Icon {
     match sign {
         AbilitySign::Internet => Icon::Globe,
         AbilitySign::Play => Icon::Speaker,
-        AbilitySign::Commands => Icon::Hash,
-        AbilitySign::Write => Icon::Chat,
-        AbilitySign::Read => Icon::FileText,
+        AbilitySign::Commands | AbilitySign::Write => Icon::Chat,
+        AbilitySign::Read => Icon::Watching,
         AbilitySign::Hear => Icon::Ear,
         AbilitySign::Files => Icon::Folder,
         AbilitySign::Unknown => Icon::Warning,
@@ -266,7 +259,13 @@ fn channels(tokens: &Tokens, model: &ShellModel, plugin: &PluginDetail) -> Row {
 
 fn uses(tokens: &Tokens, model: &ShellModel, plugin: &PluginDetail) -> Row {
     let remove = plugin.removes.map(|open| {
-        let button = danger_button(tokens, "plugin-remove", msg::common_remove());
+        let button = action(
+            tokens,
+            "plugin-remove",
+            Icon::Trash,
+            msg::common_remove(),
+            true,
+        );
         let ask = PluginCommand::AskRemove(plugin.id.clone());
         if_open(model, button, open, ask)
     });

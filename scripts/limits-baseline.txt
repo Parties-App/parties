@@ -194,12 +194,12 @@
 2588 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
 964 0 crates/parties-ui/src/live/mod.rs
-667 0 crates/parties-ui/src/live/project/admin.rs
+659 0 crates/parties-ui/src/live/project/admin.rs
 1053 0 crates/parties-ui/src/live/project/diagnostics_tests.rs
 1330 0 crates/parties-ui/src/live/project/diagnostics.rs
 1670 0 crates/parties-ui/src/live/project/tests.rs
 995 0 crates/parties-ui/src/live/project/video.rs
-656 0 crates/parties-ui/src/live/route/admin.rs
+630 0 crates/parties-ui/src/live/route/admin.rs
 2033 0 crates/parties-ui/src/live/route/chat_tests.rs
 687 0 crates/parties-ui/src/live/route/chat.rs
 832 0 crates/parties-ui/src/live/route/devices_tests.rs

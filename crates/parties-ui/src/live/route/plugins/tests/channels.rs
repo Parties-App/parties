@@ -143,6 +143,95 @@ fn channels_come_and_go_while_the_dialog_is_open() {
     assert_eq!(switches(&page).len(), 3);
 }
 
+/// Turned off by mistake: it is still there to be turned on again, and the
+/// next row does not come under the pointer.
+#[test]
+fn a_row_stays_while_the_dialog_is_open() {
+    let mut page = page();
+    page.go(Command::CancelPrompt);
+    page.wait(10);
+    page.lists(&[music(&[LOBBY, GENERAL])]);
+    let open = PluginCommand::ChooseChannels(MUSIC.to_owned());
+    page.press(open.clone());
+    assert_eq!(switches(&page).last(), Some(&("general".to_owned(), true)));
+
+    let general = AdminChannel::Text(ChannelId(GENERAL));
+    let set = |on| PluginCommand::SetChannel {
+        channel: general,
+        on,
+    };
+    page.press(set(false));
+    let off = ("general".to_owned(), false);
+    assert_eq!(switches(&page).last(), Some(&off));
+    let ask = page.only();
+    answers(&mut page, ask, Ok(()));
+    page.lists(&[music(&[LOBBY])]);
+    assert_eq!(switches(&page).last(), Some(&off));
+    page.press(set(true));
+    let ask = page.only();
+    assert_eq!(sent(&ask), [LOBBY, GENERAL]);
+    page.press(set(false));
+    answers(&mut page, ask, Ok(()));
+    let ask = page.change();
+    answers(&mut page, ask, Ok(()));
+
+    // The next time it is not offered: the plugin does not work there.
+    page.go(Command::CancelPrompt);
+    page.press(open);
+    assert_eq!(switches(&page).len(), 3);
+}
+
+/// Somebody removed the plugin: what was wished for it is not asked for, and
+/// nothing is said of it.
+#[test]
+fn a_wish_goes_with_its_plugin() {
+    let mut page = page();
+    set(&mut page, LOUNGE, true);
+    set(&mut page, LATE, true);
+    let first = page.only();
+    page.wait(10);
+    page.lists(&[listed(POKER, "Poker")]);
+    answers(&mut page, first, Err(conflict()));
+    assert_eq!(page.toasts(), Vec::<String>::new());
+    assert!(is_list(&page.only()));
+
+    // And when the user removes it.
+    let mut page = self::page();
+    set(&mut page, LOUNGE, true);
+    set(&mut page, LATE, true);
+    let first = page.only();
+    page.press(PluginCommand::AskRemove(MUSIC.to_owned()));
+    page.go(Command::AcceptPrompt);
+    let remove = page.only();
+    let plugin = super::super::named(&music(&[]).info);
+    let done = PluginDone::Removed {
+        plugin,
+        result: Ok(()),
+    };
+    page.done(remove.session, done);
+    answers(&mut page, first, Ok(()));
+    assert!(is_list(&page.only()));
+}
+
+/// The server refuses every channel of a plugin whose package it has not.
+#[test]
+fn a_plugin_without_a_package_has_no_channels_to_choose() {
+    use parties_proto::v2::PluginState;
+    for state in [PluginState::Unreadable, PluginState::InstallAgain] {
+        let mut page = page();
+        set(&mut page, LOUNGE, true);
+        page.asked.clear();
+        let mut plugin = music(&[LOBBY]);
+        plugin.info.state = state as i32;
+        page.wait(10);
+        page.lists(&[plugin]);
+        // The dialog goes: no switch of it would do anything.
+        assert_eq!(page.state().prompt, None, "{state:?}");
+        page.press(PluginCommand::ChooseChannels(MUSIC.to_owned()));
+        assert_eq!(page.state().prompt, None, "{state:?}");
+    }
+}
+
 #[test]
 fn a_refusal_turns_the_switches_back_and_says_why() {
     let mut page = page();

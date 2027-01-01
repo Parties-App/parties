@@ -199,7 +199,7 @@ fn many_addresses_and_commands_are_said_in_full() {
 fn loading_is_said_only_after_a_while() {
     let mut shell = Harness::with(with(|page| *page = PartyPlugins::default()));
     assert!(shell.exists("plugins-list") && !shell.exists("plugins-loading"));
-    assert!(!shell.exists("plugins-none") && !shell.exists("plugins-choose"));
+    assert!(!shell.exists("plugins-none"));
     let later = Instant::now() + Duration::from_millis(600);
     shell.tree.tick_timers_at(later);
     shell.pass();
@@ -500,7 +500,7 @@ fn a_program_can_tell_what_everything_is() {
     };
     let mut shell = Harness::with(page(POKER));
     let name = told(&mut shell, "plugin-switch", "a11y_name");
-    assert_eq!(name.as_deref(), Some("Poker, on"));
+    assert_eq!(name.as_deref(), Some("Poker"));
     for (id, role) in [
         ("plugin-switch", "switch"),
         ("plugin-row-0", "option"),

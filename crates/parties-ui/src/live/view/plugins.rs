@@ -1,9 +1,13 @@
-//! What the window holds of the plugins of the party in front, and what of
-//! them is under way.
+//! What the window holds of the plugins of the party in front, and what is
+//! under way for those of every party.
 //!
 //! The list is held only while its page is open. What was asked for goes on
-//! when the page is left, so what is under way is held apart from it: a page
-//! that is opened meanwhile shows it, and no second press asks twice.
+//! when the page is left or another party comes to the front, so it is held
+//! apart from the page, by session: a page that is opened meanwhile shows it,
+//! no second press asks twice, and a session has one list on its way whoever
+//! opens and closes the page. It goes with its answer, or with the session.
+
+mod under_way;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -13,9 +17,11 @@ use parties_core::limits::plugin_admin::PLUGIN_LIST_INTERVAL;
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2;
 
+use self::under_way::UnderWay;
+pub use self::under_way::{PluginWish, WishAnswered};
 use super::ViewState;
-use crate::live::effect::{ListFor, NamedPlugin, PluginAsk, PluginCall};
-use crate::live::source::SessionKey;
+use crate::live::effect::{ListNumber, NamedPlugin, PluginAsk, PluginCall};
+use crate::live::source::{SessionKey, Sources};
 
 /// Below this a plugin that is tried again starts "in a moment".
 pub const SOON_MS: i64 = 60_000;
@@ -23,29 +29,26 @@ pub const SOON_MS: i64 = 60_000;
 /// The window's own part of the plugins.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PluginsView {
-    /// The number of the last page: an answer names the page it is for.
-    last: u32,
+    /// The number of the last list that was asked for, of any party. It never
+    /// begins again, so that a late answer finds nothing of its number.
+    last: u64,
     pub page: Option<PluginsPage>,
-    changes: Vec<PluginChange>,
-    wishes: Vec<ChannelWish>,
+    /// What waits for an answer, by the session that was asked: no more of
+    /// them than there are sessions ([`Self::follow_sessions`]).
+    under_way: BTreeMap<SessionKey, UnderWay>,
 }
 
 /// The page, as long as it is open.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginsPage {
-    number: u32,
     pub session: SessionKey,
     /// `None` until a list came.
     pub list: Option<Vec<HeldPlugin>>,
     /// No list came, and the last one that was asked for failed.
     pub failed: bool,
-    /// A list is on its way.
-    loading: bool,
     /// The list is, or may be, older than what the party has: one is asked
     /// for as soon as none is on its way.
     behind: bool,
-    /// How many answers to changes came while the page was open.
-    heard: u64,
     /// Somebody looks at it, and the party can be reached.
     awake: bool,
     /// When the list is asked for again.
@@ -54,9 +57,9 @@ pub struct PluginsPage {
     told_at: i64,
     /// The plugins that ran when the list was asked for.
     running: Arc<BTreeMap<String, Arc<v2::Plugin>>>,
-    /// The plugin that was chosen. The first is shown while it is not in the
-    /// list.
-    pub chosen: Option<String>,
+    /// The plugin the detail is about: one of the list, for as long as there
+    /// is any.
+    chosen: Option<String>,
 }
 
 /// A plugin of the list.
@@ -67,47 +70,13 @@ pub struct HeldPlugin {
     pub starts_at: Option<i64>,
 }
 
-/// What was asked for a plugin, until a list says what came of it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PluginChange {
-    session: SessionKey,
-    plugin: String,
-    what: PluginWish,
-    /// The party did it. The list that says so is on its way.
-    taken: bool,
-}
-
-/// What is under way for a plugin: one thing at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PluginWish {
-    Turn(bool),
-    Approve,
-    Remove,
-}
-
-/// Where a plugin is to work, as the switches of the dialog stand. The newest
-/// wish is sent when the one before it was answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ChannelWish {
-    session: SessionKey,
-    plugin: NamedPlugin,
-    channels: BTreeSet<u64>,
-    /// The switches as they stood when they were last sent.
-    sent: BTreeSet<u64>,
-    /// As in [`PluginChange`].
-    taken: bool,
-}
-
 impl PluginsPage {
-    fn new(number: u32, session: SessionKey) -> Self {
+    fn new(session: SessionKey) -> Self {
         Self {
-            number,
             session,
             list: None,
             failed: false,
-            loading: false,
             behind: true,
-            heard: 0,
             awake: false,
             due_at: None,
             told_at: i64::MIN,
@@ -122,20 +91,35 @@ impl PluginsPage {
         list.find(|held| held.plugin.info.id == id)
     }
 
-    /// The plugin the detail is about: the one that was chosen, else the
-    /// first.
+    /// The plugin the detail is about.
     pub fn shown(&self) -> Option<&HeldPlugin> {
-        let chosen = self.chosen.as_deref().and_then(|id| self.plugin(id));
-        chosen.or_else(|| self.list.as_ref()?.first())
+        self.plugin(self.chosen.as_deref()?)
     }
 
-    /// What there is to do after a turn: a list is asked for when the page is
-    /// in view and has none, or an older one than the party.
-    pub fn follow(
-        &mut self,
-        awake: bool,
-        running: &Arc<BTreeMap<String, Arc<v2::Plugin>>>,
-    ) -> Option<PluginAsk> {
+    /// Chooses a plugin of the list.
+    pub fn choose(&mut self, id: &str) {
+        if self.plugin(id).is_some() {
+            self.chosen = Some(id.to_owned());
+        }
+    }
+
+    /// Another list stands in place of `before`. The choice stays with its
+    /// plugin; when that is gone, the next one is chosen, or else the one
+    /// before it.
+    fn follow_choice(&mut self, before: &[HeldPlugin]) {
+        let id = |held: &HeldPlugin| held.plugin.info.id.clone();
+        let is_chosen = |held: &HeldPlugin| Some(&held.plugin.info.id) == self.chosen.as_ref();
+        let place = before.iter().position(is_chosen).unwrap_or(before.len());
+        let (above, from_it) = before.split_at(place);
+        let near = from_it.iter().chain(above.iter().rev()).map(id);
+        let chosen = near.into_iter().find(|id| self.plugin(id).is_some());
+        let first = self.list.iter().flatten().next();
+        self.chosen = chosen.or_else(|| first.map(id));
+    }
+
+    /// Whether a list is to be asked for: the page is in view and has none, or
+    /// an older one than the party.
+    fn is_behind(&mut self, awake: bool, running: &Arc<BTreeMap<String, Arc<v2::Plugin>>>) -> bool {
         // Nobody looked, so nothing was followed.
         self.behind |= awake && !self.awake;
         self.awake = awake;
@@ -143,19 +127,7 @@ impl PluginsPage {
             self.running = Arc::clone(running);
             self.behind = true;
         }
-        if !awake || self.loading || !self.behind {
-            return None;
-        }
-        self.behind = false;
-        self.loading = true;
-        self.due_at = None;
-        Some(PluginAsk {
-            session: self.session,
-            call: PluginCall::List(ListFor {
-                page: self.number,
-                heard: self.heard,
-            }),
-        })
+        awake && self.behind
     }
 
     /// "Try again".
@@ -186,8 +158,9 @@ impl PluginsPage {
                 plugin,
             }
         });
-        self.list = Some(held.collect());
+        let before = self.list.replace(held.collect()).unwrap_or_default();
         self.failed = false;
+        self.follow_choice(&before);
     }
 
     /// When a plugin that is tried again starts so soon that the time is not
@@ -203,23 +176,60 @@ impl PluginsPage {
 
 impl PluginsView {
     /// Opens the page for the party of a session.
-    pub fn open_page(&mut self, session: SessionKey) -> &mut PluginsPage {
-        self.last = self.last.wrapping_add(1);
-        self.page.insert(PluginsPage::new(self.last, session))
+    pub fn open_page(&mut self, session: SessionKey) {
+        self.leave_page();
+        self.page = Some(PluginsPage::new(session));
     }
 
-    /// The page is not open any more: nothing is held of it.
+    /// The page is not open any more: nothing is held of it, and no list will
+    /// say what came of a change that was taken.
     pub fn leave_page(&mut self) {
-        self.page = None;
-        self.told(None);
+        let left = self.page.take();
+        let under_way = left.and_then(|page| self.under_way.get_mut(&page.session));
+        if let Some(under_way) = under_way {
+            under_way.told();
+        }
     }
 
-    /// What was taken is not waited for any more: a list of this session says
-    /// how things are, or none will. `None`: of every session.
-    fn told(&mut self, session: Option<SessionKey>) {
-        let waits = |taken: bool, of: SessionKey| !taken || session.is_some_and(|one| one != of);
-        self.changes.retain(|one| waits(one.taken, one.session));
-        self.wishes.retain(|one| waits(one.taken, one.session));
+    /// Nothing is held for a session that is over, nor for one that has
+    /// nothing under way.
+    pub fn follow_sessions(&mut self, sources: &Sources) {
+        self.under_way.retain(|key, under_way| {
+            !under_way.is_empty() && sources.sessions.iter().any(|one| one.key == *key)
+        });
+    }
+
+    fn of(&mut self, session: SessionKey) -> &mut UnderWay {
+        self.under_way.entry(session).or_default()
+    }
+
+    /// The page, when it is that of this session.
+    fn page_of(&mut self, session: SessionKey) -> Option<&mut PluginsPage> {
+        self.page.as_mut().filter(|page| page.session == session)
+    }
+
+    /// What there is to do after a turn: a list is asked for when the page is
+    /// behind the party, one at a time.
+    pub fn follow(
+        &mut self,
+        awake: bool,
+        running: &Arc<BTreeMap<String, Arc<v2::Plugin>>>,
+    ) -> Option<PluginAsk> {
+        let page = self.page.as_mut()?;
+        let is_behind = page.is_behind(awake, running);
+        let session = page.session;
+        let under_way = self.under_way.entry(session).or_default();
+        if !is_behind || under_way.waits_for_a_list() {
+            return None;
+        }
+        page.behind = false;
+        page.due_at = None;
+        self.last += 1;
+        under_way.list_begins(self.last);
+        Some(PluginAsk {
+            session,
+            call: PluginCall::List(ListNumber(self.last)),
+        })
     }
 
     /// When the page has something to do by itself.
@@ -241,96 +251,104 @@ impl PluginsView {
     }
 
     /// A list came, or did not. One from before a change that was answered
-    /// meanwhile says nothing, and neither does one for a page that is gone.
-    pub fn listed(&mut self, whom: ListFor, plugins: Option<PluginList>, now_ms: i64) {
-        let Some(page) = self.page.as_mut().filter(|page| page.number == whom.page) else {
+    /// meanwhile says nothing, and neither does one nobody waits for, or one
+    /// of another party than that on show.
+    pub fn listed(
+        &mut self,
+        session: SessionKey,
+        number: ListNumber,
+        plugins: Option<PluginList>,
+        now_ms: i64,
+    ) {
+        let page = self.page.as_mut().filter(|page| page.session == session);
+        let Some(under_way) = self.under_way.get_mut(&session) else {
             return;
         };
-        page.loading = false;
-        if page.heard != whom.heard {
+        let is_now = under_way.list_ends(number.0) == Some(true);
+        let Some(page) = page.filter(|_| is_now) else {
             return;
-        }
+        };
         page.looked(now_ms);
         match plugins {
-            Some(list) => page.take(list.plugins, now_ms),
-            None => page.failed = page.list.is_none(),
+            Some(list) => {
+                page.take(list.plugins, now_ms);
+                let there = page.list.iter().flatten();
+                under_way.only(there.map(|held| &held.plugin.info));
+            }
+            // The page is behind when it was opened again meanwhile: then the
+            // next list is asked for at once.
+            None => page.failed = page.list.is_none() && !page.behind,
         }
-        let session = page.session;
-        self.told(Some(session));
+        under_way.told();
     }
 
     /// Nobody asks for this list: the next turn does.
-    pub fn list_not_asked(&mut self, whom: ListFor) {
-        if let Some(page) = self.page.as_mut().filter(|page| page.number == whom.page) {
-            page.loading = false;
+    pub fn list_not_asked(&mut self, session: SessionKey, number: ListNumber) {
+        let waited = self.of(session).list_ends(number.0).is_some();
+        if let Some(page) = self.page_of(session).filter(|_| waited) {
             page.behind = true;
         }
     }
 
     /// What is under way for a plugin.
     pub fn under_way(&self, session: SessionKey, plugin: &str) -> Option<PluginWish> {
-        let mut changes = self.changes.iter();
-        changes
-            .find(|one| one.session == session && one.plugin == plugin)
-            .map(|one| one.what)
+        self.under_way.get(&session)?.change(plugin)
     }
 
     /// Begins a change. `false` while another of this plugin is under way:
     /// then nothing is to be asked for.
     #[must_use]
     pub fn begin(&mut self, session: SessionKey, plugin: &str, what: PluginWish) -> bool {
-        if self.under_way(session, plugin).is_some() {
-            return false;
-        }
-        self.changes.push(PluginChange {
-            session,
-            plugin: plugin.to_owned(),
-            what,
-            taken: false,
-        });
-        true
+        self.of(session).begin(plugin, what)
     }
 
     /// Nobody makes this change.
     pub fn never_began(&mut self, session: SessionKey, plugin: &str) {
-        self.changes
-            .retain(|one| one.session != session || one.plugin != plugin);
+        self.of(session).end(plugin);
     }
 
     /// The party answered a change. What it took stays under way until the
-    /// list says so, and is over at once where nobody sees the list.
-    pub fn answered(&mut self, session: SessionKey, plugin: &str, taken: bool) {
+    /// list says so, and is over at once where nobody sees the list. `false`
+    /// when nobody waits for it: the session is over.
+    pub fn answered(&mut self, session: SessionKey, plugin: &str, taken: bool) -> bool {
         let is_open = self.hear(session);
-        let mut changes = self.changes.iter_mut();
-        match changes.find(|one| one.session == session && one.plugin == plugin) {
-            Some(change) if taken && is_open => {
-                change.taken = true;
-                let what = change.what;
-                self.fold(plugin, what);
-            }
-            _ => self.never_began(session, plugin),
+        let Some(what) = taken.then(|| self.of(session).taken(plugin)).flatten() else {
+            return self.of(session).end(plugin);
+        };
+        if what == PluginWish::Remove {
+            self.of(session).without(plugin);
         }
+        if is_open {
+            self.fold(plugin, what);
+        } else {
+            self.of(session).end(plugin);
+        }
+        true
     }
 
-    /// A change of this session was answered: the list of its page is from
-    /// before it. Whether that page is open.
+    /// A change of this session was answered: every list that was asked for is
+    /// from before it. Whether the page of the session is open.
     fn hear(&mut self, session: SessionKey) -> bool {
-        let page = self.page.as_mut().filter(|page| page.session == session);
-        page.map(|page| {
-            page.heard += 1;
-            page.behind = true;
-        })
-        .is_some()
+        self.of(session).hear();
+        let page = self.page_of(session);
+        page.map(|page| page.behind = true).is_some()
     }
 
     /// What the list of the open page will say of a change that was taken, for
     /// as long as the next one does not come.
     fn fold(&mut self, plugin: &str, what: PluginWish) {
-        let Some(list) = self.page.as_mut().and_then(|page| page.list.as_mut()) else {
+        let Some(page) = self.page.as_mut() else {
+            return;
+        };
+        let Some(list) = page.list.as_mut() else {
             return;
         };
         match what {
-            PluginWish::Remove => list.retain(|held| held.plugin.info.id != plugin),
+            PluginWish::Remove => {
+                let before = list.clone();
+                list.retain(|held| held.plugin.info.id != plugin);
+                page.follow_choice(&before);
+            }
             PluginWish::Turn(on) => {
                 let mut list = list.iter_mut();
                 if let Some(held) = list.find(|held| held.plugin.info.id == plugin) {
@@ -343,12 +361,7 @@ impl PluginsView {
 
     /// Where a plugin is to work, while that is under way.
     pub fn wished(&self, session: SessionKey, plugin: &str) -> Option<&BTreeSet<u64>> {
-        self.wish(session, plugin).map(|wish| &wish.channels)
-    }
-
-    fn wish(&self, session: SessionKey, plugin: &str) -> Option<&ChannelWish> {
-        let mut wishes = self.wishes.iter();
-        wishes.find(|one| one.session == session && one.plugin.id == plugin)
+        self.under_way.get(&session)?.wished(plugin)
     }
 
     /// Lets a plugin work in these channels, of those the user sees. Gives
@@ -357,64 +370,30 @@ impl PluginsView {
     pub fn set_channels(
         &mut self,
         session: SessionKey,
-        plugin: NamedPlugin,
+        plugin: &NamedPlugin,
         channels: BTreeSet<u64>,
     ) -> Option<BTreeSet<u64>> {
-        let mut wishes = self.wishes.iter_mut();
-        let held = wishes.find(|one| one.session == session && one.plugin.id == plugin.id);
-        if let Some(wish) = held {
-            wish.channels.clone_from(&channels);
-            if !wish.taken {
-                return None;
-            }
-            wish.taken = false;
-            wish.sent.clone_from(&channels);
-            return Some(channels);
-        }
-        self.wishes.push(ChannelWish {
-            session,
-            plugin,
-            channels: channels.clone(),
-            sent: channels.clone(),
-            taken: false,
-        });
-        Some(channels)
+        self.of(session).wish(plugin, channels)
     }
 
-    /// The party took the channels of a plugin, or did not. Gives what the
-    /// switches say by now, when that is something else than it was asked
-    /// for. What it refused is not asked for again.
+    /// The party took the channels of a plugin, or did not. What it refused is
+    /// not asked for again.
     pub fn channels_answered(
         &mut self,
         session: SessionKey,
         plugin: &str,
         taken: Option<&[u64]>,
-    ) -> Option<BTreeSet<u64>> {
+    ) -> WishAnswered {
         let is_open = self.hear(session);
-        let place = (self.wishes.iter())
-            .position(|one| one.session == session && one.plugin.id == plugin)?;
-        let Some(taken) = taken else {
-            self.wishes.swap_remove(place);
-            return None;
-        };
-        let wish = &mut self.wishes[place];
-        if wish.channels != wish.sent {
-            wish.sent.clone_from(&wish.channels);
-            return Some(wish.channels.clone());
+        let answered = (self.of(session)).wish_answered(plugin, taken.is_some(), is_open);
+        if let (Some(taken), WishAnswered::Over) = (taken, &answered) {
+            let list = self.page_of(session).and_then(|page| page.list.as_mut());
+            let mut list = list.into_iter().flatten();
+            if let Some(held) = list.find(|held| held.plugin.info.id == plugin) {
+                held.plugin.info.channel_ids = taken.to_vec();
+            }
         }
-        wish.taken = true;
-        if !is_open {
-            self.wishes.swap_remove(place);
-        }
-        let page = self.page.as_mut().filter(|page| page.session == session);
-        let mut list = page
-            .and_then(|page| page.list.as_mut())
-            .into_iter()
-            .flatten();
-        if let Some(held) = list.find(|held| held.plugin.info.id == plugin) {
-            held.plugin.info.channel_ids = taken.to_vec();
-        }
-        None
+        answered
     }
 }
 
@@ -424,7 +403,7 @@ impl ViewState {
     pub(super) fn plugins_not_asked(&mut self, ask: &PluginAsk) {
         let plugins = &mut self.admin.plugins;
         match &ask.call {
-            PluginCall::List(whom) => plugins.list_not_asked(*whom),
+            PluginCall::List(number) => plugins.list_not_asked(ask.session, *number),
             PluginCall::Turn { plugin, .. }
             | PluginCall::Approve { plugin, .. }
             | PluginCall::Remove { plugin, .. } => plugins.never_began(ask.session, &plugin.id),

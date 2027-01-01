@@ -84,8 +84,10 @@ pub struct PluginDetail {
     pub id: String,
     pub name: String,
     pub icon: Option<Picture>,
-    /// The line under the name. Empty when nothing is known.
-    pub about: String,
+    /// What it is, in its own words. Empty when it says nothing.
+    pub summary: String,
+    /// "Version 1.2.0, made by Night Shift." Empty when nothing is known.
+    pub version: String,
     pub head: PluginHead,
     /// What is to be said of it: of its state first, then its own word.
     pub notices: Vec<PluginNotice>,

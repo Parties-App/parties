@@ -609,7 +609,6 @@ decided-by-none = No role of { $member } grants it
 plugins-installed = Installed
 plugins-none = Nothing yet. Add one from a file.
 plugins-none-other = Nothing yet. Adding plugins is for the owner of the party.
-plugins-choose = Choose a plugin in the list.
 
 # How a plugin stands, the second line of its row.
 plugins-is-on = On
@@ -633,13 +632,12 @@ plugins-is-stopped = Stopped
 plugins-is-off-since = Off since the server ended
 plugins-is-unknown = Not running
 
-# Under the name of a plugin.
-# $summary (String) - a sentence of the plugin, with its full stop
+# Under the name of a plugin and what it says it is.
 # $version (String) - "1.2.0"
 # $publisher (String) - who made it, by its own word
-plugins-about = { $summary } Version { $version }, made by { $publisher }.
+plugins-about = Version { $version }, made by { $publisher }.
 
-# The same before the server has read the plugin.
+# The same when nobody is named, as before the server has read the plugin.
 # $version (String) - "1.2.0"
 plugins-about-version = Version { $version }
 
@@ -783,9 +781,5 @@ plugins-all-off = The server turned all plugins off
 plugins-all-off-text = It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time.
 plugins-all-off-leave = Leave the rest off
 plugins-nobody-may = Only administrators can use activities
-plugins-nobody-may-text = This party is older than activities, so no role has the permission yet.
+plugins-nobody-may-text = No role has the permission for them yet.
 plugins-allow-everybody = Allow everybody
-
-# What the switch of a plugin is called.
-# $plugin (String) - the name of a plugin
-plugins-switch = { $plugin }, on

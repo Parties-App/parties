@@ -1039,8 +1039,8 @@ fn the_draft_of_the_role_editor_is_the_users_until_it_is_saved() {
     let sources = with_roles();
     let mut view = on_party();
     let saved = project(&sources, &view, NOW).party_admin.roles.list[2].clone();
-    let mut draft = saved.clone();
-    draft.permissions |= Permissions::BAN_MEMBERS;
+    let mut draft = super::super::view::RoleDraft::new(saved.id);
+    draft.set_permission(Permissions::BAN_MEMBERS, true);
     view.admin.role_draft = Some(draft);
 
     let roles = project(&sources, &view, NOW).party_admin.roles;

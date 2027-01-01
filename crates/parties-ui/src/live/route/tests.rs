@@ -1257,7 +1257,7 @@ fn a_role_is_edited_as_a_draft_and_saved_as_what_changed() {
         })
     );
     assert_eq!(ask.failed, "Could not save the role Moderator.");
-    assert_eq!(view.admin.role_draft.as_ref().unwrap().name, "Guardian");
+    assert!(view.admin.role_draft.as_ref().unwrap().name.as_deref() == Some("Guardian"));
 
     // Dropping the changes puts the role back as the party has it.
     admin(&mut view, &sources, AdminCommand::ResetRole);

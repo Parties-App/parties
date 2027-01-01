@@ -98,6 +98,7 @@ const SAMPLES: &[&str] = &[
     "Mila",
     "Parties",
     "For 2 to 9 people, with play chips.",
+    "Chips are for play and worth nothing. A table that nobody sits at closes.",
     "Two teams, one word.",
     "Questions for the whole room.",
     "One page at a time, together.",

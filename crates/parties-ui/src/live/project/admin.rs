@@ -253,23 +253,15 @@ pub(in crate::live) fn role_list(data: &PartyData) -> Vec<Role> {
     list
 }
 
-/// The role in the editor: the user's draft while its role exists, with the
-/// holders the party has for it; else the first role that can be edited.
-/// What the user typed into the name field since is its name.
+/// The role in the editor: the one the user chose while it exists, else the
+/// first that can be edited, as the party has it, with what the user changed
+/// on it and typed into the name field.
 pub(in crate::live) fn role_draft(list: &[Role], view: &ViewState) -> Role {
     let editable = |role: &&Role| role.kind != RoleKind::Owner;
-    let drafted = view.admin.role_draft.as_ref().and_then(|draft| {
-        let saved = list
-            .iter()
-            .filter(editable)
-            .find(|role| role.id == draft.id)?;
-        Some(Role {
-            // Who holds a role is not an edit of the role.
-            member_count: saved.member_count,
-            holders: saved.holders.clone(),
-            kind: saved.kind,
-            ..draft.clone()
-        })
+    let draft = view.admin.role_draft.as_ref();
+    let drafted = draft.and_then(|draft| {
+        let now = (list.iter().filter(editable)).find(|role| role.id == draft.id)?;
+        Some(draft.on(now.clone()))
     });
     let mut role = drafted
         .or_else(|| list.iter().find(editable).or(list.first()).cloned())

@@ -5,7 +5,8 @@ use parties_ui::{
     fixtures::party_plugins::{
         POKER, QUIZ_NIGHT, READING_CORNER, WORD_DUEL, edit, glass_no_plugins,
         glass_plugin_channels, glass_plugin_remove, glass_plugins, glass_plugins_all_off,
-        glass_plugins_of_a_manager,
+        glass_plugins_new, glass_plugins_of_a_manager, glass_plugins_stopped_for_good,
+        glass_plugins_with_its_word, glass_plugins_without_room,
     },
     model::{PartyPlugins, PluginHead, PluginsOffer, PluginsState, Press, ShellState},
 };
@@ -37,6 +38,10 @@ pub fn open(model: &ShellModel, name: &str) -> bool {
         "party-plugins-loading" => page(|page| *page = PartyPlugins::default()),
         "party-plugins-failed" => page(|page| page.state = PluginsState::Failed),
         "party-plugins-manager" => glass_plugins_of_a_manager(&pictures),
+        "party-plugins-no-room" => glass_plugins_without_room(&pictures),
+        "party-plugins-says" => glass_plugins_with_its_word(&pictures),
+        "party-plugins-stopped-for-good" => glass_plugins_stopped_for_good(&pictures),
+        "party-plugins-new" => glass_plugins_new(&pictures),
         "party-plugins-channels" => glass_plugin_channels(&pictures),
         "party-plugins-remove" => glass_plugin_remove(&pictures),
         "party-plugins-long" => page(long),
@@ -68,7 +73,7 @@ fn long(page: &mut PartyPlugins) {
     if let Some(chosen) = &mut page.chosen {
         chosen.id.clone_from(&page.rows[0].id);
         chosen.name.clone_from(&page.rows[0].name);
-        chosen.about = "It says a lot about itself, and then it says some more. ".repeat(4);
+        chosen.summary = "It says a lot about itself, and then it says some more. ".repeat(4);
         let room = "a room whose name is as long as the name of a channel may ever become";
         chosen.channels = format!("First {room}, second {room} and 498 more");
     }

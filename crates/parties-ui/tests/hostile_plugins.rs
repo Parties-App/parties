@@ -45,7 +45,8 @@ fn saying(mut state: ShellState, text: &str) -> ShellState {
         }
         let chosen = page.chosen.as_mut().expect("a plugin");
         chosen.name = text.to_owned();
-        chosen.about = text.to_owned();
+        chosen.summary = text.to_owned();
+        chosen.version = text.to_owned();
         chosen.channels = text.to_owned();
         for notice in &mut chosen.notices {
             notice.text = text.to_owned();
@@ -87,7 +88,8 @@ fn no_text_of_a_plugin_leaves_its_place() {
         }
         for id in [
             "plugin-title",
-            "plugin-about",
+            "plugin-summary",
+            "plugin-version",
             "plugin-switch",
             "plugin-notice-0",
             "plugin-may-0",

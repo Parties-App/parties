@@ -5,7 +5,6 @@ use std::net::Ipv6Addr;
 
 use parties_proto::v2::{PluginAbility as Asked, PluginAbilityKind, PluginInfo, PluginReach};
 
-use super::super::super::text;
 use super::said::{line, words};
 use crate::l10n::{list, row};
 use crate::model::{AbilitySign, PluginAbility};
@@ -82,7 +81,7 @@ fn ability(asked: &Asked, is_new: bool) -> PluginAbility {
         ),
         Some(PluginAbilityKind::Disk) => (
             AbilitySign::Files,
-            msg::plugins_may_keep(&text::size(asked.disk)),
+            msg::plugins_may_keep(&whole_megabytes(asked.disk)),
             msg::plugins_may_keep_hint(),
         ),
         Some(PluginAbilityKind::Network | PluginAbilityKind::Unspecified) | None => (
@@ -97,6 +96,12 @@ fn ability(asked: &Asked, is_new: bool) -> PluginAbility {
         means: means.to_owned(),
         is_new,
     }
+}
+
+/// "200 MB": what a plugin asks for is a whole number, and never said to be
+/// less than it is.
+fn whole_megabytes(bytes: u64) -> String {
+    msg::common_megabytes(bytes.div_ceil(1 << 20))
 }
 
 /// "/play", for each command that has a name.

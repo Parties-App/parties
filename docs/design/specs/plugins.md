@@ -115,7 +115,7 @@ Row, gap 12
     "Comes with the server" only when something stands under it: nothing does yet (document 21, P5 and P6)
     Plugin row ...         "Available"
   detail card   fill, radius/panel, padding 24 28, scrolls
-    head        sign 48, name HeadingPage, "<summary> Version <v>, made by <publisher>." Detail; "On" and the switch, or the button that is due
+    head        sign 48, name HeadingPage, "<summary>" and "Version <v>, made by <publisher>." on two lines, Detail; "On" and the switch, or the button that is due
     notice      only when there is something to say
     "What it may do"       Title, then one Ability row for each, 48 high
     Channels               row with "Choose channels"
@@ -148,7 +148,7 @@ Names, summaries, hints, choices and the notice of a plugin come in the language
 
 - The switch says what is wanted (`enabled`), the row what is. So a plugin that waits for a setting has its switch on, and its notice says what it waits for.
 - `{ $time }` is `time-clock`: now and `retry_in_ms`, to the minute.
-- While the server has not read a package (`CHECKING`, `UNREADABLE`, `INSTALL_AGAIN`) it sends no name. Then the id stands in its place (`app.parties.music`), the sign is `Icon::Puzzle`, the line under the name is "Version `<v>`" alone, and "What it may do" and "Settings" are not there. Channels and "Remove" are, disabled while it is `CHECKING`.
+- While the server has not read a package (`CHECKING`, `UNREADABLE`, `INSTALL_AGAIN`) it sends no name. Then the id stands in its place (`app.parties.music`), the sign is `Icon::Puzzle`, the line under the name is "Version `<v>`" alone, and "What it may do" and "Settings" are not there. Channels and "Remove" are. "Choose channels" is disabled in all three, for the server refuses every channel then; "Remove" is disabled while it is `CHECKING`.
 - "Approve" and "Approve and turn on" approve what stands on the page (`version`, `abilities` and `sha512` of the list). The second turns the plugin on as well. An update stays as it was, on or off: one that was on runs again after "Approve". The frame has "Approve and turn on" at the update; this table counts.
 
 **The notice in the detail**, one at a time, by the state. Its look is the drawn one: LabelStrong and Caption in a block with its line, in the colours of danger or warning; neutral is the block of "Only administrators can use activities".
@@ -180,7 +180,7 @@ Of these, one about the state comes first and the word of the plugin under it, 8
 | Followed by, when it is tried again | `plugins-goes-on` | If this goes on, turn it off and ask `{ $publisher }` for a newer version. |
 | The same for `SERVER` | `plugins-goes-on-server` | If this goes on, tell whoever runs the server. |
 
-**What it may do**, one row for each capability, icon 20, what (Label, `text`), and what that means (Caption, `text_muted`). The entries of `network` share one row. In an update, what is not `approved` has "New" (`plugins-may-new`, Caption, `warning_text`) at the right. In the table, `-hint` and its like are endings of the key before them.
+**What it may do**, one row for each capability, icon 20, what (Label, `text`), and what that means (Caption, `text_muted`). The entries of `network` share one row. The size is a whole number: 200 MB. In an update, what is not `approved` has "New" (`plugins-may-new`, Caption, `warning_text`) at the right. In the table, `-hint` and its like are endings of the key before them.
 
 | Capability | Keys | What | What that means |
 |---|---|---|---|
@@ -234,7 +234,7 @@ Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The
 - **Too much text at once** (all changes together are longer than one request may be): the bar says `plugins-settings-too-much` "This is too much text to save at once. Shorten some of it." No field is marked.
 - After `UNKNOWN` and `KIND` the list is asked for again. What was typed for settings that are still there stays.
 
-**Channels.** "Choose channels" opens a dialog 516 wide with one row of 44 for each channel this plugin works in, and a switch. A plugin that was just added is on in every voice channel the owner sees; reading and hearing are off.
+**Channels.** "Choose channels" opens a dialog 516 wide with one row of 44 for each channel this plugin works in, and a switch. A row stays while the dialog is open, also when the plugin was just turned off there. A plugin that was just added is on in every voice channel the owner sees; reading and hearing are off.
 
 - The hint of the row names the channels, up to three: "Lounge, Late night and Quiet focus". More: `plugins-channels-more` "`{ $channels }` and `{ $count }` more", with the first two. None: `plugins-channels-none` "In no channel".
 - **It works in channels the user does not see** (`works_elsewhere`): behind the names stands `plugins-channels-elsewhere` "`{ $channels }`, and others you do not see". With no channel the user sees: `plugins-channels-only-elsewhere` "Only in channels you do not see". The dialog says it once, under the last row: `plugins-channels-elsewhere-text` "It works in other channels too, which you do not see. They stay as they are.", Caption, `text_muted`.
@@ -307,7 +307,7 @@ Block, padding 12 16, gap 12, across the whole width
 **Over both cards**, across the whole width, a notice when it concerns all of them:
 
 - Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time." At the right the button "Leave the rest off": it turns off each that still has this cause, and so the notice goes.
-- Neutral, with the button "Allow everybody": "Only administrators can use activities". "This party is older than activities, so no role has the permission yet."
+- Neutral, with the button "Allow everybody": "Only administrators can use activities". "No role has the permission for them yet."
 
 **Somebody who manages the party but does not own it** sees the same page without "Add from a file", "Approve", "Add" and "Remove", and in the head of the detail: "You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party."
 
@@ -322,8 +322,8 @@ Block, padding 12 16, gap 12, across the whole width
 | `plugins-none` | Nothing yet. Add one from a file. | List card, for the owner | Body, `text_secondary` |
 | `plugins-none-choose` | Nothing yet. Choose one below, or add one from a file. | The same, when something comes with the server | Body, `text_secondary` |
 | `plugins-none-other` | Nothing yet. Adding plugins is for the owner of the party. | The same, for others | Body, `text_secondary` |
-| `plugins-choose` | Choose a plugin in the list. | Detail card, when none is chosen. The first one is, by itself | Body, `text_secondary` |
-| `plugins-about` | `{ $summary }` Version `{ $version }`, made by `{ $publisher }`. | Under the name | Detail, `text_secondary` |
+| `plugins-choose` | Choose a plugin in the list. | Detail card, when none is chosen. The first one is, by itself. With an empty list the detail card is empty. | Body, `text_secondary` |
+| `plugins-about` | Version `{ $version }`, made by `{ $publisher }`. | On a line of its own under the summary | Detail, `text_secondary` |
 | `plugins-about-version` | Version `{ $version }` | The same, before the package was read | Detail, `text_secondary` |
 | `plugins-switch-on`, `plugins-switch-off` | On; Off | Beside the switch | Label, `text_secondary` |
 | `plugins-approve-new`, `plugins-approve-update`, `plugins-add` | Approve and turn on; Approve; Add | Head of the detail | Filled button |
@@ -365,14 +365,14 @@ In a notice of danger or warning the title is `danger_label` or `warning_text` a
 
 ### The permission
 
-It fits the pattern (`permission_line`: label, hint, switch), so it is not drawn. Texts, in the group of the voice permissions, after "Use soundboard and music":
+It fits the pattern (`permission_line`: label, hint, switch), so it is not drawn. It stands in the group "General", second, after "View channels" and before "Manage channels": in the editor of roles, and in the overrides of voice and of text channels alike. It is not among the voice permissions, for a plugin can work in a text channel, where nobody connects.
 
-| Key | Text |
-|---|---|
-| `permission-use-activities` | Use activities |
-| `permission-use-activities-hint` | Start and join games, music and more in channels |
-| `permission-use-activities-in-channel` | Use activities |
-| `permission-use-activities-in-channel-hint` | Start and join them in this channel |
+| Key | Text | Where |
+|---|---|---|
+| `permission-use-activities` | Use activities | Editor of roles |
+| `permission-use-activities-hint` | Start and join games, music and more in channels | Under it |
+| `permission-use-activities-in-channel` | Use activities | Overrides of a channel |
+| `permission-use-activities-in-channel-hint` | Start and join games, music and more in this channel | Under it |
 
 ### Phones
 
@@ -479,13 +479,13 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 | Control of the page | At rest or disabled |
 |---|---|
 | "Add from a file" | While a file is read or on its way from here, and while the server reads its plugins (`CHECKING`) |
-| Switch, channels, settings, "Remove" | While the plugin is `CHECKING`. The switch also while it is `UNREADABLE` or `INSTALL_AGAIN` |
+| Switch, channels, settings, "Remove" | While the plugin is `CHECKING`. The switch and the channels also while it is `UNREADABLE` or `INSTALL_AGAIN` |
 | Switch, "Approve", "Allow everybody", "Remove" in its dialog | From the press until the server answered. The switch stands where it was put, and goes back when it is refused |
 | "Save changes" | Nothing was changed, a field is wrong, it is too much text, or a save is on its way (`Unsaved::Change` with its saving line) |
 
 ## Behaviour
 
-**Narrow windows.** Settings page: the detail card keeps at least 480; below that the list card goes to 220, then the two follow each other (list, and the detail with "Back"). The field of a setting goes under its words when the detail card is below 560.
+**Narrow windows.** Settings page: the detail card keeps at least 480; below that the list card goes to 220. The smallest window still has room for both. The field of a setting goes under its words when the detail card is below 560.
 
 **Keyboard.**
 
@@ -498,7 +498,7 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 
 The global shortcuts (mute, push to talk) work while a page has the focus, also in a text field, as they do elsewhere.
 
-**Names for assistive technology.** The frame is a region named "`<name>`, activity started by `<who>`". The line: "`<status>`, activity in `<channel>`, open". The switch: "`<plugin>`, on". Buttons without words: Own window, Bring back, Whole screen, Leave the whole screen, Close `<name>`, Volume of `<name>`. A change of the status line is not announced. An end by somebody else is, politely.
+**Names for assistive technology.** The frame is a region named "`<name>`, activity started by `<who>`". The line: "`<status>`, activity in `<channel>`, open". The switch is called "`<plugin>`", without ", on". The control already says whether it is on. Buttons without words: Own window, Bring back, Whole screen, Leave the whole screen, Close `<name>`, Volume of `<name>`. A change of the status line is not announced. An end by somebody else is, politely.
 
 **Motion.**
 

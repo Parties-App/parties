@@ -140,7 +140,6 @@ fn a_change_that_was_taken_is_not_waited_for_once_the_page_is_closed() {
     let ask = page.only();
     page.done(ask.session, turned(false, Ok(())));
     page.go(Command::ClosePartySettings);
-    page.asked.clear();
     page.go(Command::ShowPartySettings(PartySettingsPage::Plugins));
     page.lists(&[off()]);
     assert_eq!(page.head(), switch(false, Press::Acts));
@@ -210,7 +209,7 @@ fn approving_names_what_stands_on_the_page() {
         assert_eq!(page.toasts(), [text::refused(&failed, &conflict())]);
         page.lists(&[newer]);
         let shown = page.shown().chosen.expect("a plugin");
-        assert!(shown.about.contains("9.0.0"), "{}", shown.about);
+        assert!(shown.version.contains("9.0.0"), "{}", shown.version);
         assert_eq!(shown.abilities.map(|rows| rows.len()), Some(2));
     }
 }
@@ -248,6 +247,25 @@ fn nobody_approves_what_this_version_does_not_know() {
     let abilities = &mut plugin.info.abilities;
     abilities.push(ability(PluginAbilityKind::Unspecified, "mind-read", false));
     let mut page = Page::with(&[plugin]);
+    let press = approve(&page);
+    assert!(matches!(
+        page.head(),
+        PluginHead::Approve {
+            press: Press::Rests,
+            ..
+        }
+    ));
+    assert_eq!(page.press(press), []);
+}
+
+/// A name of nothing that anybody sees is that of a plugin that was not read:
+/// the page does not say what it may do.
+#[test]
+fn nobody_approves_what_the_page_does_not_say() {
+    let mut plugin = waiting(false);
+    plugin.info.name = "\u{200b}\u{feff}".to_owned();
+    let mut page = Page::with(&[plugin]);
+    assert_eq!(page.shown().chosen.expect("a plugin").abilities, None);
     let press = approve(&page);
     assert!(matches!(
         page.head(),

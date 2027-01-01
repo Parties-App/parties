@@ -84,10 +84,9 @@ async fn a_plugin_is_approved_and_turned_on_and_off() {
         .until("a plugin that waits", |state| approval(state).is_some())
         .await;
     assert_eq!(page(&state).rows[0].name, "Music");
-    assert_eq!(
-        chosen(&state).about,
-        "Plays. Version 1.0.0, made by The tests."
-    );
+    let shown = chosen(&state);
+    assert_eq!(shown.summary, "Plays.");
+    assert_eq!(shown.version, "Version 1.0.0, made by The tests.");
     let abilities = chosen(&state).abilities.as_ref().expect("it was read");
     assert_eq!(abilities.len(), 1);
 

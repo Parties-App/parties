@@ -30,13 +30,7 @@ pub(super) const APART: f32 = 8.0;
 const fn colors(tokens: &Tokens, look: NoticeLook) -> (Surface, Color) {
     match look {
         NoticeLook::Line | NoticeLook::Neutral => (tokens.block, tokens.text),
-        NoticeLook::Warning => (
-            Surface {
-                border: tokens.idle_line,
-                ..tokens.block
-            },
-            tokens.idle,
-        ),
+        NoticeLook::Warning => (tokens.notice_warning, tokens.idle),
         NoticeLook::Danger => (
             Surface {
                 radius: RADIUS_BLOCK,

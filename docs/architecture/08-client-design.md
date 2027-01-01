@@ -2343,8 +2343,12 @@ The rules are the server's (`parties_proto::text`), so a description may
 have up to 32 lines: while it would refuse a text, the bar says why and
 "Save changes" is off; nothing is cut and nothing put back. What was typed
 stays on another page, during a save, after a refusal and when somebody else
-changes the party; a field that was not touched follows the party. One save
-of the profile and one of a role may be under way in a party
+changes the party; a field that was not touched follows the party. Of a role
+the editor holds only what was changed on it, each permission by itself
+(`live::view::RoleDraft`), so it shows what somebody else changes meanwhile,
+and a save sends the role as it is by then with these changes: it takes
+nothing else back, and where both changed the same, whoever saves decides.
+One save of the profile and one of a role may be under way in a party
 (`live::view::Saves`): until the window has the revision the party answered
 with, or the save has failed or found no place in the queue, a second one is
 not sent, "Save changes" is drawn at rest and takes no press, as for a text
@@ -3382,10 +3386,11 @@ has four parts, three of them pure:
   party, of two cards that scroll by themselves. What is done on it is a
   `PluginCommand`; its two dialogs are a `Prompt` (`AcceptPrompt` removes,
   `CancelPrompt` closes). The core holds the list only while the page is open,
-  and what is under way apart from it, so an answer finds its change when the
-  page was left. It asks again every ten seconds while somebody can see the
-  page: `ViewState::next_expiry` names the moment, and nothing runs while it is
-  not on show.
+  and what is under way by session and apart from it, so an answer finds its
+  change when the page was left or another party came to the front, and a
+  session has one list on its way. It asks again every ten seconds while
+  somebody can see the page: `ViewState::next_expiry` names the moment, and
+  nothing runs while it is not on show.
 - **Reporting, and the page of the reports** ([07](07-server-management.md)
   section 12; drawn in
   [the specification](../design/specs/reports.md)). "Report" is in the menu of

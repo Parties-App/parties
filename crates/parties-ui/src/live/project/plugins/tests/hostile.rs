@@ -39,7 +39,11 @@ fn nothing_of_a_plugin_changes_how_the_page_is_read() {
     let abilities = detail.abilities.expect("the package was read");
     let notices = detail.notices.iter();
     let mut texts: Vec<&str> = notices.map(|notice| notice.text.as_str()).collect();
-    texts.extend([detail.about.as_str(), abilities[0].what.as_str()]);
+    texts.extend([
+        detail.summary.as_str(),
+        detail.version.as_str(),
+        abilities[0].what.as_str(),
+    ]);
     for text in texts {
         assert!(is_plain(text), "{text:?}");
     }
@@ -62,5 +66,6 @@ fn a_word_that_nobody_sees_is_not_said() {
         info.summary = TRICKS.to_owned();
     });
     assert_eq!(detail.notices, []);
-    assert_eq!(detail.about, "Version 1.2.0");
+    assert_eq!(detail.summary, "");
+    assert_eq!(detail.version, "Version 1.2.0, made by Harbour Works.");
 }

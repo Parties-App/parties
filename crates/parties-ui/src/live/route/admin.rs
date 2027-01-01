@@ -9,7 +9,7 @@ use super::super::project::{
 };
 use super::super::source::{PartyData, SessionSource, Sources};
 use super::super::text;
-use super::super::view::{ProfileDraft, ViewState};
+use super::super::view::{ProfileDraft, RoleDraft, ViewState};
 use super::{ask, confirm, copy, front, picks, profile};
 use crate::commands::AdminCommand;
 use crate::model::{
@@ -18,10 +18,11 @@ use crate::model::{
 };
 use crate::msg;
 
-mod save_role;
+mod role_editor;
 mod voice;
 
-use self::save_role::save_role;
+pub(super) use self::role_editor::upkeep as role_upkeep;
+use self::role_editor::{change_looks, change_role, save_role};
 pub use self::voice::moves_upkeep;
 pub(super) use self::voice::{move_member, move_refused};
 
@@ -42,16 +43,10 @@ fn draft(view: &ViewState, data: &PartyData) -> Role {
     role_draft(&role_list(data), view)
 }
 
-/// Changes the role in the editor.
-fn edit_draft(view: &mut ViewState, data: &PartyData, edit: impl FnOnce(&mut Role)) {
-    let mut role = draft(view, data);
-    edit(&mut role);
-    set_draft(view, Some(role));
-}
-
-/// Puts a role into the editor; the name field shows its name from now on.
-fn set_draft(view: &mut ViewState, role: Option<Role>) {
-    view.admin.role_draft = role;
+/// Puts a role into the editor as the party has it; the name field shows its
+/// name from now on.
+fn edit_role(view: &mut ViewState, role: Option<RoleId>) {
+    view.admin.role_draft = role.map(RoleDraft::new);
     view.admin.role_name_typed = None;
 }
 
@@ -92,7 +87,7 @@ pub(super) fn delete_role(
         return Vec::new();
     }
     // The editor moves to whatever role is first once this one is gone.
-    set_draft(view, None);
+    edit_role(view, None);
     if view.admin.role_filter == Some(role.id) {
         view.admin.role_filter = None;
     }
@@ -418,51 +413,30 @@ pub(super) fn route(
 
         AdminCommand::SelectRole(role) => {
             // The owner's row is not a role anyone edits.
-            if role != OWNER_ROW
-                && let Some(saved) = role_list(data).into_iter().find(|entry| entry.id == role)
-            {
-                set_draft(view, Some(saved));
+            if role != OWNER_ROW && data.roles.contains(role.0) {
+                edit_role(view, Some(role));
             }
             Vec::new()
         }
         AdminCommand::SetRoleColor(color) => {
-            edit_draft(view, data, |role| {
-                if role.kind == RoleKind::Custom {
-                    role.color = color;
-                }
-            });
+            change_looks(view, data, |draft| draft.color = Some(color));
             Vec::new()
         }
         AdminCommand::SetRoleHoisted(on) => {
-            edit_draft(view, data, |role| {
-                if role.kind == RoleKind::Custom {
-                    role.hoisted = on;
-                }
-            });
+            change_looks(view, data, |draft| draft.hoisted = Some(on));
             Vec::new()
         }
         AdminCommand::SetRoleMentionable(on) => {
-            edit_draft(view, data, |role| {
-                if role.kind == RoleKind::Custom {
-                    role.mentionable = on;
-                }
-            });
+            change_looks(view, data, |draft| draft.mentionable = Some(on));
             Vec::new()
         }
         AdminCommand::SetRolePermission(permission, on) => {
-            edit_draft(view, data, |role| {
-                if on {
-                    role.permissions |= permission;
-                } else {
-                    role.permissions -= permission;
-                }
-            });
+            change_role(view, data, |draft| draft.set_permission(permission, on));
             Vec::new()
         }
         AdminCommand::ResetRole => {
-            let list = role_list(data);
-            let id = role_draft(&list, view).id;
-            set_draft(view, list.into_iter().find(|entry| entry.id == id));
+            let id = draft(view, data).id;
+            edit_role(view, Some(id));
             Vec::new()
         }
         AdminCommand::SaveRole => save_role(view, data, party, session),

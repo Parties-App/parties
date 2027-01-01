@@ -102,25 +102,6 @@ fn a_page_that_comes_back_into_view_asks_at_once() {
 }
 
 #[test]
-fn a_list_for_a_page_that_was_left_says_nothing_about_the_next() {
-    let mut page = Page::open(with_plugins(true));
-    let old = page.only();
-    page.go(Command::ClosePartySettings);
-    page.go(Command::ShowPartySettings(PartySettingsPage::Plugins));
-    let PluginCall::List(whom) = old.call else {
-        panic!("a list");
-    };
-    let list = PluginList {
-        plugins: two().to_vec(),
-        number: 1,
-    };
-    page.done(old.session, PluginDone::Listed(whom, Ok(list)));
-    assert_eq!(page.shown().state, PluginsState::Loading);
-    page.lists(&two()[..1]);
-    assert_eq!(page.names(), ["Music"]);
-}
-
-#[test]
 fn a_list_that_fails_is_said_only_while_there_is_none() {
     let mut page = Page::open(with_plugins(true));
     page.list_answers(Err(conflict()));
@@ -172,6 +153,35 @@ fn the_first_is_on_show_and_the_choice_stays_with_its_plugin() {
     page.lists(&[]);
     assert_eq!(shown(&page), None);
     assert_eq!(page.shown().state, PluginsState::Ready);
+}
+
+/// Nobody pressed a row: what the user reads, and the button beside it, stay
+/// all the same.
+#[test]
+fn the_plugin_on_show_stays_when_another_comes_before_it() {
+    let mut page = Page::with(&two());
+    let shown = |page: &Page| page.shown().chosen.map(|chosen| chosen.id);
+    assert_eq!(shown(&page).as_deref(), Some(MUSIC));
+    page.wait(10);
+    let [music, poker] = two();
+    page.lists(&[
+        listed("org.example.chess", "Chess"),
+        music.clone(),
+        poker.clone(),
+    ]);
+    assert_eq!(shown(&page).as_deref(), Some(MUSIC));
+
+    // It goes: the next one is on show, and after the last one the one
+    // before it.
+    page.wait(10);
+    page.lists(&[listed("org.example.chess", "Chess"), poker]);
+    assert_eq!(shown(&page).as_deref(), Some(POKER));
+    page.wait(10);
+    page.lists(&[
+        listed("org.example.backgammon", "Backgammon"),
+        listed("org.example.chess", "Chess"),
+    ]);
+    assert_eq!(shown(&page).as_deref(), Some("org.example.chess"));
 }
 
 #[test]

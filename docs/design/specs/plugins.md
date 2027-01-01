@@ -886,7 +886,9 @@ These things `client.wit` got for the drawings; each is small and general.
 | A hint and a notice in the manifest | `[[setting]] hint`, `[plugin] notice`: keys of `l10n`, by the rule of the other texts | The settings page. SoundCloud's terms have to stand there (document 21, section 12), and no other field of the manifest can hold them. The page gets both in the language of the client, as the names of settings and choices, or in English where the plugin has no other |
 
 **Buttons.** The label of `primary` is LabelStrong (13/600), that of `normal`, `quiet` and `danger` is Label (13/500), as on the buttons of the client; on phones all four are LabelStrong, as the wide buttons there. A
-button that is off is at the client's 0.4 (the drawing has 0.45), always, however many of them a page has.
+button that is off is at the client's 0.4 (the drawing has 0.45), always, however many of them a page has. Only the words and the symbol of a `primary`
+one are at 0.7, in `text` or in the ink the page gives: at 0.4 they could not be read on the pale accent. Whoever gives a
+button a fill gives it an ink too.
 
 **Colours.** A page has two inks, `ink` = `text` and `quiet-ink` = `text_secondary`. What the drawings of a page have in `text_muted` is `quiet-ink`. `line` is the client's `divider`, also around a block.
 

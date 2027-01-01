@@ -5125,6 +5125,7 @@ dependencies = [
  "parties-l10n",
  "parties-l10n-build",
  "parties-perm",
+ "parties-plugin-api",
  "parties-proto",
  "parties-server",
  "parties-store",

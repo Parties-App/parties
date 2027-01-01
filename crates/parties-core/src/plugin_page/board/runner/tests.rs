@@ -98,7 +98,7 @@ async fn a_slow_drawer_gets_the_newest_page_and_what_differs() {
     assert!(kept.upgrade().is_none(), "nobody takes that one any more");
     let first = news(&mut page).await;
     assert_eq!(first.state, Some(PluginPageState::Open));
-    assert_eq!(page.page(), &*drawn("1000", "card"));
+    assert_eq!(**page.page(), *drawn("1000", "card"));
     assert!(first.page.is_some());
     nothing(&mut page).await;
     // The same once more is nothing new.
@@ -135,6 +135,45 @@ async fn what_is_done_to_a_page_reaches_the_run_that_drew_it() {
     assert_eq!(page.act(press()), Acted::Refused);
     assert_eq!(news(&mut page).await.page, None);
     assert_eq!(page.act(press()), Acted::Told);
+}
+
+/// Whoever reads out what changed gets the page before, itself and not a copy,
+/// and none for the first page of a run: neither for that of the first run, nor
+/// for one that takes the place of a page of the run before.
+#[tokio::test]
+async fn the_page_before_comes_with_the_next_one_of_its_run() {
+    let (mut page, board) = page();
+    let files = assets();
+    let shows = |page: &Arc<Page>| {
+        let page = Arc::clone(page);
+        board.say(|plain| plain.shows(page, &files, Box::new(|_| true)));
+    };
+    let [first, second, third] = ["a", "b", "c"].map(|text| drawn(text, "card"));
+    shows(&first);
+    let news_of_first = news(&mut page).await;
+    assert!(news_of_first.page.is_some());
+    assert_eq!(news_of_first.before, None);
+    shows(&second);
+    let before = news(&mut page).await.before.expect("the first one");
+    assert!(Arc::ptr_eq(&before, &first));
+    assert!(Arc::ptr_eq(page.page(), &second));
+
+    // The next run begins with another page, and then with the very same.
+    board.say(Plain::halts);
+    shows(&third);
+    let begins = news(&mut page).await;
+    assert!(begins.page.is_some());
+    assert_eq!(begins.before, None);
+    board.say(Plain::halts);
+    shows(&third);
+    assert_eq!(news(&mut page).await.before, None);
+    shows(&first);
+    let before = news(&mut page).await.before.expect("that of this run");
+    assert_eq!(*before, *third);
+
+    // What is new beside the page has no page before.
+    board.say(|plain| plain.picture("card", || None));
+    assert_eq!(news(&mut page).await.before, None);
 }
 
 /// Whoever draws hears when the pictures of the package came, are others or

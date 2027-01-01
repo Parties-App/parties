@@ -5,13 +5,16 @@ use lurq::{
     components::{Rect, Row, Stack},
     layout::{Alignment, layout_kind::Justify},
     node::{Gradient, color::Color},
-    ui::PictureFit,
+    ui::{PictureFit, PicturePart},
 };
 
 use super::picture::picture as pictured;
 use crate::{
     model::{Avatar, Picture, Presence},
-    theme::{Animated, Enter, Exit, TextRole, Tokens, typography::text},
+    theme::{
+        Animated, Enter, Exit, TextRole, Tokens,
+        typography::{text, text_at_once},
+    },
 };
 
 /// Diameter of the presence dot, ring included.
@@ -38,6 +41,12 @@ pub(crate) struct AvatarLook {
     pub ring: f32,
     /// Offline: the picture is dimmed.
     pub dimmed: bool,
+    /// It is on the page of a plugin, and so much of it is seen, from 0 to 1.
+    /// There may be two thousand, and none of them is drawn into a layer of
+    /// its own: the ring is there and gone at once, and what fades is the
+    /// picture. The colours of the rest are the caller's, as pale as they are
+    /// to be.
+    pub on_page: Option<f32>,
 }
 
 impl AvatarLook {
@@ -48,7 +57,13 @@ impl AvatarLook {
             speaking: false,
             ring: RING,
             dimmed: false,
+            on_page: None,
         }
+    }
+
+    pub const fn on_page(mut self, seen: f32) -> Self {
+        self.on_page = Some(seen);
+        self
     }
 
     pub const fn presence(mut self, presence: Presence) -> Self {
@@ -129,6 +144,13 @@ pub(super) fn covering(picture: &Picture, size: f32) -> lurq::ui::Picture {
         .size_px(size, size)
 }
 
+/// [`covering`] of which so much is `seen`, where no layer may be drawn for it.
+/// lurq fades one thing without a layer, and several only in one: so it is the
+/// pixels alone that fade.
+fn covering_on_page(picture: &Picture, size: f32, seen: f32) -> lurq::ui::Picture {
+    covering(picture, size).style(PicturePart::Image, |pixels| pixels.opacity(seen))
+}
+
 pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stack {
     let size = look.size;
     let radius = size / 2.0;
@@ -144,7 +166,10 @@ pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stac
                 .rounded(radius)
                 .clip()
                 .opacity(opacity)
-                .child(covering(picture, size)),
+                .child(match look.on_page {
+                    Some(seen) => covering_on_page(picture, size, seen),
+                    None => covering(picture, size),
+                }),
         ),
         None => stack.child(
             Row::new()
@@ -158,7 +183,13 @@ pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stac
                 ))
                 .border_inside(1.0, tokens.monogram_border)
                 .opacity(opacity)
-                .child(text(monogram_role(size), tokens.text, &avatar.initials)),
+                .child({
+                    let build = match look.on_page {
+                        Some(_) => text_at_once,
+                        None => text,
+                    };
+                    build(monogram_role(size), tokens.text, &avatar.initials)
+                }),
         ),
     };
 
@@ -168,16 +199,20 @@ pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stac
         let outer = size + ring * 2.0;
         // It fades as the voice comes and goes: a voice that breaks off
         // between two words does not make it blink.
-        stack = stack.keeps_leaving().child(
-            Stack::new()
-                .key("speaking-ring")
-                .absolute(-ring, -ring, outer, outer)
-                .rounded(outer / 2.0)
-                .border_inside(ring, tokens.accent)
-                .pointer_events_none()
+        let drawn = Stack::new()
+            .key("speaking-ring")
+            .absolute(-ring, -ring, outer, outer)
+            .rounded(outer / 2.0)
+            .border_inside(ring, tokens.accent)
+            .pointer_events_none();
+        stack = if look.on_page.is_some() {
+            stack.child(drawn)
+        } else {
+            let fades = drawn
                 .entering(tokens.motion, Enter::Fade)
-                .leaving(tokens.motion, Exit::Fade),
-        );
+                .leaving(tokens.motion, Exit::Fade);
+            stack.keeps_leaving().child(fades)
+        };
     }
 
     if let Some(color) = look

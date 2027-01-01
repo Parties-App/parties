@@ -12,7 +12,7 @@ pub fn sample_picture() -> Picture {
 
 /// The size a PNG file says it has; a square for anything else, which a
 /// fixture has no decoder for.
-pub(super) fn picture_size(picture: &Picture) -> (u32, u32) {
+pub(crate) fn picture_size(picture: &Picture) -> (u32, u32) {
     const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
     let bytes = &picture.bytes;
     let field = |at: usize| {

@@ -2,8 +2,8 @@
 
 use parties_plugin_api::page::{
     Action, Align, Axis, Button, Clock, Color, Curve, Element, Entrance, Fill, Justify, Label,
-    Length, Link, Motion, Node, Picture, Placement, Progress, ProgressValue, Scroll, Shape, Sides,
-    Size, Slider, Style, TextAlign, TextField, TextRole, ThemeColor, Toggle, Weight,
+    Length, Link, Motion, Node, Picture, Placement, Progress, ProgressValue, Scroll, Shadow, Shape,
+    Sides, Size, Slider, Style, TextAlign, TextField, TextRole, ThemeColor, Toggle, Weight,
 };
 
 use super::desk::{Context, Input, Member};
@@ -204,7 +204,10 @@ fn style(style: ui::Style) -> Style {
         ink: style.ink.map(color),
         border: style.border.map(color),
         radius: style.radius,
-        shadow: style.shadow,
+        shadow: style.shadow.map(|shadow| match shadow {
+            ui::Shadow::Small => Shadow::Small,
+            ui::Shadow::Large => Shadow::Large,
+        }),
         opacity: style.opacity,
         place: style.place.map(place),
         motion: style.motion.map(|motion| Motion {
@@ -283,7 +286,7 @@ mod tests {
             ink: Some(color(30)),
             border: Some(color(40)),
             radius: 6.0,
-            shadow: true,
+            shadow: Some(ui::Shadow::Small),
             opacity: 0.5,
             place: Some(place(100.0)),
             motion: Some(ui::Motion {
@@ -324,7 +327,7 @@ mod tests {
             ink: Some(color(30)),
             border: Some(color(40)),
             radius: 6.0,
-            shadow: true,
+            shadow: Some(Shadow::Small),
             opacity: 0.5,
             place: Some(place(100.0)),
             motion: Some(Motion {

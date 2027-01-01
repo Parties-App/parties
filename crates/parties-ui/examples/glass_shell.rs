@@ -40,7 +40,7 @@
 //!   user's own screen share over the tiles of the room, or the overlay
 //!   that shows the session as a whole. The overlay goes with any view.
 //! - `--open sound-off|do-not-disturb|no-shortcuts|no-talk-key|keys-<reader>|no-talk-<reader>|talks-in-front`: a state of Settings (`open.rs`).
-//! - `--open updates-<state>|report[-<state>]|reports-<state>|canvas-<n>[-mixed]`: an updater, the reports, n streams on the canvas.
+//! - `--open page-music|page-poker|updates-<state>|report[-<state>]|reports-<state>|canvas-<n>[-mixed]`: a page, an updater, reports, a canvas.
 //! - `--record <dir>`: record frames of the window into `<dir>` and
 //!   exit: `frame-00.png` and so on, and `sheet.png`, all of them side by
 //!   side in the order they were drawn, with a bar under each that says
@@ -107,8 +107,7 @@ use lurq::{
     node::Element,
 };
 use parties_ui::{
-    Command, PopOut, Shell, ShellModel,
-    components::pop_out::PopOutProps,
+    Command, Shell, ShellModel,
     fixtures::{self, CHANNEL_CLIPS, CHANNEL_GENERAL},
     model::{PartySettingsPage, SettingsPage, VoiceBlockMenu},
     theme::LightId,
@@ -143,6 +142,7 @@ struct HarnessProps {
     /// Draw what the window of a popped-out stream draws, in place of the
     /// shell.
     pop_out: bool,
+    page: Option<open::page::Page>,
     /// Where a recording finds the window, to ask it for its frames.
     window: Option<WindowSlot>,
 }
@@ -218,9 +218,8 @@ impl Component for Harness {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let props = ctx.props::<HarnessProps>().clone();
-        let apart = props.model.popped_out();
-        if let (true, Some(stream)) = (props.pop_out, apart.first()) {
-            return ctx.mount::<PopOut>(PopOutProps::plain(props.model, *stream));
+        if let Some(other) = open::page::instead(ctx, &props.model, props.page, props.pop_out) {
+            return other;
         }
         // Nothing here keeps these windows in the proportions of the streams.
         window::follow_pop_outs(ctx, &props.model, &window::StreamWindows::default(), false);
@@ -1094,6 +1093,7 @@ fn main() {
             close_after: options.close_after,
             exercise: options.exercise,
             pop_out: options.view == StartView::PopOut,
+            page: open::page::page(options.open.as_deref(), options.size),
             window: window_slot.clone(),
         },
     );

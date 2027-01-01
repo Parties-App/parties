@@ -308,10 +308,14 @@ fn install_fonts(app: &mut App) {
 /// shares what is missing by the shrink factor times the size, as CSS
 /// does, and every text has the same factor.
 pub fn text(role: TextRole, color: Color, content: &str) -> Text {
-    Text::new(content)
-        .variant(role.typography_style())
-        .foreground(color)
-        .transition(motion::tint())
+    text_at_once(role, color, content).transition(motion::tint())
+}
+
+/// A [`text`] that has another colour at once and does not blend to it: for
+/// what somebody else draws with, who can change every text of a page at a
+/// time and all the time (a plugin).
+pub(crate) fn text_at_once(role: TextRole, color: Color, content: &str) -> Text {
+    paragraph_at_once(role, color, content)
         .nowrap()
         .text_overflow(TextOverflow::Elipsis)
         .flex_shrink(1.0)
@@ -350,10 +354,14 @@ pub fn figures(line: Text) -> Text {
 
 /// Text in `role` that wraps to the width it is given.
 pub fn paragraph(role: TextRole, color: Color, content: &str) -> Text {
+    paragraph_at_once(role, color, content).transition(motion::tint())
+}
+
+/// A [`paragraph`] as [`text_at_once`] is a text.
+pub(crate) fn paragraph_at_once(role: TextRole, color: Color, content: &str) -> Text {
     Text::new(content)
         .variant(role.typography_style())
         .foreground(color)
-        .transition(motion::tint())
 }
 
 /// What a text input draws in: the style of `role` in `ink`. An input takes a

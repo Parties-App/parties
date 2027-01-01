@@ -6,7 +6,7 @@
 //! what must come of it is in `crates/parties-plugin-host/tests/`.
 //!
 //! It does what its setting `orders` says as well, one after the other with a
-//! `;` between, when it starts and whenever its settings change, and writes
+//! `;` between, when it starts and whenever it finds others there, and writes
 //! what came of each into its log
 //! (`crates/parties-server/tests/net_plugins/`). A member has it do something
 //! with the command `obey`, and hears from `where` how a command reached it.
@@ -44,6 +44,9 @@ bindings::export!(Escape with_types_in bindings);
 /// What the plugin knows between two messages.
 #[derive(Default)]
 struct State {
+    /// The orders it followed last. It is told of its settings at the start of a
+    /// run too, and may be told of one change twice.
+    followed: Option<String>,
     /// The events so far, a word for each.
     heard: Vec<String>,
     /// It goes on after `stopping`.
@@ -110,6 +113,10 @@ async fn follow_orders(state: &mut State) -> Result<(), String> {
     let Some(Value::Text(orders)) = settings::get("orders") else {
         return Ok(());
     };
+    if state.followed.as_ref() == Some(&orders) {
+        return Ok(());
+    }
+    state.followed = Some(orders.clone());
     for order in orders.split(';') {
         let answer = obey(state, order.to_owned()).await?;
         println!("{order}: {answer}");

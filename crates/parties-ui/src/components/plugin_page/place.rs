@@ -92,13 +92,16 @@ pub(super) struct Sides {
 }
 
 impl Sides {
-    /// It is this high where nothing makes it higher, for its node says nothing
-    /// of that.
+    /// It is this wide where nothing makes it wider, for its node says nothing of
+    /// that.
+    pub fn otherwise_wide(mut self, width: f32) -> Self {
+        self.is_rigid |= otherwise(&mut self.width, width);
+        self
+    }
+
+    /// The same for its height.
     pub fn otherwise_high(mut self, height: f32) -> Self {
-        if self.height == Side::Own {
-            self.height = Side::Pixels(height);
-            self.is_rigid = true;
-        }
+        self.is_rigid |= otherwise(&mut self.height, height);
         self
     }
 
@@ -114,6 +117,15 @@ impl Sides {
         });
         self
     }
+}
+
+/// Gives `side` this length if it has none, and says whether it did.
+fn otherwise(side: &mut Side, length: f32) -> bool {
+    let is_open = *side == Side::Own;
+    if is_open {
+        *side = Side::Pixels(length);
+    }
+    is_open
 }
 
 /// What holds a node lays it out by this: when it is another, that is drawn

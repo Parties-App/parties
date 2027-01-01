@@ -225,9 +225,12 @@ interface ui {
     }
 
     variant length {
-        /// As large as what is in it.
+        /// As large as what is in it. In a stack of this length, what asks for a share of one side
+        /// beside something that does not counts for neither side: give such a stack a length.
         content,
-        /// A share of what is left over. When all shares there are 0, nobody gets any of it.
+        /// A share of what is left over. When all shares there are 0, nobody gets any of it. In what
+        /// has the length `content` it is as large as what is in it, but a share within that share can
+        /// make the holder as large as all the room there is: give the holder a length.
         share(f32),
         pixels(f32),
     }

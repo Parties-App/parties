@@ -3,11 +3,11 @@
 
 mod common;
 
-use common::page::PageHarness;
+use common::page::{PageHarness, give, wait_for};
 use parties_plugin_api::page::{
-    Align, Element, Length, Progress, ProgressValue, Shape, TextRole, Weight,
+    Align, Element, Length, Picture, Progress, ProgressValue, Shape, TextRole, Weight,
 };
-use parties_ui::fixtures::plugin_pages::{Thing, plain};
+use parties_ui::fixtures::plugin_pages::{Thing, cover, plain};
 
 const ALIGNS: [Align; 4] = [Align::Start, Align::Center, Align::End, Align::Stretch];
 
@@ -68,6 +68,57 @@ fn what_has_a_share_across_keeps_its_length_along() {
         assert_eq!(size(&mut harness, "said"), [120.0, 100.0], "{align:?}");
         assert_eq!(size(&mut harness, "link"), [130.0, 100.0], "{align:?}");
         assert_eq!(size(&mut harness, "words"), [20.0, 100.0], "{align:?}");
+    }
+}
+
+fn picture(key: &str) -> Thing {
+    Thing::image(key, "cover.png")
+}
+
+/// The page with `things` under a picture, once its file of 80 by 80 has come.
+fn with_picture(things: impl IntoIterator<Item = Thing>) -> PageHarness {
+    let things = std::iter::once(picture("file")).chain(things);
+    let mut harness = alone(Thing::column("things").holding(things));
+    let file = cover(80, [200, 100, 50], [200, 100, 50]);
+    give(&mut harness, &Picture::Packed("cover.png".to_owned()), file);
+    wait_for(&mut harness, "its size", |harness| {
+        size(harness, "file") == [80.0, 80.0]
+    });
+    harness
+}
+
+/// Makes a thing with this key.
+type Made = fn(&str) -> Thing;
+
+/// What knows its own size is as long as its line is wide where it asks for that,
+/// and where the line stretches what asks for nothing.
+#[test]
+fn what_has_a_size_of_its_own_is_as_long_as_its_line_is_wide() {
+    let kinds: [(&str, Made); 3] = [
+        ("a picture", picture),
+        ("a symbol", |key| Thing::sign(key, "close", "Remove")),
+        ("a button", button),
+    ];
+    let asks = ALIGNS.map(|align| (align, Length::Share(1.0)));
+    let all = asks.into_iter().chain([(Align::Stretch, Length::Content)]);
+    for (align, across) in all {
+        for (kind, thing) in kinds {
+            let what = format!("{kind}, {align:?}, {across:?}");
+            let over = |key| thing(key).styled(|style| style.width = across);
+            let beside = |key| thing(key).styled(|style| style.height = across);
+            let column = aligned(Thing::column("column").wide(200.0), align);
+            let row = aligned(Thing::row("row").high(150.0), align);
+            let mut harness = with_picture([
+                Thing::row("apart").holding([thing("own")]),
+                column.holding([over("over"), over("over, 60").high(60.0)]),
+                row.holding([beside("beside"), beside("beside, 60").wide(60.0)]),
+            ]);
+            let [wide, high] = size(&mut harness, "own");
+            assert_eq!(size(&mut harness, "over"), [200.0, high], "{what}");
+            assert_eq!(size(&mut harness, "over, 60"), [200.0, 60.0], "{what}");
+            assert_eq!(size(&mut harness, "beside"), [wide, 150.0], "{what}");
+            assert_eq!(size(&mut harness, "beside, 60"), [60.0, 150.0], "{what}");
+        }
     }
 }
 
@@ -132,6 +183,23 @@ fn what_is_as_long_as_its_content_is_no_longer_for_a_share_in_it() {
     let more = size(&mut harness, "more")[0];
     let row = || Thing::row("it").holding([text("words"), shared()]);
     assert_hugs(row, 0, wide + more);
+}
+
+/// Something behind the words that is as large as they are.
+#[test]
+fn a_stack_that_shares_what_its_line_has_not_is_as_large_as_what_is_in_it() {
+    let [wide, high] = size(&mut alone(text("words")), "words");
+    let card = || {
+        let ground = Thing::row("ground").filling().reaching();
+        let card = Thing::stack("card").filling().reaching();
+        card.holding([ground, text("words")])
+    };
+    for holder in [Thing::row("it"), Thing::column("it")] {
+        let mut harness = alone(holder.holding([text("before"), card()]));
+        for key in ["card", "ground"] {
+            assert_eq!(size(&mut harness, key), [wide, high], "{key}");
+        }
+    }
 }
 
 #[test]

@@ -3,9 +3,9 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use common::page::PageHarness;
+use common::page::{AT_MOST, PageHarness, give, wait_for};
 use lurq::{app::events::ScrollPhase, images::ImageData, layout::quad::QuadContent};
 use parties_plugin_api::page::{Element, Picture, Weight};
 use parties_proto::bytes::Bytes;
@@ -19,10 +19,6 @@ const BLUE: [u8; 3] = [10, 10, 250];
 /// What all pictures of a page take at most.
 const MOST: usize = 64 * 1024 * 1024;
 
-/// How long a test waits for a picture that has to come: the machine may be
-/// busy. One that comes ends the wait at once.
-const AT_MOST: Duration = Duration::from_secs(60);
-
 fn packed(name: &str) -> Picture {
     Picture::Packed(name.to_owned())
 }
@@ -30,11 +26,6 @@ fn packed(name: &str) -> Picture {
 fn one(side: f32) -> PageHarness {
     let image = Thing::image("it", "cover.png").sized(side, side);
     PageHarness::new(Thing::row("root").holding([image]))
-}
-
-fn give(harness: &mut PageHarness, picture: &Picture, file: Bytes) {
-    harness.board.set_picture(picture, Some(file));
-    harness.pass();
 }
 
 /// What is drawn of the picture of the node.
@@ -50,15 +41,6 @@ fn drawn(harness: &mut PageHarness, key: &str) -> Option<ImageData> {
 
 fn is_grey(harness: &mut PageHarness, key: &str) -> bool {
     harness.fill(key) == Some(Tokens::for_light(LightId::default()).block.fill)
-}
-
-fn wait_for(harness: &mut PageHarness, what: &str, is_so: impl Fn(&mut PageHarness) -> bool) {
-    let started = Instant::now();
-    while !is_so(harness) {
-        assert!(started.elapsed() < AT_MOST, "never: {what}");
-        std::thread::sleep(Duration::from_millis(2));
-        harness.pass();
-    }
 }
 
 fn wait_for_color(harness: &mut PageHarness, key: &str, color: [u8; 3]) {
@@ -221,6 +203,41 @@ fn a_face_covers_its_button() {
     wait_for_color(&mut harness, "card", RED);
     harness.click("card");
     assert_eq!(harness.acted(), [common::page::pressed("card")]);
+}
+
+#[test]
+fn a_face_says_nothing_of_how_large_its_button_is() {
+    let picture = Picture::Given("card".to_owned());
+    let faced = |key| {
+        let mut face = button(Weight::Normal, "Ace of spades");
+        face.face = Some(picture.clone());
+        Thing::pressed(key, face)
+    };
+    let things = [
+        Thing::row("row").holding([faced("beside")]),
+        faced("own"),
+        faced("said").sized(50.0, 70.0),
+    ];
+    let mut harness = PageHarness::new(Thing::column("root").wide(200.0).holding(things));
+    give(&mut harness, &picture, cover(100, RED, RED));
+    for (key, size) in [
+        ("beside", [28.0, 34.0]),
+        ("own", [28.0, 34.0]),
+        ("said", [50.0, 70.0]),
+    ] {
+        wait_for_color(&mut harness, key, RED);
+        assert_eq!(harness.bounds(key)[2..], size, "{key}");
+        // And it covers all of it.
+        let drawn = harness
+            .look(key)
+            .into_iter()
+            .find(|quad| matches!(quad.content, QuadContent::Image { .. }));
+        assert_eq!(
+            drawn.map(|quad| [quad.width, quad.height]),
+            Some(size),
+            "{key}"
+        );
+    }
 }
 
 #[test]

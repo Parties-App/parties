@@ -23,7 +23,8 @@ use lurq::{
     node::{color::Color, dimension::Dimension},
 };
 use lurq::{core::Signal, node::Element};
-use parties_plugin_api::page::{Action, Page};
+use parties_plugin_api::page::{Action, Page, Picture};
+use parties_proto::bytes::Bytes;
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{PARTY_MS, Thing, Told},
@@ -31,6 +32,10 @@ use parties_ui::{
 };
 
 use super::{audit, tree_for};
+
+/// How long a test waits for a picture that has to come: the machine may be
+/// busy. One that comes ends the wait at once.
+pub const AT_MOST: Duration = Duration::from_secs(60);
 
 /// The window around the page: it gives it the light.
 struct Room;
@@ -376,6 +381,22 @@ impl PageHarness {
 
     pub fn acted(&self) -> Vec<Action> {
         std::mem::take(&mut *self.acts.lock().expect("no panic"))
+    }
+}
+
+/// Gives the page the file of one of its pictures.
+pub fn give(harness: &mut PageHarness, picture: &Picture, file: Bytes) {
+    harness.board.set_picture(picture, Some(file));
+    harness.pass();
+}
+
+/// Draws until something is so that another thread has to do first.
+pub fn wait_for(harness: &mut PageHarness, what: &str, is_so: impl Fn(&mut PageHarness) -> bool) {
+    let started = Instant::now();
+    while !is_so(harness) {
+        assert!(started.elapsed() < AT_MOST, "never: {what}");
+        std::thread::sleep(Duration::from_millis(2));
+        harness.pass();
     }
 }
 

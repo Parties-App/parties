@@ -5147,7 +5147,8 @@ a button with a symbol alone (`hint.rs`). It looks like ours, so it is one line
 of 60 characters at most and lies inside of the page. The names of its nodes
 begin with `page:` for the window and cannot be taken for ours. It has no key of
 its own, so every shortcut works while the keyboard is in it. All pages together
-have a third of the time of the window's thread. And no node is drawn into a
+have a third of the time of the window's thread, as long as no turn is longer
+than half a second (21, section 5.7). And no node is drawn into a
 layer, which is a texture as large as the node: fading goes into the colours
 (`look.rs`), and the picture of a member is faded by itself. What a page changes
 does not blend either: each frame of a blend is work for each node in it, and

@@ -4,7 +4,10 @@
 //! window is not to be told from what differs: so it is measured, all that the
 //! window did for it included, and then all pages of the client together are
 //! left alone for [`REST`] times as long. However many there are, they have a
-//! third of the thread's time.
+//! third of the thread's time, as long as no turn is longer than [`LONGEST`].
+//! Pages with very many pictures of members reach that and then have more, four
+//! of them most of the time: the numbers are in
+//! `docs/architecture/21-plugins.md`, section 5.7.
 //!
 //! Whoever has something to draw stands in a line, once, and goes to its end
 //! after its turn. So a page that always has something waits for each of the
@@ -22,8 +25,9 @@ use super::board::{Board, locked};
 
 /// How many times as long as a turn took nobody has one after it.
 const REST: u32 = 2;
-/// More than this no turn counts. What took longer was not the page: the first
-/// picture of a window, or a computer that slept meanwhile.
+/// More than this no turn counts. What took longer may be no page: the first
+/// picture of a window, or a computer that slept meanwhile. Where it is one, the
+/// pages have more than their part of the time.
 const LONGEST: Duration = Duration::from_millis(500);
 /// How long the first of the line has to begin its turn.
 const PATIENCE: Duration = Duration::from_millis(100);

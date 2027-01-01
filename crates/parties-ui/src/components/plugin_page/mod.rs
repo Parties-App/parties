@@ -20,8 +20,9 @@
 //! # When it is drawn
 //!
 //! A page changes as often as it likes and may be made to hurt. So all pages
-//! together have a third of the time of the window's thread, and each has its
-//! turn ([`turns`]): the board keeps the newest page, and draws it then.
+//! together have a third of the time of the window's thread, as far as
+//! [`turns`] can hold them to it, and each has its turn: the board keeps the
+//! newest page, and draws it then.
 //!
 //! # What is not drawn yet
 //!

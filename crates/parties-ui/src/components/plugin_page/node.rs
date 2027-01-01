@@ -91,7 +91,8 @@ pub(super) struct Drawing<'a> {
     /// It is drawn anew for what the person did, and not for the page. Only then
     /// something blends: what a page changes is there at once. A page can change
     /// all it has with every turn, and the frames of a blend are not in the turn
-    /// they come after.
+    /// they come after. The focus ring of the one control that has it is the
+    /// control's own, and blends for both.
     pub is_by_person: bool,
 }
 
@@ -438,17 +439,14 @@ pub(super) fn covering(of: &Drawing<'_>, pixels: ImageData, radius: f32) -> Stac
 
 /// The sides of a picture whose file has the size `own`: a side the page
 /// leaves open is as long as it is there, or follows from the other one.
-fn proportioned(mut sides: Sides, own: PixelSize) -> Sides {
+fn proportioned(sides: Sides, own: PixelSize) -> Sides {
     let (width, height) = (own.0 as f32, own.1 as f32);
     let by = |other: f32, side: f32, of: f32| if of > 0.0 { other * side / of } else { 0.0 };
-    (sides.width, sides.height) = match (sides.width, sides.height) {
-        (Side::Own, Side::Own) => (Side::Pixels(width), Side::Pixels(height)),
-        (Side::Own, Side::Pixels(said)) => (Side::Pixels(by(said, width, height)), sides.height),
-        (Side::Pixels(said), Side::Own) => (sides.width, Side::Pixels(by(said, height, width))),
+    let (wide, high) = match (sides.width, sides.height) {
+        (Side::Own, Side::Pixels(said)) => (by(said, width, height), said),
+        (Side::Pixels(said), Side::Own) => (said, by(said, height, width)),
         // The other is as long as what holds the picture makes it.
-        (Side::Own, other) => (Side::Pixels(width), other),
-        (other, Side::Own) => (other, Side::Pixels(height)),
-        both => both,
+        _ => (width, height),
     };
-    sides
+    sides.otherwise_wide(wide).otherwise_high(high)
 }

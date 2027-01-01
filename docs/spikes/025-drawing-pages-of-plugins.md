@@ -168,6 +168,8 @@ asks for frames: false
 | The same each time | 43 ms a page | 10 pages, `turns` |
 | Whatever changes, one page or four | 15 to 34 % of the window's time; a single turn up to 149 ms, that of 1,999 buttons with another fill | 4 seconds each, three times, `share`; four of the twelve are the next line |
 | The opacity, the fill or the ink of 1,999 nodes, or all buttons off | 29 to 34 %. While colours blended it was 52 to 60 % for the first three, for the frames of the blend were not counted | 4 seconds each, three times after and twice before, on one PC, `share` |
+| 1,999 members who have pictures, another member or opacity each time | 1 page: 37 %, a single turn up to 0.57 s. 2 pages: 50 %, 0.94 s. 4 pages: 77 to 81 %, 3 to 5 s. So the third holds only for turns of up to 500 ms, more than which none counts | 20 seconds each, in a review, with pages that `plugin_page_load` does not have |
+| 1,999 texts of another ink | one turn 81 ms alone, 146 ms beside another full page | the same review |
 | 256 KiB of new texts | 33 ms | 10 pages, `texts` |
 | Decoding a picture of 4,096 by 4,096 | 85 ms on its own thread, and 1.2 ms at most of the window's meanwhile | 64 in a row, `pictures` |
 

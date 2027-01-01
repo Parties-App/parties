@@ -144,9 +144,10 @@ fn reads(light: LightId, weight: Weight, opacity: f32) -> f32 {
     harness.light.set(light);
     harness.pass();
     let words = ink(&mut harness, "Call").expect("words");
-    let fill = harness.fill("it").expect("a fill");
     let opaque: Rgb = std::array::from_fn(|at| rgba(Tokens::for_light(light).ground())[at]);
-    let on = over(rgba(fill), opaque);
+    // A quiet one has none.
+    let fill = harness.fill("it");
+    let on = fill.map_or(opaque, |fill| over(rgba(fill), opaque));
     contrast(over(rgba(words), on), on)
 }
 
@@ -160,6 +161,7 @@ fn what_is_off_is_pale_and_can_be_read() {
             (Weight::Primary, 3.0),
             (Weight::Normal, 3.54),
             (Weight::Danger, 2.36),
+            (Weight::Quiet, 2.84),
         ] {
             let seen = reads(light, weight, 1.0);
             assert!(seen >= least, "{light:?} {weight:?}: {seen:.2}");

@@ -21,7 +21,7 @@ use super::{
     look::{Dressed, Paint, role},
     node::{Drawing, ICON, NodeView, covering},
     pictures::Pixels,
-    place::{Placed, Side},
+    place::Placed,
     symbols::symbol,
 };
 use crate::{
@@ -85,8 +85,8 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
     if of.node.style.height == Length::Content {
         sides = sides.otherwise_high(own_height);
     }
-    if is_bare && sides.width == Side::Own {
-        sides.width = Side::Pixels(own_height);
+    if is_bare {
+        sides = sides.otherwise_wide(own_height);
     }
     let gap = of.node.style.gap;
     place = place
@@ -114,8 +114,8 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
             // Its own fill would shine through a second one.
             Pixels::Later => place.background(of.paint.block.fill),
             Pixels::Here(pixels) => {
-                let picture = covering(of, pixels, radius);
-                place.child(picture.flex(1.0).height(FILL))
+                // It says nothing of how large the button is.
+                place.child(covering(of, pixels, radius).absolute(0.0, 0.0, FILL, FILL))
             }
         };
     } else {

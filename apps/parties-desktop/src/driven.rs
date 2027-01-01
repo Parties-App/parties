@@ -73,57 +73,17 @@ use crate::services::{
 };
 use crate::shell::Setup;
 
+mod dialogs;
 mod services;
 mod window;
 
+pub use self::dialogs::Dialog;
 use window::QuietWindow;
 
 /// The most answers to dialogs that wait to be asked for.
 pub const MAX_ANSWERS: usize = 64;
 /// The most of each kind of thing that is remembered; the oldest go first.
 pub const MAX_RECORDS: usize = 256;
-
-/// The file dialogs of the client, as `system_answer_dialog` names them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dialog {
-    /// A key file to restore from.
-    OpenKeyFile,
-    /// Where the recovery phrase is saved.
-    SaveRecoveryPhrase,
-    /// A picture for the profile or a party.
-    OpenPicture,
-    /// Files to attach to a message.
-    OpenAttachments,
-    /// Where a download is saved.
-    SaveDownload,
-}
-
-impl Dialog {
-    /// Every dialog.
-    pub const ALL: [Self; 5] = [
-        Self::OpenKeyFile,
-        Self::SaveRecoveryPhrase,
-        Self::OpenPicture,
-        Self::OpenAttachments,
-        Self::SaveDownload,
-    ];
-
-    /// Its name in the tools.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::OpenKeyFile => "open_key_file",
-            Self::SaveRecoveryPhrase => "save_recovery_phrase",
-            Self::OpenPicture => "open_picture",
-            Self::OpenAttachments => "open_attachments",
-            Self::SaveDownload => "save_download",
-        }
-    }
-
-    fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|dialog| dialog.name() == name)
-    }
-}
 
 /// A dialog the client asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -862,7 +822,7 @@ fn answer_tool(driven: Arc<Driven>) -> HostTool {
                 .get("dialog")
                 .and_then(Value::as_str)
                 .and_then(Dialog::named)
-                .ok_or("dialog is one of the five dialogs")?;
+                .ok_or("dialog is one of the six dialogs")?;
             let paths: Vec<PathBuf> = args
                 .get("paths")
                 .and_then(Value::as_array)

@@ -1,15 +1,24 @@
 //! The calls about the plugins of a party.
 
+use std::sync::Arc;
+
 use parties_core::{Engine, Request, RequestError, SessionHandle};
 use parties_proto::v2;
 
 use super::super::effect::{NamedPlugin, Outcome, PluginAnswer, PluginAsk, PluginCall, PluginDone};
 use super::Shared;
 use crate::l10n::tag;
+use crate::view_model::ShellModel;
 
 impl Shared {
     /// Runs a call about plugins. One about a session that is gone has failed.
-    pub(super) async fn plugins(engine: &Engine, ask: PluginAsk) -> Outcome {
+    /// A step of one that is added from a file answers by itself.
+    pub(super) async fn plugins(
+        self: &Arc<Self>,
+        model: &ShellModel,
+        engine: &Engine,
+        ask: PluginAsk,
+    ) -> Option<Outcome> {
         let handle = Self::handle(engine, ask.session);
         let party = Party(handle.as_ref());
         let done = match ask.call {
@@ -60,11 +69,15 @@ impl Shared {
                     plugin,
                 }
             }
+            PluginCall::Adding(number, call) => {
+                self.add_plugin(model, engine, ask.session, number, call);
+                return None;
+            }
         };
-        Outcome::Plugins(Box::new(PluginAnswer {
+        Some(Outcome::Plugins(Box::new(PluginAnswer {
             session: ask.session,
             done,
-        }))
+        })))
     }
 }
 

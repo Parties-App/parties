@@ -29,7 +29,10 @@ pub use self::chat::{Attached, ChatAsk, ChatCall, ChatDone, Draft, NotAttached};
 pub use self::join::{JoinTarget, Looked, Lookup};
 pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, NotLinked};
 pub use self::lists::{Page, PageKind, Rows};
-pub use self::plugins::{ListNumber, NamedPlugin, PluginAnswer, PluginAsk, PluginCall, PluginDone};
+pub use self::plugins::{
+    AddingCall, AddingDone, ListNumber, NamedPlugin, PluginAnswer, PluginAsk, PluginCall,
+    PluginDone,
+};
 pub use self::reports::{
     LoadedReports, ReportAnswer, ReportAsk, ReportCall, ReportDone, ReportRows, SettledBy,
     wire_outcome,

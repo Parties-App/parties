@@ -516,3 +516,6 @@ failed-save-plugin-channels = Could not change the channels of { $plugin }.
 failed-remove-plugin = Could not remove { $plugin }.
 
 failed-allow-activities = Could not allow activities for everybody.
+
+# $plugin (String) - the name of a plugin, or of its file
+failed-add-plugin = Could not add { $plugin }.

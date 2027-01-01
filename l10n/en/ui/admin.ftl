@@ -784,3 +784,95 @@ plugins-all-off-leave = Leave the rest off
 plugins-nobody-may = No role has the permission for activities
 plugins-nobody-may-text = Unless a channel allows it, only administrators can use them.
 plugins-allow-everybody = Allow everybody
+
+# A plugin from a file: the button, and what stands over the page while the
+# file is read and on its way.
+plugins-add-from-file = Add from a file
+plugins-reading = Reading the file
+
+# $percent (String) - how much of the file was sent: "40%"
+plugins-sending = Sending, { $percent }
+
+# The same without the number, for those who are told of each step as it begins.
+plugins-sending-begins = Sending
+plugins-checking-file = Checking
+plugins-stop = Stop
+
+# A file whose name has nothing in it that anybody can see. It stands for the
+# name: "This file is not a plugin."
+plugins-file-unnamed = This file
+
+# The question before a plugin is sent to the party.
+# $plugin (String) - the name of a plugin
+plugins-add-title = Add { $plugin }?
+
+# $plugin (String) - the name of a plugin
+plugins-update-title = Update { $plugin }?
+
+# $version (String) - "1.2.0"
+# $publisher (String) - who made it, by its own word
+plugins-add-text = Version { $version }. { $publisher } stands in the file as its maker; nobody has checked that.
+
+# $version (String) - "1.2.0"
+# $old (String) - the version the party has: "1.1.0"
+# $publisher (String) - who made it, by its own word
+plugins-update-text-file = Version { $version } takes the place of { $old }. { $publisher } stands in the file as its maker; nobody has checked that.
+
+# A heading: what the plugin may do stands under it.
+plugins-will-be-able = It will be able to
+plugins-trust = It runs on this server. Add only what you trust.
+plugins-approve-and-add = Approve and add
+plugins-approve-and-update = Approve and update
+
+# When adding a plugin did not work. The titles first.
+plugins-file-refused = This file cannot be added
+
+# $plugin (String) - the name of a plugin
+plugins-not-added = { $plugin } was not added
+
+# $plugin (String) - the name of a plugin
+plugins-not-updated = { $plugin } was not updated
+
+# $plugin (String) - the name of a plugin
+plugins-not-approved = { $plugin } was not approved
+
+# $plugin (String) - the name of a plugin
+plugins-may-be-missing = { $plugin } may not have arrived
+
+plugins-choose-another = Choose another file
+
+# $file (String) - the name of the file
+plugins-file-none = { $file } is not a plugin. The file of a plugin ends in .pplug.
+
+# $file (String) - the name of the file
+plugins-file-damaged = { $file } is damaged. Get it once more from whoever made it.
+
+# $file (String) - the name of the file
+# $most (String) - "64 MB"
+plugins-file-too-large = { $file } is too large. A plugin has { $most } at most.
+
+# $file (String) - the name of the file
+plugins-file-newer = { $file } was made for a newer server. Update the server first, then add it.
+
+# $file (String) - the name of the file
+plugins-file-older = { $file } was made for an older server. Ask whoever made it for a newer version.
+
+# $file (String) - the name of the file
+plugins-file-unreadable = { $file } could not be read on this computer.
+
+plugins-file-changed = The file is not the one you saw any more. Choose it once more.
+plugins-add-another = Somebody else is adding a plugin right now. Try again in a moment.
+
+# $plugin (String) - the name of a plugin
+plugins-add-removing = The files of the { $plugin } that was removed are still being deleted. Try again in a moment. If that does not help, restart the server.
+
+# $most (Number) - how many plugins a party may have
+plugins-add-full = The party has { $most } plugins, and that is the most. Remove one first.
+
+plugins-add-disconnected = The connection was lost on the way. Look at the list when you are back.
+
+# $plugin (String) - the name of a plugin
+plugins-add-other-file = The party has another file of { $plugin } now than the one you saw. Look at it in the list.
+
+# Why not follows.
+plugins-add-not-approved = The file arrived, the approval did not. Look at it in the list.

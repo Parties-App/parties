@@ -48,13 +48,27 @@ pub struct PluginFile {
     pub abilities: Vec<PluginAbility>,
     /// The version the party has, which this one replaces. `None`: it has none.
     pub installed: Option<String>,
+    /// The owner approved a version of it before. A plugin of which nothing was
+    /// ever approved counts as new, also when the party has its file already.
+    pub is_update: bool,
     /// Where the file is.
-    pub(crate) path: PathBuf,
-    /// What it was when it was read. Another file is not sent.
-    pub(crate) read: Hashed,
+    pub path: PathBuf,
+    /// The SHA-512 of the file as it was read. Another file is not sent, and
+    /// nothing else is approved.
+    pub sha512: [u8; 64],
+    /// How many bytes it had then.
+    pub size: u64,
 }
 
 impl PluginFile {
+    /// What the file was when it was read.
+    pub(crate) const fn read(&self) -> Hashed {
+        Hashed {
+            sha512: self.sha512,
+            size: self.size,
+        }
+    }
+
     /// The approval of exactly this.
     pub(crate) fn approval(&self) -> ApprovePlugin {
         let abilities = self.abilities.iter();
@@ -62,7 +76,7 @@ impl PluginFile {
             plugin_id: self.id.clone(),
             version: self.version.clone(),
             capabilities: abilities.map(|one| one.capability.clone()).collect(),
-            sha512: self.read.sha512.to_vec().into(),
+            sha512: self.sha512.to_vec().into(),
         }
     }
 }

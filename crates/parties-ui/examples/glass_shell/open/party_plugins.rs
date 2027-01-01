@@ -4,11 +4,12 @@ use parties_ui::{
     ShellModel,
     fixtures::party_plugins::{
         POKER, QUIZ_NIGHT, READING_CORNER, WORD_DUEL, edit, glass_no_plugins,
-        glass_plugin_channels, glass_plugin_remove, glass_plugins, glass_plugins_all_off,
+        glass_plugin_channels, glass_plugin_not_added, glass_plugin_offered,
+        glass_plugin_on_its_way, glass_plugin_remove, glass_plugins, glass_plugins_all_off,
         glass_plugins_new, glass_plugins_of_a_manager, glass_plugins_stopped_for_good,
         glass_plugins_with_its_word, glass_plugins_without_room,
     },
-    model::{PartyPlugins, PluginHead, PluginsOffer, PluginsState, Press, ShellState},
+    model::{PartyPlugins, PluginHead, PluginStep, PluginsOffer, PluginsState, Press, ShellState},
 };
 
 /// Opens what `name` says about the plugins of the party. Whether there is
@@ -44,6 +45,12 @@ pub fn open(model: &ShellModel, name: &str) -> bool {
         "party-plugins-new" => glass_plugins_new(&pictures),
         "party-plugins-channels" => glass_plugin_channels(&pictures),
         "party-plugins-remove" => glass_plugin_remove(&pictures),
+        "party-plugins-reading" => glass_plugin_on_its_way(&pictures, PluginStep::Reading),
+        "party-plugins-sending" => glass_plugin_on_its_way(&pictures, PluginStep::Sending(40)),
+        "party-plugins-checking" => glass_plugin_on_its_way(&pictures, PluginStep::Checking),
+        "party-plugins-offered" => glass_plugin_offered(&pictures, false),
+        "party-plugins-offered-update" => glass_plugin_offered(&pictures, true),
+        "party-plugins-not-added" => glass_plugin_not_added(&pictures),
         "party-plugins-long" => page(long),
         _ => return false,
     };

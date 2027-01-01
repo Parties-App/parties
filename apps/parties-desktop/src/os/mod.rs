@@ -125,6 +125,13 @@ impl FileDialogs for SystemDialogs {
             .unwrap_or_default()
     }
 
+    fn open_plugin(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title(msg::dialog_plugin())
+            .add_filter(msg::files_plugins(), &["pplug"])
+            .pick_file()
+    }
+
     fn save_download(&self, suggested: &str) -> Option<PathBuf> {
         rfd::FileDialog::new()
             .set_title(msg::dialog_save_file())

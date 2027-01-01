@@ -37,6 +37,7 @@
 //! | Stills of the streams on the tiles | Asked for: `MAX_SHOWN_STILLS` (in `limits`), the streams whose tiles are drawn, in the room or in the strip; the newest wish wins. Held: a copy of each still the engine holds for the session, which is bounded there (`parties_core::limits::MAX_HELD_STREAM_PREVIEWS`, and one for each own share), and of the one it took the place of: two PNGs a stream, of at most 384 KiB each |
 //! | Surfaces of the streams on show | `MAX_SHOWN_STREAMS` (in `limits`): one per stream of the list a turn gives, which is that long at most, and one longer on a phone that films. Each holds one picture of the toolkit and the buffers it recycles; what that costs is said there |
 //! | Freezes of the watched streams | A window per stream the statistics of a session list, each of `MAX_FREEZE_MARKS` marks at most |
+//! | Plugins that are added from a file | One for each session, each with a task ([`adding`]) that ends when the window holds it no longer. Dialogs of the shell: `MAX_PLUGIN_CHOICES` (in `limits`). Files that are read: one at a time, which is the core's bound |
 //! | The party the join dialog asks about | One: the newest wish wins, a query for an older one is dropped. How many queries a minute, and how many at once, is the engine's bound |
 //!
 //! # The address of the join dialog
@@ -163,6 +164,7 @@ use crate::view_model::{FullPixels, ShareThumbnail, ShellModel, StreamSurface};
 use crate::{l10n, msg};
 use lurq::images::ImageData;
 
+mod adding;
 mod asking;
 mod attach;
 mod attention;
@@ -192,6 +194,7 @@ mod trust;
 mod updates;
 mod voice;
 mod watching;
+mod wishes;
 
 use self::full_picture::keep_viewer;
 use self::lookup::keep_lookup;
@@ -206,6 +209,7 @@ use self::thumbnails::{WantedThumbnail, keep_thumbnails};
 use self::trust::TrustSlot;
 pub(super) use self::watching::watch_camera_cells;
 use self::watching::{AskedStreams, follow_camera_cells, keep_streams};
+use self::wishes::want;
 
 /// Writes the display name the user typed at the first run.
 fn set_display_name(store: &mut Store, name: String) -> Result<(), String> {
@@ -439,6 +443,8 @@ pub(super) struct Shared {
     upload_pictures: Mutex<UploadPictures>,
     /// What bounds the attaching, and what is still wanted of it.
     attaching: attach::Attaching,
+    /// The plugins that are added from a file.
+    adding: adding::Adding,
     /// The streams that are to be watched in the engine, and of which the
     /// pictures are wanted. The latest wish wins.
     streams_wanted: watch::Sender<Vec<StreamWish>>,
@@ -585,6 +591,7 @@ impl Shared {
             preview_arrived: Notify::new(),
             upload_pictures: Mutex::default(),
             attaching: attach::Attaching::default(),
+            adding: adding::Adding::default(),
             streams_wanted: watch::Sender::new(Vec::new()),
             streams_asked: watch::Sender::new(AskedStreams::default()),
             camera_cells: watch::Sender::new(Vec::new()),
@@ -853,29 +860,18 @@ impl Shared {
             changed
         });
         self.attaching.keep(&core.view.attaching);
+        self.adding.keep(&core.view.admin.plugins.adding);
         // The images of the chat on show whose pictures the window draws:
         // the engine fetches a file when it is asked for, so only these
         // are.
         let wanted = wanted_previews(&core.view, &core.sources);
-        self.previews_wanted.send_if_modified(|asked| {
-            let changed = *asked != wanted;
-            if changed {
-                *asked = wanted;
-            }
-            changed
-        });
+        want(&self.previews_wanted, wanted);
         // The join dialog: a link fills the boxes of its code, the line
         // under its address is about the text the field holds, and the
         // party that text names is the one the engine is asked about.
         join_upkeep(&mut core.view);
         let wanted = wanted_lookup(&core.view);
-        self.lookup_wanted.send_if_modified(|asked| {
-            let changed = *asked != wanted;
-            if changed {
-                *asked = wanted;
-            }
-            changed
-        });
+        want(&self.lookup_wanted, wanted);
         // The watched streams: they leave with their room, and the pictures
         // of each are received and copied only while they are drawn. Its
         // sound goes on meanwhile.
@@ -2183,7 +2179,7 @@ impl Shared {
             Effect::OpenLink { address } => self.open_link(model, address).await,
             Effect::Chat(ask) => self.chat(model, &engine, *ask).await,
             Effect::Reports(ask) => self.reports(&engine, *ask).await,
-            Effect::Plugins(ask) => Some(Self::plugins(&engine, *ask).await),
+            Effect::Plugins(ask) => self.plugins(model, &engine, *ask).await,
             Effect::ChoosePicture => self.choose_picture().await,
             Effect::TakePicture => self.take_picture(&engine).await,
             Effect::SavePicture(crop) => self.save_picture(model, &engine, crop).await,

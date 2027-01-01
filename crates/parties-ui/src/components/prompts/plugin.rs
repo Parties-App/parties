@@ -1,5 +1,7 @@
-//! The two dialogs about a plugin: where it works, and the question before it
-//! is removed.
+//! The dialogs about a plugin: where it works, the question before it is
+//! removed, and those about one that is added from a file.
+
+mod adding;
 
 use lurq::{
     components::{Button, Column, Row, ScrollVertical},
@@ -47,6 +49,16 @@ const MEANS: (f32, f32) = (6.0, 20.0);
 /// "Keep its files", and the space under it.
 const KEEP: (f32, f32) = (64.0, 8.0);
 
+/// A name for what it shows.
+pub(super) const fn name(dialog: &PluginDialog) -> &'static str {
+    match dialog {
+        PluginDialog::Channels(_) => "plugin-places",
+        PluginDialog::Remove(_) => "plugin-removal",
+        PluginDialog::Add(_) => "plugin-offered",
+        PluginDialog::NotAdded(_) => "plugin-not-added",
+    }
+}
+
 /// About how high the dialog is, with the lines its title takes.
 pub(super) fn height(dialog: &PluginDialog) -> f32 {
     let lines = dialog.title().chars().count().div_ceil(TITLE_LINE_CHARS);
@@ -65,6 +77,8 @@ fn under_title(dialog: &PluginDialog) -> f32 {
             LIST_GAPS.0 + list_height(channels) + elsewhere + LIST_GAPS.1 + BUTTON
         }
         PluginDialog::Remove(_) => MEANS.0 + MEANS.1 + KEEP.0 + KEEP.1 + BUTTON,
+        PluginDialog::Add(offered) => adding::offered_height(offered),
+        PluginDialog::NotAdded(failed) => adding::not_added_height(failed),
     }
 }
 
@@ -94,6 +108,8 @@ pub(super) fn content(
     match dialog {
         PluginDialog::Channels(channels) => where_it_works(tokens, model, column, channels),
         PluginDialog::Remove(removal) => removing(tokens, model, column, removal),
+        PluginDialog::Add(offered) => adding::offered(tokens, model, column, offered),
+        PluginDialog::NotAdded(failed) => adding::not_added(tokens, model, column, failed),
     }
 }
 

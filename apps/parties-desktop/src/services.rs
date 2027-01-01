@@ -86,6 +86,9 @@ pub trait FileDialogs: Send + Sync {
     /// Files to attach to a message.
     fn open_attachments(&self) -> Vec<PathBuf>;
 
+    /// The file of a plugin, to add it to a party.
+    fn open_plugin(&self) -> Option<PathBuf>;
+
     /// Where a file of a message is saved. `suggested` is the name the
     /// file has in the party: text of another member. An implementation
     /// shows it cleaned ([`parties_shell::file_names`]) and builds no path

@@ -13,6 +13,9 @@ use super::*;
 use crate::commands::Command;
 use crate::model::{PartyId, PartyPlugins, PluginHead, PluginsState, ShellState};
 
+mod adding;
+mod adding_ends;
+mod adding_fails;
 mod allowing;
 mod changes;
 mod channels;

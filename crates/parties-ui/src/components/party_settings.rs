@@ -20,7 +20,7 @@ use super::{
     control::{Grouped, Said, control, filled},
     icon::{Icon, icon},
     party_audit, party_channels, party_codes, party_members, party_overview,
-    party_plugins::PartyPlugins,
+    party_plugins::{AddPlace, PartyPlugins, PluginsProps, add_from_file},
     party_profile,
     party_reports::{PartyReports, ReportsPlace, ReportsProps},
     party_roles,
@@ -205,6 +205,8 @@ pub(crate) struct PartySettings {
     member_menu: ElementRef,
     /// What is kept of the page of the reports.
     reports: ReportsPlace,
+    /// The button in the head of the page of the plugins.
+    add_plugin: AddPlace,
 }
 
 impl Component for PartySettings {
@@ -214,6 +216,7 @@ impl Component for PartySettings {
         Self {
             member_menu: ElementRef::new(),
             reports: ReportsPlace::default(),
+            add_plugin: AddPlace::default(),
         }
     }
 
@@ -243,7 +246,7 @@ impl Component for PartySettings {
             .max_width(PAGE_MOST)
             .padding_custom(Padding::new().right(PANEL_GAP).bottom(PANEL_GAP))
             .spacing(PANEL_GAP)
-            .child(page_header(&tokens, page));
+            .child(self.page_head(&tokens, &model, page));
         let admin = model.party_admin();
         let access = model.party().access;
         let mut bar: Option<Stack> = None;
@@ -276,9 +279,8 @@ impl Component for PartySettings {
             }
             // Its two cards scroll, and not the page.
             PartySettingsPage::Plugins => {
-                content = content
-                    .height(FILL)
-                    .child(ctx.mount::<PartyPlugins>(model.clone()));
+                let props = PluginsProps::new(model.clone(), self.add_plugin.clone());
+                content = content.height(FILL).child(ctx.mount::<PartyPlugins>(props));
             }
             PartySettingsPage::JoinCodes => {
                 content = content.child(party_codes::page(&tokens, &model, &admin));
@@ -399,6 +401,21 @@ fn refused(tokens: &Tokens, page: PartySettingsPage) -> Stack {
 
 /// The height of the card of a refused list.
 const REFUSED: f32 = 72.0;
+
+impl PartySettings {
+    /// The header of a page, and at its end the button of a page that has one.
+    fn page_head(&self, tokens: &Tokens, model: &ShellModel, page: PartySettingsPage) -> Row {
+        let button = (page == PartySettingsPage::Plugins)
+            .then(|| add_from_file(tokens, model, &self.add_plugin))
+            .flatten();
+        Row::new()
+            .width(FILL)
+            .spacing(16.0)
+            .align_items(Alignment::Center)
+            .child(page_header(tokens, page).flex(1.0))
+            .with_children(button)
+    }
+}
 
 /// The title of a page and the line under it, on the backdrop.
 fn page_header(tokens: &Tokens, page: PartySettingsPage) -> Column {

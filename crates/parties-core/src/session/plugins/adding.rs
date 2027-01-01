@@ -73,7 +73,7 @@ impl SessionHandle {
     ) -> Result<(), AddPluginError> {
         let sent = Arc::new(AtomicU64::new(0));
         let source = UploadSource::Path(file.path.clone());
-        let mut installing = core::pin::pin!(self.install(source, file.read, Arc::clone(&sent)));
+        let mut installing = core::pin::pin!(self.install(source, file.read(), Arc::clone(&sent)));
         let mut ticks = interval(TRANSFER_PROGRESS_INTERVAL);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut said = None;
@@ -81,7 +81,7 @@ impl SessionHandle {
             tokio::select! {
                 installed = &mut installing => break installed,
                 _ = ticks.tick() => {
-                    let step = step_at(sent.load(Ordering::Relaxed), file.read.size);
+                    let step = step_at(sent.load(Ordering::Relaxed), file.size);
                     if said != Some(step) {
                         said = Some(step);
                         on_step(step);
@@ -197,10 +197,9 @@ fn read(path: PathBuf, language: &str) -> Result<PluginFile, PluginFileError> {
         publisher: about.publisher.clone(),
         abilities: manifest.abilities(),
         installed: None,
-        read: Hashed {
-            sha512: Sha512::digest(&bytes).into(),
-            size: bytes.len() as u64,
-        },
+        is_update: false,
+        sha512: Sha512::digest(&bytes).into(),
+        size: bytes.len() as u64,
         path,
     })
 }
@@ -227,6 +226,7 @@ fn refused(error: PackageError) -> PluginFileError {
 /// `file` is another package of a plugin the party has.
 fn replaces(file: &mut PluginFile, plugin: &ListedPlugin) {
     file.installed = Some(plugin.info.version.clone());
+    file.is_update = plugin.info.is_update;
     let abilities = plugin.info.abilities.iter();
     let approved: HashSet<&str> = abilities
         .filter(|ability| ability.approved)

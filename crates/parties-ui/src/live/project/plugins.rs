@@ -5,6 +5,7 @@
 //! say anything. [`Said`](self::said) is what is left of one.
 
 mod abilities;
+mod adding;
 mod channels;
 mod said;
 mod stands;
@@ -19,6 +20,7 @@ use parties_proto::plugins::{ListedPlugin, turned_all_off};
 use parties_proto::v2::{self, PluginCause, PluginState};
 
 pub(in crate::live) use self::abilities::knows_all;
+pub(in crate::live) use self::adding::{adds, dialog, name_in, next, not_added_notice};
 pub(in crate::live) use self::channels::channel_id;
 pub(in crate::live) use self::said::plugin_name;
 use self::said::{line, words};
@@ -109,6 +111,9 @@ pub(super) fn plugins(party: &PartyView<'_>) -> Arc<PartyPlugins> {
         rows: rows.collect(),
         chosen: page.shown().map(|held| detail(party, held)),
         is_owner,
+        adds: adds(&party.view.admin.plugins, party.session),
+        on_its_way: (party.view.admin.plugins.adding.of(party.session))
+            .and_then(adding::on_its_way),
         all_off: all_off(party, page),
         nobody_may: allow_everybody(party, list.is_some()),
     })
@@ -161,7 +166,8 @@ fn detail(party: &PartyView<'_>, held: &HeldPlugin) -> PluginDetail {
         version: version(info),
         head: head(&held.plugin, is_owner, under_way),
         notices: stands::notices(held, is_owner, party.now_ms),
-        abilities: said::is_read(info).then(|| abilities::abilities(info)),
+        abilities: said::is_read(info)
+            .then(|| abilities::abilities(&info.abilities, info.is_update)),
         channels: channels::named(party.data, &on, info.works_elsewhere),
         channels_open: takes_channels(info),
         uses: uses(info),

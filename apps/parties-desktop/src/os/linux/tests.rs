@@ -153,6 +153,7 @@ fn a_dialog_without_a_portal_chooses_nothing() {
             assert_eq!(SystemDialogs.save_recovery_phrase("phrase.txt"), None);
             assert_eq!(SystemDialogs.open_picture(), None);
             assert!(SystemDialogs.open_attachments().is_empty());
+            assert_eq!(SystemDialogs.open_plugin(), None);
             assert_eq!(SystemDialogs.save_download("file.txt"), None);
         });
         runtime.block_on(asked).expect("no panic");

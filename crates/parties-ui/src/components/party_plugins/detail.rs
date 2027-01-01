@@ -193,7 +193,9 @@ fn may(tokens: &Tokens, abilities: &[PluginAbility]) -> Column {
         );
     }
     let rows = abilities.iter().enumerate();
-    list.with_children(rows.map(|(place, ability)| ability_row(tokens, place, ability)))
+    list.with_children(
+        rows.map(|(place, ability)| ability_row(tokens, ability).id(format!("plugin-may-{place}"))),
+    )
 }
 
 const fn glyph(sign: AbilitySign) -> Icon {
@@ -208,13 +210,12 @@ const fn glyph(sign: AbilitySign) -> Icon {
     }
 }
 
-fn ability_row(tokens: &Tokens, place: usize, ability: &PluginAbility) -> Row {
+pub(in crate::components) fn ability_row(tokens: &Tokens, ability: &PluginAbility) -> Row {
     let new = ability.is_new.then(|| {
         fixed(TextRole::Caption, tokens.idle, msg::plugins_may_new()).class("plugin-may-new")
     });
     Row::new()
         .role(Role::Group)
-        .id(format!("plugin-may-{place}"))
         .width(FILL)
         .min_height(ROW)
         .padding_vertical(4.0)

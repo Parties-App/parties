@@ -196,6 +196,7 @@ async fn a_plugin_is_added_set_up_turned_on_and_removed() {
     let file = party.shown(&plugin, "de").await;
     assert_eq!((&file.name[..], &file.version[..]), ("Musik", "1.0.0"));
     assert_eq!((&file.publisher[..], &file.installed), ("The tests", &None));
+    assert!(!file.is_update);
     assert!(file.abilities.iter().all(|ability| !ability.approved));
     assert!(list(owner).await.is_empty(), "reading sends nothing");
 
@@ -348,6 +349,7 @@ async fn an_update_says_of_which_version_and_what_is_new() {
     let more = quiet("1.1.0").asking("chat-post = true\nvoice-play = true");
     let second = party.shown(&more, "en").await;
     assert_eq!(second.installed.as_deref(), Some("1.0.0"));
+    assert!(second.is_update);
     let abilities = second.abilities.iter();
     let abilities: Vec<_> = abilities.map(|one| (one.kind(), one.approved)).collect();
     assert_eq!(
@@ -363,6 +365,19 @@ async fn an_update_says_of_which_version_and_what_is_new() {
     let plugin = only(&party.owner).await;
     assert_eq!(plugin.info.version, "1.1.0");
     assert_eq!(plugin.info.state(), PluginState::Off);
+    party.server.shutdown().await;
+}
+
+/// The party has its file and nobody approved it: as if it were not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plugin_nobody_ever_approved_counts_as_new() {
+    let party = Party::new(221).await;
+    let installed = party.owner.install_plugin(quiet("1.0.0").pack().into());
+    soon(installed).await.expect("there is room");
+    let file = party.shown(&quiet("1.1.0"), "en").await;
+    assert_eq!(file.installed.as_deref(), Some("1.0.0"));
+    assert!(!file.is_update);
+    assert!(file.abilities.iter().all(|one| !one.approved));
     party.server.shutdown().await;
 }
 

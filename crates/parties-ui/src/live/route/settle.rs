@@ -473,7 +473,7 @@ pub fn settle(
             view.expire_toasts(now_ms);
             view.moving.tick(now_ms);
             view.key_request_tick(now_ms);
-            view.admin.plugins.tick(now_ms);
+            plugins::adding::tick(view, now_ms);
             Vec::new()
         }
     }

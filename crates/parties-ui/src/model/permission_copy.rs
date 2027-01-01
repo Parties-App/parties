@@ -101,6 +101,15 @@ const GENERAL: &[PermissionCopy] = &[
         msg::permission_view_channel_in_channel_hint,
     ),
     PermissionCopy::new(
+        Permissions::USE_ACTIVITIES,
+        msg::permission_use_activities,
+        msg::permission_use_activities_hint,
+    )
+    .in_channel(
+        msg::permission_use_activities_in_channel,
+        msg::permission_use_activities_in_channel_hint,
+    ),
+    PermissionCopy::new(
         Permissions::MANAGE_CHANNELS,
         msg::permission_manage_channels,
         msg::permission_manage_channels_hint,
@@ -427,6 +436,25 @@ mod tests {
                     assert!(in_voice && in_text, "{}", info.name);
                 }
             }
+        }
+    }
+
+    /// Not among the voice permissions: a plugin works in a text channel too.
+    #[test]
+    fn the_use_of_activities_is_the_second_general_permission_everywhere() {
+        let pages = [
+            role_entries(),
+            channel_entries(&VOICE_ROOM_COLUMNS),
+            channel_entries(&TEXT_CHANNEL_COLUMNS),
+        ];
+        for entries in pages {
+            let first = entries.iter().take(3).map(|entry| entry.flag);
+            let general = [
+                Permissions::VIEW_CHANNEL,
+                Permissions::USE_ACTIVITIES,
+                Permissions::MANAGE_CHANNELS,
+            ];
+            assert_eq!(first.collect::<Vec<_>>(), general);
         }
     }
 

@@ -138,6 +138,7 @@ async fn what_the_user_shares_is_not_sent_after_the_press_of_leave() {
     }))
     .await
     .expect("a voice room")
+    .expect("seen")
     .id;
     let code = soon(mila.handle.request(v2::CreateJoinCode {
         max_uses: 1,

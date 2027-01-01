@@ -1,5 +1,7 @@
 //! Rows as columns.
 
+use parties_proto::v2;
+
 /// Lays rows out in columns: every column as wide as its widest cell, two
 /// spaces between columns, the last column not padded. Width is counted in
 /// characters.
@@ -52,4 +54,14 @@ pub(super) fn fields(rows: &[(&str, String)]) -> String {
         .map(|(name, value)| vec![(*name).to_owned(), value.clone()])
         .collect();
     columns(&[], &rows)
+}
+
+/// A channel as `shown`; one that was changed and that the member may not see
+/// is `None`.
+pub(super) fn if_seen(
+    channel: Option<&v2::Channel>,
+    shown: impl FnOnce(&v2::Channel) -> String,
+) -> String {
+    let unseen = || "done, but you may not see the channel\n".to_owned();
+    channel.map_or_else(unseen, shown)
 }

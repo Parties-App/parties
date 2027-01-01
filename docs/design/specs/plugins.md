@@ -151,7 +151,7 @@ Names, summaries, hints, choices and the notice of a plugin come in the language
 - While the server has not read a package (`CHECKING`, `UNREADABLE`, `INSTALL_AGAIN`) it sends no name. Then the id stands in its place (`app.parties.music`), the sign is `Icon::Puzzle`, the line under the name is "Version `<v>`" alone, and "What it may do" and "Settings" are not there. Channels and "Remove" are. "Choose channels" is disabled in all three, for the server refuses every channel then; "Remove" is disabled while it is `CHECKING`.
 - "Approve" and "Approve and turn on" approve what stands on the page (`version`, `abilities` and `sha512` of the list). The second turns the plugin on as well. An update stays as it was, on or off: one that was on runs again after "Approve". The frame has "Approve and turn on" at the update; this table counts.
 
-**The notice in the detail**, one at a time, by the state. Its look is the drawn one: LabelStrong and Caption in a block with its line, in the colours of danger or warning; neutral is the block of "Only administrators can use activities".
+**The notice in the detail**, one at a time, by the state. Its look is the drawn one: LabelStrong and Caption in a block with its line, in the colours of danger or warning; neutral is the block of "No role has the permission for activities".
 
 | When | Look | Title | Text |
 |---|---|---|---|
@@ -256,7 +256,7 @@ Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The
 3. "Approve and add" closes the dialog, and the file goes up. The notice below stays until all is done, also when another page of the settings was open meanwhile.
 4. A new plugin is approved and turned on, and chosen in the list. When a setting is missing it stands as "Off until it is set up", and starts by itself once that is saved. An update stays as it was, on or off. A plugin of which nothing was ever approved counts as new (`is_update` is false in the list), also when its file is added a second time.
 
-**While it is on its way** a neutral notice stands over both cards, the one of "Only administrators can use activities", with a line of progress in it:
+**While it is on its way** a neutral notice stands over both cards, the one of "No role has the permission for activities", with a line of progress in it:
 
 ```text
 Block, padding 12 16, gap 12, across the whole width
@@ -309,7 +309,7 @@ Block, padding 12 16, gap 12, across the whole width
 **Over both cards**, across the whole width, a notice when it concerns all of them:
 
 - Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time." At the right the button "Leave the rest off": it turns off each that still has this cause, and so the notice goes.
-- Neutral, with the button "Allow everybody": "Only administrators can use activities". "No role has the permission for them yet."
+- Neutral, with the button "Allow everybody": "No role has the permission for activities". "Unless a channel allows it, only administrators can use them." It looks at the roles alone. (The drawing still has the older words.)
 
 **Somebody who manages the party but does not own it** sees the same page without "Add from a file", "Approve", "Add" and "Remove", and in the head of the detail: "You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party."
 
@@ -351,7 +351,7 @@ Block, padding 12 16, gap 12, across the whole width
 | `plugins-keep-files-hint`, `plugins-keep-files-hint-unknown` | `{ $size }`. If you add it again, it goes on from them. And: If you add it again, it goes on from them. | Under it | Caption, `text_muted` |
 | `plugins-all-off`, `plugins-all-off-text` | The server turned all plugins off; the text above | Over both cards, danger, while one has the cause `ENDED_OFTEN` | LabelStrong, `danger_label`; Caption, `text_secondary` |
 | `plugins-all-off-leave` | Leave the rest off | At the right of that notice, a button as "Allow everybody"; `EnablePlugin` with off for each with this cause | as there |
-| `plugins-nobody-may`, `plugins-nobody-may-text`, `plugins-allow-everybody` | Only administrators can use activities; the text above; Allow everybody | Over both cards, neutral | LabelStrong, `text`; Caption, `text_secondary`; button |
+| `plugins-nobody-may`, `plugins-nobody-may-text`, `plugins-allow-everybody` | No role has the permission for activities; the text above; Allow everybody | Over both cards, neutral | LabelStrong, `text`; Caption, `text_secondary`; button |
 | `failed-load-plugins` | Could not load the plugins. | In place of both cards, with `common-try-again` | Body, `text_secondary` |
 | `failed-add-plugin`, `failed-approve-plugin` | Could not add `{ $plugin }`.; Could not approve `{ $plugin }`. | Toast, the reason behind it | as every toast |
 | `failed-turn-on-plugin`, `failed-turn-off-plugin` | Could not turn `{ $plugin }` on.; Could not turn `{ $plugin }` off. | Toast | |

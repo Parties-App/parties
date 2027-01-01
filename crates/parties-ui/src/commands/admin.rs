@@ -43,11 +43,11 @@ pub enum AdminCommand {
     NewRole,
     /// Ask before the role in the editor is deleted.
     DeleteRole,
-    /// Move the role in the editor one place up in the order of the
-    /// roles, or one down. A role outranks the roles under it.
-    MoveRole { up: bool },
-    /// Take the role in the editor away from a member.
-    RemoveRoleHolder(UserId),
+    /// Move a role one place up in the order of the roles, or one down. A
+    /// role outranks the roles under it.
+    MoveRole { role: RoleId, up: bool },
+    /// Take a role away from a member who holds it.
+    RemoveRoleHolder { role: RoleId, user: UserId },
     /// Choose a member to give the role in the editor to.
     AddRoleHolder,
     /// Show all members of the party, or the ones online or offline.
@@ -104,9 +104,14 @@ pub enum AdminCommand {
     CommitChannel,
     /// Show the overrides of a role in the channel in the editor.
     SelectOverrideRole(RoleId),
-    /// Allow or deny a permission for the role in view, in the channel in
-    /// the editor, or leave it to the role.
-    SetOverride(Permissions, OverrideState),
+    /// Allow or deny a permission for a role in a channel, or leave it to
+    /// the role.
+    SetOverride {
+        channel: AdminChannel,
+        role: RoleId,
+        permission: Permissions,
+        to: OverrideState,
+    },
     /// Choose another role to override in the channel in the editor.
     AddOverrideRole,
     /// Choose the member whose permission the Channels page explains.

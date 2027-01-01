@@ -25,6 +25,7 @@ use super::view::ViewState;
 use crate::model::{KeyStorage, PartyIcon};
 
 pub mod plugins;
+pub mod toolkit;
 
 /// 2026-03-14 12:00:00 UTC, in milliseconds since the Unix epoch.
 pub const NOW: i64 = 1_773_446_400_000 + 12 * 3_600_000;

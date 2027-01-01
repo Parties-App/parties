@@ -85,6 +85,7 @@ async fn two_engines_chat_and_exchange_a_file_through_the_real_server() {
     }))
     .await
     .expect("a channel")
+    .expect("seen")
     .id;
     let code = soon(mila.handle.request(v2::CreateJoinCode::default()))
         .await
@@ -309,6 +310,7 @@ async fn what_is_over_the_budgets_of_the_server_arrives_all_the_same() {
     }))
     .await
     .expect("a channel")
+    .expect("seen")
     .id;
     let code = soon(mila.handle.request(v2::CreateJoinCode::default()));
     let code = support::real::secret(&code.await.expect("a join code").code);

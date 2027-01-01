@@ -25,7 +25,7 @@ use super::{
 use crate::{
     commands::{AdminCommand, Command},
     model::{
-        PartyAdmin, Role, RoleColor, RoleHolder, RoleKind, Roles,
+        PartyAdmin, Role, RoleColor, RoleHolder, RoleId, RoleKind, Roles,
         permission_copy::{PermissionCopy, PermissionSection, ROLE_COLUMNS},
     },
     msg,
@@ -137,7 +137,7 @@ fn role_row(
             )
             .id(id);
             let button = if can {
-                button.on_click(model.admin(AdminCommand::MoveRole { up }))
+                button.on_click(model.admin(AdminCommand::MoveRole { role: role.id, up }))
             } else {
                 button.opacity(0.4).off()
             };
@@ -177,7 +177,8 @@ fn role_row(
     if current { row.class("current") } else { row }
 }
 
-fn holder_row(tokens: &Tokens, model: &ShellModel, holder: &RoleHolder) -> Row {
+fn holder_row(tokens: &Tokens, model: &ShellModel, role: RoleId, holder: &RoleHolder) -> Row {
+    let user = holder.user;
     Row::new()
         .id(format!("role-holder-{}", holder.user.0))
         .width(FILL)
@@ -199,7 +200,7 @@ fn holder_row(tokens: &Tokens, model: &ShellModel, holder: &RoleHolder) -> Row {
                 tokens.row_hover.fill,
             )
             .id(format!("role-holder-{}-remove", holder.user.0))
-            .on_click(model.admin(AdminCommand::RemoveRoleHolder(holder.user)))
+            .on_click(model.admin(AdminCommand::RemoveRoleHolder { role, user }))
             .named(&msg::control_take_role(&holder.name)),
         )
 }
@@ -242,8 +243,8 @@ fn roles_card(tokens: &Tokens, model: &ShellModel, roles: &Roles) -> Stack {
             rows = rows.gap(2.0);
         }
         let moves = (
-            roles.move_target(role.id, true).is_some(),
-            roles.move_target(role.id, false).is_some(),
+            Roles::move_target(&roles.list, role.id, true).is_some(),
+            Roles::move_target(&roles.list, role.id, false).is_some(),
         );
         rows = rows.push(
             role_row(tokens, model, role, role.id == draft.id, moves),
@@ -304,9 +305,8 @@ fn roles_card(tokens: &Tokens, model: &ShellModel, roles: &Roles) -> Stack {
             .gap(6.0);
         let mut holders = Tall::new();
         for holder in &draft.holders {
-            holders = holders
-                .gap(2.0)
-                .push(holder_row(tokens, model, holder), ROW);
+            let row = holder_row(tokens, model, draft.id, holder);
+            holders = holders.gap(2.0).push(row, ROW);
         }
         list = list.group(holders);
         let listed = draft.holders.len() as u32;

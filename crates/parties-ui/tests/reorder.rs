@@ -66,9 +66,10 @@ fn a_role_moves_among_the_roles_the_party_made() {
     // nothing.
     assert!(shell.has_class("role-move-up", "inert"));
     shell.click("role-move-up");
-    shell
-        .model
-        .dispatch(Command::Admin(AdminCommand::MoveRole { up: true }));
+    shell.model.dispatch(Command::Admin(AdminCommand::MoveRole {
+        role: ROLE_MODERATOR,
+        up: true,
+    }));
     assert_eq!(role_order(&shell)[1], ROLE_MODERATOR);
 
     shell.click("role-move-down");
@@ -85,9 +86,10 @@ fn a_role_moves_among_the_roles_the_party_made() {
     );
     // Nor under `everyone`.
     assert!(shell.has_class("role-move-down", "inert"));
-    shell
-        .model
-        .dispatch(Command::Admin(AdminCommand::MoveRole { up: false }));
+    shell.model.dispatch(Command::Admin(AdminCommand::MoveRole {
+        role: ROLE_MODERATOR,
+        up: false,
+    }));
     assert_eq!(role_order(&shell)[3], ROLE_MODERATOR);
 
     // Three moves happened, and a move is not an edit of the role.
@@ -103,9 +105,10 @@ fn everyone_has_no_place_to_move_to() {
     assert!(!shell.exists("role-move-up"));
     assert!(!shell.exists("role-move-down"));
     let before = role_order(&shell);
-    shell
-        .model
-        .dispatch(Command::Admin(AdminCommand::MoveRole { up: true }));
+    shell.model.dispatch(Command::Admin(AdminCommand::MoveRole {
+        role: ROLE_EVERYONE,
+        up: true,
+    }));
     assert_eq!(role_order(&shell), before);
 }
 

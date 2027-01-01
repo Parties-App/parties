@@ -11,7 +11,9 @@ use parties_ui::{
             WORD_DUEL, edit, glass_plugin_channels, glass_plugin_remove, glass_plugins,
         },
     },
-    model::{PluginDialog, Prompt, ShellState},
+    model::{AdminChannel, ChannelId, PluginDialog, Prompt, ShellState},
+    theme::metrics::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH},
+    view_model::ShellModel,
 };
 
 /// As many bytes as the notice of a plugin may have, and more than any other
@@ -19,11 +21,18 @@ use parties_ui::{
 const LONGEST: usize = 2000;
 /// As many bytes as the name of one may have that a client takes.
 const LONGEST_NAME: usize = 256;
+/// A word that fills more than half of a line of a dialog's title, in the font
+/// of the program: how many lines it makes does not hang on the fonts of the
+/// system.
+const HALF_A_LINE: &str = "WWWWWWWWWWWWWWWWWW ";
+/// The smallest window there is.
+const SMALLEST: (u32, u32) = (WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
 
-/// One word without end, letters of both directions, characters no font has,
+/// One word without end, words that leave half of every line empty, letters of both directions, characters no font has,
 /// one cluster without end, joined people, and what turns the text around it.
-const REPEATED: [&str; 8] = [
+const REPEATED: [&str; 9] = [
     "W",
+    HALF_A_LINE,
     "\u{5d0}b ",
     "\u{10ffff}",
     "\u{301}",
@@ -59,7 +68,11 @@ fn saying(mut state: ShellState, text: &str) -> ShellState {
     match &mut state.prompt {
         Some(Prompt::Plugin(PluginDialog::Channels(dialog))) => {
             dialog.name = text.to_owned();
-            for channel in &mut dialog.channels {
+            // The list is as high as it gets.
+            dialog.elsewhere = true;
+            dialog.channels = vec![dialog.channels[0].clone(); 9];
+            for (id, channel) in (100..).zip(&mut dialog.channels) {
+                channel.channel = AdminChannel::Text(ChannelId(id));
                 channel.name = text.to_owned();
             }
         }
@@ -113,10 +126,36 @@ fn no_name_pushes_the_buttons_of_a_dialog_away() {
             (glass_plugin_remove(&none), "prompt-accept"),
         ];
         for (state, button) in states {
-            let mut shell = Harness::with(saying(state, &text));
-            assert!(is_across(&mut shell, button, "prompt"), "{piece:?}");
-            let button = shell.bounds(button);
-            assert!(button.1 + button.3 < 900.0, "{piece:?}: {button:?}");
+            for size in [(1440, 900), SMALLEST] {
+                let model = ShellModel::new(saying(state.clone(), &text));
+                let mut shell = Harness::on_model_in(model, false, size);
+                assert!(is_across(&mut shell, button, "prompt"), "{piece:?}");
+                let bounds = shell.bounds(button);
+                let bottom = bounds.1 + bounds.3;
+                assert!(bottom < size.1 as f32, "{piece:?} {size:?}: {bounds:?}");
+            }
         }
+    }
+}
+
+/// The title has a bound of its own.
+#[test]
+fn a_title_takes_three_lines_at_most_and_is_there_whole() {
+    let none = Pictures::none();
+    let name = HALF_A_LINE.repeat(LONGEST_NAME / HALF_A_LINE.len());
+    for state in [glass_plugin_channels(&none), glass_plugin_remove(&none)] {
+        let state = saying(state, &name);
+        let Some(Prompt::Plugin(dialog)) = &state.prompt else {
+            panic!("a dialog about a plugin");
+        };
+        let whole = dialog.title();
+        let mut shell = Harness::with(state);
+        assert_eq!(shell.bounds("prompt-title").3, 60.0);
+        // What is read out is not cut.
+        assert!(whole.contains(&name));
+        assert_eq!(shell.text("prompt-title"), whole);
+        // The dialog is placed by the height it has.
+        let (_, y, _, height) = shell.bounds("prompt");
+        assert_eq!(y, ((900.0 - height) / 2.0 - 20.0).round());
     }
 }

@@ -71,7 +71,8 @@ pub(in crate::live) fn allows_everybody(data: &PartyData) -> bool {
         && data.roles.contains(data.everyone_role_id)
 }
 
-/// Whether no role lets anybody use activities, but for administrators.
+/// Whether no role lets anybody use activities, but for administrators. What a
+/// channel allows by itself is not looked at, and the notice says so.
 fn nobody_may(data: &PartyData) -> bool {
     let mut roles = data.roles.values();
     !roles.any(|role| role.permissions & Permissions::USE_ACTIVITIES.bits() != 0)

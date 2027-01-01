@@ -209,7 +209,7 @@ impl Run<'_> {
                 overwrites: Vec::new(),
             })
             .await?;
-        Ok(Output::Channel(Box::new(channel)))
+        Ok(Output::channel(channel))
     }
 
     /// The revision a change to a channel is based on: the one the command
@@ -250,7 +250,7 @@ impl Run<'_> {
                 slow_mode_seconds: edit.slow_mode,
             })
             .await?;
-        Ok(Output::Channel(Box::new(channel)))
+        Ok(Output::channel(channel))
     }
 
     fn overwrite_target(&self, target: OverwriteTarget) -> v2::overwrite::Target {
@@ -685,7 +685,7 @@ impl Run<'_> {
                     what: "channel",
                     id: *id,
                 })?;
-                Output::Channel(Box::new(v2::Channel::clone(channel)))
+                Output::channel(Some(v2::Channel::clone(channel)))
             }
             Command::ChannelCreate(new) => self.create_channel(new).await?,
             Command::ChannelUpdate { id, edit, revision } => {
@@ -703,13 +703,13 @@ impl Run<'_> {
                 self.ask(v2::DeleteChannel { channel_id: *id }).await?;
                 Output::Done
             }
-            Command::ChannelSync { id, revision } => Output::Channel(Box::new(
+            Command::ChannelSync { id, revision } => Output::channel(
                 self.ask(v2::SyncChannelPermissions {
                     channel_id: *id,
                     base_revision: self.channel_revision(*id, *revision),
                 })
                 .await?,
-            )),
+            ),
             Command::OverwriteList { channel } => {
                 let found = state.channels.get(*channel).ok_or(CtlError::Missing {
                     what: "channel",
@@ -726,7 +726,7 @@ impl Run<'_> {
                 allow,
                 deny,
                 revision,
-            } => Output::Channel(Box::new(
+            } => Output::channel(
                 self.ask(v2::SetOverwrite {
                     channel_id: *channel,
                     base_revision: self.channel_revision(*channel, *revision),
@@ -737,12 +737,12 @@ impl Run<'_> {
                     }),
                 })
                 .await?,
-            )),
+            ),
             Command::OverwriteDelete {
                 channel,
                 target,
                 revision,
-            } => Output::Channel(Box::new(
+            } => Output::channel(
                 self.ask(v2::DeleteOverwrite {
                     channel_id: *channel,
                     base_revision: self.channel_revision(*channel, *revision),
@@ -756,7 +756,7 @@ impl Run<'_> {
                     }),
                 })
                 .await?,
-            )),
+            ),
 
             Command::RoleList => Output::Roles(
                 state

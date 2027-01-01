@@ -344,8 +344,8 @@ impl Party {
             ..v2::CreateChannel::default()
         }))
         .await
+        .map(|room| room.expect("seen").id)
         .expect("a voice room")
-        .id
     }
 
     /// A member who comes in with the join code.

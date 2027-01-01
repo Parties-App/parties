@@ -1196,8 +1196,7 @@ fn the_channels_page_lists_everyone_first_and_checks_the_users_permission() {
     party.voice_states = table(vec![voice_state(71, JONAS, LOBBY)], |state| {
         state.session_id
     });
-    let mut view = on_party();
-    view.admin.channel_name = "Lobby".to_owned();
+    let view = on_party();
 
     let channels = project(&sources, &view, NOW).party_admin.channels;
     assert_eq!(channels.selected, AdminChannel::Voice(RoomId(LOBBY)));

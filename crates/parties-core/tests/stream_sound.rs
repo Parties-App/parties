@@ -337,8 +337,8 @@ impl Party {
             ..v2::CreateChannel::default()
         }))
         .await
-        .expect("a voice room")
-        .id;
+        .map(|room| room.expect("seen").id)
+        .expect("a voice room");
         let code = soon(owner.handle.request(v2::CreateJoinCode {
             max_uses: 8,
             ..v2::CreateJoinCode::default()

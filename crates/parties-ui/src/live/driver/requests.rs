@@ -28,7 +28,10 @@ impl Shared {
                 .request(session, request.clone())
                 .await
                 .map(Answer::Channel),
-            PartyRequest::UpdateChannel(request) => done!(request),
+            PartyRequest::UpdateChannel(request) => engine
+                .request(session, request.clone())
+                .await
+                .map(|seen| seen.map_or(Answer::Done, |now| Answer::Saved(now.revision))),
             PartyRequest::DeleteChannel(request) => done!(request),
             PartyRequest::SetOverwrite(request) => done!(request),
             PartyRequest::DeleteOverwrite(request) => done!(request),

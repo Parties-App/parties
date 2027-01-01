@@ -780,6 +780,7 @@ plugins-keep-files-hint-unknown = If you add it again, it goes on from them.
 plugins-all-off = The server turned all plugins off
 plugins-all-off-text = It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time.
 plugins-all-off-leave = Leave the rest off
-plugins-nobody-may = Only administrators can use activities
-plugins-nobody-may-text = No role has the permission for them yet.
+# This looks at the roles alone. A channel may allow it all the same.
+plugins-nobody-may = No role has the permission for activities
+plugins-nobody-may-text = Unless a channel allows it, only administrators can use them.
 plugins-allow-everybody = Allow everybody

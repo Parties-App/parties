@@ -92,7 +92,7 @@ pub(crate) fn size(prompt: &Prompt) -> (f32, f32) {
         Prompt::Confirm(_) => frame + 10.0 + QUESTION + 20.0 + BUTTON,
         Prompt::Report(report) => frame + report_dialog::height(report),
         Prompt::JoinQr(_) => frame + join_qr::HEIGHT,
-        Prompt::Plugin(dialog) => return (plugin::WIDTH, frame + plugin::height(dialog)),
+        Prompt::Plugin(dialog) => return (plugin::WIDTH, PADDING * 2.0 + plugin::height(dialog)),
         Prompt::Pick(picker) => {
             let search = if picker.searchable() {
                 FIELD + 10.0

@@ -5,14 +5,16 @@ use parties_core::RequestError;
 use parties_perm::Permissions;
 use parties_proto::v2;
 
-use super::super::super::{pages_upkeep, route, settle};
+use super::super::super::{route, settle};
 use super::*;
 use crate::commands::{AdminCommand, Command};
 use crate::live::effect::{Answer, Ask, Outcome};
-use crate::live::project::project;
+use crate::live::testing::toolkit::Toolkit;
 use crate::live::testing::{EVERYONE, NOW, data, one_party, role, table};
+use crate::live::view::Owned;
 use crate::model::{PartyId, PartySettingsPage, Role, RoleColor, View};
 
+mod awaited;
 mod on_show;
 
 const MODERATOR: RoleId = RoleId(101);
@@ -23,6 +25,7 @@ const OF_LATER: u64 = 1 << 62;
 struct Editor {
     view: ViewState,
     sources: Sources,
+    toolkit: Toolkit,
 }
 
 impl Editor {
@@ -38,30 +41,39 @@ impl Editor {
         view.front = Some(1);
         view.view = View::Party(PartyId(1));
         view.party_settings = Some(PartySettingsPage::Roles);
-        let mut editor = Self { view, sources };
+        let toolkit = Toolkit::default();
+        let mut editor = Self {
+            view,
+            sources,
+            toolkit,
+        };
         editor.does(AdminCommand::SelectRole(MODERATOR));
         editor
     }
 
-    /// A turn, with what every turn ends with.
     fn does(&mut self, command: AdminCommand) -> Vec<Effect> {
-        let command = Command::Admin(command);
-        let effects = route(&mut self.view, &self.sources, command, NOW);
-        self.turn();
-        effects
+        self.turn_of(|view, sources| route(view, sources, Command::Admin(command), NOW))
+    }
+
+    fn turn_of(
+        &mut self,
+        input: impl FnOnce(&mut ViewState, &mut Sources) -> Vec<Effect>,
+    ) -> Vec<Effect> {
+        (self.toolkit).turn(&mut self.view, &mut self.sources, input)
     }
 
     fn turn(&mut self) {
-        pages_upkeep(&mut self.view, &self.sources);
+        self.turn_of(|_, _| Vec::new());
     }
 
     fn allow(&mut self, permission: Permissions, on: bool) {
         self.does(AdminCommand::SetRolePermission(permission, on));
     }
 
+    /// Another text in the name field: the next turn takes it.
     fn types(&mut self, name: &str) {
-        self.view.admin.role_name_typed = Some(name.to_owned());
-        self.turn();
+        let held = |held: &mut Owned| held.role_name = name.to_owned();
+        self.toolkit.types(&self.view, &self.sources, held);
     }
 
     /// The role as the party has it.
@@ -75,19 +87,21 @@ impl Editor {
         let mut now = self.now();
         change(&mut now);
         now.revision += 1;
-        let party = data(&mut self.sources);
-        let everyone = v2::Role::clone(party.roles.get(EVERYONE).expect("everyone"));
-        party.roles = table(vec![everyone, now], |role| role.id);
-        self.turn();
+        self.turn_of(|_, sources| {
+            let party = data(sources);
+            let everyone = v2::Role::clone(party.roles.get(EVERYONE).expect("everyone"));
+            party.roles = table(vec![everyone, now], |role| role.id);
+            Vec::new()
+        });
     }
 
     fn shown(&self) -> Role {
-        let state = project(&self.sources, &self.view, NOW);
+        let state = self.toolkit.shown(&self.view, &self.sources);
         state.party_admin.roles.draft.clone()
     }
 
     fn unsaved(&self) -> bool {
-        let state = project(&self.sources, &self.view, NOW);
+        let state = self.toolkit.shown(&self.view, &self.sources);
         state.party_admin.roles.unsaved()
     }
 
@@ -111,8 +125,7 @@ impl Editor {
             then: ask.then,
             result,
         };
-        settle(&mut self.view, &self.sources, outcome, NOW);
-        self.turn();
+        self.turn_of(|view, sources| settle(view, sources, outcome, NOW));
     }
 }
 
@@ -256,6 +269,74 @@ fn a_name_is_compared_as_the_party_keeps_it() {
     editor.answers(ask, Ok(Answer::Saved(revision)));
     assert!(!editor.unsaved());
     editor.changed(|role| role.name = "Guardian".to_owned());
+    assert_eq!(editor.shown().name, "Guardian");
+    assert!(editor.save().is_none());
+}
+
+/// The name was not sent: while the save is under way, a space at its end is
+/// no more of a change than before.
+#[test]
+fn a_space_typed_during_a_save_takes_no_name_back() {
+    let mut editor = Editor::open();
+    editor.allow(Permissions::BAN_MEMBERS, true);
+    let (ask, _) = editor.save().expect("a change");
+    editor.types("Moderator ");
+    editor.changed(|role| {
+        role.permissions |= Permissions::BAN_MEMBERS.bits();
+        role.name = "Guardian".to_owned();
+    });
+    let revision = editor.now().revision;
+    editor.answers(ask, Ok(Answer::Saved(revision)));
+    assert_eq!(editor.shown().name, "Guardian");
+    assert!(!editor.unsaved());
+    assert!(editor.save().is_none());
+}
+
+/// The name was sent: what the party still has is another once it is there.
+#[test]
+fn a_name_that_is_typed_back_during_its_save_is_a_change() {
+    let mut editor = Editor::open();
+    editor.types("Watch");
+    let (ask, _) = editor.save().expect("a change");
+    editor.types("Moderator");
+    editor.changed(|role| role.name = "Watch".to_owned());
+    let revision = editor.now().revision;
+    editor.answers(ask, Ok(Answer::Saved(revision)));
+    assert_eq!(editor.shown().name, "Moderator");
+    let (_, update) = editor.save().expect("the name back");
+    assert_eq!(update.name.as_deref(), Some("Moderator"));
+}
+
+/// The party has the name that was sent, and then somebody gives the role
+/// another: no late answer makes the old one a change again, and none that
+/// never comes.
+#[test]
+fn a_name_the_party_took_is_over_before_the_answer() {
+    for result in [Ok(Answer::Saved(2)), Err(RequestError::TimedOut)] {
+        let mut editor = Editor::open();
+        editor.types("Watch");
+        let (ask, _) = editor.save().expect("a change");
+        editor.changed(|role| role.name = "Watch".to_owned());
+        editor.changed(|role| role.name = "Guardian".to_owned());
+        assert_eq!(editor.shown().name, "Guardian");
+        editor.answers(ask, result);
+        assert_eq!(editor.shown().name, "Guardian");
+        assert!(editor.save().is_none());
+    }
+}
+
+/// The same while the window did not see the name that was sent.
+#[test]
+fn a_save_that_ended_well_lets_go_of_the_name_it_sent() {
+    let mut editor = Editor::open();
+    editor.types("Watch");
+    let (ask, _) = editor.save().expect("a change");
+    editor.changed(|role| {
+        role.name = "Guardian".to_owned();
+        role.revision += 1;
+    });
+    assert_eq!(editor.shown().name, "Watch");
+    editor.answers(ask, Ok(Answer::Saved(2)));
     assert_eq!(editor.shown().name, "Guardian");
     assert!(editor.save().is_none());
 }

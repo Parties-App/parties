@@ -82,6 +82,7 @@ async fn owner(server: &RealServer) -> (Seat, u64) {
     }))
     .await
     .expect("a channel")
+    .expect("seen")
     .id;
     soon(handle.open_chat(room)).await.expect("opens");
     let seat = Seat {

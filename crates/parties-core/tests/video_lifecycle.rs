@@ -56,6 +56,7 @@ async fn dropping_the_engines_ends_every_pipeline_thread() {
     }))
     .await
     .expect("a voice room")
+    .expect("seen")
     .id;
     let code = soon(handle.request(v2::CreateJoinCode::default()))
         .await

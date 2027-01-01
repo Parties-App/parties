@@ -17,6 +17,12 @@ use super::{
 };
 use crate::components::control::INERT;
 
+/// So many nodes that changed are drawn anew each by itself. For each the toolkit
+/// looks through all that is in the window, this page and the others, for where
+/// it lies: two thousand nodes of four full pages took it seconds. More than
+/// these are drawn with all they lie in, from the root on: that is one.
+pub(super) const MAX_BY_THEMSELVES: usize = 64;
+
 /// See the module.
 #[derive(Clone, Default)]
 pub(super) struct Shown {
@@ -182,7 +188,26 @@ impl Shown {
                 wakes.each.push(Arc::clone(key));
             }
         }
+        if wakes.together.len() > MAX_BY_THEMSELVES {
+            let holders = self.holders_of(&wakes.together);
+            wakes.together.extend(holders);
+        }
         wakes
+    }
+
+    /// All that these nodes lie in, up to the root.
+    fn holders_of(&self, keys: &BTreeSet<Arc<str>>) -> BTreeSet<Arc<str>> {
+        let parent_of = |key: &str| self.key_at(self.spots.get(key)?.parent?);
+        let mut holders = BTreeSet::new();
+        for key in keys {
+            let mut holder = parent_of(key);
+            // What holds one that is there already is there as well.
+            while let Some(key) = holder.filter(|key| !holders.contains(key)) {
+                holder = parent_of(&key);
+                holders.insert(key);
+            }
+        }
+        holders
     }
 
     /// How much is seen of the node at this place, from 0 to 1.

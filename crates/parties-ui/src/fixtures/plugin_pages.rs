@@ -2,6 +2,7 @@
 //! what its tests are written with. No plugin runs for them.
 
 pub mod hostile;
+pub mod many;
 mod music;
 mod poker;
 

@@ -15,6 +15,7 @@ use parties_proto::bytes::Bytes;
 
 use super::{
     PageGiven,
+    faces::Faces,
     focus::Focus,
     heart::Hand,
     moving::Beats,
@@ -66,6 +67,7 @@ pub(super) struct Board {
     changing: Mutex<Texts>,
     pages: Mutex<Pages>,
     pub pictures: Mutex<Pictures>,
+    pub faces: Faces,
     pub beats: Beats,
     pub focus: Focus,
     /// Where the page lies in the window.
@@ -144,6 +146,7 @@ impl PageBoard {
             turns: turns.clone(),
             pages: Mutex::default(),
             pictures: Mutex::default(),
+            faces: Faces::default(),
             beats: Beats::default(),
             focus: Focus::default(),
             place: ElementRef::new(),
@@ -411,6 +414,7 @@ impl Board {
             }
             self.focus.hand_on(&before, &after);
             self.beats.keep(|key| after.spots.contains_key(key));
+            self.faces.keep(|key| after.spots.contains_key(key));
             self.beats.draw_next(wakes.each);
             // The page before is not drawn any more, nor are its pictures.
             decoding::look_after(self);

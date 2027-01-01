@@ -36,6 +36,7 @@ use parties_ui::{
             flickering, full_of_pictures, full_of_text, long_list, new_first,
             one_member_everywhere, one_picture_everywhere, other_width,
         },
+        many::{Kind, MOST, Other, many, names, pictured_people},
         people,
     },
     theme::{self, LightId, Tokens},
@@ -45,8 +46,8 @@ use parties_ui::{
 const PAGES: u32 = 300;
 /// The same for a page that is made to hurt.
 const HURTING_PAGES: u32 = 10;
-/// How long pages come by the clock.
-const LONG: Duration = Duration::from_secs(4);
+/// How long pages come by the clock, in seconds, unless `SECONDS` says it.
+const LONG: f32 = 4.0;
 /// Between two of them.
 const BETWEEN: Duration = Duration::from_millis(33);
 /// Between two frames of the window.
@@ -212,6 +213,9 @@ fn measure(name: &str, pages: u32, page: impl Fn(u32) -> Arc<Page>) {
 
 /// `change` is called for each page of the window, 30 times a second.
 fn share(name: &str, count: usize, change: impl Fn(&PageBoard, u32)) {
+    let long = std::env::var("SECONDS").ok();
+    let long = long.and_then(|long| long.parse().ok()).unwrap_or(LONG);
+    let long = Duration::from_secs_f32(long);
     let mut window = Window::of(count);
     let boards = window.boards.clone();
     let changes = |round: u32| {
@@ -222,14 +226,14 @@ fn share(name: &str, count: usize, change: impl Fn(&PageBoard, u32)) {
     changes(0);
     // What the first drawing costs is said for each page by itself.
     let begins = Instant::now();
-    while begins.elapsed() < LONG / 4 {
+    while begins.elapsed() < long / 4 {
         window.frame(Instant::now());
         std::thread::sleep(FRAME);
     }
     let begun = Instant::now();
     let mut passes = Vec::new();
     let (mut round, mut given) = (0, Instant::now());
-    while begun.elapsed() < LONG {
+    while begun.elapsed() < long {
         if given.elapsed() >= BETWEEN {
             given = Instant::now();
             round += 1;
@@ -260,7 +264,9 @@ fn shares() {
         board.show(&other_width(round, 260));
     });
     share("1,900 texts crowded out and back", 1, |board, round| {
-        board.show(&crowded_out(round));
+        // One way and back, but not in step: a page that has its turn at each
+        // second change would find the one that is drawn already.
+        board.show(&crowded_out(round.count_ones()));
     });
     for what in Flicker::ALL {
         let pages = [0, 1, 2, 3, 4].map(|round| flickering(what, round, 1_999));
@@ -288,6 +294,52 @@ fn shares() {
         share(&name, count, |board, round| {
             board.show(&pages[round as usize % pages.len()]);
         });
+    }
+}
+
+/// Every kind of thing a page has, as many of it as there can be and each another
+/// one each time, on one page and on several. Only those whose names have all
+/// the words that follow `kinds`: `kinds Face Opacity 4`.
+fn kinds() {
+    let words: Vec<String> = std::env::args().skip(2).collect();
+    let is_asked = |name: &str| {
+        let mut of_name = name.split(' ');
+        words.iter().all(|word| of_name.any(|own| own == word))
+    };
+    let file = cover(64, [20, 40, 160], [250, 180, 90]);
+    for kind in Kind::ALL {
+        for count in [1, 2, 4] {
+            for other in Other::ALL {
+                let name = format!("{kind:?} {other:?} {count}");
+                if !is_asked(&name) {
+                    continue;
+                }
+                let pages = [0, 1, 2, 3, 4].map(|round| many(kind, other, MOST, round));
+                share(&name, count, |board, round| {
+                    board.show(&pages[round as usize % pages.len()]);
+                    // Each board has its first page in one of these rounds.
+                    if round < count as u32 {
+                        board.set_people(pictured_people());
+                        for name in names() {
+                            board.set_picture(&name, Some(file.clone()));
+                        }
+                    }
+                });
+            }
+            // What no page says, and the turns of all of them have to hold.
+            let name = format!("{kind:?} Speaks {count}");
+            if kind == Kind::Face && is_asked(&name) {
+                let page = many(kind, Other::Content, MOST, 0);
+                share(&name, count, |board, round| {
+                    if round < count as u32 {
+                        board.set_people(pictured_people());
+                        board.show(&page);
+                    }
+                    let all = (1..=6).filter(|_| round.is_multiple_of(2));
+                    board.set_speaking(all.collect());
+                });
+            }
+        }
     }
 }
 
@@ -321,6 +373,9 @@ fn main() {
     }
     if is_asked("share") {
         shares();
+    }
+    if is_asked("kinds") {
+        kinds();
     }
     if is_asked("moving") {
         moving();

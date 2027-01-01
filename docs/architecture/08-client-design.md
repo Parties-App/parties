@@ -5174,9 +5174,13 @@ of 60 characters at most and lies inside of the page. The names of its nodes
 begin with `page:` for the window and cannot be taken for ours. It has no key of
 its own, so every shortcut works while the keyboard is in it. All pages together
 have a third of the time of the window's thread, as long as no turn is longer
-than half a second (21, section 5.7). And no node is drawn into a
-layer, which is a texture as large as the node: fading goes into the colours
-(`look.rs`), and the picture of a member is faded by itself. What a page changes
+than half a second, and none that was measured is (21, section 5.7). For that,
+more than 64 nodes that changed are drawn as one, with all they lie in, and not
+each by itself (`shown.rs`); and a member is one component: the page waits
+itself for the pixels of the client's pictures, and draws those that came in its
+turns (`faces.rs`). And no node is drawn into a layer, which is a texture as
+large as the node: fading goes into the colours (`look.rs`), and the pixels of a
+picture are faded by themselves. What a page changes
 does not blend either: each frame of a blend is work for each node in it, and
 the time of the pages counts turns. Only the control the person is on blends
 (`used.rs`). Only what is being pressed has a layer, as every control of ours.

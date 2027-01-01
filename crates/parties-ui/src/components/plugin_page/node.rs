@@ -25,6 +25,7 @@ use parties_plugin_api::page::{
 
 use super::{
     board::{PageBoard, Seen, locked},
+    faces::Face,
     focus::Heir,
     holders,
     look::{Dressed, Look, Paint, ink_of, role},
@@ -37,7 +38,7 @@ use super::{
 };
 use crate::{
     components::{
-        avatar::{AvatarLook, avatar},
+        avatar::{AvatarLook, avatar_with},
         control::{Role as Is, Said},
         icon::icon,
         surface::FILL,
@@ -233,10 +234,25 @@ fn face(of: &Drawing<'_>, member: u64) -> Built {
     let person = of.seen.shown.people.get(&member);
     let nobody = Avatar::monogram("");
     let shown = person.map_or(&nobody, |person| &person.avatar);
-    let look = AvatarLook::plain(square(of.node, AVATAR))
+    let size = square(of.node, AVATAR);
+    let look = AvatarLook::plain(size)
         .speaking(of.seen.shown.speaking.contains(&member))
-        .on_page(of.paint.seen);
-    let place = in_the_middle(of).child(avatar(&of.paint, shown, look));
+        .on_page();
+    let board = of.board.board();
+    let picture = shown.picture.as_ref();
+    let picture = picture.and_then(|picture| match board.face(of.key, picture, size) {
+        Face::Later => Some(Stack::new().size(size, size)),
+        Face::Here(pixels) => {
+            // Cut by what it lies in, as every other picture of a member is: by
+            // itself it is as round, but not at each pixel of the edge.
+            let pixels = covering(of, pixels, 0.0).size(size, size);
+            let round = Stack::new().size(size, size).rounded(size / 2.0).clip();
+            Some(round.child(pixels))
+        }
+        Face::Broken => None,
+    });
+    let drawn = avatar_with(&of.paint, picture, &shown.initials, look);
+    let place = in_the_middle(of).child(drawn);
     let is_quiet = of.node.name.is_some();
     match person.filter(|_| !is_quiet) {
         Some(person) => place.role(Is::Image).called(&person.name).into(),

@@ -29,6 +29,8 @@ const LONGEST_NAME: usize = 256;
 /// of the program: how many lines it makes does not hang on the fonts of the
 /// system.
 const HALF_A_LINE: &str = "WWWWWWWWWWWWWWWWWW ";
+/// The same for the texts of a dialog: one word to a line.
+const WIDE: &str = "WWWWWWWWWWWWWWWWWWWW ";
 /// The smallest window there is.
 const SMALLEST: (u32, u32) = (WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
 
@@ -159,6 +161,46 @@ fn no_name_pushes_the_buttons_of_a_dialog_away() {
                 let bounds = shell.bounds(button);
                 let bottom = bounds.1 + bounds.3;
                 assert!(bottom < size.1 as f32, "{piece:?} {size:?}: {bounds:?}");
+            }
+        }
+    }
+}
+
+/// How many lines a text makes hangs on its letters, and nobody can reckon it
+/// from their number: here a line holds a third of what it usually does. The
+/// buttons stay in the window and on the dialog, whatever scrolls over them.
+#[test]
+fn no_number_of_lines_pushes_the_buttons_of_a_dialog_away() {
+    let none = Pictures::none();
+    for times in [6, 19, LONGEST / WIDE.len()] {
+        let text = WIDE.repeat(times);
+        let dialogs = [
+            (glass_plugin_channels(&none), &["plugin-channels-done"][..]),
+            (
+                glass_plugin_remove(&none),
+                &["prompt-cancel", "prompt-accept"],
+            ),
+            (
+                glass_plugin_offered(&none, true),
+                &["prompt-cancel", "prompt-accept"],
+            ),
+            (
+                glass_plugin_not_added(&none),
+                &["prompt-cancel", "plugin-choose-another"],
+            ),
+        ];
+        for (state, buttons) in dialogs {
+            for size in [(1440, 900), SMALLEST] {
+                let model = ShellModel::new(saying(state.clone(), &text));
+                let mut shell = Harness::on_model_in(model, false, size);
+                let dialog = shell.bounds("prompt");
+                let foot = dialog.1 + dialog.3;
+                assert!(foot <= size.1 as f32, "{times} {size:?}: {dialog:?}");
+                for button in buttons {
+                    let bounds = shell.bounds(button);
+                    let bottom = bounds.1 + bounds.3;
+                    assert!(bottom < foot, "{times} {size:?} {button}: {bounds:?}");
+                }
             }
         }
     }

@@ -21,8 +21,8 @@ pub(super) fn handle(state: &mut ShellState, command: PluginCommand) {
         }),
         PluginCommand::LeaveSetting(setting) => change(state, |settings| {
             on_row(settings, &setting.key, |row| {
-                if !check(row) && matches!(row.change(), Ok(None)) && !row.is_replaced {
-                    row.text = SettingText::plain(row.saved.as_str());
+                if !check(row) && matches!(row.change(), Ok(None)) {
+                    rest(row);
                 }
             });
         }),

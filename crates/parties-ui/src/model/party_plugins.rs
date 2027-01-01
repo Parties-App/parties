@@ -15,7 +15,7 @@ pub use self::adding::{
 };
 pub use self::settings::{
     PluginSettings, SettingChange, SettingFocus, SettingName, SettingRefused, SettingRow,
-    SettingText, SettingsUnsaved, bounds,
+    SettingText, SettingsUnsaved, bounds, setting_change,
 };
 
 /// The page, as long as it is open.

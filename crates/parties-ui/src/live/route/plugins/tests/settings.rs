@@ -6,20 +6,36 @@ use parties_proto::v2::{
 };
 
 use super::super::super::super::testing::plugins::{setting, with_settings};
-use super::super::super::super::testing::role;
+use super::super::super::super::testing::{EVERYONE, role, table};
 use super::super::super::super::view::Owned;
 use super::*;
 use crate::fixtures::party_plugins::edit;
 use crate::live::effect::SaveNumber;
 use crate::model::{PluginSettings, SettingName, SettingRow, SettingsUnsaved};
+use parties_perm::Permissions;
 
 mod answers;
+mod compared;
 mod drafts;
 mod lists;
 mod roles;
 mod secrets;
 
 const KEYS: [&str; 5] = ["name", "chips", "open", "pace", "token"];
+
+/// Two roles of the party.
+const HOSTS: u64 = 71;
+const GUESTS: u64 = 72;
+
+fn has_roles(page: &mut Page, ids: &[u64]) {
+    let named = ids.iter().enumerate().map(|(place, id)| {
+        let position = u32::try_from(place).expect("a few") + 1;
+        role(*id, &format!("role {id}"), position, Permissions::EMPTY)
+    });
+    let everyone = role(EVERYONE, "everyone", 0, Permissions::EMPTY);
+    let roles = named.chain([everyone]).collect();
+    data(&mut page.sources).roles = table(roles, |role| role.id);
+}
 
 /// One of each kind, all of them saved.
 fn all() -> Vec<PluginSetting> {
@@ -36,6 +52,13 @@ fn music() -> ListedPlugin {
     let mut music = with_settings(MUSIC, all());
     music.info.name = "Music".to_owned();
     music
+}
+
+/// The plugin while the party reads it.
+fn read() -> ListedPlugin {
+    let mut read = with_settings(MUSIC, Vec::new());
+    read.info.state = PluginState::Checking as i32;
+    read
 }
 
 /// The page with Music on show, and Poker after it.

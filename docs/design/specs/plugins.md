@@ -206,14 +206,14 @@ A place is `host`, with `*.` before it for all names below, and `:port` behind i
 | `toggle` | `switch` |
 | `choice` | `list_field` 220 by 44 |
 | `roles` | `role_badge` for each, and "Choose roles", which opens `Prompt::Pick`. More than two: the first two and "+3" (`plugins-setting-more-roles`). The dialog says whose setting it is (`plugins-choose-roles-text`) and ends with "Done" (`common-done`), for what is chosen waits for the save as all changes do |
-| `secret` | The field of a text, masked as that of a PIN. There is one: "There is one" and "Replace", which puts an empty field with the keyboard in its place; it stays until a save, "Reset" or another plugin |
+| `secret` | The field of a text, masked as that of a PIN. There is one: "There is one" and "Replace", which puts an empty field with the keyboard in its place. An empty one is no change: "Reset" stays at rest, and the field closes again when the focus leaves it. With something in it, it stays until a save, "Reset" or another plugin. It does not close under a press: what is pressed is hit first. Another window in front does not take the focus from it |
 
 Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once. Another plugin chosen in the list drops them, as another role does on "Roles", and so does another party. They are still there when another page of the settings was open meanwhile. A new list leaves alone what was typed.
 
 - **The bar** is there for a plugin that has settings. It says `plugins-settings-change` "`<plugin>`: `<setting>`" for one change and `plugins-settings-changes` "`<plugin>`: 2 settings" for more. "Reset" (`common-reset`) puts the fields back. What keeps a save back is said whole: in the smallest window it goes on a second line, on every page with this bar.
 - **The order**: `switch` stays beside its words in the narrow card, all other controls go under them. A setting of a kind the client does not know is not shown.
 
-- **An empty field** sends no value: the setting goes back to what the plugin has for it, and the field shows that after the save. An empty field for a secret changes nothing.
+- **An empty field** sends no value: the setting goes back to what the plugin has for it, and the field shows that after the save. Where nobody gave it a value that is no change, and the field shows the value of the plugin again once it is left. An empty field for a secret changes nothing.
 - **A setting that is missing** (`is_missing`): the line of its control is `warning_line`, and under the control stands `plugins-setting-needed` "It cannot start without this.", Caption, `warning_text`. For a secret and for roles the empty field and "Choose roles" have it.
 - **A role that is gone** has no badge. While the value still names it, the hint of the setting is followed by `plugins-setting-role-gone` "A role that was chosen here was deleted.", Caption, `text_muted`. The next change of this setting leaves it out of what is sent, and nothing else has to be done.
 
@@ -257,7 +257,7 @@ Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The
 1. "Add from a file" opens the picker of the system for `.pplug`. The file is read on this computer. When that takes longer than 300 ms, the notice below says so.
 2. The dialog "Add `<name>`?" opens. Cancel sends nothing.
 3. "Approve and add" closes the dialog, and the file goes up. If the party has something else of this plugin by then than what the dialog said (another version or file, another approval, the plugin at all or not any more), nothing is sent: the file is read again and the right dialog opens, and whether the plugin is turned on follows the one that was answered last. But when what the party has by then is this very file, with everything approved or with nothing open but what the dialog showed as new, it is neither sent nor asked about once more: it is approved, and goes on as in step 4. The notice below stays until all is done, also when another page of the settings was open meanwhile.
-4. A new plugin is approved and turned on, and chosen in the list. When a setting is missing it stands as "Off until it is set up", and starts by itself once that is saved. An update stays as it was, on or off. A plugin of which nothing was ever approved counts as new (`is_update` is false in the list), also when its file is added a second time.
+4. A new plugin is approved and turned on, and chosen in the list, unless another was chosen meanwhile or something is typed into the settings of the one on show: that would be dropped, so the new one only stands in the list. When a setting is missing it stands as "Off until it is set up", and starts by itself once that is saved. An update stays as it was, on or off. A plugin of which nothing was ever approved counts as new (`is_update` is false in the list), also when its file is added a second time.
 
 **While it is on its way** a neutral notice stands over both cards, the one of "No role has the permission for activities", with a line of progress in it:
 
@@ -281,7 +281,7 @@ Block, padding 12 16, gap 12, across the whole width
 - The step is announced politely when it changes, and the percentage is not.
 - When the settings are closed it goes on. What went wrong is then a toast, `failed-add-plugin`, with the text of the table below behind it. A question that has to be answered once more (step 3) waits for the page, and the same toast says so once, with `plugins-add-look-again` behind it.
 
-**When it does not work** a dialog says so, with the look of "This file cannot be added": title HeadingPage, text Detail `text_secondary`, buttons at the right. "Close" is `common-close`, "Try again" is `common-try-again`, "Choose another file" is `plugins-choose-another`.
+**When it does not work** a dialog says so, with the look of "This file cannot be added": title HeadingPage, text Detail `text_secondary`, buttons at the right. "Close" is `common-close`, "Try again" is `common-try-again`, "Choose another file" is `plugins-choose-another`. In every dialog about a plugin the buttons stay when the window has no room for all of it, and what is over them scrolls as one.
 
 | What happened | Title | Key and text | Buttons |
 |---|---|---|---|

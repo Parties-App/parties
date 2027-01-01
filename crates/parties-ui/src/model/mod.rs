@@ -142,6 +142,7 @@ pub use self::{
         PluginNotice, PluginOffered, PluginOnItsWay, PluginRemoval, PluginRow, PluginSettings,
         PluginStep, PluginTone, PluginsOffer, PluginsState, Press, SettingChange, SettingFocus,
         SettingName, SettingRefused, SettingRow, SettingText, SettingsUnsaved, bounds,
+        setting_change,
     },
     party_profile::{PartyProfile, ProfileChange, ProfileProblem},
     paste::{MAX_PASTED_PICTURE_BYTES, MAX_PASTED_PICTURE_SIDE, Pasted, PastedPicture},

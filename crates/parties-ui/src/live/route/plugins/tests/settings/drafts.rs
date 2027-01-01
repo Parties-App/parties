@@ -2,6 +2,7 @@
 //! it, and belongs to the plugin it was made for.
 
 use super::*;
+use parties_proto::limits::{MAX_PLUGIN_SETTING_CHARS, MAX_PLUGIN_SETTINGS};
 
 #[test]
 fn nothing_is_changed_at_first_and_a_save_asks_for_nothing() {
@@ -266,4 +267,37 @@ fn a_plugin_that_was_added_waits_in_the_list() {
     page.press(PluginCommand::ResetSettings(MUSIC.to_owned()));
     page.now_has(music());
     assert_eq!(page.field("name"), "blue", "it does not come later either");
+}
+
+/// What is wrong with all of them together no field says: the bar does, and
+/// "Save" is at rest. A save that comes another way, from a shortcut or a
+/// test, sends nothing either.
+#[test]
+fn what_is_too_much_for_one_request_is_not_sent() {
+    let long = "\u{1f3b2}".repeat(MAX_PLUGIN_SETTING_CHARS);
+    let most = u32::try_from(MAX_PLUGIN_SETTING_CHARS).expect("it is small");
+    let keys: Vec<String> = (0..MAX_PLUGIN_SETTINGS)
+        .map(|place| format!("text-{place}"))
+        .collect();
+    let texts = keys.iter().map(|key| {
+        let mut text = setting(key, Kind::Text, "");
+        text.most_chars = most;
+        text
+    });
+    let mut page = Page::with(&[with_settings(MUSIC, texts.collect())]);
+    for key in &keys {
+        page.types(key, &long);
+    }
+    assert!(matches!(page.unsaved(), Some(SettingsUnsaved::Problem(_))));
+    page.save();
+    assert!(page.asked.iter().all(is_list), "nothing is sent");
+    let settings = page.settings().unwrap();
+    assert!(!settings.saving);
+    assert!(settings.rows.iter().all(|row| !row.is_wrong()));
+    // With fewer it goes.
+    for key in &keys[2..] {
+        page.types(key, "");
+    }
+    page.save();
+    assert_eq!(page.saved().1.len(), 2);
 }

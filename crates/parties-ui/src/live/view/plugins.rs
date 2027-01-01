@@ -20,7 +20,7 @@ use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2;
 
 pub use self::adding::{Adding, AddingBook, AddingStep, NotAdded};
-pub use self::settings::{NotSaved, SettingsDraft, says_its_settings};
+pub use self::settings::{Known, NotSaved, SettingsDraft, says_its_settings};
 use self::under_way::UnderWay;
 pub use self::under_way::{PluginWish, WishAnswered};
 use super::{ViewState, stays_or_next};
@@ -205,6 +205,9 @@ impl PluginsView {
     pub fn leave_page(&mut self) {
         self.focus = None;
         let left = self.page.take();
+        if let Some(draft) = self.draft.as_mut().filter(|_| left.is_some()) {
+            draft.leave_all();
+        }
         let under_way = left.and_then(|page| self.under_way.get_mut(&page.session));
         if let Some(under_way) = under_way {
             under_way.told();
@@ -324,20 +327,17 @@ impl PluginsView {
         match plugins {
             Some(list) => {
                 let draft = self.draft.as_mut().filter(|draft| draft.session == session);
-                let before = draft.as_ref().and_then(|draft| page.plugin(&draft.plugin));
-                let before = before.map(|held| held.plugin.clone());
+                let draft = draft.map(|draft| {
+                    draft.list_came();
+                    &*draft
+                });
                 let is_first = page.list.is_none();
                 page.take(list.plugins, now_ms);
-                if let Some(draft) = draft.as_ref().filter(|_| is_first) {
+                if let Some(draft) = draft.filter(|_| is_first) {
                     page.choose(&draft.plugin);
                 }
                 if let Some(added) = self.adding.take_added(session).filter(|_| draft.is_none()) {
                     page.choose(&added);
-                }
-                if let Some(draft) = draft
-                    && let Some(now) = page.plugin(&draft.plugin)
-                {
-                    draft.follow(before.as_ref(), &now.plugin);
                 }
                 let there = page.list.iter().flatten();
                 under_way.only(there.map(|held| &held.plugin.info));

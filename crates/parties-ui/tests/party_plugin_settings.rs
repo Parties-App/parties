@@ -1,114 +1,27 @@
-//! Headless tests of the settings of a plugin: their controls, the bar under
-//! the page, and what is left of a secret.
+//! Headless tests of the settings of a plugin: their controls, and the bar
+//! under the page.
 
 mod common;
 
-use std::sync::{Arc, Mutex};
-
-use common::{Harness, audit, close, key::type_text};
-use lurq::app::ClipboardWriter;
+use common::{
+    Harness, close,
+    key::type_text,
+    plugin_settings::{
+        CHIPS, DEALERS, PACE, RANKING, REPLACE, SECRET, SMALLEST, TABLE, WATCHING, at, empty, page,
+        replaced, row, tab_to, turns,
+    },
+};
 use parties_plugin_api::manifest::SettingKind;
 use parties_proto::v2::PluginSettingFault;
 use parties_ui::{
-    ShellModel,
     fixtures::{
         Pictures,
         party_plugins::{
-            edit_settings, glass_plugin_settings, glass_plugin_settings_missing,
-            glass_plugin_settings_wrong,
+            edit_settings, glass_plugin_settings_missing, glass_plugin_settings_wrong,
         },
     },
-    model::{PluginSettings, SettingFocus, SettingRefused, SettingRow, ShellState},
-    theme::metrics::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH},
+    model::{PluginSettings, SettingFocus, SettingRefused},
 };
-
-const SMALLEST: (u32, u32) = (WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
-const SECRET: &str = "swordfish";
-
-// The settings of the fixtures, by their place.
-const TABLE: &str = "plugin-setting-0-input";
-const CHIPS: &str = "plugin-setting-1-input";
-const WATCHING: &str = "plugin-setting-2-switch";
-const PACE: &str = "plugin-setting-3-field";
-const DEALERS: &str = "plugin-setting-4-choose";
-const REPLACE: &str = "plugin-setting-5-replace";
-const RANKING: &str = "plugin-setting-5-input";
-
-fn page() -> ShellState {
-    glass_plugin_settings(&Pictures::none())
-}
-
-fn at((width, height): (u32, u32), state: ShellState) -> Harness {
-    Harness::on_model_in(ShellModel::new(state), false, (width, height))
-}
-
-fn settings(shell: &Harness) -> PluginSettings {
-    let state = shell.model.snapshot();
-    let settings = state.party_admin.plugins.settings();
-    settings.expect("it has settings").clone()
-}
-
-fn row(shell: &Harness, key: &str) -> SettingRow {
-    settings(shell).row(key).expect("this setting").clone()
-}
-
-fn tab_to(shell: &mut Harness, id: &str) {
-    for _ in 0..80 {
-        if shell.focused().as_deref() == Some(id) {
-            return;
-        }
-        shell.key("Tab");
-    }
-    panic!("Tab does not come to {id}");
-}
-
-/// The keyboard is in the field, and what it held is gone.
-fn empty(shell: &mut Harness, id: &str) {
-    tab_to(shell, id);
-    edit_key(shell, "a");
-    shell.key("Delete");
-}
-
-/// Ctrl and `key`, or Command where that is the key of the system.
-fn edit_key(shell: &mut Harness, key: &str) {
-    let apple = cfg!(target_os = "macos");
-    let code = format!("Key{}", key.to_uppercase());
-    let key = key.to_owned();
-    let (tree, ctrl, command) = (&mut shell.tree, !apple, apple);
-    tree.key_down_with_meta(key.clone(), code.clone(), false, ctrl, false, command);
-    tree.key_up_with_meta(key, code, false, ctrl, false, command);
-    shell.pass();
-}
-
-/// Everything the window says of a text beside the field that holds it, and
-/// the state.
-fn is_anywhere(shell: &Harness, text: &str) -> bool {
-    let nodes = audit::nodes(&shell.tree).into_iter();
-    let nodes = nodes.filter(|node| node.tag != "TextInput");
-    let mut drawn = nodes.filter_map(|node| node.text);
-    let state = format!("{:?}", shell.model.snapshot());
-    drawn.any(|drawn| drawn.contains(text)) || state.contains(text)
-}
-
-/// The owner of the state has another one, made from what the window holds,
-/// while the user goes on: as the client on another thread does it.
-fn turns(
-    shell: &mut Harness,
-    meanwhile: impl FnOnce(&mut Harness),
-    change: impl FnOnce(&mut PluginSettings),
-) {
-    let base = shell.model.snapshot();
-    let mut state = base.clone();
-    edit_settings(&mut state, change);
-    meanwhile(shell);
-    shell.model.apply_over(&base, state);
-    shell.pass();
-}
-
-fn replaced(settings: &mut PluginSettings) {
-    let row = settings.rows.iter_mut().find(|row| row.key == "ranking");
-    row.expect("the secret").is_replaced = true;
-}
 
 // --- The controls ---
 
@@ -354,95 +267,6 @@ fn the_settings_rest_with_the_plugin_and_the_save_with_a_save() {
     assert!(shell.exists("plugin-settings-reset"));
 }
 
-// --- Secrets ---
-
-/// The field is opened, takes the keyboard, shows marks, and is gone with what
-/// was typed once it is saved.
-#[test]
-fn a_secret_is_replaced_and_nothing_of_it_stays() {
-    let mut shell = Harness::with(page());
-    shell.click(REPLACE);
-    shell.pass();
-    assert_eq!(shell.focused().as_deref(), Some(RANKING));
-    assert!(
-        shell.exists("plugin-settings-saved"),
-        "an empty field is none"
-    );
-    type_text(&mut shell, SECRET);
-    assert!(!is_anywhere(&shell, SECRET));
-    assert_eq!(&*row(&shell, "ranking").text, SECRET);
-    shell.click("plugin-settings-save");
-    shell.pass();
-    assert!(shell.exists(REPLACE) && !shell.exists(RANKING));
-    assert!(row(&shell, "ranking").text.is_empty());
-    assert!(!is_anywhere(&shell, SECRET));
-}
-
-/// The toolkit keeps what a field held to undo it: the one that was emptied is
-/// another one.
-#[test]
-fn undo_brings_no_secret_back() {
-    let missing = glass_plugin_settings_missing(&Pictures::none());
-    for state in [page(), missing] {
-        for ends in ["plugin-settings-save", "plugin-settings-reset"] {
-            let mut state = state.clone();
-            edit_settings(&mut state, |settings| {
-                // It is the only thing that is missing, and can be saved.
-                settings.rows.retain(|row| row.key == "ranking");
-            });
-            let mut shell = Harness::with(state);
-            open_secret(&mut shell);
-            type_text(&mut shell, SECRET);
-            // A run of typing is one step back, to what was before it: what
-            // is typed after another edit makes the secret such a step.
-            shell.key("Backspace");
-            type_text(&mut shell, "!");
-            tab_to(&mut shell, ends);
-            shell.key("Enter");
-            open_secret(&mut shell);
-            for _ in 0..3 {
-                edit_key(&mut shell, "z");
-                assert!(row(&shell, "ranking").text.is_empty(), "{ends}");
-            }
-        }
-    }
-}
-
-/// The keyboard is in the field of the only setting, a secret.
-fn open_secret(shell: &mut Harness) {
-    if shell.exists("plugin-setting-0-replace") {
-        shell.click("plugin-setting-0-replace");
-        shell.pass();
-    }
-    tab_to(shell, "plugin-setting-0-input");
-}
-
-#[derive(Default)]
-struct Copied(Mutex<Vec<String>>);
-
-impl ClipboardWriter for Copied {
-    fn write_text(&self, text: &str) -> bool {
-        self.0.lock().expect("the clipboard").push(text.to_owned());
-        true
-    }
-}
-
-#[test]
-fn a_secret_cannot_be_copied_or_cut() {
-    let mut shell = Harness::with(page());
-    let copied = Arc::new(Copied::default());
-    let writer: Arc<dyn ClipboardWriter> = Arc::clone(&copied) as _;
-    shell.tree.set_clipboard_writer(Some(writer));
-    shell.click(REPLACE);
-    shell.pass();
-    type_text(&mut shell, SECRET);
-    for key in ["a", "c", "x"] {
-        edit_key(&mut shell, key);
-    }
-    assert!(copied.0.lock().expect("the clipboard").is_empty());
-    assert_eq!(&*row(&shell, "ranking").text, SECRET);
-}
-
 // --- The client on another thread ---
 
 /// A list comes while somebody types: no letter is lost, wherever the others
@@ -463,6 +287,21 @@ fn what_is_typed_while_a_list_comes_stays() {
     assert_eq!(&*row(&shell, "table").text, "Blue");
     assert_eq!(&*row(&shell, "chips").text, "2000");
     assert_eq!(shell.focused().as_deref(), Some(TABLE));
+}
+
+/// The plugin has a setting of another kind under that name by now: what is
+/// typed meanwhile was for the one before.
+#[test]
+fn a_setting_of_another_kind_has_a_field_of_its_own() {
+    let mut shell = Harness::with(page());
+    empty(&mut shell, CHIPS);
+    turns(
+        &mut shell,
+        |shell| type_text(shell, "71"),
+        |settings| settings.rows[1].kind = settings.rows[0].kind.clone(),
+    );
+    // The one that was typed into is gone, and nobody is in the new one.
+    assert_eq!(&*row(&shell, "chips").text, "1000");
 }
 
 /// Another plugin with settings of the same names, or the same plugin in

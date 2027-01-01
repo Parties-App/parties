@@ -19,7 +19,11 @@ fn number(least: f64, most: f64, step: Option<f64>) -> SettingKind {
 }
 
 fn row(key: &str, kind: SettingKind, saved: &str, typed: &str) -> SettingRow {
-    setting_row(key, ("Label", ""), kind, saved).with_text(typed)
+    let row = setting_row(key, ("Label", ""), kind, saved).with_text(typed);
+    SettingRow {
+        is_set: true,
+        ..row
+    }
 }
 
 fn settings(rows: Vec<SettingRow>) -> PluginSettings {
@@ -55,6 +59,16 @@ fn only_what_the_party_would_keep_otherwise_is_a_change() {
     assert_eq!(of(text(9), "blue", "  "), Ok(Some(SettingChange::Default)));
     assert_eq!(of(number(0.0, 9.0, None), "5", "5.0"), Ok(None));
     assert_eq!(of(number(0.0, 9.0, None), "5", "06"), plain("6"));
+}
+
+/// An empty field asks for what the plugin has, and that is there already.
+#[test]
+fn empty_is_no_change_where_nobody_gave_a_value() {
+    for typed in ["", "  "] {
+        let mut row = row("a", text(9), "blue", typed);
+        row.is_set = false;
+        assert_eq!(row.change(), Ok(None));
+    }
 }
 
 #[test]

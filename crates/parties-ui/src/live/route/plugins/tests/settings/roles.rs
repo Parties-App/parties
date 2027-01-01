@@ -1,26 +1,11 @@
 //! The roles of a setting.
 
 use super::*;
-use crate::live::testing::table;
-use crate::live::testing::{EVERYONE, ME};
+use crate::live::testing::ME;
 use crate::model::{Picker, Prompt};
-use parties_perm::Permissions;
-
-const HOSTS: u64 = 71;
-const GUESTS: u64 = 72;
 
 fn dealers(value: &str) -> ListedPlugin {
     with_settings(MUSIC, vec![setting("dealers", Kind::Roles, value)])
-}
-
-fn has_roles(page: &mut Page, ids: &[u64]) {
-    let named = ids.iter().enumerate().map(|(place, id)| {
-        let position = u32::try_from(place).expect("a few") + 1;
-        role(*id, &format!("role {id}"), position, Permissions::EMPTY)
-    });
-    let everyone = role(EVERYONE, "everyone", 0, Permissions::EMPTY);
-    let roles = named.chain([everyone]).collect();
-    data(&mut page.sources).roles = table(roles, |role| role.id);
 }
 
 fn page_of(value: &str) -> Page {
@@ -183,4 +168,115 @@ fn the_dialog_goes_with_its_setting_and_with_the_page() {
         end(&mut page);
         assert!(page.view.prompt.is_none());
     }
+}
+
+/// Ticks a role, or takes its tick away, and is done.
+fn press(page: &mut Page, id: u64) {
+    choose(page);
+    page.go(Command::Pick(id));
+    done(page);
+}
+
+/// The one role that was added is deleted: nothing is changed any more, also
+/// where the party names another one that is gone, and the next list is shown.
+#[test]
+fn a_change_goes_with_the_only_role_it_added() {
+    const FILMS: u64 = 73;
+    for (had, has) in [("71", "71,73"), ("71,99", "71,73,99")] {
+        for is_left in [false, true] {
+            let mut page = page_of(had);
+            press(&mut page, GUESTS);
+            assert!(page.unsaved().is_some());
+            if is_left {
+                page.go(Command::ShowPartySettings(PartySettingsPage::Roles));
+            }
+            has_roles(&mut page, &[HOSTS]);
+            page.turn();
+            if is_left {
+                page.go(Command::ShowPartySettings(PartySettingsPage::Plugins));
+                page.lists(&[dealers(had)]);
+            }
+            assert_eq!(chosen(&page), [HOSTS], "{had}");
+            assert_eq!(page.unsaved(), None, "{had}");
+            has_roles(&mut page, &[HOSTS, FILMS]);
+            page.turn();
+            page.now_has(dealers(has));
+            assert_eq!(chosen(&page), [HOSTS, FILMS], "{had}");
+            assert_eq!(page.unsaved(), None, "{had}");
+            page.save();
+            assert!(page.asked.iter().all(is_list), "{had}");
+        }
+    }
+}
+
+/// The party reads the plugin, and the role that was added is deleted
+/// meanwhile: nothing waits any more.
+#[test]
+fn a_role_that_is_deleted_while_the_plugin_is_read_does_not_wait() {
+    let mut page = page_of("71");
+    press(&mut page, GUESTS);
+    page.now_has(read());
+    assert!(page.unsaved().is_some());
+    has_roles(&mut page, &[HOSTS]);
+    page.turn();
+    assert_eq!(page.unsaved(), None);
+    // Nor does one that was to be taken out, and is gone all the same.
+    let mut page = page_of("71,72");
+    press(&mut page, GUESTS);
+    page.now_has(read());
+    assert!(page.unsaved().is_some());
+    has_roles(&mut page, &[HOSTS]);
+    page.turn();
+    assert_eq!(page.unsaved(), None);
+}
+
+/// The party refused a role that was deleted, and without it nothing is to be
+/// saved: "then save" is said of nothing then. Once the value is no change,
+/// the refusal is a notice.
+#[test]
+fn a_refusal_goes_with_the_change_it_was_of() {
+    for role_goes_first in [false, true] {
+        let mut page = page_of("71,99");
+        press(&mut page, GUESTS);
+        page.save();
+        let (save, _) = page.saved();
+        let refused = Err(refuses("dealers", PluginSettingFault::NoSuchRole));
+        if role_goes_first {
+            has_roles(&mut page, &[HOSTS]);
+            page.turn();
+            assert!(page.settings().unwrap().saving, "its save is on its way");
+            page.save_ends(save, refused);
+            assert_eq!(page.toasts().len(), 1);
+            assert!(page.settings().unwrap().focus.is_none());
+        } else {
+            page.save_ends(save, refused);
+            assert!(page.row("dealers").is_wrong());
+            has_roles(&mut page, &[HOSTS]);
+            page.turn();
+        }
+        assert_eq!(chosen(&page), [HOSTS]);
+        assert_eq!(page.row("dealers").fault_text(), None);
+        assert_eq!(page.unsaved(), None);
+        for _ in 0..2 {
+            page.now_has(dealers("71,99"));
+            assert_eq!(page.row("dealers").fault_text(), None);
+        }
+    }
+}
+
+/// A role that came while the dialog was open, and that somebody else chose:
+/// the dialog did not show it, so "Done" says nothing of it.
+#[test]
+fn a_role_the_dialog_did_not_show_stays_as_it_was() {
+    const FILMS: u64 = 73;
+    let mut page = page_of("71");
+    choose(&mut page);
+    has_roles(&mut page, &[HOSTS, GUESTS, FILMS]);
+    page.turn();
+    page.now_has(dealers("71,73"));
+    page.go(Command::Pick(GUESTS));
+    done(&mut page);
+    assert_eq!(chosen(&page), [HOSTS, FILMS, GUESTS]);
+    page.save();
+    assert_eq!(page.saved().1, [change("dealers", "71,73,72")]);
 }

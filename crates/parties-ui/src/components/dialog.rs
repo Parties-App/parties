@@ -235,8 +235,11 @@ impl Component for DialogLayer {
             )
         } else if let Some(prompt) = prompt {
             let roles = model.party_admin().roles.list;
-            let high = match prompt {
-                Prompt::Report(_) | Prompt::Plugin(_) => Height::About,
+            let high = match &prompt {
+                Prompt::Report(_) => Height::About(None),
+                Prompt::Plugin(dialog) => {
+                    Height::About(Some(prompts::plugin::foot(&tokens, &model, dialog)))
+                }
                 _ => Height::AtLeast,
             };
             layer(
@@ -287,8 +290,9 @@ enum Height {
     /// About the height of the content, by which the dialog is placed. How
     /// many lines the names and sentences in it take is known only once they
     /// are laid out: the dialog is as high as they are, and scrolls where
-    /// the window ends.
-    About,
+    /// the window ends. Its buttons stay under what scrolls where they are
+    /// given apart from the content.
+    About(Option<Column>),
 }
 
 /// Whether the dialog of this name opens with the caret in a text field.
@@ -331,7 +335,7 @@ fn layer(
     tokens: &Tokens,
     model: &ShellModel,
     window: (f32, f32),
-    (id, size, high): (&'static str, (f32, f32), Height),
+    (id, size, mut high): (&'static str, (f32, f32), Height),
     content: impl Into<Element>,
 ) -> Stack {
     let (beside, inside, scrim) = (model.clone(), model.clone(), model.clone());
@@ -346,11 +350,18 @@ fn layer(
         .max(TITLE_BAR_HEIGHT);
     let below = (window.1 - y - DIALOG_MARGIN).max(0.0);
     let scrolls = height < size.1 || width < size.0;
-    let content: Element = if matches!(high, Height::About) {
-        ScrollVertical::new(content)
-            .scrollbar(scrollbar(tokens))
+    let content: Element = if let Height::About(foot) = &mut high {
+        Column::new()
             .width(FILL)
             .max_height(below)
+            .child(
+                ScrollVertical::new(content)
+                    .scrollbar(scrollbar(tokens))
+                    .width(FILL)
+                    .max_height(below)
+                    .flex_shrink(1.0),
+            )
+            .with_children(foot.take().map(|foot| foot.flex_shrink(0.0)))
             .into()
     } else if scrolls {
         ScrollVertical::new(
@@ -371,7 +382,7 @@ fn layer(
         ..tokens.menu
     };
     let panel = match high {
-        Height::About => glass_fitted(&surface, content)
+        Height::About(_) => glass_fitted(&surface, content)
             .absolute_position(x, y)
             .width(width)
             .max_height(below),

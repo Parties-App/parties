@@ -6,12 +6,14 @@
 //! and wiped here. The undo steps the toolkit keeps of a field go with it: each
 //! time one is emptied it is another field for the toolkit, as that of a PIN.
 
+use std::mem::{Discriminant, discriminant};
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
 };
 
 use lurq::core::{ElementRef, Signal};
+use parties_plugin_api::manifest::SettingKind;
 use zeroize::Zeroize as _;
 
 use super::{ShellModel, set_if_changed};
@@ -23,6 +25,8 @@ pub(crate) struct SettingPlace {
     /// Which of all the places there were.
     number: u64,
     key: String,
+    /// What it is a field for: one of another kind is another field.
+    kind: Discriminant<SettingKind>,
     is_secret: bool,
     /// What stands in it. A setting that is not typed has nothing here.
     pub text: Signal<String>,
@@ -88,6 +92,7 @@ impl SettingFields {
         SettingPlace {
             number: round.0,
             key: row.key.clone(),
+            kind: discriminant(&row.kind),
             is_secret: row.text.is_secret(),
             text: Signal::new(typed(row).to_owned()),
             round: Signal::new(round),
@@ -115,7 +120,7 @@ impl SettingFields {
         let rows = now.map_or(&[][..], |settings| &settings.rows);
         let goes_on = |row: &SettingRow| {
             let place = before.of(&row.key).filter(|_| is_same)?;
-            (place.is_secret == row.text.is_secret()).then_some(place)
+            (place.kind == discriminant(&row.kind)).then_some(place)
         };
         let mut places = Places {
             of,

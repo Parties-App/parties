@@ -15,7 +15,7 @@ use super::{call, named};
 use crate::commands::PluginCommand;
 use crate::live::effect::{Effect, NamedPlugin, PluginCall, SaveNumber};
 use crate::live::project::plugins::{roles_in, roles_to_choose, settings, without_gone};
-use crate::live::source::{PartyData, SessionKey, SessionSource, Sources};
+use crate::live::source::{SessionKey, SessionSource, Sources};
 use crate::live::view::{NotSaved, ViewState};
 use crate::live::{route::front, text};
 use crate::model::{
@@ -46,7 +46,11 @@ pub(super) fn route(
 ) -> Option<Vec<Effect>> {
     match command {
         PluginCommand::TurnSetting { setting, on } => {
-            put(view, session, &setting, SettingText::plain(on.to_string()));
+            // It may have become a setting of another kind under the press.
+            let is_toggle = |kind: &SettingKind| matches!(kind, SettingKind::Toggle { .. });
+            if is_open(view, session, &setting, is_toggle) {
+                put(view, session, &setting, SettingText::plain(on.to_string()));
+            }
         }
         PluginCommand::OpenChoices(setting) => open_choices(view, session, setting),
         PluginCommand::ChooseRoles(setting) => choose_roles(view, session, setting),
@@ -73,33 +77,30 @@ pub(super) fn route(
     None
 }
 
-/// Puts a value into a setting: what the party has is no change.
+/// Puts a value into a setting, if that can be changed.
 fn put(view: &mut ViewState, session: &SessionSource, name: &SettingName, text: SettingText) {
-    let settings = open(view, session, &name.plugin);
-    let Some(row) = settings.as_ref().and_then(|open| open.row(&name.key)) else {
-        return;
-    };
-    let plugins = &mut view.admin.plugins;
-    plugins.edit((&name.plugin, &name.key), |setting, draft| {
-        if *text == *row.saved {
-            draft.put_back(setting, text);
-        } else {
+    if is_open(view, session, name, |_| true) {
+        let plugins = &mut view.admin.plugins;
+        plugins.edit((&name.plugin, &name.key), |setting, draft| {
             draft.set(setting, text);
-        }
-    });
+        });
+    }
 }
 
-/// Says what is wrong with what stands in a field.
+/// Nobody is in a field any more: what is wrong with what stands there is said.
+/// Also of one that rests by now, which is why it lost the focus.
 fn leave(view: &mut ViewState, session: &SessionSource, name: &SettingName) {
-    let settings = open(view, session, &name.plugin);
+    let settings = of_shown(view, session, &name.plugin);
     let Some(row) = settings.as_ref().and_then(|open| open.row(&name.key)) else {
         return;
     };
     let wrong = row.change().err();
     let plugins = &mut view.admin.plugins;
-    plugins.edit((&name.plugin, &name.key), |_, draft| match wrong {
-        Some(error) => draft.refuse(&name.key, error.fault()),
-        None => draft.leave(&name.key),
+    plugins.edit((&name.plugin, &name.key), |_, draft| {
+        draft.leave(&name.key);
+        if let Some(error) = wrong {
+            draft.refuse(&name.key, error.fault());
+        }
     });
 }
 
@@ -234,7 +235,8 @@ pub(in crate::live::route) fn take_roles(
 /// What the settings need after every turn of an open page: a role that is
 /// gone is chosen no more, and a dialog and a list go with their setting.
 pub(super) fn upkeep(view: &mut ViewState, session: &SessionSource) {
-    forget_gone_roles(view, &session.data);
+    let data = &session.data;
+    (view.admin.plugins).draft_meets(|value| without_gone(data, value));
     let asks = match &view.prompt {
         Some(Prompt::Pick(picker)) => match &picker.purpose {
             PickPurpose::SettingRoles { setting, .. } => Some(setting.clone()),
@@ -286,22 +288,6 @@ pub(super) fn close(view: &mut ViewState) {
             if matches!(picker.purpose, PickPurpose::SettingRoles { .. }))
     };
     view.prompt.take_if(is_ours);
-}
-
-fn forget_gone_roles(view: &mut ViewState, data: &PartyData) {
-    let plugins = &mut view.admin.plugins;
-    let Some(held) = plugins.page.as_ref().and_then(|page| page.shown()) else {
-        return;
-    };
-    let plugin = held.plugin.info.id.clone();
-    let listed = held.plugin.settings.iter();
-    let of_roles = listed.filter(|one| SettingKind::of_listed(one) == Some(SettingKind::Roles));
-    let keys: Vec<String> = of_roles.map(|setting| setting.key.clone()).collect();
-    for key in keys {
-        plugins.edit((&plugin, &key), |_, draft| {
-            draft.without_roles(&key, |value| without_gone(data, value));
-        });
-    }
 }
 
 /// What the party answered to a save.

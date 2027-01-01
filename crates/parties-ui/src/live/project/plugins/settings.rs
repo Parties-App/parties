@@ -4,7 +4,7 @@ use parties_plugin_api::manifest::SettingKind;
 use parties_proto::v2::PluginSetting;
 
 use super::super::super::source::{PartyData, SessionKey};
-use super::super::super::view::{HeldPlugin, PluginsView, SettingsDraft, says_its_settings};
+use super::super::super::view::{HeldPlugin, Known, PluginsView, SettingsDraft, says_its_settings};
 use super::super::role_list;
 use super::is_checking;
 use super::said::{line, plugin_name, words};
@@ -98,7 +98,11 @@ fn row(
     setting: &PluginSetting,
     draft: Option<&SettingsDraft>,
 ) -> Option<SettingRow> {
-    let mut kind = SettingKind::of_listed(setting)?;
+    let known = Known::of(setting, |value| without_gone(data, value))?;
+    let is_secret = known.is_secret();
+    let Known {
+        mut kind, saved, ..
+    } = known;
     if let SettingKind::Choice { choices, .. } = &mut kind {
         for choice in choices {
             let label = line(&choice.label);
@@ -109,17 +113,7 @@ fn row(
             };
         }
     }
-    let is_secret = matches!(kind, SettingKind::Secret { .. });
-    let gone = (kind == SettingKind::Roles)
-        .then(|| without_gone(data, &setting.value))
-        .flatten();
-    let role_gone = gone.is_some();
-    let saved = match gone {
-        Some(left) => left,
-        // A server that says one all the same is not shown.
-        None if is_secret => String::new(),
-        None => setting.value.clone(),
-    };
+    let role_gone = kind == SettingKind::Roles && saved != setting.value;
     let drafted = draft.and_then(|draft| draft.of(&setting.key));
     let text = match drafted {
         Some(drafted) => drafted.text.clone(),

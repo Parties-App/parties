@@ -93,6 +93,39 @@ impl SettingChange {
     }
 }
 
+/// What a save has to send of a setting of this kind, in whose field `text`
+/// stands: nothing where the party would keep what it has, and nothing for a
+/// secret without a text. The party has `saved` for it, which is the plugin's
+/// own unless it `is_set`; of a secret that is always empty.
+///
+/// # Errors
+///
+/// A [`ValueError`]: the party would not take it.
+pub fn setting_change(
+    kind: &SettingKind,
+    (saved, is_set): (&str, bool),
+    text: &SettingText,
+) -> Result<Option<SettingChange>, ValueError> {
+    if **text == *saved {
+        return Ok(None);
+    }
+    // The plugin's own is there already where nobody gave it another.
+    let default = || is_set.then_some(SettingChange::Default);
+    if text.is_empty() {
+        return Ok(default());
+    }
+    let kept = kind.read(text)?;
+    Ok(if text.is_secret() {
+        Some(SettingChange::Value(SettingText::secret(kept)))
+    } else if kept == saved {
+        None
+    } else if kept.is_empty() {
+        default()
+    } else {
+        Some(SettingChange::Value(SettingText::plain(kept)))
+    })
+}
+
 /// Why a value is not taken, by this window or by the party.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettingRefused {
@@ -148,29 +181,13 @@ impl SettingRow {
         self
     }
 
-    /// What a save has to send of it: nothing where the party would keep what
-    /// it has, and nothing for a secret without a text.
+    /// What a save has to send of it.
     ///
     /// # Errors
     ///
     /// A [`ValueError`]: the party would not take it.
     pub fn change(&self) -> Result<Option<SettingChange>, ValueError> {
-        if *self.text == *self.saved {
-            return Ok(None);
-        }
-        if self.text.is_empty() {
-            return Ok(Some(SettingChange::Default));
-        }
-        let kept = self.kind.read(&self.text)?;
-        Ok(if self.text.is_secret() {
-            Some(SettingChange::Value(SettingText::secret(kept)))
-        } else if kept == self.saved {
-            None
-        } else if kept.is_empty() {
-            Some(SettingChange::Default)
-        } else {
-            Some(SettingChange::Value(SettingText::plain(kept)))
-        })
+        setting_change(&self.kind, (&self.saved, self.is_set), &self.text)
     }
 
     /// What is wrong with what stands there. It belongs to the value it was

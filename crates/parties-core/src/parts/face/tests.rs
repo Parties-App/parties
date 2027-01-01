@@ -276,3 +276,51 @@ fn a_text_that_names_itself_or_asks_for_a_lot_is_short() {
         assert!(answer.expect("an answer").len() < 1000, "{id}");
     }
 }
+
+#[test]
+fn a_text_of_a_page_is_told_as_it_is_and_ends_where_the_writer_does() {
+    /// Takes so many characters.
+    struct Few(usize, String);
+    impl Write for Few {
+        fn write_str(&mut self, more: &str) -> fmt::Result {
+            for character in more.chars() {
+                self.0 = self.0.checked_sub(1).ok_or(fmt::Error)?;
+                self.1.push(character);
+            }
+            Ok(())
+        }
+    }
+    let face = face();
+    let told = |text: &PluginText, most: usize| {
+        let mut to = Few(most, String::new());
+        let spent = face.tell("en", text, member, moment, &mut to);
+        (to.1, spent)
+    };
+    // Lines, and what turns a direction: that is for whoever draws.
+    let (turned, spent) = told(&message("turned", &[]), usize::MAX);
+    assert_eq!(turned, "left \u{202E}right\nbelow");
+    let spent = spent.expect("a message");
+    assert!(spent.source > 0 && !spent.is_cut, "{spent:?}");
+    let (cut, spent) = told(&message("turned", &[]), 4);
+    assert_eq!(
+        (&*cut, spent.map(|spent| spent.is_cut)),
+        ("left", Some(true))
+    );
+    let (cut, spent) = told(&plain("left\nright"), 5);
+    assert_eq!(
+        (&*cut, spent.map(|spent| spent.is_cut)),
+        ("left\n", Some(true))
+    );
+    let won = message(
+        "won",
+        &[("who", Value::MemberId(7)), ("points", Value::Number(1.0))],
+    );
+    assert_eq!(
+        told(&won, usize::MAX).0,
+        "member 7 won a point in the parlour"
+    );
+    assert_eq!(
+        told(&message("no-such", &[]), usize::MAX),
+        (String::new(), None)
+    );
+}

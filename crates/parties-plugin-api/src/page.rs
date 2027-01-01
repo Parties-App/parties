@@ -32,7 +32,7 @@ pub use self::action::Action;
 pub use self::check::{NodeFault, PageFault};
 pub use self::difference::{Changed, Difference, Moved, New, Spot};
 pub use self::style::{
-    Align, Color, Curve, Entrance, Fill, Justify, Length, Motion, Placement, Sides, Style,
+    Align, Color, Curve, Entrance, Fill, Justify, Length, Motion, Placement, Shadow, Sides, Style,
     ThemeColor,
 };
 use self::words::is_empty;
@@ -304,7 +304,7 @@ impl Element {
 }
 
 /// Where the file of a picture comes from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Picture {
     /// The package, by the path below `assets/`.
     Packed(String),

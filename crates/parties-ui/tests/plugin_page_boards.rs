@@ -1,0 +1,134 @@
+//! A view that is given another board shows that one alone, and nothing of the
+//! one before is left behind.
+
+mod common;
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use common::tree_for;
+use lurq::{
+    app::{App, Tree, component::Component, ctx::Ctx},
+    core::Signal,
+    node::Element,
+};
+use parties_plugin_api::page::{Picture, TextRole};
+use parties_ui::{
+    components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
+    fixtures::plugin_pages::{Thing, Told, cover},
+    theme::{self, LightId, Tokens},
+};
+
+struct Room;
+
+#[derive(Clone)]
+struct RoomProps(Signal<PageBoard>);
+
+/// It is mounted once.
+impl PartialEq for RoomProps {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Component for Room {
+    type Props = RoomProps;
+
+    fn create(_ctx: &mut Ctx) -> Self {
+        Self
+    }
+
+    fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+        ctx.provide_if_changed(Tokens::for_light(LightId::default()));
+        // The same view in the same place, whatever the board is.
+        let board = ctx.props::<RoomProps>().0.get();
+        ctx.mount::<PluginPageView>(board)
+    }
+}
+
+/// A board, and what is let go of with it.
+fn board(turns: &PageTurns) -> (PageBoard, Arc<()>) {
+    let held = Arc::new(());
+    let of_board = Arc::clone(&held);
+    let given = PageGiven {
+        time: Arc::new(|| None),
+        texts: Arc::new(Told::default()),
+        touch: false,
+        acts: Arc::new(move |_| {
+            let _ = &of_board;
+        }),
+    };
+    (PageBoard::among(given, turns), held)
+}
+
+fn image(key: &str, side: f32) -> Thing {
+    let image = Thing::image(key, "cover.png").sized(side, side);
+    Thing::column("root").holding([image, Thing::line("text", TextRole::Body, key)])
+}
+
+struct Window(App, Tree);
+
+impl Window {
+    fn pass(&mut self) {
+        let now = Instant::now();
+        for _ in 0..4 {
+            self.1.pass_headless(&mut self.0);
+            self.1.tick_timers_at(now);
+        }
+    }
+
+    fn waits(&mut self, what: &str, is_so: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !is_so() {
+            assert!(started.elapsed() < Duration::from_secs(60), "never: {what}");
+            std::thread::sleep(Duration::from_millis(2));
+            self.pass();
+        }
+    }
+
+    fn reads(&self) -> Vec<String> {
+        let nodes = common::audit::nodes(&self.1);
+        nodes.into_iter().filter_map(|node| node.text).collect()
+    }
+}
+
+#[test]
+fn a_view_with_another_board_leaves_nothing_of_the_one_before() {
+    let begun = Instant::now();
+    let turns = PageTurns::by(move || begun);
+    let (first, held_by_first) = board(&turns);
+    let (second, _held) = board(&turns);
+    first.show(&image("one", 60.0).page());
+    second.show(&image("two", 100.0).page());
+    let mut app = App::new();
+    theme::install(&mut app);
+    let mut tree = tree_for(&app, false);
+    tree.resize(400, 300);
+    let slot = Signal::new(first.clone());
+    tree.mount_root::<Room>(&mut app, RoomProps(slot.clone()));
+    let mut window = Window(app, tree);
+    window.pass();
+    assert_eq!(window.reads(), ["one"]);
+    let picture = Picture::Packed("cover.png".to_owned());
+    let file = cover(200, [1, 2, 3], [1, 2, 3]);
+    first.set_picture(&picture, Some(file.clone()));
+    let bytes = |side: usize| side * side * 4;
+    window.waits("the first", || first.picture_bytes() == bytes(60));
+
+    slot.set(second.clone());
+    window.pass();
+    assert_eq!(window.reads(), ["two"]);
+    // Nobody has the first any more, so all of it goes.
+    drop(first);
+    window.waits("the end of it", || Arc::strong_count(&held_by_first) == 1);
+
+    // What the second one shows no more is let go of there as well.
+    second.set_picture(&picture, Some(file));
+    window.waits("the second", || second.picture_bytes() == bytes(100));
+    second.show(&image("three", 10.0).page());
+    window.pass();
+    window.waits("the small one", || second.picture_bytes() == bytes(10));
+    assert_eq!(window.reads(), ["three"]);
+}

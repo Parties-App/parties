@@ -8,9 +8,10 @@ pub fn all() -> Seeds {
     let text = |key: &str, text: &str| node(key, &[&[5, 2], &string(text), &[1, 2, 1, 1]], &[]);
     let card = |key: &str, x: u8| {
         let packed = [&[6, 1][..], &string("cards/a.webp")].concat();
-        // 40 points wide, and in the scene at `x`, 8 with a scale of 1.
+        // 40 points wide, with a small shadow, and in the scene at `x`, 8 with
+        // a scale of 1.
         let style = [
-            1, 2, 160, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 1, x, 32, 0, 4, 1, 0,
+            1, 2, 160, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 4, 1, x, 32, 0, 4, 1, 0,
         ];
         styled(key, &packed, &style, &[])
     };

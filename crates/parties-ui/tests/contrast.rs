@@ -16,7 +16,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::screens::{drawn, screens};
+use common::{
+    colours::{Rgb, contrast, luminance, over, rgba},
+    screens::{drawn, screens},
+};
 use lurq::{
     app::Tree,
     layout::{
@@ -29,34 +32,6 @@ use parties_ui::theme::{
     LightId, Tokens,
     metrics::{PANEL_GAP, TITLE_BAR_HEIGHT},
 };
-
-/// A colour with the light mixed as the renderer mixes it, in the values of
-/// the screen and not of the light.
-type Rgb = [f32; 3];
-
-fn over(color: [f32; 4], under: Rgb) -> Rgb {
-    std::array::from_fn(|at| color[at] * color[3] + under[at] * (1.0 - color[3]))
-}
-
-fn rgba(color: Color) -> [f32; 4] {
-    [color.r(), color.g(), color.b(), color.a()].map(|value| f32::from(value) / 255.0)
-}
-
-fn luminance(color: Rgb) -> f32 {
-    let [red, green, blue] = color.map(|value| {
-        if value <= 0.04045 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    });
-    0.2126 * red + 0.7152 * green + 0.0722 * blue
-}
-
-fn contrast(a: Rgb, b: Rgb) -> f32 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
 
 fn covers(quad: &Quad, (x, y): (f32, f32)) -> bool {
     x >= quad.x

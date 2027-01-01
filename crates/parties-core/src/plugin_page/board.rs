@@ -158,6 +158,7 @@ fn take(plain: &mut Plain) -> (PluginPageNews, Option<Drawn>) {
     let news = PluginPageNews {
         state: state.then(|| plain.state.clone()),
         page: None,
+        before: None,
         packed,
         pictures: pictures.into_iter().collect(),
         members,

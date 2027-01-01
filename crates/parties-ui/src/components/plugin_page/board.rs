@@ -19,7 +19,10 @@ use super::{
     focus::Focus,
     heart::Hand,
     moving::Beats,
-    pictures::{Pictures, PixelSize, Pixels, Wish, decoding},
+    pictures::{
+        Pictures, PixelSize, Pixels, decoding,
+        wishes::{Wish, Wished, Wishes},
+    },
     place::{Stand, stand_of_root},
     shown::{Shown, Wakes},
     turns::PageTurns,
@@ -67,6 +70,9 @@ pub(super) struct Board {
     changing: Mutex<Texts>,
     pages: Mutex<Pages>,
     pub pictures: Mutex<Pictures>,
+    pub wishes: Mutex<Wishes>,
+    /// For the thread that decodes alone, which holds it for as long as it looks.
+    pub wished: Mutex<Wished>,
     pub faces: Faces,
     pub beats: Beats,
     pub focus: Focus,
@@ -146,6 +152,8 @@ impl PageBoard {
             turns: turns.clone(),
             pages: Mutex::default(),
             pictures: Mutex::default(),
+            wishes: Mutex::default(),
+            wished: Mutex::default(),
             faces: Faces::default(),
             beats: Beats::default(),
             focus: Focus::default(),
@@ -277,16 +285,16 @@ impl PageBoard {
         locked(&self.0.pictures).size_of(picture)
     }
 
-    /// What has `wish.of` shows this picture at this size from now on.
-    pub(super) fn wishes(&self, wish: Wish) {
-        if locked(&self.0.pictures).wish(wish) {
+    /// What has the number `of` shows this picture at this size from now on.
+    pub(super) fn wishes(&self, of: u64, wish: Wish) {
+        if locked(&self.0.wishes).wish(of, wish) {
             decoding::look_after(&self.0);
         }
     }
 
     /// It shows none any more.
     pub(super) fn wishes_none(&self, of: u64) {
-        if locked(&self.0.pictures).wish_none(of) {
+        if locked(&self.0.wishes).wish_none(of) {
             decoding::look_after(&self.0);
         }
     }
@@ -434,7 +442,9 @@ impl Board {
     /// the newest.
     pub fn lets_go_of_pictures(&self) {
         let (drawn, newest) = (self.shown(), self.newest());
-        locked(&self.pictures).keep(&[drawn.page.names(), newest.page.names()]);
+        // Before the pictures are held: the window waits for whoever holds them.
+        let names = [drawn.page.names(), newest.page.names()];
+        locked(&self.pictures).keep(&names);
     }
 
     /// Has the pictures drawn anew that changed.
@@ -466,22 +476,33 @@ pub(super) fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[cfg(test)]
+impl PageBoard {
+    /// One that shares the turns with no other. No turn takes any time, and so
+    /// each of them is free at once.
+    pub(super) fn alone(acts: impl Fn(Action) + Send + Sync + 'static) -> Self {
+        let given = PageGiven {
+            time: Arc::new(|| None),
+            texts: Arc::new(crate::fixtures::plugin_pages::Told::default()),
+            touch: false,
+            acts: Arc::new(acts),
+        };
+        let now = std::time::Instant::now();
+        Self::among(given, &PageTurns::by(move || now))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use parties_plugin_api::page::Weight;
 
     use super::*;
-    use crate::fixtures::plugin_pages::{Thing, Told};
+    use crate::fixtures::plugin_pages::Thing;
 
     #[test]
     fn a_press_counts_only_for_what_can_have_been_pressed() {
         let acted: Arc<Mutex<Vec<Action>>> = Arc::default();
         let acts = Arc::clone(&acted);
-        let board = PageBoard::new(PageGiven {
-            time: Arc::new(|| None),
-            texts: Arc::new(Told::default()),
-            touch: false,
-            acts: Arc::new(move |action| locked(&acts).push(action)),
-        });
+        let board = PageBoard::alone(move |action| locked(&acts).push(action));
         let button = |is_enabled| {
             Thing::button("it", Weight::Normal, "Press").changed(move |element| {
                 if let Element::Button(button) = element {

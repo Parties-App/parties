@@ -6,14 +6,18 @@
 //! there stays a grey field, and is tried again whenever there is more. A file
 //! that takes the place of another one is drawn once it is decoded, and until
 //! then the old one stands. What the page does not name any more goes at once.
+//! What shows a picture says so as a wish ([`wishes`]).
 
 pub(super) mod decoding;
+pub(super) mod wishes;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use lurq::images::ImageData;
 use parties_plugin_api::page::{Names, Picture};
 use parties_proto::bytes::Bytes;
+
+use self::wishes::Wanted;
 
 /// What all pixels made for a page take at most
 /// (`docs/architecture/21-plugins.md` section 5.2).
@@ -35,20 +39,10 @@ pub(super) enum Pixels {
     Here(ImageData),
 }
 
-/// Something shows this picture so large.
-pub(super) struct Wish {
-    /// Whose wish it is. It has one, the last.
-    pub of: u64,
-    pub picture: Picture,
-    pub size: PixelSize,
-}
-
 /// See the module.
 #[derive(Default)]
 pub(super) struct Pictures {
     files: HashMap<Picture, File>,
-    /// In the order in which what shows them came: the first ones find room.
-    wishes: BTreeMap<u64, Wish>,
     /// The newest version a file got.
     versions: u64,
     /// Those that are to be drawn otherwise since [`Pictures::changes`].
@@ -126,23 +120,14 @@ impl Pictures {
         }
     }
 
-    /// Whether the wish is another one than there was.
-    pub fn wish(&mut self, wish: Wish) -> bool {
-        let had = self.wishes.get(&wish.of);
-        if had.is_some_and(|had| had.size == wish.size && had.picture == wish.picture) {
-            return false;
-        }
-        self.wishes.insert(wish.of, wish);
-        true
-    }
-
-    /// Whether there was one.
-    pub fn wish_none(&mut self, of: u64) -> bool {
-        self.wishes.remove(&of).is_some()
-    }
-
     pub fn size_of(&self, picture: &Picture) -> Option<PixelSize> {
         self.files.get(picture)?.size
+    }
+
+    /// The version and the size of a file that can be read.
+    fn version_of(&self, picture: &Picture) -> Option<(u64, PixelSize)> {
+        let file = self.files.get(picture)?;
+        Some((file.version, file.size?))
     }
 
     /// The pixels to draw `picture` with in a place of `size`, or as large as
@@ -162,22 +147,27 @@ impl Pictures {
     }
 
     /// Lets go of the sizes nobody wishes any more, and says what is to be made
-    /// next: what is wished, is not there and has room.
-    pub fn next(&mut self) -> Option<Job> {
-        let wanted = self.wanted();
-        for (picture, sizes) in &wanted {
-            if let Some(file) = self.files.get_mut(picture) {
-                file.let_go_of_others(sizes);
+    /// next: what is `wanted`, is not there and has room. Of a file that is
+    /// another one by now nothing is made: whoever brought it has the thread look
+    /// again.
+    fn next(&mut self, wanted: &[Wanted]) -> Option<Job> {
+        for one in wanted {
+            if let Some(file) = self.files.get_mut(&one.picture) {
+                file.let_go_of_others(one);
             }
         }
-        wanted.iter().find_map(|(picture, sizes)| {
-            let file = self.files.get(picture)?;
+        let held = self.held_bytes();
+        wanted.iter().find_map(|one| {
+            let file = self.files.get(&one.picture)?;
+            if file.version != one.version {
+                return None;
+            }
             let is_made = |size| (file.made.iter()).any(|made| made.is(file.version, size));
-            let held = self.held_without(picture, sizes);
-            let has_room = |size| held + bytes_of(size) <= MAX_PAGE_PIXEL_BYTES;
-            let size = (sizes.iter()).find(|size| !is_made(**size) && has_room(**size))?;
+            let stays = held - file.going_bytes(&one.sizes);
+            let has_room = |size| stays + bytes_of(size) <= MAX_PAGE_PIXEL_BYTES;
+            let size = (one.sizes.iter()).find(|size| !is_made(**size) && has_room(**size))?;
             Some(Job {
-                picture: picture.clone(),
+                picture: one.picture.clone(),
                 bytes: file.bytes.clone(),
                 size: *size,
                 version: file.version,
@@ -185,84 +175,35 @@ impl Pictures {
         })
     }
 
-    /// Every picture that is shown and can be read, in the order in which the
-    /// first of what shows it came, with its sizes. Two thousand nodes may show
-    /// the same one, so this goes through the wishes once and not for each.
-    fn wanted(&self) -> Vec<(Picture, Vec<PixelSize>)> {
-        let mut places: HashMap<&Picture, usize> = HashMap::new();
-        let mut wanted: Vec<(Picture, Vec<PixelSize>)> = Vec::new();
-        for wish in self.wishes.values() {
-            let file = self.files.get(&wish.picture);
-            let Some(of_file) = file.and_then(|file| file.size) else {
-                continue;
-            };
-            let place = *places.entry(&wish.picture).or_insert_with(|| {
-                wanted.push((wish.picture.clone(), Vec::new()));
-                wanted.len() - 1
-            });
-            wanted[place].1.push(covering(of_file, wish.size));
-        }
-        for (_, sizes) in &mut wanted {
-            in_order(sizes);
-        }
-        wanted
-    }
-
     /// Takes what became of `job`, if that is of use: the file may have changed
-    /// meanwhile, and so may what is wished.
-    pub fn take(&mut self, job: &Job, pixels: Option<ImageData>) {
-        let Some(file) = self
-            .files
-            .get(&job.picture)
-            .filter(|file| file.version == job.version)
-        else {
+    /// meanwhile, and so may what is `wanted`.
+    fn take(&mut self, job: &Job, pixels: Option<ImageData>, wanted: &[Wanted]) {
+        let held = self.held_bytes();
+        let file = self.files.get_mut(&job.picture);
+        let Some(file) = file.filter(|file| file.version == job.version) else {
             return;
         };
         let Some(pixels) = pixels else {
-            return self.is_no_picture(&job.picture);
+            file.size = None;
+            file.made.clear();
+            self.changed.insert(job.picture.clone());
+            return;
         };
-        let sizes = self.sizes(&job.picture, file).unwrap_or_default();
-        let held = self.held_without(&job.picture, &sizes);
-        if !sizes.contains(&job.size) || held + bytes_of(job.size) > MAX_PAGE_PIXEL_BYTES {
+        let mut wanted = wanted.iter();
+        let sizes = wanted.find(|one| one.picture == job.picture && one.version == job.version);
+        let Some(sizes) = sizes.map(|one| &one.sizes[..]) else {
+            return;
+        };
+        let stays = held - file.going_bytes(sizes);
+        if !sizes.contains(&job.size) || stays + bytes_of(job.size) > MAX_PAGE_PIXEL_BYTES {
             return;
         }
-        let Some(file) = self.files.get_mut(&job.picture) else {
-            return;
-        };
-        file.made.retain(|made| made.is_one_of(job.version, &sizes));
+        file.made.retain(|made| made.is_one_of(job.version, sizes));
         file.made.push(Made {
             version: job.version,
             pixels,
         });
         self.changed.insert(job.picture.clone());
-    }
-
-    fn is_no_picture(&mut self, picture: &Picture) {
-        if let Some(file) = self.files.get_mut(picture) {
-            file.size = None;
-            file.made.clear();
-            self.changed.insert(picture.clone());
-        }
-    }
-
-    /// The sizes a picture is made in.
-    fn sizes(&self, picture: &Picture, file: &File) -> Option<Vec<PixelSize>> {
-        let of_file = file.size?;
-        let wishes = self.wishes.values().filter(|wish| wish.picture == *picture);
-        let mut sizes: Vec<_> = wishes.map(|wish| covering(of_file, wish.size)).collect();
-        in_order(&mut sizes);
-        Some(sizes)
-    }
-
-    /// What all pixels take but those of `picture` that go when new ones of it
-    /// come: of a file before this one, and of sizes nobody wishes any more.
-    fn held_without(&self, picture: &Picture, sizes: &[PixelSize]) -> usize {
-        let stays = |of: &Picture, file: &File, made: &Made| {
-            of != picture || made.is_one_of(file.version, sizes)
-        };
-        let made = (self.files.iter())
-            .flat_map(|(of, file)| (file.made.iter()).filter(move |made| stays(of, file, made)));
-        made.map(Made::bytes).sum()
     }
 
     pub fn held_bytes(&self) -> usize {
@@ -272,13 +213,21 @@ impl Pictures {
 }
 
 impl File {
-    /// Once it is there in all of `sizes`, no other one is of use.
-    fn let_go_of_others(&mut self, sizes: &[PixelSize]) {
+    /// Once it is there in all sizes that are wanted, no other one is of use.
+    fn let_go_of_others(&mut self, wanted: &Wanted) {
         let is_made = |size: &PixelSize| self.made.iter().any(|made| made.is(self.version, *size));
-        if sizes.iter().all(is_made) {
+        if wanted.version == self.version && wanted.sizes.iter().all(is_made) {
             let version = self.version;
-            self.made.retain(|made| made.is_one_of(version, sizes));
+            (self.made).retain(|made| made.is_one_of(version, &wanted.sizes));
         }
+    }
+
+    /// What those pixels take that go when new ones come: of a file before this
+    /// one, and of other sizes than these.
+    fn going_bytes(&self, sizes: &[PixelSize]) -> usize {
+        let made = self.made.iter();
+        let goes = made.filter(|made| !made.is_one_of(self.version, sizes));
+        goes.map(Made::bytes).sum()
     }
 }
 
@@ -327,32 +276,117 @@ fn covering((width, height): PixelSize, place: PixelSize) -> PixelSize {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        wishes::{Wish, Wished, Wishes},
+        *,
+    };
     use crate::fixtures::plugin_pages::cover;
+
+    /// What the page and the thread have, without a window and a thread.
+    #[derive(Default)]
+    struct Desk {
+        pictures: Pictures,
+        wishes: Wishes,
+        wished: Wished,
+    }
+
+    impl Desk {
+        fn wanted(&mut self) -> Vec<Wanted> {
+            self.wished.hear(self.wishes.news());
+            self.wished
+                .wanted(|picture| self.pictures.version_of(picture))
+        }
+
+        fn next(&mut self) -> Option<Job> {
+            let wanted = self.wanted();
+            self.pictures.next(&wanted)
+        }
+
+        fn make(&mut self, job: &Job) {
+            let (width, height) = job.size;
+            let pixels = vec![0; bytes_of(job.size)];
+            let pixels = ImageData::from_rgba(pixels, width, height);
+            let wanted = self.wanted();
+            self.pictures.take(job, Some(pixels), &wanted);
+        }
+
+        fn wish(&mut self, of: u64, picture: &Picture, side: u32) -> bool {
+            let (picture, size) = (picture.clone(), (side, side));
+            self.wishes.wish(of, Wish { picture, size })
+        }
+    }
+
+    fn file(name: &str) -> Picture {
+        Picture::Packed(name.to_owned())
+    }
 
     #[test]
     fn of_fifty_sizes_the_four_largest_are_made_and_the_others_drawn_from_them() {
-        let picture = Picture::Packed("it.png".to_owned());
-        let mut pictures = Pictures::default();
-        pictures.set(&picture, Some(cover(200, [1, 2, 3], [4, 5, 6])));
+        let picture = file("it.png");
+        let mut desk = Desk::default();
+        (desk.pictures).set(&picture, Some(cover(200, [1, 2, 3], [4, 5, 6])));
         for side in 1..=50 {
-            let size = (side, side);
-            let picture = picture.clone();
-            let of = u64::from(side);
-            assert!(pictures.wish(Wish { of, picture, size }));
+            assert!(desk.wish(u64::from(side), &picture, side));
         }
         let mut made = Vec::new();
-        while let Some(job) = pictures.next() {
-            let (width, height) = job.size;
-            let pixels = vec![0; bytes_of(job.size)];
-            pictures.take(&job, Some(ImageData::from_rgba(pixels, width, height)));
-            made.push(width);
+        while let Some(job) = desk.next() {
+            desk.make(&job);
+            made.push(job.size.0);
             assert!(made.len() < 50, "it does not end");
         }
         assert_eq!(made, [50, 49, 48, 47]);
-        let Pixels::Here(small) = pictures.pixels(&picture, Some((1, 1))) else {
+        let Pixels::Here(small) = desk.pictures.pixels(&picture, Some((1, 1))) else {
             panic!("it is there in a larger size");
         };
         assert_eq!(small.width(), 47);
+    }
+
+    #[test]
+    fn they_are_made_in_the_order_in_which_what_shows_them_came() {
+        let mut desk = Desk::default();
+        let names = ["one", "two", "three", "four"].map(file);
+        for picture in &names {
+            (desk.pictures).set(picture, Some(cover(20, [1, 2, 3], [4, 5, 6])));
+        }
+        // The thread hears of them in another order.
+        assert!(desk.wish(3, &names[2], 10));
+        desk.wanted();
+        assert!(desk.wish(1, &names[0], 10));
+        assert!(desk.wish(4, &names[3], 10));
+        assert!(desk.wish(2, &names[1], 10));
+        // One that is taken back before it was looked at is not made.
+        assert!(desk.wishes.wish_none(4));
+        let made = std::iter::from_fn(|| {
+            let job = desk.next()?;
+            desk.make(&job);
+            Some(job.picture)
+        });
+        assert_eq!(made.take(9).collect::<Vec<_>>(), names[..3]);
+    }
+
+    #[test]
+    fn what_is_taken_back_or_another_file_meanwhile_is_not_taken() {
+        let picture = file("it");
+        let mut desk = Desk::default();
+        let side = |side| Some(cover(side, [1, 2, 3], [4, 5, 6]));
+        desk.pictures.set(&picture, side(20));
+        assert!(desk.wish(1, &picture, 10));
+        let job = desk.next().expect("one to make");
+        assert!(desk.wishes.wish_none(1));
+        desk.make(&job);
+        assert_eq!(desk.pictures.held_bytes(), 0);
+        assert!(desk.next().is_none());
+
+        // The file is another one after the thread looked.
+        assert!(desk.wish(1, &picture, 10));
+        let before = desk.wanted();
+        desk.pictures.set(&picture, side(30));
+        assert!(desk.pictures.next(&before).is_none());
+        let job = desk.next().expect("the new one");
+        desk.pictures.take(&job, None, &before);
+        assert!(matches!(
+            desk.pictures.pixels(&picture, None),
+            Pixels::Nothing
+        ));
     }
 }

@@ -5,12 +5,13 @@
 use std::sync::Arc;
 
 use parties_plugin_api::{
-    limits::MAX_PAGE_NODES,
+    limits::{MAX_ASSET_FILES, MAX_PAGE_NODES},
     page::{
         Button, Color, Element, Fill, Length, Page, Picture, Progress, ProgressValue, Shadow,
         Shape, TextRole, Weight,
     },
 };
+use parties_proto::limits::MAX_PAGE_PICTURES;
 
 use super::{PARTY_MS, Thing, button, cover, people, plain};
 use crate::{
@@ -26,7 +27,10 @@ pub enum Kind {
     Stack,
     Scroll,
     Text,
+    /// One of two pictures.
     Image,
+    /// One of as many as there can be.
+    Gallery,
     Icon,
     /// A member without a picture: somebody the party does not know.
     Letters,
@@ -43,13 +47,14 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Row,
         Self::Column,
         Self::Stack,
         Self::Scroll,
         Self::Text,
         Self::Image,
+        Self::Gallery,
         Self::Icon,
         Self::Letters,
         Self::Face,
@@ -90,8 +95,24 @@ impl Other {
 }
 
 /// The pictures of a page of these.
-pub fn names() -> [Picture; 2] {
-    ["one.png", "other.png"].map(|name| Picture::Packed(name.to_owned()))
+pub fn names(kind: Kind) -> Vec<Picture> {
+    let count = match kind {
+        Kind::Image | Kind::Card => 2,
+        Kind::Gallery => PICTURES,
+        _ => 0,
+    };
+    (0..count).map(name).collect()
+}
+
+/// All of a package, and all an activity can have beside them.
+const PICTURES: u32 = (MAX_ASSET_FILES + MAX_PAGE_PICTURES) as u32;
+
+fn name(at: u32) -> Picture {
+    if at < MAX_ASSET_FILES as u32 {
+        Picture::Packed(format!("{at}.png"))
+    } else {
+        Picture::Given(format!("{at}"))
+    }
 }
 
 /// The people of the drawings, each with a picture of their own.
@@ -130,8 +151,8 @@ pub fn many(kind: Kind, other: Other, count: u32, round: u32) -> Arc<Page> {
 }
 
 fn thing(kind: Kind, key: String, at: u32, content: u32) -> Thing {
-    let name = || format!("{} {at}", ["one", "two", "three"][content as usize % 3]);
-    let picture = || names()[at as usize % 2].clone();
+    let says = || format!("{} {at}", ["one", "two", "three"][content as usize % 3]);
+    let picture = || name(at % 2);
     let member = || u64::from(at % 6) + 1;
     let sign = || ["close", "grip", "clock"][at as usize % 3];
     match kind {
@@ -139,12 +160,13 @@ fn thing(kind: Kind, key: String, at: u32, content: u32) -> Thing {
         Kind::Column => Thing::column(key).high(10.0),
         Kind::Stack => Thing::stack(key).high(10.0),
         Kind::Scroll => Thing::scroll(key).high(10.0),
-        Kind::Text => Thing::line(key, TextRole::Body, &name()),
+        Kind::Text => Thing::line(key, TextRole::Body, &says()),
         Kind::Image => Thing::new(key, Element::Image(picture())).sized(20.0, 20.0),
+        Kind::Gallery => Thing::new(key, Element::Image(name(at % PICTURES))).sized(20.0, 20.0),
         Kind::Icon => Thing::icon(key, sign()),
         Kind::Letters => Thing::avatar(key, 1_000 + u64::from(at), 20.0),
         Kind::Face => Thing::avatar(key, member(), 20.0),
-        Kind::Button => Thing::button(key, Weight::Normal, &name()),
+        Kind::Button => Thing::button(key, Weight::Normal, &says()),
         Kind::Sign => Thing::sign(key, sign(), "Remove"),
         Kind::Card => {
             let card = Button {
@@ -153,7 +175,7 @@ fn thing(kind: Kind, key: String, at: u32, content: u32) -> Thing {
             };
             Thing::pressed(key, card).sized(30.0, 40.0)
         }
-        Kind::Link => Thing::link(key, TextRole::Body, &name(), "https://example.org/"),
+        Kind::Link => Thing::link(key, TextRole::Body, &says(), "https://example.org/"),
         Kind::Bar => {
             let bar = Progress {
                 label: plain("How far it is"),

@@ -5165,7 +5165,13 @@ They make a whole new state (`shown.rs`) and leave it for the window, which
 draws the newest when the page has its turn (`turns.rs`, `heart.rs`; 21,
 section 5.7). So the window never waits for them and never sees half a page.
 Pictures are decoded on one thread for all pages (`pictures/decoding.rs`), the
-pages by turns.
+pages by turns. What to decode next that thread finds in the wishes of all nodes
+that show one, of which there can be two thousand. It has them for itself: a
+node that shows another picture, or in another size, tells only that
+(`pictures/wishes.rs`), and the thread takes the news as a whole before it looks.
+So no node waits while it goes through them. What is wished meanwhile has the
+board stand in its line again. The news are never more than the wishes there are
+and those the thread knows of.
 
 **What a page cannot do to the window.** Its root is clipped to its place, with
 all shadows, rings and scrolls. One thing is drawn over the window: the hint of

@@ -19,7 +19,7 @@ use lurq::images::ImageData;
 use parties_plugin_api::limits::MAX_PICTURE_SIDE;
 use parties_proto::picture::{png_size, webp_size};
 
-use super::{Job, PixelSize};
+use super::{Job, PixelSize, wishes::Wanted};
 use crate::components::plugin_page::board::{Board, locked};
 
 /// The most memory the decoder of a file takes for its pixels: those of the
@@ -65,13 +65,26 @@ fn work(boards: &Receiver<Weak<Board>>) {
 /// that changed.
 fn one_turn(board: &Arc<Board>) {
     board.lets_go_of_pictures();
-    let job = locked(&board.pictures).next();
+    let wanted = wanted(board);
+    let job = locked(&board.pictures).next(&wanted);
     if let Some(job) = job {
         let pixels = made(&job);
-        locked(&board.pictures).take(&job, pixels);
+        let wanted = self::wanted(board);
+        locked(&board.pictures).take(&job, pixels, &wanted);
         look_after(board);
     }
     board.draws_changed_pictures();
+}
+
+/// What is to be made of the pictures of `board`. The window draws meanwhile: what
+/// it asks for is held for as long as it takes to hand over the news and to look
+/// at one file, and never for as long as it takes to go through all wishes. What
+/// it wishes meanwhile has the board stand in the line again.
+fn wanted(board: &Board) -> Vec<Wanted> {
+    let news = locked(&board.wishes).news();
+    let mut wished = locked(&board.wished);
+    wished.hear(news);
+    wished.wanted(|picture| locked(&board.pictures).version_of(picture))
 }
 
 /// `None` for a file that is no picture. A decoder that panics over one says
@@ -182,7 +195,63 @@ fn unshade(pixels: &mut RgbaImage) {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    use parties_plugin_api::page::Picture;
+
     use super::*;
+    use crate::{
+        components::plugin_page::{board::PageBoard, pictures::wishes::Wish},
+        fixtures::plugin_pages::{Thing, cover},
+    };
+
+    /// Another thread has to do something first. It fails instead of waiting for
+    /// ever.
+    const AT_MOST: Duration = Duration::from_secs(60);
+
+    fn wait_for(what: &str, is_so: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !is_so() {
+            assert!(started.elapsed() < AT_MOST, "never: {what}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn the_window_draws_while_the_thread_looks_and_what_it_wishes_then_is_made() {
+        let pictures = ["one.png", "two.png"].map(|name| Picture::Packed(name.to_owned()));
+        let page = Thing::row("root")
+            .holding([Thing::image("1", "one.png"), Thing::image("2", "two.png")]);
+        let board = PageBoard::alone(|_| {});
+        board.show(&page.page());
+        for picture in &pictures {
+            board.set_picture(picture, Some(cover(20, [1, 2, 3], [4, 5, 6])));
+        }
+        let wish = |at: usize| Wish {
+            picture: pictures[at].clone(),
+            size: (20, 20),
+        };
+        // As long as this is held the thread is about to go through all wishes.
+        let looks = locked(&board.board().wished);
+        board.wishes(1, wish(0));
+        wait_for("that the thread looks", || {
+            let wishes = board.board().wishes.try_lock();
+            wishes.is_ok_and(|wishes| !wishes.has_news())
+        });
+        let (drawn, is_drawn) = channel();
+        let (window, second) = (board.clone(), wish(1));
+        thread::spawn(move || {
+            assert_eq!(window.size_of(&second.picture), Some((20, 20)));
+            window.pixels(&second.picture, None);
+            window.wishes(2, second);
+            window.wishes_none(3);
+            drawn.send(()).expect("somebody waits for it");
+        });
+        let is_drawn = is_drawn.recv_timeout(AT_MOST);
+        assert!(is_drawn.is_ok(), "the window waits for the thread");
+        drop(looks);
+        wait_for("both pictures", || board.picture_bytes() == 2 * 20 * 20 * 4);
+    }
 
     #[test]
     fn a_decoder_that_panics_says_that_it_is_no_picture() {

@@ -30,7 +30,7 @@ use super::{
     holders,
     look::{Dressed, Look, Paint, ink_of, role},
     moving::{moves, seconds_of, share_of, written},
-    pictures::{PixelSize, Pixels, Wish},
+    pictures::{PixelSize, Pixels, wishes::Wish},
     place::{Placed, Side, Sides, Stand, hugs, sides},
     symbols::symbol,
     used,
@@ -362,11 +362,8 @@ impl NodeView {
     pub fn pixels(&self, of: &Drawing<'_>, picture: &Picture) -> Pixels {
         let size = self.known_size();
         if let Some(size) = size.filter(|(width, height)| *width > 0 && *height > 0) {
-            of.board.wishes(Wish {
-                of: self.number,
-                picture: picture.clone(),
-                size,
-            });
+            let picture = picture.clone();
+            of.board.wishes(self.number, Wish { picture, size });
         }
         of.board.pixels(picture, size)
     }

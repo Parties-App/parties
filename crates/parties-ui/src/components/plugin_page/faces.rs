@@ -96,3 +96,33 @@ impl Board {
         self.asks_for_turn();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{components::plugin_page::board::PageBoard, fixtures::plugin_pages::Thing};
+
+    #[test]
+    fn a_node_that_is_gone_waits_for_no_picture() {
+        let members = |keys: &[&str]| {
+            let members = keys.iter().map(|key| Thing::avatar(*key, 1, 20.0));
+            Thing::row("root").holding(members).page()
+        };
+        let page = PageBoard::alone(|_| {});
+        let board = page.board();
+        page.show(&members(&["stays", "goes"]));
+        board.begins_turn();
+        for key in ["stays", "goes"] {
+            let asked = (ImageKey::new(1), ImageSizeCap::new(48, 48));
+            locked(&board.faces.0).nodes.insert(key.into(), asked);
+        }
+        board.ends_turn();
+        page.show(&members(&["stays"]));
+        board.begins_turn();
+        let waiting = locked(&board.faces.0);
+        assert_eq!(
+            waiting.nodes.keys().map(|key| &**key).collect::<Vec<_>>(),
+            ["stays"]
+        );
+    }
+}

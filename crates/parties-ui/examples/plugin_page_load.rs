@@ -320,7 +320,7 @@ fn kinds() {
                     // Each board has its first page in one of these rounds.
                     if round < count as u32 {
                         board.set_people(pictured_people());
-                        for name in names() {
+                        for name in names(kind) {
                             board.set_picture(&name, Some(file.clone()));
                         }
                     }

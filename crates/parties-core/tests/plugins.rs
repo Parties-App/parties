@@ -95,6 +95,22 @@ async fn a_package_without_a_connection_is_not_waited_for() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_without_a_connection_is_not_waited_for() {
+    let server = RealServer::start(219);
+    let client = Client::new(219);
+    let link = ServerRef::link(&server.link(None)).expect("a link");
+    let owner = sign_in(&client, link.with_join_code(server.owner_code())).await;
+    let files = TempDir::new("offline-plugin");
+    let path = files.file("plugin.pplug");
+    std::fs::write(&path, music("1.0.0")).expect("written");
+    let file = soon(owner.read_plugin(path, "en")).await.expect("a plugin");
+    assert!(soon(client.engine.disconnect(owner.id())).await);
+    let added = soon(owner.add_plugin(&file, |_| ())).await;
+    assert_eq!(added, Err(AddPluginError::Disconnected));
+    server.shutdown().await;
+}
+
 /// An owner whose way to the server carries a megabyte a second, and a
 /// package that takes some seconds on it.
 struct SlowOwner {
@@ -102,11 +118,16 @@ struct SlowOwner {
     client: Client,
     owner: SessionHandle,
     package: Bytes,
-    _relay: ImpairedRelay,
+    relay: ImpairedRelay,
 }
 
 impl SlowOwner {
     async fn new(seed: u8) -> Self {
+        Self::with_weight(seed, 2 << 20).await
+    }
+
+    /// With a package of so many bytes and more.
+    async fn with_weight(seed: u8, weight: usize) -> Self {
         let server = RealServer::start(seed);
         let relay = ImpairedRelay::start(server.address, 5).expect("a relay on loopback");
         relay.set_uplink(LinkImpairment::impair(0.0, 0, 0, 8_000_000.0));
@@ -121,10 +142,10 @@ impl SlowOwner {
             server,
             client,
             package: TestPlugin::new(MUSIC, "1.0.0")
-                .with_weight(2 << 20)
+                .with_weight(weight)
                 .pack()
                 .into(),
-            _relay: relay,
+            relay,
         }
     }
 
@@ -181,7 +202,8 @@ async fn a_package_nobody_waits_for_any_more_is_not_sent_to_its_end() {
 /// stream.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_on_its_way_says_how_far_it_is_and_can_be_stopped() {
-    let slow = SlowOwner::new(206).await;
+    // Much longer on its way than the other one waits for its turn.
+    let slow = SlowOwner::with_weight(206, 12 << 20).await;
     let files = TempDir::new("slow-plugin");
     let read = async |name: &str, package: &[u8]| {
         let path = files.file(name);
@@ -225,6 +247,73 @@ async fn a_file_on_its_way_says_how_far_it_is_and_can_be_stopped() {
     let list = soon(slow.owner.list_plugins("en")).await.expect("a list");
     let hash = Sha512::digest(music("1.0.0"));
     assert_eq!(list.plugins[0].info.sha512[..], hash[..]);
+    slow.server.shutdown().await;
+}
+
+/// A package waits a moment for another one to end. What that one leaves behind
+/// is not what the person was asked about.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_arrived_while_a_file_waited_for_its_turn_is_not_replaced() {
+    let slow = SlowOwner::new(209).await;
+    let files = TempDir::new("turn-plugin");
+    let path = files.file("plugin.pplug");
+    std::fs::write(&path, music("0.9.0")).expect("written");
+    let file = soon(slow.owner.read_plugin(path, "en")).await;
+    let file = file.expect("a plugin");
+    let (owner, package) = (slow.owner.clone(), slow.package.clone());
+    let first = tokio::spawn(async move { owner.install_plugin(package).await });
+    slow.half_way().await;
+    let end = soon(async {
+        loop {
+            match slow.owner.add_plugin(&file, |_| ()).await {
+                // It takes longer than a file waits for its turn.
+                Err(AddPluginError::AnotherOnItsWay) => {}
+                end => return end,
+            }
+        }
+    });
+    assert_eq!(end.await, Err(AddPluginError::PartyChanged));
+    soon(first).await.expect("no panic").expect("installed");
+    let list = soon(slow.owner.list_plugins("en")).await.expect("a list");
+    assert_eq!(list.plugins[0].info.version, "1.0.0");
+    slow.server.shutdown().await;
+}
+
+/// Another window of the owner announces its packages all the time, much faster
+/// than a file gets from its announcement to its sending: one of them takes its
+/// place. That is another package on its way, and not one that is not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_whose_place_was_taken_says_that_another_is_on_its_way() {
+    let slow = SlowOwner::new(223).await;
+    let files = TempDir::new("displaced-plugin");
+    let path = files.file("plugin.pplug");
+    std::fs::write(&path, music("1.0.0")).expect("written");
+    let file = soon(slow.owner.read_plugin(path, "en")).await;
+    let file = file.expect("a plugin");
+    let code = soon(slow.owner.request(v2::CreateJoinCode::default())).await;
+    let code = support::real::secret(&code.expect("a join code").code);
+    let link = ServerRef::link(&slow.server.link(None)).expect("a link");
+    let window = Client::new(223);
+    let other = sign_in(&window, link.with_join_code(code)).await;
+    let announces = async {
+        loop {
+            let announced = v2::InstallPlugin {
+                size: 1,
+                sha512: Sha512::digest(b"another").to_vec().into(),
+            };
+            other.request(announced).await.expect("there is a place");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let far = LinkImpairment::impair(0.0, 100, 0, 0.0);
+    slow.relay.set_uplink(far);
+    let end = tokio::select! {
+        end = soon(slow.owner.add_plugin(&file, |_| ())) => end,
+        () = announces => unreachable!("it does not end"),
+    };
+    assert_eq!(end, Err(AddPluginError::AnotherOnItsWay));
+    let list = soon(other.list_plugins("en")).await.expect("a list");
+    assert!(list.plugins.is_empty());
     slow.server.shutdown().await;
 }
 

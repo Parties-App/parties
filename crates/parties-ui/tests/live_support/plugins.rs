@@ -2,12 +2,14 @@
 //! window of its owner.
 
 use parties_core::{ServerRef, SessionHandle};
+use parties_identity::JoinLink;
 use parties_perm::Permissions;
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2;
 use parties_testkit::TestPlugin;
 use parties_ui::Command;
 use parties_ui::commands::PluginCommand;
+use parties_ui::live::LiveOptions;
 use parties_ui::model::{
     PartyPlugins, PartySettingsPage, PluginApproval, PluginDetail, PluginDialog, PluginHead,
     PluginsState, Press, Prompt, ShellState, View,
@@ -20,11 +22,18 @@ pub const MUSIC: &str = "org.example.music";
 
 /// The owner of a new server, in the window and past it.
 pub async fn owner(server: &RealServer, seed: u8) -> (Live, SessionHandle) {
-    let code = ServerRef::link(&server.code_with(server.claim.clone())).expect("a join code");
+    let link = server.code_with(server.claim.clone());
+    owner_by(&link, seed, LiveOptions::default()).await
+}
+
+/// The same by way of `link`, with what the shell of the window does.
+pub async fn owner_by(link: &JoinLink, seed: u8, options: LiveOptions) -> (Live, SessionHandle) {
+    let code = ServerRef::link(link).expect("a join code");
     let live = Live::with(Setup {
         identity: Some(seed),
         joined: Some(code.with_display_name("Mila")),
         video: Some(video::host()),
+        options,
         ..Setup::default()
     })
     .await;

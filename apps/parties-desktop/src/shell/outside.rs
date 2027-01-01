@@ -25,6 +25,7 @@ pub(super) fn chooses(dialogs: Arc<dyn FileDialogs>) -> live::ChooseFiles {
             FileRequest::Picture => dialogs.open_picture().into_iter().collect(),
             // A computer takes no photos, and never said that it does.
             FileRequest::Photo => Vec::new(),
+            FileRequest::Plugin => dialogs.open_plugin().into_iter().collect(),
             FileRequest::Save { name, .. } => Vec::from_iter(dialogs.save_download(name)),
         })
     })
@@ -40,4 +41,26 @@ pub(super) fn opens(browser: Arc<dyn Browser>) -> live::OpenLink {
             false
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::services::fake::FakeDialogs;
+
+    /// "Add from a file" opens the dialog for plugins and no other.
+    #[test]
+    fn a_plugin_is_asked_for_in_its_own_dialog() {
+        let dialogs = Arc::new(FakeDialogs::default());
+        let file = PathBuf::from("poker.pplug");
+        *dialogs.plugin_file.lock().unwrap() = Some(file.clone());
+        let choose = chooses(Arc::clone(&dialogs) as Arc<dyn FileDialogs>);
+        let ask = || choose(&FileRequest::Plugin, &|| {}).unwrap();
+        assert_eq!(ask(), [file]);
+        // The user closes the second one.
+        assert!(ask().is_empty());
+        assert_eq!(dialogs.asked(), ["plugin", "plugin"]);
+    }
 }

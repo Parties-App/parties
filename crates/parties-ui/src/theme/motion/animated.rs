@@ -3,7 +3,7 @@
 
 use lurq::{
     animation::Transition,
-    components::{Button, Column, Row, Slider, Stack},
+    components::{Button, Column, Row, ScrollVertical, Slider, Stack},
     node::{Outline, color::Color},
 };
 
@@ -189,4 +189,4 @@ macro_rules! animated {
     )*};
 }
 
-animated!(Button, Row, Column, Stack, Slider);
+animated!(Button, Row, Column, Stack, Slider, ScrollVertical);

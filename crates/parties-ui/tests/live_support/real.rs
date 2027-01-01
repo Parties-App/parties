@@ -12,6 +12,7 @@
 //! start: whoever joins with [`RealServer::first_code`] becomes the owner.
 
 use core::net::SocketAddr;
+use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -55,6 +56,16 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Waits until a server can listen here. One that was shut down keeps its socket
+/// until the last connection it closed has drained: three times as long as a
+/// packet waits to be acknowledged (RFC 9000, section 10.2), and so longer the
+/// slower the link is. A program that ends does not wait for that.
+async fn is_free(address: SocketAddr) {
+    while UdpSocket::bind(address).is_err() {
+        tokio::time::sleep(super::POLL).await;
     }
 }
 
@@ -105,6 +116,7 @@ impl RealServer {
             ..
         } = self;
         soon(server.shutdown()).await.expect("stopped");
+        soon(is_free(address)).await;
         change(dir.path());
         Self::open(dir, seed, NetLimits::default(), address)
     }

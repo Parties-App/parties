@@ -64,7 +64,10 @@ pub use self::moving::{MoveNumber, MovingMembers, NotBegun};
 pub use self::notices::{MicrophoneAway, TimedToast};
 pub use self::own_camera::OwnCameraView;
 pub use self::owned::Owned;
-pub use self::plugins::{HeldPlugin, PluginWish, PluginsPage, PluginsView, SOON_MS, WishAnswered};
+pub use self::plugins::{
+    Adding, AddingBook, AddingStep, HeldPlugin, NotAdded, PluginWish, PluginsPage, PluginsView,
+    SOON_MS, WishAnswered,
+};
 pub use self::profile_draft::ProfileDraft;
 pub use self::reports::{ListedReports, ReportsPage, ReportsView, bound_reports};
 pub use self::role_draft::RoleDraft;

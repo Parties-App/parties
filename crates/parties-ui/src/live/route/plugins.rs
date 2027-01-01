@@ -8,7 +8,8 @@
 //!
 //! A change is asked for once: what is under way for a plugin is held until
 //! the party answered and a list says what came of it (`PluginsView`), also
-//! when the page is left meanwhile or another party comes to the front.
+//! when the page is left meanwhile or another party comes to the front. So is
+//! a plugin that is added from a file ([`adding`]).
 
 use std::collections::BTreeSet;
 
@@ -34,6 +35,7 @@ use crate::model::{
 };
 use crate::msg;
 
+pub(super) mod adding;
 #[cfg(test)]
 mod tests;
 
@@ -58,11 +60,13 @@ pub(super) fn route(
     view: &mut ViewState,
     sources: &Sources,
     command: PluginCommand,
+    now_ms: i64,
 ) -> Vec<Effect> {
     let Some((party, session)) = open_page(view, sources) else {
         return Vec::new();
     };
     let key = session.key;
+    adding::follow_owners(view, sources);
     let done = match command {
         PluginCommand::Load => {
             // The upkeep of this turn asks.
@@ -75,6 +79,8 @@ pub(super) fn route(
             if let Some(page) = &mut view.admin.plugins.page {
                 page.choose(&id);
             }
+            // The plugin that was just added does not take its place.
+            view.admin.plugins.adding.take_added(key);
             None
         }
         PluginCommand::Turn { plugin, on } => turn(view, key, &plugin, on),
@@ -104,6 +110,14 @@ pub(super) fn route(
         }
         PluginCommand::LeaveRestOff => leave_rest_off(view, key),
         PluginCommand::AllowEverybody => allow_everybody(view, party, session),
+        PluginCommand::AddFromFile => adding::add_from_file(view, session),
+        PluginCommand::ApproveFile(number) => adding::approve(view, key, number),
+        PluginCommand::StopAdding(number) => {
+            adding::stop(view, key, number);
+            None
+        }
+        PluginCommand::AddAgain(number) => adding::again(view, session, number, now_ms),
+        PluginCommand::ChooseAnotherFile(number) => adding::choose_another(view, key, number),
     };
     done.unwrap_or_default()
 }
@@ -221,6 +235,8 @@ pub(super) fn remove(
     let effects = match &mut dialog {
         PluginDialog::Channels(_) => return Vec::new(),
         PluginDialog::Remove(removal) => begin_removal(view, sources, removal),
+        // Its buttons say which file they are for.
+        PluginDialog::Add(_) | PluginDialog::NotAdded(_) => None,
     };
     view.prompt = Some(Prompt::Plugin(dialog));
     effects.unwrap_or_default()
@@ -291,11 +307,13 @@ fn allow_everybody(
 /// and the dialog with its plugin.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     view.admin.plugins.follow_sessions(sources);
+    adding::follow_owners(view, sources);
     let Some((_, session)) = open_page(view, sources) else {
         view.admin.plugins.leave_page();
         if matches!(view.prompt, Some(Prompt::Plugin(_))) {
             view.prompt = None;
         }
+        adding::upkeep(view, None);
         return Vec::new();
     };
     let awake = view.shown && session.data.connection.is_connected();
@@ -305,6 +323,7 @@ pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     }
     let asked = plugins.follow(awake, &session.data.plugins.running);
     dialog_upkeep(view, session);
+    adding::upkeep(view, Some(session));
     asked
         .map(|ask| Effect::Plugins(Box::new(ask)))
         .into_iter()
@@ -315,20 +334,20 @@ fn dialog_upkeep(view: &mut ViewState, session: &SessionSource) {
     let Some(Prompt::Plugin(dialog)) = &view.prompt else {
         return;
     };
-    let id = dialog.plugin().to_owned();
     match dialog {
         PluginDialog::Channels(open) => {
-            view.prompt = channels(view, session, &id, &open.channels);
+            view.prompt = channels(view, session, &open.plugin, &open.channels);
         }
         PluginDialog::Remove(removal) => {
-            let removal = plugin(view, &id).map(|info| PluginRemoval {
+            let id = &removal.plugin;
+            let removal = plugin(view, id).map(|info| PluginRemoval {
                 keep_files: removal.keep_files,
-                removing: view.admin.plugins.under_way(session.key, &id)
-                    == Some(PluginWish::Remove),
+                removing: view.admin.plugins.under_way(session.key, id) == Some(PluginWish::Remove),
                 ..removal_dialog(info)
             });
             view.prompt = removal.map(|removal| Prompt::Plugin(PluginDialog::Remove(removal)));
         }
+        PluginDialog::Add(_) | PluginDialog::NotAdded(_) => {}
     }
 }
 
@@ -346,6 +365,9 @@ pub(super) fn settle(
         PluginDone::Listed(number, result) => {
             plugins.listed(session, number, result.ok(), now_ms);
             None
+        }
+        PluginDone::Adding(number, done) => {
+            return adding::settle(view, session, number, done, now_ms);
         }
         PluginDone::Turned { plugin, on, result } => {
             let is_waited_for = plugins.answered(session, &plugin.id, result.is_ok());

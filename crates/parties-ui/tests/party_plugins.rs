@@ -371,7 +371,7 @@ fn nothing_is_drawn_that_cannot_be_done() {
     for state in [page(POKER), page(WORD_DUEL), glass_plugins_all_off(&none)] {
         let shell = Harness::with(state);
         for text in texts(&shell) {
-            let missing = ["Settings", "Add from a file", "Comes with the server"];
+            let missing = ["Settings", "Comes with the server"];
             assert!(!missing.contains(&text.as_str()), "{text}");
         }
     }

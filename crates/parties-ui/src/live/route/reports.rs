@@ -216,6 +216,7 @@ const fn wire_reason(reason: ReportReason) -> v2::ReportReason {
 /// Closes the small dialog. A report that is on its way keeps its own: the
 /// answer has to find it.
 pub(super) fn cancel_prompt(view: &mut ViewState) -> Vec<Effect> {
+    super::plugins::adding::cancel(view);
     if !matches!(&view.prompt, Some(Prompt::Report(dialog)) if dialog.sending) {
         view.prompt = None;
     }

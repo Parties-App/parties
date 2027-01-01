@@ -4,9 +4,15 @@
 //! Both cards are as high as the page and scroll by themselves. Every text of
 //! a plugin is drawn as it is, with no links in it.
 
+mod adding;
 mod detail;
 mod list;
 mod notices;
+
+pub(super) use self::{
+    adding::{AddPlace, button as add_from_file},
+    detail::ability_row,
+};
 
 use std::{
     sync::{Mutex, PoisonError},
@@ -67,8 +73,29 @@ fn list_width(window: f32) -> f32 {
     }
 }
 
+/// The window, and the button in the head of the page.
+#[derive(Clone)]
+pub(super) struct PluginsProps {
+    model: ShellModel,
+    add: AddPlace,
+}
+
+impl PluginsProps {
+    pub(super) const fn new(model: ShellModel, add: AddPlace) -> Self {
+        Self { model, add }
+    }
+}
+
+/// The button keeps its place as long as the page is there.
+impl PartialEq for PluginsProps {
+    fn eq(&self, other: &Self) -> bool {
+        self.model == other.model
+    }
+}
+
 pub(super) struct PartyPlugins {
     slow: Wait,
+    stop: adding::Stop,
     /// The row of the plugin that is on show.
     current: ElementRef,
     /// The plugin the dialog of the last render asked about removing.
@@ -76,11 +103,12 @@ pub(super) struct PartyPlugins {
 }
 
 impl Component for PartyPlugins {
-    type Props = ShellModel;
+    type Props = PluginsProps;
 
     fn create(ctx: &mut Ctx) -> Self {
         Self {
             slow: Wait::new(ctx, SAYS_IT_WAITS),
+            stop: adding::Stop::new(),
             current: ElementRef::new(),
             removing: Mutex::new(None),
         }
@@ -88,8 +116,10 @@ impl Component for PartyPlugins {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
-        let model = ctx.props::<ShellModel>().clone();
+        let PluginsProps { model, add } = ctx.props::<PluginsProps>().clone();
         let plugins = model.plugins();
+        let a_dialog_is_open = model.prompt().is_some();
+        self.stop.follow(ctx, &add, &plugins, a_dialog_is_open);
         if self.was_removed(&model, &plugins) && model.pressed_by_key() {
             // The button that opened the dialog went with its plugin.
             ctx.focus(&self.current);
@@ -100,7 +130,8 @@ impl Component for PartyPlugins {
             .width(FILL)
             .flex(1.0)
             .min_height(0.0)
-            .spacing(PANEL_GAP);
+            .spacing(PANEL_GAP)
+            .with_children(notices::over_both(&tokens, &model, &plugins, &self.stop));
         if plugins.state == PluginsState::Failed {
             return page.child(failed(&tokens, &model));
         }
@@ -109,19 +140,16 @@ impl Component for PartyPlugins {
             Some(chosen) => detail::card(&tokens, &model, chosen, plugins.is_owner),
             None => detail::none(&tokens),
         };
-        page.with_children(notices::over_both(&tokens, &model, &plugins))
-            .child(
-                Row::new()
-                    .width(FILL)
-                    .flex(1.0)
-                    .min_height(0.0)
-                    .spacing(PANEL_GAP)
-                    .child(
-                        list::card(&tokens, &model, &plugins, &self.current, outline)
-                            .width(list_width),
-                    )
-                    .child(detail.flex(1.0)),
-            )
+        let list = list::card(&tokens, &model, &plugins, &self.current, outline);
+        page.child(
+            Row::new()
+                .width(FILL)
+                .flex(1.0)
+                .min_height(0.0)
+                .spacing(PANEL_GAP)
+                .child(list.width(list_width))
+                .child(detail.flex(1.0)),
+        )
     }
 }
 

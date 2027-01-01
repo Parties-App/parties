@@ -1183,7 +1183,7 @@ pub fn route(
         }
         Command::Admin(command) => admin::route(view, sources, command, now_ms),
         Command::Reports(command) => reports::route(view, sources, command, now_ms),
-        Command::Plugins(command) => plugins::route(view, sources, command),
+        Command::Plugins(command) => plugins::route(view, sources, command, now_ms),
 
         // Sharing, the share dialog and the stream on show.
         Command::ChooseShare(_)

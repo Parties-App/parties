@@ -7,16 +7,18 @@
 //! no second press asks twice, and a session has one list on its way whoever
 //! opens and closes the page. It goes with its answer, or with the session.
 
+mod adding;
 mod under_way;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use parties_core::PluginList;
 use parties_core::limits::plugin_admin::PLUGIN_LIST_INTERVAL;
+use parties_core::{PluginFile, PluginList};
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2;
 
+pub use self::adding::{Adding, AddingBook, AddingStep, NotAdded};
 use self::under_way::UnderWay;
 pub use self::under_way::{PluginWish, WishAnswered};
 use super::{ViewState, stays_or_next};
@@ -36,6 +38,8 @@ pub struct PluginsView {
     /// What waits for an answer, by the session that was asked: no more of
     /// them than there are sessions ([`Self::follow_sessions`]).
     under_way: BTreeMap<SessionKey, UnderWay>,
+    /// What is added from a file.
+    pub adding: AddingBook,
 }
 
 /// The page, as long as it is open.
@@ -196,6 +200,7 @@ impl PluginsView {
         self.under_way.retain(|key, under_way| {
             !under_way.is_empty() && sources.sessions.iter().any(|one| one.key == *key)
         });
+        self.adding.follow_sessions(sources);
     }
 
     fn of(&mut self, session: SessionKey) -> &mut UnderWay {
@@ -231,14 +236,32 @@ impl PluginsView {
         })
     }
 
-    /// When the page has something to do by itself.
+    /// The session whose page is open.
+    pub fn front(&self) -> Option<SessionKey> {
+        self.page.as_ref().map(|page| page.session)
+    }
+
+    /// When there is something to do or to say by itself.
     pub fn next_due(&self) -> Option<i64> {
-        let page = self.page.as_ref().filter(|page| page.awake)?;
-        page.due_at.into_iter().chain(page.next_soon()).min()
+        let page = self.page.as_ref().filter(|page| page.awake);
+        let looks = page.and_then(|page| page.due_at.into_iter().chain(page.next_soon()).min());
+        let says = self.adding.next_due(self.front());
+        looks.into_iter().chain(says).min()
+    }
+
+    /// What was not added, where no page shows it.
+    pub fn take_unseen(&mut self) -> Vec<NotAdded> {
+        self.adding.take_unseen(self.front())
+    }
+
+    /// What is asked anew, where no page shows it.
+    pub fn take_untold(&mut self) -> Vec<Arc<PluginFile>> {
+        self.adding.take_untold(self.front())
     }
 
     /// The time went on.
     pub fn tick(&mut self, now_ms: i64) {
+        self.adding.tick(now_ms);
         let Some(page) = self.page.as_mut().filter(|page| page.awake) else {
             return;
         };
@@ -271,6 +294,9 @@ impl PluginsView {
         match plugins {
             Some(list) => {
                 page.take(list.plugins, now_ms);
+                if let Some(added) = self.adding.take_added(session) {
+                    page.choose(&added);
+                }
                 let there = page.list.iter().flatten();
                 under_way.only(there.map(|held| &held.plugin.info));
             }
@@ -327,7 +353,7 @@ impl PluginsView {
 
     /// A change of this session was answered: every list that was asked for is
     /// from before it. Whether the page of the session is open.
-    fn hear(&mut self, session: SessionKey) -> bool {
+    pub fn hear(&mut self, session: SessionKey) -> bool {
         self.of(session).hear();
         let page = self.page_of(session);
         page.map(|page| page.behind = true).is_some()
@@ -413,6 +439,9 @@ impl ViewState {
             }
             PluginCall::SetChannels { plugin, .. } => {
                 plugins.channels_answered(ask.session, &plugin.id, None);
+            }
+            PluginCall::Adding(number, _) => {
+                plugins.adding.end(ask.session, *number);
             }
         }
     }

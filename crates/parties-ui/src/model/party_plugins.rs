@@ -7,6 +7,12 @@
 use super::{AdminChannel, Picture};
 use crate::msg;
 
+mod adding;
+
+pub use self::adding::{
+    AddNext, AddNumber, PluginNotAdded, PluginOffered, PluginOnItsWay, PluginStep,
+};
+
 /// The page, as long as it is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PartyPlugins {
@@ -17,6 +23,10 @@ pub struct PartyPlugins {
     pub chosen: Option<PluginDetail>,
     /// The user owns the party: only they add, approve and remove.
     pub is_owner: bool,
+    /// "Add from a file", for the owner.
+    pub adds: Press,
+    /// A plugin that is read or sent from here.
+    pub on_its_way: Option<PluginOnItsWay>,
     /// "The server turned all plugins off", with its button.
     pub all_off: PluginsOffer,
     /// "No role has the permission for activities", with its button.
@@ -123,8 +133,9 @@ pub enum PluginHead {
 }
 
 /// What a press on a control does now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Press {
+    #[default]
     Acts,
     /// Nothing: what it began is not over.
     Waits,
@@ -184,26 +195,24 @@ pub enum AbilitySign {
     Unknown,
 }
 
-/// The dialog about the plugin that was chosen.
+/// The dialog about the plugin that was chosen, or about one from a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginDialog {
     Channels(PluginChannels),
     Remove(PluginRemoval),
+    /// The question before a plugin is sent to the party.
+    Add(PluginOffered),
+    NotAdded(PluginNotAdded),
 }
 
 impl PluginDialog {
-    /// The id of the plugin it is about.
-    pub fn plugin(&self) -> &str {
-        match self {
-            Self::Channels(channels) => &channels.plugin,
-            Self::Remove(removal) => &removal.plugin,
-        }
-    }
-
     pub fn title(&self) -> String {
         match self {
             Self::Channels(channels) => msg::plugins_channels_title(&channels.name),
             Self::Remove(removal) => msg::plugins_remove_title(&removal.name),
+            Self::Add(offered) if offered.is_update => msg::plugins_update_title(&offered.name),
+            Self::Add(offered) => msg::plugins_add_title(&offered.name),
+            Self::NotAdded(failed) => failed.title.clone(),
         }
     }
 }

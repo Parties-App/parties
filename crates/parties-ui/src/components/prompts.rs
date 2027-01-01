@@ -29,8 +29,8 @@ use super::{
 use crate::{
     commands::{AdminCommand, Command},
     model::{
-        AdminChannel, Confirm, CreateChannel, ListField, NewJoinCode, Nickname, PluginDialog,
-        Prompt, RenameChannel, Role, shown_once,
+        AdminChannel, Confirm, CreateChannel, ListField, NewJoinCode, Nickname, Prompt,
+        RenameChannel, Role, shown_once,
     },
     msg,
     theme::{
@@ -118,8 +118,7 @@ pub(crate) fn name(prompt: &Prompt) -> &'static str {
         Prompt::Pick(_) => "pick",
         Prompt::Nickname(_) => "nickname",
         Prompt::JoinQr(_) => "join-qr",
-        Prompt::Plugin(PluginDialog::Channels(_)) => "plugin-places",
-        Prompt::Plugin(PluginDialog::Remove(_)) => "plugin-removal",
+        Prompt::Plugin(dialog) => plugin::name(dialog),
         Prompt::Report(_) => "report",
     }
 }

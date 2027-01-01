@@ -36,6 +36,10 @@ impl FileDialogs for Driven {
         self.ask(Dialog::OpenAttachments, None)
     }
 
+    fn open_plugin(&self) -> Option<PathBuf> {
+        self.ask(Dialog::OpenPlugin, None).into_iter().next()
+    }
+
     fn save_download(&self, suggested: &str) -> Option<PathBuf> {
         self.ask(Dialog::SaveDownload, Some(suggested))
             .into_iter()

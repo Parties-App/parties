@@ -3,10 +3,11 @@
 
 #[path = "support/playing.rs"]
 mod playing;
+#[path = "support/plugin_owner.rs"]
+mod plugin_owner;
 mod support;
 
 use core::time::Duration;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use parties_core::{
@@ -19,15 +20,14 @@ use parties_proto::v2::client_frame::Body;
 use parties_proto::v2::plugin_setting_change::Value;
 use parties_proto::v2::response::Payload;
 use parties_proto::v2::{
-    self, ChannelKind, PluginAbilityKind, PluginCause, PluginPackageFault, PluginSettingFault,
-    PluginState, Status, StatusCode,
+    self, ChannelKind, PluginCause, PluginPackageFault, PluginSettingFault, PluginState, Status,
+    StatusCode,
 };
 use parties_testkit::TestPlugin;
 use playing::{MUSIC, RUNS_WITHIN, obeys, sign_in, that_obeys};
-use support::real::{RealServer, TempDir};
+use plugin_owner::{Party, TEXTS, quiet};
 use support::{Client, TestServer, snapshot, soon};
 
-const TEXTS: &str = "name = Music\nsummary = Plays\nlabel = A setting\n";
 const SETTINGS: &str = r#"
 [[setting]]
 key = "greeting"
@@ -41,53 +41,7 @@ label = "label"
 required = true
 "#;
 
-/// A plugin that asks for one thing.
-fn quiet(version: &str) -> TestPlugin {
-    TestPlugin::new(MUSIC, version)
-        .asking("chat-post = true")
-        .with_texts(TEXTS)
-        .with_file("l10n/de.ftl", b"name = Musik\n".to_vec())
-}
-
-/// The files somebody has on their device.
-struct Files(TempDir);
-
-impl Files {
-    fn with(&self, name: &str, contents: &[u8]) -> PathBuf {
-        let path = self.0.file(name);
-        std::fs::write(&path, contents).expect("written");
-        path
-    }
-}
-
-/// A party on the real server, with its owner.
-struct Party {
-    server: RealServer,
-    client: Client,
-    owner: SessionHandle,
-    files: Files,
-}
-
 impl Party {
-    async fn new(seed: u8) -> Self {
-        let server = RealServer::start(seed);
-        let client = Client::new(seed);
-        let link = ServerRef::link(&server.link(None)).expect("a link");
-        let owner = sign_in(&client, link.with_join_code(server.owner_code())).await;
-        Self {
-            server,
-            client,
-            owner,
-            files: Files(TempDir::new(&format!("plugin-files-{seed}"))),
-        }
-    }
-
-    async fn shown(&self, plugin: &TestPlugin, language: &str) -> PluginFile {
-        let path = self.files.with("plugin.pplug", &plugin.pack());
-        let file = soon(self.owner.read_plugin(path, language)).await;
-        file.expect("a plugin")
-    }
-
     /// Somebody else who may do this in the party.
     async fn member(&self, seed: u8, permissions: u64) -> (Client, SessionHandle) {
         let role = v2::CreateRole {
@@ -196,6 +150,7 @@ async fn a_plugin_is_added_set_up_turned_on_and_removed() {
     let file = party.shown(&plugin, "de").await;
     assert_eq!((&file.name[..], &file.version[..]), ("Musik", "1.0.0"));
     assert_eq!((&file.publisher[..], &file.installed), ("The tests", &None));
+    assert!(!file.is_update());
     assert!(file.abilities.iter().all(|ability| !ability.approved));
     assert!(list(owner).await.is_empty(), "reading sends nothing");
 
@@ -337,35 +292,6 @@ async fn a_file_that_is_no_plugin_says_what_is_wrong_and_nothing_is_sent() {
     party.server.shutdown().await;
 }
 
-/// The person is asked about what is new, and approves the version they saw.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_update_says_of_which_version_and_what_is_new() {
-    let party = Party::new(214).await;
-    let first = party.shown(&quiet("1.0.0"), "en").await;
-    soon(party.owner.add_plugin(&first, |_| ()))
-        .await
-        .expect("added");
-    let more = quiet("1.1.0").asking("chat-post = true\nvoice-play = true");
-    let second = party.shown(&more, "en").await;
-    assert_eq!(second.installed.as_deref(), Some("1.0.0"));
-    let abilities = second.abilities.iter();
-    let abilities: Vec<_> = abilities.map(|one| (one.kind(), one.approved)).collect();
-    assert_eq!(
-        abilities,
-        [
-            (PluginAbilityKind::VoicePlay, false),
-            (PluginAbilityKind::ChatPost, true)
-        ]
-    );
-    soon(party.owner.add_plugin(&second, |_| ()))
-        .await
-        .expect("updated");
-    let plugin = only(&party.owner).await;
-    assert_eq!(plugin.info.version, "1.1.0");
-    assert_eq!(plugin.info.state(), PluginState::Off);
-    party.server.shutdown().await;
-}
-
 /// There is room for no other plugin, and still for a version of one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_party_with_as_many_plugins_as_it_may_takes_no_other() {
@@ -464,17 +390,6 @@ async fn whoever_does_not_own_the_party_is_told_so_before_anything_is_sent() {
         "{added:?}"
     );
     assert_eq!(sent, 0);
-    party.server.shutdown().await;
-}
-
-/// The session is over before anything is sent.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn without_a_connection_the_caller_hears_it_at_once() {
-    let party = Party::new(219).await;
-    let file = party.shown(&quiet("1.0.0"), "en").await;
-    assert!(soon(party.client.engine.disconnect(party.owner.id())).await);
-    let added = soon(party.owner.add_plugin(&file, |_| ())).await;
-    assert_eq!(added, Err(AddPluginError::Disconnected));
     party.server.shutdown().await;
 }
 

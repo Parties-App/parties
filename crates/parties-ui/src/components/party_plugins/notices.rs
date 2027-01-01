@@ -12,7 +12,7 @@ use super::super::{
     party_settings::plain_button,
     surface::{FILL, surfaced},
 };
-use super::does;
+use super::{adding, does};
 use crate::{
     commands::PluginCommand,
     model::{NoticeLook, PartyPlugins, PluginNotice, PluginsOffer},
@@ -89,11 +89,12 @@ pub(super) fn of_plugin(tokens: &Tokens, (place, notice): (usize, &PluginNotice)
     block(tokens, id, says, None)
 }
 
-/// What concerns all plugins, over both cards.
+/// What is on its way and what concerns all plugins, over both cards.
 pub(super) fn over_both(
     tokens: &Tokens,
     model: &ShellModel,
     plugins: &PartyPlugins,
+    stop: &adding::Stop,
 ) -> Option<Column> {
     let button = |offer: PluginsOffer, id: &str, label: &str, does_it: PluginCommand| {
         let button = plain_button(tokens, id, label);
@@ -131,7 +132,10 @@ pub(super) fn over_both(
         );
         block(tokens, "plugins-nobody-may".to_owned(), says, allow)
     });
-    let notices: Vec<Row> = all_off.into_iter().chain(nobody_may).collect();
+    let on_its_way = plugins.on_its_way.as_ref();
+    let on_its_way = on_its_way.map(|one| adding::notice(tokens, model, one, stop));
+    let notices = on_its_way.into_iter().chain(all_off).chain(nobody_may);
+    let notices: Vec<Row> = notices.collect();
     (!notices.is_empty()).then(|| {
         let gap = if notices.len() > 1 { APART } else { PANEL_GAP };
         Column::new()

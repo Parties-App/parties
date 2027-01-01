@@ -3,7 +3,7 @@
 
 use std::net::Ipv6Addr;
 
-use parties_proto::v2::{PluginAbility as Asked, PluginAbilityKind, PluginInfo, PluginReach};
+use parties_proto::v2::{PluginAbility as Asked, PluginAbilityKind, PluginReach};
 
 use super::said::{line, words};
 use crate::l10n::{list, row};
@@ -32,17 +32,18 @@ fn known(asked: &Asked) -> Option<PluginAbilityKind> {
     says_it.then_some(kind)
 }
 
-/// The rows, in the order of the manifest.
-pub(super) fn abilities(info: &PluginInfo) -> Vec<PluginAbility> {
-    let is_new = |asked: &Asked| info.is_update && !asked.approved;
+/// The rows, in the order of the manifest. What an update asks for and nobody
+/// approved before is new.
+pub(super) fn abilities(all: &[Asked], is_update: bool) -> Vec<PluginAbility> {
+    let is_new = |asked: &Asked| is_update && !asked.approved;
     let mut rows = Vec::new();
     let mut network_is_said = false;
-    for asked in &info.abilities {
+    for asked in all {
         if known(asked) != Some(PluginAbilityKind::Network) {
             rows.push(ability(asked, is_new(asked)));
         } else if !network_is_said {
             network_is_said = true;
-            let places = (info.abilities.iter())
+            let places = (all.iter())
                 .filter(|one| known(one) == Some(PluginAbilityKind::Network))
                 .collect::<Vec<_>>();
             let any_is_new = places.iter().any(|one| is_new(one));

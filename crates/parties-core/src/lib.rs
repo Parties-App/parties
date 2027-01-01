@@ -505,7 +505,9 @@ pub use plugin_page::{
     Acted, CodeFault, CodeStage, PageCodeName, PageContext, PageMember, PageSound, PluginPage,
     PluginPageEnd, PluginPageNews, PluginPageState, RunPage, RunPageError, UnexpectedEnd,
 };
-pub use plugins::{AddPluginError, AddStep, PluginFile, PluginFileError, PluginList};
+pub use plugins::{
+    AddPluginError, AddStep, InstalledPlugin, PluginFile, PluginFileError, PluginList,
+};
 pub use query::{
     Lookups, QueryControl, QueryCounters, QueryFailure, QueryPolicy, QueryState, Reach,
     ServerAnswer, ServerDetails,

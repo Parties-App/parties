@@ -20,11 +20,13 @@ dialog-key-file = Choose a key file
 dialog-save-phrase = Save your recovery phrase
 dialog-picture = Choose a picture
 dialog-attach = Attach files
+dialog-plugin = Add a plugin
 dialog-save-file = Save file
 # The kinds of files such a dialog shows.
 files-text = Text files
 files-all = All files
 files-pictures = Pictures
+files-plugins = Plugins
 
 ## Notices in the window
 

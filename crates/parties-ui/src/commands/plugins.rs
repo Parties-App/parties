@@ -1,11 +1,14 @@
 //! What is asked for on the page "Plugins" of the settings of a party.
 //!
+//! "Add from a file" begins with a [number](AddNumber) of its own, and what is
+//! pressed about that file afterwards says it.
+//!
 //! "Remove" in its dialog is
 //! [`Command::AcceptPrompt`](super::Command::AcceptPrompt), and closing a
 //! dialog [`Command::CancelPrompt`](super::Command::CancelPrompt), as in every
 //! small dialog.
 
-use crate::model::{AdminChannel, PluginApproval};
+use crate::model::{AddNumber, AdminChannel, PluginApproval};
 
 /// A plugin is named by its id.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,4 +37,14 @@ pub enum PluginCommand {
     LeaveRestOff,
     /// Let everybody use activities.
     AllowEverybody,
+    /// "Add from a file": choose one, and read what is in it. Nothing is sent.
+    AddFromFile,
+    /// Approve what the dialog shows of the file, and send it to the party.
+    ApproveFile(AddNumber),
+    /// Give up the reading or the sending.
+    StopAdding(AddNumber),
+    /// "Try again", with the same file.
+    AddAgain(AddNumber),
+    /// Choose another file in its place.
+    ChooseAnotherFile(AddNumber),
 }

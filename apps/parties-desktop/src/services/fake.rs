@@ -48,6 +48,8 @@ pub struct FakeDialogs {
     pub key_file: Mutex<Option<PathBuf>>,
     /// What the next "save the recovery phrase" answers.
     pub phrase_file: Mutex<Option<PathBuf>>,
+    /// What the next "add a plugin" answers.
+    pub plugin_file: Mutex<Option<PathBuf>>,
     asked: Mutex<Vec<&'static str>>,
 }
 
@@ -81,6 +83,11 @@ impl FileDialogs for FakeDialogs {
     fn open_attachments(&self) -> Vec<PathBuf> {
         self.ask("attachments");
         Vec::new()
+    }
+
+    fn open_plugin(&self) -> Option<PathBuf> {
+        self.ask("plugin");
+        lock(&self.plugin_file).take()
     }
 
     fn save_download(&self, _suggested: &str) -> Option<PathBuf> {

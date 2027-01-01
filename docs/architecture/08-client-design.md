@@ -3418,13 +3418,21 @@ has four parts, three of them pure:
 - **The page of the plugins** ([21](21-plugins.md) section 10.1; drawn in
   [the specification](../design/specs/plugins.md)). One of the settings of the
   party, of two cards that scroll by themselves. What is done on it is a
-  `PluginCommand`; its two dialogs are a `Prompt` (`AcceptPrompt` removes,
+  `PluginCommand`; its four dialogs are a `Prompt` (`AcceptPrompt` removes,
   `CancelPrompt` closes). The core holds the list only while the page is open,
   and what is under way by session and apart from it, so an answer finds its
   change when the page was left or another party came to the front, and a
   session has one list on its way. It asks again every ten seconds while
   somebody can see the page: `ViewState::next_expiry` names the moment, and
   nothing runs while it is not on show.
+  A plugin that is added from a file is held by session too (`AddingBook`).
+  The shell asks for the file (`FileRequest::Plugin`), the engine reads and
+  sends it, and the window never has it in memory. Each of these steps may
+  take minutes, so it runs in a task of its own and holds no place of the
+  effects (`live/driver/adding.rs`). After every turn the driver learns the
+  numbers of what the window still holds and lets go of the rest: that is how
+  "Stop" and the end of a session stop the sending. A dialog of the system
+  cannot be taken back; the answer to one that nobody waits for is dropped.
 - **Reporting, and the page of the reports** ([07](07-server-management.md)
   section 12; drawn in
   [the specification](../design/specs/reports.md)). "Report" is in the menu of

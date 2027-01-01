@@ -4,6 +4,11 @@ use parties_core::{PluginList, RequestError};
 use parties_proto::v2;
 
 use crate::live::source::SessionKey;
+use crate::model::AddNumber;
+
+mod adding;
+
+pub use self::adding::{AddingCall, AddingDone};
 
 /// A call about the plugins of the party of a session.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +49,8 @@ pub enum PluginCall {
         plugin: NamedPlugin,
         keep_files: bool,
     },
+    /// A step of a plugin that is added from a file, which may take minutes.
+    Adding(AddNumber, AddingCall),
 }
 
 /// Which of the lists the window asked for: no two have the same number.
@@ -87,4 +94,5 @@ pub enum PluginDone {
         plugin: NamedPlugin,
         result: Result<(), RequestError>,
     },
+    Adding(AddNumber, AddingDone),
 }

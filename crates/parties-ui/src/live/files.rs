@@ -20,6 +20,8 @@ pub enum FileRequest {
     /// ([`LiveOptions::takes_photos`](super::LiveOptions::takes_photos)). The
     /// file was made for this question alone: the core reads it and deletes it.
     Photo,
+    /// The file of a plugin, to add it to a party.
+    Plugin,
     /// Where to save a file of a message.
     Save {
         /// The name the file has in the party: text of another member, a

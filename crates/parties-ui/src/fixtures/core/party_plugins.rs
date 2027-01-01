@@ -43,7 +43,24 @@ pub(super) fn handle(state: &mut ShellState, command: PluginCommand) {
         }
         PluginCommand::LeaveRestOff => edit(state, |page| page.all_off = PluginsOffer::None),
         PluginCommand::AllowEverybody => edit(state, |page| page.nobody_may = PluginsOffer::None),
+        // There is no file to choose here, and none to send.
+        PluginCommand::AddFromFile
+        | PluginCommand::ApproveFile(_)
+        | PluginCommand::StopAdding(_)
+        | PluginCommand::AddAgain(_)
+        | PluginCommand::ChooseAnotherFile(_) => end_adding(state),
     }
+}
+
+/// Nothing of a file is on its way any more.
+fn end_adding(state: &mut ShellState) {
+    if let Some(Prompt::Plugin(PluginDialog::Add(_) | PluginDialog::NotAdded(_))) = state.prompt {
+        state.prompt = None;
+    }
+    edit(state, |page| {
+        page.adds = Press::Acts;
+        page.on_its_way = None;
+    });
 }
 
 /// Shows a plugin of the list, on or off as its row says.
@@ -90,7 +107,10 @@ fn turn(state: &mut ShellState, id: &str, on: bool) {
 
 /// "Remove" in its dialog: the plugin goes, and the next is on show.
 pub(super) fn remove(state: &mut ShellState, dialog: &PluginDialog) {
-    let id = dialog.plugin().to_owned();
+    let PluginDialog::Remove(removal) = dialog else {
+        return;
+    };
+    let id = removal.plugin.clone();
     edit(state, |page| {
         let place = page.rows.iter().position(|row| row.id == id);
         page.rows.retain(|row| row.id != id);

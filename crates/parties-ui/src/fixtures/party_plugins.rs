@@ -1,6 +1,11 @@
 //! The plugins of the party of the fixtures, one in each way a plugin stands,
 //! for the page "Plugins" of its settings.
 
+mod adding;
+
+pub use self::adding::{
+    glass_plugin_not_added, glass_plugin_offered, glass_plugin_on_its_way, offered,
+};
 use super::{Pictures, glass_party_settings};
 use crate::{
     model::{
@@ -204,6 +209,8 @@ pub(super) fn plugins() -> PartyPlugins {
         rows: rows.collect(),
         chosen: plugin(POKER),
         is_owner: true,
+        adds: Press::Acts,
+        on_its_way: None,
         all_off: PluginsOffer::None,
         nobody_may: PluginsOffer::None,
     }

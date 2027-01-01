@@ -137,9 +137,10 @@ pub use self::{
     },
     party_pages::{Access, PartySettingsPage},
     party_plugins::{
-        AbilitySign, NoticeLook, PartyPlugins, PluginAbility, PluginApproval, PluginChannel,
-        PluginChannels, PluginDetail, PluginDialog, PluginHead, PluginNotice, PluginRemoval,
-        PluginRow, PluginTone, PluginsOffer, PluginsState, Press,
+        AbilitySign, AddNext, AddNumber, NoticeLook, PartyPlugins, PluginAbility, PluginApproval,
+        PluginChannel, PluginChannels, PluginDetail, PluginDialog, PluginHead, PluginNotAdded,
+        PluginNotice, PluginOffered, PluginOnItsWay, PluginRemoval, PluginRow, PluginStep,
+        PluginTone, PluginsOffer, PluginsState, Press,
     },
     party_profile::{PartyProfile, ProfileChange, ProfileProblem},
     paste::{MAX_PASTED_PICTURE_BYTES, MAX_PASTED_PICTURE_SIDE, Pasted, PastedPicture},

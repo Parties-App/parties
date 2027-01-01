@@ -8,10 +8,11 @@ use parties_ui::{
     fixtures::{
         Pictures,
         party_plugins::{
-            WORD_DUEL, edit, glass_plugin_channels, glass_plugin_remove, glass_plugins,
+            WORD_DUEL, edit, glass_plugin_channels, glass_plugin_not_added, glass_plugin_offered,
+            glass_plugin_on_its_way, glass_plugin_remove, glass_plugins,
         },
     },
-    model::{AdminChannel, ChannelId, PluginDialog, Prompt, ShellState},
+    model::{AdminChannel, ChannelId, PluginDialog, PluginStep, Prompt, ShellState},
     theme::metrics::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH},
     view_model::ShellModel,
 };
@@ -52,6 +53,9 @@ fn saying(mut state: ShellState, text: &str) -> ShellState {
         for row in &mut page.rows {
             row.name = text.to_owned();
         }
+        if let Some(adding) = &mut page.on_its_way {
+            adding.name = text.to_owned();
+        }
         let chosen = page.chosen.as_mut().expect("a plugin");
         chosen.name = text.to_owned();
         chosen.summary = text.to_owned();
@@ -77,6 +81,18 @@ fn saying(mut state: ShellState, text: &str) -> ShellState {
             }
         }
         Some(Prompt::Plugin(PluginDialog::Remove(dialog))) => dialog.name = text.to_owned(),
+        Some(Prompt::Plugin(PluginDialog::Add(dialog))) => {
+            dialog.name = text.to_owned();
+            dialog.about = text.to_owned();
+            for ability in &mut dialog.abilities {
+                ability.what = text.to_owned();
+                ability.means = text.to_owned();
+            }
+        }
+        Some(Prompt::Plugin(PluginDialog::NotAdded(dialog))) => {
+            dialog.title = text.to_owned();
+            dialog.text = text.to_owned();
+        }
         _ => {}
     }
     state
@@ -124,6 +140,7 @@ fn no_name_pushes_the_buttons_of_a_dialog_away() {
         let states = [
             (glass_plugin_channels(&none), "plugin-channels-done"),
             (glass_plugin_remove(&none), "prompt-accept"),
+            (glass_plugin_not_added(&none), "plugin-choose-another"),
         ];
         for (state, button) in states {
             for size in [(1440, 900), SMALLEST] {
@@ -133,6 +150,51 @@ fn no_name_pushes_the_buttons_of_a_dialog_away() {
                 let bounds = shell.bounds(button);
                 let bottom = bounds.1 + bounds.3;
                 assert!(bottom < size.1 as f32, "{piece:?} {size:?}: {bounds:?}");
+            }
+        }
+    }
+}
+
+/// What a file says of itself may take more than the smallest window has: all of
+/// the question is a scroll away then, and nothing of it beside the dialog.
+#[test]
+fn nothing_in_a_file_leaves_the_question_or_the_notice() {
+    let none = Pictures::none();
+    for piece in REPEATED {
+        let text = piece.repeat(LONGEST_NAME / piece.len());
+        for size in [(1440, 900), SMALLEST] {
+            let state = saying(glass_plugin_offered(&none, true), &text);
+            let mut shell = Harness::on_model_in(ShellModel::new(state), false, size);
+            let dialog = shell.bounds("prompt");
+            assert!(dialog.1 + dialog.3 < size.1 as f32, "{piece:?} {size:?}");
+            for id in [
+                "prompt-title",
+                "prompt-body",
+                "plugin-offered-may",
+                "plugin-offered-may-1",
+                "prompt-accept",
+            ] {
+                assert!(is_across(&mut shell, id, "prompt"), "{piece:?} {id}");
+            }
+            for _ in 0..8 {
+                if shell.focused().as_deref() == Some("prompt-accept") {
+                    break;
+                }
+                shell.key("Tab");
+            }
+            shell.pass();
+            let button = shell.bounds("prompt-accept");
+            let bottom = button.1 + button.3;
+            assert!(bottom <= dialog.1 + dialog.3 + 0.5, "{piece:?} {size:?}");
+
+            let state = glass_plugin_on_its_way(&none, PluginStep::Sending(40));
+            let model = ShellModel::new(saying(state, &text));
+            let mut shell = Harness::on_model_in(model, false, size);
+            let list = shell.bounds("plugins-list");
+            let notice = shell.bounds("plugin-adding");
+            assert!(notice.1 + notice.3 < list.1, "{piece:?} {size:?}");
+            for id in ["plugin-adding-name", "plugin-adding-stop"] {
+                assert!(is_across(&mut shell, id, "plugin-adding"), "{piece:?} {id}");
             }
         }
     }

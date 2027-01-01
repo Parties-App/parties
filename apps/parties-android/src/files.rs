@@ -163,6 +163,8 @@ impl FileService for Files {
             FileRequest::Picture => self.chosen(Wanted::Picture, words, chosen),
             // `photo` is asked.
             FileRequest::Photo => Vec::new(),
+            // No page of a phone adds a plugin.
+            FileRequest::Plugin => Vec::new(),
             FileRequest::Save { name, earlier } => {
                 Vec::from_iter(self.saved_as(name, earlier.as_deref(), words))
             }

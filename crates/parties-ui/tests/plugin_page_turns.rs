@@ -182,7 +182,10 @@ impl Pages {
                 ..Told::default()
             }),
             touch: false,
-            acts: Arc::new(move |action| acts.lock().expect("no panic").push(action)),
+            acts: Arc::new(move |action| {
+                acts.lock().expect("no panic").push(action);
+                true
+            }),
         };
         PageBoard::among(given, &self.turns)
     }

@@ -163,3 +163,8 @@ role-color-grey = Grey
 
 control-show-pin = Show the PIN
 control-hide-pin = Hide the PIN
+
+## The page of a plugin
+
+# The cross in a field that has something in it.
+control-clear-field = Clear the field

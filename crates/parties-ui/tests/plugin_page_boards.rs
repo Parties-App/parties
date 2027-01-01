@@ -4,18 +4,18 @@
 mod common;
 
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use common::tree_for;
 use lurq::{
-    app::{App, Tree, component::Component, ctx::Ctx},
+    app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton},
     core::Signal,
     layout::quad::QuadContent,
     node::Element,
 };
-use parties_plugin_api::page::{Picture, TextRole};
+use parties_plugin_api::page::{Picture, TextRole, Weight};
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{
@@ -62,6 +62,7 @@ fn board(turns: &PageTurns) -> (PageBoard, Arc<()>) {
         touch: false,
         acts: Arc::new(move |_| {
             let _ = &of_board;
+            true
         }),
     };
     (PageBoard::among(given, turns), held)
@@ -99,6 +100,33 @@ impl Window {
             .count()
     }
 
+    /// Writes at the end of the field, which is at the top.
+    fn types(&mut self, text: &str) {
+        self.1.mouse_move(200.0, 20.0);
+        self.1.mouse_down(200.0, 20.0, MouseButton::Left);
+        self.1.mouse_up(200.0, 20.0, MouseButton::Left);
+        self.pass();
+        // Two clicks in a row choose a word.
+        let end = std::iter::once("End".to_owned());
+        for letter in end.chain(text.chars().map(String::from)) {
+            self.1.key_down(letter.clone(), letter, false, false, false);
+            self.pass();
+        }
+    }
+
+    fn written(&mut self) -> String {
+        let field = self.1.get_element_by_id_mut("in page:it-field");
+        let field = field.and_then(|field| field.as_text_input());
+        field.expect("the field").value()
+    }
+
+    /// How far along its length the slider stands.
+    fn stands(&mut self) -> f32 {
+        let slider = self.1.get_element_by_id_mut("in page:it-slider");
+        let slider = slider.and_then(|slider| slider.as_slider());
+        slider.expect("the slider").value() / (1 << 20) as f32
+    }
+
     fn reads(&self) -> Vec<String> {
         let nodes = common::audit::nodes(&self.1);
         nodes.into_iter().filter_map(|node| node.text).collect()
@@ -114,6 +142,82 @@ fn window(slot: &Signal<PageBoard>) -> Window {
     let mut window = Window(app, tree);
     window.pass();
     window
+}
+
+/// Two pages with a field of the same key: each keeps what was written in its own,
+/// and what is written is told for the one that is shown.
+#[test]
+fn what_is_written_stays_with_its_page_and_comes_back_with_it() {
+    let begun = Instant::now();
+    let turns = PageTurns::by(move || begun);
+    let (first, _held) = board(&turns);
+    let (second, _held) = board(&turns);
+    let page = |value| Thing::column("root").holding([Thing::field("it", "Search", value)]);
+    first.show(&page("").page());
+    second.show(&page("theirs").page());
+    let slot = Signal::new(first.clone());
+    let mut window = window(&slot);
+    window.types("ab");
+    assert_eq!(window.written(), "ab");
+    slot.set(second.clone());
+    window.pass();
+    assert_eq!(window.written(), "theirs");
+    // The echo of a letter is for the page it was written in.
+    second.show(&page("ab").page());
+    window.pass();
+    assert_eq!(window.written(), "ab");
+    second.show(&page("theirs").page());
+    window.pass();
+    window.types("c");
+    assert_eq!(window.written(), "theirsc");
+    slot.set(first.clone());
+    window.pass();
+    assert_eq!(window.written(), "ab");
+}
+
+/// The view goes while somebody drags and the keyboard is elsewhere: nobody lets go
+/// of the slider then. What the page says is there nevertheless, whether it comes or
+/// has been there all the time.
+#[test]
+fn a_slider_is_in_no_hand_once_its_view_went() {
+    let clock = Arc::new(Mutex::new(Instant::now()));
+    let goes_by = Arc::clone(&clock);
+    let turns = PageTurns::by(move || *goes_by.lock().expect("no panic"));
+    let (first, _held) = board(&turns);
+    let (second, _held) = board(&turns);
+    let page = |value| {
+        let slider = Thing::slider("it", "How loud", value, [0.0, 100.0, 1.0]);
+        let button = Thing::button("next", Weight::Normal, "Next");
+        Thing::column("root").holding([slider, button])
+    };
+    first.show(&page(0.0).page());
+    second.show(&Thing::column("root").page());
+    let slot = Signal::new(first.clone());
+    let mut window = window(&slot);
+    let goes_in_a_drag = |window: &mut Window| {
+        window.1.mouse_move(200.0, 10.0);
+        window.1.mouse_down(200.0, 10.0, MouseButton::Left);
+        window.pass();
+        assert_eq!(window.stands(), 0.5);
+        let tab = || "Tab".to_owned();
+        window.1.key_down(tab(), tab(), false, false, false);
+        window.pass();
+        slot.set(second.clone());
+        window.pass();
+        window.1.mouse_up(200.0, 10.0, MouseButton::Left);
+        window.pass();
+    };
+    goes_in_a_drag(&mut window);
+    slot.set(first.clone());
+    window.pass();
+    first.show(&page(100.0).page());
+    window.pass();
+    assert_eq!(window.stands(), 1.0);
+    goes_in_a_drag(&mut window);
+    *clock.lock().expect("no panic") += Duration::from_secs(5);
+    slot.set(first.clone());
+    window.pass();
+    assert_eq!(window.stands(), 1.0);
 }
 
 #[test]

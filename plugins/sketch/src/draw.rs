@@ -3,7 +3,7 @@
 use crate::bindings::parties::plugin::types::Text;
 use crate::bindings::parties::plugin::ui::{
     Align, Button, Element, Justify, Label, Length, Link, Node, Picture, Style, TextAlign,
-    TextRole, Weight,
+    TextField, TextRole, Toggle, Weight,
 };
 use crate::list::List;
 
@@ -20,8 +20,9 @@ pub enum Drawing {
     /// So many texts of 1,000 bytes.
     Long(u32),
     /// What it was answered, and what these words name: `packed:` and `given:`
-    /// a picture, `member:` somebody, `link:` a page of the web. Each is the
-    /// key of its node.
+    /// a picture, `member:` somebody, `link:` a page of the web, `toggle:` a
+    /// switch that is off and stays so, `field:` a field that is always empty.
+    /// Each is the key of its node.
     Table(Vec<String>),
     /// Rows with these keys, which can be moved.
     List(List),
@@ -103,6 +104,18 @@ fn named(word: &str) -> Element {
             label: Text::Plain("A link".to_owned()),
             url: name.to_owned(),
             role: TextRole::Body,
+        }),
+        "toggle" => Element::Toggle(Toggle {
+            label: Text::Plain(name.to_owned()),
+            on: false,
+            enabled: true,
+        }),
+        "field" => Element::TextField(TextField {
+            label: Text::Plain(name.to_owned()),
+            value: String::new(),
+            most: 100,
+            icon: None,
+            clear: false,
         }),
         _ => button(name),
     }

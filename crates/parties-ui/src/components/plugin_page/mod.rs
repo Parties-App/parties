@@ -26,13 +26,22 @@
 //! ([`shown`]), and pictures of members that come are drawn some after the
 //! others ([`faces`]).
 //!
+//! # What a person puts in
+//!
+//! What is in a field, where a slider stands and whether a switch is on is kept
+//! beside the page ([`controls`]): the person and the page both have a say in it.
+//!
 //! # What is not drawn yet
 //!
-//! Scenes, fields, sliders, switches and the ring of a progress. Each leaves
-//! its place empty: [`node::absent`].
+//! Scenes and the ring of a progress. Each leaves its place empty:
+//! [`node::absent`].
 
 mod board;
+mod controls;
+#[cfg(test)]
+mod dice;
 mod faces;
+mod field_view;
 mod focus;
 mod heart;
 mod hint;
@@ -43,6 +52,8 @@ mod node;
 mod pictures;
 mod place;
 mod shown;
+mod slider_view;
+mod switch_view;
 mod symbols;
 mod turns;
 mod used;
@@ -70,11 +81,12 @@ use self::{
 };
 use super::surface::FILL;
 
-/// Hears what a person did on a page. For a link that is
-/// [`Action::Pressed`] as well: nothing is opened here, and
+/// Hears what a person did on a page, and answers whether it was taken. It is not
+/// when the page is not live, or when too much waits for its plugin already. For
+/// a link that is [`Action::Pressed`] as well: nothing is opened here, and
 /// `PluginPage::act` of `parties-core` answers with the link whoever shows the
 /// page then asks about.
-pub type PageActs = Arc<dyn Fn(Action) + Send + Sync>;
+pub type PageActs = Arc<dyn Fn(Action) -> bool + Send + Sync>;
 
 /// What a page is shown with for as long as it is open.
 pub struct PageGiven {

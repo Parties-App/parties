@@ -177,7 +177,7 @@ fn missing(text: &Text) -> String {
 /// The beginning of `text` with at most so many characters and bytes, which
 /// ends where a character ends that people see as one. One of those can be
 /// longer than all there may be, and is left out as well.
-fn beginning(text: &str, mut characters: usize, bytes: usize) -> &str {
+pub(super) fn beginning(text: &str, mut characters: usize, bytes: usize) -> &str {
     if text.len() <= bytes.min(characters) {
         return text;
     }

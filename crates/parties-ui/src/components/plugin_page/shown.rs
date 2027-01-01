@@ -191,17 +191,16 @@ impl Shown {
             }
         }
         if wakes.together.len() > MAX_BY_THEMSELVES {
-            let holders = self.holders_of(&wakes.together);
-            wakes.together.extend(holders);
+            self.add_holders(&mut wakes.together);
         }
         wakes
     }
 
-    /// All that these nodes lie in, up to the root.
-    fn holders_of(&self, keys: &BTreeSet<Arc<str>>) -> BTreeSet<Arc<str>> {
+    /// Adds all that these nodes lie in, up to the root.
+    pub fn add_holders(&self, keys: &mut BTreeSet<Arc<str>>) {
         let parent_of = |key: &str| self.key_at(self.spots.get(key)?.parent?);
         let mut holders = BTreeSet::new();
-        for key in keys {
+        for key in &*keys {
             let mut holder = parent_of(key);
             // What holds one that is there already is there as well.
             while let Some(key) = holder.filter(|key| !holders.contains(key)) {
@@ -209,7 +208,7 @@ impl Shown {
                 holders.insert(key);
             }
         }
-        holders
+        keys.append(&mut holders);
     }
 
     /// How much is seen of the node at this place, from 0 to 1.
@@ -245,14 +244,19 @@ impl Shown {
 }
 
 /// What is faded, and what lies in it, is drawn in paler colours: a layer of
-/// the toolkit would be as large as the window, for each. A button that is off
+/// the toolkit would be as large as the window, for each. A control that is off
 /// is paler for the same reason.
 fn seen(page: &Page) -> Vec<f32> {
     let nodes = page.nodes();
     let mut seen = vec![1.0; nodes.len()];
     // What holds something comes before it.
     for (at, node) in nodes.iter().enumerate() {
-        let is_off = matches!(&node.element, Element::Button(button) if !button.enabled);
+        let is_off = match &node.element {
+            Element::Button(button) => !button.enabled,
+            Element::Slider(slider) => !slider.enabled,
+            Element::Toggle(toggle) => !toggle.enabled,
+            _ => false,
+        };
         seen[at] *= node.style.opacity * if is_off { INERT } else { 1.0 };
         for child in &node.children {
             seen[*child as usize] = seen[at];

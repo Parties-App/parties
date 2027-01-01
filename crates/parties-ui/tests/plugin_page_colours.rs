@@ -20,10 +20,11 @@ use parties_ui::{
 type Change = fn(Thing) -> Thing;
 
 fn off(thing: Thing) -> Thing {
-    thing.changed(|element| {
-        if let Element::Button(button) = element {
-            button.enabled = false;
-        }
+    thing.changed(|element| match element {
+        Element::Button(button) => button.enabled = false,
+        Element::Slider(slider) => slider.enabled = false,
+        Element::Toggle(toggle) => toggle.enabled = false,
+        _ => {}
     })
 }
 
@@ -71,11 +72,23 @@ fn what_a_page_changes_is_there_at_once() {
             Thing::button("danger", Weight::Danger, "danger"),
             Thing::button("primary", Weight::Primary, "primary"),
             link,
+            Thing::field("field", "a label", ""),
+            Thing::field("written", "another", "written"),
+            Thing::slider("slider", "a slider", 3.0, [0.0, 10.0, 1.0]),
+            Thing::toggle("toggle", "a switch", true),
             Thing::row("row").sized(40.0, 10.0),
         ];
         Thing::column("root").holding(things.map(change))
     };
-    let changes: [(&str, Change); 5] = [
+    let changes: [(&str, Change); 6] = [
+        ("what is put in", |thing| {
+            thing.changed(|element| match element {
+                Element::TextField(field) => field.value.push_str(" more"),
+                Element::Slider(slider) => slider.value = 8.0,
+                Element::Toggle(toggle) => toggle.on = false,
+                _ => {}
+            })
+        }),
         ("opacity", |thing| thing.styled(|style| style.opacity = 0.5)),
         ("off", off),
         ("fill", |thing| thing.filled(ThemeColor::Good)),
@@ -208,4 +221,35 @@ fn the_words_of_a_hint_are_never_dimmed() {
     assert_eq!(hint(off(sign())), full);
     // Nobody sees what this would be the hint of.
     assert_eq!(hint(faded(0.0)), None);
+}
+
+#[test]
+fn what_is_put_in_can_be_read_in_every_light() {
+    let page = || {
+        Thing::column("root").gap(8.0).holding([
+            Thing::field("empty", "Search", ""),
+            Thing::field("full", "Search", "slow"),
+            Thing::toggle("on", "Repeat", true),
+            off(Thing::toggle("off", "Only mine", true)),
+        ])
+    };
+    for light in LightId::ALL {
+        let tokens = Tokens::for_light(light);
+        let ground: Rgb = std::array::from_fn(|at| rgba(tokens.ground())[at]);
+        let mut harness = PageHarness::new(page());
+        harness.light.set(light);
+        harness.pass();
+        // The label of an empty field is a word like any other of the page. What is
+        // off is as pale as a button that is.
+        for (words, least) in [
+            ("Search", 4.5),
+            ("slow", 4.5),
+            ("Repeat", 4.5),
+            ("Only mine", 2.84),
+        ] {
+            let ink = ink(&mut harness, words).expect("words");
+            let seen = contrast(over(rgba(ink), ground), ground);
+            assert!(seen >= least, "{light:?} {words}: {seen:.2}");
+        }
+    }
 }

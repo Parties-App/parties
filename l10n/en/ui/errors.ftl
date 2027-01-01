@@ -161,6 +161,14 @@ phrase-unknown-word = Word { $position } is not a word of a recovery phrase. Che
 
 phrase-checksum = These words do not make a key. Check their order and spelling.
 
+# Under a field on the page of a plugin. Keep "nothing more": what was typed
+# before the words were all there has been passed on letter by letter.
+plugin-field-phrase = This is a recovery phrase. Nothing more of this field goes to the plugin. Anyone who has these words can sign in as you.
+
+# The same place. The words were pasted and did not fit, so the field does not have
+# them, and what is written next goes to the plugin as ever.
+plugin-field-phrase-no-room = This is a recovery phrase. It has no room in this field and was not put in. The plugin got nothing of it. Anyone who has these words can sign in as you.
+
 # The user closed the dialog of the system that asked for a key.
 key-cancelled-create = Cancelled. No identity was made.
 

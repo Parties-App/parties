@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use parties_plugin_api::{
-    limits::{MAX_ASSET_FILES, MAX_PAGE_NODES},
+    limits::{MAX_ASSET_FILES, MAX_FIELD_CHARS, MAX_PAGE_NODES},
     page::{
         Button, Color, Element, Fill, Length, Page, Picture, Progress, ProgressValue, Shadow,
         Shape, TextRole, Weight,
@@ -46,10 +46,17 @@ pub enum Kind {
     Bar,
     Clock,
     Divider,
+    Field,
+    /// A field with 95 letters in it, a symbol, and a button that empties it.
+    LongField,
+    /// A field with as many letters in it as one can have.
+    FullField,
+    Slider,
+    Switch,
 }
 
 impl Kind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 23] = [
         Self::Row,
         Self::Column,
         Self::Stack,
@@ -68,7 +75,21 @@ impl Kind {
         Self::Bar,
         Self::Clock,
         Self::Divider,
+        Self::Field,
+        Self::LongField,
+        Self::FullField,
+        Self::Slider,
+        Self::Switch,
     ];
+
+    /// As many of it as a page can have, by their number or by their texts: a prime
+    /// number.
+    const fn most(self) -> u32 {
+        match self {
+            Self::FullField => 251,
+            _ => MOST,
+        }
+    }
 }
 
 /// In what each of them is another one each time.
@@ -167,9 +188,10 @@ pub fn seated(count: u32, size: f32, by: u32) -> Arc<Page> {
 /// As many things as a page can have in something that holds them.
 pub const MOST: u32 = MAX_PAGE_NODES as u32 - 1;
 
-/// `count` things of a kind in a list, which is a prime number. Two rounds after
-/// each other differ in `other`.
+/// `count` things of a kind in a list, which is a prime number, or as many as a
+/// page can have of it. Two rounds after each other differ in `other`.
 pub fn many(kind: Kind, other: Other, count: u32, round: u32) -> Arc<Page> {
+    let count = count.min(kind.most());
     let content = if other == Other::Content { round } else { 0 };
     // Any step goes through all of a prime number.
     let step = match other {
@@ -215,8 +237,7 @@ fn thing(kind: Kind, key: String, at: u32, content: u32) -> Thing {
         }
         Kind::Link => Thing::link(key, TextRole::Body, &says(), "https://example.org/"),
         Kind::LongLink => {
-            let says = format!("{} ", says());
-            let says: String = says.chars().cycle().take(95).collect();
+            let says = cycled(&says(), 95);
             let link = Thing::link(key, TextRole::Body, &says, "https://example.org/");
             styled(link, Other::Look, at)
         }
@@ -235,7 +256,29 @@ fn thing(kind: Kind, key: String, at: u32, content: u32) -> Thing {
             false,
         ),
         Kind::Divider => Thing::new(key, Element::Divider).sized(100.0, 2.0),
+        Kind::Field => Thing::field(key, "Search", &says()),
+        Kind::FullField => {
+            let all = MAX_FIELD_CHARS;
+            let field = Thing::field(key, "Search", &cycled(&says(), all.into()));
+            field.changed(|element| {
+                if let Element::TextField(field) = element {
+                    field.most = all;
+                }
+            })
+        }
+        Kind::LongField => Thing::field(key, "Search", &cycled(&says(), 95)).changed(|element| {
+            if let Element::TextField(field) = element {
+                (field.icon, field.clear) = (Some(sign().to_owned()), true);
+            }
+        }),
+        Kind::Slider => Thing::slider(key, "How loud", (at % 11) as f32, [0.0, 10.0, 1.0]),
+        Kind::Switch => Thing::toggle(key, &says(), at.is_multiple_of(2)),
     }
+}
+
+/// `words` again and again, until they have `count` letters.
+fn cycled(words: &str, count: usize) -> String {
+    format!("{words} ").chars().cycle().take(count).collect()
 }
 
 fn styled(thing: Thing, other: Other, round: u32) -> Thing {

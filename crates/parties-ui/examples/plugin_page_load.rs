@@ -124,7 +124,7 @@ impl Window {
                     ..Told::default()
                 }),
                 touch: false,
-                acts: Arc::new(|_| {}),
+                acts: Arc::new(|_| true),
             }
         };
         let boards: Vec<PageBoard> = (0..count).map(|_| board(given())).collect();

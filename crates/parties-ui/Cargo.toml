@@ -155,6 +155,12 @@ parties-encdec = { path = "../parties-encdec" }
 # and a narrow link between a client and the server, so that the numbers
 # they read are not all zero.
 parties-testkit = { path = "../parties-testkit" }
+# A page of a plugin that runs: what a person does on it against what the plugin
+# draws. `parties-server` has the same engine in this build already.
+parties-core = { path = "../parties-core", features = ["run-plugins"] }
+# The core module of a test plugin as a component (Apache-2.0 WITH LLVM-exception
+# OR Apache-2.0 OR MIT), as `parties-core` does it.
+wit-component = { version = "0.254", features = ["dummy-module"] }
 # `examples/memory_baseline.rs` opens a bare window with a wgpu surface,
 # without lurq, to measure the client's memory against. The versions are the
 # ones lurq builds with, so they add nothing to the build.

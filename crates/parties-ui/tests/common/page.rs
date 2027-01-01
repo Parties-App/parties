@@ -98,6 +98,9 @@ impl Component for Room {
     }
 }
 
+/// Whether what a person did was taken.
+type Hears = Box<dyn Fn(Action) -> bool + Send>;
+
 pub struct PageHarness {
     pub app: App,
     pub tree: Tree,
@@ -105,6 +108,7 @@ pub struct PageHarness {
     pub page: Arc<Page>,
     /// What the person did, in its order.
     pub acts: Arc<Mutex<Vec<Action>>>,
+    hears: Arc<Mutex<Hears>>,
     pub texts: Arc<Told>,
     pub light: Signal<LightId>,
     /// How many presses reached what the page lies on.
@@ -161,6 +165,8 @@ impl PageHarness {
             ..Told::default()
         });
         let (time, heard) = (Arc::clone(&party_ms), Arc::clone(&acts));
+        let hears: Arc<Mutex<Hears>> = Arc::new(Mutex::new(Box::new(|_| true)));
+        let answers = Arc::clone(&hears);
         let goes_by = Arc::clone(&clock);
         let turns = PageTurns::by(move || *goes_by.lock().expect("no panic"));
         let given = PageGiven {
@@ -168,7 +174,10 @@ impl PageHarness {
             time: Arc::new(move || Some(time.load(Ordering::Relaxed)).filter(|now| *now > 0)),
             texts: Arc::clone(&texts) as _,
             touch: begins.touch,
-            acts: Arc::new(move |action| heard.lock().expect("no panic").push(action)),
+            acts: Arc::new(move |action| {
+                heard.lock().expect("no panic").push(action.clone());
+                answers.lock().expect("no panic")(action)
+            }),
         };
         let board = PageBoard::among(given, &turns);
         let light = Signal::new(LightId::default());
@@ -188,6 +197,7 @@ impl PageHarness {
             board,
             page: Arc::default(),
             acts,
+            hears,
             texts,
             light,
             behind,
@@ -197,6 +207,12 @@ impl PageHarness {
         };
         harness.show(root);
         harness
+    }
+
+    /// From now on this says whether what the person does is taken. Without it all
+    /// of it is.
+    pub fn heard_by(&self, hears: impl Fn(Action) -> bool + Send + 'static) {
+        *self.hears.lock().expect("no panic") = Box::new(hears);
     }
 
     /// The page that follows, and what the window draws of it.

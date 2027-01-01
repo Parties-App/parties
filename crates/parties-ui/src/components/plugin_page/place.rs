@@ -151,7 +151,8 @@ pub(super) fn asked_of_holder(node: &Node) -> [[Length; 2]; 2] {
 
 /// How long `node` wants to be along `axis`. A divider and a bar have nothing in
 /// them: without a length of its own a divider goes across the line it is in
-/// from one end to the other, and a bar from left to right.
+/// from one end to the other, and a bar from left to right. So do a field, which
+/// must not be longer with each letter, and a slider.
 pub(super) fn length(node: &Node, axis: Axis, line: Axis) -> Length {
     let own = match axis {
         Axis::Horizontal => node.style.width,
@@ -164,6 +165,7 @@ pub(super) fn length(node: &Node, axis: Axis, line: Axis) -> Length {
     match (&node.element, axis) {
         (Element::Divider, _) if is_across => Length::Share(1.0),
         (Element::Divider, _) => Length::Pixels(1.0),
+        (Element::TextField(_) | Element::Slider(_), Axis::Horizontal) => Length::Share(1.0),
         (Element::Progress(progress), _) if progress.shape != Shape::Bar => own,
         (Element::Progress(_), Axis::Horizontal) => Length::Share(1.0),
         (Element::Progress(_), Axis::Vertical) => Length::Pixels(BAR),
@@ -232,7 +234,9 @@ pub(super) fn hugs(node: &Node, stand: Stand) -> [bool; 2] {
 /// link gives way last, for what it leads to has to stay to be read.
 fn gives_way(node: &Node, line: InLine) -> Option<i32> {
     let order = match node.element {
-        Element::Text(_) | Element::Row | Element::Column | Element::Stack => 0,
+        Element::Text(_) | Element::Row | Element::Column | Element::Stack | Element::Toggle(_) => {
+            0
+        }
         Element::Link(_) => 1,
         _ => return None,
     };

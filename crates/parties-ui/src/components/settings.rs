@@ -4,7 +4,7 @@
 //! A page is a title on the backdrop and a column of glass cards that scrolls
 //! under the title bar and runs to the bottom edge of the window. This file
 //! has the Appearance page (the light, the glass, and how a chat shows its
-//! images) and what every page is built from (the card, the switch); the
+//! images) and what every page is built from (the card, the row with a switch); the
 //! other pages are in the `settings_*` modules next to it: the last of
 //! them, Storage, is where the pictures kept on this computer are bounded
 //! and removed (neither App and notifications nor Appearance has room for
@@ -17,6 +17,7 @@ use lurq::{
     node::{Element, Gradient, padding::Padding, transform::Transform2D},
 };
 
+pub(crate) use super::switch::switch;
 use super::{
     control::{Grouped, InGrid, Said, control, grid, grid_row},
     icon::{Icon, icon},
@@ -72,10 +73,6 @@ const CHECK: f32 = 18.0;
 const CHECK_RADIUS: f32 = 5.0;
 const CHECK_MARK: f32 = 11.0;
 const CHECK_MARK_FROM: f32 = 0.6;
-const SWITCH: (f32, f32) = (36.0, 20.0);
-const SWITCH_INSET: f32 = 2.0;
-const SWITCH_KNOB: f32 = SWITCH.1 - SWITCH_INSET * 2.0;
-const SWITCH_TRAVEL: f32 = SWITCH.0 - SWITCH_INSET * 2.0 - SWITCH_KNOB;
 /// A card that is one switch: the name of the setting, what it does on
 /// one line, and the gap between the two.
 const SWITCH_ROW: f32 = 37.0;
@@ -357,35 +354,6 @@ pub(crate) fn card(
     )
     .id(id)
     .width(FILL)
-}
-
-/// A switch. It shows `on`; the row around it carries the click.
-///
-/// The knob slides from one end to the other and the track blends between
-/// its two colours. The knob is laid out at the left end either way and
-/// moved by a transform, which is what can slide: where a row puts its
-/// child cannot.
-pub(crate) fn switch(tokens: &Tokens, on: bool) -> Row {
-    let (track, knob, shift) = if on {
-        (tokens.accent, tokens.on_accent, SWITCH_TRAVEL)
-    } else {
-        (tokens.switch_track, tokens.switch_knob, 0.0)
-    };
-    Row::new()
-        .size(SWITCH.0, SWITCH.1)
-        .padding(SWITCH_INSET)
-        .align_items(Alignment::Center)
-        .rounded(SWITCH.1 / 2.0)
-        .background(track)
-        .transition(motion::state_fill())
-        .child(
-            Rect::new(SWITCH_KNOB, SWITCH_KNOB)
-                .rounded(SWITCH_KNOB / 2.0)
-                .background(knob)
-                .transform(Transform2D::translate(shift, 0.0))
-                .transition(tokens.motion.slide())
-                .transition(motion::state_fill()),
-        )
 }
 
 /// A check box. It shows `on`; the row around it carries the click.

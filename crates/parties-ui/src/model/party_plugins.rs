@@ -19,7 +19,7 @@ pub struct PartyPlugins {
     pub is_owner: bool,
     /// "The server turned all plugins off", with its button.
     pub all_off: PluginsOffer,
-    /// "Only administrators can use activities", with its button.
+    /// "No role has the permission for activities", with its button.
     pub nobody_may: PluginsOffer,
 }
 

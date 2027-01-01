@@ -125,7 +125,7 @@ impl AdminCore {
             AdminCommand::NewRole => self.new_role(&mut state.party_admin),
             AdminCommand::DeleteRole => prompts::ask_delete_role(state),
             AdminCommand::MoveRole { role, up } => move_role(state, role, up),
-            AdminCommand::RemoveRoleHolder(user) => remove_holder(state, user),
+            AdminCommand::RemoveRoleHolder { role, user } => remove_holder(state, role, user),
 
             AdminCommand::SetMemberFilter(filter) => {
                 let members = &mut state.party_admin.members;
@@ -594,9 +594,8 @@ fn move_role(state: &mut ShellState, role: RoleId, up: bool) {
     );
 }
 
-fn remove_holder(state: &mut ShellState, user: UserId) {
+fn remove_holder(state: &mut ShellState, id: RoleId, user: UserId) {
     let admin = &mut state.party_admin;
-    let id = admin.roles.draft.id;
     let Some(holder) = admin
         .roles
         .get(id)

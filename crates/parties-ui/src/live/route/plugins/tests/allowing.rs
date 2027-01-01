@@ -71,6 +71,31 @@ fn the_offer_goes_when_a_role_is_given_the_permission_in_the_editor() {
     assert_eq!(page.shown().nobody_may, PluginsOffer::None);
 }
 
+/// The notice is about the roles, and what it says is true all the same.
+#[test]
+fn a_room_that_allows_it_leaves_the_offer() {
+    let mut page = Page::with(&two());
+    let party = data(&mut page.sources);
+    let mut rooms: Vec<_> = (party.channels.values())
+        .map(|row| v2::Channel::clone(row))
+        .collect();
+    for room in &mut rooms {
+        room.overwrites = vec![v2::Overwrite {
+            target: Some(v2::overwrite::Target::RoleId(EVERYONE)),
+            allow: Permissions::USE_ACTIVITIES.bits(),
+            deny: 0,
+        }];
+    }
+    assert!(!rooms.is_empty());
+    party.channels = table(rooms, |room| room.id);
+    page.turn();
+    assert_eq!(page.shown().nobody_may, PluginsOffer::Offered);
+    assert_eq!(
+        msg::plugins_nobody_may_text(),
+        "Unless a channel allows it, only administrators can use them."
+    );
+}
+
 /// The role was looked at on "Roles" before, and is changed there afterwards:
 /// the save there is not one of the role as it was looked at.
 #[test]

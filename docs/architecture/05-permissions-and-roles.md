@@ -412,11 +412,13 @@ activities end one by one before it.
 The overwrite that hides a channel is not shown to the member it hides the
 channel from.
 
-Whoever manages channels may make or change one that they do not see. The
-request is carried out, and its result leaves the channel out
-(`ChannelResult`): an answer with `OK` and no channel means that it is done. The
-window says that the channel was made and that they cannot see it, and
-`partiesctl` prints that it is done (`"channel": null` with `--json`).
+A channel that a member does not see is none that they can change: the answer is
+`NOT_FOUND`, also for whoever manages channels. But they may make one that they
+do not see, and they may hide one from themself, by an override. Such a request
+is carried out, and its result leaves the channel out (`ChannelResult`): an
+answer with `OK` and no channel means that it is done. The window says of a new
+channel that it was made and that they cannot see it, and `partiesctl` prints
+that it is done (`"channel": null` with `--json`).
 
 ### 7.4 Media path
 

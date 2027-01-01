@@ -1,5 +1,5 @@
-//! Whoever manages channels may make and change one that their roles do not
-//! let them see. The command did what it was told, and says so
+//! Whoever manages channels may make one that their roles do not let them see.
+//! The command did what it was told, and says so
 //! (`docs/architecture/05-permissions-and-roles.md` section 7.3).
 
 mod support;

@@ -1,10 +1,11 @@
 /// What the user makes on a page, until the party tells of it. What is on show
 /// meanwhile stays as usable as before: the answer may come and the news
 /// never. Choosing something else ends the waiting, and so does leaving the
-/// page.
+/// page, and changing what is on show: the new one would take its place, and
+/// with it what was changed and not saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Awaited<Id> {
-    /// The user asked for one and chose nothing else since.
+    /// The user asked for one, and chose and changed nothing else since.
     is_wanted: bool,
     id: Option<Id>,
     /// The page was open at the last turn.
@@ -32,7 +33,7 @@ impl<Id> Awaited<Id> {
         self.id = self.is_wanted.then_some(id);
     }
 
-    /// The user chose something else.
+    /// The user chose something else, or goes on with what is on show.
     pub fn forget(&mut self) {
         self.is_wanted = false;
         self.id = None;

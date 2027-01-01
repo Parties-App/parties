@@ -28,7 +28,7 @@ fn name_of(role: RoleId) -> &'static str {
 impl Editor {
     /// The party has these roles by now, highest first, and the window does
     /// not know yet.
-    fn has(&mut self, roles: &[RoleId]) {
+    pub(super) fn has(&mut self, roles: &[RoleId]) {
         let ranked = roles.iter().rev().zip(1..);
         let rows = ranked
             .map(|(id, position)| role(id.0, name_of(*id), position, Permissions::KICK_MEMBERS));

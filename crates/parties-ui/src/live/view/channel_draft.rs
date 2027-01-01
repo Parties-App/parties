@@ -21,8 +21,9 @@ impl ChannelDraft {
         (name.to_owned(), topic.to_owned())
     }
 
-    /// Lets go of what the party has by now, but not while a save is under
-    /// way: what the party still has is another once that is over.
+    /// Lets go of what the party has by now. While a save is under way that is
+    /// what was sent, and nothing that was typed since: what the party still
+    /// has is another once the save is over.
     pub fn follow(&mut self, now: &v2::Channel, is_saving: bool) {
         if is_saving {
             self.name.look(&now.name, channel_name_kept);

@@ -1,12 +1,13 @@
-//! Whoever manages channels may make and change one that their roles do not
-//! let them see: the request is done, and its answer has no channel
+//! Whoever manages channels may make one that their roles do not let them see,
+//! and may hide one from themself: the request is done, and its answer has no
+//! channel. One they do not see is none that they can change
 //! (`docs/architecture/05-permissions-and-roles.md` section 7.3).
 
 mod support;
 
-use parties_core::{Connect, ServerRef, SessionHandle};
+use parties_core::{Connect, RequestError, ServerRef, SessionHandle};
 use parties_perm::Permissions;
-use parties_proto::v2::{self, ChannelKind, overwrite::Target};
+use parties_proto::v2::{self, ChannelKind, delete_overwrite, overwrite::Target};
 use support::real::{RealServer, secret};
 use support::{Client, soon};
 
@@ -27,7 +28,7 @@ fn room(name: &str) -> v2::CreateChannel {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_request_about_a_channel_that_is_not_seen_is_done() {
+async fn a_request_that_ends_with_a_channel_not_seen_is_done() {
     let server = RealServer::start(224);
     let link = ServerRef::link(&server.link(None)).expect("a link");
     let (first, second) = (Client::new(225), Client::new(226));
@@ -88,5 +89,38 @@ async fn a_request_about_a_channel_that_is_not_seen_is_done() {
         }),
     };
     let set = soon(owner.request(overwrite)).await.expect("set");
-    assert_eq!(set.expect("seen").overwrites.len(), 1);
+    let set = set.expect("seen");
+    assert_eq!(set.overwrites.len(), 1);
+
+    // He cannot change a room he does not see, until everybody sees it.
+    let rename = |room: &v2::Channel| v2::UpdateChannel {
+        channel_id: room.id,
+        base_revision: room.revision,
+        name: Some("Vault".to_owned()),
+        ..v2::UpdateChannel::default()
+    };
+    let refused = soon(jonas.request(rename(&set))).await;
+    assert!(
+        matches!(refused, Err(RequestError::NotFound { .. })),
+        "{refused:?}"
+    );
+    let show = v2::SetOverwrite {
+        channel_id: set.id,
+        base_revision: set.revision,
+        overwrite: Some(v2::Overwrite {
+            target: Some(Target::RoleId(everyone)),
+            allow: Permissions::VIEW_CHANNEL.bits(),
+            deny: 0,
+        }),
+    };
+    let shown = soon(owner.request(show)).await.expect("shown");
+    let renamed = soon(jonas.request(rename(&shown.expect("seen")))).await;
+    let renamed = renamed.expect("renamed").expect("he sees it");
+    // His own change hides it from him.
+    let hide = v2::DeleteOverwrite {
+        channel_id: renamed.id,
+        base_revision: renamed.revision,
+        target: Some(delete_overwrite::Target::RoleId(everyone)),
+    };
+    assert_eq!(soon(jonas.request(hide)).await, Ok(None));
 }

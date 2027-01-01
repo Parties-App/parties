@@ -4,12 +4,12 @@
 use parties_proto::v2;
 
 use super::super::{ask, front};
-use super::role_removal;
+use super::{name_of, role_removal};
 use crate::live::effect::{Effect, PartyRequest, SettingsSave, Then};
 use crate::live::project::{role_color, role_draft, role_list, wire_color};
 use crate::live::source::{PartyData, SessionSource, Sources, by_rank};
 use crate::live::view::{RoleDraft, ViewState, stays_or_next};
-use crate::model::{PartySettingsPage, Role, RoleId, RoleKind, Roles, role_name_kept};
+use crate::model::{PartySettingsPage, Role, RoleId, RoleKind, Roles, UserId, role_name_kept};
 use crate::msg;
 
 #[cfg(test)]
@@ -19,7 +19,8 @@ mod tests;
 /// there. `None` while the party does not have it: it went in this very turn,
 /// or the roles are not here yet. Once the next role is on show, a press from
 /// the picture before is taken for that one. It is no more than a change that
-/// is not saved; what is sent at once names its role itself.
+/// is not saved, or a dialog that names the role it asks about. What is sent
+/// at once names its role itself ([`move_role`], [`remove_holder`]).
 pub(in crate::live::route) fn edited_role(view: &ViewState, data: &PartyData) -> Option<Role> {
     let edited = view.admin.role_draft.as_ref();
     let is_there = edited.is_none_or(|draft| data.roles.contains(draft.id.0));
@@ -52,6 +53,8 @@ pub(super) fn change_role(
     let Some(role) = edited else {
         return;
     };
+    // A new role does not take the place of the one the user goes on with.
+    view.admin.awaited_role.forget();
     let mut draft = draft_of(view, role.id);
     if let Some(typed) = typed.filter(|_| role.kind == RoleKind::Custom) {
         draft.name.set(typed);
@@ -112,6 +115,36 @@ pub(super) fn move_role(
     )]
 }
 
+/// Takes a role from a member. Nothing when the party does not have the role
+/// any more, or the member does not hold it: no other role is taken instead.
+pub(super) fn remove_holder(
+    view: &ViewState,
+    (party, session): (u64, &SessionSource),
+    role: RoleId,
+    user: UserId,
+) -> Vec<Effect> {
+    let data = &session.data;
+    let mut list = role_list(data).into_iter();
+    let held = list.find(|it| {
+        it.id == role
+            && it.kind == RoleKind::Custom
+            && it.holders.iter().any(|holder| holder.user == user)
+    });
+    let Some(role) = held else {
+        return Vec::new();
+    };
+    vec![ask(
+        party,
+        session,
+        PartyRequest::RevokeRole(v2::RevokeRole {
+            user_id: user.0,
+            role_id: role.id.0,
+        }),
+        msg::failed_take_role(&role.name, &name_of(view, data, party, user.0)),
+        Then::Nothing,
+    )]
+}
+
 /// Saves the role editor: the role as the party has it by now, with every
 /// change of the user. A name that the party would refuse is sent as it was
 /// typed: the answer says what is wrong with it. While a save of a role is
@@ -136,7 +169,7 @@ pub(super) fn save_role(
     draft.settle(now, role_color(now.color));
     let name = draft.name.wanted(role_name_kept);
     // The field shows the name as the party will keep it.
-    draft.name.send(name.clone());
+    draft.name.send(name.clone(), &now.name);
     let nothing = v2::UpdateRole {
         role_id: now.id,
         base_revision: now.revision,
@@ -169,8 +202,9 @@ pub(super) fn save_role(
 
 /// The role on show stays while the party has it, wherever the others move,
 /// and what is typed, switched or asked is about it. What was changed is let
-/// go of once the party has it, but not while a save is under way: a change
-/// that is what the party still has is another once the save is over.
+/// go of once the party has it. While a save is under way that is only the name
+/// that was sent: a change that is what the party still has is another once the
+/// save is over.
 pub(in crate::live::route) fn upkeep(view: &mut ViewState, sources: &Sources) {
     let Some((party, session)) = front(view, sources) else {
         return;

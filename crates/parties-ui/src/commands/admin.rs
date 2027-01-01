@@ -46,8 +46,8 @@ pub enum AdminCommand {
     /// Move a role one place up in the order of the roles, or one down. A
     /// role outranks the roles under it.
     MoveRole { role: RoleId, up: bool },
-    /// Take the role in the editor away from a member.
-    RemoveRoleHolder(UserId),
+    /// Take a role away from a member who holds it.
+    RemoveRoleHolder { role: RoleId, user: UserId },
     /// Choose a member to give the role in the editor to.
     AddRoleHolder,
     /// Show all members of the party, or the ones online or offline.

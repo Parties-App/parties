@@ -25,6 +25,7 @@ use crate::model::{
 use crate::theme::LightId;
 
 mod connecting;
+mod holders;
 mod order;
 mod overrides;
 mod profile;
@@ -1360,36 +1361,6 @@ fn a_new_role_goes_into_the_editor_and_a_role_is_deleted_after_a_question() {
     );
     admin(&mut view, &sources, AdminCommand::DeleteRole);
     assert_eq!(view.prompt, None);
-}
-
-#[test]
-fn taking_a_role_from_a_holder_is_a_request() {
-    let sources = with_roles();
-    let mut view = on_party();
-    admin(&mut view, &sources, AdminCommand::SelectRole(RoleId(101)));
-    let effects = admin(
-        &mut view,
-        &sources,
-        AdminCommand::RemoveRoleHolder(UserId(JONAS)),
-    );
-    let ask = request(&effects);
-    assert_eq!(
-        ask.request,
-        PartyRequest::RevokeRole(v2::RevokeRole {
-            user_id: JONAS,
-            role_id: 101
-        })
-    );
-    assert_eq!(ask.failed, "Could not take the role Moderator from Jonas.");
-    // Someone who does not hold it has nothing taken.
-    assert!(
-        admin(
-            &mut view,
-            &sources,
-            AdminCommand::RemoveRoleHolder(UserId(ME))
-        )
-        .is_empty()
-    );
 }
 
 #[test]

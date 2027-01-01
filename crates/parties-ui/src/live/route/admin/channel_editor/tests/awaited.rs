@@ -18,7 +18,6 @@ fn waiting() -> Page {
 fn a_new_room_is_on_show_once_it_is_there_with_its_own_name() {
     let mut page = waiting();
     page.shows(LOBBY, "Lobby");
-    page.types("Foyer");
     page.has(&[LOBBY, LOUNGE, QUIET]);
     page.turn();
     page.shows(QUIET, "Quiet");
@@ -34,6 +33,33 @@ fn the_room_on_show_is_changed_while_another_is_waited_for() {
     let everyone = RoleId(data(&mut page.sources).everyone_role_id);
     let sent = page.allows(LOBBY, everyone, Permissions::CONNECT);
     assert_eq!(sent.len(), 1);
+}
+
+/// Whoever goes on with the room on show keeps it, and what they typed.
+#[test]
+fn a_change_of_the_room_on_show_ends_the_waiting() {
+    let mut page = waiting();
+    page.types("Foyer");
+    page.has(&[LOBBY, LOUNGE, QUIET]);
+    page.turn();
+    page.shows(LOBBY, "Foyer");
+
+    let mut page = waiting();
+    page.writes(|held| held.admin_channel_topic = "Doors open".to_owned());
+    page.has(&[LOBBY, LOUNGE, QUIET]);
+    page.turn();
+    let (_, update) = page.commit().expect("a topic");
+    assert_eq!(update.channel_id, LOBBY);
+
+    // A role that was added to the overrides stands nowhere but here.
+    let mut page = waiting();
+    has_roles(&mut page, &[10]);
+    page.does(Command::Admin(AdminCommand::AddOverrideRole));
+    page.does(Command::Pick(10));
+    page.has(&[LOBBY, LOUNGE, QUIET]);
+    page.turn();
+    page.shows(LOBBY, "Lobby");
+    assert_eq!(page.view.admin.extra_overrides, [RoleId(10)]);
 }
 
 #[test]

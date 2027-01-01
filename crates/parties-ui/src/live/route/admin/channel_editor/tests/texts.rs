@@ -18,8 +18,7 @@ fn a_new_topic_does_not_send_a_name_that_somebody_else_changed() {
     let mut page = Page::open();
     page.lobby(|row| row.name = "Foyer".to_owned());
     page.shows(LOBBY, "Foyer");
-    let topic = &mut page.view.admin.channel_texts.topic;
-    topic.set(" Doors open ".to_owned());
+    page.writes(|held| held.admin_channel_topic = " Doors open ".to_owned());
     let (_, update) = page.commit().expect("a topic");
     let only = v2::UpdateChannel {
         channel_id: LOBBY,
@@ -44,6 +43,10 @@ fn a_space_at_the_end_of_the_name_is_no_change() {
     page.types("Foyer ");
     assert!(page.commit().is_none());
     page.shows(LOBBY, "Foyer");
+
+    // Typed and entered in one turn.
+    page.writes(|held| held.admin_channel_name = "Foyer ".to_owned());
+    assert!(page.commit().is_none());
 }
 
 #[test]
@@ -82,6 +85,66 @@ fn a_name_that_was_refused_stays_and_is_sent_once_more() {
     page.shows(LOBBY, "Foyer");
     let (_, second) = page.commit().expect("the same once more");
     assert_eq!(second, first);
+}
+
+/// Somebody gives the Lobby another name before the answer comes, or while
+/// none does: the one that was sent is over, and no save sends it again.
+#[test]
+fn a_name_the_party_took_is_over_before_the_answer() {
+    for result in [Ok(Answer::Saved(2)), Err(RequestError::TimedOut)] {
+        let mut page = Page::open();
+        page.types("Foyer");
+        let (ask, _) = page.commit().expect("a name");
+        page.lobby(|row| row.name = "Foyer".to_owned());
+        page.lobby(|row| row.name = "Garden".to_owned());
+        page.shows(LOBBY, "Garden");
+        page.answers(ask.then, result);
+        page.shows(LOBBY, "Garden");
+        page.writes(|held| held.admin_channel_topic = "Roses".to_owned());
+        let (_, update) = page.commit().expect("a topic");
+        assert_eq!(update.name, None);
+    }
+}
+
+/// A second request would name the revision that the first one ends.
+#[test]
+fn a_name_that_is_on_its_way_is_not_sent_again() {
+    let mut page = Page::open();
+    page.types("Foyer");
+    let (ask, _) = page.commit().expect("a name");
+    assert!(page.commit().is_none());
+    page.types("Foyer ");
+    assert!(page.commit().is_none());
+    page.shows(LOBBY, "Foyer");
+    // The topic is another thing.
+    page.writes(|held| held.admin_channel_topic = "Doors open".to_owned());
+    let (_, update) = page.commit().expect("a topic");
+    assert_eq!(
+        (update.name, update.topic.as_deref()),
+        (None, Some("Doors open"))
+    );
+    // Nor is another name.
+    page.types("Hall");
+    let (_, update) = page.commit().expect("another name");
+    assert_eq!(update, named("Hall", 1));
+    page.answers(ask.then, Err(RequestError::TimedOut));
+    page.shows(LOBBY, "Hall");
+    let (_, update) = page.commit().expect("the same once more");
+    assert_eq!(update.name.as_deref(), Some("Hall"));
+}
+
+/// The name that the party still has, sent while another is on its way: it is
+/// not there before the other one was.
+#[test]
+fn a_name_that_is_sent_back_is_not_over_at_once() {
+    let mut page = Page::open();
+    page.types("Foyer");
+    page.commit().expect("a name");
+    page.types("Lobby");
+    let (_, update) = page.commit().expect("the name back");
+    assert_eq!(update, named("Lobby", 1));
+    page.lobby(|row| row.name = "Foyer".to_owned());
+    page.shows(LOBBY, "Lobby");
 }
 
 /// The press was drawn for the Lobby, and another channel is on show by now.

@@ -8,7 +8,8 @@ use crate::model::Licences;
 /// The saves under way: at most one of the profile and one of a role in
 /// each party. A second one is not sent meanwhile, for it would name a
 /// revision the party has left behind, and the button is at rest. The name
-/// and the topic of a channel have no button: Enter sends them every time.
+/// and the topic of a channel have no button: Enter sends what was typed
+/// since, and nothing that is on its way already.
 ///
 /// A save begins with `CommitPartyProfile`, `SaveRole` or `CommitChannel`,
 /// when there is something to send: the button of the bar, Enter in a name or

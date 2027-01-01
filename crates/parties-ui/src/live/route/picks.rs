@@ -213,6 +213,7 @@ pub(super) fn pick(
         // The role is listed with nothing overridden; the party hears of it
         // with the first permission that is allowed or denied.
         PickPurpose::OverrideRole { .. } => {
+            view.admin.awaited_channel.forget();
             let role = RoleId(id);
             if !view.admin.extra_overrides.contains(&role) {
                 view.admin.extra_overrides.push(role);

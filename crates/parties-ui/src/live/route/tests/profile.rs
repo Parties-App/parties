@@ -269,20 +269,45 @@ fn a_space_at_the_end_of_the_name_is_no_change() {
     }
 }
 
-/// Nor while nothing is saved.
+/// Nor while nothing is saved, and not in the very turn in which the name of
+/// somebody else comes either.
 #[test]
 fn a_name_with_a_space_follows_the_party() {
-    let mut sources = night_shift();
-    let mut view = on_party();
-    view.admin.profile.name.set("Night Shift ".to_owned());
-    pages_upkeep(&mut view, &sources);
-    party_has(&mut sources, "Twilight Shift", "Late hours");
-    pages_upkeep(&mut view, &sources);
-    assert_eq!(shown(&sources, &view).name, "Twilight Shift");
-    view.admin.profile.description.set("Early hours".to_owned());
-    match &request(&save(&mut view, &sources)).request {
-        PartyRequest::UpdateServerSettings(update) => assert_eq!(update.name, None),
-        other => panic!("an update of the settings was expected, not {other:?}"),
+    for is_one_turn in [false, true] {
+        let mut sources = night_shift();
+        let mut view = on_party();
+        view.admin.profile.name.set("Night Shift ".to_owned());
+        pages_upkeep(&mut view, &sources);
+        party_has(&mut sources, "Twilight Shift", "Late hours");
+        if !is_one_turn {
+            pages_upkeep(&mut view, &sources);
+            assert_eq!(shown(&sources, &view).name, "Twilight Shift");
+        }
+        view.admin.profile.description.set("Early hours".to_owned());
+        match &request(&save(&mut view, &sources)).request {
+            PartyRequest::UpdateServerSettings(update) => assert_eq!(update.name, None),
+            other => panic!("an update of the settings was expected, not {other:?}"),
+        }
+    }
+}
+
+/// The name that was sent is over once the party has it: no late answer makes
+/// it a change again, and none that never comes.
+#[test]
+fn a_name_the_party_took_is_over_before_the_answer() {
+    for result in [Ok(Answer::Saved(4)), Err(RequestError::TimedOut)] {
+        let mut sources = night_shift();
+        let mut view = on_party();
+        view.admin.profile.name.set("Day Shift".to_owned());
+        let effects = save(&mut view, &sources);
+        for name in ["Day Shift", "Twilight Shift"] {
+            party_has(&mut sources, name, "Late hours");
+            pages_upkeep(&mut view, &sources);
+            assert_eq!(shown(&sources, &view).name, name);
+        }
+        ends(&mut view, &sources, &effects, result);
+        assert_eq!(shown(&sources, &view).name, "Twilight Shift");
+        assert_eq!(shown(&sources, &view).profile_change(), None);
     }
 }
 

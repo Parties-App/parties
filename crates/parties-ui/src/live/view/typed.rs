@@ -16,9 +16,17 @@ pub type Kept = fn(&str) -> Cow<'_, str>;
 pub struct Typed {
     text: Option<String>,
     is: Is,
-    /// The text is on its way to the party: until the save is over, what the
-    /// party still has is a change too.
-    is_sent: bool,
+    /// Until the save is over or the party has it, what the party still has is
+    /// a change too.
+    sent: Option<Sent>,
+}
+
+/// A text that is on its way to the party.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Sent {
+    text: String,
+    /// What the party had when it was sent.
+    before: String,
 }
 
 /// What a text is, next to what the party had when it was typed.
@@ -42,37 +50,46 @@ impl Typed {
     }
 
     /// What a save has to send of the field, in the form the party would keep.
-    /// Nothing when it is no change.
+    /// Nothing when it is no change, or on its way already.
     pub fn wanted(&self, kept: Kept) -> Option<String> {
         let text = self.text().filter(|_| self.is != Is::NoChange);
-        text.map(|text| kept(text).into_owned())
+        let text = text.map(|text| kept(text).into_owned());
+        text.filter(|text| self.sent.as_ref().is_none_or(|sent| sent.text != *text))
     }
 
     /// What the save of the page sends of this field, which shows it from now
-    /// on. Nothing when it was not changed.
-    pub fn send(&mut self, text: Option<String>) {
-        self.is_sent = text.is_some();
-        self.text = text;
+    /// on. With nothing to send it shows what is on its way, or else what the
+    /// party has, which is `now`.
+    pub fn send(&mut self, text: Option<String>, now: &str) {
+        if let Some(text) = text {
+            let before = now.to_owned();
+            self.sent = Some(Sent { text, before });
+        }
+        self.text = self.sent.as_ref().map(|sent| sent.text.clone());
         self.is = Is::Change;
     }
 
-    /// Looks at a new text while a save is under way, which may have sent it
-    /// or not.
+    /// Looks at the text while a save is under way, which may have sent it or
+    /// not. The answer may be late, or never come: once the party has what was
+    /// sent, that is over.
     pub fn look(&mut self, now: &str, kept: Kept) {
-        if self.is == Is::New {
-            let is_change = self.is_sent || !self.is_kept_as(now, kept);
+        let sent = self.sent.as_ref();
+        if sent.is_some_and(|sent| sent.text == now && sent.before != now) {
+            self.settle(now, kept);
+        } else if self.is == Is::New {
+            let is_change = self.sent.is_some() || !self.is_kept_as(now, kept);
             self.is = if is_change { Is::Change } else { Is::NoChange };
         }
     }
 
     /// Lets go of a text that the party has by now, and of one that was no
-    /// change when it has another. No save is under way.
+    /// change when it has another. Nothing of the field is on its way.
     pub fn settle(&mut self, now: &str, kept: Kept) {
         let is_kept = self.is_kept_as(now, kept);
         let is_over = self.is == Is::NoChange && !is_kept;
         self.text.take_if(|text| is_over || text == now);
         self.is = if is_kept { Is::NoChange } else { Is::Change };
-        self.is_sent = false;
+        self.sent = None;
     }
 
     fn is_kept_as(&self, now: &str, kept: Kept) -> bool {

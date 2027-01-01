@@ -11,6 +11,7 @@ use crate::commands::{AdminCommand, Command};
 use crate::live::effect::{Answer, Ask, Outcome};
 use crate::live::project::project;
 use crate::live::testing::{EVERYONE, NOW, data, one_party, role, table};
+use crate::live::view::Owned;
 use crate::model::{PartyId, PartySettingsPage, Role, RoleColor, View};
 
 mod awaited;
@@ -61,8 +62,17 @@ impl Editor {
     }
 
     fn types(&mut self, name: &str) {
-        self.view.admin.role_name_typed = Some(name.to_owned());
+        self.writes(name);
         self.turn();
+    }
+
+    /// What the toolkit holds of the name field is another text by now.
+    fn writes(&mut self, name: &str) {
+        let state = project(&self.sources, &self.view, NOW);
+        let mut seen = Owned::of(&state);
+        let mut now = seen.clone();
+        now.role_name = name.to_owned();
+        self.view.absorb(&mut seen, now);
     }
 
     /// The role as the party has it.
@@ -293,6 +303,24 @@ fn a_name_that_is_typed_back_during_its_save_is_a_change() {
     assert_eq!(editor.shown().name, "Moderator");
     let (_, update) = editor.save().expect("the name back");
     assert_eq!(update.name.as_deref(), Some("Moderator"));
+}
+
+/// The party has the name that was sent, and then somebody gives the role
+/// another: no late answer makes the old one a change again, and none that
+/// never comes.
+#[test]
+fn a_name_the_party_took_is_over_before_the_answer() {
+    for result in [Ok(Answer::Saved(2)), Err(RequestError::TimedOut)] {
+        let mut editor = Editor::open();
+        editor.types("Watch");
+        let (ask, _) = editor.save().expect("a change");
+        editor.changed(|role| role.name = "Watch".to_owned());
+        editor.changed(|role| role.name = "Guardian".to_owned());
+        assert_eq!(editor.shown().name, "Guardian");
+        editor.answers(ask, result);
+        assert_eq!(editor.shown().name, "Guardian");
+        assert!(editor.save().is_none());
+    }
 }
 
 /// The party says what is wrong with it: nothing is put back or cut.

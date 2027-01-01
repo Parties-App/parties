@@ -20,7 +20,9 @@ mod voice;
 pub(in crate::live) use self::channel_editor::edited_channel;
 pub(super) use self::channel_editor::{channel_upkeep, select_channel};
 use self::channel_editor::{commit_channel, set_override};
-use self::role_editor::{change_looks, change_role, edit_role, move_role, save_role, take_typed};
+use self::role_editor::{
+    change_looks, change_role, edit_role, move_role, remove_holder, save_role, take_typed,
+};
 pub(super) use self::role_editor::{edited_role, upkeep as role_upkeep};
 use self::role_removal::ask_delete_role;
 pub(super) use self::role_removal::delete_role;
@@ -236,25 +238,8 @@ pub(super) fn route(
             ask_delete_role(view, data);
             Vec::new()
         }
-        AdminCommand::RemoveRoleHolder(user) => {
-            let Some(role) = edited_role(view, data) else {
-                return Vec::new();
-            };
-            if role.kind != RoleKind::Custom
-                || !role.holders.iter().any(|holder| holder.user == user)
-            {
-                return Vec::new();
-            }
-            vec![ask(
-                party,
-                session,
-                PartyRequest::RevokeRole(v2::RevokeRole {
-                    user_id: user.0,
-                    role_id: role.id.0,
-                }),
-                msg::failed_take_role(&role.name, &name_of(view, data, party, user.0)),
-                Then::Nothing,
-            )]
+        AdminCommand::RemoveRoleHolder { role, user } => {
+            remove_holder(view, (party, session), role, user)
         }
 
         AdminCommand::SetMemberFilter(filter) => {

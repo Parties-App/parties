@@ -10,6 +10,7 @@ use crate::commands::{AdminCommand, Command};
 use crate::live::effect::{Answer, Ask, Effect, Outcome, PartyRequest, Then};
 use crate::live::project::project;
 use crate::live::testing::{GENERAL, LOBBY, NOW, channel, data, one_party, role, table};
+use crate::live::view::Owned;
 use crate::model::{OverrideState, PartyId, RoomId, View};
 
 mod awaited;
@@ -39,8 +40,16 @@ impl Page {
     }
 
     fn types(&mut self, name: &str) {
-        self.view.admin.channel_texts.name.set(name.to_owned());
+        self.writes(|held| held.admin_channel_name = name.to_owned());
         self.turn();
+    }
+
+    /// What the toolkit holds of the fields is another text by now.
+    fn writes(&mut self, change: impl FnOnce(&mut Owned)) {
+        let mut seen = Owned::of(&project(&self.sources, &self.view, NOW));
+        let mut now = seen.clone();
+        change(&mut now);
+        self.view.absorb(&mut seen, now);
     }
 
     fn does(&mut self, command: Command) -> Vec<Effect> {

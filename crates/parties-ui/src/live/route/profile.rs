@@ -38,8 +38,10 @@ pub(super) fn commit(
         }
     };
     // The fields show the texts as the party will keep them.
-    draft.name.send(change.name.clone());
-    draft.description.send(change.description.clone());
+    draft.name.send(change.name.clone(), &saved.name);
+    draft
+        .description
+        .send(change.description.clone(), &saved.description);
     view.admin.saves.begin(party, SettingsSave::Profile);
     vec![ask(
         party,
@@ -56,9 +58,9 @@ pub(super) fn commit(
 }
 
 /// Ends the saves that are over, and lets go of what was typed once the
-/// party has it, so that the fields follow the party from then on. Not
-/// while a save is under way: a text that is what the party still has is
-/// another once the save is over.
+/// party has it, so that the fields follow the party from then on. While a
+/// save is under way only what was sent goes that way: a text that is what the
+/// party still has is another once the save is over.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) {
     view.admin.saves.follow(sources);
     if let Some((party, session)) = front(view, sources) {

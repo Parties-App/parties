@@ -98,8 +98,9 @@ pub(in crate::live::route) fn channel_upkeep(view: &mut ViewState, sources: &Sou
 }
 
 /// Takes what was typed into the name and topic fields as the channel's. Only
-/// what was changed is sent: a field that was not touched takes nothing back
-/// that somebody else changed. An empty name gets the name back.
+/// what was changed is sent, and not what is on its way already: a field that
+/// was not touched takes nothing back that somebody else changed. An empty
+/// name gets the name back.
 pub(super) fn commit_channel(
     view: &mut ViewState,
     (party, session): (u64, &SessionSource),
@@ -115,8 +116,8 @@ pub(super) fn commit_channel(
     let name = name.filter(|name| !name.trim().is_empty());
     let topic = texts.topic.wanted(topic_kept);
     // The fields show the texts as the party will keep them.
-    texts.name.send(name.clone());
-    texts.topic.send(topic.clone());
+    texts.name.send(name.clone(), &row.name);
+    texts.topic.send(topic.clone(), &row.topic);
     if name.is_none() && topic.is_none() {
         return Vec::new();
     }

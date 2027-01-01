@@ -20,7 +20,6 @@ fn waiting() -> Editor {
 fn a_new_role_is_on_show_once_it_is_there() {
     let mut editor = waiting();
     assert_eq!(editor.shown().id, ADMIN);
-    editor.types("Admins");
     editor.ranks(&[ADMIN, MODERATOR, HELPER]);
     let shown = editor.shown();
     assert_eq!((shown.id, shown.name.as_str()), (MODERATOR, "Moderator"));
@@ -37,6 +36,36 @@ fn the_role_on_show_is_changed_while_another_is_waited_for() {
     assert_eq!(update.role_id, ADMIN.0);
     editor.ranks(&[HELPER]);
     assert_eq!(editor.shown().id, HELPER);
+}
+
+/// Whoever goes on with the role on show keeps it, and what they changed.
+#[test]
+fn a_change_of_the_role_on_show_ends_the_waiting() {
+    let changes: [fn(&mut Editor); 3] = [
+        |editor| editor.types("Admins"),
+        |editor| editor.allow(Permissions::BAN_MEMBERS, true),
+        |editor| drop(editor.does(AdminCommand::SetRoleHoisted(true))),
+    ];
+    for change in changes {
+        let mut editor = waiting();
+        change(&mut editor);
+        let changed = editor.shown();
+        editor.ranks(&[ADMIN, MODERATOR, HELPER]);
+        let shown = editor.shown();
+        assert_eq!(shown.id, ADMIN);
+        assert!(editor.unsaved());
+        assert_eq!(
+            (shown.name, shown.permissions, shown.hoisted),
+            (changed.name, changed.permissions, changed.hoisted)
+        );
+    }
+
+    // Typed in the very turn in which the new one comes.
+    let mut editor = waiting();
+    editor.has(&[ADMIN, MODERATOR, HELPER]);
+    editor.writes("Admins");
+    editor.turn();
+    assert_eq!(editor.shown().name, "Admins");
 }
 
 #[test]

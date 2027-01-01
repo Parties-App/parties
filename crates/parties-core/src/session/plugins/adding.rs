@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use parties_plugin_api::{Package, PackageError};
 use parties_proto::limits::MAX_PLUGIN_PACKAGE_LEN;
-use parties_proto::v2::PluginPackageFault;
+use parties_proto::v2::{PluginInfo, PluginPackageFault};
 use sha2::{Digest as _, Sha512};
 use tokio::sync::Semaphore;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
@@ -43,20 +43,17 @@ impl SessionHandle {
     ) -> Result<PluginFile, PluginFileError> {
         let spoken = language.to_owned();
         let mut file = in_time(move || read(path, &spoken)).await?;
-        let installed = self.installed(&file.id, language).await;
-        file.replaces(installed.map_err(PluginFileError::List)?);
+        let listed = self.listed(&file.id, language).await;
+        let listed = listed.map_err(PluginFileError::List)?;
+        file.replaces(listed.as_ref().map(InstalledPlugin::from));
         Ok(file)
     }
 
     /// What the party has of a plugin now.
-    async fn installed(
-        &self,
-        id: &str,
-        language: &str,
-    ) -> Result<Option<InstalledPlugin>, RequestError> {
-        let plugins = self.list_plugins(language).await?.plugins;
-        let plugin = plugins.iter().find(|one| one.info.id == id);
-        Ok(plugin.map(|plugin| InstalledPlugin::from(&plugin.info)))
+    async fn listed(&self, id: &str, language: &str) -> Result<Option<PluginInfo>, RequestError> {
+        let plugins = self.list_plugins(language).await?.plugins.into_iter();
+        let mut infos = plugins.map(|plugin| plugin.info);
+        Ok(infos.find(|info| info.id == id))
     }
 
     /// Adds the plugin a person was shown, or updates it: sends the file,
@@ -67,7 +64,9 @@ impl SessionHandle {
     ///
     /// What the party has of the plugin has to be what it had when the file was
     /// read: a person was asked about that. If it is not, nothing is sent
-    /// ([`AddPluginError::PartyChanged`]).
+    /// ([`AddPluginError::PartyChanged`]). But when it is this very package that
+    /// came meanwhile, as after an answer that was lost, and that person has
+    /// answered all there is to ask of it, it is only approved.
     ///
     /// Dropping the call stops it. What the server had whole by then may be
     /// installed, and from [`AddStep::Approving`] on it may be approved as well:
@@ -124,14 +123,20 @@ impl SessionHandle {
         let read = file.read();
         let token = self.announce_in_turn(read).await?;
         // Asked after the announcement: whatever arrived before it is in the
-        // list, and another package that is announced after it ends this one.
+        // list, and another package that is announced after it takes its place,
+        // so that the server does not know the token any more.
         // Nothing that depends on the language is looked at.
-        let installed = self.installed(&file.id, "en").await;
-        if installed.map_err(super::refused)? != file.installed {
-            return Err(AddPluginError::PartyChanged);
+        let listed = self.listed(&file.id, "en").await;
+        let listed = listed.map_err(super::refused)?;
+        if listed.as_ref().map(InstalledPlugin::from) != file.installed {
+            let has_arrived = listed.is_some_and(|now| file.has_arrived(&now));
+            return match has_arrived {
+                true => Ok(file.id.clone()),
+                false => Err(AddPluginError::PartyChanged),
+            };
         }
         let installed = self.send_package(package, read, token, sent).await;
-        Ok(installed?)
+        installed.map_err(not_taken)
     }
 
     /// Announces a package, once more a little later when another is on its
@@ -154,6 +159,16 @@ fn not_announced(error: RequestError) -> AddPluginError {
         AddPluginError::AnotherOnItsWay
     } else {
         super::refused(error).into()
+    }
+}
+
+/// Of a package that was announced. What the server does not find is then its
+/// token.
+fn not_taken(error: TransferError) -> AddPluginError {
+    if matches!(error, TransferError::Refused(RequestError::NotFound { .. })) {
+        AddPluginError::AnotherOnItsWay
+    } else {
+        error.into()
     }
 }
 

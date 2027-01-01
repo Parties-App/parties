@@ -20,7 +20,9 @@ use parties_proto::plugins::{ListedPlugin, turned_all_off};
 use parties_proto::v2::{self, PluginCause, PluginState};
 
 pub(in crate::live) use self::abilities::knows_all;
-pub(in crate::live) use self::adding::{adds, dialog, name_in, next, not_added_notice};
+pub(in crate::live) use self::adding::{
+    adds, asked_anew_notice, dialog, name_in, next, not_added_notice,
+};
 pub(in crate::live) use self::channels::channel_id;
 pub(in crate::live) use self::said::plugin_name;
 use self::said::{line, words};

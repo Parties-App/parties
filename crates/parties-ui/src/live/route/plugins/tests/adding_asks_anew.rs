@@ -6,7 +6,7 @@ use std::sync::Arc;
 use parties_core::AddPluginError;
 
 use super::super::super::super::effect::{AddingCall, AddingDone};
-use super::adding::{ADDED, path, sketch};
+use super::adding::{ADDED, SKETCH, path, sketch};
 use super::adding_fails::not_added;
 use super::*;
 use crate::model::{AddNumber, Press};
@@ -65,7 +65,8 @@ fn the_first_answer_is_asked_for_anew_as_well() {
     ends_as_an_update(&mut page, next);
 }
 
-/// Nothing is asked where nobody sees it, and nothing is forgotten.
+/// Nothing is asked where nobody sees it, and nothing is forgotten. The user
+/// believes that it is being added: a notice says once that it is not.
 #[test]
 fn the_new_question_waits_for_its_page() {
     let mut page = Page::with(&two());
@@ -75,6 +76,62 @@ fn the_new_question_waits_for_its_page() {
     let (next, _) = page.step();
     page.answers(next, AddingDone::Read(Ok(Arc::new(sketch(true)))));
     assert_eq!(page.view.prompt, None);
+    page.wait(0);
+    let text = "Could not add Sketch. The party has something else of it now. \
+                Look at it again in Plugins.";
+    assert_eq!(page.toasts(), [text]);
+    page.wait(1);
+    assert_eq!(page.toasts(), [text]);
     page.go(Command::ShowPartySettings(PartySettingsPage::Plugins));
     assert_eq!(page.offered().number, next);
+    page.wait(1);
+    page.go(Command::ClosePartySettings);
+    page.wait(1);
+    assert_eq!(page.toasts(), [text]);
+    assert!(!page.holds());
+}
+
+/// Who sees the question needs no notice of it, and neither does who has not
+/// answered one yet.
+#[test]
+fn a_question_that_is_seen_or_is_the_first_has_no_notice() {
+    let mut page = Page::with(&two());
+    let number = page.sends(sketch(false));
+    is_outdated(&mut page, number);
+    page.wait(1);
+    page.go(Command::ClosePartySettings);
+    page.wait(1);
+    assert!(page.toasts().is_empty());
+
+    page.go(Command::ShowPartySettings(PartySettingsPage::Plugins));
+    let number = page.chooses();
+    page.go(Command::ClosePartySettings);
+    page.answers(number, AddingDone::Read(Ok(Arc::new(sketch(false)))));
+    page.wait(1);
+    assert!(page.holds() && page.toasts().is_empty());
+}
+
+/// The answer to an approval was lost, and the party has all of it: the driver
+/// comes to the end as if it had been sent. The plugin was new to the user, so
+/// it is turned on, chosen, and nobody is asked.
+#[test]
+fn what_arrived_before_the_answer_was_lost_ends_as_added() {
+    let mut page = Page::with(&two());
+    let number = page.sends(sketch(false));
+    page.answers(number, not_added(AddPluginError::Disconnected));
+    let failed = page.not_added().number;
+    page.press(PluginCommand::AddAgain(failed));
+    let (number, call) = page.step();
+    assert!(matches!(call, AddingCall::Send { turns_on: true, .. }));
+    // Nothing was sent, so no step comes before the end.
+    page.answers(number, ADDED);
+    assert!(!page.holds() && page.toasts().is_empty());
+    assert_eq!(page.view.prompt, None);
+    let mut all = two().to_vec();
+    all.push(listed(SKETCH, "Sketch"));
+    // The first was asked for before the answer, and another comes after it.
+    page.lists(&all);
+    page.lists(&all);
+    let chosen = page.shown().chosen.expect("one is on show");
+    assert_eq!(chosen.id, SKETCH);
 }

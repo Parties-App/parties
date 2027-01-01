@@ -33,12 +33,17 @@ pub enum AddingStep {
         since: i64,
         /// It takes so long that it is said.
         is_said: bool,
+        /// The user has answered a question about it that did not hold.
+        is_anew: bool,
     },
     /// The user is asked about what is in it.
     Asking {
         file: Arc<PluginFile>,
         /// The dialog was on show.
         was_shown: bool,
+        /// The user answered another question and believes that the file is on
+        /// its way: since when, until they are told where no page shows this.
+        untold_since: Option<i64>,
     },
     /// So many percent of it were sent.
     Sending { file: Arc<PluginFile>, percent: u8 },
@@ -145,7 +150,7 @@ impl AddingBook {
     }
 
     /// When something is to be said by itself: that a file is still read, and
-    /// what did not work where no page shows it.
+    /// what did not work or is asked anew where no page shows it.
     pub(super) fn next_due(&self, front: Option<SessionKey>) -> Option<i64> {
         let due = |(session, adding): (&SessionKey, &Adding)| match &adding.step {
             AddingStep::Reading {
@@ -154,6 +159,7 @@ impl AddingBook {
                 ..
             } => Some(said_at(*since)),
             AddingStep::Failed { at, .. } if Some(*session) != front => Some(*at),
+            AddingStep::Asking { untold_since, .. } if Some(*session) != front => *untold_since,
             _ => None,
         };
         self.on_the_way.iter().filter_map(due).min()
@@ -177,6 +183,20 @@ impl AddingBook {
             _ => None,
         });
         why.collect()
+    }
+
+    /// What is asked anew where no page shows it. The question waits for its
+    /// page, and this is said once.
+    pub(super) fn take_untold(&mut self, front: Option<SessionKey>) -> Vec<Arc<PluginFile>> {
+        let unseen = self.on_the_way.iter_mut();
+        let unseen = unseen.filter(|(session, _)| Some(**session) != front);
+        let files = unseen.filter_map(|(_, adding)| match &mut adding.step {
+            AddingStep::Asking {
+                file, untold_since, ..
+            } => untold_since.take().map(|_| Arc::clone(file)),
+            _ => None,
+        });
+        files.collect()
     }
 }
 

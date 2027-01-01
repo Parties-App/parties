@@ -15,7 +15,9 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::{ApprovePlugin, PluginAbility, PluginInfo, PluginPackageFault};
+use parties_proto::v2::{
+    ApprovePlugin, PluginAbility, PluginInfo, PluginPackageFault, PluginState,
+};
 use thiserror::Error;
 
 use crate::error::RequestError;
@@ -38,12 +40,13 @@ pub struct PluginList {
 pub struct InstalledPlugin {
     /// Its version.
     pub version: String,
-    /// The SHA-512 of its package. Empty while the server reads it.
+    /// The SHA-512 of its package.
     pub sha512: Vec<u8>,
     /// The owner approved a version of it before. A plugin of which nothing was
     /// ever approved counts as new, though the party has a package of it.
     pub was_approved: bool,
-    /// The capabilities that are approved.
+    /// The capabilities that are approved. Empty while the server reads the
+    /// package.
     pub approved: BTreeSet<String>,
 }
 
@@ -105,6 +108,24 @@ impl PluginFile {
             ability.approved = approved.is_some_and(|all| all.contains(&ability.capability));
         }
         self.installed = installed;
+    }
+
+    /// The party has this very package by now, and the person who was asked
+    /// about the file has answered all there is to ask of it: everything is
+    /// approved, or just what they were shown as new is not.
+    pub(crate) fn has_arrived(&self, now: &PluginInfo) -> bool {
+        let is_read = !matches!(
+            now.state(),
+            PluginState::Checking | PluginState::Unreadable | PluginState::InstallAgain
+        );
+        let approved = InstalledPlugin::from(now).approved;
+        let names = |is_open: &dyn Fn(&PluginAbility) -> bool| -> Vec<&str> {
+            let open = self.abilities.iter().filter(|one| is_open(one));
+            open.map(|one| &one.capability[..]).collect()
+        };
+        let open = names(&|one| !approved.contains(&one.capability));
+        let asked = names(&|one| !one.approved);
+        is_read && now.sha512[..] == self.sha512 && (open.is_empty() || open == asked)
     }
 
     /// What the file was when it was read.
@@ -177,8 +198,8 @@ pub enum AddPluginError {
     /// party is as it was before.
     #[error("the file is not the one that was read")]
     FileChanged,
-    /// Another package is on its way to the server. Nothing of this one was
-    /// sent.
+    /// Another package is on its way to the server, which took nothing of this
+    /// one.
     #[error("another package is on its way")]
     AnotherOnItsWay,
     /// The party has something else of the plugin than when the file was read:
@@ -210,4 +231,40 @@ pub enum AddPluginError {
     /// by then: the plugin may be there, without its approval. The list says.
     #[error(transparent)]
     Failed(TransferError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server that cannot read what it has of a plugin has nothing of it,
+    /// though it names the hash: the file goes there once more.
+    #[test]
+    fn a_package_the_server_cannot_read_has_not_arrived() {
+        let file = PluginFile {
+            id: "org.example.sketch".to_owned(),
+            name: "Sketch".to_owned(),
+            version: "1.0.0".to_owned(),
+            publisher: String::new(),
+            abilities: Vec::new(),
+            installed: None,
+            path: PathBuf::new(),
+            sha512: [7; 64],
+            size: 1,
+        };
+        for (state, has_arrived) in [
+            (PluginState::Off, true),
+            (PluginState::NeedsSettings, true),
+            (PluginState::Checking, false),
+            (PluginState::Unreadable, false),
+            (PluginState::InstallAgain, false),
+        ] {
+            let now = PluginInfo {
+                sha512: file.sha512.to_vec().into(),
+                state: state.into(),
+                ..PluginInfo::default()
+            };
+            assert_eq!(file.has_arrived(&now), has_arrived, "{state:?}");
+        }
+    }
 }

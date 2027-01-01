@@ -13,8 +13,8 @@ mod under_way;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use parties_core::PluginList;
 use parties_core::limits::plugin_admin::PLUGIN_LIST_INTERVAL;
+use parties_core::{PluginFile, PluginList};
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2;
 
@@ -252,6 +252,11 @@ impl PluginsView {
     /// What was not added, where no page shows it.
     pub fn take_unseen(&mut self) -> Vec<NotAdded> {
         self.adding.take_unseen(self.front())
+    }
+
+    /// What is asked anew, where no page shows it.
+    pub fn take_untold(&mut self) -> Vec<Arc<PluginFile>> {
+        self.adding.take_untold(self.front())
     }
 
     /// The time went on.

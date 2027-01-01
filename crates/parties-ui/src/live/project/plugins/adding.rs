@@ -92,6 +92,13 @@ pub(in crate::live) fn not_added_notice(why: &NotAdded) -> String {
     sentences(&msg::failed_add_plugin(&name), &not_added(why).1)
 }
 
+/// That the question about a file waits to be answered once more, for who does
+/// not see the page.
+pub(in crate::live) fn asked_anew_notice(file: &PluginFile) -> String {
+    let failed = msg::failed_add_plugin(&name_in(file));
+    sentences(&failed, msg::plugins_add_look_again())
+}
+
 /// What there is to do about it.
 pub(in crate::live) fn next(why: &NotAdded, is_there: bool) -> AddNext {
     match why {

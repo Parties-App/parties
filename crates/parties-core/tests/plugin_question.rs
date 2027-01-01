@@ -10,6 +10,7 @@ mod support;
 use parties_core::{AddPluginError, PluginFile, SessionHandle};
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::{self, PluginAbilityKind, PluginState};
+use parties_testkit::TestPlugin;
 use plugin_owner::{Party, quiet};
 use support::soon;
 
@@ -102,6 +103,21 @@ async fn nothing_is_sent_when_the_party_has_something_else_than_the_question_sai
     assert_eq!((&info.version[..], info.is_update), ("1.0.0", true));
     adds(&third).await;
 
+    // It asks for more, and nothing changes but that this is approved.
+    let more = quiet("1.0.1").asking("chat-post = true\nvoice-play = true");
+    let installed = soon(owner.install_plugin(more.pack().into())).await;
+    installed.expect("installed");
+    let before = party.shown(&quiet("1.1.0"), "en").await;
+    let approval = list(owner).await[0].approval();
+    soon(owner.request(approval)).await.expect("approved");
+    let after = party.shown(&quiet("1.1.0"), "en").await;
+    let but_approved = |file: &PluginFile| {
+        let installed = file.installed.clone().expect("there is one");
+        (installed.version, installed.sha512, installed.was_approved)
+    };
+    assert_eq!(but_approved(&before), but_approved(&after));
+    adds(&before).await;
+
     let fourth = party.shown(&quiet("1.1.0"), "en").await;
     let remove = v2::RemovePlugin {
         plugin_id: info.id.clone(),
@@ -110,4 +126,59 @@ async fn nothing_is_sent_when_the_party_has_something_else_than_the_question_sai
     soon(owner.request(remove)).await.expect("removed");
     adds(&fourth).await;
     party.server.shutdown().await;
+}
+
+/// The very package arrived, by somebody else or before the answer was lost.
+/// The person has said yes to all there is of it: it is not sent again, and
+/// nobody is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_package_that_is_there_already_is_not_sent_again() {
+    let party = Party::new(224).await;
+    let owner = &party.owner;
+    let now = async |id: &str| {
+        let all = list(owner).await.into_iter();
+        let mut all = all.filter(|one| one.info.id == id);
+        all.next().expect("it is there")
+    };
+    for (id, is_approved) in [("org.example.one", false), ("org.example.two", true)] {
+        let package = TestPlugin::new(id, "1.0.0").asking("chat-post = true");
+        let file = party.shown(&package, "en").await;
+        assert_eq!(version_before(&file), None);
+        // Nothing can be sent of it any more.
+        std::fs::remove_file(&file.path).expect("it was there");
+        installs(owner, &package).await;
+        if is_approved {
+            let approval = now(id).await.approval();
+            soon(owner.request(approval)).await.expect("approved");
+        }
+        let end = soon(owner.add_plugin(&file, |_| ())).await;
+        assert_eq!(end, Ok(()));
+        let info = now(id).await.info;
+        assert!(info.is_update && info.abilities.iter().all(|one| one.approved));
+        assert_eq!(info.state(), PluginState::Off);
+    }
+
+    // They were shown one thing as new, and now nothing of it is approved: the
+    // version between the two asked for nothing.
+    let id = "org.example.three";
+    let asks = |version, what| TestPlugin::new(id, version).asking(what);
+    let first = asks("1.0.0", "chat-post = true");
+    let first = party.shown(&first, "en").await;
+    let added = soon(owner.add_plugin(&first, |_| ())).await;
+    added.expect("added");
+    let more = asks("1.2.0", "chat-post = true\nvoice-play = true");
+    let update = party.shown(&more, "en").await;
+    installs(owner, &TestPlugin::new(id, "1.1.0")).await;
+    installs(owner, &more).await;
+    let end = soon(owner.add_plugin(&update, |_| ())).await;
+    assert_eq!(end, Err(AddPluginError::PartyChanged));
+    let info = now(id).await.info;
+    assert!(info.abilities.iter().all(|one| !one.approved));
+    party.server.shutdown().await;
+}
+
+/// The party gets a package, and nobody approves it.
+async fn installs(owner: &SessionHandle, package: &TestPlugin) {
+    let installed = owner.install_plugin(package.pack().into());
+    soon(installed).await.expect("there is room");
 }

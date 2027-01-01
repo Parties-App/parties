@@ -874,5 +874,9 @@ plugins-add-disconnected = The connection was lost on the way. Look at the list 
 # $plugin (String) - the name of a plugin
 plugins-add-other-file = The party has another file of { $plugin } now than the one you saw. Look at it in the list.
 
+# In a notice, when the question about a plugin waits to be answered once more.
+# "Plugins" is the page of the party settings.
+plugins-add-look-again = The party has something else of it now. Look at it again in Plugins.
+
 # Why not follows.
 plugins-add-not-approved = The file arrived, the approval did not. Look at it in the list.

@@ -431,6 +431,44 @@ async fn after_a_lost_connection_the_same_file_is_sent_again() {
     server.shutdown().await;
 }
 
+/// All of it arrived and was approved, and only the answer was lost: another
+/// window does here what the server had done. "Try again" comes to the same end
+/// without sending it or asking once more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_arrived_before_the_connection_was_lost_is_only_turned_on() {
+    let server = RealServer::start(189);
+    let files = Files::new("adding-189");
+    let (relay, slowly) = through_a_relay(&server, 4);
+    let (mila, session) = owner_by(&slowly, 190, files.options()).await;
+    open_the_page(&mila, 0).await;
+    files.choose("heavy.pplug", &heavy().pack());
+    let first = add(&mila).await;
+    relay.set_uplink(SLOW);
+    approve(&mila, &first);
+    is_sending(&mila).await;
+    let server = server.restart_having(189, |_| relay.clear()).await;
+    let back = mila.until("that the party is back", |state| {
+        not_added(state).is_some_and(|said| said.next == AddNext::Again(Press::Acts))
+    });
+    let number = not_added(&back.await).expect("it stays").number;
+    install(&session, &heavy()).await;
+    let approval = listed(&session).await[0].approval();
+    soon(session.request(approval)).await.expect("approved");
+    assert_eq!(has(&session).await, [("1.0.0".to_owned(), false)]);
+
+    // If it were sent, it would be on its way for a minute.
+    relay.set_uplink(SLOW);
+    press(&mila, PluginCommand::AddAgain(number));
+    let state = mila.until("that it is on", |state| {
+        assert!(offered(state).is_none(), "nobody is asked once more");
+        stands(state, true)
+    });
+    assert!(failures(&state.await).is_empty());
+    assert_eq!(has(&session).await, [("1.0.0".to_owned(), true)]);
+    mila.core.stop().await;
+    server.shutdown().await;
+}
+
 /// The dialog of the system stays open for as long as the user likes: nothing
 /// else waits for it. What comes of it while the settings are closed is said in
 /// a notice, which the window brings by itself.

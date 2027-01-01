@@ -13,7 +13,7 @@ use parties_core::{AddPluginError, PluginFile};
 
 use super::super::super::effect::{AddingCall, AddingDone, Effect, PluginCall};
 use super::super::super::project::plugins::{
-    adds, dialog, knows_all, name_in, next, not_added_notice,
+    adds, asked_anew_notice, dialog, knows_all, name_in, next, not_added_notice,
 };
 use super::super::super::source::{SessionKey, SessionSource, Sources};
 use super::super::super::text;
@@ -103,7 +103,7 @@ pub(super) fn again(
         return None;
     }
     let (step, what) = match why {
-        NotAdded::Unread { path, .. } => reading(path.clone(), now_ms),
+        NotAdded::Unread { path, .. } => reading(path.clone(), now_ms, false),
         NotAdded::Unsent { file, .. } => sending(Arc::clone(file)),
     };
     Some(begin(view, key, step, what))
@@ -139,12 +139,14 @@ pub(in crate::live::route) fn cancel(view: &mut ViewState) {
     }
 }
 
-/// The file is read here.
-fn reading(path: PathBuf, since: i64) -> (AddingStep, AddingCall) {
+/// The file is read here. `is_anew`: the user has answered a question about it
+/// already.
+fn reading(path: PathBuf, since: i64, is_anew: bool) -> (AddingStep, AddingCall) {
     let step = AddingStep::Reading {
         path: path.clone(),
         since,
         is_said: false,
+        is_anew,
     };
     (step, AddingCall::Read(path))
 }
@@ -194,11 +196,15 @@ pub(super) fn upkeep(view: &mut ViewState, front: Option<&SessionSource>) {
     }
 }
 
-/// Time went on: what did not work and no page shows is said in a notice.
+/// Time went on: what did not work and no page shows is said in a notice, and
+/// so is a question that waits for an answer once more.
 pub(in crate::live::route) fn tick(view: &mut ViewState, now_ms: i64) {
     view.admin.plugins.tick(now_ms);
     for why in view.admin.plugins.take_unseen() {
         view.failed(not_added_notice(&why), now_ms);
+    }
+    for file in view.admin.plugins.take_untold() {
+        view.failed(asked_anew_notice(&file), now_ms);
     }
 }
 
@@ -217,16 +223,19 @@ pub(super) fn settle(
     };
     match (&adding.step, done) {
         (AddingStep::Choosing, AddingDone::Chosen(Some(path))) => {
-            let (step, read) = reading(path, now_ms);
+            let (step, read) = reading(path, now_ms, false);
             adding.step = step;
             return call(session, PluginCall::Adding(number, read));
         }
         (AddingStep::Choosing, AddingDone::Chosen(None)) => {
             plugins.adding.end(session, number);
         }
-        (AddingStep::Reading { .. }, AddingDone::Read(Ok(file))) => {
-            let was_shown = false;
-            adding.step = AddingStep::Asking { file, was_shown };
+        (AddingStep::Reading { is_anew, .. }, AddingDone::Read(Ok(file))) => {
+            adding.step = AddingStep::Asking {
+                file,
+                was_shown: false,
+                untold_since: is_anew.then_some(now_ms),
+            };
         }
         (AddingStep::Reading { path, .. }, AddingDone::Read(Err(error))) => {
             let path = path.clone();
@@ -254,7 +263,7 @@ pub(super) fn settle(
             if result == Err(AddPluginError::PartyChanged) {
                 // The question did not hold any more: here comes the right one.
                 plugins.hear(session);
-                let (step, read) = reading(file.path.clone(), now_ms);
+                let (step, read) = reading(file.path.clone(), now_ms, true);
                 return begin(view, session, step, read);
             }
             if let Err(error) = result {

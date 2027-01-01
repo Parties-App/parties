@@ -54,10 +54,13 @@ pub enum ListField {
     MenuCameraFrameRate,
     /// The rooms that take the member whose card is open.
     MoveTo,
+    /// The choices of a setting of the plugin on show: of the one it was
+    /// opened for.
+    PluginSetting,
 }
 
 impl ListField {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::InputDevice,
         Self::OutputDevice,
         Self::Camera,
@@ -84,6 +87,7 @@ impl ListField {
         Self::MenuCameraResolution,
         Self::MenuCameraFrameRate,
         Self::MoveTo,
+        Self::PluginSetting,
     ];
 
     /// The place of the field in [`Self::ALL`].
@@ -133,6 +137,23 @@ impl OpenList {
             })
             .collect();
         Self { field, options }
+    }
+
+    /// The list of `field` over `labels`, two of which may be the same, with
+    /// the one at `chosen` marked as the choice in use.
+    pub fn of_choices(field: ListField, labels: Vec<String>, chosen: Option<usize>) -> Self {
+        let options = labels
+            .into_iter()
+            .enumerate()
+            .map(|(place, label)| ListOption {
+                label,
+                selected: chosen == Some(place),
+                room: None,
+            });
+        Self {
+            field,
+            options: options.collect(),
+        }
     }
 
     /// The list of `field` over voice rooms, none of which is in use.

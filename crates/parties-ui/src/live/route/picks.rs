@@ -15,7 +15,7 @@ use super::ask;
 use crate::model::{PickMark, PickPurpose, PickRow, Picker, Prompt, RoleId, RoleKind, UserId};
 use crate::msg;
 
-fn show(view: &mut ViewState, purpose: PickPurpose, rows: Vec<PickRow>) {
+pub(super) fn show(view: &mut ViewState, purpose: PickPurpose, rows: Vec<PickRow>) {
     view.prompt = Some(Prompt::Pick(Picker {
         purpose,
         rows,
@@ -227,7 +227,7 @@ pub(super) fn pick(
             Vec::new()
         }
         // Ticked and saved, not picked.
-        PickPurpose::MemberRoles { .. } => Vec::new(),
+        PickPurpose::MemberRoles { .. } | PickPurpose::SettingRoles { .. } => Vec::new(),
     }
 }
 
@@ -240,6 +240,10 @@ pub(super) fn accept(
     session: &SessionSource,
     picker: Picker,
 ) -> Vec<Effect> {
+    if let PickPurpose::SettingRoles { setting, .. } = &picker.purpose {
+        super::plugins::settings::take_roles(view, session, setting, &picker);
+        return Vec::new();
+    }
     let PickPurpose::MemberRoles { user, name } = &picker.purpose else {
         let only = match picker.visible().as_slice() {
             [row] => Some(row.id),

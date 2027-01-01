@@ -3,12 +3,15 @@
 //! "Add from a file" begins with a [number](AddNumber) of its own, and what is
 //! pressed about that file afterwards says it.
 //!
+//! What is typed into the settings of a plugin is in no command: it may be a
+//! secret, and commands are listed and printed.
+//!
 //! "Remove" in its dialog is
 //! [`Command::AcceptPrompt`](super::Command::AcceptPrompt), and closing a
 //! dialog [`Command::CancelPrompt`](super::Command::CancelPrompt), as in every
 //! small dialog.
 
-use crate::model::{AddNumber, AdminChannel, PluginApproval};
+use crate::model::{AddNumber, AdminChannel, PluginApproval, SettingName};
 
 /// A plugin is named by its id.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +31,21 @@ pub enum PluginCommand {
     ChooseChannels(String),
     /// Let the plugin of that dialog work in a channel, or not any more.
     SetChannel { channel: AdminChannel, on: bool },
+    /// Turn a setting that is a switch on or off. As every change of a setting
+    /// it waits for [`Self::SaveSettings`].
+    TurnSetting { setting: SettingName, on: bool },
+    /// Open the list of the choices of a setting.
+    OpenChoices(SettingName),
+    /// Open the dialog that says which roles a setting names.
+    ChooseRoles(SettingName),
+    /// Put an empty field in the place of a secret that is there.
+    ReplaceSecret(SettingName),
+    /// The focus left the field of a setting: say what is wrong with it.
+    LeaveSetting(SettingName),
+    /// Save what is changed in the settings of this plugin.
+    SaveSettings(String),
+    /// Take back what is changed there.
+    ResetSettings(String),
     /// Ask before a plugin is removed.
     AskRemove(String),
     /// Keep the files of the plugin that is to be removed.

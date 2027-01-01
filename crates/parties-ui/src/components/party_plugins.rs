@@ -8,10 +8,12 @@ mod adding;
 mod detail;
 mod list;
 mod notices;
+mod settings;
 
 pub(super) use self::{
     adding::{AddPlace, button as add_from_file},
     detail::ability_row,
+    settings::SettingsBar,
 };
 
 use std::{
@@ -52,6 +54,9 @@ use crate::{
 const LIST: f32 = 300.0;
 const LIST_NARROW: f32 = 220.0;
 const DETAIL_LEAST: f32 = 480.0;
+/// From this width of the detail on, the field of a setting has room beside
+/// its words.
+const DETAIL_WIDE: f32 = 560.0;
 /// How long the list may take before the page says that it waits.
 const SAYS_IT_WAITS: Duration = Duration::from_millis(600);
 
@@ -71,6 +76,11 @@ fn list_width(window: f32) -> f32 {
     } else {
         LIST
     }
+}
+
+/// The width of the detail in a window this wide.
+fn detail_width(window: f32) -> f32 {
+    window - SIDE_PANEL_WIDTH - 3.0 * PANEL_GAP - list_width(window) - PANEL_GAP
 }
 
 /// The window, and the button in the head of the page.
@@ -125,7 +135,9 @@ impl Component for PartyPlugins {
             ctx.focus(&self.current);
         }
         let says_it_waits = self.slow.follow(plugins.state == PluginsState::Loading);
-        let list_width = list_width(ctx.window().logical_width());
+        let window = ctx.window().logical_width();
+        let list_width = list_width(window);
+        let is_narrow = detail_width(window) < DETAIL_WIDE;
         let page = Column::new()
             .width(FILL)
             .flex(1.0)
@@ -137,7 +149,13 @@ impl Component for PartyPlugins {
         }
         let outline = plugins.state == PluginsState::Loading && says_it_waits;
         let detail = match &plugins.chosen {
-            Some(chosen) => detail::card(&tokens, &model, chosen, plugins.is_owner),
+            Some(chosen) => {
+                let settings = chosen.settings.as_ref();
+                let settings = settings
+                    .filter(|settings| !settings.rows.is_empty())
+                    .map(|settings| settings::rows(ctx, &model, settings, is_narrow));
+                detail::card(&tokens, &model, chosen, plugins.is_owner, settings)
+            }
             None => detail::none(&tokens),
         };
         let list = list::card(&tokens, &model, &plugins, &self.current, outline);
@@ -212,16 +230,13 @@ mod tests {
     /// where the list gives way.
     #[test]
     fn the_detail_keeps_its_least_width_and_the_list_gives_way() {
-        let detail = |window: f32| {
-            window - SIDE_PANEL_WIDTH - 3.0 * PANEL_GAP - list_width(window) - PANEL_GAP
-        };
         assert_eq!([1440.0, 1280.0, 1092.0].map(list_width), [LIST; 3]);
         assert_eq!([1091.0, 1020.0].map(list_width), [LIST_NARROW; 2]);
         for window in [1440.0, 1280.0, 1092.0, 1091.0, 1020.0] {
             assert!(
-                detail(window) >= DETAIL_LEAST,
+                detail_width(window) >= DETAIL_LEAST,
                 "{window}: {}",
-                detail(window)
+                detail_width(window)
             );
         }
     }

@@ -58,5 +58,6 @@ impl ViewState {
         // What a party was asked for goes on, whichever is in front.
         self.admin.plugins = admin.plugins;
         self.admin.plugins.leave_page();
+        self.admin.plugins.drop_draft();
     }
 }

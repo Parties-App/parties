@@ -15,6 +15,7 @@ use crate::model::{PartyId, PartyPlugins, PartySettingsPage, PluginDetail, Plugi
 
 mod abilities;
 mod hostile;
+mod settings;
 mod stands;
 mod words;
 

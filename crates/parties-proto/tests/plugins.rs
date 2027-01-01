@@ -14,7 +14,7 @@ use parties_proto::limits::{
 };
 use parties_proto::plugins::{
     self, PluginError, check_approve, check_channels, check_configure, check_id, check_install,
-    check_plugin,
+    check_plugin, fits_a_request,
 };
 use parties_proto::prost::Message as _;
 use parties_proto::snapshot::{ReadyAssembler, ReadyFrames};
@@ -204,6 +204,33 @@ fn a_configuration_changes_each_setting_once_and_some_at_a_time() {
             Err(PluginError::SettingTooLong { key }) if key == "a"
         ));
     }
+}
+
+#[test]
+fn a_request_has_room_for_as_many_settings_as_a_frame_carries() {
+    let changes = |last: usize| {
+        let of = |place: usize, len: usize| {
+            let value = Value::Secret(PluginSecret {
+                value: "x".repeat(len),
+            });
+            change(&format!("key-{place}"), Some(value))
+        };
+        let full = (0..7).map(|place| of(place, MAX_PLUGIN_SETTING_LEN));
+        ConfigurePlugin {
+            plugin_id: ID.to_owned(),
+            changes: full.chain([of(7, last)]).collect(),
+        }
+    };
+    let travels = |last: usize| {
+        let frame = request(u32::MAX, Body::ConfigurePlugin(changes(last)));
+        let mut to = BytesMut::new();
+        FrameCodec::CONTROL.encode(&frame, &mut to).is_ok()
+    };
+    let most = (0..MAX_PLUGIN_SETTING_LEN).rev().find(|len| travels(*len));
+    let most = most.expect("seven of them and a little more travel");
+    assert!(most > 0 && !travels(most + 1));
+    assert!(fits_a_request(changes(most)));
+    assert!(!fits_a_request(changes(most + 1)));
 }
 
 #[test]

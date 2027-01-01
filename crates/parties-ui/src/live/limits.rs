@@ -59,6 +59,9 @@
 //! | [`KEY_LOOKING`] | A request the authenticator has said nothing about yet shows its first step, with the way to cancel it; not a bound of anything that grows |
 //! | [`PLUGIN_READING_SAID_AFTER`] | The page says that the file of a plugin is still read, with the way to stop it; not a bound of anything that grows |
 //! | [`MAX_PLUGIN_FILE_DIALOGS`] | One more file dialog for a plugin, while so many are open, is not opened: it is answered as if the user had closed it |
+//! | [`MAX_PLUGIN_SETTINGS`](parties_proto::limits::MAX_PLUGIN_SETTINGS) | The settings of one plugin of one party can wait to be saved, each once: one more is not taken |
+//! | [`MAX_PLUGIN_SETTING_LEN`](parties_proto::limits::MAX_PLUGIN_SETTING_LEN) | The field of such a setting takes no more bytes. What all of them are together is no bound of the draft but of the request: the bar says that it is too much |
+//! | [`MAX_PLUGINS`](parties_proto::limits::MAX_PLUGINS) | No more saves of settings than this are on their way to one party, and one for each plugin |
 //! | [`MAX_FILE_NAME_SHOWN`] | A longer name of a file is cut in its middle where a sentence says it |
 //! | [`KEY_UNSEEN`] | "Plug in your security key" says what to do with a key that is in already; not a bound of anything that grows |
 //!

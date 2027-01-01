@@ -7,7 +7,7 @@
 
 mod join_qr;
 mod pick;
-mod plugin;
+pub(super) mod plugin;
 
 use lurq::{
     components::{Button, Column, Row, Spacer},

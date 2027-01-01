@@ -1,5 +1,8 @@
 //! The page "Plugins" of the party settings and its dialogs, for `--open`.
 
+#[path = "party_plugins/settings.rs"]
+mod settings;
+
 use parties_ui::{
     ShellModel,
     fixtures::party_plugins::{
@@ -15,6 +18,9 @@ use parties_ui::{
 /// Opens what `name` says about the plugins of the party. Whether there is
 /// such a thing.
 pub fn open(model: &ShellModel, name: &str) -> bool {
+    if settings::open(model, name) {
+        return true;
+    }
     let pictures = super::pictures();
     let state = match name {
         "party-plugins" => glass_plugins(&pictures, POKER),

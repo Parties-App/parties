@@ -1,7 +1,10 @@
 //! What the toolkit holds itself, and how the view state takes it.
 
 use super::ViewState;
-use crate::model::{ChatDrawer, KeyDialog, Onboarding, Prompt, Secret, ShellState, VoiceBlockMenu};
+use crate::model::{
+    ChatDrawer, KeyDialog, Onboarding, PartyId, PartyPlugins, Prompt, Secret, SettingText,
+    ShellState, VoiceBlockMenu,
+};
 
 /// What the toolkit holds itself and writes without a command: the texts of
 /// the inputs, the values of the sliders, and whether a popup is still open.
@@ -42,6 +45,45 @@ pub struct Owned {
     pub admin_channel_topic: String,
     pub role_name: String,
     pub code_note: String,
+    pub settings: Option<TypedSettings>,
+}
+
+/// What stands in the fields of the settings of a plugin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypedSettings {
+    party: PartyId,
+    plugin: String,
+    /// By the key of the setting.
+    texts: Vec<(String, SettingText)>,
+}
+
+impl TypedSettings {
+    fn of(plugins: &PartyPlugins) -> Option<Self> {
+        let settings = plugins.settings()?;
+        let rows = settings.rows.iter().filter(|row| row.is_typed());
+        Some(Self {
+            party: settings.party,
+            plugin: settings.plugin.clone(),
+            texts: rows
+                .map(|row| (row.key.clone(), row.text.clone()))
+                .collect(),
+        })
+    }
+
+    /// The texts that are others than in `seen`, which is of the same plugin.
+    fn changed_since<'a>(
+        &'a self,
+        seen: Option<&'a Self>,
+    ) -> impl Iterator<Item = (&'a str, &'a SettingText)> {
+        let same = |seen: &&Self| seen.party == self.party && seen.plugin == self.plugin;
+        let before = seen.filter(same).map_or(&[][..], |seen| &seen.texts);
+        let differs = |(key, text): &&(String, SettingText)| {
+            let was = before.iter().find(|(earlier, _)| earlier == key);
+            was.is_some_and(|(_, was)| was != text)
+        };
+        let changed = self.texts.iter().filter(differs);
+        changed.map(|(key, text)| (key.as_str(), text))
+    }
 }
 
 impl Owned {
@@ -101,6 +143,7 @@ impl Owned {
                 .as_ref()
                 .map(|created| created.note.clone())
                 .unwrap_or_default(),
+            settings: TypedSettings::of(&state.party_admin.plugins),
         }
     }
 }
@@ -232,6 +275,12 @@ impl ViewState {
             && let Some(created) = &mut self.admin.created
         {
             created.note.clone_from(&now.code_note);
+        }
+        if let Some(typed) = &now.settings {
+            for (key, text) in typed.changed_since(seen.settings.as_ref()) {
+                let name = (typed.plugin.as_str(), key);
+                self.admin.plugins.typed(name, text.clone());
+            }
         }
         *seen = now;
     }

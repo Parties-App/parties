@@ -194,95 +194,6 @@ pub enum KeyOutcome {
     Nothing,
 }
 
-/// The texts of the party's settings that a text input owns, one value per
-/// field: the strings themselves, or the signals that hold them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AdminTexts<T> {
-    /// The party name and description of Overview.
-    pub name: T,
-    pub description: T,
-    /// The name of the role in the role editor.
-    pub role_name: T,
-    /// The search of the Members page.
-    pub member_search: T,
-    /// The note of the join code that was just created.
-    pub code_note: T,
-    /// The name and topic of the channel in the channel editor.
-    pub channel_name: T,
-    pub channel_topic: T,
-}
-
-impl AdminTexts<String> {
-    fn of(admin: &PartyAdmin) -> Self {
-        Self {
-            name: admin.name.clone(),
-            description: admin.description.clone(),
-            role_name: admin.roles.draft.name.clone(),
-            member_search: admin.members.search.clone(),
-            code_note: admin
-                .join_codes
-                .created
-                .as_ref()
-                .map(|created| created.note.clone())
-                .unwrap_or_default(),
-            channel_name: admin.channels.name.clone(),
-            channel_topic: admin.channels.topic.clone(),
-        }
-    }
-
-    /// `admin` with these texts in their fields.
-    fn write_to(self, mut admin: PartyAdmin) -> PartyAdmin {
-        admin.name = self.name;
-        admin.description = self.description;
-        admin.roles.draft.name = self.role_name;
-        admin.members.search = self.member_search;
-        if let Some(created) = &mut admin.join_codes.created {
-            created.note = self.code_note;
-        }
-        admin.channels.name = self.channel_name;
-        admin.channels.topic = self.channel_topic;
-        admin
-    }
-}
-
-impl<T> AdminTexts<T> {
-    fn as_ref(&self) -> AdminTexts<&T> {
-        AdminTexts {
-            name: &self.name,
-            description: &self.description,
-            role_name: &self.role_name,
-            member_search: &self.member_search,
-            code_note: &self.code_note,
-            channel_name: &self.channel_name,
-            channel_topic: &self.channel_topic,
-        }
-    }
-
-    fn map<U>(self, mut f: impl FnMut(T) -> U) -> AdminTexts<U> {
-        AdminTexts {
-            name: f(self.name),
-            description: f(self.description),
-            role_name: f(self.role_name),
-            member_search: f(self.member_search),
-            code_note: f(self.code_note),
-            channel_name: f(self.channel_name),
-            channel_topic: f(self.channel_topic),
-        }
-    }
-
-    fn zip<U>(self, other: AdminTexts<U>) -> AdminTexts<(T, U)> {
-        AdminTexts {
-            name: (self.name, other.name),
-            description: (self.description, other.description),
-            role_name: (self.role_name, other.role_name),
-            member_search: (self.member_search, other.member_search),
-            code_note: (self.code_note, other.code_note),
-            channel_name: (self.channel_name, other.channel_name),
-            channel_topic: (self.channel_topic, other.channel_topic),
-        }
-    }
-}
-
 /// The stored step with the texts its inputs hold. A refusal belongs to the
 /// phrase it was given for: once the phrase is edited it is gone.
 fn onboarding_now(stored: Option<Onboarding>, name: String, phrase: String) -> Option<Onboarding> {
@@ -357,16 +268,6 @@ fn prompt_now(stored: Option<Prompt>, name: String) -> Option<Prompt> {
     })
 }
 
-/// The stored settings with what the toolkit holds itself: the texts of
-/// the fields, and whether the menu of a member is still open.
-fn admin_now(stored: PartyAdmin, texts: AdminTexts<String>, menu_open: bool) -> PartyAdmin {
-    let mut admin = texts.write_to(stored);
-    if !menu_open {
-        admin.members.menu = None;
-    }
-    admin
-}
-
 struct Inner {
     signals: Signals,
     handler: CommandHandler,
@@ -395,6 +296,7 @@ struct Inner {
     let_go_seen: AtomicU64,
     updates: updates::UpdatesPlace,
     key_fields: key_fields::KeyFields,
+    setting_fields: setting_fields::SettingFields,
     people: people::PeoplePlace,
     holding: holding::Holding,
     watched: watched::WatchedPlace,
@@ -450,6 +352,7 @@ impl ShellModel {
     pub fn with_handler(mut state: ShellState, handler: CommandHandler) -> Self {
         let chat_pictures = chat_pictures::ChatPictures::of(&mut state.chat);
         let key_fields = key_fields::KeyFields::new(state.key_dialog.as_ref());
+        let setting_fields = setting_fields::SettingFields::new(&state.party_admin.plugins);
         let watched = watched::WatchedPlace::new(&state);
         let signals = Signals {
             light: Signal::new(state.light),
@@ -589,6 +492,7 @@ impl ShellModel {
                 let_go_seen: AtomicU64::new(0),
                 updates: updates::UpdatesPlace::new(),
                 key_fields,
+                setting_fields,
                 people: people::PeoplePlace::new(),
                 holding: holding::Holding::new(),
                 watched,
@@ -751,11 +655,11 @@ impl ShellModel {
             storage: signals.storage.get_untracked(),
             party: signals.party.get_untracked(),
             party_settings: signals.party_settings.get_untracked(),
-            party_admin: admin_now(
+            party_admin: self.inner.setting_fields.write_to(admin_now(
                 signals.party_admin.get_untracked(),
                 signals.admin_texts.as_ref().map(Signal::get_untracked),
                 signals.member_menu_open.get_untracked(),
-            ),
+            )),
             voice_rooms: signals.voice_rooms.get_untracked(),
             voice_elsewhere: self.inner.watched.elsewhere(&signals.me),
             text_channels: signals.text_channels.get_untracked(),
@@ -908,6 +812,9 @@ impl ShellModel {
         if !menu_open {
             set_if_changed(&signals.member_menu_open, false);
         }
+        self.inner
+            .setting_fields
+            .follow(&state.party_admin.plugins, None);
         set_if_changed(&signals.party_admin, state.party_admin);
         set_if_changed(&signals.member_menu_open, menu_open);
         let watched = &self.inner.watched;
@@ -1075,6 +982,8 @@ impl ShellModel {
     }
 
     /// The party's settings, with the texts their fields hold right now.
+    /// Those of the settings of a plugin are read one by one
+    /// ([`Self::setting_row`]).
     pub fn party_admin(&self) -> PartyAdmin {
         let signals = &self.inner.signals;
         admin_now(
@@ -1609,7 +1518,9 @@ impl ShellModel {
     /// What the list of `field` hangs from: the field gives itself this
     /// reference, the list finds the field by it.
     pub fn list_anchor(&self, field: ListField) -> ElementRef {
-        self.inner.list_anchors[field.index()].clone()
+        let of_setting = (field == ListField::PluginSetting).then(|| self.setting_with_list());
+        let usual = || self.inner.list_anchors[field.index()].clone();
+        of_setting.flatten().unwrap_or_else(usual)
     }
 
     /// Whether a picture is being adjusted, whatever is done to it.
@@ -1962,6 +1873,8 @@ impl ShellModel {
         set_if_changed(&signals.storage, state.storage);
         set_if_changed(&signals.party, state.party);
         set_if_changed(&signals.party_settings, state.party_settings);
+        let (plugins, before) = (&state.party_admin.plugins, &base.party_admin.plugins);
+        self.inner.setting_fields.follow(plugins, Some(before));
         set_if_changed(&signals.party_admin, state.party_admin);
         let watched = &self.inner.watched;
         watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
@@ -2021,6 +1934,7 @@ impl ShellModel {
     }
 }
 
+mod admin_texts;
 mod changed;
 mod chat_pictures;
 mod connection;
@@ -2035,17 +1949,20 @@ mod party_pages;
 mod people;
 mod platform;
 mod secret_on_show;
+mod setting_fields;
 mod share_pictures;
 mod stream_surfaces;
 mod updates;
 mod voice_menus;
 pub mod watched;
 
+use self::admin_texts::{AdminTexts, admin_now};
 pub(crate) use self::changed::set_if_changed;
 pub use self::chat_pictures::FullPixels;
 pub(crate) use self::holding::{Held, Over, RoomLook, RoomsPlace};
 pub(crate) use self::people::{CardOrigin, CardSide, OwnName};
 pub use self::platform::Abilities;
+pub(crate) use self::setting_fields::SettingPlace;
 use self::voice_menus::VoiceMenus;
 pub use self::{share_pictures::ShareThumbnail, stream_surfaces::StreamSurface};
 

@@ -1,7 +1,7 @@
 //! The lists behind the fields: what each one offers on the machine and in
 //! the party of the design, and where a choice goes.
 
-use super::moves;
+use super::{moves, party_plugins};
 use crate::model::{
     JoinPolicy, ListField, OpenList, Prompt, RoleId, RoleKind, ShellState, StorageSettings,
 };
@@ -136,8 +136,9 @@ fn choices(state: &ShellState, field: ListField) -> Vec<String> {
         ListField::PickerAudioScope => {
             owned(&[msg::share_sound_window(), msg::share_sound_everything()])
         }
-        // The rooms of a card are none of the texts chosen here.
-        ListField::MoveTo => Vec::new(),
+        // The rooms of a card are none of the texts chosen here, and the
+        // choices of a setting are of the one they are opened for.
+        ListField::MoveTo | ListField::PluginSetting => Vec::new(),
     }
 }
 
@@ -191,7 +192,7 @@ fn current(state: &ShellState, field: ListField) -> Option<String> {
         ListField::PickerFrameRate => state.share.as_ref()?.frame_rate.clone(),
         ListField::PickerCodec => state.share.as_ref()?.codec.clone(),
         ListField::PickerAudioScope => state.share.as_ref()?.audio_scope.clone(),
-        ListField::MoveTo => return None,
+        ListField::MoveTo | ListField::PluginSetting => return None,
     })
 }
 
@@ -286,6 +287,7 @@ fn set(state: &mut ShellState, field: ListField, index: usize, label: String) {
                 share.audio_scope = label;
             }
         }
+        ListField::PluginSetting => party_plugins::choose(state, index),
         ListField::MoveTo => {}
     }
 }

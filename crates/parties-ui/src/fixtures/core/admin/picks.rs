@@ -3,6 +3,7 @@
 
 use parties_perm::Permissions;
 
+use super::super::party_plugins;
 use super::{edit_role, everyone_role, log, role_name};
 use crate::model::{
     AuditCategory, ChannelOverride, PartyAdmin, PickMark, PickPurpose, PickRow, Picker, Prompt,
@@ -172,13 +173,17 @@ pub(in crate::fixtures::core) fn pick(state: &mut ShellState, id: u64) {
             }
         }
         // Ticked and saved, not picked.
-        PickPurpose::MemberRoles { .. } => {}
+        PickPurpose::MemberRoles { .. } | PickPurpose::SettingRoles { .. } => {}
     }
 }
 
 /// Going through with the dialog. "Save" of the roles of a member: they
 /// hold the ticked roles and no other role the party made.
 pub(in crate::fixtures::core) fn accept(state: &mut ShellState, picker: Picker) {
+    if let PickPurpose::SettingRoles { setting, .. } = &picker.purpose {
+        party_plugins::take_roles(state, setting, &picker);
+        return;
+    }
     let PickPurpose::MemberRoles { user, name } = &picker.purpose else {
         // Enter in the search field: the one row that is left is the
         // pick; with more or none the dialog stays.

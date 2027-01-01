@@ -3425,6 +3425,19 @@ has four parts, three of them pure:
   session has one list on its way. It asks again every ten seconds while
   somebody can see the page: `ViewState::next_expiry` names the moment, and
   nothing runs while it is not on show.
+  What is typed into the settings of a plugin is a draft of its own
+  (`SettingsDraft`), of one plugin of one session and apart from the list. The
+  fields are signals of the view model, one for each setting
+  (`view_model/setting_fields.rs`), so a letter draws one line and the bar and
+  not the page; no letter is a command. The next turn of the core takes what
+  changed in them, by the plugin they were drawn for, and a list that comes
+  meanwhile leaves alone what was typed since. A secret is a `SettingText`,
+  which is wiped when it is dropped and says nothing in `Debug`; a field that
+  is emptied of one becomes another field for the toolkit, for that keeps what
+  a field held to undo it. Of each plugin there is one save at a time, held
+  like its other changes, and an answer is for what was sent: what was typed
+  since stays. The bar reads the fields (`PluginSettings::unsaved`), and with
+  nothing drafted there is no draft.
   A plugin that is added from a file is held by session too (`AddingBook`).
   The shell asks for the file (`FileRequest::Plugin`), the engine reads and
   sends it, and the window never has it in memory. Each of these steps may

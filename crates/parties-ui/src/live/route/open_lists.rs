@@ -5,7 +5,7 @@ use super::super::lists;
 use super::super::project::rooms_to_choose;
 use super::super::source::Sources;
 use super::super::view::ViewState;
-use super::{admin, devices};
+use super::{admin, devices, plugins};
 use crate::model::{ListField, OpenList};
 
 pub(super) fn open(
@@ -43,8 +43,13 @@ pub(super) fn choose(
     index: usize,
     now_ms: i64,
 ) -> Vec<Effect> {
-    if view.open_list != Some(ListField::MoveTo) {
-        return lists::choose(view, sources, index);
+    match view.open_list {
+        Some(ListField::MoveTo) => {}
+        Some(ListField::PluginSetting) => {
+            plugins::settings::choose(view, sources, index);
+            return Vec::new();
+        }
+        _ => return lists::choose(view, sources, index),
     }
     let chosen = rooms_to_choose(sources, view, now_ms)
         .and_then(|OpenList { options, .. }| options.get(index)?.room);

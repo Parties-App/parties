@@ -15,6 +15,7 @@
 use lurq::{
     app::{component::Component, ctx::Ctx, events::MouseEvent},
     components::{Button, Column, Placement, ScrollVertical, Spacer, Stack},
+    core::ElementRef,
     layout::{Alignment, layout_kind::Justify},
     node::Element,
 };
@@ -50,17 +51,29 @@ const MARK: f32 = 14.0;
 /// is closed the way the toolkit closes it, through the signal it
 /// follows, and the owner of the state learns of it the same way.
 pub(crate) fn opens_list(model: &ShellModel, field: ListField, row: Button) -> Button {
+    let open = (Command::OpenList(field), model.list_anchor(field));
+    opens(model, row, open, move |model| model.list_open_of(field))
+}
+
+/// As [`opens_list`], for one of several fields whose list is of the same
+/// kind: `open` is what opens that of this one and what it hangs from, and
+/// `is_open` whether the list on show is its own.
+pub(crate) fn opens(
+    model: &ShellModel,
+    row: Button,
+    (open, anchor): (Command, ElementRef),
+    is_open: impl Fn(&ShellModel) -> bool + Send + Sync + 'static,
+) -> Button {
     let model_of_press = model.clone();
-    let anchor = model.list_anchor(field);
     row.ref_element(anchor)
         .role(Role::Field)
         .on_click(move |event: MouseEvent| {
             let model = &model_of_press;
             model.pressed(&event);
-            if model.list_open_of(field) {
+            if is_open(model) {
                 model.list_open_signal().set(false);
             } else {
-                model.dispatch(Command::OpenList(field));
+                model.dispatch(open.clone());
             }
         })
 }

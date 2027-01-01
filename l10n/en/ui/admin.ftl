@@ -730,6 +730,61 @@ plugins-may-keep = Keep { $size } of files on this server
 plugins-may-keep-hint = In its own folder. It sees no others.
 plugins-may-unknown = This version of Parties does not know it. Update Parties to approve it.
 
+# What can be set of a plugin. What a setting is called and what it may be
+# comes from the plugin.
+plugins-settings = Settings
+
+# In place of a secret that was given: nobody can read it again. The button
+# puts an empty field there.
+plugins-secret-set = There is one
+plugins-secret-replace = Replace
+
+plugins-choose-roles = Choose roles
+
+# Under the title of the dialog behind it.
+# $setting (String) - what the plugin calls the setting
+# $plugin (String) - the name of a plugin
+plugins-choose-roles-text = { $plugin }: { $setting }. What is chosen is saved with the other settings.
+
+# Behind two of them.
+# $count (Number) - how many others
+plugins-setting-more-roles = +{ $count }
+
+plugins-setting-role-gone = A role that was chosen here was deleted.
+plugins-setting-needed = It cannot start without this.
+
+# What is wrong with a value, under its field.
+# $most (Number) - how many characters there may be
+plugins-setting-too-long = { $most } characters at most.
+plugins-setting-one-line = One line of plain text, please.
+plugins-setting-number = This is not a number.
+
+# Also behind what the plugin says of the setting.
+# $least (String) - the smallest number: "0"
+# $most (String) - the largest
+plugins-setting-range = From { $least } to { $most }.
+# $least (String) - the smallest number: "0"
+# $next (String) - the one after it: "5"
+# $most (String) - what none may be over
+plugins-setting-step = Only { $least }, { $next } and so on, up to { $most }.
+plugins-setting-choose = Choose one of the values.
+# $most (Number) - how many roles there may be
+plugins-setting-roles = { $most } roles at most.
+plugins-setting-no-role = One of these roles was just deleted. Look again, then save.
+
+# In the bar under the page.
+# $setting (String) - what the plugin calls the setting
+# $plugin (String) - the name of a plugin
+plugins-settings-change = { $plugin }: { $setting }
+# $count (Number) - how many settings
+# $plugin (String) - the name of a plugin
+plugins-settings-changes = { $count ->
+    [one] { $plugin }: 1 setting
+   *[other] { $plugin }: { $count } settings
+}
+plugins-setting-wrong = One of the settings is not right.
+plugins-settings-too-much = This is too much text to save at once. Shorten some of it.
+
 # Where a plugin works.
 plugins-channels = Channels
 plugins-choose-channels = Choose channels

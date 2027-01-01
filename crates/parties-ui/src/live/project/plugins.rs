@@ -8,6 +8,7 @@ mod abilities;
 mod adding;
 mod channels;
 mod said;
+mod settings;
 mod stands;
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,7 @@ pub(in crate::live) use self::adding::{
 pub(in crate::live) use self::channels::channel_id;
 pub(in crate::live) use self::said::plugin_name;
 use self::said::{line, words};
+pub(in crate::live) use self::settings::{roles_in, roles_to_choose, settings, without_gone};
 use super::super::source::PartyData;
 use super::super::text;
 use super::super::view::{HeldPlugin, PluginWish, PluginsPage};
@@ -170,6 +172,12 @@ fn detail(party: &PartyView<'_>, held: &HeldPlugin) -> PluginDetail {
         notices: stands::notices(held, is_owner, party.now_ms),
         abilities: said::is_read(info)
             .then(|| abilities::abilities(&info.abilities, info.is_update)),
+        settings: settings(
+            &party.view.admin.plugins,
+            party.party,
+            (party.session, party.data),
+            held,
+        ),
         channels: channels::named(party.data, &on, info.works_elsewhere),
         channels_open: takes_channels(info),
         uses: uses(info),

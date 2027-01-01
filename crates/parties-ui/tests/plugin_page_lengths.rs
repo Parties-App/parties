@@ -75,14 +75,15 @@ fn picture(key: &str) -> Thing {
     Thing::image(key, "cover.png")
 }
 
-/// The page with `things` under a picture, once its file of 80 by 80 has come.
-fn with_picture(things: impl IntoIterator<Item = Thing>) -> PageHarness {
+/// The page with `things` under a picture, once its file has come, which is as
+/// wide and as high as `side`.
+fn with_picture(side: u16, things: impl IntoIterator<Item = Thing>) -> PageHarness {
     let things = std::iter::once(picture("file")).chain(things);
     let mut harness = alone(Thing::column("things").holding(things));
-    let file = cover(80, [200, 100, 50], [200, 100, 50]);
+    let file = cover(side.into(), [200, 100, 50], [200, 100, 50]);
     give(&mut harness, &Picture::Packed("cover.png".to_owned()), file);
     wait_for(&mut harness, "its size", |harness| {
-        size(harness, "file") == [80.0, 80.0]
+        size(harness, "file") == [f32::from(side); 2]
     });
     harness
 }
@@ -108,11 +109,14 @@ fn what_has_a_size_of_its_own_is_as_long_as_its_line_is_wide() {
             let beside = |key| thing(key).styled(|style| style.height = across);
             let column = aligned(Thing::column("column").wide(200.0), align);
             let row = aligned(Thing::row("row").high(150.0), align);
-            let mut harness = with_picture([
-                Thing::row("apart").holding([thing("own")]),
-                column.holding([over("over"), over("over, 60").high(60.0)]),
-                row.holding([beside("beside"), beside("beside, 60").wide(60.0)]),
-            ]);
+            let mut harness = with_picture(
+                80,
+                [
+                    Thing::row("apart").holding([thing("own")]),
+                    column.holding([over("over"), over("over, 60").high(60.0)]),
+                    row.holding([beside("beside"), beside("beside, 60").wide(60.0)]),
+                ],
+            );
             let [wide, high] = size(&mut harness, "own");
             assert_eq!(size(&mut harness, "over"), [200.0, high], "{what}");
             assert_eq!(size(&mut harness, "over, 60"), [200.0, 60.0], "{what}");
@@ -120,6 +124,60 @@ fn what_has_a_size_of_its_own_is_as_long_as_its_line_is_wide() {
             assert_eq!(size(&mut harness, "beside, 60"), [60.0, 150.0], "{what}");
         }
     }
+}
+
+/// A file that is larger than the line, and a height that would make it wider
+/// than that, make it no longer across.
+#[test]
+fn a_picture_that_has_the_whole_across_is_no_longer_than_that() {
+    let asks = ALIGNS.map(|align| (align, Length::Share(1.0)));
+    let all = asks.into_iter().chain([(Align::Stretch, Length::Content)]);
+    for (align, across) in all {
+        for side in [80, 300, 600] {
+            let what = format!("{side}, {align:?}, {across:?}");
+            let over = |key| picture(key).styled(|style| style.width = across);
+            let beside = |key| picture(key).styled(|style| style.height = across);
+            let shared = |key| over(key).styled(|style| style.height = Length::Share(1.0));
+            let column = |key| aligned(Thing::column(key).wide(200.0), align);
+            let row = aligned(Thing::row("row").high(150.0), align);
+            let mut harness = with_picture(
+                side,
+                [
+                    column("column").holding([over("over"), over("over, 250").high(250.0)]),
+                    row.holding([beside("beside"), beside("beside, 250").wide(250.0)]),
+                    column("both")
+                        .high(300.0)
+                        .holding([shared("one"), shared("two")]),
+                ],
+            );
+            let own = f32::from(side);
+            for (key, expected) in [
+                ("over", [200.0, own]),
+                ("over, 250", [200.0, 250.0]),
+                ("beside", [own, 150.0]),
+                ("beside, 250", [250.0, 150.0]),
+                ("one", [200.0, 150.0]),
+                ("two", [200.0, 150.0]),
+            ] {
+                assert_eq!(size(&mut harness, key), expected, "{key}: {what}");
+            }
+        }
+    }
+}
+
+/// That is not so for what has a least size, for a pointer has to find it.
+#[test]
+fn a_button_keeps_its_own_size_in_a_line_that_is_shorter() {
+    let sign = |key| Thing::sign(key, "close", "Remove");
+    for align in ALIGNS {
+        let column = aligned(Thing::column("column").wide(20.0), align);
+        let mut harness = alone(column.holding([sign("it").filling()]));
+        assert_eq!(size(&mut harness, "it"), [34.0, 34.0], "{align:?}");
+    }
+    let row = aligned(Thing::row("row").high(20.0), Align::Stretch);
+    let mut harness = alone(row.holding([sign("sign"), button("words")]));
+    assert_eq!(size(&mut harness, "sign")[1], 34.0);
+    assert_eq!(size(&mut harness, "words")[1], 34.0);
 }
 
 #[test]

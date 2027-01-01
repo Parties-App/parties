@@ -49,6 +49,16 @@ impl InLine {
         }
         own
     }
+
+    /// Whether `node` has all of `axis` from the line: across it, for a share or
+    /// for nothing in a line that stretches it.
+    fn gives_whole(self, node: &Node, axis: Axis) -> bool {
+        axis != self.axis
+            && match self.length(node, axis) {
+                Length::Content => self.stretches,
+                own => is_share(own),
+            }
+    }
 }
 
 /// How something lies in a stack.
@@ -87,6 +97,9 @@ pub(super) struct Sides {
     /// its height too, and one that was given a length. And what is told so
     /// follows a line that stretches it, also with a length of its own.
     is_rigid: bool,
+    /// By the axes: the line gives it the whole across, which is then the most it
+    /// has there.
+    spans: [bool; 2],
     /// The least width and height of what has no length in pixels.
     least: [Option<f32>; 2],
 }
@@ -107,6 +120,8 @@ impl Sides {
 
     /// None of them is shorter than this, whatever the page says.
     pub fn at_least(mut self, width: f32, height: f32) -> Self {
+        // A line can be shorter than that.
+        self.spans = [false; 2];
         let sides = [(&mut self.width, width), (&mut self.height, height)];
         self.least = sides.map(|(side, least)| match side {
             Side::Pixels(pixels) => {
@@ -174,6 +189,10 @@ pub(super) fn sides(node: &Node, stand: Stand) -> Sides {
             Stand::Stack(_) => None,
         },
         is_rigid: matches!(node.element, Element::Text(_) | Element::Clock(_)),
+        spans: AXES.map(|axis| match stand {
+            Stand::Line(line) => line.gives_whole(node, axis),
+            Stand::Stack(_) => false,
+        }),
         least: [None; 2],
     }
 }
@@ -260,12 +279,7 @@ impl Line {
     /// The box of `child`: its sides, and how it aligns that.
     pub fn box_of(&self, child: &Node) -> (Sides, Alignment) {
         let line = self.within;
-        let is_whole = |axis| match line.length(child, axis) {
-            Length::Content => line.stretches,
-            own => is_share(own),
-        };
-        let mut across = AXES.into_iter().filter(|axis| *axis != line.axis);
-        let aligned = if across.any(is_whole) {
+        let aligned = if AXES.into_iter().any(|axis| line.gives_whole(child, axis)) {
             Alignment::Stretch
         } else {
             self.aligned
@@ -284,6 +298,7 @@ impl Line {
             waits: false,
             gives_way: gives_way(child, line),
             is_rigid: false,
+            spans: [false; 2],
             least: [None; 2],
         };
         (sides, aligned)
@@ -399,12 +414,15 @@ macro_rules! placed {
                 if let Some(share) = share {
                     self = self.flex(share);
                 }
+                let [wide, high] = sides.spans;
                 self = match sides.width {
+                    Side::Pixels(width) if wide => self.width(width).max_width(FILL),
                     Side::Pixels(width) => self.width(width),
                     Side::Whole => self.width(FILL),
                     Side::Own | Side::Share(_) => self,
                 };
                 self = match sides.height {
+                    Side::Pixels(height) if high => self.height(height).max_height(FILL),
                     Side::Pixels(height) => self.height(height),
                     Side::Whole => self.height(FILL),
                     Side::Own | Side::Share(_) => self,

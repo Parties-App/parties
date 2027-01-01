@@ -226,7 +226,8 @@ interface ui {
 
     variant length {
         /// As large as what is in it. In a stack of this length, what asks for a share of one side
-        /// beside something that does not counts for neither side: give such a stack a length.
+        /// beside something that does not counts for neither side: give such a stack a length. With
+        /// the align `stretch` what has no width asks for all of the width as well.
         content,
         /// A share of what is left over. When all shares there are 0, nobody gets any of it. In what
         /// has the length `content` it is as large as what is in it, but a share within that share can

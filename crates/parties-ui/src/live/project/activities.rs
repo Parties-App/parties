@@ -95,7 +95,7 @@ fn status(data: &PartyData, activity: &v2::Activity) -> Option<String> {
 
 /// Whether the plugin of an activity may play sound. Nobody knows of one that
 /// does not run now.
-pub(in crate::live) fn plays_sound(data: &PartyData, plugin: &str) -> bool {
+fn plays_sound(data: &PartyData, plugin: &str) -> bool {
     let plugin = data.plugins.running.get(plugin);
     plugin.is_some_and(|plugin| plugin.plays_sound)
 }
@@ -113,11 +113,17 @@ fn may_end_with(data: &PartyData, activity: &v2::Activity, held: Permissions) ->
     check_end_activity(held, is_own, plays).is_ok()
 }
 
-/// How many people are in a voice channel, when others than the user are.
-pub(in crate::live) fn people_with_others(data: &PartyData, room: u64) -> Option<usize> {
-    let people = people_in(data, room);
+/// How many people are in a voice channel.
+pub(in crate::live) fn people_there(data: &PartyData, room: u64) -> usize {
+    people_in(data, room).len()
+}
+
+/// Whether the user is asked before they end an activity: others are in its
+/// channel, and it is none that may play sound, which is ended at once.
+pub(in crate::live) fn asks_before_end(data: &PartyData, activity: &v2::Activity) -> bool {
+    let people = people_in(data, activity.channel_id);
     let others = people.iter().any(|user| *user != data.user_id);
-    others.then_some(people.len())
+    others && !plays_sound(data, &activity.plugin_id)
 }
 
 /// Why the user does not start an activity of `plugin` in a channel, in the
@@ -272,7 +278,7 @@ impl PartyView<'_> {
                 ActivityStanding::Starting,
             ),
             (_, Some(why)) => (why, ActivityStanding::CannotStart),
-            (Some(Some(failed)), None) => (failed.to_owned(), ActivityStanding::Failed),
+            (Some(Some(failed)), None) => (failed.words.clone(), ActivityStanding::Failed),
             (None, None) => (face.summary(language()), ActivityStanding::CanStart),
         };
         ActivityRow {

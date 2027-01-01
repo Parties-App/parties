@@ -742,10 +742,10 @@ impl Shared {
                 route(&mut core.view, &core.sources, command, now_ms)
             }
             Input::Outcome(outcome) => {
-                // What was attached is shown as an upload from the turn on
-                // that ends its row.
+                // What was attached is shown as an upload, and what started as
+                // an activity, from the turn on that ends its row.
                 let mut asked = Vec::new();
-                if outcome.has_attached() {
+                if outcome.has_attached() || outcome.is_of_a_start() {
                     asked = self.take_sessions(core, now_ms);
                 }
                 asked.extend(settle(&mut core.view, &core.sources, outcome, now_ms));

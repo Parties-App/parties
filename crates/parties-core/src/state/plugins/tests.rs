@@ -222,6 +222,37 @@ fn a_channel_takes_its_activities_with_it_and_a_plugin_that_stops_does_not() {
     assert!(state.plugins.activities.is_empty());
 }
 
+/// A plugin may be turned off in a channel the member does not see, of which
+/// nobody tells them.
+#[test]
+fn a_plugin_works_in_no_channel_the_member_lost_sight_of() {
+    let works_in = |id: &str, channels: &[u64]| Plugin {
+        channel_ids: channels.to_vec(),
+        ..plugin(id, "1.0.0")
+    };
+    let other = "org.example.other";
+    let plugins = vec![works_in(MUSIC, &[ROOM, 51]), works_in(other, &[51])];
+    let mut state = session(plugins, vec![]);
+    let deleted = |channel_id| Body::ChannelDeleted(v2::ChannelDeleted { channel_id });
+    let changes = send(&mut state, deleted(ROOM));
+    let gone = Change::Channel(Row::Removed(ROOM));
+    assert_eq!(changes, Ok(vec![gone, Change::Plugins]));
+    assert_eq!(state.plugins.running[MUSIC].channel_ids, [51]);
+    assert_eq!(state.plugins.running[other].channel_ids, [51]);
+
+    let created = Body::ChannelCreated(v2::ChannelCreated {
+        channel: Some(v2::Channel {
+            id: ROOM,
+            ..v2::Channel::default()
+        }),
+    });
+    send(&mut state, created).expect("the event applies");
+    assert_eq!(state.plugins.running[MUSIC].channel_ids, [51]);
+    // One where nothing works takes nothing of the plugins along.
+    let changes = send(&mut state, deleted(ROOM));
+    assert_eq!(changes, Ok(vec![Change::Channel(Row::Removed(ROOM))]));
+}
+
 #[test]
 fn what_breaks_a_rule_is_not_there() {
     let long = "x".repeat(MAX_ACTIVITY_STATUS_CHARS + 1);

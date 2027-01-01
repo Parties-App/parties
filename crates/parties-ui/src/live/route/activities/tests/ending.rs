@@ -45,8 +45,12 @@ fn it_asks_when_others_are_there_and_says_how_many() {
     let (_, body) = question_of(&window).expect("it still asks");
     assert_eq!(body, "It stops for all 3 people in Lobby.");
     // Nobody is there but one of the two devices of the user.
-    window.party(|party| people(party, &[(MY_SESSION, ME, LOBBY)]));
-    assert!(question_of(&window).is_some(), "it is under a finger");
+    window.party(|party| people(party, &[(MY_SESSION, ME, LOBBY), (74, ME, LOBBY)]));
+    let (_, body) = question_of(&window).expect("it is under a finger");
+    assert_eq!(body, "It stops for the one person in Lobby.");
+    window.party(|party| people(party, &[(MY_SESSION, ME, STUDIO)]));
+    let (_, body) = question_of(&window).expect("it is under a finger");
+    assert_eq!(body, "Nobody is in Lobby now.");
 
     window.go(Command::AcceptPrompt);
     assert_eq!(question_of(&window), None);

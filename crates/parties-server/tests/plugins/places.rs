@@ -101,6 +101,23 @@ fn whoever_comes_to_see_a_channel_hears_what_works_in_it() {
     s.h.check();
 }
 
+/// A client of before would not know what to do with it.
+#[test]
+fn a_client_without_plugins_hears_nothing_when_it_comes_to_see_a_channel() {
+    let mut s = Stage::new();
+    s.turns_on(&[s.open, s.hidden]);
+    let old = Login {
+        without_features: true,
+        ..Login::named("Old")
+    };
+    let old = s.h.login(3, &old).expect("admitted");
+    let mark = s.h.mark(old);
+    s.hides(false);
+    let channels = &s.h.mirror(old).channels;
+    assert!(channels.contains_key(&s.hidden.0), "it sees the channel");
+    assert_eq!(s.news(old, mark), 0);
+}
+
 #[test]
 fn a_plugin_is_turned_on_and_off_in_a_channel_while_it_runs() {
     let mut s = Stage::new();

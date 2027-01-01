@@ -13,13 +13,13 @@ use std::time::UNIX_EPOCH;
 use parties_perm::{ChannelId, Timestamp};
 use parties_plugin_api::manifest::PluginId;
 use parties_plugin_host::{Deeds, Log, LogLine, LogSource};
-use parties_proto::ids::SessionId;
 use parties_proto::limits::CONTENT_HASH_LEN;
 use parties_proto::plugins;
 use parties_proto::v2::{self, event, response::Payload};
 
 use super::super::World;
 use super::super::access::{Authorized, Reject, Reply};
+use super::told::{Told, changed};
 use crate::ids::PluginNumber;
 use crate::outcome::Outcome;
 use crate::plugins::{Gauge, PluginRuns, Removal, RunId, RunState, WantedRun};
@@ -41,21 +41,6 @@ pub(super) struct Runs {
     decided: bool,
     /// A run became something else.
     reported: bool,
-}
-
-/// What the clients know of a running plugin.
-#[derive(Debug)]
-struct Told {
-    sha512: [u8; CONTENT_HASH_LEN],
-    /// Where it works. Each client knows of those it sees.
-    channels: BTreeSet<ChannelId>,
-}
-
-impl Told {
-    fn seen(&self, sees: impl Fn(ChannelId) -> bool) -> Vec<u64> {
-        let channels = self.channels.iter().filter(|channel| sees(**channel));
-        channels.map(|channel| channel.0).collect()
-    }
 }
 
 /// What of a plugin outlives its runs, from the start of the server until the
@@ -267,26 +252,14 @@ impl World {
             let hear = hear.clone().map(|(id, _)| *id).collect();
             self.outbox.push(event::Body::PluginRemoved(removed), hear);
         }
-        for (plugin, told) in &desk.runs.told {
-            let Some(facts) = desk.facts.get(plugin) else {
+        let views = hear.map(|(id, one)| (*id, |channel| one.view.sees(channel)));
+        for one in changed(&before, &desk.runs.told, views) {
+            let Some(facts) = desk.facts.get(one.plugin) else {
                 continue;
             };
-            let same_package = before.get(plugin).filter(|had| had.sha512 == told.sha512);
-            // Nobody is told that something changed where they do not see it.
-            let mut told_alike: BTreeMap<Vec<u64>, Vec<SessionId>> = BTreeMap::new();
-            for (id, session) in hear.clone() {
-                let seen = told.seen(|channel| session.view.sees(channel));
-                let had = same_package.map(|had| had.seen(|channel| session.view.sees(channel)));
-                if had.as_ref() != Some(&seen) {
-                    told_alike.entry(seen).or_default().push(*id);
-                }
-            }
-            for (channel_ids, sessions) in told_alike {
-                let plugin = Some(facts.wire_in(channel_ids));
-                let changed = v2::PluginChanged { plugin };
-                let event = event::Body::PluginChanged(changed);
-                self.outbox.push(event, sessions);
-            }
+            let plugin = Some(facts.wire_in(one.channels));
+            let event = event::Body::PluginChanged(v2::PluginChanged { plugin });
+            self.outbox.push(event, one.to);
         }
     }
 

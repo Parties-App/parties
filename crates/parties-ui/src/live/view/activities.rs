@@ -4,7 +4,8 @@
 //! A start is known by a number: an answer that comes late is about the start
 //! it answers, and not about the next one of the same plugin. It ends with its
 //! activity, with the answer or with its session, whichever is first, so that
-//! nothing starts for ever.
+//! nothing starts for ever. One that failed is kept for its row: it goes with
+//! the menu that says it, and as soon as it is not so any more.
 
 use crate::live::limits::{MAX_ENDING_ACTIVITIES, MAX_STARTING_ACTIVITIES};
 use crate::live::source::SessionKey;
@@ -31,8 +32,18 @@ pub struct ActivityStart {
     plugin: String,
     /// What ran there before, by id: none of these is the one that starts.
     before: Vec<u64>,
-    /// What the row says, once it did not start.
-    failed: Option<String>,
+    failed: Option<StartFailure>,
+}
+
+/// That an activity did not start, as its row says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartFailure {
+    /// Why.
+    pub words: String,
+    /// What ran in the party then, by id.
+    pub beside: Vec<u64>,
+    /// When it is over by itself, where the words say that it will be.
+    pub until_ms: Option<i64>,
 }
 
 impl ActivityStart {
@@ -49,9 +60,9 @@ impl ActivityStart {
         self.before.contains(&activity)
     }
 
-    /// What the row says of a start that failed; `None` while it is under way.
-    pub fn failed(&self) -> Option<&str> {
-        self.failed.as_deref()
+    /// Why it failed; `None` while it is under way.
+    pub fn failed(&self) -> Option<&StartFailure> {
+        self.failed.as_ref()
     }
 }
 
@@ -70,7 +81,8 @@ pub struct ActivitiesView {
     pub menu: Option<(u64, u64)>,
     /// The activity whose line has its menu open.
     pub line_menu: Option<ActivityRef>,
-    /// At most one for a place.
+    /// At most one for a place. Those under way have a bound of their own, and
+    /// those that failed are of the plugins in one menu.
     starts: Vec<ActivityStart>,
     /// Activities the party was asked to end.
     ends: Vec<(SessionKey, u64)>,
@@ -82,6 +94,7 @@ impl ActivitiesView {
     pub fn close_menus(&mut self) {
         self.menu = None;
         self.line_menu = None;
+        self.starts.retain(|start| start.failed.is_none());
     }
 
     /// The start under way or failed in a place.
@@ -102,7 +115,8 @@ impl ActivitiesView {
             return Err(NotAsked::UnderWay);
         }
         self.starts.retain(|start| start.place() != place);
-        if self.starts.len() >= MAX_STARTING_ACTIVITIES {
+        let under_way = self.starts.iter().filter(|start| start.failed.is_none());
+        if under_way.count() >= MAX_STARTING_ACTIVITIES {
             return Err(NotAsked::TooMany);
         }
         self.last = self.last.wrapping_add(1);
@@ -125,12 +139,18 @@ impl ActivitiesView {
         self.starts.len() < count
     }
 
-    /// A start failed, and its row says `words`.
-    pub fn start_failed(&mut self, number: StartNumber, words: String) {
+    /// A start failed, which its row says from now on.
+    pub fn start_failed(&mut self, number: StartNumber, failure: StartFailure) {
         let mut starts = self.starts.iter_mut();
         if let Some(start) = starts.find(|start| start.number == number) {
-            start.failed = Some(words);
+            start.failed = Some(failure);
         }
+    }
+
+    /// When time next ends what the row of a failed start says.
+    pub fn next_due(&self) -> Option<i64> {
+        let failed = self.starts.iter().filter_map(ActivityStart::failed);
+        failed.filter_map(|failure| failure.until_ms).min()
     }
 
     /// Lets go of the starts nobody waits for any more.

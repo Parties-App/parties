@@ -49,7 +49,7 @@ use parties_core::{ChatMessage, PictureHash, ShareKind as VideoKind, ShareSource
 use parties_proto::v2;
 use parties_store::settings as stored;
 
-pub use self::activities::{ActivitiesView, NotAsked, StartNumber, StartPlace};
+pub use self::activities::{ActivitiesView, NotAsked, StartFailure, StartNumber, StartPlace};
 pub use self::admin::AdminView;
 pub use self::attaching::{Attaching, AttachingRows};
 pub use self::awaited::Awaited;

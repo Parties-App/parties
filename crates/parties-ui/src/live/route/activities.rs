@@ -10,13 +10,14 @@ use parties_core::RequestError;
 use parties_proto::v2;
 
 use super::super::effect::{ActivityEnd, ActivityStartAsk, Effect, PluginAsk, PluginCall};
+use super::super::limits::TOAST_LIFETIME;
 use super::super::project::activities::{
-    activity_name, can_start, may_end, offers_activities, people_with_others, plays_sound,
+    activity_name, asks_before_end, can_start, may_end, offers_activities, people_there,
     room_on_show, runs_in,
 };
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::text;
-use super::super::view::{NotAsked, StartPlace, ViewState};
+use super::super::view::{NotAsked, StartFailure, StartPlace, ViewState};
 use crate::commands::ActivityCommand;
 use crate::model::{ActivityRef, Confirm, ConfirmAction, PartyId, Prompt, RoomId, ToastKind};
 use crate::msg;
@@ -33,9 +34,6 @@ pub(super) fn route(
     match command {
         ActivityCommand::OpenMenu => {
             view.close_menus();
-            // The toolkit closed the menu that said it, and no turn came since.
-            let starts = &mut view.activities;
-            starts.keep_starts(|start| start.failed().is_none());
             let shown = room_on_show(view, sources);
             let shown = shown.filter(|(_, session, room)| offers_activities(&session.data, *room));
             view.activities.menu = shown.map(|(party, _, room)| (party, room));
@@ -49,20 +47,12 @@ pub(super) fn route(
         ActivityCommand::OpenLineMenu(activity) => {
             view.close_menus();
             let is_in_front = view.front == Some(activity.party.0);
-            let found = find(sources, activity).filter(|_| is_in_front);
-            let may = found.is_some_and(|(session, found)| may_end(&session.data, found, now_ms));
-            view.activities.line_menu = may.then_some(activity);
+            let found = find_to_end(sources, activity, now_ms).filter(|_| is_in_front);
+            view.activities.line_menu = found.map(|_| activity);
             Vec::new()
         }
         ActivityCommand::End(activity) => end(view, sources, activity, now_ms),
     }
-}
-
-/// An activity that runs, and the session of its party.
-fn find(sources: &Sources, activity: ActivityRef) -> Option<(&SessionSource, &v2::Activity)> {
-    let session = sources.session_of(activity.party.0)?;
-    let found = session.data.plugins.activities.get(activity.id)?;
-    Some((session, found))
 }
 
 fn call(session: SessionKey, call: PluginCall) -> Vec<Effect> {
@@ -108,38 +98,35 @@ fn start(
     }
 }
 
+/// An activity the user may end, and the session of its party.
+fn find_to_end(
+    sources: &Sources,
+    activity: ActivityRef,
+    now_ms: i64,
+) -> Option<(&SessionSource, &v2::Activity)> {
+    let session = sources.session_of(activity.party.0)?;
+    let found = session.data.plugins.activities.get(activity.id)?;
+    may_end(&session.data, found, now_ms).then_some((session, found))
+}
+
 /// "End for everybody": at once for what may play sound, and where nobody but
 /// the user is in the channel.
 fn end(view: &mut ViewState, sources: &Sources, activity: ActivityRef, now_ms: i64) -> Vec<Effect> {
-    match question(sources, activity, now_ms) {
-        Some(Some(question)) if view.front == Some(activity.party.0) => {
-            view.prompt = Some(question);
-            Vec::new()
-        }
-        Some(None) => end_now(view, sources, activity, now_ms),
-        _ => Vec::new(),
+    let Some((session, found)) = find_to_end(sources, activity, now_ms) else {
+        return Vec::new();
+    };
+    if !asks_before_end(&session.data, found) {
+        return end_now(view, sources, activity, now_ms);
     }
+    if view.front == Some(activity.party.0) {
+        view.prompt = Some(confirm_end(&session.data, activity, found));
+    }
+    Vec::new()
 }
 
-/// The question before the end of an activity; `Some(None)` where none is
-/// asked, and `None` where the user may not end it or it is over.
-fn question(sources: &Sources, activity: ActivityRef, now_ms: i64) -> Option<Option<Prompt>> {
-    let (session, found) = find(sources, activity)?;
-    let data = &session.data;
-    if !may_end(data, found, now_ms) {
-        return None;
-    }
-    let people = people_with_others(data, found.channel_id);
-    let asks = people.filter(|_| !plays_sound(data, &found.plugin_id));
-    Some(asks.map(|people| confirm_end(data, activity, found, people)))
-}
-
-fn confirm_end(
-    data: &PartyData,
-    activity: ActivityRef,
-    found: &v2::Activity,
-    people: usize,
-) -> Prompt {
+/// The question before the end of an activity, in the words of now.
+fn confirm_end(data: &PartyData, activity: ActivityRef, found: &v2::Activity) -> Prompt {
+    let people = people_there(data, found.channel_id);
     let channel = data.channels.get(found.channel_id);
     let channel = channel.map_or("", |channel| channel.name.as_str());
     Prompt::Confirm(Confirm {
@@ -157,10 +144,7 @@ pub(super) fn end_now(
     activity: ActivityRef,
     now_ms: i64,
 ) -> Vec<Effect> {
-    let found = find(sources, activity);
-    let Some((session, found)) =
-        found.filter(|(session, found)| may_end(&session.data, found, now_ms))
-    else {
+    let Some((session, found)) = find_to_end(sources, activity, now_ms) else {
         return Vec::new();
     };
     match view.activities.begin_end(session.key, found.id) {
@@ -198,9 +182,34 @@ fn why_not_started(error: &RequestError) -> &'static str {
     }
 }
 
+/// When the party takes another start, where it said so. The row says it as
+/// long as a notice would: it is to be read.
+fn until(error: &RequestError, now_ms: i64) -> Option<i64> {
+    let RequestError::RateLimited { retry_after, .. } = error else {
+        return None;
+    };
+    let wait = (*retry_after).max(TOAST_LIFETIME).as_millis();
+    Some(now_ms.saturating_add(i64::try_from(wait).unwrap_or(i64::MAX)))
+}
+
+/// Whether what the row of a failed start says can still be so: the user could
+/// start it, and nothing ended since, which makes room.
+fn is_still_so(
+    data: &PartyData,
+    place: StartPlace<'_>,
+    failure: &StartFailure,
+    now_ms: i64,
+) -> bool {
+    let activities = &data.plugins.activities;
+    let ended = failure.beside.iter().any(|id| !activities.contains(*id));
+    let is_over = failure.until_ms.is_some_and(|until| until <= now_ms);
+    !ended && !is_over && can_start(data, place.room, place.plugin, now_ms)
+}
+
 /// The party answered a start.
 pub(super) fn started(
     view: &mut ViewState,
+    sources: &Sources,
     ask: &ActivityStartAsk,
     result: Result<(), RequestError>,
     now_ms: i64,
@@ -208,8 +217,14 @@ pub(super) fn started(
     let menu = (ask.party, ask.room);
     match result {
         Err(error) if view.activities.menu == Some(menu) => {
-            let words = why_not_started(&error).to_owned();
-            view.activities.start_failed(ask.number, words);
+            let session = sources.session_of(ask.party);
+            let activities = session.map(|session| session.data.plugins.activities.ids());
+            let failure = StartFailure {
+                words: why_not_started(&error).to_owned(),
+                beside: activities.into_iter().flatten().collect(),
+                until_ms: until(&error, now_ms),
+            };
+            view.activities.start_failed(ask.number, failure);
         }
         result => {
             let is_waited_for = view.activities.end_start(ask.number);
@@ -270,19 +285,18 @@ pub(super) fn ended_by(
 
 /// What the menus and the question need after every turn. The menus go with
 /// what they hang from, a start ends with its activity and with its session,
-/// and the question with the right to answer it.
+/// one that failed with its reason, and the question with the right to answer
+/// it.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     let shown = room_on_show(view, sources);
     let shown = shown.filter(|(_, session, room)| offers_activities(&session.data, *room));
     let shown = shown.map(|(party, _, room)| (party, room));
     view.activities.menu = view.activities.menu.filter(|menu| shown == Some(*menu));
     let line_menu = view.activities.line_menu.filter(|activity| {
-        let found = find(sources, *activity).filter(|_| view.front == Some(activity.party.0));
-        found.is_some_and(|(session, found)| may_end(&session.data, found, now_ms))
+        view.front == Some(activity.party.0) && find_to_end(sources, *activity, now_ms).is_some()
     });
     view.activities.line_menu = line_menu;
 
-    let menu = view.activities.menu;
     view.activities.keep_starts(|start| {
         let place = start.place();
         let mut sessions = sources.sessions.iter();
@@ -295,8 +309,8 @@ pub(super) fn upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
                 && activity.started_by == data.user_id
                 && !start.is_known(activity.id)
         });
-        let is_read = menu.is_some() && menu == session.party.map(|party| (party, place.room));
-        !began && (start.failed().is_none() || is_read)
+        let holds = |failure| is_still_so(data, place, failure, now_ms);
+        !began && start.failed().is_none_or(holds)
     });
     let is_there = |key| sources.sessions.iter().any(|session| session.key == key);
     view.activities.keep_ends(is_there);
@@ -313,9 +327,6 @@ fn question_upkeep(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     else {
         return;
     };
-    match question(sources, *activity, now_ms) {
-        None => view.prompt = None,
-        Some(Some(question)) => view.prompt = Some(question),
-        Some(None) => {}
-    }
+    let found = find_to_end(sources, *activity, now_ms);
+    view.prompt = found.map(|(session, found)| confirm_end(&session.data, *activity, found));
 }

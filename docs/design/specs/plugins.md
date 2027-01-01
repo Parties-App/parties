@@ -500,7 +500,8 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 ### As built: the line and the menu "Activities"
 
 - **Why it did not start** is said by its kind, each in one line: "You may not start it here.", "It is not here any more.", "You are not in this channel.", "It runs here already.", "There is no room for it now.", "Too fast. Wait a moment.",
-  "The connection was lost.", "The party did not answer.", and "It did not start. Try again." for the rest.
+  "The connection was lost.", "The party did not answer.", and "It did not start. Try again." for the rest. The row says it no longer than it is so (document 21, section 10.2).
+- **The question before the end** always has the number of now. When the others leave while it is open, it stays and says "It stops for the one person in Lounge.", or "Nobody is in Lounge now."
 - **Who may not start** reads one of two things. "You may join here, but not start" is for who may use activities and not play sound, for that alone keeps somebody from starting and not from joining. Without the right to use activities it is
   "You may not use activities here". Somebody with four of their own running reads "You have 4 running. End one first."
 - **The symbol** without a picture of the plugin is the piece of a puzzle, as on the page "Plugins".

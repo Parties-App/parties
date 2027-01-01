@@ -11,7 +11,7 @@ mod live_support;
 mod guest;
 
 use core::time::Duration;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use common::Harness;
 use live_support::plugins::{install, listed, member, owner};
@@ -25,15 +25,19 @@ use parties_perm::Permissions;
 use parties_proto::v2::{self, ChannelKind, overwrite};
 use parties_testkit::TestPlugin;
 use parties_testkit::relay::{ImpairedRelay, LinkImpairment};
-use parties_ui::Command;
 use parties_ui::commands::ActivityCommand;
+use parties_ui::live::{LiveOptions, Wake};
 use parties_ui::model::{
     ActivityLine, ActivityRow, ActivityStanding, Prompt, RoomId, ShellState, ToastKind,
 };
+use parties_ui::{Command, ShellModel};
 
 const POKER: &str = "org.example.poker";
 const START: &str = "activity-row-org.example.poker-start";
 const BUTTON: &str = "room-activities";
+
+/// How often the order of an answer and what came before it is looked at.
+const STARTS: usize = 3;
 
 /// Nothing arrives.
 const CUT: LinkImpairment = LinkImpairment {
@@ -92,11 +96,6 @@ impl Table {
             channel.expect("a new party has one").id
         };
         let (room, text) = (of(ChannelKind::Voice), of(ChannelKind::Text));
-        let on = v2::SetPluginChannels {
-            plugin_id: POKER.to_owned(),
-            channel_ids: vec![room, text],
-        };
-        soon(owner.request(on)).await.expect("on there");
         let table = Self {
             server,
             mila,
@@ -104,6 +103,7 @@ impl Table {
             room: RoomId(room),
             text,
         };
+        table.works_in(&[room, text]).await;
         let enable = v2::EnablePlugin {
             plugin_id: POKER.to_owned(),
             enabled: true,
@@ -124,17 +124,18 @@ impl Table {
 
     /// Goes into the voice room, and waits until it offers the plugin.
     async fn sits_down(&self, live: &Live) {
-        live.dispatch(Command::JoinRoom(self.room));
-        live.dispatch(Command::ShowRoom);
-        live.until("the room with what it offers", |state| {
-            state
-                .me
-                .room
-                .as_ref()
-                .is_some_and(|own| own.id == self.room)
-                && state.activities.offered
-        })
-        .await;
+        goes_into(live, self.room).await;
+        live.until("what the room offers", |state| state.activities.offered)
+            .await;
+    }
+
+    /// The plugin works in these channels from now on, and in no other.
+    async fn works_in(&self, channels: &[u64]) {
+        let on = v2::SetPluginChannels {
+            plugin_id: POKER.to_owned(),
+            channel_ids: channels.to_vec(),
+        };
+        soon(self.owner.request(on)).await.expect("on there");
     }
 
     async fn obeys(&self, order: &str) {
@@ -175,6 +176,15 @@ impl Table {
         jonas.core.stop().await;
         self.server.shutdown().await;
     }
+}
+
+async fn goes_into(live: &Live, room: RoomId) {
+    live.dispatch(Command::JoinRoom(room));
+    live.dispatch(Command::ShowRoom);
+    live.until("the room the user is in", |state| {
+        state.me.room.as_ref().is_some_and(|own| own.id == room)
+    })
+    .await;
 }
 
 fn window(live: &Live) -> Harness {
@@ -242,16 +252,20 @@ fn told(state: &ShellState) -> Vec<&str> {
 
 /// Gives a role the right to take part in the voice room, or takes it.
 async fn may_take_part(table: &Table, role: u64, may: bool) {
-    let channel_id = table.room.0;
-    let right = Permissions::USE_ACTIVITIES.bits();
+    has_right(table, role, table.room.0, Permissions::USE_ACTIVITIES, may).await;
+}
+
+/// Gives a role a right in a channel, or takes it.
+async fn has_right(table: &Table, role: u64, channel_id: u64, right: Permissions, has: bool) {
+    let right = right.bits();
     let channels = &table.owner.state().channels;
     let overwrite = v2::SetOverwrite {
         channel_id,
-        base_revision: channels.get(channel_id).expect("the room").revision,
+        base_revision: channels.get(channel_id).expect("the channel").revision,
         overwrite: Some(v2::Overwrite {
             target: Some(overwrite::Target::RoleId(role)),
-            allow: if may { right } else { 0 },
-            deny: if may { 0 } else { right },
+            allow: if has { right } else { 0 },
+            deny: if has { 0 } else { right },
         }),
     };
     soon(table.owner.request(overwrite)).await.expect("set");
@@ -489,6 +503,95 @@ async fn a_start_does_not_outlive_its_connection() {
         let row = stands(&jonas, ActivityStanding::Runs).await;
         assert_eq!(row.line, "Started by Jonas");
         assert!(reads(&jonas, "Poker").await.can_end);
+    }
+    table.stop(jonas).await;
+}
+
+/// While a member does not see a channel, a plugin is turned off in it. Nobody
+/// tells them, neither then nor when they see it again: the window has to know
+/// by itself that nothing works there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_turned_off_out_of_sight_is_not_offered_when_the_channel_is_back() {
+    let (table, jonas, role) = Table::with_jonas(235, &quiet("1.0.0", "Poker")).await;
+    let studio = v2::CreateChannel {
+        kind: ChannelKind::Voice as i32,
+        name: "Studio".to_owned(),
+        ..v2::CreateChannel::default()
+    };
+    let studio = soon(table.owner.request(studio)).await.expect("an answer");
+    let studio = RoomId(studio.expect("a channel").id);
+    let everywhere = [table.room.0, table.text, studio.0];
+    table.works_in(&everywhere).await;
+    goes_into(&jonas, studio).await;
+    let offered = |state: &ShellState| state.activities.offered;
+    jonas.until("what Studio offers", offered).await;
+
+    let sees = async |sees: bool| {
+        has_right(&table, role, studio.0, Permissions::VIEW_CHANNEL, sees).await;
+        let is_there = |state: &ShellState| {
+            let mut rooms = state.voice_rooms.iter();
+            rooms.any(|room| room.id == studio) == sees
+        };
+        jonas.until("Studio, or a list without it", is_there).await;
+    };
+    sees(false).await;
+    table.works_in(&everywhere[..2]).await;
+    sees(true).await;
+    goes_into(&jonas, studio).await;
+    let mut his = window(&jonas);
+    his.pass();
+    assert!(!offered(&jonas.state()) && !his.exists(BUTTON));
+
+    table.works_in(&everywhere).await;
+    jonas.until("what Studio offers again", offered).await;
+    table.stop(jonas).await;
+}
+
+/// The party tells of an activity before it answers the start, and the turn of
+/// the answer looks at what it told: no turn says that it can be started again,
+/// which a second press would do.
+#[tokio::test]
+async fn no_turn_between_the_start_and_its_activity_offers_another() {
+    let model: Arc<OnceLock<ShellModel>> = Arc::default();
+    let turns: Arc<Mutex<Vec<ActivityStanding>>> = Arc::default();
+    let wake: Wake = {
+        let (model, turns) = (Arc::clone(&model), Arc::clone(&turns));
+        Arc::new(move || {
+            let state = model.get().map(ShellModel::snapshot);
+            let standing = state.and_then(|state| row(&state).map(|row| row.standing));
+            turns.lock().expect("the turns").extend(standing);
+        })
+    };
+    let table = Table::start(238, &quiet("1.0.0", "Poker")).await;
+    let code = soon(table.owner.request(v2::CreateJoinCode::default())).await;
+    let code = JoinLink::parse_code(&code.expect("a join code").code).expect("a whole code");
+    let jonas = Live::with(Setup {
+        identity: Some(240),
+        name: "Jonas",
+        options: LiveOptions {
+            wake: Some(wake),
+            ..LiveOptions::default()
+        },
+        ..Setup::default()
+    })
+    .await;
+    let link = table.server.code_with(code.join_code().cloned());
+    join(&jonas, &link).await;
+    assert!(model.set(jonas.model.clone()).is_ok());
+    table.sits_down(&jonas).await;
+    let mut his = window(&jonas);
+    opens_menu(&mut his);
+    for _ in 0..STARTS {
+        stands(&jonas, ActivityStanding::CanStart).await;
+        turns.lock().expect("the turns").clear();
+        presses_start(&mut his);
+        let id = stands(&jonas, ActivityStanding::Runs).await.activity;
+        jonas.settled().await;
+        let mut seen = core::mem::take(&mut *turns.lock().expect("the turns"));
+        seen.dedup();
+        assert_eq!(seen, [ActivityStanding::Starting, ActivityStanding::Runs]);
+        let id = id.expect("it runs");
+        table.obeys(&format!("end {id}")).await;
     }
     table.stop(jonas).await;
 }

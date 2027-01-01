@@ -3,6 +3,7 @@
 use parties_core::{PluginList, RequestError};
 use parties_proto::v2;
 
+use super::Outcome;
 use crate::live::source::SessionKey;
 use crate::live::view::StartNumber;
 use crate::model::AddNumber;
@@ -134,4 +135,12 @@ pub enum PluginDone {
     Adding(AddNumber, AddingDone),
     ActivityStarted(ActivityStartAsk, Result<(), RequestError>),
     ActivityEnded(ActivityEnd, Result<(), RequestError>),
+}
+
+impl Outcome {
+    /// Whether it is the answer to the start of an activity. The party told of
+    /// the activity before.
+    pub fn is_of_a_start(&self) -> bool {
+        matches!(self, Self::Plugins(answer) if matches!(answer.done, PluginDone::ActivityStarted(..)))
+    }
 }

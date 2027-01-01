@@ -173,7 +173,9 @@ somebody looks. What the documents left open and the crate settles:
   activities than a server may have end the connection, as every table that is
   too full. Starting, ending and commands are typed requests; the window makes the
   first two (section 6.4). Of an activity that a member ended the session says who
-  did (`Change::ActivityEnded`), before its row leaves.
+  did (`Change::ActivityEnded`), before its row leaves. A channel that goes, or
+  that the user does not see any more, is taken out of those its plugins are on
+  in: the server does not say it again.
 - **Pages of plugins.** Opening and closing one are commands to the session
   (`SessionHandle::open_page`), which decides when each is asked for and what
   its end means. Each page has a task for its stream and a desk where that and
@@ -3457,7 +3459,10 @@ has four parts, three of them pure:
   comes to the front between a press and its command is meant by it. The view
   holds what is under way (`ActivitiesView`): a start by session, channel and
   plugin with a number, until its activity, its answer or the end of its session,
-  and an end by session and activity. Each has a bound in `live::limits`.
+  and an end by session and activity. Each has a bound in `live::limits`. A start
+  that failed is kept for its row until what it says is not so any more
+  ([21](21-plugins.md) section 10.2) or its menu closes, and takes no room from
+  another.
   In the view model the lines of each channel are a signal of their own
   (`view_model/activities.rs`): a status that changes draws the lines of its
   channel and not the list. Measured once on 2027-01-01, without a window, in the

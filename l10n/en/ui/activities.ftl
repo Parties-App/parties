@@ -70,6 +70,7 @@ activities-end-title = End { $name } for everybody?
 # $people (Number) - how many people are in the channel, the user included
 # $channel (String) - the voice channel
 activities-end-body = { $people ->
+    [0] Nobody is in { $channel } now.
     [one] It stops for the one person in { $channel }.
    *[other] It stops for all { $people } people in { $channel }.
 }

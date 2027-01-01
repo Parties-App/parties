@@ -8,7 +8,7 @@ use parties_proto::limits::RateClass;
 
 use super::party::face;
 use super::*;
-use crate::live::limits::MAX_STARTING_ACTIVITIES;
+use crate::live::limits::{MAX_STARTING_ACTIVITIES, TOAST_LIFETIME};
 
 #[test]
 fn a_start_says_so_until_its_activity_is_here() {
@@ -137,31 +137,102 @@ fn a_refusal_without_its_menu_is_a_notice() {
     assert_eq!(window.notices().len(), 2);
 }
 
-/// What failed is forgotten with the menu that said it.
+/// What failed is forgotten with the menu that said it. The toolkit may close
+/// the menu, and its button open it, before any turn comes.
 #[test]
-fn a_failed_start_is_not_said_again() {
+fn a_menu_that_opens_anew_says_no_old_refusal() {
+    for has_turn in [true, false] {
+        let mut window = Window::open();
+        window.press(ActivityCommand::OpenMenu);
+        window.start(POKER);
+        window.answers_start(Err(denied()));
+        assert_eq!(window.stands(POKER).0, ActivityStanding::Failed);
+        if has_turn {
+            window.go(Command::CloseMenus);
+        }
+        window.press(ActivityCommand::OpenMenu);
+        assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
+        window.start(POKER);
+        window.press(ActivityCommand::OpenMenu);
+        assert_eq!(window.stands(POKER).0, ActivityStanding::Starting);
+    }
+}
+
+/// Two members pressed at once, and the other was first. That it runs already
+/// is not said any more once it does not.
+#[test]
+fn a_refusal_goes_with_the_activity_that_was_in_its_way() {
     let mut window = Window::open();
     window.press(ActivityCommand::OpenMenu);
     window.start(POKER);
-    window.answers_start(Err(RequestError::TimedOut));
-    window.go(Command::CloseMenus);
-    window.press(ActivityCommand::OpenMenu);
+    let conflict = || RequestError::Conflict {
+        message: String::new(),
+    };
+    window.party(|party| run(party, vec![activity(5, POKER, LOBBY, JONAS)]));
+    window.answers_start(Err(conflict()));
+    assert_eq!(window.stands(POKER).0, ActivityStanding::Runs);
+    window.party(|party| run(party, Vec::new()));
+    assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
+
+    // The window hears of the other after it was refused.
+    window.start(POKER);
+    window.answers_start(Err(conflict()));
+    assert_eq!(window.stands(POKER).0, ActivityStanding::Failed);
+    window.party(|party| run(party, vec![activity(6, POKER, LOBBY, JONAS)]));
+    window.party(|party| run(party, Vec::new()));
     assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
 }
 
-/// The toolkit closed the menu, and its button opened it before any turn came.
+/// Where the party had no room, or the user no right, what changed that is not
+/// told of the refusal itself.
 #[test]
-fn a_menu_that_opens_anew_says_no_old_refusal() {
+fn a_refusal_goes_when_what_it_says_may_have_changed() {
+    let full = || RequestError::LimitExceeded {
+        message: String::new(),
+    };
+    let elsewhere = || activity(1, MUSIC, STUDIO, JONAS);
     let mut window = Window::open();
+    window.party(|party| run(party, vec![elsewhere()]));
     window.press(ActivityCommand::OpenMenu);
+    window.start(POKER);
+    window.answers_start(Err(full()));
+    // One more makes no room.
+    window.party(|party| run(party, vec![elsewhere(), activity(2, MUSIC, STUDIO, JONAS)]));
+    assert_eq!(window.stands(POKER).0, ActivityStanding::Failed);
+    window.party(|party| run(party, vec![activity(2, MUSIC, STUDIO, JONAS)]));
+    assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
+
     window.start(POKER);
     window.answers_start(Err(denied()));
     assert_eq!(window.stands(POKER).0, ActivityStanding::Failed);
-    window.press(ActivityCommand::OpenMenu);
+    window.party(|party| forbid(party, Permissions::USE_ACTIVITIES));
+    assert_eq!(window.stands(POKER).0, ActivityStanding::CannotStart);
+    window.party(|party| allow(party, Permissions::USE_ACTIVITIES));
     assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
-    window.start(POKER);
-    window.press(ActivityCommand::OpenMenu);
-    assert_eq!(window.stands(POKER).0, ActivityStanding::Starting);
+}
+
+/// "Wait a moment" is said until the party takes another, and long enough to
+/// be read.
+#[test]
+fn too_fast_is_said_for_its_moment() {
+    let shortest = TOAST_LIFETIME;
+    for wait in [Duration::from_millis(200), shortest * 2] {
+        let mut window = Window::open();
+        window.press(ActivityCommand::OpenMenu);
+        window.start(POKER);
+        window.answers_start(Err(RequestError::RateLimited {
+            retry_after: wait,
+            class: RateClass::Activity,
+        }));
+        let moment = i64::try_from(wait.max(shortest).as_millis()).unwrap();
+        // A turn comes then by itself.
+        assert_eq!(window.view.next_expiry(), Some(NOW + moment));
+        rooms_upkeep(&mut window.view, &window.sources, NOW + moment - 1);
+        assert_eq!(window.stands(POKER).0, ActivityStanding::Failed);
+        rooms_upkeep(&mut window.view, &window.sources, NOW + moment);
+        assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
+        assert_eq!(window.view.next_expiry(), None);
+    }
 }
 
 /// The request was lost with the connection after the party had it: the
@@ -177,6 +248,33 @@ fn a_start_that_had_arrived_runs_once_the_session_is_back() {
     assert_eq!(window.stands(POKER).0, ActivityStanding::Runs);
     window.party(|party| run(party, Vec::new()));
     assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
+}
+
+/// The same of one that can run several times, whose row stays.
+#[test]
+fn a_start_that_had_arrived_leaves_no_refusal_beside_it() {
+    let mut window = Window::open();
+    window.party(|party| several(party, Vec::new()));
+    window.press(ActivityCommand::OpenMenu);
+    window.start(POKER);
+    window.answers_start(Err(RequestError::TimedOut));
+    assert_eq!(rows_of_poker(&window), [ActivityStanding::Failed]);
+    window.party(|party| several(party, vec![activity(5, POKER, LOBBY, ME)]));
+    let both = [ActivityStanding::Runs, ActivityStanding::CanStart];
+    assert_eq!(rows_of_poker(&window), both);
+}
+
+/// Poker, four of which can run in a channel, and what runs.
+fn several(party: &mut PartyData, activities: Vec<v2::Activity>) {
+    let several = Arc::new(face((POKER, "Poker", "Cards"), 4));
+    Arc::make_mut(&mut party.plugins.faces).insert(POKER.to_owned(), several);
+    run(party, activities);
+}
+
+fn rows_of_poker(window: &Window) -> Vec<ActivityStanding> {
+    let rows = window.menu().rows.into_iter();
+    let of_poker = rows.filter(|row| row.plugin == POKER);
+    of_poker.map(|row| row.standing).collect()
 }
 
 /// What another member starts meanwhile is not what the user asked for.
@@ -198,27 +296,18 @@ fn a_start_waits_for_its_own_activity() {
 fn a_start_waits_for_its_own_activity_among_others_of_the_plugin() {
     let mut window = Window::open();
     let before = activity(1, POKER, LOBBY, ME);
-    window.party(|party| {
-        let several = Arc::new(face((POKER, "Poker", "Cards"), 4));
-        Arc::make_mut(&mut party.plugins.faces).insert(POKER.to_owned(), several);
-        run(party, vec![before.clone()]);
-    });
+    window.party(|party| several(party, vec![before.clone()]));
     window.press(ActivityCommand::OpenMenu);
-    let rows = |window: &Window| -> Vec<ActivityStanding> {
-        let rows = window.menu().rows.into_iter();
-        let of_poker = rows.filter(|row| row.plugin == POKER);
-        of_poker.map(|row| row.standing).collect()
-    };
     let (runs, starting) = (ActivityStanding::Runs, ActivityStanding::Starting);
     window.start(POKER);
-    assert_eq!(rows(&window), [runs, starting]);
+    assert_eq!(rows_of_poker(&window), [runs, starting]);
     let others = activity(2, POKER, LOBBY, JONAS);
     window.party(|party| run(party, vec![before.clone(), others.clone()]));
-    assert_eq!(rows(&window), [runs, runs, starting]);
+    assert_eq!(rows_of_poker(&window), [runs, runs, starting]);
     let own = activity(3, POKER, LOBBY, ME);
     window.party(|party| run(party, vec![before, others, own]));
     assert_eq!(
-        rows(&window),
+        rows_of_poker(&window),
         [runs, runs, runs, ActivityStanding::CanStart]
     );
 }
@@ -255,19 +344,45 @@ fn a_start_is_of_the_party_and_the_session_it_was_asked_in() {
     assert_eq!(window.notices(), [""; 0], "nobody waits for it any more");
 }
 
-/// As many as the window follows, of all channels and parties together.
-#[test]
-fn a_start_beyond_the_bound_is_not_asked_for() {
+/// A window with one plugin more than it follows the start of.
+fn with_many() -> Window {
     let mut window = Window::open();
     window.party(|party| {
         for number in 0..=MAX_STARTING_ACTIVITIES {
-            let (id, name) = (format!("org.example.g{number}"), format!("Game {number}"));
+            let (id, name) = (one_of_many(number), format!("Game {number}"));
             add(&mut party.plugins, (&id, &name, "One"), false);
         }
     });
+    window.press(ActivityCommand::OpenMenu);
+    window
+}
+
+fn one_of_many(number: usize) -> String {
+    format!("org.example.g{number}")
+}
+
+/// As many as the window follows, of all channels and parties together.
+#[test]
+fn a_start_beyond_the_bound_is_not_asked_for() {
+    let mut window = with_many();
     for number in 0..=MAX_STARTING_ACTIVITIES {
-        window.start(&format!("org.example.g{number}"));
+        window.start(&one_of_many(number));
     }
     assert_eq!(window.asked.len(), MAX_STARTING_ACTIVITIES);
     assert_eq!(window.notices().len(), 1);
+}
+
+/// What failed is not under way, however much of it the menu says.
+#[test]
+fn what_failed_takes_no_room_from_another_start() {
+    let mut window = with_many();
+    for number in 0..MAX_STARTING_ACTIVITIES {
+        window.start(&one_of_many(number));
+        window.answers_start(Err(denied()));
+    }
+    let another = one_of_many(MAX_STARTING_ACTIVITIES);
+    window.start(&another);
+    assert_eq!(window.stands(&another).0, ActivityStanding::Starting);
+    assert_eq!(window.stands(&one_of_many(0)).0, ActivityStanding::Failed);
+    assert_eq!(window.notices(), [""; 0]);
 }

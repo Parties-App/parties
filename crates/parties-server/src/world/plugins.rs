@@ -35,6 +35,7 @@ mod questions;
 mod rooms;
 mod runs;
 mod settings;
+mod told;
 
 use std::collections::{BTreeMap, BTreeSet};
 

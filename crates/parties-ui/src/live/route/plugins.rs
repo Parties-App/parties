@@ -378,7 +378,7 @@ pub(super) fn settle(
             return adding::settle(view, session, number, done, now_ms);
         }
         PluginDone::ActivityStarted(ask, result) => {
-            activities::started(view, &ask, result, now_ms);
+            activities::started(view, sources, &ask, result, now_ms);
             return Vec::new();
         }
         PluginDone::ActivityEnded(end, result) => {

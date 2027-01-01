@@ -143,10 +143,16 @@ fn otherwise(side: &mut Side, length: f32) -> bool {
     is_open
 }
 
-/// What holds a node lays it out by this: when it is another, that is drawn
-/// anew as well.
-pub(super) fn asked_of_holder(node: &Node) -> [[Length; 2]; 2] {
-    AXES.map(|line| AXES.map(|axis| length(node, axis, line)))
+/// What holds a node lays it out by this, and a scene puts it above others by it:
+/// when it is another, what holds it is drawn anew as well.
+pub(super) fn asked_of_holder(node: &Node) -> ([[Length; 2]; 2], i16) {
+    let lengths = AXES.map(|line| AXES.map(|axis| length(node, axis, line)));
+    (lengths, above(node))
+}
+
+/// What is above others in a scene hides them.
+pub(super) fn above(node: &Node) -> i16 {
+    node.style.place.map_or(0, |place| place.above)
 }
 
 /// How long `node` wants to be along `axis`. A divider and a bar have nothing in
@@ -309,13 +315,31 @@ impl Line {
     }
 }
 
-/// How the root stands in the place of the page.
-pub(super) fn stand_of_root(root: &Node) -> Stand {
-    let whole = AXES.map(|axis| is_share(length(root, axis, Axis::Vertical)));
+/// How the root stands in the place of the page, and what lies directly in a scene
+/// in that.
+pub(super) fn stand_alone(node: &Node) -> Stand {
+    let whole = AXES.map(|axis| is_share(length(node, axis, Axis::Vertical)));
     Stand::Stack(InStack {
         whole,
         waits: false,
     })
+}
+
+pub(super) fn is_ring(node: &Node) -> bool {
+    matches!(&node.element, Element::Progress(progress) if progress.shape == Shape::Ring)
+}
+
+/// The sides of something that has the size `own`, a picture or a scene: a side the
+/// page leaves open is as long as it is there, or follows from the other one.
+pub(super) fn proportioned(sides: Sides, (width, height): (f32, f32)) -> Sides {
+    let by = |other: f32, side: f32, of: f32| if of > 0.0 { other * side / of } else { 0.0 };
+    let (wide, high) = match (sides.width, sides.height) {
+        (Side::Own, Side::Pixels(said)) => (by(said, width, height), said),
+        (Side::Pixels(said), Side::Own) => (said, by(said, height, width)),
+        // The other is as long as what holds it makes it.
+        _ => (width, height),
+    };
+    sides.otherwise_wide(wide).otherwise_high(high)
 }
 
 const AXES: [Axis; 2] = [Axis::Horizontal, Axis::Vertical];
@@ -362,10 +386,11 @@ impl Pile {
     }
 }
 
-/// Whether something in a stack is to be as long as that.
+/// Whether something in a stack is to be as long as that. A ring is around what
+/// lies there.
 fn asks_for_all(child: &Node, axis: Axis, is_stretched: bool) -> bool {
     match length(child, axis, Axis::Vertical) {
-        Length::Content => is_stretched && axis == Axis::Horizontal,
+        Length::Content => is_ring(child) || (is_stretched && axis == Axis::Horizontal),
         own => is_share(own),
     }
 }

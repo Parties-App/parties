@@ -8,9 +8,10 @@ use lurq::{
         ClipboardReader,
         events::{ClipboardContent, MouseButton},
     },
-    layout::quad::Quad,
+    layout::quad::{Quad, QuadContent},
 };
 use parties_plugin_api::page::Action;
+use parties_ui::theme::{LightId, Tokens};
 
 use super::page::PageHarness;
 
@@ -62,6 +63,13 @@ impl PageHarness {
         self.tree
             .key_down(key.to_owned(), code.clone(), false, false, false);
         self.tree.key_up(key.to_owned(), code, false, false, false);
+    }
+
+    pub fn shift_tab(&mut self) {
+        let tab = || "Tab".to_owned();
+        self.tree.key_down(tab(), tab(), true, false, false);
+        self.tree.key_up(tab(), tab(), true, false, false);
+        self.pass();
     }
 
     /// Ctrl with this letter, or Cmd where that is the key.
@@ -152,4 +160,27 @@ impl PageHarness {
         let at = self.at_part(key, part);
         self.let_go(at);
     }
+}
+
+impl PageHarness {
+    /// The frame of what the client draws over the page.
+    pub fn drawn_over(&mut self) -> Option<[f32; 4]> {
+        let fill = Tokens::for_light(LightId::default()).menu.opaque().fill_top;
+        let quads = self.quads();
+        let frame = quads.iter().find(
+            |quad| matches!(quad.content, QuadContent::Rect { color, .. } if color == fill),
+        )?;
+        Some([frame.x, frame.y, frame.width, frame.height])
+    }
+}
+
+/// The text and the frame of the hint, if there is one.
+pub fn hint(harness: &mut PageHarness) -> Option<(String, [f32; 4])> {
+    let place = harness.drawn_over()?;
+    let quads = harness.quads();
+    let text = quads.iter().rev().find_map(|quad| match &quad.content {
+        QuadContent::Text { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    Some((text.expect("it has words"), place))
 }

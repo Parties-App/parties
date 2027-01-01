@@ -23,7 +23,7 @@ use std::{
 };
 
 use lurq::images::{ImageData, ImageSizeCap, ImageSource, decode_image};
-use parties_plugin_api::page::{Element, Page};
+use parties_plugin_api::page::Element;
 
 use self::kept::{Asked, Job, Kept, Shows};
 use super::{
@@ -120,14 +120,24 @@ fn work(all: &Mutex<Receiver<Weak<Mutex<Kept>>>>) {
     }
 }
 
-/// Of each node, whether it lies in a scene: nothing of those is drawn yet.
-fn in_scenes(page: &Page) -> Vec<bool> {
-    let mut all = vec![false; page.nodes().len()];
+/// How large each node is drawn, as far as a picture is made for that. `None` for
+/// what lies in a scene of which that is not known yet.
+fn zooms(shown: &Shown, board: &Board) -> Vec<Option<f32>> {
+    let nodes = shown.page.nodes();
+    let mut all = vec![Some(1.0); nodes.len()];
     // What holds something comes before it.
-    for (at, node) in page.nodes().iter().enumerate() {
-        let is_in_one = all[at] || matches!(node.element, Element::Scene(_));
-        for child in node.children.iter().filter(|_| is_in_one) {
-            all[*child as usize] = true;
+    for (at, node) in (0..).zip(nodes) {
+        let own = all[at as usize];
+        let is_scene = matches!(node.element, Element::Scene(_));
+        let scene = is_scene.then(|| {
+            let key = shown.key_at(at)?;
+            Some(board.flights.zoom_of(&key)?.most)
+        });
+        let zoom = scene.unwrap_or(own);
+        for child in &node.children {
+            let place = nodes[*child as usize].style.place.filter(|_| is_scene);
+            let scale = place.map_or(1.0, |place| place.scale);
+            all[*child as usize] = zoom.map(|zoom| zoom * scale);
         }
     }
     all
@@ -137,19 +147,17 @@ impl Board {
     /// The window draws this page from now on, in this turn and in some after it:
     /// so its members, and no others, are what the board shows.
     pub fn shows_faces_of(self: &Arc<Self>, shown: &Shown) {
-        let in_scenes = in_scenes(&shown.page);
-        let nodes = (0..).zip(shown.page.nodes()).zip(in_scenes);
-        let faces = nodes.filter_map(|((index, node), is_in_a_scene)| {
-            let member = match node.element {
-                Element::Avatar(member) if !is_in_a_scene => member,
-                _ => return None,
+        let nodes = (0..).zip(shown.page.nodes()).zip(zooms(shown, self));
+        let faces = nodes.filter_map(|((index, node), zoom)| {
+            let Element::Avatar(member) = node.element else {
+                return None;
             };
             let picture = shown.people.get(&member)?.avatar.picture.as_ref()?;
             Some(Shows {
                 node: shown.key_at(index)?,
                 asked: Asked {
                     picture: picture.key,
-                    side: decode_size(face_size(node)),
+                    side: decode_size(face_size(node) * zoom?),
                 },
                 file: Arc::clone(&picture.bytes),
             })

@@ -22,6 +22,15 @@ pub(crate) const FOCUS_RING: (f32, f32) = (2.0, -2.0);
 /// How far the ring stands from what has no edge of its own: a message.
 const FOCUS_RING_APART: f32 = 4.0;
 
+/// Where the ring is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ring {
+    /// Inside of the edge.
+    Within,
+    /// Around what has none.
+    Apart,
+}
+
 /// What the builders take from this module. A trait, because lurq's
 /// builders share their methods by name only.
 pub trait Animated: Sized {
@@ -86,6 +95,11 @@ pub trait Animated: Sized {
     /// its own to draw it along.
     #[must_use]
     fn ringed_apart(self, ring: Color) -> Self;
+
+    /// One of these rings of what is drawn `scale` as large as it is laid out, where
+    /// that is less: on the screen it is as wide as every other.
+    #[must_use]
+    fn ringed_in_scale(self, ring: Color, place: Ring, scale: f32) -> Self;
 
     /// Follows the changes of its colours, opacity and shadow that a
     /// render makes: for what shows a state and has no fill of the
@@ -160,10 +174,7 @@ macro_rules! animated {
             }
 
             fn ringed(self, ring: Color) -> Self {
-                self.focus_visible(move |style| {
-                    style.outline(Outline::new(FOCUS_RING.0, ring).offset(FOCUS_RING.1))
-                })
-                .transition(self::ring())
+                self.ringed_in_scale(ring, Ring::Within, 1.0)
             }
 
             fn ringed_while(self, on: bool, ring: Color) -> Self {
@@ -173,10 +184,18 @@ macro_rules! animated {
             }
 
             fn ringed_apart(self, ring: Color) -> Self {
-                self.focus_visible(move |style| {
-                    style.outline(Outline::new(FOCUS_RING.0, ring).offset(FOCUS_RING_APART))
-                })
-                .transition(self::ring())
+                self.ringed_in_scale(ring, Ring::Apart, 1.0)
+            }
+
+            fn ringed_in_scale(self, ring: Color, place: Ring, scale: f32) -> Self {
+                let offset = match place {
+                    Ring::Within => FOCUS_RING.1,
+                    Ring::Apart => FOCUS_RING_APART,
+                };
+                let times = 1.0 / scale.min(1.0);
+                let line = Outline::new(FOCUS_RING.0 * times, ring).offset(offset * times);
+                self.focus_visible(move |style| style.outline(line))
+                    .transition(self::ring())
             }
 
             fn follows_state(self) -> Self {

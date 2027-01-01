@@ -9,7 +9,6 @@ use lurq::{
     images::{ImageData, ImageKey, ImageSizeCap, decoded_images},
     layout::quad::{Quad, QuadContent},
 };
-use parties_plugin_api::page::{Element, Size};
 use parties_ui::fixtures::plugin_pages::{
     Thing,
     many::{crowd, crowded},
@@ -148,21 +147,29 @@ fn a_picture_that_comes_is_drawn_where_it_is_shown_and_nowhere_else() {
 }
 
 #[test]
-fn a_member_in_a_scene_is_not_drawn_and_has_no_picture() {
+fn the_picture_of_a_member_in_a_scene_is_made_for_what_it_covers() {
     let mut harness = window();
-    harness.board.set_people(crowd(2, 44));
-    let scene = Size {
-        width: 100.0,
-        height: 50.0,
+    harness.board.set_people(crowd(1, 200));
+    // A scene of 400 in a window of 800, and in that what is twice as large.
+    let scene = || {
+        let seat = Thing::row("seat").holding([Thing::avatar("1", 1, 24.0)]);
+        let seat = seat.at(100.0, 100.0).placed(|place| place.scale = 2.0);
+        Thing::scene("scene", 400.0, 300.0).holding([seat])
     };
-    let within = Thing::row("within").holding([Thing::avatar("1", 1, 20.0)]);
-    let scene = Thing::new("scene", Element::Scene(scene)).holding([within]);
-    harness.show(Thing::row("root").holding([scene, Thing::avatar("2", 2, 20.0)]));
-    wait_for(&mut harness, "the other one", |harness| {
+    harness.show(scene().filling().reaching());
+    wait_for(&mut harness, "the picture", |harness| {
         pictures(harness) == 1
     });
-    rests(&mut harness);
-    assert_eq!(harness.board.faces_decoded(), 1);
+    let side = |harness: &PageHarness| (harness.board.face_bytes() as f64 / 4.0).sqrt();
+    // It is 96 wide there, and 48 after that.
+    assert_eq!(side(&harness), 192.0);
+    // A smaller window: it is decoded once more, and the large one goes.
+    harness.tree.resize(400, 300);
+    harness.pass();
+    wait_for(&mut harness, "the smaller one", |harness| {
+        pictures(harness) == 1 && harness.board.faces_decoded() == 2
+    });
+    assert_eq!(side(&harness), 128.0);
 }
 
 #[test]

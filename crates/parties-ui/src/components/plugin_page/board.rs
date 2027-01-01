@@ -1,12 +1,13 @@
 //! What lies between whoever opened a page and what draws it.
 
+mod turn;
+
 use std::{
     collections::{BTreeSet, HashMap},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
 };
 
 use lurq::core::{ElementRef, Signal};
@@ -16,6 +17,7 @@ use parties_proto::bytes::Bytes;
 use super::{
     PageGiven,
     controls::Controls,
+    flights::Flights,
     focus::Focus,
     heart::Hand,
     moving::Beats,
@@ -23,8 +25,8 @@ use super::{
         Pictures, PixelSize, Pixels, decoding,
         wishes::{Wish, Wished, Wishes},
     },
-    place::{Stand, stand_of_root},
-    shown::{MAX_BY_THEMSELVES, Shown, Wakes},
+    place::Stand,
+    shown::{Seen, Shown, Wakes},
     turns::PageTurns,
     words::made,
 };
@@ -75,6 +77,8 @@ pub(super) struct Board {
     pub wished: Mutex<Wished>,
     pub beats: Beats,
     pub focus: Focus,
+    /// What lies in scenes, and how it gets to its place.
+    pub flights: Flights,
     pub controls: Controls,
     /// Where the page lies in the window.
     pub place: ElementRef,
@@ -98,39 +102,6 @@ struct Pages {
     newest: Arc<Shown>,
     /// What the window has to do to draw it. `None` when it did.
     wakes: Option<Wakes>,
-}
-
-/// A node as it is to be drawn, and the page it is of.
-pub(super) struct Seen {
-    pub shown: Arc<Shown>,
-    pub index: u32,
-    /// How often the page had it drawn anew.
-    pub wakes: u32,
-}
-
-impl Seen {
-    pub fn node(&self) -> &Node {
-        // It was found there, and a page is never changed.
-        &self.shown.page.nodes()[self.index as usize]
-    }
-
-    /// The text of its element.
-    pub fn text(&self) -> &str {
-        self.shown.text_of(self.index)
-    }
-
-    /// Its name, if that says something.
-    pub fn name(&self) -> Option<&str> {
-        let word = self.shown.words.of(self.index);
-        let of_page = || self.node().name.as_ref().map(super::words::plain);
-        let name = word.name.as_deref().or_else(of_page);
-        name.filter(|name| !name.is_empty())
-    }
-
-    /// How much of it is seen, from 0 to 1.
-    pub fn opacity(&self) -> f32 {
-        self.shown.seen_at(self.index)
-    }
 }
 
 impl PageBoard {
@@ -157,6 +128,7 @@ impl PageBoard {
             wished: Mutex::default(),
             beats: Beats::default(),
             focus: Focus::default(),
+            flights: Flights::default(),
             controls: Controls::default(),
             place: ElementRef::new(),
             root: Signal::new(None),
@@ -231,6 +203,10 @@ impl PageBoard {
     /// drawn, and no clock and no bar of it runs.
     pub fn set_seen(&self, is_seen: bool) {
         self.0.is_seen.store(is_seen, Ordering::Release);
+        if !is_seen {
+            self.0.flights.land();
+            self.0.turns.air().hides(self.0.number);
+        }
         self.0.asks_for_turn();
     }
 
@@ -368,6 +344,7 @@ impl Board {
         drop(pages);
         self.root.set(None);
         self.focus.forget();
+        self.flights.begins();
         self.controls.forgets_hands();
     }
 
@@ -380,97 +357,9 @@ impl Board {
         if hand.take_if(|hand| hand.is_of(number)).is_some() {
             drop(hand);
             self.shows_no_faces();
+            self.turns.air().leaves(self.number);
             lets(self.turns.leave(self));
             lets(self.turns.end(self));
-        }
-    }
-
-    /// How long it is until something is to be drawn. `None` when nothing is.
-    fn wait(&self) -> Option<Duration> {
-        if !self.is_seen.load(Ordering::Acquire) {
-            return None;
-        }
-        if locked(&self.pages).wakes.is_some() {
-            return Some(Duration::ZERO);
-        }
-        let now = self.turns.now();
-        let waits = [self.beats.wait(self.now_ms(), now), self.controls.wait(now)];
-        waits.into_iter().flatten().min()
-    }
-
-    /// Stands in the line if there is something to draw, or asks again when there
-    /// is.
-    pub fn asks_for_turn(self: &Arc<Self>) {
-        if locked(&self.hand).is_none() {
-            return;
-        }
-        let mut wait = self.wait();
-        if wait.is_some_and(|wait| wait.is_zero()) {
-            wait = Some(self.turns.ask(self));
-        } else {
-            lets(self.turns.leave(self));
-        }
-        if let (Some(hand), Some(wait)) = (&*locked(&self.hand), wait) {
-            hand.wakes_after(wait);
-        }
-    }
-
-    /// The window begins to draw: so does the page, if it has something to draw and
-    /// it is its turn.
-    pub fn begins_turn(self: &Arc<Self>) {
-        let is_now = self.wait().is_some_and(|wait| wait.is_zero());
-        if is_now && self.turns.take(self) {
-            self.draws();
-        }
-    }
-
-    /// All that the window did for the turn is done.
-    pub fn ends_turn(self: &Arc<Self>) {
-        lets(self.turns.end(self));
-        self.asks_for_turn();
-    }
-
-    fn draws(self: &Arc<Self>) {
-        let mut pages = locked(&self.pages);
-        let before = Arc::clone(&pages.drawn);
-        let after = Arc::clone(&pages.newest);
-        let wakes = pages.wakes.take();
-        pages.drawn = Arc::clone(&after);
-        drop(pages);
-        if let Some(wakes) = wakes {
-            let stand = after.at(0).map(stand_of_root);
-            let root = after.key_at(0).zip(stand);
-            if self.root.with_untracked(|had| *had != root) {
-                self.root.set(root);
-            }
-            self.controls.sets(&after.page);
-            for key in &wakes.together {
-                after.wake(key);
-            }
-            self.focus.hand_on(&before, &after);
-            self.beats.keep(|key| after.spots.contains_key(key));
-            self.shows_faces_of(&after);
-            self.beats.draw_next(wakes.each);
-            // The page before is not drawn any more, nor are its pictures.
-            decoding::look_after(self);
-        }
-        let now = self.turns.now();
-        self.settles(&after, now);
-        for key in self.beats.turn(self.now_ms(), now) {
-            after.wake(&key);
-        }
-    }
-
-    /// What the person left in the controls gives way to what `drawn` says, where
-    /// it is time for that. Each of them has itself drawn for it; of many, all that
-    /// they lie in is, and that is one.
-    fn settles(&self, drawn: &Shown, now: Instant) {
-        let mut settled = self.controls.settle(drawn, now);
-        if settled.len() > MAX_BY_THEMSELVES {
-            drawn.add_holders(&mut settled);
-            for key in &settled {
-                drawn.wake(key);
-            }
         }
     }
 
@@ -528,7 +417,7 @@ impl PageBoard {
             touch: false,
             acts: Arc::new(acts),
         };
-        let now = Instant::now();
+        let now = std::time::Instant::now();
         Self::among(given, &PageTurns::by(move || now))
     }
 }

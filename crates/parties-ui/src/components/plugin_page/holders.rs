@@ -1,4 +1,4 @@
-//! What holds others: rows, columns, stacks and scrolls.
+//! What holds others: rows, columns, stacks, scrolls and scenes.
 
 use std::sync::Arc;
 
@@ -10,9 +10,11 @@ use lurq::{
 use parties_plugin_api::page::{Axis, Node, Scroll, Style};
 
 use super::{
+    board::PageBoard,
     look::Dressed,
     node::{Drawing, NodeProps, NodeView, id_of},
-    place::{Line, Pile, Placed, Stand, in_stack, justify},
+    place::{Line, Pile, Placed, Stand, above, in_stack, justify, stand_alone},
+    scene::Within,
 };
 use crate::components::{
     control::{Role, Said},
@@ -41,10 +43,45 @@ fn within<'a>(
             board: of.board.clone(),
             key: Arc::clone(&key),
             stand: stand(child),
+            within: of.within.clone(),
         };
         let built = Built::component_keyed::<NodeView>(Arc::clone(&key), props).id(id_of(&key));
         Some((child, key, built))
     })
+}
+
+/// Whether [`things`] has what is in the scene in another order than the page.
+pub(super) fn is_out_of_order(board: &PageBoard, scene: &str) -> bool {
+    let shown = board.board().shown();
+    let Some((_, node)) = shown.node(scene) else {
+        return false;
+    };
+    let things = node.children.iter().filter_map(|at| shown.at(*at));
+    !things.map(above).is_sorted()
+}
+
+/// What lies in the scene with this key, and is drawn in this order: what is above
+/// others after them, and of two that are as high the one the page has later.
+pub(super) fn things(board: &PageBoard, scene: &str, within: &Within) -> Vec<Built> {
+    let shown = board.board().shown();
+    let Some((_, node)) = shown.node(scene) else {
+        return Vec::new();
+    };
+    let children = node.children.iter();
+    let children = children.filter_map(|at| Some((shown.key_at(*at)?, shown.at(*at)?)));
+    let mut children: Vec<_> = children.collect();
+    children.sort_by_key(|(_, child)| above(child));
+    let things = children.into_iter().map(|(key, child)| {
+        let props = NodeProps {
+            board: board.clone(),
+            key: Arc::clone(&key),
+            stand: stand_alone(child),
+            within: within.clone(),
+        };
+        let id = id_of(&key);
+        Built::component_keyed::<NodeView>(key, props).id(id)
+    });
+    things.collect()
 }
 
 /// What lies in a line, each in a box of its own as [`Line`] says.
@@ -93,6 +130,11 @@ macro_rules! open_or_round {
     };
 }
 
+/// `place`, which is called what the page calls its node.
+pub(super) fn called(place: Stack, of: &Drawing<'_>) -> Built {
+    grouped!(open_or_round!(place, of), of).into()
+}
+
 pub(super) fn row(of: &Drawing<'_>) -> Built {
     let line = Line::of(&of.node.style, Axis::Horizontal, of.hugs);
     let place = lined_row(of, &line).sized(of.sides).dressed(&of.look);
@@ -132,7 +174,7 @@ pub(super) fn stack(of: &Drawing<'_>) -> Built {
         .sized(of.sides)
         .dressed(&of.look)
         .with_children(children.map(|(_, _, built)| built));
-    grouped!(open_or_round!(place, of), of).into()
+    called(place, of)
 }
 
 /// What it holds is a row or a column as any other, and ends at its frame.

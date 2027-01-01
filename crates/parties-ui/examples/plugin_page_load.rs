@@ -13,6 +13,9 @@
 //! Then it lets pages come by the clock, 30 times a second, and prints how much of
 //! its time the window worked, and the longest of its passes.
 
+#[path = "plugin_page_load/scenes.rs"]
+mod scenes;
+
 use std::{
     sync::{
         Arc,
@@ -250,6 +253,8 @@ fn share(name: &str, count: usize, change: impl Fn(&PageBoard, u32)) -> Window {
             round += 1;
             changes(round);
         }
+        let party_ms = PARTY_MS + begun.elapsed().as_millis() as u64;
+        window.party_ms.store(party_ms, Ordering::Relaxed);
         let took = window.frame(Instant::now());
         passes.push(took);
         std::thread::sleep(FRAME.saturating_sub(took));
@@ -391,6 +396,9 @@ fn main() {
     }
     if is_asked("moving") {
         moving();
+    }
+    if is_asked("scenes") {
+        scenes::all();
     }
     if is_asked("crowds") {
         crowds();

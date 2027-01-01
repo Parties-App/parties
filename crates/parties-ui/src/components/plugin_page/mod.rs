@@ -31,10 +31,11 @@
 //! What is in a field, where a slider stands and whether a switch is on is kept
 //! beside the page ([`controls`]): the person and the page both have a say in it.
 //!
-//! # What is not drawn yet
+//! # What lies in a scene
 //!
-//! Scenes and the ring of a progress. Each leaves its place empty:
-//! [`node::absent`].
+//! The same components, scaled as a whole ([`scene`]), each in two boxes that turn
+//! and move it ([`thing`]). Who moves, from where and whether at all is known for
+//! the whole page ([`flights`]), and the toolkit does it, without a render.
 
 mod board;
 mod controls;
@@ -42,19 +43,27 @@ mod controls;
 mod dice;
 mod faces;
 mod field_view;
+mod flights;
 mod focus;
 mod heart;
 mod hint;
 mod holders;
+mod letters;
 mod look;
 mod moving;
 mod node;
+mod on_screen;
 mod pictures;
 mod place;
+mod pose;
+mod progress;
+mod scene;
 mod shown;
 mod slider_view;
 mod switch_view;
 mod symbols;
+mod tab_order;
+mod thing;
 mod turns;
 mod used;
 mod words;
@@ -78,8 +87,9 @@ use self::{
     focus::Heir,
     heart::Heart,
     node::{NodeProps, NodeView, id_of},
+    scene::Within,
 };
-use super::surface::FILL;
+use super::{surface::FILL, tokens};
 
 /// Hears what a person did on a page, and answers whether it was taken. It is not
 /// when the page is not live, or when too much waits for its plugin already. For
@@ -138,11 +148,16 @@ impl Component for BoardView {
             ctx.focus(place);
             focus.forget();
         }
+        let is_still = tokens(ctx).motion.is_reduced();
+        if board.board().flights.stills(is_still) {
+            board.board().asks_for_turn();
+        }
         let root = board.root().map(|(key, stand)| {
             let props = NodeProps {
                 board: board.clone(),
                 key: Arc::clone(&key),
                 stand,
+                within: Within::Page,
             };
             let id = id_of(&key);
             Element::component_keyed::<NodeView>(key, props).id(id)

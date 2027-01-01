@@ -200,6 +200,11 @@ asks for frames: false
 17. **The controls of lurq can be given to a page, with four things to know.** *Read* in the source of lurq 0.90 and *observed* in the tests (`tests/plugin_page_fields.rs`, `plugin_page_sliders.rs`), without a window. `on_input` of a text input comes before the change is made and can keep it from being made, so a field can cut what is put into it, and a recovery
     phrase is known before it is there. A slider has places of one length only, so it is given a million and the page's are found beside it. It tells the end of a drag through `on_blur`, while the keyboard stays on it, and does the same when the keyboard leaves it in the middle of a drag; which of the two it is has to be asked of the element. A text
     that is set into a field and is the same as before leaves the caret where it is; with another one a caret at the end stays at the end, and any other at its place.
+18. **Scenes are built. A picture of a flight costs by what moves, and by what stands beside it.** *Read* in the source of lurq 0.90: in a picture in which one transform is on its way it goes through every node of the window. *Observed* on 2027-01-01, in release and without a window: with 2,000 nodes a picture of a flight took the window 3.8 to 5.3 ms, with 256 of them moving, and
+    24 ms with all 1,999. So there is a bound for what moves, 256 of a page and 512 of all, and another for what is there beside it: nothing sets off with more than 3,000 nodes that are seen together. Without the second, four pages of 1,999 took 56 to 62 % of the time, also when the pictures of a flight counted in the turns.
+19. **With a curve that goes too far the toolkit makes no smaller thing of one that shrinks to nothing,** *reasoned, not tried:* a scale that goes below 0 is a mirror. So only the place and half of the turn go too far.
+20. **The ring of a progress is a border of dashes,** and not the canvas that was tried before: one line for what is there and one for all of it. It needs no texture, and is laid out once and drawn at every size. *Seen* at seven shares and scales from a quarter to 1.75 in a scene twice as large. At 3.5 times its size its edges are a little soft.
+21. **What a seeded model found that no test of one thing did** (`tests/plugin_page_scene_model.rs`): what was in flight set off anew when the window changed its size, for a length of the toolkit was made for the size of the screen; what faded to nothing could not be stopped. A scale of 0 gave buttons a least size without an end, which a page made to hurt found. 1,500 seeds of 60 steps pass since, once.
 
 ## Measurements
 
@@ -216,6 +221,10 @@ asks for frames: false
 | 1,999 links of 95 letters with a fill, a border and a shadow, each new each time | 32 to 34 %, a single turn up to 214 ms with one page and 235 ms with four. Another run with a program of its own, while other builds ran, had 279 and 271 ms | 5 to 8 seconds each, three times, `kinds LongLink All` |
 | 1,999 members with another picture each, 20 wide | All there after 2.2 s with one page and 17 s with four, which is how long it takes to draw 64 at a time in the turns there are | once, in the table below, `crowds` |
 | 256 KiB of new texts | 33 ms | 10 pages, `texts` |
+| A table of nine seats and 52 cards, all dealt anew with each page | 1.6 to 2.4 ms a page, 0.3 to 0.4 ms for each picture of the flight (0.9 at most); 3 % of the time with a page every 33 ms, 2 to 3 % every 264 ms. The first page 20 to 29 ms, once | 10 pages and 4 seconds each, `scenes`, several times |
+| 200 things, each elsewhere with each page | 3.3 to 3.5 ms a page, 0.7 to 0.9 ms a picture; 4 to 5 % | the same |
+| 1,999 things, each elsewhere with each page | 42 ms a page, 4 to 5 ms a picture with 256 of them on their way; 24 to 32 %, a single turn up to 57 ms; on each of four pages 28 to 32 % and 106 ms, and none of them moves. With no bound one page took 75 to 91 %, and a picture 24 ms | the same; without the bound once |
+| Rings that run out | Ten 0 % of the time, 64 1 to 2 %, a single turn up to 2.7 ms. 64 of them with 64 clocks, 64 bars and 64 members who begin or end to speak every 33 ms: 7 %, a single turn up to 5.4 ms | 4 seconds each, `scenes`; the last once |
 | Decoding a picture of 4,096 by 4,096 | 85 ms on its own thread, and 1.2 ms at most of the window's meanwhile | 64 in a row, `pictures` |
 
 Members with pictures, 20 seconds each: the part of the window's time, the longest turn, and the most memory of the program.
@@ -363,4 +372,4 @@ Pictures: `docs/spikes/assets/025/scene.png`
 
 - Section of the documents or open decision affected: 21, sections 5.2 and 5.7; the second half of P4 can be built as designed, without reading out.
 - Does the result contradict a document? yes — section 5.2 says that a text can be `said`. The page can ask for it, and nobody will hear it with lurq 0.90. The document says so now.
-- Next step: the owner decides whether reading out is asked of lurq. The scene, the rings and the rows do not wait for that.
+- Next step: the owner decides whether reading out is asked of lurq. The rows do not wait for that; the scene and the rings are built (findings 18 to 21).

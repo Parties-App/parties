@@ -12,11 +12,12 @@ use lurq::{
     },
     components::{Button, Rect, Row},
     layout::Alignment,
-    node::{HitTestBehavior, padding::Padding},
+    node::{Element as Built, HitTestBehavior, padding::Padding},
 };
 
 use super::{
     node::{Drawing, NodeView},
+    on_screen::Beside,
     words::short,
 };
 use crate::theme::{TextRole, tokens::RADIUS_CHIP, typography::text};
@@ -56,19 +57,23 @@ pub(super) fn with_hint(place: Button, view: &NodeView, of: &Drawing<'_>) -> But
             pressed.set(false);
         });
     let is_shown = view.lit.get();
-    let hint = is_shown.then(|| hint(view, of)).flatten();
-    place.with_children(hint)
+    match is_shown.then(|| hint(view, of)).flatten() {
+        Some((hint, probe)) => place.child(hint).with_children(probe),
+        None => place,
+    }
 }
 
 /// `None` in a page that is too small for one, and for a button nobody sees. Its
 /// words are never dimmed, however pale the button is.
-fn hint(view: &NodeView, of: &Drawing<'_>) -> Option<Overlay> {
+fn hint(view: &NodeView, of: &Drawing<'_>) -> Option<(Overlay, Option<Built>)> {
     let page = &of.board.board().place;
     let widest = page.width() - 2.0 * (GAP + PADDING);
     let has_room = widest > 0.0 && page.height() >= HEIGHT + 2.0 * GAP;
-    if !has_room || of.paint.seen <= 0.0 {
+    if !has_room || !of.is_seen {
         return None;
     }
+    let padding = of.node.style.padding;
+    let beside = Beside::of(view, of, (padding.left, padding.top))?;
     let menu = of.paint.full.menu.opaque();
     let words = short(of.seen.text(), MAX_HINT);
     let words = text(TextRole::Caption, of.paint.full.text, &words);
@@ -88,10 +93,9 @@ fn hint(view: &NodeView, of: &Drawing<'_>) -> Option<Overlay> {
         .child(words)
         .child(Rect::new(SPARE, 1.0));
     let hint = Overlay::new(hint)
-        .anchor(view.place())
         .placement(Placement::Top)
         .offset(0.0, GAP)
         .within_inset(page.clone(), GAP, GAP, GAP, GAP)
         .hit_test(HitTestBehavior::None);
-    Some(hint)
+    Some(beside.put(hint))
 }

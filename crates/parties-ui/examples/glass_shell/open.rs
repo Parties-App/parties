@@ -232,7 +232,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              join-code-ask, join-code, kick, join, crop, phrase, qr, list, pick-holder, pick-roles, nickname, \
              message-menu, picture-menu[-corner], viewer[-<state>], music, music-card, people-<count>, \
              people-<count>-music, strip-<streams>-<people>[-popped], canvas-<streams>[-mixed|-of-<shared>|-apart-<streams>], \
-             quiet-members, page-music[-<w>x<h>], page-poker[-<w>x<h>], newest-<count>, newest-quiet, \
+             quiet-members, page-<name>[-<w>x<h>], newest-<count>, newest-quiet, \
              newest-some, pinned, search, reply, ten-files, diagnostics, \
              share-diagnostics, overlay, sound-off, do-not-disturb, no-shortcuts, no-talk-key, \
              keys-not-on-system, keys-off, no-talk-not-on-system, no-talk-off, keys-on-linux, keys-in-front, \

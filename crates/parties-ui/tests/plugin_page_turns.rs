@@ -12,15 +12,17 @@ use std::{
 
 use common::{
     page::{nodes_drawn, pressed},
+    scene::Drawn,
     tree_for,
 };
 use lurq::{
     app::{App, Tree, component::Component, ctx::Ctx},
     components::{Column, Stack},
     core::Signal,
+    layout::quad::QuadContent,
     node::Element,
 };
-use parties_plugin_api::page::{Action, Page, TextRole, Weight};
+use parties_plugin_api::page::{Action, Curve, Motion, Page, TextRole, Weight};
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{
@@ -29,12 +31,15 @@ use parties_ui::{
             Flicker, another_first, crowded_out, crowding_messages, flickering, new_first,
             one_member_everywhere, other_width,
         },
+        moving::swarm,
     },
     theme::{self, LightId, Tokens},
 };
 
 /// What a pass costs in which something of a page is drawn.
 const COST: Duration = Duration::from_millis(40);
+/// What a pass costs in which something only goes on with its way.
+const COST_OF_MOVING: Duration = Duration::from_millis(3);
 /// Between two frames of the window.
 const FRAME: Duration = Duration::from_millis(4);
 /// Between two pages: they come 30 times a second at most.
@@ -87,13 +92,15 @@ struct Window {
     busy: Duration,
     /// How many nodes it drew in each pass that drew any.
     drawn: Vec<usize>,
+    /// What a pass costs in which no node is drawn and something blends or moves.
+    cost_between: Duration,
 }
 
 impl Window {
-    fn new(clock: &Clock, boards: &[PageBoard]) -> Self {
+    fn new(clock: &Clock, boards: &[PageBoard], moving: bool) -> Self {
         let mut app = App::new();
         theme::install(&mut app);
-        let mut tree = tree_for(&app, false);
+        let mut tree = tree_for(&app, moving);
         tree.resize(800, 1_000);
         let boards = Signal::new(boards.to_vec());
         tree.set_timer_clock(Some(now(clock)));
@@ -106,6 +113,7 @@ impl Window {
             boards,
             busy: Duration::ZERO,
             drawn: Vec::new(),
+            cost_between: if moving { COST_OF_MOVING } else { COST },
         }
     }
 
@@ -129,10 +137,10 @@ impl Window {
         let drawn = nodes_drawn(&profiling, || {
             tree.pass_headless(app);
         });
-        let cost = if drawn > 0 || is_blending {
-            COST
-        } else {
-            Duration::ZERO
+        let cost = match (drawn > 0, is_blending) {
+            (true, _) => COST,
+            (false, true) => self.cost_between,
+            (false, false) => Duration::ZERO,
         };
         if drawn > 0 {
             self.drawn.push(drawn);
@@ -191,7 +199,12 @@ impl Pages {
     }
 
     fn window(&self, boards: &[PageBoard]) -> Window {
-        Window::new(&self.clock, boards)
+        Window::new(&self.clock, boards, false)
+    }
+
+    /// One whose scenes move.
+    fn lively_window(&self, boards: &[PageBoard]) -> Window {
+        Window::new(&self.clock, boards, true)
     }
 }
 
@@ -396,4 +409,171 @@ fn what_is_read_and_pressed_goes_by_the_page_that_is_drawn() {
     assert_eq!(window.reads(), ["Old"]);
     window.goes_on(Duration::from_millis(400));
     assert_eq!(window.reads(), ["new"]);
+}
+
+/// So many things on one side of a scene or on the other, `ms` apart, and so many
+/// nodes beside it.
+fn crowd(count: usize, beside: usize, ms: u16, is_there: bool) -> Arc<Page> {
+    let things = (0..count).map(|at| {
+        let card = Thing::stack(format!("card {at}")).sized(4.0, 4.0);
+        let card = card.painted(CARD).goes(Motion {
+            ms,
+            delay_ms: 0,
+            curve: Curve::Linear,
+        });
+        card.at(if is_there { 390.0 } else { 10.0 }, 100.0)
+    });
+    let scene = Thing::scene("scene", 400.0, 200.0).filling().reaching();
+    let beside = (0..beside).map(|at| Thing::row(format!("row {at}")));
+    let all = [
+        scene.holding(things),
+        Thing::column("beside").holding(beside),
+    ];
+    Thing::stack("root")
+        .filling()
+        .reaching()
+        .holding(all)
+        .page()
+}
+
+const CARD: [u8; 3] = [1, 2, 3];
+
+impl Window {
+    /// How many things are between the two sides, on the pages one below the other.
+    fn on_their_way(&self) -> Vec<usize> {
+        let layout = self.tree.last_layout().expect("a pass was made");
+        let quads = self.tree.resolve_quads(layout);
+        let mut all = vec![0; self.boards.get().len()];
+        for quad in &quads {
+            let QuadContent::Rect { color, .. } = quad.content else {
+                continue;
+            };
+            let drawn = Drawn::of(quad);
+            if [color.r(), color.g(), color.b()] == CARD && (20.0..380.0).contains(&drawn.x) {
+                all[(drawn.y / 200.0) as usize] += 1;
+            }
+        }
+        all
+    }
+}
+
+#[test]
+fn what_moves_in_all_pages_together_has_a_bound() {
+    let all = Pages::new();
+    let boards = [all.board(), all.board(), all.board()];
+    let mut window = all.lively_window(&boards);
+    let shows = |window: &mut Window, beside: usize, is_there: bool| {
+        for board in &boards {
+            board.show(&crowd(250, beside, 10_000, is_there));
+        }
+        window.goes_on(Duration::from_secs(3));
+    };
+    shows(&mut window, 0, false);
+    shows(&mut window, 0, true);
+    let mut moving = window.on_their_way();
+    moving.sort_unstable();
+    assert_eq!(moving, [12, 250, 250]);
+    // With the page that is closed its room goes, and a page nobody sees has none.
+    window.goes_on(Duration::from_secs(12));
+    window.boards.set(boards[1..].to_vec());
+    window.goes_on(Duration::from_secs(1));
+    shows(&mut window, 0, false);
+    assert_eq!(window.on_their_way(), [250, 250]);
+}
+
+#[test]
+fn nothing_sets_off_beside_more_than_the_window_can_draw_in_every_picture() {
+    let all = Pages::new();
+    let boards = [all.board(), all.board()];
+    let mut window = all.lively_window(&boards);
+    let long = Duration::from_secs(3);
+    for (board, beside) in boards.iter().zip([1_700, 1_500]) {
+        board.show(&crowd(50, beside, 10_000, false));
+    }
+    window.goes_on(long);
+    for (board, beside) in boards.iter().zip([1_700, 1_500]) {
+        board.show(&crowd(50, beside, 10_000, true));
+    }
+    window.goes_on(long);
+    assert_eq!(window.on_their_way(), [0, 0]);
+    // What nobody sees is not drawn in every picture.
+    boards[1].set_seen(false);
+    boards[0].show(&crowd(50, 1_700, 10_000, false));
+    window.goes_on(long);
+    assert_eq!(window.on_their_way(), [50, 0]);
+}
+
+#[test]
+fn the_pictures_in_which_something_moves_count_as_well() {
+    let all = Pages::new();
+    let board = all.board();
+    let mut window = all.lively_window(std::slice::from_ref(&board));
+    board.show(&swarm(100, 0));
+    window.goes_on(Duration::from_secs(1));
+    window.busy = Duration::ZERO;
+    let begun = now(&all.clock);
+    let mut round = 0;
+    while now(&all.clock) < begun + Duration::from_secs(4) {
+        round += 1;
+        board.show(&swarm(100, round));
+        window.goes_on(PAGES);
+    }
+    let share = window.busy.as_secs_f64() / now(&all.clock).duration_since(begun).as_secs_f64();
+    assert!((0.25..0.40).contains(&share), "{share:.3}");
+}
+
+#[test]
+fn what_moves_for_long_holds_up_no_page() {
+    let all = Pages::new();
+    let boards = [all.board(), all.board()];
+    let mut window = all.lively_window(&boards);
+    boards[0].show(&crowd(200, 0, 60_000, false));
+    window.goes_on(Duration::from_secs(1));
+    boards[0].show(&crowd(200, 0, 60_000, true));
+    window.goes_on(Duration::from_secs(5));
+    let asked = now(&all.clock);
+    boards[1].show(&says("heard"));
+    while !window.reads().contains(&"heard".to_owned()) {
+        window.frame();
+        let waited = now(&all.clock).duration_since(asked);
+        assert!(waited < Duration::from_millis(700), "{waited:?}");
+    }
+}
+
+#[test]
+fn a_page_that_is_shown_in_another_view_has_everything_in_its_place() {
+    let all = Pages::new();
+    let board = all.board();
+    let mut window = all.lively_window(std::slice::from_ref(&board));
+    let page = |is_there: bool| {
+        let card = Thing::stack("card").sized(4.0, 4.0).painted(CARD);
+        let way = Motion {
+            ms: 10_000,
+            delay_ms: 0,
+            curve: Curve::Linear,
+        };
+        let card = card.at(390.0, 100.0).goes(way).from((10.0, 100.0), 1.0);
+        let scene = Thing::scene("scene", 400.0, 200.0).filling().reaching();
+        scene.holding(is_there.then_some(card)).page()
+    };
+    board.show(&page(false));
+    window.goes_on(Duration::from_secs(1));
+    board.show(&page(true));
+    window.goes_on(Duration::from_secs(3));
+    assert_eq!(window.on_their_way(), [1]);
+    let anew = |window: &mut Window, page: Option<Arc<Page>>| {
+        window.boards.set(Vec::new());
+        window.goes_on(Duration::from_secs(1));
+        if let Some(page) = page {
+            board.show(&page);
+        }
+        window.boards.set(vec![board.clone()]);
+        window.goes_on(Duration::from_secs(1));
+        assert_eq!(window.on_their_way(), [0]);
+    };
+    anew(&mut window, None);
+    // And what came while there was no view comes from nowhere.
+    board.show(&page(false));
+    window.goes_on(Duration::from_secs(1));
+    anew(&mut window, Some(page(true)));
 }

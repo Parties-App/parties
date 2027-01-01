@@ -28,7 +28,7 @@ use parties_proto::bytes::Bytes;
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{PARTY_MS, Thing, Told},
-    theme::{self, LightId, Tokens, TypeScale},
+    theme::{self, LightId, Tokens, TypeScale, motion::Motion},
 };
 
 use super::{audit, tree_for};
@@ -46,6 +46,7 @@ struct RoomProps {
     behind: Arc<AtomicU64>,
     keys_behind: Arc<Mutex<Vec<String>>>,
     light: Signal<LightId>,
+    still: Signal<bool>,
     place: Option<[f32; 4]>,
 }
 
@@ -69,9 +70,15 @@ impl Component for Room {
             behind,
             keys_behind,
             light,
+            still,
             place,
         } = ctx.props::<RoomProps>().clone();
-        ctx.provide_if_changed(Tokens::for_light(light.get()));
+        let motion = if still.get() {
+            Motion::Reduced
+        } else {
+            Motion::Full
+        };
+        ctx.provide_if_changed(Tokens::for_light(light.get()).with_motion(motion));
         let page = ctx.mount::<PluginPageView>(board);
         let page = match place {
             None => page,
@@ -111,6 +118,8 @@ pub struct PageHarness {
     hears: Arc<Mutex<Hears>>,
     pub texts: Arc<Told>,
     pub light: Signal<LightId>,
+    /// The person wants less motion.
+    pub still: Signal<bool>,
     /// How many presses reached what the page lies on.
     pub behind: Arc<AtomicU64>,
     /// The keys that did.
@@ -128,6 +137,8 @@ pub struct Begins {
     /// Where the page is in the window, and how large: all of it if this says
     /// nothing.
     pub place: Option<[f32; 4]>,
+    /// What moves does, by the clock of the test.
+    pub moving: bool,
 }
 
 impl Default for Begins {
@@ -137,6 +148,7 @@ impl Default for Begins {
             touch: false,
             messages: Vec::new(),
             place: None,
+            moving: false,
         }
     }
 }
@@ -152,7 +164,7 @@ impl PageHarness {
         if begins.touch {
             theme::typography::install(&mut app, TypeScale::Phone);
         }
-        let mut tree = tree_for(&app, false);
+        let mut tree = tree_for(&app, begins.moving);
         let begun = Instant::now();
         tree.set_timer_clock(Some(begun));
         tree.set_animation_clock(Some(begun));
@@ -181,6 +193,7 @@ impl PageHarness {
         };
         let board = PageBoard::among(given, &turns);
         let light = Signal::new(LightId::default());
+        let still = Signal::new(false);
         let behind = Arc::new(AtomicU64::new(0));
         let keys_behind: Arc<Mutex<Vec<String>>> = Arc::default();
         let props = RoomProps {
@@ -188,6 +201,7 @@ impl PageHarness {
             behind: Arc::clone(&behind),
             keys_behind: Arc::clone(&keys_behind),
             light: light.clone(),
+            still: still.clone(),
             place: begins.place,
         };
         tree.mount_root::<Room>(&mut app, props);
@@ -200,6 +214,7 @@ impl PageHarness {
             hears,
             texts,
             light,
+            still,
             behind,
             keys_behind,
             party_ms,

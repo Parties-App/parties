@@ -12,29 +12,33 @@ use lurq::{
         component::Component,
         ctx::{Ctx, Timeout},
     },
-    components::{Rect, Stack},
+    components::Stack,
     core::{ElementRef, Signal},
     images::ImageData,
     layout::{StackAlignment, layout_kind::SizeBounds, text_style::TextAlign as Drawn},
-    node::{BackgroundSize, Element as Built},
+    node::{BackgroundSize, Element as Built, color::Color},
     ui::TOOLTIP_DELAY,
 };
 use parties_plugin_api::page::{
-    Clock, Element, Label, Length, Node, Picture, Progress, Shape, TextAlign, TextRole as Role,
+    Element, Label, Length, Node, Picture, Shape, TextAlign, TextRole as Role,
 };
 
 use super::{
-    board::{PageBoard, Seen, locked},
+    board::{PageBoard, locked},
     faces::Face,
     field_view,
     focus::Heir,
     holders,
+    letters::{Letters, SMALLEST},
     look::{Dressed, Look, Paint, ink_of, role},
-    moving::{moves, seconds_of, share_of, written},
     pictures::{PixelSize, Pixels, wishes::Wish},
-    place::{Placed, Side, Sides, Stand, hugs, sides},
+    place::{Placed, Sides, Stand, hugs, proportioned, sides},
+    progress,
+    scene::{Stage, Within, Zoom, scene},
+    shown::Seen,
     slider_view, switch_view,
     symbols::symbol,
+    thing::{inside, placed},
     used,
     words::first_lines,
 };
@@ -47,7 +51,7 @@ use crate::{
         tokens,
     },
     model::Avatar,
-    theme::typography::{figures, paragraph_at_once, text_at_once},
+    theme::{Animated, Tokens, motion::animated::Ring, typography::figures},
 };
 
 /// A symbol whose node does not say how large it is.
@@ -61,6 +65,7 @@ pub(super) struct NodeProps {
     pub board: PageBoard,
     pub key: Arc<str>,
     pub stand: Stand,
+    pub within: Within,
 }
 
 pub(super) struct NodeView {
@@ -68,7 +73,13 @@ pub(super) struct NodeView {
     number: u64,
     /// Where it is drawn, for a picture and a bar.
     place: ElementRef,
-    size: Arc<Mutex<Option<PixelSize>>>,
+    size: Arc<Mutex<Option<(f32, f32)>>>,
+    /// Where it lies, if that is directly in a scene, with its turn and its size.
+    thing: ElementRef,
+    /// See [`super::on_screen`].
+    probe: ElementRef,
+    /// Of a scene alone.
+    stage: OnceLock<Arc<Stage>>,
     /// The pointer or the keyboard is on it.
     pub lit: Signal<bool>,
     /// The pointer is over it.
@@ -91,6 +102,15 @@ pub(super) struct Drawing<'a> {
     /// By the axes: it is only as long as what is in it.
     pub hugs: [bool; 2],
     pub look: Look,
+    pub letters: Letters,
+    /// For what lies in it.
+    pub within: Within,
+    /// How large it is drawn.
+    pub zoom: Zoom,
+    /// Something of it is seen, with all it lies in.
+    pub is_seen: bool,
+    /// How many pixels of the screen one of the window has.
+    density: f32,
     /// It is drawn anew for what the person did, and not for the page. Only then
     /// something blends: what a page changes is there at once. A page can change
     /// all it has with every turn, and the frames of a blend are not in the turn
@@ -108,6 +128,9 @@ impl Component for NodeView {
             number: NUMBERS.fetch_add(1, Ordering::Relaxed),
             place: ElementRef::new(),
             size: Arc::default(),
+            thing: ElementRef::new(),
+            probe: ElementRef::new(),
+            stage: OnceLock::new(),
             lit: ctx.signal(false),
             under: ctx.signal(false),
             wakes: AtomicU32::new(0),
@@ -118,85 +141,55 @@ impl Component for NodeView {
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Built> {
         let tokens = tokens(ctx);
-        let NodeProps { board, key, stand } = ctx.props::<NodeProps>().clone();
+        let NodeProps {
+            board,
+            key,
+            stand,
+            within,
+        } = ctx.props::<NodeProps>().clone();
         let Some(seen) = board.node(&key) else {
             // Its page went before what held it was drawn anew.
             return Built::from(Stack::new().size(0.0, 0.0));
         };
         let node = seen.node();
-        let paint = Paint::of(&tokens, seen.opacity());
-        let of = Drawing {
-            board: &board,
-            key: &key,
-            seen: &seen,
-            node,
-            sides: sides(node, stand),
-            hugs: hugs(node, stand),
-            look: Look::of(&paint, &node.style),
-            is_by_person: self.wakes.swap(seen.wakes, Ordering::Relaxed) == seen.wakes,
-            paint,
+        let Within::Scene(stage, zoom) = within else {
+            let of = self.drawing(ctx, &tokens, (&board, &key, stand), &seen, within);
+            return self.drawn(ctx, &of);
         };
-        let is_bar =
-            matches!(&node.element, Element::Progress(progress) if progress.shape == Shape::Bar);
-        if is_bar || node.element.picture().is_some() {
-            self.watch(ctx, &of);
-        }
-        if node.element.picture().is_none() {
-            board.wishes_none(self.number);
-        }
-        if !is_bar && !matches!(node.element, Element::Clock(_)) {
-            board.board().beats.stays(&key);
-        }
-        match &node.element {
-            Element::Row => holders::row(&of),
-            Element::Column => holders::column(&of),
-            Element::Stack => holders::stack(&of),
-            Element::Scroll(scroll) => holders::scroll(&of, *scroll),
-            Element::Text(label) => words(&of, label),
-            Element::Image(picture) => self.image(&of, picture),
-            Element::Icon(name) => sign(&of, name),
-            Element::Avatar(member) => face(&of, *member),
-            Element::Button(button) => {
-                self.takes_focus(ctx, &of, &self.place);
-                if button.bare {
-                    self.rests(ctx);
-                }
-                used::button(self, &of, button)
-            }
-            Element::Link(link) => {
-                self.takes_focus(ctx, &of, &self.place);
-                used::link(self, &of, link)
-            }
-            Element::TextField(field) => match board.field(&key) {
-                Some(parts) => {
-                    self.takes_focus(ctx, &of, &parts.edits.element_ref());
-                    field_view::field(self, ctx, &of, field, &parts)
-                }
-                None => absent(&of),
-            },
-            Element::Slider(slider) => match board.along(&key) {
-                Some(along) => {
-                    self.takes_focus(ctx, &of, &self.place);
-                    slider_view::slider(self, &of, slider, along)
-                }
-                None => absent(&of),
-            },
-            Element::Toggle(toggle) => match board.is_on(&key) {
-                Some(is_on) => {
-                    self.takes_focus(ctx, &of, &self.place);
-                    switch_view::switch(self, &of, toggle, &is_on)
-                }
-                None => absent(&of),
-            },
-            Element::Progress(progress) if is_bar => self.bar(&of, progress),
-            Element::Clock(clock) => self.clock(&of, clock),
-            Element::Divider => divider(&of),
-            Element::Scene(_) | Element::Progress(_) => absent(&of),
-        }
+        // A thing that came is known as soon as the page that has it is drawn.
+        let Some(course) = board.board().flights.of(&key) else {
+            return Built::from(Stack::new().size(0.0, 0.0));
+        };
+        let inside = inside((&stage, zoom), (&key, node, &self.thing), &course);
+        let within = Within::Thing(inside.clone());
+        let of = self.drawing(ctx, &tokens, (&board, &key, stand), &seen, within);
+        placed(self.drawn(ctx, &of), &course, &inside, zoom)
     }
 
     fn on_unmounted(&self) {
         self.board.wishes_none(self.number);
+    }
+}
+
+impl Drawing<'_> {
+    /// How many pixels of the screen something of this length covers.
+    pub fn pixels(&self, length: f32) -> f32 {
+        length * self.zoom.most * self.density
+    }
+
+    /// The ring of what the keyboard is on, as wide on the screen as everywhere.
+    pub fn ringed<T: Animated>(&self, place: T, ring: Color, at: Ring) -> T {
+        if self.zoom.least < 1.0 {
+            place.ringed_in_scale(ring, at, self.zoom.least.max(SMALLEST))
+        } else {
+            place
+        }
+    }
+
+    /// The least side of what is pressed: it is so large on the screen, however
+    /// small its scene is drawn.
+    pub fn least(&self) -> f32 {
+        self.zoom.laid_out(used::least(self.board.touch()))
     }
 }
 
@@ -206,8 +199,107 @@ pub(super) fn id_of(key: &str) -> String {
     format!("page:{key}")
 }
 
-/// What the client does not draw yet: its place is there, with the look the
-/// page gave it, and nothing in it.
+impl NodeView {
+    fn drawing<'a>(
+        &self,
+        ctx: &Ctx,
+        tokens: &'a Tokens,
+        (board, key, stand): (&'a PageBoard, &'a Arc<str>, Stand),
+        seen: &'a Seen,
+        within: Within,
+    ) -> Drawing<'a> {
+        let node = seen.node();
+        let (zoom, pale, is_shown) = match &within {
+            Within::Thing(inside) => (inside.zoom, inside.pale, inside.is_seen),
+            Within::Page | Within::Scene(..) => (Zoom::NONE, 1.0, true),
+        };
+        let paint = Paint::of(tokens, seen.opacity() * pale);
+        Drawing {
+            board,
+            key,
+            seen,
+            node,
+            sides: sides(node, stand),
+            hugs: hugs(node, stand),
+            look: Look::of(&paint, &node.style),
+            letters: Letters::of(zoom),
+            within,
+            zoom,
+            is_seen: is_shown && paint.seen > 0.0,
+            density: ctx.window().info().scale_factor,
+            is_by_person: self.wakes.swap(seen.wakes, Ordering::Relaxed) == seen.wakes,
+            paint,
+        }
+    }
+
+    fn drawn(&self, ctx: &mut Ctx, of: &Drawing<'_>) -> Built {
+        let (board, key, node) = (of.board, of.key, of.node);
+        if matches!(node.element, Element::Progress(_)) || node.element.picture().is_some() {
+            self.watch(of);
+        }
+        if node.element.picture().is_none() {
+            board.wishes_none(self.number);
+        }
+        if !matches!(node.element, Element::Clock(_) | Element::Progress(_)) {
+            board.board().beats.stays(key);
+        }
+        match &node.element {
+            Element::Row => holders::row(of),
+            Element::Column => holders::column(of),
+            Element::Stack => holders::stack(of),
+            Element::Scroll(scroll) => holders::scroll(of, *scroll),
+            Element::Text(label) => words(of, label),
+            Element::Image(picture) => self.image(of, picture),
+            Element::Icon(name) => sign(of, name),
+            Element::Avatar(member) => face(of, *member),
+            Element::Button(button) => {
+                self.takes_focus(ctx, of, &self.place);
+                if button.bare {
+                    self.rests(ctx);
+                }
+                used::button(self, of, button)
+            }
+            Element::Link(link) => {
+                self.takes_focus(ctx, of, &self.place);
+                used::link(self, of, link)
+            }
+            Element::TextField(field) => match board.field(key) {
+                Some(parts) => {
+                    self.takes_focus(ctx, of, &parts.edits.element_ref());
+                    field_view::field(self, ctx, of, field, &parts)
+                }
+                None => absent(of),
+            },
+            Element::Slider(slider) => match board.along(key) {
+                Some(along) => {
+                    self.takes_focus(ctx, of, &self.place);
+                    slider_view::slider(self, ctx, of, slider, along)
+                }
+                None => absent(of),
+            },
+            Element::Toggle(toggle) => match board.is_on(key) {
+                Some(is_on) => {
+                    self.takes_focus(ctx, of, &self.place);
+                    switch_view::switch(self, of, toggle, &is_on)
+                }
+                None => absent(of),
+            },
+            Element::Progress(progress) => match progress.shape {
+                Shape::Bar => progress::bar(self, of, progress),
+                Shape::Ring => progress::ring(self, of, progress),
+            },
+            Element::Clock(clock) => progress::clock(of, clock),
+            Element::Divider => divider(of),
+            Element::Scene(size) => {
+                let stage = self.stage.get_or_init(|| Stage::new(*size));
+                scene(of, *size, stage)
+            }
+        }
+    }
+}
+
+/// A control whose page went before the board knew what is in it: its place is there,
+/// with the look the page gave it, and nothing in it.
 fn absent(of: &Drawing<'_>) -> Built {
     Stack::new()
         .class("absent")
@@ -220,10 +312,13 @@ fn words(of: &Drawing<'_>, label: &Label) -> Built {
     let ink = ink_of(&of.paint, &of.node.style, label.role);
     let (letters, all) = (role(label.role), of.seen.text());
     let drawn = match label.lines {
-        0 => paragraph_at_once(letters, ink, all),
-        1 => text_at_once(letters, ink, &first_lines(all, 1)),
+        0 => of.letters.lines(letters, ink, all),
+        1 => of.letters.line(letters, ink, &first_lines(all, 1)),
         lines => {
-            paragraph_at_once(letters, ink, &first_lines(all, lines.into())).max_lines(lines.into())
+            let first = first_lines(all, lines.into());
+            of.letters
+                .lines(letters, ink, &first)
+                .max_lines(lines.into())
         }
     };
     let drawn = match label.role {
@@ -320,25 +415,17 @@ fn divider(of: &Drawing<'_>) -> Built {
 }
 
 impl NodeView {
-    /// Hears how large its place is in pixels of the screen, which a picture
-    /// is made for and a bar moves by.
-    fn watch(&self, ctx: &Ctx, of: &Drawing<'_>) {
-        let scale = ctx.window().info().scale_factor;
+    /// Hears how large its place is, which a picture is made for and what goes by the
+    /// time moves by. It is drawn again when that is another pixel of the screen.
+    fn watch(&self, of: &Drawing<'_>) {
         let size = Arc::clone(&self.size);
         let (board, key) = (Arc::downgrade(of.board.board()), Arc::clone(of.key));
-        let hear = move |width: f32, height: f32| {
-            let pixels = |side: f32| (side * scale).ceil().max(0.0) as u32;
-            let now = Some((pixels(width), pixels(height)));
-            std::mem::replace(&mut *locked(&size), now) != now
-        };
-        let is_laid_out = locked(&self.size).is_some();
-        if is_laid_out {
-            // The screen may be another one.
-            hear(self.place.width(), self.place.height());
-        }
+        let scale = of.pixels(1.0);
         self.place.observe_rect(move |rect| {
-            let board = board.upgrade().filter(|_| hear(rect.width, rect.height));
-            if let Some(board) = board {
+            let now = (rect.width, rect.height);
+            let had = locked(&size).replace(now);
+            let is_other = had.map(|had| pixels_of(had, scale)) != Some(pixels_of(now, scale));
+            if let Some(board) = board.upgrade().filter(|_| is_other) {
                 board.draws_again(&key);
             }
         });
@@ -372,17 +459,28 @@ impl NodeView {
         }
     }
 
+    /// See [`super::on_screen`].
+    pub fn probe(&self) -> ElementRef {
+        self.probe.clone()
+    }
+
     pub fn place(&self) -> ElementRef {
         self.place.clone()
     }
 
-    fn known_size(&self) -> Option<PixelSize> {
+    /// How large it is where it is laid out. `None` while it is not.
+    pub fn laid_out(&self) -> Option<(f32, f32)> {
         *locked(&self.size)
+    }
+
+    /// The same in pixels of the screen.
+    pub fn pixel_size(&self, of: &Drawing<'_>) -> Option<PixelSize> {
+        self.laid_out().map(|size| pixels_of(size, of.pixels(1.0)))
     }
 
     /// The pixels of `picture` for the place this has.
     pub fn pixels(&self, of: &Drawing<'_>, picture: &Picture) -> Pixels {
-        let size = self.known_size();
+        let size = self.pixel_size(of);
         if let Some(size) = size.filter(|(width, height)| *width > 0 && *height > 0) {
             let picture = picture.clone();
             of.board.wishes(self.number, Wish { picture, size });
@@ -392,7 +490,7 @@ impl NodeView {
 
     fn image(&self, of: &Drawing<'_>, picture: &Picture) -> Built {
         let own = of.board.size_of(picture).unwrap_or_default();
-        let sides = proportioned(of.sides, own);
+        let sides = proportioned(of.sides, (own.0 as f32, own.1 as f32));
         let place = Stack::new().sized(sides).dressed(&of.look);
         let place = named(place.ref_element(self.place()), of);
         let place = match self.pixels(of, picture) {
@@ -407,58 +505,12 @@ impl NodeView {
         };
         place.into()
     }
-
-    fn bar(&self, of: &Drawing<'_>, progress: &Progress) -> Built {
-        let length = self.known_size().map_or(0, |(width, _)| width) as f32;
-        let time = of.board.now_ms();
-        let now = share_of(&progress.value, time, length);
-        let beats = &of.board.board().beats;
-        if moves(&progress.value) {
-            beats.moves(of.key, time, now.and_then(|now| now.until_ms));
-        } else {
-            beats.stays(of.key);
-        }
-        let share = now.map_or(0.0, |now| now.is);
-        let ink = of.paint.ink(&of.node.style, of.paint.accent);
-        let mut track = Stack::new()
-            .ref_element(self.place())
-            .background(of.paint.switch_track)
-            .rounded(ROUND)
-            .clip()
-            .sized(of.sides)
-            .dressed(&of.look);
-        // An empty name says that nothing is read of it.
-        let called = match of.node.name {
-            Some(_) => of.seen.name(),
-            None => Some(of.seen.text()),
-        };
-        if let Some(called) = called {
-            track = track.role(Is::Status).called(called);
-        }
-        let full = lurq::node::dimension::Dimension::Pct(share * 100.0);
-        let full = Rect::new(full, FILL).background(ink).rounded(ROUND);
-        // How far it is says nothing of how much room the bar takes.
-        track.child(full.drop_outside(SizeBounds::new())).into()
-    }
-
-    fn clock(&self, of: &Drawing<'_>, clock: &Clock) -> Built {
-        let party_ms = of.board.now_ms();
-        let now = party_ms.map(|now| seconds_of(clock, now));
-        let until = now.and_then(|now| now.until_ms);
-        of.board.board().beats.moves(of.key, party_ms, until);
-        // Nothing is shown of a time that is not known.
-        let time = now.map(|now| written(now.is)).unwrap_or_default();
-        let ink = ink_of(&of.paint, &of.node.style, clock.role);
-        figures(text_at_once(role(clock.role), ink, &time))
-            .padding_custom(holders::padding(&of.node.style))
-            .sized(of.sides)
-            .dressed(&of.look)
-            .into()
-    }
 }
 
-/// Rounds the ends of anything that is as low as a bar.
-const ROUND: f32 = 999.0;
+fn pixels_of((width, height): (f32, f32), scale: f32) -> PixelSize {
+    let pixels = |side: f32| (side * scale).ceil().max(0.0) as u32;
+    (pixels(width), pixels(height))
+}
 
 /// What covers a place with a picture. It is a thing of its own: the toolkit
 /// fades one that is nothing else without a layer, and the line around its place
@@ -470,18 +522,4 @@ pub(super) fn covering(of: &Drawing<'_>, pixels: ImageData, radius: f32) -> Stac
         .background_image(pixels)
         .background_size(BackgroundSize::Cover)
         .opacity(of.paint.seen)
-}
-
-/// The sides of a picture whose file has the size `own`: a side the page
-/// leaves open is as long as it is there, or follows from the other one.
-fn proportioned(sides: Sides, own: PixelSize) -> Sides {
-    let (width, height) = (own.0 as f32, own.1 as f32);
-    let by = |other: f32, side: f32, of: f32| if of > 0.0 { other * side / of } else { 0.0 };
-    let (wide, high) = match (sides.width, sides.height) {
-        (Side::Own, Side::Pixels(said)) => (by(said, width, height), said),
-        (Side::Pixels(said), Side::Own) => (said, by(said, height, width)),
-        // The other is as long as what holds the picture makes it.
-        _ => (width, height),
-    };
-    sides.otherwise_wide(wide).otherwise_high(high)
 }

@@ -33,6 +33,7 @@ pub mod plugin_settings;
 pub mod presses;
 pub mod reports_page;
 pub mod room;
+pub mod scene;
 pub mod screens;
 pub mod strip;
 pub mod viewer;

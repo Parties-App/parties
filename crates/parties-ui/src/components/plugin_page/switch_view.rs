@@ -15,14 +15,14 @@ use super::{
     look::Dressed,
     node::{Drawing, NodeView},
     place::Placed,
-    used::{focused, least},
+    used::focused,
 };
 use crate::{
     components::{
         control::{Off, Said, edgeless_stop},
         switch::switch_that,
     },
-    theme::{Animated, TextRole, tokens::RADIUS_CHIP, typography::text_at_once},
+    theme::{Animated, TextRole, motion::animated::Ring, tokens::RADIUS_CHIP},
 };
 
 /// Between the words and the switch.
@@ -37,8 +37,9 @@ pub(super) fn switch(
     let style = &of.node.style;
     let label = of.seen.text();
     let is_on = is_on.get();
-    let least = least(of.board.touch());
-    let place = edgeless_stop(&of.paint)
+    let least = of.least();
+    let place = of.ringed(edgeless_stop(&of.paint), of.paint.focus_ring, Ring::Apart);
+    let place = place
         .switched(is_on)
         .called(of.seen.name().unwrap_or(label))
         .ref_element(view.place())
@@ -70,7 +71,7 @@ pub(super) fn switch(
     let place = if label.is_empty() {
         place
     } else {
-        place.child(text_at_once(TextRole::Label, ink, label))
+        place.child(of.letters.line(TextRole::Label, ink, label))
     };
     place.child(knob.flex_shrink(0.0)).into()
 }

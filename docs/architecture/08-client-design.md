@@ -5242,7 +5242,9 @@ The recovery phrase a field looks for is the one `parties-identity` reads
 **What a page cannot do to the window.** Its root is clipped to its place, with
 all shadows, rings and scrolls. Two things are drawn over the window: the hint of
 a button with a symbol alone (`hint.rs`), and why a field keeps a recovery phrase
-to itself (`field_view.rs`), in our words. The hint looks like ours, so it is one
+to itself (`field_view.rs`), in our words. Each of them finds
+its place by a probe that lies where the button or the field is drawn, also in a
+scene (`on_screen.rs`). The hint looks like ours, so it is one
 line of 60 characters at most, and both lie inside of the page. The names of its nodes
 begin with `page:` for the window and cannot be taken for ours. It has no key of
 its own, so every shortcut works while the keyboard is in it, and in a field of
@@ -5258,13 +5260,33 @@ it, and what finds no room is letters. Which those are the board says for the
 whole page as its turn begins, and no node says it for itself as it is drawn: so
 nothing that is on the page before and after is decoded twice, whoever shows it.
 They do not go through lurq's store of decoded pictures, which is that of the
-whole window and drops the oldest. And no node is drawn into a layer, which is a
-texture as large as the node: fading goes into the colours (`look.rs`), and the
-pixels of a picture are faded by themselves. What a page changes
+whole window and drops the oldest. And no node outside a scene is drawn into a
+layer, which is a texture as large as the node: fading goes into the colours
+(`look.rs`), and the pixels of a picture are faded by themselves. In a scene so
+many things have one as there is room for (`flights/air.rs`). What a page changes
 does not blend either: each frame of a blend is work for each node in it, and
 the time of the pages counts turns. Only the control the person is on blends
 (`used.rs`). Only what is being pressed has a layer, as every control of ours.
 `tests/plugin_page_layers.rs` counts them.
+
+**What lies in a scene** is the same components in two boxes more, by which the
+toolkit turns, scales and moves it (`thing.rs`): half of the turn is in each, for
+it would take the shorter way by itself (`pose.rs`). The scene is laid out in its
+own coordinates and scaled by one transform (`scene.rs`), and each node is told how
+large it is drawn in the end (`Zoom`), for what has a least size on the screen and
+for what is made for its pixels. Who moves is decided for the whole page as its turn
+begins, as with the faces: `Flights` keeps for each thing where it goes, from where
+and since when, and is the only one that knows whether the page was seen, whether
+the user wants less motion and whether there is room in the air. The toolkit moves
+it from there on, in every picture and without a render of ours. What it would not
+do by itself is brought about with values that are a hair different: that something
+starts anew to the place it is going to already, and that it stands still at once.
+`Flights` computes the same way again for the moments in which the client has to
+know where a thing is: a new page in the middle of a flight, and a press on a
+slider, which is told where it is drawn and not where it was laid out
+(`slider_view.rs`). Tab goes by where things lie in the tree, and that is the order
+in which they are painted; where a page orders them otherwise by `above`, two stops
+nobody sees hand it on in the order of the nodes (`tab_order.rs`).
 
 **Its look is ours.** Words for colours are tokens (`look.rs`), roles of texts
 are `TextRole`s, buttons and links are `control()` and `edgeless_stop()`, and
@@ -5272,11 +5294,18 @@ symbols are icons of `components/icon.rs` under the names of a page
 (`symbols.rs`). A test holds the list in 21 against that table.
 
 **How it is checked.** `tests/plugin_page_*.rs` lay pages out without a window
-and read what is drawn, by a clock of their own;
+and read what is drawn, by a clock of their own. Two of them are models: a slow
+plugin against the controls, and random pages with things that move, come, go and
+turn into others, against where each has to be in every picture
+(`plugin_page_scene_model.rs`);
+`tests/live_plugin_controls.rs` has what a plugin draws that runs, and
 `tests/live_plugin_page_texts.rs` has the texts of a real package.
 `examples/plugin_page_load.rs` measures. `glass_shell --open page-music` and
 `page-poker`, with `-340x404` behind for the least size, show two pages made in
-Rust.
+Rust; `page-table` is the table of poker, whose "Call" has the hand go on, and
+`page-moving`, `page-rings` and `page-wild0` to `page-wild5` are scenes to try.
+Tools that press something by its id go by where it was laid out, and so they
+press beside it in a scene: there they need the point.
 
 ## 7. Platform shells
 

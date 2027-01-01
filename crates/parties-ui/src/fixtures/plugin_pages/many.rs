@@ -154,6 +154,16 @@ pub fn crowded(count: u32, sizes: &[f32]) -> Arc<Page> {
     Thing::stack("crowd").holding(members).page()
 }
 
+/// The first `count` of a [`crowd`], each on a seat, which lie on each other. With
+/// `by` they all sit so many seats further on.
+pub fn seated(count: u32, size: f32, by: u32) -> Arc<Page> {
+    let members = (0..count).map(|seat| {
+        let member = 1 + (seat + count - by % count) % count;
+        Thing::avatar(format!("seat {seat}"), member.into(), size)
+    });
+    Thing::stack("seats").holding(members).page()
+}
+
 /// As many things as a page can have in something that holds them.
 pub const MOST: u32 = MAX_PAGE_NODES as u32 - 1;
 

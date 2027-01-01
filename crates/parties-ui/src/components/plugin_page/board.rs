@@ -367,7 +367,7 @@ impl Board {
         let mut hand = locked(&self.hand);
         if hand.take_if(|hand| hand.is_of(number)).is_some() {
             drop(hand);
-            self.turns.faces().keep(self.number, |_| false);
+            self.shows_no_faces();
             lets(self.turns.leave(self));
             lets(self.turns.end(self));
         }
@@ -434,11 +434,7 @@ impl Board {
             }
             self.focus.hand_on(&before, &after);
             self.beats.keep(|key| after.spots.contains_key(key));
-            let shows_member = |key: &str| {
-                let node = after.node(key).map(|(_, node)| &node.element);
-                matches!(node, Some(Element::Avatar(_)))
-            };
-            self.turns.faces().keep(self.number, shows_member);
+            self.shows_faces_of(&after);
             self.beats.draw_next(wakes.each);
             // The page before is not drawn any more, nor are its pictures.
             decoding::look_after(self);

@@ -52,7 +52,8 @@ pub(super) struct Spot {
 pub(super) struct Wakes {
     /// All at once: with a part of them the window would show half of two pages.
     pub together: BTreeSet<Arc<str>>,
-    /// Members who are another picture or speak now: some after the others.
+    /// Members who have a picture now, another name, or speak: some after the
+    /// others.
     pub each: Vec<Arc<str>>,
 }
 
@@ -181,7 +182,8 @@ impl Shown {
                 continue;
             };
             let is_other = before.words.of(had) != self.words.of(spot.index)
-                || before.seen_at(had) != self.seen_at(spot.index);
+                || before.seen_at(had) != self.seen_at(spot.index)
+                || self.has_lost_a_face(before, spot.index);
             if is_other {
                 together.insert(Arc::clone(key));
             } else if self.is_another_member(before, spot.index) {
@@ -213,6 +215,24 @@ impl Shown {
     /// How much is seen of the node at this place, from 0 to 1.
     pub fn seen_at(&self, index: u32) -> f32 {
         self.seen.get(index as usize).copied().unwrap_or(1.0)
+    }
+
+    /// Whether the member had a picture that is not theirs any more. Who shows it
+    /// is not drawn later: its pixels would be held for that and count nowhere.
+    fn has_lost_a_face(&self, before: &Self, index: u32) -> bool {
+        let Some(Element::Avatar(id)) = self.at(index).map(|node| &node.element) else {
+            return false;
+        };
+        let face_in = |shown: &Self| {
+            shown
+                .people
+                .get(id)?
+                .avatar
+                .picture
+                .as_ref()
+                .map(|it| it.key)
+        };
+        face_in(before).is_some_and(|had| face_in(self) != Some(had))
     }
 
     fn is_another_member(&self, before: &Self, index: u32) -> bool {

@@ -37,7 +37,7 @@ use parties_ui::{
             flickering, full_of_pictures, full_of_text, long_list, new_first,
             one_member_everywhere, one_picture_everywhere, other_width,
         },
-        many::{Kind, MOST, Other, crowd, crowded, many, names, pictured_people},
+        many::{Kind, MOST, Other, crowd, crowded, many, names, pictured_people, seated},
         people,
     },
     theme::{self, LightId, Tokens},
@@ -221,8 +221,9 @@ fn measure(name: &str, pages: u32, page: impl Fn(u32) -> Arc<Page>) {
     println!("  {pages} pages: window {}", told(&mut drawn));
 }
 
-/// `change` is called for each page of the window, 30 times a second.
-fn share(name: &str, count: usize, change: impl Fn(&PageBoard, u32)) {
+/// `change` is called for each page of the window, 30 times a second. It answers
+/// with the window as it is then.
+fn share(name: &str, count: usize, change: impl Fn(&PageBoard, u32)) -> Window {
     let long = std::env::var("SECONDS").ok();
     let long = long.and_then(|long| long.parse().ok()).unwrap_or(LONG);
     let long = Duration::from_secs_f32(long);
@@ -260,6 +261,7 @@ fn share(name: &str, count: usize, change: impl Fn(&PageBoard, u32)) {
         100.0 * busy.as_secs_f64() / begun.elapsed().as_secs_f64(),
         longest.as_secs_f64() * 1_000.0
     );
+    window
 }
 
 /// Each of these changes little and costs the window much, or is one of many.
@@ -393,6 +395,9 @@ fn main() {
     if is_asked("crowds") {
         crowds();
     }
+    if is_asked("seats") {
+        seats();
+    }
     if is_asked("pictures") {
         pictures();
         one_picture();
@@ -454,6 +459,24 @@ fn crowds() {
             all.as_secs_f64(),
             longest.as_secs_f64() * 1_000.0
         );
+    }
+}
+
+/// Each member has another picture, and all of them move one seat on with each
+/// page.
+fn seats() {
+    let people = crowd(1_999, 256);
+    let pages = [0, 1, 2, 3, 4].map(|by| seated(1_999, 20.0, by));
+    for count in [1, 4] {
+        let name = format!("1,999 members who change seats, {count}");
+        let window = share(&name, count, |board, round| {
+            if round < count as u32 {
+                board.set_people(people.clone());
+            }
+            board.show(&pages[round as usize % pages.len()]);
+        });
+        let decoded = window.boards[0].faces_decoded();
+        println!("  {} pictures, {decoded} decoded", window.pictures());
     }
 }
 

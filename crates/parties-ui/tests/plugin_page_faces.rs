@@ -9,6 +9,7 @@ use lurq::{
     images::{ImageData, ImageKey, ImageSizeCap, decoded_images},
     layout::quad::{Quad, QuadContent},
 };
+use parties_plugin_api::page::{Element, Size};
 use parties_ui::fixtures::plugin_pages::{
     Thing,
     many::{crowd, crowded},
@@ -140,8 +141,28 @@ fn a_picture_that_comes_is_drawn_where_it_is_shown_and_nowhere_else() {
         });
         rests(harness);
     });
-    // Each once without its picture, and once with it.
-    assert_eq!(drawn, 2 * COUNT as usize);
+    // Each once without its picture and once with it, or with it at once if it came
+    // before the node was drawn.
+    let count = COUNT as usize;
+    assert!((count..=2 * count).contains(&drawn), "{drawn}");
+}
+
+#[test]
+fn a_member_in_a_scene_is_not_drawn_and_has_no_picture() {
+    let mut harness = window();
+    harness.board.set_people(crowd(2, 44));
+    let scene = Size {
+        width: 100.0,
+        height: 50.0,
+    };
+    let within = Thing::row("within").holding([Thing::avatar("1", 1, 20.0)]);
+    let scene = Thing::new("scene", Element::Scene(scene)).holding([within]);
+    harness.show(Thing::row("root").holding([scene, Thing::avatar("2", 2, 20.0)]));
+    wait_for(&mut harness, "the other one", |harness| {
+        pictures(harness) == 1
+    });
+    rests(&mut harness);
+    assert_eq!(harness.board.faces_decoded(), 1);
 }
 
 #[test]

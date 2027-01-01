@@ -9,7 +9,7 @@
 
 | Component | Version / build |
 |---|---|
-| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review; many nodes that change (findings 11 and 12) on `aae6a3a6` and with the change that brought them, `e1de3dba`; pictures of the plugin (finding 13) on that and with the change after it; many different members (finding 14) on `8edae100` and with the change after it |
+| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review; many nodes that change (findings 11 and 12) on `aae6a3a6` and with the change that brought them, `e1de3dba`; pictures of the plugin (finding 13) on that and with the change after it; many different members (finding 14) on `8edae100` and with the change after it; members who change seats (finding 15) on that change, `f4a9dfe8`, and with the one after it |
 | Rust toolchain | 1.97.1; the measurements in the profile `release` |
 | Key crates | lurq 0.90.0 with the features `canvas`, `image`, `markdown`, `router` |
 | Operating system | Windows 11, build 26300 |
@@ -28,6 +28,7 @@ much of that time the window worked. Each of these pages changes little and cost
 "Kinds" does the same with 1,999 things of each of 18 kinds (`fixtures/plugin_pages/many.rs`) that are another one each time in one of six ways: content, opacity, look, size, order, or nothing of the page before is there. Words behind it choose among them, and `SECONDS` is how long each is measured.
 "Crowds" shows pages that stand still, with up to 1,999 members who each have another picture, a PNG of 256 by 256, and lie on each other so that all of them are drawn. It tells when the last picture came, how many were decoded, and how long the window worked until nothing happened for 4 seconds, or for 20 seconds. A number
 behind it chooses one of its seven pages.
+"Seats" shows 1,999 members who each have another picture, on nodes that have the numbers of seats, and with each page all of them sit one seat further on.
 
 ```text
 cargo build --release -p parties-ui --example plugin_page_load
@@ -39,6 +40,7 @@ plugin_page_load share
 plugin_page_load kinds
 plugin_page_load kinds Face Opacity 4
 plugin_page_load crowds 4
+plugin_page_load seats
 plugin_page_load moving
 plugin_page_load pictures
 ```
@@ -188,6 +190,13 @@ asks for frames: false
 14. **A store that drops what was asked for longest ago is none for a page that shows more than fits.** *Observed* with the change of findings 11 and 12: the page noted that the picture of a member had come and drew it some turns later, and until then only lurq's store of decoded pictures had it, 128 MiB for the whole window. With more members
     than that holds, the picture was gone again by the time the member was drawn, and was asked for anew. So a page that stood still decoded about 1,100 pictures a second without an end, most places stayed empty, and every other picture of the window was pushed out of that store with them. Now the pages of a window keep the pictures
     themselves while they show them, 64 MiB at most, decode each once and put nothing into lurq's store. What finds no room is letters. *Read* in the source of lurq 0.90 (`src/images/decoded/cache.rs`): `state()` tells what is there without making it newer, and so what the pages take from there does not change what goes next.
+15. **What a page shows has to be known as a whole before anything is let go of.** *Observed* with the change of finding 14: each node said for itself what it shows as it was drawn, and the picture that only the node before it had shown was let go of a moment before the next one asked for it. So members who only changed
+    nodes went blank for 3 to 4 frames and were decoded anew, and a page on which 1,999 of them move one seat with every page decoded 23,888 in 7.5 s and had none of them at the end. Now the board says what all nodes of the page show as its turn begins, in one step: what is new has its place, then what is gone goes, then
+    who waits has the room. Nothing has to be held for a node that is drawn some turns later, because none asks for anything. What was still being decoded when it was let go of and is shown again is waited for and not decoded twice. One thing more follows from it: who shows a picture that counts no more is drawn in
+    the same turn, or its pixels would be held beside the 64 MiB for as long as it waits.
+16. **The plugin's own pictures do not go blank when they change places, but a size can be made twice.** *Read:* a file and its pixels stay for as long as the page that is drawn or the newest one names it, which is known for the whole page; and no size of a picture goes before all sizes are there that are wished. What goes is a
+    size that nothing wishes at the moment in which the thread looks, and that can be between two nodes of the same picture in two sizes. *Observed* with 250 pictures in two sizes each, in reverse order with each page, 29 pages, in release: in all 58,000 places looked at there was a picture, and in its own size; but in each of the
+    29 some had been let go of and were made again after it.
 
 ## Measurements
 
@@ -249,6 +258,17 @@ Pages that stand still and show members with another picture each, before findin
 | | now | 1,260 after 2.2 s, 2,736 are letters | 630 | 0.4 s | 51 ms | 228 MiB |
 
 The pages that change did not change with it, 5 seconds each, once before and once now: members with pictures 47 and 43 ms with one page and 53 and 55 with four, the 576 pictures of the plugin 47 and 42, and 57 and 52, buttons with one of two with four pages 78 and 85.
+
+Members on other seats with every page, before finding 15 and now, 12 seconds each and once, in programs of their own: how many pictures there were in the end, and how many were decoded for it.
+
+| 1,999 members who move one seat with every page | | Pictures at the end | Decoded | Part of the time | Longest turn |
+|---|---|---|---|---|---|
+| 1 page | before | 386 | 47,531 | 30 % | 39 ms |
+| | now | 1,999 | 1,999 | 30 % | 42 ms |
+| 4 pages | before | 7,996 | 2,055 | 29 % | 70 ms |
+| | now | 7,996 | 1,999 | 29 % | 69 ms |
+
+The others did not change with it. The pages that stand still (the table above), again once each: the same numbers of pictures and of decoded ones, the last after 0.4, 2.1, 2.0, 16.5, 0.7, 0.9 and 2.0 s, and a longest turn of 4, 21, 22, 47, 55, 55 and 54 ms. Members who change, 12 seconds each, the longest turn before and now: another member 56 and 46 ms with one page, 66 and 57 with four; another size 51 and 58, 60 and 64; nothing of the page before 157 and 168 with one page, 171 and 197 with four. The last was measured three times more, in turn: 163 to 169 before, 164 to 167 now.
 
 The twelve of `share`, 4 seconds each, once before and once after finding 11:
 

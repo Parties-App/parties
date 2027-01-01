@@ -234,19 +234,11 @@ fn face(of: &Drawing<'_>, member: u64) -> Built {
     let person = of.seen.shown.people.get(&member);
     let nobody = Avatar::monogram("");
     let shown = person.map_or(&nobody, |person| &person.avatar);
-    let size = square(of.node, AVATAR);
+    let size = face_size(of.node);
     let look = AvatarLook::plain(size)
         .speaking(of.seen.shown.speaking.contains(&member))
         .on_page();
-    let board = of.board.board();
-    let face = match &shown.picture {
-        Some(picture) => board.face(of.key, picture, size),
-        None => {
-            board.no_face(of.key);
-            Face::Letters
-        }
-    };
-    let picture = match face {
+    let picture = match of.board.board().face(of.key) {
         Face::Later => Some(Stack::new().size(size, size)),
         Face::Here(pixels) => {
             // Cut by what it lies in, as every other picture of a member is: by
@@ -264,6 +256,11 @@ fn face(of: &Drawing<'_>, member: u64) -> Built {
         Some(person) => place.role(Is::Image).called(&person.name).into(),
         None => named(place, of).into(),
     }
+}
+
+/// How wide and high the picture of a member is in its node.
+pub(super) fn face_size(node: &Node) -> f32 {
+    square(node, AVATAR)
 }
 
 /// How wide and high something round or square is: as its node says, by the

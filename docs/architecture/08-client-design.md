@@ -5208,7 +5208,9 @@ each by itself (`shown.rs`); and a member is one component: the page waits
 itself for the pixels of the client's pictures, and draws those that came in its
 turns (`faces.rs`). All pages of a window keep these together, within one bound
 (`faces/kept.rs`; 21, section 5.7): a picture stays for as long as a node shows
-it, so nothing that is shown is decoded twice, and what finds no room is letters.
+it, and what finds no room is letters. Which those are the board says for the
+whole page as its turn begins, and no node says it for itself as it is drawn: so
+nothing that is on the page before and after is decoded twice, whoever shows it.
 They do not go through lurq's store of decoded pictures, which is that of the
 whole window and drops the oldest. And no node is drawn into a layer, which is a
 texture as large as the node: fading goes into the colours (`look.rs`), and the

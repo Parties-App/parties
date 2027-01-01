@@ -23,13 +23,16 @@ use std::{
 };
 
 use lurq::images::{ImageData, ImageSizeCap, ImageSource, decode_image};
+use parties_plugin_api::page::{Element, Page};
 
-use self::kept::{Asked, Job, Kept};
+use self::kept::{Asked, Job, Kept, Shows};
 use super::{
     board::{Board, locked},
+    node::face_size,
     pictures::decoding::survived,
+    shown::Shown,
 };
-use crate::{components::avatar::decode_size, model::Picture};
+use crate::components::avatar::decode_size;
 
 /// How many pictures of members are decoded at once, for all pages of the client.
 const DECODERS: usize = 2;
@@ -39,7 +42,8 @@ pub(super) enum Face {
     /// It is being decoded: its place is empty.
     Later,
     Here(ImageData),
-    /// It cannot be read, or has no room: the letters of the name are drawn.
+    /// There is none, it cannot be read, or it has no room: the letters of the name
+    /// are drawn.
     Letters,
 }
 
@@ -49,11 +53,6 @@ pub(super) enum Face {
 pub(super) struct Faces(Arc<Mutex<Kept>>);
 
 impl Faces {
-    /// Lets go of what these nodes of a board showed of which this does not hold.
-    pub fn keep(&self, board: u64, is_there: impl Fn(&str) -> bool) {
-        self.changes(|kept| kept.keep(board, is_there));
-    }
-
     /// What they take now, and how often one was decoded so far.
     pub fn bytes_and_decoded(&self) -> (usize, u64) {
         let kept = locked(&self.0);
@@ -121,21 +120,56 @@ fn work(all: &Mutex<Receiver<Weak<Mutex<Kept>>>>) {
     }
 }
 
+/// Of each node, whether it lies in a scene: nothing of those is drawn yet.
+fn in_scenes(page: &Page) -> Vec<bool> {
+    let mut all = vec![false; page.nodes().len()];
+    // What holds something comes before it.
+    for (at, node) in page.nodes().iter().enumerate() {
+        let is_in_one = all[at] || matches!(node.element, Element::Scene(_));
+        for child in node.children.iter().filter(|_| is_in_one) {
+            all[*child as usize] = true;
+        }
+    }
+    all
+}
+
 impl Board {
-    /// The pixels of `picture` for a node that is `size` wide, for as long as it
-    /// shows that one. While there are none the node is drawn again once they come.
-    pub fn face(self: &Arc<Self>, node: &Arc<str>, picture: &Picture, size: f32) -> Face {
-        let asked = Asked {
-            picture: picture.key,
-            side: decode_size(size),
-        };
-        let faces = self.turns.faces();
-        faces.changes(|kept| kept.shows(self, node, asked, &picture.bytes))
+    /// The window draws this page from now on, in this turn and in some after it:
+    /// so its members, and no others, are what the board shows.
+    pub fn shows_faces_of(self: &Arc<Self>, shown: &Shown) {
+        let in_scenes = in_scenes(&shown.page);
+        let nodes = (0..).zip(shown.page.nodes()).zip(in_scenes);
+        let faces = nodes.filter_map(|((index, node), is_in_a_scene)| {
+            let member = match node.element {
+                Element::Avatar(member) if !is_in_a_scene => member,
+                _ => return None,
+            };
+            let picture = shown.people.get(&member)?.avatar.picture.as_ref()?;
+            Some(Shows {
+                node: shown.key_at(index)?,
+                asked: Asked {
+                    picture: picture.key,
+                    side: decode_size(face_size(node)),
+                },
+                file: Arc::clone(&picture.bytes),
+            })
+        });
+        self.shows_these(faces.collect());
     }
 
-    /// The node shows no picture of a member, or none any more.
-    pub fn no_face(&self, node: &str) {
-        let faces = self.turns.faces();
-        faces.changes(|kept| kept.shows_none(self.number, node));
+    /// The board is not drawn any more.
+    pub fn shows_no_faces(self: &Arc<Self>) {
+        self.shows_these(Vec::new());
+    }
+
+    fn shows_these(self: &Arc<Self>, faces: Vec<Shows>) {
+        let all = self.turns.faces();
+        all.changes(|kept| kept.shows(self, faces));
+    }
+
+    /// What there is to draw for the node of a member. While it is not there yet
+    /// the node is drawn again once it comes.
+    pub fn face(&self, node: &str) -> Face {
+        locked(&self.turns.faces().0).face_of(self.number, node)
     }
 }

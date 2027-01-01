@@ -1,6 +1,8 @@
 //! The longest names a party admits, for the audit of the layout.
 
-use crate::model::{ChatItem, ShellState};
+use std::sync::Arc;
+
+use crate::model::{ChatItem, PluginDialog, Prompt, ShellState};
 
 /// A name of 64 characters, the longest a party admits, in one word: it
 /// cannot wrap. Every second one is Cyrillic, so that both scripts are
@@ -17,6 +19,31 @@ fn long_name(index: usize) -> String {
     let mut name: String = word.chars().take(62).collect();
     name.push_str(&format!("{:02}", index % 100));
     name
+}
+
+/// The plugins of the party, and the one a dialog is about.
+fn name_plugins(state: &mut ShellState, name: &mut impl FnMut() -> String) {
+    let page = Arc::make_mut(&mut state.party_admin.plugins);
+    for row in &mut page.rows {
+        row.name = name();
+    }
+    if let Some(chosen) = &mut page.chosen {
+        chosen.name = name();
+        chosen.channels = [name(), name()].join(", ");
+        for ability in chosen.abilities.iter_mut().flatten() {
+            ability.what = name();
+        }
+    }
+    match &mut state.prompt {
+        Some(Prompt::Plugin(PluginDialog::Channels(dialog))) => {
+            dialog.name = name();
+            for channel in &mut dialog.channels {
+                channel.name = name();
+            }
+        }
+        Some(Prompt::Plugin(PluginDialog::Remove(dialog))) => dialog.name = name(),
+        _ => {}
+    }
 }
 
 /// `state` with the longest names everywhere a name is drawn: the party,
@@ -68,6 +95,7 @@ pub fn with_long_names(mut state: ShellState) -> ShellState {
     for row in &mut state.party_admin.members.rows {
         row.name = name();
     }
+    name_plugins(&mut state, &mut name);
     for key in &mut state.keys.keys {
         key.name = name();
         for party in key

@@ -92,6 +92,12 @@ impl RealServer {
     /// same database, with the identity key of `seed`: a party whose key
     /// changed.
     pub async fn restart_with_key(self, seed: u8) -> Self {
+        self.restart_having(seed, |_| ()).await
+    }
+
+    /// The same with the identity key of `seed`, and with something done
+    /// meanwhile in the directory the server has its files in.
+    pub async fn restart_having(self, seed: u8, change: impl FnOnce(&Path)) -> Self {
         let Self {
             server,
             address,
@@ -99,6 +105,7 @@ impl RealServer {
             ..
         } = self;
         soon(server.shutdown()).await.expect("stopped");
+        change(dir.path());
         Self::open(dir, seed, NetLimits::default(), address)
     }
 

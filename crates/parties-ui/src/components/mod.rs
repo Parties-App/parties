@@ -130,6 +130,7 @@ pub mod party_codes;
 pub mod party_members;
 mod party_menu;
 mod party_overview;
+mod party_plugins;
 mod party_profile;
 mod party_report;
 mod party_reports;

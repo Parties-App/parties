@@ -19,6 +19,7 @@ mod moves;
 mod party;
 mod party_rules;
 mod plugin_texts;
+pub(in crate::live) mod plugins;
 mod reports;
 mod share_limit;
 mod share_note;

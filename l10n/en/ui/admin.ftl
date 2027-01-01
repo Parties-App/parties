@@ -303,6 +303,7 @@ party-page-overview = Overview
 party-page-channels = Channels
 party-page-roles = Roles
 party-page-members = Members
+party-page-plugins = Plugins
 party-page-codes = Join codes
 party-page-bans = Bans
 party-page-audit = Audit log
@@ -316,6 +317,7 @@ party-page-overview-summary = Name, picture and how people reach this party.
 party-page-channels-summary = Rooms, their settings and who can do what in each.
 party-page-roles-summary = Group permissions into roles and decide who outranks whom.
 party-page-members-summary = Everyone who has joined, with their roles and keys.
+party-page-plugins-summary = Games and tools this server runs for the party. Members open them from a voice channel.
 party-page-codes-summary = A join code lets one new person in, once. After that the party remembers their key.
 party-page-bans-summary = Keys that are kept out, and who banned them.
 party-page-audit-summary = What changed, who changed it, and who is kept out.
@@ -600,3 +602,184 @@ decided-by-roles = Decided by the roles of { $member }
 
 # $member (String) - the name of the member
 decided-by-none = No role of { $member } grants it
+
+## The page "Plugins"
+
+# The list, and what stands in it when the party has none.
+plugins-installed = Installed
+plugins-none = Nothing yet. Add one from a file.
+plugins-none-other = Nothing yet. Adding plugins is for the owner of the party.
+
+# How a plugin stands, the second line of its row.
+plugins-is-on = On
+plugins-is-off = Off
+plugins-is-checking = Being checked
+plugins-is-preparing = Getting ready
+plugins-is-new = Off until you approve it
+plugins-is-new-other = Off until the owner approves it
+plugins-is-update = Off until you approve the update
+plugins-is-update-other = Off until the owner approves the update
+plugins-is-incomplete = Off until it is set up
+plugins-is-without-room = Off, no room beside the others
+plugins-is-missing = Its file is missing
+plugins-is-unreadable = Could not be read
+
+# $time (String) - the time of day: "18:41"
+plugins-is-stopped-until = Stopped, starts again at { $time }
+
+plugins-is-stopped-briefly = Stopped, starts again in a moment
+plugins-is-stopped = Stopped
+plugins-is-off-since = Off since the server ended
+plugins-is-unknown = Not running
+
+# Under the name of a plugin and what it says it is.
+# $version (String) - "1.2.0"
+# $publisher (String) - who made it, by its own word
+plugins-about = Version { $version }, made by { $publisher }.
+
+# The same when nobody is named, as before the server has read the plugin.
+# $version (String) - "1.2.0"
+plugins-about-version = Version { $version }
+
+# Beside the switch of a plugin.
+plugins-switch-on = On
+plugins-switch-off = Off
+
+plugins-approve-new = Approve and turn on
+plugins-approve-update = Approve
+plugins-manage-only = You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party.
+
+# What is to be said of a plugin, each with a line under it.
+plugins-checking = The server is reading this plugin
+plugins-checking-text = It has just started. This takes a moment.
+plugins-unreadable = The server could not read this plugin
+plugins-unreadable-text = Nothing was changed. The next start of the server tries again, or you add its file once more.
+plugins-unreadable-text-other = Nothing was changed. The next start of the server tries again.
+plugins-missing = The file of this plugin is missing or damaged
+plugins-missing-text = Add it once more and turn the plugin on. Its settings are still here.
+plugins-missing-text-other = The owner of the party has to add it once more. Its settings are still here.
+plugins-new = It waits for your approval
+plugins-new-other = It waits for the owner of the party
+plugins-new-text = It is installed and does nothing until what it may do is approved.
+plugins-update-text = The new version is installed and stays off until you approve what it asks for now.
+plugins-update-text-other = The new version is installed and stays off until the owner of the party approves what it asks for now.
+plugins-incomplete = Something is still missing
+plugins-incomplete-text = Fill in what is marked below and save. It then starts by itself.
+plugins-without-room = There is no room for it beside the others
+plugins-without-room-text = The plugins that are on use all this server has for them. Turn another one off, and this one starts by itself.
+
+# $time (String) - the time of day: "18:41"
+plugins-stopped-until = It stopped and starts again at { $time }
+
+plugins-stopped-briefly = It stopped and starts again in a moment
+plugins-stopped = It stopped and does not start again by itself
+plugins-stopped-retry = Turn it off and on to try once more.
+plugins-ended-preparing = The server ended while it got this plugin ready
+plugins-ended-preparing-text = That is why the plugin is off. Turn it on to try once more.
+
+# A heading: a text of the plugin itself stands under it.
+plugins-says = Before you use it
+
+# Why a plugin stopped. What to do about it follows.
+plugins-because-fault = The plugin has a fault.
+plugins-because-memory = It used more memory than it may.
+plugins-because-no-answer = It took too long to answer.
+plugins-because-server = The server could not do its part, and the plugin is not to blame.
+
+# $publisher (String) - who made the plugin, by its own word
+plugins-goes-on = If this goes on, turn it off and ask { $publisher } for a newer version.
+
+plugins-goes-on-server = If this goes on, tell whoever runs the server.
+
+# What a plugin may do, each with what that means.
+plugins-may = What it may do
+plugins-may-new = New
+plugins-may-nothing = Only show its page and keep its own files. It hears nobody, reads no chat and has no internet.
+
+# $place (String) - an address: "*.example.org"
+plugins-may-reach = Reach { $place } on the internet
+
+plugins-may-reach-one = That one address, and nothing else.
+
+# $place (String) - an address: "*.example.org"
+# $count (Number) - how many other addresses
+plugins-may-reach-more = Reach { $place } and { $count } more on the internet
+
+# $places (String) - the addresses: "example.org, *.example.net"
+plugins-may-reach-list = { $places }. Nothing else.
+
+plugins-may-reach-all = Reach all of the internet
+plugins-may-reach-all-hint = It can send what it knows to anybody.
+plugins-may-play = Play sound in voice channels
+plugins-may-play-hint = Everybody there hears it. Each sets its volume for themselves.
+
+# $commands (String) - what is typed in the chat: "/play, /skip and /queue"
+plugins-may-answer = Answer { $commands }
+
+plugins-may-answer-hint = It sees what is typed behind these commands, and no other message.
+plugins-may-write = Write in chat
+plugins-may-write-hint = Its messages carry its own name, never that of a member.
+plugins-may-read = Read messages
+plugins-may-read-hint = Only in channels where you turn this on.
+plugins-may-hear = Hear what is said
+plugins-may-hear-hint = Only in channels where you turn this on. Everybody there sees it.
+
+# $size (String) - "200 MB"
+plugins-may-keep = Keep { $size } of files on this server
+
+plugins-may-keep-hint = In its own folder. It sees no others.
+plugins-may-unknown = This version of Parties does not know it. Update Parties to approve it.
+
+# Where a plugin works.
+plugins-channels = Channels
+plugins-choose-channels = Choose channels
+
+# $channels (String) - the names of two: "Lounge, Late night"
+# $count (Number) - how many others
+plugins-channels-more = { $channels } and { $count } more
+
+plugins-channels-none = In no channel
+
+# $channels (String) - the names of some: "Lounge and Late night"
+plugins-channels-elsewhere = { $channels }, and others you do not see
+
+plugins-channels-only-elsewhere = Only in channels you do not see
+plugins-channels-elsewhere-text = It works in other channels too, which you do not see. They stay as they are.
+
+# $plugin (String) - the name of a plugin
+plugins-channels-title = Where { $plugin } works
+
+# What a plugin uses of the server.
+plugins-uses = What it uses
+
+# $memory (String) - "31 MB"
+# $files (String) - "48 MB"
+plugins-uses-both = { $memory } of memory now, and { $files } of files.
+
+# $memory (String) - "31 MB"
+plugins-uses-memory = { $memory } of memory now.
+
+# $files (String) - "48 MB"
+plugins-uses-files = { $files } of files.
+
+plugins-uses-unknown = Its files are not counted yet.
+
+# The question before a plugin is removed.
+# $plugin (String) - the name of a plugin
+plugins-remove-title = Remove { $plugin }?
+
+plugins-remove-text = It ends in every channel at once, and its settings are deleted.
+plugins-keep-files = Keep its files
+
+# $size (String) - "48 MB"
+plugins-keep-files-hint = { $size }. If you add it again, it goes on from them.
+
+plugins-keep-files-hint-unknown = If you add it again, it goes on from them.
+
+# What concerns all plugins at once.
+plugins-all-off = The server turned all plugins off
+plugins-all-off-text = It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time.
+plugins-all-off-leave = Leave the rest off
+plugins-nobody-may = Only administrators can use activities
+plugins-nobody-may-text = No role has the permission for them yet.
+plugins-allow-everybody = Allow everybody

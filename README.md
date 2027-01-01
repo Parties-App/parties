@@ -39,9 +39,10 @@ account with us, no e-mail and no phone number. Somebody you know runs the serve
 |---|---|
 | **Windows 11**, and 10 from version 2004 | `Parties-<version>-windows-x86_64-setup.exe` |
 | **macOS 13 and later** | `Parties-<version>-macos-arm64.dmg`, or `-x86_64.dmg` for a Mac with an Intel processor |
+| **iPhone** with iOS 26 and later | [Parties: Voice & Chat](https://apps.apple.com/app/parties-voice-chat/id6760562608) in the App Store |
 
-Both are on the page [Releases](https://github.com/Parties-App/parties/releases), signed, and keep themselves up to date.
-Version 2.0 is in beta, and nobody has tried it on Windows 10 yet. An iPhone version is planned.
+Those for Windows and macOS are on the page [Releases](https://github.com/Parties-App/parties/releases), signed, and keep
+themselves up to date. Version 2.0 is in beta there, and nobody has tried it on Windows 10 yet.
 
 ## Run a server
 

@@ -6,11 +6,12 @@
 //! applying a new state to the view model.
 
 mod admin;
+mod plugins;
 mod reports;
 
 use parties_update::FeatureName;
 
-pub use self::{admin::AdminCommand, reports::ReportCommand};
+pub use self::{admin::AdminCommand, plugins::PluginCommand, reports::ReportCommand};
 use crate::{
     model::{
         AdminChannel, AppSwitch, ChannelId, CodecChoice, Corner, HotkeyAction, InputMode, KeyChord,
@@ -514,6 +515,8 @@ pub enum Command {
     Admin(AdminCommand),
     /// Something about reporting, or about what was reported.
     Reports(ReportCommand),
+    /// Something about the plugins of the party.
+    Plugins(PluginCommand),
 }
 
 impl Command {

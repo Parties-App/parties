@@ -176,6 +176,7 @@ mod licences;
 mod lookup;
 mod outside;
 mod pictures;
+mod plugins;
 mod presses;
 mod previews;
 mod profile_pictures;
@@ -2182,6 +2183,7 @@ impl Shared {
             Effect::OpenLink { address } => self.open_link(model, address).await,
             Effect::Chat(ask) => self.chat(model, &engine, *ask).await,
             Effect::Reports(ask) => self.reports(&engine, *ask).await,
+            Effect::Plugins(ask) => Some(Self::plugins(&engine, *ask).await),
             Effect::ChoosePicture => self.choose_picture().await,
             Effect::TakePicture => self.take_picture(&engine).await,
             Effect::SavePicture(crop) => self.save_picture(model, &engine, crop).await,
@@ -2394,35 +2396,6 @@ async fn keep_chat(shared: Arc<Shared>, model: ShellModel) {
                     && let Some(session) = handle(chat)
                 {
                     session.typing(chat.channel).await;
-                }
-            }
-        }
-    }
-}
-
-/// Follows what the engine keeps of pictures on disk: a turn reads it
-/// when it changed, and only while the page that shows it is in view. An
-/// engine that keeps nothing on disk has nothing to follow.
-async fn follow_kept(shared: Arc<Shared>, model: ShellModel) {
-    let Some(mut kept) = shared
-        .engine()
-        .and_then(|engine| engine.picture_cache().watch())
-    else {
-        return;
-    };
-    let mut stopped = shared.stopped();
-    loop {
-        if *stopped.borrow() {
-            break;
-        }
-        tokio::select! {
-            _ = stopped.changed() => break,
-            changed = kept.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-                if shared.kept_shown.load(Ordering::Acquire) {
-                    shared.background(&model, Input::Refresh);
                 }
             }
         }

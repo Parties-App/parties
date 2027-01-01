@@ -256,6 +256,7 @@ fn the_tokens_of_states_and_controls_stand_out() {
                 .into_iter()
                 .flat_map(|ground| on(tokens.control_danger.fill, ground))
                 .collect();
+            let warning = on(tokens.notice_warning.fill, &on_panels);
             let track = on(tokens.switch_track, &anywhere);
             let opaque = |color: Color| vec![over(rgba(color), [0.0; 3])];
             for (name, ink, needs, grounds) in [
@@ -282,6 +283,8 @@ fn the_tokens_of_states_and_controls_stand_out() {
                 ("a text in the accent", tokens.accent_text, 4.5, &anywhere),
                 ("a label of danger", tokens.danger_label, 4.5, &danger),
                 ("an icon of danger", tokens.danger_icon, 3.0, &danger),
+                ("the title of a warning", tokens.idle, 4.5, &warning),
+                ("a text under it", tokens.text_secondary, 4.5, &warning),
                 ("a mark that is not set", tokens.text_muted, 3.0, &anywhere),
                 ("the knob of a switch", tokens.switch_knob, 3.0, &track),
                 ("the thumb of a slider", tokens.slider_thumb, 3.0, &track),

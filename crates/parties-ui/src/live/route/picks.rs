@@ -7,10 +7,10 @@
 use parties_proto::v2;
 
 use super::super::effect::{Effect, PartyRequest, Then};
-use super::super::project::{admin_channel, channel_row, overrides, role_draft, role_list};
+use super::super::project::{channel_row, overrides, role_list};
 use super::super::source::{PartyData, SessionSource};
 use super::super::view::ViewState;
-use super::admin::name_of;
+use super::admin::{edited_channel, edited_role, name_of};
 use super::ask;
 use crate::model::{PickMark, PickPurpose, PickRow, Picker, Prompt, RoleId, RoleKind, UserId};
 use crate::msg;
@@ -74,10 +74,9 @@ fn member_rows(
 /// "Add member" of the role editor: the members who do not hold the role.
 /// Only a role the party made has holders to add.
 pub(super) fn ask_role_holder(view: &mut ViewState, data: &PartyData, party: u64) {
-    let role = role_draft(&role_list(data), view);
-    if role.kind != RoleKind::Custom {
+    let Some(role) = edited_role(view, data).filter(|role| role.kind == RoleKind::Custom) else {
         return;
-    }
+    };
     let rows = member_rows(view, data, party, |member| {
         !member.role_ids.contains(&role.id.0)
     });
@@ -141,7 +140,8 @@ pub(super) fn ask_member_roles(view: &mut ViewState, data: &PartyData, party: u6
 /// "Add" on the Channels page: the roles without overrides in the channel
 /// in the editor. Nothing opens when every role has some.
 pub(super) fn ask_override_role(view: &mut ViewState, data: &PartyData) {
-    let Some(row) = admin_channel(data, view).and_then(|channel| channel_row(data, channel)) else {
+    let Some(row) = edited_channel(data, view).and_then(|channel| channel_row(data, channel))
+    else {
         return;
     };
     let listed = overrides(data, row, &view.admin.extra_overrides);

@@ -1,5 +1,7 @@
 //! The settings of no party.
 
+use std::sync::Arc;
+
 use parties_perm::Permissions;
 
 use super::super::super::view::ViewState;
@@ -72,6 +74,7 @@ pub(super) fn no_admin(view: &ViewState) -> PartyAdmin {
         },
         bans: Vec::new(),
         reports: Reports::default(),
+        plugins: Arc::default(),
         channels: ChannelSettings {
             selected: AdminChannel::Text(ChannelId(0)),
             name: String::new(),

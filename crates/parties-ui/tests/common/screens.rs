@@ -7,10 +7,12 @@ use parties_ui::{
     fixtures::{
         self, ATTACHMENT_SCOREBOARD, MESSAGE_SARA, Pictures, ROOM_LATE_NIGHT,
         hotkeys::{on_linux, push_to_talk_on_linux, push_to_talk_unread, with_keys_unread},
+        party_plugins::{self, QUIZ_NIGHT, READING_CORNER, WORD_DUEL},
     },
     model::{
         AdminChannel, AppSwitch, FullPicture, KeyReader, ListField, PartySettingsPage, Pasted,
-        SettingsPage, ShellState, Unread, Unseen, UserId, VoiceBlockMenu,
+        PluginsOffer, PluginsState, SettingsPage, ShellState, Unread, Unseen, UserId,
+        VoiceBlockMenu,
     },
     theme::{
         self,
@@ -131,6 +133,7 @@ pub fn screens() -> Vec<Screen> {
     all.extend(pages());
     all.extend(without_keys());
     all.extend(reports());
+    all.extend(plugins());
     all.extend(with_long_names());
     all
 }
@@ -454,6 +457,43 @@ fn reports() -> Vec<Screen> {
     all
 }
 
+/// The page of the plugins in each of its states, and its two dialogs.
+fn plugins() -> Vec<Screen> {
+    let none = Pictures::none();
+    let mut all = Vec::new();
+    for id in [WORD_DUEL, QUIZ_NIGHT, READING_CORNER] {
+        let name = format!("party settings / plugins, {id}");
+        all.push(screen(&name, party_plugins::glass_plugins(&none, id)));
+    }
+    let mut offers = party_plugins::glass_plugins_all_off(&none);
+    party_plugins::edit(&mut offers, |page| page.nobody_may = PluginsOffer::Offered);
+    let mut failed = party_plugins::glass_no_plugins(&none);
+    party_plugins::edit(&mut failed, |page| page.state = PluginsState::Failed);
+    let states = [
+        ("all off, and nobody may", offers),
+        ("failed", failed),
+        ("none", party_plugins::glass_no_plugins(&none)),
+        ("no room", party_plugins::glass_plugins_without_room(&none)),
+        (
+            "stopped for good",
+            party_plugins::glass_plugins_stopped_for_good(&none),
+        ),
+        ("a new one", party_plugins::glass_plugins_new(&none)),
+        (
+            "its own word",
+            party_plugins::glass_plugins_with_its_word(&none),
+        ),
+        (
+            "a manager",
+            party_plugins::glass_plugins_of_a_manager(&none),
+        ),
+        ("the channels", party_plugins::glass_plugin_channels(&none)),
+        ("removing one", party_plugins::glass_plugin_remove(&none)),
+    ];
+    all.extend(states.map(|(name, state)| screen(&format!("plugins / {name}"), state)));
+    all
+}
+
 /// Some of the same screens with the longest names a party admits.
 fn with_long_names() -> Vec<Screen> {
     let none = Pictures::none();
@@ -491,6 +531,18 @@ fn with_long_names() -> Vec<Screen> {
         screen(
             "party settings / channels",
             admin(PartySettingsPage::Channels),
+        ),
+        screen(
+            "party settings / plugins",
+            party_plugins::glass_plugins(&none, QUIZ_NIGHT),
+        ),
+        screen(
+            "plugins / the channels",
+            party_plugins::glass_plugin_channels(&none),
+        ),
+        screen(
+            "plugins / removing one",
+            party_plugins::glass_plugin_remove(&none),
         ),
     ]
     .map(long)

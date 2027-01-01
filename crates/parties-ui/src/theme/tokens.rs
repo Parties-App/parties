@@ -199,6 +199,8 @@ pub struct Tokens {
     pub control: Surface,
     pub control_hover: Surface,
     pub control_danger: Surface,
+    /// A notice of what has to be seen to, and nothing is broken.
+    pub notice_warning: Surface,
     pub control_lit: Surface,
     pub field: Surface,
     pub composer: Surface,
@@ -360,6 +362,7 @@ impl Tokens {
             control: Surface::new(0xFFFF_FF14, 0xFFFF_FF1F, RADIUS_CONTROL),
             control_hover: Surface::new(0xFFFF_FF1F, 0xFFFF_FF29, RADIUS_CONTROL),
             control_danger: Surface::tinted(DANGER, 0x24, 0x4D, RADIUS_CONTROL),
+            notice_warning: Surface::new(0xFFC5_3314, 0xFFC5_3366, RADIUS_BLOCK),
             control_lit: Surface::tinted(accent, 0x26, 0x66, RADIUS_CONTROL),
             field: Surface::new(0xFFFF_FF0F, 0xFFFF_FF1A, RADIUS_CONTROL),
             composer: Surface::new(0xFFFF_FF0F, 0xFFFF_FF24, RADIUS_CONTROL),

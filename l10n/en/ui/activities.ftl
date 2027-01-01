@@ -54,7 +54,6 @@ activities-failed = It did not start. Try again.
 activities-failed-denied = You may not start it here.
 activities-failed-gone = It is not here any more.
 activities-failed-not-in-room = You are not in this channel.
-activities-failed-runs = It runs here already.
 activities-failed-full = There is no room for it now.
 activities-failed-rate = Too fast. Wait a moment.
 activities-failed-lost = The connection was lost.

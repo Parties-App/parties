@@ -40,8 +40,9 @@ pub struct ActivityStart {
 pub struct StartFailure {
     /// Why.
     pub words: String,
-    /// What ran in the party then, by id.
-    pub beside: Vec<u64>,
+    /// What ran in the party then, by id, if there was no room for one more:
+    /// there may be as soon as one of these ends.
+    pub took_room: Vec<u64>,
     /// When it is over by itself, where the words say that it will be.
     pub until_ms: Option<i64>,
 }

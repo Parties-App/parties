@@ -74,10 +74,6 @@ fn a_refusal_is_said_in_its_row_by_its_kind() {
             "You are not in this channel.",
         ),
         (
-            RequestError::Conflict { message: message() },
-            "It runs here already.",
-        ),
-        (
             RequestError::LimitExceeded { message: message() },
             "There is no room for it now.",
         ),
@@ -158,10 +154,11 @@ fn a_menu_that_opens_anew_says_no_old_refusal() {
     }
 }
 
-/// Two members pressed at once, and the other was first. That it runs already
-/// is not said any more once it does not.
+/// Two members pressed at once, and the other was first: the party tells of
+/// that one before it refuses. Its row says enough, and when it is over by the
+/// turn of the answer, this one can be started.
 #[test]
-fn a_refusal_goes_with_the_activity_that_was_in_its_way() {
+fn a_start_another_was_before_leaves_no_refusal() {
     let mut window = Window::open();
     window.press(ActivityCommand::OpenMenu);
     window.start(POKER);
@@ -174,13 +171,14 @@ fn a_refusal_goes_with_the_activity_that_was_in_its_way() {
     window.party(|party| run(party, Vec::new()));
     assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
 
-    // The window hears of the other after it was refused.
     window.start(POKER);
-    window.answers_start(Err(conflict()));
-    assert_eq!(window.stands(POKER).0, ActivityStanding::Failed);
     window.party(|party| run(party, vec![activity(6, POKER, LOBBY, JONAS)]));
     window.party(|party| run(party, Vec::new()));
+    window.answers_start(Err(conflict()));
     assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
+    assert_eq!(window.notices(), [""; 0]);
+    window.start(POKER);
+    window.asked_start();
 }
 
 /// Where the party had no room, or the user no right, what changed that is not
@@ -209,6 +207,22 @@ fn a_refusal_goes_when_what_it_says_may_have_changed() {
     assert_eq!(window.stands(POKER).0, ActivityStanding::CannotStart);
     window.party(|party| allow(party, Permissions::USE_ACTIVITIES));
     assert_eq!(window.stands(POKER).0, ActivityStanding::CanStart);
+}
+
+/// Somebody else's activity elsewhere has nothing to do with the others.
+#[test]
+fn only_a_refusal_for_want_of_room_goes_with_what_took_it() {
+    for error in [RequestError::TimedOut, denied()] {
+        let mut window = Window::open();
+        window.party(|party| run(party, vec![activity(1, MUSIC, STUDIO, JONAS)]));
+        window.press(ActivityCommand::OpenMenu);
+        window.start(POKER);
+        window.answers_start(Err(error));
+        let said = window.stands(POKER);
+        assert_eq!(said.0, ActivityStanding::Failed);
+        window.party(|party| run(party, Vec::new()));
+        assert_eq!(window.stands(POKER), said);
+    }
 }
 
 /// "Wait a moment" is said until the party takes another, and long enough to

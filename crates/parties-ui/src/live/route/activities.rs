@@ -163,15 +163,17 @@ pub(super) fn end_now(
     }
 }
 
-/// What the row of an activity says that did not start.
-fn why_not_started(error: &RequestError) -> &'static str {
-    match error {
+/// What the row of an activity says that did not start. Nothing where another
+/// was first: that one has a row of its own by now, or is over already, and
+/// then it can be started.
+fn why_not_started(error: &RequestError) -> Option<&'static str> {
+    let why = match error {
+        RequestError::Conflict { .. } => return None,
         RequestError::PermissionDenied { .. } => msg::activities_failed_denied(),
         RequestError::NotFound { .. }
         | RequestError::Invalid { .. }
         | RequestError::Unsupported => msg::activities_failed_gone(),
         RequestError::FailedPrecondition { .. } => msg::activities_failed_not_in_room(),
-        RequestError::Conflict { .. } => msg::activities_failed_runs(),
         RequestError::LimitExceeded { .. } => msg::activities_failed_full(),
         RequestError::RateLimited { .. } => msg::activities_failed_rate(),
         RequestError::NotConnected | RequestError::Disconnected | RequestError::NoSuchSession => {
@@ -179,7 +181,8 @@ fn why_not_started(error: &RequestError) -> &'static str {
         }
         RequestError::TimedOut => msg::activities_failed_silent(),
         _ => msg::activities_failed(),
-    }
+    };
+    Some(why)
 }
 
 /// When the party takes another start, where it said so. The row says it as
@@ -193,7 +196,7 @@ fn until(error: &RequestError, now_ms: i64) -> Option<i64> {
 }
 
 /// Whether what the row of a failed start says can still be so: the user could
-/// start it, and nothing ended since, which makes room.
+/// start it, and nothing ended since that took the room.
 fn is_still_so(
     data: &PartyData,
     place: StartPlace<'_>,
@@ -201,7 +204,7 @@ fn is_still_so(
     now_ms: i64,
 ) -> bool {
     let activities = &data.plugins.activities;
-    let ended = failure.beside.iter().any(|id| !activities.contains(*id));
+    let ended = failure.took_room.iter().any(|id| !activities.contains(*id));
     let is_over = failure.until_ms.is_some_and(|until| until <= now_ms);
     !ended && !is_over && can_start(data, place.room, place.plugin, now_ms)
 }
@@ -217,11 +220,16 @@ pub(super) fn started(
     let menu = (ask.party, ask.room);
     match result {
         Err(error) if view.activities.menu == Some(menu) => {
-            let session = sources.session_of(ask.party);
+            let Some(why) = why_not_started(&error) else {
+                view.activities.end_start(ask.number);
+                return;
+            };
+            let is_full = matches!(error, RequestError::LimitExceeded { .. });
+            let session = sources.session_of(ask.party).filter(|_| is_full);
             let activities = session.map(|session| session.data.plugins.activities.ids());
             let failure = StartFailure {
-                words: why_not_started(&error).to_owned(),
-                beside: activities.into_iter().flatten().collect(),
+                words: why.to_owned(),
+                took_room: activities.into_iter().flatten().collect(),
                 until_ms: until(&error, now_ms),
             };
             view.activities.start_failed(ask.number, failure);

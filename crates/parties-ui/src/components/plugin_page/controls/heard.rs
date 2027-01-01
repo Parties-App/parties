@@ -129,9 +129,10 @@ impl Heard {
     }
 
     /// The person pressed Enter, and `value` was heard. It can come back as what is
-    /// written does, also where it was the page that had put it there. When the page has the field
-    /// empty by then, that is its own word from now on, also where the person had
-    /// emptied it before: one that empties it again says nothing new, and so nothing.
+    /// written does, also where it was the page that had put it there. When the page
+    /// has the field empty by then, that is its own word from now on, also where the
+    /// person had emptied it before: one that empties it again says nothing new, and
+    /// so nothing.
     pub fn enters(&mut self, value: u64, now: Instant) {
         self.remembers(value, now);
         self.is_own |= self.is_empty(self.asked);

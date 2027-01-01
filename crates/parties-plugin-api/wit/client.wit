@@ -168,9 +168,9 @@ interface ui {
         /// Written into the field when the page first has it, and when it is another one than on the page before. One
         /// that was typed there before is taken for the answer to that, and takes away nothing that was typed since:
         /// not before the page said all that is in the field, and 5 seconds have passed. So a page that is to change
-        /// what is typed repeats it first, or says what nobody typed. One that stays the same takes away what is typed
-        /// only a second after Enter: a page that does not repeat what is typed is right as well, and so is an empty
-        /// one after Enter. No longer than `most`.
+        /// what is typed repeats it first, or says what nobody typed or entered. One that stays the same takes away
+        /// what is typed only a second after Enter: a page that does not repeat what is typed is right as well, and so
+        /// is an empty one after Enter. No longer than `most`.
         value: string,
         /// 1 to 1024 characters.
         most: u16,

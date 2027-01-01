@@ -69,6 +69,21 @@ impl Shared {
                     plugin,
                 }
             }
+            PluginCall::Configure {
+                plugin,
+                save,
+                changes,
+            } => {
+                let configure = v2::ConfigurePlugin {
+                    plugin_id: plugin.id.clone(),
+                    changes,
+                };
+                PluginDone::Configured {
+                    result: party.request(configure).await,
+                    plugin,
+                    save,
+                }
+            }
             PluginCall::Adding(number, call) => {
                 self.add_plugin(model, engine, ask.session, number, call);
                 return None;

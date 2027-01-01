@@ -202,13 +202,16 @@ A place is `host`, with `*.` before it for all names below, and `:port` behind i
 
 | Kind | Control |
 |---|---|
-| `text`, `number` | Field 220 by 44. The hint of a number names its bounds. Outside of them the field shows its error as the fields of the client do, and "Save changes" is disabled |
+| `text`, `number` | Field 220 by 44. The bounds of a number stand behind its hint, in the words of `plugins-setting-range` or `plugins-setting-step`. Outside of them the field shows its error as the fields of the client do, and "Save changes" is disabled |
 | `toggle` | `switch` |
 | `choice` | `list_field` 220 by 44 |
-| `roles` | `role_badge` for each, and "Choose roles", which opens `Prompt::Pick`. More than two: the first two and "+3" |
-| `secret` | None yet: a field that hides what is typed. There is one: "There is one" and "Replace", which puts an empty field in its place |
+| `roles` | `role_badge` for each, and "Choose roles", which opens `Prompt::Pick`. More than two: the first two and "+3" (`plugins-setting-more-roles`). The dialog says whose setting it is (`plugins-choose-roles-text`) and ends with "Done" (`common-done`), for what is chosen waits for the save as all changes do |
+| `secret` | The field of a text, masked as that of a PIN. There is one: "There is one" and "Replace", which puts an empty field with the keyboard in its place; it stays until a save, "Reset" or another plugin |
 
-Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once. Another plugin chosen in the list drops them, as another role does on "Roles". A new list leaves alone what was typed.
+Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once. Another plugin chosen in the list drops them, as another role does on "Roles", and so does another party. They are still there when another page of the settings was open meanwhile. A new list leaves alone what was typed.
+
+- **The bar** is there for a plugin that has settings. It says `plugins-settings-change` "`<plugin>`: `<setting>`" for one change and `plugins-settings-changes` "`<plugin>`: 2 settings" for more. "Reset" (`common-reset`) puts the fields back. What keeps a save back is said whole: in the smallest window it goes on a second line, on every page with this bar.
+- **The order**: `switch` stays beside its words in the narrow card, all other controls go under them. A setting of a kind the client does not know is not shown.
 
 - **An empty field** sends no value: the setting goes back to what the plugin has for it, and the field shows that after the save. An empty field for a secret changes nothing.
 - **A setting that is missing** (`is_missing`): the line of its control is `warning_line`, and under the control stands `plugins-setting-needed` "It cannot start without this.", Caption, `warning_text`. For a secret and for roles the empty field and "Choose roles" have it.
@@ -338,6 +341,9 @@ Block, padding 12 16, gap 12, across the whole width
 | `plugins-uses-unknown` | Its files are not counted yet. | Does not run, no size | Body, `text_secondary` |
 | `plugins-secret-set`, `plugins-secret-replace` | There is one; Replace | Row of a secret | Caption, `text_muted`; button |
 | `plugins-choose-roles` | Choose roles | Row of roles | Button |
+| `plugins-choose-roles-text` | `{ $plugin }`: `{ $setting }`. What is chosen is saved with the other settings. | Dialog of the roles | As the line of every `Prompt::Pick` |
+| `plugins-setting-more-roles` | +`{ $count }` | Behind the first two roles | Control, `text_secondary` |
+| `plugins-settings-change`, `plugins-settings-changes` | `{ $plugin }`: `{ $setting }`; `{ $plugin }`: 1 setting, `{ $plugin }`: `{ $count }` settings | The bar | as every bar |
 | `plugins-manage-only` | You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party. | Head of the detail, for others than the owner | Body, `text_secondary` |
 | `plugins-add-title`, `plugins-update-title` | Add `{ $plugin }`?; Update `{ $plugin }`? | Dialog | HeadingPage, `text` |
 | `plugins-add-text`, `plugins-update-text-file` | Version `{ $version }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. And: Version `{ $version }` takes the place of `{ $old }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. | Dialog | Detail, `text_secondary` |
@@ -1158,7 +1164,6 @@ In "Music / Playing", beside a stream and on the phone the same person is shown:
 # Needs new lurq component
 
 - **A list whose rows are moved**, with the lifted row, the line where it lands and the keys. What exists is `on_drag_move` and `on_drag_end`, which our picture of the camera uses; it can be built from them in `parties-ui`, and lurq having it would be better.
-- **A field that hides what is typed**, for secrets, if `Input` cannot: not looked at.
 - **To be looked at, not known to be missing:** a text that wraps at any letter, for an address without spaces, and a dialog that lies over one part of the window and not over all of it. Neither was tried with lurq.
 - Nothing else. The ring exists in `parties-ui` as an SVG arc (`components/phone/ring.rs`), and would have to be drawn 30 times a second while it runs out; whether that is cheap enough was not measured.
 

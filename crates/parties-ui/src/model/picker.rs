@@ -2,7 +2,7 @@
 //! which roles a member holds, which role a channel overrides, whose
 //! permissions are checked.
 
-use super::{Avatar, RoleColor, RoleId, UserId};
+use super::{Avatar, RoleColor, RoleId, SettingName, UserId};
 use crate::msg;
 
 /// What a pick is for. It decides the texts of the dialog and whether one
@@ -19,6 +19,13 @@ pub enum PickPurpose {
     OverrideRole { channel: String },
     /// Choose the member whose permission the Channels page explains.
     EffectiveMember,
+    /// Choose the roles a setting of a plugin names: the rows are the roles,
+    /// ticked where it names them.
+    SettingRoles {
+        setting: SettingName,
+        label: String,
+        plugin_name: String,
+    },
 }
 
 /// What stands in front of a row.
@@ -64,6 +71,7 @@ impl Picker {
             PickPurpose::MemberRoles { name, .. } => msg::picker_member_title(name),
             PickPurpose::OverrideRole { .. } => msg::picker_override_title().to_owned(),
             PickPurpose::EffectiveMember => msg::picker_effective_title().to_owned(),
+            PickPurpose::SettingRoles { .. } => msg::plugins_choose_roles().to_owned(),
         }
     }
 
@@ -74,13 +82,28 @@ impl Picker {
             PickPurpose::MemberRoles { .. } => msg::picker_member_hint().to_owned(),
             PickPurpose::OverrideRole { channel } => msg::picker_override_hint(channel),
             PickPurpose::EffectiveMember => msg::picker_effective_hint().to_owned(),
+            PickPurpose::SettingRoles {
+                label, plugin_name, ..
+            } => msg::plugins_choose_roles_text(label, plugin_name),
         }
     }
 
     /// Several rows are ticked and then saved; otherwise a press on a row
     /// is the pick.
     pub fn multiple(&self) -> bool {
-        matches!(self.purpose, PickPurpose::MemberRoles { .. })
+        matches!(
+            self.purpose,
+            PickPurpose::MemberRoles { .. } | PickPurpose::SettingRoles { .. }
+        )
+    }
+
+    /// The button that ends the dialog where several rows are ticked. The
+    /// roles of a setting are not saved with it.
+    pub fn accept_label(&self) -> &'static str {
+        match self.purpose {
+            PickPurpose::SettingRoles { .. } => msg::common_done(),
+            _ => msg::common_save(),
+        }
     }
 
     /// The rows are people, who are found by typing.
@@ -181,6 +204,16 @@ mod tests {
             name: "Kai".to_owned(),
         });
         assert!(roles.multiple() && !roles.searchable());
+        let setting = picker(PickPurpose::SettingRoles {
+            setting: SettingName {
+                plugin: "org.example.music".to_owned(),
+                key: "queue".to_owned(),
+            },
+            label: "Who skips tracks".to_owned(),
+            plugin_name: "Music".to_owned(),
+        });
+        assert!(setting.multiple() && !setting.searchable());
+        assert!(setting.explanation().contains("Who skips tracks"));
         let holder = picker(PickPurpose::RoleHolder {
             role: RoleId(3),
             role_name: "Moderator".to_owned(),

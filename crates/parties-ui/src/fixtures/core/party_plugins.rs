@@ -1,6 +1,9 @@
 //! The plugins in the fixture core: what is asked for is done at once, in
 //! memory.
 
+mod settings;
+
+pub(super) use self::settings::{choose, take_roles};
 use crate::{
     commands::PluginCommand,
     fixtures::party_plugins::{channels, edit, plugin, removal},
@@ -35,6 +38,13 @@ pub(super) fn handle(state: &mut ShellState, command: PluginCommand) {
                 }
             });
         }
+        PluginCommand::TurnSetting { .. }
+        | PluginCommand::OpenChoices(_)
+        | PluginCommand::ChooseRoles(_)
+        | PluginCommand::ReplaceSecret(_)
+        | PluginCommand::LeaveSetting(_)
+        | PluginCommand::SaveSettings(_)
+        | PluginCommand::ResetSettings(_) => settings::handle(state, command),
         PluginCommand::AskRemove(_) => state.prompt = removal(state).map(Prompt::Plugin),
         PluginCommand::KeepFiles(keep) => {
             if let Some(Prompt::Plugin(PluginDialog::Remove(removal))) = &mut state.prompt {

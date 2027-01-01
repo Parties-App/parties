@@ -24,6 +24,7 @@ mod channels;
 mod list;
 mod parties;
 mod removing;
+mod settings;
 
 /// The page, as a window that opens it from the channels of the party has it.
 struct Page {

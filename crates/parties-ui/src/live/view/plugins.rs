@@ -8,6 +8,7 @@
 //! opens and closes the page. It goes with its answer, or with the session.
 
 mod adding;
+mod settings;
 mod under_way;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,11 +20,13 @@ use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2;
 
 pub use self::adding::{Adding, AddingBook, AddingStep, NotAdded};
+pub use self::settings::{NotSaved, SettingsDraft, says_its_settings};
 use self::under_way::UnderWay;
 pub use self::under_way::{PluginWish, WishAnswered};
 use super::{ViewState, stays_or_next};
 use crate::live::effect::{ListNumber, NamedPlugin, PluginAsk, PluginCall};
 use crate::live::source::{SessionKey, Sources};
+use crate::model::{SettingFocus, SettingName};
 
 /// Below this a plugin that is tried again starts "in a moment".
 pub const SOON_MS: i64 = 60_000;
@@ -40,6 +43,17 @@ pub struct PluginsView {
     under_way: BTreeMap<SessionKey, UnderWay>,
     /// What is added from a file.
     pub adding: AddingBook,
+    /// What is typed into the settings of one plugin and not saved.
+    draft: Option<SettingsDraft>,
+    /// The number of the last save of settings, of any party.
+    last_save: u64,
+    /// The setting the keyboard was sent to last, and how often it was sent to
+    /// any.
+    focus: Option<SettingFocus>,
+    sent_to: u64,
+    /// The setting whose list of choices is open, and what they were when it
+    /// was opened.
+    pub choosing: Option<(SettingName, Vec<String>)>,
 }
 
 /// The page, as long as it is open.
@@ -101,7 +115,7 @@ impl PluginsPage {
     }
 
     /// Chooses a plugin of the list.
-    pub fn choose(&mut self, id: &str) {
+    fn choose(&mut self, id: &str) {
         if self.plugin(id).is_some() {
             self.chosen = Some(id.to_owned());
         }
@@ -147,14 +161,16 @@ impl PluginsPage {
     }
 
     /// Takes a list. A plugin that comes twice, or has no id, cannot be told
-    /// from another: the first is kept.
+    /// from another: the first is kept. So is a setting.
     fn take(&mut self, plugins: Vec<ListedPlugin>, now_ms: i64) {
         let mut ids = BTreeSet::new();
         let plugins = plugins.into_iter().filter(|plugin| {
             let id = &plugin.info.id;
             !id.is_empty() && ids.insert(id.clone())
         });
-        let held = plugins.map(|plugin| {
+        let held = plugins.map(|mut plugin| {
+            let mut keys = BTreeSet::new();
+            (plugin.settings).retain(|setting| keys.insert(setting.key.clone()));
             let wait = i64::try_from(plugin.info.retry_in_ms).unwrap_or(i64::MAX);
             HeldPlugin {
                 starts_at: (wait > 0).then(|| now_ms.saturating_add(wait)),
@@ -187,6 +203,7 @@ impl PluginsView {
     /// The page is not open any more: nothing is held of it, and no list will
     /// say what came of a change that was taken.
     pub fn leave_page(&mut self) {
+        self.focus = None;
         let left = self.page.take();
         let under_way = left.and_then(|page| self.under_way.get_mut(&page.session));
         if let Some(under_way) = under_way {
@@ -201,6 +218,11 @@ impl PluginsView {
             !under_way.is_empty() && sources.sessions.iter().any(|one| one.key == *key)
         });
         self.adding.follow_sessions(sources);
+        self.draft.take_if(|draft| {
+            let mut sessions = sources.sessions.iter();
+            let session = sessions.find(|one| one.key == draft.session);
+            !session.is_some_and(|session| session.data.manages_plugins())
+        });
     }
 
     fn of(&mut self, session: SessionKey) -> &mut UnderWay {
@@ -234,6 +256,14 @@ impl PluginsView {
             session,
             call: PluginCall::List(ListNumber(self.last)),
         })
+    }
+
+    /// Chooses a plugin of the list. What was typed for another is dropped.
+    pub fn choose(&mut self, id: &str) {
+        if let Some(page) = &mut self.page {
+            page.choose(id);
+        }
+        self.draft_follows();
     }
 
     /// The session whose page is open.
@@ -293,9 +323,21 @@ impl PluginsView {
         page.looked(now_ms);
         match plugins {
             Some(list) => {
+                let draft = self.draft.as_mut().filter(|draft| draft.session == session);
+                let before = draft.as_ref().and_then(|draft| page.plugin(&draft.plugin));
+                let before = before.map(|held| held.plugin.clone());
+                let is_first = page.list.is_none();
                 page.take(list.plugins, now_ms);
-                if let Some(added) = self.adding.take_added(session) {
+                if let Some(draft) = draft.as_ref().filter(|_| is_first) {
+                    page.choose(&draft.plugin);
+                }
+                if let Some(added) = self.adding.take_added(session).filter(|_| draft.is_none()) {
                     page.choose(&added);
+                }
+                if let Some(draft) = draft
+                    && let Some(now) = page.plugin(&draft.plugin)
+                {
+                    draft.follow(before.as_ref(), &now.plugin);
                 }
                 let there = page.list.iter().flatten();
                 under_way.only(there.map(|held| &held.plugin.info));
@@ -305,6 +347,7 @@ impl PluginsView {
             None => page.failed = page.list.is_none() && !page.behind,
         }
         under_way.told();
+        self.draft_follows();
     }
 
     /// Nobody asks for this list: the next turn does.
@@ -373,6 +416,7 @@ impl PluginsView {
                 let before = list.clone();
                 list.retain(|held| held.plugin.info.id != plugin);
                 page.follow_choice(&before);
+                self.draft_follows();
             }
             PluginWish::Turn(on) => {
                 let mut list = list.iter_mut();
@@ -439,6 +483,9 @@ impl ViewState {
             }
             PluginCall::SetChannels { plugin, .. } => {
                 plugins.channels_answered(ask.session, &plugin.id, None);
+            }
+            PluginCall::Configure { plugin, save, .. } => {
+                plugins.not_saved(ask.session, &plugin.id, *save, None);
             }
             PluginCall::Adding(number, _) => {
                 plugins.adding.end(ask.session, *number);

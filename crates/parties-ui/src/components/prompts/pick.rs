@@ -96,7 +96,7 @@ pub(super) fn pick(tokens: &Tokens, model: &ShellModel, column: Column, picker: 
         buttons(
             tokens,
             model,
-            accept_button(tokens, model, msg::common_save()),
+            accept_button(tokens, model, picker.accept_label()),
         )
     } else {
         // A press on a row is the pick: all that is left is not to.

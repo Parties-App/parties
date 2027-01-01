@@ -36,6 +36,7 @@ use crate::model::{
 use crate::msg;
 
 pub(super) mod adding;
+pub(super) mod settings;
 #[cfg(test)]
 mod tests;
 
@@ -76,9 +77,7 @@ pub(super) fn route(
             None
         }
         PluginCommand::Select(id) => {
-            if let Some(page) = &mut view.admin.plugins.page {
-                page.choose(&id);
-            }
+            view.admin.plugins.choose(&id);
             // The plugin that was just added does not take its place.
             view.admin.plugins.adding.take_added(key);
             None
@@ -92,6 +91,13 @@ pub(super) fn route(
             None
         }
         PluginCommand::SetChannel { channel, on } => set_channel(view, session, channel, on),
+        PluginCommand::TurnSetting { .. }
+        | PluginCommand::OpenChoices(_)
+        | PluginCommand::ChooseRoles(_)
+        | PluginCommand::ReplaceSecret(_)
+        | PluginCommand::LeaveSetting(_)
+        | PluginCommand::SaveSettings(_)
+        | PluginCommand::ResetSettings(_) => settings::route(view, session, command),
         PluginCommand::AskRemove(id) => {
             let info = plugin(view, &id).filter(|info| !is_checking(info));
             let rests = view.admin.plugins.under_way(key, &id).is_none();
@@ -313,6 +319,7 @@ pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
         if matches!(view.prompt, Some(Prompt::Plugin(_))) {
             view.prompt = None;
         }
+        settings::close(view);
         adding::upkeep(view, None);
         return Vec::new();
     };
@@ -323,6 +330,7 @@ pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     }
     let asked = plugins.follow(awake, &session.data.plugins.running);
     dialog_upkeep(view, session);
+    settings::upkeep(view, session);
     adding::upkeep(view, Some(session));
     asked
         .map(|ask| Effect::Plugins(Box::new(ask)))
@@ -368,6 +376,14 @@ pub(super) fn settle(
         }
         PluginDone::Adding(number, done) => {
             return adding::settle(view, session, number, done, now_ms);
+        }
+        PluginDone::Configured {
+            plugin,
+            save,
+            result,
+        } => {
+            settings::settle(view, session, (plugin, save), result, now_ms);
+            return Vec::new();
         }
         PluginDone::Turned { plugin, on, result } => {
             let is_waited_for = plugins.answered(session, &plugin.id, result.is_ok());

@@ -8,9 +8,14 @@ use super::{AdminChannel, Picture};
 use crate::msg;
 
 mod adding;
+mod settings;
 
 pub use self::adding::{
     AddNext, AddNumber, PluginNotAdded, PluginOffered, PluginOnItsWay, PluginStep,
+};
+pub use self::settings::{
+    PluginSettings, SettingChange, SettingFocus, SettingName, SettingRefused, SettingRow,
+    SettingText, SettingsUnsaved, bounds,
 };
 
 /// The page, as long as it is open.
@@ -34,6 +39,11 @@ pub struct PartyPlugins {
 }
 
 impl PartyPlugins {
+    /// The settings of the plugin on show, if there is something to set.
+    pub fn settings(&self) -> Option<&PluginSettings> {
+        self.chosen.as_ref()?.settings.as_ref()
+    }
+
     /// What stands in the list while the party has no plugin.
     pub fn none_text(&self) -> &'static str {
         if self.is_owner {
@@ -103,6 +113,9 @@ pub struct PluginDetail {
     pub notices: Vec<PluginNotice>,
     /// What it may do; `None` while the server has not read it.
     pub abilities: Option<Vec<PluginAbility>>,
+    /// What can be set of it, with what is typed there. `None` when there is
+    /// nothing to set, or the server has not read it.
+    pub settings: Option<PluginSettings>,
     /// Where it works: "Lounge, Late night and Quiet focus".
     pub channels: String,
     /// The channels can be chosen now.

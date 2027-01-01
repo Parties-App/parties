@@ -307,7 +307,7 @@ pub fn listed(field: ListField, sources: &Sources, view: &ViewState) -> Option<L
             )
         }
         // One scope for the sound of a share; the rooms of a card open elsewhere.
-        ListField::PickerAudioScope | ListField::MoveTo => return None,
+        ListField::PickerAudioScope | ListField::MoveTo | ListField::PluginSetting => return None,
 
         // The formats of the share dialog: those of a screen or a window.
         ListField::PickerResolution => of(
@@ -706,6 +706,6 @@ pub fn choose(view: &mut ViewState, sources: &Sources, index: usize) -> Vec<Effe
                 .map(|language| l10n::tag(language).to_owned());
         }),
         // No list of it opens, so there is no choice to take.
-        ListField::PickerAudioScope | ListField::MoveTo => Vec::new(),
+        ListField::PickerAudioScope | ListField::MoveTo | ListField::PluginSetting => Vec::new(),
     }
 }

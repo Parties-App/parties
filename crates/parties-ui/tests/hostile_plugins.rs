@@ -4,12 +4,15 @@
 mod common;
 
 use common::Harness;
+use parties_plugin_api::manifest::SettingKind;
 use parties_ui::{
     fixtures::{
         Pictures,
         party_plugins::{
-            WORD_DUEL, edit, glass_plugin_channels, glass_plugin_not_added, glass_plugin_offered,
-            glass_plugin_on_its_way, glass_plugin_remove, glass_plugins,
+            WORD_DUEL, edit, edit_settings, glass_plugin_channels, glass_plugin_not_added,
+            glass_plugin_offered, glass_plugin_on_its_way, glass_plugin_remove,
+            glass_plugin_settings, glass_plugin_settings_missing, glass_plugin_settings_wrong,
+            glass_plugins,
         },
     },
     model::{AdminChannel, ChannelId, PluginDialog, PluginStep, Prompt, ShellState},
@@ -41,6 +44,12 @@ const REPEATED: [&str; 9] = [
     "\u{645}",
     "\u{202e}\u{2066}x",
     "\u{fdfd}",
+];
+
+/// What a line of a setting is made of.
+const PARTS: [&str; 13] = [
+    "label", "hint", "gone", "field", "input", "switch", "roles", "more", "choose", "set",
+    "replace", "wrong", "needed",
 ];
 
 fn long(piece: &str) -> String {
@@ -219,5 +228,63 @@ fn a_title_takes_three_lines_at_most_and_is_there_whole() {
         // The dialog is placed by the height it has.
         let (_, y, _, height) = shell.bounds("prompt");
         assert_eq!(y, ((900.0 - height) / 2.0 - 20.0).round());
+    }
+}
+
+/// Every text of every setting, and as many roles as a name may be long: each
+/// line stays in the card, and its control in it.
+#[test]
+fn nothing_of_a_setting_leaves_its_line() {
+    let none = Pictures::none();
+    for piece in REPEATED {
+        let text = long(piece);
+        let name = piece.repeat(LONGEST_NAME / piece.len());
+        for size in [(1440, 900), SMALLEST] {
+            for state in [
+                glass_plugin_settings(&none),
+                glass_plugin_settings_wrong(&none),
+                glass_plugin_settings_missing(&none),
+            ] {
+                let mut state = state;
+                edit_settings(&mut state, |settings| {
+                    settings.name.clone_from(&name);
+                    for row in &mut settings.rows {
+                        row.label.clone_from(&name);
+                        row.hint.clone_from(&text);
+                        row.saved.clone_from(&text);
+                        for role in &mut row.roles {
+                            role.name.clone_from(&name);
+                        }
+                        if let SettingKind::Choice { choices, .. } = &mut row.kind {
+                            for choice in choices {
+                                choice.label.clone_from(&name);
+                            }
+                        }
+                    }
+                });
+                let model = ShellModel::new(state);
+                let mut shell = Harness::on_model_in(model, false, size);
+                for place in 0..6 {
+                    let line = format!("plugin-setting-{place}");
+                    assert!(is_across(&mut shell, &line, "plugin-settings"));
+                    for part in PARTS {
+                        let id = format!("{line}-{part}");
+                        if shell.exists(&id) {
+                            let inside = is_across(&mut shell, &id, &line);
+                            assert!(inside, "{piece:?} {size:?} {id}");
+                        }
+                    }
+                }
+                let bar = shell.bounds("plugin-settings-bar");
+                assert_eq!(bar.3, 56.0);
+                for id in ["plugin-settings-reset", "plugin-settings-save"] {
+                    let id = match shell.exists(id) {
+                        true => id.to_owned(),
+                        false => format!("{id}-idle"),
+                    };
+                    assert!(is_across(&mut shell, &id, "plugin-settings-bar"), "{id}");
+                }
+            }
+        }
     }
 }

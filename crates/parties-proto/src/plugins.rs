@@ -15,20 +15,22 @@ mod readable;
 use core::fmt;
 use std::collections::HashSet;
 
+use prost::Message as _;
 use thiserror::Error;
 use zeroize::Zeroize as _;
 
 use crate::limits::{
-    CONTENT_HASH_LEN, MAX_PLUGIN_CAPABILITIES, MAX_PLUGIN_CAPABILITY_LEN, MAX_PLUGIN_CHANNELS,
-    MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_COMMANDS, MAX_PLUGIN_ID_LEN, MAX_PLUGIN_LOG_LEN,
-    MAX_PLUGIN_LOG_LINE_LEN, MAX_PLUGIN_LOG_LINES, MAX_PLUGIN_PACKAGE_LEN,
+    CONTENT_HASH_LEN, MAX_CONTROL_FRAME_LEN, MAX_PLUGIN_CAPABILITIES, MAX_PLUGIN_CAPABILITY_LEN,
+    MAX_PLUGIN_CHANNELS, MAX_PLUGIN_COMMAND_LEN, MAX_PLUGIN_COMMANDS, MAX_PLUGIN_ID_LEN,
+    MAX_PLUGIN_LOG_LEN, MAX_PLUGIN_LOG_LINE_LEN, MAX_PLUGIN_LOG_LINES, MAX_PLUGIN_PACKAGE_LEN,
     MAX_PLUGIN_SETTING_CHANGES, MAX_PLUGIN_SETTING_KEY_LEN, MAX_PLUGIN_SETTING_LEN,
     MAX_PLUGIN_VERSION_LEN, PLUGIN_LOG_LINE_COST,
 };
+use crate::v2::client_frame::Body;
 use crate::v2::plugin_setting_change::Value;
 use crate::v2::{
-    ApprovePlugin, ConfigurePlugin, FetchPluginLogResult, InstallPlugin, Plugin, PluginLogLine,
-    PluginPart, PluginSecret, SetPluginChannels,
+    ApprovePlugin, ClientFrame, ConfigurePlugin, FetchPluginLogResult, InstallPlugin, Plugin,
+    PluginLogLine, PluginPart, PluginSecret, SetPluginChannels,
 };
 
 pub use self::activities::{
@@ -205,6 +207,19 @@ pub fn check_configure(request: &ConfigurePlugin) -> Result<(), PluginError> {
         }
     }
     Ok(())
+}
+
+/// Whether the frame of this request has room for it, whatever its number is:
+/// each value keeps its own bound, and all of them together may still be more
+/// text than one request carries.
+#[must_use]
+pub fn fits_a_request(request: ConfigurePlugin) -> bool {
+    let frame = ClientFrame {
+        request_id: u32::MAX,
+        body: Some(Body::ConfigurePlugin(request)),
+        ..ClientFrame::default()
+    };
+    frame.encoded_len() <= MAX_CONTROL_FRAME_LEN
 }
 
 /// Checks `SetPluginChannels`.

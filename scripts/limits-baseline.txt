@@ -211,7 +211,7 @@
 0 1 crates/parties-ui/src/mcp/frames.rs
 1045 0 crates/parties-ui/src/mcp/sheet.rs
 824 0 crates/parties-ui/src/model/party_admin.rs
-2112 0 crates/parties-ui/src/view_model.rs
+2029 0 crates/parties-ui/src/view_model.rs
 647 0 crates/parties-ui/tests/chat.rs
 626 0 crates/parties-ui/tests/lists.rs
 1571 0 crates/parties-ui/tests/live_chat.rs

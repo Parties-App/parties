@@ -7,6 +7,12 @@ use crate::model::{
     UserId,
 };
 
+impl From<AdminCommand> for super::Command {
+    fn from(command: AdminCommand) -> Self {
+        Self::Admin(command)
+    }
+}
+
 /// What the settings of a party ask for. The party is the one in view.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdminCommand {

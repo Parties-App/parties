@@ -49,6 +49,12 @@ pub enum PluginCall {
         plugin: NamedPlugin,
         keep_files: bool,
     },
+    /// Save these of its settings, all or none.
+    Configure {
+        plugin: NamedPlugin,
+        save: SaveNumber,
+        changes: Vec<v2::PluginSettingChange>,
+    },
     /// A step of a plugin that is added from a file, which may take minutes.
     Adding(AddNumber, AddingCall),
 }
@@ -56,6 +62,10 @@ pub enum PluginCall {
 /// Which of the lists the window asked for: no two have the same number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListNumber(pub u64);
+
+/// Which of the saves of settings: no two have the same number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveNumber(pub u64);
 
 /// What a call about plugins led to.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +102,11 @@ pub enum PluginDone {
     },
     Removed {
         plugin: NamedPlugin,
+        result: Result<(), RequestError>,
+    },
+    Configured {
+        plugin: NamedPlugin,
+        save: SaveNumber,
         result: Result<(), RequestError>,
     },
     Adding(AddNumber, AddingDone),

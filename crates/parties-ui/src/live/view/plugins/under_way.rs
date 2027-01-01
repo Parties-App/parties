@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use parties_proto::limits::MAX_PLUGINS;
 use parties_proto::v2::PluginInfo;
 
-use crate::live::effect::NamedPlugin;
+use crate::live::effect::{NamedPlugin, SaveNumber};
 
 /// What is under way for a plugin: one thing at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,12 +17,14 @@ pub enum PluginWish {
 
 /// What a session was asked for and has not answered, or has answered and no
 /// list says so yet: one list, and for each of [`MAX_PLUGINS`] plugins one
-/// change and one wish about its channels. More than that is not begun.
+/// change, one save of its settings and one wish about its channels. More than
+/// that is not begun.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct UnderWay {
     list: Option<ListOnItsWay>,
     changes: Vec<PluginChange>,
     wishes: Vec<ChannelWish>,
+    saves: Vec<(String, SaveNumber)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +68,30 @@ pub enum WishAnswered {
 
 impl UnderWay {
     pub(super) fn is_empty(&self) -> bool {
-        self.list.is_none() && self.changes.is_empty() && self.wishes.is_empty()
+        let nothing_to_do = self.changes.is_empty() && self.wishes.is_empty();
+        self.list.is_none() && nothing_to_do && self.saves.is_empty()
+    }
+
+    /// Whether a save of the settings of a plugin is on its way.
+    pub(super) fn saves(&self, plugin: &str) -> bool {
+        self.saves.iter().any(|(of, _)| of == plugin)
+    }
+
+    /// Begins a save, unless another of this plugin is on its way.
+    pub(super) fn save_begins(&mut self, plugin: &str, save: SaveNumber) -> bool {
+        if self.saves(plugin) || self.saves.len() >= MAX_PLUGINS {
+            return false;
+        }
+        self.saves.push((plugin.to_owned(), save));
+        true
+    }
+
+    /// A save is over. Whether it was on its way.
+    pub(super) fn save_ends(&mut self, plugin: &str, save: SaveNumber) -> bool {
+        let before = self.saves.len();
+        let is_it = |(of, number): &(String, SaveNumber)| of == plugin && *number == save;
+        self.saves.retain(|one| !is_it(one));
+        self.saves.len() != before
     }
 
     pub(super) fn waits_for_a_list(&self) -> bool {

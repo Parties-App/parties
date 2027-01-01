@@ -44,6 +44,7 @@ pub(super) fn card(
     model: &ShellModel,
     plugin: &PluginDetail,
     is_owner: bool,
+    settings: Option<Column>,
 ) -> Stack {
     let mut content = Column::new()
         .width(FILL)
@@ -77,7 +78,15 @@ pub(super) fn card(
     }
     content = content
         .child(rule(tokens, 12.0, 6.0))
-        .child(channels(tokens, model, plugin))
+        .child(channels(tokens, model, plugin));
+    if let Some(settings) = settings {
+        content = content
+            .child(rule(tokens, 6.0, 14.0))
+            .child(title(tokens, msg::plugins_settings()))
+            .child(gap(4.0))
+            .child(settings);
+    }
+    content = content
         .child(rule(tokens, 6.0, 14.0))
         .child(title(tokens, msg::plugins_uses()))
         .child(gap(2.0))

@@ -5206,9 +5206,13 @@ than half a second, and none that was measured is (21, section 5.7). For that,
 more than 64 nodes that changed are drawn as one, with all they lie in, and not
 each by itself (`shown.rs`); and a member is one component: the page waits
 itself for the pixels of the client's pictures, and draws those that came in its
-turns (`faces.rs`). And no node is drawn into a layer, which is a texture as
-large as the node: fading goes into the colours (`look.rs`), and the pixels of a
-picture are faded by themselves. What a page changes
+turns (`faces.rs`). All pages of a window keep these together, within one bound
+(`faces/kept.rs`; 21, section 5.7): a picture stays for as long as a node shows
+it, so nothing that is shown is decoded twice, and what finds no room is letters.
+They do not go through lurq's store of decoded pictures, which is that of the
+whole window and drops the oldest. And no node is drawn into a layer, which is a
+texture as large as the node: fading goes into the colours (`look.rs`), and the
+pixels of a picture are faded by themselves. What a page changes
 does not blend either: each frame of a blend is work for each node in it, and
 the time of the pages counts turns. Only the control the person is on blends
 (`used.rs`). Only what is being pressed has a layer, as every control of ours.

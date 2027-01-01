@@ -2,11 +2,8 @@
 
 mod common;
 
-use std::time::Duration;
-
-use common::page::PageHarness;
+use common::page::{PageHarness, wait_for};
 use lurq::{
-    images::wait_for_decoded_images,
     layout::quad::{Quad, QuadContent},
     node::color::Color as Drawn,
 };
@@ -291,11 +288,15 @@ fn the_picture_of_a_member_is_faded_as_well() {
     }]);
     let mut seen = |opacity| {
         harness.show(page(opacity));
-        assert!(wait_for_decoded_images(Duration::from_secs(60)));
-        harness.pass();
-        let quads = harness.quads();
-        let is_picture = |quad: &&Quad| matches!(quad.content, QuadContent::Image { .. });
-        quads.iter().find(is_picture).expect("a picture").opacity
+        let picture = |harness: &mut PageHarness| {
+            let quads = harness.quads();
+            let is_picture = |quad: &&Quad| matches!(quad.content, QuadContent::Image { .. });
+            quads.iter().find(is_picture).map(|quad| quad.opacity)
+        };
+        wait_for(&mut harness, "the picture", |harness| {
+            picture(harness).is_some()
+        });
+        picture(&mut harness).expect("it is there")
     };
     assert_eq!([1.0, 0.5].map(&mut seen), [1.0, 0.5]);
 }

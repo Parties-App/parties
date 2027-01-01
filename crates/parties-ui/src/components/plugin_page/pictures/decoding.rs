@@ -65,11 +65,11 @@ fn work(boards: &Receiver<Weak<Board>>) {
 /// that changed.
 fn one_turn(board: &Arc<Board>) {
     board.lets_go_of_pictures();
-    let wanted = wanted(board);
+    let wanted = wanted(board, || {});
     let job = locked(&board.pictures).next(&wanted);
     if let Some(job) = job {
         let pixels = made(&job);
-        let wanted = self::wanted(board);
+        let wanted = self::wanted(board, || {});
         locked(&board.pictures).take(&job, pixels, &wanted);
         look_after(board);
     }
@@ -79,12 +79,17 @@ fn one_turn(board: &Arc<Board>) {
 /// What is to be made of the pictures of `board`. The window draws meanwhile: what
 /// it asks for is held for as long as it takes to hand over the news and to look
 /// at one file, and never for as long as it takes to go through all wishes. What
-/// it wishes meanwhile has the board stand in the line again.
-fn wanted(board: &Board) -> Vec<Wanted> {
+/// it wishes meanwhile has the board stand in the line again. After each file
+/// `looked` is called: there the window can come in between.
+fn wanted(board: &Board, looked: impl Fn()) -> Vec<Wanted> {
     let news = locked(&board.wishes).news();
     let mut wished = locked(&board.wished);
     wished.hear(news);
-    wished.wanted(|picture| locked(&board.pictures).version_of(picture))
+    wished.wanted(|picture| {
+        let version = locked(&board.pictures).version_of(picture);
+        looked();
+        version
+    })
 }
 
 /// `None` for a file that is no picture. A decoder that panics over one says
@@ -93,7 +98,9 @@ fn made(job: &Job) -> Option<ImageData> {
     survived(|| decoded(&job.bytes, job.size))
 }
 
-fn survived<T>(work: impl FnOnce() -> Option<T>) -> Option<T> {
+pub(in crate::components::plugin_page) fn survived<T>(
+    work: impl FnOnce() -> Option<T>,
+) -> Option<T> {
     catch_unwind(AssertUnwindSafe(work)).ok().flatten()
 }
 
@@ -195,7 +202,10 @@ fn unshade(pixels: &mut RgbaImage) {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::{
+        cell::Cell,
+        time::{Duration, Instant},
+    };
 
     use parties_plugin_api::page::Picture;
 
@@ -217,16 +227,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_window_draws_while_the_thread_looks_and_what_it_wishes_then_is_made() {
+    /// A page of two pictures. Their files are there, and the thread was not told:
+    /// it looks at the board for the first time when something else tells it.
+    fn two_pictures() -> (PageBoard, [Picture; 2]) {
         let pictures = ["one.png", "two.png"].map(|name| Picture::Packed(name.to_owned()));
         let page = Thing::row("root")
             .holding([Thing::image("1", "one.png"), Thing::image("2", "two.png")]);
         let board = PageBoard::alone(|_| {});
         board.show(&page.page());
         for picture in &pictures {
-            board.set_picture(picture, Some(cover(20, [1, 2, 3], [4, 5, 6])));
+            let file = cover(20, [1, 2, 3], [4, 5, 6]);
+            locked(&board.board().pictures).set(picture, Some(file));
         }
+        (board, pictures)
+    }
+
+    #[test]
+    fn the_window_draws_while_the_thread_looks_and_what_it_wishes_then_is_made() {
+        let (board, pictures) = two_pictures();
         let wish = |at: usize| Wish {
             picture: pictures[at].clone(),
             size: (20, 20),
@@ -251,6 +269,28 @@ mod tests {
         assert!(is_drawn.is_ok(), "the window waits for the thread");
         drop(looks);
         wait_for("both pictures", || board.picture_bytes() == 2 * 20 * 20 * 4);
+    }
+
+    #[test]
+    fn the_window_draws_between_two_files_the_thread_looks_at() {
+        let (board, pictures) = two_pictures();
+        for (of, picture) in (0..).zip(&pictures) {
+            let (picture, size) = (picture.clone(), (20, 20));
+            locked(&board.board().wishes).wish(of, Wish { picture, size });
+        }
+        let looked = Cell::new(0);
+        let wanted = wanted(board.board(), || {
+            looked.set(looked.get() + 1);
+            let (drawn, is_drawn) = channel();
+            let (window, picture) = (board.clone(), pictures[0].clone());
+            thread::spawn(move || {
+                window.pixels(&picture, None);
+                drawn.send(window.size_of(&picture))
+            });
+            let drawn = is_drawn.recv_timeout(AT_MOST);
+            assert_eq!(drawn, Ok(Some((20, 20))), "the window waits");
+        });
+        assert_eq!((wanted.len(), looked.get()), (2, 2));
     }
 
     #[test]

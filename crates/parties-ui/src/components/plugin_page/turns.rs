@@ -22,7 +22,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::board::{Board, locked};
+use super::{
+    board::{Board, locked},
+    faces::Faces,
+};
 
 /// How many times as long as a turn took nobody has one after it.
 const REST: u32 = 2;
@@ -37,14 +40,15 @@ const PATIENCE: Duration = Duration::from_millis(100);
 /// What tells the time. A test has one of its own.
 type WindowTime = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-/// The turns of the pages that share the thread of a window. Every copy is the
-/// same line.
+/// The turns of the pages that share the thread of a window, and the room they
+/// have together for the pictures of members. Every copy is the same.
 #[derive(Clone)]
 pub struct PageTurns(Arc<Turns>);
 
 struct Turns {
     time: WindowTime,
     line: Mutex<Line>,
+    faces: Faces,
 }
 
 struct Line {
@@ -75,6 +79,7 @@ impl PageTurns {
         Self(Arc::new(Turns {
             time: Arc::new(time),
             line: Mutex::new(line),
+            faces: Faces::default(),
         }))
     }
 
@@ -82,6 +87,10 @@ impl PageTurns {
     pub(super) fn of_the_client() -> Self {
         static ALL: LazyLock<PageTurns> = LazyLock::new(|| PageTurns::by(Instant::now));
         ALL.clone()
+    }
+
+    pub(super) fn faces(&self) -> &Faces {
+        &self.0.faces
     }
 
     pub(super) fn now(&self) -> Instant {

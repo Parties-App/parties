@@ -15,7 +15,6 @@ use parties_proto::bytes::Bytes;
 
 use super::{
     PageGiven,
-    faces::Faces,
     focus::Focus,
     heart::Hand,
     moving::Beats,
@@ -64,7 +63,7 @@ pub(super) struct Board {
     /// Another one for each board there was.
     pub number: u64,
     given: PageGiven,
-    turns: PageTurns,
+    pub turns: PageTurns,
     /// Held by whoever changes the board for as long as that takes. What draws
     /// never waits for it.
     changing: Mutex<Texts>,
@@ -73,7 +72,6 @@ pub(super) struct Board {
     pub wishes: Mutex<Wishes>,
     /// For the thread that decodes alone, which holds it for as long as it looks.
     pub wished: Mutex<Wished>,
-    pub faces: Faces,
     pub beats: Beats,
     pub focus: Focus,
     /// Where the page lies in the window.
@@ -141,7 +139,8 @@ impl PageBoard {
         Self::among(given, &PageTurns::of_the_client())
     }
 
-    /// One that shares it with the others of these turns alone.
+    /// One that shares it with the others of these turns alone, and with it the
+    /// room for the pictures of members.
     #[must_use]
     pub fn among(given: PageGiven, turns: &PageTurns) -> Self {
         static NUMBERS: AtomicU64 = AtomicU64::new(0);
@@ -154,7 +153,6 @@ impl PageBoard {
             pictures: Mutex::default(),
             wishes: Mutex::default(),
             wished: Mutex::default(),
-            faces: Faces::default(),
             beats: Beats::default(),
             focus: Focus::default(),
             place: ElementRef::new(),
@@ -304,6 +302,19 @@ impl PageBoard {
     pub fn picture_bytes(&self) -> usize {
         locked(&self.0.pictures).held_bytes()
     }
+
+    /// How many bytes the pictures of members take at most, on this page and on
+    /// those it takes turns with.
+    #[must_use]
+    pub fn face_bytes(&self) -> usize {
+        self.0.turns.faces().bytes_and_decoded().0
+    }
+
+    /// How often one of them was decoded.
+    #[must_use]
+    pub fn faces_decoded(&self) -> u64 {
+        self.0.turns.faces().bytes_and_decoded().1
+    }
 }
 
 impl Board {
@@ -356,6 +367,7 @@ impl Board {
         let mut hand = locked(&self.hand);
         if hand.take_if(|hand| hand.is_of(number)).is_some() {
             drop(hand);
+            self.turns.faces().keep(self.number, |_| false);
             lets(self.turns.leave(self));
             lets(self.turns.end(self));
         }
@@ -422,7 +434,11 @@ impl Board {
             }
             self.focus.hand_on(&before, &after);
             self.beats.keep(|key| after.spots.contains_key(key));
-            self.faces.keep(|key| after.spots.contains_key(key));
+            let shows_member = |key: &str| {
+                let node = after.node(key).map(|(_, node)| &node.element);
+                matches!(node, Some(Element::Avatar(_)))
+            };
+            self.turns.faces().keep(self.number, shows_member);
             self.beats.draw_next(wakes.each);
             // The page before is not drawn any more, nor are its pictures.
             decoding::look_after(self);

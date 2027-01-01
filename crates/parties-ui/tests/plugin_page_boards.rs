@@ -17,7 +17,10 @@ use lurq::{
 use parties_plugin_api::page::{Picture, TextRole};
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
-    fixtures::plugin_pages::{Thing, Told, cover},
+    fixtures::plugin_pages::{
+        Thing, Told, cover,
+        many::{crowd, crowded},
+    },
     theme::{self, LightId, Tokens},
 };
 
@@ -94,6 +97,42 @@ impl Window {
     }
 }
 
+fn window(slot: &Signal<PageBoard>) -> Window {
+    let mut app = App::new();
+    theme::install(&mut app);
+    let mut tree = tree_for(&app, false);
+    tree.resize(400, 300);
+    tree.mount_root::<Room>(&mut app, RoomProps(slot.clone()));
+    let mut window = Window(app, tree);
+    window.pass();
+    window
+}
+
+#[test]
+fn a_page_that_is_closed_keeps_no_picture_of_a_member() {
+    /// Two members, in the smallest of the sizes.
+    const TWO: usize = 2 * 48 * 48 * 4;
+    let begun = Instant::now();
+    let turns = PageTurns::by(move || begun);
+    let (first, _held) = board(&turns);
+    let (second, _held) = board(&turns);
+    first.set_people(crowd(2, 48));
+    first.show(&crowded(2, &[20.0]));
+    second.show(&image("two", 100.0).page());
+    let slot = Signal::new(first.clone());
+    let mut window = window(&slot);
+    for decoded in [2, 4] {
+        window.waits("the pictures", || first.faces_decoded() == decoded);
+        // It counts for all that take turns with it.
+        assert_eq!(second.face_bytes(), TWO);
+        slot.set(second.clone());
+        window.pass();
+        assert_eq!(first.face_bytes(), 0);
+        slot.set(first.clone());
+        window.pass();
+    }
+}
+
 #[test]
 fn a_view_with_another_board_leaves_nothing_of_the_one_before() {
     let begun = Instant::now();
@@ -102,14 +141,8 @@ fn a_view_with_another_board_leaves_nothing_of_the_one_before() {
     let (second, _held) = board(&turns);
     first.show(&image("one", 60.0).page());
     second.show(&image("two", 100.0).page());
-    let mut app = App::new();
-    theme::install(&mut app);
-    let mut tree = tree_for(&app, false);
-    tree.resize(400, 300);
     let slot = Signal::new(first.clone());
-    tree.mount_root::<Room>(&mut app, RoomProps(slot.clone()));
-    let mut window = Window(app, tree);
-    window.pass();
+    let mut window = window(&slot);
     assert_eq!(window.reads(), ["one"]);
     let picture = Picture::Packed("cover.png".to_owned());
     let file = cover(200, [1, 2, 3], [1, 2, 3]);

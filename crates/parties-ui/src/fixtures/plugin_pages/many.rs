@@ -41,13 +41,15 @@ pub enum Kind {
     /// A button with a picture on it.
     Card,
     Link,
+    /// A link of 95 letters with a fill, a border and a shadow.
+    LongLink,
     Bar,
     Clock,
     Divider,
 }
 
 impl Kind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Row,
         Self::Column,
         Self::Stack,
@@ -62,6 +64,7 @@ impl Kind {
         Self::Sign,
         Self::Card,
         Self::Link,
+        Self::LongLink,
         Self::Bar,
         Self::Clock,
         Self::Divider,
@@ -126,6 +129,31 @@ pub fn pictured_people() -> Vec<PagePerson> {
     people.collect()
 }
 
+/// So many people, each with another picture of `side` pixels.
+pub fn crowd(count: u32, side: u32) -> Vec<PagePerson> {
+    let people = (1..=count).map(|id| {
+        let [_, high, middle, low] = id.to_be_bytes();
+        let picture = cover(side, [high, middle, low], [250, 180, 90]);
+        let avatar = Avatar::monogram("Nora");
+        PagePerson {
+            user_id: id.into(),
+            name: format!("Nora {id}"),
+            avatar: avatar.with_picture(Some(Face::from_bytes(picture.to_vec()))),
+        }
+    });
+    people.collect()
+}
+
+/// The first `count` of a [`crowd`], each once in every one of these sizes. They
+/// lie on each other: what is out of the page is not drawn, and so each is.
+pub fn crowded(count: u32, sizes: &[f32]) -> Arc<Page> {
+    let members = (1..=u64::from(count)).flat_map(|id| {
+        let sizes = sizes.iter();
+        sizes.map(move |size| Thing::avatar(format!("{id} {size}"), id, *size))
+    });
+    Thing::stack("crowd").holding(members).page()
+}
+
 /// As many things as a page can have in something that holds them.
 pub const MOST: u32 = MAX_PAGE_NODES as u32 - 1;
 
@@ -176,6 +204,12 @@ fn thing(kind: Kind, key: String, at: u32, content: u32) -> Thing {
             Thing::pressed(key, card).sized(30.0, 40.0)
         }
         Kind::Link => Thing::link(key, TextRole::Body, &says(), "https://example.org/"),
+        Kind::LongLink => {
+            let says = format!("{} ", says());
+            let says: String = says.chars().cycle().take(95).collect();
+            let link = Thing::link(key, TextRole::Body, &says, "https://example.org/");
+            styled(link, Other::Look, at)
+        }
         Kind::Bar => {
             let bar = Progress {
                 label: plain("How far it is"),

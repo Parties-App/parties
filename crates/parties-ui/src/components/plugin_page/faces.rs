@@ -1,128 +1,141 @@
-//! The pictures of members on a page.
+//! The pictures of members on the pages of a window.
 //!
-//! They are the client's own, and come from where the rest of the window has
-//! them: what a picture is decoded to there is not decoded again. But nowhere
-//! else there can be two thousand, and so they are drawn otherwise. The toolkit
-//! has a component that waits for the pixels of a picture and is drawn anew by
-//! itself when they come, which costs more than all the rest of a page and is in
-//! no turn of it. Here the page waits for all of them, and draws those that came
-//! in its turns.
+//! They are the client's own. But nowhere else there can be two thousand, and
+//! so they are drawn otherwise. The toolkit has a component that waits for the
+//! pixels of a picture and is drawn anew by itself when they come, which costs
+//! more than all the rest of a page and is in no turn of it. Here the page waits
+//! for all of them, and draws those that came in its turns.
+//!
+//! Nor are they decoded where the toolkit decodes the other pictures of the
+//! window. It keeps those that were asked for last, and a page would push out
+//! all others, and its own as well before they are drawn. The pages have a room
+//! for themselves ([`kept`]) and threads for themselves. What the toolkit has of
+//! a picture already they take, and they put nothing there.
+
+mod kept;
 
 use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex, OnceLock, Weak,
+        mpsc::{Receiver, Sender, channel},
+    },
+    thread,
 };
 
-use lurq::images::{
-    ImageData, ImageKey, ImageLoadState, ImageSizeCap, ImageSource, decoded_images,
-};
+use lurq::images::{ImageData, ImageSizeCap, ImageSource, decode_image};
 
-use super::board::{Board, locked};
+use self::kept::{Asked, Job, Kept};
+use super::{
+    board::{Board, locked},
+    pictures::decoding::survived,
+};
 use crate::{components::avatar::decode_size, model::Picture};
+
+/// How many pictures of members are decoded at once, for all pages of the client.
+const DECODERS: usize = 2;
 
 /// What there is to draw of the picture of a member.
 pub(super) enum Face {
     /// It is being decoded: its place is empty.
     Later,
     Here(ImageData),
-    /// It cannot be read.
-    Broken,
+    /// It cannot be read, or has no room: the letters of the name are drawn.
+    Letters,
 }
 
-/// Which nodes were drawn without the pixels they wait for. See the module.
-#[derive(Default)]
-pub(super) struct Faces(Mutex<Waiting>);
-
-#[derive(Default)]
-struct Waiting {
-    /// By the keys of the nodes.
-    nodes: HashMap<Arc<str>, Asked>,
-    /// Hears that one is decoded. It is one for the board: the toolkit tells each
-    /// that was given to it once.
-    hears: Option<Arc<dyn Fn() + Send + Sync>>,
-}
-
-/// One picture in one size, as the toolkit knows it.
-type Asked = (ImageKey, ImageSizeCap);
+/// What the pages that take turns with each other keep of the pictures of members.
+/// Every copy is the same.
+#[derive(Clone, Default)]
+pub(super) struct Faces(Arc<Mutex<Kept>>);
 
 impl Faces {
-    /// Lets go of what is not on the page any more.
-    pub fn keep(&self, is_there: impl Fn(&str) -> bool) {
-        locked(&self.0).nodes.retain(|key, _| is_there(key));
+    /// Lets go of what these nodes of a board showed of which this does not hold.
+    pub fn keep(&self, board: u64, is_there: impl Fn(&str) -> bool) {
+        self.changes(|kept| kept.keep(board, is_there));
     }
 
-    /// Those whose pixels are there by now, or are never going to be.
-    fn came(&self) -> Vec<Arc<str>> {
-        let is_coming = |(key, cap): &Asked| {
-            let state = decoded_images().state(*key, Some(*cap));
-            state.is_some_and(|state| state.is_loading())
+    /// What they take now, and how often one was decoded so far.
+    pub fn bytes_and_decoded(&self) -> (usize, u64) {
+        let kept = locked(&self.0);
+        (kept.bytes(), kept.decoded())
+    }
+
+    /// Whatever changes may give room to something that waits for it, and that is
+    /// to be decoded then.
+    fn changes<T>(&self, change: impl FnOnce(&mut Kept) -> T) -> T {
+        let mut kept = locked(&self.0);
+        let changed = change(&mut kept);
+        // It stands in the line once, and there again until all is decoded.
+        if !kept.is_in_line && kept.has_jobs() {
+            let line = decoders();
+            kept.is_in_line = line.is_some_and(|line| line.send(Arc::downgrade(&self.0)).is_ok());
+        }
+        changed
+    }
+
+    /// Decodes one, and has it drawn.
+    fn decodes_one(&self) {
+        let job = self.changes(|kept| {
+            kept.is_in_line = false;
+            kept.next()
+        });
+        let Some(Job { asked, file }) = job else {
+            return;
         };
-        let mut waiting = locked(&self.0);
-        let came = (waiting.nodes).extract_if(|_, asked| !is_coming(asked));
-        came.map(|(key, _)| key).collect()
+        let cap = ImageSizeCap::new(asked.side, asked.side);
+        let file = ImageSource::Bytes(file);
+        let pixels = survived(|| decode_image(&file, Some(cap)).ok());
+        for (board, nodes) in self.changes(|kept| kept.came(asked, pixels)) {
+            board.beats.draw_next(nodes);
+            board.asks_for_turn();
+        }
+    }
+}
+
+/// The line of the threads that decode. `None` when the system gave none: then
+/// the places of the pictures stay empty.
+fn decoders() -> Option<&'static Sender<Weak<Mutex<Kept>>>> {
+    static LINE: OnceLock<Option<Sender<Weak<Mutex<Kept>>>>> = OnceLock::new();
+    let line = LINE.get_or_init(|| {
+        let (line, all) = channel();
+        let all = Arc::new(Mutex::new(all));
+        let threads = (0..DECODERS).filter(|at| {
+            let all = Arc::clone(&all);
+            let thread = thread::Builder::new().name(format!("page-faces-{at}"));
+            thread.spawn(move || work(&all)).is_ok()
+        });
+        (threads.count() > 0).then_some(line)
+    });
+    line.as_ref()
+}
+
+fn work(all: &Mutex<Receiver<Weak<Mutex<Kept>>>>) {
+    loop {
+        let next = locked(all).recv();
+        let Ok(next) = next else {
+            return;
+        };
+        if let Some(kept) = next.upgrade() {
+            Faces(kept).decodes_one();
+        }
     }
 }
 
 impl Board {
-    /// The pixels of `picture` for a node that is `size` wide. While there are
-    /// none the node is drawn again once they come.
+    /// The pixels of `picture` for a node that is `size` wide, for as long as it
+    /// shows that one. While there are none the node is drawn again once they come.
     pub fn face(self: &Arc<Self>, node: &Arc<str>, picture: &Picture, size: f32) -> Face {
-        let side = decode_size(size);
-        let (key, cap) = (ImageKey::new(picture.key), ImageSizeCap::new(side, side));
-        // Held for as long as it is asked for: what comes meanwhile waits here
-        // until the node is among those it was for.
-        let mut waiting = locked(&self.faces.0);
-        let hears = waiting.hears.get_or_insert_with(|| {
-            let board = Arc::downgrade(self);
-            Arc::new(move || {
-                if let Some(board) = board.upgrade() {
-                    board.draws_faces_that_came();
-                }
-            })
-        });
-        let file = || ImageSource::Bytes(Arc::clone(&picture.bytes));
-        match decoded_images().load(key, Some(cap), file, Some(Arc::clone(hears))) {
-            ImageLoadState::Loading => {
-                waiting.nodes.insert(Arc::clone(node), (key, cap));
-                Face::Later
-            }
-            ImageLoadState::Ready(pixels) => Face::Here(pixels),
-            ImageLoadState::Failed(_) => Face::Broken,
-        }
-    }
-
-    fn draws_faces_that_came(self: &Arc<Self>) {
-        self.beats.draw_next(self.faces.came());
-        self.asks_for_turn();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{components::plugin_page::board::PageBoard, fixtures::plugin_pages::Thing};
-
-    #[test]
-    fn a_node_that_is_gone_waits_for_no_picture() {
-        let members = |keys: &[&str]| {
-            let members = keys.iter().map(|key| Thing::avatar(*key, 1, 20.0));
-            Thing::row("root").holding(members).page()
+        let asked = Asked {
+            picture: picture.key,
+            side: decode_size(size),
         };
-        let page = PageBoard::alone(|_| {});
-        let board = page.board();
-        page.show(&members(&["stays", "goes"]));
-        board.begins_turn();
-        for key in ["stays", "goes"] {
-            let asked = (ImageKey::new(1), ImageSizeCap::new(48, 48));
-            locked(&board.faces.0).nodes.insert(key.into(), asked);
-        }
-        board.ends_turn();
-        page.show(&members(&["stays"]));
-        board.begins_turn();
-        let waiting = locked(&board.faces.0);
-        assert_eq!(
-            waiting.nodes.keys().map(|key| &**key).collect::<Vec<_>>(),
-            ["stays"]
-        );
+        let faces = self.turns.faces();
+        faces.changes(|kept| kept.shows(self, node, asked, &picture.bytes))
+    }
+
+    /// The node shows no picture of a member, or none any more.
+    pub fn no_face(&self, node: &str) {
+        let faces = self.turns.faces();
+        faces.changes(|kept| kept.shows_none(self.number, node));
     }
 }

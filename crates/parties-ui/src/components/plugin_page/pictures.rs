@@ -320,6 +320,80 @@ mod tests {
         Picture::Packed(name.to_owned())
     }
 
+    /// The beginning of a file that says it is a square of this side. Nothing else
+    /// of it is read here.
+    fn square(side: u32) -> Option<Bytes> {
+        let mut file = cover(1, [1, 2, 3], [4, 5, 6])[..33].to_vec();
+        for at in [16, 20] {
+            file[at..at + 4].copy_from_slice(&side.to_be_bytes());
+        }
+        Some(file.into())
+    }
+
+    /// One of this side has all the room there is.
+    const ALL: u32 = 4096;
+
+    #[test]
+    fn what_has_no_room_is_not_made_until_it_has() {
+        let mut desk = Desk::default();
+        let names = ["one", "two", "three", "four", "five"].map(file);
+        for (of, picture) in (0..).zip(&names) {
+            desk.pictures.set(picture, square(ALL / 2));
+            assert!(desk.wish(of, picture, ALL / 2));
+        }
+        for picture in &names[..4] {
+            let job = desk.next().expect("it has room");
+            assert_eq!(job.picture, *picture);
+            desk.make(&job);
+        }
+        assert_eq!(desk.pictures.held_bytes(), MAX_PAGE_PIXEL_BYTES);
+        assert!(desk.next().is_none());
+        desk.pictures.set(&names[1], None);
+        assert_eq!(desk.next().expect("there is room").picture, names[4]);
+    }
+
+    #[test]
+    fn a_size_nobody_wishes_by_the_time_it_is_made_is_not_kept() {
+        let picture = file("it");
+        let mut desk = Desk::default();
+        desk.pictures.set(&picture, square(20));
+        assert!(desk.wish(1, &picture, 10));
+        let job = desk.next().expect("one to make");
+        assert!(desk.wish(1, &picture, 12));
+        desk.make(&job);
+        assert_eq!(desk.pictures.held_bytes(), 0);
+        assert_eq!(desk.next().expect("the other").size, (12, 12));
+    }
+
+    #[test]
+    fn what_takes_the_place_of_another_one_has_its_room() {
+        let picture = file("it");
+        let mut desk = Desk::default();
+        desk.pictures.set(&picture, square(ALL));
+        assert!(desk.wish(1, &picture, ALL));
+        let job = desk.next().expect("it has room");
+        desk.make(&job);
+        assert_eq!(desk.pictures.held_bytes(), MAX_PAGE_PIXEL_BYTES);
+
+        // Another file for the same place.
+        let _ = desk.pictures.changes();
+        let file = [&square(ALL).expect("a file")[..], &[0]].concat();
+        desk.pictures.set(&picture, Some(file.into()));
+        let job = desk.next().expect("the old one goes");
+        desk.make(&job);
+        assert_eq!(desk.pictures.changes().len(), 1);
+        assert_eq!(desk.pictures.held_bytes(), MAX_PAGE_PIXEL_BYTES);
+
+        // A smaller one, but before it is made the larger is shown again.
+        assert!(desk.wish(1, &picture, 20));
+        let job = desk.next().expect("the large one goes");
+        assert_eq!(job.size, (20, 20));
+        assert!(desk.wish(2, &picture, ALL));
+        desk.make(&job);
+        assert_eq!(desk.pictures.held_bytes(), MAX_PAGE_PIXEL_BYTES);
+        assert!(desk.next().is_none());
+    }
+
     #[test]
     fn of_fifty_sizes_the_four_largest_are_made_and_the_others_drawn_from_them() {
         let picture = file("it.png");

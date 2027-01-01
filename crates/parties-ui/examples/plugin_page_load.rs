@@ -24,6 +24,7 @@ use std::{
 use lurq::{
     app::{App, Tree, component::Component, ctx::Ctx},
     components::{Column, Stack},
+    layout::quad::QuadContent,
     node::Element,
 };
 use parties_plugin_api::page::{Page, Picture};
@@ -36,7 +37,7 @@ use parties_ui::{
             flickering, full_of_pictures, full_of_text, long_list, new_first,
             one_member_everywhere, one_picture_everywhere, other_width,
         },
-        many::{Kind, MOST, Other, many, names, pictured_people},
+        many::{Kind, MOST, Other, crowd, crowded, many, names, pictured_people},
         people,
     },
     theme::{self, LightId, Tokens},
@@ -170,6 +171,15 @@ impl Window {
             std::hint::black_box(self.tree.resolve_quads(layout));
         }
         started.elapsed()
+    }
+
+    /// How many pictures are drawn.
+    fn pictures(&self) -> usize {
+        let layout = self.tree.last_layout().expect("a pass was made");
+        let quads = self.tree.resolve_quads(layout);
+        let quads = quads.iter();
+        let pictures = quads.filter(|quad| matches!(quad.content, QuadContent::Image { .. }));
+        pictures.count()
     }
 
     fn tick(&mut self, now: Instant) -> Duration {
@@ -380,9 +390,70 @@ fn main() {
     if is_asked("moving") {
         moving();
     }
+    if is_asked("crowds") {
+        crowds();
+    }
     if is_asked("pictures") {
         pictures();
         one_picture();
+    }
+}
+
+/// A page that stands still and shows many members, each with another picture,
+/// until nothing of it changes any more, or twenty seconds. A number behind
+/// `crowds` chooses one of them: what is decoded for one is there for the next.
+fn crowds() {
+    const SIDE: u32 = 256;
+    const LONGEST: Duration = Duration::from_secs(20);
+    const STILL: Duration = Duration::from_secs(4);
+    let only = std::env::args().nth(2).and_then(|only| only.parse().ok());
+    let all = [
+        (400, &[96.0][..], 1),
+        (999, &[20.0, 30.0], 1),
+        (1_999, &[20.0], 1),
+        (1_999, &[20.0], 4),
+        (1_999, &[96.0], 1),
+        (999, &[96.0, 64.0], 1),
+        (999, &[96.0, 64.0], 2),
+    ];
+    for (at, (count, sizes, pages)) in all.into_iter().enumerate() {
+        if only.is_some_and(|only: usize| only != at) {
+            continue;
+        }
+        let people = crowd(count, SIDE);
+        let page = crowded(count, sizes);
+        let mut window = Window::of(pages);
+        for board in &window.boards {
+            board.set_people(people.clone());
+            board.show(&page);
+        }
+        let begun = Instant::now();
+        let (mut drawn, mut since, mut works) = (0, Duration::ZERO, Duration::ZERO);
+        let mut passes = Vec::new();
+        while begun.elapsed() < LONGEST.min(works + STILL) {
+            let took = window.frame(Instant::now());
+            passes.push(took);
+            let pictures = window.pictures();
+            if pictures != drawn {
+                (drawn, since) = (pictures, begun.elapsed());
+            }
+            if took > Duration::from_micros(500) {
+                works = begun.elapsed();
+            }
+            std::thread::sleep(FRAME.saturating_sub(took));
+        }
+        let (busy, all): (Duration, _) = (passes.iter().sum(), begun.elapsed());
+        let longest = passes.iter().max().copied().unwrap_or_default();
+        println!(
+            "{count} members in {sizes:?} on {pages}: {drawn} pictures after {:.2} s, {} decoded, \
+             {} bytes; the window works {:.2} s of {:.1}, longest {:.1} ms",
+            since.as_secs_f64(),
+            window.boards[0].faces_decoded(),
+            window.boards[0].face_bytes(),
+            busy.as_secs_f64(),
+            all.as_secs_f64(),
+            longest.as_secs_f64() * 1_000.0
+        );
     }
 }
 

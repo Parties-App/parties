@@ -239,8 +239,14 @@ fn face(of: &Drawing<'_>, member: u64) -> Built {
         .speaking(of.seen.shown.speaking.contains(&member))
         .on_page();
     let board = of.board.board();
-    let picture = shown.picture.as_ref();
-    let picture = picture.and_then(|picture| match board.face(of.key, picture, size) {
+    let face = match &shown.picture {
+        Some(picture) => board.face(of.key, picture, size),
+        None => {
+            board.no_face(of.key);
+            Face::Letters
+        }
+    };
+    let picture = match face {
         Face::Later => Some(Stack::new().size(size, size)),
         Face::Here(pixels) => {
             // Cut by what it lies in, as every other picture of a member is: by
@@ -249,8 +255,8 @@ fn face(of: &Drawing<'_>, member: u64) -> Built {
             let round = Stack::new().size(size, size).rounded(size / 2.0).clip();
             Some(round.child(pixels))
         }
-        Face::Broken => None,
-    });
+        Face::Letters => None,
+    };
     let drawn = avatar_with(&of.paint, picture, &shown.initials, look);
     let place = in_the_middle(of).child(drawn);
     let is_quiet = of.node.name.is_some();

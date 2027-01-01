@@ -32,9 +32,9 @@ use parties_ui::{
     fixtures::plugin_pages::{
         PARTY_MS, Told, cover,
         hostile::{
-            Hurt, all_moving, another_first, crowded_out, crowding_messages, deep,
-            full_of_pictures, full_of_text, long_list, new_first, one_member_everywhere,
-            one_picture_everywhere, other_width,
+            Flicker, Hurt, all_moving, another_first, crowded_out, crowding_messages, deep,
+            flickering, full_of_pictures, full_of_text, long_list, new_first,
+            one_member_everywhere, one_picture_everywhere, other_width,
         },
         people,
     },
@@ -262,6 +262,12 @@ fn shares() {
     share("1,900 texts crowded out and back", 1, |board, round| {
         board.show(&crowded_out(round));
     });
+    for what in Flicker::ALL {
+        let pages = [0, 1, 2, 3, 4].map(|round| flickering(what, round, 1_999));
+        share(&format!("{what:?} of 1,999 nodes"), 1, |board, round| {
+            board.show(&pages[round as usize % pages.len()]);
+        });
+    }
     let everywhere = one_member_everywhere();
     share("1,999 faces of one who speaks", 1, |board, round| {
         if round == 0 {

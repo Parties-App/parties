@@ -26,8 +26,8 @@ use parties_ui::{
     fixtures::plugin_pages::{
         PARTY_MS, Thing, Told,
         hostile::{
-            another_first, crowded_out, crowding_messages, new_first, one_member_everywhere,
-            other_width,
+            Flicker, another_first, crowded_out, crowding_messages, flickering, new_first,
+            one_member_everywhere, other_width,
         },
     },
     theme::{self, LightId, Tokens},
@@ -122,12 +122,18 @@ impl Window {
 
     /// The window draws once and waits for the next frame.
     fn frame(&mut self) {
+        // A frame of a colour that blends costs as well, and draws no node anew.
+        let is_blending = self.tree.next_timeline_change().is_some();
         let profiling = self.tree.profiling_handle();
         let (tree, app) = (&mut self.tree, &mut self.app);
         let drawn = nodes_drawn(&profiling, || {
             tree.pass_headless(app);
         });
-        let cost = if drawn > 0 { COST } else { Duration::ZERO };
+        let cost = if drawn > 0 || is_blending {
+            COST
+        } else {
+            Duration::ZERO
+        };
         if drawn > 0 {
             self.drawn.push(drawn);
         }
@@ -203,11 +209,19 @@ fn assert_a_third(window: &Window, begun: Instant, what: &str) {
 #[test]
 fn whatever_changes_and_however_little_a_page_has_a_third_of_the_time() {
     type Made = fn(u32) -> Arc<Page>;
-    let pages: [(&str, Made); 4] = [
+    let pages: [(&str, Made); 8] = [
         ("a new one before all", |round| new_first(round, 100)),
         ("another one before all", |round| another_first(round, 100)),
         ("another width", |round| other_width(round, 10)),
         ("texts crowded out", crowded_out),
+        ("how pale it is", |round| {
+            flickering(Flicker::Opacity, round, 100)
+        }),
+        ("what is off", |round| flickering(Flicker::Off, round, 100)),
+        ("fills", |round| flickering(Flicker::Fill, round, 100)),
+        ("colours of texts", |round| {
+            flickering(Flicker::Ink, round, 100)
+        }),
     ];
     for (what, page) in pages {
         let all = Pages::new();

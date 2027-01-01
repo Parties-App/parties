@@ -4,7 +4,7 @@
 
 use std::sync::{
     Arc, Mutex, OnceLock,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
 use lurq::{
@@ -12,7 +12,7 @@ use lurq::{
         component::Component,
         ctx::{Ctx, Timeout},
     },
-    components::{Rect, Row, Stack},
+    components::{Rect, Stack},
     core::{ElementRef, Signal},
     images::ImageData,
     layout::{StackAlignment, layout_kind::SizeBounds, text_style::TextAlign as Drawn},
@@ -30,7 +30,7 @@ use super::{
     look::{Dressed, Look, Paint, ink_of, role},
     moving::{moves, seconds_of, share_of, written},
     pictures::{PixelSize, Pixels, Wish},
-    place::{Placed, Side, Sides, Stand, sides},
+    place::{Placed, Side, Sides, Stand, hugs, sides},
     symbols::symbol,
     used,
     words::first_lines,
@@ -44,7 +44,7 @@ use crate::{
         tokens,
     },
     model::Avatar,
-    theme::typography::{figures, paragraph, text},
+    theme::typography::{figures, paragraph_at_once, text_at_once},
 };
 
 /// A symbol whose node does not say how large it is.
@@ -68,6 +68,10 @@ pub(super) struct NodeView {
     size: Arc<Mutex<Option<PixelSize>>>,
     /// The pointer or the keyboard is on it.
     pub lit: Signal<bool>,
+    /// The pointer is over it.
+    under: Signal<bool>,
+    /// How often the page had it drawn when it was drawn last.
+    wakes: AtomicU32,
     /// The pointer has to rest on it for that. Only what has a hint has one.
     rest: OnceLock<Timeout>,
     board: PageBoard,
@@ -81,7 +85,14 @@ pub(super) struct Drawing<'a> {
     pub seen: &'a Seen,
     pub node: &'a Node,
     pub sides: Sides,
+    /// By the axes: it is only as long as what is in it.
+    pub hugs: [bool; 2],
     pub look: Look,
+    /// It is drawn anew for what the person did, and not for the page. Only then
+    /// something blends: what a page changes is there at once. A page can change
+    /// all it has with every turn, and the frames of a blend are not in the turn
+    /// they come after.
+    pub is_by_person: bool,
 }
 
 impl Component for NodeView {
@@ -94,6 +105,8 @@ impl Component for NodeView {
             place: ElementRef::new(),
             size: Arc::default(),
             lit: ctx.signal(false),
+            under: ctx.signal(false),
+            wakes: AtomicU32::new(0),
             rest: OnceLock::new(),
             board: ctx.props::<NodeProps>().board.clone(),
         }
@@ -114,7 +127,9 @@ impl Component for NodeView {
             seen: &seen,
             node,
             sides: sides(node, stand),
+            hugs: hugs(node, stand),
             look: Look::of(&paint, &node.style),
+            is_by_person: self.wakes.swap(seen.wakes, Ordering::Relaxed) == seen.wakes,
             paint,
         };
         let is_bar =
@@ -184,9 +199,11 @@ fn words(of: &Drawing<'_>, label: &Label) -> Built {
     let ink = ink_of(&of.paint, &of.node.style, label.role);
     let (letters, all) = (role(label.role), of.seen.text());
     let drawn = match label.lines {
-        0 => paragraph(letters, ink, all),
-        1 => text(letters, ink, &first_lines(all, 1)),
-        lines => paragraph(letters, ink, &first_lines(all, lines.into())).max_lines(lines.into()),
+        0 => paragraph_at_once(letters, ink, all),
+        1 => text_at_once(letters, ink, &first_lines(all, 1)),
+        lines => {
+            paragraph_at_once(letters, ink, &first_lines(all, lines.into())).max_lines(lines.into())
+        }
     };
     let drawn = match label.role {
         Role::Number => figures(drawn),
@@ -297,6 +314,13 @@ impl NodeView {
         });
     }
 
+    /// Hears whether the pointer is over it. Who asks is drawn anew when it
+    /// comes and when it goes.
+    pub fn under(&self) -> Signal<bool> {
+        self.under.get();
+        self.under.clone()
+    }
+
     pub fn rest(&self) -> Option<Timeout> {
         self.rest.get().cloned()
     }
@@ -360,7 +384,7 @@ impl NodeView {
         }
         let share = now.map_or(0.0, |now| now.is);
         let ink = of.paint.ink(&of.node.style, of.paint.accent);
-        let mut track = Row::new()
+        let mut track = Stack::new()
             .ref_element(self.place())
             .background(of.paint.switch_track)
             .rounded(ROUND)
@@ -376,9 +400,9 @@ impl NodeView {
             track = track.role(Is::Status).called(called);
         }
         let full = lurq::node::dimension::Dimension::Pct(share * 100.0);
-        track
-            .child(Rect::new(full, FILL).background(ink).rounded(ROUND))
-            .into()
+        let full = Rect::new(full, FILL).background(ink).rounded(ROUND);
+        // How far it is says nothing of how much room the bar takes.
+        track.child(full.drop_outside(SizeBounds::new())).into()
     }
 
     fn clock(&self, of: &Drawing<'_>, clock: &Clock) -> Built {
@@ -389,7 +413,7 @@ impl NodeView {
         // Nothing is shown of a time that is not known.
         let time = now.map(|now| written(now.is)).unwrap_or_default();
         let ink = ink_of(&of.paint, &of.node.style, clock.role);
-        figures(text(role(clock.role), ink, &time))
+        figures(text_at_once(role(clock.role), ink, &time))
             .padding_custom(holders::padding(&of.node.style))
             .sized(of.sides)
             .dressed(&of.look)

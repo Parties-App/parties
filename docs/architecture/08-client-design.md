@@ -5121,13 +5121,16 @@ from the one before, what holds one that came, went or moved, and those whose
 text, length or fading became another one through others. lurq carries the rest
 over as it is, and so what is under the pointer, has the keyboard, is scrolled
 or is being pressed stays so when a new page comes, whatever came, went or
-changed beside it: in a row or a column that does not stretch what it holds,
-each lies in a box of its own at any time, needed or not, for with a box that
-comes or goes the toolkit would take it for another one (`place.rs`). What
-gives a node a new identity is another parent: a node that moves into another
-row is a new component, and only the keyboard is handed over to it. A key that
-becomes another kind of thing keeps its component, and a view that is given
-another board begins anew.
+changed beside it: in a row, a column and a scroll each lies in a box of its
+own at any time, needed or not, for with a box that comes or goes the toolkit
+would take it for another one (`place.rs`). The box says where a node lies
+across the line and changes no length. What gives a node a new identity is
+another parent: a node that moves into another row is a new component, and only
+the keyboard is handed over to it. What a row holds is laid out anew when the
+row becomes a column or a stack: a press on it ends without an effect, and what
+is scrolled in it stays where it was. Another `align` does not do that. A key
+that becomes another kind of thing keeps its component, and a view that is given
+another board begins anew. A board has one view at a time.
 
 **Which thread does what.** `show`, `set_texts`, `set_picture`, `set_people`,
 `set_speaking` and `set_seen` can be called from any thread, and the first
@@ -5146,9 +5149,11 @@ begin with `page:` for the window and cannot be taken for ours. It has no key of
 its own, so every shortcut works while the keyboard is in it. All pages together
 have a third of the time of the window's thread. And no node is drawn into a
 layer, which is a texture as large as the node: fading goes into the colours
-(`look.rs`), and the picture of a member is faded by itself. Only what is being
-pressed has one, as every control of ours. `tests/plugin_page_layers.rs` counts
-them.
+(`look.rs`), and the picture of a member is faded by itself. What a page changes
+does not blend either: each frame of a blend is work for each node in it, and
+the time of the pages counts turns. Only the control the person is on blends
+(`used.rs`). Only what is being pressed has a layer, as every control of ours.
+`tests/plugin_page_layers.rs` counts them.
 
 **Its look is ours.** Words for colours are tokens (`look.rs`), roles of texts
 are `TextRole`s, buttons and links are `control()` and `edgeless_stop()`, and

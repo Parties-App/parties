@@ -60,16 +60,18 @@ pub(super) fn with_hint(place: Button, view: &NodeView, of: &Drawing<'_>) -> But
     place.with_children(hint)
 }
 
-/// `None` in a page that is too small for one.
+/// `None` in a page that is too small for one, and for a button nobody sees. Its
+/// words are never dimmed, however pale the button is.
 fn hint(view: &NodeView, of: &Drawing<'_>) -> Option<Overlay> {
     let page = &of.board.board().place;
     let widest = page.width() - 2.0 * (GAP + PADDING);
-    if widest <= 0.0 || page.height() < HEIGHT + 2.0 * GAP {
+    let has_room = widest > 0.0 && page.height() >= HEIGHT + 2.0 * GAP;
+    if !has_room || of.paint.seen <= 0.0 {
         return None;
     }
-    let menu = of.paint.menu.opaque();
+    let menu = of.paint.full.menu.opaque();
     let words = short(of.seen.text(), MAX_HINT);
-    let words = text(TextRole::Caption, of.paint.text, &words);
+    let words = text(TextRole::Caption, of.paint.full.text, &words);
     let words = words.max_width(widest).flex_shrink(0.0);
     let hint = Row::new()
         .class("hint")

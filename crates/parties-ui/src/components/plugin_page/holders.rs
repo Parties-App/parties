@@ -12,7 +12,7 @@ use parties_plugin_api::page::{Axis, Node, Scroll, Style};
 use super::{
     look::Dressed,
     node::{Drawing, NodeProps, NodeView, id_of},
-    place::{Line, Pile, Placed, Stand, boxed_sides, in_stack, justify},
+    place::{Line, Pile, Placed, Stand, in_stack, justify},
 };
 use crate::components::{
     control::{Role, Said},
@@ -47,28 +47,22 @@ fn within<'a>(
     })
 }
 
-/// What lies in a line, in a box of its own where [`Line`] says so.
+/// What lies in a line, each in a box of its own as [`Line`] says.
 fn in_line<'a>(of: &'a Drawing<'_>, line: &'a Line) -> impl Iterator<Item = Built> + 'a {
     within(of, |_| line.stand()).map(|(child, key, built)| {
-        let Some(aligned) = line.boxes else {
-            return built;
-        };
-        let sides = boxed_sides(child, line.axis);
+        let (sides, aligned) = line.box_of(child);
         let key = format!("box {key}");
-        // The box runs across the line, so what is in it stands along that.
-        match line.axis {
-            Axis::Horizontal => Column::new()
+        match line.axis() {
+            Axis::Horizontal => Row::new()
                 .key(key)
-                .align_items(Alignment::Stretch)
-                .justify(aligned)
+                .align_items(aligned)
                 .overflow_visible()
                 .sized(sides)
                 .child(built)
                 .into(),
-            Axis::Vertical => Row::new()
+            Axis::Vertical => Column::new()
                 .key(key)
-                .align_items(Alignment::Stretch)
-                .justify(aligned)
+                .align_items(aligned)
                 .overflow_visible()
                 .sized(sides)
                 .child(built)
@@ -100,13 +94,13 @@ macro_rules! open_or_round {
 }
 
 pub(super) fn row(of: &Drawing<'_>) -> Built {
-    let line = Line::of(&of.node.style, Axis::Horizontal);
+    let line = Line::of(&of.node.style, Axis::Horizontal, of.hugs);
     let place = lined_row(of, &line).sized(of.sides).dressed(&of.look);
     grouped!(open_or_round!(place, of), of).into()
 }
 
 pub(super) fn column(of: &Drawing<'_>) -> Built {
-    let line = Line::of(&of.node.style, Axis::Vertical);
+    let line = Line::of(&of.node.style, Axis::Vertical, of.hugs);
     let place = lined_column(of, &line).sized(of.sides).dressed(&of.look);
     grouped!(open_or_round!(place, of), of).into()
 }
@@ -130,7 +124,7 @@ fn lined_column(of: &Drawing<'_>, line: &Line) -> Column {
 }
 
 pub(super) fn stack(of: &Drawing<'_>) -> Built {
-    let pile = Pile::of(&of.seen.shown.page, of.node);
+    let pile = Pile::of(&of.seen.shown.page, of.node, of.hugs);
     let children = within(of, |child| pile.stand(child));
     let place = Stack::new()
         .padding_custom(padding(&of.node.style))
@@ -143,7 +137,7 @@ pub(super) fn stack(of: &Drawing<'_>) -> Built {
 
 /// What it holds is a row or a column as any other, and ends at its frame.
 pub(super) fn scroll(of: &Drawing<'_>, scroll: Scroll) -> Built {
-    let line = Line::of(&of.node.style, scroll.axis);
+    let line = Line::of(&of.node.style, scroll.axis, of.hugs);
     let bar = scrollbar(&of.paint);
     match scroll.axis {
         Axis::Horizontal => {

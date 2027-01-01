@@ -207,6 +207,22 @@ fn whatever_comes_or_goes_beside_it_what_is_used_is_the_same() {
     }
 }
 
+/// How a line aligns what is in it can be another with each page.
+#[test]
+fn however_its_line_aligns_it_what_is_used_is_the_same() {
+    let text = |key: &str| Thing::line(key, TextRole::Body, "text");
+    let others = [Align::Center, Align::End, Align::Stretch];
+    for axis in [Axis::Horizontal, Axis::Vertical] {
+        for other in others {
+            let page = |is_other| {
+                let align = if is_other { other } else { Align::Start };
+                beside((align, axis), text, |it| it, true)
+            };
+            keeps_all(&format!("{other:?} {axis:?}"), page);
+        }
+    }
+}
+
 fn keeps_all(what: &str, page: impl Fn(bool) -> Thing) {
     let mut harness = PageHarness::new(page(false));
     let (x, y) = harness.middle("list");

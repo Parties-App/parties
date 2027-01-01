@@ -876,7 +876,7 @@ These things `client.wit` got for the drawings; each is small and general.
 | A list whose rows can be moved | On `scroll`: `movable: bool`. Input `moved-to(key, before)`: the row, and the row it is to stand before, none for the end; a neighbour means the same on a page the plugin drew meanwhile, and a number would not. The row may stand there already, when it is put back. The client draws the lifted row, the line where it lands and the keys Alt+Up and Alt+Down | The queue. Without it: buttons "Up" and "Down" in each row |
 | An icon and a clear button in a text field | `text-field.icon: option<string>`, `clear: bool`; the label shows as the placeholder while the field is empty | The search. Without it: the label above, and a button beside the field |
 | A name for whoever does not see it | `node.name: option<text>`, on every node: read in place of what stands there. Without one a picture and a symbol are decoration. On a row, a column, a stack, a scene and a scroll it makes a group | The cards: without it nobody who cannot see them can play. The seats, the pot, the rows of the queue, the cross in each |
-| A button of a symbol alone | `button.bare: bool`: the label is its name and the hint under the pointer, and is drawn when the client does not have the symbol | The cross of a track, of the panel "Session" |
+| A button of a symbol alone | `button.bare: bool`: the label is its name and the hint under the pointer, and is drawn when the client does not have the symbol. The hint is one line of at most 60 characters, ends in an ellipsis if there is more, and stays 6 inside of the page; a page with no room for it has none. Its words are never dimmed, also when the button is. | The cross of a track, of the panel "Session" |
 | A text that is announced | `label.said: bool`: read out when it changes, politely, at most once a second, also when nobody can see it (`opacity` 0) | "Your turn", "You win 2,160", "Night Bus Home was added" |
 | A moment in a text | An argument `moment` of a message: `time`, `day` or `day-and-time`, written by the client in the zone of its user | "Since 20:14", "Plays at", "No track can start before 22:40". Without it: nobody can say a time of day, for a page is not told the zone |
 | Where the lines of a text lie | `label.align`: `start`, `center`, `end`, for each line of a text that wraps and for the only one in a wider node | "Make the window larger, or stop watching a stream...", "Search for a track or paste a link..." |
@@ -913,6 +913,8 @@ Each thing of the two plugins was held against the types on 2026-12-31. These ar
 - **A text that is only for those who see it** (the bet in front of a seat, whose name says it already). It is so with an empty name, or in a group.
 - **Room for what lies outside a node.** The ring of whoever speaks and the ring of a link are drawn around them, and a scroll and everything with a `radius` cut what they hold. So a page leaves at least 4 between them and such an edge.
 - **Room for the scroll bar.** It is the client's thin one and lies over the content. Under a row that scrolls sideways a page leaves 8 in the scroll; in a queue no text and no symbol stands in the last 8 at the right.
+- **Something dimmed as a whole.** `opacity` makes each thing in a node paler for itself, so where two of them lie on each other the lower one shows through a little. A page dims the picture and leaves plate and words as they are.
+- **How a colour goes over into another.** What a new page changes is there at once: colours, lines, opacity and fills do not blend. Only what the person does (hover, press, focus) blends, on that one control.
 
 **What a page is not told:** where the pointer is. So the handle and the cross of a track are always seen by whoever may use them, and do not appear under the pointer.
 
@@ -958,7 +960,7 @@ Places in the scene, as the left upper corner in the page; seats are 116 by 108,
 
 - **The user always sits at the lower side**, whichever seat they took. The others keep the order in which they act.
 - **Two to six players:** six seats. **Seven to nine:** three above, two at each side, and two below, the own one at the left. Seats that are free are not shown then, unless somebody can sit down.
-- A **seat** is the picture (64), the plate under it (name Label, chips Detail) and, on whoever is next, the ring (78) in `poker/turn`. The picture is an `avatar`, so the ring of speaking comes from the client by itself.
+- A **seat** is the picture (64), the plate under it (name Label, chips Detail) and, on whoever is next, the ring (78) in `poker/turn`. The picture is an `avatar`, so the ring of speaking comes from the client by itself. It is there at once and gone at once, without a fade.
 
 | Seat | Look |
 |---|---|
@@ -1079,7 +1081,7 @@ Row, padding 28, gap 36
 
 **One column:** padding 12; a block with cover 88 and beside it title, artist, link and who added it, each in a line of its own, then the bar, the times, who voted and "Skip" or "Vote to skip" (376 by 200), the search 40, the head, rows of 60 without "Plays at" and without who added it. On phones rows of 64, cross 44, search 44.
 
-**Track row in one column:** padding 0, at the left 6; gap 10; handle 16, cover 44, words fill, length 40, cross 32. The second line of the words is the artist (`detail`) and, 8 beside it, the link. At 400 the words have 198, at 380 still 178; "SoundCloud"
+**Track row in one column:** padding 0, at the left 6; gap 10; handle 16, cover 44, words fill, length 40, cross 32. The second line of the words is the artist (`detail`) and, 8 beside it, the link. Title and second line have a gap of 0, because the link is 28 high whatever its role. At 400 the words have 198, at 380 still 178; "SoundCloud"
 with its icon takes about 91 of that. Below 380 the length goes, so at 340 there are 188 and at 320, the least, 168: about 69 for the artist, who is cut with an ellipsis when that is too little.
 
 ### States

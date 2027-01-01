@@ -11,7 +11,10 @@ use lurq::{
 use super::picture::picture as pictured;
 use crate::{
     model::{Avatar, Picture, Presence},
-    theme::{Animated, Enter, Exit, TextRole, Tokens, typography::text},
+    theme::{
+        Animated, Enter, Exit, TextRole, Tokens,
+        typography::{text, text_at_once},
+    },
 };
 
 /// Diameter of the presence dot, ring included.
@@ -180,7 +183,13 @@ pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stac
                 ))
                 .border_inside(1.0, tokens.monogram_border)
                 .opacity(opacity)
-                .child(text(monogram_role(size), tokens.text, &avatar.initials)),
+                .child({
+                    let build = match look.on_page {
+                        Some(_) => text_at_once,
+                        None => text,
+                    };
+                    build(monogram_role(size), tokens.text, &avatar.initials)
+                }),
         ),
     };
 

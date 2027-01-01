@@ -166,7 +166,8 @@ asks for frames: false
 | 2,000 nodes, a few changes, 30 times a second | 1.2 ms of the window's thread a page with 3 changes, 5.8 ms with 30: 4 and 17 % of its time | 300 pages each, `plugin_page_load list` |
 | 2,000 nodes, all new | 41 to 51 ms, once | six kinds of pages and a list |
 | The same each time | 43 ms a page | 10 pages, `turns` |
-| Whatever changes, one page or four | 21 to 33 % of the window's time; a single turn up to 101 ms | 4 seconds each, `share` |
+| Whatever changes, one page or four | 15 to 34 % of the window's time; a single turn up to 149 ms, that of 1,999 buttons with another fill | 4 seconds each, three times, `share`; four of the twelve are the next line |
+| The opacity, the fill or the ink of 1,999 nodes, or all buttons off | 29 to 34 %. While colours blended it was 52 to 60 % for the first three, for the frames of the blend were not counted | 4 seconds each, three times after and twice before, on one PC, `share` |
 | 256 KiB of new texts | 33 ms | 10 pages, `texts` |
 | Decoding a picture of 4,096 by 4,096 | 85 ms on its own thread, and 1.2 ms at most of the window's meanwhile | 64 in a row, `pictures` |
 

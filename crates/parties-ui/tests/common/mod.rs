@@ -14,6 +14,7 @@ pub mod audit;
 pub mod authors;
 pub mod canvas;
 pub mod chat;
+pub mod colours;
 pub mod dice;
 pub mod entrance;
 pub mod key;

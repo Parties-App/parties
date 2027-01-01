@@ -14,6 +14,13 @@ use super::{PARTY_MS, PageBoard, Picture, Thing, button, cover, people, plain};
 const TWO_COLUMNS: f32 = 860.0;
 /// Narrower than this the rows go without the length of their track.
 const LENGTHS: f32 = 380.0;
+/// The columns of a row where there are two on the page, and what is between
+/// them.
+const BY: f32 = 84.0;
+const LENGTH: f32 = 40.0;
+const PLAYS_AT: f32 = 48.0;
+const CROSS: f32 = 32.0;
+const WIDE_ROW_GAP: f32 = 12.0;
 
 struct Track {
     title: &'static str,
@@ -156,7 +163,7 @@ fn two_columns() -> Thing {
         .filling()
         .reaching()
         .gap(16.0)
-        .holding([search(), head(), queue(wide_row)]);
+        .holding([search(), wide_head(), queue(wide_row)]);
     ground(
         Thing::row("music")
             .gap(36.0)
@@ -178,7 +185,7 @@ fn one_column(has_lengths: bool) -> Thing {
         .filling()
         .gap(12.0)
         .holding([playing_cover(88.0, 12.0), words]);
-    let votes = Thing::line("votes", TextRole::Caption, "2 of 3 want to skip it").filling();
+    let votes = Thing::line("votes", TextRole::Caption, "2 of 4 votes").filling();
     let skip = Thing::button("skip", Weight::Normal, "Vote to skip");
     let foot = Thing::row("foot")
         .filling()
@@ -275,7 +282,7 @@ fn added_by() -> Thing {
 }
 
 fn skip() -> Thing {
-    let votes = Thing::line("votes", TextRole::Strong, "2 of 3 want to skip it");
+    let votes = Thing::line("votes", TextRole::Strong, "2 of 4 votes to skip");
     let who = Thing::line("who", TextRole::Detail, "Mika and Sara");
     let words = Thing::column("votes and who")
         .filling()
@@ -310,6 +317,25 @@ fn search() -> Thing {
     })
 }
 
+/// What the columns of the rows are stands over them.
+fn wide_head() -> Thing {
+    let over = |key: &str, words: &str, width| {
+        let words = Thing::line(key, TextRole::Caption, words).wide(width);
+        words.ink(ThemeColor::QuietInk)
+    };
+    Thing::row("columns")
+        .filling()
+        .gap(WIDE_ROW_GAP)
+        .styled(middle)
+        .holding([
+            head(),
+            over("head by", "Added by", BY),
+            at_the_end(over("head length", "Length", LENGTH)),
+            at_the_end(over("head plays at", "Plays at", PLAYS_AT)),
+            Thing::row("head cross").wide(CROSS),
+        ])
+}
+
 fn head() -> Thing {
     let next = Thing::line("head next", TextRole::Heading, "Next");
     let sum = Thing::line("head sum", TextRole::Caption, "7 tracks, 30 minutes").filling();
@@ -340,18 +366,18 @@ fn wide_row(at: usize, track: &Track) -> Thing {
     let face = Thing::avatar(key("face"), track.by.0, 22.0).named("");
     let name = Thing::line(key("name"), TextRole::Detail, track.by.1).filling();
     let by = Thing::row(key("by"))
-        .wide(84.0)
+        .wide(BY)
         .gap(8.0)
         .styled(middle)
         .holding([face, name]);
-    lying(at, 72.0, 10.0, 12.0).holding([
+    lying(at, 72.0, 10.0, WIDE_ROW_GAP).holding([
         handle(at),
         cover_in_row(at, 52.0),
         words,
         link,
         by,
-        figures(&key("length"), track.length, 40.0),
-        figures(&key("plays at"), track.plays_at, 48.0),
+        figures(&key("length"), track.length, LENGTH),
+        figures(&key("plays at"), track.plays_at, PLAYS_AT),
         cross(at, track),
     ])
 }
@@ -361,9 +387,10 @@ fn narrow_row(at: usize, track: &Track, has_length: bool) -> Thing {
     let key = |what: &str| format!("{what} {at}");
     let under = Thing::row(key("under")).filling().gap(8.0).styled(middle);
     let under = under.holding([artist(at, track), link(&key("row"))]);
-    let words = Thing::column(key("words")).filling().gap(2.0);
+    // The link in the second line is higher than its words.
+    let words = Thing::column(key("words")).filling();
     let words = words.holding([title(at, track), under]);
-    let length = has_length.then(|| figures(&key("length"), track.length, 40.0));
+    let length = has_length.then(|| figures(&key("length"), track.length, LENGTH));
     let mut parts = vec![handle(at), cover_in_row(at, 44.0), words];
     parts.extend(length);
     parts.push(cross(at, track));
@@ -399,8 +426,11 @@ fn artist(at: usize, track: &Track) -> Thing {
 
 /// Figures end in one line from row to row.
 fn figures(key: &str, figures: &str, width: f32) -> Thing {
-    let figures = Thing::line(key, TextRole::Detail, figures).wide(width);
-    figures.changed(|element| {
+    at_the_end(Thing::line(key, TextRole::Detail, figures).wide(width))
+}
+
+fn at_the_end(words: Thing) -> Thing {
+    words.changed(|element| {
         if let Element::Text(label) = element {
             label.align = TextAlign::End;
         }
@@ -409,5 +439,5 @@ fn figures(key: &str, figures: &str, width: f32) -> Thing {
 
 fn cross(at: usize, track: &Track) -> Thing {
     let remove = format!("Remove {}", track.title);
-    Thing::sign(format!("cross {at}"), "close", &remove).sized(32.0, 32.0)
+    Thing::sign(format!("cross {at}"), "close", &remove).sized(CROSS, 32.0)
 }

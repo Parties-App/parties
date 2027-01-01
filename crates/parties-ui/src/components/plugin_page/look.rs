@@ -19,6 +19,8 @@ use crate::theme::{Surface, TextRole, Tokens, tokens::CARD_SHADOW};
 
 /// The colours a node is drawn in: those of the client, as pale as the node is.
 pub(super) struct Paint<'a> {
+    /// As they are where nothing is faded.
+    pub full: &'a Tokens,
     tokens: Cow<'a, Tokens>,
     /// From 0 to 1.
     pub seen: f32,
@@ -33,13 +35,13 @@ impl Deref for Paint<'_> {
 }
 
 impl<'a> Paint<'a> {
-    pub fn of(tokens: &'a Tokens, seen: f32) -> Self {
+    pub fn of(full: &'a Tokens, seen: f32) -> Self {
         let tokens = if seen < 1.0 {
-            Cow::Owned(pale(tokens, seen))
+            Cow::Owned(pale(full, seen))
         } else {
-            Cow::Borrowed(tokens)
+            Cow::Borrowed(full)
         };
-        Self { tokens, seen }
+        Self { full, tokens, seen }
     }
 
     /// Each word of a page for a colour is one of the client's, so that it follows

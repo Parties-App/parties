@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use parties_plugin_api::page::{
-    Align, Axis, Color, Element, Fill, Justify, Page, Progress, ProgressValue, Scroll, Shadow,
-    Shape, Sides, TextRole, Timed, Weight,
+    Align, Axis, Color, Element, Fill, Justify, Page, Progress, ProgressValue, Scroll, Shape,
+    Sides, TextRole, Timed, Weight,
 };
 
 use super::{PARTY_MS, PageBoard, Thing, button, people, plain};
@@ -21,13 +21,15 @@ const TURN: [u8; 4] = [0xFF, 0xC5, 0x34, 0xFF];
 const WON: [u8; 4] = [0x8F, 0xE3, 0xB6, 0xFF];
 const LOST: [u8; 4] = [0xFF, 0xA9, 0xA0, 0xFF];
 
-/// From this width on the panel stands beside the seats.
-const BESIDE: f32 = 640.0;
+/// From this width on the page has more room around everything.
+const WIDE: f32 = 640.0;
+/// From this width on the panel "This session" stands beside the seats.
+const BESIDE: f32 = 1_040.0;
 
 const SEATS: [(u64, &str, &str, &str); 5] = [
     (2, "Mika", "3,160", "+1,160"),
-    (3, "Sara", "1,880", "-120"),
-    (4, "Ivan", "640", "-1,360"),
+    (3, "Sara", "1,880", "\u{2212}120"),
+    (4, "Ivan", "640", "\u{2212}1,360"),
     (5, "Leo", "2,000", "0"),
     (6, "Yuki", "2,320", "+320"),
 ];
@@ -42,7 +44,7 @@ pub fn poker_session(width: f32, touch: bool) -> (Arc<Page>, PageBoard) {
 }
 
 fn root(width: f32) -> Thing {
-    let is_wide = width >= BESIDE;
+    let is_wide = width >= WIDE;
     let table = Thing::column("table").filling().reaching().gap(14.0);
     let table = table.holding([
         seats(),
@@ -50,7 +52,7 @@ fn root(width: f32) -> Thing {
         turn(),
         bar(is_wide),
     ]);
-    let (root, inside) = if is_wide {
+    let (root, inside) = if width >= BESIDE {
         (Thing::row("poker"), vec![table, session()])
     } else {
         (Thing::column("poker"), vec![table])
@@ -87,7 +89,6 @@ fn plate(thing: Thing) -> Thing {
         style.fill = Some(Fill::Solid(Color::Rgba(PLATE)));
         style.border = Some(Color::Rgba(PLATE_LINE));
         style.radius = 14.0;
-        style.shadow = Some(Shadow::Large);
         style.padding = all(12.0);
     })
 }
@@ -98,20 +99,22 @@ fn seats() -> Thing {
         let key = |what: &str| format!("{what} {member}");
         let is_out = member == 5;
         let seat = plate(Thing::column(key("seat"))).wide(88.0).gap(6.0);
-        let seat = seat.named(&format!("{name}, {chips} chips")).holding([
-            Thing::avatar(key("face"), member, 40.0),
+        let face = Thing::avatar(key("face"), member, 40.0);
+        let (face, plays) = if is_out {
+            (folded(&key("folded"), face), ", folded")
+        } else {
+            (face, "")
+        };
+        let said = format!("{name}, {chips} chips{plays}");
+        let seat = seat.named(&said).holding([
+            face,
             colored(Thing::line(key("name"), TextRole::Label, name), IVORY),
             colored(
                 Thing::line(key("chips"), TextRole::Caption, chips),
                 IVORY_QUIET,
             ),
         ]);
-        seat.styled(|style| {
-            style.align = Align::Center;
-            // The list they scroll in ends at its edge, and would cut it.
-            style.shadow = None;
-            style.opacity = if is_out { 0.4 } else { 1.0 };
-        })
+        seat.styled(|style| style.align = Align::Center)
     });
     let scroll = Scroll {
         axis: Axis::Horizontal,
@@ -126,6 +129,15 @@ fn seats() -> Thing {
         // For the bar of the scroll, which lies over what it holds.
         style.padding.bottom = 8.0;
     })
+}
+
+/// Only the picture is dimmed: who it is and what they have stays to be read.
+fn folded(key: &str, face: Thing) -> Thing {
+    let word = colored(Thing::line(key, TextRole::Caption, "Folded"), IVORY);
+    let place = Thing::stack(format!("{key} place")).filling().high(40.0);
+    place
+        .styled(|style| (style.align, style.justify) = (Align::Center, Justify::Center))
+        .holding([face.styled(|style| style.opacity = 0.28), word])
 }
 
 /// Whose turn it is, how long they have, and that as a bar.
@@ -178,9 +190,9 @@ fn bar(is_wide: bool) -> Thing {
 fn session() -> Thing {
     let rows = SEATS.map(|(member, name, _, won)| {
         let key = |what: &str| format!("{what} of {member}");
-        let color = match won.as_bytes()[0] {
-            b'+' => WON,
-            b'-' => LOST,
+        let color = match won.chars().next() {
+            Some('+') => WON,
+            Some('\u{2212}') => LOST,
             _ => IVORY_QUIET,
         };
         let row = Thing::row(key("row")).filling().high(24.0).gap(8.0);
@@ -194,10 +206,6 @@ fn session() -> Thing {
         Thing::line("session title", TextRole::Heading, "This session"),
         IVORY,
     );
-    let cross = colored(Thing::sign("session close", "close", "Close"), IVORY_QUIET);
-    let head = Thing::row("session head")
-        .filling()
-        .styled(|style| style.align = Align::Center);
     let since = Thing::line("since", TextRole::Caption, "Since 20:14, 42 hands");
     let line = Thing::new("session line", Element::Divider);
     plate(Thing::column("session"))
@@ -206,7 +214,7 @@ fn session() -> Thing {
         .gap(8.0)
         .holding(
             [
-                head.holding([title.filling(), cross.sized(28.0, 28.0)]),
+                title,
                 colored(since, IVORY_QUIET),
                 colored(line, PLATE_LINE),
             ]

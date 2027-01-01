@@ -174,6 +174,49 @@ fn flat(things: impl IntoIterator<Item = Thing>) -> Arc<Page> {
     list.holding(things).page()
 }
 
+/// What of a page has another look each time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flicker {
+    /// How much is seen of all of it.
+    Opacity,
+    /// Which of its buttons can be pressed.
+    Off,
+    /// The fill of its buttons.
+    Fill,
+    /// The colour of its texts.
+    Ink,
+}
+
+impl Flicker {
+    pub const ALL: [Self; 4] = [Self::Opacity, Self::Off, Self::Fill, Self::Ink];
+}
+
+/// A flat list of so many texts, or buttons of a symbol, that all have another
+/// look each time and stay where they are.
+pub fn flickering(what: Flicker, round: u32, count: u32) -> Arc<Page> {
+    let color = Color::Rgba([(round * 40 % 256) as u8, 120, 200, 255]);
+    let things = (0..count).map(|at| {
+        let sign = || Thing::sign(format!("sign {at}"), "close", "Remove");
+        let text = || Thing::line(format!("text {at}"), TextRole::Body, "x");
+        match what {
+            Flicker::Opacity => text(),
+            Flicker::Ink => text().styled(|style| style.ink = Some(color)),
+            Flicker::Fill => sign().styled(|style| style.fill = Some(Fill::Solid(color))),
+            Flicker::Off => sign().changed(|element| {
+                if let Element::Button(button) = element {
+                    button.enabled = (at + round) % 5 > 1;
+                }
+            }),
+        }
+    });
+    let list = Thing::scroll("list").filling().reaching().holding(things);
+    let seen = match what {
+        Flicker::Opacity => 1.0 - (round % 5) as f32 / 10.0,
+        _ => 1.0,
+    };
+    list.styled(|style| style.opacity = seen).page()
+}
+
 /// So many long texts in a column that is a pixel wider or narrower each time:
 /// one node differs, and all lines break elsewhere.
 pub fn other_width(round: u32, count: usize) -> Arc<Page> {

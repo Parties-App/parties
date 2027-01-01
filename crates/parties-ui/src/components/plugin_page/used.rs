@@ -5,7 +5,7 @@
 //! they were pressed: where a link leads is asked and opened by whoever shows
 //! the page.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use lurq::{
     app::events::MouseEvent,
@@ -18,7 +18,7 @@ use parties_plugin_api::page::{Button, Length, Link, Weight};
 use super::{
     hint::with_hint,
     holders::padding,
-    look::{Dressed, role},
+    look::{Dressed, Paint, role},
     node::{Drawing, ICON, NodeView, covering},
     pictures::Pixels,
     place::{Placed, Side},
@@ -26,15 +26,15 @@ use super::{
 };
 use crate::{
     components::{
-        control::{Off, Said, control, edgeless_stop, filled},
+        control::{INERT, Off, Said, control, edgeless_stop, filled},
         icon::{Icon, icon},
-        surface::{FILL, surfaced},
+        surface::FILL,
     },
     theme::{
-        Animated, TextRole, Tokens,
-        motion::clear,
+        Animated, Surface, TextRole, Tokens,
+        motion::{self, clear},
         tokens::{RADIUS_CHIP, RADIUS_CONTROL},
-        typography::text,
+        typography::text_at_once,
     },
 };
 
@@ -46,6 +46,9 @@ const BUTTON_GAP: f32 = 8.0;
 const LEAST: f32 = 28.0;
 /// The same for a finger.
 const LEAST_TOUCH: f32 = 44.0;
+/// How much is seen of the words of a primary button that is off, where [`INERT`]
+/// of its fill is. They lie on that, and as pale as it they could not be read.
+const WORDS_OFF: f32 = 0.7;
 const LINK_GAP: f32 = 6.0;
 const LINK_ICON: f32 = 14.0;
 const LINK_ICON_TOUCH: f32 = 16.0;
@@ -61,7 +64,7 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
     let is_bare = button.bare && face.is_none() && sign.is_some();
     let label = of.seen.text();
 
-    let (mut place, own_ink) = weighed(of, button);
+    let (mut place, own_ink) = weighed(view, of, button);
     // What the page gives stands in the place of what the client has.
     if of.node.style.radius <= 0.0 {
         place = place.rounded(RADIUS_CONTROL);
@@ -79,8 +82,8 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
     };
     let mut sides = of.sides;
     let own_height = if is_touch { LEAST_TOUCH } else { BUTTON };
-    if of.node.style.height == Length::Content && sides.height == Side::Own {
-        sides.height = Side::Pixels(own_height);
+    if of.node.style.height == Length::Content {
+        sides = sides.otherwise_high(own_height);
     }
     if is_bare && sides.width == Side::Own {
         sides.width = Side::Pixels(own_height);
@@ -90,14 +93,18 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
         .spacing(if gap > 0.0 { gap } else { BUTTON_GAP })
         .align_items(Alignment::Center)
         .justify(Justify::Center)
-        .sized(sides)
-        .min_size(least(is_touch), least(is_touch))
+        .sized(sides.at_least(least(is_touch), least(is_touch)))
         .called(of.seen.name().unwrap_or(label))
         .ref_element(view.place())
         .on_focus(focused(view, of, true))
         .on_blur(focused(view, of, false));
 
-    let ink = of.paint.ink(&of.node.style, own_ink);
+    let ink = if button.weight == Weight::Primary && !button.enabled {
+        let words = Paint::of(of.paint.full, of.paint.seen * WORDS_OFF / INERT);
+        words.ink(&of.node.style, words.text)
+    } else {
+        of.paint.ink(&of.node.style, own_ink)
+    };
     place = place.dressed(&of.look);
     if let Some(face) = face {
         let radius = of.node.style.radius;
@@ -115,7 +122,7 @@ pub(super) fn button(view: &NodeView, of: &Drawing<'_>, button: &Button) -> Buil
         place = place.with_children(sign.map(|sign| icon(sign, ICON, ink)));
         if !is_bare {
             let role = label_role(is_touch, button.weight);
-            place = place.child(text(role, ink, label));
+            place = place.child(text_at_once(role, ink, label));
         }
     }
     place = if button.enabled {
@@ -140,39 +147,57 @@ const fn label_role(is_touch: bool, weight: Weight) -> TextRole {
 }
 
 /// The client's look of a button of this weight, and the colour of its words.
-fn weighed(of: &Drawing<'_>, button: &Button) -> (Pressed, Color) {
+fn weighed(view: &NodeView, of: &Drawing<'_>, button: &Button) -> (Pressed, Color) {
     let tokens: &Tokens = &of.paint;
+    let on = |surface: Surface, hover: Color| {
+        let place = control(tokens)
+            .background(surface.fill)
+            .border_inside(1.0, surface.border)
+            .rounded(surface.radius);
+        hovered(place, view, of, button, hover)
+    };
     match button.weight {
         Weight::Primary => (filled(tokens), tokens.on_accent),
-        Weight::Normal => {
-            let place = surfaced!(control(tokens), tokens.control);
-            (
-                hovered(place, button, tokens.control_hover.fill),
-                tokens.text,
-            )
-        }
+        Weight::Normal => (on(tokens.control, tokens.control_hover.fill), tokens.text),
         Weight::Quiet => {
             let fill = tokens.control_hover.fill;
             let place = control(tokens).background(clear(fill));
-            (hovered(place, button, fill), tokens.text_secondary)
+            (
+                hovered(place, view, of, button, fill),
+                tokens.text_secondary,
+            )
         }
         Weight::Danger => {
-            let place = surfaced!(control(tokens), tokens.control_danger);
-            (
-                hovered(place, button, tokens.control_danger.border),
-                tokens.danger_label,
-            )
+            let hover = tokens.control_danger.border;
+            (on(tokens.control_danger, hover), tokens.danger_label)
         }
     }
 }
 
-/// Only what can be pressed answers the pointer.
-fn hovered(place: Pressed, button: &Button, fill: Color) -> Pressed {
-    if button.enabled {
-        place.hover_tint(fill)
-    } else {
-        place
+/// Only what can be pressed answers the pointer. It blends as all in the window
+/// does, unless it is the page that changes it.
+fn hovered(
+    place: Pressed,
+    view: &NodeView,
+    of: &Drawing<'_>,
+    button: &Button,
+    fill: Color,
+) -> Pressed {
+    if !button.enabled {
+        return place;
     }
+    let under = view.under();
+    let left = under.clone();
+    let blend = if of.is_by_person {
+        motion::fill()
+    } else {
+        motion::fill().duration(Duration::ZERO)
+    };
+    place
+        .hovered(move |style| style.background(fill))
+        .transition(blend)
+        .on_mouse_enter(move || under.set(true))
+        .on_mouse_leave(move || left.set(false))
 }
 
 pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
@@ -180,8 +205,8 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
     let ink = of.paint.ink(&of.node.style, of.paint.accent_text);
     let is_lit = view.lit.get();
     let line = if is_lit { ink } else { clear(ink) };
-    let words =
-        text(role(link.role), ink, of.seen.text()).underline(TextUnderline::new().color(line));
+    let words = text_at_once(role(link.role), ink, of.seen.text())
+        .underline(TextUnderline::new().color(line));
     let glyph = if is_touch { LINK_ICON_TOUCH } else { LINK_ICON };
     let lights = |is_lit: bool| {
         let lit = view.lit.clone();
@@ -195,8 +220,7 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
         .spacing(LINK_GAP)
         .align_items(Alignment::Center)
         .rounded(RADIUS_CHIP)
-        .sized(of.sides)
-        .min_height(least(is_touch))
+        .sized(of.sides.at_least(0.0, least(is_touch)))
         .dressed(&of.look)
         .called(of.seen.name().unwrap_or_else(|| of.seen.text()))
         .on_mouse_enter(lights(true))

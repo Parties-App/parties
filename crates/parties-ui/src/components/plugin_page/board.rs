@@ -42,6 +42,9 @@ pub struct PagePerson {
 /// It takes whatever comes, as often as it comes, and draws the newest of it when
 /// it has its turn ([`super::turns`]). What the person reads and presses until
 /// then is the page that is drawn.
+///
+/// It has one view at a time: what is drawn, and the turn it has for that, are
+/// kept once for a board. A page that is to be seen in two places has two.
 #[derive(Clone)]
 pub struct PageBoard(Arc<Board>);
 
@@ -93,6 +96,8 @@ struct Pages {
 pub(super) struct Seen {
     pub shown: Arc<Shown>,
     pub index: u32,
+    /// How often the page had it drawn anew.
+    pub wakes: u32,
 }
 
 impl Seen {
@@ -227,9 +232,13 @@ impl PageBoard {
     /// `None` once the page does not have it any more.
     pub(super) fn node(&self, key: &str) -> Option<Seen> {
         let shown = self.0.shown();
-        shown.spots.get(key)?.wakes.get();
+        let wakes = shown.spots.get(key)?.wakes.get();
         let (index, _) = shown.node(key)?;
-        Some(Seen { shown, index })
+        Some(Seen {
+            shown,
+            index,
+            wakes,
+        })
     }
 
     /// The person pressed the node with this key.

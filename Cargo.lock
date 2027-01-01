@@ -5145,6 +5145,7 @@ dependencies = [
  "wgpu",
  "winit",
  "wit-component",
+ "zeroize",
 ]
 
 [[package]]

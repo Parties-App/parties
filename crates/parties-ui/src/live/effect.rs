@@ -31,7 +31,7 @@ pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, NotLinked};
 pub use self::lists::{Page, PageKind, Rows};
 pub use self::plugins::{
     AddingCall, AddingDone, ListNumber, NamedPlugin, PluginAnswer, PluginAsk, PluginCall,
-    PluginDone,
+    PluginDone, SaveNumber,
 };
 pub use self::reports::{
     LoadedReports, ReportAnswer, ReportAsk, ReportCall, ReportDone, ReportRows, SettledBy,

@@ -20,7 +20,7 @@ use super::{
     control::{Grouped, Said, control, filled},
     icon::{Icon, icon},
     party_audit, party_channels, party_codes, party_members, party_overview,
-    party_plugins::{AddPlace, PartyPlugins, PluginsProps, add_from_file},
+    party_plugins::{AddPlace, PartyPlugins, PluginsProps, SettingsBar, add_from_file},
     party_profile,
     party_reports::{PartyReports, ReportsPlace, ReportsProps},
     party_roles,
@@ -281,6 +281,9 @@ impl Component for PartySettings {
             PartySettingsPage::Plugins => {
                 let props = PluginsProps::new(model.clone(), self.add_plugin.clone());
                 content = content.height(FILL).child(ctx.mount::<PartyPlugins>(props));
+                if admin.plugins.settings().is_some() {
+                    bar = Some(Stack::new().child(ctx.mount::<SettingsBar>(model.clone())));
+                }
             }
             PartySettingsPage::JoinCodes => {
                 content = content.child(party_codes::page(&tokens, &model, &admin));
@@ -344,6 +347,12 @@ impl Component for PartySettings {
             )),
         );
         if let Some(bar) = bar {
+            // The space over it is that under the last card, where the page
+            // does not scroll behind the edge.
+            let over = match page {
+                PartySettingsPage::Plugins => 0.0,
+                _ => PANEL_GAP,
+            };
             page_column = page_column.child(
                 Column::new()
                     .key("party-settings-bar")
@@ -351,12 +360,7 @@ impl Component for PartySettings {
                     .leaving(tokens.motion, Exit::Fade)
                     .width(FILL)
                     .max_width(PAGE_MOST)
-                    .padding_custom(
-                        Padding::new()
-                            .top(PANEL_GAP)
-                            .right(PANEL_GAP)
-                            .bottom(PANEL_GAP),
-                    )
+                    .padding_custom(Padding::new().top(over).right(PANEL_GAP).bottom(PANEL_GAP))
                     .child(bar),
             );
         }
@@ -464,13 +468,13 @@ pub(crate) fn divider(tokens: &Tokens, (above, below): (f32, f32)) -> Column {
 /// The value in use, drawn as the closed field of a list.
 pub(crate) fn list_field(
     tokens: &Tokens,
-    id: &'static str,
+    id: impl Into<String>,
     glyph: Option<Icon>,
     value: &str,
 ) -> Button {
     let mut field = surfaced!(
         control(tokens)
-            .id(id)
+            .id(id.into())
             .height(TALL_ROW)
             .padding_horizontal(12.0)
             .spacing(8.0)

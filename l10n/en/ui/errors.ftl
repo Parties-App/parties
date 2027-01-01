@@ -518,6 +518,9 @@ failed-turn-on-plugin = Could not turn { $plugin } on.
 failed-turn-off-plugin = Could not turn { $plugin } off.
 
 # $plugin (String) - the name of a plugin
+failed-save-plugin-settings = Could not save the settings of { $plugin }.
+
+# $plugin (String) - the name of a plugin
 failed-save-plugin-channels = Could not change the channels of { $plugin }.
 
 # $plugin (String) - the name of a plugin

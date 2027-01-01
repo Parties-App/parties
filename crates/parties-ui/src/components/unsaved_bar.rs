@@ -4,7 +4,7 @@
 use lurq::{
     components::{Button, Rect, Row, Stack},
     layout::Alignment,
-    node::padding::Padding,
+    node::{Element, padding::Padding},
 };
 
 use super::{
@@ -14,11 +14,11 @@ use super::{
     swapped,
 };
 use crate::{
-    commands::AdminCommand,
+    commands::Command,
     msg,
     theme::{
         Enter, TextRole, Tokens,
-        typography::{fixed, text},
+        typography::{fixed, paragraph, text},
     },
     view_model::ShellModel,
 };
@@ -59,7 +59,7 @@ pub(crate) fn unsaved_bar(
     model: &ShellModel,
     page: &str,
     unsaved: Option<Unsaved>,
-    (reset, save): (AdminCommand, AdminCommand),
+    (reset, save): (impl Into<Command>, impl Into<Command>),
 ) -> Stack {
     let row = |state: &str| {
         Row::new()
@@ -105,7 +105,7 @@ pub(crate) fn unsaved_bar(
                 Unsaved::Change(line) => (
                     tokens.text_secondary,
                     line,
-                    save_button("").on_click(model.admin(save)),
+                    save_button("").on_click(model.command(save.into())),
                 ),
                 Unsaved::Saving(line) => {
                     (tokens.text_secondary, line, at_rest(save_button("-idle")))
@@ -115,11 +115,18 @@ pub(crate) fn unsaved_bar(
                 }
             };
             let title = fixed(TextRole::LabelStrong, tokens.text, msg::common_unsaved());
-            let line = text(TextRole::Body, color, line).id(format!("{page}-unsaved-summary"));
+            let summary = format!("{page}-unsaved-summary");
+            // What keeps a save back is said whole, on a second line if need be.
+            let line: Element = if matches!(unsaved, Unsaved::Problem(_)) {
+                let line = paragraph(TextRole::Body, color, line);
+                line.id(summary).flex(1.0).into()
+            } else {
+                text(TextRole::Body, color, line).id(summary).into()
+            };
             let row = row("unsaved")
                 .child(dot(tokens.accent))
                 .child(words().child(title).child(line))
-                .child(reset_button("").on_click(model.admin(reset)))
+                .child(reset_button("").on_click(model.command(reset.into())))
                 .child(save_button);
             ("unsaved", row)
         }

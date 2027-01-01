@@ -3,6 +3,7 @@
 use parties_plugin_api::limits::{MAX_SETTING_CHARS, MAX_SETTING_ROLES};
 use parties_plugin_api::manifest::{Choice, SettingKind, ValueError};
 use parties_proto::limits::MAX_PLUGIN_SETTING_LEN;
+use parties_proto::v2::{PluginChoice, PluginSetting, PluginSettingKind};
 use proptest::prelude::*;
 
 fn number(step: Option<f64>) -> SettingKind {
@@ -169,4 +170,51 @@ proptest! {
             }
         }
     }
+}
+
+/// Whoever fills a setting in has only what the server lists of it.
+#[test]
+fn a_listed_setting_is_read_as_the_server_reads_it() {
+    let listed = |kind: PluginSettingKind, value: &str, is_set| PluginSetting {
+        kind: kind.into(),
+        value: value.to_owned(),
+        is_set,
+        most_chars: 5,
+        least: -1.0,
+        most: 1.0,
+        choices: ["queue", "stopped"]
+            .map(|value| PluginChoice {
+                value: value.to_owned(),
+                label: "label".to_owned(),
+            })
+            .to_vec(),
+        ..PluginSetting::default()
+    };
+    let stepped = PluginSetting {
+        step: 0.1,
+        ..listed(PluginSettingKind::Number, "-0", false)
+    };
+    for (setting, kind) in [
+        (listed(PluginSettingKind::Text, "", false), TEXT),
+        (listed(PluginSettingKind::Secret, "", true), SECRET),
+        (listed(PluginSettingKind::Number, "-0", false), number(None)),
+        (stepped, number(Some(0.1))),
+        (listed(PluginSettingKind::Toggle, "true", false), TOGGLE),
+        (listed(PluginSettingKind::Choice, "queue", false), choice()),
+        (
+            listed(PluginSettingKind::Roles, "7", true),
+            SettingKind::Roles,
+        ),
+    ] {
+        assert_eq!(SettingKind::of_listed(&setting), Some(kind), "{setting:?}");
+    }
+    // A value somebody gave it is not the plugin's own.
+    let given = listed(PluginSettingKind::Toggle, "true", true);
+    let without = SettingKind::Toggle { default: None };
+    assert_eq!(SettingKind::of_listed(&given), Some(without));
+    let newer = PluginSetting {
+        kind: 99,
+        ..PluginSetting::default()
+    };
+    assert_eq!(SettingKind::of_listed(&newer), None);
 }

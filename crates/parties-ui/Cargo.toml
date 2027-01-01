@@ -86,6 +86,9 @@ parties-core = { path = "../parties-core", optional = true }
 # settings), read for Home and Settings and written when the user changes
 # them.
 parties-store = { path = "../parties-store", optional = true }
+# Wipes what is typed into the settings of a plugin, which may be a key or a
+# password (MIT OR Apache-2.0).
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 # What holds the PIN of a security key while it is typed and passed on; and,
 # for `live`, a new identity and its recovery phrase, join links and codes,
 # the six words of a server key.

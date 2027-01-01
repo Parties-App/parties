@@ -29,6 +29,7 @@ pub mod people;
 pub mod phone;
 pub mod phone_chat;
 pub mod phone_reports;
+pub mod plugin_settings;
 pub mod presses;
 pub mod reports_page;
 pub mod room;

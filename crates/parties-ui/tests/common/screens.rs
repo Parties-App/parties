@@ -489,6 +489,12 @@ fn plugins() -> Vec<Screen> {
         ),
         ("the channels", party_plugins::glass_plugin_channels(&none)),
         ("removing one", party_plugins::glass_plugin_remove(&none)),
+        ("settings", party_plugins::glass_plugin_settings(&none)),
+        ("wrong", party_plugins::glass_plugin_settings_wrong(&none)),
+        (
+            "missing",
+            party_plugins::glass_plugin_settings_missing(&none),
+        ),
     ];
     all.extend(states.map(|(name, state)| screen(&format!("plugins / {name}"), state)));
     all

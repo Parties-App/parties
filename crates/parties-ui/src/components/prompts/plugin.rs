@@ -6,6 +6,7 @@ mod adding;
 use lurq::{
     components::{Button, Column, Row, ScrollVertical},
     layout::{Alignment, layout_kind::Justify},
+    node::padding::Padding,
 };
 
 use super::super::{
@@ -15,7 +16,7 @@ use super::super::{
     settings::switch,
     surface::{FILL, gap, scrollbar},
 };
-use super::{TITLE, danger_button};
+use super::{PADDING, TITLE, danger_button};
 use crate::{
     commands::{Command, PluginCommand},
     model::{AdminChannel, PluginChannel, PluginChannels, PluginDialog, PluginRemoval},
@@ -31,7 +32,7 @@ use crate::{
 pub(super) const WIDTH: f32 = 516.0;
 /// The most lines the title takes: the name in it is the plugin's own, and a
 /// letter of it may be as wide as the line, in whatever font the system has
-/// for it. The buttons are in the smallest window under as many.
+/// for it.
 const TITLE_LINES: u32 = 3;
 /// About how many characters of the title fit one line.
 const TITLE_LINE_CHARS: usize = 44;
@@ -86,12 +87,15 @@ fn list_height(channels: &PluginChannels) -> f32 {
     channels.channels.len().clamp(1, CHANNELS_SHOWN) as f32 * CHANNEL
 }
 
+/// What the dialog says, over its [`foot`].
 pub(super) fn content(
     tokens: &Tokens,
     model: &ShellModel,
     column: Column,
     dialog: &PluginDialog,
 ) -> Column {
+    let sides = Padding::new().left(PADDING).top(PADDING).right(PADDING);
+    let column = column.padding_custom(sides.bottom(0.0));
     // The name of a plugin may be longer than one line. What the lines have no
     // room for is still in the name that assistive technology reads.
     let title = paragraph(TextRole::HeadingPage, tokens.text, &dialog.title())
@@ -108,18 +112,47 @@ pub(super) fn content(
     match dialog {
         PluginDialog::Channels(channels) => where_it_works(tokens, model, column, channels),
         PluginDialog::Remove(removal) => removing(tokens, model, column, removal),
-        PluginDialog::Add(offered) => adding::offered(tokens, model, column, offered),
-        PluginDialog::NotAdded(failed) => adding::not_added(tokens, model, column, failed),
+        PluginDialog::Add(offered) => adding::offered(tokens, column, offered),
+        PluginDialog::NotAdded(failed) => adding::not_added(tokens, column, failed),
     }
 }
 
-/// A row at the foot of a dialog.
-fn foot() -> Row {
-    Row::new()
+/// The buttons of the dialog. They are apart from the rest, which scrolls over
+/// them where the window has no room for all of it: how many lines the texts
+/// of a plugin make nobody knows before they are laid out.
+pub(in crate::components) fn foot(
+    tokens: &Tokens,
+    model: &ShellModel,
+    dialog: &PluginDialog,
+) -> Column {
+    let (over, buttons) = match dialog {
+        PluginDialog::Channels(_) => (LIST_GAPS.1, vec![done(tokens, model)]),
+        PluginDialog::Remove(removal) => (KEEP.1, removing_buttons(tokens, model, removal)),
+        PluginDialog::Add(offered) => {
+            let buttons = adding::offered_buttons(tokens, model, offered);
+            (adding::OVER_BUTTONS, buttons)
+        }
+        PluginDialog::NotAdded(failed) => {
+            let buttons = adding::not_added_buttons(tokens, model, failed);
+            (adding::OVER_BUTTONS, buttons)
+        }
+    };
+    let row = Row::new()
         .width(FILL)
         .height(BUTTON)
         .spacing(8.0)
         .justify(Justify::End)
+        .with_children(buttons);
+    let around = Padding::new().left(PADDING).right(PADDING);
+    Column::new()
+        .width(FILL)
+        .padding_custom(around.top(over).bottom(PADDING))
+        .child(row)
+}
+
+fn done(tokens: &Tokens, model: &ShellModel) -> Button {
+    primary_button(tokens, "plugin-channels-done", None, msg::common_done())
+        .on_click(model.command(Command::CancelPrompt))
 }
 
 fn where_it_works(
@@ -159,13 +192,6 @@ fn where_it_works(
         .child(list)
         .with_children(elsewhere.is_some().then(|| gap(ELSEWHERE.0)))
         .with_children(elsewhere)
-        .child(gap(LIST_GAPS.1))
-        .child(
-            foot().child(
-                primary_button(tokens, "plugin-channels-done", None, msg::common_done())
-                    .on_click(model.command(Command::CancelPrompt)),
-            ),
-        )
 }
 
 fn channel_row(tokens: &Tokens, model: &ShellModel, row: &PluginChannel) -> Button {
@@ -227,15 +253,11 @@ fn removing(
     } else {
         keep
     };
-    let accept = danger_button(tokens, "prompt-accept", msg::common_remove());
-    let (keep, accept) = if removal.removing {
-        (keep.waits(), accept.opacity(INERT).waits())
+    let keep = if removal.removing {
+        keep.waits()
     } else {
         let other = PluginCommand::KeepFiles(!removal.keep_files);
-        (
-            keep.on_click(model.command(Command::Plugins(other))),
-            accept.on_click(model.command(Command::AcceptPrompt)),
-        )
+        keep.on_click(model.command(Command::Plugins(other)))
     };
     let means = paragraph(
         TextRole::Detail,
@@ -246,15 +268,21 @@ fn removing(
         .child(gap(MEANS.0))
         .child(means.id("prompt-body").min_height(MEANS.1))
         .child(keep)
-        .child(gap(KEEP.1))
-        .child(
-            foot()
-                // The keyboard starts at the way out.
-                .child(
-                    plain_button(tokens, "prompt-cancel", msg::common_cancel())
-                        .autofocus(true)
-                        .on_click(model.command(Command::CancelPrompt)),
-                )
-                .child(accept),
-        )
+}
+
+fn removing_buttons(tokens: &Tokens, model: &ShellModel, removal: &PluginRemoval) -> Vec<Button> {
+    let accept = danger_button(tokens, "prompt-accept", msg::common_remove());
+    let accept = if removal.removing {
+        accept.opacity(INERT).waits()
+    } else {
+        accept.on_click(model.command(Command::AcceptPrompt))
+    };
+    vec![way_out(tokens, model, msg::common_cancel()), accept]
+}
+
+/// The keyboard starts here.
+fn way_out(tokens: &Tokens, model: &ShellModel, label: &str) -> Button {
+    plain_button(tokens, "prompt-cancel", label)
+        .autofocus(true)
+        .on_click(model.command(Command::CancelPrompt))
 }

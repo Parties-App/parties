@@ -202,15 +202,18 @@ A place is `host`, with `*.` before it for all names below, and `:port` behind i
 
 | Kind | Control |
 |---|---|
-| `text`, `number` | Field 220 by 44. The hint of a number names its bounds. Outside of them the field shows its error as the fields of the client do, and "Save changes" is disabled |
+| `text`, `number` | Field 220 by 44. The bounds of a number stand behind its hint, in the words of `plugins-setting-range` or `plugins-setting-step`. Outside of them the field shows its error as the fields of the client do, and "Save changes" is disabled |
 | `toggle` | `switch` |
 | `choice` | `list_field` 220 by 44 |
-| `roles` | `role_badge` for each, and "Choose roles", which opens `Prompt::Pick`. More than two: the first two and "+3" |
-| `secret` | None yet: a field that hides what is typed. There is one: "There is one" and "Replace", which puts an empty field in its place |
+| `roles` | `role_badge` for each, and "Choose roles", which opens `Prompt::Pick`. More than two: the first two and "+3" (`plugins-setting-more-roles`). The dialog says whose setting it is (`plugins-choose-roles-text`) and ends with "Done" (`common-done`), for what is chosen waits for the save as all changes do |
+| `secret` | The field of a text, masked as that of a PIN. There is one: "There is one" and "Replace", which puts an empty field with the keyboard in its place. An empty one is no change: "Reset" stays at rest, and the field closes again when the focus leaves it. With something in it, it stays until a save, "Reset" or another plugin. It does not close under a press: what is pressed is hit first. Another window in front does not take the focus from it |
 
-Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once. Another plugin chosen in the list drops them, as another role does on "Roles". A new list leaves alone what was typed.
+Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The switch in the head and the channels take effect at once. Another plugin chosen in the list drops them, as another role does on "Roles", and so does another party. They are still there when another page of the settings was open meanwhile. A new list leaves alone what was typed.
 
-- **An empty field** sends no value: the setting goes back to what the plugin has for it, and the field shows that after the save. An empty field for a secret changes nothing.
+- **The bar** is there for a plugin that has settings. It says `plugins-settings-change` "`<plugin>`: `<setting>`" for one change and `plugins-settings-changes` "`<plugin>`: 2 settings" for more. "Reset" (`common-reset`) puts the fields back. What keeps a save back is said whole: in the smallest window it goes on a second line, on every page with this bar.
+- **The order**: `switch` stays beside its words in the narrow card, all other controls go under them. A setting of a kind the client does not know is not shown.
+
+- **An empty field** sends no value: the setting goes back to what the plugin has for it, and the field shows that after the save. Where nobody gave it a value that is no change, and the field shows the value of the plugin again once it is left. An empty field for a secret changes nothing.
 - **A setting that is missing** (`is_missing`): the line of its control is `warning_line`, and under the control stands `plugins-setting-needed` "It cannot start without this.", Caption, `warning_text`. For a secret and for roles the empty field and "Choose roles" have it.
 - **A role that is gone** has no badge. While the value still names it, the hint of the setting is followed by `plugins-setting-role-gone` "A role that was chosen here was deleted.", Caption, `text_muted`. The next change of this setting leaves it out of what is sent, and nothing else has to be done.
 
@@ -254,7 +257,7 @@ Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The
 1. "Add from a file" opens the picker of the system for `.pplug`. The file is read on this computer. When that takes longer than 300 ms, the notice below says so.
 2. The dialog "Add `<name>`?" opens. Cancel sends nothing.
 3. "Approve and add" closes the dialog, and the file goes up. If the party has something else of this plugin by then than what the dialog said (another version or file, another approval, the plugin at all or not any more), nothing is sent: the file is read again and the right dialog opens, and whether the plugin is turned on follows the one that was answered last. But when what the party has by then is this very file, with everything approved or with nothing open but what the dialog showed as new, it is neither sent nor asked about once more: it is approved, and goes on as in step 4. The notice below stays until all is done, also when another page of the settings was open meanwhile.
-4. A new plugin is approved and turned on, and chosen in the list. When a setting is missing it stands as "Off until it is set up", and starts by itself once that is saved. An update stays as it was, on or off. A plugin of which nothing was ever approved counts as new (`is_update` is false in the list), also when its file is added a second time.
+4. A new plugin is approved and turned on, and chosen in the list, unless another was chosen meanwhile or something is typed into the settings of the one on show: that would be dropped, so the new one only stands in the list. When a setting is missing it stands as "Off until it is set up", and starts by itself once that is saved. An update stays as it was, on or off. A plugin of which nothing was ever approved counts as new (`is_update` is false in the list), also when its file is added a second time.
 
 **While it is on its way** a neutral notice stands over both cards, the one of "No role has the permission for activities", with a line of progress in it:
 
@@ -278,7 +281,7 @@ Block, padding 12 16, gap 12, across the whole width
 - The step is announced politely when it changes, and the percentage is not.
 - When the settings are closed it goes on. What went wrong is then a toast, `failed-add-plugin`, with the text of the table below behind it. A question that has to be answered once more (step 3) waits for the page, and the same toast says so once, with `plugins-add-look-again` behind it.
 
-**When it does not work** a dialog says so, with the look of "This file cannot be added": title HeadingPage, text Detail `text_secondary`, buttons at the right. "Close" is `common-close`, "Try again" is `common-try-again`, "Choose another file" is `plugins-choose-another`.
+**When it does not work** a dialog says so, with the look of "This file cannot be added": title HeadingPage, text Detail `text_secondary`, buttons at the right. "Close" is `common-close`, "Try again" is `common-try-again`, "Choose another file" is `plugins-choose-another`. In every dialog about a plugin the buttons stay when the window has no room for all of it, and what is over them scrolls as one. That part is a stop of Tab while it has more than it shows, called by the title of the dialog and with a ring: the arrows, Page Up, Page Down, Home and End scroll it. The dialog opens on the same control as ever.
 
 | What happened | Title | Key and text | Buttons |
 |---|---|---|---|
@@ -338,6 +341,9 @@ Block, padding 12 16, gap 12, across the whole width
 | `plugins-uses-unknown` | Its files are not counted yet. | Does not run, no size | Body, `text_secondary` |
 | `plugins-secret-set`, `plugins-secret-replace` | There is one; Replace | Row of a secret | Caption, `text_muted`; button |
 | `plugins-choose-roles` | Choose roles | Row of roles | Button |
+| `plugins-choose-roles-text` | `{ $plugin }`: `{ $setting }`. What is chosen is saved with the other settings. | Dialog of the roles | As the line of every `Prompt::Pick` |
+| `plugins-setting-more-roles` | +`{ $count }` | Behind the first two roles | Control, `text_secondary` |
+| `plugins-settings-change`, `plugins-settings-changes` | `{ $plugin }`: `{ $setting }`; `{ $plugin }`: 1 setting, `{ $plugin }`: `{ $count }` settings | The bar | as every bar |
 | `plugins-manage-only` | You can turn it on and off, choose its channels and change its settings. Adding, approving and removing plugins is for the owner of the party. | Head of the detail, for others than the owner | Body, `text_secondary` |
 | `plugins-add-title`, `plugins-update-title` | Add `{ $plugin }`?; Update `{ $plugin }`? | Dialog | HeadingPage, `text` |
 | `plugins-add-text`, `plugins-update-text-file` | Version `{ $version }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. And: Version `{ $version }` takes the place of `{ $old }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. | Dialog | Detail, `text_secondary` |
@@ -1158,7 +1164,6 @@ In "Music / Playing", beside a stream and on the phone the same person is shown:
 # Needs new lurq component
 
 - **A list whose rows are moved**, with the lifted row, the line where it lands and the keys. What exists is `on_drag_move` and `on_drag_end`, which our picture of the camera uses; it can be built from them in `parties-ui`, and lurq having it would be better.
-- **A field that hides what is typed**, for secrets, if `Input` cannot: not looked at.
 - **To be looked at, not known to be missing:** a text that wraps at any letter, for an address without spaces, and a dialog that lies over one part of the window and not over all of it. Neither was tried with lurq.
 - Nothing else. The ring exists in `parties-ui` as an SVG arc (`components/phone/ring.rs`), and would have to be drawn 30 times a second while it runs out; whether that is cheap enough was not measured.
 

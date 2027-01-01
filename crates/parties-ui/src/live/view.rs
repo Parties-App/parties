@@ -65,8 +65,8 @@ pub use self::notices::{MicrophoneAway, TimedToast};
 pub use self::own_camera::OwnCameraView;
 pub use self::owned::Owned;
 pub use self::plugins::{
-    Adding, AddingBook, AddingStep, HeldPlugin, NotAdded, PluginWish, PluginsPage, PluginsView,
-    SOON_MS, WishAnswered,
+    Adding, AddingBook, AddingStep, HeldPlugin, Known, NotAdded, NotSaved, PluginWish, PluginsPage,
+    PluginsView, SOON_MS, SettingsDraft, WishAnswered, says_its_settings,
 };
 pub use self::profile_draft::ProfileDraft;
 pub use self::reports::{ListedReports, ReportsPage, ReportsView, bound_reports};

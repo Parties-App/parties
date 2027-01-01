@@ -19,6 +19,8 @@
 //! is again where it was before. Enter and Escape are not handled here: the
 //! root of the window has the one handler for them (`model::layer`).
 
+mod over_buttons;
+
 use std::sync::{Mutex, PoisonError};
 
 use lurq::{
@@ -27,6 +29,8 @@ use lurq::{
     core::ElementRef,
     node::{Element, HitTestBehavior},
 };
+
+use over_buttons::{OverButtons, Scrolled};
 
 use super::{
     camera_menu, features_dialog, join_dialog, key_dialog, layer_host,
@@ -63,6 +67,7 @@ pub(crate) struct DialogLayer {
     /// Where the keyboard starts in the dialog of features: what it holds
     /// changes while it is open.
     features_starts: features_dialog::Starts,
+    over_buttons: OverButtons,
 }
 
 /// A dialog on show.
@@ -82,11 +87,12 @@ struct Shown {
 impl Component for DialogLayer {
     type Props = ShellModel;
 
-    fn create(_ctx: &mut Ctx) -> Self {
+    fn create(ctx: &mut Ctx) -> Self {
         Self {
             shown: Mutex::new(None),
             layer: ElementRef::new(),
             features_starts: features_dialog::Starts::new(),
+            over_buttons: OverButtons::new(ctx),
         }
     }
 
@@ -132,6 +138,10 @@ impl Component for DialogLayer {
         });
         let took_focus = last.is_some_and(|shown| shown.took_focus);
         drop(last);
+        if before.map(|before| before.name) != now {
+            self.over_buttons.opens();
+        }
+        let scrolled = self.over_buttons.now();
         let to_pin = now.filter(|name| takes_pin(name)).zip(before);
         if to_pin.is_some_and(|(name, before)| before.name != name || before.carets != carets) {
             // A PIN is asked for in the layer that is open already, or anew,
@@ -235,8 +245,13 @@ impl Component for DialogLayer {
             )
         } else if let Some(prompt) = prompt {
             let roles = model.party_admin().roles.list;
-            let high = match prompt {
-                Prompt::Report(_) | Prompt::Plugin(_) => Height::About,
+            let high = match &prompt {
+                Prompt::Report(_) => Height::About(None),
+                Prompt::Plugin(dialog) => Height::About(Some(Foot {
+                    buttons: prompts::plugin::foot(&tokens, &model, dialog),
+                    title: dialog.title(),
+                    scrolled,
+                })),
                 _ => Height::AtLeast,
             };
             layer(
@@ -261,6 +276,10 @@ impl Component for DialogLayer {
             .dismiss_on_escape(false)
             .takes_focus(took_focus);
         layer_host(Some(shown.into())).child(under_title_bar(&tokens))
+    }
+
+    fn after_layout(&self) {
+        self.over_buttons.after_layout();
     }
 }
 
@@ -287,8 +306,17 @@ enum Height {
     /// About the height of the content, by which the dialog is placed. How
     /// many lines the names and sentences in it take is known only once they
     /// are laid out: the dialog is as high as they are, and scrolls where
-    /// the window ends.
-    About,
+    /// the window ends. Its buttons stay under what scrolls where they are
+    /// given apart from the content.
+    About(Option<Foot>),
+}
+
+/// The buttons that stay under what scrolls, and what is to be known of that.
+struct Foot {
+    buttons: Column,
+    /// The title of the dialog, which what scrolls is called by.
+    title: String,
+    scrolled: Scrolled,
 }
 
 /// Whether the dialog of this name opens with the caret in a text field.
@@ -331,7 +359,7 @@ fn layer(
     tokens: &Tokens,
     model: &ShellModel,
     window: (f32, f32),
-    (id, size, high): (&'static str, (f32, f32), Height),
+    (id, size, mut high): (&'static str, (f32, f32), Height),
     content: impl Into<Element>,
 ) -> Stack {
     let (beside, inside, scrim) = (model.clone(), model.clone(), model.clone());
@@ -346,11 +374,24 @@ fn layer(
         .max(TITLE_BAR_HEIGHT);
     let below = (window.1 - y - DIALOG_MARGIN).max(0.0);
     let scrolls = height < size.1 || width < size.0;
-    let content: Element = if matches!(high, Height::About) {
-        ScrollVertical::new(content)
+    let content: Element = if let Height::About(foot) = &mut high {
+        let scroll = ScrollVertical::new(content)
             .scrollbar(scrollbar(tokens))
             .width(FILL)
             .max_height(below)
+            .flex_shrink(1.0);
+        let (scroll, buttons) = match foot.take() {
+            Some(foot) => (
+                foot.scrolled.area(tokens, scroll, &foot.title),
+                Some(foot.buttons.flex_shrink(0.0)),
+            ),
+            None => (scroll, None),
+        };
+        Column::new()
+            .width(FILL)
+            .max_height(below)
+            .child(scroll)
+            .with_children(buttons)
             .into()
     } else if scrolls {
         ScrollVertical::new(
@@ -371,7 +412,7 @@ fn layer(
         ..tokens.menu
     };
     let panel = match high {
-        Height::About => glass_fitted(&surface, content)
+        Height::About(_) => glass_fitted(&surface, content)
             .absolute_position(x, y)
             .width(width)
             .max_height(below),

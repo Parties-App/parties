@@ -11,10 +11,10 @@ use super::{
     super::super::{
         control::{INERT, Off},
         party_plugins::ability_row,
-        party_settings::{BUTTON, plain_button, primary_button},
+        party_settings::{BUTTON, primary_button},
         surface::{FILL, gap, scrollbar},
     },
-    foot,
+    way_out,
 };
 use crate::{
     commands::{Command, PluginCommand},
@@ -33,8 +33,10 @@ const ABILITY: f32 = 48.0;
 /// question over them and the buttons under them as well.
 const ABILITIES_MOST: f32 = 6.0 * ABILITY;
 /// The space over what stands under the title, over the abilities' heading,
-/// over the abilities, over the last line and over the buttons.
-const GAPS: [f32; 5] = [6.0, 16.0, 4.0, 12.0, 20.0];
+/// over the abilities and over the last line.
+const GAPS: [f32; 4] = [6.0, 16.0, 4.0, 12.0];
+/// The space over the buttons.
+pub(super) const OVER_BUTTONS: f32 = 20.0;
 /// Between the abilities and the edge of the dialog, where the scrollbar goes.
 const BAR: f32 = 12.0;
 /// About how many characters of a text fit one line.
@@ -53,19 +55,19 @@ pub(super) fn offered_height(offered: &PluginOffered) -> f32 {
         + TextRole::LabelStrong.line()
         + abilities.min(ABILITIES_MOST)
         + TextRole::Detail.line()
+        + OVER_BUTTONS
         + BUTTON
 }
 
 pub(super) fn not_added_height(failed: &PluginNotAdded) -> f32 {
-    GAPS[0] + lines(&failed.text) + GAPS[4] + BUTTON
+    GAPS[0] + lines(&failed.text) + OVER_BUTTONS + BUTTON
 }
 
-pub(super) fn offered(
+pub(super) fn offered_buttons(
     tokens: &Tokens,
     model: &ShellModel,
-    column: Column,
     offered: &PluginOffered,
-) -> Column {
+) -> Vec<Button> {
     let label = if offered.is_update {
         msg::plugins_approve_and_update()
     } else {
@@ -78,6 +80,10 @@ pub(super) fn offered(
     } else {
         accept.opacity(INERT).off()
     };
+    vec![way_out(tokens, model, msg::common_cancel()), accept]
+}
+
+pub(super) fn offered(tokens: &Tokens, column: Column, offered: &PluginOffered) -> Column {
     let detail = |words: &str| paragraph(TextRole::Detail, tokens.text_secondary, words);
     let heading = text(
         TextRole::LabelStrong,
@@ -93,19 +99,6 @@ pub(super) fn offered(
         .child(abilities(tokens, offered))
         .child(gap(GAPS[3]))
         .child(detail(msg::plugins_trust()).id("plugin-trust"))
-        .child(gap(GAPS[4]))
-        .child(
-            foot()
-                // The keyboard starts at the way out.
-                .child(way_out(tokens, model, msg::common_cancel()))
-                .child(accept),
-        )
-}
-
-fn way_out(tokens: &Tokens, model: &ShellModel, label: &str) -> Button {
-    plain_button(tokens, "prompt-cancel", label)
-        .autofocus(true)
-        .on_click(model.command(Command::CancelPrompt))
 }
 
 fn abilities(tokens: &Tokens, offered: &PluginOffered) -> Column {
@@ -141,12 +134,17 @@ fn abilities(tokens: &Tokens, offered: &PluginOffered) -> Column {
     )
 }
 
-pub(super) fn not_added(
+pub(super) fn not_added(tokens: &Tokens, column: Column, failed: &PluginNotAdded) -> Column {
+    column
+        .child(gap(GAPS[0]))
+        .child(paragraph(TextRole::Detail, tokens.text_secondary, &failed.text).id("prompt-body"))
+}
+
+pub(super) fn not_added_buttons(
     tokens: &Tokens,
     model: &ShellModel,
-    column: Column,
     failed: &PluginNotAdded,
-) -> Column {
+) -> Vec<Button> {
     let does = |command| model.command(Command::Plugins(command));
     let next = match failed.next {
         AddNext::Nothing => None,
@@ -166,13 +164,6 @@ pub(super) fn not_added(
             })
         }
     };
-    column
-        .child(gap(GAPS[0]))
-        .child(paragraph(TextRole::Detail, tokens.text_secondary, &failed.text).id("prompt-body"))
-        .child(gap(GAPS[4]))
-        .child(
-            foot()
-                .child(way_out(tokens, model, msg::common_close()))
-                .with_children(next),
-        )
+    let close = way_out(tokens, model, msg::common_close());
+    [close].into_iter().chain(next).collect()
 }

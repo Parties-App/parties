@@ -58,10 +58,10 @@ use super::source::{PartyData, SessionSource, Sources};
 use super::text;
 use super::view::ViewState;
 use crate::model::{
-    Access, ChannelId, Chat, Home, IdentityCard, InputMode, KeyStorage, MemberList, Onboarding,
-    PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink, PartyName, PartyTab, PictureCrop,
-    Presence, Profile, Reconnecting, RoomPreview, ShellState, Switcher, VideoSettings, View,
-    VoiceSettings,
+    Access, ChannelId, Chat, Home, IdentityCard, InputMode, KeyStorage, ListField, MemberList,
+    Onboarding, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink, PartyName, PartyTab,
+    PictureCrop, Presence, Profile, Reconnecting, RoomPreview, ShellState, Switcher, VideoSettings,
+    View, VoiceSettings,
 };
 use crate::msg;
 use crate::theme::LightId;
@@ -76,6 +76,10 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
     let settings = &sources.client.settings;
     let shown = shown_view(sources, view);
 
+    let party_admin = admin::party_admin(party.as_ref(), view, now_ms);
+    let choices = (view.open_list == Some(ListField::PluginSetting))
+        .then(|| party_admin.plugins.settings()?.open_list())
+        .flatten();
     ShellState {
         light: light_id(settings.appearance.light),
         backdrop_blur: settings.appearance.backdrop_blur,
@@ -112,7 +116,7 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         storage: storage_settings(&settings.storage, sources.kept),
         party: party.as_ref().map_or_else(no_party, PartyView::header),
         party_settings: party.as_ref().and_then(PartyView::settings_page),
-        party_admin: admin::party_admin(party.as_ref(), view, now_ms),
+        party_admin,
         voice_rooms: party.as_ref().map_or_else(Vec::new, PartyView::voice_rooms),
         voice_elsewhere: me::elsewhere(party.as_ref(), voice.as_ref())
             .and_then(PartyView::room_of_voice),
@@ -175,7 +179,8 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
             .collect(),
         crop: view.crop.clone(),
         open_list: moves::rooms_to_choose(sources, view, now_ms)
-            .or_else(|| lists::open_list(sources, view)),
+            .or_else(|| lists::open_list(sources, view))
+            .or(choices),
         diagnostics: diagnostics::diagnostics(sources, view),
         recent_emoji: settings.app.recent_emoji.clone(),
         emoji_picker: None,

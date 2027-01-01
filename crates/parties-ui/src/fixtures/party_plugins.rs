@@ -2,9 +2,14 @@
 //! for the page "Plugins" of its settings.
 
 mod adding;
+mod settings;
 
 pub use self::adding::{
     glass_plugin_not_added, glass_plugin_offered, glass_plugin_on_its_way, offered,
+};
+pub use self::settings::{
+    edit_settings, glass_plugin_settings, glass_plugin_settings_changed,
+    glass_plugin_settings_missing, glass_plugin_settings_wrong, setting_row,
 };
 use super::{Pictures, glass_party_settings};
 use crate::{
@@ -250,6 +255,7 @@ pub(super) fn plugin(id: &str) -> Option<PluginDetail> {
         head,
         notices: Vec::new(),
         abilities: Some(Vec::new()),
+        settings: None,
         channels: crate::l10n::list(&["General".to_owned(), "Late night".to_owned()]),
         channels_open: true,
         uses,

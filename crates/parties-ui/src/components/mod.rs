@@ -175,6 +175,7 @@ pub mod stream_strip;
 mod stream_tile;
 pub mod stream_view;
 pub mod surface;
+mod switch;
 pub mod title_bar;
 mod to_newest;
 pub mod trust_dialog;

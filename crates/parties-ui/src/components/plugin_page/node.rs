@@ -26,12 +26,14 @@ use parties_plugin_api::page::{
 use super::{
     board::{PageBoard, Seen, locked},
     faces::Face,
+    field_view,
     focus::Heir,
     holders,
     look::{Dressed, Look, Paint, ink_of, role},
     moving::{moves, seconds_of, share_of, written},
     pictures::{PixelSize, Pixels, wishes::Wish},
     place::{Placed, Side, Sides, Stand, hugs, sides},
+    slider_view, switch_view,
     symbols::symbol,
     used,
     words::first_lines,
@@ -155,24 +157,41 @@ impl Component for NodeView {
             Element::Icon(name) => sign(&of, name),
             Element::Avatar(member) => face(&of, *member),
             Element::Button(button) => {
-                self.takes_focus(ctx, &of);
+                self.takes_focus(ctx, &of, &self.place);
                 if button.bare {
                     self.rests(ctx);
                 }
                 used::button(self, &of, button)
             }
             Element::Link(link) => {
-                self.takes_focus(ctx, &of);
+                self.takes_focus(ctx, &of, &self.place);
                 used::link(self, &of, link)
             }
+            Element::TextField(field) => match board.field(&key) {
+                Some(parts) => {
+                    self.takes_focus(ctx, &of, &parts.edits.element_ref());
+                    field_view::field(self, ctx, &of, field, &parts)
+                }
+                None => absent(&of),
+            },
+            Element::Slider(slider) => match board.along(&key) {
+                Some(along) => {
+                    self.takes_focus(ctx, &of, &self.place);
+                    slider_view::slider(self, &of, slider, along)
+                }
+                None => absent(&of),
+            },
+            Element::Toggle(toggle) => match board.is_on(&key) {
+                Some(is_on) => {
+                    self.takes_focus(ctx, &of, &self.place);
+                    switch_view::switch(self, &of, toggle, &is_on)
+                }
+                None => absent(&of),
+            },
             Element::Progress(progress) if is_bar => self.bar(&of, progress),
             Element::Clock(clock) => self.clock(&of, clock),
             Element::Divider => divider(&of),
-            Element::Scene(_)
-            | Element::TextField(_)
-            | Element::Slider(_)
-            | Element::Toggle(_)
-            | Element::Progress(_) => absent(&of),
+            Element::Scene(_) | Element::Progress(_) => absent(&of),
         }
     }
 
@@ -346,10 +365,10 @@ impl NodeView {
     }
 
     /// Takes the focus of what is gone, if it is to have that.
-    fn takes_focus(&self, ctx: &Ctx, of: &Drawing<'_>) {
+    fn takes_focus(&self, ctx: &Ctx, of: &Drawing<'_>, place: &ElementRef) {
         let me = Heir::Node(Arc::clone(of.key));
         if of.board.board().focus.goes_to(&me) {
-            ctx.focus(&self.place);
+            ctx.focus(place);
         }
     }
 

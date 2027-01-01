@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use common::page::{Begins, PageHarness, pressed};
 use lurq::layout::quad::QuadContent;
 use parties_plugin_api::page::{
-    Axis, Button, Element, Length, Progress, ProgressValue, Scroll, Shape, Size, Slider, TextField,
-    TextRole, ThemeColor, Toggle, Weight,
+    Axis, Button, Element, Length, Progress, ProgressValue, Scroll, Shape, Size, TextRole,
+    ThemeColor, Weight,
 };
 use parties_ui::{
     components::plugin_page::{SYMBOLS, symbol},
@@ -235,26 +235,6 @@ fn a_bar_is_full_by_its_share() {
 
 #[test]
 fn what_is_not_drawn_yet_leaves_its_place() {
-    let field = TextField {
-        label: plain("Address"),
-        value: "typed".to_owned(),
-        most: 10,
-        icon: None,
-        clear: false,
-    };
-    let slider = Slider {
-        label: plain("Raise"),
-        value: 1.0,
-        least: 0.0,
-        most: 2.0,
-        step: 1.0,
-        enabled: true,
-    };
-    let toggle = Toggle {
-        label: plain("Sound"),
-        on: true,
-        enabled: true,
-    };
     let ring = Progress {
         label: plain("Time"),
         shape: Shape::Ring,
@@ -265,18 +245,12 @@ fn what_is_not_drawn_yet_leaves_its_place() {
         height: 50.0,
     };
     let absent = [
-        ("field", Element::TextField(field)),
-        ("slider", Element::Slider(slider)),
-        ("toggle", Element::Toggle(toggle)),
         ("ring", Element::Progress(ring)),
         ("scene", Element::Scene(scene)),
     ];
     let things = absent.map(|(key, element)| Thing::new(key, element).sized(60.0, 30.0));
     let mut harness = PageHarness::new(Thing::column("root").holding(things));
-    for (at, key) in ["field", "slider", "toggle", "ring", "scene"]
-        .into_iter()
-        .enumerate()
-    {
+    for (at, key) in ["ring", "scene"].into_iter().enumerate() {
         assert_eq!(
             harness.bounds(key),
             [0.0, 30.0 * at as f32, 60.0, 30.0],

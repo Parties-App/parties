@@ -233,7 +233,7 @@ mod tests {
         let pictures = ["one.png", "two.png"].map(|name| Picture::Packed(name.to_owned()));
         let page = Thing::row("root")
             .holding([Thing::image("1", "one.png"), Thing::image("2", "two.png")]);
-        let board = PageBoard::alone(|_| {});
+        let board = PageBoard::alone(|_| true);
         board.show(&page.page());
         for picture in &pictures {
             let file = cover(20, [1, 2, 3], [4, 5, 6]);

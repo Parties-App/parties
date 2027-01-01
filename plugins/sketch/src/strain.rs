@@ -2,6 +2,8 @@
 
 use std::hint::black_box;
 
+use crate::bindings::parties::plugin::time;
+
 /// Does this, if it is among what it knows.
 pub fn obey(text: &str) {
     let (what, how) = text.split_once(' ').unwrap_or((text, ""));
@@ -19,6 +21,14 @@ pub fn obey(text: &str) {
             std::mem::forget(black_box(vec![1_u8; len]));
         }
         _ => {}
+    }
+}
+
+/// Has the processor to itself for so long.
+pub fn work(ms: u64) {
+    let until = time::now() + ms;
+    while time::now() < until {
+        black_box(());
     }
 }
 

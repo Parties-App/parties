@@ -4,8 +4,8 @@
 use lurq::{
     components::{Rect, Row, Stack},
     layout::{Alignment, layout_kind::Justify},
-    node::{Gradient, color::Color},
-    ui::{PictureFit, PicturePart},
+    node::{Element, Gradient, color::Color},
+    ui::PictureFit,
 };
 
 use super::picture::picture as pictured;
@@ -41,12 +41,10 @@ pub(crate) struct AvatarLook {
     pub ring: f32,
     /// Offline: the picture is dimmed.
     pub dimmed: bool,
-    /// It is on the page of a plugin, and so much of it is seen, from 0 to 1.
-    /// There may be two thousand, and none of them is drawn into a layer of
-    /// its own: the ring is there and gone at once, and what fades is the
-    /// picture. The colours of the rest are the caller's, as pale as they are
-    /// to be.
-    pub on_page: Option<f32>,
+    /// It is on the page of a plugin. There may be two thousand, and nothing of
+    /// them blends: the ring is there and gone at once. The colours are the
+    /// caller's, as pale as they are to be.
+    pub on_page: bool,
 }
 
 impl AvatarLook {
@@ -57,12 +55,12 @@ impl AvatarLook {
             speaking: false,
             ring: RING,
             dimmed: false,
-            on_page: None,
+            on_page: false,
         }
     }
 
-    pub const fn on_page(mut self, seen: f32) -> Self {
-        self.on_page = Some(seen);
+    pub const fn on_page(mut self) -> Self {
+        self.on_page = true;
         self
     }
 
@@ -84,6 +82,10 @@ impl AvatarLook {
     pub const fn dimmed(mut self, dimmed: bool) -> Self {
         self.dimmed = dimmed;
         self
+    }
+
+    const fn opacity(&self) -> f32 {
+        if self.dimmed { DIMMED } else { 1.0 }
     }
 }
 
@@ -112,7 +114,7 @@ fn monogram_role(size: f32) -> TextRole {
 /// at least twice the drawn size, so it stays sharp up to a 200% display, and
 /// a picture is decoded at most four times however many places show it (the
 /// sources can be megapixel files).
-fn decode_size(size: f32) -> u32 {
+pub(super) fn decode_size(size: f32) -> u32 {
     if size <= 24.0 {
         48
     } else if size <= 36.0 {
@@ -144,51 +146,49 @@ pub(super) fn covering(picture: &Picture, size: f32) -> lurq::ui::Picture {
         .size_px(size, size)
 }
 
-/// [`covering`] of which so much is `seen`, where no layer may be drawn for it.
-/// lurq fades one thing without a layer, and several only in one: so it is the
-/// pixels alone that fade.
-fn covering_on_page(picture: &Picture, size: f32, seen: f32) -> lurq::ui::Picture {
-    covering(picture, size).style(PicturePart::Image, |pixels| pixels.opacity(seen))
-}
-
 pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stack {
     let size = look.size;
-    let radius = size / 2.0;
-    let opacity = if look.dimmed { DIMMED } else { 1.0 };
+    let picture = avatar.picture.as_ref().map(|picture| {
+        Row::new()
+            .size(size, size)
+            .rounded(size / 2.0)
+            .clip()
+            .opacity(look.opacity())
+            .child(covering(picture, size))
+    });
+    avatar_with(tokens, picture, &avatar.initials, look)
+}
+
+/// The same with `picture` as it is, which is as large and as round as the look
+/// says. Without one there are the `initials`.
+pub(crate) fn avatar_with(
+    tokens: &Tokens,
+    picture: Option<impl Into<Element>>,
+    initials: &str,
+    look: AvatarLook,
+) -> Stack {
+    let size = look.size;
     // lurq clips children to their parent by default; the speaking ring and
     // the presence dot hang over the edge of the picture on purpose.
     let mut stack = Stack::new().width(size).height(size).overflow_visible();
 
-    stack = match &avatar.picture {
-        Some(picture) => stack.child(
-            Row::new()
-                .size(size, size)
-                .rounded(radius)
-                .clip()
-                .opacity(opacity)
-                .child(match look.on_page {
-                    Some(seen) => covering_on_page(picture, size, seen),
-                    None => covering(picture, size),
-                }),
-        ),
+    stack = match picture {
+        Some(picture) => stack.child(picture),
         None => stack.child(
             Row::new()
                 .size(size, size)
                 .align_items(Alignment::Center)
                 .justify(Justify::Center)
-                .rounded(radius)
+                .rounded(size / 2.0)
                 .background_gradient(Gradient::linear(
                     180.0,
                     [tokens.monogram_top, tokens.monogram_bottom],
                 ))
                 .border_inside(1.0, tokens.monogram_border)
-                .opacity(opacity)
+                .opacity(look.opacity())
                 .child({
-                    let build = match look.on_page {
-                        Some(_) => text_at_once,
-                        None => text,
-                    };
-                    build(monogram_role(size), tokens.text, &avatar.initials)
+                    let build = if look.on_page { text_at_once } else { text };
+                    build(monogram_role(size), tokens.text, initials)
                 }),
         ),
     };
@@ -205,7 +205,7 @@ pub(crate) fn avatar(tokens: &Tokens, avatar: &Avatar, look: AvatarLook) -> Stac
             .rounded(outer / 2.0)
             .border_inside(ring, tokens.accent)
             .pointer_events_none();
-        stack = if look.on_page.is_some() {
+        stack = if look.on_page {
             stack.child(drawn)
         } else {
             let fades = drawn

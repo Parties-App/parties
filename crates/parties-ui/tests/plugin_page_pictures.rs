@@ -276,6 +276,40 @@ fn a_size_nobody_shows_any_more_goes() {
 }
 
 #[test]
+fn pictures_that_change_places_are_never_grey() {
+    // Each of them in two sizes, on other nodes each time.
+    let page = |round: usize| {
+        let places = [20.0, 20.0, 60.0, 60.0].into_iter().enumerate();
+        let images = places.map(|(at, side)| {
+            let name = ["one.png", "two.png"][(at + round) % 2];
+            let key = format!("{} {at}", round / 2);
+            Thing::image(key, name).sized(side, side)
+        });
+        Thing::row("root").holding(images)
+    };
+    let mut harness = PageHarness::new(page(0));
+    give(&mut harness, &packed("one.png"), cover(200, RED, RED));
+    give(&mut harness, &packed("two.png"), cover(200, BLUE, BLUE));
+    let all = 2 * (20 * 20 + 60 * 60) * 4;
+    wait_for(&mut harness, "all sizes", |harness| {
+        harness.board.picture_bytes() == all
+    });
+    for round in 1..40 {
+        harness.put(page(round));
+        let clock = harness.clock();
+        for _ in 0..4 {
+            harness.tree.pass_headless(&mut harness.app);
+            for at in 0..4 {
+                let color = [RED, BLUE][(at + round) % 2];
+                let data = drawn(&mut harness, &format!("{} {at}", round / 2));
+                assert!(data.is_some_and(|data| data.data()[..3] == color));
+            }
+            harness.tree.tick_timers_at(clock);
+        }
+    }
+}
+
+#[test]
 fn on_a_screen_with_more_pixels_a_picture_has_more() {
     let mut harness = one(50.0);
     harness.tree.set_scale_factor(2.0);

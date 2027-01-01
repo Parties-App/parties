@@ -304,6 +304,8 @@ Block, padding 12 16, gap 12, across the whole width
 - The same "somebody was quicker" at "Approve" in the head, where no file was sent: a toast, `failed-approve-plugin` with `error-conflict` behind it, and the page shows what is there now.
 - A plugin that was approved and could not be turned on stands as "Off", and a toast says `failed-turn-on-plugin`.
 
+**Which plugin is on show:** the first of the list is chosen by itself. When the chosen one is gone, the next one is chosen, or else the one before it. With an empty list the detail card is empty.
+
 **Over both cards**, across the whole width, a notice when it concerns all of them:
 
 - Danger: "The server turned all plugins off". "It ended three times within ten minutes while plugins were on. It cannot tell which one was the cause, or whether one was. Turn them on again one at a time." At the right the button "Leave the rest off": it turns off each that still has this cause, and so the notice goes.
@@ -322,7 +324,6 @@ Block, padding 12 16, gap 12, across the whole width
 | `plugins-none` | Nothing yet. Add one from a file. | List card, for the owner | Body, `text_secondary` |
 | `plugins-none-choose` | Nothing yet. Choose one below, or add one from a file. | The same, when something comes with the server | Body, `text_secondary` |
 | `plugins-none-other` | Nothing yet. Adding plugins is for the owner of the party. | The same, for others | Body, `text_secondary` |
-| `plugins-choose` | Choose a plugin in the list. | Detail card, when none is chosen. The first one is, by itself. With an empty list the detail card is empty. | Body, `text_secondary` |
 | `plugins-about` | Version `{ $version }`, made by `{ $publisher }`. | On a line of its own under the summary | Detail, `text_secondary` |
 | `plugins-about-version` | Version `{ $version }` | The same, before the package was read | Detail, `text_secondary` |
 | `plugins-switch-on`, `plugins-switch-off` | On; Off | Beside the switch | Label, `text_secondary` |

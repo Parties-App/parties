@@ -111,7 +111,11 @@ pub fn glass_plugins_without_room(pictures: &Pictures) -> ShellState {
         title: msg::plugins_without_room().to_owned(),
         text: msg::plugins_without_room_text().to_owned(),
     };
-    glass_plugins_saying(pictures, POKER, msg::plugins_is_without_room(), notice)
+    let mut state = glass_plugins_saying(pictures, POKER, msg::plugins_is_without_room(), notice);
+    if let Some(chosen) = state.party_admin.plugins.chosen.as_mut() {
+        chosen.uses = msg::plugins_uses_files("2.0 MB");
+    }
+    state
 }
 
 /// A plugin that stopped and is not started again.

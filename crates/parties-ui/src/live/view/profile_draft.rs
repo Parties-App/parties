@@ -1,14 +1,16 @@
 use parties_proto::v2;
 
-use crate::model::PartyProfile;
+use super::Typed;
+use crate::live::effect::SettingsSave;
+use crate::model::{PartyProfile, description_kept, party_name_kept};
 
 /// What the user typed into the fields of the party's profile and did not
 /// save. A field without a text here shows what the party has: when
 /// somebody else changes it, the field follows, and what was typed stays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileDraft {
-    pub name: Option<String>,
-    pub description: Option<String>,
+    pub name: Typed,
+    pub description: Typed,
 }
 
 impl ProfileDraft {
@@ -22,18 +24,23 @@ impl ProfileDraft {
 
     /// The texts of the two fields, for a party that has `saved`.
     pub fn fields(&self, saved: &PartyProfile) -> PartyProfile {
-        let shown =
-            |typed: &Option<String>, saved: &String| typed.as_ref().unwrap_or(saved).clone();
+        let shown = |typed: &Typed, saved: &str| typed.text().unwrap_or(saved).to_owned();
         PartyProfile {
             name: shown(&self.name, &saved.name),
             description: shown(&self.description, &saved.description),
         }
     }
 
-    /// Lets go of a text that is what the party has.
-    pub fn settle(&mut self, saved: &PartyProfile) {
-        self.name.take_if(|typed| *typed == saved.name);
+    /// Lets go of what the party has by now.
+    pub fn follow(&mut self, saved: &PartyProfile) {
+        self.name.follow(&saved.name, party_name_kept);
         self.description
-            .take_if(|typed| *typed == saved.description);
+            .follow(&saved.description, description_kept);
+    }
+
+    pub fn save_ended(&mut self, save: SettingsSave, is_taken: bool) {
+        self.name.save_ended(save, is_taken, party_name_kept);
+        self.description
+            .save_ended(save, is_taken, description_kept);
     }
 }

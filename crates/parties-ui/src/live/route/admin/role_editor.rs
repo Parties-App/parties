@@ -4,20 +4,23 @@
 use parties_proto::v2;
 
 use super::super::{ask, front};
-use super::role_removal;
+use super::{name_of, role_removal};
 use crate::live::effect::{Effect, PartyRequest, SettingsSave, Then};
 use crate::live::project::{role_color, role_draft, role_list, wire_color};
 use crate::live::source::{PartyData, SessionSource, Sources, by_rank};
 use crate::live::view::{RoleDraft, ViewState, stays_or_next};
-use crate::model::{PartySettingsPage, Role, RoleId, RoleKind, Roles, role_name_kept};
+use crate::model::{PartySettingsPage, Role, RoleId, RoleKind, Roles, UserId, role_name_kept};
 use crate::msg;
 
 #[cfg(test)]
 mod tests;
 
-/// The role in the editor as the user has edited it, for what is done to it.
-/// `None` when it went since the window was drawn: what was pressed for it is
-/// meant for no other.
+/// The role in the editor as the user has edited it, for what is done to it
+/// there. `None` while the party does not have it: it went in this very turn,
+/// or the roles are not here yet. Once the next role is on show, a press from
+/// the picture before is taken for that one. It is no more than a change that
+/// is not saved, or a dialog that names the role it asks about. What is sent
+/// at once names its role itself ([`move_role`], [`remove_holder`]).
 pub(in crate::live::route) fn edited_role(view: &ViewState, data: &PartyData) -> Option<Role> {
     let edited = view.admin.role_draft.as_ref();
     let is_there = edited.is_none_or(|draft| data.roles.contains(draft.id.0));
@@ -26,7 +29,7 @@ pub(in crate::live::route) fn edited_role(view: &ViewState, data: &PartyData) ->
 
 /// Puts a role into the editor as the party has it; the name field shows its
 /// name from now on.
-pub(in crate::live::route) fn edit_role(view: &mut ViewState, role: Option<RoleId>) {
+pub(super) fn edit_role(view: &mut ViewState, role: Option<RoleId>) {
     view.admin.role_draft = role.map(RoleDraft::new);
     view.admin.role_name_typed = None;
 }
@@ -50,9 +53,11 @@ pub(super) fn change_role(
     let Some(role) = edited else {
         return;
     };
+    // A new role does not take the place of the one the user goes on with.
+    view.admin.awaited_role.forget();
     let mut draft = draft_of(view, role.id);
     if let Some(typed) = typed.filter(|_| role.kind == RoleKind::Custom) {
-        draft.set_name(typed);
+        draft.name.set(typed);
     }
     change(&mut draft);
     view.admin.role_draft = Some(draft);
@@ -79,23 +84,17 @@ fn draft_of(view: &ViewState, id: RoleId) -> RoleDraft {
     draft.unwrap_or_else(|| RoleDraft::new(id))
 }
 
-/// Moves the role in the editor one place up or down among the roles the
-/// party made: the party is given the whole order, lowest first.
+/// Moves a role one place up or down among the roles the party made: the
+/// party is given the whole order, lowest first. One that is gone moves no
+/// other.
 pub(super) fn move_role(
-    view: &ViewState,
     (party, session): (u64, &SessionSource),
+    role: RoleId,
     up: bool,
 ) -> Vec<Effect> {
     let data = &session.data;
     let mut list = role_list(data);
-    let Some(draft) = edited_role(view, data) else {
-        return Vec::new();
-    };
-    let roles = Roles {
-        list: list.clone(),
-        draft,
-    };
-    let Some((at, to)) = roles.move_target(roles.draft.id, up) else {
+    let Some((at, to)) = Roles::move_target(&list, role, up) else {
         return Vec::new();
     };
     list.swap(at, to);
@@ -112,6 +111,36 @@ pub(super) fn move_role(
                 .collect(),
         }),
         msg::failed_move_role(&name),
+        Then::Nothing,
+    )]
+}
+
+/// Takes a role from a member. Nothing when the party does not have the role
+/// any more, or the member does not hold it: no other role is taken instead.
+pub(super) fn remove_holder(
+    view: &ViewState,
+    (party, session): (u64, &SessionSource),
+    role: RoleId,
+    user: UserId,
+) -> Vec<Effect> {
+    let data = &session.data;
+    let mut list = role_list(data).into_iter();
+    let held = list.find(|it| {
+        it.id == role
+            && it.kind == RoleKind::Custom
+            && it.holders.iter().any(|holder| holder.user == user)
+    });
+    let Some(role) = held else {
+        return Vec::new();
+    };
+    vec![ask(
+        party,
+        session,
+        PartyRequest::RevokeRole(v2::RevokeRole {
+            user_id: user.0,
+            role_id: role.id.0,
+        }),
+        msg::failed_take_role(&role.name, &name_of(view, data, party, user.0)),
         Then::Nothing,
     )]
 }
@@ -136,13 +165,10 @@ pub(super) fn save_role(
         return Vec::new();
     };
     let mut draft = draft_of(view, role.id);
+    let name = draft.name.wanted(role_name_kept);
     // The field shows the name as the party will keep it.
-    draft.name = draft
-        .name
-        .as_deref()
-        .map(|name| role_name_kept(name).into_owned());
-    // What the party has already is no change.
-    draft.settle(now, role_color(now.color));
+    let save = SettingsSave::Role(role.id);
+    draft.name.send(name.clone(), &now.name, save);
     let nothing = v2::UpdateRole {
         role_id: now.id,
         base_revision: now.revision,
@@ -150,7 +176,7 @@ pub(super) fn save_role(
     };
     let permissions = role.permissions.bits();
     let update = v2::UpdateRole {
-        name: draft.name.clone(),
+        name,
         color: draft.color.map(wire_color),
         permissions: (permissions != now.permissions).then_some(permissions),
         hoisted: draft.hoisted,
@@ -162,7 +188,6 @@ pub(super) fn save_role(
     if update == nothing {
         return Vec::new();
     }
-    let save = SettingsSave::Role(role.id);
     view.admin.saves.begin(party, save);
     vec![ask(
         party,
@@ -175,8 +200,7 @@ pub(super) fn save_role(
 
 /// The role on show stays while the party has it, wherever the others move,
 /// and what is typed, switched or asked is about it. What was changed is let
-/// go of once the party has it, but not while a save is under way: a change
-/// that is what the party still has is another once the save is over.
+/// go of once the party has it.
 pub(in crate::live::route) fn upkeep(view: &mut ViewState, sources: &Sources) {
     let Some((party, session)) = front(view, sources) else {
         return;
@@ -189,29 +213,30 @@ pub(in crate::live::route) fn upkeep(view: &mut ViewState, sources: &Sources) {
     follow_role(view, data);
     role_removal::close_when_gone(view, data);
     take_typed(view, data);
-    if view.admin.saves.of_a_role(party) {
-        return;
-    }
+    let is_saving = view.admin.saves.of_a_role(party);
     if let Some(draft) = &mut view.admin.role_draft
         && let Some(now) = data.roles.get(draft.id.0)
     {
-        draft.settle(now, role_color(now.color));
+        draft.follow(now, role_color(now.color), is_saving);
     }
 }
 
 /// Keeps a role in the editor while its page is open. When that role is gone,
 /// the next one takes its place, and everything that was changed goes with
-/// the one it was changed on.
+/// the one it was changed on. One that the user just made is on show once the
+/// party tells of it.
 fn follow_role(view: &mut ViewState, data: &PartyData) {
     let before = core::mem::replace(&mut view.admin.roles_before, data.roles.clone());
-    let edited = view.admin.role_draft.as_ref().map(|draft| draft.id);
+    let is_open = view.party_settings == Some(PartySettingsPage::Roles);
     let is_there = |role: &RoleId| data.roles.contains(role.0);
-    // One that the user just made is not gone: the party tells of it yet.
-    if let Some(gone) = edited.filter(|role| !is_there(role) && before.contains(role.0)) {
+    if let Some(made) = view.admin.awaited_role.arrived(is_open, is_there) {
+        edit_role(view, Some(made));
+    }
+    let edited = view.admin.role_draft.as_ref().map(|draft| draft.id);
+    if let Some(gone) = edited.filter(|role| !is_there(role)) {
         let before = ids_of(&by_rank(&before, data.everyone_role_id));
         edit_role(view, stays_or_next(&before, &gone, is_there));
     }
-    let is_open = view.party_settings == Some(PartySettingsPage::Roles);
     if is_open && view.admin.role_draft.is_none() {
         let first = ids_of(&data.roles_by_rank()).first().copied();
         view.admin.role_draft = first.map(RoleDraft::new);

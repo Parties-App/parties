@@ -4,15 +4,18 @@
 use super::*;
 use crate::model::{ConfirmAction, Prompt};
 
-const ADMIN: RoleId = RoleId(102);
-const HELPER: RoleId = RoleId(103);
+pub(super) const ADMIN: RoleId = RoleId(102);
+pub(super) const HELPER: RoleId = RoleId(103);
 
 /// The page as it opens, with nobody having chosen a role: the first of
 /// Admin, Moderator and Helper is on show.
-fn opened() -> Editor {
+pub(super) fn opened() -> Editor {
     let mut editor = Editor::open();
-    editor.view.admin.role_draft = None;
+    editor.view.party_settings = None;
     editor.ranks(&[ADMIN, MODERATOR, HELPER]);
+    editor.view.admin.role_draft = None;
+    editor.view.party_settings = Some(PartySettingsPage::Roles);
+    editor.turn();
     assert_eq!(editor.shown().id, ADMIN);
     editor
 }
@@ -27,8 +30,9 @@ fn name_of(role: RoleId) -> &'static str {
 
 impl Editor {
     /// The party has these roles by now, highest first, and the window does
-    /// not know yet.
-    fn has(&mut self, roles: &[RoleId]) {
+    /// not know yet: the turn of it has begun, and goes on with the next.
+    pub(super) fn has(&mut self, roles: &[RoleId]) {
+        self.toolkit.take_in(&mut self.view, &self.sources);
         let ranked = roles.iter().rev().zip(1..);
         let rows = ranked
             .map(|(id, position)| role(id.0, name_of(*id), position, Permissions::KICK_MEMBERS));
@@ -37,14 +41,15 @@ impl Editor {
         data(&mut self.sources).roles = table(rows, |role| role.id);
     }
 
-    fn ranks(&mut self, roles: &[RoleId]) {
+    pub(super) fn ranks(&mut self, roles: &[RoleId]) {
         self.has(roles);
         self.turn();
     }
 
     /// "Move down", as the party is asked for it: the roles, highest first.
     fn moves_down(&mut self) -> Vec<RoleId> {
-        let effects = self.does(AdminCommand::MoveRole { up: false });
+        let role = self.shown().id;
+        let effects = self.does(AdminCommand::MoveRole { role, up: false });
         let [Effect::Request(ask)] = effects.as_slice() else {
             panic!("one request: {effects:?}");
         };
@@ -56,8 +61,8 @@ impl Editor {
 
     /// "Delete" in the dialog: which roles the party is asked to delete.
     fn accepts(&mut self) -> Vec<RoleId> {
-        let effects = route(&mut self.view, &self.sources, Command::AcceptPrompt, NOW);
-        self.turn();
+        let effects =
+            self.turn_of(|view, sources| route(view, sources, Command::AcceptPrompt, NOW));
         let deleted = effects.iter().map(|effect| match effect {
             Effect::Request(ask) => match &ask.request {
                 PartyRequest::DeleteRole(delete) => RoleId(delete.role_id),
@@ -129,12 +134,9 @@ fn what_is_typed_during_a_save_goes_with_its_role() {
     editor.allow(Permissions::BAN_MEMBERS, true);
     let (ask, _) = editor.save().expect("a change");
     editor.types("Watch");
+    editor.turn();
     let draft = editor.view.admin.role_draft.as_ref().expect("a draft");
-    assert_eq!(
-        draft.name.as_deref(),
-        Some("Watch"),
-        "not only in the field"
-    );
+    assert_eq!(draft.name.text(), Some("Watch"), "not only in the field");
     assert_eq!(editor.view.admin.role_name_typed, None);
     editor.allow(Permissions::MUTE_MEMBERS, true);
     editor.ranks(&[ADMIN, HELPER]);
@@ -160,8 +162,8 @@ fn what_is_typed_during_a_save_goes_with_its_role() {
 #[test]
 fn a_letter_for_a_role_that_went_is_not_one_for_the_next() {
     let mut editor = opened();
-    editor.has(&[MODERATOR, HELPER]);
     editor.types("Admins");
+    editor.ranks(&[MODERATOR, HELPER]);
     let shown = editor.shown();
     assert_eq!((shown.id, shown.name.as_str()), (MODERATOR, "Moderator"));
     assert!(!editor.unsaved());
@@ -173,7 +175,10 @@ fn what_was_pressed_for_a_role_that_went_changes_no_other() {
     let pressed = [
         AdminCommand::SetRolePermission(Permissions::BAN_MEMBERS, true),
         AdminCommand::SetRoleHoisted(true),
-        AdminCommand::MoveRole { up: false },
+        AdminCommand::MoveRole {
+            role: ADMIN,
+            up: false,
+        },
         AdminCommand::DeleteRole,
         AdminCommand::AddRoleHolder,
         AdminCommand::ResetRole,
@@ -181,9 +186,12 @@ fn what_was_pressed_for_a_role_that_went_changes_no_other() {
     ];
     for command in pressed {
         let mut editor = opened();
+        editor.types("Admins");
         editor.has(&[MODERATOR, HELPER]);
-        editor.view.admin.role_name_typed = Some("Admins".to_owned());
-        assert_eq!(editor.does(command.clone()), [], "{command:?}");
+        let press = Command::Admin(command.clone());
+        let asked = route(&mut editor.view, &editor.sources, press, NOW);
+        editor.turn();
+        assert_eq!(asked, [], "{command:?}");
         assert_eq!(editor.view.prompt, None, "{command:?}");
         let shown = editor.shown();
         assert_eq!((shown.id, shown.name.as_str()), (MODERATOR, "Moderator"));
@@ -205,21 +213,15 @@ fn what_was_changed_stays_while_the_roles_are_not_here() {
     assert!(editor.unsaved());
 }
 
-/// The party may answer before it tells everybody of the new role.
+/// The next role is on show by now, and the press was drawn for the one
+/// that went.
 #[test]
-fn a_new_role_is_on_show_once_it_is_there() {
+fn a_move_of_a_role_that_went_moves_no_other() {
     let mut editor = opened();
-    let effects = editor.does(AdminCommand::NewRole);
-    let [Effect::Request(ask)] = effects.as_slice() else {
-        panic!("one request: {effects:?}");
-    };
-    let row = role(MODERATOR.0, "New role", 1, Permissions::EMPTY);
-    editor.has(&[ADMIN, HELPER]);
-    editor.view.admin.roles_before = data(&mut editor.sources).roles.clone();
-    editor.answers((**ask).clone(), Ok(Answer::Role(row)));
-    editor.turn();
-    editor.ranks(&[ADMIN, MODERATOR, HELPER]);
+    editor.ranks(&[MODERATOR, HELPER]);
     assert_eq!(editor.shown().id, MODERATOR);
+    let role = ADMIN;
+    assert_eq!(editor.does(AdminCommand::MoveRole { role, up: false }), []);
 }
 
 #[test]

@@ -129,15 +129,13 @@ behaves like a scope-C bit: overwrites apply to it, and a member can change
 it only if they hold it. "All permissions", the result for the owner and for
 administrators, is every bit from 0 to 62, reserved bits included.
 
-Seven bits belong to features that are planned and not built
+Six bits belong to features that are planned and not built
 ([09](09-feature-parity.md)): `ManageExpressions` (custom emoji),
 `ApproveMembers` (the join policy "approval"), `EmbedLinks` (link previews),
-`PrioritySpeaker`, `RequestToSpeak` (moderated channels),
-`SetChannelStatus` and `UseActivities`. Nothing enforces them yet but the
-last: the server asks for it when somebody starts an activity or gives a command
-(section 7.2), and the window has nothing to do either with. So the role and
-overwrite editors do not offer it with the others, `partiesctl` does, and a role
-keeps what it holds of them (`Permissions::PLANNED` in `parties-perm`).
+`PrioritySpeaker`, `RequestToSpeak` (moderated channels) and
+`SetChannelStatus`. Nothing enforces them yet. So the role and overwrite
+editors do not offer them, `partiesctl` does, and a role keeps what it holds of
+them (`Permissions::PLANNED` in `parties-perm`).
 
 The bit values, names, groups and scopes never change once released.
 `parties-perm` pins every one of them in a test and keeps the same table as
@@ -413,6 +411,14 @@ client drops them. Only when the channel is really deleted do tracks and
 activities end one by one before it.
 The overwrite that hides a channel is not shown to the member it hides the
 channel from.
+
+A channel that a member does not see is none that they can change: the answer is
+`NOT_FOUND`, also for whoever manages channels. But they may make one that they
+do not see, and they may hide one from themself, by an override. Such a request
+is carried out, and its result leaves the channel out (`ChannelResult`): an
+answer with `OK` and no channel means that it is done. The window says of a new
+channel that it was made and that they cannot see it, and `partiesctl` prints
+that it is done (`"channel": null` with `--json`).
 
 ### 7.4 Media path
 

@@ -27,6 +27,12 @@ use crate::{
 
 /// These dialogs are wider than the others.
 pub(super) const WIDTH: f32 = 516.0;
+/// The most lines the title takes: the name in it is the plugin's own, and a
+/// letter of it may be as wide as the line, in whatever font the system has
+/// for it. The buttons are in the smallest window under as many.
+const TITLE_LINES: u32 = 3;
+/// About how many characters of the title fit one line.
+const TITLE_LINE_CHARS: usize = 44;
 /// A channel and its switch.
 const CHANNEL: f32 = 44.0;
 /// How many channels show before the list scrolls: as many as the smallest
@@ -41,8 +47,14 @@ const MEANS: (f32, f32) = (6.0, 20.0);
 /// "Keep its files", and the space under it.
 const KEEP: (f32, f32) = (64.0, 8.0);
 
-/// About how high the dialog is under its title.
+/// About how high the dialog is, with the lines its title takes.
 pub(super) fn height(dialog: &PluginDialog) -> f32 {
+    let lines = dialog.title().chars().count().div_ceil(TITLE_LINE_CHARS);
+    let lines = lines.min(TITLE_LINES as usize) as f32;
+    TITLE.max(lines * TextRole::HeadingPage.line()) + under_title(dialog)
+}
+
+fn under_title(dialog: &PluginDialog) -> f32 {
     match dialog {
         PluginDialog::Channels(channels) => {
             let elsewhere = if channels.elsewhere {
@@ -66,8 +78,10 @@ pub(super) fn content(
     column: Column,
     dialog: &PluginDialog,
 ) -> Column {
-    // The name of a plugin may be longer than one line.
+    // The name of a plugin may be longer than one line. What the lines have no
+    // room for is still in the name that assistive technology reads.
     let title = paragraph(TextRole::HeadingPage, tokens.text, &dialog.title())
+        .max_lines(TITLE_LINES)
         .id("prompt-title")
         .flex_shrink(1.0);
     let column = column.child(

@@ -3956,7 +3956,8 @@ pub struct SyncChannelPermissions {
     pub base_revision: u64,
 }
 /// Result of the requests that create or change one channel: the channel as
-/// it is now. With the status CONFLICT it is the value the request lost
+/// it is now, left out when the member may not see it: the request is carried
+/// out all the same. With the status CONFLICT it is the value the request lost
 /// against.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ChannelResult {

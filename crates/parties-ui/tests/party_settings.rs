@@ -720,7 +720,7 @@ fn the_channels_page_shows_the_overrides_of_the_room_in_the_editor() {
     assert!(shell.has_class("override-role-5", "current"));
     assert_eq!(
         shell.text("override-count"),
-        "5 of 13 overridden for everyone"
+        "5 of 14 overridden for everyone"
     );
     assert!(shell.has_class("override-connect-allow", "current"));
     assert!(shell.has_class("override-streamcamera-deny", "current"));
@@ -735,12 +735,12 @@ fn an_override_takes_one_of_three_states() {
     assert!(!shell.has_class("override-connect-allow", "current"));
     assert_eq!(
         shell.text("override-count"),
-        "5 of 13 overridden for everyone"
+        "5 of 14 overridden for everyone"
     );
     shell.click("override-viewchannel-allow");
     assert_eq!(
         shell.text("override-count"),
-        "6 of 13 overridden for everyone"
+        "6 of 14 overridden for everyone"
     );
     shell.click("override-connect-inherit");
     let current = *channel_settings(&shell).current().unwrap();
@@ -758,7 +758,7 @@ fn the_overrides_are_shown_role_by_role() {
     assert!(shell.has_class("override-role-3", "current"));
     assert_eq!(
         shell.text("override-count"),
-        "2 of 13 overridden for Moderator"
+        "2 of 14 overridden for Moderator"
     );
     assert!(shell.has_class("override-mutemembers-allow", "current"));
 
@@ -768,7 +768,7 @@ fn the_overrides_are_shown_role_by_role() {
     shell.click("override-add-role");
     shell.click("pick-row-2");
     assert!(shell.has_class("override-role-2", "current"));
-    assert_eq!(shell.text("override-count"), "0 of 13 overridden for Admin");
+    assert_eq!(shell.text("override-count"), "0 of 14 overridden for Admin");
     assert!(
         !shell.exists("override-add-role"),
         "every role has overrides now"
@@ -789,14 +789,14 @@ fn another_channel_comes_into_the_editor_with_its_own_overrides() {
     assert!(!shell.exists("override-connect"));
     assert_eq!(
         shell.text("override-count"),
-        "0 of 11 overridden for everyone"
+        "0 of 12 overridden for everyone"
     );
 
     // The room keeps what was set for it.
     shell.click("admin-room-1");
     assert_eq!(
         shell.text("override-count"),
-        "6 of 13 overridden for everyone"
+        "6 of 14 overridden for everyone"
     );
     assert!(shell.has_class("override-viewchannel-deny", "current"));
 }

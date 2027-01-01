@@ -201,10 +201,11 @@ impl ViewState {
             dialog.set_text(text.clone());
         }
         if now.admin_name != seen.admin_name {
-            self.admin.profile.name = Some(now.admin_name.clone());
+            self.admin.profile.name.set(now.admin_name.clone());
         }
         if now.admin_description != seen.admin_description {
-            self.admin.profile.description = Some(now.admin_description.clone());
+            let text = now.admin_description.clone();
+            self.admin.profile.description.set(text);
         }
         if now.admin_member_search != seen.admin_member_search {
             self.admin
@@ -212,16 +213,19 @@ impl ViewState {
                 .clone_from(&now.admin_member_search);
         }
         if now.admin_channel_name != seen.admin_channel_name {
-            self.admin.channel_name.clone_from(&now.admin_channel_name);
+            self.admin.awaited_channel.forget();
+            let text = now.admin_channel_name.clone();
+            self.admin.channel_texts.name.set(text);
         }
         if now.admin_channel_topic != seen.admin_channel_topic {
-            self.admin
-                .channel_topic
-                .clone_from(&now.admin_channel_topic);
+            self.admin.awaited_channel.forget();
+            let text = now.admin_channel_topic.clone();
+            self.admin.channel_texts.topic.set(text);
         }
         if now.role_name != seen.role_name {
             // The name field edits the role in the editor: the draft is
             // made by routing when it is not there yet.
+            self.admin.awaited_role.forget();
             self.admin.role_name_typed = Some(now.role_name.clone());
         }
         if now.code_note != seen.code_note

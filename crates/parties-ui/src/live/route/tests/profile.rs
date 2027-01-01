@@ -3,12 +3,33 @@
 //! what they show when somebody else changes the party. And how long a save
 //! of them or of a role is under way ([`Saves`](crate::live::view::Saves)).
 
+use super::super::super::testing::toolkit::Toolkit;
 use super::*;
 use crate::model::PartyAdmin;
 
-fn typed(view: &mut ViewState, name: &str, description: &str) {
-    view.admin.profile.name = Some(name.to_owned());
-    view.admin.profile.description = Some(description.to_owned());
+/// The user types, and the next turn has begun: it goes on with what the test
+/// does next.
+fn writes(view: &mut ViewState, sources: &Sources, change: impl FnOnce(&mut Owned)) {
+    let mut toolkit = Toolkit::default();
+    toolkit.types(view, sources, change);
+    toolkit.take_in(view, sources);
+}
+
+fn typed(view: &mut ViewState, sources: &Sources, name: &str, description: &str) {
+    writes(view, sources, |held| {
+        held.admin_name = name.to_owned();
+        held.admin_description = description.to_owned();
+    });
+}
+
+fn typed_name(view: &mut ViewState, sources: &Sources, name: &str) {
+    writes(view, sources, |held| held.admin_name = name.to_owned());
+}
+
+fn typed_description(view: &mut ViewState, sources: &Sources, text: &str) {
+    writes(view, sources, |held| {
+        held.admin_description = text.to_owned()
+    });
 }
 
 fn shown(sources: &Sources, view: &ViewState) -> PartyAdmin {
@@ -16,6 +37,7 @@ fn shown(sources: &Sources, view: &ViewState) -> PartyAdmin {
 }
 
 fn save(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
+    Toolkit::default().take_in(view, sources);
     admin(view, sources, AdminCommand::CommitPartyProfile)
 }
 
@@ -58,7 +80,7 @@ fn only_what_changed_is_sent_in_the_form_the_party_keeps() {
     let mut view = on_party();
     assert!(save(&mut view, &sources).is_empty());
 
-    typed(&mut view, "Night Shift", " Early hours ");
+    typed(&mut view, &sources, "Night Shift", " Early hours ");
     let effects = save(&mut view, &sources);
     let ask = request(&effects);
     match &ask.request {
@@ -83,7 +105,7 @@ fn what_the_party_would_refuse_is_not_sent_and_stays_as_typed() {
         ("Night Shift", &long),
         ("Night Shift", &lines),
     ] {
-        typed(&mut view, name, description);
+        typed(&mut view, &sources, name, description);
         assert!(save(&mut view, &sources).is_empty());
         let admin = shown(&sources, &view);
         assert_eq!((&*admin.name, &*admin.description), (name, description));
@@ -97,7 +119,12 @@ fn what_the_party_would_refuse_is_not_sent_and_stays_as_typed() {
 fn lines_are_sent_and_stay_when_an_older_party_refuses_them() {
     let sources = night_shift();
     let mut view = on_party();
-    typed(&mut view, "Night Shift", "Late hours\r\nBring tea\n");
+    typed(
+        &mut view,
+        &sources,
+        "Night Shift",
+        "Late hours\r\nBring tea\n",
+    );
     let effects = save(&mut view, &sources);
     match &request(&effects).request {
         PartyRequest::UpdateServerSettings(update) => {
@@ -119,7 +146,7 @@ fn lines_are_sent_and_stay_when_an_older_party_refuses_them() {
 fn the_texts_stay_until_the_party_has_them() {
     let mut sources = night_shift();
     let mut view = on_party();
-    typed(&mut view, "Day Shift", "Late hours");
+    typed(&mut view, &sources, "Day Shift", "Late hours");
     let effects = save(&mut view, &sources);
 
     // Under way, and refused: what was typed stays, and is not saved.
@@ -143,7 +170,7 @@ fn the_texts_stay_until_the_party_has_them() {
 fn a_change_by_somebody_else_takes_nothing_that_was_typed() {
     let mut sources = night_shift();
     let mut view = on_party();
-    view.admin.profile.description = Some("Early hours".to_owned());
+    typed_description(&mut view, &sources, "Early hours");
     party_has(&mut sources, "Twilight Shift", "No agenda");
     pages_upkeep(&mut view, &sources);
 
@@ -168,7 +195,7 @@ fn leaving_the_page_keeps_the_texts_and_reset_drops_them() {
     let mut view = on_party();
     let overview = Command::ShowPartySettings(PartySettingsPage::Overview);
     go(&mut view, &sources, overview.clone());
-    typed(&mut view, "Day Shift", "Early hours");
+    typed(&mut view, &sources, "Day Shift", "Early hours");
 
     let roles = Command::ShowPartySettings(PartySettingsPage::Roles);
     for away in [roles, Command::ClosePartySettings, Command::GoBack] {
@@ -197,10 +224,10 @@ fn what_is_typed_while_a_save_is_under_way_stays_whatever_it_is() {
     for answer_first in [true, false] {
         let mut sources = night_shift();
         let mut view = on_party();
-        typed(&mut view, "Day Shift", "Early hours");
+        typed(&mut view, &sources, "Day Shift", "Early hours");
         let effects = save(&mut view, &sources);
         // Back to what the party still has.
-        typed(&mut view, "Night Shift", "Late hours");
+        typed(&mut view, &sources, "Night Shift", "Late hours");
         pages_upkeep(&mut view, &sources);
         if answer_first {
             ends(&mut view, &sources, &effects, Ok(Answer::Saved(4)));
@@ -237,6 +264,97 @@ fn what_is_typed_while_a_save_is_under_way_stays_whatever_it_is() {
     }
 }
 
+/// "Night Shift " is the name the party has: a save of the description does
+/// not send it, and it takes no name back that somebody gives the party, not
+/// during a save either.
+#[test]
+fn a_space_at_the_end_of_the_name_is_no_change() {
+    for during_a_save in [false, true] {
+        let mut sources = night_shift();
+        let mut view = on_party();
+        if !during_a_save {
+            typed_name(&mut view, &sources, "Night Shift ");
+            pages_upkeep(&mut view, &sources);
+            assert_eq!(shown(&sources, &view).name, "Night Shift ");
+            assert_eq!(shown(&sources, &view).profile_change(), None);
+        }
+        typed_description(&mut view, &sources, "Early hours");
+        let effects = save(&mut view, &sources);
+        match &request(&effects).request {
+            PartyRequest::UpdateServerSettings(update) => assert_eq!(update.name, None),
+            other => panic!("an update of the settings was expected, not {other:?}"),
+        }
+        typed_name(&mut view, &sources, "Night Shift ");
+        pages_upkeep(&mut view, &sources);
+        party_has(&mut sources, "Twilight Shift", "Early hours");
+        ends(&mut view, &sources, &effects, Ok(Answer::Saved(4)));
+        let admin = shown(&sources, &view);
+        assert_eq!(admin.name, "Twilight Shift");
+        assert_eq!(admin.profile_change(), None);
+    }
+}
+
+/// Nor while nothing is saved, and not in the very turn in which the name of
+/// somebody else comes either.
+#[test]
+fn a_name_with_a_space_follows_the_party() {
+    for is_one_turn in [false, true] {
+        let mut sources = night_shift();
+        let mut view = on_party();
+        typed_name(&mut view, &sources, "Night Shift ");
+        pages_upkeep(&mut view, &sources);
+        party_has(&mut sources, "Twilight Shift", "Late hours");
+        if !is_one_turn {
+            pages_upkeep(&mut view, &sources);
+            assert_eq!(shown(&sources, &view).name, "Twilight Shift");
+        }
+        typed_description(&mut view, &sources, "Early hours");
+        match &request(&save(&mut view, &sources)).request {
+            PartyRequest::UpdateServerSettings(update) => assert_eq!(update.name, None),
+            other => panic!("an update of the settings was expected, not {other:?}"),
+        }
+    }
+}
+
+/// The name that was sent is over once the party has it: no late answer makes
+/// it a change again, and none that never comes.
+#[test]
+fn a_name_the_party_took_is_over_before_the_answer() {
+    for result in [Ok(Answer::Saved(4)), Err(RequestError::TimedOut)] {
+        let mut sources = night_shift();
+        let mut view = on_party();
+        typed_name(&mut view, &sources, "Day Shift");
+        let effects = save(&mut view, &sources);
+        for name in ["Day Shift", "Twilight Shift"] {
+            party_has(&mut sources, name, "Late hours");
+            pages_upkeep(&mut view, &sources);
+            assert_eq!(shown(&sources, &view).name, name);
+        }
+        ends(&mut view, &sources, &effects, result);
+        assert_eq!(shown(&sources, &view).name, "Twilight Shift");
+        assert_eq!(shown(&sources, &view).profile_change(), None);
+    }
+}
+
+/// The same while the window did not see the name that was sent.
+#[test]
+fn a_save_that_ended_well_lets_go_of_the_texts_it_sent() {
+    let mut sources = night_shift();
+    let mut view = on_party();
+    typed(&mut view, &sources, "Day Shift", "Early hours");
+    let effects = save(&mut view, &sources);
+    party_has(&mut sources, "Twilight Shift", "No agenda");
+    pages_upkeep(&mut view, &sources);
+    assert_eq!(shown(&sources, &view).name, "Day Shift");
+    ends(&mut view, &sources, &effects, Ok(Answer::Saved(4)));
+    let admin = shown(&sources, &view);
+    assert_eq!(
+        (&*admin.name, &*admin.description),
+        ("Twilight Shift", "No agenda")
+    );
+    assert!(save(&mut view, &sources).is_empty());
+}
+
 /// Changes the role `role` in the editor and saves it.
 fn save_role(
     view: &mut ViewState,
@@ -253,7 +371,7 @@ fn save_role(
 type Save = fn(&mut ViewState, &Sources) -> Vec<Effect>;
 const SAVES: [Save; 2] = [
     |view, sources| {
-        typed(view, "Day Shift", "Late hours");
+        typed(view, sources, "Day Shift", "Late hours");
         save(view, sources)
     },
     |view, sources| save_role(view, sources, 101, AdminCommand::SetRoleHoisted(true)),
@@ -335,7 +453,7 @@ fn no_role_is_saved_while_another_is() {
     let other = save_role(&mut view, &sources, 102, hoisted(true));
     assert!(other.is_empty(), "{other:?}");
     // The profile does not wait for a role.
-    typed(&mut view, "Day Shift", "");
+    typed(&mut view, &sources, "Day Shift", "");
     assert_eq!(save(&mut view, &sources).len(), 1);
 
     // The party has the first one: the next is of what it has now.
@@ -370,10 +488,10 @@ fn no_role_is_saved_while_another_is() {
 fn a_save_is_of_its_party() {
     let mut sources = night_shift();
     let mut view = on_party();
-    typed(&mut view, "Day Shift", "Late hours");
+    typed(&mut view, &sources, "Day Shift", "Late hours");
     let effects = save(&mut view, &sources);
     view.leave_party_view();
-    typed(&mut view, "Day Shift", "Late hours");
+    typed(&mut view, &sources, "Day Shift", "Late hours");
     assert!(save(&mut view, &sources).is_empty(), "it is under way");
     assert!(!view.admin.saves.of_the_profile(2));
 
@@ -383,4 +501,27 @@ fn a_save_is_of_its_party() {
     sources.sessions.clear();
     pages_upkeep(&mut view, &sources);
     assert!(!view.admin.saves.of_the_profile(1));
+}
+
+/// The same fields of two parties are on their way: the end of one says
+/// nothing of the other.
+#[test]
+fn a_save_that_ends_in_another_party_leaves_the_fields_alone() {
+    let mut view = on_party();
+    let parties = ["Night Shift", "Cinema Sunday"];
+    let sources = sources(vec![
+        (1, parties[0], Some(party_data(parties[0]))),
+        (2, parties[1], Some(party_data(parties[1]))),
+    ]);
+    typed_name(&mut view, &sources, "Day Shift");
+    let first = save(&mut view, &sources);
+    view.leave_party_view();
+    view.front = Some(2);
+    typed_name(&mut view, &sources, "Cinema Monday");
+    assert_eq!(save(&mut view, &sources).len(), 1);
+
+    ends(&mut view, &sources, &first, Ok(Answer::Saved(0)));
+    let admin = shown(&sources, &view);
+    assert_eq!(admin.name, "Cinema Monday");
+    assert!(admin.profile_saving);
 }

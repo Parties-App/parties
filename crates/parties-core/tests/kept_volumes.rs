@@ -115,6 +115,7 @@ impl Party {
         }))
         .await
         .expect("a voice room")
+        .expect("seen")
         .id;
         let code = soon(handle.request(v2::CreateJoinCode {
             max_uses: 8,

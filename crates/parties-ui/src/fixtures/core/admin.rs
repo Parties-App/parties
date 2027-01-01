@@ -12,7 +12,7 @@ use crate::{
     model::{
         AdminChannel, AuditActor, AuditCategory, AuditEntry, AuditPart, Avatar, Ban, ChannelId,
         ChannelOverride, CodeEnds, CodeStatus, JoinCodeRow, JoinQr, NewJoinCode, PartyAdmin,
-        Picture, Presence, ProfileCard, Prompt, Role, RoleColor, RoleId, RoleKind, RoomId,
+        Picture, Presence, ProfileCard, Prompt, Role, RoleColor, RoleId, RoleKind, Roles, RoomId,
         ShellState, TextChannel, ToastKind, UserId, VoiceRoom,
     },
     msg,
@@ -124,8 +124,8 @@ impl AdminCore {
             AdminCommand::SaveRole => save_role(state),
             AdminCommand::NewRole => self.new_role(&mut state.party_admin),
             AdminCommand::DeleteRole => prompts::ask_delete_role(state),
-            AdminCommand::MoveRole { up } => move_role(state, up),
-            AdminCommand::RemoveRoleHolder(user) => remove_holder(state, user),
+            AdminCommand::MoveRole { role, up } => move_role(state, role, up),
+            AdminCommand::RemoveRoleHolder { role, user } => remove_holder(state, role, user),
 
             AdminCommand::SetMemberFilter(filter) => {
                 let members = &mut state.party_admin.members;
@@ -175,14 +175,14 @@ impl AdminCore {
                     channels.target = role;
                 }
             }
-            AdminCommand::SetOverride(permission, to) => {
-                let channels = &mut state.party_admin.channels;
-                let target = channels.target;
-                if let Some(entry) = channels
-                    .overrides
-                    .iter_mut()
-                    .find(|entry| entry.role == target)
-                {
+            AdminCommand::SetOverride {
+                role,
+                permission,
+                to,
+                ..
+            } => {
+                let mut overrides = state.party_admin.channels.overrides.iter_mut();
+                if let Some(entry) = overrides.find(|entry| entry.role == role) {
                     entry.set(permission, to);
                 }
             }
@@ -577,11 +577,11 @@ fn delete_role(state: &mut ShellState, id: RoleId) {
     );
 }
 
-/// Moves the role in the editor one place up or down among the roles the
+/// Moves a role one place up or down among the roles the
 /// party made.
-fn move_role(state: &mut ShellState, up: bool) {
+fn move_role(state: &mut ShellState, role: RoleId, up: bool) {
     let roles = &mut state.party_admin.roles;
-    let Some((at, to)) = roles.move_target(roles.draft.id, up) else {
+    let Some((at, to)) = Roles::move_target(&roles.list, role, up) else {
         return;
     };
     roles.list.swap(at, to);
@@ -594,9 +594,8 @@ fn move_role(state: &mut ShellState, up: bool) {
     );
 }
 
-fn remove_holder(state: &mut ShellState, user: UserId) {
+fn remove_holder(state: &mut ShellState, id: RoleId, user: UserId) {
     let admin = &mut state.party_admin;
-    let id = admin.roles.draft.id;
     let Some(holder) = admin
         .roles
         .get(id)

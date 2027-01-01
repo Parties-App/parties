@@ -119,7 +119,10 @@ pub use self::{
     mentions::{MentionPicker, MentionQuery, MentionRow, MentionTarget},
     moves::{MemberMoves, Movable, MoveRefusal, MoveUnderWay, why_not_here},
     music::{MusicChoice, MusicHeard, MusicMenu},
-    names::{mention_order, name_matches, role_name_kept},
+    names::{
+        channel_name_kept, description_kept, mention_order, name_matches, party_name_kept,
+        role_name_kept, topic_kept,
+    },
     notice::{MAX_TOASTS, Reconnecting, Toast, ToastKind},
     onboarding::{
         BackupPhrase, CheckedPhrase, CreateIdentity, KeyHome, Onboarding, PHRASE_WORDS,

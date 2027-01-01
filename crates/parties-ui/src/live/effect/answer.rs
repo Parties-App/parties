@@ -12,7 +12,8 @@ use crate::model::{RoleId, Secret};
 pub enum Answer {
     /// Nothing the window reads: what changed arrives as an event.
     Done,
-    Channel(v2::Channel),
+    /// `None`: the user may not see the channel that the party made.
+    Channel(Option<v2::Channel>),
     Role(v2::Role),
     JoinCode(Secret<v2::CreateJoinCodeResult>),
     Stats(v2::FetchServerStatsResult),
@@ -26,6 +27,12 @@ pub enum SettingsSave {
     /// The name and the description of the party.
     Profile,
     Role(RoleId),
+    /// The name and the topic of a channel. Several saves of one may be under
+    /// way, and the number tells them apart.
+    Channel {
+        channel: u64,
+        number: u64,
+    },
 }
 
 /// What the window does once a request has been answered.
@@ -39,8 +46,9 @@ pub enum Then {
     ShowCodeOnPage,
     /// Put the new role into the role editor.
     EditNewRole,
-    /// Put the new channel into the editor of the Channels page.
-    NewChannel,
+    /// Put the new channel or voice room into the editor of the Channels
+    /// page.
+    NewChannel { voice: bool },
     /// Keep the statistics for Overview.
     KeepStats,
     /// Fetch the list again: the request changed a row of it.

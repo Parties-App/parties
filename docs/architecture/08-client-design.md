@@ -2360,7 +2360,29 @@ and the refusal is shown. "Delete" deletes the role its question names, and
 the question closes by itself when that role is gone. The channel in the
 editor of Channels stays in the same way; when it is gone the first one is
 shown with its own name and topic, and a list or dialog opened for it closes.
-One save of the profile and one of a role may be under way in a party
+A role or a channel that the person just made is shown as soon as the party
+tells of it; until then the one on show stays and can be changed. The waiting
+ends with everything that the new one would replace: typing into a field,
+changing a switch or the color of a role, adding a role to the overrides of a
+channel. A press on a row of the list and leaving the page end it too
+(`live::view::Awaited`). An override or a user limit of the channel on show does
+not: it is sent at once, so there is nothing to lose. The news may never come,
+for a room that its maker may not see is made and not told. Every text field of these pages holds only what was typed into it
+(`live::view::Typed`): the names of a role, a party and a channel, a
+description and a topic. What the party would keep as it has it already is no
+change, also while a save of something else is under way: it is not sent, and
+when somebody else changes the text the field follows. Typing starts no turn of
+the driver, and the turn that takes the text may be the one that brings the
+change of somebody else. So every turn begins with a look at what was typed
+(`live::route::take_in`), before its input, and compares it with what the party
+had until then. A text that was sent is let go of as soon as the party has it,
+whether the answer is late or never comes, and when its save ends well: then
+the party had it, also when the window only saw what somebody else made of it
+since. What was typed after the save stays. Moving a role, taking one from a member and setting an override name the
+role and the channel they were drawn for, so a press that comes after one of
+them went does nothing.
+One save of the profile and one of a role may be under way in a party, and
+Enter sends of the name and the topic of a channel what is not on its way
 (`live::view::Saves`): until the window has the revision the party answered
 with, or the save has failed or found no place in the queue, a second one is
 not sent, "Save changes" is drawn at rest and takes no press, as for a text

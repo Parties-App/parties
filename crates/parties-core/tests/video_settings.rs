@@ -415,6 +415,7 @@ async fn a_camera_that_is_shared_is_taken_from_the_preview() {
     }))
     .await
     .expect("a voice room")
+    .expect("seen")
     .id;
     soon(handle.join_voice(room, &video.decode_codecs()))
         .await

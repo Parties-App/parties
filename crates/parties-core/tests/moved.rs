@@ -46,7 +46,8 @@ impl Party {
                 ..v2::CreateChannel::default()
             }))
             .await
-            .expect("a voice room");
+            .expect("a voice room")
+            .expect("seen");
             rooms.push(made.id);
         }
         let code = soon(hers.request(v2::CreateJoinCode {

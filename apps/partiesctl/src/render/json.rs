@@ -28,7 +28,7 @@
 //! | `settings get`, `settings set`, `settings password`, `settings new-members`, `settings caps` | `{"settings": {"revision", <every key of settings get>, "join_password_set", "new_members": {"period_ms", "require_role", "restricted"}, "limit_caps": <caps>}}` |
 //! | `settings get KEY` | `{"setting": {"key", "value"}}` |
 //! | `channel list` | `{"channels": [<channel>]}` |
-//! | `channel show`, `create`, `update`, `rename`, `move`, `sync`, `overwrite set`, `overwrite delete` | `{"channel": <channel>}` |
+//! | `channel show`, `create`, `update`, `rename`, `move`, `sync`, `overwrite set`, `overwrite delete` | `{"channel": <channel>}`; `{"channel": null}` for one that was changed and that the member may not see |
 //! | `channel overwrite list` | `{"channel_id", "overwrites": [<overwrite>]}` |
 //! | `role list` | `{"roles": [<role>]}` |
 //! | `role show`, `create`, `update` | `{"role": <role>}` |
@@ -401,7 +401,7 @@ pub fn output(output: &Output) -> Value {
         Output::Channels(channels) => json!({
             "channels": channels.iter().map(channel).collect::<Vec<_>>(),
         }),
-        Output::Channel(one) => json!({ "channel": channel(one) }),
+        Output::Channel(one) => json!({ "channel": one.as_deref().map(channel) }),
         Output::Overwrites {
             channel_id,
             overwrites,
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn hostile_text_is_escaped_and_reads_back_unchanged() {
         let name = "a\u{1b}[2J\u{202e}gpj.exe\u{200f}\n\"\\\u{7f}\u{e0041}שלום";
-        let value = output(&Output::Channel(Box::new(v2::Channel {
+        let value = output(&Output::channel(Some(v2::Channel {
             id: BIG,
             name: name.to_owned(),
             ..Default::default()
@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn a_channel_has_its_shape() {
-        let value = round_trip(&output(&Output::Channel(Box::new(v2::Channel {
+        let value = round_trip(&output(&Output::channel(Some(v2::Channel {
             id: BIG,
             revision: 3,
             kind: v2::ChannelKind::Voice as i32,

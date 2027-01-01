@@ -59,7 +59,7 @@ async fn a_request_returns_its_typed_result() {
             .await;
         }
     );
-    assert_eq!(answer, Ok(made));
+    assert_eq!(answer, Ok(Some(made)));
 
     // A request without one, with a reason for the audit log.
     let handle = client.engine.session(session).expect("the session");

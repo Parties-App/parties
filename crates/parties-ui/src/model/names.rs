@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use parties_proto::text::role_name;
+use parties_proto::text::{channel_name, description, role_name, server_name, topic};
 
 /// Whether `name` is found by what was typed into a search for people:
 /// the name holds the text, whatever the case of either. Letters with a
@@ -28,6 +28,26 @@ pub fn mention_order(name: &str, typed: &str) -> (bool, String) {
 /// stays as it was typed.
 pub fn role_name_kept(typed: &str) -> Cow<'_, str> {
     role_name(typed).unwrap_or(Cow::Borrowed(typed))
+}
+
+/// The same for the name of a channel or room.
+pub fn channel_name_kept(typed: &str) -> Cow<'_, str> {
+    channel_name(typed).unwrap_or(Cow::Borrowed(typed))
+}
+
+/// The same for the topic of a channel or room.
+pub fn topic_kept(typed: &str) -> Cow<'_, str> {
+    topic(typed).unwrap_or(Cow::Borrowed(typed))
+}
+
+/// The same for the name of a party.
+pub fn party_name_kept(typed: &str) -> Cow<'_, str> {
+    server_name(typed).unwrap_or(Cow::Borrowed(typed))
+}
+
+/// The same for the description of a party.
+pub fn description_kept(typed: &str) -> Cow<'_, str> {
+    description(typed).unwrap_or(Cow::Borrowed(typed))
 }
 
 #[cfg(test)]

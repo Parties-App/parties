@@ -81,7 +81,8 @@ impl Rooms {
                 ..v2::CreateChannel::default()
             }))
             .await
-            .expect("a voice room");
+            .expect("a voice room")
+            .expect("seen");
             rooms.push(made.id);
         }
         let code = soon(handle.request(v2::CreateJoinCode {
@@ -274,7 +275,8 @@ async fn elsewhere(party: &Rooms, seed: u8) -> (RealServer, SessionHandle, u64) 
         ..v2::CreateChannel::default()
     }))
     .await
-    .expect("a voice room");
+    .expect("a voice room")
+    .expect("seen");
     (other, there, made.id)
 }
 

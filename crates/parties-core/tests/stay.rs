@@ -326,7 +326,7 @@ async fn who_comes_back_to_the_room_their_camera_is_on_in_hears_it_loud() {
         name: "stage".to_owned(),
         ..v2::CreateChannel::default()
     }));
-    let stage = made.await.expect("a voice room").id;
+    let stage = made.await.expect("a voice room").expect("seen").id;
     soon(there.join_voice(stage, &[])).await.expect("joined");
     let video = user.video();
     let live = video.share(session, camera(180), ShareSettings::camera());

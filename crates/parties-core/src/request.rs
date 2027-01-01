@@ -112,6 +112,15 @@ macro_rules! request {
             _ => Err(RequestError::MalformedResponse),
         });
     };
+    // A request about a channel: the server leaves the channel out of the
+    // result when the member may not see it, and the request is done all
+    // the same.
+    ($kind:ident => the channel if seen) => {
+        request!(@impl $kind, Option<v2::Channel>, |payload| match payload {
+            Some(Payload::$kind(result)) => Ok(result.channel),
+            _ => Err(RequestError::MalformedResponse),
+        });
+    };
     (@impl $kind:ident, $result:ty, $read:expr) => {
         impl sealed::Sealed for v2::$kind {}
 
@@ -187,13 +196,13 @@ request!(SubmitReport);
 request!(SettleReport);
 
 // Structure.
-request!(CreateChannel => v2::Channel, in channel);
-request!(UpdateChannel => v2::Channel, in channel);
+request!(CreateChannel => the channel if seen);
+request!(UpdateChannel => the channel if seen);
 request!(DeleteChannel);
 request!(ReorderChannels);
-request!(SetOverwrite => v2::Channel, in channel);
-request!(DeleteOverwrite => v2::Channel, in channel);
-request!(SyncChannelPermissions => v2::Channel, in channel);
+request!(SetOverwrite => the channel if seen);
+request!(DeleteOverwrite => the channel if seen);
+request!(SyncChannelPermissions => the channel if seen);
 
 // Roles.
 request!(CreateRole => v2::Role, in role);
@@ -410,7 +419,14 @@ mod tests {
         });
         assert_eq!(
             <v2::CreateChannel as Request>::result(Some(payload.clone())),
-            Ok(channel)
+            Ok(Some(channel))
+        );
+        // The member may not see the channel: the request is done.
+        assert_eq!(
+            <v2::CreateChannel as Request>::result(Some(Payload::CreateChannel(
+                v2::ChannelResult { channel: None }
+            ))),
+            Ok(None)
         );
         // The result of another request, a result without its object, and
         // no result at all.
@@ -419,9 +435,9 @@ mod tests {
             Err(RequestError::MalformedResponse)
         );
         assert_eq!(
-            <v2::CreateChannel as Request>::result(Some(Payload::CreateChannel(
-                v2::ChannelResult { channel: None }
-            ))),
+            <v2::CreateRole as Request>::result(Some(Payload::CreateRole(v2::RoleResult {
+                role: None
+            }))),
             Err(RequestError::MalformedResponse)
         );
         assert_eq!(

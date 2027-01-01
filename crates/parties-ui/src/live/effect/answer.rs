@@ -27,8 +27,12 @@ pub enum SettingsSave {
     /// The name and the description of the party.
     Profile,
     Role(RoleId),
-    /// The name and the topic of a channel.
-    Channel(u64),
+    /// The name and the topic of a channel. Several saves of one may be under
+    /// way, and the number tells them apart.
+    Channel {
+        channel: u64,
+        number: u64,
+    },
 }
 
 /// What the window does once a request has been answered.

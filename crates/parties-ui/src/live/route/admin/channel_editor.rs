@@ -3,7 +3,7 @@
 
 use parties_proto::v2::{self, delete_overwrite, overwrite::Target};
 
-use crate::live::effect::{Effect, PartyRequest, SettingsSave, Then};
+use crate::live::effect::{Effect, PartyRequest, Then};
 use crate::live::project::{admin_channel, channel_row, overrides};
 use crate::live::route::{ask, front};
 use crate::live::source::{PartyData, SessionSource, Sources};
@@ -63,7 +63,7 @@ fn close_what_is_open(view: &mut ViewState) {
 /// fields: what was typed went with the channel it was typed for. One that
 /// the user just made is on show once the party tells of it.
 pub(in crate::live::route) fn channel_upkeep(view: &mut ViewState, sources: &Sources) {
-    let Some((party, session)) = front(view, sources) else {
+    let Some((_, session)) = front(view, sources) else {
         return;
     };
     let data = &session.data;
@@ -88,8 +88,7 @@ pub(in crate::live::route) fn channel_upkeep(view: &mut ViewState, sources: &Sou
     }
     let row = view.admin.channel.and_then(|it| channel_row(data, it));
     if let Some(row) = row {
-        let is_saving = view.admin.saves.of_the_channel(party, row.id);
-        view.admin.channel_texts.follow(row, is_saving);
+        view.admin.channel_texts.follow(row);
         // Once its overrides are gone, those of `everyone` are on show.
         let list = overrides(data, row, &view.admin.extra_overrides);
         let is_gone = |target: &mut RoleId| list.iter().all(|entry| entry.role != *target);
@@ -111,17 +110,16 @@ pub(super) fn commit_channel(
         return Vec::new();
     };
     let texts = &mut view.admin.channel_texts;
-    texts.follow(row, view.admin.saves.of_the_channel(party, row.id));
     let name = texts.name.wanted(channel_name_kept);
     let name = name.filter(|name| !name.trim().is_empty());
     let topic = texts.topic.wanted(topic_kept);
     // The fields show the texts as the party will keep them.
-    texts.name.send(name.clone(), &row.name);
-    texts.topic.send(topic.clone(), &row.topic);
+    let save = view.admin.saves.next_of_a_channel(row.id);
+    texts.name.send(name.clone(), &row.name, save);
+    texts.topic.send(topic.clone(), &row.topic, save);
     if name.is_none() && topic.is_none() {
         return Vec::new();
     }
-    let save = SettingsSave::Channel(row.id);
     view.admin.saves.begin(party, save);
     let update = v2::UpdateChannel {
         channel_id: row.id,

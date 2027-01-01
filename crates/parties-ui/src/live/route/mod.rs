@@ -73,7 +73,7 @@ pub use self::mentions::{kept_mentions, written};
 pub use self::mute::{Flag, FlagSet};
 use self::names::{ask_own_name, commit_display_name, set_nickname};
 use self::outside::copy;
-pub use self::pages::{capture_upkeep, pages_upkeep};
+pub use self::pages::{capture_upkeep, pages_upkeep, take_in};
 pub use self::phone_camera::{camera_preview_said, own_camera, phone_camera_upkeep};
 pub use self::pictures::{full_news, wanted_full, wanted_previews};
 pub use self::reading::{chat_on_show, chat_upkeep, in_view};

@@ -62,9 +62,8 @@ fn a_change_of_the_role_on_show_ends_the_waiting() {
 
     // Typed in the very turn in which the new one comes.
     let mut editor = waiting();
-    editor.has(&[ADMIN, MODERATOR, HELPER]);
-    editor.writes("Admins");
-    editor.turn();
+    editor.types("Admins");
+    editor.ranks(&[ADMIN, MODERATOR, HELPER]);
     assert_eq!(editor.shown().name, "Admins");
 }
 

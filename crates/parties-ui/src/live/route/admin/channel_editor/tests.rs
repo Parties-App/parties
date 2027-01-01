@@ -4,24 +4,27 @@ use parties_core::RequestError;
 use parties_perm::Permissions;
 use parties_proto::v2::{self, ChannelKind};
 
-use super::super::super::{pages_upkeep, route, settle};
+use super::super::super::{route, settle};
 use super::*;
 use crate::commands::{AdminCommand, Command};
 use crate::live::effect::{Answer, Ask, Effect, Outcome, PartyRequest, Then};
-use crate::live::project::project;
+use crate::live::testing::toolkit::Toolkit;
 use crate::live::testing::{GENERAL, LOBBY, NOW, channel, data, one_party, role, table};
 use crate::live::view::Owned;
 use crate::model::{OverrideState, PartyId, RoomId, View};
 
 mod awaited;
+mod orders;
 mod texts;
 
 const LOUNGE: u64 = LOBBY + 1000;
 const QUIET: u64 = LOBBY + 2000;
 
+#[derive(Clone)]
 struct Page {
     view: ViewState,
     sources: Sources,
+    toolkit: Toolkit,
 }
 
 impl Page {
@@ -32,7 +35,12 @@ impl Page {
         let mut view = ViewState::new(true, "Mila");
         view.front = Some(1);
         view.view = View::Party(PartyId(1));
-        let mut page = Self { view, sources };
+        let toolkit = Toolkit::default();
+        let mut page = Self {
+            view,
+            sources,
+            toolkit,
+        };
         page.has(&[LOBBY, LOUNGE, QUIET]);
         page.does(Command::ShowPartySettings(PartySettingsPage::Channels));
         page.shows(LOBBY, "Lobby");
@@ -41,25 +49,28 @@ impl Page {
 
     fn types(&mut self, name: &str) {
         self.writes(|held| held.admin_channel_name = name.to_owned());
-        self.turn();
     }
 
-    /// What the toolkit holds of the fields is another text by now.
+    /// Another text in one of the fields: the next turn takes it.
     fn writes(&mut self, change: impl FnOnce(&mut Owned)) {
-        let mut seen = Owned::of(&project(&self.sources, &self.view, NOW));
-        let mut now = seen.clone();
-        change(&mut now);
-        self.view.absorb(&mut seen, now);
+        (self.toolkit).types(&self.view, &self.sources, change);
     }
 
     fn does(&mut self, command: Command) -> Vec<Effect> {
-        let effects = route(&mut self.view, &self.sources, command, NOW);
-        pages_upkeep(&mut self.view, &self.sources);
-        effects
+        self.turn_of(|view, sources| route(view, sources, command, NOW))
     }
 
-    /// The party has these rooms by now, in this order.
+    fn turn_of(
+        &mut self,
+        input: impl FnOnce(&mut ViewState, &mut Sources) -> Vec<Effect>,
+    ) -> Vec<Effect> {
+        (self.toolkit).turn(&mut self.view, &mut self.sources, input)
+    }
+
+    /// The party has these rooms by now, in this order, and the window does not
+    /// know yet: the turn of it has begun, and goes on with the next.
     fn has(&mut self, rooms: &[u64]) {
+        self.toolkit.take_in(&mut self.view, &self.sources);
         let rows = rooms.iter().zip(1..).map(|(id, position)| v2::Channel {
             position,
             ..channel(*id, ChannelKind::Voice, name_of(*id))
@@ -70,13 +81,14 @@ impl Page {
     }
 
     fn turn(&mut self) {
-        pages_upkeep(&mut self.view, &self.sources);
+        self.turn_of(|_, _| Vec::new());
     }
 
     /// The room in the editor, and the name in its field.
     #[track_caller]
     fn shows(&self, id: u64, name: &str) {
-        let channels = project(&self.sources, &self.view, NOW).party_admin.channels;
+        let state = self.toolkit.shown(&self.view, &self.sources);
+        let channels = state.party_admin.channels;
         assert_eq!(
             (channels.selected, channels.name.as_str()),
             (room(id), name)
@@ -124,8 +136,7 @@ impl Page {
             then,
             result,
         };
-        settle(&mut self.view, &self.sources, outcome, NOW);
-        self.turn();
+        self.turn_of(|view, sources| settle(view, sources, outcome, NOW));
     }
 
     /// "Create" in the dialog that names a new room.
@@ -145,15 +156,17 @@ impl Page {
 
     /// Somebody changes the Lobby.
     fn lobby(&mut self, change: impl FnOnce(&mut v2::Channel)) {
-        let party = data(&mut self.sources);
-        let rows = party.channels.values().map(|row| v2::Channel::clone(row));
-        let mut rows: Vec<_> = rows.collect();
-        let lobby = rows.iter_mut().find(|row| row.id == LOBBY);
-        let lobby = lobby.expect("the Lobby");
-        change(lobby);
-        lobby.revision += 1;
-        party.channels = table(rows, |row| row.id);
-        self.turn();
+        self.turn_of(|_, sources| {
+            let party = data(sources);
+            let rows = party.channels.values().map(|row| v2::Channel::clone(row));
+            let mut rows: Vec<_> = rows.collect();
+            let lobby = rows.iter_mut().find(|row| row.id == LOBBY);
+            let lobby = lobby.expect("the Lobby");
+            change(lobby);
+            lobby.revision += 1;
+            party.channels = table(rows, |row| row.id);
+            Vec::new()
+        });
     }
 }
 

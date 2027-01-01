@@ -27,8 +27,6 @@ pub(super) fn commit(
     }
     let saved = ProfileDraft::saved(&data.settings);
     let draft = &mut view.admin.profile;
-    // Somebody may have changed the party in this very turn.
-    draft.settle(&saved);
     let change = match saved.changed_by(&draft.fields(&saved)) {
         Some(Ok(change)) => change,
         Some(Err(_)) => return Vec::new(),
@@ -38,11 +36,12 @@ pub(super) fn commit(
         }
     };
     // The fields show the texts as the party will keep them.
-    draft.name.send(change.name.clone(), &saved.name);
+    let save = SettingsSave::Profile;
+    draft.name.send(change.name.clone(), &saved.name, save);
     draft
         .description
-        .send(change.description.clone(), &saved.description);
-    view.admin.saves.begin(party, SettingsSave::Profile);
+        .send(change.description.clone(), &saved.description, save);
+    view.admin.saves.begin(party, save);
     vec![ask(
         party,
         session,
@@ -53,22 +52,15 @@ pub(super) fn commit(
             ..v2::UpdateServerSettings::default()
         })),
         msg::failed_save_party_profile(),
-        Then::Saved(SettingsSave::Profile),
+        Then::Saved(save),
     )]
 }
 
-/// Ends the saves that are over, and lets go of what was typed once the
-/// party has it, so that the fields follow the party from then on. While a
-/// save is under way only what was sent goes that way: a text that is what the
-/// party still has is another once the save is over.
+/// Lets go of what was typed once the party has it, so that the fields follow
+/// the party from then on.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) {
-    view.admin.saves.follow(sources);
-    if let Some((party, session)) = front(view, sources) {
+    if let Some((_, session)) = front(view, sources) {
         let saved = ProfileDraft::saved(&session.data.settings);
-        if view.admin.saves.of_the_profile(party) {
-            view.admin.profile.look(&saved);
-        } else {
-            view.admin.profile.settle(&saved);
-        }
+        view.admin.profile.follow(&saved);
     }
 }

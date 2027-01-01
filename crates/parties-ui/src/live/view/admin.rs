@@ -6,9 +6,12 @@ use parties_core::Table;
 use parties_proto::v2;
 
 use super::{
-    Awaited, ChannelDraft, PartyPages, PluginsView, ProfileDraft, ReportsView, RoleDraft, Saves,
+    Awaited, ChannelDraft, PartyPages, PluginsView, ProfileDraft, ReportsView, RoleDraft,
+    SaveEnded, Saves,
 };
-use crate::model::{AdminChannel, AuditFilter, CodeFilter, MemberFilter, NewJoinCode, RoleId};
+use crate::model::{
+    AdminChannel, AuditFilter, CodeFilter, MemberFilter, NewJoinCode, RoleId, role_name_kept,
+};
 
 /// The window's own part of the party settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +88,16 @@ impl Default for AdminView {
 }
 
 impl AdminView {
+    /// A save of the party in front is over: the field that it was of knows.
+    pub fn save_ended(&mut self, end: &SaveEnded) {
+        let SaveEnded { save, is_taken, .. } = *end;
+        self.profile.save_ended(save, is_taken);
+        self.channel_texts.save_ended(save, is_taken);
+        if let Some(draft) = &mut self.role_draft {
+            draft.name.save_ended(save, is_taken, role_name_kept);
+        }
+    }
+
     /// A member of `party` whom the session does not mirror, as a list of
     /// the settings brought them.
     pub fn listed_member(&self, party: u64, user: u64) -> Option<&v2::Member> {

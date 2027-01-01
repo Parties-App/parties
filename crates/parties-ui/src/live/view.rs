@@ -69,7 +69,7 @@ pub use self::profile_draft::ProfileDraft;
 pub use self::reports::{ListedReports, ReportsPage, ReportsView, bound_reports};
 pub use self::role_draft::RoleDraft;
 pub use self::rooms::{RoomPress, RoomPresses};
-pub use self::saving::Saves;
+pub use self::saving::{SaveEnded, Saves};
 pub use self::sound::{FollowedBySound, SessionStream, SoundView};
 pub use self::typed::{Kept, Typed};
 pub use self::watched::{StreamOf, WatchedStream, WatchedStreams};

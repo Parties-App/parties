@@ -11,8 +11,11 @@ pub(super) const HELPER: RoleId = RoleId(103);
 /// Admin, Moderator and Helper is on show.
 pub(super) fn opened() -> Editor {
     let mut editor = Editor::open();
-    editor.view.admin.role_draft = None;
+    editor.view.party_settings = None;
     editor.ranks(&[ADMIN, MODERATOR, HELPER]);
+    editor.view.admin.role_draft = None;
+    editor.view.party_settings = Some(PartySettingsPage::Roles);
+    editor.turn();
     assert_eq!(editor.shown().id, ADMIN);
     editor
 }
@@ -27,8 +30,9 @@ fn name_of(role: RoleId) -> &'static str {
 
 impl Editor {
     /// The party has these roles by now, highest first, and the window does
-    /// not know yet.
+    /// not know yet: the turn of it has begun, and goes on with the next.
     pub(super) fn has(&mut self, roles: &[RoleId]) {
+        self.toolkit.take_in(&mut self.view, &self.sources);
         let ranked = roles.iter().rev().zip(1..);
         let rows = ranked
             .map(|(id, position)| role(id.0, name_of(*id), position, Permissions::KICK_MEMBERS));
@@ -57,8 +61,8 @@ impl Editor {
 
     /// "Delete" in the dialog: which roles the party is asked to delete.
     fn accepts(&mut self) -> Vec<RoleId> {
-        let effects = route(&mut self.view, &self.sources, Command::AcceptPrompt, NOW);
-        self.turn();
+        let effects =
+            self.turn_of(|view, sources| route(view, sources, Command::AcceptPrompt, NOW));
         let deleted = effects.iter().map(|effect| match effect {
             Effect::Request(ask) => match &ask.request {
                 PartyRequest::DeleteRole(delete) => RoleId(delete.role_id),
@@ -130,6 +134,7 @@ fn what_is_typed_during_a_save_goes_with_its_role() {
     editor.allow(Permissions::BAN_MEMBERS, true);
     let (ask, _) = editor.save().expect("a change");
     editor.types("Watch");
+    editor.turn();
     let draft = editor.view.admin.role_draft.as_ref().expect("a draft");
     assert_eq!(draft.name.text(), Some("Watch"), "not only in the field");
     assert_eq!(editor.view.admin.role_name_typed, None);
@@ -157,8 +162,8 @@ fn what_is_typed_during_a_save_goes_with_its_role() {
 #[test]
 fn a_letter_for_a_role_that_went_is_not_one_for_the_next() {
     let mut editor = opened();
-    editor.has(&[MODERATOR, HELPER]);
     editor.types("Admins");
+    editor.ranks(&[MODERATOR, HELPER]);
     let shown = editor.shown();
     assert_eq!((shown.id, shown.name.as_str()), (MODERATOR, "Moderator"));
     assert!(!editor.unsaved());
@@ -181,9 +186,12 @@ fn what_was_pressed_for_a_role_that_went_changes_no_other() {
     ];
     for command in pressed {
         let mut editor = opened();
+        editor.types("Admins");
         editor.has(&[MODERATOR, HELPER]);
-        editor.view.admin.role_name_typed = Some("Admins".to_owned());
-        assert_eq!(editor.does(command.clone()), [], "{command:?}");
+        let press = Command::Admin(command.clone());
+        let asked = route(&mut editor.view, &editor.sources, press, NOW);
+        editor.turn();
+        assert_eq!(asked, [], "{command:?}");
         assert_eq!(editor.view.prompt, None, "{command:?}");
         let shown = editor.shown();
         assert_eq!((shown.id, shown.name.as_str()), (MODERATOR, "Moderator"));

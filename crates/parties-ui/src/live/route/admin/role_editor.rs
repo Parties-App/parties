@@ -165,11 +165,10 @@ pub(super) fn save_role(
         return Vec::new();
     };
     let mut draft = draft_of(view, role.id);
-    // What the party has already is no change.
-    draft.settle(now, role_color(now.color));
     let name = draft.name.wanted(role_name_kept);
     // The field shows the name as the party will keep it.
-    draft.name.send(name.clone(), &now.name);
+    let save = SettingsSave::Role(role.id);
+    draft.name.send(name.clone(), &now.name, save);
     let nothing = v2::UpdateRole {
         role_id: now.id,
         base_revision: now.revision,
@@ -189,7 +188,6 @@ pub(super) fn save_role(
     if update == nothing {
         return Vec::new();
     }
-    let save = SettingsSave::Role(role.id);
     view.admin.saves.begin(party, save);
     vec![ask(
         party,
@@ -202,9 +200,7 @@ pub(super) fn save_role(
 
 /// The role on show stays while the party has it, wherever the others move,
 /// and what is typed, switched or asked is about it. What was changed is let
-/// go of once the party has it. While a save is under way that is only the name
-/// that was sent: a change that is what the party still has is another once the
-/// save is over.
+/// go of once the party has it.
 pub(in crate::live::route) fn upkeep(view: &mut ViewState, sources: &Sources) {
     let Some((party, session)) = front(view, sources) else {
         return;
@@ -221,11 +217,7 @@ pub(in crate::live::route) fn upkeep(view: &mut ViewState, sources: &Sources) {
     if let Some(draft) = &mut view.admin.role_draft
         && let Some(now) = data.roles.get(draft.id.0)
     {
-        if is_saving {
-            draft.name.look(&now.name, role_name_kept);
-        } else {
-            draft.settle(now, role_color(now.color));
-        }
+        draft.follow(now, role_color(now.color), is_saving);
     }
 }
 

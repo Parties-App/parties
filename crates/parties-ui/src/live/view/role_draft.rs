@@ -59,9 +59,14 @@ impl RoleDraft {
     }
 
     /// Lets go of every change that the party has by now, so that the editor
-    /// follows it from then on.
-    pub fn settle(&mut self, now: &v2::Role, color: RoleColor) {
-        self.name.settle(&now.name, role_name_kept);
+    /// follows it from then on. While a save is under way that is the name
+    /// alone: a switch that is as the party still has it is a change once the
+    /// save is over.
+    pub fn follow(&mut self, now: &v2::Role, color: RoleColor, is_saving: bool) {
+        self.name.follow(&now.name, role_name_kept);
+        if is_saving {
+            return;
+        }
         self.color.take_if(|wanted| *wanted == color);
         self.hoisted.take_if(|on| *on == now.hoisted);
         self.mentionable.take_if(|on| *on == now.mentionable);

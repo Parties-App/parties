@@ -144,7 +144,7 @@ use super::route::{
     chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen, join_upkeep,
     kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, phone_camera_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_of,
-    stream_upkeep, stream_wishes, updates_told, wanted_chat, wanted_full, wanted_lookup,
+    stream_upkeep, stream_wishes, take_in, updates_told, wanted_chat, wanted_full, wanted_lookup,
     wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
 };
 use super::source::{
@@ -723,7 +723,7 @@ impl Shared {
         // a command that changes another setting writes both.
         let mut effects = slider_settings(&core.sources, &core.view, &now);
         write_through(&mut core.sources, &effects);
-        core.view.absorb(&mut core.seen, now);
+        take_in(&mut core.view, &core.sources, &mut core.seen, now);
         let place = (core.view.view, core.view.settings_page);
         let asked = match input {
             Input::Command(command) => {

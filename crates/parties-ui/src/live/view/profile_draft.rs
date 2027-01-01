@@ -1,6 +1,7 @@
 use parties_proto::v2;
 
 use super::Typed;
+use crate::live::effect::SettingsSave;
 use crate::model::{PartyProfile, description_kept, party_name_kept};
 
 /// What the user typed into the fields of the party's profile and did not
@@ -30,16 +31,16 @@ impl ProfileDraft {
         }
     }
 
-    /// Looks at what was typed while a save is under way.
-    pub fn look(&mut self, saved: &PartyProfile) {
-        self.name.look(&saved.name, party_name_kept);
-        self.description.look(&saved.description, description_kept);
+    /// Lets go of what the party has by now.
+    pub fn follow(&mut self, saved: &PartyProfile) {
+        self.name.follow(&saved.name, party_name_kept);
+        self.description
+            .follow(&saved.description, description_kept);
     }
 
-    /// Lets go of what the party has by now.
-    pub fn settle(&mut self, saved: &PartyProfile) {
-        self.name.settle(&saved.name, party_name_kept);
+    pub fn save_ended(&mut self, save: SettingsSave, is_taken: bool) {
+        self.name.save_ended(save, is_taken, party_name_kept);
         self.description
-            .settle(&saved.description, description_kept);
+            .save_ended(save, is_taken, description_kept);
     }
 }

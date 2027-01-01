@@ -1,6 +1,7 @@
 use parties_proto::v2;
 
 use super::Typed;
+use crate::live::effect::SettingsSave;
 use crate::model::{channel_name_kept, topic_kept};
 
 /// What the user typed into the fields of the channel in the editor and did
@@ -21,16 +22,14 @@ impl ChannelDraft {
         (name.to_owned(), topic.to_owned())
     }
 
-    /// Lets go of what the party has by now. While a save is under way that is
-    /// what was sent, and nothing that was typed since: what the party still
-    /// has is another once the save is over.
-    pub fn follow(&mut self, now: &v2::Channel, is_saving: bool) {
-        if is_saving {
-            self.name.look(&now.name, channel_name_kept);
-            self.topic.look(&now.topic, topic_kept);
-        } else {
-            self.name.settle(&now.name, channel_name_kept);
-            self.topic.settle(&now.topic, topic_kept);
-        }
+    /// Lets go of what the party has by now.
+    pub fn follow(&mut self, now: &v2::Channel) {
+        self.name.follow(&now.name, channel_name_kept);
+        self.topic.follow(&now.topic, topic_kept);
+    }
+
+    pub fn save_ended(&mut self, save: SettingsSave, is_taken: bool) {
+        self.name.save_ended(save, is_taken, channel_name_kept);
+        self.topic.save_ended(save, is_taken, topic_kept);
     }
 }

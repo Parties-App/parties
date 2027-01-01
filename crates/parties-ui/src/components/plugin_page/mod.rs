@@ -38,6 +38,8 @@
 
 mod board;
 mod controls;
+#[cfg(test)]
+mod dice;
 mod faces;
 mod field_view;
 mod focus;

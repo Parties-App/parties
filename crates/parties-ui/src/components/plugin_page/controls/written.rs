@@ -81,16 +81,39 @@ pub(in super::super) fn put_in<'a>(
 }
 
 /// Whether a recovery phrase of Parties is in there, by itself or among other
-/// words, and whatever stands between its own: marks, numbers, several lines.
+/// words, and whatever marks, numbers and line ends stand between its own. What
+/// nobody sees can stand between them or within them.
 pub(in super::super) fn has_phrase(text: &str) -> bool {
-    let words = words(beginning(text, usize::MAX, MAX_LOOKED_THROUGH));
-    can_be_phrases(&words).any(|words| PhraseV2::parse(&words.join(" ")).is_ok())
+    let text = beginning(text, usize::MAX, MAX_LOOKED_THROUGH);
+    let is_in = |text: &str| {
+        let words = words(text);
+        can_be_phrases(&words).any(|words| PhraseV2::parse(&words.join(" ")).is_ok())
+    };
+    is_in(text) || text.contains(is_unseen) && is_in(&text.replace(is_unseen, ""))
+}
+
+/// Signs for whoever lays out a text, which are not drawn: a place where a word may
+/// be broken, a joiner, the way a text runs, a variant of the sign before.
+fn is_unseen(character: char) -> bool {
+    matches!(
+        character,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
 }
 
 /// What the words of a phrase are to be found among. All of those are English, of
 /// letters without any mark. So whatever else there is ends a word: a mark that
 /// belongs to the letter before it, an apostrophe, a letter of another script that
-/// stands beside it. None of that can hide one.
+/// stands beside it. Beside a word none of that can hide it; within one it does.
 fn words(text: &str) -> Vec<&str> {
     let words = text.split(|letter: char| !letter.is_ascii_alphabetic());
     words.filter(|word| !word.is_empty()).collect()
@@ -184,6 +207,9 @@ mod tests {
                 format!("my phrase is {phrase}, and nobody's else"),
                 format!("\u{43c}\u{43e}\u{44f}{phrase}\u{6211}"),
                 words.join("\u{301} "),
+                phrase.replace("an", "a\u{ad}n"),
+                phrase.replace("do", "\u{200b}d\u{2060}o\u{fe0f}"),
+                phrase.replace('b', "\u{feff}b"),
             ];
             for form in &forms {
                 assert!(has_phrase(form), "{form}");

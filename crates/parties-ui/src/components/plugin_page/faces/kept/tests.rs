@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::*;
-use crate::components::plugin_page::board::PageBoard;
+use crate::components::plugin_page::{board::PageBoard, dice::Dice};
 
 const SMALL: u32 = 48;
 const LARGE: u32 = 192;
@@ -283,18 +283,6 @@ fn what_is_shown_again_before_it_is_decoded_is_not_decoded_twice() {
         window.shows(page, &[]);
         window.shows(page, &large(0..1));
         assert_eq!(window.decodes(), [0]);
-    }
-}
-
-/// Numbers that are the same in each run.
-struct Dice(u64);
-
-impl Dice {
-    /// From 0 on, and less than `sides`.
-    fn throw(&mut self, sides: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005);
-        self.0 = self.0.wrapping_add(1_442_695_040_888_963_407);
-        (self.0 >> 33) % sides
     }
 }
 

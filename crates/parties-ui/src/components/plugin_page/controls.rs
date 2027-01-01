@@ -9,13 +9,15 @@
 //!
 //! In the end the page is right: what the person left otherwise than it says goes
 //! back to that after a while, whether it heard of it or not. Only letters stay
-//! until it had them all. No control has a timer for that. The board knows when the next of them is due, and looks at all
-//! of them then.
+//! until it had them all. No control has a timer for that. The board knows when
+//! the next of them is due, and looks at all of them then.
 
 mod field;
 mod heard;
 mod places;
 mod slider;
+#[cfg(test)]
+mod slow_plugin_tests;
 mod switch;
 mod written;
 
@@ -281,6 +283,8 @@ impl Controls {
         held.fields.sets(&mut sets);
         held.sliders.sets(&mut sets);
         held.switches.sets(&mut sets);
+        // One that the page turned off is out of the hand that had hold of it.
+        held.due = held.next_due();
         drop(held);
         for one in sets {
             one.set();

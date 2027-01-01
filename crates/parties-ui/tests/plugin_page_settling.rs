@@ -216,6 +216,34 @@ fn a_slider_nobody_answers_goes_back() {
     assert_at_rest(&mut harness);
 }
 
+/// It is out of the hand then, and the hand that lets go of it later does nothing.
+#[test]
+fn a_slider_turned_off_in_the_middle_of_a_drag_ends_where_the_page_has_it() {
+    let slider = |value: f32, enabled: bool| {
+        let slider = Thing::slider("it", "How loud", value, [0.0, 100.0, 25.0]);
+        let slider = slider.changed(|element| {
+            if let Element::Slider(slider) = element {
+                slider.enabled = enabled;
+            }
+        });
+        Thing::column("root").holding([slider])
+    };
+    // What the page said before, and an echo of a place on the way.
+    for (says, after_ms) in [(50.0, 5_000), (75.0, 1_000)] {
+        let mut harness = PageHarness::new(slider(50.0, true));
+        harness.grips("it", 0.5);
+        harness.drags("it", 0.75);
+        harness.drags("it", 1.0);
+        harness.show(slider(says, false));
+        harness.drops("it", 1.0);
+        harness.advance_window(after_ms - 1);
+        assert_eq!(harness.stands("it"), 1.0);
+        harness.advance_window(1);
+        assert_eq!(harness.stands("it"), says / 100.0);
+        assert_at_rest(&mut harness);
+    }
+}
+
 #[test]
 fn a_switch_nobody_answers_goes_back_and_not_before_a_slow_server_can_have_answered() {
     let mut harness = PageHarness::new(switches(1));
@@ -276,6 +304,43 @@ fn after_enter_a_page_that_is_behind_does_not_bring_back_what_it_heard_before() 
     assert_eq!(harness.written("it"), "hi");
     harness.show(field(""));
     assert_eq!(harness.written("it"), "");
+}
+
+/// The page was empty last because the person had emptied it. It has the text and
+/// empties itself again between two pages, so no other page comes.
+#[test]
+fn after_enter_a_field_the_person_had_emptied_before_is_emptied_too() {
+    let mut harness = in_field("");
+    harness.types("a");
+    harness.show(field("a"));
+    harness.key("Backspace");
+    harness.show(field(""));
+    harness.types("b");
+    harness.advance_window(60_000);
+    assert_eq!(harness.written("it"), "b");
+    harness.key("Enter");
+    harness.advance_window(999);
+    assert_eq!(harness.written("it"), "b");
+    harness.advance_window(1);
+    assert_eq!(harness.written("it"), "");
+    assert_at_rest(&mut harness);
+}
+
+/// After Enter it is the page's own word once more, and it is there already.
+#[test]
+fn what_stands_there_is_not_put_in_again_over_a_letter() {
+    let page = |count: &str| {
+        let said = Thing::line("said", TextRole::Body, count);
+        Thing::column("root").holding([Thing::field("it", "Search", "Dog"), said])
+    };
+    let mut harness = PageHarness::new(page("0"));
+    harness.click("it");
+    harness.key("End");
+    harness.key("Enter");
+    harness.put(page("1"));
+    harness.stroke("s");
+    harness.pass();
+    assert_eq!(harness.written("it"), "Dogs");
 }
 
 /// Nobody hears what is done to a page that is not live, or when too much waits for

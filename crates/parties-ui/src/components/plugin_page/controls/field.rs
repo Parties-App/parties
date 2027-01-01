@@ -22,7 +22,7 @@ use crate::components::plugin_page::board::{PageBoard, locked};
 /// A page that had caught up can be an echo of before still: of "cat", "cats" and
 /// "cat" again it says the first, and the others are on their way. They come right
 /// after each other, unless the plugin waits for its share of the processor.
-const ECHOES: Echoes = Echoes::UntilCaughtUp(Duration::from_secs(5));
+const CAUGHT_UP_AFTER: Duration = Duration::from_secs(5);
 
 /// See the module. It has no `Debug`: what is in it can be a secret.
 pub(super) struct Field {
@@ -95,6 +95,13 @@ impl Field {
     }
 }
 
+fn echoes() -> Echoes {
+    Echoes::UntilCaughtUp {
+        time: CAUGHT_UP_AFTER,
+        empty: number_of(""),
+    }
+}
+
 impl Control for Field {
     /// With the number of its value.
     type Said<'a> = (&'a TextField, u64);
@@ -106,7 +113,7 @@ impl Control for Field {
                 edits: TextInputController::new(),
                 note: Signal::new(None),
             },
-            heard: Heard::of(number, ECHOES),
+            heard: Heard::of(number, echoes()),
             most: field.most,
             waits: None,
             has_phrase: false,
@@ -115,13 +122,14 @@ impl Control for Field {
     }
 
     fn begins_anew(&mut self, (field, number): Self::Said<'_>) {
-        self.heard = Heard::of(number, ECHOES);
+        self.heard = Heard::of(number, echoes());
         self.most = field.most;
         self.gives_way((field, number));
     }
 
     fn says(&mut self, (field, number): Self::Said<'_>, now: Instant) {
         self.most = field.most;
+        let is_there = self.waits.is_none() && self.heard.is_there(number);
         // After Enter an empty field is a word of its own, also where the person had
         // emptied it before.
         let word = if field.value.is_empty() && self.heard.is_entered() {
@@ -132,6 +140,8 @@ impl Control for Field {
         match word {
             Word::Same => {}
             Word::Late => self.waits = None,
+            // Put in once more, it would take away what is written until it is drawn.
+            Word::Counts if is_there => self.heard.is_shown(),
             Word::Counts => {
                 self.waits = Some(Waits {
                     text: field.value.clone(),
@@ -249,19 +259,20 @@ impl PageBoard {
             return self.awaits(settles_at);
         }
         let text = heard(&text, field.most).to_owned();
+        let number = number_of(&text);
         drop(held);
         // One that nobody heard is none: what is written stays, to be sent again.
         if self.board().acts(Action::Entered(key.to_string(), text)) {
-            self.heard_enter(key, now);
+            self.heard_enter(key, number, now);
         }
     }
 
-    fn heard_enter(&self, key: &str, now: Instant) {
+    fn heard_enter(&self, key: &str, number: u64, now: Instant) {
         let mut held = locked(&self.board().controls.0);
         let Some(field) = held.fields.get(key) else {
             return;
         };
-        field.heard.enters(now);
+        field.heard.enters(number, now);
         let settles_at = field.settles_at();
         drop(held);
         self.awaits(settles_at);

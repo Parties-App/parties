@@ -204,6 +204,30 @@ impl Shown {
         let more = || Action::Entered(FIELD.to_owned(), "more".to_owned());
         while page.act(more()) == Acted::Told {}
     }
+
+    /// Writes and enters until the page does not take an Enter, and answers with
+    /// what is written by then.
+    fn writes_what_nobody_takes(&mut self) -> String {
+        let mut written = String::new();
+        for _ in 0..50 {
+            // Whoever writes on is not done with what was entered before.
+            self.harness.types("x");
+            written.push('x');
+            self.overwhelms_it();
+            // The plugin may have taken one just now, which makes room.
+            if self.enters() == Acted::Refused {
+                return written;
+            }
+        }
+        panic!("the page took every Enter");
+    }
+
+    /// Enters again until that is taken.
+    async fn enters_at_last(&mut self) {
+        while self.enters() == Acted::Refused {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -236,14 +260,10 @@ async fn what_the_plugin_does_not_repeat_goes_back_and_what_nobody_heard_stays()
     shown.tells("answer slowly").await;
     shown.until("slowly").await;
     shown.harness.click(FIELD);
-    shown.harness.types("hi");
-    shown.overwhelms_it();
-    assert_eq!(shown.enters(), Acted::Refused);
+    let written = shown.writes_what_nobody_takes();
     shown.harness.advance(60_000);
-    assert_eq!(shown.harness.written(FIELD), "hi");
-    while shown.enters() == Acted::Refused {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    assert_eq!(shown.harness.written(FIELD), written);
+    soon(shown.enters_at_last()).await;
     shown.harness.advance(1_000);
     assert_eq!(shown.harness.written(FIELD), "");
 

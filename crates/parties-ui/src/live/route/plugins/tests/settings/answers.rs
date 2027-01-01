@@ -77,6 +77,22 @@ fn what_is_put_back_while_a_save_is_on_its_way_is_a_change_after_it() {
     assert_eq!(page.saved().1, [change("name", "blue")]);
 }
 
+/// The list that has what was sent comes before the answer of the save: what
+/// was put back is still on show, and a change by that list.
+#[test]
+fn what_is_put_back_outlasts_a_list_that_comes_before_the_answer() {
+    let mut page = page();
+    page.types("name", "red");
+    page.save();
+    let (save, _) = page.saved();
+    page.types("name", "blue");
+    page.now_has(with("name", |setting| setting.value = "red".to_owned()));
+    assert_eq!(page.field("name"), "blue");
+    page.save_ends(save, Ok(()));
+    page.save();
+    assert_eq!(page.saved().1, [change("name", "blue")]);
+}
+
 #[test]
 fn reset_during_a_save_shows_what_is_on_its_way() {
     let mut page = page();

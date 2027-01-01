@@ -281,7 +281,7 @@ Block, padding 12 16, gap 12, across the whole width
 - The step is announced politely when it changes, and the percentage is not.
 - When the settings are closed it goes on. What went wrong is then a toast, `failed-add-plugin`, with the text of the table below behind it. A question that has to be answered once more (step 3) waits for the page, and the same toast says so once, with `plugins-add-look-again` behind it.
 
-**When it does not work** a dialog says so, with the look of "This file cannot be added": title HeadingPage, text Detail `text_secondary`, buttons at the right. "Close" is `common-close`, "Try again" is `common-try-again`, "Choose another file" is `plugins-choose-another`. In every dialog about a plugin the buttons stay when the window has no room for all of it, and what is over them scrolls as one.
+**When it does not work** a dialog says so, with the look of "This file cannot be added": title HeadingPage, text Detail `text_secondary`, buttons at the right. "Close" is `common-close`, "Try again" is `common-try-again`, "Choose another file" is `plugins-choose-another`. In every dialog about a plugin the buttons stay when the window has no room for all of it, and what is over them scrolls as one. That part is a stop of Tab while it has more than it shows, called by the title of the dialog and with a ring: the arrows, Page Up, Page Down, Home and End scroll it. The dialog opens on the same control as ever.
 
 | What happened | Title | Key and text | Buttons |
 |---|---|---|---|

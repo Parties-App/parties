@@ -451,6 +451,7 @@ async fn a_page_is_over_when_the_session_does_not_come_back() {
     let (mut page, mut side) = stage.opens().await;
     let ended = v2::ActivityEnded {
         activity_id: ACTIVITY,
+        ended_by: 0,
     };
     stage.peer.event(event::Body::ActivityEnded(ended)).await;
     wait_for(&mut reader, |state| state.plugins.activities.is_empty()).await;

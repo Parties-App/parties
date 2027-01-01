@@ -170,6 +170,14 @@ impl World {
                     activity.add(difference.session, one);
                 }
             }
+            let gained: Vec<_> = difference
+                .gained
+                .iter()
+                .map(|(channel, _)| *channel)
+                .collect();
+            for plugin in self.plugins_in(&gained, difference.session) {
+                activity.add(difference.session, plugin);
+            }
         }
         self.outbox.push_groups(created);
         self.outbox.push_groups(activity);

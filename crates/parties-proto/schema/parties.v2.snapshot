@@ -308,6 +308,7 @@ message parties.v2.Activity
 
 message parties.v2.ActivityEnded
   1 activity_id: uint64
+  2 ended_by: uint64
 
 message parties.v2.ActivityStarted
   1 activity: message parties.v2.Activity
@@ -1019,6 +1020,8 @@ message parties.v2.Plugin
   5 assets: message parties.v2.PluginPart
   6 code: message parties.v2.PluginPart
   7 commands: repeated string
+  8 channel_ids: repeated uint64
+  9 plays_sound: bool
 
 message parties.v2.PluginAbility
   1 kind: enum parties.v2.PluginAbilityKind

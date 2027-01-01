@@ -7,14 +7,13 @@
 
 use std::collections::BTreeSet;
 
+use parties_perm::activities::{manages_activity, plays_aux_audio};
 use parties_perm::{ChannelId, Permissions, RoleId, Timestamp, UserId};
 use parties_plugin_api::manifest::{PluginId, SettingKind};
 use parties_plugin_host::world::{Channel, Member, Right, RoleAnswer, Value};
 use parties_proto::names;
 
 use super::super::World;
-use super::super::routes::plays_aux_audio;
-use super::activities::manages_activity;
 use crate::model::{ChannelKind, ChannelState};
 use crate::outcome::Outcome;
 use crate::plugins::{InstalledPlugin, RunId, SettingValue};
@@ -114,10 +113,10 @@ impl AskingPlugin<'_> {
         let held = perm.in_channel(channel, self.world.now);
         match right {
             Right::ManageActivity => {
-                manages_activity(held, self.world.plays_sound(&self.plugin.id))
+                manages_activity(held, self.world.plays_sound(&self.plugin.id)).is_ok()
             }
             Right::Write => held.contains(Permissions::SEND_MESSAGES),
-            Right::PlaySound => plays_aux_audio(held, member),
+            Right::PlaySound => plays_aux_audio(held, member.server_muted),
         }
     }
 

@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 pub use self::keys::WRONG_PIN;
+use self::menus::{close_menus, toggle_menu};
 use self::own_picture::set_own_avatar;
 use self::own_voice::{
     close_menus_of_the_room, hear_on, open_sound_menu, own_activity, set_muted, toggle_sound,
@@ -288,6 +289,7 @@ impl FixtureCore {
             Command::AcceptPrompt => {
                 // A text channel that was open in the chat and is gone gives
                 // its place to another.
+                activities::accept(state);
                 if let Some(channel) = self.admin.accept(state) {
                     self.select_channel(state, channel);
                 }
@@ -463,6 +465,7 @@ impl FixtureCore {
             Command::Admin(command) => self.admin.command(state, command),
             Command::Reports(command) => reports::handle(state, command),
             Command::Plugins(command) => party_plugins::handle(state, command),
+            Command::Activities(command) => activities::handle(state, command),
         }
         self.middle.follow(state);
         reports::follow(state);
@@ -652,18 +655,6 @@ fn move_channel(state: &mut ShellState, channel: AdminChannel, up: bool) {
     }
 }
 
-fn close_menus(state: &mut ShellState) {
-    state.open_menu = None;
-    state.chat.menu = None;
-    state.chat.picture_menu = None;
-    state.open_list = None;
-    state.party_menu_open = false;
-    state.channel_menu = None;
-    state.home_menu = None;
-    state.profile_card = None;
-    state.profile.picture_menu = None;
-}
-
 /// Adds a short notice; the oldest one gives way when there are too many.
 fn toast(state: &mut ShellState, kind: ToastKind, text: &str) {
     let id = state.toasts.iter().map(|toast| toast.id).max().unwrap_or(0) + 1;
@@ -675,18 +666,6 @@ fn toast(state: &mut ShellState, kind: ToastKind, text: &str) {
     if state.toasts.len() > MAX_TOASTS {
         state.toasts.remove(0);
     }
-}
-
-fn toggle_menu(state: &mut ShellState, menu: VoiceBlockMenu) {
-    state.party_menu_open = false;
-    state.channel_menu = None;
-    state.home_menu = None;
-    state.profile_card = None;
-    state.open_menu = if state.open_menu == Some(menu) {
-        None
-    } else {
-        Some(menu)
-    };
 }
 
 fn set_own_status(state: &mut ShellState) {
@@ -972,11 +951,13 @@ fn toggle_reaction(state: &mut ShellState, message: MessageId, index: usize) {
     }
 }
 
+mod activities;
 mod admin;
 pub(crate) mod chat;
 mod history;
 mod keys;
 mod lists;
+mod menus;
 mod middle;
 pub(super) mod moves;
 mod own_picture;

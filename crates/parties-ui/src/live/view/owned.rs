@@ -22,6 +22,8 @@ pub struct Owned {
     pub party_menu_open: bool,
     pub channel_menu_open: bool,
     pub home_menu_open: bool,
+    pub activity_menu_open: bool,
+    pub activity_line_menu_open: bool,
     pub member_menu_open: bool,
     pub list_open: bool,
     pub message_menu_open: bool,
@@ -105,6 +107,8 @@ impl Owned {
             party_menu_open: state.party_menu_open,
             channel_menu_open: state.channel_menu.is_some(),
             home_menu_open: state.home_menu.is_some(),
+            activity_menu_open: state.activities.menu.is_some(),
+            activity_line_menu_open: state.activities.line_menu.is_some(),
             member_menu_open: state.party_admin.members.menu.is_some(),
             list_open: state.open_list.is_some(),
             message_menu_open: state.chat.menu.is_some(),
@@ -204,6 +208,12 @@ impl ViewState {
         }
         if seen.home_menu_open && !now.home_menu_open {
             self.home_menu = None;
+        }
+        if seen.activity_menu_open && !now.activity_menu_open {
+            self.activities.menu = None;
+        }
+        if seen.activity_line_menu_open && !now.activity_line_menu_open {
+            self.activities.line_menu = None;
         }
         if seen.member_menu_open && !now.member_menu_open {
             self.admin.member_menu = None;

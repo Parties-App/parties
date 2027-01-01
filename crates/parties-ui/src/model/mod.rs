@@ -5,6 +5,7 @@
 //! through [`crate::view_model::ShellModel`].
 
 mod account;
+mod activities;
 mod camera;
 mod canvas;
 mod channel_settings;
@@ -69,6 +70,10 @@ pub(crate) use self::key_touch::in_a_sentence;
 pub(crate) use self::text_channel::counted;
 pub use self::{
     account::{KeyEntry, KeyKind, Keys, OwnPictureMenu, PartyName, Profile},
+    activities::{
+        Activities, ActivityLine, ActivityMenu, ActivityRef, ActivityRow, ActivityStanding,
+        RoomActivities,
+    },
     camera::{CameraChoice, CameraMenu},
     canvas::{
         Arrangement, CANVAS_GAP, CanvasLayout, Cell, Lines, UNKNOWN_RATIO, arrange, nearest,
@@ -266,6 +271,8 @@ pub struct ShellState {
     /// the one in front, whose rooms are the ones above. The windows of streams
     /// stay with it ([`SelfState::room_of_voice`]).
     pub voice_elsewhere: Option<VoiceRoom>,
+    /// What the plugins of the party run in its voice rooms.
+    pub activities: Activities,
     pub text_channels: Vec<TextChannel>,
     pub selected_channel: ChannelId,
     /// What the middle panel of a party shows.

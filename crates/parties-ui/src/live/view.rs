@@ -13,6 +13,7 @@
 //! [`CameraPick::targets`]): the engine lists what can be shared when it is
 //! asked, and keeps no list.
 
+mod activities;
 mod admin;
 mod attaching;
 mod awaited;
@@ -48,6 +49,7 @@ use parties_core::{ChatMessage, PictureHash, ShareKind as VideoKind, ShareSource
 use parties_proto::v2;
 use parties_store::settings as stored;
 
+pub use self::activities::{ActivitiesView, NotAsked, StartFailure, StartNumber, StartPlace};
 pub use self::admin::AdminView;
 pub use self::attaching::{Attaching, AttachingRows};
 pub use self::awaited::Awaited;
@@ -212,6 +214,8 @@ pub struct ViewState {
     pub channel_menu: Option<AdminChannel>,
     /// The party of Home whose card has its menu open.
     pub home_menu: Option<u64>,
+    /// What was asked for about the activities, and their menus.
+    pub activities: ActivitiesView,
     /// The member whose card is open.
     pub profile_card: Option<u64>,
     pub join: Option<JoinDialog>,
@@ -515,6 +519,7 @@ impl ViewState {
             own_camera: OwnCameraView::default(),
             music: None,
             admin: AdminView::default(),
+            activities: ActivitiesView::default(),
         }
     }
 
@@ -529,6 +534,7 @@ impl ViewState {
         self.message_menu = None;
         self.pictures.menu = None;
         self.own_picture_menu = None;
+        self.activities.close_menus();
     }
 
     /// The pages of the party in front.

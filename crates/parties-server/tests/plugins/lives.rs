@@ -184,7 +184,7 @@ fn it_ends_with_what_only_somebody_can_put_right() {
         end(&mut s);
         assert!(s.there().is_empty(), "{what}");
         let mut kinds = s.h.mirror(s.owner).kinds_since(mark);
-        kinds.retain(|kind| *kind != "PluginRemoved");
+        kinds.retain(|kind| !kind.starts_with("Plugin"));
         assert_eq!(kinds, ["ActivityEnded", "ActivityEnded"], "{what}");
         let h = s.h.restart();
         assert!(h.durable().activities.is_empty(), "{what}");

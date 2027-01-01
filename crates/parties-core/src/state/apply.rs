@@ -198,7 +198,7 @@ impl SessionState {
             Body::PluginRemoved(removed) => self.plugin_removed(&removed.plugin_id, changes),
             Body::ActivityStarted(started) => self.activity_started(started, changes)?,
             Body::ActivityUpdated(updated) => self.activity_updated(updated, changes)?,
-            Body::ActivityEnded(ended) => self.drop_activities(&[ended.activity_id], changes),
+            Body::ActivityEnded(ended) => self.activity_ended(ended, changes),
             // An event without the message it is about.
             Body::MemberJoined(_)
             | Body::MemberUpdated(_)

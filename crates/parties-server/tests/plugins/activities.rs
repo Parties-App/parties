@@ -85,6 +85,16 @@ fn kinds(h: &Harness, client: Client, mark: usize) -> Vec<&'static str> {
     kinds
 }
 
+/// Who ended the last activity that is over, as this client heard it.
+fn who_ended(h: &Harness, client: Client) -> u64 {
+    let mut events = h.mirror(client).events.iter().rev();
+    let ended = events.find_map(|event| match &event.body {
+        Some(event::Body::ActivityEnded(ended)) => Some(ended.ended_by),
+        _ => None,
+    });
+    ended.expect("one is over")
+}
+
 #[test]
 fn a_start_needs_the_right_and_in_a_voice_channel_the_way_in() {
     let mut s = quiet();
@@ -210,6 +220,8 @@ fn an_activity_is_ended_by_who_started_it_and_by_who_leads_the_channel() {
         }
         let playing = s.h.playing(MUSIC).expect("it runs");
         assert!(playing.told().activities.is_empty(), "the plugin is told");
+        let by = if may { other } else { s.bob };
+        assert_eq!(who_ended(&s.h, s.owner), by.user.0);
         s.h.refused_whole(s.bob, end(started), StatusCode::NotFound);
         assert_eq!(
             kinds(&s.h, s.owner, 0),
@@ -297,6 +309,7 @@ fn a_plugin_ends_and_changes_only_what_is_its_own() {
     s.h.ask_music(|world| world.set_status(theirs, Some(line("mine"))));
     s.h.ask_music(|world| world.end_activity(theirs));
     s.h.ask_music(|world| world.end_activity(own));
+    assert_eq!(who_ended(&s.h, s.owner), 0, "its plugin did");
     let left = &s.h.mirror(s.owner).activities;
     assert_eq!(left.keys().copied().collect::<Vec<_>>(), [theirs]);
     assert_eq!(left[&theirs].status, None);

@@ -5,18 +5,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use parties_perm::Permissions;
+use parties_perm::activities::plays_aux_audio;
 use parties_proto::ids::SessionId;
 
 use super::access::Perm;
 use super::{Session, World};
-use crate::model::MemberState;
 use crate::routing::{RoutingTable, TrackKind, TrackRoute, VideoLimits};
-
-/// Whether the sound a member plays beside their voice is heard in a channel
-/// where they hold these permissions.
-pub(super) fn plays_aux_audio(held: Permissions, member: &MemberState) -> bool {
-    held.contains(Permissions::USE_AUX_AUDIO) && !member.server_muted
-}
 
 impl World {
     /// The routing table as it follows from the world's state now, built
@@ -44,7 +38,7 @@ impl World {
                 TrackKind::Voice => {
                     held.contains(Permissions::SPEAK) && !self_muted && !member.server_muted
                 }
-                TrackKind::AuxAudio => plays_aux_audio(held, member),
+                TrackKind::AuxAudio => plays_aux_audio(held, member.server_muted),
                 TrackKind::Screen => held.contains(Permissions::STREAM_SCREEN),
                 TrackKind::Camera => held.contains(Permissions::STREAM_CAMERA),
                 TrackKind::ScreenAudio => {

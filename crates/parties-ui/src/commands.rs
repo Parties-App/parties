@@ -5,13 +5,17 @@
 //! owns the state (the client core later, the fixture core today) answers by
 //! applying a new state to the view model.
 
+mod activities;
 mod admin;
 mod plugins;
 mod reports;
 
 use parties_update::FeatureName;
 
-pub use self::{admin::AdminCommand, plugins::PluginCommand, reports::ReportCommand};
+pub use self::{
+    activities::ActivityCommand, admin::AdminCommand, plugins::PluginCommand,
+    reports::ReportCommand,
+};
 use crate::{
     model::{
         AdminChannel, AppSwitch, ChannelId, CodecChoice, Corner, HotkeyAction, InputMode, KeyChord,
@@ -517,6 +521,8 @@ pub enum Command {
     Reports(ReportCommand),
     /// Something about the plugins of the party.
     Plugins(PluginCommand),
+    /// Something about what they run in the voice channels.
+    Activities(ActivityCommand),
 }
 
 impl Command {

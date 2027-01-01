@@ -9,6 +9,7 @@
 //! | [`TOAST_LIFETIME`] | The notice leaves |
 //! | [`MICROPHONE_AWAY_AFTER`] | A microphone that alone is off is said to be; not a bound of anything that grows |
 //! | [`MAX_MOVING_MEMBERS`] | One more member moved to another voice room, while so many are on the way, is not moved: a notice says that too much is going on |
+//! | [`MAX_STARTING_ACTIVITIES`], [`MAX_ENDING_ACTIVITIES`] | One more activity is not started or ended, while the window waits for so many: a notice says that too much is going on |
 //! | [`MOVE_SEEN_WITHIN`] | A move the party carried out and the window saw nothing of is over |
 //! | [`MEMBER_PAGE`], [`CODE_PAGE`], [`BAN_PAGE`], [`AUDIT_PAGE`] | One bulk request asks for no more rows than this |
 //! | [`MAX_PAGE_ROWS`] | A list of the party settings keeps its newest rows up to this, and each of the two lists of reports; "load more" stops adding |
@@ -97,6 +98,11 @@ pub const TOAST_LIFETIME: Duration = Duration::from_secs(6);
 pub const MICROPHONE_AWAY_AFTER: Duration = Duration::from_secs(3);
 /// How many members may be on the way to another voice room at once.
 pub const MAX_MOVING_MEMBERS: usize = 32;
+/// How many activities the window waits for the start of at once, in all
+/// parties together.
+pub const MAX_STARTING_ACTIVITIES: usize = 32;
+/// The same for the ends the user asked for.
+pub const MAX_ENDING_ACTIVITIES: usize = 32;
 
 /// How long the party may take to move a member before the room says that
 /// they are on the way: a word that flashes only disturbs.

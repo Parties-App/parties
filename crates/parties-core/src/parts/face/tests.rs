@@ -324,3 +324,25 @@ fn a_text_of_a_page_is_told_as_it_is_and_ends_where_the_writer_does() {
         (String::new(), None)
     );
 }
+
+#[test]
+fn a_face_says_how_many_run_in_a_voice_channel() {
+    let face = |rules: &str| {
+        let package = TestPlugin::new("org.example.dice", "1.0.0")
+            .with_settings(rules)
+            .pack();
+        let package = Package::read(&package).expect("a package");
+        let part = &package.parts().face;
+        PluginFace::new(Face::read(part.bytes()).expect("a face"), *part.sha512())
+    };
+    let rules = |channels: &str, more: &str| {
+        face(&format!(
+            "[activity]\nchannels = [{channels}]\nopens = \"nothing\"\n{more}"
+        ))
+    };
+    assert_eq!(face("").activities_in_voice(), 0);
+    assert_eq!(rules("\"text\"", "").activities_in_voice(), 0);
+    assert_eq!(rules("\"voice\", \"text\"", "").activities_in_voice(), 1);
+    let three = rules("\"voice\"", "per-channel = 3\n");
+    assert_eq!(three.activities_in_voice(), 3);
+}

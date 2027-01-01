@@ -2407,8 +2407,17 @@ pub struct Plugin {
     /// The names of its commands, without the slash.
     #[prost(string, repeated, tag = "7")]
     pub commands: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The channels it is turned on in, of those the receiver sees. Whether it has
+    /// an activity for a channel of that kind is in its face.
+    #[prost(uint64, repeated, tag = "8")]
+    pub channel_ids: ::prost::alloc::vec::Vec<u64>,
+    /// It may play sound in voice channels (`voice-play`): who starts and ends its
+    /// activities follows from that.
+    #[prost(bool, tag = "9")]
+    pub plays_sound: bool,
 }
-/// A plugin started, or a running one was replaced by another version.
+/// A plugin started, a running one was replaced by another version, or it is
+/// turned on in other channels the receiver sees.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginChanged {
     #[prost(message, optional, tag = "1")]
@@ -2549,6 +2558,10 @@ pub struct ActivityUpdated {
 pub struct ActivityEnded {
     #[prost(uint64, tag = "1")]
     pub activity_id: u64,
+    /// The member who ended it for everybody; 0 when nobody did: its plugin ended
+    /// it, or it could not go on.
+    #[prost(uint64, tag = "2")]
+    pub ended_by: u64,
 }
 /// Starts an activity of a plugin in a channel. Needs `UseActivities`, in a
 /// voice channel `Connect` as well, and there, when the plugin may play sound,

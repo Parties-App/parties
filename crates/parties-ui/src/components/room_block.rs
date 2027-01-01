@@ -11,6 +11,7 @@ use lurq::{
 };
 
 use super::{
+    activities::{RoomActivities, RoomActivitiesProps},
     channel_list::ROW,
     control::{HasMenu, control},
     icon::{Icon, icon},
@@ -134,6 +135,12 @@ pub(super) fn room_block(
         ListRow::RoomMemberApart
     };
     let mut block = Column::new().width(FILL).keeps_leaving().child(row);
+    let running = RoomActivitiesProps {
+        model: model.clone(),
+        room: room.id,
+        lit,
+    };
+    block = block.child(Element::component::<RoomActivities>(running));
     for member in &room.members {
         let is_self = member.user == me;
         let card_open = card_of == Some(member.user);

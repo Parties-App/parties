@@ -171,8 +171,11 @@ somebody looks. What the documents left open and the crate settles:
   [21](21-plugins.md) section 4.3 is left out, or is an activity without a line,
   and an answer to a command that does counts as none. More plugins or
   activities than a server may have end the connection, as every table that is
-  too full. Starting, ending and commands are typed requests, and nothing in the
-  window makes them yet.
+  too full. Starting, ending and commands are typed requests; the window makes the
+  first two (section 6.4). Of an activity that a member ended the session says who
+  did (`Change::ActivityEnded`), before its row leaves. A channel that goes, or
+  that the user does not see any more, is taken out of those its plugins are on
+  in: the server does not say it again.
 - **Pages of plugins.** Opening and closing one are commands to the session
   (`SessionHandle::open_page`), which decides when each is asked for and what
   its end means. Each page has a task for its stream and a desk where that and
@@ -197,8 +200,8 @@ somebody looks. What the documents left open and the crate settles:
   is in the cache on disk that the pictures are in (below), and every rule is in
   [21](21-plugins.md) section 7, the bounds in `parties_core::limits`.
   `Change::Plugins` says when a face came or went. Of a face the window draws the
-  icon, beside what the plugin wrote; of its texts, of assets and of code nothing
-  yet.
+  icon, beside what the plugin wrote and for its activities, and has the name, the
+  summary and the line of an activity; of assets and of code nothing yet.
 - **Reports.** The mirror holds whether the server takes reports (the feature
   `reports`) and how many open ones the member may read
   (`SessionState::reports`); `Change::Reports` says when the number is another.
@@ -3446,6 +3449,28 @@ has four parts, three of them pure:
   numbers of what the window still holds and lets go of the rest: that is how
   "Stop" and the end of a session stop the sending. A dialog of the system
   cannot be taken back; the answer to one that nobody waits for is dropped.
+- **What plugins run in the voice channels** ([21](21-plugins.md) section 10.2;
+  drawn in [the specification](../design/specs/plugins.md)). `Activities` of the
+  state has the lines by channel, whether the head of the channel offers the
+  menu, and the two menus; it is made anew with every turn
+  (`live/project/activities.rs`), by the rules of `parties-perm`. What is done is
+  an `ActivityCommand` (`OpenMenu`, `Start`, `OpenLineMenu`, `End`), and each but
+  the first names the party and the channel or the activity, so nothing that
+  comes to the front between a press and its command is meant by it. The view
+  holds what is under way (`ActivitiesView`): a start by session, channel and
+  plugin with a number, until its activity, its answer or the end of its session,
+  and an end by session and activity. Each has a bound in `live::limits`. A start
+  that failed is kept for its row until what it says is not so any more
+  ([21](21-plugins.md) section 10.2) or its menu closes, and takes no room from
+  another.
+  In the view model the lines of each channel are a signal of their own
+  (`view_model/activities.rs`): a status that changes draws the lines of its
+  channel and not the list. Measured once on 2027-01-01, without a window, in the
+  test profile (not optimized), on a PC with Windows: with 64 channels and an
+  activity in each, a new status took 1.5 ms from the state to the finished
+  layout, 3.3 ms with the menu of 36 rows open, where a pass with nothing new took
+  0.6 ms; making the state for the window took 0.9 ms, and 2.2 ms with the menu.
+  The limits allow 64 such changes a second. Nothing opens a page yet.
 - **Reporting, and the page of the reports** ([07](07-server-management.md)
   section 12; drawn in
   [the specification](../design/specs/reports.md)). "Report" is in the menu of
@@ -4818,7 +4843,7 @@ Where each applies:
 | Home, a party, Settings, the party's settings | The new view rises 10 px and fades in over the old one, which fades out in the same place (`swapped`) |
 | Chat and room in the middle panel; the pages of Settings and of the party's settings; the steps of the first run | The same (6 px for the panel and the pages, 10 px for a step) |
 | The diagnostics overlay | Drops in under the title bar and fades out, as a menu does |
-| A member who leaves a voice room (the rows under the room in the channel list), a row of the members panel that goes (a member who left, a search that no longer finds them) | The row fades in its place, and then its place closes from its height to nothing, so the rows under it move up: 320 ms in all, the first 45% of them the fade (`Exit::Row`). The fade comes first because lurq plays the exits of everything inside a panel or a view that leaves: rows that closed from the first frame squeezed every list of a view on its way out. By the time these rows move, what holds them has faded |
+| A member who leaves a voice room and an activity that ends there (the rows under the room in the channel list), a row of the members panel that goes (a member who left, a search that no longer finds them) | The row fades in its place, and then its place closes from its height to nothing, so the rows under it move up: 320 ms in all, the first 45% of them the fade (`Exit::Row`). The fade comes first because lurq plays the exits of everything inside a panel or a view that leaves: rows that closed from the first frame squeezed every list of a view on its way out. By the time these rows move, what holds them has faded |
 | The list of pinned messages and the search of a chat; the profile card | Drop in or fade, and fade out |
 | The bar under the Roles page and under Overview (`components/unsaved_bar.rs`) | It is there whether or not something is changed. What it says ("No unsaved changes" with its two buttons at rest, or what is changed with "Reset" and "Save changes") changes through a fade. It was a bar that came with the first change: it took the last 72 px of the page from under the pointer, the switch just pressed among them, and put "Save changes" where that switch had been |
 | The picture of the Profile page and the initials that stand for it; its "Remove" button | Change places through a fade; the button fades as it comes and goes, and stands before "Change picture", which keeps its place |

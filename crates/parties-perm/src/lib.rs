@@ -15,6 +15,7 @@
 //! | [`limits`] | 6 | Numeric role limits and how they combine |
 //! | [`gate`] | 7.1 | The request-independent parts of the request gate |
 //! | [`moves`] | 7.2 | Going into a voice channel, and moving a member to another |
+//! | [`activities`] | 7.2 | Starting and ending an activity of a plugin |
 //! | [`defaults`] | 9 | The roles and settings of a new server |
 //! | [`ids`] | | Identifier newtypes, until `parties-proto` provides them |
 //!
@@ -66,6 +67,7 @@
 #![cfg_attr(not(test), no_std)]
 #![warn(missing_docs)]
 
+pub mod activities;
 pub mod defaults;
 pub mod denied;
 pub mod escalation;

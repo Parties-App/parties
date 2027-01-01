@@ -22,6 +22,8 @@ use parties_ui::{
 
 use super::{audit::Node, over_stream, tree_for};
 
+mod activities;
+
 /// Ten files, as many as a message takes, with names of every length.
 pub fn ten_files() -> Pasted {
     let names = (1..=10).map(|n| format!("Match report{}", " 20261223".repeat(n)));
@@ -45,7 +47,7 @@ pub const SIZES: [(u32, u32); 9] = [
 
 /// The ids of what keeps the keyboard while it is open, the topmost first: a
 /// press beside it, or Escape, closes it, and nothing else is in reach.
-const LAYERS: [&str; 13] = [
+const LAYERS: [&str; 15] = [
     "list-popup",
     "message-menu",
     "picture-menu",
@@ -55,6 +57,8 @@ const LAYERS: [&str; 13] = [
     "party-menu-list",
     "channel-menu",
     "home-party-menu",
+    "activity-menu",
+    "activity-line-menu",
     "emoji-picker",
     "dialog-layer",
     "picture-viewer",
@@ -134,6 +138,7 @@ pub fn screens() -> Vec<Screen> {
     all.extend(without_keys());
     all.extend(reports());
     all.extend(plugins());
+    all.extend(activities::screens());
     all.extend(with_long_names());
     all
 }

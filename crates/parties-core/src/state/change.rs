@@ -73,6 +73,14 @@ pub enum Change {
     Plugins,
     /// An activity of a plugin.
     Activity(Row<u64, v2::Activity>),
+    /// A member ended an activity for everybody. Its row leaves in the same
+    /// batch. Of one that ended by itself only the row leaves.
+    ActivityEnded {
+        /// What it was.
+        activity: Arc<v2::Activity>,
+        /// Who ended it: the user as well, with any of their devices.
+        by: u64,
+    },
     /// A page of a plugin was opened, or stands otherwise than before
     /// ([`Plugins::pages`](crate::Plugins::pages)).
     Page(Row<PageId, PageView>),

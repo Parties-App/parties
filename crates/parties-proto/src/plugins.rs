@@ -251,6 +251,7 @@ pub fn check_plugin(plugin: &Plugin) -> Result<(), PluginError> {
     for part in [Some(face), plugin.assets.as_ref(), plugin.code.as_ref()] {
         part.map(check_part).transpose()?;
     }
+    count("channels", plugin.channel_ids.len(), MAX_PLUGIN_CHANNELS)?;
     check_commands(&plugin.commands)
 }
 

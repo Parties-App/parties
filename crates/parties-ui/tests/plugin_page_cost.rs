@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
 use common::page::{PageHarness, Render, pressed, wait_for};
 use lurq::{app::events::ScrollPhase, layout::quad::QuadContent};
@@ -121,15 +121,30 @@ fn pictures(harness: &mut PageHarness) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// How many different pictures are drawn.
+fn different_pictures(harness: &mut PageHarness) -> usize {
+    let quads = harness.quads();
+    let ids = quads.iter().filter_map(|quad| match &quad.content {
+        QuadContent::Image { data, .. } => Some(data.id()),
+        _ => None,
+    });
+    ids.collect::<BTreeSet<_>>().len()
+}
+
 #[test]
 fn a_member_with_a_picture_is_one_thing_to_the_toolkit() {
+    let people = pictured_people();
+    let all = people.len();
     let mut harness = PageHarness::new(Thing::row("before"));
-    harness.board.set_people(pictured_people());
+    harness.board.set_people(people);
     harness.show_page(many(Kind::Face, Other::Content, COUNT, 0));
     wait_for(&mut harness, "all pictures", |harness| {
-        pictures(harness).len() >= 6
+        different_pictures(harness) == all
     });
-    harness.pass();
+    // Those out of view are drawn in some turns after that.
+    for _ in 0..20 {
+        harness.advance_window(100);
+    }
     let renders = harness.renders(|harness| {
         harness.show_page(many(Kind::Face, Other::Content, COUNT, 1));
     });

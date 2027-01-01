@@ -112,9 +112,11 @@ pub fn glass_plugins_without_room(pictures: &Pictures) -> ShellState {
         text: msg::plugins_without_room_text().to_owned(),
     };
     let mut state = glass_plugins_saying(pictures, POKER, msg::plugins_is_without_room(), notice);
-    if let Some(chosen) = state.party_admin.plugins.chosen.as_mut() {
-        chosen.uses = msg::plugins_uses_files("2.0 MB");
-    }
+    edit(&mut state, |page| {
+        if let Some(chosen) = &mut page.chosen {
+            chosen.uses = msg::plugins_uses_files("2.0 MB");
+        }
+    });
     state
 }
 

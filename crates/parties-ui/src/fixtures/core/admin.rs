@@ -525,9 +525,8 @@ fn save_role(state: &mut ShellState) {
     log(state, &action, AuditCategory::Roles);
 }
 
-fn delete_role(state: &mut ShellState) {
+fn delete_role(state: &mut ShellState, id: RoleId) {
     let admin = &mut state.party_admin;
-    let id = admin.roles.draft.id;
     let Some(role) = admin
         .roles
         .get(id)

@@ -2348,6 +2348,18 @@ the editor holds only what was changed on it, each permission by itself
 (`live::view::RoleDraft`), so it shows what somebody else changes meanwhile,
 and a save sends the role as it is by then with these changes: it takes
 nothing else back, and where both changed the same, whoever saves decides.
+The role in the editor is the one the person chose, or the one that was
+first when the page opened, for as long as the party has it: another order of
+the roles changes nothing in the editor. When the role is gone the next one is
+shown as it is (`live::view::stays_or_next`, the rule of the plugins too), and
+everything typed or switched for the one that went goes with it. A typed name
+is a change of its role from the first letter. It is compared and sent as the
+party would keep it (`parties_proto::text::role_name`), so a space at the end
+is no change; one that the party would refuse stays as typed and is sent so,
+and the refusal is shown. "Delete" deletes the role its question names, and
+the question closes by itself when that role is gone. The channel in the
+editor of Channels stays in the same way; when it is gone the first one is
+shown with its own name and topic, and a list or dialog opened for it closes.
 One save of the profile and one of a role may be under way in a party
 (`live::view::Saves`): until the window has the revision the party answered
 with, or the save has failed or found no place in the queue, a second one is

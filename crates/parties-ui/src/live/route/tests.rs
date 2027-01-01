@@ -1341,10 +1341,9 @@ fn a_new_role_goes_into_the_editor_and_a_role_is_deleted_after_a_question() {
         request(&effects).request,
         PartyRequest::DeleteRole(v2::DeleteRole { role_id: 101 })
     );
-    assert_eq!(
-        (view.admin.role_draft.as_ref(), view.admin.role_filter),
-        (None, None)
-    );
+    let edited = view.admin.role_draft.as_ref().map(|draft| draft.id);
+    assert_eq!(edited, Some(RoleId(101)), "until the party deleted it");
+    assert_eq!(view.admin.role_filter, None);
 
     // `everyone` is never deleted.
     admin(

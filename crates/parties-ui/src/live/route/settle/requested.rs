@@ -3,12 +3,12 @@
 use parties_core::RequestError;
 use parties_proto::v2::ChannelKind;
 
-use super::super::admin::move_refused;
+use super::super::admin::{edit_role, move_refused};
 use super::{first_page, new_code};
 use crate::live::effect::{Answer, Effect, PageKind, Then};
 use crate::live::source::Sources;
 use crate::live::text;
-use crate::live::view::{RoleDraft, ViewState};
+use crate::live::view::ViewState;
 use crate::model::{AdminChannel, ChannelId, Prompt, RoleId, RoomId};
 
 /// The request is over: the party answered it, or it was not done, which
@@ -108,8 +108,7 @@ fn answered(
         }
         (Then::EditNewRole, Answer::Role(role)) => {
             if view.front == Some(party) {
-                view.admin.role_draft = Some(RoleDraft::new(RoleId(role.id)));
-                view.admin.role_name_typed = None;
+                edit_role(view, Some(RoleId(role.id)));
             }
             Vec::new()
         }

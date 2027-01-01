@@ -11,7 +11,9 @@ use crate::commands::{AdminCommand, Command};
 use crate::live::effect::{Answer, Ask, Outcome};
 use crate::live::project::project;
 use crate::live::testing::{EVERYONE, NOW, data, one_party, role, table};
-use crate::model::{PartyId, Role, RoleColor, View};
+use crate::model::{PartyId, PartySettingsPage, Role, RoleColor, View};
+
+mod on_show;
 
 const MODERATOR: RoleId = RoleId(101);
 /// A permission of a server that is newer than this version.
@@ -35,6 +37,7 @@ impl Editor {
         let mut view = ViewState::new(true, "Mila");
         view.front = Some(1);
         view.view = View::Party(PartyId(1));
+        view.party_settings = Some(PartySettingsPage::Roles);
         let mut editor = Self { view, sources };
         editor.does(AdminCommand::SelectRole(MODERATOR));
         editor
@@ -225,4 +228,70 @@ fn a_save_that_failed_keeps_what_was_changed() {
     editor.answers(ask, Err(conflict));
     let (_, second) = editor.save().expect("the same once more");
     assert_eq!(second, first);
+}
+
+/// The server trims a name and keeps one form of a letter: what is no change
+/// there is none here, and takes no name back that somebody gives the role.
+#[test]
+fn a_name_is_compared_as_the_party_keeps_it() {
+    let mut editor = Editor::open();
+    editor.types("Moderator ");
+    // The next word may follow the space.
+    assert_eq!(editor.shown().name, "Moderator ");
+    assert!(!editor.unsaved());
+    editor.changed(|role| role.name = "Guardian".to_owned());
+    assert_eq!(editor.shown().name, "Guardian");
+    editor.allow(Permissions::BAN_MEMBERS, true);
+    let (_, update) = editor.save().expect("a change");
+    assert_eq!(update.name, None);
+
+    // An accent typed after its letter.
+    let mut editor = Editor::open();
+    editor.types(" Cafe\u{301} ");
+    assert!(editor.unsaved());
+    let (ask, update) = editor.save().expect("a change");
+    assert_eq!(update.name.as_deref(), Some("Caf\u{e9}"));
+    editor.changed(|role| role.name = "Caf\u{e9}".to_owned());
+    let revision = editor.now().revision;
+    editor.answers(ask, Ok(Answer::Saved(revision)));
+    assert!(!editor.unsaved());
+    editor.changed(|role| role.name = "Guardian".to_owned());
+    assert_eq!(editor.shown().name, "Guardian");
+    assert!(editor.save().is_none());
+}
+
+/// The party says what is wrong with it: nothing is put back or cut.
+#[test]
+fn a_name_that_is_refused_stays_as_it_was_typed() {
+    for typed in ["", "two\nlines", &"a".repeat(65)] {
+        let mut editor = Editor::open();
+        editor.types(typed);
+        assert!(editor.unsaved());
+        let (ask, update) = editor.save().expect("a change");
+        assert_eq!(update.name.as_deref(), Some(typed));
+        let refused = RequestError::Invalid {
+            message: "the name".to_owned(),
+        };
+        editor.answers(ask, Err(refused));
+        assert_eq!(editor.shown().name, typed);
+        assert!(editor.unsaved());
+    }
+}
+
+#[test]
+fn several_saves_in_a_row_each_send_what_is_new() {
+    let mut editor = Editor::open();
+    for on in [true, false, true, false] {
+        editor.allow(Permissions::BAN_MEMBERS, on);
+        let (ask, update) = editor.save().expect("a change");
+        assert!(editor.save().is_none());
+        let permissions = update.permissions.expect("permissions");
+        assert_eq!(permissions & Permissions::BAN_MEMBERS.bits() != 0, on);
+        // The answer comes before the party tells of it.
+        let revision = editor.now().revision + 1;
+        editor.answers(ask, Ok(Answer::Saved(revision)));
+        assert!(editor.save().is_none());
+        editor.changed(|role| role.permissions = permissions);
+        assert!(!editor.unsaved());
+    }
 }

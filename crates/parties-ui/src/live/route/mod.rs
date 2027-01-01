@@ -60,7 +60,7 @@ use parties_proto::v2::{self, ChannelKind};
 use parties_store::Settings;
 use parties_store::settings as stored;
 
-pub use self::admin::moves_upkeep;
+pub(super) use self::admin::{edited_channel, moves_upkeep};
 pub use self::chat::{chat_changed, wanted_chat};
 pub use self::devices::{
     audio_changed, chosen_camera, devices_upkeep, follow_preview, meter_effect, video_page_in_view,
@@ -504,7 +504,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
                 msg::failed_ban(&admin::name_of(view, data, party, user.0)),
                 Then::Refetch(super::effect::PageKind::Bans),
             )],
-            ConfirmAction::DeleteRole => admin::delete_role(view, data, party, session),
+            ConfirmAction::DeleteRole(role) => admin::delete_role(view, role, (party, session)),
             ConfirmAction::DeleteChannel(channel) => match channel_row(data, channel) {
                 Some(row) => vec![ask(
                     party,

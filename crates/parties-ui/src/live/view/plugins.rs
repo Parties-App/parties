@@ -19,7 +19,7 @@ use parties_proto::v2;
 
 use self::under_way::UnderWay;
 pub use self::under_way::{PluginWish, WishAnswered};
-use super::ViewState;
+use super::{ViewState, stays_or_next};
 use crate::live::effect::{ListNumber, NamedPlugin, PluginAsk, PluginCall};
 use crate::live::source::{SessionKey, Sources};
 
@@ -108,11 +108,10 @@ impl PluginsPage {
     /// before it.
     fn follow_choice(&mut self, before: &[HeldPlugin]) {
         let id = |held: &HeldPlugin| held.plugin.info.id.clone();
-        let is_chosen = |held: &HeldPlugin| Some(&held.plugin.info.id) == self.chosen.as_ref();
-        let place = before.iter().position(is_chosen).unwrap_or(before.len());
-        let (above, from_it) = before.split_at(place);
-        let near = from_it.iter().chain(above.iter().rev()).map(id);
-        let chosen = near.into_iter().find(|id| self.plugin(id).is_some());
+        let before: Vec<String> = before.iter().map(id).collect();
+        let is_there = |id: &String| self.plugin(id).is_some();
+        let chosen = self.chosen.as_ref();
+        let chosen = chosen.and_then(|chosen| stays_or_next(&before, chosen, is_there));
         let first = self.list.iter().flatten().next();
         self.chosen = chosen.or_else(|| first.map(id));
     }

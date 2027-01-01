@@ -163,7 +163,7 @@ impl Roles {
                 msg::roles_change_permission_off(label, role)
             });
         }
-        if draft.name.trim() != saved.name {
+        if super::role_name_kept(&draft.name) != saved.name {
             changes.push(msg::roles_change_name(role));
         }
         if draft.color != saved.color {

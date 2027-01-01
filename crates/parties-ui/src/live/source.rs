@@ -60,6 +60,7 @@ pub use self::audio::AudioData;
 pub use self::identity::{IdentityData, StoredKey};
 pub use self::plugin_icons::{IconBook, PluginIcons};
 pub use self::plugins::PluginsHere;
+pub use self::ranks::by_rank;
 pub use self::transfers::TransferData;
 use super::diagnostics::DiagnosticsData;
 use crate::model::{Avatar, PartyIcon, Picture};
@@ -630,20 +631,6 @@ impl PartyData {
     /// Whether the user is the owner of the party.
     pub fn owned(&self) -> bool {
         self.owner_id != 0 && self.owner_id == self.user_id
-    }
-
-    /// The roles in the order the role list shows them: highest position
-    /// first, `everyone` last.
-    pub fn roles_by_rank(&self) -> Vec<&v2::Role> {
-        let mut roles: Vec<&v2::Role> = self.roles.values().map(|role| &**role).collect();
-        roles.sort_by_key(|role| {
-            (
-                role.id == self.everyone_role_id,
-                core::cmp::Reverse(role.position),
-                role.id,
-            )
-        });
-        roles
     }
 
     /// The highest role a member holds besides `everyone`.

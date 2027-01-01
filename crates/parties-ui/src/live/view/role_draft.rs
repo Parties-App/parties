@@ -3,7 +3,7 @@
 use parties_perm::Permissions;
 use parties_proto::v2;
 
-use crate::model::{Role, RoleColor, RoleId};
+use crate::model::{Role, RoleColor, RoleId, role_name_kept};
 
 /// What the user changed on the role in the editor, each thing by itself.
 /// Everything else is as the party has it: what somebody else changes
@@ -13,6 +13,9 @@ use crate::model::{Role, RoleColor, RoleId};
 pub struct RoleDraft {
     pub id: RoleId,
     pub name: Option<String>,
+    /// `name` is another spelling of what the party has: no change, and it
+    /// goes when the party has another name.
+    name_is_kept: bool,
     pub color: Option<RoleColor>,
     pub hoisted: Option<bool>,
     pub mentionable: Option<bool>,
@@ -26,12 +29,18 @@ impl RoleDraft {
         Self {
             id,
             name: None,
+            name_is_kept: false,
             color: None,
             hoisted: None,
             mentionable: None,
             turned_on: Permissions::EMPTY,
             turned_off: Permissions::EMPTY,
         }
+    }
+
+    pub fn set_name(&mut self, name: String) {
+        self.name = Some(name);
+        self.name_is_kept = false;
     }
 
     pub fn set_permission(&mut self, permission: Permissions, on: bool) {
@@ -60,12 +69,24 @@ impl RoleDraft {
     /// Lets go of every change that the party has by now, so that the editor
     /// follows it from then on.
     pub fn settle(&mut self, now: &v2::Role, color: RoleColor) {
-        self.name.take_if(|name| *name == now.name);
+        self.settle_name(&now.name);
         self.color.take_if(|wanted| *wanted == color);
         self.hoisted.take_if(|on| *on == now.hoisted);
         self.mentionable.take_if(|on| *on == now.mentionable);
         let permissions = Permissions::from_bits_truncate(now.permissions);
         self.turned_on -= permissions;
         self.turned_off &= permissions;
+    }
+
+    /// The field keeps what was typed while the party would keep the same: a
+    /// space at the end may be the one before the next word.
+    fn settle_name(&mut self, now: &str) {
+        let is_kept = |name: &String| role_name_kept(name) == now;
+        let was_kept = core::mem::replace(
+            &mut self.name_is_kept,
+            self.name.as_ref().is_some_and(is_kept),
+        );
+        let is_over = |name: &String| name == now || (was_kept && !is_kept(name));
+        self.name.take_if(|name| is_over(name));
     }
 }

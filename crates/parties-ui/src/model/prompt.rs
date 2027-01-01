@@ -3,7 +3,7 @@
 
 use super::{
     AdminChannel, KeyKind, MessageId, NewJoinCode, PartyId, Picker, PluginDialog, ReportDialog,
-    ReportId, Secret, UserId,
+    ReportId, RoleId, Secret, UserId,
 };
 use crate::msg;
 
@@ -274,8 +274,7 @@ pub enum ConfirmAction {
     ForgetParty(PartyId),
     Kick(UserId),
     Ban(UserId),
-    /// Delete the role in the role editor.
-    DeleteRole,
+    DeleteRole(RoleId),
     DeleteChannel(AdminChannel),
     /// Delete a message of the chat in view.
     DeleteMessage(MessageId),
@@ -294,7 +293,7 @@ impl ConfirmAction {
             Self::LeaveParty
             | Self::Kick(_)
             | Self::Ban(_)
-            | Self::DeleteRole
+            | Self::DeleteRole(_)
             | Self::DeleteChannel(_)
             | Self::DeleteMessage(_)
             | Self::DeleteReported(_) => false,

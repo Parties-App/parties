@@ -167,8 +167,8 @@ impl AdminCore {
                     super::super::reports::delete_message(state, report);
                     None
                 }
-                ConfirmAction::DeleteRole => {
-                    delete_role(state);
+                ConfirmAction::DeleteRole(role) => {
+                    delete_role(state, role);
                     None
                 }
                 ConfirmAction::DeleteChannel(channel) => self.delete_channel(state, channel),
@@ -430,7 +430,7 @@ pub(super) fn ask_delete_role(state: &mut ShellState) {
         msg::delete_role_holders(draft.member_count, &role_name(admin, fallback))
     };
     state.prompt = Some(confirm(
-        ConfirmAction::DeleteRole,
+        ConfirmAction::DeleteRole(draft.id),
         msg::delete_role_title(&draft.name),
         &body,
         msg::common_delete(),

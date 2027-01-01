@@ -336,6 +336,7 @@ failed-load-codes = Could not load the join codes.
 failed-load-bans = Could not load the bans.
 failed-load-audit = Could not load the audit log.
 failed-load-reports = Could not load the reports.
+failed-load-plugins = Could not load the plugins.
 name-not-usable = That name cannot be used: it is too long or has a character that is not allowed.
 key-not-derived = The key could not be derived.
 key-already-added = This key is already one of your keys.
@@ -498,3 +499,20 @@ already-camera-on = Your camera is on already.
 # or on the desktop.
 no-active-window = There is no window to share here. Go to the window you want to share and press the shortcut there.
 already-sharing-screen = You are sharing your screen already.
+
+# $plugin (String) - the name of a plugin
+failed-approve-plugin = Could not approve { $plugin }.
+
+# $plugin (String) - the name of a plugin
+failed-turn-on-plugin = Could not turn { $plugin } on.
+
+# $plugin (String) - the name of a plugin
+failed-turn-off-plugin = Could not turn { $plugin } off.
+
+# $plugin (String) - the name of a plugin
+failed-save-plugin-channels = Could not change the channels of { $plugin }.
+
+# $plugin (String) - the name of a plugin
+failed-remove-plugin = Could not remove { $plugin }.
+
+failed-allow-activities = Could not allow activities for everybody.

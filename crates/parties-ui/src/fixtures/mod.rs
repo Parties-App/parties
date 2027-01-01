@@ -19,6 +19,7 @@ mod notices;
 mod own_picture;
 mod party_admin;
 mod party_pages;
+pub mod party_plugins;
 mod people;
 pub mod plugins;
 mod reports;
@@ -58,10 +59,10 @@ use crate::{
         ChannelId, CodecChoice, Corner, CreateIdentity, Home, IdentityCard, InputMode, JoinDialog,
         JoinHolds, JoinServer, KeyHome, KeyStorage, Member, MemberGroup, MemberList, MemberMoves,
         MessageId, Onboarding, PHRASE_WORDS, PartyCard, PartyHeader, PartyIcon, PartyId, PartyLink,
-        PartyName, PartyProfile, PartyTab, Picture, Presence, Profile, RestoreIdentity, RoomId,
-        RoomPreview, RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker,
-        ShareSource, ShellState, StreamSource, StreamStats, StreamView, Switcher, TextChannel,
-        TrustDialog, TrustKind, UserId, VideoSettings, View, VoiceSettings, Watching,
+        PartyName, PartyTab, Picture, Presence, Profile, RestoreIdentity, RoomId, RoomPreview,
+        RoomRef, RoomStream, SelfState, SettingsPage, ShareKind, SharePicker, ShareSource,
+        ShellState, StreamSource, StreamStats, StreamView, Switcher, TextChannel, TrustDialog,
+        TrustKind, UserId, VideoSettings, View, VoiceSettings, Watching,
     },
     theme::LightId,
 };
@@ -953,14 +954,5 @@ fn text_channel(id: ChannelId, name: &str, unread: bool) -> TextChannel {
         name: name.to_owned(),
         unread,
         mentions: 0,
-    }
-}
-
-/// The name and the description of Night Shift.
-fn party_profile() -> PartyProfile {
-    PartyProfile {
-        name: "Night Shift".to_owned(),
-        description: "Late-evening voice hangout for friends. Streams welcome, no agenda."
-            .to_owned(),
     }
 }

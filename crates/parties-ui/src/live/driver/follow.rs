@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use parties_core::{Change, SessionReader, Update};
@@ -215,4 +216,33 @@ fn take_change(shared: &Arc<Shared>, model: &ShellModel, key: u32, change: &Chan
     };
     shared.background(model, Input::Outcome(outcome));
     false
+}
+
+/// Follows what the engine keeps of pictures on disk: a turn reads it
+/// when it changed, and only while the page that shows it is in view. An
+/// engine that keeps nothing on disk has nothing to follow.
+pub(super) async fn follow_kept(shared: Arc<Shared>, model: ShellModel) {
+    let Some(mut kept) = shared
+        .engine()
+        .and_then(|engine| engine.picture_cache().watch())
+    else {
+        return;
+    };
+    let mut stopped = shared.stopped();
+    loop {
+        if *stopped.borrow() {
+            break;
+        }
+        tokio::select! {
+            _ = stopped.changed() => break,
+            changed = kept.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                if shared.kept_shown.load(Ordering::Acquire) {
+                    shared.background(&model, Input::Refresh);
+                }
+            }
+        }
+    }
 }

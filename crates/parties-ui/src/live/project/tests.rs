@@ -1039,8 +1039,8 @@ fn the_draft_of_the_role_editor_is_the_users_until_it_is_saved() {
     let sources = with_roles();
     let mut view = on_party();
     let saved = project(&sources, &view, NOW).party_admin.roles.list[2].clone();
-    let mut draft = saved.clone();
-    draft.permissions |= Permissions::BAN_MEMBERS;
+    let mut draft = super::super::view::RoleDraft::new(saved.id);
+    draft.set_permission(Permissions::BAN_MEMBERS, true);
     view.admin.role_draft = Some(draft);
 
     let roles = project(&sources, &view, NOW).party_admin.roles;
@@ -1653,7 +1653,6 @@ fn the_settings_offer_only_the_pages_the_permissions_open() {
     let view = on_party();
     let access = |sources: &Sources| project(sources, &view, NOW).party.access;
     assert_eq!(access(&sources), Access::none());
-
     // A moderator who may kick and see the log, nothing else.
     data(&mut sources).server_permissions = Permissions::KICK_MEMBERS | Permissions::VIEW_AUDIT_LOG;
     let two = [PartySettingsPage::Members, PartySettingsPage::AuditLog];
@@ -1662,9 +1661,10 @@ fn the_settings_offer_only_the_pages_the_permissions_open() {
     data(&mut sources).server_permissions = Permissions::CREATE_JOIN_CODES;
     assert_eq!(access(&sources).pages, [PartySettingsPage::JoinCodes]);
     assert!(access(&sources).create_codes);
-    // The owner sees everything, and the reports where there are any.
+    // The owner sees everything, reports and plugins where there are any.
     data(&mut sources).owner_id = ME;
     assert!(!access(&sources).opens(PartySettingsPage::Reports));
     data(&mut sources).reports.taken = true;
+    data(&mut sources).plugins.offered = true;
     assert_eq!(access(&sources), Access::all());
 }

@@ -99,7 +99,7 @@ names.
 | Bans | List, add (member, expiry, reason; never an address, D-37), remove | `BanMembers` |
 | Content | Delete messages, pin, manage emoji and soundboard clips | `ManageMessages`, `PinMessages`, `ManageExpressions` |
 | Storage | Usage by channel and by member, file size limits, quotas, file and message retention | `ManageServer` |
-| Plugins | List them, what they take of the machine, their settings, in which channels they work, on and off; the log of each ([21](21-plugins.md) section 8; with `partiesctl`, not in the client yet) | `ManageServer`; to install, approve, update, remove and read the log the owner alone |
+| Plugins | List them, what they take of the machine, their settings, in which channels they work, on and off; the log of each ([21](21-plugins.md) section 8; in the client the page "Plugins", without the settings and the log; all of it with `partiesctl`) | `ManageServer`; to install, approve, update, remove and read the log the owner alone |
 | Reports | Read what members report, settle it as dealt with or as nothing to do (section 12) | `ManageReports` |
 | Audit log | Browse and filter by actor, action, target, time | `ViewAuditLog` |
 | Statistics | Connections, voice rooms, bandwidth, per-session link quality | `ManageServer` |
@@ -258,8 +258,8 @@ partiesctl --local [--server-data <data_dir>] --identity admin.key <command>
   mistake of the command line (exit 2). `set` and `remove` need
   `ManageServer`. They go through the same request as the window, which
   carries no reason: `--reason` is not recorded for them.
-- `plugins` is all there is for plugins until the client has its page
-  ([21](21-plugins.md) sections 6 and 8). `install` sends the file as it is:
+- `plugins` does all there is to do with plugins; the page "Plugins" of the client
+  installs none yet and has neither settings nor the log ([21](21-plugins.md) sections 8 and 10.1). `install` sends the file as it is:
   the server checks it, and its answer says what is wrong. `approve` shows in words what the plugin asks for and wants
   a yes, or `--yes`; without either nothing changes (exit 1). A secret is
   refused as an argument, where the process list and the history of the shell

@@ -423,6 +423,7 @@ impl ShellState {
                 // note takes the key ([`Self::enter_is_typed`]).
                 Prompt::JoinCode(_)
                 | Prompt::Confirm(_)
+                | Prompt::Plugin(_)
                 | Prompt::Pick(_)
                 | Prompt::JoinQr(_)
                 | Prompt::Report(_) => None,

@@ -55,5 +55,8 @@ impl ViewState {
         self.admin.pages = admin.pages;
         self.admin.saves = admin.saves;
         self.admin.reports = admin.reports.without_a_party();
+        // What a party was asked for goes on, whichever is in front.
+        self.admin.plugins = admin.plugins;
+        self.admin.plugins.leave_page();
     }
 }

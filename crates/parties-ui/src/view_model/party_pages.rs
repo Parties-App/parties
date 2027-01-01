@@ -1,7 +1,9 @@
 //! Which page of the party's settings is open, and what is opened on it.
 
+use std::sync::Arc;
+
 use super::ShellModel;
-use crate::model::{OpenedReport, PartySettingsPage, ReportId, Reports};
+use crate::model::{OpenedReport, PartyPlugins, PartySettingsPage, ReportId, Reports};
 
 impl ShellModel {
     /// The page of the party's settings that is open, if any.
@@ -13,6 +15,12 @@ impl ShellModel {
     pub(crate) fn reports(&self) -> Reports {
         let party_admin = &self.inner.signals.party_admin;
         party_admin.with(|admin| admin.reports.clone())
+    }
+
+    /// The plugins of the party.
+    pub(crate) fn plugins(&self) -> Arc<PartyPlugins> {
+        let party_admin = &self.inner.signals.party_admin;
+        party_admin.with(|admin| Arc::clone(&admin.plugins))
     }
 
     /// The report that is opened, whole.

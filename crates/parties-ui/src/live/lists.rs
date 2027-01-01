@@ -26,8 +26,8 @@ use parties_store::settings as stored;
 
 use super::cameras;
 use super::effect::{Effect, PartyRequest, Then};
-use super::project::{admin_channel, channel_row, codec_choice, picker_resolution, role_list};
-use super::route::{ask, chosen_camera, follow_preview, front, save, voice};
+use super::project::{channel_row, codec_choice, picker_resolution, role_list};
+use super::route::{ask, chosen_camera, edited_channel, follow_preview, front, save, voice};
 use super::source::{PartyData, Sources};
 use super::view::ViewState;
 use crate::model::{
@@ -281,7 +281,7 @@ fn new_code_mut(view: &mut ViewState, field: ListField) -> Option<&mut NewJoinCo
 
 /// The voice room in the editor of the Channels page.
 fn edited_room<'a>(data: &'a PartyData, view: &ViewState) -> Option<&'a v2::Channel> {
-    match admin_channel(data, view)? {
+    match edited_channel(data, view)? {
         room @ AdminChannel::Voice(_) => channel_row(data, room),
         AdminChannel::Text(_) => None,
     }

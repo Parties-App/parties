@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use tokio::task::JoinHandle;
 
-use super::follow::{follow, keep_rows};
+use super::follow::{follow, follow_kept, keep_rows};
 use super::run::{Places, QueueEnds, run_effects};
 use super::{
-    Shared, follow_audio, follow_camera_cells, follow_encoders, follow_kept, follow_queries,
+    Shared, follow_audio, follow_camera_cells, follow_encoders, follow_queries,
     keep_camera_preview, keep_chat, keep_diagnostics, keep_lookup, keep_pictures, keep_previews,
     keep_stills, keep_streams, keep_thumbnails, keep_viewer,
 };

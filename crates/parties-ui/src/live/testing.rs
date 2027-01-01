@@ -18,11 +18,13 @@ use parties_store::{PartyAddress, Settings};
 use super::effect::{Connected, Effect, KeyAsk, KeyOutcome, Outcome};
 use super::route::settle;
 use super::source::{
-    ChatData, ClientData, IdentityData, PartyData, PartyRecord, SessionKey, SessionSource, Sources,
-    TransferData, VideoData,
+    ChatData, ClientData, IdentityData, PartyData, PartyRecord, PluginsHere, SessionKey,
+    SessionSource, Sources, TransferData, VideoData,
 };
 use super::view::ViewState;
 use crate::model::{KeyStorage, PartyIcon};
+
+pub mod plugins;
 
 /// 2026-03-14 12:00:00 UTC, in milliseconds since the Unix epoch.
 pub const NOW: i64 = 1_773_446_400_000 + 12 * 3_600_000;
@@ -315,6 +317,7 @@ pub fn party_data(name: &str) -> PartyData {
         pictures: Arc::default(),
         previews: Arc::default(),
         plugin_icons: Arc::default(),
+        plugins: PluginsHere::default(),
         upload_pictures: BTreeMap::new(),
     }
 }

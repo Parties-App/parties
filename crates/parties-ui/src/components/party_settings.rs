@@ -9,16 +9,19 @@ use lurq::{
     app::{component::Component, ctx::Ctx},
     components::{Button, Column, Rect, Row, ScrollVertical, Spacer, Stack},
     core::ElementRef,
-    layout::{Alignment, layout_kind::Justify},
+    layout::Alignment,
     node::{Element, color::Color, padding::Padding},
 };
 
+mod navigation;
+
+use self::navigation::navigation;
 use super::{
-    avatar::party_picture,
     control::{Grouped, Said, control, filled},
     icon::{Icon, icon},
-    open_reports::open_count,
-    party_audit, party_channels, party_codes, party_members, party_overview, party_profile,
+    party_audit, party_channels, party_codes, party_members, party_overview,
+    party_plugins::PartyPlugins,
+    party_profile,
     party_reports::{PartyReports, ReportsPlace, ReportsProps},
     party_roles,
     surface::{FILL, glass, scrollbar, surfaced},
@@ -26,8 +29,7 @@ use super::{
     voice_block::VoiceBlock,
 };
 use crate::{
-    commands::Command,
-    model::{Access, PartyHeader, PartySettingsPage, Role, RoleColor},
+    model::{PartySettingsPage, Role, RoleColor},
     msg,
     theme::{
         Animated, Enter, Exit, Surface, TextRole, Tokens,
@@ -38,8 +40,6 @@ use crate::{
     view_model::ShellModel,
 };
 
-/// Height of a row of the navigation.
-const NAV_ROW: f32 = 36.0;
 /// Height of a button of a page.
 pub(crate) const BUTTON: f32 = 36.0;
 /// Height of a field.
@@ -274,6 +274,12 @@ impl Component for PartySettings {
                     &self.member_menu,
                 ));
             }
+            // Its two cards scroll, and not the page.
+            PartySettingsPage::Plugins => {
+                content = content
+                    .height(FILL)
+                    .child(ctx.mount::<PartyPlugins>(model.clone()));
+            }
             PartySettingsPage::JoinCodes => {
                 content = content.child(party_codes::page(&tokens, &model, &admin));
             }
@@ -310,22 +316,29 @@ impl Component for PartySettings {
             }
         }
 
-        // The page scrolls; a bar under it stays in view.
+        // The page scrolls, unless its cards do; a bar under it stays in view.
         // A page comes in over the one before it, which fades out; the
         // bar of a page fades as it comes and goes with the page.
-        let mut scroll = ScrollVertical::new(content)
-            .scrollbar(scrollbar(&tokens))
-            .width(FILL)
-            .height(FILL);
-        if page == PartySettingsPage::Reports {
-            scroll = scroll.with_scroll_state(self.reports.scroll.clone());
-        }
+        let shown: Element = if page == PartySettingsPage::Plugins {
+            content.into()
+        } else {
+            let scroll = ScrollVertical::new(content)
+                .scrollbar(scrollbar(&tokens))
+                .width(FILL)
+                .height(FILL);
+            match page {
+                PartySettingsPage::Reports => {
+                    scroll.with_scroll_state(self.reports.scroll.clone()).into()
+                }
+                _ => scroll.into(),
+            }
+        };
         let mut page_column = Column::new().flex(1.0).height(FILL).keeps_leaving().child(
             Stack::new().width(FILL).flex(1.0).child(swapped(
                 tokens.motion,
                 page.slug(),
                 Enter::Page,
-                scroll,
+                shown,
             )),
         );
         if let Some(bar) = bar {
@@ -361,96 +374,6 @@ impl Component for PartySettings {
     }
 }
 
-const fn page_icon(page: PartySettingsPage) -> Icon {
-    match page {
-        PartySettingsPage::Overview => Icon::Overview,
-        PartySettingsPage::Channels => Icon::Hash,
-        PartySettingsPage::Roles => Icon::PartyShield,
-        PartySettingsPage::Members => Icon::Members,
-        PartySettingsPage::JoinCodes => Icon::Ticket,
-        PartySettingsPage::Reports => Icon::Report,
-        PartySettingsPage::Bans => Icon::Ban,
-        PartySettingsPage::AuditLog => Icon::AuditLog,
-    }
-}
-
-/// The party, the way back to its channels, and the pages.
-fn navigation(
-    tokens: &Tokens,
-    model: &ShellModel,
-    party: &PartyHeader,
-    current: PartySettingsPage,
-) -> Column {
-    let hover = tokens.row_hover.fill;
-    let list = Column::new()
-        .width(FILL)
-        .flex(1.0)
-        .spacing(2.0)
-        .child(
-            Row::new()
-                .width(FILL)
-                .padding_custom(Padding::new().top(6.0).right(4.0).bottom(10.0).left(8.0))
-                .spacing(10.0)
-                .align_items(Alignment::Center)
-                .child(
-                    surfaced!(
-                        Row::new()
-                            .size(36.0, 36.0)
-                            .align_items(Alignment::Center)
-                            .justify(Justify::Center),
-                        tokens.tile_party
-                    )
-                    .child(match &party.picture {
-                        Some(picture) => {
-                            party_picture(picture, 36.0, tokens.tile_party.radius).into()
-                        }
-                        None => Element::from(icon(Icon::of_party(party.icon), 18.0, tokens.text)),
-                    }),
-                )
-                .child(
-                    Column::new()
-                        .flex(1.0)
-                        .spacing(1.0)
-                        .child(text(TextRole::Title, tokens.text, &party.name))
-                        .child(text(
-                            TextRole::Caption,
-                            tokens.text_muted,
-                            msg::party_menu_settings(),
-                        )),
-                ),
-        )
-        .child(
-            control(tokens)
-                .id("party-settings-back")
-                .width(FILL)
-                .height(NAV_ROW)
-                .padding_horizontal(10.0)
-                .spacing(10.0)
-                .align_items(Alignment::Center)
-                .rounded(RADIUS_CONTROL)
-                .hover_fill(hover)
-                .on_click(model.command(Command::ClosePartySettings))
-                .child(icon(Icon::Back, 16.0, tokens.text_secondary))
-                .child(text(
-                    TextRole::Label,
-                    tokens.text,
-                    msg::party_settings_back(),
-                )),
-        )
-        .child(
-            Column::new()
-                .width(FILL)
-                .padding_custom(Padding::new().top(6.0).bottom(7.0))
-                .child(Rect::new(FILL, 1.0).background(tokens.hairline)),
-        );
-    // Only the pages the permissions open.
-    let mut pages = Column::new().width(FILL).spacing(2.0).arrows();
-    for page in party.access.pages.iter().copied() {
-        pages = pages.child(nav_row(tokens, model, &party.access, page, page == current));
-    }
-    list.child(pages)
-}
-
 /// The card of a list the party refused to send: the user may not see it.
 fn refused(tokens: &Tokens, page: PartySettingsPage) -> Stack {
     glass(
@@ -476,47 +399,6 @@ fn refused(tokens: &Tokens, page: PartySettingsPage) -> Stack {
 
 /// The height of the card of a refused list.
 const REFUSED: f32 = 72.0;
-
-fn nav_row(
-    tokens: &Tokens,
-    model: &ShellModel,
-    access: &Access,
-    page: PartySettingsPage,
-    current: bool,
-) -> Button {
-    let (icon_color, label_color) = if current {
-        (tokens.accent, tokens.text)
-    } else {
-        (tokens.text_secondary, tokens.text_secondary)
-    };
-    let row = control(tokens)
-        .shows_page(current)
-        .id(format!("party-settings-{}", page.slug()))
-        .width(FILL)
-        .height(NAV_ROW)
-        .padding_horizontal(10.0)
-        .spacing(10.0)
-        .align_items(Alignment::Center)
-        .on_click(model.command(Command::ShowPartySettings(page)))
-        .child(icon(page_icon(page), 16.0, icon_color))
-        .child(text(TextRole::Label, label_color, page.label()).flex(1.0));
-    let count = (page == PartySettingsPage::Reports)
-        .then(|| {
-            open_count(
-                tokens,
-                TextRole::CaptionStrong,
-                "party-settings-reports-count",
-                access,
-            )
-        })
-        .flatten();
-    let row = match count {
-        Some(count) => row.child(count),
-        None => row,
-    };
-    let row = row.selectable(current, tokens.row_selected, tokens.row_hover.fill);
-    if current { row.class("current") } else { row }
-}
 
 /// The title of a page and the line under it, on the backdrop.
 fn page_header(tokens: &Tokens, page: PartySettingsPage) -> Column {

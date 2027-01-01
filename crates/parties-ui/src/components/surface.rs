@@ -10,7 +10,7 @@
 //!   rings and two gradient lines ([`glass_border`]).
 
 use lurq::{
-    components::{Column, Grid, Rect, Row, Stack, Text},
+    components::{Column, Grid, Rect, Row, Spacer, Stack, Text},
     layout::{Alignment, grid::GridTrack, layout_kind::Justify, scrollbar::ScrollBarStyle},
     node::{BoxShadow, Element, Gradient, HitTestBehavior, color::Color, dimension::Dimension},
 };
@@ -39,6 +39,11 @@ pub(crate) use surfaced;
 
 /// Full size of the parent.
 pub(crate) const FILL: Dimension = Dimension::Pct(100.0);
+
+/// Space in a column between two things that stand further apart than the rest.
+pub(crate) fn gap(height: f32) -> Spacer {
+    Spacer::new().height(height)
+}
 
 fn vertical(top: Color, bottom: Color) -> Gradient {
     // 180 degrees points down: the first stop is at the top edge.

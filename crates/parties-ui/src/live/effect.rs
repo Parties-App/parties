@@ -18,6 +18,7 @@ mod chat;
 mod join;
 mod key;
 mod lists;
+mod plugins;
 mod reports;
 mod request;
 mod sound;
@@ -28,6 +29,7 @@ pub use self::chat::{Attached, ChatAsk, ChatCall, ChatDone, Draft, NotAttached};
 pub use self::join::{JoinTarget, Looked, Lookup};
 pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, NotLinked};
 pub use self::lists::{Page, PageKind, Rows};
+pub use self::plugins::{ListNumber, NamedPlugin, PluginAnswer, PluginAsk, PluginCall, PluginDone};
 pub use self::reports::{
     LoadedReports, ReportAnswer, ReportAsk, ReportCall, ReportDone, ReportRows, SettledBy,
     wire_outcome,
@@ -220,6 +222,8 @@ pub enum Effect {
     Chat(Box<ChatAsk>),
     /// Something about reports.
     Reports(Box<ReportAsk>),
+    /// A call about the plugins of a party.
+    Plugins(Box<PluginAsk>),
     /// Ask the shell for a picture file and read it, to adjust it.
     ChoosePicture,
     /// Ask the shell for a photo the user takes now and read it, to adjust it.
@@ -503,6 +507,8 @@ pub enum Outcome {
     Chat { chat: ChatKey, done: ChatDone },
     /// A call about reports ended.
     Reports(Box<ReportAnswer>),
+    /// A call about plugins ended.
+    Plugins(Box<PluginAnswer>),
     /// The shell handed over a picture file with its size in pixels, the
     /// user chose none (`Ok(None)`), or the file could not be read, as a
     /// sentence.

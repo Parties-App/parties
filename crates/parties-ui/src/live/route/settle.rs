@@ -17,8 +17,8 @@ use super::super::view::{PartyPages, ViewState, WatchedStream};
 use super::share_behind::tell_shares_behind;
 use super::signed_in::signed_in;
 use super::{
-    card, chat, devices, join, licences, lookup, own_picture, phone_camera, plugins, reports,
-    show_party, trust, video, wishes::opened_as,
+    activities, card, chat, devices, join, licences, lookup, own_picture, phone_camera, plugins,
+    reports, show_party, trust, video, wishes::opened_as,
 };
 use crate::l10n::sentences;
 use crate::model::{
@@ -440,6 +440,14 @@ pub fn settle(
         } => {
             let (went, why) = ((session, to), (cause, room.as_str(), shares.as_slice()));
             left_room(view, sources, went, why, now_ms);
+            Vec::new()
+        }
+        Outcome::ActivityEnded {
+            session,
+            activity,
+            by,
+        } => {
+            activities::ended_by(view, sources, session, (&activity, by), now_ms);
             Vec::new()
         }
         Outcome::Undrawable { own } => {

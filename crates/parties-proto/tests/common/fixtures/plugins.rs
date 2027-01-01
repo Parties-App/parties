@@ -26,6 +26,8 @@ pub fn music() -> Plugin {
         assets: None,
         code: Some(part(0xC0, 900_000)),
         commands: vec!["play".to_owned(), "skip".to_owned()],
+        channel_ids: vec![0x77, 0x78],
+        plays_sound: true,
     }
 }
 

@@ -126,11 +126,37 @@ fn an_activity_starts_changes_its_line_and_ends() {
     assert_eq!(gone, Ok(vec![upserted(activity(2, None))]));
     assert_eq!(send(&mut state, updates(3, None)), Ok(vec![]));
 
-    let ended = |id| Body::ActivityEnded(v2::ActivityEnded { activity_id: id });
+    let ended = |id| {
+        Body::ActivityEnded(v2::ActivityEnded {
+            activity_id: id,
+            ended_by: 0,
+        })
+    };
     let end = send(&mut state, ended(2));
     assert_eq!(end, Ok(vec![Change::Activity(Row::Removed(2))]));
     assert_eq!(send(&mut state, ended(2)), Ok(vec![]), "it is gone");
     assert_eq!(state.plugins.activities.ids().collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn whoever_ended_an_activity_is_told_with_what_it_was() {
+    let mut state = session(
+        vec![plugin(MUSIC, "1.0.0")],
+        vec![activity(1, Some("one song"))],
+    );
+    let by_8 = |activity_id| {
+        Body::ActivityEnded(v2::ActivityEnded {
+            activity_id,
+            ended_by: 8,
+        })
+    };
+    let told = Change::ActivityEnded {
+        activity: Arc::new(activity(1, Some("one song"))),
+        by: 8,
+    };
+    let end = send(&mut state, by_8(1));
+    assert_eq!(end, Ok(vec![told, Change::Activity(Row::Removed(1))]));
+    assert_eq!(send(&mut state, by_8(1)), Ok(vec![]), "it is gone");
 }
 
 #[test]

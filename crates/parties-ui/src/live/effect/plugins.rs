@@ -4,6 +4,7 @@ use parties_core::{PluginList, RequestError};
 use parties_proto::v2;
 
 use crate::live::source::SessionKey;
+use crate::live::view::StartNumber;
 use crate::model::AddNumber;
 
 mod adding;
@@ -57,6 +58,27 @@ pub enum PluginCall {
     },
     /// A step of a plugin that is added from a file, which may take minutes.
     Adding(AddNumber, AddingCall),
+    StartActivity(ActivityStartAsk),
+    EndActivity(ActivityEnd),
+}
+
+/// The start of an activity of a plugin in a voice channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityStartAsk {
+    pub number: StartNumber,
+    pub party: u64,
+    pub room: u64,
+    pub plugin: String,
+    /// What it is called in the notice of a start that failed.
+    pub name: String,
+}
+
+/// The end of an activity for everybody.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityEnd {
+    pub activity: u64,
+    /// What it is called in the notice of an end that failed.
+    pub name: String,
 }
 
 /// Which of the lists the window asked for: no two have the same number.
@@ -110,4 +132,6 @@ pub enum PluginDone {
         result: Result<(), RequestError>,
     },
     Adding(AddNumber, AddingDone),
+    ActivityStarted(ActivityStartAsk, Result<(), RequestError>),
+    ActivityEnded(ActivityEnd, Result<(), RequestError>),
 }

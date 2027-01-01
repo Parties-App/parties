@@ -25,6 +25,10 @@ Source: `design/plugins.mazok`, frames:
 Components are in the same file, in its kit. "Window / ...", "Settings menu", "Phone", "Stream picture" and "Face" are the surroundings and no design of them. The
 people, plugins, tracks and covers in the drawing are invented.
 
+**Built of part one so far** (2027-01-01): the signs of a plugin in the chat, the page "Plugins" of the settings of the party, the card of the storage, and, without anything that opens a page, the line under a voice channel, the button
+and the menu "Activities" and "End for everybody" from the menu of the line. So a press on a line does nothing yet, a row of what runs has no "Open", no line has a speaker (nothing plays yet), and the question before the end leaves out how
+to leave alone. Not built: the frame, what it says, its question and its links, the volume, and the phones. Where what is built differs from the drawing stands in "As built".
+
 Brief: what document 21 asks for in its section 10, and the two first plugins: "poker around the table" and "music, now and next".
 
 This spec has two parts, because two programs draw it. **Part one is the client's**: the line, the menu, the frame, the settings page. **Part two is the plugins'**:
@@ -492,6 +496,18 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 | Switch, channels, settings, "Remove" | While the plugin is `CHECKING`. The switch and the channels also while it is `UNREADABLE` or `INSTALL_AGAIN` |
 | Switch, "Approve", "Allow everybody", "Remove" in its dialog | From the press until the server answered. The switch stands where it was put, and goes back when it is refused |
 | "Save changes" | Nothing was changed, a field is wrong, it is too much text, or a save is on its way (`Unsaved::Change` with its saving line) |
+
+### As built: the line and the menu "Activities"
+
+- **Why it did not start** is said by its kind, each in one line: "You may not start it here.", "It is not here any more.", "You are not in this channel.", "It runs here already.", "There is no room for it now.", "Too fast. Wait a moment.",
+  "The connection was lost.", "The party did not answer.", and "It did not start. Try again." for the rest.
+- **Who may not start** reads one of two things. "You may join here, but not start" is for who may use activities and not play sound, for that alone keeps somebody from starting and not from joining. Without the right to use activities it is
+  "You may not use activities here". Somebody with four of their own running reads "You have 4 running. End one first."
+- **The symbol** without a picture of the plugin is the piece of a puzzle, as on the page "Plugins".
+- **The keyboard in the menu.** Where every row shows, it goes between the buttons. In a menu that scrolls the rows without a button are stops too, or they could not be brought into view, and it begins with the first row. Where nothing can be
+  pressed and all of it shows, it stays on the button "Activities", and Escape closes.
+- **A line comes and goes** as the row of a member under the channel does, with its motion (`Enter::Row`, `Exit::Row`).
+- **The menu of a line** is 244 wide.
 
 ## Behaviour
 

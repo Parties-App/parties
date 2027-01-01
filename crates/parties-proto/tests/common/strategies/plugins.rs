@@ -26,16 +26,21 @@ pub fn plugin() -> BoxedStrategy<Plugin> {
         (text(64), text(20), enumeration()),
         (option::of(part()), option::of(part()), option::of(part())),
         vec(text(32), 0..4),
+        (vec(id(), 0..6), any::<bool>()),
     )
         .prop_map(
-            |((id, version, opens), (face, assets, code), commands)| Plugin {
-                id,
-                version,
-                opens,
-                face,
-                assets,
-                code,
-                commands,
+            |((id, version, opens), (face, assets, code), commands, (channel_ids, plays_sound))| {
+                Plugin {
+                    id,
+                    version,
+                    opens,
+                    face,
+                    assets,
+                    code,
+                    commands,
+                    channel_ids,
+                    plays_sound,
+                }
             },
         )
         .boxed()
@@ -174,7 +179,12 @@ pub fn plugin_event() -> BoxedStrategy<event::Body> {
                 })
             }
         ),
-        id().prop_map(|activity_id| event::Body::ActivityEnded(ActivityEnded { activity_id })),
+        (id(), any::<u64>()).prop_map(|(activity_id, ended_by)| {
+            event::Body::ActivityEnded(ActivityEnded {
+                activity_id,
+                ended_by,
+            })
+        }),
     ]
     .boxed()
 }

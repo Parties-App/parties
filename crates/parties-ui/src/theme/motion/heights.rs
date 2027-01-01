@@ -8,9 +8,9 @@ use crate::theme::metrics::{
 /// The rows that leave a list by giving their place back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ListRow {
-    /// A member under the voice room the user is in.
+    /// A member under the voice room the user is in, or an activity there.
     RoomMember,
-    /// A member under another voice room.
+    /// The same under another voice room.
     RoomMemberApart,
     /// A row of the members panel.
     Member,

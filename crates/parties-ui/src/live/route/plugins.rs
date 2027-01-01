@@ -27,7 +27,7 @@ use super::super::project::plugins::{
 use super::super::source::{PartyData, SessionKey, SessionSource, Sources};
 use super::super::text;
 use super::super::view::{PluginWish, ViewState, WishAnswered};
-use super::{ask, front};
+use super::{activities, ask, front};
 use crate::commands::PluginCommand;
 use crate::model::{
     AdminChannel, PartySettingsPage, PluginApproval, PluginChannel, PluginDialog, PluginRemoval,
@@ -376,6 +376,14 @@ pub(super) fn settle(
         }
         PluginDone::Adding(number, done) => {
             return adding::settle(view, session, number, done, now_ms);
+        }
+        PluginDone::ActivityStarted(ask, result) => {
+            activities::started(view, &ask, result, now_ms);
+            return Vec::new();
+        }
+        PluginDone::ActivityEnded(end, result) => {
+            activities::ended(view, session, &end, result, now_ms);
+            return Vec::new();
         }
         PluginDone::Configured {
             plugin,

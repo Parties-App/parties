@@ -275,6 +275,9 @@ impl Mirror {
                 self.voice.retain(|_, state| state.channel_id != id);
                 self.tracks.retain(|_, track| track.channel_id != id);
                 self.activities.retain(|_, one| one.channel_id != id);
+                for plugin in self.plugins.values_mut() {
+                    plugin.channel_ids.retain(|channel| *channel != id);
+                }
                 self.messages.remove(&id);
             }
             event::Body::RoleCreated(created) => {
@@ -390,6 +393,9 @@ impl Mirror {
             }
             event::Body::PluginChanged(changed) => {
                 let plugin = changed.plugin.clone().expect("a plugin");
+                for channel in &plugin.channel_ids {
+                    self.known(*channel, "a channel of a plugin");
+                }
                 let before = self.plugins.insert(plugin.id.clone(), plugin.clone());
                 assert_ne!(before, Some(plugin), "something about it changed");
             }

@@ -84,6 +84,19 @@ impl Shared {
                     save,
                 }
             }
+            PluginCall::StartActivity(ask) => {
+                let start = v2::StartActivity {
+                    plugin_id: ask.plugin.clone(),
+                    channel_id: ask.room,
+                };
+                let result = party.request(start).await;
+                PluginDone::ActivityStarted(ask, result)
+            }
+            PluginCall::EndActivity(end) => {
+                let activity_id = end.activity;
+                let result = party.request(v2::EndActivity { activity_id }).await;
+                PluginDone::ActivityEnded(end, result)
+            }
             PluginCall::Adding(number, call) => {
                 self.add_plugin(model, engine, ask.session, number, call);
                 return None;

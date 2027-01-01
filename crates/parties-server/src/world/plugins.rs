@@ -511,7 +511,7 @@ impl World {
             tx.audit(&entry)
         })?;
         let its = self.activities_where(|activity| activity.plugin == plugin.id);
-        self.activities_gone(&its);
+        self.activities_gone(&its, None);
         self.d.plugins.remove(&plugin.id);
         let desk = self.plugin_desk()?;
         desk.facts.remove(&plugin.id);

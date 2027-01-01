@@ -11,6 +11,7 @@ use parties_core::{
     VideoError,
 };
 use parties_identity::{Fingerprint, PublicKey};
+use parties_proto::v2;
 use parties_store::Settings;
 
 mod answer;
@@ -30,8 +31,8 @@ pub use self::join::{JoinTarget, Looked, Lookup};
 pub use self::key::{KeyAsk, KeyOutcome, KeyRequestId, LinkAnswer, NotLinked};
 pub use self::lists::{Page, PageKind, Rows};
 pub use self::plugins::{
-    AddingCall, AddingDone, ListNumber, NamedPlugin, PluginAnswer, PluginAsk, PluginCall,
-    PluginDone, SaveNumber,
+    ActivityEnd, ActivityStartAsk, AddingCall, AddingDone, ListNumber, NamedPlugin, PluginAnswer,
+    PluginAsk, PluginCall, PluginDone, SaveNumber,
 };
 pub use self::reports::{
     LoadedReports, ReportAnswer, ReportAsk, ReportCall, ReportDone, ReportRows, SettledBy,
@@ -565,6 +566,13 @@ pub enum Outcome {
         cause: LeaveCause,
         /// The shares that ended with the room.
         shares: Vec<VideoKind>,
+    },
+    /// A member ended an activity of a plugin for everybody
+    /// ([`Change::ActivityEnded`](parties_core::Change::ActivityEnded)).
+    ActivityEnded {
+        session: SessionKey,
+        activity: Arc<v2::Activity>,
+        by: u64,
     },
     /// A stream on show delivers pictures the window cannot draw: the
     /// capture's own texture, or a size no window draws.

@@ -30,8 +30,8 @@ use crate::{
         Onboarding, OpenList, PartyAdmin, PartyCard, PartyHeader, PartyId, PartySettingsPage,
         PictureCrop, Popup, Profile, ProfileCard, Prompt, Reconnecting, ReplyDraft,
         RestoreIdentity, SelfState, SettingsPage, SharePicker, ShellState, StorageSettings,
-        Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View, VoiceBlockMenu,
-        VoiceRoom, VoiceSettings, WayOut, emoji,
+        Switcher, TextChannel, Toast, TrustDialog, Upload, VideoSettings, View, VoiceRoom,
+        VoiceSettings, WayOut, emoji,
     },
     theme::LightId,
 };
@@ -114,6 +114,7 @@ struct Signals {
     moves: Signal<MemberMoves>,
     me: Signal<SelfState>,
     voice_menus: VoiceMenus,
+    activities: ActivitySignals,
     party_menu_open: Signal<bool>,
     /// The channel whose menu is open, and whether it still is: a popup
     /// closes by writing `false`.
@@ -423,6 +424,7 @@ impl ShellModel {
             moves: Signal::new(state.moves),
             me: Signal::new(state.me),
             voice_menus: VoiceMenus::new(state.open_menu),
+            activities: ActivitySignals::new(state.activities),
             party_menu_open: Signal::new(state.party_menu_open),
             channel_menu_open: Signal::new(state.channel_menu.is_some()),
             channel_menu: Signal::new(state.channel_menu),
@@ -675,6 +677,7 @@ impl ShellModel {
             moves: signals.moves.get_untracked(),
             me: signals.me.get_untracked(),
             open_menu: signals.voice_menus.open_now(),
+            activities: signals.activities.now(),
             party_menu_open: signals.party_menu_open.get_untracked(),
             channel_menu: signals
                 .channel_menu
@@ -819,6 +822,8 @@ impl ShellModel {
         set_if_changed(&signals.member_menu_open, menu_open);
         let watched = &self.inner.watched;
         watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
+        let activities = &signals.activities;
+        activities.follow(state.activities, None, &state.voice_rooms);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
@@ -1186,23 +1191,6 @@ impl ShellModel {
     }
 
     // --- The keys of the layers: one rule, `model::layer`. ---
-
-    /// The signal a popup of the toolkit follows.
-    fn popup_signal(&self, popup: Popup) -> &Signal<bool> {
-        let signals = &self.inner.signals;
-        match popup {
-            Popup::List => &signals.list_open,
-            Popup::MessageMenu => &signals.message_menu_open,
-            Popup::PictureMenu => self.inner.chat_pictures.menu_signal(),
-            Popup::MemberMenu => &signals.member_menu_open,
-            Popup::StreamMenu => signals.voice_menus.signal(VoiceBlockMenu::Stream),
-            Popup::PresenceMenu => signals.voice_menus.signal(VoiceBlockMenu::Presence),
-            Popup::SoundMenu => signals.voice_menus.signal(VoiceBlockMenu::Sound),
-            Popup::PartyMenu => &signals.party_menu_open,
-            Popup::ChannelMenu => &signals.channel_menu_open,
-            Popup::HomeMenu => &signals.home_menu_open,
-        }
-    }
 
     /// Leaves `layer` the way the rule says.
     pub(crate) fn leave(&self, state: &ShellState, layer: Layer) -> KeyOutcome {
@@ -1878,6 +1866,8 @@ impl ShellModel {
         set_if_changed(&signals.party_admin, state.party_admin);
         let watched = &self.inner.watched;
         watched.take_room(&state.me, &state.voice_rooms, state.voice_elsewhere);
+        let (activities, before) = (&signals.activities, &base.activities);
+        activities.follow(state.activities, Some(before), &state.voice_rooms);
         set_if_changed(&signals.voice_rooms, state.voice_rooms);
         set_if_changed(&signals.text_channels, state.text_channels);
         set_if_changed(&signals.selected_channel, state.selected_channel);
@@ -1934,6 +1924,7 @@ impl ShellModel {
     }
 }
 
+mod activities;
 mod admin_texts;
 mod changed;
 mod chat_pictures;
@@ -1956,6 +1947,7 @@ mod updates;
 mod voice_menus;
 pub mod watched;
 
+use self::activities::ActivitySignals;
 use self::admin_texts::{AdminTexts, admin_now};
 pub(crate) use self::changed::set_if_changed;
 pub use self::chat_pictures::FullPixels;

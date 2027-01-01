@@ -212,6 +212,12 @@ fn take_change(shared: &Arc<Shared>, model: &ShellModel, key: u32, change: &Chan
             cause: *cause,
             shares: shares.clone(),
         },
+        // And who ended something for everybody.
+        Change::ActivityEnded { activity, by } => Outcome::ActivityEnded {
+            session: SessionKey(key),
+            activity: Arc::clone(activity),
+            by: *by,
+        },
         _ => return false,
     };
     shared.background(model, Input::Outcome(outcome));

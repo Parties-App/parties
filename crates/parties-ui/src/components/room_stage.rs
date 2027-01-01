@@ -31,15 +31,14 @@ use lurq::{
         Alignment,
         layout_kind::{Justify, ShrinkLimit},
     },
-    node::{Element, border::Border, color::Color, padding::Padding},
+    node::{Element, color::Color, padding::Padding},
 };
 
 use super::{
     Arrivals,
     avatar::{AvatarLook, avatar},
     card_place::OpensCard,
-    chat_panel::{header_title, header_topic},
-    control::{Grouped, Named, Said, control, filled, still},
+    control::{Named, control, filled, still},
     icon::{Icon, icon},
     icon_button,
     person_tile::{LEAST_HEIGHT, person_id, person_tile},
@@ -63,15 +62,14 @@ use crate::{
 };
 
 mod follows;
+mod header;
 mod live_line;
 
 use follows::Follows;
-use live_line::live_line;
+use header::header;
 
 /// Height of the room header, as the chat header.
 const HEADER: f32 = 52.0;
-/// Side of a header action button.
-const ACTION: f32 = 32.0;
 /// Padding around the tiles.
 const PADDING: f32 = 16.0;
 /// Columns of the grid, and how many of them a stream takes.
@@ -189,7 +187,6 @@ impl Component for RoomStage {
             // two state updates of leaving it has nothing to draw.
             return stage;
         };
-        stage = stage.child(header(&tokens, &model, room, model.members_panel_open()));
         // The stage under its header, and what it has inside its padding.
         let (stage_size, size) = {
             let window = ctx.window();
@@ -204,6 +201,9 @@ impl Component for RoomStage {
                 ),
             )
         };
+
+        let header = header(&tokens, &model, room, stage_size.1);
+        stage = stage.child(header);
 
         // Streams that are watched take the place of the tiles.
         let watched = [model.canvas(), model.popped_out()].concat();
@@ -288,81 +288,6 @@ impl Component for RoomStage {
     fn after_layout(&self) {
         self.follows.laid_out();
     }
-}
-
-fn header(tokens: &Tokens, model: &ShellModel, room: &VoiceRoom, members_open: bool) -> Row {
-    let action = |glyph: Icon| {
-        icon_button(
-            tokens,
-            glyph,
-            18.0,
-            tokens.text_secondary,
-            (ACTION, ACTION),
-            RADIUS_CONTROL,
-            tokens.row_hover.fill,
-        )
-    };
-    let members = if members_open {
-        surfaced!(
-            icon_button(
-                tokens,
-                Icon::Members,
-                18.0,
-                tokens.text,
-                (ACTION, ACTION),
-                RADIUS_CONTROL,
-                tokens.tile_on.fill,
-            ),
-            tokens.tile_on
-        )
-        .class("on")
-    } else {
-        action(Icon::Members)
-    };
-
-    Row::new()
-        .id("room-header")
-        .width(FILL)
-        .height(HEADER)
-        .padding_custom(Padding::new().right(10.0).left(18.0))
-        .spacing(10.0)
-        .align_items(Alignment::Center)
-        .border_bottom(Border::inside(1.0, tokens.hairline))
-        // As in the header of a chat: what names the room takes what the
-        // buttons leave, the topic gives way before the name, and goes
-        // where there is room for a few words of it only.
-        .child(
-            Row::new()
-                .flex(1.0)
-                .spacing(10.0)
-                .align_items(Alignment::Center)
-                .child(icon(Icon::Speaker, 18.0, tokens.text_muted))
-                .child(header_title(tokens, "room-title", &room.name))
-                .child(header_topic(
-                    tokens,
-                    "room-topic",
-                    &live_line(room).unwrap_or_else(|| room.topic.clone()),
-                )),
-        )
-        .child(
-            Row::new()
-                .spacing(4.0)
-                .align_items(Alignment::Center)
-                .arrows()
-                .child(
-                    action(Icon::Chat)
-                        .id("room-chat")
-                        .on_click(model.command(Command::ShowChat))
-                        .named(msg::control_chat()),
-                )
-                .child(
-                    members
-                        .id("room-members")
-                        .expanded(members_open)
-                        .on_click(model.command(Command::ToggleMembersPanel))
-                        .named(msg::control_members()),
-                ),
-        )
 }
 
 /// "3 watching", where the number is known ([`RoomStream::watching`]).

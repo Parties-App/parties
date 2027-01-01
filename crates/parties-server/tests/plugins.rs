@@ -20,6 +20,8 @@ mod lives;
 mod messages;
 #[path = "plugins/pages.rs"]
 mod pages;
+#[path = "plugins/places.rs"]
+mod places;
 #[path = "plugins/questions.rs"]
 mod questions;
 #[path = "plugins/rights.rs"]

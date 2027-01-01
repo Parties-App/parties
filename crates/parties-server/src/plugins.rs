@@ -131,11 +131,10 @@ pub struct PluginFacts {
     asked: Vec<String>,
     /// It asks to hear voices or to read messages.
     overhears: bool,
-    plays_sound: bool,
     /// Where its activities run, if it has any.
     activity: Option<ActivityRules>,
     settings: Vec<Setting>,
-    /// What the clients are told of it while it runs.
+    /// What the clients are told of it while it runs, but for the channels.
     wire: v2::Plugin,
 }
 
@@ -208,7 +207,7 @@ impl PluginFacts {
         let abilities = manifest.abilities();
         let asked = abilities.iter().map(|one| one.capability.clone());
         Self {
-            wire: wire_plugin(face, package.parts()),
+            wire: wire_plugin(face, package.parts(), has(Capability::VoicePlay)),
             id: about.id.clone(),
             version: about.version.to_string(),
             sha512,
@@ -220,7 +219,6 @@ impl PluginFacts {
             asked: asked.collect(),
             abilities,
             overhears: has(Capability::VoiceListen) || has(Capability::ChatRead),
-            plays_sound: has(Capability::VoicePlay),
             activity: face.activity.as_ref().map(ActivityRules::from),
             settings: manifest.settings.clone(),
         }
@@ -239,10 +237,19 @@ impl PluginFacts {
         self.say("", &self.name)
     }
 
-    /// The plugin for the clients.
+    /// The plugin for the clients, without the channels it works in.
     #[must_use]
     pub const fn wire(&self) -> &v2::Plugin {
         &self.wire
+    }
+
+    /// The same for clients that see these of the channels it works in.
+    #[must_use]
+    pub(crate) fn wire_in(&self, channel_ids: Vec<u64>) -> v2::Plugin {
+        v2::Plugin {
+            channel_ids,
+            ..self.wire.clone()
+        }
     }
 
     /// How long the part with this hash is, if it has such a part.
@@ -257,7 +264,7 @@ impl PluginFacts {
 
     /// Whether it asks to play sound in the voice channels.
     pub(crate) const fn plays_sound(&self) -> bool {
-        self.plays_sound
+        self.wire.plays_sound
     }
 
     /// How many of its activities can run at a time in a channel of this
@@ -380,7 +387,7 @@ impl InstalledPlugin {
     }
 }
 
-fn wire_plugin(face: &FaceManifest, parts: &Parts) -> v2::Plugin {
+fn wire_plugin(face: &FaceManifest, parts: &Parts, plays_sound: bool) -> v2::Plugin {
     let part = |part: &Part| v2::PluginPart {
         sha512: part.sha512().to_vec().into(),
         size: part.bytes().len() as u64,
@@ -398,6 +405,8 @@ fn wire_plugin(face: &FaceManifest, parts: &Parts) -> v2::Plugin {
         assets: parts.assets.as_ref().map(part),
         code: parts.code.as_ref().map(part),
         commands: face.commands.iter().map(|one| one.name.clone()).collect(),
+        channel_ids: Vec::new(),
+        plays_sound,
     }
 }
 

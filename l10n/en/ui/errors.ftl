@@ -509,6 +509,12 @@ failed-turn-on-plugin = Could not turn { $plugin } on.
 # $plugin (String) - the name of a plugin
 failed-turn-off-plugin = Could not turn { $plugin } off.
 
+# $name (String) - the activity: "Poker"
+failed-start-activity = Could not start { $name }.
+
+# $name (String) - the activity: "Poker"
+failed-end-activity = Could not end { $name }.
+
 # $plugin (String) - the name of a plugin
 failed-save-plugin-settings = Could not save the settings of { $plugin }.
 

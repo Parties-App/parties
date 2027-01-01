@@ -6,6 +6,7 @@
 //! arrived in: channels by position and id, roles by rank, people by name
 //! and id, parties as the database lists them.
 
+pub(in crate::live) mod activities;
 mod admin;
 mod app;
 mod chat;
@@ -120,6 +121,10 @@ pub fn project(sources: &Sources, view: &ViewState, now_ms: i64) -> ShellState {
         voice_rooms: party.as_ref().map_or_else(Vec::new, PartyView::voice_rooms),
         voice_elsewhere: me::elsewhere(party.as_ref(), voice.as_ref())
             .and_then(PartyView::room_of_voice),
+        activities: party
+            .as_ref()
+            .map(PartyView::activities)
+            .unwrap_or_default(),
         text_channels: party
             .as_ref()
             .map_or_else(Vec::new, PartyView::text_channels),

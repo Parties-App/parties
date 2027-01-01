@@ -217,11 +217,13 @@ fn toast_row(tokens: &Tokens, model: &ShellModel, toast: &Toast, size: NoticeLin
     let words: Element = if lines == 1 {
         text(TextRole::Label, color, &toast.text)
             .id(format!("toast-{}-text", toast.id))
+            .describe("a11y_live", "polite")
             .into()
     } else {
         paragraph(TextRole::Label, color, &toast.text)
             .max_lines(MAX_LINES)
             .id(format!("toast-{}-text", toast.id))
+            .describe("a11y_live", "polite")
             .flex(1.0)
             .into()
     };

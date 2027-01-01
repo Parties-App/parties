@@ -10,6 +10,7 @@ mod list;
 mod notices;
 mod settings;
 
+pub(super) use self::list::sign;
 pub(super) use self::{
     adding::{AddPlace, button as add_from_file},
     detail::ability_row,

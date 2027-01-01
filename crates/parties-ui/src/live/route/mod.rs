@@ -11,6 +11,7 @@
 //! asks. What the fixture invented (the data, and whether a request
 //! succeeds) is the engine's here.
 
+mod activities;
 mod admin;
 mod appearance;
 mod attach;
@@ -38,6 +39,7 @@ mod phone_camera;
 mod picks;
 mod pictures;
 mod plugins;
+mod presence;
 mod profile;
 mod reading;
 mod reports;
@@ -77,6 +79,7 @@ pub use self::pages::{capture_upkeep, pages_upkeep, take_in};
 pub use self::phone_camera::{camera_preview_said, own_camera, phone_camera_upkeep};
 pub use self::pictures::{full_news, wanted_full, wanted_previews};
 pub use self::reading::{chat_on_show, chat_upkeep, in_view};
+pub use self::rooms::rooms_upkeep;
 pub use self::settle::{sessions_changed, settle};
 pub use self::sliders::slider_settings;
 pub use self::sound::watching_upkeep;
@@ -98,8 +101,8 @@ use crate::commands::Command;
 use crate::model::{
     AdminChannel, CenterView, ChannelId, CodecChoice, Confirm, ConfirmAction, CreateChannel,
     Direction, HotkeyClash, InputMode, KeyDialog, KeyKind, KeyStorage, KeyTask, NewJoinCode,
-    Onboarding, PartyId, PartySettingsPage, Presence, Prompt, RenameChannel, RoleId, RoomId,
-    SettingsPage, View, VoiceBlockMenu,
+    Onboarding, PartyId, PartySettingsPage, Prompt, RenameChannel, RoleId, RoomId, SettingsPage,
+    View, VoiceBlockMenu,
 };
 use crate::msg;
 
@@ -349,16 +352,6 @@ fn confirm(action: ConfirmAction, title: String, body: &str, accept: &str) -> Pr
     })
 }
 
-/// The presence as the wire names it.
-fn wire_presence(presence: Presence) -> v2::Presence {
-    match presence {
-        Presence::Online => v2::Presence::Online,
-        Presence::Idle => v2::Presence::Idle,
-        Presence::DoNotDisturb => v2::Presence::DoNotDisturb,
-        Presence::Offline => v2::Presence::Offline,
-    }
-}
-
 /// Goes through with the small dialog.
 fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Effect> {
     let Some(prompt) = view.prompt.take() else {
@@ -388,6 +381,10 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
             action: ConfirmAction::RemoveKey(key),
             ..
         }) => return keys::remove_key(view, key),
+        Prompt::Confirm(Confirm {
+            action: ConfirmAction::EndActivity(activity),
+            ..
+        }) => return activities::end_now(view, sources, activity, now_ms),
         other => other,
     };
     let Some((party, session)) = front(view, sources) else {
@@ -487,6 +484,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
             }
             // Handled before the party in front was looked for.
             ConfirmAction::ForgetParty(_)
+            | ConfirmAction::EndActivity(_)
             | ConfirmAction::RemoveIdentity
             | ConfirmAction::RestartToUpdate
             | ConfirmAction::RemoveKey(_) => Vec::new(),
@@ -956,20 +954,7 @@ pub fn route(
         | Command::AskDeleteChannel(_)
         | Command::AskLeaveParty => ask_prompt(view, sources, &command),
         Command::AcceptPrompt => accept_prompt(view, sources, now_ms),
-        // "Do not disturb" is a state of the client: kept, and told to
-        // every party it connects to from now on.
-        Command::SetPresence(presence) => {
-            view.open_menu = None;
-            let mut effects = save(sources, |settings| {
-                settings.app.do_not_disturb = presence == Presence::DoNotDisturb;
-            });
-            effects.extend(everywhere(sources, msg::failed_change_status(), || {
-                PartyRequest::SetPresence(v2::SetPresence {
-                    presence: wire_presence(presence) as i32,
-                })
-            }));
-            effects
-        }
+        Command::SetPresence(presence) => presence::set(view, sources, presence),
         Command::OpenOwnPictureMenu
         | Command::TakePicture
         | Command::ChangePicture
@@ -1184,6 +1169,7 @@ pub fn route(
         Command::Admin(command) => admin::route(view, sources, command, now_ms),
         Command::Reports(command) => reports::route(view, sources, command, now_ms),
         Command::Plugins(command) => plugins::route(view, sources, command, now_ms),
+        Command::Activities(command) => activities::route(view, sources, command, now_ms),
 
         // Sharing, the share dialog and the stream on show.
         Command::ChooseShare(_)

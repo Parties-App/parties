@@ -2,8 +2,8 @@
 //! question before something that cannot be taken back.
 
 use super::{
-    AdminChannel, KeyKind, MessageId, NewJoinCode, PartyId, Picker, PluginDialog, ReportDialog,
-    ReportId, RoleId, Secret, UserId,
+    ActivityRef, AdminChannel, KeyKind, MessageId, NewJoinCode, PartyId, Picker, PluginDialog,
+    ReportDialog, ReportId, RoleId, Secret, UserId,
 };
 use crate::msg;
 
@@ -270,6 +270,8 @@ pub enum ConfirmAction {
     /// Leave the party in view: the party ends the membership, and the
     /// party is taken off this device's list.
     LeaveParty,
+    /// End an activity for everybody in its channel.
+    EndActivity(ActivityRef),
     /// Take a party off this device's list only. The membership stays.
     ForgetParty(PartyId),
     Kick(UserId),
@@ -291,6 +293,7 @@ impl ConfirmAction {
             | Self::RemoveKey(_)
             | Self::ForgetParty(_) => true,
             Self::LeaveParty
+            | Self::EndActivity(_)
             | Self::Kick(_)
             | Self::Ban(_)
             | Self::DeleteRole(_)

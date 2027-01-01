@@ -140,6 +140,17 @@ impl SessionState {
         Ok(())
     }
 
+    pub(super) fn activity_ended(&mut self, ended: v2::ActivityEnded, changes: &mut Vec<Change>) {
+        let activity = self.plugins.activities.get(ended.activity_id);
+        if let Some(activity) = activity.filter(|_| ended.ended_by != 0) {
+            changes.push(Change::ActivityEnded {
+                activity: Arc::clone(activity),
+                by: ended.ended_by,
+            });
+        }
+        self.drop_activities(&[ended.activity_id], changes);
+    }
+
     pub(super) fn drop_activities(&mut self, activities: &[u64], changes: &mut Vec<Change>) {
         for &id in activities {
             if self.plugins.activities.remove(id) {

@@ -143,7 +143,7 @@ use super::project::{NoteBasis, note_basis, project};
 use super::route::{
     DiagnosticsWish, FlagSet, StreamWish, audio_changed, camera_preview_said, capture_upkeep,
     chat_changed, chat_upkeep, diagnostics_in_view, full_news, full_screen, join_upkeep,
-    kept_in_view, meter_effect, moves_upkeep, note_place, pages_upkeep, phone_camera_upkeep, route,
+    kept_in_view, meter_effect, note_place, pages_upkeep, phone_camera_upkeep, rooms_upkeep, route,
     sessions_changed, settle, shown_streams, slider_settings, stats_in_view, stream_of,
     stream_upkeep, stream_wishes, take_in, updates_told, wanted_chat, wanted_full, wanted_lookup,
     wanted_previews, wanted_stills, watch_effect, watching_upkeep, write_through,
@@ -878,7 +878,7 @@ impl Shared {
         stream_upkeep(&mut core.view, &core.sources);
         effects.extend(phone_camera_upkeep(&mut core.view, &core.sources, now_ms));
         effects.extend(watching_upkeep(&mut core.view, &core.sources));
-        moves_upkeep(&mut core.view, &core.sources, now_ms);
+        rooms_upkeep(&mut core.view, &core.sources, now_ms);
         let wanted = stream_wishes(&core.view, &core.sources);
         self.streams_wanted.send_if_modified(|watched| {
             let changed = *watched != wanted;

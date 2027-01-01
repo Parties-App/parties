@@ -400,10 +400,12 @@ the list of the plugins changed: a client that shows it asks again.
 `PermissionsUpdated`, `JoinCodeChanged`, `ReportsChanged` (the number of open
 reports a session may read; to the sessions for which it is another one, and
 only to clients that name the feature `reports`), `PluginChanged` and
-`PluginRemoved` (a plugin began to run, runs in another version, or no longer
-runs; only to clients that name the feature `plugins`), `ActivityStarted`,
-`ActivityUpdated` and `ActivityEnded` (something a plugin does in a channel; to
-the sessions that may view it, and only to those clients), `Removed` (kick, ban or
+`PluginRemoved` (a plugin began to run, runs in another version, works in other
+channels that the session sees, or no longer runs; only to clients that name
+the feature `plugins`), `ActivityStarted`, `ActivityUpdated` and
+`ActivityEnded` (something a plugin does in a channel; to the sessions that may
+view it, and only to those clients; the last with the member who ended it, if
+one did), `Removed` (kick, ban or
 `LeaveServer`, sent just before the server closes the connection).
 
 ### 5.6 Chat

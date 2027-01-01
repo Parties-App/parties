@@ -185,11 +185,11 @@
 703 0 crates/parties-ui/src/components/party_codes.rs
 809 0 crates/parties-ui/src/components/party_roles.rs
 605 0 crates/parties-ui/src/components/prompts.rs
-886 0 crates/parties-ui/src/components/room_stage.rs
+811 0 crates/parties-ui/src/components/room_stage.rs
 697 0 crates/parties-ui/src/components/settings.rs
-992 0 crates/parties-ui/src/fixtures/core.rs
+973 0 crates/parties-ui/src/fixtures/core.rs
 835 0 crates/parties-ui/src/fixtures/core/admin.rs
-958 0 crates/parties-ui/src/fixtures/mod.rs
+911 0 crates/parties-ui/src/fixtures/mod.rs
 2584 0 crates/parties-ui/src/live/driver.rs
 711 0 crates/parties-ui/src/live/lists.rs
 964 0 crates/parties-ui/src/live/mod.rs
@@ -202,7 +202,7 @@
 832 0 crates/parties-ui/src/live/route/devices_tests.rs
 708 0 crates/parties-ui/src/live/route/key_tests.rs
 629 0 crates/parties-ui/src/live/route/lookup_tests.rs
-1286 0 crates/parties-ui/src/live/route/mod.rs
+1272 0 crates/parties-ui/src/live/route/mod.rs
 3685 0 crates/parties-ui/src/live/route/tests.rs
 2907 0 crates/parties-ui/src/live/route/video_tests.rs
 883 0 crates/parties-ui/src/live/route/video.rs
@@ -211,7 +211,7 @@
 0 1 crates/parties-ui/src/mcp/frames.rs
 1045 0 crates/parties-ui/src/mcp/sheet.rs
 824 0 crates/parties-ui/src/model/party_admin.rs
-2029 0 crates/parties-ui/src/view_model.rs
+2021 0 crates/parties-ui/src/view_model.rs
 647 0 crates/parties-ui/tests/chat.rs
 626 0 crates/parties-ui/tests/lists.rs
 1571 0 crates/parties-ui/tests/live_chat.rs

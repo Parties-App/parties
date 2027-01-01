@@ -490,6 +490,12 @@ impl ViewState {
             PluginCall::Adding(number, _) => {
                 plugins.adding.end(ask.session, *number);
             }
+            PluginCall::StartActivity(start) => {
+                self.activities.end_start(start.number);
+            }
+            PluginCall::EndActivity(end) => {
+                self.activities.end_answered(ask.session, end.activity);
+            }
         }
     }
 }

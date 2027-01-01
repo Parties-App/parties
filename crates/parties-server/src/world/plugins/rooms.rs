@@ -92,7 +92,7 @@ impl World {
     /// are to ask again where they are.
     pub(in crate::world) fn forget_channel(&mut self, channel: ChannelId) {
         let there = self.activities_where(|activity| activity.channel == channel);
-        self.activities_gone(&there);
+        self.activities_gone(&there, None);
         self.d.channels.remove(&channel);
         let were_on: Vec<PluginId> = self.plugins_on_for(channel).cloned().collect();
         for plugin in were_on {

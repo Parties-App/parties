@@ -82,7 +82,8 @@ fn a_symbol_the_client_does_not_have_leaves_its_place_empty() {
 
 #[test]
 fn every_symbol_is_found_by_its_name_and_the_document_lists_them_all() {
-    let document = include_str!("../../../docs/architecture/21-plugins.md");
+    // GitHub's Windows checks the file out with CRLF.
+    let document = include_str!("../../../docs/architecture/21-plugins.md").replace("\r\n", "\n");
     let listed = document
         .split_once("**The symbols and their names:**")
         .and_then(|(_, after)| after.split_once("\n\n"))

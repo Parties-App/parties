@@ -5203,12 +5203,30 @@ So no node waits while it goes through them. What is wished meanwhile has the
 board stand in its line again. The news are never more than the wishes there are
 and those the thread knows of.
 
+**What a person puts in lies beside the page.** What is in a field, where a
+slider stands and whether a switch is on both the person and the page have a say
+in, at any time. So the board keeps it by the key of the node (`controls/`), and
+not the component: it is there for as long as the page has that node, also when
+the node moves into another parent or the page is shown again. `show` applies the
+rule of 21, section 5.7, to each page that comes, in the thread it comes from
+(`controls/heard.rs`), and leaves what follows from it. The signals the controls
+are drawn from are set by the window alone, as the page is drawn. What the person
+does is told within the event itself, so nothing waits here; the engine keeps the
+last of it for a plugin that is busy. The controls are those of the rest of the
+window: `text_input`, `slider::track` and `switch`. Our slider knows steps of one
+length, and the last one of a page's can be shorter; so it is given a million
+places along its length, and `controls/places.rs` says which of them the page has.
+For the same reason the keys of a slider are handled here. The recovery phrase a
+field looks for is the one `parties-identity` reads (`controls/written.rs`).
+
 **What a page cannot do to the window.** Its root is clipped to its place, with
-all shadows, rings and scrolls. One thing is drawn over the window: the hint of
-a button with a symbol alone (`hint.rs`). It looks like ours, so it is one line
-of 60 characters at most and lies inside of the page. The names of its nodes
+all shadows, rings and scrolls. Two things are drawn over the window: the hint of
+a button with a symbol alone (`hint.rs`), and why a field keeps a recovery phrase
+to itself (`field_view.rs`), in our words. The hint looks like ours, so it is one
+line of 60 characters at most, and both lie inside of the page. The names of its nodes
 begin with `page:` for the window and cannot be taken for ours. It has no key of
-its own, so every shortcut works while the keyboard is in it. All pages together
+its own, so every shortcut works while the keyboard is in it, and in a field of
+it those that work in a field of ours. All pages together
 have a third of the time of the window's thread, as long as no turn is longer
 than half a second, and none that was measured is (21, section 5.7). For that,
 more than 64 nodes that changed are drawn as one, with all they lie in, and not

@@ -245,14 +245,19 @@ impl Shown {
 }
 
 /// What is faded, and what lies in it, is drawn in paler colours: a layer of
-/// the toolkit would be as large as the window, for each. A button that is off
+/// the toolkit would be as large as the window, for each. A control that is off
 /// is paler for the same reason.
 fn seen(page: &Page) -> Vec<f32> {
     let nodes = page.nodes();
     let mut seen = vec![1.0; nodes.len()];
     // What holds something comes before it.
     for (at, node) in nodes.iter().enumerate() {
-        let is_off = matches!(&node.element, Element::Button(button) if !button.enabled);
+        let is_off = match &node.element {
+            Element::Button(button) => !button.enabled,
+            Element::Slider(slider) => !slider.enabled,
+            Element::Toggle(toggle) => !toggle.enabled,
+            _ => false,
+        };
         seen[at] *= node.style.opacity * if is_off { INERT } else { 1.0 };
         for child in &node.children {
             seen[*child as usize] = seen[at];

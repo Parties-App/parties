@@ -15,6 +15,7 @@ use parties_proto::bytes::Bytes;
 
 use super::{
     PageGiven,
+    controls::Controls,
     focus::Focus,
     heart::Hand,
     moving::Beats,
@@ -74,6 +75,7 @@ pub(super) struct Board {
     pub wished: Mutex<Wished>,
     pub beats: Beats,
     pub focus: Focus,
+    pub controls: Controls,
     /// Where the page lies in the window.
     pub place: ElementRef,
     /// The key of the root, and how it stands in the place of the page.
@@ -155,6 +157,7 @@ impl PageBoard {
             wished: Mutex::default(),
             beats: Beats::default(),
             focus: Focus::default(),
+            controls: Controls::default(),
             place: ElementRef::new(),
             root: Signal::new(None),
             hand: Mutex::default(),
@@ -173,6 +176,9 @@ impl PageBoard {
             ..Shown::clone(&before)
         };
         after.words = Arc::new(made(&after, &before, &*texts.0));
+        // What draws the page asks for what is in its fields.
+        let (drawn, now) = (self.0.shown(), self.0.turns.now());
+        self.0.controls.takes(&after, [&before, &drawn], now);
         self.0.follows(&after);
         self.0.lets_go_of_pictures();
     }
@@ -262,7 +268,7 @@ impl PageBoard {
                 _ => false,
             });
         if can_be {
-            (self.0.given.acts)(Action::Pressed(key.to_owned()));
+            self.0.acts(Action::Pressed(key.to_owned()));
         }
     }
 
@@ -331,6 +337,11 @@ impl Board {
         (self.given.time)()
     }
 
+    /// Tells what the person did.
+    pub fn acts(&self, action: Action) {
+        (self.given.acts)(action);
+    }
+
     /// Has `next` drawn in the next turn, whatever was to be drawn in it before.
     /// Only for whoever holds `changing`.
     fn follows(self: &Arc<Self>, next: &Shown) {
@@ -357,6 +368,7 @@ impl Board {
         drop(pages);
         self.root.set(None);
         self.focus.forget();
+        self.controls.forgets_hands();
     }
 
     pub fn is_shown_by(&self, hand: Hand) {
@@ -429,6 +441,7 @@ impl Board {
             if self.root.with_untracked(|had| *had != root) {
                 self.root.set(root);
             }
+            self.controls.sets(&after.page);
             for key in &wakes.together {
                 after.wake(key);
             }

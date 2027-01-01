@@ -94,7 +94,9 @@ fn placed(id: &str, track: Slider) -> Row {
         .child(track)
 }
 
-fn track(
+/// What a [`slider`] is without the row it lies in: for what moves it by keys of
+/// its own, or has another place for it.
+pub(crate) fn track(
     tokens: &Tokens,
     (id, name): (&str, &str),
     value: Signal<i32>,

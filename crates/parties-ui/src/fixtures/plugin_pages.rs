@@ -16,7 +16,8 @@ use parties_plugin_api::{
     Spent,
     page::{
         Action, Axis, Button, Clock, Color, Element, Fill, Label, Length, Link, Node, Page,
-        Picture, Progress, Scroll, Style, Text, TextAlign, TextRole, ThemeColor, Weight,
+        Picture, Progress, Scroll, Slider, Style, Text, TextAlign, TextField, TextRole, ThemeColor,
+        Toggle, Weight,
     },
 };
 use parties_proto::{
@@ -133,6 +134,41 @@ impl Thing {
 
     pub fn progress(key: impl Into<String>, progress: Progress) -> Self {
         Self::new(key, Element::Progress(progress))
+    }
+
+    /// A field that takes 200 characters.
+    pub fn field(key: impl Into<String>, label: &str, value: &str) -> Self {
+        let field = TextField {
+            label: plain(label),
+            value: value.to_owned(),
+            most: 200,
+            icon: None,
+            clear: false,
+        };
+        Self::new(key, Element::TextField(field))
+    }
+
+    /// One that stands at `value` of `[least, most, step]`.
+    pub fn slider(key: impl Into<String>, label: &str, value: f32, places: [f32; 3]) -> Self {
+        let [least, most, step] = places;
+        let slider = Slider {
+            label: plain(label),
+            value,
+            least,
+            most,
+            step,
+            enabled: true,
+        };
+        Self::new(key, Element::Slider(slider))
+    }
+
+    pub fn toggle(key: impl Into<String>, label: &str, on: bool) -> Self {
+        let toggle = Toggle {
+            label: plain(label),
+            on,
+            enabled: true,
+        };
+        Self::new(key, Element::Toggle(toggle))
     }
 
     pub fn clock(key: impl Into<String>, role: TextRole, target_ms: u64, up: bool) -> Self {

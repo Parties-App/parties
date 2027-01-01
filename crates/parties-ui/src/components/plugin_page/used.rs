@@ -43,9 +43,9 @@ const BUTTON: f32 = 34.0;
 const BUTTON_PADDING: f32 = 14.0;
 const BUTTON_GAP: f32 = 8.0;
 /// Least side of what a pointer presses. A link has it as its height.
-const LEAST: f32 = 28.0;
+pub(super) const LEAST: f32 = 28.0;
 /// The same for a finger.
-const LEAST_TOUCH: f32 = 44.0;
+pub(super) const LEAST_TOUCH: f32 = 44.0;
 /// How much is seen of the words of a primary button that is off, where [`INERT`]
 /// of its fill is. They lie on that, and as pale as it they could not be read.
 const WORDS_OFF: f32 = 0.7;
@@ -53,7 +53,7 @@ const LINK_GAP: f32 = 6.0;
 const LINK_ICON: f32 = 14.0;
 const LINK_ICON_TOUCH: f32 = 16.0;
 
-const fn least(is_touch: bool) -> f32 {
+pub(super) const fn least(is_touch: bool) -> f32 {
     if is_touch { LEAST_TOUCH } else { LEAST }
 }
 
@@ -236,7 +236,7 @@ pub(super) fn link(view: &NodeView, of: &Drawing<'_>, link: &Link) -> Built {
 }
 
 /// Tells the page and what is drawn that the focus came to the node, or left it.
-fn focused(
+pub(super) fn focused(
     view: &NodeView,
     of: &Drawing<'_>,
     is_focused: bool,

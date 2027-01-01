@@ -113,9 +113,9 @@ const fn track(
 pub fn music_queue(width: f32, touch: bool) -> (Arc<Page>, PageBoard) {
     let is_wide = width >= TWO_COLUMNS;
     let page = if is_wide {
-        two_columns()
+        two_columns(touch)
     } else {
-        one_column(width >= LENGTHS)
+        one_column(width >= LENGTHS, touch)
     };
     let page = page.page();
     let board = super::board_of(&page, touch);
@@ -136,7 +136,7 @@ fn ground(root: Thing) -> Thing {
     root.filling().reaching().filled(ThemeColor::Surface)
 }
 
-fn two_columns() -> Thing {
+fn two_columns(touch: bool) -> Thing {
     let title = Thing::line("title", TextRole::Title, PLAYS.title);
     let artist = Thing::line("artist", TextRole::Body, PLAYS.artist).ink(ThemeColor::QuietInk);
     let under = Thing::row("under").filling().gap(10.0).styled(|style| {
@@ -163,7 +163,7 @@ fn two_columns() -> Thing {
         .filling()
         .reaching()
         .gap(16.0)
-        .holding([search(), wide_head(), queue(wide_row)]);
+        .holding([search(touch), wide_head(), queue(wide_row)]);
     ground(
         Thing::row("music")
             .gap(36.0)
@@ -172,7 +172,7 @@ fn two_columns() -> Thing {
     .holding([playing, queue])
 }
 
-fn one_column(has_lengths: bool) -> Thing {
+fn one_column(has_lengths: bool, touch: bool) -> Thing {
     let title = Thing::line("title", TextRole::Heading, PLAYS.title).filling();
     let artist = Thing::line("artist", TextRole::Detail, PLAYS.artist).filling();
     let words = Thing::column("words").filling().gap(2.0).holding([
@@ -207,7 +207,7 @@ fn one_column(has_lengths: bool) -> Thing {
     )
     .holding([
         block.holding([top, times(), foot]),
-        search(),
+        search(touch),
         head(),
         queue(|at, track| narrow_row(at, track, has_lengths)),
     ])
@@ -300,7 +300,7 @@ fn skip() -> Thing {
     card.holding([words, Thing::pressed("skip", skip)])
 }
 
-fn search() -> Thing {
+fn search(touch: bool) -> Thing {
     let field = TextField {
         label: plain("Search SoundCloud or paste a link"),
         value: String::new(),
@@ -310,7 +310,7 @@ fn search() -> Thing {
     };
     let field = Thing::new("search", Element::TextField(field))
         .filling()
-        .high(40.0);
+        .high(if touch { 44.0 } else { 40.0 });
     field.styled(|style| {
         style.radius = 12.0;
         style.border = Some(parties_plugin_api::page::Color::Theme(ThemeColor::Line));

@@ -1,6 +1,6 @@
 //! Where the keyboard goes on when what had it is gone.
 //!
-//! A page can take a button away while the keyboard is on it. Then the next
+//! A page can take a control away while the keyboard is on it. Then the next
 //! thing behind it in what still holds its place gets the focus, or else the
 //! nearest before it there, or else the page itself, so that Tab goes on from
 //! about where it was. A page never takes a focus it does not have.
@@ -59,6 +59,11 @@ impl Focus {
         }
     }
 
+    /// Whether the node with this key has it, as far as the page was told.
+    pub fn is_on(&self, key: &str) -> bool {
+        locked(&self.held).by.as_deref() == Some(key)
+    }
+
     /// No node has it, nor is one to get it.
     pub fn forget(&self) {
         *locked(&self.held) = Held::default();
@@ -115,7 +120,9 @@ fn heir(before: &Shown, after: &Shown, had: &Arc<str>) -> Option<Heir> {
 fn can_have_it(node: &Node) -> bool {
     match &node.element {
         Element::Button(button) => button.enabled,
-        Element::Link(_) => true,
+        Element::Link(_) | Element::TextField(_) => true,
+        Element::Slider(slider) => slider.enabled,
+        Element::Toggle(toggle) => toggle.enabled,
         _ => false,
     }
 }

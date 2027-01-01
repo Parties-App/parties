@@ -9,7 +9,7 @@
 
 | Component | Version / build |
 |---|---|
-| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review; many nodes that change (findings 11 and 12) on `aae6a3a6` and with the change that brought them, `e1de3dba`; pictures of the plugin (finding 13) on that and with the change after it; many different members (finding 14) on `8edae100` and with the change after it; members who change seats (finding 15) on that change, `f4a9dfe8`, and with the one after it |
+| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review; many nodes that change (findings 11 and 12) on `aae6a3a6` and with the change that brought them, `e1de3dba`; pictures of the plugin (finding 13) on that and with the change after it; many different members (finding 14) on `8edae100` and with the change after it; members who change seats (finding 15) on that change, `f4a9dfe8`, and with the one after it; fields, sliders and switches (finding 17) on `2a07a562` with the change after it |
 | Rust toolchain | 1.97.1; the measurements in the profile `release` |
 | Key crates | lurq 0.90.0 with the features `canvas`, `image`, `markdown`, `router` |
 | Operating system | Windows 11, build 26300 |
@@ -25,7 +25,7 @@ The PC was in use, and other builds ran at times. Each program was held to 1.5 G
 A page of a "list" is rows as in a queue of music; a "deep" one has 2,000 nodes, 32 levels and 64 texts at the end of its branches, which change with each page; "Nothing" has all shares 0, "Huge" sizes of 16,384, "Looks" fades, shadows, gradients and round corners.
 "Made" is what `PageBoard::show` takes, which may be on any thread; "window" is all the passes after it until nothing more is asked for. Then, "share", pages come by the clock, each 33 ms after the last, for four seconds, to boards that take their turns; what is said is how
 much of that time the window worked. Each of these pages changes little and costs the window much.
-"Kinds" does the same with 1,999 things of each of 18 kinds (`fixtures/plugin_pages/many.rs`) that are another one each time in one of six ways: content, opacity, look, size, order, or nothing of the page before is there. Words behind it choose among them, and `SECONDS` is how long each is measured.
+"Kinds" does the same with 1,999 things of each of 23 kinds (`fixtures/plugin_pages/many.rs`; of the fields that are full 251, for a page has no room for more letters) that are another one each time in one of six ways: content, opacity, look, size, order, or nothing of the page before is there. Words behind it choose among them, and `SECONDS` is how long each is measured.
 "Crowds" shows pages that stand still, with up to 1,999 members who each have another picture, a PNG of 256 by 256, and lie on each other so that all of them are drawn. It tells when the last picture came, how many were decoded, and how long the window worked until nothing happened for 4 seconds, or for 20 seconds. A number
 behind it chooses one of its seven pages.
 "Seats" shows 1,999 members who each have another picture, on nodes that have the numbers of seats, and with each page all of them sit one seat further on.
@@ -197,6 +197,9 @@ asks for frames: false
 16. **The plugin's own pictures do not go blank when they change places, but a size can be made twice.** *Read:* a file and its pixels stay for as long as the page that is drawn or the newest one names it, which is known for the whole page; and no size of a picture goes before all sizes are there that are wished. What goes is a
     size that nothing wishes at the moment in which the thread looks, and that can be between two nodes of the same picture in two sizes. *Observed* with 250 pictures in two sizes each, in reverse order with each page, 29 pages, in release: in all 58,000 places looked at there was a picture, and in its own size; but in each of the
     29 some had been let go of and were made again after it.
+17. **The controls of lurq can be given to a page, with four things to know.** *Read* in the source of lurq 0.90 and *observed* in the tests (`tests/plugin_page_fields.rs`, `plugin_page_sliders.rs`), without a window. `on_input` of a text input comes before the change is made and can keep it from being made, so a field can cut what is put into it, and a recovery
+    phrase is known before it is there. A slider has places of one length only, so it is given a million and the page's are found beside it. It tells the end of a drag through `on_blur`, while the keyboard stays on it, and does the same when the keyboard leaves it in the middle of a drag; which of the two it is has to be asked of the element. A text
+    that is set into a field and is the same as before leaves the caret where it is; with another one a caret at the end stays at the end, and any other at its place.
 
 ## Measurements
 
@@ -209,6 +212,7 @@ asks for frames: false
 | The opacity, the fill or the ink of 1,999 nodes, or all buttons off | 27 to 31 %. While colours blended it was 52 to 60 % for the first three, for the frames of the blend were not counted | 4 seconds each, `share` |
 | 1,999 members who have pictures, another member or opacity each time | 28 to 31 %, a single turn up to 59 ms. Before finding 11 35 to 84 % and up to 8 s | 20 seconds each, in the table below, `kinds Face` |
 | 1,999 of any kind, in any way another one | at most 37 %, a single turn up to 0.15 s, and 0.23 s where every node is new (links of a word and a number; the next row has long ones). Before finding 13 up to 0.41 s with two pictures of the plugin, and 2.5 s with 576 | 4 to 8 seconds each, one page and four, `kinds` |
+| 1,999 fields, sliders or switches, in any way another one | 26 to 34 %, a single turn up to 0.16 s, and up to 0.26 s where every node is new | 4 seconds each, one page and four, once; the table at the end of this section |
 | 1,999 links of 95 letters with a fill, a border and a shadow, each new each time | 32 to 34 %, a single turn up to 214 ms with one page and 235 ms with four. Another run with a program of its own, while other builds ran, had 279 and 271 ms | 5 to 8 seconds each, three times, `kinds LongLink All` |
 | 1,999 members with another picture each, 20 wide | All there after 2.2 s with one page and 17 s with four, which is how long it takes to draw 64 at a time in the turns there are | once, in the table below, `crowds` |
 | 256 KiB of new texts | 33 ms | 10 pages, `texts` |
@@ -309,6 +313,19 @@ The longest turn of each kind, in the worst of its ways but the one in which eve
 | Clock | 148 ms | 324 ms | 68 ms | 70 ms |
 | Divider | 114 ms | 344 ms | 66 ms | 74 ms |
 
+Fields, sliders and switches, 4 seconds each, with the priority below normal. The longest turn in the worst of the ways in which the nodes stay (another content, opacity, look, size or order), then that in which every node is new each time, then the most of the window's time and of the program's memory in any of them:
+
+| A page of | 1 page | 4 pages | All new, 1 page | All new, 4 pages | Time | Memory |
+|---|---|---|---|---|---|---|
+| 1,999 fields with a word and a number | 86 ms | 107 ms | 169 ms | 191 ms | 33 % | 278 MiB |
+| 1,999 fields with 110 letters, a symbol and the cross | 162 ms | 160 ms | not measured | not measured | 33 % | 496 MiB |
+| The same with 95 letters | 147 ms | 156 ms | 236 ms | 259 ms | 34 % | 518 MiB |
+| 251 fields with 1,024 letters | 61 ms | 20 ms | 15 ms | 19 ms | 23 % | 105 MiB |
+| 1,999 sliders | 78 ms | 89 ms | 171 ms | 183 ms | 33 % | 345 MiB |
+| 1,999 switches | 93 ms | 118 ms | 195 ms | 214 ms | 34 % | 402 MiB |
+
+With 110 letters in each, a page whose nodes are all new has more text than a page can have, so there are no numbers for it.
+
 ## Trial on a real machine
 
 | Check | Result | Notes |
@@ -316,6 +333,8 @@ The longest turn of each kind, in the worst of its ways but the one in which eve
 | A scaled and turned scene looks right | pass | One picture of a window, looked at |
 | Two pages in the window, dark and light, wide and small | pass | `glass_shell --open page-music` and `page-poker`, looked at |
 | Movement at the refresh rate | not checked | Only the work of the window's thread was measured |
+| A field with words and its cross, a slider, switches on, off and turned off, and what is said of a recovery phrase | pass | Two pictures of a window, looked at, with keys and clicks the program made itself |
+| The writing of Chinese or Japanese with an input method of the system | not checked | Only what the toolkit makes of its events, in a test |
 | A finger, a phone, macOS, Linux | not checked | |
 | A screen reader | not checked | |
 

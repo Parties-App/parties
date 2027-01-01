@@ -9,7 +9,7 @@ use parties_plugin_api::page::{
     Sides, TextRole, Timed, Weight,
 };
 
-use super::{PARTY_MS, PageBoard, Thing, button, people, plain};
+use super::{PARTY_MS, PageBoard, Thing, people, plain};
 
 const ROOM: [u8; 4] = [0x14, 0x1A, 0x18, 0xFF];
 const ROOM_LIT: [u8; 4] = [0x2B, 0x3A, 0x34, 0xFF];
@@ -23,6 +23,10 @@ const LOST: [u8; 4] = [0xFF, 0xA9, 0xA0, 0xFF];
 
 /// From this width on the page has more room around everything.
 const WIDE: f32 = 640.0;
+/// From this width on all one can do in their turn stands in one line.
+const IN_ONE: f32 = 860.0;
+/// From this width on the three amounts have room over the slider.
+const AMOUNTS: f32 = 380.0;
 /// From this width on the panel "This session" stands beside the seats.
 const BESIDE: f32 = 1_040.0;
 
@@ -50,7 +54,11 @@ fn root(width: f32) -> Thing {
         seats(),
         Thing::column("rest").reaching(),
         turn(),
-        bar(is_wide),
+        if width >= IN_ONE {
+            bar()
+        } else {
+            raising(width)
+        },
     ]);
     let (root, inside) = if width >= BESIDE {
         (Thing::row("poker"), vec![table, session()])
@@ -172,19 +180,67 @@ fn turn() -> Thing {
         .holding([words, bar])
 }
 
-fn bar(is_wide: bool) -> Thing {
-    let mut fold = button(Weight::Normal, "Fold");
-    let mut raise = button(Weight::Normal, "Raise to 960");
-    raise.icon = Some("poker-chip".to_owned());
-    raise.enabled = is_wide;
-    fold.weight = Weight::Danger;
-    let call = Thing::button("call", Weight::Primary, "Call 116");
-    let row = plate(Thing::row("bar")).filling().gap(8.0);
-    row.styled(|style| style.justify = Justify::End).holding([
-        Thing::pressed("fold", fold),
-        call,
-        Thing::pressed("raise", raise),
+/// What one can do in their turn: fold, call, or raise to what the slider says.
+fn bar() -> Thing {
+    let line = colored(Thing::new("bar line", Element::Divider), PLATE_LINE).high(52.0);
+    let row = plate(Thing::row("bar")).filling().gap(10.0);
+    row.styled(|style| style.align = Align::Center).holding([
+        Thing::button("fold", Weight::Danger, "Fold").wide(92.0),
+        Thing::button("call", Weight::Primary, "Call 116").wide(116.0),
+        line,
+        Thing::column("raise to")
+            .filling()
+            .gap(8.0)
+            .holding([amounts(), raise_to()]),
+        raise().wide(128.0),
     ])
+}
+
+/// The bar where there is no room for all of it, once one pressed "Raise". At the
+/// least size of a page the three amounts go.
+fn raising(width: f32) -> Thing {
+    let keys = Thing::row("raising keys").filling().gap(8.0).holding([
+        Thing::sign("raise no more", "close", "Do not raise").sized(48.0, 48.0),
+        raise().filling().high(48.0),
+    ]);
+    let column = plate(Thing::column("bar")).filling().gap(12.0);
+    let amounts = (width >= AMOUNTS).then(|| {
+        let [least, half, all_in] = three(44.0).map(Thing::filling);
+        let row = Thing::row("amounts").filling().gap(8.0);
+        row.holding([least, half, all_in])
+    });
+    column.holding([raise_to()].into_iter().chain(amounts).chain([keys]))
+}
+
+/// The buttons that set the slider.
+fn three(high: f32) -> [Thing; 3] {
+    [
+        ("least", "Least"),
+        ("half", "Half the pot"),
+        ("all in", "All in"),
+    ]
+    .map(|(key, label)| Thing::button(key, Weight::Normal, label).high(high))
+}
+
+fn amounts() -> Thing {
+    let [least, half, all_in] = three(28.0);
+    let words = Thing::line("raise words", TextRole::Label, "Raise to");
+    let row = Thing::row("amounts").filling().gap(6.0).holding([
+        colored(words, IVORY).filling(),
+        least,
+        half,
+        all_in,
+    ]);
+    row.styled(|style| style.align = Align::Center)
+}
+
+/// In steps of the small blind, and never less than one may raise.
+fn raise_to() -> Thing {
+    Thing::slider("raise to what", "Raise to", 960.0, [240.0, 2_005.0, 10.0]).filling()
+}
+
+fn raise() -> Thing {
+    Thing::button("raise", Weight::Normal, "Raise to 960")
 }
 
 fn session() -> Thing {

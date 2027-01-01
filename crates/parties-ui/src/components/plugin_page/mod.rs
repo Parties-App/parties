@@ -26,13 +26,20 @@
 //! ([`shown`]), and pictures of members that come are drawn some after the
 //! others ([`faces`]).
 //!
+//! # What a person puts in
+//!
+//! What is in a field, where a slider stands and whether a switch is on is kept
+//! beside the page ([`controls`]): the person and the page both have a say in it.
+//!
 //! # What is not drawn yet
 //!
-//! Scenes, fields, sliders, switches and the ring of a progress. Each leaves
-//! its place empty: [`node::absent`].
+//! Scenes and the ring of a progress. Each leaves its place empty:
+//! [`node::absent`].
 
 mod board;
+mod controls;
 mod faces;
+mod field_view;
 mod focus;
 mod heart;
 mod hint;
@@ -43,6 +50,8 @@ mod node;
 mod pictures;
 mod place;
 mod shown;
+mod slider_view;
+mod switch_view;
 mod symbols;
 mod turns;
 mod used;

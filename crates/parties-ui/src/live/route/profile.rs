@@ -27,6 +27,8 @@ pub(super) fn commit(
     }
     let saved = ProfileDraft::saved(&data.settings);
     let draft = &mut view.admin.profile;
+    // Somebody may have changed the party in this very turn.
+    draft.settle(&saved);
     let change = match saved.changed_by(&draft.fields(&saved)) {
         Some(Ok(change)) => change,
         Some(Err(_)) => return Vec::new(),
@@ -36,8 +38,8 @@ pub(super) fn commit(
         }
     };
     // The fields show the texts as the party will keep them.
-    draft.name.clone_from(&change.name);
-    draft.description.clone_from(&change.description);
+    draft.name.send(change.name.clone());
+    draft.description.send(change.description.clone());
     view.admin.saves.begin(party, SettingsSave::Profile);
     vec![ask(
         party,
@@ -59,10 +61,12 @@ pub(super) fn commit(
 /// another once the save is over.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) {
     view.admin.saves.follow(sources);
-    if let Some((party, session)) = front(view, sources)
-        && !view.admin.saves.of_the_profile(party)
-    {
+    if let Some((party, session)) = front(view, sources) {
         let saved = ProfileDraft::saved(&session.data.settings);
-        view.admin.profile.settle(&saved);
+        if view.admin.saves.of_the_profile(party) {
+            view.admin.profile.look(&saved);
+        } else {
+            view.admin.profile.settle(&saved);
+        }
     }
 }

@@ -54,7 +54,11 @@ async fn new_channel(owner: &SessionHandle, name: &str, is_seen: bool) -> u64 {
         overwrites: if is_seen { Vec::new() } else { vec![hidden] },
         ..v2::CreateChannel::default()
     };
-    soon(owner.request(channel)).await.expect("a channel").id
+    soon(owner.request(channel))
+        .await
+        .expect("a channel")
+        .expect("seen")
+        .id
 }
 
 /// Opens the dialog about the channels of the plugin.

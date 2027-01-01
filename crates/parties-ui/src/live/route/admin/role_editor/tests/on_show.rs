@@ -4,12 +4,12 @@
 use super::*;
 use crate::model::{ConfirmAction, Prompt};
 
-const ADMIN: RoleId = RoleId(102);
-const HELPER: RoleId = RoleId(103);
+pub(super) const ADMIN: RoleId = RoleId(102);
+pub(super) const HELPER: RoleId = RoleId(103);
 
 /// The page as it opens, with nobody having chosen a role: the first of
 /// Admin, Moderator and Helper is on show.
-fn opened() -> Editor {
+pub(super) fn opened() -> Editor {
     let mut editor = Editor::open();
     editor.view.admin.role_draft = None;
     editor.ranks(&[ADMIN, MODERATOR, HELPER]);
@@ -37,14 +37,15 @@ impl Editor {
         data(&mut self.sources).roles = table(rows, |role| role.id);
     }
 
-    fn ranks(&mut self, roles: &[RoleId]) {
+    pub(super) fn ranks(&mut self, roles: &[RoleId]) {
         self.has(roles);
         self.turn();
     }
 
     /// "Move down", as the party is asked for it: the roles, highest first.
     fn moves_down(&mut self) -> Vec<RoleId> {
-        let effects = self.does(AdminCommand::MoveRole { up: false });
+        let role = self.shown().id;
+        let effects = self.does(AdminCommand::MoveRole { role, up: false });
         let [Effect::Request(ask)] = effects.as_slice() else {
             panic!("one request: {effects:?}");
         };
@@ -130,11 +131,7 @@ fn what_is_typed_during_a_save_goes_with_its_role() {
     let (ask, _) = editor.save().expect("a change");
     editor.types("Watch");
     let draft = editor.view.admin.role_draft.as_ref().expect("a draft");
-    assert_eq!(
-        draft.name.as_deref(),
-        Some("Watch"),
-        "not only in the field"
-    );
+    assert_eq!(draft.name.text(), Some("Watch"), "not only in the field");
     assert_eq!(editor.view.admin.role_name_typed, None);
     editor.allow(Permissions::MUTE_MEMBERS, true);
     editor.ranks(&[ADMIN, HELPER]);
@@ -173,7 +170,10 @@ fn what_was_pressed_for_a_role_that_went_changes_no_other() {
     let pressed = [
         AdminCommand::SetRolePermission(Permissions::BAN_MEMBERS, true),
         AdminCommand::SetRoleHoisted(true),
-        AdminCommand::MoveRole { up: false },
+        AdminCommand::MoveRole {
+            role: ADMIN,
+            up: false,
+        },
         AdminCommand::DeleteRole,
         AdminCommand::AddRoleHolder,
         AdminCommand::ResetRole,
@@ -205,21 +205,15 @@ fn what_was_changed_stays_while_the_roles_are_not_here() {
     assert!(editor.unsaved());
 }
 
-/// The party may answer before it tells everybody of the new role.
+/// The next role is on show by now, and the press was drawn for the one
+/// that went.
 #[test]
-fn a_new_role_is_on_show_once_it_is_there() {
+fn a_move_of_a_role_that_went_moves_no_other() {
     let mut editor = opened();
-    let effects = editor.does(AdminCommand::NewRole);
-    let [Effect::Request(ask)] = effects.as_slice() else {
-        panic!("one request: {effects:?}");
-    };
-    let row = role(MODERATOR.0, "New role", 1, Permissions::EMPTY);
-    editor.has(&[ADMIN, HELPER]);
-    editor.view.admin.roles_before = data(&mut editor.sources).roles.clone();
-    editor.answers((**ask).clone(), Ok(Answer::Role(row)));
-    editor.turn();
-    editor.ranks(&[ADMIN, MODERATOR, HELPER]);
+    editor.ranks(&[MODERATOR, HELPER]);
     assert_eq!(editor.shown().id, MODERATOR);
+    let role = ADMIN;
+    assert_eq!(editor.does(AdminCommand::MoveRole { role, up: false }), []);
 }
 
 #[test]

@@ -2360,7 +2360,19 @@ and the refusal is shown. "Delete" deletes the role its question names, and
 the question closes by itself when that role is gone. The channel in the
 editor of Channels stays in the same way; when it is gone the first one is
 shown with its own name and topic, and a list or dialog opened for it closes.
-One save of the profile and one of a role may be under way in a party
+A role or a channel that the person just made is shown as soon as the party
+tells of it; until then the one on show stays and can be changed. A press on a
+row of the list, or leaving the page, ends the waiting (`live::view::Awaited`):
+the news may never come, for a room that its maker may not see is made and not
+told. Every text field of these pages holds only what was typed into it
+(`live::view::Typed`): the names of a role, a party and a channel, a
+description and a topic. What the party would keep as it has it already is no
+change, also while a save of something else is under way: it is not sent, and
+when somebody else changes the text the field follows. Moving a role and
+setting an override name the role and the channel they were drawn for, so a
+press that comes after one of them went does nothing.
+One save of the profile and one of a role may be under way in a party, and
+Enter sends the name and the topic of a channel each time
 (`live::view::Saves`): until the window has the revision the party answered
 with, or the save has failed or found no place in the queue, a second one is
 not sent, "Save changes" is drawn at rest and takes no press, as for a text

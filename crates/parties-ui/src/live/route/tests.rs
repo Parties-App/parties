@@ -25,6 +25,8 @@ use crate::model::{
 use crate::theme::LightId;
 
 mod connecting;
+mod order;
+mod overrides;
 mod profile;
 mod removal;
 mod voice;
@@ -380,7 +382,7 @@ fn without_the_permission_no_channel_is_added_renamed_or_deleted() {
 
 #[test]
 fn creating_a_channel_asks_for_a_name_and_sends_it_clean() {
-    let sources = managing();
+    let mut sources = managing();
     let mut view = on_party();
     view.party_menu_open = true;
     assert!(
@@ -420,15 +422,13 @@ fn creating_a_channel_asks_for_a_name_and_sends_it_clean() {
             ..v2::CreateChannel::default()
         })
     );
-    assert_eq!(ask.then, Then::NewChannel);
+    assert_eq!(ask.then, Then::NewChannel { voice: false });
     assert_eq!((ask.session, ask.party), (SessionKey(1), 1));
     assert_eq!(view.prompt, None, "the dialog closes at once");
 
-    // The party made it: it goes into the editor, and nothing else is
-    // asked.
-
-    let mut created = channel(77, ChannelKind::Text, "movie-night");
-    created.revision = 4;
+    // The party made it: it goes into the editor once it is there, and
+    // nothing else is asked.
+    let created = channel(77, ChannelKind::Text, "movie-night");
     let more = settle(
         &mut view,
         &sources,
@@ -436,12 +436,13 @@ fn creating_a_channel_asks_for_a_name_and_sends_it_clean() {
             party: 1,
             failed: ask.failed.clone(),
             then: ask.then.clone(),
-            result: Ok(Answer::Channel(created)),
+            result: Ok(Answer::Channel(Some(created.clone()))),
         },
         NOW,
     );
+    data(&mut sources).channels = table(vec![created], |channel| channel.id);
+    pages_upkeep(&mut view, &sources);
     assert_eq!(view.admin.channel, Some(AdminChannel::Text(ChannelId(77))));
-    assert_eq!(view.admin.channel_name, "movie-night");
     assert!(more.is_empty(), "{more:?}");
 }
 
@@ -468,7 +469,7 @@ fn a_voice_room_keeps_its_name_as_typed() {
         other => panic!("a new channel was expected, not {other:?}"),
     }
     assert_eq!(ask.failed, "Could not create the room.");
-    assert_eq!(ask.then, Then::NewChannel);
+    assert_eq!(ask.then, Then::NewChannel { voice: true });
 }
 
 #[test]
@@ -481,7 +482,7 @@ fn a_refused_request_becomes_a_notice_with_what_was_tried() {
         Outcome::Request {
             party: 1,
             failed: "Could not create the channel.".to_owned(),
-            then: Then::NewChannel,
+            then: Then::NewChannel { voice: false },
             result: Err(denied()),
         },
         NOW,
@@ -1165,7 +1166,6 @@ fn opening_the_party_settings_fills_the_fields_and_loads_the_page() {
         (&*shown.name, &*shown.description),
         ("Night Shift", "Late hours")
     );
-    assert_eq!(view.admin.channel_name, "Lobby");
     let ask = request(&effects);
     assert_eq!(
         ask.request,
@@ -1174,7 +1174,7 @@ fn opening_the_party_settings_fills_the_fields_and_loads_the_page() {
     assert_eq!(ask.then, Then::KeepStats);
 
     // What the user typed stays when they turn the page.
-    view.admin.profile.name = Some("Night Shift 2".to_owned());
+    view.admin.profile.name.set("Night Shift 2".to_owned());
     let fetch = |page| Effect::Fetch {
         session: SessionKey(1),
         party: 1,
@@ -1188,7 +1188,7 @@ fn opening_the_party_settings_fills_the_fields_and_loads_the_page() {
         ),
         [fetch(Page::JoinCodes)]
     );
-    assert_eq!(view.admin.profile.name.as_deref(), Some("Night Shift 2"));
+    assert_eq!(view.admin.profile.name.text(), Some("Night Shift 2"));
     assert_eq!(
         go(
             &mut view,
@@ -1257,7 +1257,7 @@ fn a_role_is_edited_as_a_draft_and_saved_as_what_changed() {
         })
     );
     assert_eq!(ask.failed, "Could not save the role Moderator.");
-    assert!(view.admin.role_draft.as_ref().unwrap().name.as_deref() == Some("Guardian"));
+    assert!(view.admin.role_draft.as_ref().unwrap().name.text() == Some("Guardian"));
 
     // Dropping the changes puts the role back as the party has it.
     admin(&mut view, &sources, AdminCommand::ResetRole);
@@ -1305,11 +1305,12 @@ fn everyone_keeps_its_name_and_its_looks() {
 
 #[test]
 fn a_new_role_goes_into_the_editor_and_a_role_is_deleted_after_a_question() {
-    let sources = with_roles();
+    let mut sources = with_roles();
     let mut view = on_party();
     let effects = admin(&mut view, &sources, AdminCommand::NewRole);
     let ask = request(&effects);
     assert!(matches!(&ask.request, PartyRequest::CreateRole(create) if create.name == "New role"));
+    let made = role(103, "New role", 3, Permissions::EMPTY);
     settle(
         &mut view,
         &sources,
@@ -1317,10 +1318,16 @@ fn a_new_role_goes_into_the_editor_and_a_role_is_deleted_after_a_question() {
             party: 1,
             failed: ask.failed.clone(),
             then: ask.then.clone(),
-            result: Ok(Answer::Role(role(103, "New role", 1, Permissions::EMPTY))),
+            result: Ok(Answer::Role(made.clone())),
         },
         NOW,
     );
+    let roles = data(&mut sources)
+        .roles
+        .values()
+        .map(|role| v2::Role::clone(role));
+    data(&mut sources).roles = table(roles.chain([made]).collect(), |role| role.id);
+    pages_upkeep(&mut view, &sources);
     assert_eq!(view.admin.role_draft.as_ref().unwrap().id, RoleId(103));
 
     admin(&mut view, &sources, AdminCommand::SelectRole(RoleId(101)));
@@ -1720,6 +1727,12 @@ fn a_ban_is_lifted_by_its_identifier() {
     assert_eq!(ask.then, Then::Refetch(PageKind::Bans));
 }
 
+/// The name and the topic in the fields of the channel editor.
+fn fields(sources: &Sources, view: &ViewState) -> (String, String) {
+    let channels = project(sources, view, NOW).party_admin.channels;
+    (channels.name, channels.topic)
+}
+
 #[test]
 fn the_channel_editor_follows_the_channel_and_saves_what_changed() {
     let mut sources = with_roles();
@@ -1745,7 +1758,6 @@ fn the_channel_editor_follows_the_channel_and_saves_what_changed() {
         view.admin.channel,
         Some(AdminChannel::Text(ChannelId(GENERAL)))
     );
-    assert_eq!(view.admin.channel_name, "general");
 
     view.admin.override_target = Some(RoleId(101));
     admin(
@@ -1754,11 +1766,8 @@ fn the_channel_editor_follows_the_channel_and_saves_what_changed() {
         AdminCommand::SelectAdminChannel(AdminChannel::Voice(RoomId(LOBBY))),
     );
     assert_eq!(
-        (
-            view.admin.channel_name.as_str(),
-            view.admin.channel_topic.as_str()
-        ),
-        ("Lobby", "Come in")
+        fields(&sources, &view),
+        ("Lobby".to_owned(), "Come in".to_owned())
     );
     assert_eq!(view.admin.override_target, None);
     // A channel that is gone is not selected.
@@ -1770,11 +1779,15 @@ fn the_channel_editor_follows_the_channel_and_saves_what_changed() {
     assert_eq!(view.admin.channel, Some(AdminChannel::Voice(RoomId(LOBBY))));
 
     assert!(admin(&mut view, &sources, AdminCommand::CommitChannel).is_empty());
-    view.admin.channel_name = "  ".to_owned();
-    view.admin.channel_topic = " Doors open ".to_owned();
+    view.admin.channel_texts.name.set("  ".to_owned());
+    view.admin
+        .channel_texts
+        .topic
+        .set(" Doors open ".to_owned());
     let effects = admin(&mut view, &sources, AdminCommand::CommitChannel);
     assert_eq!(
-        view.admin.channel_name, "Lobby",
+        fields(&sources, &view),
+        ("Lobby".to_owned(), "Doors open".to_owned()),
         "an empty name gets the name back"
     );
     assert_eq!(
@@ -1787,90 +1800,6 @@ fn the_channel_editor_follows_the_channel_and_saves_what_changed() {
             ..v2::UpdateChannel::default()
         })
     );
-}
-
-#[test]
-fn an_override_is_sent_as_it_is_set_and_deleted_when_nothing_is_left() {
-    let mut sources = with_roles();
-    let mut view = on_party();
-    view.admin.channel = Some(AdminChannel::Voice(RoomId(LOBBY)));
-
-    // A role is added to the overrides of the channel through the dialog
-    // that picks one, and shown.
-    admin(&mut view, &sources, AdminCommand::AddOverrideRole);
-    assert!(go(&mut view, &sources, Command::Pick(101)).is_empty());
-    assert_eq!(view.admin.override_target, Some(RoleId(101)));
-    admin(
-        &mut view,
-        &sources,
-        AdminCommand::SelectOverrideRole(RoleId(EVERYONE)),
-    );
-    assert_eq!(view.admin.override_target, Some(RoleId(EVERYONE)));
-    // A role that has no overrides there cannot be shown.
-    admin(
-        &mut view,
-        &sources,
-        AdminCommand::SelectOverrideRole(RoleId(102)),
-    );
-    assert_eq!(view.admin.override_target, Some(RoleId(EVERYONE)));
-    admin(
-        &mut view,
-        &sources,
-        AdminCommand::SelectOverrideRole(RoleId(101)),
-    );
-
-    let effects = admin(
-        &mut view,
-        &sources,
-        AdminCommand::SetOverride(Permissions::SPEAK, OverrideState::Deny),
-    );
-    assert_eq!(
-        request(&effects).request,
-        PartyRequest::SetOverwrite(v2::SetOverwrite {
-            channel_id: LOBBY,
-            base_revision: 1,
-            overwrite: Some(v2::Overwrite {
-                target: Some(Target::RoleId(101)),
-                allow: 0,
-                deny: Permissions::SPEAK.bits(),
-            }),
-        })
-    );
-    // Leaving something to the role that already is left to it sends
-    // nothing.
-    assert!(
-        admin(
-            &mut view,
-            &sources,
-            AdminCommand::SetOverride(Permissions::CONNECT, OverrideState::Inherit)
-        )
-        .is_empty()
-    );
-
-    // The party has the override now; taking its last bit away deletes it.
-    let mut lobby = channel(LOBBY, ChannelKind::Voice, "Lobby");
-    lobby.revision = 2;
-    lobby.overwrites = vec![v2::Overwrite {
-        target: Some(Target::RoleId(101)),
-        allow: 0,
-        deny: Permissions::SPEAK.bits(),
-    }];
-    data(&mut sources).channels = table(vec![lobby], |channel| channel.id);
-    let effects = admin(
-        &mut view,
-        &sources,
-        AdminCommand::SetOverride(Permissions::SPEAK, OverrideState::Inherit),
-    );
-    assert_eq!(
-        request(&effects).request,
-        PartyRequest::DeleteOverwrite(v2::DeleteOverwrite {
-            channel_id: LOBBY,
-            base_revision: 2,
-            target: Some(delete_overwrite::Target::RoleId(101)),
-        })
-    );
-    // The role stays in the list with nothing overridden.
-    assert!(view.admin.extra_overrides.contains(&RoleId(101)));
 }
 
 // --- Sessions that change ---
@@ -2814,142 +2743,6 @@ fn the_users_name_in_a_party_goes_to_its_session_or_to_its_record() {
         },
         NicknameOf::Own { .. }
     ));
-}
-
-// --- The order of roles and channels ---
-
-#[test]
-fn a_role_moves_one_place_and_the_party_gets_the_whole_order() {
-    let mut sources = with_roles();
-    let party = data(&mut sources);
-    let mut roles: Vec<_> = party.roles.values().map(|role| (**role).clone()).collect();
-    roles.push(role(103, "Newcomer", 3, Permissions::EMPTY));
-    party.roles = table(roles, |role| role.id);
-    let mut view = on_party();
-    // The list, highest first: Newcomer (3), Moderator (2), Regular (1).
-
-    admin(&mut view, &sources, AdminCommand::SelectRole(RoleId(101)));
-    let effects = admin(&mut view, &sources, AdminCommand::MoveRole { up: true });
-    let ask = request(&effects);
-    assert_eq!(
-        ask.request,
-        // Every role but `everyone`, lowest first.
-        PartyRequest::ReorderRoles(v2::ReorderRoles {
-            role_ids: vec![102, 103, 101]
-        })
-    );
-    assert_eq!(ask.failed, "Could not move the role Moderator.");
-    let effects = admin(&mut view, &sources, AdminCommand::MoveRole { up: false });
-    assert_eq!(
-        request(&effects).request,
-        PartyRequest::ReorderRoles(v2::ReorderRoles {
-            role_ids: vec![101, 102, 103]
-        })
-    );
-
-    // The first role does not go up, the last does not go down, and
-    // `everyone` stays where it is.
-    admin(&mut view, &sources, AdminCommand::SelectRole(RoleId(103)));
-    assert!(admin(&mut view, &sources, AdminCommand::MoveRole { up: true }).is_empty());
-    admin(&mut view, &sources, AdminCommand::SelectRole(RoleId(102)));
-    assert!(admin(&mut view, &sources, AdminCommand::MoveRole { up: false }).is_empty());
-    admin(
-        &mut view,
-        &sources,
-        AdminCommand::SelectRole(RoleId(EVERYONE)),
-    );
-    assert!(admin(&mut view, &sources, AdminCommand::MoveRole { up: true }).is_empty());
-}
-
-#[test]
-fn a_channel_moves_among_its_kind_and_the_party_gets_the_order_of_its_parent() {
-    let mut sources = one_party();
-    let at = |id, kind, name: &str, position| {
-        let mut row = channel(id, kind, name);
-        row.position = position;
-        row
-    };
-    data(&mut sources).channels = table(
-        vec![
-            at(LOBBY, ChannelKind::Voice, "Lobby", 0),
-            at(GENERAL, ChannelKind::Text, "general", 1),
-            at(52, ChannelKind::Voice, "Quiet", 2),
-            at(53, ChannelKind::Text, "clips", 3),
-            at(54, ChannelKind::Voice, "Late", 4),
-        ],
-        |channel| channel.id,
-    );
-    let mut view = on_party();
-    let room = |id| AdminChannel::Voice(RoomId(id));
-
-    // Quiet goes above Lobby: the two swap places among all the channels
-    // of the top level.
-    let effects = go(
-        &mut view,
-        &sources,
-        Command::MoveChannel {
-            channel: room(52),
-            up: true,
-        },
-    );
-    let ask = request(&effects);
-    assert_eq!(
-        ask.request,
-        PartyRequest::ReorderChannels(v2::ReorderChannels {
-            parent_id: 0,
-            channel_ids: vec![52, GENERAL, LOBBY, 53, 54]
-        })
-    );
-    assert_eq!(ask.failed, "Could not move the room.");
-    let effects = go(
-        &mut view,
-        &sources,
-        Command::MoveChannel {
-            channel: AdminChannel::Text(ChannelId(GENERAL)),
-            up: false,
-        },
-    );
-    assert_eq!(
-        request(&effects).request,
-        PartyRequest::ReorderChannels(v2::ReorderChannels {
-            parent_id: 0,
-            channel_ids: vec![LOBBY, 53, 52, GENERAL, 54]
-        })
-    );
-
-    // At the end of its list nothing moves, and a channel that is gone
-    // does not either.
-    for (channel, up) in [
-        (room(LOBBY), true),
-        (room(54), false),
-        (AdminChannel::Text(ChannelId(53)), false),
-        (room(4040), true),
-    ] {
-        assert!(go(&mut view, &sources, Command::MoveChannel { channel, up }).is_empty());
-    }
-
-    // The neighbour is in another category: one request cannot swap them.
-    let mut sorted = at(54, ChannelKind::Voice, "Late", 4);
-    sorted.parent_id = 900;
-    let mut rows: Vec<_> = data(&mut sources)
-        .channels
-        .values()
-        .filter(|row| row.id != 54)
-        .map(|row| (**row).clone())
-        .collect();
-    rows.push(sorted);
-    data(&mut sources).channels = table(rows, |channel| channel.id);
-    assert!(
-        go(
-            &mut view,
-            &sources,
-            Command::MoveChannel {
-                channel: room(52),
-                up: false
-            }
-        )
-        .is_empty()
-    );
 }
 
 // --- The lists behind the fields ---

@@ -1,15 +1,15 @@
 //! What the end of a request on a session does to the view state.
 
 use parties_core::RequestError;
-use parties_proto::v2::ChannelKind;
 
-use super::super::admin::{edit_role, move_refused};
+use super::super::admin::move_refused;
 use super::{first_page, new_code};
 use crate::live::effect::{Answer, Effect, PageKind, Then};
 use crate::live::source::Sources;
 use crate::live::text;
 use crate::live::view::ViewState;
 use crate::model::{AdminChannel, ChannelId, Prompt, RoleId, RoomId};
+use crate::msg;
 
 /// The request is over: the party answered it, or it was not done, which
 /// is told.
@@ -108,23 +108,28 @@ fn answered(
         }
         (Then::EditNewRole, Answer::Role(role)) => {
             if view.front == Some(party) {
-                edit_role(view, Some(RoleId(role.id)));
+                view.admin.awaited_role.made(RoleId(role.id));
             }
             Vec::new()
         }
-        (Then::NewChannel, Answer::Channel(channel)) => {
+        (Then::NewChannel { voice }, Answer::Channel(Some(channel))) => {
             if view.front == Some(party) {
-                let created = if channel.kind == ChannelKind::Voice as i32 {
+                let made = if voice {
                     AdminChannel::Voice(RoomId(channel.id))
                 } else {
                     AdminChannel::Text(ChannelId(channel.id))
                 };
-                view.admin.channel = Some(created);
-                view.admin.override_target = None;
-                view.admin.extra_overrides.clear();
-                view.admin.channel_name.clone_from(&channel.name);
-                view.admin.channel_topic.clone_from(&channel.topic);
+                view.admin.awaited_channel.made(made);
             }
+            Vec::new()
+        }
+        (Then::NewChannel { voice }, Answer::Channel(None)) => {
+            let said = if voice {
+                msg::made_room_unseen()
+            } else {
+                msg::made_channel_unseen()
+            };
+            view.done(said, now_ms);
             Vec::new()
         }
         (Then::KeepStats, Answer::Stats(stats)) => {

@@ -7,11 +7,13 @@ use crate::model::Licences;
 
 /// The saves under way: at most one of the profile and one of a role in
 /// each party. A second one is not sent meanwhile, for it would name a
-/// revision the party has left behind, and the button is at rest.
+/// revision the party has left behind, and the button is at rest. The name
+/// and the topic of a channel have no button: Enter sends them every time.
 ///
-/// A save begins with `CommitPartyProfile` or `SaveRole`, when there is
-/// something to send: the button of the bar, Enter in the name, and in the
-/// description Enter with the key of commands. Whichever it was, it ends
+/// A save begins with `CommitPartyProfile`, `SaveRole` or `CommitChannel`,
+/// when there is something to send: the button of the bar, Enter in a name or
+/// a topic, and in the description Enter with the key of commands. Whichever
+/// it was, it ends
 ///
 /// - at once when its request finds no place in the queue of the driver
 ///   ([`ViewState::not_asked`]);
@@ -20,8 +22,8 @@ use crate::model::Licences;
 /// - when the party has taken it ([`Saves::taken`]) and the window has the
 ///   revision the answer names, or a later one ([`Saves::follow`]). The
 ///   answer and the change come apart, in either order; where the party
-///   found nothing to change there is only the answer. A role that is gone
-///   has nothing to wait for, and neither has a party without a session:
+///   found nothing to change there is only the answer. A role or a channel
+///   that is gone has nothing to wait for, and neither has a party without a session:
 ///   its next one begins with all there is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saves(Vec<Saving>);
@@ -44,6 +46,12 @@ impl Saves {
     pub fn of_a_role(&self, party: u64) -> bool {
         self.of(party)
             .any(|saving| matches!(saving.save, SettingsSave::Role(_)))
+    }
+
+    /// Whether the name or the topic of this channel is being saved.
+    pub fn of_the_channel(&self, party: u64, channel: u64) -> bool {
+        self.of(party)
+            .any(|saving| saving.save == SettingsSave::Channel(channel))
     }
 
     fn of(&self, party: u64) -> impl Iterator<Item = &Saving> {
@@ -83,6 +91,9 @@ impl Saves {
                 SettingsSave::Profile => Some(session.data.settings.revision),
                 SettingsSave::Role(role) => {
                     (session.data.roles.get(role.0)).map(|role| role.revision)
+                }
+                SettingsSave::Channel(channel) => {
+                    (session.data.channels.get(channel)).map(|channel| channel.revision)
                 }
             };
             here.is_some_and(|here| here < taken)

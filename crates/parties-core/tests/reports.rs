@@ -62,7 +62,10 @@ async fn a_report_goes_from_a_member_to_a_reader_and_is_settled() {
         name: "kitchen".to_owned(),
         ..v2::CreateChannel::default()
     };
-    let room = soon(mila.handle.request(kitchen)).await.expect("a channel");
+    let room = soon(mila.handle.request(kitchen))
+        .await
+        .expect("a channel")
+        .expect("seen");
     let for_two = v2::CreateJoinCode {
         max_uses: 2,
         ..v2::CreateJoinCode::default()

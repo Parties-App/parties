@@ -7,8 +7,8 @@ use super::*;
 use crate::model::PartyAdmin;
 
 fn typed(view: &mut ViewState, name: &str, description: &str) {
-    view.admin.profile.name = Some(name.to_owned());
-    view.admin.profile.description = Some(description.to_owned());
+    view.admin.profile.name.set(name.to_owned());
+    view.admin.profile.description.set(description.to_owned());
 }
 
 fn shown(sources: &Sources, view: &ViewState) -> PartyAdmin {
@@ -143,7 +143,8 @@ fn the_texts_stay_until_the_party_has_them() {
 fn a_change_by_somebody_else_takes_nothing_that_was_typed() {
     let mut sources = night_shift();
     let mut view = on_party();
-    view.admin.profile.description = Some("Early hours".to_owned());
+    let text = "Early hours".to_owned();
+    view.admin.profile.description.set(text);
     party_has(&mut sources, "Twilight Shift", "No agenda");
     pages_upkeep(&mut view, &sources);
 
@@ -234,6 +235,54 @@ fn what_is_typed_while_a_save_is_under_way_stays_whatever_it_is() {
             }
             other => panic!("an update of the settings was expected, not {other:?}"),
         }
+    }
+}
+
+/// "Night Shift " is the name the party has: a save of the description does
+/// not send it, and it takes no name back that somebody gives the party, not
+/// during a save either.
+#[test]
+fn a_space_at_the_end_of_the_name_is_no_change() {
+    for during_a_save in [false, true] {
+        let mut sources = night_shift();
+        let mut view = on_party();
+        if !during_a_save {
+            view.admin.profile.name.set("Night Shift ".to_owned());
+            pages_upkeep(&mut view, &sources);
+            assert_eq!(shown(&sources, &view).name, "Night Shift ");
+            assert_eq!(shown(&sources, &view).profile_change(), None);
+        }
+        let text = "Early hours".to_owned();
+        view.admin.profile.description.set(text);
+        let effects = save(&mut view, &sources);
+        match &request(&effects).request {
+            PartyRequest::UpdateServerSettings(update) => assert_eq!(update.name, None),
+            other => panic!("an update of the settings was expected, not {other:?}"),
+        }
+        view.admin.profile.name.set("Night Shift ".to_owned());
+        pages_upkeep(&mut view, &sources);
+        party_has(&mut sources, "Twilight Shift", "Early hours");
+        ends(&mut view, &sources, &effects, Ok(Answer::Saved(4)));
+        let admin = shown(&sources, &view);
+        assert_eq!(admin.name, "Twilight Shift");
+        assert_eq!(admin.profile_change(), None);
+    }
+}
+
+/// Nor while nothing is saved.
+#[test]
+fn a_name_with_a_space_follows_the_party() {
+    let mut sources = night_shift();
+    let mut view = on_party();
+    view.admin.profile.name.set("Night Shift ".to_owned());
+    pages_upkeep(&mut view, &sources);
+    party_has(&mut sources, "Twilight Shift", "Late hours");
+    pages_upkeep(&mut view, &sources);
+    assert_eq!(shown(&sources, &view).name, "Twilight Shift");
+    view.admin.profile.description.set("Early hours".to_owned());
+    match &request(&save(&mut view, &sources)).request {
+        PartyRequest::UpdateServerSettings(update) => assert_eq!(update.name, None),
+        other => panic!("an update of the settings was expected, not {other:?}"),
     }
 }
 

@@ -326,11 +326,12 @@
 //! let state = reader.snapshot();
 //! println!("{} channels", state.channels.len());
 //!
-//! // A request returns its typed result, or a typed error.
+//! // A request returns its typed result, or a typed error. Who makes a channel
+//! // may not be allowed to see it.
 //! let channel = engine
 //!     .request(session, v2::CreateChannel { name: "lounge".into(), ..Default::default() })
 //!     .await?;
-//! println!("created channel {}", channel.id);
+//! println!("created channel {:?}", channel.map(|channel| channel.id));
 //!
 //! while let Some(update) = changes.next().await {
 //!     match update {

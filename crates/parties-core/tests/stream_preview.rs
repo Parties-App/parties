@@ -228,6 +228,7 @@ impl Party {
             }))
             .await
             .expect("a voice room")
+            .expect("seen")
             .id;
             rooms.push(room);
         }
@@ -501,6 +502,7 @@ async fn the_server_takes_no_preview_sooner_than_it_says_and_the_share_goes_on()
     }))
     .await
     .expect("a voice room")
+    .expect("seen")
     .id;
     mila.join(room).await;
     let track = mila.share(ShareKind::Screen, (320, 180)).await;

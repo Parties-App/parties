@@ -24,7 +24,7 @@ mod layout;
 mod plugins;
 
 pub use layout::columns;
-use layout::fields;
+use layout::{fields, if_seen};
 
 /// What a cell shows for "none" or "not set".
 const NONE: &str = "-";
@@ -589,7 +589,7 @@ pub fn output(output: &Output, names: &Names) -> String {
         Output::Settings(current) => settings(current),
         Output::Setting { value, .. } => format!("{}\n", setting_text(value)),
         Output::Channels(list) => channels(list),
-        Output::Channel(one) => channel(names, one),
+        Output::Channel(one) => if_seen(one.as_deref(), |one| channel(names, one)),
         Output::Overwrites {
             overwrites: list, ..
         } => overwrites(names, list),
@@ -747,7 +747,7 @@ mod tests {
     #[test]
     fn a_channel_shows_its_overwrites_with_names() {
         let text = output(
-            &Output::Channel(Box::new(v2::Channel {
+            &Output::channel(Some(v2::Channel {
                 id: 4,
                 revision: 2,
                 kind: v2::ChannelKind::Voice as i32,

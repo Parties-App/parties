@@ -216,8 +216,8 @@ impl Party {
             ..v2::CreateChannel::default()
         }))
         .await
-        .expect("a channel")
-        .id;
+        .map(|room| room.expect("seen").id)
+        .expect("a channel");
         soon(owner.handle.open_chat(room)).await.expect("opens");
         let image = image();
         let upload = soon(owner.handle.upload(

@@ -203,9 +203,8 @@ impl Permissions {
     /// yet (`docs/architecture/09-feature-parity.md`): `ManageExpressions`
     /// (custom emoji), `ApproveMembers` (the join policy "approval"),
     /// `EmbedLinks` (link previews), `PrioritySpeaker`, `RequestToSpeak`
-    /// (moderated channels), `SetChannelStatus` (the status line of a voice
-    /// channel) and `UseActivities` (plugins). Nothing reads them yet, but for the last one: the
-    /// server asks for it, and the window has nothing to use it for. A role editor does not offer
+    /// (moderated channels) and `SetChannelStatus` (the status line of a
+    /// voice channel). Nothing reads them yet. A role editor does not offer
     /// them, and a role keeps what it holds of them.
     pub const PLANNED: Self = Self(
         Self::MANAGE_EXPRESSIONS.0
@@ -213,8 +212,7 @@ impl Permissions {
             | Self::EMBED_LINKS.0
             | Self::PRIORITY_SPEAKER.0
             | Self::REQUEST_TO_SPEAK.0
-            | Self::SET_CHANNEL_STATUS.0
-            | Self::USE_ACTIVITIES.0,
+            | Self::SET_CHANNEL_STATUS.0,
     );
 
     /// The permissions of scope **S**. Channel overwrites cannot grant or

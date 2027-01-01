@@ -819,7 +819,7 @@ allow_addresses = []      # private addresses a plugin may reach, such as "192.0
 listen_ports = []         # ports a plugin may listen on; 64 at most
 ```
 
-On a server that was set up before this version nobody but administrators has `UseActivities`; the page "Plugins" says so and offers to give it to everybody (section 10.1). Without the window the owner gives it with `sudo partiesctl --local --identity admin.key role update '@everyone' --grant UseActivities` (the quotation marks are for PowerShell, which drops the word without them). The editors of roles in the window do not offer it yet ([05](05-permissions-and-roles.md) section 3).
+On a server that was set up before this version nobody but administrators has `UseActivities`; the page "Plugins" says so and offers to give it to everybody (section 10.1). Without the window the owner gives it with `sudo partiesctl --local --identity admin.key role update '@everyone' --grant UseActivities` (the quotation marks are for PowerShell, which drops the word without them). In the window it is "Use activities", the second of the general permissions in the editor of roles and in the overrides of rooms and channels; once a role has it, set there or anywhere else, the page "Plugins" says nothing more of it.
 
 With `enabled = false` a server does not offer the feature, answers every request of the area with `UNSUPPORTED`, and reads nothing below `plugins/`. What is there and in the database stays for the day it is turned on again.
 
@@ -902,7 +902,7 @@ What a person does on a page is a `Command` of the core like everything else (`P
 | "Leave the rest off" | Turns off one after the other each plugin the server turned off itself, and stops at the first that is refused |
 | "Allow everybody" | A save of the role of everybody with `UseActivities` besides, for who may edit roles and has that permission. Others read the sentence without the button. A role that lies open in the editor of roles does not take it back: a save sends the role as it is by then with what the person changed on it, each permission by itself ([08](08-client-design.md)) |
 | What a manager who is no owner does | Turns on and off and chooses channels. A channel more for a plugin that hears or reads is refused by the server, and the refusal is said |
-| What a server may say | Every text goes through `plugins::readable` and is cut to its place. A capability the client does not know, or one that lacks its place or its commands, is said to be unknown, and then nothing can be approved. Neither can a plugin without a name that anybody can see: it counts as not read, and the page does not say what it may do |
+| What a server may say | Every text goes through `plugins::readable` and is cut to its place. A capability the client does not know, or one that lacks its place or its commands, is said to be unknown, and then nothing can be approved. Neither can a plugin without a name that anybody can see: it counts as not read, and the page does not say what it may do. The name in the title of a dialog takes three lines at most, in whatever font: the buttons stay in the smallest window, and the whole name is in the text all the same |
 
 The core has it in `live::view::PluginsView` and `live::route::plugins`, what the page says in `live::project::plugins`, the window in `components::party_plugins`; the bounds are those of the list (`parties_proto::limits`).
 

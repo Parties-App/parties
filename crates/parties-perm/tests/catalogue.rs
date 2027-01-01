@@ -124,8 +124,8 @@ fn derived_masks_are_pinned() {
     );
     assert_eq!(Permissions::KEPT_IN_TIMEOUT.bits(), 0x0000_0000_0002_0001);
     // ManageExpressions, ApproveMembers, EmbedLinks, PrioritySpeaker,
-    // RequestToSpeak, SetChannelStatus, UseActivities: defined, and not offered yet.
-    assert_eq!(Permissions::PLANNED.bits(), 0x0000_7008_0008_3000);
+    // RequestToSpeak, SetChannelStatus: defined, and not offered yet.
+    assert_eq!(Permissions::PLANNED.bits(), 0x0000_3008_0008_3000);
     assert!(Permissions::KNOWN.contains(Permissions::PLANNED));
 }
 

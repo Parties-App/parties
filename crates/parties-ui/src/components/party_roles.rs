@@ -137,7 +137,7 @@ fn role_row(
             )
             .id(id);
             let button = if can {
-                button.on_click(model.admin(AdminCommand::MoveRole { up }))
+                button.on_click(model.admin(AdminCommand::MoveRole { role: role.id, up }))
             } else {
                 button.opacity(0.4).off()
             };
@@ -242,8 +242,8 @@ fn roles_card(tokens: &Tokens, model: &ShellModel, roles: &Roles) -> Stack {
             rows = rows.gap(2.0);
         }
         let moves = (
-            roles.move_target(role.id, true).is_some(),
-            roles.move_target(role.id, false).is_some(),
+            Roles::move_target(&roles.list, role.id, true).is_some(),
+            Roles::move_target(&roles.list, role.id, false).is_some(),
         );
         rows = rows.push(
             role_row(tokens, model, role, role.id == draft.id, moves),

@@ -369,7 +369,10 @@ async fn a_role_moves_up_and_the_list_follows_the_party() {
     assert_eq!(order(&live), ["Owner", "Moderator", "Regular", "@everyone"]);
 
     live.dispatch(Command::Admin(AdminCommand::SelectRole(RoleId(REGULAR))));
-    live.dispatch(Command::Admin(AdminCommand::MoveRole { up: true }));
+    live.dispatch(Command::Admin(AdminCommand::MoveRole {
+        role: RoleId(REGULAR),
+        up: true,
+    }));
     let (id, reorder) = peer
         .expect(|body| match body {
             Body::ReorderRoles(reorder) => Some(reorder),
@@ -393,7 +396,10 @@ async fn a_role_moves_up_and_the_list_follows_the_party() {
     // The role in the editor is still the one that moved; it is first now
     // and does not go further up.
     assert_eq!(live.state().party_admin.roles.draft.id, RoleId(REGULAR));
-    live.dispatch(Command::Admin(AdminCommand::MoveRole { up: true }));
+    live.dispatch(Command::Admin(AdminCommand::MoveRole {
+        role: RoleId(REGULAR),
+        up: true,
+    }));
     live.settled().await;
     assert!(live.state().toasts.is_empty());
 }

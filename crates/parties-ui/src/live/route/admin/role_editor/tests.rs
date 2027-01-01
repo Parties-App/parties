@@ -13,6 +13,7 @@ use crate::live::project::project;
 use crate::live::testing::{EVERYONE, NOW, data, one_party, role, table};
 use crate::model::{PartyId, PartySettingsPage, Role, RoleColor, View};
 
+mod awaited;
 mod on_show;
 
 const MODERATOR: RoleId = RoleId(101);
@@ -258,6 +259,40 @@ fn a_name_is_compared_as_the_party_keeps_it() {
     editor.changed(|role| role.name = "Guardian".to_owned());
     assert_eq!(editor.shown().name, "Guardian");
     assert!(editor.save().is_none());
+}
+
+/// The name was not sent: while the save is under way, a space at its end is
+/// no more of a change than before.
+#[test]
+fn a_space_typed_during_a_save_takes_no_name_back() {
+    let mut editor = Editor::open();
+    editor.allow(Permissions::BAN_MEMBERS, true);
+    let (ask, _) = editor.save().expect("a change");
+    editor.types("Moderator ");
+    editor.changed(|role| {
+        role.permissions |= Permissions::BAN_MEMBERS.bits();
+        role.name = "Guardian".to_owned();
+    });
+    let revision = editor.now().revision;
+    editor.answers(ask, Ok(Answer::Saved(revision)));
+    assert_eq!(editor.shown().name, "Guardian");
+    assert!(!editor.unsaved());
+    assert!(editor.save().is_none());
+}
+
+/// The name was sent: what the party still has is another once it is there.
+#[test]
+fn a_name_that_is_typed_back_during_its_save_is_a_change() {
+    let mut editor = Editor::open();
+    editor.types("Watch");
+    let (ask, _) = editor.save().expect("a change");
+    editor.types("Moderator");
+    editor.changed(|role| role.name = "Watch".to_owned());
+    let revision = editor.now().revision;
+    editor.answers(ask, Ok(Answer::Saved(revision)));
+    assert_eq!(editor.shown().name, "Moderator");
+    let (_, update) = editor.save().expect("the name back");
+    assert_eq!(update.name.as_deref(), Some("Moderator"));
 }
 
 /// The party says what is wrong with it: nothing is put back or cut.

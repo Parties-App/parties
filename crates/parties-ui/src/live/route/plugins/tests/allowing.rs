@@ -46,8 +46,33 @@ fn allow(party: &mut PartyData, permissions: Permissions) {
     party.roles = table(vec![everyone], |role| role.id);
 }
 
+/// Somebody sets it by hand, in the editor of roles.
+#[test]
+fn the_offer_goes_when_a_role_is_given_the_permission_in_the_editor() {
+    let mut page = Page::with(&two());
+    assert_eq!(page.shown().nobody_may, PluginsOffer::Offered);
+    let select = AdminCommand::SelectRole(RoleId(EVERYONE));
+    page.go(Command::Admin(select));
+    let may = AdminCommand::SetRolePermission(Permissions::USE_ACTIVITIES, true);
+    page.go(Command::Admin(may));
+    let effects = page.go(Command::Admin(AdminCommand::SaveRole));
+    let [Effect::Request(ask)] = effects.as_slice() else {
+        panic!("one request was expected, not {effects:?}");
+    };
+    let PartyRequest::UpdateRole(update) = &ask.request else {
+        panic!("not a role: {:?}", ask.request);
+    };
+    let permissions = Permissions::from_bits_truncate(update.permissions.expect("permissions"));
+    assert!(permissions.contains(Permissions::USE_ACTIVITIES));
+    // Not before the party has it.
+    assert_ne!(page.shown().nobody_may, PluginsOffer::None);
+    allow(data(&mut page.sources), permissions);
+    page.turn();
+    assert_eq!(page.shown().nobody_may, PluginsOffer::None);
+}
+
 /// The role was looked at on "Roles" before, and is changed there afterwards:
-/// the editor does not offer this permission, so nobody would see it go.
+/// the save there is not one of the role as it was looked at.
 #[test]
 fn a_later_save_of_the_role_leaves_the_permission_there() {
     let mut page = Page::with(&two());

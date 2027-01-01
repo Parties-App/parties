@@ -30,7 +30,7 @@ async fn elsewhere(party: &Party, name: &str, channels: &mut Vec<u64>) -> u64 {
         ..v2::CreateChannel::default()
     };
     let channel = soon(party.owner.request(create)).await;
-    channels.push(channel.expect("a channel").id);
+    channels.push(channel.expect("a channel").expect("seen").id);
     let on = v2::SetPluginChannels {
         plugin_id: MUSIC.to_owned(),
         channel_ids: channels.clone(),

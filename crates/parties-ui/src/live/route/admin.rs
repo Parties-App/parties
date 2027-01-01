@@ -1,18 +1,15 @@
 //! Routing of what the settings of a party ask for.
 
-use parties_perm::Permissions;
-use parties_proto::v2::{self, delete_overwrite, overwrite::Target};
+use parties_proto::v2;
 
 use super::super::effect::{Effect, Page, PageKind, PartyRequest, Then};
 use super::super::project::{OWNER_ROW, channel_row, overrides, role_list};
-use super::super::source::{PartyData, SessionSource, Sources};
+use super::super::source::{PartyData, Sources};
 use super::super::text;
 use super::super::view::{ProfileDraft, ViewState};
 use super::{ask, confirm, copy, front, picks, profile};
 use crate::commands::AdminCommand;
-use crate::model::{
-    ChannelOverride, ConfirmAction, JoinQr, Nickname, NicknameOf, Prompt, RoleId, RoleKind, UserId,
-};
+use crate::model::{ConfirmAction, JoinQr, Nickname, NicknameOf, Prompt, RoleId, RoleKind, UserId};
 use crate::msg;
 
 mod channel_editor;
@@ -21,9 +18,10 @@ mod role_removal;
 mod voice;
 
 pub(in crate::live) use self::channel_editor::edited_channel;
-pub(super) use self::channel_editor::{channel_upkeep, fill_channel_fields, select_channel};
-use self::role_editor::{change_looks, change_role, move_role, save_role, take_typed};
-pub(super) use self::role_editor::{edit_role, edited_role, upkeep as role_upkeep};
+pub(super) use self::channel_editor::{channel_upkeep, select_channel};
+use self::channel_editor::{commit_channel, set_override};
+use self::role_editor::{change_looks, change_role, edit_role, move_role, save_role, take_typed};
+pub(super) use self::role_editor::{edited_role, upkeep as role_upkeep};
 use self::role_removal::ask_delete_role;
 pub(super) use self::role_removal::delete_role;
 pub use self::voice::moves_upkeep;
@@ -83,102 +81,6 @@ fn cycle_role_filter(view: &mut ViewState, data: &PartyData) {
             .copied(),
     };
     view.admin.member_menu = None;
-}
-
-/// Takes the name and topic fields as the channel's.
-fn commit_channel(
-    view: &mut ViewState,
-    data: &PartyData,
-    party: u64,
-    session: &SessionSource,
-) -> Vec<Effect> {
-    let Some(row) = edited_channel(data, view).and_then(|channel| channel_row(data, channel))
-    else {
-        return Vec::new();
-    };
-    let name = view.admin.channel_name.trim().to_owned();
-    let topic = view.admin.channel_topic.trim().to_owned();
-    if name.is_empty() {
-        view.admin.channel_name.clone_from(&row.name);
-    } else {
-        view.admin.channel_name.clone_from(&name);
-    }
-    view.admin.channel_topic.clone_from(&topic);
-    let update = v2::UpdateChannel {
-        channel_id: row.id,
-        base_revision: row.revision,
-        name: Some(view.admin.channel_name.clone()).filter(|name| *name != row.name),
-        topic: Some(topic).filter(|topic| *topic != row.topic),
-        ..v2::UpdateChannel::default()
-    };
-    if update.name.is_none() && update.topic.is_none() {
-        return Vec::new();
-    }
-    vec![ask(
-        party,
-        session,
-        PartyRequest::UpdateChannel(update),
-        msg::failed_save_channel(),
-        Then::Nothing,
-    )]
-}
-
-/// Allows or denies a permission for the role in view, in the channel in
-/// the editor, or leaves it to the role. Each change is sent at once: the
-/// page has no "save".
-fn set_override(
-    view: &mut ViewState,
-    data: &PartyData,
-    party: u64,
-    session: &SessionSource,
-    permission: Permissions,
-    to: crate::model::OverrideState,
-) -> Vec<Effect> {
-    let Some(row) = edited_channel(data, view).and_then(|channel| channel_row(data, channel))
-    else {
-        return Vec::new();
-    };
-    let list = overrides(data, row, &view.admin.extra_overrides);
-    // What was set for a role that went is not set for everyone.
-    let everyone = RoleId(data.everyone_role_id);
-    let target = view.admin.override_target.unwrap_or(everyone);
-    let Some(mut entry) = list.iter().find(|entry| entry.role == target).copied() else {
-        return Vec::new();
-    };
-    let before = entry;
-    entry.set(permission, to);
-    if entry == before {
-        return Vec::new();
-    }
-    let ChannelOverride { role, allow, deny } = entry;
-    // The role stays in the list when its last override is taken away.
-    if !view.admin.extra_overrides.contains(&role) {
-        view.admin.extra_overrides.push(role);
-    }
-    let request = if allow.is_empty() && deny.is_empty() {
-        PartyRequest::DeleteOverwrite(v2::DeleteOverwrite {
-            channel_id: row.id,
-            base_revision: row.revision,
-            target: Some(delete_overwrite::Target::RoleId(role.0)),
-        })
-    } else {
-        PartyRequest::SetOverwrite(v2::SetOverwrite {
-            channel_id: row.id,
-            base_revision: row.revision,
-            overwrite: Some(v2::Overwrite {
-                target: Some(Target::RoleId(role.0)),
-                allow: allow.bits(),
-                deny: deny.bits(),
-            }),
-        })
-    };
-    vec![ask(
-        party,
-        session,
-        request,
-        msg::failed_save_overrides(),
-        Then::Nothing,
-    )]
 }
 
 /// The join code that was just created: of the dialog of the party menu,
@@ -271,7 +173,7 @@ pub(super) fn route(
             picks::ask_effective_member(view, data, party);
             Vec::new()
         }
-        AdminCommand::MoveRole { up } => move_role(view, (party, session), up),
+        AdminCommand::MoveRole { role, up } => move_role((party, session), role, up),
         AdminCommand::CopyPartyAddress => copy(data.address.to_string(), msg::copied_address()),
         // The fingerprint as the page shows it: what two people compare.
         AdminCommand::CopyPartyKey => copy(
@@ -288,6 +190,7 @@ pub(super) fn route(
         AdminCommand::SelectRole(role) => {
             // The owner's row is not a role anyone edits.
             if role != OWNER_ROW && data.roles.contains(role.0) {
+                view.admin.awaited_role.forget();
                 edit_role(view, Some(role));
             }
             Vec::new()
@@ -316,16 +219,19 @@ pub(super) fn route(
             Vec::new()
         }
         AdminCommand::SaveRole => save_role(view, data, party, session),
-        AdminCommand::NewRole => vec![ask(
-            party,
-            session,
-            PartyRequest::CreateRole(v2::CreateRole {
-                name: msg::role_new_name().to_owned(),
-                ..v2::CreateRole::default()
-            }),
-            msg::failed_create_role(),
-            Then::EditNewRole,
-        )],
+        AdminCommand::NewRole => {
+            view.admin.awaited_role.ask();
+            vec![ask(
+                party,
+                session,
+                PartyRequest::CreateRole(v2::CreateRole {
+                    name: msg::role_new_name().to_owned(),
+                    ..v2::CreateRole::default()
+                }),
+                msg::failed_create_role(),
+                Then::EditNewRole,
+            )]
+        }
         AdminCommand::DeleteRole => {
             ask_delete_role(view, data);
             Vec::new()
@@ -483,7 +389,7 @@ pub(super) fn route(
             select_channel(view, data, channel);
             Vec::new()
         }
-        AdminCommand::CommitChannel => commit_channel(view, data, party, session),
+        AdminCommand::CommitChannel => commit_channel(view, (party, session)),
         AdminCommand::SelectOverrideRole(role) => {
             let listed = edited_channel(data, view)
                 .and_then(|channel| channel_row(data, channel))
@@ -497,9 +403,14 @@ pub(super) fn route(
             }
             Vec::new()
         }
-        AdminCommand::SetOverride(permission, to) => {
-            set_override(view, data, party, session, permission, to)
-        }
+        AdminCommand::SetOverride {
+            channel,
+            role,
+            permission,
+            to,
+        } => set_override(view, (party, session), (channel, role), |entry| {
+            entry.set(permission, to);
+        }),
         AdminCommand::AddOverrideRole => {
             picks::ask_override_role(view, data);
             Vec::new()

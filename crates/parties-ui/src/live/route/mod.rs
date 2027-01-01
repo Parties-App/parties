@@ -93,7 +93,7 @@ use super::effect::{Ask, Effect, Page, PartyRequest, Then};
 use super::lists;
 use super::project::{channel_row, stored_light, stored_switch, volume_percent};
 use super::source::{PartyData, SessionSource, Sources};
-use super::view::ViewState;
+use super::view::{ChannelDraft, ViewState};
 use crate::commands::Command;
 use crate::model::{
     AdminChannel, CenterView, ChannelId, CodecChoice, Confirm, ConfirmAction, CreateChannel,
@@ -419,6 +419,7 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
             } else {
                 Vec::new()
             };
+            view.admin.awaited_channel.ask();
             vec![ask(
                 party,
                 session,
@@ -435,7 +436,9 @@ fn accept_prompt(view: &mut ViewState, sources: &Sources, now_ms: i64) -> Vec<Ef
                     ..v2::CreateChannel::default()
                 }),
                 failed,
-                Then::NewChannel,
+                Then::NewChannel {
+                    voice: create.voice,
+                },
             )]
         }
         Prompt::RenameChannel(rename) => {
@@ -675,13 +678,6 @@ fn page_fetches(
     }
 }
 
-/// Puts what the party has into the fields of the channel editor: they show
-/// the party's values when the settings open, and the user's edits after.
-fn fill_admin_fields(view: &mut ViewState, data: &PartyData) {
-    view.admin.member_search.clear();
-    admin::fill_channel_fields(view, data);
-}
-
 fn show_party_settings(
     view: &mut ViewState,
     sources: &Sources,
@@ -705,7 +701,9 @@ fn show_party_settings(
         return Vec::new();
     };
     if view.party_settings.is_none() {
-        fill_admin_fields(view, &session.data);
+        // The fields show what the party has until the user edits them.
+        view.admin.member_search.clear();
+        view.admin.channel_texts = ChannelDraft::default();
     }
     view.party_settings = Some(page);
     view.open_menu = None;

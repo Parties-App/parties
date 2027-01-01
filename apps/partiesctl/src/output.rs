@@ -128,7 +128,8 @@ pub enum Output {
     /// `channel list`
     Channels(Vec<v2::Channel>),
     /// One channel: `channel show`, and every command that changes one.
-    Channel(Box<v2::Channel>),
+    /// `None` when it was changed and the member may not see it.
+    Channel(Option<Box<v2::Channel>>),
     /// `channel overwrite list`
     Overwrites {
         /// The channel.
@@ -201,6 +202,14 @@ pub enum Output {
     Picture(Option<Box<ServerPicture>>),
     /// `plugins ...`
     Plugins(PluginOutput),
+}
+
+impl Output {
+    /// What a command about one channel shows.
+    #[must_use]
+    pub fn channel(channel: Option<v2::Channel>) -> Self {
+        Self::Channel(channel.map(Box::new))
+    }
 }
 
 /// What the commands about plugins show.

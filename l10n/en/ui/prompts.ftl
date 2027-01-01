@@ -15,6 +15,10 @@ prompt-private-hint = Only chosen roles can read it.
 # A button: make the room or the channel.
 prompt-create = Create
 
+# The party made it, and the roles of the user do not let them see it.
+made-room-unseen = The room was made, but you cannot see it.
+made-channel-unseen = The channel was made, but you cannot see it.
+
 prompt-rename = Rename channel
 prompt-rename-placeholder = The name of the channel
 prompt-rename-hint = Members see the new name right away.

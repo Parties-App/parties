@@ -15,7 +15,9 @@
 
 mod admin;
 mod attaching;
+mod awaited;
 mod camera;
+mod channel_draft;
 mod chat;
 mod chat_seen;
 mod choice;
@@ -37,6 +39,7 @@ mod rooms;
 mod saving;
 mod sound;
 mod start;
+mod typed;
 mod watched;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,7 +50,9 @@ use parties_store::settings as stored;
 
 pub use self::admin::AdminView;
 pub use self::attaching::{Attaching, AttachingRows};
+pub use self::awaited::Awaited;
 pub use self::camera::{CameraList, CameraPick, CameraTarget};
+pub use self::channel_draft::ChannelDraft;
 pub use self::chat::{Drawer, KeptDraft};
 pub use self::chat_seen::{ChatSeen, Fetching};
 pub use self::choice::stays_or_next;
@@ -66,6 +71,7 @@ pub use self::role_draft::RoleDraft;
 pub use self::rooms::{RoomPress, RoomPresses};
 pub use self::saving::Saves;
 pub use self::sound::{FollowedBySound, SessionStream, SoundView};
+pub use self::typed::{Kept, Typed};
 pub use self::watched::{StreamOf, WatchedStream, WatchedStreams};
 use super::effect::ChatKey;
 use super::limits::{MAX_KEPT_DRAFTS, MAX_PAGE_ROWS};

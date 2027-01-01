@@ -9,7 +9,7 @@
 
 | Component | Version / build |
 |---|---|
-| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review |
+| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review; many nodes that change (findings 11 and 12) on `aae6a3a6` and with the change that brought them, `e1de3dba`; pictures of the plugin (finding 13) on that and with the change after it; many different members (finding 14) on `8edae100` and with the change after it; members who change seats (finding 15) on that change, `f4a9dfe8`, and with the one after it |
 | Rust toolchain | 1.97.1; the measurements in the profile `release` |
 | Key crates | lurq 0.90.0 with the features `canvas`, `image`, `markdown`, `router` |
 | Operating system | Windows 11, build 26300 |
@@ -25,6 +25,10 @@ The PC was in use, and other builds ran at times. Each program was held to 1.5 G
 A page of a "list" is rows as in a queue of music; a "deep" one has 2,000 nodes, 32 levels and 64 texts at the end of its branches, which change with each page; "Nothing" has all shares 0, "Huge" sizes of 16,384, "Looks" fades, shadows, gradients and round corners.
 "Made" is what `PageBoard::show` takes, which may be on any thread; "window" is all the passes after it until nothing more is asked for. Then, "share", pages come by the clock, each 33 ms after the last, for four seconds, to boards that take their turns; what is said is how
 much of that time the window worked. Each of these pages changes little and costs the window much.
+"Kinds" does the same with 1,999 things of each of 18 kinds (`fixtures/plugin_pages/many.rs`) that are another one each time in one of six ways: content, opacity, look, size, order, or nothing of the page before is there. Words behind it choose among them, and `SECONDS` is how long each is measured.
+"Crowds" shows pages that stand still, with up to 1,999 members who each have another picture, a PNG of 256 by 256, and lie on each other so that all of them are drawn. It tells when the last picture came, how many were decoded, and how long the window worked until nothing happened for 4 seconds, or for 20 seconds. A number
+behind it chooses one of its seven pages.
+"Seats" shows 1,999 members who each have another picture, on nodes that have the numbers of seats, and with each page all of them sit one seat further on.
 
 ```text
 cargo build --release -p parties-ui --example plugin_page_load
@@ -33,6 +37,10 @@ plugin_page_load deep
 plugin_page_load turns
 plugin_page_load texts
 plugin_page_load share
+plugin_page_load kinds
+plugin_page_load kinds Face Opacity 4
+plugin_page_load crowds 4
+plugin_page_load seats
 plugin_page_load moving
 plugin_page_load pictures
 ```
@@ -159,6 +167,37 @@ asks for frames: false
    (UI Automation has `UiaRaiseNotificationEvent` for it, macOS `NSAccessibilityAnnouncementRequested`). Until then `said` can only be held ready.
 10. **What gives a button another identity** is that it lies in another parent. *Observed* and held by tests: a press, the pointer, the keyboard and the place of a scroll outlast any number of pages within one press as long as the key stays where it is.
 
+11. **What is drawn by itself is looked for in the whole window.** *Observed* with lurq's own profiler (`start_recording`, detailed) and *read* in its source. When a signal wakes a component, lurq renders it and then puts it in its place: `refresh_dirty_subtrees` in `src/app/runtime.rs` calls
+    `replace_live_component_slot_everywhere` for each, which walks through all that is in the window, and does not end where it found it. So n nodes that changed cost n times all nodes of all pages. Of 1,999 members with another picture this phase, `ui_commit`, took 375 ms of a turn with one page, 714 ms with two and
+    about 3 s with four; rendering took 156 ms and the layout 22 ms. Members were the worst because each had `ui::Picture` in it, which is a second component with nodes of its own: more to walk through, rendered anew each time for 66 µs, and with four pages more than the caches of the processor hold (*assumed*: the time
+    grew faster than the number of nodes did). Texts have the same fault with less of it: 290 ms with four pages. **When what holds them is woken as well, they are rendered within it and put in their place once.**
+    Each half of the change was taken away by itself, 5 seconds each, the longest turn of the members with one page and with four:
+
+    | | 1 page | 4 pages |
+    |---|---|---|
+    | As it was | 589 ms | 7,581 ms |
+    | More than 64 that changed are drawn as one | 247 ms | 304 ms |
+    | Members without `ui::Picture` | 174 ms | 474 ms |
+    | Both, as it is now | 43 ms | 50 ms |
+
+    *For lurq:* it could note where each component lies, or look for all that were rendered in one pass in one walk. To show it: a window with 8,000 boxes, 2,000 of them components with a signal of their own; set all signals before one pass, and then the same with one signal of what holds them.
+12. **A picture drawn from the decoded pixels is the same picture.** *Observed:* 32 members of eight sizes between 16 and 96, with and without a ring, a frame and half the opacity, were drawn by the graphics card in a window nobody saw, with `ui::Picture` and without. No pixel of the 900 by 400 differs, once the picture is cut by
+    the round box around it as before. With round corners of its own 798 pixels at the edges did, by up to 48 of 255. The pictures were taken with the profiler's `screenshots`; the program is not kept.
+13. **The window waited for the thread that decodes pictures of the plugin.** *Observed:* 1,999 that were another one or of another size each time took 0.3 to 0.4 s, 120 µs for each instead of 12. Each told by itself what it showed and how large, and that woke the thread, which went through all these wishes, and through the files, under the lock
+    the next node needed. When that thread was made to wait 100 ms before it looked, the same pages took 41 to 88 ms. **The worst was not among the pages measured at first,** which had two pictures: with 576 different ones, as many as a package and an activity can have together, one turn took 2.5 s and the window worked 79 % of its time, for
+    the thread also added up all files for each of them. Now the thread has the wishes for itself, and the window only leaves it what changed (`pictures/wishes.rs`); the thread holds what the window needs for as long as it takes to take the news, to look at one file, or to go once through the files. To wake it once
+    after each turn would not have been enough: it also looks after each picture it made and each file that comes.
+14. **A store that drops what was asked for longest ago is none for a page that shows more than fits.** *Observed* with the change of findings 11 and 12: the page noted that the picture of a member had come and drew it some turns later, and until then only lurq's store of decoded pictures had it, 128 MiB for the whole window. With more members
+    than that holds, the picture was gone again by the time the member was drawn, and was asked for anew. So a page that stood still decoded about 1,100 pictures a second without an end, most places stayed empty, and every other picture of the window was pushed out of that store with them. Now the pages of a window keep the pictures
+    themselves while they show them, 64 MiB at most, decode each once and put nothing into lurq's store. What finds no room is letters. *Read* in the source of lurq 0.90 (`src/images/decoded/cache.rs`): `state()` tells what is there without making it newer, and so what the pages take from there does not change what goes next.
+15. **What a page shows has to be known as a whole before anything is let go of.** *Observed* with the change of finding 14: each node said for itself what it shows as it was drawn, and the picture that only the node before it had shown was let go of a moment before the next one asked for it. So members who only changed
+    nodes went blank for 3 to 4 frames and were decoded anew, and a page on which 1,999 of them move one seat with every page decoded 23,888 in 7.5 s and had none of them at the end. Now the board says what all nodes of the page show as its turn begins, in one step: what is new has its place, then what is gone goes, then
+    who waits has the room. Nothing has to be held for a node that is drawn some turns later, because none asks for anything. What was still being decoded when it was let go of and is shown again is waited for and not decoded twice. One thing more follows from it: who shows a picture that counts no more is drawn in
+    the same turn, or its pixels would be held beside the 64 MiB for as long as it waits.
+16. **The plugin's own pictures do not go blank when they change places, but a size can be made twice.** *Read:* a file and its pixels stay for as long as the page that is drawn or the newest one names it, which is known for the whole page; and no size of a picture goes before all sizes are there that are wished. What goes is a
+    size that nothing wishes at the moment in which the thread looks, and that can be between two nodes of the same picture in two sizes. *Observed* with 250 pictures in two sizes each, in reverse order with each page, 29 pages, in release: in all 58,000 places looked at there was a picture, and in its own size; but in each of the
+    29 some had been let go of and were made again after it.
+
 ## Measurements
 
 | What | Value | How often measured, how to repeat |
@@ -166,12 +205,109 @@ asks for frames: false
 | 2,000 nodes, a few changes, 30 times a second | 1.2 ms of the window's thread a page with 3 changes, 5.8 ms with 30: 4 and 17 % of its time | 300 pages each, `plugin_page_load list` |
 | 2,000 nodes, all new | 41 to 51 ms, once | six kinds of pages and a list |
 | The same each time | 43 ms a page | 10 pages, `turns` |
-| Whatever changes, one page or four | 15 to 34 % of the window's time; a single turn up to 149 ms, that of 1,999 buttons with another fill | 4 seconds each, three times, `share`; four of the twelve are the next line |
-| The opacity, the fill or the ink of 1,999 nodes, or all buttons off | 29 to 34 %. While colours blended it was 52 to 60 % for the first three, for the frames of the blend were not counted | 4 seconds each, three times after and twice before, on one PC, `share` |
-| 1,999 members who have pictures, another member or opacity each time | 1 page: 37 %, a single turn up to 0.57 s. 2 pages: 50 %, 0.94 s. 4 pages: 77 to 81 %, 3 to 5 s. So the third holds only for turns of up to 500 ms, more than which none counts | 20 seconds each, in a review, with pages that `plugin_page_load` does not have |
-| 1,999 texts of another ink | one turn 81 ms alone, 146 ms beside another full page | the same review |
+| Whatever changes, one page or four | 21 to 33 % of the window's time, 15 % for one who speaks; a single turn up to 91 ms. Before finding 11 up to 153 ms | the twelve of `share`, 4 seconds each, in the table below |
+| The opacity, the fill or the ink of 1,999 nodes, or all buttons off | 27 to 31 %. While colours blended it was 52 to 60 % for the first three, for the frames of the blend were not counted | 4 seconds each, `share` |
+| 1,999 members who have pictures, another member or opacity each time | 28 to 31 %, a single turn up to 59 ms. Before finding 11 35 to 84 % and up to 8 s | 20 seconds each, in the table below, `kinds Face` |
+| 1,999 of any kind, in any way another one | at most 37 %, a single turn up to 0.15 s, and 0.23 s where every node is new (links of a word and a number; the next row has long ones). Before finding 13 up to 0.41 s with two pictures of the plugin, and 2.5 s with 576 | 4 to 8 seconds each, one page and four, `kinds` |
+| 1,999 links of 95 letters with a fill, a border and a shadow, each new each time | 32 to 34 %, a single turn up to 214 ms with one page and 235 ms with four. Another run with a program of its own, while other builds ran, had 279 and 271 ms | 5 to 8 seconds each, three times, `kinds LongLink All` |
+| 1,999 members with another picture each, 20 wide | All there after 2.2 s with one page and 17 s with four, which is how long it takes to draw 64 at a time in the turns there are | once, in the table below, `crowds` |
 | 256 KiB of new texts | 33 ms | 10 pages, `texts` |
 | Decoding a picture of 4,096 by 4,096 | 85 ms on its own thread, and 1.2 ms at most of the window's meanwhile | 64 in a row, `pictures` |
+
+Members with pictures, 20 seconds each: the part of the window's time, the longest turn, and the most memory of the program.
+
+| 1,999 members | Before | | | Now | | |
+|---|---|---|---|---|---|---|
+| Another member, 1 page | 37 % | 580 ms | 124 MiB | 30 % | 52 ms | 76 MiB |
+| 2 pages | 51 % | 1,028 ms | 212 MiB | 31 % | 58 ms | 116 MiB |
+| 4 pages | 84 % | 8,050 ms | 385 MiB | 29 % | 59 ms | 208 MiB |
+| Another opacity, 1 page | 35 % | 542 ms | 123 MiB | 31 % | 47 ms | 80 MiB |
+| 2 pages | 47 % | 872 ms | 212 MiB | 29 % | 50 ms | 117 MiB |
+| 4 pages | 70 % | 2,053 ms | 391 MiB | 28 % | 53 ms | 210 MiB |
+
+Pictures of the plugin before finding 13 and after, 8 seconds each (the 576 different ones before: 6), once:
+
+| 1,999 of | Another one each time, 1 page | 4 pages | Another size, 1 page | 4 pages | Another opacity, 1 page | 4 pages |
+|---|---|---|---|---|---|---|
+| One of two pictures, before | 33 %, 318 ms | 31 %, 313 ms | 34 %, 297 ms | 33 %, 309 ms | 30 %, 100 ms | 29 %, 211 ms |
+| now | 20 %, 42 ms | 24 %, 58 ms | 29 %, 49 ms | 29 %, 56 ms | 29 %, 51 ms | 29 %, 66 ms |
+| Button with one of two, before | 35 %, 323 ms | 33 %, 324 ms | 31 %, 126 ms | 31 %, 241 ms | 31 %, 126 ms | 30 %, 227 ms |
+| now | 26 %, 65 ms | 30 %, 96 ms | 30 %, 83 ms | 30 %, 78 ms | 30 %, 92 ms | 30 %, 86 ms |
+| One of 576 pictures, before | 79 %, 2,474 ms | 67 %, 2,458 ms | not measured | not measured | not measured | not measured |
+| now | 30 %, 45 ms | 28 %, 55 ms | 31 %, 44 ms | 29 %, 69 ms | not measured | 27 %, 51 ms |
+
+Members with pictures did not change with it: three times each in turn, 50 to 53 ms before and 51 to 58 after with one page, 59 to 60 and 53 to 66 with four. One run of 8 seconds had a turn of 98 ms, which did not come again.
+
+Pages that stand still and show members with another picture each, before finding 14 and now, each once in a program of its own: how many pictures were drawn in the end and when the last one came, how many were decoded, how long the window worked for it, its longest turn, and the most memory of the program.
+
+| Members | | Pictures | Decoded | The window worked | Longest turn | Memory |
+|---|---|---|---|---|---|---|
+| 400, 96 wide, 1 page | before | 400 after 0.4 s | 400 | 0.02 s | 4 ms | 103 MiB |
+| | now | 400 after 0.4 s | 400 | 0.03 s | 6 ms | 103 MiB |
+| 999, each 20 and 30 wide, 1 page | before | 1,998 after 2.0 s | 1,998 | 0.25 s | 23 ms | 133 MiB |
+| | now | 1,998 after 2.2 s | 1,998 | 0.32 s | 23 ms | 134 MiB |
+| 1,999, 20 wide, 1 page | before | 1,999 after 1.9 s | 1,999 | 0.23 s | 25 ms | 183 MiB |
+| | now | 1,999 after 2.2 s | 1,999 | 0.33 s | 26 ms | 184 MiB |
+| The same on 4 pages | before | 7,996 after 17.0 s | 1,999 | 3.3 s | 45 ms | 294 MiB |
+| | now | 7,996 after 17.4 s | 1,999 | 3.3 s | 69 ms | 299 MiB |
+| 1,999, 96 wide, 1 page | before | 589, and no more after 0.6 s | 22,338 in 20 s, without an end | 2.3 s of 20 | 21 ms | 393 MiB |
+| | now | 455 after 0.8 s, 1,544 are letters | 455 | 0.15 s | 60 ms | 244 MiB |
+| 999, each 96 and 64 wide, 1 page | before | 1,998 after 4.1 s | 4,135 | 0.5 s | 21 ms | 327 MiB |
+| | now | 630 after 0.9 s, 1,368 are letters | 630 | 0.16 s | 52 ms | 185 MiB |
+| The same on 2 pages | before | 2,323, and no more after 5.7 s | 11,974 in 20 s, without an end | 3.4 s of 20 | 39 ms | 509 MiB |
+| | now | 1,260 after 2.2 s, 2,736 are letters | 630 | 0.4 s | 51 ms | 228 MiB |
+
+The pages that change did not change with it, 5 seconds each, once before and once now: members with pictures 47 and 43 ms with one page and 53 and 55 with four, the 576 pictures of the plugin 47 and 42, and 57 and 52, buttons with one of two with four pages 78 and 85.
+
+Members on other seats with every page, before finding 15 and now, 12 seconds each and once, in programs of their own: how many pictures there were in the end, and how many were decoded for it.
+
+| 1,999 members who move one seat with every page | | Pictures at the end | Decoded | Part of the time | Longest turn |
+|---|---|---|---|---|---|
+| 1 page | before | 386 | 47,531 | 30 % | 39 ms |
+| | now | 1,999 | 1,999 | 30 % | 42 ms |
+| 4 pages | before | 7,996 | 2,055 | 29 % | 70 ms |
+| | now | 7,996 | 1,999 | 29 % | 69 ms |
+
+The others did not change with it. The pages that stand still (the table above), again once each: the same numbers of pictures and of decoded ones, the last after 0.4, 2.1, 2.0, 16.5, 0.7, 0.9 and 2.0 s, and a longest turn of 4, 21, 22, 47, 55, 55 and 54 ms. Members who change, 12 seconds each, the longest turn before and now: another member 56 and 46 ms with one page, 66 and 57 with four; another size 51 and 58, 60 and 64; nothing of the page before 157 and 168 with one page, 171 and 197 with four. The last was measured three times more, in turn: 163 to 169 before, 164 to 167 now.
+
+The twelve of `share`, 4 seconds each, once before and once after finding 11:
+
+| Page | Before | | Now | |
+|---|---|---|---|---|
+| One new before 1,999 texts | 33 % | 92 ms | 33 % | 91 ms |
+| Another one before 1,999 symbols | 31 % | 75 ms | 31 % | 74 ms |
+| Another width for 256 KiB of texts | 32 % | 32 ms | 31 % | 31 ms |
+| 1,900 texts crowded out and back | 27 % | 80 ms | 21 % | 26 ms |
+| Opacity of 1,999 nodes | 28 % | 23 ms | 29 % | 24 ms |
+| Off of 1,999 nodes | 30 % | 65 ms | 31 % | 47 ms |
+| Fill of 1,999 nodes | 33 % | 153 ms | 30 % | 56 ms |
+| Ink of 1,999 nodes | 31 % | 86 ms | 27 % | 23 ms |
+| 1,999 faces of one who speaks | 16 % | 12 ms | 15 % | 10 ms |
+| 1 full page, each new all the time | 28 % | 38 ms | 28 % | 36 ms |
+| 2 full pages | 25 % | 42 ms | 24 % | 40 ms |
+| 4 full pages | 29 % | 83 ms | 25 % | 46 ms |
+
+The page that is crowded out and back was another one at each change before, and is now at some: with the shorter turns it would else have come back to what was drawn each time there was a turn, and nothing would have been measured.
+
+The longest turn of each kind, in the worst of its ways but the one in which every node is new, which takes each of them 0.13 to 0.23 s now. Four seconds each, once, so a single number can be a tenth off or more. Before, the pages of another order only went to and fro between two orders. The 576 pictures were measured before finding 13 and not before 11, and only with another one each time:
+
+| 1,999 of | 1 page before | 4 pages before | 1 page now | 4 pages now |
+|---|---|---|---|---|
+| Row, column, stack | 99 ms | 450 ms | 99 ms | 70 ms |
+| Scroll | 140 ms | 475 ms | 82 ms | 91 ms |
+| Text | 94 ms | 327 ms | 76 ms | 78 ms |
+| One of two pictures of the plugin | 393 ms | 653 ms | 77 ms | 79 ms |
+| One of 576 pictures of the plugin | 2,474 ms | 2,458 ms | 78 ms | 79 ms |
+| Symbol | 118 ms | 418 ms | 82 ms | 74 ms |
+| Member without a picture | 212 ms | 533 ms | 80 ms | 104 ms |
+| Member with a picture | 556 ms | 2,845 ms | 83 ms | 82 ms |
+| Button with words | 158 ms | 472 ms | 76 ms | 89 ms |
+| Button with a symbol | 536 ms | 473 ms | 78 ms | 83 ms |
+| Button with a picture of the plugin | 348 ms | 604 ms | 92 ms | 96 ms |
+| Link | 222 ms | 520 ms | 102 ms | 149 ms |
+| Bar | 146 ms | 447 ms | 72 ms | 81 ms |
+| Clock | 148 ms | 324 ms | 68 ms | 70 ms |
+| Divider | 114 ms | 344 ms | 66 ms | 74 ms |
 
 ## Trial on a real machine
 
@@ -189,7 +325,7 @@ Pictures: `docs/spikes/assets/025/scene.png`
 
 - A timer made with `ctx.create_timeout` does nothing until `.start()`, and says nothing about it.
 - lurq draws whatever has an opacity and more than one thing in it into a layer, a texture as large as that. For 1,999 buttons as large as the page, which were off, the list of what is drawn had 1,999 of them, 5,982 MiB at 1,108 by 708 (counted from the list, not tried on a graphics card). So the client lets no
-  page have one: it fades the colours. `ui::Picture` draws more than one thing, so the picture of a member has its opacity on `PicturePart::Image` alone.
+  page have one: it fades the colours. `ui::Picture` draws more than one thing, so the picture of a member is drawn without it, and its opacity is on the pixels alone (finding 11 has the other reason).
 - A text with `max_lines` that has all the room it wants still begins a line at each break in it, and one that does not wrap does too. The client takes the breaks out.
 - A timer has the length it was made with, and making one costs a pass. The board has one for each power of two.
 

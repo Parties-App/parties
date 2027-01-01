@@ -5195,7 +5195,13 @@ They make a whole new state (`shown.rs`) and leave it for the window, which
 draws the newest when the page has its turn (`turns.rs`, `heart.rs`; 21,
 section 5.7). So the window never waits for them and never sees half a page.
 Pictures are decoded on one thread for all pages (`pictures/decoding.rs`), the
-pages by turns.
+pages by turns. What to decode next that thread finds in the wishes of all nodes
+that show one, of which there can be two thousand. It has them for itself: a
+node that shows another picture, or in another size, tells only that
+(`pictures/wishes.rs`), and the thread takes the news as a whole before it looks.
+So no node waits while it goes through them. What is wished meanwhile has the
+board stand in its line again. The news are never more than the wishes there are
+and those the thread knows of.
 
 **What a page cannot do to the window.** Its root is clipped to its place, with
 all shadows, rings and scrolls. One thing is drawn over the window: the hint of
@@ -5204,9 +5210,19 @@ of 60 characters at most and lies inside of the page. The names of its nodes
 begin with `page:` for the window and cannot be taken for ours. It has no key of
 its own, so every shortcut works while the keyboard is in it. All pages together
 have a third of the time of the window's thread, as long as no turn is longer
-than half a second (21, section 5.7). And no node is drawn into a
-layer, which is a texture as large as the node: fading goes into the colours
-(`look.rs`), and the picture of a member is faded by itself. What a page changes
+than half a second, and none that was measured is (21, section 5.7). For that,
+more than 64 nodes that changed are drawn as one, with all they lie in, and not
+each by itself (`shown.rs`); and a member is one component: the page waits
+itself for the pixels of the client's pictures, and draws those that came in its
+turns (`faces.rs`). All pages of a window keep these together, within one bound
+(`faces/kept.rs`; 21, section 5.7): a picture stays for as long as a node shows
+it, and what finds no room is letters. Which those are the board says for the
+whole page as its turn begins, and no node says it for itself as it is drawn: so
+nothing that is on the page before and after is decoded twice, whoever shows it.
+They do not go through lurq's store of decoded pictures, which is that of the
+whole window and drops the oldest. And no node is drawn into a layer, which is a
+texture as large as the node: fading goes into the colours (`look.rs`), and the
+pixels of a picture are faded by themselves. What a page changes
 does not blend either: each frame of a blend is work for each node in it, and
 the time of the pages counts turns. Only the control the person is on blends
 (`used.rs`). Only what is being pressed has a layer, as every control of ours.

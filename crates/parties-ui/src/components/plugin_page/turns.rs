@@ -5,9 +5,10 @@
 //! window did for it included, and then all pages of the client together are
 //! left alone for [`REST`] times as long. However many there are, they have a
 //! third of the thread's time, as long as no turn is longer than [`LONGEST`].
-//! Pages with very many pictures of members reach that and then have more, four
-//! of them most of the time: the numbers are in
-//! `docs/architecture/21-plugins.md`, section 5.7.
+//! What keeps turns that short is how a page is drawn: many nodes that changed
+//! as one ([`MAX_BY_THEMSELVES`](super::shown::MAX_BY_THEMSELVES)), and members
+//! without a component of their own ([`faces`](super::faces)). The numbers are
+//! in `docs/architecture/21-plugins.md`, section 5.7.
 //!
 //! Whoever has something to draw stands in a line, once, and goes to its end
 //! after its turn. So a page that always has something waits for each of the
@@ -21,13 +22,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::board::{Board, locked};
+use super::{
+    board::{Board, locked},
+    faces::Faces,
+};
 
 /// How many times as long as a turn took nobody has one after it.
 const REST: u32 = 2;
-/// More than this no turn counts. What took longer may be no page: the first
-/// picture of a window, or a computer that slept meanwhile. Where it is one, the
-/// pages have more than their part of the time.
+/// More than this no turn counts: the first picture of a window or a computer
+/// that slept meanwhile takes longer, and holds the pages up for a second at
+/// most. None of the pages that were measured takes as long, whatever they
+/// changed; one that did would have more than its part of the time.
 const LONGEST: Duration = Duration::from_millis(500);
 /// How long the first of the line has to begin its turn.
 const PATIENCE: Duration = Duration::from_millis(100);
@@ -35,14 +40,15 @@ const PATIENCE: Duration = Duration::from_millis(100);
 /// What tells the time. A test has one of its own.
 type WindowTime = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-/// The turns of the pages that share the thread of a window. Every copy is the
-/// same line.
+/// The turns of the pages that share the thread of a window, and the room they
+/// have together for the pictures of members. Every copy is the same.
 #[derive(Clone)]
 pub struct PageTurns(Arc<Turns>);
 
 struct Turns {
     time: WindowTime,
     line: Mutex<Line>,
+    faces: Faces,
 }
 
 struct Line {
@@ -73,6 +79,7 @@ impl PageTurns {
         Self(Arc::new(Turns {
             time: Arc::new(time),
             line: Mutex::new(line),
+            faces: Faces::default(),
         }))
     }
 
@@ -80,6 +87,10 @@ impl PageTurns {
     pub(super) fn of_the_client() -> Self {
         static ALL: LazyLock<PageTurns> = LazyLock::new(|| PageTurns::by(Instant::now));
         ALL.clone()
+    }
+
+    pub(super) fn faces(&self) -> &Faces {
+        &self.0.faces
     }
 
     pub(super) fn now(&self) -> Instant {

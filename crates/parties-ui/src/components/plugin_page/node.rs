@@ -25,11 +25,12 @@ use parties_plugin_api::page::{
 
 use super::{
     board::{PageBoard, Seen, locked},
+    faces::Face,
     focus::Heir,
     holders,
     look::{Dressed, Look, Paint, ink_of, role},
     moving::{moves, seconds_of, share_of, written},
-    pictures::{PixelSize, Pixels, Wish},
+    pictures::{PixelSize, Pixels, wishes::Wish},
     place::{Placed, Side, Sides, Stand, hugs, sides},
     symbols::symbol,
     used,
@@ -37,7 +38,7 @@ use super::{
 };
 use crate::{
     components::{
-        avatar::{AvatarLook, avatar},
+        avatar::{AvatarLook, avatar_with},
         control::{Role as Is, Said},
         icon::icon,
         surface::FILL,
@@ -233,15 +234,33 @@ fn face(of: &Drawing<'_>, member: u64) -> Built {
     let person = of.seen.shown.people.get(&member);
     let nobody = Avatar::monogram("");
     let shown = person.map_or(&nobody, |person| &person.avatar);
-    let look = AvatarLook::plain(square(of.node, AVATAR))
+    let size = face_size(of.node);
+    let look = AvatarLook::plain(size)
         .speaking(of.seen.shown.speaking.contains(&member))
-        .on_page(of.paint.seen);
-    let place = in_the_middle(of).child(avatar(&of.paint, shown, look));
+        .on_page();
+    let picture = match of.board.board().face(of.key) {
+        Face::Later => Some(Stack::new().size(size, size)),
+        Face::Here(pixels) => {
+            // Cut by what it lies in, as every other picture of a member is: by
+            // itself it is as round, but not at each pixel of the edge.
+            let pixels = covering(of, pixels, 0.0).size(size, size);
+            let round = Stack::new().size(size, size).rounded(size / 2.0).clip();
+            Some(round.child(pixels))
+        }
+        Face::Letters => None,
+    };
+    let drawn = avatar_with(&of.paint, picture, &shown.initials, look);
+    let place = in_the_middle(of).child(drawn);
     let is_quiet = of.node.name.is_some();
     match person.filter(|_| !is_quiet) {
         Some(person) => place.role(Is::Image).called(&person.name).into(),
         None => named(place, of).into(),
     }
+}
+
+/// How wide and high the picture of a member is in its node.
+pub(super) fn face_size(node: &Node) -> f32 {
+    square(node, AVATAR)
 }
 
 /// How wide and high something round or square is: as its node says, by the
@@ -346,11 +365,8 @@ impl NodeView {
     pub fn pixels(&self, of: &Drawing<'_>, picture: &Picture) -> Pixels {
         let size = self.known_size();
         if let Some(size) = size.filter(|(width, height)| *width > 0 && *height > 0) {
-            of.board.wishes(Wish {
-                of: self.number,
-                picture: picture.clone(),
-                size,
-            });
+            let picture = picture.clone();
+            of.board.wishes(self.number, Wish { picture, size });
         }
         of.board.pixels(picture, size)
     }

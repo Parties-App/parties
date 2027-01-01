@@ -20,9 +20,11 @@
 //! # When it is drawn
 //!
 //! A page changes as often as it likes and may be made to hurt. So all pages
-//! together have a third of the time of the window's thread, as far as
-//! [`turns`] can hold them to it, and each has its turn: the board keeps the
-//! newest page, and draws it then.
+//! together have a third of the time of the window's thread ([`turns`]), and
+//! each has its turn: the board keeps the newest page, and draws it then. Of
+//! two thousand nodes that changed each is not drawn by itself but all as one
+//! ([`shown`]), and pictures of members that come are drawn some after the
+//! others ([`faces`]).
 //!
 //! # What is not drawn yet
 //!
@@ -30,6 +32,7 @@
 //! its place empty: [`node::absent`].
 
 mod board;
+mod faces;
 mod focus;
 mod heart;
 mod hint;

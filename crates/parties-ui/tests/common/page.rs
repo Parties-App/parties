@@ -229,7 +229,7 @@ impl PageHarness {
         }
     }
 
-    fn clock(&self) -> Instant {
+    pub fn clock(&self) -> Instant {
         *self.clock.lock().expect("no panic")
     }
 
@@ -282,6 +282,12 @@ impl PageHarness {
     pub fn drawn(&mut self, act: impl FnOnce(&mut Self)) -> usize {
         let profiling = self.tree.profiling_handle();
         nodes_drawn(&profiling, || act(self))
+    }
+
+    /// Everything that is drawn anew in the passes of `act`.
+    pub fn renders(&mut self, act: impl FnOnce(&mut Self)) -> Vec<Render> {
+        let profiling = self.tree.profiling_handle();
+        renders(&profiling, || act(self))
     }
 
     /// All that is drawn in exactly the place of the node: what is behind it
@@ -427,6 +433,51 @@ pub fn nodes_drawn(profiling: &ProfilingHandle, act: impl FnOnce()) -> usize {
     let drawn = spans.filter(|span| span.phase == Phase::Rebuild);
     let in_a_pass = drawn.filter(|span| span.component.is_some_and(is_node));
     in_a_pass.count() + of_a_timer.count()
+}
+
+/// That a component was drawn anew.
+#[derive(Debug)]
+pub struct Render {
+    pub component: &'static str,
+    /// It was not drawn because what it lies in was, but put in its place alone.
+    pub is_by_itself: bool,
+}
+
+fn renders(profiling: &ProfilingHandle, act: impl FnOnce()) -> Vec<Render> {
+    let options = RecordingOptions {
+        detailed: true,
+        ..RecordingOptions::default()
+    };
+    let started = profiling.start_recording(options).expect("none runs");
+    act();
+    let report = profiling.end(started.id).expect("it runs");
+    let mut renders = Vec::new();
+    for sample in &report.samples {
+        let SampleData::Pass(pass) = &sample.data else {
+            continue;
+        };
+        assert_eq!(pass.dropped_spans, 0);
+        // They come by when they began.
+        let mut is_over_at = 0;
+        for span in pass
+            .spans
+            .iter()
+            .filter(|span| span.phase == Phase::Rebuild)
+        {
+            let Some(component) = span.component else {
+                continue;
+            };
+            let is_by_itself = span.start_ns >= is_over_at;
+            if is_by_itself {
+                is_over_at = span.end_ns;
+            }
+            renders.push(Render {
+                component,
+                is_by_itself,
+            });
+        }
+    }
+    renders
 }
 
 fn holds(element: lurq::node::ElementRef<'_>, node: lurq::core::NodeId) -> bool {

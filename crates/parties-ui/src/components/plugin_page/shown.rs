@@ -17,6 +17,12 @@ use super::{
 };
 use crate::components::control::INERT;
 
+/// So many nodes that changed are drawn anew each by itself. For each the toolkit
+/// looks through all that is in the window, this page and the others, for where
+/// it lies: two thousand nodes of four full pages took it seconds. More than
+/// these are drawn with all they lie in, from the root on: that is one.
+pub(super) const MAX_BY_THEMSELVES: usize = 64;
+
 /// See the module.
 #[derive(Clone, Default)]
 pub(super) struct Shown {
@@ -46,7 +52,8 @@ pub(super) struct Spot {
 pub(super) struct Wakes {
     /// All at once: with a part of them the window would show half of two pages.
     pub together: BTreeSet<Arc<str>>,
-    /// Members who are another picture or speak now: some after the others.
+    /// Members who have a picture now, another name, or speak: some after the
+    /// others.
     pub each: Vec<Arc<str>>,
 }
 
@@ -175,19 +182,57 @@ impl Shown {
                 continue;
             };
             let is_other = before.words.of(had) != self.words.of(spot.index)
-                || before.seen_at(had) != self.seen_at(spot.index);
+                || before.seen_at(had) != self.seen_at(spot.index)
+                || self.has_lost_a_face(before, spot.index);
             if is_other {
                 together.insert(Arc::clone(key));
             } else if self.is_another_member(before, spot.index) {
                 wakes.each.push(Arc::clone(key));
             }
         }
+        if wakes.together.len() > MAX_BY_THEMSELVES {
+            let holders = self.holders_of(&wakes.together);
+            wakes.together.extend(holders);
+        }
         wakes
+    }
+
+    /// All that these nodes lie in, up to the root.
+    fn holders_of(&self, keys: &BTreeSet<Arc<str>>) -> BTreeSet<Arc<str>> {
+        let parent_of = |key: &str| self.key_at(self.spots.get(key)?.parent?);
+        let mut holders = BTreeSet::new();
+        for key in keys {
+            let mut holder = parent_of(key);
+            // What holds one that is there already is there as well.
+            while let Some(key) = holder.filter(|key| !holders.contains(key)) {
+                holder = parent_of(&key);
+                holders.insert(key);
+            }
+        }
+        holders
     }
 
     /// How much is seen of the node at this place, from 0 to 1.
     pub fn seen_at(&self, index: u32) -> f32 {
         self.seen.get(index as usize).copied().unwrap_or(1.0)
+    }
+
+    /// Whether the member had a picture that is not theirs any more. Who shows it
+    /// is not drawn later: its pixels would be held for that and count nowhere.
+    fn has_lost_a_face(&self, before: &Self, index: u32) -> bool {
+        let Some(Element::Avatar(id)) = self.at(index).map(|node| &node.element) else {
+            return false;
+        };
+        let face_in = |shown: &Self| {
+            shown
+                .people
+                .get(id)?
+                .avatar
+                .picture
+                .as_ref()
+                .map(|it| it.key)
+        };
+        face_in(before).is_some_and(|had| face_in(self) != Some(had))
     }
 
     fn is_another_member(&self, before: &Self, index: u32) -> bool {

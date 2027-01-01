@@ -12,12 +12,16 @@ use common::tree_for;
 use lurq::{
     app::{App, Tree, component::Component, ctx::Ctx},
     core::Signal,
+    layout::quad::QuadContent,
     node::Element,
 };
 use parties_plugin_api::page::{Picture, TextRole};
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
-    fixtures::plugin_pages::{Thing, Told, cover},
+    fixtures::plugin_pages::{
+        Thing, Told, cover,
+        many::{crowd, crowded},
+    },
     theme::{self, LightId, Tokens},
 };
 
@@ -79,18 +83,63 @@ impl Window {
         }
     }
 
-    fn waits(&mut self, what: &str, is_so: impl Fn() -> bool) {
+    fn waits(&mut self, what: &str, is_so: impl Fn(&Self) -> bool) {
         let started = Instant::now();
-        while !is_so() {
+        while !is_so(self) {
             assert!(started.elapsed() < Duration::from_secs(60), "never: {what}");
             std::thread::sleep(Duration::from_millis(2));
             self.pass();
         }
     }
 
+    fn pictures(&self) -> usize {
+        let quads = self.1.painted_quads().into_iter();
+        quads
+            .filter(|quad| matches!(quad.content, QuadContent::Image { .. }))
+            .count()
+    }
+
     fn reads(&self) -> Vec<String> {
         let nodes = common::audit::nodes(&self.1);
         nodes.into_iter().filter_map(|node| node.text).collect()
+    }
+}
+
+fn window(slot: &Signal<PageBoard>) -> Window {
+    let mut app = App::new();
+    theme::install(&mut app);
+    let mut tree = tree_for(&app, false);
+    tree.resize(400, 300);
+    tree.mount_root::<Room>(&mut app, RoomProps(slot.clone()));
+    let mut window = Window(app, tree);
+    window.pass();
+    window
+}
+
+#[test]
+fn a_page_that_is_closed_keeps_no_picture_of_a_member() {
+    /// Two members, in the smallest of the sizes.
+    const TWO: usize = 2 * 48 * 48 * 4;
+    let begun = Instant::now();
+    let turns = PageTurns::by(move || begun);
+    let (first, _held) = board(&turns);
+    let (second, _held) = board(&turns);
+    first.set_people(crowd(2, 48));
+    first.show(&crowded(2, &[20.0]));
+    second.show(&image("two", 100.0).page());
+    let slot = Signal::new(first.clone());
+    let mut window = window(&slot);
+    for decoded in [2, 4] {
+        // That one is decoded counts as soon as it begins.
+        window.waits("the pictures", |window| window.pictures() == 2);
+        assert_eq!(first.faces_decoded(), decoded);
+        // It counts for all that take turns with it.
+        assert_eq!(second.face_bytes(), TWO);
+        slot.set(second.clone());
+        window.pass();
+        assert_eq!(first.face_bytes(), 0);
+        slot.set(first.clone());
+        window.pass();
     }
 }
 
@@ -102,33 +151,27 @@ fn a_view_with_another_board_leaves_nothing_of_the_one_before() {
     let (second, _held) = board(&turns);
     first.show(&image("one", 60.0).page());
     second.show(&image("two", 100.0).page());
-    let mut app = App::new();
-    theme::install(&mut app);
-    let mut tree = tree_for(&app, false);
-    tree.resize(400, 300);
     let slot = Signal::new(first.clone());
-    tree.mount_root::<Room>(&mut app, RoomProps(slot.clone()));
-    let mut window = Window(app, tree);
-    window.pass();
+    let mut window = window(&slot);
     assert_eq!(window.reads(), ["one"]);
     let picture = Picture::Packed("cover.png".to_owned());
     let file = cover(200, [1, 2, 3], [1, 2, 3]);
     first.set_picture(&picture, Some(file.clone()));
     let bytes = |side: usize| side * side * 4;
-    window.waits("the first", || first.picture_bytes() == bytes(60));
+    window.waits("the first", |_| first.picture_bytes() == bytes(60));
 
     slot.set(second.clone());
     window.pass();
     assert_eq!(window.reads(), ["two"]);
     // Nobody has the first any more, so all of it goes.
     drop(first);
-    window.waits("the end of it", || Arc::strong_count(&held_by_first) == 1);
+    window.waits("the end of it", |_| Arc::strong_count(&held_by_first) == 1);
 
     // What the second one shows no more is let go of there as well.
     second.set_picture(&picture, Some(file));
-    window.waits("the second", || second.picture_bytes() == bytes(100));
+    window.waits("the second", |_| second.picture_bytes() == bytes(100));
     second.show(&image("three", 10.0).page());
     window.pass();
-    window.waits("the small one", || second.picture_bytes() == bytes(10));
+    window.waits("the small one", |_| second.picture_bytes() == bytes(10));
     assert_eq!(window.reads(), ["three"]);
 }

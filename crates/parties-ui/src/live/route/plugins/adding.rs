@@ -2,15 +2,20 @@
 //!
 //! Every press about a file says which one it is for, and so does every answer
 //! of the driver: what comes too late finds nothing. What is sent is the file
-//! the dialog showed, known by its hash.
+//! the dialog showed, known by its hash, and only while the party has what the
+//! dialog said of it. Else it is read again, and the next question is another
+//! one with a number of its own.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+
+use parties_core::{AddPluginError, PluginFile};
 
 use super::super::super::effect::{AddingCall, AddingDone, Effect, PluginCall};
 use super::super::super::project::plugins::{
     adds, dialog, knows_all, name_in, next, not_added_notice,
 };
-use super::super::super::source::{SessionKey, SessionSource};
+use super::super::super::source::{SessionKey, SessionSource, Sources};
 use super::super::super::text;
 use super::super::super::view::{AddingStep, NotAdded, ViewState};
 use super::call;
@@ -51,14 +56,19 @@ pub(super) fn approve(
     if !knows_all(&file.abilities) {
         return None;
     }
-    let file = Arc::clone(file);
-    let turns_on = !file.is_update;
-    adding.step = AddingStep::Sending {
+    let (step, send) = sending(Arc::clone(file));
+    adding.step = step;
+    Some(call(session, PluginCall::Adding(number, send)))
+}
+
+/// The file goes to the party. One that the question called new is turned on.
+fn sending(file: Arc<PluginFile>) -> (AddingStep, AddingCall) {
+    let step = AddingStep::Sending {
         file: Arc::clone(&file),
         percent: 0,
     };
-    let send = AddingCall::Send { file, turns_on };
-    Some(call(session, PluginCall::Adding(number, send)))
+    let turns_on = !file.is_update();
+    (step, AddingCall::Send { file, turns_on })
 }
 
 /// "Stop". The driver ends what is held no longer. The party may have had all
@@ -79,7 +89,7 @@ pub(super) fn stop(view: &mut ViewState, session: SessionKey, number: AddNumber)
 }
 
 /// "Try again", with the same file: read once more when that failed, and else
-/// sent without another question.
+/// sent without another question, as long as the one that was asked holds.
 pub(super) fn again(
     view: &mut ViewState,
     session: &SessionSource,
@@ -93,19 +103,8 @@ pub(super) fn again(
         return None;
     }
     let (step, what) = match why {
-        NotAdded::Unread { path, .. } => {
-            let path = path.clone();
-            (reading(path.clone(), now_ms), AddingCall::Read(path))
-        }
-        NotAdded::Unsent { file, .. } => {
-            let (file, percent) = (Arc::clone(file), 0);
-            let turns_on = !file.is_update;
-            let send = AddingCall::Send {
-                file: Arc::clone(&file),
-                turns_on,
-            };
-            (AddingStep::Sending { file, percent }, send)
-        }
+        NotAdded::Unread { path, .. } => reading(path.clone(), now_ms),
+        NotAdded::Unsent { file, .. } => sending(Arc::clone(file)),
     };
     Some(begin(view, key, step, what))
 }
@@ -140,12 +139,29 @@ pub(in crate::live::route) fn cancel(view: &mut ViewState) {
     }
 }
 
-fn reading(path: std::path::PathBuf, since: i64) -> AddingStep {
-    AddingStep::Reading {
-        path,
+/// The file is read here.
+fn reading(path: PathBuf, since: i64) -> (AddingStep, AddingCall) {
+    let step = AddingStep::Reading {
+        path: path.clone(),
         since,
         is_said: false,
-    }
+    };
+    (step, AddingCall::Read(path))
+}
+
+/// Only the owner adds. Of somebody who is that no more nothing goes on but
+/// what is sent already, until the party answers, and what there is only to
+/// read. Before a press, so that it finds nothing, and after every turn.
+pub(super) fn follow_owners(view: &mut ViewState, sources: &Sources) {
+    let owned = |key: SessionKey| {
+        let session = sources.sessions.iter().find(|one| one.key == key);
+        session.is_some_and(|session| session.data.owned())
+    };
+    view.admin.plugins.adding.keep(|session, step| match step {
+        AddingStep::Sending { .. } | AddingStep::Arrived { .. } => true,
+        AddingStep::Failed { why, .. } if next(why, true) == AddNext::Nothing => true,
+        _ => owned(session),
+    });
 }
 
 /// The dialog that is due for the party in front, when no other dialog is open.
@@ -201,8 +217,9 @@ pub(super) fn settle(
     };
     match (&adding.step, done) {
         (AddingStep::Choosing, AddingDone::Chosen(Some(path))) => {
-            adding.step = reading(path.clone(), now_ms);
-            return call(session, PluginCall::Adding(number, AddingCall::Read(path)));
+            let (step, read) = reading(path, now_ms);
+            adding.step = step;
+            return call(session, PluginCall::Adding(number, read));
         }
         (AddingStep::Choosing, AddingDone::Chosen(None)) => {
             plugins.adding.end(session, number);
@@ -234,6 +251,12 @@ pub(super) fn settle(
             AddingDone::Added { result, turned_on },
         ) => {
             let file = Arc::clone(file);
+            if result == Err(AddPluginError::PartyChanged) {
+                // The question did not hold any more: here comes the right one.
+                plugins.hear(session);
+                let (step, read) = reading(file.path.clone(), now_ms);
+                return begin(view, session, step, read);
+            }
             if let Err(error) = result {
                 fails(
                     view,

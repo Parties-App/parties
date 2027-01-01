@@ -848,7 +848,7 @@ plugins-file-none = { $file } is not a plugin. The file of a plugin ends in .ppl
 plugins-file-damaged = { $file } is damaged. Get it once more from whoever made it.
 
 # $file (String) - the name of the file
-# $most (String) - "64 MB"
+# $most (String) - "64.0 MB"
 plugins-file-too-large = { $file } is too large. A plugin has { $most } at most.
 
 # $file (String) - the name of the file

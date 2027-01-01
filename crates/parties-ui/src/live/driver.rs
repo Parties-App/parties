@@ -37,7 +37,7 @@
 //! | Stills of the streams on the tiles | Asked for: `MAX_SHOWN_STILLS` (in `limits`), the streams whose tiles are drawn, in the room or in the strip; the newest wish wins. Held: a copy of each still the engine holds for the session, which is bounded there (`parties_core::limits::MAX_HELD_STREAM_PREVIEWS`, and one for each own share), and of the one it took the place of: two PNGs a stream, of at most 384 KiB each |
 //! | Surfaces of the streams on show | `MAX_SHOWN_STREAMS` (in `limits`): one per stream of the list a turn gives, which is that long at most, and one longer on a phone that films. Each holds one picture of the toolkit and the buffers it recycles; what that costs is said there |
 //! | Freezes of the watched streams | A window per stream the statistics of a session list, each of `MAX_FREEZE_MARKS` marks at most |
-//! | Plugins that are added from a file | One for each session, each with a task ([`adding`]) that ends when the window holds it no longer. Dialogs of the shell: `MAX_PLUGIN_CHOICES` (in `limits`). Files that are read: one at a time, which is the core's bound |
+//! | Plugins that are added from a file | One for each session, each with a task ([`adding`]) that ends when the window holds it no longer. Dialogs of the shell: `MAX_PLUGIN_FILE_DIALOGS` (in `limits`). Files that are read: one at a time, which is the core's bound |
 //! | The party the join dialog asks about | One: the newest wish wins, a query for an older one is dropped. How many queries a minute, and how many at once, is the engine's bound |
 //!
 //! # The address of the join dialog

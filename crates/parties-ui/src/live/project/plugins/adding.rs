@@ -65,9 +65,9 @@ pub(in crate::live) fn dialog(adding: &Adding, is_there: bool) -> Option<PluginD
         AddingStep::Asking { file, .. } => Some(PluginDialog::Add(PluginOffered {
             number: adding.number,
             name: name_in(file),
-            is_update: file.is_update,
+            is_update: file.is_update(),
             about: about(file),
-            abilities: abilities(&file.abilities, file.is_update),
+            abilities: abilities(&file.abilities, file.is_update()),
             approves: knows_all(&file.abilities),
         })),
         AddingStep::Failed { why, .. } => {
@@ -107,6 +107,7 @@ pub(in crate::live) fn next(why: &NotAdded, is_there: bool) -> AddNext {
             AddPluginError::Disconnected if is_there => AddNext::Again(Press::Acts),
             AddPluginError::Disconnected => AddNext::Again(Press::Rests),
             AddPluginError::Full
+            | AddPluginError::PartyChanged
             | AddPluginError::NotWhatWasShown
             | AddPluginError::NotApproved(_) => AddNext::Nothing,
         },
@@ -132,7 +133,7 @@ fn not_added(why: &NotAdded) -> (String, String) {
 fn not_taken(file: &PluginFile, error: &AddPluginError) -> (String, String) {
     let name = name_in(file);
     let is_not_there = || {
-        if file.is_update {
+        if file.is_update() {
             msg::plugins_not_updated(&name)
         } else {
             msg::plugins_not_added(&name)
@@ -151,7 +152,8 @@ fn not_taken(file: &PluginFile, error: &AddPluginError) -> (String, String) {
             msg::plugins_may_be_missing(&name),
             msg::plugins_add_disconnected().to_owned(),
         ),
-        AddPluginError::NotWhatWasShown => (
+        // After the first of these another question is asked instead.
+        AddPluginError::PartyChanged | AddPluginError::NotWhatWasShown => (
             msg::plugins_not_approved(&name),
             msg::plugins_add_other_file(&name),
         ),
@@ -180,8 +182,8 @@ fn refused(file: &str, fault: PluginPackageFault) -> String {
 
 fn about(file: &PluginFile) -> String {
     let (version, publisher) = (line(&file.version), line(&file.publisher));
-    match file.installed.as_deref().filter(|_| file.is_update) {
-        Some(old) => msg::plugins_update_text_file(&version, &line(old), &publisher),
+    match file.installed.as_ref().filter(|_| file.is_update()) {
+        Some(old) => msg::plugins_update_text_file(&version, &line(&old.version), &publisher),
         None => msg::plugins_add_text(&version, &publisher),
     }
 }

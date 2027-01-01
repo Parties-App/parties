@@ -58,7 +58,7 @@
 //! | [`KEY_CANCEL_AGAIN`] | How often an authenticator is told again that the user ended its request, until it lets go; not a bound of anything that grows |
 //! | [`KEY_LOOKING`] | A request the authenticator has said nothing about yet shows its first step, with the way to cancel it; not a bound of anything that grows |
 //! | [`PLUGIN_READING_SAID_AFTER`] | The page says that the file of a plugin is still read, with the way to stop it; not a bound of anything that grows |
-//! | [`MAX_PLUGIN_CHOICES`] | One more file dialog for a plugin, while so many are open, is not opened: it is answered as if the user had closed it |
+//! | [`MAX_PLUGIN_FILE_DIALOGS`] | One more file dialog for a plugin, while so many are open, is not opened: it is answered as if the user had closed it |
 //! | [`MAX_FILE_NAME_SHOWN`] | A longer name of a file is cut in its middle where a sentence says it |
 //! | [`KEY_UNSEEN`] | "Plug in your security key" says what to do with a key that is in already; not a bound of anything that grows |
 //!
@@ -423,7 +423,7 @@ pub const PLUGIN_READING_SAID_AFTER: Duration = Duration::from_millis(300);
 /// How many dialogs that ask for the file of a plugin are open at once: one
 /// for each party the client can be in. One of a party that was left stays on
 /// the screen until the user closes it.
-pub const MAX_PLUGIN_CHOICES: usize = parties_core::limits::MAX_SESSIONS;
+pub const MAX_PLUGIN_FILE_DIALOGS: usize = parties_core::limits::MAX_SESSIONS;
 
 /// How many characters of the name of a file stand in a sentence about it:
 /// two lines of a dialog. A system allows four times as many.

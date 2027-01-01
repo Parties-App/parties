@@ -1,7 +1,6 @@
 //! Adding a plugin from a file: what is in it, before anything is sent, and
 //! then all that makes it a plugin of the party.
 
-use std::collections::HashSet;
 use std::fs::File;
 use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
@@ -10,7 +9,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use parties_plugin_api::{Package, PackageError};
 use parties_proto::limits::MAX_PLUGIN_PACKAGE_LEN;
-use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::PluginPackageFault;
 use sha2::{Digest as _, Sha512};
 use tokio::sync::Semaphore;
@@ -22,7 +20,7 @@ use crate::limits::TRANSFER_PROGRESS_INTERVAL;
 use crate::limits::plugin_admin::{
     PLUGIN_ANNOUNCE_AGAIN, PLUGIN_ANNOUNCE_TRIES, PLUGIN_READ_TIMEOUT,
 };
-use crate::plugins::{AddPluginError, AddStep, PluginFile, PluginFileError};
+use crate::plugins::{AddPluginError, AddStep, InstalledPlugin, PluginFile, PluginFileError};
 use crate::transfer::worker::{Hashed, Token};
 use crate::transfer::{TransferError, UploadSource};
 
@@ -45,12 +43,20 @@ impl SessionHandle {
     ) -> Result<PluginFile, PluginFileError> {
         let spoken = language.to_owned();
         let mut file = in_time(move || read(path, &spoken)).await?;
-        let list = self.list_plugins(language).await;
-        let list = list.map_err(PluginFileError::List)?;
-        if let Some(plugin) = list.plugins.iter().find(|one| one.info.id == file.id) {
-            replaces(&mut file, plugin);
-        }
+        let installed = self.installed(&file.id, language).await;
+        file.replaces(installed.map_err(PluginFileError::List)?);
         Ok(file)
+    }
+
+    /// What the party has of a plugin now.
+    async fn installed(
+        &self,
+        id: &str,
+        language: &str,
+    ) -> Result<Option<InstalledPlugin>, RequestError> {
+        let plugins = self.list_plugins(language).await?.plugins;
+        let plugin = plugins.iter().find(|one| one.info.id == id);
+        Ok(plugin.map(|plugin| InstalledPlugin::from(&plugin.info)))
     }
 
     /// Adds the plugin a person was shown, or updates it: sends the file,
@@ -58,6 +64,10 @@ impl SessionHandle {
     /// `on_step` is told of every step, and at most every
     /// [`TRANSFER_PROGRESS_INTERVAL`]
     /// how much was sent. This does not turn on a plugin that is new.
+    ///
+    /// What the party has of the plugin has to be what it had when the file was
+    /// read: a person was asked about that. If it is not, nothing is sent
+    /// ([`AddPluginError::PartyChanged`]).
     ///
     /// Dropping the call stops it. What the server had whole by then may be
     /// installed, and from [`AddStep::Approving`] on it may be approved as well:
@@ -73,7 +83,7 @@ impl SessionHandle {
     ) -> Result<(), AddPluginError> {
         let sent = Arc::new(AtomicU64::new(0));
         let source = UploadSource::Path(file.path.clone());
-        let mut installing = core::pin::pin!(self.install(source, file.read(), Arc::clone(&sent)));
+        let mut installing = core::pin::pin!(self.install(source, file, Arc::clone(&sent)));
         let mut ticks = interval(TRANSFER_PROGRESS_INTERVAL);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut said = None;
@@ -108,10 +118,18 @@ impl SessionHandle {
     async fn install(
         &self,
         package: UploadSource,
-        read: Hashed,
+        file: &PluginFile,
         sent: Arc<AtomicU64>,
     ) -> Result<String, AddPluginError> {
+        let read = file.read();
         let token = self.announce_in_turn(read).await?;
+        // Asked after the announcement: whatever arrived before it is in the
+        // list, and another package that is announced after it ends this one.
+        // Nothing that depends on the language is looked at.
+        let installed = self.installed(&file.id, "en").await;
+        if installed.map_err(super::refused)? != file.installed {
+            return Err(AddPluginError::PartyChanged);
+        }
         let installed = self.send_package(package, read, token, sent).await;
         Ok(installed?)
     }
@@ -197,7 +215,6 @@ fn read(path: PathBuf, language: &str) -> Result<PluginFile, PluginFileError> {
         publisher: about.publisher.clone(),
         abilities: manifest.abilities(),
         installed: None,
-        is_update: false,
         sha512: Sha512::digest(&bytes).into(),
         size: bytes.len() as u64,
         path,
@@ -220,20 +237,6 @@ fn refused(error: PackageError) -> PluginFileError {
     PluginFileError::Refused {
         fault: error.fault().unwrap_or(PluginPackageFault::Damaged),
         reason: error.to_string(),
-    }
-}
-
-/// `file` is another package of a plugin the party has.
-fn replaces(file: &mut PluginFile, plugin: &ListedPlugin) {
-    file.installed = Some(plugin.info.version.clone());
-    file.is_update = plugin.info.is_update;
-    let abilities = plugin.info.abilities.iter();
-    let approved: HashSet<&str> = abilities
-        .filter(|ability| ability.approved)
-        .map(|ability| ability.capability.as_str())
-        .collect();
-    for ability in &mut file.abilities {
-        ability.approved = approved.contains(ability.capability.as_str());
     }
 }
 

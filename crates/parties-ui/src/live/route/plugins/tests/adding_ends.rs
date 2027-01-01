@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use parties_core::AddPluginError;
+use parties_core::{AddPluginError, PluginFileError, TransferError};
 use parties_proto::v2::PluginState;
 
 use super::super::super::super::effect::{AddingCall, AddingDone};
@@ -201,6 +201,53 @@ fn nothing_is_held_of_a_session_that_is_over() {
         assert!(!page.holds());
         page.wait(0);
         assert!(page.toasts().is_empty());
+    }
+}
+
+/// The party was left before its list had the plugin that was added.
+#[test]
+fn nobody_waits_for_a_plugin_of_a_session_that_is_over() {
+    let mut page = Page::with(&two());
+    let number = page.sends(sketch(false));
+    page.answers(number, ADDED);
+    let adding = &mut page.view.admin.plugins.adding;
+    assert_eq!(adding.clone().take_added(NIGHT).as_deref(), Some(SKETCH));
+    page.sources.sessions.clear();
+    page.turn();
+    assert_eq!(page.view.admin.plugins.adding.take_added(NIGHT), None);
+}
+
+/// A step that panicked says what its call comes to (`driver/adding.rs`), and
+/// the button can be pressed again after each of them.
+#[test]
+fn after_a_step_that_broke_the_button_works_again() {
+    let io = std::io::ErrorKind::Other;
+    for (at, done) in [
+        AddingDone::Chosen(None),
+        AddingDone::Read(Err(PluginFileError::Io(io))),
+        AddingDone::Added {
+            result: Err(AddPluginError::Failed(TransferError::Io(io))),
+            turned_on: None,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut page = Page::with(&two());
+        let number = match at {
+            0 => {
+                page.press(PluginCommand::AddFromFile);
+                page.step().0
+            }
+            1 => page.chooses(),
+            _ => page.sends(sketch(false)),
+        };
+        assert_eq!(page.shown().adds, Press::Waits);
+        page.answers(number, done);
+        page.go(Command::CancelPrompt);
+        assert_eq!(page.shown().adds, Press::Acts, "{at}");
+        page.press(PluginCommand::AddFromFile);
+        assert!(matches!(page.step().1, AddingCall::Choose), "{at}");
     }
 }
 

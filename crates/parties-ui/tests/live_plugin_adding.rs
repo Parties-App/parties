@@ -7,9 +7,12 @@ mod live_support;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use live_support::plugins::{MUSIC, chosen, listed, open_the_page, owner_by, page, press, stands};
+use live_support::plugins::{
+    MUSIC, chosen, install, listed, open_the_page, owner_by, page, press, stands,
+};
 use live_support::real::{RealServer, TempDir};
 use live_support::relay::through;
 use live_support::{Live, soon, video::failures};
@@ -86,6 +89,14 @@ fn link(server: &RealServer) -> JoinLink {
     server.code_with(server.claim.clone())
 }
 
+/// A code for another window of somebody who is in the party already.
+async fn again(server: &RealServer, session: &SessionHandle) -> JoinLink {
+    let code = session.request(parties_proto::v2::CreateJoinCode::default());
+    let code = soon(code).await.expect("a join code").code;
+    let code = JoinLink::parse_code(&code).expect("a whole code");
+    server.code_with(code.join_code().cloned())
+}
+
 fn through_a_relay(server: &RealServer, seed: u64) -> (ImpairedRelay, JoinLink) {
     let relay = ImpairedRelay::start(server.address, seed).expect("a relay");
     let link = through(&link(server), &relay);
@@ -147,6 +158,13 @@ async fn is_there(live: &Live, version: &str, on: bool) -> ShellState {
     .await
 }
 
+async fn turns_off(live: &Live) {
+    let plugin = MUSIC.to_owned();
+    press(live, PluginCommand::Turn { plugin, on: false });
+    live.until("that it is off", |state| stands(state, false))
+        .await;
+}
+
 async fn has(session: &SessionHandle) -> Vec<(String, bool)> {
     let all = listed(session).await.into_iter();
     all.map(|one| (one.info.version, one.info.enabled))
@@ -188,10 +206,7 @@ async fn a_plugin_is_added_and_updated_from_a_file() {
     is_there(&mila, "1.1.0", true).await;
     assert_eq!(has(&session).await, [("1.1.0".to_owned(), true)]);
 
-    let plugin = MUSIC.to_owned();
-    press(&mila, PluginCommand::Turn { plugin, on: false });
-    mila.until("that it is off", |state| stands(state, false))
-        .await;
+    turns_off(&mila).await;
     files.choose("music-3.pplug", &quiet("1.2.0").pack());
     let third = add(&mila).await;
     approve(&mila, &third);
@@ -210,11 +225,7 @@ async fn two_windows_add_at_once_and_one_stops() {
     let (relay, slowly) = through_a_relay(&server, 1);
     let (here, there) = (Files::new("adding-173"), Files::new("adding-174"));
     let (mila, session) = owner_by(&slowly, 174, here.options()).await;
-    let code = session.request(parties_proto::v2::CreateJoinCode::default());
-    let code = soon(code).await.expect("a join code").code;
-    let code = JoinLink::parse_code(&code).expect("a whole code");
-    let link = server.code_with(code.join_code().cloned());
-    let (other, _) = owner_by(&link, 174, there.options()).await;
+    let (other, _) = owner_by(&again(&server, &session).await, 174, there.options()).await;
     for window in [&mila, &other] {
         open_the_page(window, 0).await;
     }
@@ -251,6 +262,107 @@ async fn two_windows_add_at_once_and_one_stops() {
     assert_eq!(has(&session).await, [("1.0.0".to_owned(), true)]);
     mila.core.stop().await;
     other.core.stop().await;
+    server.shutdown().await;
+}
+
+/// The other window of the same owner is told that one is on its way, and tries
+/// again once the plugin is there and off. What was approved was a new plugin:
+/// nothing is sent, and the question is now that of an update.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_added_meanwhile_is_not_replaced_without_a_question() {
+    let server = RealServer::start(183);
+    let (relay, slowly) = through_a_relay(&server, 3);
+    let (here, there) = (Files::new("adding-183"), Files::new("adding-184"));
+    let (mila, session) = owner_by(&slowly, 184, here.options()).await;
+    let (other, _) = owner_by(&again(&server, &session).await, 184, there.options()).await;
+    for window in [&mila, &other] {
+        open_the_page(window, 0).await;
+    }
+    here.choose("heavy.pplug", &heavy().pack());
+    let first = add(&mila).await;
+    relay.set_uplink(SLOW);
+    approve(&mila, &first);
+    is_sending(&mila).await;
+    there.choose("music.pplug", &quiet("0.9.0").pack());
+    let second = add(&other).await;
+    assert!(!second.is_update);
+    approve(&other, &second);
+    let said = refusal(&other).await;
+    assert!(said.text.starts_with("Somebody else is adding"), "{said:?}");
+
+    relay.clear();
+    is_there(&mila, "1.0.0", true).await;
+    turns_off(&mila).await;
+    press(&other, PluginCommand::AddAgain(said.number));
+    let third = asked(&other).await;
+    assert!(third.is_update);
+    assert!(third.about.contains("1.0.0"), "{}", third.about);
+    assert_eq!(has(&session).await, [("1.0.0".to_owned(), false)]);
+    approve(&other, &third);
+    is_there(&other, "0.9.0", false).await;
+    assert_eq!(has(&session).await, [("0.9.0".to_owned(), false)]);
+    mila.core.stop().await;
+    other.core.stop().await;
+    server.shutdown().await;
+}
+
+/// The same while the question is open: the page may not have looked since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_added_while_the_question_was_open_is_asked_about() {
+    let server = RealServer::start(185);
+    let files = Files::new("adding-185");
+    let (mila, session) = owner_by(&link(&server), 186, files.options()).await;
+    open_the_page(&mila, 0).await;
+    files.choose("music.pplug", &quiet("1.1.0").pack());
+    let first = add(&mila).await;
+    assert!(!first.is_update);
+    install(&session, &quiet("1.0.0")).await;
+    let approval = listed(&session).await[0].approval();
+    soon(session.request(approval)).await.expect("approved");
+
+    approve(&mila, &first);
+    let state = mila.until("another question", |state| {
+        offered(state).is_some_and(|offered| offered.number != first.number)
+    });
+    let second = offered(&state.await).expect("it is there").clone();
+    assert!(second.is_update);
+    assert_eq!(has(&session).await, [("1.0.0".to_owned(), false)]);
+    approve(&mila, &second);
+    is_there(&mila, "1.1.0", false).await;
+    assert_eq!(has(&session).await, [("1.1.0".to_owned(), false)]);
+    mila.core.stop().await;
+    server.shutdown().await;
+}
+
+/// The dialog of the shell breaks: it is as if the user had closed it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_dialog_that_broke_another_one_is_opened() {
+    let server = RealServer::start(187);
+    let files = Files::new("adding-187");
+    let path = files.write("music.pplug", &quiet("1.0.0").pack());
+    let is_broken = AtomicBool::new(true);
+    let options = LiveOptions {
+        files: Some(Arc::new(move |_: &FileRequest, _: &dyn Fn()| {
+            assert!(
+                !is_broken.swap(false, Ordering::SeqCst),
+                "the dialog of this test breaks"
+            );
+            Ok(vec![path.clone()])
+        })),
+        ..LiveOptions::default()
+    };
+    let (mila, session) = owner_by(&link(&server), 188, options).await;
+    open_the_page(&mila, 0).await;
+    press(&mila, PluginCommand::AddFromFile);
+    let state = mila.until("that it can be pressed again", |state| {
+        page(state).adds == Press::Acts
+    });
+    assert_eq!(state.await.prompt, None);
+    let first = add(&mila).await;
+    approve(&mila, &first);
+    is_there(&mila, "1.0.0", true).await;
+    assert_eq!(has(&session).await, [("1.0.0".to_owned(), true)]);
+    mila.core.stop().await;
     server.shutdown().await;
 }
 

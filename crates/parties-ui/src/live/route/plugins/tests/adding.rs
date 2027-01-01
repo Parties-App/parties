@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use parties_core::{PluginFile, PluginFileError};
+use parties_core::{InstalledPlugin, PluginFile, PluginFileError};
 use parties_proto::v2::{PluginAbilityKind, PluginState};
 
 use super::super::super::super::effect::{AddingCall, AddingDone};
@@ -33,8 +33,12 @@ pub(super) fn sketch(is_update: bool) -> PluginFile {
             ability(PluginAbilityKind::VoicePlay, "voice-play", is_update),
             ability(PluginAbilityKind::ChatPost, "chat-post", false),
         ],
-        installed: is_update.then(|| "1.0.0".to_owned()),
-        is_update,
+        installed: is_update.then(|| InstalledPlugin {
+            version: "1.0.0".to_owned(),
+            sha512: vec![1; 64],
+            was_approved: true,
+            approved: ["voice-play".to_owned()].into(),
+        }),
         path: path(),
         sha512: [7; 64],
         size: 900,
@@ -225,7 +229,10 @@ fn the_question_says_what_the_plugin_is_and_may_do() {
 fn a_plugin_nobody_approved_is_a_new_one() {
     let mut page = Page::with(&two());
     let number = page.reads(PluginFile {
-        installed: Some("1.0.0".to_owned()),
+        installed: Some(InstalledPlugin {
+            was_approved: false,
+            ..sketch(true).installed.expect("there is one")
+        }),
         ..sketch(false)
     });
     let offered = page.offered();

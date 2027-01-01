@@ -66,6 +66,7 @@ pub(super) fn route(
         return Vec::new();
     };
     let key = session.key;
+    adding::follow_owners(view, sources);
     let done = match command {
         PluginCommand::Load => {
             // The upkeep of this turn asks.
@@ -306,6 +307,7 @@ fn allow_everybody(
 /// and the dialog with its plugin.
 pub(super) fn upkeep(view: &mut ViewState, sources: &Sources) -> Vec<Effect> {
     view.admin.plugins.follow_sessions(sources);
+    adding::follow_owners(view, sources);
     let Some((_, session)) = open_page(view, sources) else {
         view.admin.plugins.leave_page();
         if matches!(view.prompt, Some(Prompt::Plugin(_))) {

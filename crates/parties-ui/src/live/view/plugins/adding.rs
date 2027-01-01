@@ -125,6 +125,12 @@ impl AddingBook {
         self.added.retain(|key, _| is_there(key));
     }
 
+    /// Holds no more than what `goes_on`.
+    pub fn keep(&mut self, goes_on: impl Fn(SessionKey, &AddingStep) -> bool) {
+        self.on_the_way
+            .retain(|session, adding| goes_on(*session, &adding.step));
+    }
+
     /// The page is open for this session, or for none. What a dialog of another
     /// one showed is answered by that: the user left it.
     pub fn leave_all_but(&mut self, front: Option<SessionKey>) {

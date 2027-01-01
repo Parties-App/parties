@@ -11,10 +11,11 @@
 //!
 //! [`PLUGIN_LIST_INTERVAL`]: crate::limits::plugin_admin::PLUGIN_LIST_INTERVAL
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use parties_proto::plugins::ListedPlugin;
-use parties_proto::v2::{ApprovePlugin, PluginAbility, PluginPackageFault};
+use parties_proto::v2::{ApprovePlugin, PluginAbility, PluginInfo, PluginPackageFault};
 use thiserror::Error;
 
 use crate::error::RequestError;
@@ -29,6 +30,36 @@ pub struct PluginList {
     /// Larger than that of every list asked for before, by any handle of the
     /// session. Whoever gets two keeps the one with the larger number.
     pub number: u64,
+}
+
+/// What the party has of a plugin, as far as a person is asked about it: which
+/// package, and what was approved of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledPlugin {
+    /// Its version.
+    pub version: String,
+    /// The SHA-512 of its package. Empty while the server reads it.
+    pub sha512: Vec<u8>,
+    /// The owner approved a version of it before. A plugin of which nothing was
+    /// ever approved counts as new, though the party has a package of it.
+    pub was_approved: bool,
+    /// The capabilities that are approved.
+    pub approved: BTreeSet<String>,
+}
+
+impl From<&PluginInfo> for InstalledPlugin {
+    fn from(info: &PluginInfo) -> Self {
+        let abilities = info.abilities.iter();
+        Self {
+            version: info.version.clone(),
+            sha512: info.sha512.to_vec(),
+            was_approved: info.is_update,
+            approved: abilities
+                .filter(|ability| ability.approved)
+                .map(|ability| ability.capability.clone())
+                .collect(),
+        }
+    }
 }
 
 /// The package of a plugin on this device: read and checked as the server
@@ -46,11 +77,9 @@ pub struct PluginFile {
     /// All it asks for. What is `approved` the owner approved for the version
     /// the party has.
     pub abilities: Vec<PluginAbility>,
-    /// The version the party has, which this one replaces. `None`: it has none.
-    pub installed: Option<String>,
-    /// The owner approved a version of it before. A plugin of which nothing was
-    /// ever approved counts as new, also when the party has its file already.
-    pub is_update: bool,
+    /// What the party had of it when this was read, which this one replaces.
+    /// `None`: nothing.
+    pub installed: Option<InstalledPlugin>,
     /// Where the file is.
     pub path: PathBuf,
     /// The SHA-512 of the file as it was read. Another file is not sent, and
@@ -61,6 +90,23 @@ pub struct PluginFile {
 }
 
 impl PluginFile {
+    /// Whether it is another version of a plugin the owner approved before. If
+    /// not it is a new one.
+    pub fn is_update(&self) -> bool {
+        let installed = self.installed.as_ref();
+        installed.is_some_and(|installed| installed.was_approved)
+    }
+
+    /// This package takes the place of `installed`, and what is approved of that
+    /// is approved of this one.
+    pub(crate) fn replaces(&mut self, installed: Option<InstalledPlugin>) {
+        for ability in &mut self.abilities {
+            let approved = installed.as_ref().map(|installed| &installed.approved);
+            ability.approved = approved.is_some_and(|all| all.contains(&ability.capability));
+        }
+        self.installed = installed;
+    }
+
     /// What the file was when it was read.
     pub(crate) const fn read(&self) -> Hashed {
         Hashed {
@@ -135,6 +181,11 @@ pub enum AddPluginError {
     /// sent.
     #[error("another package is on its way")]
     AnotherOnItsWay,
+    /// The party has something else of the plugin than when the file was read:
+    /// another package, or none, or another approval. Nothing was sent. What a
+    /// person was asked does not hold any more: the file is to be read again.
+    #[error("the party has something else of the plugin than when the file was read")]
+    PartyChanged,
     /// The files of the plugin are being deleted, after somebody removed it. A
     /// little later there is room for it. The party is as it was before.
     #[error("the files of the plugin that was removed are still there")]

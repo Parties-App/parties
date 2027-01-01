@@ -95,6 +95,22 @@ async fn a_package_without_a_connection_is_not_waited_for() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_without_a_connection_is_not_waited_for() {
+    let server = RealServer::start(219);
+    let client = Client::new(219);
+    let link = ServerRef::link(&server.link(None)).expect("a link");
+    let owner = sign_in(&client, link.with_join_code(server.owner_code())).await;
+    let files = TempDir::new("offline-plugin");
+    let path = files.file("plugin.pplug");
+    std::fs::write(&path, music("1.0.0")).expect("written");
+    let file = soon(owner.read_plugin(path, "en")).await.expect("a plugin");
+    assert!(soon(client.engine.disconnect(owner.id())).await);
+    let added = soon(owner.add_plugin(&file, |_| ())).await;
+    assert_eq!(added, Err(AddPluginError::Disconnected));
+    server.shutdown().await;
+}
+
 /// An owner whose way to the server carries a megabyte a second, and a
 /// package that takes some seconds on it.
 struct SlowOwner {
@@ -225,6 +241,35 @@ async fn a_file_on_its_way_says_how_far_it_is_and_can_be_stopped() {
     let list = soon(slow.owner.list_plugins("en")).await.expect("a list");
     let hash = Sha512::digest(music("1.0.0"));
     assert_eq!(list.plugins[0].info.sha512[..], hash[..]);
+    slow.server.shutdown().await;
+}
+
+/// A package waits a moment for another one to end. What that one leaves behind
+/// is not what the person was asked about.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_arrived_while_a_file_waited_for_its_turn_is_not_replaced() {
+    let slow = SlowOwner::new(209).await;
+    let files = TempDir::new("turn-plugin");
+    let path = files.file("plugin.pplug");
+    std::fs::write(&path, music("0.9.0")).expect("written");
+    let file = soon(slow.owner.read_plugin(path, "en")).await;
+    let file = file.expect("a plugin");
+    let (owner, package) = (slow.owner.clone(), slow.package.clone());
+    let first = tokio::spawn(async move { owner.install_plugin(package).await });
+    slow.half_way().await;
+    let end = soon(async {
+        loop {
+            match slow.owner.add_plugin(&file, |_| ()).await {
+                // It takes longer than a file waits for its turn.
+                Err(AddPluginError::AnotherOnItsWay) => {}
+                end => return end,
+            }
+        }
+    });
+    assert_eq!(end.await, Err(AddPluginError::PartyChanged));
+    soon(first).await.expect("no panic").expect("installed");
+    let list = soon(slow.owner.list_plugins("en")).await.expect("a list");
+    assert_eq!(list.plugins[0].info.version, "1.0.0");
     slow.server.shutdown().await;
 }
 

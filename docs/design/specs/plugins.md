@@ -253,7 +253,7 @@ Changes wait for "Save changes" in the `unsaved_bar`, as on the other pages. The
 
 1. "Add from a file" opens the picker of the system for `.pplug`. The file is read on this computer. When that takes longer than 300 ms, the notice below says so.
 2. The dialog "Add `<name>`?" opens. Cancel sends nothing.
-3. "Approve and add" closes the dialog, and the file goes up. The notice below stays until all is done, also when another page of the settings was open meanwhile.
+3. "Approve and add" closes the dialog, and the file goes up. If the party has something else of this plugin by then than what the dialog said (another version or file, another approval, the plugin at all or not any more), nothing is sent: the file is read again and the right dialog opens, and whether the plugin is turned on follows the one that was answered last. The notice below stays until all is done, also when another page of the settings was open meanwhile.
 4. A new plugin is approved and turned on, and chosen in the list. When a setting is missing it stands as "Off until it is set up", and starts by itself once that is saved. An update stays as it was, on or off. A plugin of which nothing was ever approved counts as new (`is_update` is false in the list), also when its file is added a second time.
 
 **While it is on its way** a neutral notice stands over both cards, the one of "No role has the permission for activities", with a line of progress in it:
@@ -300,7 +300,7 @@ Block, padding 12 16, gap 12, across the whole width
 
 - Titles: A `plugins-file-refused` "This file cannot be added"; B `plugins-not-added` "`{ $plugin }` was not added", for an update `plugins-not-updated` "`{ $plugin }` was not updated"; C `plugins-not-approved` "`{ $plugin }` was not approved"; D `plugins-may-be-missing` "`{ $plugin }` may not have arrived".
 - A package the server refuses (`Refused`) has the text of its fault, as one that was refused here.
-- "Try again" sends the same file and does not ask once more; after `List` it reads it again. After any of these the list is asked for again.
+- "Try again" sends the same file and does not ask once more, unless the party has something else of this plugin by then than what the dialog said (step 3); after `List` it reads it again. After any of these the list is asked for again.
 - The same "somebody was quicker" at "Approve" in the head, where no file was sent: a toast, `failed-approve-plugin` with `error-conflict` behind it, and the page shows what is there now.
 - A plugin that was approved and could not be turned on stands as "Off", and a toast says `failed-turn-on-plugin`.
 
@@ -342,6 +342,8 @@ Block, padding 12 16, gap 12, across the whole width
 | `plugins-add-title`, `plugins-update-title` | Add `{ $plugin }`?; Update `{ $plugin }`? | Dialog | HeadingPage, `text` |
 | `plugins-add-text`, `plugins-update-text-file` | Version `{ $version }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. And: Version `{ $version }` takes the place of `{ $old }`. `{ $publisher }` stands in the file as its maker; nobody has checked that. | Dialog | Detail, `text_secondary` |
 | `plugins-will-be-able` | It will be able to | Dialog, over the rows | LabelStrong, `text` |
+| `plugins-file-unnamed` | This file | In place of the name of a file that has nothing in it anybody can see | as the name |
+| `plugins-sending-begins` | Sending | Announced when the sending begins, without the percentage | not drawn |
 | `plugins-trust` | It runs on this server. Add only what you trust. | Dialog, under the rows | Detail, `text_secondary` |
 | `plugins-approve-and-add`, `plugins-approve-and-update` | Approve and add; Approve and update | Dialog | Filled button |
 | `plugins-channels-title` | Where `{ $plugin }` works | Dialog of the channels, with `common-done` | HeadingPage, `text` |

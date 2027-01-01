@@ -32,7 +32,7 @@ fn unsent(error: AddPluginError, is_update: bool) -> Page {
     page
 }
 
-fn not_added(error: AddPluginError) -> AddingDone {
+pub(super) fn not_added(error: AddPluginError) -> AddingDone {
     AddingDone::Added {
         result: Err(error),
         turned_on: None,

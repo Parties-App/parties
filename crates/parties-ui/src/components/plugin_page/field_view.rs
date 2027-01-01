@@ -15,7 +15,7 @@ use parties_plugin_api::page::{Length, TextField};
 
 use super::{
     board::PageBoard,
-    controls::{Change, FieldParts, Typed, change, has_phrase, put_in},
+    controls::{Change, FieldNote, FieldParts, Typed, change, has_phrase, put_in},
     holders::padding,
     look::Dressed,
     node::{Drawing, NodeView, id_of},
@@ -97,8 +97,8 @@ pub(super) fn field(
     if can_be_emptied {
         place = place.child(empties(ctx, of, parts).key("clear"));
     }
-    if parts.warns.get() && of.paint.seen > 0.0 {
-        place = place.child(note(view, of));
+    if let Some(says) = parts.note.get().filter(|_| of.paint.seen > 0.0) {
+        place = place.child(note(view, of, says));
     }
     place.into()
 }
@@ -204,13 +204,16 @@ fn empties(ctx: &Ctx, of: &Drawing<'_>, parts: &FieldParts) -> Button {
 
 /// Why nobody is told what is in the field. It lies over the page, for it is not
 /// a part of that, and what it says is never dimmed.
-fn note(view: &NodeView, of: &Drawing<'_>) -> Overlay {
+fn note(view: &NodeView, of: &Drawing<'_>, says: FieldNote) -> Overlay {
     let page = &of.board.board().place;
     let tokens = of.paint.full;
     let menu = tokens.menu.opaque();
     let most = (page.width() - 2.0 * NOTE_OFF).max(NOTE_LEAST);
     let wide = view.place().width().clamp(NOTE_LEAST, most);
-    let words = msg::plugin_field_phrase();
+    let words = match says {
+        FieldNote::HeldBack => msg::plugin_field_phrase(),
+        FieldNote::NoRoom => msg::plugin_field_phrase_no_room(),
+    };
     let note = Row::new()
         .class("phrase-note")
         .role(Role::Alert)

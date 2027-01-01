@@ -3,9 +3,12 @@
 
 use std::sync::Arc;
 
-use lurq::app::{
-    ClipboardReader,
-    events::{ClipboardContent, MouseButton},
+use lurq::{
+    app::{
+        ClipboardReader,
+        events::{ClipboardContent, MouseButton},
+    },
+    layout::quad::Quad,
 };
 use parties_plugin_api::page::Action;
 
@@ -109,6 +112,18 @@ impl PageHarness {
         let slider = slider.and_then(|slider| slider.as_slider());
         let along = slider.unwrap_or_else(|| panic!("no slider {key}")).value();
         along / (1 << 20) as f32
+    }
+
+    /// Whether the switch is on, by where the knob stands in the track, which is 36
+    /// wide. It is half a second on its way.
+    pub fn is_on(&mut self, key: &str) -> bool {
+        let [_, y, _, height] = self.bounds(key);
+        let mut quads = self.quads();
+        quads.retain(|quad| quad.y >= y && quad.y + quad.height <= y + height);
+        let track = quads.iter().find(|quad| quad.width == 36.0);
+        let track = track.unwrap_or_else(|| panic!("no switch {key}")).x;
+        let is_knob = |quad: &&Quad| quad.width == quad.height && quad.width > 10.0;
+        quads.iter().find(is_knob).expect("a knob").x > track + 10.0
     }
 
     /// The point of the slider that stands for this part of its length: the thumb

@@ -38,6 +38,8 @@ struct State {
     /// What it heard since it was last asked, a word for each.
     heard: Vec<String>,
     drawing: Drawing,
+    /// How long it takes for each Enter.
+    slow_ms: u64,
 }
 
 thread_local! {
@@ -83,7 +85,10 @@ impl State {
                 format!("pressed:{key}")
             }
             Input::Typed((key, text)) => format!("typed:{key}:{text}"),
-            Input::Entered((key, text)) => format!("entered:{key}:{text}"),
+            Input::Entered((key, text)) => {
+                strain::work(self.slow_ms);
+                format!("entered:{key}:{text}")
+            }
             Input::Moved((key, value)) => format!("moved:{key}:{value}"),
             Input::Toggled((key, on)) => format!("toggled:{key}:{on}"),
             Input::MovedTo((key, before)) => {
@@ -143,6 +148,8 @@ impl State {
                 }
                 return false;
             }
+            // It takes so long for each Enter from now on.
+            "slow" => self.slow_ms = number(0) as u64,
             "time" => {
                 client::send(time::now().to_string().as_bytes());
                 return false;

@@ -191,17 +191,16 @@ impl Shown {
             }
         }
         if wakes.together.len() > MAX_BY_THEMSELVES {
-            let holders = self.holders_of(&wakes.together);
-            wakes.together.extend(holders);
+            self.add_holders(&mut wakes.together);
         }
         wakes
     }
 
-    /// All that these nodes lie in, up to the root.
-    fn holders_of(&self, keys: &BTreeSet<Arc<str>>) -> BTreeSet<Arc<str>> {
+    /// Adds all that these nodes lie in, up to the root.
+    pub fn add_holders(&self, keys: &mut BTreeSet<Arc<str>>) {
         let parent_of = |key: &str| self.key_at(self.spots.get(key)?.parent?);
         let mut holders = BTreeSet::new();
-        for key in keys {
+        for key in &*keys {
             let mut holder = parent_of(key);
             // What holds one that is there already is there as well.
             while let Some(key) = holder.filter(|key| !holders.contains(key)) {
@@ -209,7 +208,7 @@ impl Shown {
                 holders.insert(key);
             }
         }
-        holders
+        keys.append(&mut holders);
     }
 
     /// How much is seen of the node at this place, from 0 to 1.

@@ -9,7 +9,7 @@
 
 | Component | Version / build |
 |---|---|
-| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review; many nodes that change (findings 11 and 12) on `aae6a3a6` and with the change that brought them, `e1de3dba`; pictures of the plugin (finding 13) on that and with the change after it; many different members (finding 14) on `8edae100` and with the change after it; members who change seats (finding 15) on that change, `f4a9dfe8`, and with the one after it; fields, sliders and switches (finding 17) on `2a07a562` with the change after it |
+| Commit of Parties | `ea22f80e`, with the change that brings this report; the costs of a page again on `954d9f7c`, with the change after its first review; many nodes that change (findings 11 and 12) on `aae6a3a6` and with the change that brought them, `e1de3dba`; pictures of the plugin (finding 13) on that and with the change after it; many different members (finding 14) on `8edae100` and with the change after it; members who change seats (finding 15) on that change, `f4a9dfe8`, and with the one after it; fields, sliders and switches (finding 17) on `2a07a562` with the change after it, and what they cost when they settle on `ee0fe2ab` with the change after that |
 | Rust toolchain | 1.97.1; the measurements in the profile `release` |
 | Key crates | lurq 0.90.0 with the features `canvas`, `image`, `markdown`, `router` |
 | Operating system | Windows 11, build 26300 |
@@ -325,6 +325,17 @@ Fields, sliders and switches, 4 seconds each, with the priority below normal. Th
 | 1,999 switches | 93 ms | 118 ms | 195 ms | 214 ms | 34 % | 402 MiB |
 
 With 110 letters in each, a page whose nodes are all new has more text than a page can have, so there are no numbers for it.
+
+What a person left in the controls gives way to the page after a while (21, section 5.7). On a page of 1,999 each of them was turned over or moved, nobody answered, and the clock of the window was set past the moment. Without a window and in release, the passes in which that was drawn, twice each; beside it the same passes for a page on which all of them are others. In a
+job with a limit of 1.5 GiB, of which 139 MiB were used. It was a program of its own and is not kept; that they are drawn as one is held by `many_of_them_settle_as_one` in `tests/plugin_page_settling.rs`:
+
+| A page of | They settle | Another page |
+|---|---|---|
+| 1,999 switches | 89 and 97 ms, 1 thing drawn by itself | 110 and 108 ms |
+| 1,999 sliders, 1,818 of them moved | 52 and 57 ms, 1 thing drawn by itself | 50 and 62 ms |
+
+Pages that go on changing cost what they did: the longest turn of 1,999 switches with another content was 94 ms on one page and 119 on four, of sliders 60 and 66, of fields with 110 letters 158 and 154, once each. A key in a field of 1,024 letters took 5 to 7 µs with its search for a recovery phrase, and 20 to 25 µs where all the words are of the list; 8,100
+letters of those that are pasted, 6 ms with the passes after it.
 
 ## Trial on a real machine
 

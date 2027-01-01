@@ -79,11 +79,12 @@ use self::{
 };
 use super::surface::FILL;
 
-/// Hears what a person did on a page. For a link that is
-/// [`Action::Pressed`] as well: nothing is opened here, and
+/// Hears what a person did on a page, and answers whether it was taken. It is not
+/// when the page is not live, or when too much waits for its plugin already. For
+/// a link that is [`Action::Pressed`] as well: nothing is opened here, and
 /// `PluginPage::act` of `parties-core` answers with the link whoever shows the
 /// page then asks about.
-pub type PageActs = Arc<dyn Fn(Action) + Send + Sync>;
+pub type PageActs = Arc<dyn Fn(Action) -> bool + Send + Sync>;
 
 /// What a page is shown with for as long as it is open.
 pub struct PageGiven {

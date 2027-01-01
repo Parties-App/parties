@@ -6,7 +6,7 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use lurq::core::{ElementRef, Signal};
@@ -24,7 +24,7 @@ use super::{
         wishes::{Wish, Wished, Wishes},
     },
     place::{Stand, stand_of_root},
-    shown::{Shown, Wakes},
+    shown::{MAX_BY_THEMSELVES, Shown, Wakes},
     turns::PageTurns,
     words::made,
 };
@@ -337,9 +337,9 @@ impl Board {
         (self.given.time)()
     }
 
-    /// Tells what the person did.
-    pub fn acts(&self, action: Action) {
-        (self.given.acts)(action);
+    /// Tells what the person did. Whether that was taken.
+    pub fn acts(&self, action: Action) -> bool {
+        (self.given.acts)(action)
     }
 
     /// Has `next` drawn in the next turn, whatever was to be drawn in it before.
@@ -393,7 +393,9 @@ impl Board {
         if locked(&self.pages).wakes.is_some() {
             return Some(Duration::ZERO);
         }
-        self.beats.wait(self.now_ms(), self.turns.now())
+        let now = self.turns.now();
+        let waits = [self.beats.wait(self.now_ms(), now), self.controls.wait(now)];
+        waits.into_iter().flatten().min()
     }
 
     /// Stands in the line if there is something to draw, or asks again when there
@@ -452,8 +454,23 @@ impl Board {
             // The page before is not drawn any more, nor are its pictures.
             decoding::look_after(self);
         }
-        for key in self.beats.turn(self.now_ms(), self.turns.now()) {
+        let now = self.turns.now();
+        self.settles(&after, now);
+        for key in self.beats.turn(self.now_ms(), now) {
             after.wake(&key);
+        }
+    }
+
+    /// What the person left in the controls gives way to what `drawn` says, where
+    /// it is time for that. Each of them has itself drawn for it; of many, all that
+    /// they lie in is, and that is one.
+    fn settles(&self, drawn: &Shown, now: Instant) {
+        let mut settled = self.controls.settle(drawn, now);
+        if settled.len() > MAX_BY_THEMSELVES {
+            drawn.add_holders(&mut settled);
+            for key in &settled {
+                drawn.wake(key);
+            }
         }
     }
 
@@ -504,14 +521,14 @@ pub(super) fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 impl PageBoard {
     /// One that shares the turns with no other. No turn takes any time, and so
     /// each of them is free at once.
-    pub(super) fn alone(acts: impl Fn(Action) + Send + Sync + 'static) -> Self {
+    pub(super) fn alone(acts: impl Fn(Action) -> bool + Send + Sync + 'static) -> Self {
         let given = PageGiven {
             time: Arc::new(|| None),
             texts: Arc::new(crate::fixtures::plugin_pages::Told::default()),
             touch: false,
             acts: Arc::new(acts),
         };
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         Self::among(given, &PageTurns::by(move || now))
     }
 }
@@ -527,7 +544,10 @@ mod tests {
     fn a_press_counts_only_for_what_can_have_been_pressed() {
         let acted: Arc<Mutex<Vec<Action>>> = Arc::default();
         let acts = Arc::clone(&acted);
-        let board = PageBoard::alone(move |action| locked(&acts).push(action));
+        let board = PageBoard::alone(move |action| {
+            locked(&acts).push(action);
+            true
+        });
         let button = |is_enabled| {
             Thing::button("it", Weight::Normal, "Press").changed(move |element| {
                 if let Element::Button(button) = element {

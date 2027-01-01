@@ -10,7 +10,7 @@ use parties_plugin_api::page::{self, Action, Element};
 
 use super::{
     Control, Set,
-    heard::{Heard, Word},
+    heard::{Echoes, Heard, Word},
     places::{Places, Way},
     set,
 };
@@ -19,7 +19,7 @@ use crate::components::plugin_page::board::{PageBoard, locked};
 /// How long the echo of a place can be under way. It is shorter than that of a
 /// letter: a drag passes half of the places there are, and a page that puts the
 /// slider on one of them right after it means that.
-const ECHOES_FOR: Duration = Duration::from_secs(1);
+const ECHOES: Echoes = Echoes::For(Duration::from_secs(1));
 
 /// See the module.
 pub(super) struct Slider {
@@ -61,7 +61,7 @@ impl Slider {
             return false;
         }
         self.value = value;
-        self.heard.tells(number_of(value), now);
+        self.heard.tells(number_of(value), number_of(value), now);
         // An echo is older than this, and a word of the page's own is not.
         if let Some(waits) = &mut self.waits {
             waits.counts &= waits.is_own;
@@ -70,7 +70,7 @@ impl Slider {
     }
 
     /// Does what the page wants, unless somebody holds it.
-    fn settles(&mut self) -> Option<(Signal<i32>, i32)> {
+    fn obeys(&mut self) -> Option<(Signal<i32>, i32)> {
         let waits = self.waits?;
         if self.is_held && waits.is_enabled {
             return None;
@@ -95,21 +95,15 @@ impl Control for Slider {
             along: Signal::new(places.along(slider.value)),
             value: slider.value,
             places,
-            heard: Heard::of(number_of(slider.value), ECHOES_FOR),
+            heard: Heard::of(number_of(slider.value), ECHOES),
             is_held: false,
             waits: None,
         }
     }
 
     fn begins_anew(&mut self, slider: &page::Slider) {
-        self.heard = Heard::of(number_of(slider.value), ECHOES_FOR);
-        self.waits = Some(Waits {
-            places: Places::of(slider),
-            is_enabled: slider.enabled,
-            value: slider.value,
-            counts: true,
-            is_own: true,
-        });
+        self.heard = Heard::of(number_of(slider.value), ECHOES);
+        self.gives_way(slider);
     }
 
     fn says(&mut self, slider: &page::Slider, now: Instant) {
@@ -128,8 +122,23 @@ impl Control for Slider {
         });
     }
 
+    fn gives_way(&mut self, slider: &page::Slider) {
+        self.waits = Some(Waits {
+            places: Places::of(slider),
+            is_enabled: slider.enabled,
+            value: slider.value,
+            counts: true,
+            is_own: true,
+        });
+    }
+
+    fn settles_at(&self) -> Option<Instant> {
+        let is_free = !self.is_held;
+        is_free.then(|| self.heard.settles_at())?
+    }
+
     fn sets(&mut self, sets: &mut Vec<Set>) {
-        if let Some((along, place)) = self.settles() {
+        if let Some((along, place)) = self.obeys() {
             sets.push(Set::Place(along, place));
         }
     }
@@ -163,11 +172,13 @@ impl PageBoard {
         let moved = (can_be && slider.moves(value, now)).then_some(value);
         // The client's slider stands where the pointer is, and this one at a place.
         let (along, place) = slider.stands();
+        let settles_at = slider.settles_at();
         drop(held);
         set(&along, place);
         if let Some(value) = moved {
             self.board().acts(Action::Moved(key.to_string(), value));
         }
+        self.awaits(settles_at);
     }
 
     /// The pointer or a finger takes hold of it.
@@ -181,16 +192,19 @@ impl PageBoard {
 
     /// It is let go, if anybody had hold of it.
     pub(in super::super) fn lets_go(&self, key: &str) {
+        let now = self.board().turns.now();
         let mut held = locked(&self.board().controls.0);
         let Some(slider) = held.sliders.get(key).filter(|slider| slider.is_held) else {
             return;
         };
         slider.is_held = false;
-        let stands = slider.settles();
+        slider.heard.lets_go(now);
+        let (stands, settles_at) = (slider.obeys(), slider.settles_at());
         drop(held);
         if let Some((along, place)) = stands {
             set(&along, place);
         }
+        self.awaits(settles_at);
     }
 
     fn can_be_moved(&self, key: &str) -> bool {

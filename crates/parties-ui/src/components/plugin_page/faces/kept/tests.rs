@@ -38,7 +38,7 @@ impl Window {
     fn new() -> Self {
         Self {
             kept: Kept::default(),
-            pages: [(); 3].map(|()| PageBoard::alone(|_| {})),
+            pages: [(); 3].map(|()| PageBoard::alone(|_| true)),
         }
     }
 

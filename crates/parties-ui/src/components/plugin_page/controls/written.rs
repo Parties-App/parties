@@ -3,7 +3,7 @@
 
 use std::{borrow::Cow, ops::Range};
 
-use parties_identity::PhraseV2;
+use parties_identity::{PhraseV2, wordlist};
 use parties_plugin_api::limits::MAX_FIELD_CHARS;
 use parties_proto::plugins::{Lines, readable};
 
@@ -81,20 +81,27 @@ pub(in super::super) fn put_in<'a>(
 }
 
 /// Whether a recovery phrase of Parties is in there, by itself or among other
-/// words. What is read for that is wiped by who reads it.
+/// words, and whatever stands between its own: marks, numbers, several lines.
 pub(in super::super) fn has_phrase(text: &str) -> bool {
-    let text = beginning(text, usize::MAX, MAX_LOOKED_THROUGH);
-    let place = |word: &str| word.as_ptr() as usize - text.as_ptr() as usize;
-    let words: Vec<Range<usize>> = text
-        .split_whitespace()
-        .map(|word| place(word)..place(word) + word.len())
-        .collect();
-    PHRASES.into_iter().any(|count| {
-        words.windows(count).any(|words| {
-            let all = words[0].start..words[count - 1].end;
-            PhraseV2::parse(&text[all]).is_ok()
-        })
-    })
+    let words = words(beginning(text, usize::MAX, MAX_LOOKED_THROUGH));
+    can_be_phrases(&words).any(|words| PhraseV2::parse(&words.join(" ")).is_ok())
+}
+
+/// What the words of a phrase are to be found among. All of those are English, of
+/// letters without any mark. So whatever else there is ends a word: a mark that
+/// belongs to the letter before it, an apostrophe, a letter of another script that
+/// stands beside it. None of that can hide one.
+fn words(text: &str) -> Vec<&str> {
+    let words = text.split(|letter: char| !letter.is_ascii_alphabetic());
+    words.filter(|word| !word.is_empty()).collect()
+}
+
+/// As many words of the list in a row as a phrase has. In a text that is none there
+/// is hardly ever one.
+fn can_be_phrases<'a>(words: &'a [&'a str]) -> impl Iterator<Item = &'a [&'a str]> {
+    let is_other = |word: &&str| wordlist::index_of(word).is_none();
+    let rows = words.split(is_other);
+    rows.flat_map(|row| PHRASES.into_iter().flat_map(|count| row.windows(count)))
 }
 
 /// As much of it as the client part hears: a page can take less than it did when
@@ -143,6 +150,59 @@ mod tests {
             panic!("not a part");
         };
         assert_eq!(part.chars().count(), 1_024);
+    }
+
+    /// The published one of 24 words.
+    fn longest() -> String {
+        format!("{}art", "abandon ".repeat(23))
+    }
+
+    #[test]
+    fn a_phrase_is_known_however_its_words_are_written_down() {
+        let shortest = format!("{}about", "abandon ".repeat(11));
+        for phrase in [shortest, longest()] {
+            let words: Vec<&str> = phrase.split(' ').collect();
+            let numbered = |between: &str| {
+                let words = (1..).zip(&words);
+                let words = words.map(|(number, word)| format!("{number}{between}{word}"));
+                words.collect::<Vec<_>>().join(" ")
+            };
+            let forms = [
+                phrase.clone(),
+                phrase.to_uppercase(),
+                format!("{phrase}."),
+                format!("\"{phrase}\""),
+                format!("\u{201c}{phrase}\u{201d}"),
+                words.join(", "),
+                words.join(","),
+                words.join("-"),
+                words.join("\r\n"),
+                words.join("\u{200b}"),
+                numbered(". "),
+                numbered(""),
+                format!("phrase:{phrase}"),
+                format!("my phrase is {phrase}, and nobody's else"),
+                format!("\u{43c}\u{43e}\u{44f}{phrase}\u{6211}"),
+                words.join("\u{301} "),
+            ];
+            for form in &forms {
+                assert!(has_phrase(form), "{form}");
+            }
+            // Other words between its own hide it.
+            assert!(!has_phrase(&words.join(" and ")));
+        }
+    }
+
+    #[test]
+    fn a_long_text_is_read_word_by_word_and_hardly_anything_twice() {
+        let count = |text: &str| can_be_phrases(&words(text)).count();
+        let prose = "We want to play the song about the moon, don't we? ".repeat(150);
+        assert!(prose.len() > 7_000);
+        assert_eq!(count(&prose), 0);
+        // Nothing but words of the list: as often as there are lengths.
+        let worst = "abandon ".repeat(1_000);
+        assert!(count(&worst) < 5 * 1_000);
+        assert!(!has_phrase(&worst));
     }
 
     #[test]

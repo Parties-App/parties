@@ -5210,14 +5210,20 @@ not the component: it is there for as long as the page has that node, also when
 the node moves into another parent or the page is shown again. `show` applies the
 rule of 21, section 5.7, to each page that comes, in the thread it comes from
 (`controls/heard.rs`), and leaves what follows from it. The signals the controls
-are drawn from are set by the window alone, as the page is drawn. What the person
-does is told within the event itself, so nothing waits here; the engine keeps the
-last of it for a plugin that is busy. The controls are those of the rest of the
-window: `text_input`, `slider::track` and `switch`. Our slider knows steps of one
-length, and the last one of a page's can be shorter; so it is given a million
-places along its length, and `controls/places.rs` says which of them the page has.
-For the same reason the keys of a slider are handled here. The recovery phrase a
-field looks for is the one `parties-identity` reads (`controls/written.rs`).
+are drawn from are set by the window alone, as the page is drawn. Where the
+person left a slider or a switch otherwise than the page says, that gives way
+after a while, without a page; letters do only for a page that had them all, or
+after an Enter that was taken, as `PageActs` answers. For that the board keeps
+one moment before which no control is due, `Board::wait` counts it with the
+clocks of the page, and the turn that comes then looks at all of them
+(`Controls::settle`). When nothing is due there is no moment and no timer. What the person does is told within the event itself, so
+nothing waits here; the engine keeps the last of it for a plugin that is busy.
+The controls are those of the rest of the window: `text_input`, `slider::track`
+and `switch`. Our slider knows steps of one length, and the last one of a page's
+can be shorter; so it is given a million places along its length, and
+`controls/places.rs` says which of them the page has. For the same reason the
+keys of a slider are handled here. The recovery phrase a field looks for is the
+one `parties-identity` reads (`controls/written.rs`).
 
 **What a page cannot do to the window.** Its root is clipped to its place, with
 all shadows, rings and scrolls. Two things are drawn over the window: the hint of

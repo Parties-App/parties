@@ -327,7 +327,7 @@ pub fn board_of(page: &Arc<Page>, touch: bool) -> PageBoard {
         time: Arc::new(|| Some(PARTY_MS)),
         texts: Arc::new(Told::default()),
         touch,
-        acts: Arc::new(|_: Action| {}),
+        acts: Arc::new(|_: Action| true),
     };
     // Its time stands still, also that of its turns: all is drawn at once.
     let now = Instant::now();

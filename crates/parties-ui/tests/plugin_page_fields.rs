@@ -52,9 +52,11 @@ fn is_drawn(harness: &mut PageHarness, words: &str) -> bool {
 
 /// Whether it says that a recovery phrase went to nobody.
 fn warns(harness: &mut PageHarness) -> bool {
-    drawn(harness)
-        .iter()
-        .any(|drawn| drawn.contains("recovery phrase"))
+    says_of_phrase(harness, "recovery phrase")
+}
+
+fn says_of_phrase(harness: &mut PageHarness, words: &str) -> bool {
+    drawn(harness).iter().any(|drawn| drawn.contains(words))
 }
 
 #[test]
@@ -174,7 +176,7 @@ fn what_is_there_already_does_not_move_the_caret_when_the_page_says_it() {
     let mut harness = in_field(says(""));
     harness.types("abc");
     harness.key("ArrowLeft");
-    // That long after it was written it is no echo any more.
+    // However long ago it was written.
     harness.advance_window(6_000);
     harness.show(says("abc"));
     harness.types("x");
@@ -250,6 +252,20 @@ fn a_page_empties_the_field_after_enter() {
     assert_eq!(harness.written("it"), "ones");
 }
 
+/// An empty field is what the page wants after Enter, and no echo of a letter that
+/// was taken back before.
+#[test]
+fn a_page_empties_the_field_after_enter_also_where_the_person_had_done_so_before() {
+    let mut harness = in_field(says(""));
+    harness.types("a");
+    harness.show(says("a"));
+    harness.key("Backspace");
+    harness.types("hi");
+    harness.key("Enter");
+    harness.show(says(""));
+    assert_eq!(harness.written("it"), "");
+}
+
 #[test]
 fn a_page_changes_the_field_while_an_input_method_composes() {
     let compose = |harness: &mut PageHarness, text: &str| {
@@ -320,8 +336,28 @@ fn a_recovery_phrase_is_told_to_nobody_and_the_field_says_why() {
 }
 
 #[test]
+fn what_the_page_puts_in_place_of_a_phrase_is_no_part_of_one() {
+    let mut harness = in_field(says(""));
+    harness.pastes(PHRASE);
+    assert!(warns(&mut harness));
+    harness.show(says("x"));
+    assert!(!warns(&mut harness));
+    harness.types("y");
+    assert_eq!(harness.written("it"), "xy");
+    assert_eq!(harness.acted(), [typed("it", "xy")]);
+}
+
+#[test]
 fn a_recovery_phrase_is_known_among_other_words_and_by_its_last_letter() {
-    for (before, after) in [("", ""), ("these: ", ""), ("", " are mine"), ("my", "")] {
+    for (before, after) in [
+        ("", ""),
+        ("these: ", ""),
+        ("", " are mine"),
+        ("my", ""),
+        ("", "."),
+        ("\"", "\""),
+        ("phrase:", ""),
+    ] {
         let mut harness = in_field(says(before));
         harness.key("End");
         harness.pastes(&format!("{PHRASE}{after}"));
@@ -332,6 +368,12 @@ fn a_recovery_phrase_is_known_among_other_words_and_by_its_last_letter() {
     harness.pastes(&PHRASE.to_uppercase().replace(' ', "\n "));
     assert!(warns(&mut harness));
     assert_eq!(harness.acted(), []);
+    for between in [", ", " - ", "-", " 2. "] {
+        let mut harness = in_field(says(""));
+        harness.pastes(&PHRASE.replace(' ', between));
+        assert!(warns(&mut harness), "{between}");
+        assert_eq!(harness.acted(), [], "{between}");
+    }
     // By hand it is one with the last letter.
     let mut harness = in_field(says(""));
     harness.types(PHRASE);
@@ -345,10 +387,21 @@ fn a_recovery_phrase_is_known_among_other_words_and_by_its_last_letter() {
     let mut harness = in_field(changed(|field| field.most = 40));
     harness.pastes(PHRASE);
     assert_eq!(harness.written("it"), "");
-    assert!(warns(&mut harness));
+    // It does not say that it keeps quiet from now on: it does not.
+    assert!(says_of_phrase(&mut harness, "It has no room in this field"));
     assert_eq!(harness.acted(), []);
     harness.types("a");
+    assert_eq!(harness.acted(), [typed("it", "a")]);
     assert!(!warns(&mut harness));
+    // Where one is in the field, that is what it goes on saying.
+    let mut harness = in_field(changed(|field| field.most = 100));
+    harness.pastes(PHRASE);
+    harness.pastes(PHRASE);
+    assert!(says_of_phrase(
+        &mut harness,
+        "Nothing more of this field goes"
+    ));
+    assert_eq!(harness.written("it"), PHRASE);
     // The page put it there.
     let mut harness = in_field(says(PHRASE));
     harness.key("Enter");
@@ -484,6 +537,25 @@ fn what_is_written_outlasts_pages_and_another_place_and_not_the_field() {
     assert_eq!(harness.focused().as_deref(), Some("other"));
     harness.show(root(vec![field(), other()]));
     assert_eq!(harness.written("it"), "");
+}
+
+/// For the window nothing changed, and nothing is drawn anew: so what is drawn has
+/// to be the new one already.
+#[test]
+fn a_field_that_went_and_came_back_between_two_frames_can_be_written_in() {
+    let page = |things: Vec<Thing>| Thing::column("root").holding(things);
+    let mut harness = in_field(says(""));
+    harness.types("old");
+    harness.acted();
+    harness.put(page(Vec::new()));
+    harness.put(says(""));
+    harness.pass();
+    assert_eq!(harness.written("it"), "");
+    harness.types("s");
+    assert_eq!(harness.written("it"), "s");
+    assert_eq!(harness.acted(), [typed("it", "s")]);
+    harness.show(says("page"));
+    assert_eq!(harness.written("it"), "page");
 }
 
 #[test]

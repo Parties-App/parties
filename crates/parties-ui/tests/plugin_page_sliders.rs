@@ -151,6 +151,19 @@ fn a_place_the_drag_went_over_long_ago_is_the_pages_own_word() {
 }
 
 #[test]
+fn an_echo_that_waits_to_be_drawn_gives_way_to_where_it_is_moved_meanwhile() {
+    let mut harness = PageHarness::new(page(60.0, RAISE));
+    harness.key("Tab");
+    harness.key("ArrowRight");
+    // The page went its own way, and then an echo of before that comes.
+    harness.show(page(20.0, RAISE));
+    harness.put(page(80.0, RAISE));
+    harness.stroke("ArrowRight");
+    harness.pass();
+    assert_stands(&mut harness, 40.0);
+}
+
+#[test]
 fn other_ends_hold_what_is_still_between_them() {
     let mut harness = PageHarness::new(page(60.0, RAISE));
     harness.key("Tab");

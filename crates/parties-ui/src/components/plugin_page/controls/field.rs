@@ -5,22 +5,24 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lurq::{components::TextInputController, core::Signal};
+use lurq::{
+    components::{InputEditError, TextInputController},
+    core::Signal,
+};
 use parties_plugin_api::page::{Action, Element, TextField};
 
 use super::{
     Control, Set,
-    heard::{Heard, Word},
+    heard::{Echoes, Heard, Word},
     number_of, set,
     written::{has_phrase, heard},
 };
 use crate::components::plugin_page::board::{PageBoard, locked};
 
-/// How long the echo of a letter can be under way. A call of the plugin has a
-/// tenth of a second, and then it may have to wait for its share of the
-/// processor. Longer than that, and a word of its own that the person once wrote
-/// would be taken for an echo.
-const ECHOES_FOR: Duration = Duration::from_secs(5);
+/// A page that had caught up can be an echo of before still: of "cat", "cats" and
+/// "cat" again it says the first, and the others are on their way. They come right
+/// after each other, unless the plugin waits for its share of the processor.
+const ECHOES: Echoes = Echoes::UntilCaughtUp(Duration::from_secs(5));
 
 /// See the module. It has no `Debug`: what is in it can be a secret.
 pub(super) struct Field {
@@ -45,8 +47,17 @@ struct Waits {
 pub(in super::super) struct FieldParts {
     pub text: Signal<String>,
     pub edits: TextInputController,
-    /// It says that it told nobody of a recovery phrase.
-    pub warns: Signal<bool>,
+    /// What it says of a recovery phrase.
+    pub note: Signal<Option<FieldNote>>,
+}
+
+/// What a field says of a recovery phrase it told nobody of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum FieldNote {
+    /// It is in the field, and nothing of that is told.
+    HeldBack,
+    /// It had no room there, and was not put in.
+    NoRoom,
 }
 
 /// What a person did to a field.
@@ -70,16 +81,16 @@ impl Field {
             || self.had_phrase && typed.is_taken_back && !typed.text.is_empty()
     }
 
-    fn keeps_to_itself(&mut self) {
+    fn keeps_to_itself(&mut self, now: Instant) {
         self.has_phrase = true;
         self.had_phrase = true;
-        self.heard.holds_back();
+        self.heard.holds_back(now);
     }
 
     /// What of `text` the client part hears.
     fn tells(&mut self, text: &str, now: Instant) -> String {
         let told = heard(text, self.most);
-        self.heard.tells(number_of(told), now);
+        self.heard.tells(number_of(text), number_of(told), now);
         told.to_owned()
     }
 }
@@ -93,9 +104,9 @@ impl Control for Field {
             parts: FieldParts {
                 text: Signal::new(field.value.clone()),
                 edits: TextInputController::new(),
-                warns: Signal::new(false),
+                note: Signal::new(None),
             },
-            heard: Heard::of(number, ECHOES_FOR),
+            heard: Heard::of(number, ECHOES),
             most: field.most,
             waits: None,
             has_phrase: false,
@@ -104,12 +115,9 @@ impl Control for Field {
     }
 
     fn begins_anew(&mut self, (field, number): Self::Said<'_>) {
-        self.heard = Heard::of(number, ECHOES_FOR);
+        self.heard = Heard::of(number, ECHOES);
         self.most = field.most;
-        self.waits = Some(Waits {
-            text: field.value.clone(),
-            is_own: true,
-        });
+        self.gives_way((field, number));
     }
 
     fn says(&mut self, (field, number): Self::Said<'_>, now: Instant) {
@@ -133,6 +141,22 @@ impl Control for Field {
         }
     }
 
+    fn gives_way(&mut self, (field, _): Self::Said<'_>) {
+        self.waits = Some(Waits {
+            text: field.value.clone(),
+            is_own: true,
+        });
+    }
+
+    fn settles_at(&self) -> Option<Instant> {
+        self.heard.settles_at()
+    }
+
+    /// An input method composes in it, which is not in the field yet.
+    fn is_busy(&self) -> bool {
+        self.parts.edits.selection() == Err(InputEditError::Composing)
+    }
+
     fn sets(&mut self, sets: &mut Vec<Set>) {
         let Some(waits) = self.waits.take() else {
             return;
@@ -140,7 +164,7 @@ impl Control for Field {
         self.heard.is_shown();
         self.has_phrase = false;
         sets.push(Set::Text(self.parts.text.clone(), waits.text));
-        sets.push(Set::On(self.parts.warns.clone(), false));
+        sets.push(Set::Note(self.parts.note.clone(), None));
     }
 }
 
@@ -164,18 +188,19 @@ impl PageBoard {
         // An echo is older than this, and a word of the page's own is not.
         field.waits.take_if(|waits| !waits.is_own);
         let told = if field.holds_phrase(typed) {
-            field.keeps_to_itself();
+            field.keeps_to_itself(now);
             None
         } else {
             field.has_phrase = false;
             Some(field.tells(typed.text, now))
         };
-        let warns = field.parts.warns.clone();
+        let (note, settles_at) = (field.parts.note.clone(), field.settles_at());
         drop(held);
-        set(&warns, told.is_none());
+        set(&note, told.is_none().then_some(FieldNote::HeldBack));
         if let Some(text) = told {
             self.board().acts(Action::Typed(key.to_string(), text));
         }
+        self.awaits(settles_at);
     }
 
     /// The person had the field emptied.
@@ -196,9 +221,13 @@ impl PageBoard {
 
     /// A recovery phrase was to be put in the field and has no room there.
     pub(in super::super) fn refused_phrase(&self, key: &str) {
-        if let Some(parts) = self.field(key) {
-            set(&parts.warns, true);
-        }
+        let mut held = locked(&self.board().controls.0);
+        let Some(field) = held.fields.get(key).filter(|field| !field.has_phrase) else {
+            return;
+        };
+        let note = field.parts.note.clone();
+        drop(held);
+        set(&note, Some(FieldNote::NoRoom));
     }
 
     /// The person pressed Enter in the field.
@@ -206,21 +235,36 @@ impl PageBoard {
         if !self.can_be_written_in(key) {
             return;
         }
+        let now = self.board().turns.now();
         let mut held = locked(&self.board().controls.0);
         let Some(field) = held.fields.get(key) else {
             return;
         };
         let text = field.parts.text.get_untracked();
         if field.has_phrase || has_phrase(&text) {
-            field.keeps_to_itself();
-            let warns = field.parts.warns.clone();
+            field.keeps_to_itself(now);
+            let (note, settles_at) = (field.parts.note.clone(), field.settles_at());
             drop(held);
-            return set(&warns, true);
+            set(&note, Some(FieldNote::HeldBack));
+            return self.awaits(settles_at);
         }
-        field.heard.enters();
         let text = heard(&text, field.most).to_owned();
         drop(held);
-        self.board().acts(Action::Entered(key.to_string(), text));
+        // One that nobody heard is none: what is written stays, to be sent again.
+        if self.board().acts(Action::Entered(key.to_string(), text)) {
+            self.heard_enter(key, now);
+        }
+    }
+
+    fn heard_enter(&self, key: &str, now: Instant) {
+        let mut held = locked(&self.board().controls.0);
+        let Some(field) = held.fields.get(key) else {
+            return;
+        };
+        field.heard.enters(now);
+        let settles_at = field.settles_at();
+        drop(held);
+        self.awaits(settles_at);
     }
 
     fn can_be_written_in(&self, key: &str) -> bool {

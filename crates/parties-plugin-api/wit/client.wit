@@ -165,8 +165,12 @@ interface ui {
     record text-field {
         /// While nothing is in the field it stands there.
         label: text,
-        /// Written into the field when the page first has it, and when it differs from what the client part last heard.
-        /// No longer than `most`.
+        /// Written into the field when the page first has it, and when it is another one than on the page before. One
+        /// that was typed there before is taken for the answer to that, and takes away nothing that was typed since:
+        /// not before the page said all that is in the field, and 5 seconds have passed. So a page that is to change
+        /// what is typed repeats it first, or says what nobody typed. One that stays the same takes away what is typed
+        /// only a second after Enter: a page that does not repeat what is typed is right as well, and so is an empty
+        /// one after Enter. No longer than `most`.
         value: string,
         /// 1 to 1024 characters.
         most: u16,
@@ -180,8 +184,11 @@ interface ui {
     /// them. It stands at `least`, at each whole number of steps from there, and at `most`, which is always
     /// reached: with a step longer than the slider there are only the two ends. A `step` of 0 lets it stand anywhere;
     /// any other is at least 0.001, and at least a millionth of the end that is further from 0. A `value` between two
-    /// steps is shown where it is, and stays there until the slider is moved.
+    /// steps is shown where it is, and stays there until the slider is moved. Where somebody moved it is for the page
+    /// to repeat as its `value`: otherwise it goes back after 5 seconds.
     record slider { label: text, value: f32, least: f32, most: f32, step: f32, enabled: bool }
+    /// The next page says whether it is on, and when none comes for 5 seconds, the one before: so a page that is asked
+    /// to turn it repeats that as `on`, and one that refuses it does nothing.
     record toggle { label: text, on: bool, enabled: bool }
     /// The bar and the ring have the colour `ink` of the style; without one, the accent.
     record progress { label: text, shape: shape, value: progress-value }

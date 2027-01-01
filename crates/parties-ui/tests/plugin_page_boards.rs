@@ -4,7 +4,7 @@
 mod common;
 
 use std::{
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -15,7 +15,7 @@ use lurq::{
     layout::quad::QuadContent,
     node::Element,
 };
-use parties_plugin_api::page::{Picture, TextRole};
+use parties_plugin_api::page::{Picture, TextRole, Weight};
 use parties_ui::{
     components::plugin_page::{PageBoard, PageGiven, PageTurns, PluginPageView},
     fixtures::plugin_pages::{
@@ -62,6 +62,7 @@ fn board(turns: &PageTurns) -> (PageBoard, Arc<()>) {
         touch: false,
         acts: Arc::new(move |_| {
             let _ = &of_board;
+            true
         }),
     };
     (PageBoard::among(given, turns), held)
@@ -119,6 +120,13 @@ impl Window {
         field.expect("the field").value()
     }
 
+    /// How far along its length the slider stands.
+    fn stands(&mut self) -> f32 {
+        let slider = self.1.get_element_by_id_mut("in page:it-slider");
+        let slider = slider.and_then(|slider| slider.as_slider());
+        slider.expect("the slider").value() / (1 << 20) as f32
+    }
+
     fn reads(&self) -> Vec<String> {
         let nodes = common::audit::nodes(&self.1);
         nodes.into_iter().filter_map(|node| node.text).collect()
@@ -165,6 +173,51 @@ fn what_is_written_stays_with_its_page_and_comes_back_with_it() {
     slot.set(first.clone());
     window.pass();
     assert_eq!(window.written(), "ab");
+}
+
+/// The view goes while somebody drags and the keyboard is elsewhere: nobody lets go
+/// of the slider then. What the page says is there nevertheless, whether it comes or
+/// has been there all the time.
+#[test]
+fn a_slider_is_in_no_hand_once_its_view_went() {
+    let clock = Arc::new(Mutex::new(Instant::now()));
+    let goes_by = Arc::clone(&clock);
+    let turns = PageTurns::by(move || *goes_by.lock().expect("no panic"));
+    let (first, _held) = board(&turns);
+    let (second, _held) = board(&turns);
+    let page = |value| {
+        let slider = Thing::slider("it", "How loud", value, [0.0, 100.0, 1.0]);
+        let button = Thing::button("next", Weight::Normal, "Next");
+        Thing::column("root").holding([slider, button])
+    };
+    first.show(&page(0.0).page());
+    second.show(&Thing::column("root").page());
+    let slot = Signal::new(first.clone());
+    let mut window = window(&slot);
+    let goes_in_a_drag = |window: &mut Window| {
+        window.1.mouse_move(200.0, 10.0);
+        window.1.mouse_down(200.0, 10.0, MouseButton::Left);
+        window.pass();
+        assert_eq!(window.stands(), 0.5);
+        let tab = || "Tab".to_owned();
+        window.1.key_down(tab(), tab(), false, false, false);
+        window.pass();
+        slot.set(second.clone());
+        window.pass();
+        window.1.mouse_up(200.0, 10.0, MouseButton::Left);
+        window.pass();
+    };
+    goes_in_a_drag(&mut window);
+    slot.set(first.clone());
+    window.pass();
+    first.show(&page(100.0).page());
+    window.pass();
+    assert_eq!(window.stands(), 1.0);
+    goes_in_a_drag(&mut window);
+    *clock.lock().expect("no panic") += Duration::from_secs(5);
+    slot.set(first.clone());
+    window.pass();
+    assert_eq!(window.stands(), 1.0);
 }
 
 #[test]

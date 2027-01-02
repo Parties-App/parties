@@ -96,8 +96,8 @@ pub struct TestServer {
 /// Limits that keep hostile tests short.
 pub fn test_limits() -> NetLimits {
     NetLimits {
-        auth_backoff_base: Duration::from_millis(1),
-        auth_backoff_max: Duration::from_millis(1),
+        auth_backoff_base: Duration::ZERO,
+        auth_backoff_max: Duration::ZERO,
         ..NetLimits::default()
     }
 }

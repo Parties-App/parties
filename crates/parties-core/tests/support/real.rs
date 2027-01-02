@@ -24,7 +24,9 @@ use parties_identity::{Host, JoinCode, JoinLink, SigningKey};
 use parties_proto::media::video::VideoStreamHeader;
 use parties_server::net::limits::NetLimits;
 use parties_server::net::police::{ArrivalClock, VideoClock};
-use parties_server::net::{NetConfig, PluginConfig, Server, server_transport, wall_clock};
+use parties_server::net::{
+    IncludedFolder, NetConfig, PluginConfig, Server, server_transport, wall_clock,
+};
 use parties_server::settings::{PublicAddress, WorldConfig};
 use parties_server::{Storage, World};
 use parties_transport::CongestionControl;
@@ -172,6 +174,18 @@ fn world(dir: &TempDir, listen: SocketAddr, key: &SigningKey) -> World {
     World::open(storage, config, wall_clock()).expect("the world opens")
 }
 
+fn included_file(dir: &TempDir, number: usize) -> PathBuf {
+    comes_with(dir).dir.join(format!("{number}.pplug"))
+}
+
+/// The folder of the plugins that come with the server. Most servers have none.
+fn comes_with(dir: &TempDir) -> IncludedFolder {
+    IncludedFolder {
+        dir: dir.path().join("comes-with-it"),
+        is_named: false,
+    }
+}
+
 fn net_config(dir: &TempDir, listen: SocketAddr, limits: NetLimits) -> NetConfig {
     NetConfig {
         listen: vec![listen],
@@ -179,7 +193,10 @@ fn net_config(dir: &TempDir, listen: SocketAddr, limits: NetLimits) -> NetConfig
         limits,
         files_dir: dir.path().join("files"),
         uploads_dir: dir.path().join("tmp"),
-        plugins: Some(PluginConfig::new(dir.path().join("plugins"))),
+        plugins: Some(PluginConfig {
+            included: Some(comes_with(dir)),
+            ..PluginConfig::new(dir.path().join("plugins"))
+        }),
         owner_code_file: None,
     }
 }
@@ -219,13 +236,34 @@ impl RealServer {
         )
     }
 
+    /// A server that comes with these packages of plugins.
+    pub fn start_coming_with(seed: u8, packages: &[Vec<u8>]) -> Self {
+        let dir = TempDir::new("server");
+        std::fs::create_dir(comes_with(&dir).dir).expect("a folder");
+        for (number, package) in packages.iter().enumerate() {
+            std::fs::write(included_file(&dir, number), package).expect("written");
+        }
+        let listen = "127.0.0.1:0".parse().expect("an address");
+        let clock = Arc::new(ArrivalClock);
+        Self::start_in(dir, seed, listen, NetLimits::default(), clock)
+    }
+
     fn start_with(
         seed: u8,
         listen: SocketAddr,
         limits: NetLimits,
         video_clock: Arc<dyn VideoClock>,
     ) -> Self {
-        let dir = TempDir::new("server");
+        Self::start_in(TempDir::new("server"), seed, listen, limits, video_clock)
+    }
+
+    fn start_in(
+        dir: TempDir,
+        seed: u8,
+        listen: SocketAddr,
+        limits: NetLimits,
+        video_clock: Arc<dyn VideoClock>,
+    ) -> Self {
         let key = Arc::new(key(seed));
         let mut world = world(&dir, listen, &key);
         let (secret, _) = world.issue_owner_code(wall_clock());
@@ -275,6 +313,11 @@ impl RealServer {
             self.key.public_key(),
         )
         .expect("a port above zero")
+    }
+
+    /// One of the packages the server comes with, by its place among them.
+    pub fn included_file(&self, number: usize) -> PathBuf {
+        included_file(&self.dir, number)
     }
 
     /// Where the server keeps its plugins.

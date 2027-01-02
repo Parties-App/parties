@@ -27,8 +27,9 @@ are not.
 The licences of the software of others that is in the server are in
 `THIRD-PARTY-NOTICES.txt`: in the zip, in `/usr/share/doc/parties-server`
 (`.deb` and container image) or in `/usr/share/licenses/parties-server`
-(`.rpm`). The files `*.cdx.json` beside the packages list every component of
-each program, for tools that look for known vulnerabilities.
+(`.rpm`). What is in the plugins that come with it is named there too. The
+files `*.cdx.json` beside the packages list every component of each program and
+each plugin, for tools that look for known vulnerabilities.
 
 ## What you need
 
@@ -57,9 +58,9 @@ Unpack the zip to a directory that only administrators can write to. In a
 PowerShell window opened with "Run as administrator":
 
 ```powershell
-# Where you unpacked the zip: parties-server.exe, partiesctl.exe, server.toml
+# Where you unpacked the zip: parties-server.exe, partiesctl.exe, server.toml, included-plugins
 New-Item -ItemType Directory "C:\Program Files\Parties Server"
-Copy-Item *.exe "C:\Program Files\Parties Server"
+Copy-Item *.exe, included-plugins "C:\Program Files\Parties Server" -Recurse
 
 cd "C:\Program Files\Parties Server"
 .\parties-server service install
@@ -174,6 +175,7 @@ A directory of the host in its place has to belong to that user:
 | `PARTIES_PORT` | `port` under `[listen]` |
 | `PARTIES_OWNER_KEY` | `key` under `[owner]` |
 | `PARTIES_LOG_LEVEL` | `level` under `[log]` |
+| `PARTIES_PLUGINS_INCLUDED` | `included` under `[plugins]`: the folder of the [plugins that come with the server](#plugins) |
 | `PARTIES_METRICS_LISTEN` | `listen` under `[metrics]`; the image sets it to `127.0.0.1:9187` for its health check |
 | `PARTIES_CRASH_REPORTS` | `send` under `[crash_reports]`: `true` turns [crash reports](#crash-reports) on |
 
@@ -285,6 +287,28 @@ plugin updates it; it stays off until you approve it when it asks for more than
 before. `off` turns a plugin off, `remove` deletes it with its settings and all it keeps;
 `--keep-files` leaves its folder.
 
+**Plugins can come with the server.** Packages that lie in a folder beside it
+are at the end of `list`, and you add one by its id, without a file:
+
+```sh
+sudo partiesctl --local --identity admin.key plugins install app.example.quiz
+```
+
+Then it goes on as above, with `approve`. Nothing is installed or turned on
+before you do it. When a newer server comes with a newer version, `list` shows
+that one too, and the same command takes it. A name that ends in `.pplug` or has
+a slash in it is a file. When a file where you are is called like the id,
+`install` takes neither: write `./app.example.quiz` for the file, or
+`--included app.example.quiz` for the one that comes with the server.
+
+The folder is `/usr/share/parties-server/plugins` on Linux and
+`included-plugins` beside `parties-server.exe` on Windows, or the one you name as
+`included` under `[plugins]`. The packages and the image have the poker there,
+`app.parties.poker`. The server reads the folder when it starts and only then: restart it after
+you put something there. Right after a start `list` may say that it still reads
+it: then ask again in a moment. What it leaves out and why is in its log, and
+`parties-server check-config` says it too.
+
 **The sure way for a secret is a pipe.** What you paste or type after the
 question of `set` is refused, never changed, when the window cannot hand over
 every character: on Windows when the paste has one that your keyboard layout
@@ -349,6 +373,7 @@ What the pages of plugins cost in upload is under
 
 | Key | |
 |---|---|
+| `included = "/usr/share/parties-server/plugins"` | The folder of the plugins that come with the server. Elsewhere than on Linux: `included-plugins` beside the program |
 | `memory_mb = 1024`, `disk_mb = 4096` | Memory, and the files the plugins keep |
 | `open_files = 512` | Files and connections open at a time |
 | `in_mbit = 128`, `out_mbit = 32` | Traffic from and to the internet |
@@ -539,12 +564,28 @@ Read the notes of the release, and make a backup first.
 |---|---|
 | Debian, Ubuntu | `sudo apt install ./parties-server-<version>-linux-x86_64.deb`; a running server is restarted |
 | Fedora | `sudo dnf install ./parties-server-<version>-linux-x86_64.rpm`; the same |
-| Windows | `.\parties-server service stop`, copy the new `.exe` files over the old ones, `.\parties-server service start` |
+| Windows | `.\parties-server service stop`, copy the new `.exe` files and the folder `included-plugins` over the old ones (`Copy-Item` as above, with `-Force`), `.\parties-server service start` |
 | Docker | `docker pull ghcr.io/parties-app/parties-server:latest`, `docker stop parties`, `docker rm parties`, and the `docker run` from above; the volume keeps the data |
 
 Your configuration and data stay. When a new version changes the database, it
 copies the old one to `backups/parties-v….db` first. An older server does not
 open a newer database: to go back, restore that copy.
+
+## If you build from source
+
+The packages of a release have the plugins that come with the server in them. A
+server you built yourself has none until you make the file, in the folder with
+the source, and put it where the server looks. On Linux:
+
+```sh
+cargo run --release --locked -p parties-pack -- build plugins/poker app.parties.poker.pplug
+sudo install -D -m 644 app.parties.poker.pplug /usr/share/parties-server/plugins/app.parties.poker.pplug
+```
+
+On Windows the first command is the same, and the file goes into the folder
+`included-plugins` beside `parties-server.exe`. What the compiler needs for it,
+`rustup` fetches by itself. An image that you build with the `Dockerfile` has
+the plugins already.
 
 ## Removing
 

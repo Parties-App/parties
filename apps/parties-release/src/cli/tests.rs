@@ -131,6 +131,14 @@ fn every_command_is_read() {
         })
     );
     assert_eq!(
+        read(&["licences", "plugins", "--target", "a-b-c", "--out", "dist"]),
+        Ok(Command::Licences {
+            product: Product::Plugins,
+            target: Some("a-b-c".to_owned()),
+            out: "dist".into(),
+        })
+    );
+    assert_eq!(
         read(&["licences", "ios", "--out", "dist"]),
         Ok(Command::Licences {
             product: Product::Ios,

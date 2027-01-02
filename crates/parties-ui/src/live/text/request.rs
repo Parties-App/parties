@@ -27,7 +27,9 @@ pub fn request_error_text(error: &RequestError) -> String {
         RequestError::Invalid { .. }
         | RequestError::RefusedSetting { .. }
         | RequestError::RefusedPackage { .. } => msg::error_value().to_owned(),
-        RequestError::Conflict { .. } => msg::error_conflict().to_owned(),
+        RequestError::Conflict { .. } | RequestError::PluginConflict { .. } => {
+            msg::error_conflict().to_owned()
+        }
         RequestError::LimitExceeded { .. } => msg::error_limit().to_owned(),
         RequestError::FailedPrecondition { .. } => msg::error_precondition().to_owned(),
         RequestError::Unsupported => msg::error_unsupported().to_owned(),

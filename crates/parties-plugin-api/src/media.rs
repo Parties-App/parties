@@ -3,7 +3,7 @@
 
 use parties_proto::picture;
 
-use crate::limits::{ICON_SIDE, MAX_PICTURE_SIDE, MAX_SOUND_SECONDS};
+use crate::limits::{ICON_SIDE, MAX_PICTURE_SIDE, MAX_SOUND_LEN, MAX_SOUND_SECONDS};
 
 /// Samples a second of a sound, as the client plays its own.
 const SAMPLE_RATE: u32 = 48_000;
@@ -46,6 +46,9 @@ pub enum SoundError {
     /// It is too long.
     #[error("it is longer than {MAX_SOUND_SECONDS} seconds")]
     TooLong,
+    /// There is too much in the file beside its samples.
+    #[error("it has more than {MAX_SOUND_LEN} bytes")]
+    TooLarge,
 }
 
 pub(crate) fn check_icon(data: &[u8]) -> Result<(), PictureError> {
@@ -73,11 +76,18 @@ fn check_size(size: Option<(u32, u32)>) -> Result<(), PictureError> {
     }
 }
 
-/// A sound the client plays with what plays its own: `decode_wav` of
-/// `parties-audio` takes everything this takes. The server cannot ask it, for
-/// that crate brings the devices of sound; the harness `plugin_package` of
-/// `parties-fuzz` holds the two to it.
-pub(crate) fn check_wav(data: &[u8]) -> Result<(), SoundError> {
+/// The samples in the file of a sound: 16 bits each, little-endian, mono, at
+/// 48 kHz. What makes a package, the server that installs it, and the client,
+/// when it fetches the sounds and before it plays one, all ask here. Nothing is
+/// allocated, and whatever the file says of itself is held to its length.
+///
+/// # Errors
+///
+/// [`SoundError`]: no client plays it.
+pub fn read_sound(data: &[u8]) -> Result<&[u8], SoundError> {
+    if data.len() > MAX_SOUND_LEN {
+        return Err(SoundError::TooLarge);
+    }
     let mut chunks = data
         .strip_prefix(b"RIFF")
         .and_then(|rest| rest.get(4..)?.strip_prefix(b"WAVE"))
@@ -96,7 +106,7 @@ pub(crate) fn check_wav(data: &[u8]) -> Result<(), SoundError> {
             b"data" if len > MAX_SOUND_SECONDS * SAMPLE_RATE * SAMPLE_LEN => {
                 return Err(SoundError::TooLong);
             }
-            b"data" => return Ok(()),
+            b"data" => return Ok(body),
             _ => {}
         }
         // A chunk of an odd length has a byte behind it.
@@ -106,12 +116,13 @@ pub(crate) fn check_wav(data: &[u8]) -> Result<(), SoundError> {
 }
 
 fn check_format(body: &[u8]) -> Result<(), SoundError> {
-    // PCM, one channel; the bytes a second and in a frame follow from the
-    // rest and are not looked at.
-    let start = [1_u16.to_le_bytes(), 1_u16.to_le_bytes()].concat();
+    // The bytes a second and in a frame follow from the rest and are not
+    // looked at.
+    let (pcm, mono) = (1_u16.to_le_bytes(), 1_u16.to_le_bytes());
     let rate = SAMPLE_RATE.to_le_bytes();
     let bits = (8 * SAMPLE_LEN as u16).to_le_bytes();
-    let same = body.get(..4) == Some(&start[..])
+    let same = body.get(..2) == Some(&pcm[..])
+        && body.get(2..4) == Some(&mono[..])
         && body.get(4..8) == Some(&rate[..])
         && body.get(14..16) == Some(&bits[..]);
     if same {

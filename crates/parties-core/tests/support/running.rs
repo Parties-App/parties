@@ -187,7 +187,16 @@ pub fn context() -> PageContext {
         touch: false,
         dark: true,
         still: false,
+        seen: true,
         language: "en".to_owned(),
+    }
+}
+
+/// The same where the window shows something else.
+pub fn unseen() -> PageContext {
+    PageContext {
+        seen: false,
+        ..context()
     }
 }
 

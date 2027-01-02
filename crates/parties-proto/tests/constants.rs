@@ -338,12 +338,13 @@ const REQUESTS: &[(RequestKind, u32, Area, RateClass)] = &[
     (RequestKind::EndActivity,            264, Area::Plugins,    RateClass::Activity),
     (RequestKind::RunCommand,             265, Area::Plugins,    RateClass::Command),
     (RequestKind::FetchPluginLog,         266, Area::Plugins,    RateClass::Pages),
+    (RequestKind::InstallIncludedPlugin,  267, Area::Plugins,    RateClass::Admin),
 ];
 
 #[test]
 fn every_request_has_its_number_and_its_rate_class() {
     assert_eq!(RequestKind::ALL.len(), REQUESTS.len());
-    assert_eq!(REQUESTS.len(), 75);
+    assert_eq!(REQUESTS.len(), 76);
     for (&(kind, number, area, class), listed) in REQUESTS.iter().zip(RequestKind::ALL) {
         assert_eq!(*listed, kind);
         assert_eq!(kind.field_number(), number, "{kind:?}");

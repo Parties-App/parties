@@ -5688,6 +5688,17 @@ check of a `parties://` link and its wait for the end of the first run
   own share sounds like a stream of somebody else and is a cue of its own
   (`Cue::ShareLive`), so each is heard while the other still plays.
   Channels have no setting of their own yet.
+  **The page of a plugin** may ask for short sounds of its package
+  ([21](21-plugins.md), section 5.2). They are mixed into the same output at
+  the same volume, and "Do not disturb" silences them. Nobody in the channel
+  hears them. Like the cues they are heard by somebody who is deafened, and
+  like the cues of the desktop shell they are not in the reference of the
+  echo canceller yet (section 4). They have four voices and four places in
+  the queue of their own, beside those of the cues, so a page never takes
+  the place of "muted" or of a mention. After a device that did not open
+  they are left out for five seconds (`PLUGIN_SOUNDS_REST`), so that a page
+  does not have it tried and a warning written for each; a cue tries it at
+  once.
   A phone has the same settings with the same defaults, and shows only the
   switches of the three notifications about others: it plays no interface
   sounds and shares nothing.

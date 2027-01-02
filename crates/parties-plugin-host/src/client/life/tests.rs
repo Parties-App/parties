@@ -31,6 +31,7 @@ fn context() -> Context {
         touch: false,
         dark: false,
         still: false,
+        seen: true,
         language: "en".to_owned(),
     }
 }
@@ -40,7 +41,7 @@ fn running(now: PartyTime) -> Running {
     let shared = Arc::new(Shared::new(context()));
     let calls = Calls::new(
         Arc::clone(&shared),
-        Sending::default(),
+        (Sending::default(), Sounding::default()),
         now,
         Limiter::new(Arc::new(Memory::new(64 * 1024 * 1024))),
         Arc::default(),

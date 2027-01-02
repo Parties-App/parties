@@ -242,7 +242,7 @@ sha2 = { version = "0.11", default-features = false }
 # The wiring test runs the composition against a real server in the same
 # process, on the loopback interface.
 parties-server = { path = "../../crates/parties-server" }
-# The package of the plugin whose page runs while the client ends, and the core
+# The package of the plugin whose page is heard, and runs while the client ends, and the core
 # module of that page as a component (Apache-2.0 WITH LLVM-exception OR
 # Apache-2.0 OR MIT).
 parties-testkit = { path = "../../crates/parties-testkit" }

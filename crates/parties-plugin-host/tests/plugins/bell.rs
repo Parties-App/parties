@@ -9,6 +9,7 @@ use parties_plugin_api::Package;
 use parties_plugin_api::page::{Action, Element, Page, Size};
 use parties_plugin_host::client::{
     Context, LoadError, Next, OpenPage, PageCode, PageHost, PageHostOptions, PageStart, Sending,
+    Sounding,
 };
 use parties_plugin_host::world::View;
 use parties_plugin_host::{Code, End};
@@ -121,10 +122,12 @@ impl Room<'_> {
                 touch: false,
                 dark: true,
                 still: false,
+                seen: true,
                 language: "en".to_owned(),
             },
             now: Arc::new(now),
             sending: Sending::default(),
+            sounding: Sounding::default(),
         });
         self.pages.push(page.expect("a page"));
         let view = View {

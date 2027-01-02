@@ -186,7 +186,8 @@ impl BulkCollector {
     pub fn finish(self) -> Result<Response, BulkError> {
         let mut result = self.result.ok_or(BulkError::Empty)?;
         if let Some(Payload::ListPlugins(page)) = &mut result.payload {
-            *page = plugins::page(self.plugins.finish());
+            // The entries are in the reader, and the rest is here.
+            page.entries = plugins::page(self.plugins.finish()).entries;
         }
         Ok(result)
     }

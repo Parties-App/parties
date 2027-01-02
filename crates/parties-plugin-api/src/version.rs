@@ -1,6 +1,9 @@
-//! The version of the interface `parties:plugin`.
+//! The version of the interface `parties:plugin`, and which version of a plugin
+//! comes before another.
 
 use core::fmt;
+
+use semver::Version;
 
 /// A version of the interface, as `api` in a manifest gives it: `1.0`.
 ///
@@ -44,9 +47,35 @@ impl fmt::Display for ApiVersion {
     }
 }
 
+/// Whether a version of a plugin comes before another, as semver.org has it:
+/// what stands behind a `+` does not count. One that is no version, which no
+/// package has, comes before none.
+#[must_use]
+pub fn is_older(version: &str, than: &str) -> bool {
+    let (Ok(version), Ok(than)) = (Version::parse(version), Version::parse(than)) else {
+        return false;
+    };
+    version.cmp_precedence(&than).is_lt()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_of_a_plugin_are_compared_by_their_numbers() {
+        for (version, than, older) in [
+            ("0.9.0", "0.10.0", true),
+            ("0.10.0", "0.9.0", false),
+            ("1.0.0-beta.2", "1.0.0", true),
+            ("1.0.0", "1.0.0", false),
+            ("1.0.0+1", "1.0.0+2", false),
+            ("", "1.0.0", false),
+            ("1.0.0", "two", false),
+        ] {
+            assert_eq!(is_older(version, than), older, "{version} {than}");
+        }
+    }
 
     #[test]
     fn a_version_has_one_way_to_write_it() {

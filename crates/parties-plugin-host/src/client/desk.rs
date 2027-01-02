@@ -6,14 +6,14 @@ use std::collections::VecDeque;
 use std::mem::take;
 use std::sync::Arc;
 
-use parties_plugin_api::limits::MAX_PAGE_MEMBERS;
+use parties_plugin_api::limits::{MAX_PAGE_MEMBERS, PAGE_SOUNDS_A_SECOND};
 use parties_plugin_api::page::{Action, Difference, Page, PageFault, Size, is_packed_sound};
 use parties_proto::limits::{MAX_PAGE_MESSAGES, PAGE_WINDOW};
 use parties_proto::plugins::page::{PageError, Took, UnderWay, Untaken, cost};
 use parties_proto::v2::PageCredit;
 
 use super::open::PageEnd;
-use crate::limits::{MAX_PAGE_ACTIONS, PAGE_SOUNDS_A_SECOND};
+use crate::limits::MAX_PAGE_ACTIONS;
 
 /// A member and the name the party shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +37,8 @@ pub struct Context {
     pub dark: bool,
     /// The user asked for less motion.
     pub still: bool,
+    /// The user can see the page now.
+    pub seen: bool,
     /// A tag of BCP 47.
     pub language: String,
 }
@@ -61,6 +63,9 @@ pub struct News {
     pub messages: Vec<Vec<u8>>,
     /// Sounds of the package to play now, by their paths below `assets/`.
     pub sounds: Vec<String>,
+    /// It also asked for what cannot be the name of a sound. That alone is no
+    /// news, and comes with the next there is.
+    pub no_sound: bool,
     /// What to tell the server that the page took, if it is enough to tell.
     pub taken: Option<u32>,
     /// The newest page that broke a rule, which nobody sees. The one before it
@@ -86,8 +91,14 @@ pub(super) struct Desk {
     newest: Option<Arc<Page>>,
     /// The one the client took last, on which a person acts.
     shown: Arc<Page>,
-    /// All but the page.
+    /// All but the page and [`News::no_sound`].
     said: News,
+    /// It asked for what cannot be the name of a sound.
+    no_sound: bool,
+    /// The newest context says that the page is seen, heard or not.
+    is_seen: bool,
+    /// So does the one the page heard last.
+    knows_it_is_seen: bool,
     /// Nobody holds the page any more.
     pub(super) closed: bool,
     /// How it ended, once nothing of it is left.
@@ -97,9 +108,12 @@ pub(super) struct Desk {
 impl Desk {
     /// One for a page that begins with this.
     pub(super) fn new(context: Context) -> Self {
+        let is_seen = context.seen;
         let inputs = VecDeque::from([Input::Context(context)]);
         Self {
             inputs,
+            is_seen,
+            knows_it_is_seen: is_seen,
             ..Self::default()
         }
     }
@@ -108,6 +122,7 @@ impl Desk {
 
     /// Only the newest counts.
     pub(super) fn context(&mut self, context: Context) {
+        self.is_seen = context.seen;
         self.replace(Input::Context(context));
     }
 
@@ -176,7 +191,11 @@ impl Desk {
         if let Some(newest) = &self.newest {
             self.shown = Arc::clone(newest);
         }
-        (take(&mut self.said), self.newest.take())
+        let (mut said, newest) = (take(&mut self.said), self.newest.take());
+        if newest.is_some() || said != News::default() {
+            said.no_sound = take(&mut self.no_sound);
+        }
+        (said, newest)
     }
 
     // The page's side.
@@ -192,6 +211,7 @@ impl Desk {
         match &input {
             Input::Action(_) => self.actions -= 1,
             Input::Message(data) => self.took(data.len()),
+            Input::Context(context) => self.knows_it_is_seen = context.seen,
             _ => {}
         }
         Some(input)
@@ -230,11 +250,26 @@ impl Desk {
         is_counted
     }
 
-    /// A name that cannot be one of a sound is forgotten.
-    pub(super) fn cue(&mut self, name: &str) {
-        if self.said.sounds.len() < PAGE_SOUNDS_A_SECOND && is_packed_sound(name) {
+    /// Whether the page can have a sound now. `may_cue` hears whether the page
+    /// is seen, and is asked last, for it counts. A page decides itself when it
+    /// hears that nobody sees it any more, so that holds before it does. That
+    /// somebody sees it again holds once it knows, as its sounds go by that.
+    pub(super) fn may_cue(&self, may_cue: impl FnOnce(bool) -> bool) -> bool {
+        self.said.sounds.len() < PAGE_SOUNDS_A_SECOND
+            && may_cue(self.is_seen && self.knows_it_is_seen)
+    }
+
+    /// Whether this is on its way to the client, for a page that
+    /// [may](Self::may_cue) have one. Of a name that cannot be one of a sound
+    /// only that is remembered.
+    pub(super) fn cue(&mut self, name: &str) -> bool {
+        let is_sound = is_packed_sound(name);
+        if is_sound {
             self.said.sounds.push(name.to_owned());
+        } else {
+            self.no_sound = true;
         }
+        is_sound
     }
 
     /// A page takes the place of one that nobody took yet.

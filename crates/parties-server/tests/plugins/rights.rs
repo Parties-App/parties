@@ -25,7 +25,7 @@ fn requests(h: &Harness) -> [(Body, bool); 8] {
 }
 
 /// A member with a role that holds these permissions.
-fn member(h: &mut Harness, owner: Client, seed: u8, held: Permissions) -> Client {
+pub fn member(h: &mut Harness, owner: Client, seed: u8, held: Permissions) -> Client {
     let member = h.join(seed, &format!("Member {seed}"));
     let role = h.create_role(owner, &format!("Role {seed}"), held);
     h.assign(owner, member, role);

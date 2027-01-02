@@ -65,9 +65,10 @@
 //!   message, a picture or a symbol a page names is there.
 //! - The sandbox: memory, time, the network, the room for files and the disk
 //!   under them.
-//! - How much may be done in a while: messages of a page and to it, pictures,
-//!   lines of an activity, messages in the chat, activities that are started, and
-//!   commands that wait. A test can say that the client takes nothing for a while
+//! - How much may be done in a while, but for the sounds of a page
+//!   ([`TestPage::cues`]): messages of a page and to it, pictures, lines of an
+//!   activity, messages in the chat, activities that are started, and commands
+//!   that wait. A test can say that the client takes nothing for a while
 //!   ([`TestPage::takes_nothing`]).
 //! - When a page is made. Here that is after every event; a client asks for 30 in
 //!   a second at most, and leaves out those between.

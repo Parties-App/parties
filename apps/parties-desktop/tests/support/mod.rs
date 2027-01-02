@@ -330,8 +330,8 @@ impl TestServer {
                 listen: vec!["127.0.0.1:0".parse().expect("an address")],
                 transport: server_transport(parties_transport::CongestionControl::default()),
                 limits: NetLimits {
-                    auth_backoff_base: Duration::from_millis(1),
-                    auth_backoff_max: Duration::from_millis(1),
+                    auth_backoff_base: Duration::ZERO,
+                    auth_backoff_max: Duration::ZERO,
                     ..NetLimits::default()
                 },
                 files_dir: dir.join("files"),

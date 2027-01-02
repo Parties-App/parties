@@ -34,8 +34,8 @@ async fn a_plugin_is_installed_and_listed_and_a_refusal_says_why() {
         let page = soon(owner.fetch(v2::ListPlugins::default()))
             .await
             .expect("a list");
-        let plugins = listed(page).expect("a list within the limits");
-        let plugins = plugins.into_iter().map(|plugin| plugin.info);
+        let listing = listed(page).expect("a list within the limits");
+        let plugins = listing.plugins.into_iter().map(|plugin| plugin.info);
         plugins
             .map(|info| (info.id.clone(), info.version.clone(), info.state()))
             .collect::<Vec<_>>()
@@ -188,8 +188,8 @@ async fn a_package_nobody_waits_for_any_more_is_not_sent_to_its_end() {
     .await;
     // It is gone because it was thrown away, and not because it arrived.
     let page = soon(slow.owner.fetch(v2::ListPlugins::default())).await;
-    let plugins = listed(page.expect("a list")).expect("a list within the limits");
-    assert!(plugins.is_empty(), "{plugins:?}");
+    let listing = listed(page.expect("a list")).expect("a list within the limits");
+    assert!(listing.plugins.is_empty(), "{listing:?}");
 
     // The next one is in nobody's way.
     let id = soon(slow.owner.install_plugin(music("1.0.0"))).await;

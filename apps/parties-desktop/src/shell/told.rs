@@ -1,10 +1,25 @@
 //! What the shell tells the user of what happened in the engine: by a
 //! sound, and through the system.
 
+use std::sync::Arc;
+
+use parties_core::PageSound;
 use parties_shell::facts::{self, Happening, NotifyFor, SoundFor};
+use parties_ui::live::PlaysSound;
 use parties_ui::live::effect::ChatKey;
 
 use super::Inner;
+
+/// Plays what the page of a plugin asks for.
+pub(super) fn plays(inner: &Arc<Inner>) -> PlaysSound {
+    // Weak: the live core holds this, and the shell holds the live core.
+    let inner = Arc::downgrade(inner);
+    Arc::new(move |sound: PageSound| {
+        if let Some(inner) = inner.upgrade() {
+            inner.plays(sound);
+        }
+    })
+}
 
 impl Inner {
     /// The chat the user looks at, if any: the one in the middle of the
@@ -14,6 +29,17 @@ impl Inner {
             self.core()?.chat_on_show()
         } else {
             None
+        }
+    }
+
+    /// Plays a sound of a plugin, as the settings are now, while its page is
+    /// there.
+    fn plays(&self, sound: PageSound) {
+        let app = self.model().map(|model| model.app());
+        if let Some(volume) = app.and_then(|app| facts::plugin_sound_volume(&app)) {
+            let heard = sound.sound.clone();
+            let wanted = Box::new(move || sound.is_wanted());
+            self.cues.play_plugin(heard, volume, wanted);
         }
     }
 

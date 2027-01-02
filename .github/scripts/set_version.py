@@ -5,8 +5,12 @@ job that builds runs this after its checkout, so all of them build the same
 thing: the commit, with the version that was typed. It writes the version of
 the workspace in Cargo.toml and the ones of its crates in Cargo.lock, and
 nothing else, so that `--locked` goes on to mean what it says. The client for
-Android is a workspace of its own with a lock file of its own, which has our
-crates too, and Gradle has the version once more, with a number beside it.
+Android and the plugins are workspaces of their own, each with a lock file of
+its own, which has our crates too, and Gradle has the version once more, with a
+number beside it.
+
+The job that builds the plugins does not run it: a plugin has a version of its
+own, in its `plugin.toml`, and its bytes are to change with that one alone.
 """
 
 import bisect
@@ -19,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # command judged the version by it before. This one is for what a file takes.
 VERSION = re.compile(r"\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z.-]{1,64})?", re.ASCII)
 OF_THE_WORKSPACE = re.compile(r'(?m)^(\[(?:workspace\.)?package\]\r?\n(?:(?!\[).*\n)*?version = ")([^"]+)(")')
-WORKSPACES = (".", "apps/parties-android")
+WORKSPACES = (".", "apps/parties-android", "plugins")
 GRADLE = "apps/parties-android/host/app/build.gradle"
 
 # What Android compares, and takes an update by, is a whole number. The digits

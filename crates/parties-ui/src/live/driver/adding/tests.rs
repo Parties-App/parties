@@ -161,7 +161,7 @@ async fn a_step_that_panics_says_that_it_did_not_work() {
         publisher: String::new(),
         abilities: Vec::new(),
         installed: None,
-        path: PathBuf::new(),
+        path: Some(PathBuf::new()),
         sha512: [0; 64],
         size: 1,
     });

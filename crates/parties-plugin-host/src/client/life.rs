@@ -12,7 +12,7 @@ use super::desk::Input;
 use super::given;
 use super::imports::look;
 use super::open::{PageEnd, Shared};
-use super::{PageCode, PartyTime, Sending};
+use super::{PageCode, PartyTime, Sending, Sounding};
 use crate::bindings::client::ClientPart;
 use crate::engine;
 use crate::limits::{MAX_PAGE_FAULTS, PAGE_CALL, PAGE_EVERY};
@@ -26,6 +26,7 @@ pub(super) struct Life {
     pub(super) code: PageCode,
     pub(super) now: PartyTime,
     pub(super) sending: Sending,
+    pub(super) sounding: Sounding,
     pub(super) share: Share,
     pub(super) memory: Arc<Memory>,
     pub(super) shared: Arc<Shared>,
@@ -52,7 +53,7 @@ impl Life {
         let shared = Arc::clone(&self.shared);
         let calls = Calls::new(
             self.shared,
-            self.sending,
+            (self.sending, self.sounding),
             self.now,
             Limiter::new(self.memory),
             self.share.slice(),

@@ -10,12 +10,13 @@
 
 mod course;
 mod feed;
+mod told;
 
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use lurq::core::effect::Effect as Watch;
 use parties_core::{
@@ -27,6 +28,7 @@ use tokio::sync::{Notify, watch};
 
 use self::course::{Course, Party};
 use self::feed::{Feed, language};
+use self::told::{Tell, Told};
 use super::super::effect::Outcome;
 use super::super::route::PageWish;
 use super::super::view::{PageEnd, PageStage};
@@ -35,10 +37,6 @@ use crate::commands::{ActivityCommand, Command};
 use crate::components::plugin_page::{PageBoard, PageGiven, PageTexts};
 use crate::model::PageNumber;
 use crate::view_model::{ShellModel, activities::PageLook};
-
-/// The page is told of another size so often at most, while the window is being
-/// resized. The last one is always told.
-const CONTEXT_EVERY: Duration = Duration::from_millis(100);
 
 /// What lies between the turns of the window and the task that runs the page.
 #[derive(Default)]
@@ -167,13 +165,13 @@ impl Drop for OnShow<'_> {
 }
 
 /// The size of a page that was never shown.
-const UNSEEN: PageLook = PageLook {
+const NEVER_SHOWN: PageLook = PageLook {
     place: (960.0, 600.0),
     still: false,
 };
 
 /// The window is dark in every light it has.
-fn context(look: PageLook) -> PageContext {
+fn context(look: PageLook, seen: bool) -> PageContext {
     PageContext {
         place: Size {
             width: look.place.0,
@@ -182,6 +180,7 @@ fn context(look: PageLook) -> PageContext {
         touch: false,
         dark: true,
         still: look.still,
+        seen,
         language: language().to_owned(),
     }
 }
@@ -216,11 +215,13 @@ async fn run(
         return;
     };
     let mut looks = shared.page.look.subscribe();
-    let look = looks.borrow_and_update().unwrap_or(UNSEEN);
-    let mut told = context(look);
+    let look = looks.borrow_and_update().unwrap_or(NEVER_SHOWN);
+    let mut is_seen = wish.seen;
+    let begins = context(look, is_seen);
+    let mut told = Told::new(begins.clone());
     let page = handle.run_page(RunPage {
         activity_id: wish.activity,
-        context: told.clone(),
+        context: begins,
         all_the_same: wish.all_the_same,
         only: Some(wish.code),
     });
@@ -238,7 +239,7 @@ async fn run(
     };
     let mut feed = Feed::new(on_show.board(&handle), wish.seen);
     let mut course = Course::new(Instant::now());
-    let (mut said, mut told_at) = (PageStage::Opening, None::<Instant>);
+    let mut said = PageStage::Opening;
     loop {
         let now = Instant::now();
         let (stage, again) = course.goes(&page.state(), party_of(&handle, wish), now);
@@ -254,26 +255,34 @@ async fn run(
             }
             tells(stage);
         }
-        let fits = context(looks.borrow_and_update().unwrap_or(UNSEEN));
-        let waits = told_at.map(|at| at + CONTEXT_EVERY).filter(|at| *at > now);
-        if fits != told && waits.is_none() {
-            // The language of the window is a tag there is.
-            let _ = page.set_context(fits.clone());
-            (told, told_at) = (fits.clone(), Some(now));
-        }
-        let waits = waits.filter(|_| fits != told);
+        let look = looks.borrow_and_update().unwrap_or(NEVER_SHOWN);
+        let waits = match told.goes(context(look, is_seen), now) {
+            Tell::Nothing => None,
+            Tell::Now(fits) => {
+                // The language of the window is a tag there is.
+                let _ = page.set_context(fits);
+                None
+            }
+            Tell::At(due) => Some(due),
+        };
         let again = again.into_iter().chain(waits).min();
         tokio::select! {
             changed = wanted.changed() => {
                 let now = wanted.borrow_and_update().clone();
                 match now.filter(|now| changed.is_ok() && now.page == wish.page) {
-                    Some(now) => feed.is_seen(now.seen, shared, (wish, &page)),
+                    Some(now) => {
+                        is_seen = now.seen;
+                        feed.is_seen(is_seen, shared, (wish, &page));
+                    }
                     None => return,
                 }
             }
             news = page.next() => if let Some(news) = news {
                 *lock(&shared.page.hand) = Some((wish.page, page.hand()));
                 feed.takes(&news, shared, (wish, &page));
+                let wanted = page_of(&wanted.borrow());
+                let host = shared.options.page_sounds.as_deref();
+                plays(host, (wish.page, wanted), news.sounds);
             },
             () = shared.page.turned.notified() => feed.looks_around(shared, (wish, &page)),
             Ok(()) = looks.changed() => {}
@@ -282,10 +291,41 @@ async fn run(
     }
 }
 
+/// Gives the host what this page is heard with, for the window makes no sound by
+/// itself. By now that may want another page or none, and then this one is silent,
+/// also when what it said came first.
+fn plays<Sound>(
+    host: Option<impl Fn(Sound)>,
+    (page, wanted): (PageNumber, Option<PageNumber>),
+    sounds: Vec<Sound>,
+) {
+    if let Some(host) = host.filter(|_| wanted == Some(page)) {
+        sounds.into_iter().for_each(host);
+    }
+}
+
 /// For ever where there is nothing to wait for.
 async fn until(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at.into()).await,
         None => core::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[test]
+    fn only_a_page_that_is_wanted_still_is_heard() {
+        let heard = RefCell::new(Vec::new());
+        let host = |sound: &'static str| heard.borrow_mut().push(sound);
+        let (page, next) = (PageNumber(1), PageNumber(2));
+        plays(Some(&host), (page, None), vec!["closed"]);
+        plays(Some(&host), (page, Some(next)), vec!["another"]);
+        plays(Some(&host), (page, Some(page)), vec!["a", "b"]);
+        assert_eq!(*heard.borrow(), ["a", "b"]);
     }
 }

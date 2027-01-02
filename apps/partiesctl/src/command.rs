@@ -21,7 +21,7 @@ use crate::text::Moment;
 mod plugins;
 mod secret;
 
-pub use plugins::{PluginCommand, SetTo};
+pub use plugins::{PackageFrom, PluginCommand, SetTo};
 pub use secret::{Secret, Source};
 
 /// The server of `--server`: where it is, and what the join code or the

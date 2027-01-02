@@ -10,6 +10,8 @@ mod before;
 #[path = "plugins/commands.rs"]
 mod commands;
 mod common;
+#[path = "plugins/included.rs"]
+mod included;
 #[path = "plugins/installing.rs"]
 mod installing;
 #[path = "plugins/listing.rs"]

@@ -151,7 +151,7 @@ pub const fn status_name(error: &RequestError) -> Option<&'static str> {
         RequestError::Invalid { .. }
         | RequestError::RefusedSetting { .. }
         | RequestError::RefusedPackage { .. } => "INVALID",
-        RequestError::Conflict { .. } => "CONFLICT",
+        RequestError::Conflict { .. } | RequestError::PluginConflict { .. } => "CONFLICT",
         RequestError::LimitExceeded { .. } => "LIMIT_EXCEEDED",
         RequestError::FailedPrecondition { .. } => "FAILED_PRECONDITION",
         RequestError::Unsupported => "UNSUPPORTED",

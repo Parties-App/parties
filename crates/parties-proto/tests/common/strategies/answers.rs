@@ -15,12 +15,12 @@ fn status() -> BoxedStrategy<Status> {
     let refusal = refusal.prop_map(|(key, fault)| PluginSettingRefusal { key, fault });
     (
         (enumeration(), text(60), any::<u32>(), mask(), enumeration()),
-        (option::of(refusal), enumeration()),
+        (option::of(refusal), enumeration(), enumeration()),
     )
         .prop_map(
             |(
                 (code, message, retry_after_ms, missing_permissions, rule),
-                (plugin_setting, plugin_package),
+                (plugin_setting, plugin_package, plugin_conflict),
             )| Status {
                 code,
                 message,
@@ -29,6 +29,7 @@ fn status() -> BoxedStrategy<Status> {
                 rule,
                 plugin_setting,
                 plugin_package,
+                plugin_conflict,
             },
         )
         .boxed()

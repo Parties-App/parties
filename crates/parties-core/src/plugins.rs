@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use parties_proto::plugins::ListedPlugin;
 use parties_proto::v2::{
-    ApprovePlugin, PluginAbility, PluginInfo, PluginPackageFault, PluginState,
+    ApprovePlugin, PluginAbility, PluginIncluded, PluginInfo, PluginPackageFault, PluginState,
 };
 use thiserror::Error;
 
@@ -29,9 +29,39 @@ use crate::transfer::worker::Hashed;
 pub struct PluginList {
     /// The plugins, with their settings.
     pub plugins: Vec<ListedPlugin>,
+    /// What comes with the server and can be added: new plugins, and updates of
+    /// those above. See [`PluginList::included`].
+    pub included: Vec<PluginIncluded>,
+    /// The server has just started and still reads what it comes with: none of
+    /// it is in `included` yet, and a list a moment later may have it.
+    pub is_reading_included: bool,
     /// Larger than that of every list asked for before, by any handle of the
     /// session. Whoever gets two keeps the one with the larger number.
     pub number: u64,
+}
+
+impl PluginList {
+    /// One that comes with the server, as a person is asked about it and as
+    /// [`add_plugin`](crate::SessionHandle::add_plugin) takes it. `None`: the
+    /// server does not offer it.
+    #[must_use]
+    pub fn included(&self, id: &str) -> Option<PluginFile> {
+        let included = self.included.iter().find(|one| one.id == id)?;
+        let installed = self.plugins.iter().find(|one| one.info.id == id);
+        let mut file = PluginFile {
+            id: included.id.clone(),
+            name: included.name.clone(),
+            version: included.version.clone(),
+            publisher: included.publisher.clone(),
+            abilities: included.abilities.clone(),
+            installed: None,
+            path: None,
+            sha512: included.sha512[..].try_into().ok()?,
+            size: included.size,
+        };
+        file.replaces(installed.map(|one| InstalledPlugin::from(&one.info)));
+        Some(file)
+    }
 }
 
 /// What the party has of a plugin, as far as a person is asked about it: which
@@ -65,8 +95,9 @@ impl From<&PluginInfo> for InstalledPlugin {
     }
 }
 
-/// The package of a plugin on this device: read and checked as the server
-/// checks it, with what a person is asked about it. Nothing of it was sent.
+/// The package of a plugin: on this device, read and checked as the server
+/// checks it, or one that comes with the server. With what a person is asked
+/// about it; nothing of it was sent or installed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PluginFile {
     /// The id of the plugin.
@@ -83,8 +114,8 @@ pub struct PluginFile {
     /// What the party had of it when this was read, which this one replaces.
     /// `None`: nothing.
     pub installed: Option<InstalledPlugin>,
-    /// Where the file is.
-    pub path: PathBuf,
+    /// Where the file is on this device. `None`: it comes with the server.
+    pub path: Option<PathBuf>,
     /// The SHA-512 of the file as it was read. Another file is not sent, and
     /// nothing else is approved.
     pub sha512: [u8; 64],
@@ -190,8 +221,9 @@ pub enum AddPluginError {
         /// What is wrong with it.
         fault: PluginPackageFault,
     },
-    /// The file is another one than was shown, or cannot be read any more. The
-    /// party is as it was before.
+    /// The file is another one than was shown, or cannot be read any more; or the
+    /// server does not come with this package any more. The party is as it was
+    /// before.
     #[error("the file is not the one that was read")]
     FileChanged,
     /// Another package is on its way to the server, which took nothing of this
@@ -244,7 +276,7 @@ mod tests {
             publisher: String::new(),
             abilities: Vec::new(),
             installed: None,
-            path: PathBuf::new(),
+            path: None,
             sha512: [7; 64],
             size: 1,
         };

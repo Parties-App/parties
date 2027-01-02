@@ -59,7 +59,8 @@ Makes a release of the Parties client.
                          put into the keychain
         --keychain       The keychain that has them, if not the usual one
 
-  parties-release licences <client|server|android|ios> --out <DIR> [--target <TRIPLE>]
+  parties-release licences <client|server|plugins|android|ios> --out <DIR>
+                           [--target <TRIPLE>]
       Write what a package has to say about the work of other people:
       THIRD-PARTY-NOTICES.txt with the licences of all of it, and a software
       bill of materials (CycloneDX) for each program. It fails, and names
@@ -69,6 +70,10 @@ Makes a release of the Parties client.
                   machine for `client` and `server`, aarch64-linux-android for
                   `android` and aarch64-apple-ios for `ios`: never this
                   machine for a phone, where most of it would be missing
+      `server` has in its notices the plugins that come with it, too, and
+      `client` the part of them that it gets from a server. `plugins`
+      makes their bills of materials and needs a target: wasm32-wasip2 for the
+      part in the server, wasm32-unknown-unknown for the one in the client.
       `android` and `ios` write licences.json too, for the page of the client.
       `android` reads what Gradle wrote about the Java libraries
       (:app:javaLibraries) and the NDK in ANDROID_NDK_HOME.

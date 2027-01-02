@@ -53,9 +53,13 @@ pub const MAX_PLUGIN_CAPABILITY_LEN: usize = 300;
 /// has.
 pub const MAX_PLUGIN_CHANNELS: usize = 1000;
 
+/// How many plugins that come with a server it offers at most (21 section 6.2).
+pub const MAX_PLUGINS_INCLUDED: usize = MAX_PLUGINS;
+
 /// How many entries the page of `ListPlugins` has at most: every plugin with
-/// every setting.
-pub const MAX_PLUGIN_PAGE_ENTRIES: usize = MAX_PLUGINS * (1 + MAX_PLUGIN_SETTINGS);
+/// every setting, and every one that comes with the server.
+pub const MAX_PLUGIN_PAGE_ENTRIES: usize =
+    MAX_PLUGINS * (1 + MAX_PLUGIN_SETTINGS) + MAX_PLUGINS_INCLUDED;
 
 /// What a client holds of the list of the plugins at most, in bytes: what the
 /// values take in memory, which is more than on the wire. The largest list there

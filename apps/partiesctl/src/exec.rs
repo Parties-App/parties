@@ -60,7 +60,7 @@ pub struct Secrets {
     pub new_password: Option<Zeroizing<String>>,
     /// The file of `settings picture set`, checked to be a picture.
     pub picture: Option<Bytes>,
-    /// The file of `plugins install`.
+    /// The file of `plugins install`, when it names one.
     pub package: Option<Bytes>,
 }
 

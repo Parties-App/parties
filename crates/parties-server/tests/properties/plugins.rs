@@ -60,6 +60,10 @@ pub enum PluginRequest {
         which: u8,
         arrives: bool,
     },
+    /// The server comes with one, and it is added.
+    Included {
+        which: u8,
+    },
     Approve {
         plugin: u8,
         stale: bool,
@@ -141,6 +145,7 @@ pub fn requests() -> impl Strategy<Value = PluginRequest> {
     prop_oneof![
         6 => (0u8..12, prop::bool::weighted(0.8))
             .prop_map(|(which, arrives)| PluginRequest::Install { which, arrives }),
+        3 => (0u8..12).prop_map(|which| PluginRequest::Included { which }),
         2 => (some, prop::bool::weighted(0.2)).prop_map(|(plugin, stale)| PluginRequest::Approve { plugin, stale }),
         6 => (some, 0u8..6).prop_map(|(plugin, what)| PluginRequest::Configure { plugin, what }),
         3 => (some, prop::collection::vec(some, 0..4))
@@ -343,6 +348,11 @@ impl PluginRequest {
         }
         match self {
             Self::Install { which, .. } => announce(&package(*which).pack()),
+            Self::Included { which } => {
+                let plugin = package(*which);
+                h.comes_with(std::slice::from_ref(&plugin));
+                h.add_included(&plugin)
+            }
             Self::Approve { plugin, stale } => {
                 let plugin_id = a_plugin(h, *plugin);
                 let of =

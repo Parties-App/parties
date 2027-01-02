@@ -151,6 +151,34 @@ fn help_and_mistakes_have_their_exit_codes_and_streams() {
     assert_eq!(listed["permissions"][0]["name"], "ViewChannel");
 }
 
+/// Which of the two was meant nobody can tell, and the one would be installed
+/// in place of the other.
+#[test]
+fn an_id_that_is_a_file_here_too_is_refused_until_it_is_said_which_is_meant() {
+    const ID: &str = "org.example.music";
+    let dir = TempDir::new("process-either");
+    std::fs::write(dir.file(ID), "no package").expect("written");
+    let install = |package: &[&str]| {
+        let mut command = partiesctl(&dir);
+        command.current_dir(dir.path());
+        command.args(["--server", "127.0.0.1", "--identity", "missing.key"]);
+        command.args(["plugins", "install"]).args(package);
+        finish(command, None)
+    };
+    let either = install(&[ID]);
+    assert_eq!(either.code, Some(2), "{}", either.stderr);
+    for way in [format!("./{ID}"), format!("--included {ID}")] {
+        assert!(either.stderr.contains(&way), "{}", either.stderr);
+    }
+    // Whatever is clear gets as far as the key, which is not there.
+    let file = format!("./{ID}");
+    for clear in [&["--included", ID][..], &[&file], &["org.example.other"]] {
+        let clear = install(clear);
+        assert_eq!(clear.code, Some(1), "{}", clear.stderr);
+        assert!(clear.stderr.contains("missing.key"), "{}", clear.stderr);
+    }
+}
+
 #[test]
 fn a_script_takes_the_server_joins_and_reads_the_exit_codes() {
     let server = TestServer::start();

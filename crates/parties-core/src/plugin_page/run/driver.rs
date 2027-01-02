@@ -8,7 +8,7 @@
 use core::convert::Infallible;
 use std::sync::Arc;
 
-use parties_plugin_host::client::{Next, OpenError, PageEnd, PageStart};
+use parties_plugin_host::client::{Next, OpenError, PageEnd, PageStart, Sounding};
 use parties_proto::plugins::page::ArrivedPicture;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -19,6 +19,7 @@ use super::Place;
 use super::code::{UsedCode, words};
 use super::instance::{self, Instance};
 use super::rounds::Rounds;
+use super::sounds::Sounds;
 use super::standing::{Standing, Wanted, behind, end_of, may_be_told_more, reason_away, standing};
 use crate::limits::{PAGE_END_WITHIN, PAGE_RETRY_MIN};
 use crate::page::{OpenPageError, Page, PageEvent, PageState};
@@ -56,6 +57,9 @@ pub(super) struct Driver {
     pub(super) closing: Option<JoinHandle<PageEnd>>,
     /// Whether some code of it ran, and what that drew may still be shown.
     pub(super) has_run: bool,
+    sounds: Sounds,
+    /// What its runs had of them together.
+    sounding: Sounding,
     /// Free again after all of the above is gone.
     pub(super) place: Place,
 }
@@ -121,6 +125,8 @@ impl Driver {
             instance: None,
             closing: None,
             has_run: false,
+            sounds: Sounds::new(&place.sounds),
+            sounding: Sounding::default(),
             place,
         }
     }
@@ -321,6 +327,7 @@ impl Driver {
             context: instance::context(instance::me(state), context),
             now: Arc::new(move || clock.now_ms().unwrap_or(0)),
             sending: self.place.sending.clone(),
+            sounding: self.sounding.clone(),
         };
         let page = host.open(start).map_err(|error: OpenError| {
             // There is a place for every page there may be.
@@ -375,6 +382,9 @@ impl Driver {
         if news.page.is_some() {
             self.drew();
         }
+        if news.no_sound {
+            self.sounds.no_sound();
+        }
         self.sound(&news.sounds);
         Ok(Then::GoOn)
     }
@@ -399,17 +409,16 @@ impl Driver {
         });
     }
 
-    fn sound(&self, sounds: &[String]) {
-        let Some(instance) = self.instance.as_ref().filter(|_| !sounds.is_empty()) else {
+    fn sound(&mut self, names: &[String]) {
+        let Some(instance) = &self.instance else {
             return;
         };
-        self.board.say(|plain| {
-            for name in sounds {
-                if let Some(file) = instance.assets.files.get(name) {
-                    plain.sound(name, file);
-                }
+        for name in names {
+            if let Some(sound) = self.sounds.ask(name, &instance.assets) {
+                self.board
+                    .say(|plain| plain.sound(name, sound, &self.board));
             }
-        });
+        }
     }
 
     // -------------------------------------------------------------- the party
@@ -488,6 +497,7 @@ pub(super) mod tests {
             touch: false,
             dark: false,
             still: false,
+            seen: true,
             language: "en".to_owned(),
         }
     }

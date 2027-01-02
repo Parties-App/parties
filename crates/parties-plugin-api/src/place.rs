@@ -6,7 +6,7 @@ use crate::archive::{Entry, allowed_name};
 use crate::limits::{
     MAX_ASSET_FILES, MAX_ASSETS_UNPACKED_LEN, MAX_CODE_LEN, MAX_FACE_LEN, MAX_ICON_LEN,
     MAX_LANGUAGES, MAX_LICENCES_LEN, MAX_MANIFEST_LEN, MAX_NAME_LEN, MAX_SERVER_CODE_LEN,
-    MAX_TEXTS_LEN,
+    MAX_SOUND_LEN, MAX_TEXTS_LEN,
 };
 use crate::package::PackageError;
 use crate::texts::Named;
@@ -82,7 +82,8 @@ impl<'a> Place<'a> {
             Self::Icon => MAX_ICON_LEN,
             Self::Licences => MAX_LICENCES_LEN,
             Self::Texts(_) => MAX_TEXTS_LEN,
-            Self::Asset(..) => MAX_ASSETS_UNPACKED_LEN,
+            Self::Asset(_, AssetKind::Wav) => MAX_SOUND_LEN,
+            Self::Asset(_, AssetKind::Png | AssetKind::Webp) => MAX_ASSETS_UNPACKED_LEN,
         }
     }
 }
@@ -199,10 +200,11 @@ pub(crate) fn check(
         Place::Asset(_, AssetKind::Png) => media::check_png(contents).map_err(picture),
         Place::Asset(_, AssetKind::Webp) => media::check_webp(contents).map_err(picture),
         Place::Asset(_, AssetKind::Wav) => {
-            media::check_wav(contents).map_err(|error| PackageError::Sound {
+            let sound = media::read_sound(contents).map_err(|error| PackageError::Sound {
                 file: file.to_owned(),
                 error,
-            })
+            });
+            sound.map(|_| ())
         }
         Place::Texts(language) => {
             texts::check(contents, named, language == ENGLISH_TAG).map_err(|error| {

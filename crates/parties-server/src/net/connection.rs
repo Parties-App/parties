@@ -1,6 +1,8 @@
 //! One connection, from the handshake to its close
 //! (`docs/architecture/06-server-design.md` sections 3 and 4).
 
+mod world_policy;
+
 use core::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,9 +18,8 @@ use parties_proto::request::RequestKind;
 use parties_proto::v2::{self, response::Payload, server_frame::Kind};
 use parties_proto::version::FEATURE_PLUGINS;
 use parties_transport::handshake::server::Unauthenticated;
-use parties_transport::handshake::server::{Admission, AdmissionPolicy, AdmissionRequest};
 use parties_transport::{
-    Connection, FrameReader, FrameWriter, IncomingVideoFrame, Refusal, ServerSession, StreamError,
+    Connection, FrameReader, FrameWriter, IncomingVideoFrame, ServerSession, StreamError,
     VideoFrameReader,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
@@ -28,7 +29,7 @@ use crate::gate::served_by_connection;
 use crate::routing::VideoLimits;
 
 use super::admission::{HandshakeEnd, Place};
-use super::command::{AdmitReply, Command, SessionGuard};
+use super::command::{Command, SessionGuard};
 use super::limits::{
     CLOSE_LINGER, LEAVE_LINGER, MAX_BIDI_STREAMS_WITH_PLUGINS, MAX_REQUESTS_IN_FLIGHT,
     MAX_VIDEO_FRAMES_IN_FLIGHT, STREAM_HEADER_TIMEOUT, VIDEO_FRAME_TIMEOUT,
@@ -40,44 +41,7 @@ use super::streams::streams;
 use super::video::{Action, ForwardedFrame, LimitReason, PathSampler, VideoPolicer};
 use super::{Counters, Shared};
 
-/// The world as the transport's admission policy.
-struct WorldPolicy {
-    shared: Arc<Shared>,
-    admitted: Option<(Arc<Outbox>, SessionGuard)>,
-    /// The last login was refused for how many members its address has made
-    /// ([`super::limits::MAX_NEW_IDENTITIES_PER_ADDRESS`]).
-    too_many_newcomers: bool,
-}
-
-impl AdmissionPolicy for WorldPolicy {
-    async fn admit(&mut self, request: AdmissionRequest) -> Admission {
-        let (reply, answer) = oneshot::channel();
-        let command = Command::Admit {
-            request: Box::new(request),
-            reply,
-        };
-        if self.shared.world.send(command).await.is_err() {
-            return Admission::Refuse(Refusal::ServerFull);
-        }
-        let answer = answer.await;
-        self.too_many_newcomers = matches!(answer, Ok(AdmitReply::TooManyNewcomers));
-        match answer {
-            Ok(AdmitReply::Admitted {
-                ok,
-                ready,
-                outbox,
-                guard,
-            }) => {
-                self.admitted = Some((outbox, guard));
-                Admission::admit(ok, ready)
-            }
-            Ok(AdmitReply::Refused(refusal)) => Admission::Refuse(refusal),
-            // A join code is what still admits this newcomer.
-            Ok(AdmitReply::TooManyNewcomers) => Admission::Refuse(Refusal::JoinRequired),
-            Err(_) => Admission::Refuse(Refusal::ServerFull),
-        }
-    }
-}
+use self::world_policy::WorldPolicy;
 
 /// Runs a connection that was accepted: the handshake, then the session.
 /// `place` is its place among those that have not authenticated.
@@ -89,32 +53,20 @@ pub(super) async fn serve(
 ) {
     let ip = address.ip();
     let info = shared.info();
-    let mut policy = WorldPolicy {
-        shared: Arc::clone(&shared),
-        admitted: None,
-        too_many_newcomers: false,
-    };
+    let mut policy = WorldPolicy::new(Arc::clone(&shared), ip);
     let result = unauthenticated
         .handshake_until(&info, &mut policy, place.taken())
         .await;
     let session = match result {
         Ok(session) => session,
         Err(error) => {
-            // A login that was turned down is counted as one whatever the
-            // reason; only some reasons are held against the address.
-            if error.is_refused_login() {
-                Counters::add(&shared.counters.auth_failed);
-            } else {
+            // The policy has counted a login that was turned down.
+            if !policy.is_turned_down {
                 Counters::add(&shared.counters.handshakes_abandoned);
             }
-            // That others behind the address joined today is not held
-            // against it: a member there signs in without a delay.
-            let end = if error.is_failed_authentication() && !policy.too_many_newcomers {
-                HandshakeEnd::Failed
-            } else {
-                HandshakeEnd::Abandoned
-            };
-            shared.table().place_ended(&place, end, shared.now_us());
+            shared
+                .table()
+                .place_ended(&place, HandshakeEnd::Abandoned, shared.now_us());
             tracing::debug!(%error, "handshake failed");
             // An admitted session whose handshake failed ends with the
             // guard here.

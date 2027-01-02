@@ -68,6 +68,15 @@ pub fn cue_volume(sounds: bool, percent: i32) -> Option<f32> {
     (sounds && percent > 0).then(|| percent as f32 / 100.0)
 }
 
+/// The volume at which the sounds of a plugin play on its page, as
+/// [`cue_volume`]; `None` when they are not heard. They are sounds of the client
+/// to whoever turned those off, and nothing the user does themselves to whoever
+/// does not want to be disturbed.
+#[must_use]
+pub fn plugin_sound_volume(app: &AppSettings) -> Option<f32> {
+    cue_volume(app.sounds && !app.do_not_disturb, app.sound_volume)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

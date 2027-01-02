@@ -23,7 +23,7 @@ const TIME: &str = "parties:plugin/time@1.0.0";
 const IMPORTS: [(&str, &str, &str); 4] = [
     (CLIENT, "send", "(param i32 i32) (result i32)"),
     (CLIENT, "wake-after", "(param i32)"),
-    (CLIENT, "cue", "(param i32 i32)"),
+    (CLIENT, "cue", "(param i32 i32) (result i32)"),
     (TIME, "now", "(result i64)"),
 ];
 
@@ -31,7 +31,7 @@ const IMPORTS: [(&str, &str, &str); 4] = [
 pub const CALLS: [&str; 4] = [
     "(drop (call $send (i32.const 0) (i32.const 2097088)))",
     "(call $wake-after (i32.const 3600000))",
-    "(call $cue (i32.const 0) (i32.const 2097088))",
+    "(drop (call $cue (i32.const 0) (i32.const 2097088)))",
     "(drop (call $now))",
 ];
 pub const NOW: &str = CALLS[3];
@@ -43,7 +43,7 @@ const PAGE: &str = r#"
     (table (export "table") 1 funcref)
     (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) (i32.const 1024))
     (func (export "update")
-        (param $input i32) (param i64 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)
+        (param $input i32) (param i64 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)
         (if (i32.eq (local.get $input) (i32.const 1)) (then (call_indirect (i32.const 0))))
         (i32.const 0))
     (func (export "page") (result i32) (i32.const 16))"#;

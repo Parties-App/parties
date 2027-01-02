@@ -16,6 +16,7 @@ use parties_proto::limits::MAX_ACTIVITIES;
 use parties_proto::plugins::check_answer;
 use parties_proto::v2::plugin_text::Kind;
 use parties_proto::v2::{self, PluginText, client_frame::Body, response::Payload};
+use parties_server::outcome::LateAnswer;
 use parties_server::plugins::{Ear, FailedBecause, News, RunId, RunState};
 
 use parties_testkit::TestPlugin;
@@ -180,11 +181,11 @@ impl Harness {
     /// The answer to a request that was made before.
     pub fn answer(&mut self, client: Client, request_id: u32) -> Option<v2::RunCommandResult> {
         let answers = &mut self.plugins.answers;
-        let is_it = |(session, answer): &(_, v2::Response)| {
-            *session == client.session && answer.request_id == request_id
+        let is_it = |answer: &LateAnswer| {
+            answer.session == client.session && answer.response.request_id == request_id
         };
         let at = answers.iter().position(is_it)?;
-        let (_, answer) = answers.remove(at);
+        let answer = answers.remove(at).response;
         assert_eq!(answer.status, None, "an answer of a plugin is no refusal");
         let Some(Payload::RunCommand(result)) = answer.payload else {
             panic!("only a command is answered later: {answer:?}");
@@ -257,10 +258,13 @@ impl Harness {
 
     fn answers_to(&self, open: &LeftOpen) -> Vec<&v2::Response> {
         let answers = self.plugins.answers.iter();
-        let is_it = |(session, answer): &&(SessionId, v2::Response)| {
-            *session == open.session && answer.request_id == open.request_id
+        let is_it = |answer: &&LateAnswer| {
+            answer.session == open.session && answer.response.request_id == open.request_id
         };
-        answers.filter(is_it).map(|(_, answer)| answer).collect()
+        answers
+            .filter(is_it)
+            .map(|answer| &answer.response)
+            .collect()
     }
 
     /// Whoever gave a command is answered once: by the plugin as long as its
@@ -304,6 +308,7 @@ impl Harness {
             assert_eq!(answer.request_id, id);
             return answer;
         }
+        self.included_arrives();
         let playing = self.plugins.playing.clone().into_iter();
         for (_, run) in playing {
             let open = core::mem::take(&mut run.told().commands);
@@ -315,8 +320,8 @@ impl Harness {
         let answers = &mut self.plugins.answers;
         let at = answers
             .iter()
-            .position(|(_, answer)| answer.request_id == id);
-        answers.remove(at.expect("its plugin answered it")).1
+            .position(|answer| answer.response.request_id == id);
+        answers.remove(at.expect("it is answered by now")).response
     }
 
     /// The plugins that run know the activities the world has, and those are

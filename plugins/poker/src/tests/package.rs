@@ -122,3 +122,63 @@ fn the_texts_of_the_server_part_are_there() {
         }
     }
 }
+
+/// The samples of a file as the client reads it.
+fn samples(path: &std::path::Path) -> Vec<f64> {
+    let file = std::fs::read(path).expect("a file");
+    let samples = parties_plugin_api::read_sound(&file).expect("a sound a client plays");
+    let samples = samples.chunks_exact(2);
+    samples
+        .map(|two| f64::from(i16::from_le_bytes([two[0], two[1]])) / 32_768.0)
+        .collect()
+}
+
+fn peak(samples: &[f64]) -> f64 {
+    samples
+        .iter()
+        .fold(0.0, |most, sample| most.max(sample.abs()))
+}
+
+/// How loud all of it is, and the loudest 50 ms.
+fn levels(samples: &[f64]) -> [f64; 2] {
+    let level = |part: &[f64]| {
+        let energy: f64 = part.iter().map(|sample| sample * sample).sum();
+        (energy / part.len() as f64).sqrt()
+    };
+    let parts = samples.windows(2_400).step_by(48).map(level);
+    [level(samples), parts.fold(0.0, f64::max)]
+}
+
+/// The sounds `sounds/poker.py` makes are those the page plays: short, without a
+/// click at either end, and quieter than the client's own are on average.
+#[test]
+fn the_sounds_are_short_and_quieter_than_those_of_the_client() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let own = std::fs::read_dir(root.join("../../sounds")).expect("the sounds of the client");
+    let own = own.map(|file| file.expect("a file").path());
+    let own = own.filter(|path| path.extension().is_some_and(|kind| kind == "wav"));
+    let own: Vec<_> = own.map(|path| samples(&path)).collect();
+    let average = |of: &dyn Fn(&[f64]) -> f64| {
+        let all: f64 = own.iter().map(|samples| of(samples)).sum();
+        all / own.len() as f64
+    };
+    let folder = root.join("package/assets/sounds");
+    let names = ["card", "chips", "turn"];
+    let code = include_str!("../page/sounds.rs");
+    for (name, length_ms) in names.into_iter().zip([60..=120, 150..=250, 300..=500]) {
+        assert!(code.contains(&format!("\"sounds/{name}.wav\"")), "{name}");
+        let sound = samples(&folder.join(name).with_extension("wav"));
+        let ms = sound.len() / 48;
+        assert!(length_ms.contains(&ms), "{name}: {ms} ms");
+        for edge in [&sound[..4], &sound[sound.len() - 48..]] {
+            assert!(peak(edge) < 0.003, "{name} clicks");
+        }
+        assert!(peak(&sound) < average(&peak), "{name}");
+        for which in 0..2 {
+            let (level, most) = (levels(&sound)[which], average(&|own| levels(own)[which]));
+            assert!(level < most, "{name}: {level} against {most}");
+        }
+    }
+    let files = std::fs::read_dir(folder).expect("the folder");
+    assert_eq!(files.count(), names.len(), "a file nobody hears");
+}

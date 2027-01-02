@@ -99,6 +99,8 @@ fn no_two_lists_have_the_same_number() {
             let other = if ask.session == NIGHT { FILMS } else { NIGHT };
             let list = PluginList {
                 plugins: vec![chess()],
+                included: Vec::new(),
+                is_reading_included: false,
                 number: 1,
             };
             page.done(other, PluginDone::Listed(number, Ok(list)));
@@ -123,6 +125,8 @@ fn a_list_that_comes_twice_is_taken_once() {
     page.go(Command::ShowPartySettings(PartySettingsPage::Plugins));
     let list = PluginList {
         plugins: vec![chess()],
+        included: Vec::new(),
+        is_reading_included: false,
         number: 1,
     };
     page.done(NIGHT, PluginDone::Listed(first, Ok(list)));

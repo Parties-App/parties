@@ -128,8 +128,9 @@ pub fn net_config(config: &Config, dir: &DataDir) -> NetConfig {
         },
         files_dir: dir.files(),
         uploads_dir: dir.uploads(),
-        plugins: config.plugins.clone().map(|options| PluginConfig {
-            options,
+        plugins: config.plugins.clone().map(|settings| PluginConfig {
+            included: settings.included_folder(),
+            options: settings.options,
             ..PluginConfig::new(dir.plugins())
         }),
         owner_code_file: Some(dir.owner_code_file()),
@@ -431,7 +432,7 @@ pub fn run_reporting(
     drop(first_code);
     #[cfg(unix)]
     if let Some(plugins) = &config.plugins {
-        crate::open_files::ask_for(plugins.open_files);
+        crate::open_files::ask_for(plugins.options.open_files);
     }
 
     let runtime = tokio::runtime::Builder::new_multi_thread()

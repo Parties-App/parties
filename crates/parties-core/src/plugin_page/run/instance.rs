@@ -52,6 +52,7 @@ pub(super) fn context(me: host::Member, context: PageContext) -> host::Context {
         touch,
         dark,
         still,
+        seen,
         language,
     } = context;
     host::Context {
@@ -60,6 +61,7 @@ pub(super) fn context(me: host::Member, context: PageContext) -> host::Context {
         touch,
         dark,
         still,
+        seen,
         language,
     }
 }

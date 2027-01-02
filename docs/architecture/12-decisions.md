@@ -456,6 +456,8 @@ that work found on 2026-12-22, **for the owner to confirm**:
   `sounds/generate.py` makes (the third, of a mention, since 2026-12-26). The other ten were made another way; the script
   names the Fluid (R3) SoundFont (MIT) as its default instruments, so the
   notices name it. Which one was used is written nowhere.
+  The three sounds of the poker are made by `sounds/poker.py` from sines and
+  noise of its own: nothing of others is in them.
 - **AV1.** The patent licence of the Alliance for Open Media asks to be given
   with every implementation, and is in the notices with the decoder.
 - **`libasound` in the container image** (LGPL 2.1) is settled: since

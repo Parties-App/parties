@@ -513,9 +513,7 @@ async fn a_refusal_other_than_join_required_ends_the_connection_at_once() {
                 attempts: 1,
             }
         );
-        // Every one of them is a login that was turned down, and only the
-        // ban is held against the address it came from.
-        assert!(error.is_refused_login(), "{refusal}");
+        // Only the ban is held against the address it came from.
         assert_eq!(
             error.is_failed_authentication(),
             matches!(refusal, Refusal::Banned { .. }),

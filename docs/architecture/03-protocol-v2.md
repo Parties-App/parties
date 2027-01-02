@@ -226,6 +226,7 @@ message Status {
   Rule   rule = 5;            // the hierarchy rule (H1 to H10) that refused, if one did
   PluginSettingRefusal plugin_setting = 6; // which setting of a plugin was refused, and why
   PluginPackageFault   plugin_package = 7; // what is wrong with the package of a plugin
+  PluginConflict       plugin_conflict = 8; // what is in the way of a package: announced, sent, or coming with the server
 }
 ```
 
@@ -323,7 +324,7 @@ channel.
 | Structure | `CreateChannel`, `UpdateChannel`, `DeleteChannel`, `ReorderChannels`, `SetOverwrite`, `DeleteOverwrite`, `SyncChannelPermissions` |
 | Roles | `CreateRole`, `UpdateRole`, `DeleteRole`, `ReorderRoles`, `AssignRole`, `RevokeRole` |
 | Server | `UpdateServerSettings`, `CreateJoinCode`, `RevokeJoinCode`, `FetchServerStats`, `ListSessions` |
-| Plugins | `InstallPlugin`, `ApprovePlugin`, `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`, `FetchPluginLog`; `ListPlugins` on a stream of its own, as the area Bulk |
+| Plugins | `InstallPlugin`, `InstallIncludedPlugin`, `ApprovePlugin`, `ConfigurePlugin`, `SetPluginChannels`, `EnablePlugin`, `RemovePlugin`, `FetchPluginLog`; `ListPlugins` on a stream of its own, as the area Bulk |
 
 Each request names the permission it needs and how the role hierarchy applies
 in one table in `parties-perm`; see [05](05-permissions-and-roles.md)
@@ -377,10 +378,11 @@ latter, and waiting does not help here.
 The requests of the area Plugins belong to the feature `plugins`; a server
 that does not offer it answers them with `UNSUPPORTED`. What they do, and who
 may, is in [21](21-plugins.md), sections 6 and 8. Some of them are the
-owner's alone whatever a role says. Four bring foreign code onto the
-computer: `InstallPlugin`, `ApprovePlugin`, `RemovePlugin`, and
-`SetPluginChannels` where it lets a plugin hear or read in one more channel.
-The fifth is `FetchPluginLog`, for a plugin may write there what it was told.
+owner's alone whatever a role says. Five are about foreign code on the
+computer: `InstallPlugin`, `InstallIncludedPlugin`, `ApprovePlugin`,
+`RemovePlugin`, and `SetPluginChannels` where it lets a plugin hear or read in
+one more channel. The sixth is `FetchPluginLog`, for a plugin may write there
+what it was told.
 
 `PluginState` has no number 5: a server that ran no plugins said "waits" with
 it. `PluginInfo` has no 9 and 10 and `PluginSetting` no 11: they were what a
@@ -766,7 +768,11 @@ resume, and its token is good for one attempt within 60 seconds. `completed`
 comes after the server checked the package and installed it, and names the
 plugin; `INVALID` says in words which rule the package breaks, and in
 `Status.plugin_package` what kind of fault that is
-([21](21-plugins.md) section 6).
+([21](21-plugins.md) section 6). A plugin that comes with the server needs no
+stream: `InstallIncludedPlugin` names it, and its response comes when it is
+installed ([21](21-plugins.md) section 6.2). Which these are is at the end of
+the page of `ListPlugins`, and `is_reading_included` in that page says that the
+server has just started and has not read them yet.
 
 **Download** (`0x03`): the client writes the attachment id and an optional
 start offset. The server checks that the member may read the channel of the
@@ -960,8 +966,9 @@ only a retention that is off by default, and a million entries were chosen.
 | Entries with a kind of target that all have: all are sorted | 8 ms, 10 ms | 79 ms, 94 ms |
 | 16 pictures of 128 KiB | 7 to 8 ms, 15 ms | 7 to 9 ms, 11 ms |
 
-The list of the plugins is not in the table. The largest there can be, 37 MiB,
-was copied in 16 to 18 ms with a release build, once and by itself (2026-12-31).
+The list of the plugins is not in the table. The largest there could be before
+it had those that come with the server (37 MiB; they make it 38) was copied in
+16 to 18 ms with a release build, once and by itself (2026-12-31).
 Whoever has the page "Plugins" open asks for it every 10 seconds, after each
 change of their own, and when a plugin starts or stops (`PluginChanged`,
 `PluginRemoved`). The first is a twentieth of the budget, and four changes in a

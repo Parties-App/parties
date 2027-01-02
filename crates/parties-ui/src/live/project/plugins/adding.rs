@@ -149,7 +149,7 @@ fn not_taken(file: &PluginFile, error: &AddPluginError) -> (String, String) {
     match error {
         AddPluginError::Refused { fault } => (
             msg::plugins_file_refused().to_owned(),
-            refused(&file_name(&file.path), *fault),
+            refused(&file.path.as_deref().map_or(name, file_name), *fault),
         ),
         AddPluginError::FileChanged => (is_not_there(), msg::plugins_file_changed().to_owned()),
         AddPluginError::AnotherOnItsWay => (is_not_there(), msg::plugins_add_another().to_owned()),

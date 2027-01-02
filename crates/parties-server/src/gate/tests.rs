@@ -3,8 +3,8 @@
 use super::*;
 
 #[test]
-fn the_catalogue_has_seventy_five_requests_and_the_bulk_ones_are_never_audited() {
-    assert_eq!(RequestKind::ALL.len(), 75);
+fn the_catalogue_has_seventy_six_requests_and_the_bulk_ones_are_never_audited() {
+    assert_eq!(RequestKind::ALL.len(), 76);
     for &kind in RequestKind::ALL {
         if kind.is_bulk() {
             assert!(!is_administrative(kind), "{}", kind.name());

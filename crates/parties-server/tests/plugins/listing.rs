@@ -26,7 +26,9 @@ fn listed_in(h: &mut Harness, by: Client, language: &str) -> ListedPlugin {
     let v2::response::Payload::ListPlugins(page) = page else {
         panic!("a list, not {page:?}");
     };
-    let mut plugins = parties_proto::plugins::listed(page).expect("a list");
+    let mut plugins = parties_proto::plugins::listed(page)
+        .expect("a list")
+        .plugins;
     assert_eq!(plugins.len(), 1);
     plugins.remove(0)
 }

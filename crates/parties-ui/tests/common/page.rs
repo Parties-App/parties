@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc, Mutex,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -36,6 +36,11 @@ use super::{audit, tree_for};
 /// How long a test waits for a picture that has to come: the machine may be
 /// busy. One that comes ends the wait at once.
 pub const AT_MOST: Duration = Duration::from_secs(60);
+
+/// When the time of every harness begins. A timer that is started outside a window goes by
+/// the clock of the one that was drawn last: with a later one the timers of a harness
+/// beside it would wait for ever.
+static BEGUN: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// The window around the page: it gives it the light.
 struct Room;
@@ -165,7 +170,7 @@ impl PageHarness {
             theme::typography::install(&mut app, TypeScale::Phone);
         }
         let mut tree = tree_for(&app, begins.moving);
-        let begun = Instant::now();
+        let begun = *BEGUN;
         tree.set_timer_clock(Some(begun));
         tree.set_animation_clock(Some(begun));
         let clock = Arc::new(Mutex::new(begun));

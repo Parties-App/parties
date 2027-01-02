@@ -246,6 +246,32 @@ fn how_much_is_seen_of_it_goes_as_well() {
     assert_eq!(harness.drawn_in(RED).opacity, 1.0);
 }
 
+/// It gets a picture of its own by where the scene was, and none when it is laid out where
+/// it is cut. The toolkit has not painted what was between.
+#[test]
+fn what_was_fading_and_is_cut_in_a_scene_of_another_size_fades_no_more() {
+    let in_a_scene = |width: f32, at: f32, opacity: f32| {
+        let it = Thing::row("it").sized(300.0, 300.0).painted(RED);
+        let it = it.at(at, at).moving(200);
+        Thing::scene("scene", width, width * 0.75)
+            .filling()
+            .reaching()
+            .holding([it.styled(|style| style.opacity = opacity)])
+    };
+    let mut harness = PageHarness::with(in_a_scene(1_600.0, 600.0, 0.2), begins());
+    harness.show(in_a_scene(1_600.0, 600.0, 1.0));
+    harness.play(100);
+    let half = harness.drawn_in(RED);
+    assert!((half.opacity - 0.6).abs() < 0.02, "{half:?}");
+    harness.show(in_a_scene(400.0, 100.0, 0.5));
+    for _ in 0..5 {
+        let pale = harness.drawn_in(RED);
+        assert!((pale.seen - 0.5).abs() < 0.01, "{pale:?}");
+        assert!(pale.opacity >= 1.0, "{pale:?}");
+        harness.play(20);
+    }
+}
+
 #[test]
 fn a_whole_turn_is_one_and_goes_the_way_the_page_says() {
     let turned = |degrees| card(100.0, 100.0).placed(|place| place.degrees = degrees);

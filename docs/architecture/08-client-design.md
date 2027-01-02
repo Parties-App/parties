@@ -5307,14 +5307,17 @@ it the toolkit knows once it is laid out: each node tells where it is and what i
 beyond that (`weight.rs`, `content.rs`, `flights/reach.rs`), and what turns out too
 large loses its layer before anything is painted. What lies in something that is cut
 counts as well, for the toolkit makes a layer as large as up to where the last clip in
-it begins. And what does not keep its size on its way has none until it is there: each
-size is another texture, and the toolkit keeps those it had for 120 pictures more.
+it begins. And what does not keep its size on its way has none until it is there, and what is cut
+by the edge of its scene, of the page or of a holder around the scene (`cuts.rs`) none at
+all: each size is another texture, and the toolkit keeps those it had for 120 pictures
+more.
 What a page changes does not blend either: each frame of a blend is work for each node in it, and
 the time of the pages counts turns. Only the control the person is on blends
 (`used.rs`). Only what is being pressed has a layer, as every control of ours.
 `tests/plugin_page_layers.rs` counts them, and for a scene what they take;
 `tests/plugin_page_layer_model.rs` holds the layers of random pages to what the client
-counts for each, and plays what the toolkit keeps while things grow and turn.
+counts for each, and plays what the toolkit keeps while things grow, turn and come into
+view, the person scrolls and the window gets another size.
 
 **What lies in a scene** is the same components in two boxes more, by which the
 toolkit turns, scales and moves it (`thing.rs`): half of the turn is in each, for

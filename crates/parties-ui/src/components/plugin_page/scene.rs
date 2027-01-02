@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use lurq::{
     app::{component::Component, ctx::Ctx},
     components::Stack,
-    core::{ElementRef, Signal},
+    core::{ElementRef, RectObserver, Signal},
     layout::{StackAlignment, layout_kind::SizeBounds},
     node::{Element as Built, HitTestBehavior, transform::Transform2D},
 };
@@ -20,6 +20,7 @@ use parties_plugin_api::page::Size;
 
 use super::{
     board::{PageBoard, locked},
+    cuts::Cuts,
     holders::{self, is_out_of_order, things},
     letters,
     look::Dressed,
@@ -128,6 +129,14 @@ pub(super) struct Stage {
     pub fit: Signal<Option<Fit>>,
     size: Mutex<Size>,
     pub scales: Scales,
+    cut: Mutex<Option<Around>>,
+}
+
+/// What cuts a scene, for as long as it lies in that.
+struct Around {
+    cuts: Cuts,
+    /// Any of them is laid out elsewhere, or in another size.
+    _heard: Vec<RectObserver>,
 }
 
 impl Stage {
@@ -137,6 +146,7 @@ impl Stage {
             fit: Signal::new(None),
             size: Mutex::new(size),
             scales: Scales::default(),
+            cut: Mutex::default(),
         })
     }
 
@@ -149,7 +159,34 @@ impl Stage {
         let fit = Fit::of(self.size(), (width, height));
         if self.fit.with_untracked(|had| *had != fit) {
             self.fit.set(fit);
+            self.scales.are_due();
         }
+    }
+
+    /// It lies in these.
+    fn is_cut_by(self: &Arc<Self>, cuts: &Cuts) {
+        let mut cut = locked(&self.cut);
+        if cut.as_ref().is_some_and(|had| had.cuts == *cuts) {
+            return;
+        }
+        let hears = |place: &ElementRef| {
+            let stage = Arc::downgrade(self);
+            place.add_rect_observer_before_paint(move |_| {
+                if let Some(stage) = stage.upgrade() {
+                    stage.scales.are_due();
+                }
+            })
+        };
+        *cut = Some(Around {
+            _heard: cuts.places().map(hears).collect(),
+            cuts: cuts.clone(),
+        });
+        self.scales.are_due();
+    }
+
+    /// What it lies in. `None` before it was drawn.
+    pub fn cuts(&self) -> Option<Cuts> {
+        locked(&self.cut).as_ref().map(|around| around.cuts.clone())
     }
 
     pub fn size(&self) -> Size {
@@ -160,7 +197,8 @@ impl Stage {
 /// In what something lies.
 #[derive(Clone)]
 pub(super) enum Within {
-    Page,
+    /// In no scene, and with this around it.
+    Page(Cuts),
     /// Directly in a scene: it has a place there.
     Scene(Arc<Stage>, Zoom),
     /// In something that lies in one.
@@ -185,7 +223,7 @@ pub(super) struct Inside {
 impl PartialEq for Within {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Page, Self::Page) => true,
+            (Self::Page(one), Self::Page(other)) => one == other,
             (Self::Scene(one, zoom), Self::Scene(other, its)) => {
                 Arc::ptr_eq(one, other) && zoom == its
             }
@@ -224,6 +262,9 @@ impl Inside {
 /// The place of a scene, with what lies in it once it is known how large that is.
 pub(super) fn scene(of: &Drawing<'_>, size: Size, stage: &Arc<Stage>) -> Built {
     *locked(&stage.size) = size;
+    if let Within::Page(cuts) = &of.within {
+        stage.is_cut_by(cuts);
+    }
     let heard = Arc::downgrade(stage);
     // Before anything is painted: no frame has the scene as large as the window was.
     stage.place.observe_rect_before_paint(move |_| {

@@ -334,9 +334,15 @@ impl Play {
                 assert_eq!(shown, None, "{told}, which is gone");
                 continue;
             };
-            let Some(rested) = self.model.rests(key) else {
-                assert_eq!(shown, None, "{told}, which is on its way");
-                continue;
+            let rested = match self.model.rests(key) {
+                Some(rested) => rested,
+                // A button and a field are larger than the model has them: they can be
+                // pale in their colours, and then they fade no more.
+                None if !self.model.is_moving(key) && one.opacity >= 1.0 => 0,
+                None => {
+                    assert_eq!(shown, None, "{told}, which is on its way");
+                    continue;
+                }
             };
             if one.width.max(one.height) < 0.5 {
                 assert_eq!(shown, None, "{told}, which has no size");

@@ -140,6 +140,43 @@ fn nor_when_the_window_has_drawn_it_smaller_and_the_page_had_no_turn_yet() {
     }
 }
 
+/// Something of scale 0 is a point that is drawn: as small in a window that grew while it
+/// was on its way, before that or after it as in one that was as large from the beginning.
+#[test]
+fn what_stays_nothing_is_as_small_as_ever_in_a_window_of_another_size() {
+    let page = |x: f32| {
+        let go = Thing::stack("go").sized(400.0, 300.0).painted(RED);
+        let go = go.placed(|place| (place.x, place.y, place.scale) = (x, 150.0, 0.0));
+        let go = go.styled(|style| style.motion = in_ms(1_000));
+        let scene = Thing::scene("scene", 400.0, 300.0).filling().reaching();
+        scene.holding([go])
+    };
+    let (small, large) = ((200, 150), (800, 600));
+    let width = |harness: &mut PageHarness| harness.drawn_in(RED).width;
+    for (from, to) in [(small, large), (large, small)] {
+        let begins = |size| Begins { size, ..begins() };
+        let mut fresh = PageHarness::with(page(300.0), begins(to));
+        let wanted = width(&mut fresh);
+        // It is on its way from 100 ms on.
+        for after in [0, 110, 600, 1_050, 1_300] {
+            let mut harness = PageHarness::with(page(100.0), begins(from));
+            for millis in (0..3_000).step_by(10) {
+                if millis == after {
+                    harness.tree.resize(to.0, to.1);
+                    harness.pass();
+                }
+                if millis == 100 {
+                    harness.show(page(300.0));
+                }
+                harness.advance(10);
+            }
+            let is = width(&mut harness);
+            let told = format!("{from:?} to {to:?} after {after}: {is}, and {wanted}");
+            assert!((is - wanted).abs() < 0.01, "{told}");
+        }
+    }
+}
+
 /// From nothing, at the upper side of the scene.
 const NOTHING: Placement = Placement {
     x: MIDDLE.0,

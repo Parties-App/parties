@@ -18,7 +18,7 @@ use parties_plugin_api::page::Element;
 use super::{
     board::{PageBoard, locked},
     content::{Content, Inked},
-    flights::reach::{Part, Screen},
+    flights::reach::{Ink, Part, Screen},
     look::Look,
     scene::{Inside, Stage, Within, Zoom},
 };
@@ -40,7 +40,7 @@ impl Default for Scales {
 }
 
 impl Scales {
-    fn are_due(&self) {
+    pub fn are_due(&self) {
         if !self.is_due.swap(true, Ordering::AcqRel) {
             self.asks.update(|count| *count = count.wrapping_add(1));
         }
@@ -57,8 +57,7 @@ pub(super) struct Weight {
 
 struct Hung {
     thing: Arc<str>,
-    content: Content,
-    beyond: f32,
+    ink: Ink,
     is_around: bool,
     /// The thing knows it for as long as this is here.
     _part: Arc<Part>,
@@ -91,9 +90,15 @@ impl Weight {
             Element::Avatar(_) => AvatarLook::plain(0.0).ring,
             _ => 0.0,
         };
-        let beyond = shadow(look).max(ring);
-        let what = (Content::of(inked), beyond, is_around);
-        self.hangs(board, inside, place, what);
+        let shadow = shadow(look);
+        let is_painted = look.fill.is_some() || look.border.is_some();
+        let ink = Ink {
+            content: Content::of(inked),
+            beyond: shadow.max(ring),
+            framed: (is_painted && !is_around && *inked.seen.node().key == *inside.thing.0)
+                .then_some(shadow),
+        };
+        self.hangs(board, inside, place, (ink, is_around));
         Some(place.clone())
     }
 
@@ -102,17 +107,16 @@ impl Weight {
         board: &PageBoard,
         inside: &Inside,
         place: &ElementRef,
-        what: (Content, f32, bool),
+        (ink, is_around): (Ink, bool),
     ) {
         let thing = &inside.thing.0;
         let mut hung = locked(&self.hung);
         let is_same =
-            |had: &Hung| had.thing == *thing && (had.content, had.beyond, had.is_around) == what;
+            |had: &Hung| had.thing == *thing && (had.ink, had.is_around) == (ink, is_around);
         if hung.as_ref().is_some_and(is_same) {
             return;
         }
-        let (content, beyond, is_around) = what;
-        let part = Part::new(place.clone(), beyond, content);
+        let part = Part::new(place.clone(), ink);
         board.board().flights.has_part(thing, &part);
         let (whose, stage) = (Arc::downgrade(board.board()), Arc::downgrade(&inside.stage));
         let heard = place.add_rect_observer_before_paint(move |_| {
@@ -128,8 +132,7 @@ impl Weight {
         }
         *hung = Some(Hung {
             thing: Arc::clone(thing),
-            content,
-            beyond,
+            ink,
             is_around,
             _part: part,
             _heard: heard,

@@ -27,6 +27,7 @@ use super::{
     bar::Rail,
     board::{PageBoard, locked},
     content::Inked,
+    cuts::Cuts,
     faces::Face,
     field_view,
     focus::Heir,
@@ -232,7 +233,7 @@ impl NodeView {
         let node = seen.node();
         let (zoom, pale, is_shown) = match &within {
             Within::Thing(inside) => (inside.zoom, inside.pale, inside.is_seen),
-            Within::Page | Within::Scene(..) => (Zoom::NONE, 1.0, true),
+            Within::Page(_) | Within::Scene(..) => (Zoom::NONE, 1.0, true),
         };
         let paint = Paint::of(tokens, seen.opacity() * pale);
         let look = Look::of(&paint, &node.style);
@@ -243,6 +244,14 @@ impl NodeView {
             letters,
             pressed: zoom.laid_out(used::least(board.touch())),
         };
+        let weighed = (self.weight).of((board, inked), &look, &within, &self.place);
+        let (within, weighed) = match within {
+            Within::Page(cuts) if Cuts::has(node) => {
+                let cuts = cuts.and(self.number, &self.place, node);
+                (Within::Page(cuts), Some(self.place.clone()))
+            }
+            within => (within, weighed),
+        };
         Drawing {
             board,
             key,
@@ -250,7 +259,7 @@ impl NodeView {
             node,
             sides: sides(node, stand),
             hugs: hugs(node, stand),
-            weighed: (self.weight).of((board, inked), &look, &within, &self.place),
+            weighed,
             look,
             letters,
             within,

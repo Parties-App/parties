@@ -4,6 +4,7 @@ use parties_plugin::client::Any;
 use parties_plugin::client::build::{Color, rgb};
 use parties_plugin::server::Value;
 
+use super::cards::{card, keys};
 use super::english::say;
 use super::room::{Around, SMALL, UPRIGHT, below, name};
 use crate::page::names::fitting;
@@ -44,11 +45,9 @@ fn has_ring(around: &Around, member: u64, seat: u8) -> bool {
 }
 
 fn cards(around: &Around, member: u64, seat: u8) -> usize {
-    let nodes = around.page(member).nodes().iter();
+    let cards = keys(around.page(member), "card ").into_iter();
     let of_seat = format!(" {seat} ");
-    nodes
-        .filter(|node| node.key.starts_with("card ") && node.key.contains(&of_seat))
-        .count()
+    cards.filter(|key| key.contains(&of_seat)).count()
 }
 
 /// A colour that is somewhere in a seat: of a line or of a text.
@@ -77,9 +76,9 @@ fn whoever_is_next_has_the_ring_and_whoever_folded_no_cards() {
     assert!(has_ring(&around, 2, 1) && !has_ring(&around, 2, 0));
     // One's own cards stay to be looked at, paler.
     assert_eq!(cards(&around, 1, 0), 2);
-    let own = around.page(1).nodes().iter();
-    let mut own = own.filter(|node| node.key.contains(" 0 ") && node.key.starts_with("card "));
-    assert!(own.all(|node| node.style.opacity == 0.35));
+    let hand = around.told(1).turn.hand;
+    let own = [0, 1].map(|nth| card(around.page(1), &format!("card {hand} 0 {nth}")));
+    assert!(own.iter().all(|card| card.is_pale));
 }
 
 #[test]
@@ -143,6 +142,21 @@ fn whoever_lost_the_connection_is_away_and_the_seat_is_kept() {
     assert_eq!(around.bar(1), ["Ben is next.", lost]);
     around.pass(1_000);
     assert!(around.bar(1)[1].ends_with("kept for 4:58."));
+}
+
+/// Of two who are gone the one whose seat is free first is waited for.
+#[test]
+fn of_two_who_are_gone_the_first_is_named() {
+    for (first, second, name) in [(2, 3, "Ben"), (3, 2, "Cleo")] {
+        let mut around = Around::dealt(3, two_hands(), &[]);
+        around.close(first);
+        around.pass(20_000);
+        around.close(second);
+        around.press(1, "call");
+        let bar = around.bar(1).join(" ");
+        let says = format!("{name} lost the connection.");
+        assert!(bar.contains(&says), "{bar}");
+    }
 }
 
 #[test]

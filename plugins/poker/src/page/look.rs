@@ -13,8 +13,6 @@ pub type Thing = Node<Act>;
 
 /// How much is seen of somebody who folded or is away.
 pub const AWAY: f32 = 0.28;
-/// How much is seen of a card that does not count.
-pub const PALE: f32 = 0.35;
 /// How high a button is that one presses in a hurry.
 pub const BUTTON: f32 = 48.0;
 
@@ -53,6 +51,9 @@ colors! {
     lost: rgb(0xFF, 0xA9, 0xA0);
     /// Figures on ivory.
     ink: rgb(0x1E, 0x23, 0x28);
+    /// Over a card that does not count: the ground of the page, so much that one
+    /// sees at a glance which do, and the card can still be read.
+    veil: rgba(0x14, 0x1A, 0x18, 0x94);
 }
 
 /// The name of a member, as the client writes it.

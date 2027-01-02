@@ -4,8 +4,8 @@
 use parties_plugin::MemberId;
 use poker_rules::{Choices, Ending, PotWon, SEATS, Seat, SeatView, Stage, Table};
 
-use super::motion::{End, Look, shares};
-use crate::talk::{HandState, Player, Sitting, State};
+use super::motion::{End, Look, pots_won, shares};
+use crate::talk::{Act, HandState, Player, Sitting, State};
 
 #[derive(Clone, Copy)]
 pub struct Moment<'a> {
@@ -13,6 +13,9 @@ pub struct Moment<'a> {
     pub look: &'a Look,
     pub me: MemberId,
     pub now_ms: u64,
+    /// What the user pressed and is not answered yet. From then on it is not
+    /// their turn any more.
+    pub pressed: Option<Act>,
 }
 
 impl<'a> Moment<'a> {
@@ -47,7 +50,7 @@ impl<'a> Moment<'a> {
         seats.find(|view| view.seat == player)
     }
 
-    /// Who is next, and what they may do.
+    /// Who is next, and what they may do, whatever was pressed.
     pub fn next(&self) -> Option<(&'a Choices, MemberId)> {
         match self.table()?.stage {
             Stage::Next(ref choices) => Some((choices, self.hand()?.next()?)),
@@ -55,11 +58,17 @@ impl<'a> Moment<'a> {
         }
     }
 
-    /// What the user may do, in their turn.
+    /// What the user may do, in their turn, until they did it.
     pub fn own_turn(&self) -> Option<&'a Choices> {
-        self.next()
-            .filter(|(_, member)| *member == self.me)
+        let next = self.next().filter(|_| self.pressed.is_none());
+        next.filter(|(_, member)| *member == self.me)
             .map(|(choices, _)| choices)
+    }
+
+    /// Whether the time of whoever sits there runs.
+    pub fn is_next(&self, sitting: &Sitting) -> bool {
+        let next = self.next().is_some_and(|(_, next)| next == sitting.member);
+        next && (sitting.member != self.me || self.pressed.is_none())
     }
 
     /// How the hand ended, once the page says so: a showdown not before its
@@ -107,13 +116,13 @@ impl<'a> Moment<'a> {
         sitting.chips.saturating_sub(to_come)
     }
 
-    /// Whether whoever sits there is still in with nothing left to bet. While
-    /// the cards decide, that is who has nothing.
+    /// Whether whoever sits there is still in with nothing left to bet. Until the
+    /// end of the hand is told, that is who has nothing.
     pub fn is_all_in(&self, sitting: &Sitting) -> bool {
         let Some(view) = self.playing(sitting) else {
             return false;
         };
-        let decides = matches!(self.look.end, End::Decides | End::Shown);
+        let decides = !matches!(self.look.end, End::Open | End::Paid);
         view.all_in || (decides && !view.folded && self.chips(sitting) == 0)
     }
 
@@ -138,13 +147,5 @@ impl<'a> Moment<'a> {
         let first = shown.iter().position(|seat| Some(*seat) == own);
         shown.rotate_left(first.unwrap_or(0));
         shown
-    }
-}
-
-fn pots_won(ending: &Ending) -> &[PotWon] {
-    match ending {
-        Ending::Uncontested { won } => std::slice::from_ref(won),
-        Ending::Showdown { won, .. } => won,
-        Ending::BrokenOff => &[],
     }
 }

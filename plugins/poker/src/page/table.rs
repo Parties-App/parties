@@ -67,13 +67,9 @@ impl Around<'_> {
 
     /// How much of that there is for sure, whatever the size of the page.
     pub fn bet_room(&self) -> f32 {
-        self.bet_width() * LEAST_SCALE
+        self.bet_width() * self.spots.seat.least_scale
     }
 }
-
-/// The smallest a scene is drawn with seats in a row. The client makes no text
-/// smaller than it can be read, so that there is less room for it then.
-pub const LEAST_SCALE: f32 = 0.83;
 
 /// How many seats are drawn when some are free.
 const SEATS_DRAWN: usize = 6;
@@ -197,9 +193,8 @@ const OWN_PADDING: f32 = 4.0;
 fn own_plate(around: &Around<'_>) -> Option<Thing> {
     let moment = &around.moment;
     let own = moment.own()?;
-    let has_seat = around.spots.seat.has_own;
     let ((x, y), (width, height)) = around.spots.own_plate;
-    let second = second_line(moment, own, has_seat, width - 2.0 * OWN_PADDING);
+    let second = second_line(around, own, width - 2.0 * OWN_PADDING);
     // Alone it has the room of both.
     let lines = if second.is_some() {
         around.spots.own_lines
@@ -247,13 +242,13 @@ fn own_hand(moment: &Moment<'_>, own: &Sitting, lines: u8) -> Option<Thing> {
     words.map(Into::into)
 }
 
-fn second_line(moment: &Moment<'_>, own: &Sitting, has_seat: bool, width: f32) -> Option<Thing> {
-    let is_turn = moment.own_turn().is_some();
-    if has_seat {
-        let time = moment.hand().filter(|_| is_turn)?.time;
-        return Some(your_turn(&time));
+fn second_line(around: &Around<'_>, own: &Sitting, width: f32) -> Option<Thing> {
+    let (moment, size) = (&around.moment, &around.spots.seat);
+    if size.has_own {
+        moment.own_turn()?;
+        return Some(your_turn(&moment.hand()?.time));
     }
-    Some(seats::in_one_line(moment, own, width))
+    Some(seats::in_one_line(moment, own, width, size.least_scale))
 }
 
 /// "Your turn", and for how long.

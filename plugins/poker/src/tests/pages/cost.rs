@@ -32,11 +32,13 @@ fn the_largest_session_fits_a_page() {
                 if size != BESIDE {
                     page.press("open session");
                 }
+                // Until the last hand is told the balances are not there.
+                things(&page);
+                page.pass(60_000);
                 let nodes = page.nodes().len();
                 assert!(nodes > MAX_PEOPLE * 5, "all of them are there");
                 assert!(nodes < MAX_NODES, "{nodes} at {size:?}");
                 things(&page);
-                page.pass(60_000);
                 assert!(holds(&page, size));
             }
         }

@@ -22,6 +22,54 @@ pub enum Form {
     Small,
 }
 
+/// What there is for the bar.
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub form: Form,
+    pub width: f32,
+    /// On a phone the words of a button are larger.
+    pub is_touch: bool,
+}
+
+/// How wide the figures and the commas of an amount are on a button at most.
+const DIGIT: f32 = 8.8;
+const COMMA: f32 = 4.2;
+/// What is beside the words of a button.
+const AROUND: f32 = 30.0;
+const TOUCH_WORDS: f32 = 16.0 / 13.0;
+/// How wide "Buy in for" is, with the space behind it.
+const BUY_IN_FOR: f32 = 65.0;
+
+impl Room {
+    /// How wide a button has to be for words that are so wide and this amount
+    /// behind them. An amount that is cut reads as another one.
+    pub fn for_amount(&self, words: f32, chips: u64) -> f32 {
+        let figures = grouped(chips);
+        let figures = figures
+            .chars()
+            .map(|one| if one == ',' { COMMA } else { DIGIT });
+        self.for_words(words + figures.sum::<f32>())
+    }
+
+    /// The same for words without an amount.
+    pub fn for_words(&self, words: f32) -> f32 {
+        AROUND + words * if self.is_touch { TOUCH_WORDS } else { 1.0 }
+    }
+
+    /// How wide each of so many buttons beside each other is, in a bar that is
+    /// not lying.
+    pub fn each(&self, buttons: u8) -> f32 {
+        let buttons = f32::from(buttons);
+        (self.width - 2.0 * PADDING - (buttons - 1.0) * GAP) / buttons
+    }
+}
+
+/// At both sides of what is in a lying bar, and between it.
+pub const LYING_PADDING: f32 = 16.0;
+pub const LYING_GAP: f32 = 12.0;
+/// Around what is in a bar that is not lying, and between its buttons.
+const PADDING: f32 = 12.0;
+pub const GAP: f32 = 8.0;
 const LYING: f32 = 96.0;
 const UPRIGHT: f32 = 148.0;
 const SMALL: f32 = 112.0;
@@ -59,12 +107,12 @@ impl Bar<'_> {
         matches!(self, Self::Turn(bar) if bar.is_raising())
     }
 
-    pub fn drawn(&self, form: Form, width: f32) -> Thing {
-        match (self, form) {
-            (Self::Turn(bar), Form::Lying) => bar.lying(width),
-            (Self::Turn(bar), _) => bar.upright(form),
-            (Self::Say { say, stack, press }, _) => {
-                says(say, *stack, *press, (form, self.height(form)))
+    pub fn drawn(&self, room: Room) -> Thing {
+        match (self, room.form) {
+            (Self::Turn(bar), Form::Lying) => bar.lying(room),
+            (Self::Turn(bar), _) => bar.upright(room),
+            (Self::Say { say, stack, press }, form) => {
+                says(say, *stack, *press, (room, self.height(form)))
             }
         }
     }
@@ -87,8 +135,8 @@ pub fn lying(all: impl IntoIterator<Item = Thing>) -> Thing {
         .key("bar")
         .width(share(1.0))
         .height(LYING)
-        .paddings(0.0, 16.0, 0.0, 16.0)
-        .gap(12.0)
+        .paddings(0.0, LYING_PADDING, 0.0, LYING_PADDING)
+        .gap(LYING_GAP)
         .align(Align::Center)
         .fill(ThemeColor::Surface)
         .border(ThemeColor::Line)
@@ -103,7 +151,7 @@ pub fn upright(height: f32, all: impl IntoIterator<Item = Thing>) -> Thing {
         .key("bar")
         .width(share(1.0))
         .height(height)
-        .padding(12.0)
+        .padding(PADDING)
         .gap(10.0)
         .align(Align::Center)
         .justify(Justify::Between)
@@ -118,8 +166,9 @@ fn says(
     say: &Say,
     stack: u64,
     press: Option<&dyn Fn(talk::Act) -> Press>,
-    (form, height): (Form, f32),
+    (room, height): (Room, f32),
 ) -> Thing {
+    let form = room.form;
     let is_lying = form == Form::Lying;
     // A long name takes a line, and what comes after it is who wins how much.
     let is_alone = !is_lying && (press.is_none() || say.does.is_empty());
@@ -127,15 +176,8 @@ fn says(
         .role(TextRole::Strong)
         .lines(if is_alone { 2 } else { 1 });
     let lines = if form == Form::Small { 2 } else { 3 };
-    let does = press.map(|press| {
-        let does = say.does.iter().enumerate();
-        does.map(move |(nth, does)| {
-            // The last is what most people want here.
-            let is_main = nth + 1 == say.does.len() && *does != Does::Leave;
-            does_it(*does, stack, press, is_main)
-        })
-    });
-    let does = does.into_iter().flatten();
+    let does = press.map(|press| buttons(say, stack, press, room));
+    let does = does.unwrap_or_default();
     // Where there is little room, what one can do goes before what is said.
     let has_more = form != Form::Small || say.does.is_empty();
     let more = say
@@ -152,18 +194,45 @@ fn says(
         return lying(std::iter::once(words.into()).chain(does));
     }
     let mut all = vec![words.into()];
-    let buttons: Vec<_> = does.map(|button| button.width(share(1.0))).collect();
-    if !buttons.is_empty() {
-        let buttons = row().width(share(1.0)).gap(8.0).with_all(buttons);
+    if !does.is_empty() {
+        let buttons = row().width(share(1.0)).gap(GAP).with_all(does);
         all.push(buttons.into());
     }
     upright(height, all)
 }
 
-fn does_it(does: Does, stack: u64, press: &dyn Fn(talk::Act) -> Press, is_main: bool) -> Thing {
+/// What one can do. An amount that is long goes before what stands beside it,
+/// which says less then.
+fn buttons(say: &Say, stack: u64, press: &dyn Fn(talk::Act) -> Press, room: Room) -> Vec<Thing> {
+    let is_lying = room.form == Form::Lying;
+    let needs = room.for_amount(BUY_IN_FOR, stack);
+    let is_short = say.does[..] == [Does::Leave, Does::BuyIn] && needs > room.each(2);
+    let is_short = is_short && !is_lying;
+    let leaves = if is_short { "leave" } else { "leave-the-table" };
+    let does = say.does.iter().enumerate();
+    let buttons = does.map(|(nth, does)| {
+        // The last is what most people want here.
+        let is_main = nth + 1 == say.does.len() && *does != Does::Leave;
+        let button = does_it(*does, stack, press, leaves, is_main);
+        match does {
+            _ if is_lying => button,
+            Does::BuyIn if is_short => button.width(needs),
+            _ => button.width(share(1.0)),
+        }
+    });
+    buttons.collect()
+}
+
+fn does_it(
+    does: Does,
+    stack: u64,
+    press: &dyn Fn(talk::Act) -> Press,
+    leaves: &str,
+    is_main: bool,
+) -> Thing {
     let (key, words, act) = match does {
         Does::SitDown(seat) => ("sit down", message("sit-down"), talk::Act::SitDown(seat)),
-        Does::Leave => ("leave", message("leave-the-table"), talk::Act::Leave),
+        Does::Leave => ("leave", message(leaves), talk::Act::Leave),
         Does::BuyIn => {
             let words = message("buy-in-for").text("chips", grouped(stack));
             ("buy in", words, talk::Act::BuyIn)
@@ -176,6 +245,9 @@ fn does_it(does: Does, stack: u64, press: &dyn Fn(talk::Act) -> Press, is_main: 
         .height(BUTTON);
     if is_main {
         button = button.primary();
+    }
+    if does == Does::Leave {
+        button = button.name(message("leave-the-table"));
     }
     button.into()
 }

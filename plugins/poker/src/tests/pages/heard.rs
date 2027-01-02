@@ -105,8 +105,7 @@ fn tab_goes_from_the_turn_to_the_session() {
     }
 }
 
-/// Every button has words, and everything that can be pressed is large enough
-/// for a finger.
+/// Every button has words.
 #[test]
 fn everything_to_press_says_what_it_does() {
     let mut around = Around::of(3, &[]);

@@ -1,14 +1,15 @@
 //! What moves, and that everything is where it belongs when it has.
 
 use parties_plugin::client::Any;
-use parties_plugin::client::build::{Curve, Length, Picture, Place};
+use parties_plugin::client::build::{Curve, Length, Place};
 use parties_plugin::testing::TestPage;
 use poker_rules::{Card, Ending, Event, Stage};
 
 use super::belongs::{grouped, holds};
+use super::cards::{card, keys};
 use super::room::{Around, WIDE};
+use super::scene::scene;
 use crate::page::Page;
-use crate::page::place::Which;
 use crate::talk::State;
 use crate::tests::support::{deal_next, deck, number};
 
@@ -153,9 +154,8 @@ fn a_bet_goes_from_the_plate_to_its_place() {
     let [pile] = &piles[..] else {
         panic!("{piles:?}")
     };
-    let spots = Which::of(WIDE).spots(3, true);
     // The seat 1 is at the lower side, and the seat 0 comes last of six.
-    let seat = spots.seats[5];
+    let seat = scene(WIDE, 3, true).expect("a scene").seats[5];
     assert_eq!(pile.ms, 200);
     let plate = seat.at.1 + 54.0;
     let from = pile.from.expect("it comes from the plate");
@@ -209,7 +209,7 @@ fn all_bets_go_into_the_pot_and_then_its_number_changes() {
     let piles = moving(page, "pile ");
     let keys: Vec<_> = piles.iter().map(|pile| pile.key.clone()).collect();
     assert_eq!(keys, before, "the same that lay before the seats");
-    let pot = Which::of(WIDE).spots(2, true).pot;
+    let pot = scene(WIDE, 2, true).expect("a scene").pot;
     for pile in &piles {
         assert_eq!((pile.to.0, pile.ms, pile.from), (pot.0, 260, None));
     }
@@ -268,7 +268,7 @@ fn what_nobody_called_goes_back() {
         panic!("{piles:?}")
     };
     assert_eq!(back.ms, 200);
-    let bet = Which::of(WIDE).spots(3, true).seats[0].bet;
+    let bet = scene(WIDE, 3, true).expect("a scene").seats[0].bet;
     assert_eq!(back.from.map(|from| from.0), Some(bet.0));
     assert_eq!(number_of(page, "bet 0").as_deref(), Some("10"));
     around.comes_to_rest(1);
@@ -285,18 +285,17 @@ fn the_cards_decide_before_the_result_is_told() {
     around.presses(&[(1, "amount all"), (1, "raise")]);
     around.press(2, "call");
     around.pass(200);
-    let boards = |around: &Around| {
-        let nodes = around.page(1).nodes().iter();
-        nodes.filter(|node| node.key.starts_with("board ")).count()
-    };
+    let boards = |around: &Around| keys(around.page(1), "board ").len();
     let secret = |around: &Around| {
         let bar = around.bar(1);
         assert_eq!(bar, ["The cards decide."], "{bar:?}");
         assert_eq!(around.seat(1, 0), "Ada, 0 chips, dealer, all in");
         assert_eq!(around.seat(1, 1), "Ben, 0 chips, all in");
-        let nodes = around.page(1).nodes().iter();
-        let names = nodes.filter(|node| node.key.contains(" 1 ") && node.key.starts_with("card "));
-        assert!(names.clone().count() == 2 && names.clone().all(|card| card.name.is_none()));
+        let page = around.page(1);
+        let cards = keys(page, "card ").into_iter();
+        let others: Vec<_> = cards.filter(|key| key.contains(" 1 ")).collect();
+        assert_eq!(others.len(), 2);
+        assert!(others.iter().all(|key| page.node(key).name.is_none()));
         let read = around.read(1).join("|");
         assert!(!read.contains("win") && !read.contains("pair"), "{read}");
     };
@@ -345,28 +344,25 @@ fn what_counts_rises_at_the_showdown_and_the_rest_falls() {
         .chain(moving(page, "card "))
         .collect();
     assert_eq!(all.len(), 9);
-    let board = Which::of(WIDE).spots(2, true).board[0].1;
+    let board = scene(WIDE, 2, true).expect("a scene").board[0].1;
     let mut rises = Vec::new();
-    for card in &all {
-        let node = page.node(&card.key);
-        let Any::Image(Picture::Packed(picture)) = &node.element else {
-            panic!("a card is a picture")
-        };
-        let counts = node.style.border.is_some();
+    for moved in &all {
+        let drawn = card(page, &moved.key);
+        let (picture, counts) = (&drawn.picture, drawn.has_line);
         // Queens and nines, with the four.
         let expected = ["qd", "9s", "4h", "qh", "9c"]
             .iter()
             .any(|one| picture.contains(one));
         assert_eq!(counts, expected, "{picture}");
-        assert_eq!((card.ms, card.from), (260, None));
-        assert_eq!(node.style.opacity, if counts { 1.0 } else { 0.35 });
-        if card.key.starts_with("board ") {
-            assert_eq!(card.to.1, if counts { board - 8.0 } else { board + 6.0 });
+        assert_eq!((moved.ms, moved.from), (260, None));
+        assert_eq!(drawn.is_pale, !counts);
+        if moved.key.starts_with("board ") {
+            assert_eq!(moved.to.1, if counts { board - 8.0 } else { board + 6.0 });
         }
         if counts {
-            rises.push(card.after);
+            rises.push(moved.after);
         } else {
-            assert_eq!(card.after, 0);
+            assert_eq!(moved.after, 0);
         }
     }
     rises.sort_unstable();
@@ -387,11 +383,10 @@ fn the_pot_goes_to_the_winner_after_the_cards_were_seen() {
     let [pile] = &piles[..] else {
         panic!("{piles:?}")
     };
-    let spots = Which::of(WIDE).spots(2, true);
-    let winner = spots.seats[5].at;
+    let scene = scene(WIDE, 2, true).expect("a scene");
     assert_eq!(pile.ms, 320);
-    assert_eq!(pile.from.map(|from| from.0), Some(spots.pot.0));
-    assert_ne!(pile.to, winner);
+    assert_eq!(pile.from.map(|from| from.0), Some(scene.pot.0));
+    assert_eq!(pile.to.0, scene.seats[5].at.0);
     assert_eq!(number_of(page, "pot"), None);
     assert_eq!(around.seat(2, 0), "Ada, 1,980 chips, dealer, won 40");
     around.pass(320);
@@ -399,8 +394,8 @@ fn the_pot_goes_to_the_winner_after_the_cards_were_seen() {
     assert!(holds(around.page(2), WIDE));
 }
 
-/// A page that is opened in the middle, and one whose user wants nothing to
-/// move, have everything at its place at once.
+/// A page whose user wants nothing to move has everything at its place at once,
+/// and so has one that is opened when nothing is on its way.
 #[test]
 fn without_motion_all_is_there_at_once() {
     let settings = [("stack", number(200))];
@@ -419,8 +414,6 @@ fn without_motion_all_is_there_at_once() {
         !around.reads(1, "You win 400."),
         "where it moves it is told later"
     );
-    around.open(6);
-    assert!(holds(around.page(6), WIDE));
 }
 
 /// What took too long to come is not shown from its beginning.
@@ -447,6 +440,28 @@ fn what_is_long_over_is_not_shown() {
     assert!(holds(&page, WIDE), "and it ends as the state says");
 }
 
+/// However much there is to show of an end, its last is there for a second and a
+/// half before the next hand can begin.
+#[test]
+fn the_result_can_be_read() {
+    let mut around = dealt(2);
+    around.presses(&[(1, "amount all"), (1, "raise"), (2, "call")]);
+    let mut state = around.told(1);
+    let mut page: TestPage<Page> = TestPage::new(1);
+    page.pass(1);
+    let hand = state.hand.as_mut().expect("a hand");
+    hand.time.start_ms = page.look(|_, client| client.now());
+    for time in [2_000, 3_000, 4_500, 8_000] {
+        let hand = state.hand.as_mut().expect("a hand");
+        hand.time.end_ms = hand.time.start_ms + time;
+        let mut page: TestPage<Page> = TestPage::new(1);
+        page.pass(1);
+        page.hear(&state);
+        let busy = page.look(|page, client| page.busy_ms(client.now()));
+        assert!(busy > 0 && busy + 1_500 <= time, "{busy} of {time}");
+    }
+}
+
 /// The page of the first of two who were dealt cards, told something else than
 /// the server part said.
 fn told(change: impl FnOnce(&mut State)) -> TestPage<Page> {
@@ -465,11 +480,8 @@ fn of_a_hand_that_is_given_up_the_cards_of_others_go() {
         hand.seen.table.stage = Stage::Over(Ending::BrokenOff);
         hand.seen.events = vec![Event::BrokenOff];
     });
-    let cards = page
-        .nodes()
-        .iter()
-        .filter(|node| node.key.starts_with("card "));
-    let keys: Vec<_> = cards.map(|card| card.key.rsplit(' ').nth(1)).collect();
+    let cards = keys(&page, "card ");
+    let keys: Vec<_> = cards.iter().map(|key| key.rsplit(' ').nth(1)).collect();
     assert_eq!(keys, [Some("0"); 2], "only the own ones are left");
     assert!(page.texts().iter().any(|text| text == "broken-off"));
 }

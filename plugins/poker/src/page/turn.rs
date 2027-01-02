@@ -10,7 +10,7 @@ use parties_plugin::text::{Message, Timed, message};
 use poker_rules::{Action, Choices, Raise};
 
 use super::Act;
-use super::bar::{self, Form};
+use super::bar::{self, Form, GAP, LYING_GAP, LYING_PADDING, Room};
 use super::look::{BUTTON, Thing};
 use super::names::grouped;
 use super::raise::{Raising, Range};
@@ -20,8 +20,21 @@ use crate::talk::{self, Press};
 /// How high the buttons of the amounts are, beside the table and below it.
 const AMOUNT: f32 = 28.0;
 const AMOUNT_FOR_A_FINGER: f32 = 44.0;
-/// A bar that is narrower gives the amounts what room it can, and says less there.
+/// A bar that is narrower gives the amounts what room it can, and says less
+/// around them.
 const NARROW: f32 = 760.0;
+/// How wide these buttons of the lying bar are. For a longer amount they are
+/// wider.
+const CALL: f32 = 116.0;
+const RAISE: f32 = 128.0;
+/// How wide the words before an amount are, with the space behind them.
+const CALL_WORD: f32 = 28.0;
+const RAISE_TO: f32 = 55.0;
+/// The same of what stands on the amounts.
+const LEAST: f32 = 35.0;
+const HALF_THE_POT: f32 = 78.0;
+/// "Raise to" before them, with the room behind it.
+const BEFORE_AMOUNTS: f32 = 64.0;
 
 pub struct TurnBar<'a> {
     pub choices: &'a Choices,
@@ -102,13 +115,19 @@ impl TurnBar<'_> {
         .into()
     }
 
-    fn amounts(&self, range: &Range, half: &str, height: f32) -> [Thing; 3] {
+    /// Without what half the pot is called, it is not there.
+    fn amounts(
+        &self,
+        range: &Range,
+        half: Option<&str>,
+        height: f32,
+    ) -> impl Iterator<Item = Thing> {
         let amounts = [
-            ("amount least", "least", range.least),
-            ("amount half", half, range.half_pot),
-            ("amount all", "all-in", range.most),
+            Some(("amount least", "least", range.least)),
+            half.map(|half| ("amount half", half, range.half_pot)),
+            Some(("amount all", "all-in", range.most)),
         ];
-        amounts.map(|(key, words, to)| {
+        amounts.into_iter().flatten().map(move |(key, words, to)| {
             button(message(words), Act::RaiseTo(self.raising.turn, to))
                 .key(key)
                 .height(height)
@@ -118,12 +137,13 @@ impl TurnBar<'_> {
     }
 
     /// All in one line.
-    pub fn lying(&self, width: f32) -> Thing {
-        let is_narrow = width < NARROW;
-        let fold = self.fold().width(if is_narrow { 72.0 } else { 92.0 });
-        let mut bar = vec![fold, self.call().width(116.0)];
+    pub fn lying(&self, room: Room) -> Thing {
+        let is_narrow = room.width < NARROW;
+        let fold = if is_narrow { 72.0 } else { 92.0 };
+        let call = room.for_amount(CALL_WORD, self.choices.call).max(CALL);
+        let mut bar = vec![self.fold().width(fold), self.call().width(call)];
         if let Some(all_in) = self.all_in() {
-            bar.extend([line(), all_in.width(128.0)]);
+            bar.extend([line(), all_in.width(RAISE)]);
         }
         let Some(range) = self.range() else {
             return bar::lying(bar);
@@ -135,31 +155,45 @@ impl TurnBar<'_> {
                 // The slider below it is called so.
                 .name("")
         });
-        let half = if is_narrow { "half" } else { "half-the-pot" };
+        // As wide as the largest amount needs: it stays so while one moves the
+        // slider beside it.
+        let raise = room.for_amount(RAISE_TO, range.most).max(RAISE);
+        let (lines, before) = if is_narrow {
+            (0.0, 0.0)
+        } else {
+            (2.0, BEFORE_AMOUNTS)
+        };
+        let gaps = LYING_GAP * (3.0 + lines);
+        let others = 2.0 * LYING_PADDING + fold + call + raise + gaps + lines + before;
+        let each = (room.width - others - 2.0 * GAP) / 3.0;
+        let half = [(HALF_THE_POT, "half-the-pot"), (LEAST, "half")];
+        let mut half = half.into_iter();
+        let half = half.find(|(wide, _)| room.for_words(*wide) <= each);
         let amounts = row()
             .width(share(1.0))
-            .gap(8.0)
+            .gap(GAP)
             .align(Align::Center)
             .with_all(words)
-            .with_all(self.amounts(&range, half, AMOUNT));
+            .with_all(self.amounts(&range, half.map(|(_, words)| words), AMOUNT));
         let chooses = column()
             .width(share(1.0))
             .gap(8.0)
             .with(amounts)
             .with(self.slider(&range));
         bar.extend((!is_narrow).then(line));
-        bar.extend([chooses.into(), self.raise(&range).width(128.0)]);
+        bar.extend([chooses.into(), self.raise(&range).width(raise)]);
         bar::lying(bar)
     }
 
     /// Below each other, for a place that is higher than wide.
-    pub fn upright(&self, form: Form) -> Thing {
+    pub fn upright(&self, room: Room) -> Thing {
+        let form = room.form;
         let mut bar = vec![self.clock()];
         let range = self.range();
         if let Some(range) = range.as_ref().filter(|_| self.raising.is_open) {
             let amounts = row().width(share(1.0)).gap(8.0).with_all(self.amounts(
                 range,
-                "half",
+                Some("half"),
                 AMOUNT_FOR_A_FINGER,
             ));
             let closes = button(message("cancel"), Act::CloseRaise)
@@ -184,10 +218,19 @@ impl TurnBar<'_> {
                 .height(BUTTON)
                 .into()
         });
-        let buttons = [self.fold(), self.call()].into_iter();
-        let buttons = buttons.chain(opens).chain(self.all_in());
-        let buttons = buttons.map(|button| button.width(share(1.0)));
-        let buttons = row().width(share(1.0)).gap(8.0).with_all(buttons);
+        let raises = opens.or_else(|| self.all_in());
+        let count = if raises.is_some() { 3 } else { 2 };
+        let needs = room.for_amount(CALL_WORD, self.choices.call);
+        let call = match needs > room.each(count) {
+            true => self.call().width(needs),
+            false => self.call().width(share(1.0)),
+        };
+        let buttons = row()
+            .width(share(1.0))
+            .gap(GAP)
+            .with(self.fold().width(share(1.0)))
+            .with(call)
+            .with_all(raises.map(|button| button.width(share(1.0))));
         bar.push(buttons.into());
         bar::upright(bar::turn_height(form, false), bar)
     }

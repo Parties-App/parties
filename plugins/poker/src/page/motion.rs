@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 
-use poker_rules::{Ending, Event, Seat, Stage, Table, Why};
+use poker_rules::{Ending, Event, PotWon, Seat, Stage, Table, Why};
 
 use crate::talk::{HandState, State};
 
@@ -30,6 +30,8 @@ pub const PAY_MS: u16 = 320;
 /// When nobody can bet any more, one street comes after the other so that
 /// everybody can look. The server part leaves as much time for it.
 const STREET_MS: u16 = 1_000;
+/// So many cards lie on the table after the flop, the turn and the river.
+const STREETS: [usize; 3] = [3, 4, 5];
 /// What happened is not shown for longer than this when somebody is next.
 const MOST_BEFORE_A_TURN_MS: u64 = 1_900;
 /// The result is to be read for so long at least.
@@ -161,7 +163,8 @@ impl Film {
             return;
         };
         let had = std::mem::take(&mut self.rest);
-        let had = if had.hand == hand {
+        let is_known = had.hand == hand;
+        let had = if is_known {
             had
         } else {
             self.frames.clear();
@@ -171,24 +174,32 @@ impl Film {
             }
         };
         let is_news = !now.seen.events.is_empty();
-        let frames = if is_news && !is_still {
-            let mut reel = Reel::new(had.clone(), &mut self.piles);
-            reel.takes(now);
-            reel.frames
-        } else {
-            Vec::new()
+        // A page that is opened while the end is shown, perhaps long after.
+        let has_won = match &now.seen.table.stage {
+            Stage::Over(ending) => !pots_won(ending).is_empty(),
+            Stage::Next(_) => false,
         };
+        let joins = !is_known && !is_news && has_won;
+        let mut reel = Reel::new(had.clone(), &mut self.piles);
+        if joins && !is_still {
+            reel.joins(now);
+        } else if is_news && !is_still {
+            reel.takes(now);
+        }
+        let frames = reel.frames;
         let last = frames.last().map_or(&had, |frame| &frame.look);
         self.rest = at_rest(&now.seen.table, last, &mut self.piles);
-        if is_news || is_still {
-            self.plays(frames, now_ms, most_ms(now, now_ms));
+        if is_news || is_still || joins {
+            let began_ms = if joins { now.time.start_ms } else { now_ms };
+            self.plays(frames, began_ms, most_ms(now, began_ms));
+            self.goes_on(now_ms);
         }
     }
 
-    /// From now on, the newest of them if it is too much.
-    fn plays(&mut self, frames: Vec<Frame>, now_ms: u64, most_ms: u64) {
+    /// One after the other from then on, the newest of them if it is too much.
+    fn plays(&mut self, frames: Vec<Frame>, began_ms: u64, most_ms: u64) {
         let mut left: u64 = frames.iter().map(|frame| frame.ms).sum();
-        let mut end = now_ms;
+        let mut end = began_ms;
         self.frames.clear();
         for frame in frames {
             let is_too_much = left > most_ms;
@@ -201,11 +212,11 @@ impl Film {
     }
 }
 
-/// How long what happened may be shown.
-fn most_ms(hand: &HandState, now_ms: u64) -> u64 {
+/// How long what happened may be shown, from then on.
+fn most_ms(hand: &HandState, began_ms: u64) -> u64 {
     match hand.seen.table.stage {
         Stage::Next(_) => MOST_BEFORE_A_TURN_MS,
-        Stage::Over(_) => hand.time.end_ms.saturating_sub(now_ms + READ_MS),
+        Stage::Over(_) => hand.time.end_ms.saturating_sub(began_ms + READ_MS),
     }
 }
 
@@ -315,6 +326,31 @@ impl<'a> Reel<'a> {
         }
     }
 
+    /// The hand ended, and this page was opened since. It is not told what
+    /// happened, and shows from the state alone what the others see: not before
+    /// them, for what else lay on the table went into the pot first.
+    fn joins(&mut self, hand: &HandState) {
+        let Stage::Over(ending) = &hand.seen.table.stage else {
+            return;
+        };
+        let all = hand.seen.table.board.len();
+        let first = all.saturating_sub(hand.run_out.into());
+        self.look.board = first;
+        self.look.pot = pots_won(ending).iter().map(|won| won.chips).sum();
+        self.look.end = End::Decides;
+        self.cut(Cut::Gather, BET_MS + GATHER_MS, |_, _| {});
+        for board in STREETS
+            .into_iter()
+            .filter(|cards| (first + 1..=all).contains(cards))
+        {
+            self.cut(Cut::Street, STREET_MS, |look, _| {
+                look.fresh = board - look.board;
+                look.board = board;
+            });
+        }
+        self.ends(ending);
+    }
+
     fn takes_one(&mut self, event: &Event, is_over: bool) {
         match event {
             Event::Bet { seat, why, bet, .. } => {
@@ -365,11 +401,10 @@ impl<'a> Reel<'a> {
     }
 
     fn ends(&mut self, ending: &Ending) {
-        let won = match ending {
-            Ending::Uncontested { won } => std::slice::from_ref(won),
-            Ending::Showdown { won, .. } => won,
-            Ending::BrokenOff => return,
-        };
+        let won = pots_won(ending);
+        if won.is_empty() {
+            return;
+        }
         self.cut(Cut::Shown, SHOWN_MS, |look, _| {
             look.pot = won.iter().map(|won| won.chips).sum();
             look.end = End::Shown;
@@ -384,8 +419,17 @@ impl<'a> Reel<'a> {
     }
 }
 
+/// The pots and who won them, the main pot first.
+pub fn pots_won(ending: &Ending) -> &[PotWon] {
+    match ending {
+        Ending::Uncontested { won } => std::slice::from_ref(won),
+        Ending::Showdown { won, .. } => won,
+        Ending::BrokenOff => &[],
+    }
+}
+
 /// How much each winner gets of all pots together.
-pub fn shares(won: &[poker_rules::PotWon]) -> Vec<(Seat, u64)> {
+pub fn shares(won: &[PotWon]) -> Vec<(Seat, u64)> {
     let mut all: Vec<(Seat, u64)> = Vec::new();
     for share in won.iter().flat_map(|won| &won.shares) {
         match all.iter_mut().find(|(seat, _)| *seat == share.seat) {

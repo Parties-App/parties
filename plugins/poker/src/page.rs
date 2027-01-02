@@ -1,8 +1,8 @@
 //! What one sees of the table, and what one can press on it
 //! (docs/design/specs/plugins.md, "Poker").
 //!
-//! The page remembers what the server part said last and nothing of the game
-//! beside that. What is its own: what moves just now, how much somebody is
+//! The page remembers what the server part said last, and while the end of a hand
+//! is on its way how it was before. What is its own: what moves just now, how much somebody is
 //! about to raise, what they pressed and is not answered yet, and whether the
 //! session is open.
 //!
@@ -10,6 +10,7 @@
 //! |---|---|
 //! | `place` | Which page there is for the room there is, and where everything lies |
 //! | `motion` | What happened as one look of the table after the other |
+//! | `untold` | What the end of a hand changed and the page does not say yet |
 //! | `moment` | The table as the page may say it is just now |
 //! | `table`, `seats`, `cards`, `chips` | The scene |
 //! | `bar`, `turn`, `raise`, `say` | The bar below it |
@@ -30,24 +31,26 @@ mod seats;
 mod session;
 mod table;
 mod turn;
+mod untold;
 
 use parties_plugin::client::build::{
     Align, Justify, TextRole, button, column, row, share, stack, text,
 };
 use parties_plugin::client::{Client, ClientPart, Context, Event, EventOf, Node};
 use parties_plugin::text::message;
-use poker_rules::Action;
+use poker_rules::{Action, Raise};
 
-use crate::talk::{self, PokerTalk, Press, SessionState, State, Turn};
-use bar::{Bar, Form};
+use crate::talk::{self, PokerTalk, Press, State, Turn};
+use bar::{Bar, Form, Room};
 use look::{Thing, heard, ivory_quiet, room};
 use moment::Moment;
 use motion::Film;
 use names::{card_name, grouped, hand, next_second};
 use place::Which;
-use raise::Raising;
+use raise::{Raising, Range};
 use session::Session;
 use turn::TurnBar;
+use untold::until_told;
 
 /// The server part answers sooner. When it does not, one can press again.
 const ANSWERED_MS: u64 = 3_000;
@@ -80,9 +83,11 @@ struct Pressed {
 
 #[derive(Default)]
 pub struct Page {
+    /// What is shown: what the server part said last, or while the end of a hand
+    /// is on its way that without what it changed ([`until_told`]).
     state: Option<State>,
-    /// The session as it was before what happens on the table just now.
-    told: Option<SessionState>,
+    /// What is shown when that end has come.
+    then: Option<State>,
     film: Film,
     raising: Option<Raising>,
     pressed: Option<Pressed>,
@@ -107,8 +112,10 @@ impl ClientPart for Page {
             Event::Context if client.context().still => self.film.rests(),
             Event::Context | Event::Woke | Event::Garbled(_) | Event::Members(_) => {}
         }
-        if self.film.is_at_rest() {
-            self.told = self.state.as_ref().map(|state| state.session.clone());
+        if self.film.is_at_rest()
+            && let Some(state) = self.then.take()
+        {
+            self.state = Some(state);
         }
         let pressed = self
             .pressed
@@ -137,6 +144,7 @@ impl ClientPart for Page {
             moment,
             which: Which::of(size),
             size,
+            is_touch: context.touch,
         };
         all.with_all(drawn.all()).with(drawn.heard()).into()
     }
@@ -145,26 +153,66 @@ impl ClientPart for Page {
 impl Page {
     fn hears(&mut self, state: State, is_still: bool) {
         let turn = state.turn;
-        if let Some(had) = self.state.take() {
-            self.told = Some(had.session);
-        }
         self.raising = self.raising.filter(|raising| raising.turn == turn);
         // Anything else may be the answer to what was no turn.
         self.pressed = self.pressed.filter(|pressed| {
             matches!(pressed.press.act, talk::Act::Play(_)) && pressed.press.seen == turn
         });
         self.film.shows(&state, self.now_ms, is_still);
-        self.state = Some(state);
+        let shown = self.state.take();
+        // Of a hand whose end was still to come there is an end now.
+        let then = self.then.take().filter(|then| then.turn.hand != turn.hand);
+        let before = then.or(shown);
+        let is_over = state.hand.as_ref().is_some_and(|hand| {
+            let stage = &hand.seen.table.stage;
+            matches!(stage, poker_rules::Stage::Over(_))
+        });
+        if is_over && !self.film.is_at_rest() {
+            self.state = Some(until_told(&state, before));
+            self.then = Some(state);
+        } else {
+            self.state = Some(state);
+        }
+    }
+
+    /// Whether the page shows what this press was made for. An amount that is
+    /// another one by now was not meant, and a wrong bet is worse than one press
+    /// more: nothing is sent, and the next press is for what is there.
+    fn still_offers(&self, press: &Press, state: &State) -> bool {
+        match press.act {
+            talk::Act::Play(Action::RaiseTo(to)) => {
+                press.seen == state.turn && self.raises_to(state) == Some(to)
+            }
+            talk::Act::SitDown(_) | talk::Act::BuyIn | talk::Act::PlayAgain => {
+                press.stack == state.terms.stack
+            }
+            talk::Act::Play(_) | talk::Act::Leave | talk::Act::Back => true,
+        }
+    }
+
+    /// What one raises to by pressing now.
+    fn raises_to(&self, state: &State) -> Option<u64> {
+        let table = &state.hand.as_ref()?.seen.table;
+        let poker_rules::Stage::Next(choices) = &table.stage else {
+            return None;
+        };
+        if let Raise::AllIn { to } = choices.raise {
+            return Some(to);
+        }
+        let range = Range::of(choices, table.small_blind)?;
+        Some(range.amount(self.raising.and_then(|raising| raising.to)))
     }
 
     fn does(&mut self, act: Act, client: &mut Client<Self>) {
-        let Some(turn) = self.state.as_ref().map(|state| state.turn) else {
+        let Some(state) = &self.state else {
             return;
         };
+        let turn = state.turn;
         match act {
             Act::Press(press) => {
+                let counts = self.pressed.is_none() && self.still_offers(&press, state);
                 // What the client part cannot even keep did not happen.
-                if self.pressed.is_none() && client.send(&press).is_ok() {
+                if counts && client.send(&press).is_ok() {
                     self.pressed = Some(Pressed {
                         press,
                         until_ms: self.now_ms + ANSWERED_MS,
@@ -203,14 +251,7 @@ impl Page {
             look: self.film.look(),
             me,
             now_ms: self.now_ms,
-        }
-    }
-
-    /// What the user did in this turn, which is not answered yet.
-    fn done(&self) -> Option<Action> {
-        match self.pressed?.press.act {
-            talk::Act::Play(action) => Some(action),
-            _ => None,
+            pressed: self.pressed.map(|pressed| pressed.press.act),
         }
     }
 
@@ -218,8 +259,7 @@ impl Page {
     fn next_change(&self, me: parties_plugin::MemberId) -> Option<u64> {
         let state = self.state.as_ref()?;
         let moment = self.moment(state, me);
-        let is_turn = moment.own_turn().is_some() && self.done().is_none();
-        let said = (!is_turn).then(|| say::say(&moment, self.done()));
+        let said = moment.own_turn().is_none().then(|| say::say(&moment));
         let time = said.and_then(|say| say.time);
         let second = time.and_then(|time| next_second(&time, self.now_ms));
         let pressed = self.pressed.map(|pressed| pressed.until_ms);
@@ -233,12 +273,17 @@ impl Page {
 #[cfg(test)]
 impl Page {
     pub fn told(&self) -> Option<&State> {
-        self.state.as_ref()
+        self.then.as_ref().or(self.state.as_ref())
     }
 
     /// What it was told last, when nothing is on its way.
     pub fn at_rest(&self) -> Option<&State> {
         self.state.as_ref().filter(|_| self.film.is_at_rest())
+    }
+
+    /// Whether the page says how the hand ended.
+    pub fn tells_the_result(&self) -> bool {
+        self.film.look().end >= motion::End::Shown
     }
 
     /// How long from now on what happened is shown yet.
@@ -255,6 +300,7 @@ struct Drawn<'a> {
     moment: Moment<'a>,
     which: Which,
     size: (f32, f32),
+    is_touch: bool,
 }
 
 impl Drawn<'_> {
@@ -267,7 +313,7 @@ impl Drawn<'_> {
         };
         // What one pressed is answered first.
         let press: Option<&dyn Fn(talk::Act) -> Press> =
-            self.page.pressed.is_none().then_some(&press);
+            self.moment.pressed.is_none().then_some(&press);
         let (is_beside, form) = match self.which {
             Which::Wide { is_beside } => (is_beside, Form::Lying),
             Which::Upright => (false, Form::Upright),
@@ -299,10 +345,13 @@ impl Drawn<'_> {
             .gap(EDGE)
             .with_all(head)
             .with(table)
-            .with(bar.drawn(form, width - beside));
+            .with(bar.drawn(Room {
+                form,
+                width: width - beside,
+                is_touch: self.is_touch,
+            }));
         let session = |is_panel| Session {
             state,
-            told: self.page.told.as_ref().unwrap_or(&state.session),
             me: self.moment.me,
             now_ms: self.moment.now_ms,
             is_panel,
@@ -342,7 +391,7 @@ impl Drawn<'_> {
             });
         }
         Bar::Say {
-            say: say::say(moment, self.page.done()),
+            say: say::say(moment),
             stack: moment.state.terms.stack,
             press,
         }
@@ -395,6 +444,12 @@ impl Drawn<'_> {
     /// come on the table, and who wins with what.
     fn heard(&self) -> Thing {
         let moment = &self.moment;
+        // Two turns can follow each other with the same words: each is a text of
+        // its own, and while a press waits for its answer there is none.
+        let Turn {
+            hand: played,
+            number,
+        } = moment.state.turn;
         let turn = moment.own_turn().map(|choices| {
             message("heard-turn")
                 .number("count", choices.call)
@@ -413,7 +468,7 @@ impl Drawn<'_> {
             .key("heard")
             .width(0.0)
             .height(0.0)
-            .with(heard("turn", turn))
+            .with(heard(&format!("turn {played} {number}"), turn))
             .with_all(cards)
             .with(heard("winner", who))
             .with(heard("hand", with))

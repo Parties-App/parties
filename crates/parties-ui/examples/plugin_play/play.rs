@@ -149,8 +149,8 @@ fn settings(
     manifest: &Manifest,
     set: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, Value>, String> {
-    let known = |key: &&String| !manifest.settings.iter().any(|one| one.key == **key);
-    if let Some(key) = set.keys().find(known) {
+    let unknown = |key: &&String| !manifest.settings.iter().any(|one| one.key == **key);
+    if let Some(key) = set.keys().find(unknown) {
         return Err(format!("the plugin has no setting {key}"));
     }
     let settings = manifest.settings.iter().filter_map(|setting| {
@@ -223,16 +223,15 @@ impl Play {
     async fn all(&mut self, steps: Vec<Step>, run: &mut Run) -> Result<(), String> {
         let line = run.line();
         for step in steps {
-            if let Step::Skip(ms) = step {
-                self.party.skip(ms);
-                // The plugin sleeps by another clock. It looks at that of the
-                // party when it hears something.
-                run.configured();
-                continue;
-            }
+            let skips = matches!(step, Step::Skip(_));
             tokio::select! {
                 end = run.ended() => return Err(format!("the plugin ended: {end:?}")),
                 done = self.one(step, &line) => done?,
+            }
+            if skips {
+                // The plugin sleeps by another clock. It looks at that of the
+                // party when it hears something.
+                run.configured();
             }
         }
         for cut in self.cuts.drain(..) {

@@ -86,6 +86,7 @@ impl Table {
                 seen: playing.hand.seen_by(happened, Viewer::Watcher),
                 players: playing.players.clone(),
                 time: playing.time,
+                run_out: playing.run_out,
             }),
             next: self.next(),
             terms: Terms {

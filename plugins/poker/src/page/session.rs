@@ -11,7 +11,7 @@ use parties_plugin::text::{MomentPart, message};
 use super::Act;
 use super::look::{Thing, ivory, ivory_quiet, lost, panel, plate, plate_line, who, won};
 use super::names::{grouped, signed, time_left};
-use crate::talk::{self, Balance, Growth, Press, SessionState, State, Terms, Watchers};
+use crate::talk::{self, Balance, Growth, Press, State, Terms, Watchers};
 
 /// How wide it is beside the table.
 pub const WIDTH: f32 = 224.0;
@@ -19,9 +19,8 @@ pub const WIDTH: f32 = 224.0;
 const WATCHERS_IN_A_ROW: usize = 6;
 
 pub struct Session<'a> {
+    /// With what was won and lost as far as the table says it already.
     pub state: &'a State,
-    /// What was won and lost, as far as the table says it already.
-    pub told: &'a SessionState,
     pub me: MemberId,
     pub now_ms: u64,
     /// It lies over the table and can be closed.
@@ -45,7 +44,11 @@ impl Session<'_> {
                 .width(share(1.0))
                 .height(36.0)
             });
-        let people = self.told.people.iter().map(|balance| self.person(balance));
+        let session = &self.state.session;
+        let people = session.people.iter().map(|balance| self.person(balance));
+        // Who opened the page while the cards decide.
+        let waits = session.people.is_empty() && !self.state.seats.is_empty();
+        let waits = waits.then(|| quiet(message("session-when-over")));
         let all = scroll(Axis::Vertical)
             .key("session all")
             .width(share(1.0))
@@ -54,6 +57,7 @@ impl Session<'_> {
             // The bar of the scroll lies over what is in it.
             .paddings(0.0, 8.0, 0.0, 0.0)
             .with_all(people)
+            .with_all(waits)
             .with(quiet(
                 message("session-hint").text("chips", grouped(self.state.terms.stack)),
             ))
@@ -77,8 +81,8 @@ impl Session<'_> {
 
     fn head(&self) -> Thing {
         let since = message("session-since")
-            .moment("since", self.told.since_ms, MomentPart::Time)
-            .number("hands", self.told.hands);
+            .moment("since", self.state.session.since_ms, MomentPart::Time)
+            .number("hands", self.state.session.hands);
         let words = column()
             .width(share(1.0))
             .gap(2.0)
@@ -190,6 +194,7 @@ fn grows(growth: &Growth, now_ms: u64) -> Thing {
         .width(share(1.0))
         .gap(8.0)
         .justify(Justify::Between)
+        .align(Align::End)
         .with(quiet(words("blinds-next")))
         .with(
             countdown(growth.time.end_ms)

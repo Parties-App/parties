@@ -7,7 +7,7 @@
 use parties_plugin::client::build::{Curve, Shadow, image, motion, packed, place, stack};
 use poker_rules::{Card, Ending, Seat};
 
-use super::look::{PALE, Thing, above, slot, slot_line, turn};
+use super::look::{Thing, above, slot, slot_line, turn, veil};
 use super::motion::{BOARD_MS, DEAL_EACH_MS, DEAL_MS, End, LIFT_EACH_MS, LIFT_MS};
 use super::names::{card_name, card_picture};
 use super::place::Point;
@@ -201,12 +201,22 @@ fn drawn(around: &Around<'_>, card: Lying, counting: Option<&[Card]>) -> Thing {
     let picture = card
         .face
         .map_or_else(|| "back.png".to_owned(), card_picture);
-    let mut node = image(packed(picture))
+    let (width, height) = card.size;
+    let radius = card.size.0 * CORNER;
+    let picture = image(packed(picture))
+        .width(width)
+        .height(height)
+        .radius(radius);
+    let mut node = stack()
         .key(card.key)
-        .width(card.size.0)
-        .height(card.size.1)
-        .radius(card.size.0 * CORNER)
-        .shadow(Shadow::Small);
+        .width(width)
+        .height(height)
+        .radius(radius)
+        .shadow(Shadow::Small)
+        .with(picture);
+    // In the shape of the card, over its picture. Nothing shines through one that
+    // does not count: two of them lie over each other.
+    let over = || stack().width(width).height(height).radius(radius);
     if let Some(face) = card.face {
         node = node.name(card_name(face));
     }
@@ -218,7 +228,7 @@ fn drawn(around: &Around<'_>, card: Lying, counting: Option<&[Card]>) -> Thing {
         // What is down already stays there.
         if nth.is_some() && !is_pale {
             y -= RISES * share;
-            node = node.border(turn());
+            node = node.with(over().border(turn()));
         } else {
             y += FALLS * share;
             is_pale = true;
@@ -236,8 +246,8 @@ fn drawn(around: &Around<'_>, card: Lying, counting: Option<&[Card]>) -> Thing {
     }
     let mut above = card.above;
     if is_pale {
-        node = node.opacity(PALE);
-        // Not over the other card of the hand: that one would show through.
+        node = node.with(over().fill(veil()));
+        // Not over the other card of the hand, which may count.
         above = above::PALE_CARD;
     }
     node.place(place(x, y).turned(card.degrees).above(above))

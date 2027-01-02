@@ -10,7 +10,7 @@ use super::moment::Moment;
 use super::motion::shares;
 use super::names::{grouped, hand_in, time_left};
 use crate::session::MAX_PEOPLE;
-use crate::talk::{Next, Sitting};
+use crate::talk::{Act, Next, Sitting};
 
 pub struct Say {
     pub strong: Text,
@@ -64,11 +64,12 @@ impl From<Message> for Words {
     }
 }
 
-/// `did` is what the user did in this turn, before the server part answers.
-pub fn say(moment: &Moment<'_>, did: Option<Action>) -> Say {
-    let words = match did {
-        Some(action) => done(action, moment.own_turn()),
-        None => words(moment),
+pub fn say(moment: &Moment<'_>) -> Say {
+    let words = match moment.pressed {
+        // What one did is said before the server part answers.
+        Some(Act::Play(action)) => done(action, moment.next()),
+        Some(Act::Leave) => Words::of("you-leave"),
+        _ => words(moment),
     };
     Say {
         strong: words.strong.into(),
@@ -78,12 +79,12 @@ pub fn say(moment: &Moment<'_>, did: Option<Action>) -> Say {
     }
 }
 
-fn done(action: Action, choices: Option<&Choices>) -> Words {
+fn done(action: Action, next: Option<(&Choices, MemberId)>) -> Words {
     let chips = |id, chips| message(id).text("chips", grouped(chips)).into();
     match action {
         Action::Fold => Words::of("you-fold"),
         Action::Check => Words::of("you-check"),
-        Action::Call => chips("you-call", choices.map_or(0, |choices| choices.call)),
+        Action::Call => chips("you-call", next.map_or(0, |(choices, _)| choices.call)),
         Action::RaiseTo(to) => chips("you-raise-to", to),
     }
 }
@@ -95,19 +96,17 @@ fn does(moment: &Moment<'_>) -> Vec<Does> {
         let free = first_free(moment).filter(|_| you.sit_down);
         return free.into_iter().map(Does::SitDown).collect();
     };
-    // What one lost is told first.
-    let is_told = !moment.is_deciding();
     let main = if own.away.is_some() {
         Some(Does::Back)
-    } else if you.buy_in && is_told {
+    } else if you.buy_in {
         Some(Does::BuyIn)
-    } else if you.play_again && is_told {
+    } else if you.play_again {
         Some(Does::PlayAgain)
     } else {
         None
     };
     let is_alone = moment.state.seats.len() == 1;
-    let is_out = own.chips == 0 && own.out.is_some() && is_told;
+    let is_out = own.chips == 0 && own.out.is_some();
     let leaves = (main.is_some() || is_alone || is_out) && !own.leaves;
     let leaves = leaves.then_some(Does::Leave);
     leaves.into_iter().chain(main).collect()

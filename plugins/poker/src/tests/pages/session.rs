@@ -95,7 +95,7 @@ fn it_says_for_how_much_one_plays() {
         "Since 20:14, 0 hands",
         "Won and lost so far, without this hand. Whoever buys in next gets 5,000.",
         "Blinds 25 and 50",
-        "Then 50 and 100, in",
+        "Then 50 and 100",
     ] {
         assert!(around.reads(1, words), "{words}: {:?}", around.read(1));
     }
@@ -135,6 +135,40 @@ fn it_says_for_how_much_one_plays() {
         "{read:?}"
     );
     assert_eq!(panel(&around), 0);
+}
+
+/// Six pictures beside each other: more do not fit in the width.
+#[test]
+fn watchers_are_in_rows() {
+    let mut around = Around::of(1, &[]);
+    around.press(1, "open session");
+    for (count, rows) in [
+        (1, vec![1]),
+        (6, vec![6]),
+        (7, vec![6, 1]),
+        (13, vec![6, 6, 1]),
+    ] {
+        while around.views.len() <= count {
+            around.open(20 + around.views.len() as u64);
+        }
+        around.pass(1_000);
+        let page = around.page(1);
+        let nodes = page.nodes();
+        let pictures = |at: &usize| {
+            let children = nodes[*at].children.iter().map(|at| &nodes[*at as usize]);
+            let mut elements = children.clone().map(|node| &node.element);
+            let has_others = elements.any(|element| !matches!(element, Any::Avatar(_)));
+            (!has_others).then(|| children.count())
+        };
+        let all = below(page, "session").into_iter();
+        let all =
+            all.filter(|at| matches!(nodes[*at].element, Any::Row) && nodes[*at].name.is_none());
+        let all: Vec<_> = all
+            .filter_map(|at| pictures(&at))
+            .filter(|many| *many > 0)
+            .collect();
+        assert_eq!(all, rows, "{count}");
+    }
 }
 
 #[test]

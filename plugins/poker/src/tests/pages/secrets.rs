@@ -6,10 +6,9 @@
 //! played with two decks, and until the cards are turned both pages have to be
 //! the same, whatever those cards are and will make.
 
-use parties_plugin::client::Any;
-use parties_plugin::client::build::Picture;
 use poker_rules::Card;
 
+use super::cards::{card, keys};
 use super::room::{Around, SIZES};
 use crate::tests::support::{deck, number};
 
@@ -32,8 +31,7 @@ fn page(around: &Around, member: u64) -> String {
 
 /// The cards on the table, by their pictures.
 fn board(around: &Around, member: u64) -> usize {
-    let nodes = around.page(member).nodes().iter();
-    nodes.filter(|node| node.key.starts_with("board ")).count()
+    keys(around.page(member), "board ").len()
 }
 
 #[test]
@@ -82,11 +80,10 @@ fn a_back_says_nothing_of_its_card() {
     for member in [1, 2, 9] {
         for size in SIZES {
             around.size(member, size);
-            let nodes = around.page(member).nodes().iter();
-            let backs = nodes.filter(
-                |node| matches!(&node.element, Any::Image(Picture::Packed(name)) if name == "back.png"),
-            );
-            let backs: Vec<_> = backs.collect();
+            let page = around.page(member);
+            let cards = keys(page, "card ").into_iter();
+            let backs = cards.filter(|key| card(page, key).picture == "back.png");
+            let backs: Vec<_> = backs.map(|key| page.node(&key)).collect();
             assert_eq!(backs.len(), if member == 9 { 6 } else { 4 });
             for back in backs {
                 assert_eq!(back.name, None);

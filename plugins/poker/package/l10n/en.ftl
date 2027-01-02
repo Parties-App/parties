@@ -134,6 +134,8 @@ has-all = { $who } has all the chips. Play again, and everybody at the table get
 you-have-all = You have all the chips. Play again, and everybody at the table gets { $chips }. The balance of the session goes on.
 play-again = Play again
 leave-the-table = Leave the table
+# The same where there is no room for it.
+leave = Leave
 
 # What one pressed, until the table says it.
 you-fold = You fold.
@@ -166,8 +168,11 @@ bought-in = { $buys ->
    *[other] Bought in { $buys } times
 }
 session-hint = Won and lost so far, without this hand. Whoever buys in next gets { $chips }.
+# In place of that, on a page that was opened while the cards decide.
+session-when-over = Who won and lost what is told when this hand is over.
 blinds = Blinds { $small } and { $big }
-blinds-next = Then { $small } and { $big }, in
+# A clock stands beside it.
+blinds-next = Then { $small } and { $big }
 blinds-wait = Then { $small } and { $big }, after { $time } more of play.
 watchers = { $people ->
     [one] { $people } person watches

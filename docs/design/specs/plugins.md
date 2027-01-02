@@ -1039,7 +1039,7 @@ Places in the scene, as the left upper corner in the page; seats are 116 by 108,
 | One has everything, no second buy-in | The game is over. Nora has all the chips. Play again, and everybody at the table gets 2,000. The balance of the session goes on. (To the one who has them: You have all the chips.) | Leave the table, Play again |
 | Pressed, and not answered yet | You fold. / You check. / You call 116. / You raise to 960. | none |
 
-**As built, more of the words:** a seat says "No chips" and the time it is kept; "Away" and its time. The blinds: "Blinds 10 and 20", "Then 20 and 40, in" and a clock, or "Then 20 and 40, after 9:12 more of play." while nobody plays. Who watches: "2 people watch". The button of a free seat is read as "Sit down on seat 3", the one button of a raise with too few chips as "All in with 200". Read out in one's turn: "It is your turn. 116 to call." or "It is your turn. You can check."
+**As built, more of the words:** a seat says "No chips" and the time it is kept; "Away" and its time. The blinds: "Blinds 10 and 20", "Then 20 and 40" with a clock at the end of the line, or "Then 20 and 40, after 9:12 more of play." while nobody plays. Who watches: "2 people watch". The button of a free seat is read as "Sit down on seat 3", the one button of a raise with too few chips as "All in with 200". Read out in one's turn: "It is your turn. 116 to call." or "It is your turn. You can check."
 
 **Session:** "This session" Title, "Since 20:14, 42 hands" Caption; one row for each player (24, name Label, won or lost in `poker/won` or `poker/lost` with its sign), "Bought in twice" as a second line; "Won and lost so far, without this hand. Whoever buys in next gets 2,000."; the blinds and when they grow; who watches; "Leave the table". The numbers add up to nothing. Whoever left stays in the list, `text_muted`. More than nine rows scroll.
 
@@ -1085,29 +1085,58 @@ Buttons and bars take the colours of the client's theme (`theme-color`).
 | A card on the table | From the same place, 260 ms; it comes face up | It is there |
 | A bet | Chips from the plate to their place, 200 ms | They are there |
 | Into the pot | All bets at once, 260 ms, then the number changes | The number changes |
-| Showdown | The five cards that count rise by 8 and get a line in `poker/turn`, the others fall by 6 and go to 0.35; 260 ms, 60 ms between them | The line and the dimming, without a move |
+| Showdown | The five cards that count rise by 8 and get a line in `poker/turn`, the others fall by 6 and get a dark veil; 260 ms, 60 ms between them | The line and the dimming, without a move |
 | To the winner | The pot to the plate, 320 ms, after 600 ms | The number changes |
 | The time | Ring or bar, `left` | It stays: it says something |
 
 **As built**, where it is more than the table says or differs from it:
 
-- **One step after the other.** What the state brings together is cut into steps that follow each other: the bets go in, then the number changes, then the cards come. When nobody can bet any more the streets come a second apart, and until the last card is there nothing says who won: not the bar, not the balance, not the name of a hand. When somebody is next no more than 1.9 s of it are shown, the newest, and after a hand all of it ends 1.5 s before its end does.
+- **One step after the other.** What the state brings together is cut into steps that follow each other: the bets go in, then the number changes, then the cards come. When nobody can bet any more the streets come a second apart, and until the last card is there nothing says who won (below). When somebody is next no more than 1.9 s of it are shown, the newest, and after a hand all of it ends 1.5 s before its end does.
 - **A raise** puts its chips on top of those that lie there, and those go when it has come. What nobody called goes back to its plate in 200 ms.
-- **One's own cards stay** after one folded, at 0.35. Those of the others go.
+- **One's own cards stay** after one folded, under the veil. Those of the others go.
 - **A pot that is shared:** the cards of all who share the main pot rise. All pots go to their winners at once, and there is one number for all of them.
 - **Chips before a seat** are never larger than the middle pile of the drawing, 60 by 40 (45 by 30 with nine at the wide table and on the upright page, 30 by 20 in a row): the largest pile would lie over the cards and over the chips beside it. In the pot it has its size.
-- **Nine at the wide table, and the places of the small page,** have no numbers above: `place.rs` has them. A test holds that nothing lies over anything else, and they were looked at in pictures. On the small page the own cards are left of the middle, for the longest names of a hand ("Full house, queens and sevens") take two lines of a plate 158 wide beside them, and one's own bet lies at the right of the cards on the table.
+- **Nine at the wide table, and the places of the small page,** have no numbers above: they are in "As built: the places" below. On the small page the own cards are left of the middle, for the longest names of a hand ("Full house, queens and sevens") take two lines of a plate 158 wide beside them, and one's own bet lies at the right of the cards on the table.
 - **Upright begins at 360 by 630** and not at 340 by 560 as drawn: the client makes no text smaller than it can be read, and below that the two lines of a seat do not fit on its plate any more.
-- **One's own plate upright is 200 wide,** and one's own bet lies beside it at the right. Over the plate it lay at the seat above and looked like a bet of theirs.
+- **One's own plate upright is 200 wide,** and one's own bet lies beside it at the right. Over the plate it lay at the seat above and looked like a bet of theirs. For who watches the lower seat is one like the others: its bet lies above it, where the own cards of a player would be.
 - **Below every picture of a seat is a dark disc,** and below the word "Folded" a dark ground. A picture that is only a letter is half clear, and so is one at 0.28: the rim of the table and the letter were seen through the word. A free seat has the colour of a plate, not that of a slot.
-- **A card that does not count lies below one that does.** Above it, at 0.35, it covered half of the card that won.
+- **Cards that do not count have a veil,** #141A18 at 58 %, in the shape of the card and over its picture; the card itself stays opaque. It is the same for the cards of the others and for small ones in a row. See-through at 0.35, as drawn, the cloth and the other card shone through, and where two lay over each other was a bright strip. The veil is there at once, while the card still moves, and no layer has to be faded for it. It is as dark as it takes to see at a glance which five count, and the rank can still be read.
+- **A card that does not count lies below one that does.** Above it, it covered half of the card that won.
+- **Until the film rests, the page is that of before the end,** in everything the end of a hand changed: the balance and the number of hands, the blinds and when they grow, who is out of chips, the free seats of a full table, "Sit down", "Buy in" and "Play again". Each of these told who won an all-in while the cards still came. What has nothing to do with the cards is told at once: who came, who left, who lost the connection. A page that is opened meanwhile sees the cards come with the others. It has no "before", so the session says "Who won and lost what is told when this hand is over." in place of the list, and nothing of the growing blinds.
+- **From a press on it is nobody's turn:** one's own plate has no "Your turn", no time and no line in `poker/turn`, and one's picture no ring, as the bar has none.
+- **A press on an amount that is another one by now sends nothing.** A press means what its button said 200 ms ago. When "Raise to" has another amount by then, or "Sit down", "Buy in" and "Play again" another stack, the button stays and the next press counts. A wrong bet is worse than one press more.
+- **Two turns one after the other in the same words** are read out both: with two at the table, whoever has the big blind checks and is first on the flop.
+- **The largest amounts are not cut.** A stack is 1,000,000 at most. "Raise to" and "Call" in the lying bar are 128 and 116 wide and grow with their amount, "Raise to" by the largest one the slider reaches, so that it does not change while one moves it. The amounts beside them give that room: "Half the pot" becomes "Half", and goes where there is not even room for that (fingers, and a page near 640). Upright "Call" takes what it needs, and the others share the rest; beside a long "Buy in for" the other button says "Leave". On a plate an amount is in thousands or millions where it does not fit, as in a row.
 - **In a row** the seat says one thing below the name: what was won, "Folded", "All in", "Away" without the time, or the chips. Where that is too wide, an amount is in thousands or millions, never more than there is ("15.9k", "1.2m"), and in place of a word stand the chips. The name of the seat still says all of it. "No chips" upright is without its time. The cards that rise and fall at the showdown go as much less as they are lower than 62, and with seven or more the backs are 10 by 14, for the letter in the picture.
-- **The turn bar below 760** has "Half" in place of "Half the pot" and no "Raise to", "Fold" is 72 wide and the first line between the buttons is gone: otherwise "Least" is cut at 640.
+- **The turn bar below 760** has no "Raise to", "Fold" is 72 wide and the first line between the buttons is gone: otherwise "Least" is cut at 640.
 - **What one has in the hand** is said when its cards lie there, not while they are dealt.
 - **No seat stands free in a row.** Upright from six opponents on, and on the small page, one sits down by the bar.
 - **The upright bar grows** while one raises, from 148 to 220 (small from 112 to 156), and the head with the blinds and "Session" goes for that time, so that the table gets only a little smaller. With buttons below what it says it is 168 high, for three lines. With one height for both, the bar of every other moment would be a third empty. The bar of the wide page keeps its 96.
 - **The small page** leaves out the second line of the bar when there is a button under it.
 - A slider for more than 1,000,000 chips has about a thousand places, each so many small blinds: the client tells no more apart. Both ends are exact.
+
+**As built: the places.** Each is the middle of the thing, and of chips their lower edge. Those of the wide page are in the page, as above (the scene begins at 12, 12); the others in their scene. The tests have these numbers a second time and hold the page against them.
+
+| Wide | Seat | Bet |
+|---|---|---|
+| Six, from the own one clockwise | 282, 498; 92, 290; 238, 104; 434, 104; 630, 104; 776, 290 | 282, 411; 200, 380; 258, 200; 434, 200; 610, 200; 668, 380 |
+| Seven to nine | 282, 498; 92, 346; 92, 196; 238, 104; 434, 104; 630, 104; 776, 196; 776, 346; 796, 486 | 282, 411; 184, 400; 184, 250; 280, 202; 434, 202; 588, 202; 684, 250; 684, 400; 664, 452 |
+
+| Upright, scene of 390 by 464 | Seat | Bet |
+|---|---|---|
+| Six, from the lower one clockwise | 195, 412 (only when one watches); 48, 326; 48, 90; 195, 46; 342, 90; 342, 326 | 195, 340, one's own 343, 432; 72, 263; 116, 148; 195, 122; 274, 148; 318, 263 |
+
+| | Wide | Upright | Small, scene 340 wide |
+|---|---|---|---|
+| Cards on the table | y 280.5; x 258, 346, 434, 522, 610 | y 200; x 91, 143, 195, 247, 299 | y 144; x 72, 121, 170, 219, 268; 60 high |
+| Pot, its number | 397, 394; 530, 370 | 157, 278; 235, 262 | 40, 212; 40, 230 |
+| Own cards | 400, 478; 466, 478 | 168, 348; 221, 348 | 105, 216; 145, 216; 70 high |
+| Own plate | 630, 525; with nine 626, 525 | 195, 432 | 260, 226 |
+| Own bet | that of the seat | 343, 432 | 315, 172 |
+| Disc of the dealer | 60 beside the seat, away from its cards, and 7 below | 46 beside, 3 below; at the own plate 93, 406 | 16 left, 12 above; at the own plate 179, 193 |
+| Cards of others, face down and face up | 52 and 58 beside the seat, 22 above | 39 and 43 beside, 18 above | 20 beside, 15 above; 52 below |
+
+The disc is moved into the scene where it would be over its edge. **A row** stands in the middle, each seat 64 wide or as much less as there is, at y 36 with the bets at y 92.
 
 Sounds (`cue`), each under a second: a card, chips, "your turn". No music, no fanfare.
 

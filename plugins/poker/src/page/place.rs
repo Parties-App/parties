@@ -46,7 +46,7 @@ impl Which {
             Self::Wide { .. } if sitting > 6 => wide_of_nine(),
             Self::Wide { .. } => wide_of_six(),
             Self::Upright | Self::Less if sitting > 6 => upright_of_nine(others, has_own),
-            Self::Upright | Self::Less => upright_of_six(),
+            Self::Upright | Self::Less => upright_of_six(has_own),
             Self::Small => small(others, has_own),
         }
     }
@@ -112,6 +112,9 @@ pub struct SeatSize {
     pub bet: Point,
     /// The own seat is no seat as the others: there is the plate of the hand.
     pub has_own: bool,
+    /// How much of the width is there for a text on the smallest page: the scene
+    /// gets smaller, and the client makes no text smaller than it can be read.
+    pub least_scale: f32,
 }
 
 /// The spec has the places of the wide page with its padding.
@@ -138,6 +141,7 @@ const WIDE_SEAT: SeatSize = SeatSize {
     dealer: 22.0,
     bet: (60.0, 40.0),
     has_own: true,
+    least_scale: 0.67,
 };
 
 const fn wide_seat(at: Point, side: Side, bet: Point) -> SeatSpots {
@@ -217,6 +221,7 @@ const UPRIGHT_SEAT: SeatSize = SeatSize {
     dealer: 18.0,
     bet: (45.0, 30.0),
     has_own: false,
+    least_scale: 0.8,
 };
 
 const fn upright_seat(at: Point, side: Side, bet: Point) -> SeatSpots {
@@ -255,11 +260,14 @@ fn upright(seats: Vec<SeatSpots>, seat: SeatSize) -> Spots {
 
 /// Beside the own plate, and so not at the seat above it.
 const OWN_BET: Point = (343.0, 432.0);
+/// Above the lower seat, where the own cards of somebody who plays would lie.
+const LOWER_BET: Point = (195.0, 340.0);
 
-fn upright_of_six() -> Spots {
+fn upright_of_six(has_own: bool) -> Spots {
     use Side::{Left, Right};
+    let lower = if has_own { OWN_BET } else { LOWER_BET };
     let seats = vec![
-        upright_seat((195.0, 412.0), Right, OWN_BET),
+        upright_seat((195.0, 412.0), Right, lower),
         upright_seat((48.0, 326.0), Right, (72.0, 263.0)),
         upright_seat((48.0, 90.0), Right, (116.0, 148.0)),
         upright_seat((195.0, 46.0), Right, (195.0, 122.0)),
@@ -282,6 +290,7 @@ const SMALL_SEAT: SeatSize = SeatSize {
     dealer: 18.0,
     bet: (30.0, 20.0),
     has_own: false,
+    least_scale: 0.83,
 };
 
 /// Seats of a row that are less wide than this stand close together.

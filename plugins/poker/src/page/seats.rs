@@ -14,7 +14,6 @@ use super::look::{
 use super::moment::Moment;
 use super::names::{fitting, grouped, time_left};
 use super::place::{Point, SeatSize};
-use super::table::LEAST_SCALE;
 use crate::talk::{self, Sitting};
 
 /// What a seat says of who sits there, in place of their chips. The first that
@@ -47,11 +46,6 @@ fn is_folded(moment: &Moment<'_>, sitting: &Sitting) -> bool {
     moment.playing(sitting).is_some_and(|view| view.folded)
 }
 
-fn is_next(moment: &Moment<'_>, sitting: &Sitting) -> bool {
-    let next = moment.next();
-    next.is_some_and(|(choices, _)| choices.seat == sitting.seat)
-}
-
 pub fn is_dealer(moment: &Moment<'_>, sitting: &Sitting) -> bool {
     let table = moment.table();
     moment.playing(sitting).is_some() && table.is_some_and(|table| table.dealer == sitting.seat)
@@ -64,7 +58,7 @@ pub fn name(moment: &Moment<'_>, sitting: &Sitting) -> Message {
     let (state, amount) = match says(moment, sitting) {
         Says::Won(chips) => ("won", chips),
         _ if is_folded(moment, sitting) => ("folded", 0),
-        _ if is_next(moment, sitting) => ("next", 0),
+        _ if moment.is_next(sitting) => ("next", 0),
         Says::AllIn => ("all-in", 0),
         Says::Away(_) => ("away", 0),
         Says::NoChips(_) | Says::Chips(_) => ("plays", 0),
@@ -93,10 +87,10 @@ pub fn taken(moment: &Moment<'_>, sitting: &Sitting, size: &SeatSize) -> Thing {
     // In a row there is no room for the word on the picture.
     let is_folded = size.plate.is_some() && is_folded(moment, sitting);
     let below = match size.plate {
-        Some(plate_height) => plated(moment, sitting, (width, plate_height)),
+        Some(plate_height) => plated(moment, sitting, (width, plate_height), size.least_scale),
         None => column()
             .align(Align::Center)
-            .with_all(in_a_row(moment, sitting, width))
+            .with_all(in_a_row(moment, sitting, (width, width * size.least_scale)))
             .into(),
     };
     stack()
@@ -139,7 +133,7 @@ fn picture(moment: &Moment<'_>, sitting: &Sitting, size: &SeatSize, says_folded:
         .width(size.picture)
         .height(size.picture)
         .opacity(if is_pale { AWAY } else { 1.0 });
-    let time = moment.hand().filter(|_| is_next(moment, sitting));
+    let time = moment.hand().filter(|_| moment.is_next(sitting));
     let ring = time.map(|hand| {
         progress("", left(hand.time))
             .ring()
@@ -172,7 +166,13 @@ fn picture(moment: &Moment<'_>, sitting: &Sitting, size: &SeatSize, says_folded:
         .into()
 }
 
-fn plated(moment: &Moment<'_>, sitting: &Sitting, (width, height): Point) -> Thing {
+fn plated(
+    moment: &Moment<'_>,
+    sitting: &Sitting,
+    (width, height): Point,
+    least_scale: f32,
+) -> Thing {
+    let room = width - 12.0;
     let has_won = matches!(says(moment, sitting), Says::Won(_));
     column()
         .width(width)
@@ -183,14 +183,14 @@ fn plated(moment: &Moment<'_>, sitting: &Sitting, (width, height): Point) -> Thi
         .fill(plate())
         .border(if has_won { turn() } else { plate_line() })
         .radius(10.0)
-        .with_all(lines(moment, sitting, (width - 12.0, TextRole::Label)))
+        .with_all(lines(moment, sitting, (room, room * least_scale)))
         .into()
 }
 
 /// The seat of the user where it is no picture: their chips, or what there is to
 /// say in place of them. It is called as a seat is.
-pub fn in_one_line(moment: &Moment<'_>, sitting: &Sitting, width: f32) -> Thing {
-    let [_, says] = lines(moment, sitting, (width, TextRole::Label));
+pub fn in_one_line(moment: &Moment<'_>, sitting: &Sitting, width: f32, least_scale: f32) -> Thing {
+    let [_, says] = lines(moment, sitting, (width, width * least_scale));
     row()
         .key(seat_key(sitting.seat))
         .name(name(moment, sitting))
@@ -216,9 +216,9 @@ const IS_AWAY: f32 = 32.0;
 
 /// What is below a picture in a row: one word or amount that is not cut. With
 /// many in it there is no room for the words: who folded has no cards, and both
-/// are pale. How long a seat is kept is said by the bar.
-fn in_a_row(moment: &Moment<'_>, sitting: &Sitting, width: f32) -> [Thing; 2] {
-    let room = width * LEAST_SCALE;
+/// are pale. How long a seat is kept is said by the bar. `room` is what there is
+/// for sure of the width.
+fn in_a_row(moment: &Moment<'_>, sitting: &Sitting, (width, room): (f32, f32)) -> [Thing; 2] {
     let chips = |chips| (fitting("", chips, room), ivory_quiet());
     let (words, ink) = match says(moment, sitting) {
         Says::Won(chips) => (fitting("+", chips, room), won()),
@@ -236,12 +236,13 @@ fn in_a_row(moment: &Moment<'_>, sitting: &Sitting, width: f32) -> [Thing; 2] {
     [name, line(words, detail, ink, width)]
 }
 
-/// The name, and below it what there is to say.
-fn lines(moment: &Moment<'_>, sitting: &Sitting, (width, role): (f32, TextRole)) -> [Thing; 2] {
+/// The name, and below it what there is to say. `room` is what there is for sure
+/// of the width.
+fn lines(moment: &Moment<'_>, sitting: &Sitting, (width, room): (f32, f32)) -> [Thing; 2] {
     let line = |words, role, ink| line(words, role, ink, width);
     let detail = TextRole::Detail;
     let says = match says(moment, sitting) {
-        Says::Won(chips) => line(format!("+{}", grouped(chips)).into(), detail, won()),
+        Says::Won(chips) => line(fitting("+", chips, room), detail, won()),
         Says::AllIn => line(message("seat-all-in").into(), detail, turn()),
         Says::Away(kept) => kept_for("seat-away", kept, moment.now_ms),
         // The word alone is as wide as the plate of an upright page.
@@ -249,9 +250,10 @@ fn lines(moment: &Moment<'_>, sitting: &Sitting, (width, role): (f32, TextRole))
             line(message("seat-no-chips").into(), detail, ivory_quiet())
         }
         Says::NoChips(kept) => kept_for("seat-no-chips", kept, moment.now_ms),
-        Says::Chips(chips) => line(grouped(chips).into(), detail, ivory_quiet()),
+        Says::Chips(chips) => line(fitting("", chips, room), detail, ivory_quiet()),
     };
-    [line(who(sitting.member), role, ivory()), says]
+    let name = line(who(sitting.member), TextRole::Label, ivory());
+    [name, says]
 }
 
 /// For how long a seat is kept. A clock cannot stand still, so then the time is

@@ -35,7 +35,7 @@ fn a_swipe_down_the_button_and_back_all_shrink_it() {
     for way in ways {
         let mut phone = fill(watched(), SIZE);
         way(&mut phone);
-        assert_eq!(phone.sent(), [Command::SetStreamFullscreen(None)]);
+        assert_eq!(phone.sent(), [Command::SetFullscreen(None)]);
         assert!(!phone.exists("phone-stream-ground"));
         // The stream is watched on.
         assert!(phone.exists("phone-stream-close"));
@@ -55,7 +55,7 @@ fn the_button_on_the_stage_fills_the_phone_with_a_fade() {
     phone.sent();
     let stage = phone.bounds("phone-stage");
     phone.window.click("phone-stream-fill");
-    assert_eq!(phone.sent(), [Command::SetStreamFullscreen(Some(SCREEN))]);
+    assert_eq!(phone.sent(), [Command::SetFullscreen(Some(SCREEN.into()))]);
     phone.advance(100);
     // It fades where it is: nothing of it moves.
     let ground = phone.bounds("phone-stream-ground");
@@ -121,7 +121,7 @@ fn a_filled_phone_goes_back_to_the_room_with_its_stream() {
             !phone.exists("phone-controls"),
             "{number}: still in the room"
         );
-        let left = [Command::CloseStream, Command::SetStreamFullscreen(None)];
+        let left = [Command::CloseStream, Command::SetFullscreen(None)];
         let sent = phone.sent();
         assert!(
             !sent.iter().any(|command| left.contains(command)),
@@ -209,7 +209,7 @@ fn a_stream_that_came_after_the_room_was_opened_shrinks_without_a_motion() {
 fn a_lost_party_takes_its_stream_from_the_whole_phone() {
     let mut phone = fill(watched(), SIZE);
     lose(&mut phone);
-    assert_eq!(phone.sent(), [Command::SetStreamFullscreen(None)]);
+    assert_eq!(phone.sent(), [Command::SetFullscreen(None)]);
     assert!(!phone.exists("phone-stream-ground"));
     assert!(phone.exists("phone-connection-lost"));
     // It does not come back over the page by itself.

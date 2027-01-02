@@ -167,8 +167,8 @@ impl Walk {
             11 => Command::CloseStream,
             12 | 13 => Command::PopOutStream(name),
             14 => Command::ReturnStream(name),
-            15 => Command::SetStreamFullscreen(Some(name)),
-            16 => Command::SetStreamFullscreen(None),
+            15 => Command::SetFullscreen(Some(name.into())),
+            16 => Command::SetFullscreen(None),
             17 | 18 => Command::ShowRoom,
             19 => Command::SelectChannel(ChannelId(self.dice.one_of(&[GENERAL, CLIPS]))),
             20 => Command::ShowView(self.dice.one_of(&[

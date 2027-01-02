@@ -45,8 +45,8 @@ pub fn open(model: &ShellModel, name: &str) -> Option<()> {
 
 /// The page of an activity in the middle of the room: `<width>`, as wide as its
 /// place is, with `strip-` before it over the tiles of two streams, with
-/// `beside-<n>-` beside so many that are watched and with `music-` another page, or
-/// what its frame says, as `ready`.
+/// `beside-<n>-` beside so many that are watched, with `screen-` on the whole screen and
+/// with `music-` another page, or what its frame says, as `ready`.
 fn open_page(model: &ShellModel, name: &str) -> Option<()> {
     let pictures = super::pictures();
     let width = |text: &str| text.parse::<f32>().ok();
@@ -61,6 +61,10 @@ fn open_page(model: &ShellModel, name: &str) -> Option<()> {
         (name.strip_prefix("beside-")).and_then(|beside| beside.split_once('-'))
     {
         let state = glass_activity_page_beside(&pictures, (3, watched.parse().ok()?));
+        (state, poker_session(width(wide)?, false).1)
+    } else if let Some(wide) = name.strip_prefix("screen-") {
+        let mut state = glass_activity_page_beside(&pictures, (3, 1));
+        state.activities.page.as_mut()?.full_screen = true;
         (state, poker_session(width(wide)?, false).1)
     } else if let Some(wide) = name.strip_prefix("music-") {
         (page(PageStands::Open), music_queue(width(wide)?, false).1)

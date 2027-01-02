@@ -166,10 +166,10 @@ fn the_camera_is_watched_only_while_its_small_picture_is_drawn() {
     go(
         &mut view,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     assert_eq!(camera_wish(&view, &sources), watched);
-    go(&mut view, &sources, Command::SetStreamFullscreen(None));
+    go(&mut view, &sources, Command::SetFullscreen(None));
 
     // A session that lost its connection watches nothing.
     let mut lost = sources.clone();

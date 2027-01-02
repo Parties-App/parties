@@ -7,7 +7,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
-use activity_frame::{LARGE, SMALL, drawn_as, taken};
+use activity_frame::{LARGE, SMALL, drawn_as, stands, taken};
 use common::{
     Harness,
     canvas::{Bounds, ended, exactly, opened_with, resize, send},
@@ -18,7 +18,7 @@ use parties_plugin_api::page::{Action, Weight};
 use parties_ui::{
     Command,
     fixtures::{Pictures, activities::pages::glass_activity_page_beside, plugin_pages::Thing},
-    model::{StreamName, StreamSource, UserId},
+    model::{PageStands, StreamName, StreamSource, UserId},
 };
 
 const STREAM: StreamName = (UserId(2), StreamSource::Screen);
@@ -147,7 +147,7 @@ fn a_page_behind_the_whole_screen_hears_no_second_press() {
     for (by_picture, is_told_of_a_move) in [(false, false), (false, true), (true, false)] {
         let (mut shell, told) = beside(LARGE);
         let in_window = middle(exactly(&mut shell, CONTENT));
-        send(&mut shell, Command::SetStreamFullscreen(Some(STREAM)));
+        send(&mut shell, Command::SetFullscreen(Some(STREAM.into())));
         resize(&mut shell, (2560, 1440));
         shell.over_stream();
         let on_screen = if by_picture {
@@ -170,6 +170,26 @@ fn a_page_behind_the_whole_screen_hears_no_second_press() {
             shell.move_to(in_window);
         }
         hears_only_later(&mut shell, &told, in_window);
+    }
+}
+
+/// Who goes on pressing while the party is away, or while the plugin starts again, means
+/// the page: it is under the pointer the whole time. The button there hears the first
+/// press it can, however soon that comes: no time passes here between the two.
+#[test]
+fn a_press_on_a_page_that_takes_none_costs_no_later_one() {
+    const KEY: &str = "go4-0";
+    for now in [PageStands::Lost, PageStands::StartingAgain] {
+        let (mut shell, told) = beside(LARGE);
+        let at = middle(exactly(&mut shell, &format!("page:{KEY}")));
+        shell.move_to(at);
+        stands(&mut shell, now.clone());
+        press_here(&mut shell, at);
+        assert_eq!(taken(&told), [], "{now:?}");
+        stands(&mut shell, PageStands::Open);
+        press_here(&mut shell, at);
+        let pressed = [Action::Pressed(KEY.to_owned())];
+        assert_eq!(taken(&told), pressed, "{now:?}");
     }
 }
 

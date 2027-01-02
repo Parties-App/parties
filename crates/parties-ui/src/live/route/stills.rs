@@ -28,7 +28,7 @@ use crate::model::strip_tiles_from;
 
 /// The streams whose still the window draws right now, at most
 /// [`MAX_SHOWN_STILLS`]. None while nobody can see them: on another view, in
-/// a window that is not on the screen, and under a stream that fills it.
+/// a window that is not on the screen, and under what fills that.
 ///
 /// The window knows a stream by who shares it and what it is; of two
 /// sessions of a member that share the same kind the first by track has the
@@ -53,7 +53,7 @@ pub fn wanted_stills(view: &ViewState, sources: &Sources) -> Vec<StreamKey> {
     let page = view.activities.pages.open();
     let has_page = page.is_some_and(|page| page.in_front);
     let in_the_strip = has_page || !view.watched.is_empty();
-    let covered = view.watched.full_screen().is_some();
+    let covered = view.has_full_screen();
     if covered || (in_the_strip && tiles.len() < strip_tiles_from(has_page)) {
         return Vec::new();
     }

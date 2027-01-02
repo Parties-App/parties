@@ -171,6 +171,7 @@ pub fn open_page(state: &ShellState, activity: ActivityRef) -> Option<ActivityPa
         can_end: line.can_end,
         on_canvas: true,
         opened_last: true,
+        full_screen: false,
         stands: PageStands::Open,
     })
 }

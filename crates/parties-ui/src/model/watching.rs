@@ -1,7 +1,7 @@
 //! The streams the user watches: those on the canvas in the middle of the
 //! window, and those in windows of their own.
 
-use super::{CameraInset, StreamSource, UserId};
+use super::{CameraInset, PageNumber, StreamSource, UserId};
 
 /// The most streams that are watched at once, those in windows of their own
 /// among them. Each may bring the camera of its owner, and the engine
@@ -18,6 +18,21 @@ pub const fn has_room_beside(kept: usize) -> bool {
 /// Which stream: who shares it, and whether it is their screen or their
 /// camera.
 pub type StreamName = (UserId, StreamSource);
+
+/// What the window gives all of the monitor to, and draws nothing else: one thing
+/// at a time, and who asks last has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WholeScreen {
+    Stream(StreamName),
+    /// The page of an activity.
+    Page(PageNumber),
+}
+
+impl From<StreamName> for WholeScreen {
+    fn from(stream: StreamName) -> Self {
+        Self::Stream(stream)
+    }
+}
 
 /// The watched streams.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

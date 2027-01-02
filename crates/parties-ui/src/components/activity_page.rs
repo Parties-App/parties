@@ -1,5 +1,11 @@
 //! The page of an activity on the canvas in the middle of the room
-//! ([`super::room_canvas`]): the frame of the client around it.
+//! ([`super::room_canvas`]) or on the whole screen ([`page_on_screen`]): the frame of
+//! the client around it.
+//!
+//! On the whole screen the bar lies along the edge of the monitor, without a line or a
+//! corner around the two. Another frame draws the page there, and nothing of it is lost
+//! by that: what the person wrote is kept by what draws the page, and the keyboard is
+//! handed over ([`PageFrame::takes_over`]).
 //!
 //! The bar is the client's, and the page cannot draw over it. Under the bar
 //! stands what the plugin draws ([`PluginPageView`]), or what there is to say
@@ -41,7 +47,12 @@ use crate::{
     model::{ActivityPage, PageNotice, PageNumber, PageOffer, PageStands},
     msg,
     theme::{Animated, Enter, TextRole, Tokens, tokens::RADIUS_MENU, typography::paragraph},
-    view_model::{ShellModel, activities::PageLook, set_if_changed, watched::lock},
+    view_model::{
+        ShellModel,
+        activities::{PageKeyboard, PageLook, PagePart},
+        set_if_changed,
+        watched::lock,
+    },
 };
 
 mod bar;
@@ -65,6 +76,21 @@ pub(super) struct PageFrameProps {
     pub(super) size: (f32, f32),
 }
 
+/// The page that has the whole screen, over all of the window.
+pub(super) fn page_on_screen(ctx: &mut Ctx, model: &ShellModel) -> Element {
+    let window = ctx.window();
+    let Some(page) = model.page_on_screen() else {
+        return Stack::new().into();
+    };
+    let key = format!("page-on-screen-{}", page.activity.id);
+    let frame = PageFrameProps {
+        model: model.clone(),
+        page,
+        size: (window.logical_width(), window.logical_height()),
+    };
+    ctx.mount_keyed::<PageFrame>(&key, frame)
+}
+
 /// What stands under the bar, as far as the keyboard can be in it: of which page,
 /// how that stands, and what it offers.
 type Under = (PageNumber, Discriminant<PageStands>, Option<PageOffer>);
@@ -75,6 +101,9 @@ pub(super) struct PageFrame {
     more: ElementRef,
     /// "Close" in the question after an unexpected end.
     leave: ElementRef,
+    /// "Whole screen".
+    fill: ElementRef,
+    bar: ElementRef,
     /// The page that asked that last, by its number. None has 0.
     asked: AtomicU64,
     /// The frame itself. Tab does not stop at it: it has the keyboard while
@@ -84,32 +113,45 @@ pub(super) struct PageFrame {
     content: ElementRef,
     /// What that was when it was drawn last.
     drawn: Mutex<Option<Under>>,
-    /// Where the keyboard goes once it is laid out.
-    goes: Mutex<Option<ElementRef>>,
+    /// Where the keyboard goes once it is laid out, and whether it is shown there.
+    goes: Mutex<Option<(ElementRef, bool)>>,
+    /// The frame that drew the page until now left this, until it is drawn once.
+    takes_over: Mutex<Option<PageKeyboard>>,
+    /// It drew the page before, in another place.
+    was_drawn: bool,
 }
 
 impl Component for PageFrame {
     type Props = PageFrameProps;
 
     fn create(ctx: &mut Ctx) -> Self {
-        Self {
+        let PageFrameProps { model, page, .. } = ctx.props::<PageFrameProps>().clone();
+        let came = model.page_came_from_a_frame(page.number);
+        let this = Self {
             focus: ctx.focus_handle(),
             more: ElementRef::new(),
             leave: ElementRef::new(),
+            fill: ElementRef::new(),
+            bar: ElementRef::new(),
             asked: AtomicU64::new(0),
             frame: ElementRef::new(),
             content: ElementRef::new(),
             drawn: Mutex::default(),
             goes: Mutex::default(),
-        }
+            takes_over: Mutex::new(came.flatten()),
+            was_drawn: came.is_some(),
+        };
+        this.hands_over(ctx, &model, page.full_screen);
+        this
     }
 
     fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
         let tokens = tokens(ctx);
         let PageFrameProps { model, page, size } = ctx.props::<PageFrameProps>().clone();
+        let around = if page.full_screen { 0.0 } else { LINE };
         let place = (
-            (size.0 - 2.0 * LINE).max(0.0),
-            (size.1 - BAR - 3.0 * LINE).max(0.0),
+            (size.0 - 2.0 * around).max(0.0),
+            (size.1 - BAR - LINE - 2.0 * around).max(0.0),
         );
         let look = PageLook {
             place,
@@ -120,8 +162,15 @@ impl Component for PageFrame {
             set_if_changed(&model.page_look_signal(), Some(look));
         }
         self.follow(&model, &page);
+        self.takes_over(&page);
         let name = msg::activities_page_named(&page.name, &page.started_by);
-        let bar = bar(ctx, &tokens, &model, (&page, size.0), &self.more);
+        let bar = bar(
+            ctx,
+            &tokens,
+            &model,
+            (&page, size.0),
+            (&self.more, &self.fill),
+        );
         let content = match &page.stands {
             PageStands::Opening => Stack::new(),
             PageStands::GettingReady { done, waits } => {
@@ -129,25 +178,23 @@ impl Component for PageFrame {
             }
             PageStands::StartingAgain => {
                 let title = msg::activities_page_ready_title(&page.name);
-                in_the_middle(words(&tokens, &title, msg::activities_page_ready_again()))
+                let says = words(&tokens, &title, msg::activities_page_ready_again());
+                pressed_as_page(&model, in_the_middle(says))
             }
             PageStands::Over(notice) => {
                 in_the_middle(over(&tokens, &model, (&page, notice), &self.leave))
             }
             PageStands::Open | PageStands::Lost => {
                 let board = model.page_board(page.number);
-                let pressed = model.clone();
                 let drawn = Stack::new()
-                    .width(FILL)
-                    .height(FILL)
-                    .on_mouse_down_passive(move |event: MouseEvent| pressed.pressed_on_page(&event))
                     .with_children(board.map(|board| ctx.mount::<PluginPageView>(board)))
                     .child(ctx.mount::<PageShield>(model.clone()));
-                if page.stands == PageStands::Lost {
+                let drawn = if page.stands == PageStands::Lost {
                     drawn.opacity(LOST).inert(true)
                 } else {
                     drawn
-                }
+                };
+                pressed_as_page(&model, drawn)
             }
         };
         let content = content
@@ -156,7 +203,7 @@ impl Component for PageFrame {
             .width(FILL)
             .flex(1.0)
             .clip();
-        Column::new()
+        let frame = Column::new()
             .id("activity-page")
             .ref_element(self.frame.clone())
             .focusable(true)
@@ -165,20 +212,30 @@ impl Component for PageFrame {
             .called(&name)
             .width(FILL)
             .height(size.1)
-            .rounded(RADIUS_MENU)
             .background(tokens.ground())
-            .border_inside(LINE, tokens.block.border)
-            .padding(LINE)
             .clip()
-            .entering(tokens.motion, Enter::Tile)
-            .child(bar)
+            .child(bar.ref_element(self.bar.clone()))
             .child(Rect::new(FILL, LINE).background(tokens.hairline))
-            .child(content)
+            .child(content);
+        if page.full_screen {
+            return frame;
+        }
+        let frame = frame
+            .rounded(RADIUS_MENU)
+            .border_inside(LINE, tokens.block.border)
+            .padding(LINE);
+        if self.was_drawn {
+            frame
+        } else {
+            frame.entering(tokens.motion, Enter::Tile)
+        }
     }
 
     fn after_layout(&self) {
-        if let Some(to) = lock(&self.goes).take() {
-            self.focus.focus_visible(&to);
+        match lock(&self.goes).take() {
+            Some((to, true)) => self.focus.focus_visible(&to),
+            Some((to, false)) => self.focus.focus(&to),
+            None => {}
         }
     }
 }
@@ -204,7 +261,7 @@ impl PageFrame {
         if is_other {
             let board = model.page_board(page.number);
             if had_it {
-                *lock(&self.goes) = Some(self.frame.clone());
+                *lock(&self.goes) = Some((self.frame.clone(), true));
                 board.iter().for_each(PageBoard::leaves_the_keyboard);
             } else if page.stands == PageStands::Open {
                 let back = |board: &PageBoard| board.has_the_keyboard_back(&self.frame);
@@ -215,9 +272,79 @@ impl PageFrame {
         let now = if asks { page.number.0 } else { 0 };
         let before = self.asked.swap(now, Ordering::Relaxed);
         if now != 0 && now != before && model.pressed_by_key() {
-            *lock(&self.goes) = Some(self.leave.clone());
+            *lock(&self.goes) = Some((self.leave.clone(), true));
         }
     }
+
+    /// Before the page goes onto the whole screen or comes back: leaves to the frame
+    /// there where the keyboard is. By the time that is drawn this one is gone.
+    fn hands_over(&self, ctx: &mut Ctx, model: &ShellModel, is_on_screen: bool) {
+        let refs = [&self.bar, &self.fill, &self.frame, &self.content];
+        let [bar, fill, frame, content] = refs.map(ElementRef::clone);
+        let (of, signal) = (model.clone(), model.activity_page_signal());
+        ctx.watch(&signal, move |now: &Option<Arc<ActivityPage>>| {
+            let fills = now.as_ref().is_some_and(|page| page.full_screen);
+            if fills == is_on_screen {
+                return;
+            }
+            if is_on_screen {
+                of.page_leaves_the_screen();
+            }
+            let Some(page) = now else {
+                return;
+            };
+            let is_shown_in =
+                |part: &ElementRef| part.focus_visible_within_signal().get_untracked();
+            let has_it = |part: &ElementRef| part.focus_signal().get_untracked();
+            // What the plugin draws keeps the keyboard by itself, unless it goes.
+            let board = of.page_board(page.number);
+            let stays = matches!(page.stands, PageStands::Open | PageStands::Lost);
+            let board = board.filter(|_| stays);
+            board.iter().for_each(PageBoard::changes_views);
+            let has_it_there = board.as_ref().is_some_and(PageBoard::has_the_keyboard);
+            let keeps_it = has_it_there && page.stands == PageStands::Open;
+            if let Some(board) = board.filter(|_| has_it_there && !keeps_it) {
+                board.leaves_the_keyboard();
+            }
+            let on = if keeps_it {
+                None
+            } else if is_shown_in(&content) || has_it(&frame) {
+                Some(PagePart::Content)
+            } else {
+                (has_it(&fill) || is_shown_in(&bar)).then_some(PagePart::Bar)
+            };
+            let is_visible = is_shown_in(&frame);
+            let keyboard = on.map(|on| PageKeyboard { on, is_visible });
+            of.page_changes_frames(page.number, keyboard);
+        });
+    }
+
+    /// The keyboard is where it was in the frame before: on the frame itself, or from
+    /// anything in the bar on the button that leads onto the whole screen and back. A
+    /// page that came back because it is over has the frame for it, as when it ends on
+    /// the canvas.
+    fn takes_over(&self, page: &ActivityPage) {
+        let Some(PageKeyboard { on, is_visible }) = lock(&self.takes_over).take() else {
+            return;
+        };
+        let has_button = !matches!(page.stands, PageStands::Over(_));
+        let to = if on == PagePart::Bar && has_button {
+            &self.fill
+        } else {
+            &self.frame
+        };
+        lock(&self.goes).get_or_insert((to.clone(), is_visible));
+    }
+}
+
+/// `drawn` in a place of which a press is one on the page, also while nobody hears it
+/// there: it brought nothing under the pointer, and the next is meant for the plugin.
+/// What is inert hears of no press itself.
+fn pressed_as_page(model: &ShellModel, drawn: Stack) -> Stack {
+    let model = model.clone();
+    Stack::new()
+        .on_mouse_down_passive(move |event: MouseEvent| model.pressed_on_page(&event))
+        .child(drawn.width(FILL).height(FILL))
 }
 
 fn in_the_middle(words: Column) -> Stack {

@@ -86,6 +86,8 @@ pub(super) struct Board {
     root: Signal<Option<(Arc<str>, Stand)>>,
     /// What shows the board, if anything does.
     hand: Mutex<Option<Hand>>,
+    /// The next one goes on with what the last one showed.
+    moves: AtomicBool,
     is_seen: AtomicBool,
     /// It waits for the thread that decodes pictures.
     pub is_in_line: AtomicBool,
@@ -133,6 +135,7 @@ impl PageBoard {
             place: ElementRef::new(),
             root: Signal::new(None),
             hand: Mutex::default(),
+            moves: AtomicBool::new(false),
             is_seen: AtomicBool::new(true),
             is_in_line: AtomicBool::new(false),
         }))
@@ -345,7 +348,7 @@ impl Board {
 
     /// Something shows the board from now on. It draws the page as if there had
     /// been none before.
-    pub fn begins(&self) {
+    pub fn begins(self: &Arc<Self>) {
         let mut pages = locked(&self.pages);
         pages.drawn = Arc::default();
         pages.wakes = Some(Wakes::default());
@@ -354,6 +357,14 @@ impl Board {
         self.focus.forget();
         self.flights.begins();
         self.controls.forgets_hands();
+        if self.moves.swap(false, Ordering::AcqRel) {
+            self.draws();
+        }
+    }
+
+    /// Whether the view that shows it now gives way to another one.
+    pub fn moves(&self, moves: bool) {
+        self.moves.store(moves, Ordering::Release);
     }
 
     pub fn is_shown_by(&self, hand: Hand) {

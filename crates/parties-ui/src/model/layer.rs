@@ -121,7 +121,7 @@ pub enum Layer {
     Editing,
     /// The composer answers a message.
     Replying,
-    /// The watched stream fills the screen.
+    /// A watched stream or the page of an activity fills the screen.
     Fullscreen,
     /// A stream is watched in place of the tiles of the room.
     Stream,
@@ -183,9 +183,13 @@ impl ShellState {
             && self.party_settings.is_none()
     }
 
-    /// Whether the middle panel of the party shows its chat.
+    /// Whether the middle panel of the party shows its chat. Not under the page of an
+    /// activity on the whole screen, which stays there while a lost connection has the
+    /// room behind it away.
     pub(crate) fn on_chat(&self) -> bool {
-        self.on_party() && self.center == CenterView::Chat
+        self.on_party()
+            && self.center == CenterView::Chat
+            && self.activities.page_on_screen().is_none()
     }
 
     /// Whether the window is on the reports of its party.
@@ -335,10 +339,13 @@ impl ShellState {
             .as_ref()
             .is_some_and(|page| room.is_some_and(|room| page.fills(self.switcher.view, room)));
         let has_canvas = self.watching.on_canvas().next().is_some() || has_page;
-        if on_party && self.center == CenterView::Room && has_canvas {
-            if self.watching.full_screen.is_some() {
-                layers.push(Layer::Fullscreen);
-            }
+        let has_canvas = on_party && self.center == CenterView::Room && has_canvas;
+        if self.activities.page_on_screen().is_some()
+            || has_canvas && self.watching.full_screen.is_some()
+        {
+            layers.push(Layer::Fullscreen);
+        }
+        if has_canvas {
             layers.push(Layer::Stream);
         }
         layers
@@ -364,7 +371,7 @@ impl ShellState {
             Layer::ChatDrawer => WayOut::Command(Command::CloseChatDrawer),
             Layer::Editing => WayOut::Command(Command::CancelEdit),
             Layer::Replying => WayOut::Command(Command::CancelReply),
-            Layer::Fullscreen => WayOut::Command(Command::SetStreamFullscreen(None)),
+            Layer::Fullscreen => WayOut::Command(Command::SetFullscreen(None)),
             Layer::Stream => WayOut::Command(Command::CloseStream),
         }
     }

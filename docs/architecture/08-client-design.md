@@ -4042,7 +4042,7 @@ has four parts, three of them pure:
   by the component of the one stream it is given, so of several streams on
   the canvas only the one under the pointer shows its controls.
 - **A double click on the picture is the button "Full screen"**: with the
-  left button, it sends `Command::SetStreamFullscreen`, on to the whole
+  left button, it sends `Command::SetFullscreen`, on to the whole
   screen and back into the window, for one's own stream too. What lies on
   the picture takes none, and neither does the cursor parking slot. The time
   (500 ms) and the distance (4 px) between the two presses are the toolkit's
@@ -4372,8 +4372,9 @@ has four parts, three of them pure:
   no notice for it, unless it has lasted five seconds: then one, once
   for a stream. The state comes with the statistics; a sample that
   changes it starts a turn whether or not the statistics are on show.
-- **The whole screen.** One watched stream can fill the screen
-  (`Command::SetStreamFullscreen`): the window then draws the stream and
+- **The whole screen.** One watched stream can fill the screen, or the page
+  of an activity ([21](21-plugins.md), section 10.3)
+  (`Command::SetFullscreen`), whichever was asked for last: the window then draws that and
   nothing else (no title bar, no lists, no strip). The others are heard on
   and their pictures are not taken. The panels and the cells stay mounted
   without room (`ShrinkLimit::Drop`, inert), so the pictures are the same
@@ -4691,7 +4692,7 @@ has four parts, three of them pure:
   (`model::layer`): a menu or a list, the list of mentions, a dialog or a
   prompt, the viewer of a picture, a rename in place, the capture of a
   shortcut, the card of a member, the drawer of the chat (pins, search), an
-  edit or a reply in the composer, a stream on the whole screen, the canvas. The root of
+  edit or a reply in the composer, a stream or the page of an activity on the whole screen, the canvas. The root of
   the window has the one handler for Escape: it closes the topmost layer
   and nothing under it, so two presses close two layers. A layer that
   must not be dismissed stays and says why (the dialog with a join code
@@ -4728,7 +4729,7 @@ has four parts, three of them pure:
   the rule of Escape, one layer at a time; Forward does nothing under a
   layer. A place that is gone (a party that was left or is not connected, a
   deleted channel, a room the user is no longer in, a canvas whose streams all
-  ended) is passed, and so is a canvas of which no more is left than what is on show. The page of an activity is no part of a place and stays where it is, so going back from a canvas to the tiles takes off its streams one by one. The streams a place brings back were pressed by nobody: what was opened last of them and a page stays that, and what the user started opens all the same. Neither ever joins or leaves a room, connects, leaves a party or
+  ended) is passed, and so is a canvas of which no more is left than what is on show. The page of an activity is no part of a place and stays where it is; from the whole screen either press brings it back into the window and leads no further. So going back from a canvas to the tiles takes off its streams one by one. The streams a place brings back were pressed by nobody: what was opened last of them and a page stays that, and what the user started opens all the same. Neither ever joins or leaves a room, connects, leaves a party or
   shares, and there is none before the first run is done. lurq's router is
   not used: it changes the view by itself, and here only a command does.
 - **A watched stream** is left without leaving the room by the first
@@ -5160,6 +5161,7 @@ stop without a name.
 | | Home, End | To the first and the last picture |
 | | Enter, Space | The picture on the whole screen |
 | A stream on the whole screen | Tab | Shows its bar and goes to the first control |
+| The page of an activity on the whole screen | Tab | From the bar into the page and round |
 | The camera over a stream that is alone or on the whole screen | Arrows | To another corner |
 | A popped-out stream, each window for itself | Tab | Shows its controls |
 | | Arrows, Shift+arrows | Move the window; change its size |

@@ -45,12 +45,12 @@ fn fresh(shell: &mut Harness) -> Vec<Bounds> {
 }
 
 fn to_the_screen(shell: &mut Harness, stream: StreamName) {
-    send(shell, Command::SetStreamFullscreen(Some(stream)));
+    send(shell, Command::SetFullscreen(Some(stream.into())));
     resize(shell, MONITOR);
 }
 
 fn back_to(shell: &mut Harness, window: Size) {
-    send(shell, Command::SetStreamFullscreen(None));
+    send(shell, Command::SetFullscreen(None));
     resize(shell, window);
 }
 
@@ -115,8 +115,8 @@ fn a_window_that_comes_back_in_steps_has_the_canvas_as_it_was() {
     let streams = shell.model.canvas();
     to_the_screen(&mut shell, streams[0]);
     // Another stream takes the screen, without the window in between.
-    send(&mut shell, Command::SetStreamFullscreen(Some(streams[1])));
-    send(&mut shell, Command::SetStreamFullscreen(None));
+    send(&mut shell, Command::SetFullscreen(Some(streams[1].into())));
+    send(&mut shell, Command::SetFullscreen(None));
     for step in [(1920, 1040), (1500, 860), (1020, 680)] {
         resize(&mut shell, step);
     }
@@ -148,7 +148,7 @@ fn a_window_without_a_size_leaves_the_canvas_and_what_is_asked_for() {
     to_the_screen(&mut shell, streams[0]);
     resize(&mut shell, (0, 0));
     assert_eq!(told.get_untracked().camera_cells, cameras, "on the screen");
-    send(&mut shell, Command::SetStreamFullscreen(None));
+    send(&mut shell, Command::SetFullscreen(None));
     minimised(&mut shell, "after the screen");
 
     // The first ends meanwhile: the others keep their own places until the

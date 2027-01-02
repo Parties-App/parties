@@ -329,7 +329,7 @@ fn tab_brings_the_parts_back_and_goes_to_the_first() {
         let first = Some("phone-stream-shrink");
         assert_eq!(phone.window.focused().as_deref(), first);
         phone.window.key("Enter");
-        assert_eq!(phone.sent(), [Command::SetStreamFullscreen(None)]);
+        assert_eq!(phone.sent(), [Command::SetFullscreen(None)]);
     }
 }
 

@@ -350,11 +350,11 @@ fn back_with_the_keyboard_up_moves_no_page() {
 fn back_leaves_the_whole_screen_and_then_the_stream() {
     let mut phone = Phone::new(fixtures::glass_stream(&Pictures::none()));
     let model = phone.window.model.clone();
-    model.dispatch(Command::SetStreamFullscreen(Some(SCREEN)));
+    model.dispatch(Command::SetFullscreen(Some(SCREEN.into())));
     phone.settle();
     phone.sent();
     assert!(phone.back());
-    assert_eq!(phone.sent(), [Command::SetStreamFullscreen(None)]);
+    assert_eq!(phone.sent(), [Command::SetFullscreen(None)]);
     assert!(phone.exists("phone-room"));
     assert!(phone.back());
     assert_eq!(phone.sent(), [Command::CloseStream]);

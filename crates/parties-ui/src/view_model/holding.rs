@@ -56,8 +56,8 @@ const ROOMS_SETTLE: f32 = 0.5;
 struct PlaceShown {
     view: View,
     party_settings: bool,
-    /// A watched stream is all the window draws.
-    stream_fullscreen: bool,
+    /// A watched stream or the page of an activity is all the window draws.
+    full_screen: bool,
     /// A picture of a message is looked at, over the view.
     picture_viewer: bool,
 }
@@ -373,7 +373,8 @@ impl ShellModel {
         PlaceShown {
             view: signals.switcher.with_untracked(|switcher| switcher.view),
             party_settings: signals.party_settings.with_untracked(Option::is_some),
-            stream_fullscreen: self.inner.watched.full_screen_untracked(),
+            full_screen: self.inner.watched.full_screen_untracked()
+                || signals.activities.has_page_on_screen(),
             picture_viewer: self.inner.chat_pictures.viewer_open_untracked(),
         }
     }

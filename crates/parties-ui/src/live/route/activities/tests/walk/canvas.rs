@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::live::route::stream_wishes;
+use crate::model::WholeScreen;
 
 /// What is on the canvas before a press.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,9 +21,9 @@ pub(super) struct Canvas {
 pub(super) struct Presses {
     now: u32,
     /// For the page that is on the canvas.
-    page: u32,
+    pub(super) page: u32,
     /// For a stream, or for the whole screen of one.
-    stream: u32,
+    pub(super) stream: u32,
 }
 
 impl Presses {
@@ -79,15 +80,16 @@ impl Walk {
                 rest.retain(|stream| *stream != owner.0);
                 assert_eq!(now.streams, rest);
             }
-            Command::SetStreamFullscreen(fills) => {
+            Command::SetFullscreen(fills) => {
                 assert!(is_as_before);
-                if let Some((owner, _)) = fills
+                if let Some(WholeScreen::Stream((owner, _))) = fills
                     && self.window.view.watched.full_screen().is_some()
                 {
                     self.pressed_a_stream(owner.0, &now);
                 }
             }
-            // They press no stream by it, and the page is no part of a place.
+            // They press no stream by it, and the page is no part of a place. Which
+            // streams come is told by the way there and back ([`Self::goes_round`]).
             Command::GoBack | Command::GoForward => {}
             Command::PopOutStream((owner, _)) => {
                 let mut rest = before.streams.clone();
@@ -153,6 +155,10 @@ impl Walk {
         let view = &self.window.view;
         let Presses { page, stream, .. } = self.person.presses;
         let fills = view.watched.full_screen().is_some();
+        if view.page_fills_screen() {
+            // The whole of it is told apart ([`Self::is_on_the_screen`]).
+            return;
+        }
         let has_both = canvas.page.is_some() && !canvas.streams.is_empty();
         assert!(!fills || !has_both || stream > page, "over the page");
         let wishes = stream_wishes(view, &self.window.sources);

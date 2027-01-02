@@ -2181,7 +2181,7 @@ fn commands_without_a_source_change_nothing() {
         Command::SetMusicVolume(UserId(JONAS), 50),
         // Nobody shares, and nothing that asks what to share is open.
         Command::WatchStream(UserId(JONAS), StreamSource::Screen),
-        Command::SetStreamFullscreen(Some((UserId(JONAS), StreamSource::Screen))),
+        Command::SetFullscreen(Some((UserId(JONAS), StreamSource::Screen).into())),
         Command::SetStreamDiagnostics((UserId(JONAS), StreamSource::Screen), true),
         Command::AddStream((UserId(JONAS), StreamSource::Screen)),
         Command::LeaveStream((UserId(JONAS), StreamSource::Screen)),

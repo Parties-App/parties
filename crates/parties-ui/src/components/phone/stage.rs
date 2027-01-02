@@ -192,7 +192,7 @@ fn with_parts(
         .named(msg::common_close());
     let fill = over_button(tokens, tokens.text, Icon::Fullscreen)
         .id("phone-stream-fill")
-        .on_click(model.command(Command::SetStreamFullscreen(Some(view.name()))))
+        .on_click(model.command(Command::SetFullscreen(Some(view.name().into()))))
         .named(msg::control_fullscreen());
     let hidden = view.camera.is_some_and(|inset| inset.hidden);
     let picture = watched_picture(tokens, model, watched, |live| live, |still| still);

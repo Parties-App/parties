@@ -7,7 +7,9 @@ use super::*;
 use crate::live::effect::{JoinEnd, RoomJoin};
 use crate::live::route::{canvas_drawn, sessions_changed};
 use crate::live::view::PageEnd;
-use crate::model::{CanvasDrawn, PageNumber, StreamName, StreamSource, UserId};
+use crate::model::{
+    CanvasDrawn, Direction, PageNumber, StreamName, StreamSource, UserId, WholeScreen,
+};
 use parties_core::{ConnectionState, PluginPageEnd};
 
 const OTHER_MAKER: &str = "Somebody Else";
@@ -33,6 +35,10 @@ pub(super) enum Step {
     IsBack(Party),
     /// The user is in the party by another session.
     Anew(Party),
+    /// Somebody else takes the user to another channel, or out of the one they are in.
+    Moves(Party, Option<u64>),
+    /// Back and Forward again, or the other way round.
+    GoesRound(Direction),
     /// The window has room on its canvas for a page and pictures, or for one.
     HasRoom(bool),
     /// The task that runs the page says how far it is, or what said so of an older
@@ -101,7 +107,7 @@ impl Walk {
         if self.window.view.prompt.is_some() && self.dice.hits(40) {
             return Step::Do(Command::AcceptPrompt);
         }
-        match self.dice.throw(100) {
+        match self.dice.throw(110) {
             0..18 => {
                 let of = if self.dice.hits(85) { front } else { party };
                 let id = self.activity(of);
@@ -154,8 +160,8 @@ impl Walk {
                     Command::GoBack,
                     Command::GoBack,
                     Command::GoForward,
-                    Command::SetStreamFullscreen(Some(stream)),
-                    Command::SetStreamFullscreen(None),
+                    Command::SetFullscreen(Some(stream.into())),
+                    Command::SetFullscreen(None),
                     Command::CloseStream,
                     Command::ChooseShare(StreamSource::Camera),
                     Command::CloseCameraMenu,
@@ -188,7 +194,13 @@ impl Walk {
             91..92 => Step::Anew(party),
             92..93 => Step::Waits(self.dice.throw(6) as i64),
             93..95 => Step::HasRoom(self.dice.hits(50)),
-            _ => Step::Stands(self.number().0, self.stage()),
+            95..100 => Step::Stands(self.number().0, self.stage()),
+            100..101 => Step::Moves(party, self.one_of(&[Some(LOBBY), Some(STUDIO), None])),
+            101..106 => {
+                let page = WholeScreen::Page(self.number());
+                Step::Do(Command::SetFullscreen(Some(page)))
+            }
+            _ => Step::GoesRound(self.one_of(&[Direction::Back, Direction::Forward])),
         }
     }
 
@@ -236,6 +248,7 @@ impl Walk {
         self.presses = matches!(step, Step::Do(_));
         match step {
             Step::Do(command) => return self.does(command),
+            Step::GoesRound(first) => return self.goes_round(first),
             Step::Comes(at) => {
                 let at = usize::try_from(at).unwrap();
                 if at < self.late.len() {
@@ -302,6 +315,7 @@ impl Walk {
                 // What they were about in the one before is over.
                 self.person.wants.take_if(|(of, _)| *of == party);
             }
+            Step::Moves(party, room) => self.moves(party, room),
             Step::HasRoom(holds_both) => {
                 let drawn = CanvasDrawn {
                     holds_both,
@@ -314,8 +328,9 @@ impl Walk {
                 stage,
             }),
         }
-        let is_left = self.person.left.is_some();
-        if is_left && self.person.left != self.voice_room() {
+        if let Some((party, room)) = self.person.left
+            && self.data(party).own_room() != Some(room)
+        {
             self.person.left = None;
         }
         let (view, sources) = (&mut self.window.view, &self.window.sources);
@@ -324,6 +339,18 @@ impl Walk {
         for outcome in outcomes {
             self.says(outcome);
         }
+    }
+
+    /// The party says where the user is now, if it has them in a channel.
+    fn moves(&mut self, party: Party, room: Option<u64>) {
+        let data = self.data(party);
+        if data.own_room().is_none() {
+            return;
+        }
+        data.voice.channel_id = room;
+        let me = room.map(|room| (MY_SESSION, ME, room));
+        let rows: Vec<_> = me.into_iter().chain([(71, JONAS, LOBBY)]).collect();
+        people(data, &rows);
     }
 
     /// The window hears of it.

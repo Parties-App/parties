@@ -8,11 +8,13 @@
 //! A page that takes no keys for a while gives up what had them, and whoever
 //! shows it has the keyboard meanwhile. It goes back to the same control when the
 //! page takes keys again, if nothing else took it from there.
+//!
+//! A page that goes to another place of the window takes its keyboard along.
 
 use std::sync::{Arc, Mutex};
 
 use lurq::{
-    components::InputSelection,
+    components::{InputSelection, TextInputController},
     core::{ElementRef, Signal},
 };
 use parties_plugin_api::page::{Element, Node};
@@ -46,6 +48,8 @@ struct Kept {
     /// The caret of a field and what was chosen in it: one that is drawn anew has
     /// its caret at the end.
     chosen: Option<InputSelection>,
+    /// It is drawn in another place and takes keys on.
+    moves: bool,
 }
 
 /// What gets the focus.
@@ -103,7 +107,7 @@ impl Focus {
     /// since.
     pub fn goes_back(&self, shown: &Shown) {
         let mut held = locked(&self.held);
-        let Some((Kept { key, chosen }, from)) = held.back.take() else {
+        let Some((Kept { key, chosen, .. }, from)) = held.back.take() else {
             return;
         };
         let is_there = shown.node(&key).is_some_and(|(_, node)| can_have_it(node));
@@ -146,22 +150,91 @@ impl Focus {
         drop(held);
         match heir {
             Heir::Node(key) => after.wake(&key),
-            Heir::Page => self.page.update(|count| *count = count.wrapping_add(1)),
+            Heir::Page => self.goes_to_page(),
         }
+    }
+
+    fn goes_to_page(&self) {
+        self.page.update(|count| *count = count.wrapping_add(1));
     }
 }
 
+/// Puts the caret of a field where it was, and chooses what was chosen. What is written in
+/// it by now may have no such place.
+pub(super) fn choose(field: &TextInputController, chosen: &InputSelection) {
+    let anchor = chosen.anchor.unwrap_or(chosen.caret);
+    let _ = field.select(anchor, chosen.caret);
+}
+
 impl PageBoard {
+    /// Whether something of the page has the keyboard.
+    pub fn has_the_keyboard(&self) -> bool {
+        self.board().focus.by().is_some()
+    }
+
     /// The page takes no keys from now on: whoever shows it has the keyboard.
     pub fn leaves_the_keyboard(&self) {
-        let had = locked(&self.board().focus.held).by.clone();
-        let kept = had.map(|key| {
-            let field = self.field(&key);
-            let chosen = field.and_then(|parts| parts.edits.selection().ok());
-            Kept { key, chosen }
-        });
+        let kept = self.what_has_it(false);
         let mut held = locked(&self.board().focus.held);
         (held.kept, held.back) = (kept, None);
+    }
+
+    /// Another view shows the page from the next picture on. It is there at once and
+    /// waits for no turn: a person is about to press something on it.
+    pub fn changes_views(&self) {
+        if let Some(kept) = self.what_has_it(true) {
+            locked(&self.board().focus.held).kept = Some(kept);
+        }
+        self.board().moves(true);
+    }
+
+    /// The page is laid out in its other place, and the view before is gone: what had the
+    /// keyboard there has it here, at the same letter.
+    pub(super) fn keyboard_arrives(&self) {
+        let focus = &self.board().focus;
+        let mut held = locked(&focus.held);
+        let Some(Kept { key, chosen, .. }) = held.kept.take_if(|kept| kept.moves) else {
+            return;
+        };
+        let field = self.field(&key).map(|parts| parts.edits);
+        let has_it = |field: &TextInputController| {
+            let place = field.element_ref();
+            place.focus_signal().get_untracked()
+        };
+        // To the window a field is the same one in either place. It left the focus there
+        // and tells nobody that it came.
+        if let Some(field) = field.filter(has_it) {
+            held.by = Some(key);
+            drop(held);
+            chosen.iter().for_each(|chosen| choose(&field, chosen));
+            return;
+        }
+        let shown = self.board().shown();
+        if shown.node(&key).is_some_and(|(_, node)| can_have_it(node)) {
+            held.chosen = chosen;
+            drop(held);
+            focus.goes(&shown, &key);
+        } else {
+            held.goes = Some(Heir::Page);
+            drop(held);
+            focus.goes_to_page();
+        }
+    }
+
+    /// No other view came. Whoever shows the page some time later begins anew, and takes
+    /// the keyboard from nobody.
+    pub fn stays_out_of_view(&self) {
+        self.board().moves(false);
+        locked(&self.board().focus.held)
+            .kept
+            .take_if(|kept| kept.moves);
+    }
+
+    fn what_has_it(&self, moves: bool) -> Option<Kept> {
+        let key = self.board().focus.by()?;
+        let field = self.field(&key);
+        let chosen = field.and_then(|parts| parts.edits.selection().ok());
+        Some(Kept { key, chosen, moves })
     }
 
     /// It takes keys again. What had the keyboard has it back, if that is still at

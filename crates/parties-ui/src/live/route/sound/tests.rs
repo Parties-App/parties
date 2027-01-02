@@ -154,8 +154,8 @@ fn the_engine_hears_of_a_stream_once_as_it_is_opened_and_once_as_it_is_left() {
     assert_eq!(told(&mut view, &sources, screen.clone()), opened);
     // Filled, shrunk, looked away from, and a second press on its tile.
     for command in [
-        Command::SetStreamFullscreen(Some((UserId(JONAS), StreamSource::Screen))),
-        Command::SetStreamFullscreen(None),
+        Command::SetFullscreen(Some((UserId(JONAS), StreamSource::Screen).into())),
+        Command::SetFullscreen(None),
         Command::ShowChat,
         Command::ShowView(View::Home),
         screen,
@@ -203,7 +203,7 @@ fn at_a_desk_the_first_stream_of_the_canvas_is_what_the_engine_hears_of() {
     for (command, expected) in [
         (Command::AddStream(screen), opened.clone()),
         (Command::AddStream(camera), None),
-        (Command::SetStreamFullscreen(Some(camera)), None),
+        (Command::SetFullscreen(Some(camera.into())), None),
         // The one behind it is the first now, and was not.
         (Command::LeaveStream(screen), opened.clone()),
         (Command::AddStream(screen), None),

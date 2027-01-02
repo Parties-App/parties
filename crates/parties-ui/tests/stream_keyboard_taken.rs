@@ -75,7 +75,7 @@ impl Ends {
     fn happens(self, shell: &mut Harness, stream: StreamName) {
         match self {
             Self::Stream => end(shell, stream),
-            Self::Command => send(shell, Command::SetStreamFullscreen(None)),
+            Self::Command => send(shell, Command::SetFullscreen(None)),
         }
         settle(shell);
         assert_eq!(shell.model.full_screen(), None);
@@ -109,7 +109,7 @@ fn on_the_whole_screen(moving: bool, count: usize) -> (Harness, StreamName) {
     tab_on(&mut shell, "stream-fullscreen", stream);
     shell.key("Enter");
     settle(&mut shell);
-    assert_eq!(shell.model.full_screen(), Some(stream));
+    assert_eq!(shell.model.full_screen(), Some(stream.into()));
     (shell, stream)
 }
 
@@ -327,7 +327,7 @@ fn the_last_stream_that_ends_after_a_press_brings_no_keyboard_to_the_room() {
         settle(&mut shell);
         shell.click("stream-mute");
         settle(&mut shell);
-        assert_eq!(shell.model.full_screen(), Some(stream));
+        assert_eq!(shell.model.full_screen(), Some(stream.into()));
         end(&mut shell, stream);
         settle(&mut shell);
         assert!(shell.model.canvas().is_empty());
@@ -367,7 +367,7 @@ fn after_the_whole_screen_the_keyboard_is_on_the_picture_it_had_gone_on_to() {
         focus(&mut shell, &picture_stop(stream));
         shell.key("Enter");
         settle(&mut shell);
-        assert_eq!(shell.model.full_screen(), Some(stream));
+        assert_eq!(shell.model.full_screen(), Some(stream.into()));
         shell.key("Escape");
         settle(&mut shell);
         assert_eq!(keyboard_on(&shell), Some(picture_stop(stream)));

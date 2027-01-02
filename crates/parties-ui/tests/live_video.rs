@@ -1116,7 +1116,7 @@ async fn the_shell_is_told_when_the_stream_fills_the_screen_and_when_it_leaves_i
 
     // Nothing on show: nothing fills the screen, and the shell hears
     // nothing.
-    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
+    jonas.dispatch(Command::SetFullscreen(Some(screen_of(mila_id).into())));
     assert_eq!(told(), [false; 0]);
 
     jonas.dispatch(Command::WatchStream(mila_id, StreamSource::Screen));
@@ -1124,9 +1124,9 @@ async fn the_shell_is_told_when_the_stream_fills_the_screen_and_when_it_leaves_i
     assert_eq!(told(), [false; 0], "a stream opens in the window");
 
     // The button of the bar: once, however many turns follow.
-    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
+    jonas.dispatch(Command::SetFullscreen(Some(screen_of(mila_id).into())));
     assert!(jonas.model.full_screen().is_some());
-    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
+    jonas.dispatch(Command::SetFullscreen(Some(screen_of(mila_id).into())));
     jonas.dispatch(Command::SetStreamDiagnostics(screen_of(mila_id), true));
     jonas.settled().await;
     assert_eq!(told(), [true]);
@@ -1136,14 +1136,14 @@ async fn the_shell_is_told_when_the_stream_fills_the_screen_and_when_it_leaves_i
     drop(full);
 
     // Escape, or the button again.
-    jonas.dispatch(Command::SetStreamFullscreen(None));
+    jonas.dispatch(Command::SetFullscreen(None));
     assert!(!jonas.model.full_screen().is_some());
     assert_eq!(told(), [true, false]);
     assert!(!jonas.state().watching.is_empty(), "still on show");
 
     // The stream ends while it fills the screen: the shell is told to
     // bring the window back, without a command of the user.
-    jonas.dispatch(Command::SetStreamFullscreen(Some(screen_of(mila_id))));
+    jonas.dispatch(Command::SetFullscreen(Some(screen_of(mila_id).into())));
     assert_eq!(told(), [true, false, true]);
     stop_screen(&mila).await;
     jonas

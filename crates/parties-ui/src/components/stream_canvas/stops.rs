@@ -73,7 +73,7 @@ pub(super) fn stops(
         let (now, stream) = (kept.clone(), *stream);
         let owner = room.members.iter().find(|member| member.user == stream.0);
         let owner = owner.map_or("", |member| member.name.as_str());
-        let fill = Command::SetStreamFullscreen(Some(stream));
+        let fill = Command::SetFullscreen(Some(stream.into()));
         group = group.child(
             stop_around()
                 .id(cell_id("stream-stop", stream))

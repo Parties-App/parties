@@ -18,6 +18,7 @@ use lurq::{
 };
 
 use super::{
+    activity_page::page_on_screen,
     channel_list::ChannelList,
     chat_panel::ChatPanel,
     diagnostics::DiagnosticsOverlay,
@@ -42,7 +43,7 @@ use super::{
     window_root::{LetGo, WindowLook, backdrop},
 };
 use crate::{
-    model::{CenterView, View},
+    model::{CenterView, View, WholeScreen},
     theme::{
         Animated, Enter, Exit, Tokens,
         metrics::{PANEL_GAP, PANEL_PADDING, RESIZE_ZONE, SIDE_PANEL_WIDTH, TITLE_BAR_HEIGHT},
@@ -55,6 +56,7 @@ const TRANSPARENT: Color = Color::new(0, 0, 0, 0);
 
 /// The main window. Mount it as the root with the window's [`ShellModel`].
 pub struct Shell {
+    model: ShellModel,
     look: WindowLook,
 }
 
@@ -62,8 +64,10 @@ impl Component for Shell {
     type Props = ShellModel;
 
     fn create(ctx: &mut Ctx) -> Self {
-        ctx.props::<ShellModel>().clone().time_presses(ctx);
+        let model = ctx.props::<ShellModel>().clone();
+        model.time_presses(ctx);
         Self {
+            model,
             look: WindowLook::of_desktop(),
         }
     }
@@ -196,6 +200,10 @@ impl Component for Shell {
             },
         ))
     }
+
+    fn after_layout(&self) {
+        self.model.no_frame_comes();
+    }
 }
 
 /// Escape and Enter, by the one rule of the layers (`model::layer`):
@@ -262,36 +270,39 @@ fn paste_key(model: &ShellModel, window: &WindowHandle, event: &KeyboardEvent) {
     window.edit(EditCommand::Paste);
 }
 
-/// `panels`, the title bar and the view under it; or a stream on the whole
-/// screen, which is all the window draws then: no title bar, no panels,
-/// nothing to drag or resize the window by. What the window says or asks
-/// lies over either.
+/// `panels`, the title bar and the view under it; or a stream or the page of
+/// an activity on the whole screen, which is all the window draws then: no
+/// title bar, no panels, nothing to drag or resize the window by. What the
+/// window says or asks lies over either.
 ///
-/// The panels give way to the stream and are not taken down: they get no
+/// The panels give way to it and are not taken down: they get no
 /// room, so nothing of them is drawn or takes the pointer or the keyboard.
 /// The pictures of the canvas are the same ones when they come back.
 fn beside_full_screen(ctx: &mut Ctx, model: &ShellModel, panels: Element) -> Row {
-    let stream = model.full_screen();
+    let full_screen = model.full_screen();
     let panels = Row::new()
         .key("panels")
         .width(FILL)
         .height(FILL)
         .flex_shrink(1.0)
         .shrink_limit(ShrinkLimit::Drop)
-        .inert(stream.is_some())
+        .inert(full_screen.is_some())
         .child(panels);
     let row = Row::new().width(FILL).height(FILL).child(panels);
-    if stream.is_none() {
+    let Some(full_screen) = full_screen else {
         return row;
-    }
-    let stream = ctx.mount_keyed::<StreamFullscreen>("full-screen", model.clone());
+    };
+    let over_all = match full_screen {
+        WholeScreen::Stream(_) => ctx.mount_keyed::<StreamFullscreen>("full-screen", model.clone()),
+        WholeScreen::Page(_) => page_on_screen(ctx, model),
+    };
     row.child(
         Row::new()
             .key("full-screen-place")
             .width(FILL)
             .height(FILL)
             .flex_shrink(0.0)
-            .child(stream),
+            .child(over_all),
     )
 }
 

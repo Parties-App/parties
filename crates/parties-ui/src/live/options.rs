@@ -102,14 +102,14 @@ pub struct LiveOptions {
     /// menu first, can turn the camera around while it is on, and it goes off
     /// when the window is not shown any more ([`LiveCore::set_shown`]).
     pub phone_camera: bool,
-    /// Told when the stream on show is to fill the screen, and when it is
-    /// to go back into the window: by the user (the button of the stream,
-    /// Escape), or because the stream ended, the user was moved, the room
+    /// Told when the stream on show or the page of an activity is to fill the
+    /// screen, and when it is to go back into the window: by the user (its
+    /// button, Escape), or because it ended, the user was moved, the room
     /// was left. Only when that changed, never twice the same. The window
-    /// on the screen is the shell's; the view model already draws the
-    /// stream alone ([`ShellModel::full_screen`]). Called inside a
+    /// on the screen is the shell's; the view model already draws that
+    /// alone ([`ShellModel::full_screen`]). Called inside a
     /// turn, from whichever thread ran it: it must not wait, and must not
-    /// send a command. Without it the stream fills the window, at the
+    /// send a command. Without it that fills the window, at the
     /// size the window has.
     pub full_screen: Option<FullScreen>,
     /// Plays the sounds of the page of an activity. Whether and how loud they

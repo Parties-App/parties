@@ -21,6 +21,7 @@ mod menu;
 mod page;
 mod page_beside;
 mod page_ends;
+mod page_on_screen;
 mod page_trust;
 mod page_way;
 mod party;

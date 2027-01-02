@@ -326,6 +326,71 @@ async fn a_page_and_a_stream_go_on_beside_each_other() {
     table.stop(his.live).await;
 }
 
+/// On the whole screen the page goes on and hears its presses, and nothing of a stream
+/// under it is received. It waits there for its party.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_has_the_whole_screen_and_keeps_it_while_its_party_is_away() {
+    let table = Table::start(97, &plugin("1.0.0", 0)).await;
+    let (relay, jonas) = table.jonas_behind_a_relay(99).await;
+    let mut his = Seat::at(jonas);
+    his.starts().await;
+    his.clicks("prompt-accept").await;
+    his.reads("Hello Jonas").await;
+    let number = his.is_open().await.number;
+    share(&table.mila, StreamSource::Screen).await;
+    let screen = (table.mila.state().me.user, StreamSource::Screen);
+    his.clicks(&format!("strip-stream-{}-screen", screen.0.0))
+        .await;
+    moves(&his, screen, "beside the page").await;
+
+    his.fills_the_screen().await;
+    his.clicks(PRESS).await;
+    his.reads("pressed press").await;
+    stands_still(&his, screen).await;
+    his.clicks("activity-page-screen").await;
+    his.window.tree.resize(1440, 900);
+    moves(&his, screen, "beside the page again").await;
+    his.reads("pressed press").await;
+
+    his.fills_the_screen().await;
+    relay.set_both(CUT);
+    let lost = |page: &ActivityPage| page.stands == PageStands::Lost;
+    his.page("a page without its party", lost).await;
+    relay.clear();
+    // Also in the moment in which the party is there and has nobody in the channel yet.
+    let has_left = std::cell::Cell::new(false);
+    let anew = |window: &mut Harness| {
+        has_left.set(has_left.get() || !is_on_screen(window));
+        let texts = texts(window);
+        let is_fresh = !texts.iter().any(|text| text.contains("pressed"));
+        is_fresh && texts.iter().any(|text| text == "Hello Jonas")
+    };
+    his.draws("the page anew", anew).await;
+    assert!(!has_left.get(), "it was back in the window");
+    assert_eq!(his.is_open().await.number, number, "it is the same page");
+    his.clicks(PRESS).await;
+    his.reads("pressed press").await;
+    assert!(is_on_screen(&mut his.window));
+    table.stop(his.live).await;
+}
+
+const MONITOR: (u32, u32) = (2560, 1440);
+
+impl Seat {
+    /// By the button in its bar, and the window is as large as the monitor.
+    async fn fills_the_screen(&mut self) {
+        self.clicks("activity-page-screen").await;
+        self.window.tree.resize(MONITOR.0, MONITOR.1);
+        self.draws("the whole screen", is_on_screen).await;
+        assert!(self.live.model.full_screen().is_some());
+    }
+}
+
+fn is_on_screen(window: &mut Harness) -> bool {
+    let all = (0.0, 0.0, MONITOR.0 as f32, MONITOR.1 as f32);
+    window.exists("activity-page") && window.bounds("activity-page") == all
+}
+
 fn width(seat: &mut Seat, id: &str) -> f32 {
     seat.window.bounds(id).2
 }

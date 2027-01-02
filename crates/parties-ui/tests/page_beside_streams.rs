@@ -319,9 +319,9 @@ fn the_whole_screen_of_a_stream_moves_nothing_beside_it() {
         log.lock().unwrap().push(look.get());
     });
     taken(&heard);
-    send(&mut shell, Command::SetStreamFullscreen(Some(FIRST)));
+    send(&mut shell, Command::SetFullscreen(Some(FIRST.into())));
     resize(&mut shell, (2560, 1440));
-    send(&mut shell, Command::SetStreamFullscreen(None));
+    send(&mut shell, Command::SetFullscreen(None));
     resize(&mut shell, LARGE);
     assert_eq!(places(&mut shell), before);
     assert_eq!(taken(&heard), []);
@@ -339,10 +339,10 @@ fn the_whole_screen_of_a_stream_makes_no_room_for_the_page() {
         log.lock().unwrap().push(drawn.get().holds_both);
     });
     assert_eq!(taken(&heard), [false]);
-    send(&mut shell, Command::SetStreamFullscreen(Some(SECOND)));
+    send(&mut shell, Command::SetFullscreen(Some(SECOND.into())));
     resize(&mut shell, (2560, 1440));
     assert!(!holds_both(&shell));
-    send(&mut shell, Command::SetStreamFullscreen(None));
+    send(&mut shell, Command::SetFullscreen(None));
     resize(&mut shell, SMALL);
     assert!(!shell.exists(PAGE) && shell.exists(PICTURES));
     assert!(taken(&heard).iter().all(|holds_both| !holds_both));
@@ -424,8 +424,8 @@ fn a_page_beside_the_pictures_costs_a_resize_only_itself() {
     println!("a resize of ten steps draws {without} parts, and {beside} beside a page");
     for (part, times) in &with_page {
         let alone = parts.get(part).copied().unwrap_or_default();
-        // The page is as wide as before, and in the bar of a page are two buttons.
-        let of_the_page = if *part == "PageFrame" { 10 } else { 4 };
+        // The page is as wide as before, and in the bar of a page are three buttons.
+        let of_the_page = if *part == "PageFrame" { 10 } else { 6 };
         assert!(
             *times <= alone + of_the_page,
             "{part}: {times}, {alone} alone"

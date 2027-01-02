@@ -84,19 +84,39 @@ fn show(state: &mut ShellState, page: Option<ActivityPage>) {
         line.is_open = open == Some(line.activity);
     }
     state.activities.page = page;
+    state.watching.full_screen = None;
+}
+
+/// The page with this number has the whole screen, and was opened last.
+pub(super) fn fill_screen(state: &mut ShellState, number: PageNumber) {
+    let page = state.activities.page.as_mut();
+    let can_fill = |page: &&mut ActivityPage| {
+        page.number == number && page.on_canvas && !matches!(page.stands, PageStands::Over(_))
+    };
+    if let Some(page) = page.filter(can_fill) {
+        (page.full_screen, page.opened_last) = (true, true);
+        state.watching.full_screen = None;
+        close_menus(state);
+    }
+}
+
+pub(super) fn leave_screen(state: &mut ShellState) {
+    if let Some(page) = &mut state.activities.page {
+        page.full_screen = false;
+    }
 }
 
 /// The user pressed a stream: it was opened after the page.
 pub(super) fn stream_opened(state: &mut ShellState) {
     if let Some(page) = &mut state.activities.page {
-        page.opened_last = false;
+        (page.full_screen, page.opened_last) = (false, false);
     }
 }
 
 /// A page goes from the middle of the room into its line.
 pub(super) fn put_away(state: &mut ShellState) {
     if let Some(page) = &mut state.activities.page {
-        page.on_canvas = false;
+        (page.full_screen, page.on_canvas) = (false, false);
     }
 }
 

@@ -119,6 +119,11 @@ activities-page-named = { $name }, activity started by { $who }
 # $name (String) - the activity
 activities-page-close = Close { $name }
 
+# Two icons in the bar, one in the place of the other: the page on all of the monitor,
+# and back into the window.
+activities-page-whole-screen = Whole screen
+activities-page-leave-screen = Leave the whole screen
+
 # The three dots in a narrow bar: who started the activity, and its end.
 activities-page-more = More
 

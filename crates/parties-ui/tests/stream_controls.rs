@@ -180,9 +180,9 @@ fn no_press_on_the_bar_of_a_stream_asks_for_a_quality() {
         [
             "LeaveStream",
             "PopOutStream",
+            "SetFullscreen",
             "SetStreamCameraShown",
             "SetStreamDiagnostics",
-            "SetStreamFullscreen",
             "SetStreamMuted",
             "SetStreamVolume",
         ]

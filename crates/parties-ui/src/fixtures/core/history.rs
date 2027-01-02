@@ -1,6 +1,6 @@
 //! Going back and forward: the fixture's side of `model::history`.
 
-use super::{FixtureCore, streams};
+use super::{FixtureCore, activities, streams};
 use crate::{
     commands::Command,
     model::{CanvasPlace, Direction, PartyPlace, Place, ShellState, StreamName, StreamView},
@@ -17,6 +17,9 @@ impl FixtureCore {
             Command::GoForward => self.travel(state, Direction::Forward),
             other => self.apply(state, other),
         }
+        if !streams::is_room_in_view(state) {
+            activities::leave_screen(state);
+        }
         self.note(state);
     }
 
@@ -30,6 +33,9 @@ impl FixtureCore {
         // Nothing leads out of the first run but its own steps.
         if state.onboarding.is_some() {
             return;
+        }
+        if state.activities.page_on_screen().is_some() {
+            return activities::leave_screen(state);
         }
         let next = self.history.step(direction, |place| left_of(state, place));
         let Some(place) = next else {

@@ -21,7 +21,7 @@ use crate::{
         AdminChannel, AppSwitch, ChannelId, CodecChoice, Corner, HotkeyAction, InputMode, KeyChord,
         KeyHome, ListField, MentionQuery, MessageId, PartyId, PartySettingsPage, Pasted,
         PictureStep, Presence, RestoreMethod, RoomId, Secret, SettingsPage, ShareKind, StreamName,
-        StreamSource, UpdateChannel, UserId, View,
+        StreamSource, UpdateChannel, UserId, View, WholeScreen,
     },
     theme::LightId,
 };
@@ -183,9 +183,10 @@ pub enum Command {
     /// Let that small picture rest in a corner of the stream: where a drag
     /// let it go.
     MoveStreamCamera(StreamName, Corner),
-    /// Show a stream of the canvas on the whole screen, or with none go back
-    /// into the window. A stream that is not on the canvas changes nothing.
-    SetStreamFullscreen(Option<StreamName>),
+    /// Show a stream of the canvas, or the page of an activity, on the whole
+    /// screen, or with none go back into the window. What is not on the canvas
+    /// changes nothing.
+    SetFullscreen(Option<WholeScreen>),
     ToggleMute,
     /// Mute the user, or lift their mute. For who decided by a state that may
     /// be of a moment ago: said twice it is the same, and a toggle is not.

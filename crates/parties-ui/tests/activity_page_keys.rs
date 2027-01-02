@@ -118,6 +118,7 @@ fn the_keyboard_stays_with_the_page_when_what_had_it_is_gone() {
     }
     for (name, mut shell) in shells {
         let before = shell.model.snapshot().activities.page;
+        let is_over = matches!(&before, Some(page) if matches!(page.stands, PageStands::Over(_)));
         assert_eq!(shell.focused().as_deref(), Some("activity-page"), "{name}");
         for key in ["Enter", "Space"] {
             shell.key(key);
@@ -125,7 +126,8 @@ fn the_keyboard_stays_with_the_page_when_what_had_it_is_gone() {
         assert_eq!(shell.model.snapshot().activities.page, before, "{name}");
         shell.key("Tab");
         let next = shell.focused().expect("something has it");
-        assert_eq!(next, "activity-page-end", "{name}");
+        let first = ["activity-page-screen", "activity-page-end"][usize::from(is_over)];
+        assert_eq!(next, first, "{name}");
     }
 }
 

@@ -26,6 +26,9 @@ pub fn note_place(view: &mut ViewState, sources: &Sources, state: &ShellState) {
 /// still there, each as if the user had sent it. The streams of it are the one
 /// exception: nobody pressed them, so they come back behind what was opened last
 /// and take no start back.
+///
+/// A page on the whole screen is over every place and is in none of them. Either press
+/// gives the window back then and leads no further.
 pub(super) fn travel(
     view: &mut ViewState,
     sources: &Sources,
@@ -34,6 +37,10 @@ pub(super) fn travel(
 ) -> Vec<Effect> {
     // Nothing leads out of the first run but its own steps.
     if view.onboarding.is_some() {
+        return Vec::new();
+    }
+    if view.page_fills_screen() {
+        view.leave_screen();
         return Vec::new();
     }
     let mut history = core::mem::take(&mut view.history);

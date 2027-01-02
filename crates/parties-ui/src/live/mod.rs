@@ -396,11 +396,11 @@
 //!   [`limits::UNDECODABLE_NOTICE_AFTER`]: then one notice, once for a
 //!   stream.
 //! - **The whole screen** is a wish of the window the shell carries out
-//!   ([`Command::SetStreamFullscreen`], [`route::full_screen`],
-//!   [`LiveOptions::full_screen`]): the view model draws the stream alone
-//!   ([`ShellModel::full_screen`]), and the shell makes the window
-//!   as large as its screen and brings it back. It ends with the stream:
-//!   when it ends, when the user is moved, when the room is left, and
+//!   ([`Command::SetFullscreen`], [`route::full_screen`],
+//!   [`LiveOptions::full_screen`]): the view model draws the stream, or
+//!   the page of an activity, alone ([`ShellModel::full_screen`]), and the
+//!   shell makes the window as large as its screen and brings it back. It ends
+//!   with what has it: when that ends, when the user is moved, when the room is left, and
 //!   when something else takes the middle of the window.
 //! - **Sharing** asks first: the "Screen" row of the Stream menu opens
 //!   the share dialog, and the engine lists what there is
@@ -687,7 +687,7 @@
 //! | The proportions of the window of a popped-out stream while an edge is dragged | Without the host's `window::HoldShape` the window takes any shape, and the picture gets bars. The desktop shell on Windows and macOS keeps them | An aspect ratio for a window in the toolkit |
 //! | The place of the window of a popped-out stream, the corner of the camera's small picture and whether it was put away, in the next run | Remembered while the stream is watched and the client runs; a new run starts from the bottom right corner | Rows in the client database |
 //! | A preview in the camera menu | None: the menu lists names. The Video and sharing page previews a camera | A place for the picture in the menu; the engine has the preview |
-//! | `SetStreamFullscreen` without [`LiveOptions::full_screen`] | The window draws the stream alone, at the size the window has | Nothing in the window: the window on the screen is the shell's |
+//! | `SetFullscreen` without [`LiveOptions::full_screen`] | The window draws the stream or the page alone, at the size the window has | Nothing in the window: the window on the screen is the shell's |
 //! | Music after a reconnect, and on a client whose host captures no sound (every system but Windows today) | Not started again: a notice says that it stopped. Without a capture the music menu opens and "Share music" says "This device cannot capture what it plays." | Nothing for the first (decided so: `08-client-design.md` section 5.7); a capture of what the system plays on the other systems |
 //! | The volume and the mute of somebody's music in the next run | Set of the engine and heard at once; a new session starts from the default | A row in the client database |
 //! | The picture of an image that is longer than [`limits::MAX_PREVIEW_FILE_BYTES`], that states more than [`limits::MAX_PREVIEW_SIDE`] pixels a side, that is older than the newest [`limits::MAX_SHOWN_PREVIEWS`] images of the chat, or of another kind than PNG, JPEG, GIF and WebP | A file card (`Attachment::File`): the picture of an image is made from the whole file, which is fetched for it | A small picture the party makes of an image and sends on request (the protocol has none: `03-protocol-v2.md` section 7); for the older ones, the scroll position between the panel and the core |

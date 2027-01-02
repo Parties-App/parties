@@ -183,6 +183,10 @@ impl Component for BoardView {
             .child(Element::component_keyed::<Heart>("heart", board.clone()))
     }
 
+    fn after_layout(&self) {
+        self.0.keyboard_arrives();
+    }
+
     fn on_unmounted(&self) {
         self.0.board().focus.forget();
     }

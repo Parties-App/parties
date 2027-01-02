@@ -115,6 +115,11 @@ impl ActivityStanding {
 }
 
 impl Activities {
+    /// The page that has the whole screen.
+    pub fn page_on_screen(&self) -> Option<&ActivityPage> {
+        self.page.as_ref().filter(|page| page.full_screen)
+    }
+
     /// What runs in a voice channel.
     pub fn in_room(&self, room: RoomId) -> Option<&RoomActivities> {
         self.rooms.iter().find(|entry| entry.room == room)

@@ -241,7 +241,7 @@ pub fn open_at_start(model: &ShellModel, what: &str) {
              keys-not-on-system, keys-off, no-talk-not-on-system, no-talk-off, keys-on-linux, keys-in-front, \
              talks-in-front, no-talk-in-front, key-<name>, plugin-chat, plugin-pinned, plugin-reply, plugin-menu, \
              party-plugins[-<state>], activities[-<menu|kinds|many|end|line-menu|trust[-long]>], \
-             activity-page-[music-|strip-|beside-<streams>-]<width>, activity-page-<what its frame says>, \
+             activity-page-[music-|strip-|screen-|beside-<streams>-]<width>, activity-page-<what its frame says>, \
              storage-<both|pictures|plugins|nothing|no-place>, \
              report[-person|-ready|-sending|-refused[-long]] or \
              reports-<message|person|settled|deleted|hidden|long|settling|loading|failed|none|none-open|refused>"

@@ -1612,7 +1612,7 @@ fn the_stream_on_show_fills_the_screen_and_comes_back_by_the_same_command() {
         go(
             &mut view,
             &sources,
-            Command::SetStreamFullscreen(Some(SCREEN))
+            Command::SetFullscreen(Some(SCREEN.into()))
         )
         .is_empty()
     );
@@ -1624,7 +1624,7 @@ fn the_stream_on_show_fills_the_screen_and_comes_back_by_the_same_command() {
     go(
         &mut view,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     assert!(full_screen(&view, &sources));
     // What the card and the slider hold stays.
@@ -1636,7 +1636,7 @@ fn the_stream_on_show_fills_the_screen_and_comes_back_by_the_same_command() {
     assert!(full_screen(&view, &sources));
 
     // Escape and the button of the bar send the same thing.
-    go(&mut view, &sources, Command::SetStreamFullscreen(None));
+    go(&mut view, &sources, Command::SetFullscreen(None));
     assert!(!full_screen(&view, &sources) && !projected(&view));
     // The stream is still on show, in the window, with its card.
     assert!(first(&view).is_some_and(|shown| shown.diagnostics));
@@ -1648,7 +1648,7 @@ fn the_stream_on_show_fills_the_screen_and_comes_back_by_the_same_command() {
     go(
         &mut tiles,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     assert_eq!(first(&tiles), None);
     assert!(!full_screen(&tiles, &sources));
@@ -1658,7 +1658,7 @@ fn the_stream_on_show_fills_the_screen_and_comes_back_by_the_same_command() {
     go(
         &mut chat,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     assert!(!chat.watched.is_empty() && chat.watched.full_screen().is_none());
     assert!(!full_screen(&chat, &sources));
@@ -1670,7 +1670,7 @@ fn leaving_the_stream_leaves_the_whole_screen() {
     go(
         &mut view,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     let full = view;
     assert!(full_screen(&full, &sources));
@@ -2231,7 +2231,7 @@ fn a_popped_out_stream_is_watched_once_and_drawn_whatever_the_main_window_shows(
     go(
         &mut view,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     assert!(full_screen(&view, &sources));
     assert!(go(&mut view, &sources, Command::PopOutStream(SCREEN)).is_empty());
@@ -2248,7 +2248,7 @@ fn a_popped_out_stream_is_watched_once_and_drawn_whatever_the_main_window_shows(
     go(
         &mut view,
         &sources,
-        Command::SetStreamFullscreen(Some(SCREEN)),
+        Command::SetFullscreen(Some(SCREEN.into())),
     );
     assert!(!full_screen(&view, &sources), "not while it is popped out");
 

@@ -1,8 +1,8 @@
 //! What is told of each step, in order: all the page needs to move things.
 
 use poker_rules::{
-    Best, Choices, Ending, Event, Pot, PotWon, Raise, Seat, Share, Shown, Stage, Street, Viewer,
-    Why,
+    Best, Choices, Dealt, Ending, Event, Pot, PotWon, Raise, Seat, Share, Shown, Stage, Street,
+    Viewer, Why,
 };
 
 use crate::support::{Game, card, cards, deck, seat, setup};
@@ -40,9 +40,11 @@ fn a_hand_is_told_from_the_blinds_to_who_wins() {
     let deck = deck(&["Qs Qh", "As 4h", "Kd 5s"], "Qd 9h 9s 2c 3d");
     let mut game = Game::new(&setup(&[500, 500, 90], 0, (5, 10)), &deck);
     let told = |game: &Game| game.hand.seen_by(&game.last, Viewer::Seat(seat(1))).events;
-    let dealt = |number, known: Option<&str>| Event::Dealt {
-        seat: seat(number),
-        card: known.map(card),
+    let dealt = |number, known: Option<&str>| {
+        Event::Dealt(Dealt {
+            seat: seat(number),
+            card: known.map(card),
+        })
     };
     assert_eq!(
         told(&game),
@@ -149,6 +151,8 @@ fn a_hand_is_told_from_the_blinds_to_who_wins() {
     assert_eq!(game.table().stage, stage);
     assert_eq!(game.table().board, cards::<5>("Qd 9h 9s 2c 3d"));
     assert_eq!(game.stacks(), [490, 600, 0]);
+    // Seat 2 has nothing left, and is not all in any more.
+    assert!(game.table().seats.iter().all(|seat| !seat.all_in));
 }
 
 /// Nothing goes into the pot where nobody bet.

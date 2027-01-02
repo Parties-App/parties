@@ -69,6 +69,39 @@ fn what_is_secret_is_not_printed() {
     assert!(!printed[0].contains("rank"));
 }
 
+/// What a seat sees says whose it is, holds its cards, and prints none of them.
+#[test]
+fn what_a_seat_sees_is_its_own_and_does_not_print_its_cards() {
+    let mut random = Random(5);
+    let printed: Vec<_> = (0..20)
+        .map(|_| {
+            let (hand, happened) =
+                Hand::start(&setup(&[90; 3], 0, (5, 10)), &random.deck()).unwrap();
+            let seen = hand.seen_by(&happened, Viewer::Seat(seat(1)));
+            assert_eq!(seen.viewer, Viewer::Seat(seat(1)));
+            let own = seen.table.own.unwrap();
+            let dealt: Vec<_> = seen
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Dealt(dealt) => dealt.card,
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(dealt, own.cards);
+            format!("{seen:?} {seen:#?}")
+        })
+        .collect();
+    assert!(printed[0].contains("Own") && printed[0].contains("Dealt"));
+    assert!(printed.iter().all(|other| *other == printed[0]));
+    assert!(!printed[0].contains("rank"));
+    let (hand, happened) = Hand::start(&setup(&[90; 3], 0, (5, 10)), &random.deck()).unwrap();
+    assert_eq!(
+        hand.seen_by(&happened, Viewer::Watcher).viewer,
+        Viewer::Watcher
+    );
+}
+
 /// The cards seat `viewer` can know when `steps` were played, by their place in
 /// the deck: its own, those on the table, and those shown.
 fn known_places(hand: &Hand, count: usize, own: usize, order: &[u8]) -> Vec<usize> {

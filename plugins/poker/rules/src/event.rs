@@ -25,11 +25,7 @@ pub enum Event {
         all_in: bool,
     },
     /// A seat is dealt one of its two cards.
-    Dealt {
-        seat: Seat,
-        /// `None` for who may not know it.
-        card: Option<Card>,
-    },
+    Dealt(Dealt),
     /// Somebody is next, and may do this.
     Next(Choices),
     Checked(Seat),
@@ -54,6 +50,23 @@ pub enum Event {
     Won(PotWon),
     /// The hand was given up; everybody has what they came with.
     BrokenOff,
+}
+
+/// A card on its way to a seat.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Dealt {
+    pub seat: Seat,
+    /// `None` for who may not know it.
+    pub card: Option<Card>,
+}
+
+/// Not the card, which is for one seat and for no log.
+impl fmt::Debug for Dealt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Dealt")
+            .field("seat", &self.seat)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why chips were bet.
@@ -137,10 +150,10 @@ impl Happened {
         self.0
             .iter()
             .map(|step| match step {
-                Step::Dealt { seat, card } => Event::Dealt {
+                Step::Dealt { seat, card } => Event::Dealt(Dealt {
                     seat: *seat,
                     card: viewer.is(*seat).then_some(*card),
-                },
+                }),
                 Step::Open(event) => event.clone(),
             })
             .collect()

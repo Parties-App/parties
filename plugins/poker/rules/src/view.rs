@@ -27,6 +27,8 @@ impl Viewer {
 /// All that one [`Viewer`] may know: made to be sent to them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seen {
+    /// Whose view it is. That of a seat is for nobody else.
+    pub viewer: Viewer,
     /// How the hand stands, after the events.
     pub table: Table,
     /// What happened, in order.
@@ -66,7 +68,7 @@ pub struct SeatView {
 }
 
 /// The cards of who looks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Own {
     pub cards: [Card; 2],
     /// What they make with the cards on the table so far.
@@ -98,6 +100,13 @@ pub enum Ending {
     BrokenOff,
 }
 
+/// Not the cards, nor what they make: they are for one seat and for no log.
+impl fmt::Debug for Own {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Own").finish_non_exhaustive()
+    }
+}
+
 /// As a watcher sees it.
 impl fmt::Debug for Hand {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -117,6 +126,7 @@ impl Hand {
     #[must_use]
     pub fn seen_by(&self, happened: &Happened, viewer: Viewer) -> Seen {
         Seen {
+            viewer,
             table: self.table(viewer),
             events: happened.seen_by(viewer),
         }
@@ -155,7 +165,7 @@ impl Player {
             stack: self.stack,
             bet: self.bet,
             folded: self.folded,
-            all_in: !over && !self.folded && self.stack == 0,
+            all_in: !over && self.stack == 0,
         }
     }
 }

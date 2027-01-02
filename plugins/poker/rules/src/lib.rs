@@ -14,6 +14,17 @@
 //! [`Hand::seen_by`] makes, for one [`Viewer`]. Printed for debugging, the
 //! three show what a watcher sees.
 //!
+//! The [`Seen`] of a seat holds the cards of that seat and is for it alone: it
+//! says whose it is ([`Seen::viewer`]) and goes to nobody else. Printed, it
+//! leaves those cards out.
+//!
+//! # Somebody who leaves
+//!
+//! A hand knows nobody who leaves. Who does so in the middle of one keeps the
+//! seat until it is their turn; then the server part folds for them. Before
+//! that they can still win, when all others fold or nobody has to be asked any
+//! more.
+//!
 //! # Rules where tables differ
 //!
 //! - **Opening the betting again.** The least raise is the last full raise of
@@ -46,7 +57,7 @@ mod view;
 
 pub use best::{Best, Called, Strength};
 pub use card::{Card, Rank, Suit};
-pub use event::{Event, Happened, PotWon, Share, Shown, Why};
+pub use event::{Dealt, Event, Happened, PotWon, Share, Shown, Why};
 pub use hand::{ActError, Action, Choices, Hand, HandOver, Raise, Street};
 pub use pots::Pot;
 pub use seat::{SEATS, Seat};

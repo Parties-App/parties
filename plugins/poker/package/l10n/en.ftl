@@ -54,6 +54,8 @@ millions = { $chips }m
 seat-all-in = All in
 seat-away = Away
 seat-no-chips = No chips
+# The same with the time their seat is kept beside it: as short as can be.
+seat-out = Out
 seat-free = Free
 sit-down = Sit down
 sit-down-at = Sit down on seat { $seat }

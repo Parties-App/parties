@@ -260,7 +260,7 @@ fn whoever_is_out_of_chips_buys_in_again() {
     assert_eq!(bar[2..], ["Leave the table", "Buy in for 200"]);
     around.pass(15_000);
     assert_eq!(around.seat(1, 1), "Ben, 0 chips");
-    assert_eq!(in_seat(&around, 1, 1), ["Ben", "No chips", "5:00"]);
+    assert_eq!(in_seat(&around, 1, 1), ["Ben", "Out", "5:00"]);
     let more = "Buy in again for 200. The balance of the session counts it. \
                 Your seat is kept for 5:00 once the others play.";
     let does = ["Leave the table", "Buy in for 200"];
@@ -284,7 +284,7 @@ fn the_seat_of_who_has_no_chips_is_kept_for_a_time() {
     around.pass(16_000);
     let kept = around.told(2).seats[1].out.expect("they have none");
     assert_eq!(kept.paused_at_ms, None, "the others play on");
-    assert_eq!(in_seat(&around, 1, 1), ["Ben", "No chips"]);
+    assert_eq!(in_seat(&around, 1, 1), ["Ben", "Out"]);
     let before = around.bar(2);
     around.pass(1_000);
     let bar = around.bar(2);

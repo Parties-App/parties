@@ -245,11 +245,12 @@ fn lines(moment: &Moment<'_>, sitting: &Sitting, (width, room): (f32, f32)) -> [
         Says::Won(chips) => line(fitting("+", chips, room), detail, won()),
         Says::AllIn => line(message("seat-all-in").into(), detail, turn()),
         Says::Away(kept) => kept_for("seat-away", kept, moment.now_ms),
-        // The word alone is as wide as the plate of an upright page.
+        // The words alone are as wide as the plate of an upright page. Beside the
+        // time there is no room for them on the smallest wide one.
         Says::NoChips(_) if width < 90.0 => {
             line(message("seat-no-chips").into(), detail, ivory_quiet())
         }
-        Says::NoChips(kept) => kept_for("seat-no-chips", kept, moment.now_ms),
+        Says::NoChips(kept) => kept_for("seat-out", kept, moment.now_ms),
         Says::Chips(chips) => line(fitting("", chips, room), detail, ivory_quiet()),
     };
     let name = line(who(sitting.member), TextRole::Label, ivory());

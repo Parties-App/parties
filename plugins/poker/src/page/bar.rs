@@ -56,6 +56,14 @@ impl Room {
         AROUND + words * if self.is_touch { TOUCH_WORDS } else { 1.0 }
     }
 
+    const fn lying_height(&self) -> f32 {
+        if self.is_touch {
+            LYING_FOR_A_FINGER
+        } else {
+            LYING
+        }
+    }
+
     /// How wide each of so many buttons beside each other is, in a bar that is
     /// not lying.
     pub fn each(&self, buttons: u8) -> f32 {
@@ -71,6 +79,10 @@ pub const LYING_GAP: f32 = 12.0;
 const PADDING: f32 = 12.0;
 pub const GAP: f32 = 8.0;
 const LYING: f32 = 96.0;
+/// On a phone: the client makes the amounts and the slider 44 high each, and they
+/// stand below each other. It is so in every form of the bar, or the table would
+/// jump with each turn.
+const LYING_FOR_A_FINGER: f32 = 112.0;
 const UPRIGHT: f32 = 148.0;
 const SMALL: f32 = 112.0;
 /// With buttons below what is said, of which each word counts.
@@ -93,10 +105,10 @@ pub enum Bar<'a> {
 }
 
 impl Bar<'_> {
-    pub fn height(&self, form: Form) -> f32 {
-        match (self, form) {
-            (_, Form::Lying) => LYING,
-            (Self::Turn(bar), _) => turn_height(form, bar.is_raising()),
+    pub fn height(&self, room: Room) -> f32 {
+        match (self, room.form) {
+            (_, Form::Lying) => room.lying_height(),
+            (Self::Turn(bar), _) => turn_height(room, bar.is_raising()),
             (Self::Say { say, .. }, Form::Upright) if !say.does.is_empty() => UPRIGHT_ASKING,
             (_, Form::Upright) => UPRIGHT,
             (_, Form::Small) => SMALL,
@@ -111,17 +123,17 @@ impl Bar<'_> {
         match (self, room.form) {
             (Self::Turn(bar), Form::Lying) => bar.lying(room),
             (Self::Turn(bar), _) => bar.upright(room),
-            (Self::Say { say, stack, press }, form) => {
-                says(say, *stack, *press, (room, self.height(form)))
+            (Self::Say { say, stack, press }, _) => {
+                says(say, *stack, *press, (room, self.height(room)))
             }
         }
     }
 }
 
 /// How high the bar of a turn is.
-pub fn turn_height(form: Form, is_raising: bool) -> f32 {
-    match (form, is_raising) {
-        (Form::Lying, _) => LYING,
+pub fn turn_height(room: Room, is_raising: bool) -> f32 {
+    match (room.form, is_raising) {
+        (Form::Lying, _) => room.lying_height(),
         (Form::Upright, false) => UPRIGHT,
         (Form::Upright, true) => UPRIGHT_RAISING,
         (Form::Small, false) => SMALL,
@@ -130,11 +142,11 @@ pub fn turn_height(form: Form, is_raising: bool) -> f32 {
 }
 
 /// A bar in one line.
-pub fn lying(all: impl IntoIterator<Item = Thing>) -> Thing {
+pub fn lying(room: Room, all: impl IntoIterator<Item = Thing>) -> Thing {
     row()
         .key("bar")
         .width(share(1.0))
-        .height(LYING)
+        .height(room.lying_height())
         .paddings(0.0, LYING_PADDING, 0.0, LYING_PADDING)
         .gap(LYING_GAP)
         .align(Align::Center)
@@ -191,7 +203,7 @@ fn says(
         .with(strong)
         .with_all(more);
     if is_lying {
-        return lying(std::iter::once(words.into()).chain(does));
+        return lying(room, std::iter::once(words.into()).chain(does));
     }
     let mut all = vec![words.into()];
     if !does.is_empty() {

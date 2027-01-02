@@ -1,5 +1,6 @@
 //! The same hand twice, with other cards for the others: until the result is
-//! told, a page has to be the same both times, whatever these cards make of it.
+//! told, a page has to be the same both times, whatever these cards make of it,
+//! and so has the line under the channel, which one sees beside it.
 //!
 //! Random people play up to that hand and through it, with few chips, so that
 //! most of them end with everybody all in. Meanwhile pages are opened and closed,
@@ -24,6 +25,7 @@ struct Look {
     step: u32,
     member: MemberId,
     page: String,
+    line: Option<String>,
 }
 
 struct Played {
@@ -177,6 +179,8 @@ impl Game {
     }
 
     fn looks(&mut self) {
+        let room = &self.around.room;
+        let line = room.server().party().status(room.activity());
         for member in self.around.views.keys() {
             let page = self.around.page(*member);
             let is_told = page.look(|page: &Page, _| page.tells_the_result());
@@ -185,6 +189,7 @@ impl Game {
                     step: self.step,
                     member: *member,
                     page: format!("{:?}", page.nodes()),
+                    line: line.clone(),
                 });
             }
         }
@@ -225,6 +230,7 @@ fn until_the_result_is_told_a_page_is_the_same_whatever_the_others_have() {
             (ours.filter(knows).collect(), theirs.filter(knows).collect());
         assert_eq!(ours.len(), theirs.len(), "{seed}: told at another time");
         for (one, other) in ours.into_iter().zip(theirs) {
+            assert_eq!(one.line, other.line, "game {seed}, step {}", one.step);
             assert!(
                 one == other,
                 "game {seed}, step {}, member {}:\n{}\n\n{}",

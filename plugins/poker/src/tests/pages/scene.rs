@@ -22,16 +22,19 @@ pub struct Seat {
 
 #[derive(Debug)]
 pub struct Scene {
+    /// The picture of the table: its middle, and how large it is.
+    pub cloth: Option<(Point, Point)>,
     /// From the lower side on, clockwise.
     pub seats: Vec<Seat>,
     /// How many seats are drawn at least when some are free.
     pub drawn: usize,
     pub board: [Point; 5],
-    pub card_high: f32,
+    /// How large a card on the table is, and the place for one that is not there.
+    pub card: Point,
     pub pot: Point,
     pub pot_words: Point,
     pub own_cards: [Point; 2],
-    pub own_high: f32,
+    pub own_card: Point,
     pub own_plate: Point,
     /// By how much a seat that is taken is higher than its place: the ring of the
     /// time goes over its upper edge.
@@ -39,7 +42,8 @@ pub struct Scene {
     /// How far two cards of one seat are from each other.
     pub back_gap: f32,
     pub face_gap: f32,
-    pub face_high: f32,
+    pub back: Point,
+    pub face: Point,
     /// How much room the number of a bet has on the smallest page.
     pub bet_room: f32,
 }
@@ -92,39 +96,45 @@ fn wide(seats: &[Lying], own_plate: f32) -> Scene {
             disc: ((x - side * 60.0).clamp(12.0, 836.0), y + 7.0),
         }
     });
+    let (left, top, wide, high) = (82.0, 78.0, 704.0, 440.0);
+    let middle = inside((left + wide / 2.0, top + high / 2.0));
     Scene {
+        cloth: Some((middle, (wide, high))),
         seats: seats.collect(),
         drawn: 6,
         board: [258.0, 346.0, 434.0, 522.0, 610.0].map(|x| inside((x, 280.5))),
-        card_high: 109.0,
+        card: (78.0, 109.0),
         pot: inside((397.0, 394.0)),
         pot_words: inside((530.0, 370.0)),
         own_cards: [inside((400.0, 478.0)), inside((466.0, 478.0))],
-        own_high: 121.0,
+        own_card: (87.0, 121.0),
         own_plate: inside((own_plate, 525.0)),
         ring: 3.5,
         back_gap: 19.0,
         face_gap: 24.0,
-        face_high: 62.0,
+        back: (28.0, 39.0),
+        face: (44.0, 62.0),
         bet_room: 90.0 * 0.67,
     }
 }
 
 fn upright(seats: Vec<Seat>) -> Scene {
     Scene {
+        cloth: Some(((195.0, 250.0), (334.0, 414.0))),
         seats,
         drawn: 6,
         board: [91.0, 143.0, 195.0, 247.0, 299.0].map(|x| (x, 200.0)),
-        card_high: 66.0,
+        card: (47.0, 66.0),
         pot: (157.0, 278.0),
         pot_words: (235.0, 262.0),
         own_cards: [(168.0, 348.0), (221.0, 348.0)],
-        own_high: 97.0,
+        own_card: (69.0, 97.0),
         own_plate: (195.0, 432.0),
         ring: 2.5,
         back_gap: 14.0,
         face_gap: 18.0,
-        face_high: 45.0,
+        back: (21.0, 29.0),
+        face: (32.0, 45.0),
         bet_room: 90.0 * 0.8,
     }
 }
@@ -160,16 +170,17 @@ fn upright_of_six(has_own: bool) -> Scene {
     upright(seats)
 }
 
-/// The others beside each other, each 64 wide or as much less as there is.
-fn in_a_row(others: usize, width: f32) -> (Vec<Seat>, f32, f32) {
+/// The others beside each other, each 64 wide or as much less as there is, with
+/// how large the backs of their cards are.
+fn in_a_row(others: usize, width: f32) -> (Vec<Seat>, Point, f32, f32) {
     let each = (width / others as f32).min(64.0);
     // Close together the cards are smaller too.
-    let (card, gap) = if each < 52.0 {
-        (10.0, 6.0)
+    let (back, gap) = if each < 52.0 {
+        ((10.0, 14.0), 6.0)
     } else {
-        (14.0, 8.0)
+        ((14.0, 20.0), 8.0)
     };
-    let beside = ((each - card - gap) / 2.0).min(20.0);
+    let beside = ((each - back.0 - gap) / 2.0).min(20.0);
     let left = width / 2.0 - each * others as f32 / 2.0;
     let seats = (0..others).map(|nth| {
         let x = left + each * (nth as f32 + 0.5);
@@ -181,17 +192,18 @@ fn in_a_row(others: usize, width: f32) -> (Vec<Seat>, f32, f32) {
             disc: ((x - 16.0).max(10.0), 24.0),
         }
     });
-    (seats.collect(), gap, (each - 2.0) * 0.83)
+    (seats.collect(), back, gap, (each - 2.0) * 0.83)
 }
 
 fn row(scene: Scene, own: Option<Seat>, others: usize, width: f32) -> Scene {
-    let (row, back_gap, bet_room) = in_a_row(others, width);
+    let (row, back, back_gap, bet_room) = in_a_row(others, width);
     Scene {
         seats: own.into_iter().chain(row).collect(),
         drawn: 0,
+        back,
         back_gap,
+        face: (21.0, 29.0),
         face_gap: 17.0,
-        face_high: 29.0,
         bet_room,
         ring: 2.0,
         ..scene
@@ -208,16 +220,22 @@ pub fn scene(size: Point, sitting: usize, has_own: bool) -> Option<Scene> {
         UPRIGHT if sitting <= 6 => upright_of_six(has_own),
         UPRIGHT => {
             let own = has_own.then(|| own((343.0, 432.0), (93.0, 406.0)));
-            row(upright(Vec::new()), own, others, 390.0)
+            let scene = Scene {
+                // Lower, for the row stands above it.
+                cloth: Some(((195.0, 265.0), (310.0, 384.0))),
+                ..upright(Vec::new())
+            };
+            row(scene, own, others, 390.0)
         }
         SMALL => {
             let scene = Scene {
+                cloth: None,
                 board: [72.0, 121.0, 170.0, 219.0, 268.0].map(|x| (x, 144.0)),
-                card_high: 60.0,
+                card: (43.0, 60.0),
                 pot: (40.0, 212.0),
                 pot_words: (40.0, 230.0),
                 own_cards: [(105.0, 216.0), (145.0, 216.0)],
-                own_high: 70.0,
+                own_card: (50.0, 70.0),
                 own_plate: (260.0, 226.0),
                 ..upright(Vec::new())
             };

@@ -13,6 +13,9 @@ use crate::tests::support::{deck, number};
 /// The narrowest page with the wide table, and the phone.
 const NARROW: (f32, f32) = (640.0, 520.0);
 const PHONE: (f32, f32) = (390.0, 639.0);
+/// As large as the scene is on the narrowest page under a finger: 372 of 576 are
+/// left of its height.
+const NARROW_TOUCH: f32 = 0.645;
 
 /// How wide words of a button are in the bold text of 13 of the client, measured
 /// in its font. The figures and commas are counted alone.
@@ -243,6 +246,50 @@ fn in_scene(words: &str) -> f32 {
         .sum()
 }
 
+/// Who is away and who is out have a time beside that word.
+#[test]
+fn how_long_a_seat_is_kept_is_not_cut_on_a_plate() {
+    let cards = deck(&["Ah 3c", "Qh 9c"], "Qd 9s 4h 2c As");
+    let mut state = Around::dealt(2, cards, &[]).told(1);
+    state.hand = None;
+    for paused_at_ms in [None, Some(0)] {
+        let kept = parties_plugin::text::Timed {
+            start_ms: 0,
+            end_ms: 300_000,
+            paused_at_ms,
+        };
+        let has_page = true;
+        state.seats[0].away = Some(crate::talk::Away { kept, has_page });
+        (state.seats[1].chips, state.seats[1].out) = (0, Some(kept));
+        let mut page: TestPage<Page> = TestPage::new(9);
+        page.hear(&state);
+        for size in [WIDE, NARROW] {
+            page.change(|context| sized(context, size));
+            for (seat, word) in [("seat 0", "Away"), ("seat 1", "Out")] {
+                let nodes = page.nodes();
+                let all: Vec<_> = below(&page, seat)
+                    .into_iter()
+                    .map(|at| &nodes[at])
+                    .collect();
+                let has = all.iter().any(
+                    |node| matches!(&node.element, Any::Text(label) if say(&label.text) == word),
+                );
+                assert!(has, "{word}");
+                let is_time = |element: &Any| match element {
+                    Any::Clock(_) => true,
+                    Any::Text(label) => say(&label.text) == "5:00",
+                    _ => false,
+                };
+                assert!(all.iter().any(|node| is_time(&node.element)), "{word}");
+                let needs = in_scene(word) + 4.0 + in_scene("5:00");
+                assert!(needs <= (116.0 - 12.0) * NARROW_TOUCH, "{word}");
+            }
+        }
+        // That of who is out is called as ever.
+        assert_eq!(super::room::name(&page, "seat 1"), "Ben, 0 chips");
+    }
+}
+
 /// On a plate and below a picture all of it is there, or so many millions.
 #[test]
 fn a_million_is_not_cut_at_a_seat() {
@@ -251,14 +298,17 @@ fn a_million_is_not_cut_at_a_seat() {
         let mut around = Around::dealt(players, cards, &million());
         around.open(20);
         let looks = |around: &mut Around, seen: &mut Vec<String>| {
-            for (size, scale) in [
-                (BESIDE, 0.94),
-                (NARROW, 0.67),
-                (UPRIGHT, 0.9),
-                (PHONE, 0.806),
-                (SMALL, 0.81),
+            for (size, is_touch, scale) in [
+                (BESIDE, false, 0.94),
+                (NARROW, false, 0.67),
+                // The bar is higher, and the table has less.
+                (NARROW, true, NARROW_TOUCH),
+                (UPRIGHT, false, 0.9),
+                (PHONE, true, 0.806),
+                (SMALL, true, 0.81),
             ] {
                 around.size(20, size);
+                around.at(20, |page| page.change(|context| context.touch = is_touch));
                 let page = around.page(20);
                 for seat in 0..players {
                     for at in below(page, &format!("seat {seat}")) {

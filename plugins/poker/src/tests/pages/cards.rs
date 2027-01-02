@@ -1,7 +1,7 @@
 //! A card as it is drawn: its picture, and what lies over it in its shape.
 
 use parties_plugin::client::Any;
-use parties_plugin::client::build::{Color, Fill, Picture};
+use parties_plugin::client::build::{Color, Fill, Length, Picture};
 use parties_plugin::testing::TestPage;
 
 use super::scene::Point;
@@ -15,7 +15,16 @@ pub struct Drawn {
     /// It has a line around it, for it does.
     pub has_line: bool,
     pub at: Point,
+    pub size: Point,
     pub degrees: f32,
+}
+
+/// How large something in the scene is.
+pub fn pixels(size: (Length, Length)) -> Point {
+    let (Length::Pixels(width), Length::Pixels(height)) = size else {
+        panic!("{size:?}")
+    };
+    (width, height)
 }
 
 /// The card with this key.
@@ -40,6 +49,7 @@ pub fn card(page: &TestPage<Page>, key: &str) -> Drawn {
         is_pale: false,
         has_line: false,
         at: (place.x, place.y),
+        size: pixels((node.style.width, node.style.height)),
         degrees: place.degrees,
     };
     for over in children {

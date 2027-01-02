@@ -146,7 +146,7 @@ impl TurnBar<'_> {
             bar.extend([line(), all_in.width(RAISE)]);
         }
         let Some(range) = self.range() else {
-            return bar::lying(bar);
+            return bar::lying(room, bar);
         };
         let words = (!is_narrow).then(|| {
             text::<Act>(message("raise-to"))
@@ -182,7 +182,7 @@ impl TurnBar<'_> {
             .with(self.slider(&range));
         bar.extend((!is_narrow).then(line));
         bar.extend([chooses.into(), self.raise(&range).width(raise)]);
-        bar::lying(bar)
+        bar::lying(room, bar)
     }
 
     /// Below each other, for a place that is higher than wide.
@@ -210,7 +210,7 @@ impl TurnBar<'_> {
             bar.push(self.slider(range));
             bar.extend((form == Form::Upright).then(|| amounts.into()));
             bar.push(raises.into());
-            return bar::upright(bar::turn_height(form, true), bar);
+            return bar::upright(bar::turn_height(room, true), bar);
         }
         let opens = range.map(|_| -> Thing {
             button(message("raise"), Act::OpenRaise(self.raising.turn))
@@ -232,7 +232,7 @@ impl TurnBar<'_> {
             .with(call)
             .with_all(raises.map(|button| button.width(share(1.0))));
         bar.push(buttons.into());
-        bar::upright(bar::turn_height(form, false), bar)
+        bar::upright(bar::turn_height(room, false), bar)
     }
 
     /// "Your turn, 0:06", and below it how much of the time is left.

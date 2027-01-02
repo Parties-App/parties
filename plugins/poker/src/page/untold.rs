@@ -3,8 +3,8 @@
 //! The server part says at once how a hand ended, and the page shows it when the
 //! cards and the chips have come ([`Film`](super::motion::Film)). Until then
 //! everything the end changed is as it was before: the balances and the number
-//! of hands, the blinds and when they grow, what one may press, who is out of
-//! chips. This is the one place that knows what that is; the rest of the page
+//! of hands, the blinds and when they grow, who is out of chips, and what one may
+//! press, but for what one did since. This is the one place that knows what that is; the rest of the page
 //! shows the state it is given.
 //!
 //! What has nothing to do with the cards is told at once: who came, who left,
@@ -34,7 +34,10 @@ pub fn until_told(state: &State, before: Option<State>) -> State {
     });
     let seats = seats.collect();
     let (growth, session, you) = match before {
-        Some(before) => (before.terms.growth, before.session, before.you),
+        Some(before) => {
+            let you = still(before.you, state.you);
+            (before.terms.growth, before.session, you)
+        }
         None => (None, unknown(&state.session), NOTHING),
     };
     State {
@@ -58,6 +61,17 @@ const NOTHING: You = You {
     buy_in: false,
     play_again: false,
 };
+
+/// What one might do before the end and may do now. What is new tells how the hand
+/// ended; what is gone one has done since, or somebody else has, and the cards
+/// have no part in it.
+const fn still(before: You, now: You) -> You {
+    You {
+        sit_down: before.sit_down && now.sit_down,
+        buy_in: before.buy_in && now.buy_in,
+        play_again: before.play_again && now.play_again,
+    }
+}
 
 /// The chips of somebody who played the hand. Who lost all may have bought in
 /// since.

@@ -15,6 +15,7 @@
 //! | `table`, `seats`, `cards`, `chips` | The scene |
 //! | `bar`, `turn`, `raise`, `say` | The bar below it |
 //! | `session` | Who won and lost what |
+//! | `pressed` | What was pressed, and which state is the answer |
 //! | `names`, `look` | What things are called, and their colours |
 
 mod bar;
@@ -25,6 +26,7 @@ mod moment;
 mod motion;
 pub mod names;
 pub mod place;
+mod pressed;
 mod raise;
 mod say;
 mod seats;
@@ -33,6 +35,7 @@ mod table;
 mod turn;
 mod untold;
 
+use parties_plugin::MemberId;
 use parties_plugin::client::build::{
     Align, Justify, TextRole, button, column, row, share, stack, text,
 };
@@ -47,13 +50,12 @@ use moment::Moment;
 use motion::Film;
 use names::{card_name, grouped, hand, next_second};
 use place::Which;
+use pressed::{Pressed, is_to_be_had};
 use raise::{Raising, Range};
 use session::Session;
 use turn::TurnBar;
 use untold::until_told;
 
-/// The server part answers sooner. When it does not, one can press again.
-const ANSWERED_MS: u64 = 3_000;
 /// Around everything, and between what lies beside each other.
 const EDGE: f32 = 12.0;
 /// The line over the upright table.
@@ -72,13 +74,6 @@ pub enum Act {
     CloseRaise,
     OpenSession,
     CloseSession,
-}
-
-/// Something was pressed, and there is no answer yet.
-#[derive(Clone, Copy)]
-struct Pressed {
-    press: Press,
-    until_ms: u64,
 }
 
 #[derive(Default)]
@@ -107,7 +102,7 @@ impl ClientPart for Page {
         self.now_ms = client.now();
         self.film.goes_on(self.now_ms);
         match event {
-            Event::Said(state) => self.hears(state, client.context().still),
+            Event::Said(state) => self.hears(state, client.context()),
             Event::Act(act) => self.does(act, client),
             Event::Context if client.context().still => self.film.rests(),
             Event::Context | Event::Woke | Event::Garbled(_) | Event::Members(_) => {}
@@ -151,14 +146,14 @@ impl ClientPart for Page {
 }
 
 impl Page {
-    fn hears(&mut self, state: State, is_still: bool) {
+    fn hears(&mut self, state: State, context: &Context) {
         let turn = state.turn;
         self.raising = self.raising.filter(|raising| raising.turn == turn);
-        // Anything else may be the answer to what was no turn.
-        self.pressed = self.pressed.filter(|pressed| {
-            matches!(pressed.press.act, talk::Act::Play(_)) && pressed.press.seen == turn
-        });
-        self.film.shows(&state, self.now_ms, is_still);
+        // By what is so now, and not by what the page says of it yet: one waits
+        // for no answer that has come.
+        let waits = |pressed: &Pressed| pressed.waits(&state, context.me.id);
+        self.pressed = self.pressed.filter(waits);
+        self.film.shows(&state, self.now_ms, context.still);
         let shown = self.state.take();
         // Of a hand whose end was still to come there is an end now.
         let then = self.then.take().filter(|then| then.turn.hand != turn.hand);
@@ -178,13 +173,13 @@ impl Page {
     /// Whether the page shows what this press was made for. An amount that is
     /// another one by now was not meant, and a wrong bet is worse than one press
     /// more: nothing is sent, and the next press is for what is there.
-    fn still_offers(&self, press: &Press, state: &State) -> bool {
+    fn still_offers(&self, press: &Press, state: &State, me: MemberId) -> bool {
         match press.act {
             talk::Act::Play(Action::RaiseTo(to)) => {
                 press.seen == state.turn && self.raises_to(state) == Some(to)
             }
             talk::Act::SitDown(_) | talk::Act::BuyIn | talk::Act::PlayAgain => {
-                press.stack == state.terms.stack
+                is_to_be_had(press, state, me)
             }
             talk::Act::Play(_) | talk::Act::Leave | talk::Act::Back => true,
         }
@@ -210,13 +205,11 @@ impl Page {
         let turn = state.turn;
         match act {
             Act::Press(press) => {
-                let counts = self.pressed.is_none() && self.still_offers(&press, state);
+                let me = client.context().me.id;
+                let counts = self.pressed.is_none() && self.still_offers(&press, state, me);
                 // What the client part cannot even keep did not happen.
                 if counts && client.send(&press).is_ok() {
-                    self.pressed = Some(Pressed {
-                        press,
-                        until_ms: self.now_ms + ANSWERED_MS,
-                    });
+                    self.pressed = Some(Pressed::new(press, self.now_ms));
                 }
             }
             Act::RaiseTo(seen, to) if seen == turn => {
@@ -245,7 +238,7 @@ impl Page {
         }
     }
 
-    fn moment<'a>(&'a self, state: &'a State, me: parties_plugin::MemberId) -> Moment<'a> {
+    fn moment<'a>(&'a self, state: &'a State, me: MemberId) -> Moment<'a> {
         Moment {
             state,
             look: self.film.look(),
@@ -256,7 +249,7 @@ impl Page {
     }
 
     /// When the page is another one though nothing happened.
-    fn next_change(&self, me: parties_plugin::MemberId) -> Option<u64> {
+    fn next_change(&self, me: MemberId) -> Option<u64> {
         let state = self.state.as_ref()?;
         let moment = self.moment(state, me);
         let said = moment.own_turn().is_none().then(|| say::say(&moment));
@@ -337,6 +330,11 @@ impl Drawn<'_> {
         };
         // While one raises, the table needs that room more.
         let has_head = form != Form::Lying && !bar.is_raising();
+        let room = Room {
+            form,
+            width: width - beside,
+            is_touch: self.is_touch,
+        };
         let head = has_head.then(|| self.head());
         let play = column()
             .key("play")
@@ -345,11 +343,7 @@ impl Drawn<'_> {
             .gap(EDGE)
             .with_all(head)
             .with(table)
-            .with(bar.drawn(Room {
-                form,
-                width: width - beside,
-                is_touch: self.is_touch,
-            }));
+            .with(bar.drawn(room));
         let session = |is_panel| Session {
             state,
             me: self.moment.me,
@@ -368,7 +362,7 @@ impl Drawn<'_> {
         let mut all = vec![page.into()];
         if is_over {
             // As large as it is and no more: the bar below it stays free.
-            let high = height - bar.height(form) - EDGE;
+            let high = height - bar.height(room) - EDGE;
             let wide = if form == Form::Lying { PANEL } else { width };
             all.push(inset(session(true).drawn(wide, high)));
         } else if has_head || form == Form::Lying && !is_beside {

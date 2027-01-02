@@ -1,7 +1,7 @@
 //! The bar of a turn: what it offers, and what goes to the server part.
 
 use parties_plugin::client::Any;
-use parties_plugin::client::build::Weight;
+use parties_plugin::client::build::{Length, Weight};
 use parties_plugin::testing::TestPage;
 use poker_rules::{Action, Raise, Stage};
 
@@ -285,6 +285,48 @@ fn what_was_chosen_stays_for_the_turn_and_no_longer() {
     );
     page.press("open raise");
     assert_eq!(slider(&page).0, 40.0);
+}
+
+/// A finger needs 44 for the amounts and as much for the slider below them. The
+/// bar is as high when it says something too, or the table would jump.
+#[test]
+fn the_lying_bar_is_higher_under_a_finger_whatever_it_has() {
+    let (mut page, state) = turn();
+    let mut all_in = state.clone();
+    let hand = all_in.hand.as_mut().expect("a hand");
+    let Stage::Next(choices) = &mut hand.seen.table.stage else {
+        panic!("a turn")
+    };
+    choices.raise = Raise::AllIn { to: 200 };
+    all_in.turn.number += 2;
+    let mut others = all_in.clone();
+    others.hand = None;
+    for (is_touch, high) in [(false, 96.0), (true, 112.0)] {
+        for state in [&state, &all_in, &others] {
+            page.hear(state);
+            for size in [(640.0, 520.0), WIDE, super::room::BESIDE] {
+                page.change(|context| {
+                    sized(context, size);
+                    context.touch = is_touch;
+                });
+                let bar = &page.node("bar").style;
+                assert_eq!(bar.height, Length::Pixels(high), "{size:?}");
+                if size.0 < 1_000.0 {
+                    page.press("open session");
+                    let panel = page.node("session").style.height;
+                    let left = size.1 - high - 3.0 * 12.0;
+                    assert_eq!(panel, Length::Pixels(left), "{size:?}");
+                    page.press("close session");
+                }
+            }
+        }
+    }
+    // Below each other each button has its own line already.
+    page.hear(&state);
+    for (size, high) in [(UPRIGHT, 148.0), (SMALL, 112.0)] {
+        page.change(|context| sized(context, size));
+        assert_eq!(page.node("bar").style.height, Length::Pixels(high));
+    }
 }
 
 /// What a page that is behind sends is for the turn it showed.

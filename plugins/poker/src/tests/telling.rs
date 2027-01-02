@@ -214,29 +214,6 @@ fn a_hand_that_goes_on_is_told_at_once_with_all_that_waited() {
     assert_eq!(game.page(7).last().turn, game.state().turn);
 }
 
-#[test]
-fn the_line_says_who_is_next_or_what_is_waited_for() {
-    let mut game = Game::new();
-    assert_eq!(game.line(), "line-empty");
-    game.sit(1, 0);
-    assert_eq!(game.line(), "line-waiting");
-    game.sit(2, 1);
-    game.sit(3, 2);
-    assert_eq!(game.line(), "line-between(players: 3)");
-    game.pass(PAUSE_MS);
-    assert_eq!(game.line(), "line-to-play(players: 3, next: 1)");
-    game.fold();
-    assert_eq!(game.line(), "line-to-play(players: 3, next: 2)");
-    game.fold();
-    assert_eq!(game.line(), "line-between(players: 3)");
-    for member in [1, 2, 3] {
-        game.press(member, Act::Leave);
-    }
-    assert_eq!(game.line(), "line-empty");
-    game.restart(true);
-    assert_eq!(game.line(), "line-empty", "a server that starts has none");
-}
-
 /// The states of `docs/design/specs/plugins.md`, each with the numbers it
 /// shows, read from what a page is told and from nothing else.
 #[test]

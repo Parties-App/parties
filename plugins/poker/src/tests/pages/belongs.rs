@@ -13,7 +13,7 @@ use parties_plugin::client::build::{Length, Picture};
 use parties_plugin::testing::TestPage;
 use poker_rules::{Card, Ending, PotWon, Seat, Stage};
 
-use super::cards::card;
+use super::cards::{card, pixels};
 use super::english::say;
 use super::scene::{Point, Scene, scene};
 use crate::page::Page;
@@ -24,12 +24,17 @@ fn lies(what: &str, (x, y): Point, degrees: f32) -> String {
     format!("{what} at {x:.1}, {y:.1} by {degrees}")
 }
 
+/// The same of what is no larger and no smaller than it should be.
+fn lies_large(what: &str, (width, height): Point, at: Point, degrees: f32) -> String {
+    lies(&format!("{what}, {width} by {height}"), at, degrees)
+}
+
 /// A card that does not count has a veil.
 fn with_veil(picture: &str, is_pale: bool) -> String {
     format!("{picture}{}", if is_pale { " with a veil" } else { "" })
 }
 
-/// All cards, chips and numbers in the scene of a page.
+/// The table, and all places for cards, cards, chips and numbers on it.
 pub fn found(page: &TestPage<Page>) -> Vec<String> {
     let nodes = page.nodes();
     let scene = nodes
@@ -37,7 +42,7 @@ pub fn found(page: &TestPage<Page>) -> Vec<String> {
         .find(|node| node.key == "table")
         .expect("a table");
     let things = scene.children.iter().map(|at| &nodes[*at as usize]);
-    let found = things.filter_map(|node| {
+    let found = things.map(|node| {
         let place = node.style.place.as_ref().expect("a place in the scene");
         let style = &node.style;
         assert!(
@@ -49,15 +54,18 @@ pub fn found(page: &TestPage<Page>) -> Vec<String> {
         if node.key.starts_with("card ") || node.key.starts_with("board ") {
             let card = card(page, &node.key);
             let what = with_veil(&card.picture, card.is_pale);
-            return Some(lies(&what, card.at, card.degrees));
+            return lies_large(&what, card.size, card.at, card.degrees);
+        }
+        if node.key == "cloth" || node.key.starts_with("slot ") {
+            let size = pixels((style.width, style.height));
+            return lies_large(&node.key, size, at, place.degrees);
         }
         let what = match &node.element {
-            Any::Image(Picture::Packed(name)) if name.starts_with("table") => return None,
             Any::Image(Picture::Packed(name)) => match style.height {
                 // Where chips stand is where their lower edge is.
                 Length::Pixels(high) => {
                     let at = (place.x, place.y + high / 2.0);
-                    return Some(lies(name, at, place.degrees));
+                    return lies(name, at, place.degrees);
                 }
                 ref other => panic!("{name} is {other:?} high"),
             },
@@ -65,9 +73,9 @@ pub fn found(page: &TestPage<Page>) -> Vec<String> {
             _ if node.key == "pot" => say(node.name.as_ref().expect("a name")),
             _ if ["dealer", "own"].contains(&&*node.key) => node.key.clone(),
             _ if node.key.starts_with("seat ") => node.key.clone(),
-            _ => return None,
+            _ => panic!("what is {}?", node.key),
         };
-        Some(lies(&what, at, place.degrees))
+        lies(&what, at, place.degrees)
     });
     let mut found: Vec<_> = found.collect();
     found.sort_unstable();
@@ -153,6 +161,7 @@ pub fn reckoned(state: &State, me: MemberId, size: Point) -> Option<Vec<String>>
 impl Reckoned<'_> {
     fn all(&mut self) {
         self.seats();
+        self.table();
         self.hand();
     }
 
@@ -170,6 +179,20 @@ impl Reckoned<'_> {
                 what = "own".to_owned();
             }
             self.all.push(lies(&what, (x, y), 0.0));
+        }
+    }
+
+    /// The cloth, and on it a place for each card that is still to come.
+    fn table(&mut self) {
+        if let Some((at, size)) = self.scene.cloth {
+            self.all.push(lies_large("cloth", size, at, 0.0));
+        }
+        let hand = self.state.hand.as_ref();
+        let dealt = hand.map_or(0, |hand| hand.seen.table.board.len());
+        for nth in dealt..5 {
+            let slot = format!("slot {nth}");
+            let at = self.scene.board[nth];
+            self.all.push(lies_large(&slot, self.scene.card, at, 0.0));
         }
     }
 
@@ -191,8 +214,8 @@ impl Reckoned<'_> {
         };
         let counts = won.map(counting);
         for (at, card) in table.board.iter().enumerate() {
-            let (at, high) = (self.scene.board[at], self.scene.card_high);
-            self.card(*card, (at, high), 0.0, counts.as_deref(), false);
+            let (at, size) = (self.scene.board[at], self.scene.card);
+            self.card(*card, (at, size), 0.0, counts.as_deref(), false);
         }
         for sitting in &self.state.seats {
             let is_player = hand
@@ -264,9 +287,9 @@ impl Reckoned<'_> {
             .expect("they play");
         if let Some(own) = table.own.filter(|_| sitting.member == self.me) {
             let [lower, upper] = self.scene.own_cards;
-            let high = self.scene.own_high;
-            self.card(own.cards[0], (lower, high), -6.0, counts, view.folded);
-            self.card(own.cards[1], (upper, high), 6.0, counts, view.folded);
+            let size = self.scene.own_card;
+            self.card(own.cards[0], (lower, size), -6.0, counts, view.folded);
+            self.card(own.cards[1], (upper, size), 6.0, counts, view.folded);
             self.own_plate(sitting, !view.folded);
             return;
         }
@@ -287,13 +310,14 @@ impl Reckoned<'_> {
                 Some(shown) => {
                     let (x, y) = place.faces;
                     let at = (x + side * self.scene.face_gap, y);
-                    let high = self.scene.face_high;
-                    self.card(shown.cards[nth], (at, high), 0.0, counts, false);
+                    let size = self.scene.face;
+                    self.card(shown.cards[nth], (at, size), 0.0, counts, false);
                 }
                 None => {
                     let (x, y) = place.backs;
                     let at = (x + side * self.scene.back_gap, y);
-                    self.all.push(lies("back.png", at, degrees));
+                    let back = self.scene.back;
+                    self.all.push(lies_large("back.png", back, at, degrees));
                 }
             }
         }
@@ -304,7 +328,7 @@ impl Reckoned<'_> {
     fn card(
         &mut self,
         card: Card,
-        ((x, y), high): (Point, f32),
+        ((x, y), size): (Point, Point),
         degrees: f32,
         counts: Option<&[Card]>,
         is_folded: bool,
@@ -314,9 +338,9 @@ impl Reckoned<'_> {
             Some(counts) if counts.contains(&card) && !is_folded => (-8.0, false),
             Some(_) => (6.0, true),
         };
-        let at = (x, y + by * (high / 62.0).min(1.0));
+        let at = (x, y + by * (size.1 / 62.0).min(1.0));
         let what = with_veil(&picture(card), is_pale);
-        self.all.push(lies(&what, at, degrees));
+        self.all.push(lies_large(&what, size, at, degrees));
     }
 }
 

@@ -5386,9 +5386,21 @@ check of a `parties://` link and its wait for the end of the first run
   (`src/shell/ending.rs`): the engine is told (`Engine::will_close`), the
   window closes, and then the client stops in the order that the module
   `shell` describes. The word to the engine comes first and waits for
-  nothing, for the system may end the process before the rest is done. What
-  hangs on it are the notes about the pages of plugins
-  ([21](21-plugins.md) section 4.4). How the system says it:
+  nothing, not for the window's thread either, for the system may end the
+  process before the rest is done. What hangs on it are the notes about the
+  pages of plugins ([21](21-plugins.md) section 4.4).
+
+  Once the engine has been told, the client ends: the word cannot be taken
+  back. So an installer that is told "no" because of a call, and an update
+  that does not start, say nothing to it. And a wish that comes while the
+  client starts is kept until the window is there, which then closes as it
+  opens. Before the shell has started, the system ends the process by
+  itself, and an installer waits in the pipe.
+
+  A window that is closed without a tray ends the client as well, and the
+  engine hears of it after the window is gone, as the first thing of the
+  stop. The same goes for "Quit" and the end of the session on macOS, which
+  come as a window that closes. How the system says it:
   - *Windows* sends `WM_QUERYENDSESSION` and `WM_ENDSESSION` to windows: at
     log-off, shutdown and restart, and when an installer has the Restart
     Manager close the client. They go to a window for that alone, never
@@ -5408,9 +5420,11 @@ check of a `parties://` link and its wait for the end of the first run
     client that hangs can still be ended by it.
 
   **Tried** on Windows: the messages, sent by a test to windows of its own and
-  to a client it started, whose window was open, minimised or hidden
-  (`tests/session_end.rs`). **Not tried**: a real log-off, shutdown or
-  restart, the Restart Manager itself, and more windows than the main one.
+  to a client it started, whose window was open, minimised, hidden or not
+  there yet (`tests/session_end.rs`); and an installer that asks such a
+  client. **Not tried**: a real log-off, shutdown or restart, the Restart
+  Manager itself, a client that started into the tray and was never shown, and
+  more windows than the main one.
   **Written and not run** where it was written: the signals and their tests,
   which GitHub runs on macOS and Linux. Read in the code and not tried: that
   "Quit" in the Dock and the end of the session on macOS come that way; the

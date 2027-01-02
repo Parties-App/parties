@@ -9,8 +9,8 @@
 
 use core::ptr;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::Path;
 
-use tempfile::TempDir;
 use windows_sys::Win32::Foundation::{HWND, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CreateProcessW, GetExitCodeProcess, INFINITE, PROCESS_INFORMATION,
@@ -24,24 +24,22 @@ use windows_sys::core::w;
 const ARGUMENTS: &str = "--keystore file --audio none --video none --no-hotkeys \
     --no-notifications --no-autostart-change --no-tray --no-activate";
 
-/// `parties.exe`, started by a test. It does not outlive this, and nor does
-/// its data.
+/// `parties.exe`, started by a test. It does not outlive this, and nothing of
+/// its data is in use then.
 pub struct Client {
     /// That of the process.
     pub id: u32,
     process: OwnedHandle,
     _thread: OwnedHandle,
-    _data: TempDir,
 }
 
 impl Client {
-    /// Starts it on the desktop `name`.
-    pub fn start_on(name: &str) -> Self {
-        let data = tempfile::tempdir().expect("a directory");
+    /// Starts it on the desktop `name`, with its data in this folder.
+    pub fn start_on(name: &str, data: &Path) -> Self {
         let program = env!("CARGO_BIN_EXE_parties");
         let line = format!(
             "\"{program}\" --data-dir \"{}\" {ARGUMENTS}",
-            data.path().display()
+            data.display()
         );
         let mut line: Vec<u16> = line.encode_utf16().chain([0]).collect();
         let mut desktop: Vec<u16> = name.encode_utf16().chain([0]).collect();
@@ -74,7 +72,6 @@ impl Client {
                 id: started.dwProcessId,
                 process: OwnedHandle::from_raw_handle(started.hProcess),
                 _thread: OwnedHandle::from_raw_handle(started.hThread),
-                _data: data,
             }
         }
     }

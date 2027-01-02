@@ -31,8 +31,7 @@ use parties_desktop::platform::{AudioChoice, KeystoreChoice, VideoChoice};
 use parties_desktop::policy::{self, Start};
 use parties_desktop::shell::{SYSTEM_WAITS, Setup, Shell};
 use parties_desktop::updates::UpdateSetup;
-use parties_desktop::window_panic::EndsAtPanic;
-use parties_desktop::{logging, services::TrayEvent};
+use parties_desktop::{logging, services::TrayEvent, window_panic};
 use parties_ui::window::{Host, StartOptions};
 
 /// How long the runtime gets to end its tasks after the client stopped.
@@ -304,6 +303,9 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         None => setup,
     };
     let shell = runtime.block_on(Shell::start(setup, services))?;
+    // Until here the system ends the process by itself, and no page of a plugin
+    // was open.
+    follow_the_system(&shell, runtime.handle());
 
     let serving = listener.map(|listener| {
         let shell = shell.clone();
@@ -373,7 +375,6 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         })),
         on_start: Some(Box::new({
             let shell = shell.clone();
-            let runtime = runtime.handle().clone();
             #[cfg(all(feature = "mcp", windows))]
             let quiet = options.mcp && options.no_activate;
             // A driven client that was told where to be stays off the
@@ -407,8 +408,6 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
                     }));
                 }
                 window.attach(host.clone());
-                // Not before the window can be told to close.
-                follow_the_system(&shell, &runtime);
                 #[cfg(target_os = "linux")]
                 match os::linux::window_icon::picture() {
                     Some(rgba) => host.set_icon(rgba, os::linux::window_icon::SIDE),
@@ -473,8 +472,7 @@ fn run(options: Options) -> Result<(), Box<dyn Error>> {
         mcp,
         ..StartOptions::default()
     };
-    let _ends = EndsAtPanic::default();
-    parties_ui::window::run_with(shell.model(), start);
+    window_panic::run_window(shell.model(), start);
 
     // The window is closed: everything else follows. The data directory
     // is let go first, so that a start that comes now does not wait for

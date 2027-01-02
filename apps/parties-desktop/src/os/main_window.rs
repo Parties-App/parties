@@ -2,7 +2,7 @@
 
 #[cfg(any(windows, target_os = "linux"))]
 use std::sync::Arc;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[cfg(any(windows, target_os = "linux"))]
 use parties_ui::window::NativeWindow;
@@ -19,10 +19,41 @@ use crate::services::WindowControl;
 /// The main window: lurq's, plus what only the system can do to it.
 #[derive(Default)]
 pub struct SystemWindow {
-    /// The window, once its event loop is about to run.
-    host: Mutex<Option<Host>>,
+    opening: Mutex<Opening<Host>>,
     #[cfg(target_os = "linux")]
     front: Arc<linux::front::Front>,
+}
+
+/// A window that may not be there yet, and may be told to close all the same:
+/// an installer, the tray and the system are heard while the client starts.
+struct Opening<W> {
+    /// The window, once its event loop is about to run.
+    window: Option<W>,
+    /// It was told to close before.
+    closes: bool,
+}
+
+impl<W> Default for Opening<W> {
+    fn default() -> Self {
+        Self {
+            window: None,
+            closes: false,
+        }
+    }
+}
+
+impl<W: Clone> Opening<W> {
+    /// The window is there. Returns whether it has to close at once.
+    fn open(&mut self, window: W) -> bool {
+        self.window = Some(window);
+        self.closes
+    }
+
+    /// The window that has to close. Without one it is kept in mind.
+    fn close(&mut self) -> Option<W> {
+        self.closes |= self.window.is_none();
+        self.window.clone()
+    }
 }
 
 impl core::fmt::Debug for SystemWindow {
@@ -32,9 +63,12 @@ impl core::fmt::Debug for SystemWindow {
 }
 
 impl SystemWindow {
-    /// The window is about to open.
+    /// The window is about to open. One that was told to close before opens
+    /// and closes: whoever asked for that counts on it.
     pub fn attach(&self, host: Host) {
-        *self.host.lock().unwrap_or_else(PoisonError::into_inner) = Some(host);
+        if self.opening().open(host.clone()) {
+            host.close();
+        }
     }
 
     /// The system's handle of the window, while it is open.
@@ -45,10 +79,11 @@ impl SystemWindow {
 
     /// The window, once it is about to open.
     fn host(&self) -> Option<Host> {
-        self.host
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.opening().window.clone()
+    }
+
+    fn opening(&self) -> MutexGuard<'_, Opening<Host>> {
+        self.opening.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -154,7 +189,8 @@ impl WindowControl for SystemWindow {
     }
 
     fn quit(&self) {
-        if let Some(host) = self.host() {
+        let window = self.opening().close();
+        if let Some(host) = window {
             host.close();
         }
     }
@@ -182,6 +218,17 @@ pub fn change_full_screen() -> Option<ChangeFullScreen> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_that_was_told_to_close_before_it_was_there_closes() {
+        let mut opening = Opening::default();
+        assert_eq!(opening.close(), None);
+        assert!(opening.open("the window"));
+
+        let mut opening = Opening::default();
+        assert!(!opening.open("the window"), "nobody asked");
+        assert_eq!(opening.close(), Some("the window"));
+    }
 
     #[test]
     fn a_window_that_never_opened_takes_every_call() {

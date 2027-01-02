@@ -402,6 +402,8 @@ session ends, over D-Bus or to clients of the X session manager, and the client 
 looked at.
 
 **Not tried:** any of this on a real desktop, and how long systemd waits there. The tests send the signals to a process of their own, on GitHub.
+The AppImage was not tried either: a session that ends may send the signal to the process that serves its mount as well. If that one goes first, the
+client loses the file it runs from, could crash before it has heard anything, and the note would stay.
 
 ## 3. What kept the client from compiling
 

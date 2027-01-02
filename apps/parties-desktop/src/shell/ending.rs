@@ -56,7 +56,10 @@ impl Stopped {
 
 impl Inner {
     /// Ends the client: the window closes, and `main` stops the rest. From any
-    /// thread; waits for nothing.
+    /// thread; waits for nothing. It cannot be taken back, for the engine writes
+    /// no note from here on: so it goes past the jobs of the window's thread,
+    /// one of which could be dropped, and a window that is not there yet keeps
+    /// it in mind ([`WindowControl::quit`](crate::services::WindowControl::quit)).
     pub(super) fn quit(&self) {
         if let Some(core) = self.core() {
             core.will_stop();

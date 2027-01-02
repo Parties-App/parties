@@ -15,9 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parties_core::{Connect, Engine, HeadlessPlatform, ServerRef, SessionHandle};
+use parties_desktop::instance::{self, Claim, Handover};
 use parties_desktop::paths::DataDir;
 use parties_desktop::services::{TrayEvent, fake::Fakes};
-use parties_desktop::shell::{SYSTEM_WAITS, Shell};
+use parties_desktop::shell::{MAX_UI_JOBS, SYSTEM_WAITS, Shell};
 use parties_identity::{Host, JoinLink, PhraseV2};
 use parties_proto::v2::{self, ChannelKind};
 use parties_store::{IdentitySecret, MemoryKeystore, NewKey, Store, Timestamp};
@@ -182,6 +183,43 @@ fn notes_in(folder: &Path) -> usize {
     entries
         .filter(|entry| entry.path().extension() == Some("note".as_ref()))
         .count()
+}
+
+/// What a thread of its own hears of the tray, as on Linux, while the thread of
+/// the window does nothing and has more to do than it can be given.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn quit_goes_past_the_jobs_of_a_busy_window() {
+    let data = tempfile::tempdir().expect("a directory");
+    let fakes = Fakes::new();
+    let shell = start(setup(data.path(), false), &fakes).await;
+    shell.window_started(Arc::new(|| {}));
+    for _ in 0..=MAX_UI_JOBS {
+        shell.post_tray_event(TrayEvent::Open);
+    }
+    shell.post_tray_event(TrayEvent::Quit);
+    assert!(fakes.window.has_quit());
+    soon(shell.stop()).await;
+}
+
+/// The client takes its time to start, and an installer that asked it to close
+/// has gone when it begins to listen: it closes all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wish_that_waited_in_the_pipe_is_heard() {
+    let data = tempfile::tempdir().expect("a directory");
+    let name = instance::pipe_name(data.path());
+    let Claim::Primary(listener) = instance::claim(&name).expect("claimed") else {
+        panic!("nobody else has this directory");
+    };
+    let gave_up = soon(instance::hand_over(&name, &Handover::Close)).await;
+    assert!(gave_up.is_err(), "{gave_up:?}");
+
+    let fakes = Fakes::new();
+    let shell = start(setup(data.path(), false), &fakes).await;
+    let hears = shell.clone();
+    let serving = tokio::spawn(listener.serve(move |handover| hears.handover(handover)));
+    until("the end", || fakes.window.has_quit()).await;
+    serving.abort();
+    soon(shell.stop()).await;
 }
 
 /// Nothing stops the client here: its window would have to close first.

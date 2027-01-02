@@ -44,6 +44,7 @@ mod on_windows {
 
     use parties_desktop::os::windows::win32::session_end;
     use parties_desktop::shell::SYSTEM_WAITS;
+    use parties_update::desktop::{Asked, ask_to_close, pipe_name};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         ENDSESSION_CLOSEAPP, ENDSESSION_CRITICAL, ENDSESSION_LOGOFF, GetClassNameW, IsWindow,
@@ -69,6 +70,7 @@ mod on_windows {
     /// So long Windows waits for the answer to each message.
     const WINDOWS_WAITS: Duration = Duration::from_secs(5);
     const TO_OPEN: Duration = Duration::from_secs(60);
+    const TO_END: Duration = Duration::from_secs(15);
     const BETWEEN_LOOKS: Duration = Duration::from_millis(20);
 
     /// Sends a message as the system does. `None`: no answer came in time.
@@ -151,10 +153,48 @@ mod on_windows {
         }
     }
 
+    /// What the client ends with, which has to be soon.
+    fn ends(client: &Client) -> u32 {
+        let began = Instant::now();
+        loop {
+            if let Some(code) = client.exit_code() {
+                return code;
+            }
+            assert!(began.elapsed() < TO_END, "it goes on");
+            std::thread::sleep(BETWEEN_LOOKS);
+        }
+    }
+
+    /// A client that only starts is told to end, as soon as it hears anything:
+    /// it ends, and is not one that goes on and has told its engine that it
+    /// would not.
+    fn the_client_ends_that_only_starts(desktop: &str) {
+        let data = tempfile::tempdir().expect("a directory");
+        let client = Client::start_on(desktop, data.path());
+        let pipe = pipe_name(data.path());
+        once(&client, "the answer to an installer", || {
+            (ask_to_close(&pipe, WINDOWS_WAITS) == Asked::Closing).then_some(())
+        });
+        let is_open = client.window().is_some();
+        assert_eq!(ends(&client), 0);
+        println!("asked by an installer, with a window: {is_open}");
+
+        let data = tempfile::tempdir().expect("a directory");
+        let client = Client::start_on(desktop, data.path());
+        let window = once(&client, "the window that listens", || {
+            listening(&windows_of(client.id))
+        });
+        let is_open = client.window().is_some();
+        says(window, WM_ENDSESSION, 1, 0);
+        assert_eq!(ends(&client), 0);
+        println!("told by the system, with a window: {is_open}");
+    }
+
     /// The client itself: all its windows are told, as Windows tells them, with
     /// the main one left `how` this says.
     fn the_client_ends(desktop: &str, how: Option<i32>, reasons: u32) {
-        let client = Client::start_on(desktop);
+        let data = tempfile::tempdir().expect("a directory");
+        let client = Client::start_on(desktop, data.path());
         let main = once(&client, "the main window", || client.window());
         once(&client, "the one that listens", || {
             listening(&windows_of(client.id))
@@ -180,13 +220,7 @@ mod on_windows {
         }
         let took = began.elapsed();
         // What is left is the end of a process that has stopped.
-        let code = loop {
-            if let Some(code) = client.exit_code() {
-                break code;
-            }
-            assert!(began.elapsed() < 2 * WINDOWS_WAITS, "it goes on");
-            std::thread::sleep(BETWEEN_LOOKS);
-        };
+        let code = ends(&client);
         let ended = began.elapsed();
         println!("{how:?}, {reasons:#x}: answered in {took:?}, ended in {ended:?}");
         assert!(took < SYSTEM_WAITS, "it held the system up: {took:?}");
@@ -197,6 +231,7 @@ mod on_windows {
         run_one(NAME, || {
             only_the_end_is_an_end();
             let desktop = leave_the_users_desktop();
+            the_client_ends_that_only_starts(&desktop);
             the_client_ends(&desktop, None, 0);
             the_client_ends(&desktop, Some(SW_SHOWMINNOACTIVE), ENDSESSION_LOGOFF);
             the_client_ends(&desktop, Some(SW_HIDE), ENDSESSION_CLOSEAPP);

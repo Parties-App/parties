@@ -1108,8 +1108,7 @@ impl Shell {
             Handover::Close if self.inner.is_in_call() => return Answer::Busy,
             Handover::Close => {
                 tracing::info!("an installer asked the client to close");
-                let inner = Arc::clone(&self.inner);
-                self.inner.ui.post(move || inner.quit());
+                self.inner.quit();
             }
         }
         Answer::Taken

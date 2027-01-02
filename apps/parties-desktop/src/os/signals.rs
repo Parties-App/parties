@@ -22,6 +22,13 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 /// and the number of the signal.
 const BY_SIGNAL: i32 = 128;
 
+/// What they are: `SIGTERM`, `SIGHUP` and `SIGINT`.
+const ENDS_IT: [SignalKind; 3] = [
+    SignalKind::terminate(),
+    SignalKind::hangup(),
+    SignalKind::interrupt(),
+];
+
 /// How the client ends when it is asked to.
 #[derive(Clone, Copy, Debug)]
 pub struct Ends<F> {
@@ -42,13 +49,8 @@ pub struct Ends<F> {
 /// process as before.
 pub fn watch<F: FnOnce() + Send + 'static>(runtime: &Handle, ends: Ends<F>) -> io::Result<()> {
     let _runtime = runtime.enter();
-    let ends_it = [
-        SignalKind::terminate(),
-        SignalKind::hangup(),
-        SignalKind::interrupt(),
-    ];
     let ignored = ignored();
-    let heard = ends_it
+    let heard = ENDS_IT
         .into_iter()
         .filter(|kind| !names(ignored, *kind))
         .map(|kind| Ok((kind, signal(kind)?)))
@@ -211,10 +213,17 @@ mod tests {
         }
     }
 
+    /// Those this process ignores are left out, for what it starts ignores them
+    /// as well: a run in the background may ignore `SIGINT`.
     #[test]
     fn each_signal_is_the_users_quit() {
         is_client(Duration::ZERO);
-        for signal in ["TERM", "HUP", "INT"] {
+        let ignored = ignored();
+        for (kind, signal) in ENDS_IT.into_iter().zip(["TERM", "HUP", "INT"]) {
+            if names(ignored, kind) {
+                println!("SIG{signal} is ignored here, and was not tried");
+                continue;
+            }
             let mut client = Started::of("each_signal_is_the_users_quit");
             client.gets(signal);
             assert_eq!(client.ends().code(), Some(0), "{signal}");
@@ -242,8 +251,8 @@ mod tests {
         std::thread::sleep(PATIENCE + Duration::from_millis(200));
         assert!(client.process.try_wait().expect("a process").is_none());
         assert!(client.has_quit());
-        client.gets("INT");
-        assert_eq!(client.ends().code(), Some(BY_SIGNAL + 2));
+        client.gets("TERM");
+        assert_eq!(client.ends().code(), Some(BY_SIGNAL + 15));
     }
 
     #[test]

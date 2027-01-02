@@ -11,11 +11,11 @@ mod write;
 
 use std::collections::HashSet;
 
+use parties_proto::plugins::is_device;
 use parties_proto::text;
 use semver::Version;
 use toml::{Table, Value};
 
-use crate::device::is_device;
 use crate::limits::{
     DEFAULT_CONNECTIONS, DEFAULT_DISK_MB, DEFAULT_MEMORY_MB, DEFAULT_PROCESSOR_PERCENT, ID_PARTS,
     MAX_ACTIVITIES, MAX_COMMAND_LEN, MAX_COMMANDS, MAX_CONNECTIONS, MAX_DISK_MB, MAX_ID_LEN,

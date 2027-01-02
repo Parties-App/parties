@@ -8,9 +8,10 @@ use thiserror::Error;
 
 use crate::limits::{
     MAX_LANGUAGE_LEN, MAX_PAGE_LEN, MAX_PAGE_MESSAGE_LEN, MAX_PAGE_MESSAGES, MAX_PAGE_PICTURE_LEN,
-    MAX_PAGE_PICTURE_NAME, MAX_PAGE_REQUEST_LEN, PAGE_FRAME_OVERHEAD, PAGE_PICTURE_PART_LEN,
-    PAGE_TAKEN_AT_LEAST,
+    MAX_PAGE_PICTURE_NAME, MAX_PAGE_PICTURE_SIDE, MAX_PAGE_REQUEST_LEN, PAGE_FRAME_OVERHEAD,
+    PAGE_PICTURE_PART_LEN, PAGE_TAKEN_AT_LEAST,
 };
+use crate::picture;
 use crate::text::is_forbidden_in_names;
 use crate::v2::{OpenPage, PageCredit, PagePicture};
 
@@ -70,6 +71,18 @@ pub fn check_picture_name(name: &str) -> Result<(), PageError> {
     } else {
         Err(PageError::PictureName)
     }
+}
+
+/// Whether an activity can have this as a picture: a PNG, JPEG or WebP that is
+/// not too long and says of itself that it is not too large.
+#[must_use]
+pub fn is_picture(data: &[u8]) -> bool {
+    let size = picture::png_size(data)
+        .or_else(|| picture::webp_size(data))
+        .or_else(|| picture::jpeg_size(data));
+    let allowed = 1..=MAX_PAGE_PICTURE_SIDE;
+    data.len() <= MAX_PAGE_PICTURE_LEN
+        && size.is_some_and(|(width, height)| allowed.contains(&width) && allowed.contains(&height))
 }
 
 /// What a message or a part of a picture of this length counts on its way to a

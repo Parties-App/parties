@@ -7,6 +7,7 @@
 //! concern of `parties-plugin-api`, which reads the packages.
 
 mod activities;
+mod device;
 mod list;
 pub mod page;
 mod reach;
@@ -37,6 +38,7 @@ pub use self::activities::{
     check_activity, check_answer, check_answer_text, check_command, check_status, check_text,
     check_timed,
 };
+pub use self::device::is_device;
 pub(crate) use self::list::ListReader;
 pub use self::list::{ListedPlugin, listed, page, turned_all_off};
 pub use self::reach::is_all_of_the_internet;

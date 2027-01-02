@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use parties_proto::limits::{MAX_ACTIVITY_STATUS_CHARS, MAX_PLUGIN_ANSWER_CHARS};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -13,16 +14,13 @@ use super::{
     Value, View,
 };
 use crate::message::{SendError, Talk, write};
-use crate::text::{Text, Timed, mend};
+use crate::text::{Text, Timed, mend, mend_time};
 use crate::wit::server::parties::plugin::activities::Status;
 use crate::wit::server::parties::plugin::views;
 use crate::{ActivityId, ChannelId, Member, MemberId, ViewId};
 
 /// The most bytes of a message to a page.
 pub const MAX_MESSAGE_LEN: usize = 64 * 1024;
-/// The most characters of the line of an activity. The server leaves a longer
-/// one out.
-const MAX_STATUS_CHARS: usize = 128;
 
 type FromServer<S> = <<S as ServerPart>::Talk as Talk>::FromServer;
 type Id = u64;
@@ -138,7 +136,8 @@ impl<S: ServerPart> Party<S> {
         let _ = self.outside.set_picture(activity, name, &[]);
     }
 
-    /// Starts an activity for a member who asked for one, as with a command.
+    /// Starts an activity for a member who asked for one, as with a command. In
+    /// a voice channel only somebody who is there can have one.
     /// [`ActivityStarted`](super::Event::ActivityStarted) comes as well.
     ///
     /// # Errors
@@ -160,8 +159,11 @@ impl<S: ServerPart> Party<S> {
     /// The line everybody sees under the channel, in 128 characters, and how
     /// far something is. One a second is shown, the last one.
     pub fn set_status(&self, activity: ActivityId, text: impl Into<Text>, progress: Option<Timed>) {
-        let mut text = text.into();
-        mend(&mut text, MAX_STATUS_CHARS);
+        let (mut text, mut progress) = (text.into(), progress);
+        mend(&mut text, MAX_ACTIVITY_STATUS_CHARS);
+        if let Some(progress) = &mut progress {
+            mend_time(progress);
+        }
         let status = Status { text, progress };
         self.outside.set_status(activity, Some(&status));
     }
@@ -210,9 +212,13 @@ impl<S: ServerPart> Party<S> {
         self.outside.setting(key)
     }
 
-    /// Answers a [`Command`](super::Command). Only who gave it sees the answer.
-    /// False when it came too late, or was there already.
+    /// Answers a [`Command`](super::Command), in 1,000 characters. Only who gave
+    /// it sees the answer. False when it came too late, after ten seconds, or was
+    /// there already.
     pub fn answer(&self, command: Id, answer: Result<Text, Text>) -> bool {
+        let mut answer = answer;
+        let (Ok(text) | Err(text)) = &mut answer;
+        mend(text, MAX_PLUGIN_ANSWER_CHARS);
         self.outside.answer(command, answer)
     }
 
@@ -239,8 +245,13 @@ impl<S: ServerPart> Party<S> {
 
     /// Keeps a value in the folder of the plugin, in a file of this name. It
     /// is written whole or not at all: after a fault, a full disk or a loss of
-    /// power either the old value is there or the new one. `name` with
-    /// `.new` behind it is taken meanwhile.
+    /// power either the old value is there or the new one.
+    ///
+    /// A name is one of a file and no path: up to
+    /// [`MAX_FILE_NAME_LEN`](super::MAX_FILE_NAME_LEN) letters from a to z,
+    /// digits, `-`, `_` and `.`. Large and small letters are the same for some
+    /// systems. `.new` cannot be at its end, for so the next value is called
+    /// until it is whole.
     ///
     /// # Errors
     ///
@@ -251,7 +262,7 @@ impl<S: ServerPart> Party<S> {
         name: &str,
         value: &T,
     ) -> Result<(), FileError> {
-        files::save(&self.folder().join(name), value)
+        files::save(&files::place_of(&self.folder(), name)?, value)
     }
 
     /// Reads a value back. None when none was kept under this name.
@@ -261,7 +272,7 @@ impl<S: ServerPart> Party<S> {
     /// A [`FileError`], for a damaged file too. It is not removed: what to do
     /// about it is for the plugin to say.
     pub fn load<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>, FileError> {
-        files::load(&self.folder().join(name))
+        files::load(&files::place_of(&self.folder(), name)?)
     }
 
     /// The folder of the plugin, for what `std::fs` does better. In a test it

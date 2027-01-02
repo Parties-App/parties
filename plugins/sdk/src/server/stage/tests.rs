@@ -31,6 +31,9 @@ impl ServerPart for Diary {
         if party.setting("broken").is_some() {
             Err("it is broken")?;
         }
+        if party.setting("impatient").is_some() {
+            party.wake_at(0, party.now())?;
+        }
         Ok(Self {
             heard: Vec::new(),
             is_last_heard: false,
@@ -42,6 +45,7 @@ impl ServerPart for Diary {
             !self.is_last_heard,
             "there is nothing behind the last event"
         );
+        assert!(self.heard.len() < 10_000, "there is no end to the alarms");
         let name = event.name().to_owned();
         let what = match &event {
             Event::Message(view, text) => format!("{} says {text}", view.member.id),
@@ -186,8 +190,9 @@ impl Line {
         })
         .await;
         let taken = self.events.borrow_mut().pop_front();
-        let mut is_first = !self.is_ready;
-        poll_fn(|_| match std::mem::take(&mut is_first) {
+        // The clock goes on only while the part stands still.
+        let there_at = self.party.now() + u64::from(!self.is_ready);
+        poll_fn(|_| match self.party.now() < there_at {
             true => Poll::Pending,
             false => Poll::Ready(()),
         })
@@ -197,7 +202,8 @@ impl Line {
 }
 
 /// Lets a server part live with these events. The clock goes on by a
-/// millisecond whenever nothing is to be done.
+/// millisecond whenever nothing is to be done, and the part is not called
+/// before: what it does without waiting is done in one piece.
 fn live_through(
     party: &TestParty,
     events: Vec<(u64, Given)>,
@@ -307,21 +313,37 @@ fn nothing_is_heard_of_what_is_not_there() {
 }
 
 /// Neither an alarm that is always due nor events without an end hold up the
-/// other.
+/// other. On a server an event is never there at once: the part has to stand
+/// still first.
 #[test]
 fn each_gets_its_turn() {
-    let party = TestParty::new();
+    for is_ready in [false, true] {
+        let party = TestParty::new();
+        let begin = party.now();
+        let mut events = vec![(begin, opened(3)), (begin, said(3, "every 0"))];
+        events.extend((0..50).map(|number| (begin, said(3, &format!("number {number}")))));
+        events.push((begin, Given::Stopping));
+        let heard = live_through(&party, events, is_ready);
+        let count = |start: &str| {
+            let heard = heard.iter().filter(|(_, what)| what.starts_with(start));
+            heard.count()
+        };
+        assert_eq!(count("3 says number"), 50);
+        assert!(count("alarm 0") >= 50, "{}", count("alarm 0"));
+    }
+}
+
+/// What is set for now in `start` waits until the settings can be read.
+#[test]
+fn no_alarm_comes_before_the_first_event() {
+    let party = TestParty::new().setting("impatient", crate::server::Value::Toggle(true));
     let begin = party.now();
-    let mut events = vec![(begin, opened(3)), (begin, said(3, "every 0"))];
-    events.extend((0..50).map(|number| (begin, said(3, &format!("number {number}")))));
-    events.push((begin, Given::Stopping));
-    let heard = live_through(&party, events, true);
-    let count = |start: &str| {
-        heard
-            .iter()
-            .filter(|(_, what)| what.starts_with(start))
-            .count()
-    };
-    assert_eq!(count("3 says number"), 50);
-    assert!(count("alarm 0") >= 50, "{}", count("alarm 0"));
+    let events = vec![
+        (begin + 20, Given::Configured),
+        (begin + 40, Given::Stopping),
+    ];
+    let heard = live_through(&party, events, false);
+    assert_eq!(heard[0].1, "configured");
+    assert_eq!(heard[1].1, "alarm 0");
+    assert_eq!(heard.last().expect("the end").1, "stopping");
 }

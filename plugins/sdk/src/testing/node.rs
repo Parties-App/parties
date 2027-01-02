@@ -191,7 +191,7 @@ fn place(place: ui::Place) -> api::Placement {
     }
 }
 
-fn timed(time: &Timed) -> api::Timed {
+pub(super) fn timed(time: &Timed) -> api::Timed {
     api::Timed {
         start_ms: time.start_ms,
         end_ms: time.end_ms,
@@ -199,7 +199,7 @@ fn timed(time: &Timed) -> api::Timed {
     }
 }
 
-fn text(text: Text) -> api::Text {
+pub(super) fn text(text: Text) -> api::Text {
     let kind = match text {
         Text::Plain(text) => Kind::Plain(text),
         Text::Message(message) => {

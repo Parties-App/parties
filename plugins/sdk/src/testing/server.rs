@@ -113,7 +113,9 @@ impl<S: ServerPart> TestServer<S> {
         *self = Self::new(self.party.clone());
     }
 
-    /// A member starts an activity.
+    /// A member starts an activity. Whether they are in the channel for it is
+    /// not looked at: only what the plugin does itself is held to that
+    /// ([`Party::start_activity`](crate::server::Party::start_activity)).
     ///
     /// # Errors
     ///
@@ -142,9 +144,15 @@ impl<S: ServerPart> TestServer<S> {
     }
 
     /// A member opens a page of an activity, in English.
+    ///
+    /// # Panics
+    ///
+    /// When there is no such activity.
     pub fn open(&mut self, activity: ActivityId, member: MemberId) -> ViewId {
         let view = {
             let mut world = self.party.world();
+            let runs = world.activities.contains_key(&activity);
+            assert!(runs, "there is no activity {activity} to open");
             let id = world.new_id();
             world.views.insert(id, activity);
             View {
@@ -177,8 +185,12 @@ impl<S: ServerPart> TestServer<S> {
         self.say_bytes(view, &message.expect("a message that can be sent"));
     }
 
-    /// A page sends these bytes, as somebody with a client of their own can.
+    /// A page sends these bytes, as somebody with a client of their own can. The
+    /// server closes a page that sends more than one may.
     pub fn say_bytes(&mut self, view: ViewId, data: &[u8]) {
+        if data.len() > crate::client::MAX_MESSAGE_LEN {
+            return self.close(view);
+        }
         let activity = self.party.world().views.get(&view).copied();
         if let Some(activity) = activity {
             self.hear(Given::ViewMessage(ViewMessage {
@@ -206,20 +218,32 @@ impl<S: ServerPart> TestServer<S> {
         said.collect()
     }
 
-    /// Somebody comes into a voice channel.
+    /// Somebody comes into a voice channel, and out of the one they were in.
+    /// Nothing is heard of somebody who is there.
+    ///
+    /// # Panics
+    ///
+    /// When the plugin is not on for such a channel, as all of these.
     pub fn join_voice(&mut self, channel: ChannelId, member: MemberId) {
-        let presence = self.party.voice(channel, member, true);
-        self.hear(Given::VoiceJoined(presence));
+        let before = self.party.world().room_of(member);
+        if let Some(before) = before.filter(|before| *before != channel) {
+            self.leave_voice(before, member);
+        }
+        if let Some(presence) = self.party.voice(channel, member, true) {
+            self.hear(Given::VoiceJoined(presence));
+        }
     }
 
-    /// Somebody leaves it.
+    /// Somebody leaves it. Nothing is heard of somebody who is not there.
     pub fn leave_voice(&mut self, channel: ChannelId, member: MemberId) {
-        let presence = self.party.voice(channel, member, false);
-        self.hear(Given::VoiceLeft(presence));
+        if let Some(presence) = self.party.voice(channel, member, false) {
+            self.hear(Given::VoiceLeft(presence));
+        }
     }
 
     /// A member gives a command in a channel: `"skip"` and what is behind it.
-    /// The answer is there when the plugin gave it at once.
+    /// The answer is there when the plugin gave it at once, and otherwise one of
+    /// the [`late_answers`](Self::late_answers).
     pub fn command(
         &mut self,
         channel: ChannelId,
@@ -229,15 +253,19 @@ impl<S: ServerPart> TestServer<S> {
     ) -> Option<Result<Text, Text>> {
         let command = {
             let mut world = self.party.world();
-            let id = world.new_id();
-            world.answers.insert(id, None);
-            let mut activities = world.activities.values();
-            let activity = activities.find(|activity| activity.channel == channel);
+            world.expect_channel(channel);
+            let room = world.room_of(member);
+            let activity_in = |channel| {
+                let activities = world.activities.values();
+                let mut there = activities.filter(|one| one.channel == channel);
+                there.next_back().map(|activity| activity.id)
+            };
+            let activity = room.and_then(activity_in).or_else(|| activity_in(channel));
             Command {
-                id,
+                id: world.begin_command(self.party.now()),
                 channel,
-                room: None,
-                activity: activity.map(|activity| activity.id),
+                room,
+                activity,
                 member: world.member(member),
                 name: name.to_owned(),
                 arguments: arguments.to_owned(),
@@ -245,13 +273,21 @@ impl<S: ServerPart> TestServer<S> {
         };
         let id = command.id;
         self.hear(Given::Command(command));
-        self.party.world().answers.remove(&id).flatten()
+        self.party.world().answer_to(id)
+    }
+
+    /// The answers the plugin gave to commands of before, since this was asked
+    /// last.
+    #[must_use]
+    pub fn late_answers(&mut self) -> Vec<Result<Text, Text>> {
+        self.party.world().take_answers()
     }
 
     /// Somebody writes into the chat of a channel.
     pub fn chat(&mut self, channel: ChannelId, author: MemberId, text: &str) {
         let message = {
             let mut world = self.party.world();
+            world.expect_channel(channel);
             ChatMessage {
                 id: world.new_id(),
                 channel,

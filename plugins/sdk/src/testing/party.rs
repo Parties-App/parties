@@ -1,28 +1,27 @@
 //! The party around a server part in a test.
 
+mod outside;
+
 use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use parties_plugin_api::limits::ANSWERING;
+use parties_proto::limits::{MAX_ACTIVITIES, MAX_ACTIVITIES_STARTED};
+
 use super::Clock;
-use crate::server::{
-    Activity, Channel, PictureError, PostError, Presence, Right, RoleAnswer, StartError, Value,
-};
+use crate::server::{Activity, Channel, Presence, Right, StartError, Value};
 use crate::text::Text;
 use crate::wit::server::parties::plugin::activities::Status;
 use crate::wit::server::parties::plugin::events::Event as Given;
-use crate::wit::server::parties::plugin::views::SendError;
 use crate::{ActivityId, ChannelId, Member, MemberId, ViewId};
 
-/// The longest picture, as the server takes it.
-const MAX_PICTURE_LEN: usize = 512 * 1024;
-/// The most pictures of an activity.
-const MAX_PICTURES: usize = 64;
-/// The most activities on a server, and the most one member starts.
-const MAX_ACTIVITIES: usize = 64;
-const MAX_ACTIVITIES_OF_ONE: usize = 4;
+pub(crate) use outside::Outside;
+
+/// What became of a command: the text for whoever gave it.
+pub(super) type Answer = Result<Text, Text>;
 
 /// The party a plugin is in: its settings, channels and members, and the folder
 /// the plugin keeps things in. A copy is the same party, so that what a test
@@ -64,7 +63,10 @@ pub(super) struct World {
     pictures: BTreeMap<(ActivityId, String), Vec<u8>>,
     pub(super) views: BTreeMap<ViewId, ActivityId>,
     pub(super) said: VecDeque<(ViewId, Vec<u8>)>,
-    pub(super) answers: BTreeMap<u64, Option<Result<Text, Text>>>,
+    /// The commands that wait for an answer, with the time each was given at.
+    open_commands: BTreeMap<u64, u64>,
+    /// In the order they were given in.
+    answers: Vec<(u64, Answer)>,
     posts: Vec<Post>,
     log: Vec<String>,
     /// What the plugin itself caused and hears of.
@@ -97,7 +99,8 @@ impl TestParty {
             pictures: BTreeMap::new(),
             views: BTreeMap::new(),
             said: VecDeque::new(),
-            answers: BTreeMap::new(),
+            open_commands: BTreeMap::new(),
+            answers: Vec::new(),
             posts: Vec::new(),
             log: Vec::new(),
             events: VecDeque::new(),
@@ -168,7 +171,8 @@ impl TestParty {
         self
     }
 
-    /// The member leaves the party for good.
+    /// The member leaves the party for good. What they have open stays open
+    /// until the test closes it.
     pub fn leave(&self, member: MemberId) {
         self.world().gone.insert(member);
     }
@@ -218,16 +222,24 @@ impl TestParty {
         world.pictures.get(&(activity, name.to_owned())).cloned()
     }
 
-    pub(super) fn voice(&self, channel: ChannelId, id: MemberId, is_there: bool) -> Presence {
+    /// Somebody comes into a voice channel, or leaves it. None when they were
+    /// there already, or not there.
+    pub(super) fn voice(
+        &self,
+        channel: ChannelId,
+        id: MemberId,
+        is_there: bool,
+    ) -> Option<Presence> {
         let mut world = self.world();
+        world.expect_channel(channel);
         let there = world.in_voice.entry(channel).or_default();
-        if is_there {
-            there.insert(id);
+        let is_new = if is_there {
+            there.insert(id)
         } else {
-            there.remove(&id);
-        }
+            there.remove(&id)
+        };
         let member = world.member(id);
-        Presence { channel, member }
+        is_new.then_some(Presence { channel, member })
     }
 }
 
@@ -243,6 +255,53 @@ impl World {
         Member { id, name }
     }
 
+    /// The test may be wrong, and says so then.
+    pub(super) fn expect_channel(&self, id: ChannelId) {
+        let is_there = self.channels.contains_key(&id);
+        assert!(
+            is_there,
+            "the plugin is not on for a channel {id} (`TestParty::channel`)"
+        );
+    }
+
+    /// The voice channel the member is in.
+    pub(super) fn room_of(&self, member: MemberId) -> Option<ChannelId> {
+        let mut rooms = self.in_voice.iter();
+        let room = rooms.find(|(_, there)| there.contains(&member));
+        room.map(|(channel, _)| *channel)
+    }
+
+    /// A command waits for its answer from now on.
+    pub(super) fn begin_command(&mut self, now_ms: u64) -> u64 {
+        let id = self.new_id();
+        self.open_commands.insert(id, now_ms);
+        id
+    }
+
+    /// Whether this answer is the first one and in time.
+    fn answer(&mut self, command: u64, answer: Answer, now_ms: u64) -> bool {
+        let given = self.open_commands.remove(&command);
+        let is_open = given.is_some_and(|at| now_ms < at + ANSWERING.as_millis() as u64);
+        if is_open {
+            self.answers.push((command, answer));
+        }
+        is_open
+    }
+
+    /// Takes the answer to this command out.
+    pub(super) fn answer_to(&mut self, command: u64) -> Option<Answer> {
+        let at = self.answers.iter().position(|(id, _)| *id == command)?;
+        Some(self.answers.remove(at).1)
+    }
+
+    /// Takes all answers out.
+    pub(super) fn take_answers(&mut self) -> Vec<Answer> {
+        let answers = std::mem::take(&mut self.answers).into_iter();
+        answers.map(|(_, answer)| answer).collect()
+    }
+
+    /// An activity begins. Whether the member may have one there is for
+    /// [`may_start`](Self::may_start) to say.
     pub(super) fn start(
         &mut self,
         channel: ChannelId,
@@ -256,7 +315,7 @@ impl World {
             return Err(StartError::Running);
         }
         let of_one = running().filter(|activity| activity.started_by == by);
-        if running().count() >= MAX_ACTIVITIES || of_one.count() >= MAX_ACTIVITIES_OF_ONE {
+        if running().count() >= MAX_ACTIVITIES || of_one.count() >= MAX_ACTIVITIES_STARTED {
             return Err(StartError::TooMany);
         }
         let id = self.new_id();
@@ -289,178 +348,6 @@ impl World {
         self.said = rest;
         let of_it: VecDeque<(ViewId, Vec<u8>)> = of_it;
         of_it.into_iter().map(|(_, data)| data).collect()
-    }
-}
-
-/// The server, as a server part in a test reaches it. In the sandbox there is
-/// `server/outside.rs` in its place.
-pub(crate) struct Outside {
-    party: TestParty,
-    folder: String,
-}
-
-impl Outside {
-    pub(crate) fn now(&self) -> u64 {
-        self.party.now()
-    }
-
-    pub(crate) fn log(&self, line: &str) {
-        self.party.world().log.push(line.to_owned());
-    }
-
-    pub(crate) fn folder(&self) -> &str {
-        &self.folder
-    }
-
-    /// SplitMix64: enough to shuffle the same cards in every run.
-    pub(crate) fn fill_random(&self, bytes: &mut [u8]) {
-        let mut world = self.party.world();
-        for bytes in bytes.chunks_mut(8) {
-            world.chance = world.chance.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut mixed = world.chance;
-            mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            mixed ^= mixed >> 31;
-            bytes.copy_from_slice(&mixed.to_le_bytes()[..bytes.len()]);
-        }
-    }
-
-    pub(crate) fn send(&self, view: ViewId, data: &[u8]) -> Result<(), SendError> {
-        let mut world = self.party.world();
-        if !world.views.contains_key(&view) {
-            return Err(SendError::Closed);
-        }
-        world.said.push_back((view, data.to_owned()));
-        Ok(())
-    }
-
-    pub(crate) fn send_all(&self, activity: ActivityId, data: &[u8]) -> Result<(), SendError> {
-        let mut world = self.party.world();
-        let of_it = world.views.iter().filter(|(_, of)| **of == activity);
-        let said: Vec<_> = of_it.map(|(view, _)| (*view, data.to_owned())).collect();
-        world.said.extend(said);
-        Ok(())
-    }
-
-    pub(crate) fn set_picture(
-        &self,
-        activity: ActivityId,
-        name: &str,
-        data: &[u8],
-    ) -> Result<(), PictureError> {
-        let mut world = self.party.world();
-        let key = (activity, name.to_owned());
-        if data.is_empty() {
-            world.pictures.remove(&key);
-            return Ok(());
-        }
-        let is_named = (1..=128).contains(&name.chars().count());
-        if data.len() > MAX_PICTURE_LEN || !is_named {
-            return Err(PictureError::Invalid);
-        }
-        let others = world.pictures.keys();
-        let others = others.filter(|one| one.0 == activity && **one != key);
-        if others.count() >= MAX_PICTURES {
-            return Err(PictureError::TooMany);
-        }
-        if world.activities.contains_key(&activity) {
-            world.pictures.insert(key, data.to_owned());
-        }
-        Ok(())
-    }
-
-    pub(crate) fn start_activity(
-        &self,
-        channel: ChannelId,
-        by: MemberId,
-    ) -> Result<ActivityId, StartError> {
-        self.party.world().start(channel, by)
-    }
-
-    pub(crate) fn end_activity(&self, activity: ActivityId) {
-        self.party.world().end(activity);
-    }
-
-    pub(crate) fn set_status(&self, activity: ActivityId, status: Option<&Status>) {
-        let mut world = self.party.world();
-        match status {
-            Some(status) if world.activities.contains_key(&activity) => {
-                world.statuses.insert(activity, status.clone());
-            }
-            Some(_) => {}
-            None => {
-                world.statuses.remove(&activity);
-            }
-        }
-    }
-
-    pub(crate) fn members(&self, ids: &[MemberId]) -> Vec<Member> {
-        let world = self.party.world();
-        let there = ids.iter().filter(|id| !world.gone.contains(id));
-        there.map(|id| world.member(*id)).collect()
-    }
-
-    pub(crate) fn channels(&self) -> Vec<Channel> {
-        self.party.world().channels.values().cloned().collect()
-    }
-
-    pub(crate) fn in_voice(&self, channel: ChannelId) -> Vec<Member> {
-        let world = self.party.world();
-        let there = world.in_voice.get(&channel).into_iter().flatten();
-        there.map(|id| world.member(*id)).collect()
-    }
-
-    pub(crate) fn allowed(&self, member: MemberId, channel: ChannelId, right: Right) -> bool {
-        let world = self.party.world();
-        world.channels.contains_key(&channel)
-            && !world.gone.contains(&member)
-            && !world.forbidden.contains(&(member, channel, right as u8))
-    }
-
-    pub(crate) fn has_role_of(&self, member: MemberId, setting: &str) -> RoleAnswer {
-        match self.party.world().roles.get(setting) {
-            None => RoleAnswer::NotSet,
-            Some(members) if members.contains(&member) => RoleAnswer::Yes,
-            Some(_) => RoleAnswer::No,
-        }
-    }
-
-    pub(crate) fn setting(&self, key: &str) -> Option<Value> {
-        self.party.world().settings.get(key).cloned()
-    }
-
-    pub(crate) fn answer(&self, command: u64, answer: Result<Text, Text>) -> bool {
-        match self.party.world().answers.get_mut(&command) {
-            Some(none @ None) => {
-                *none = Some(answer);
-                true
-            }
-            _ => false,
-        }
-    }
-
-    pub(crate) async fn post(&self, channel: ChannelId, text: &str) -> Result<u64, PostError> {
-        let mut world = self.party.world();
-        if !world.channels.contains_key(&channel) {
-            return Err(PostError::NoSuchChannel);
-        }
-        if text.trim().is_empty() {
-            return Err(PostError::Invalid);
-        }
-        let id = world.new_id();
-        let text = text.to_owned();
-        world.posts.push(Post { id, channel, text });
-        Ok(id)
-    }
-
-    pub(crate) async fn delete(&self, message: u64) -> Result<(), PostError> {
-        let mut world = self.party.world();
-        let count = world.posts.len();
-        world.posts.retain(|post| post.id != message);
-        if world.posts.len() == count {
-            return Err(PostError::Invalid);
-        }
-        Ok(())
     }
 }
 

@@ -67,6 +67,14 @@ impl<C: ClientPart> Stage<C> {
             .as_ref()
             .map(|running| look(&running.part, &running.client))
     }
+
+    /// Whoever acts next has looked at the page before.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn see(&self) {
+        if let Some(running) = &mut *self.running.borrow_mut() {
+            running.handlers.see();
+        }
+    }
 }
 
 impl<C: ClientPart> Running<C> {

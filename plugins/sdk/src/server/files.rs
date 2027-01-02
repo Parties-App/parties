@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
+use parties_proto::plugins::is_device;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -13,6 +14,9 @@ use crate::message::{Bounds, NotAMessage, SendError, read_within, write};
 
 /// The most bytes of a value that is kept, 16 MiB.
 pub const MAX_FILE_LEN: usize = 16 * 1024 * 1024;
+
+/// The most letters of the name of a value.
+pub const MAX_FILE_NAME_LEN: usize = 100;
 
 /// A file is the plugin's own word: it may hold more than a message does.
 const OF_A_FILE: Bounds = Bounds {
@@ -28,6 +32,8 @@ const HEAD: usize = MAGIC.len() + size_of::<u64>();
 /// Why a value was not kept, or not read.
 #[derive(Debug)]
 pub enum FileError {
+    /// No value can have this name ([`Party::save`](super::Party::save)).
+    Name(String),
     /// The file cannot be written or read.
     Io(PathBuf, io::Error),
     /// It is not as it was written: cut off, changed, or of something else.
@@ -44,6 +50,12 @@ pub enum FileError {
 impl std::fmt::Display for FileError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Name(name) => write!(
+                formatter,
+                "nothing can be kept under the name {name:?}: one has 1 to {MAX_FILE_NAME_LEN} \
+                 letters from a to z, digits, `-`, `_` and `.`, without a dot at either end, and is \
+                 no device of Windows (con, nul, com1)"
+            ),
             Self::Io(path, error) => write!(formatter, "{}: {error}", path.display()),
             Self::Damaged(path) => write!(formatter, "{} is damaged", path.display()),
             Self::AnotherType(path, error) => {
@@ -62,6 +74,25 @@ impl std::fmt::Display for FileError {
 }
 
 impl std::error::Error for FileError {}
+
+/// Where the value of this name lies: directly in the folder, on every system.
+/// A name with a path in it would lead out of it, and one that only some
+/// systems have is a fault that nobody sees on the computer of the author.
+pub(super) fn place_of(folder: &Path, name: &str) -> Result<PathBuf, FileError> {
+    let letter = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
+    let is_one = (1..=MAX_FILE_NAME_LEN).contains(&name.len())
+        && name.bytes().all(letter)
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        // The next value of another one.
+        && !name.ends_with(BESIDE)
+        && !is_device(name);
+    if is_one {
+        Ok(folder.join(name))
+    } else {
+        Err(FileError::Name(name.to_owned()))
+    }
+}
 
 /// Writes the value beside the file and then puts it in its place, so that the
 /// file is at any time the old one or the new one.
@@ -94,10 +125,13 @@ fn fill(path: &Path, value: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
+/// Stands behind the name of a value while the next one is written.
+const BESIDE: &str = ".new";
+
 /// The place of the next value, until it is whole.
 fn beside(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
-    name.push(".new");
+    name.push(BESIDE);
     PathBuf::from(name)
 }
 
@@ -135,6 +169,28 @@ mod tests {
         let name = |entry: io::Result<fs::DirEntry>| entry.expect("an entry").file_name();
         let names = entries.map(|entry| name(entry).into_string().expect("a name"));
         names.collect()
+    }
+
+    #[test]
+    fn a_name_is_that_of_a_file_in_the_folder_on_every_system() {
+        let folder = Path::new("folder");
+        let longest = "x".repeat(MAX_FILE_NAME_LEN);
+        for name in ["rung", "table-17", "a_b.c", "News", "console", &longest] {
+            let place = place_of(folder, name).expect("a name");
+            assert_eq!(place, folder.join(name));
+        }
+        let long = "x".repeat(MAX_FILE_NAME_LEN + 1);
+        let wrong = [
+            "", ".", "..", "../x", "a/b", "/a", "a\\b", "c:", "a:b", ".a", "a.", "a ", "a\n", "ж",
+            "con", "NUL.txt", "com1", "a.new", ".new", &long,
+        ];
+        for name in wrong {
+            let refused = place_of(folder, name);
+            assert!(
+                matches!(&refused, Err(FileError::Name(one)) if one == name),
+                "{name}"
+            );
+        }
     }
 
     #[test]

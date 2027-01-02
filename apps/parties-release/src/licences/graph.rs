@@ -33,6 +33,8 @@ pub struct Crate {
     pub sha256: Option<String>,
     /// The licence it declares.
     pub licence: Option<String>,
+    /// Whether it names a file with its licence in place of one.
+    pub has_licence_file: bool,
     /// Its authors, without their addresses.
     pub authors: Vec<String>,
     /// Its repository.
@@ -211,6 +213,7 @@ fn describe(
                 source: field("source"),
                 sha256: digests.get(&id).cloned(),
                 licence: field("license"),
+                has_licence_file: field("license_file").is_some(),
                 authors: list(&package["authors"])
                     .iter()
                     .map(|author| author.split('<').next().unwrap_or_default().trim())

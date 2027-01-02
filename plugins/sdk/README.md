@@ -245,6 +245,9 @@ The test at the end of `lib.rs` opens the page for two members, presses the
 button of the one and looks at the page of the other. Nothing of that is
 WebAssembly.
 
+`cargo fmt` is for your plugin. With `--all` it takes the source of Parties too,
+and on Windows it fails on that.
+
 ### Pack it
 
 ```sh
@@ -258,8 +261,13 @@ does. It says what it made, or what is wrong:
 ```text
 org.example.counter 0.1.0, … bytes
 It asks for: nothing
+Yours, and so not in LICENSES.txt: counter 0.1.0
 A client fetches: face …, assets 0, code … bytes
 ```
+
+Keep the `Cargo.lock` that cargo wrote beside `Cargo.toml`. What is in it is what
+gets compiled. When the two do not fit each other any more, as after a new
+dependency, nothing is packed: run `cargo update --workspace` and try again.
 
 ### Run it
 
@@ -324,9 +332,12 @@ is refused where it is sent, with an error.
   log, and the next event comes. A panic ends the plugin; the server starts it
   again, and it knows what it kept in its files.
 - `party.wake_at(alarm, moment)` brings `Event::Alarm(alarm)` then. `Alarm` is a
-  type of yours, so that several can be told apart: `(activity, WhoseTurn)`.
+  type of yours, so that several can be told apart: `(activity, WhoseTurn)`. The
+  first event, `Configured`, comes before any alarm. One that is always due takes
+  your share of the processor, and no event.
 - `party.save(name, &value)` writes a value whole or not at all, and
-  `party.load(name)` reads it back or says that the file is damaged. When the
+  `party.load(name)` reads it back or says that the file is damaged. A name is
+  one of a file, in letters from a to z, digits, `-`, `_` and `.`. When the
   type of the value changes, old files no longer fit: give it a new name, or an
   `enum` of its versions. `std::fs` works too, in `party.folder()`.
 - `party.fill_random(&mut bytes)` is good enough to shuffle cards with.
@@ -352,23 +363,46 @@ before and changes what differs, so there is nothing to update by hand.
 - **Movement** is not programmed. Put something into a `scene`, give it a
   `place` and a `motion`, and it travels to its new place whenever that changes.
 - **Buttons** carry a value of your type `Act`, and `Event::Act` brings it back.
-  For a fifth of a second after a page changed, a press still means what was there
-  before, because that is what the user saw.
+  Nobody reacts to what is new within a fifth of a second. So a press means what
+  the button with this key meant that long ago, and one on a button that was not
+  there then means nothing. The same is true of fields, sliders and switches.
+
+  That does not cover everything. A press can wait in the client for longer, when
+  your page or the computer is busy. And it goes by the key, not by the place:
+  when two buttons change places, whoever meant the one may hit the other. So let
+  what costs something say what it was pressed for, `Call { hand, turn, amount }`,
+  and have the server part compare that with what is so now.
 - **Texts** are messages of your language files: `message("pressed")`. Use
   `.member("who", id)` for a name. A plain `String` is for what has no language.
-- A page has up to 2,000 nodes, 32 deep in each other, and 256 KiB of texts. A
-  page with more is not shown. Numbers and single texts that are too large are
-  brought within their limits for you.
+- **What a stranger wrote** does not take the page away: a number or a text that
+  is too large is brought within its limits, a link that is none becomes its
+  label, a given picture without a name an empty place, a time that ends before it
+  begins is over, and a message keeps its first eight arguments.
+- **What takes the page away** is a whole that is too large, and a name written
+  wrong. A page has up to 2,000 nodes, 32 deep in each other and no scene in a
+  scene, 256 KiB of texts, 2,000 members and 64 given pictures. The name of a
+  message or of an argument has up to 64 characters, all of which can be seen; that
+  of a symbol up to 64 small letters, digits and `-`; and a packed picture is the
+  path of a `.png` or `.webp` below `assets/`. Your tests fail with such a page and
+  say which rule it breaks.
 
 ### Tests
 
 `parties_plugin::testing` has the server part alone (`TestServer`), one page
 alone (`TestPage`) and both with any number of members (`TestRoom`). The clock is
 yours: `room.pass(3000)`. Every page is checked by the rules of a client, and a
-test that makes a wrong one fails.
+test that makes a wrong one fails. What a server refuses, the party of a test
+refuses by the same rules: a picture that is none, an answer after ten seconds,
+an activity for somebody who is not in the voice channel.
+
+`page.press("press")` is somebody who has looked at the page. With
+`page.press_at_once("press")` you try what a press means that comes just as the
+page changes.
 
 Such a test does not see how a page looks, and not the sandbox with its limits
-of memory and time. Nobody checks for you that a message your code names is in
+of memory and time and of how much may be said in a second. It does not read
+`plugin.toml`: not what the plugin asks for, and not its settings and channels.
+The documentation of `testing` has the whole list. Nobody checks for you that a message your code names is in
 `en.ftl`: what is missing is shown as `{pressed}`. The same is true of a picture
 below `assets/` and of a symbol.
 
@@ -376,11 +410,20 @@ below `assets/` and of a symbol.
 
 - `package/assets/` may have pictures (PNG, WebP) and short sounds (WAV) for the
   page: `packed("cards/ace.png")`, `client.cue("bell.wav")`.
-- `LICENSES.txt` is made for you from what is compiled in. If you put one of your
+- `LICENSES.txt` is made for you from what is compiled in. Left out is what is
+  yours: the crates of the parts, and those in the folder or the workspace of the
+  plugin with the same `license` and no other `authors`. A copy of somebody else's
+  crate there is listed like any other, and so is one in doubt, which names no
+  authors and has the text of a licence. What was taken for yours is said when the
+  plugin is packed: read that line. If you put one of your
   own into `package/`, that one is taken, and it is for you to keep it right.
 - The same source gives the same file, in any folder, with the same version of
   Rust and the same `Cargo.lock`. Between Windows and other systems the paths in
   the code differ, and with them the file. `RUSTFLAGS` is not used.
+- The code has the paths of its sources in it, for its panics. `parties-pack` puts
+  names in their place, as `plugin/src/lib.rs`, and packs nothing that still has
+  your home folder in it, or a folder that is called like it: everybody who gets
+  the plugin could read there who made it.
 - The two parts may be two crates, `server/` and `client/` in the folder of the
   plugin, each with `plugin! { server: … }` or `plugin! { client: … }`. That is
   for a plugin whose parts share little.

@@ -136,8 +136,10 @@ impl Room<'_> {
         self.plugin.run.line().view_opened(view).expect("room");
     }
 
-    /// A member presses the only button there is.
-    fn press(&self, member: usize) {
+    /// A member presses the only button there is, when they have looked at it: one
+    /// that is pressed as it comes means nothing (`PRESS_MEANT_BEFORE_MS`).
+    async fn press(&self, member: usize) {
+        tokio::time::sleep(Duration::from_millis(250)).await;
         let page = &self.pages[member - 1];
         let buttons = page.page().nodes().iter();
         let mut buttons = buttons.filter(|node| matches!(node.element, Element::Button(_)));
@@ -237,7 +239,7 @@ async fn two_members_ring_and_the_count_outlives_the_plugin() {
     room.open();
     room.until("a page for both", can_be_rung).await;
 
-    room.press(1);
+    room.press(1).await;
     let is_first = |page: &Page| rang(page) == Some((1, 1.0)) && !can_be_rung(page);
     room.until("the first ring", is_first).await;
     let before = hangs_at(room.pages[1].page());
@@ -246,7 +248,7 @@ async fn two_members_ring_and_the_count_outlives_the_plugin() {
     room.until("a bell that is still", can_be_rung).await;
     assert!(begun.elapsed() > Duration::from_secs(2), "too early");
 
-    room.press(2);
+    room.press(2).await;
     room.until("the second ring", |page| rang(page) == Some((2, 2.0)))
         .await;
     assert_ne!(
@@ -261,7 +263,7 @@ async fn two_members_ring_and_the_count_outlives_the_plugin() {
     // It hangs still at once, and what it was told before it is told again.
     let is_kept = |page: &Page| rang(page) == Some((2, 2.0)) && can_be_rung(page);
     room.until("the count of the run before", is_kept).await;
-    room.press(1);
+    room.press(1).await;
     room.until("the third ring", |page| rang(page) == Some((1, 3.0)))
         .await;
     assert!(room.plugin.folder().join("bell").is_file());

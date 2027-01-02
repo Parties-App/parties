@@ -25,7 +25,7 @@ const SHIPPED: [(Product, &str); 8] = [
 /// the computers these tests run on have neither.
 fn papers_here(product: Product, target: &str) -> Papers {
     let beside = match product {
-        Product::Client | Product::Server | Product::Ios => {
+        Product::Client | Product::Server | Product::Plugins | Product::Ios => {
             return papers(product, target).expect("every text");
         }
         Product::Android => {
@@ -177,6 +177,15 @@ fn what_runs_on_phones_is_never_made_for_this_machine_unasked() {
     let this_machine = host().expect("rustc runs");
     assert_eq!(usual(Product::Client), this_machine);
     assert_eq!(usual(Product::Server), this_machine);
+    // Nor for one part of a plugin where the other was meant.
+    let said = Product::Plugins
+        .target(None)
+        .expect_err("two parts")
+        .to_string();
+    assert!(
+        said.contains("wasm32-wasip2 or wasm32-unknown-unknown"),
+        "{said}"
+    );
     for product in Product::ALL {
         let named = product.target(Some("a-b-c")).expect("a target");
         assert_eq!(named, "a-b-c", "{product:?}");

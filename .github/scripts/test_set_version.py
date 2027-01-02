@@ -12,13 +12,21 @@ import unittest
 import set_version
 
 ROOT = set_version.ROOT
-LOCKS = ("Cargo.lock", "apps/parties-android/Cargo.lock")
-FILES = ("Cargo.toml", "apps/parties-android/Cargo.toml", *LOCKS, set_version.GRADLE)
+LOCKS = ("Cargo.lock", "apps/parties-android/Cargo.lock", "plugins/Cargo.lock")
+MANIFESTS = ("Cargo.toml", "apps/parties-android/Cargo.toml", "plugins/Cargo.toml")
+FILES = (*MANIFESTS, *LOCKS, set_version.GRADLE)
 
 
 def cargo(folder):
     command = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1"]
     return subprocess.run(command, cwd=folder, capture_output=True, text=True, check=False)
+
+
+def ours_in(lock):
+    """The crates in a lock file that are neither fetched nor a copy of somebody else's in `vendor`."""
+    crates = lock.replace("\r\n", "\n").split("[[package]]\n")[1:]
+    names = [crate.split('"')[1] for crate in crates if "\nsource = " not in crate]
+    return [name for name in names if not (ROOT / "vendor" / name).is_dir()]
 
 
 class SetVersion(unittest.TestCase):
@@ -57,8 +65,9 @@ class SetVersion(unittest.TestCase):
                     continue
                 self.assertEqual(set(old), {'version = "0.0.0"'}, name)
                 self.assertEqual(new, ['version = "2.1.0-beta.1"'] * len(old), name)
-                ours = before[name].count(b'\nname = "parties') if name in LOCKS else 1
+                ours = len(ours_in(before[name].decode())) if name in LOCKS else 1
                 self.assertEqual(len(old), ours, name)
+                self.assertGreater(ours, 0, name)
             # A second time, and with another one, as if it had never run.
             set_version.set_version(self.folder, "2.1.0-beta.1")
             self.assertEqual(self.texts(), after)
@@ -114,28 +123,29 @@ class SetVersion(unittest.TestCase):
                 f"[dependencies]\n{more}",
                 encoding="utf-8",
             )
-        # The client for Android: outside the workspace, and built from its crates.
-        android = self.folder / "apps/parties-android"
-        (android / "src").mkdir()
-        (android / "src/lib.rs").write_text("", encoding="utf-8")
-        (android / "Cargo.toml").write_text(
-            '[package]\nname = "outside"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n'
-            '[dependencies]\ntwo = { path = "../../two" }\n',
-            encoding="utf-8",
-        )
+        # The client for Android and the plugins: outside the workspace, and built from its crates.
+        android, plugins = self.folder / "apps/parties-android", self.folder / "plugins"
+        for outside, two in ((android, "../../two"), (plugins, "../two")):
+            (outside / "src").mkdir()
+            (outside / "src/lib.rs").write_text("", encoding="utf-8")
+            (outside / "Cargo.toml").write_text(
+                '[package]\nname = "outside"\nversion = "0.0.0"\nedition = "2024"\n\n[workspace]\n\n'
+                f'[dependencies]\ntwo = {{ path = "{two}" }}\n',
+                encoding="utf-8",
+            )
         shutil.copy(ROOT / set_version.GRADLE, self.folder / set_version.GRADLE)
-        for folder, crates in ((self.folder, 2), (android, 3)):
+        for folder, crates in ((self.folder, 2), (android, 3), (plugins, 3)):
             subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=folder, check=True)
             self.assertEqual(cargo(folder).stdout.count('"version":"0.0.0"'), crates)
         manifest = (self.folder / "Cargo.toml").read_bytes()
         set_version.set_version(self.folder, "2.1.0-beta.1")
-        for folder, crates in ((self.folder, 2), (android, 3)):
+        for folder, crates in ((self.folder, 2), (android, 3), (plugins, 3)):
             said = cargo(folder)
             self.assertEqual(said.returncode, 0, said.stderr)
             self.assertEqual(said.stdout.count('"version":"2.1.0-beta.1"'), crates)
         # The check of `--locked` is one: with the old version it fails.
         (self.folder / "Cargo.toml").write_bytes(manifest)
-        for folder in (self.folder, android):
+        for folder in (self.folder, android, plugins):
             self.assertNotEqual(cargo(folder).returncode, 0)
 
     def test_only_a_version_gets_into_the_files(self):

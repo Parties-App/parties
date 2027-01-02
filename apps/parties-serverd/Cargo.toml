@@ -71,6 +71,8 @@ serde_json = { version = "1", default-features = false, features = ["std"] }
 # file, but for the two scripts of the .rpm, which are relative to the
 # directory the tool runs in. The notices in target/licences are made first:
 #   cargo run -p parties-release -- licences server --out target/licences
+# and so are the plugins that come with the server:
+#   cargo run -p parties-pack -- build plugins/poker target/included-plugins/app.parties.poker.pplug
 [package.metadata.deb]
 name = "parties-server"
 maintainer = "The Parties project <https://github.com/Parties-App/parties/issues>"
@@ -97,6 +99,8 @@ assets = [
     ["../../packaging/server/server.toml", "etc/parties/server.toml", "644"],
     ["../../docs/self-hosting.md", "usr/share/doc/parties-server/", "644"],
     ["../../target/licences/THIRD-PARTY-NOTICES.txt", "usr/share/doc/parties-server/", "644"],
+    # Without a version in the name: a newer package replaces it.
+    ["../../target/included-plugins/app.parties.poker.pplug", "usr/share/parties-server/plugins/", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -118,4 +122,5 @@ assets = [
     { source = "../../docs/self-hosting.md", dest = "/usr/share/doc/parties-server/self-hosting.md", mode = "644", doc = true },
     { source = "../../LICENSE", dest = "/usr/share/licenses/parties-server/LICENSE", mode = "644" },
     { source = "../../target/licences/THIRD-PARTY-NOTICES.txt", dest = "/usr/share/licenses/parties-server/THIRD-PARTY-NOTICES.txt", mode = "644" },
+    { source = "../../target/included-plugins/app.parties.poker.pplug", dest = "/usr/share/parties-server/plugins/app.parties.poker.pplug", mode = "644" },
 ]

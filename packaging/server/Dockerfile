@@ -25,7 +25,7 @@ COPY . .
 ARG PARTIES_SENTRY_DSN=
 
 # What the runtime image gets is laid out in /out. The licences of what is
-# compiled into the two programs are in THIRD-PARTY-NOTICES.txt.
+# compiled into the two programs and the plugins are in THIRD-PARTY-NOTICES.txt.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     set -eu; \
@@ -41,6 +41,32 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     mkdir -p "$documents/parties-server"; \
     cp LICENSE /tmp/licences/THIRD-PARTY-NOTICES.txt "$documents/parties-server/"
 
+# The plugins that come with the server, each built for WebAssembly. Behind the
+# stage above, and not beside it: both write into the same caches.
+FROM build AS plugin-build
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    --mount=type=cache,target=/src/plugins/target \
+    set -eu; \
+    rustup target add wasm32-wasip2 wasm32-unknown-unknown; \
+    mkdir /plugins; \
+    cargo run --locked -p parties-pack -- build plugins/poker /plugins/app.parties.poker.pplug
+
+# A release has built them already, once for all of its packages, and puts the
+# folder with them in the place of this stage:
+#   docker buildx build --build-context plugins=<folder> ...
+# The stage above is then not built at all.
+FROM scratch AS plugins
+COPY --from=plugin-build /plugins/ /
+
+# They are laid out here, whoever built them: some versions of BuildKit give the
+# mode of `COPY --chmod` to the folders it makes as well, and nobody but root gets
+# into a folder with 644. Each by its name, so that a missing one stops the build.
+FROM build AS plugin-files
+COPY --from=plugins /app.parties.poker.pplug /handed/
+RUN install -D -m 644 /handed/app.parties.poker.pplug \
+    /out-plugins/usr/share/parties-server/plugins/app.parties.poker.pplug
+
 # What was taken out of the server, for whoever reads the crash reports. Only
 # `--target symbols` makes this one.
 FROM scratch AS symbols
@@ -50,6 +76,7 @@ COPY --from=build /symbols/ /
 FROM gcr.io/distroless/cc-debian12:nonroot
 
 COPY --from=build /out/usr/ /usr/
+COPY --from=plugin-files /out-plugins/usr/ /usr/
 # The volume gets the owner and the mode of this directory when it is new.
 COPY --from=build --chown=nonroot:nonroot --chmod=700 /out/data /data
 

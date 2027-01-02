@@ -10,6 +10,7 @@
 //! | [`java`], [`ndk`] | What the package for Android has that is no crate |
 //! | [`notices`] | Writes `THIRD-PARTY-NOTICES.txt`, and the same for the page of a client for phones |
 //! | [`plugin`] | The same text for the package of a plugin |
+//! | `included` | The plugins that come with the server |
 //! | [`sbom`] | Writes the bill of materials, CycloneDX in JSON |
 //!
 //! Nothing here depends on the clock, on the machine or on the order in
@@ -19,6 +20,7 @@
 pub mod collect;
 pub mod expression;
 pub mod graph;
+mod included;
 pub mod java;
 pub mod known;
 pub mod ndk;
@@ -57,8 +59,10 @@ pub struct Program {
 pub enum Product {
     /// The client, for Windows with its installer.
     Client,
-    /// The server, with `partiesctl`.
+    /// The server, with `partiesctl` and the plugins that come with them.
     Server,
+    /// Those plugins, one of their two parts at a time.
+    Plugins,
     /// The client for Android: the library, and what its package brings along.
     Android,
     /// The client for iOS.
@@ -67,7 +71,13 @@ pub enum Product {
 
 impl Product {
     /// Every product.
-    pub const ALL: [Self; 4] = [Self::Client, Self::Server, Self::Android, Self::Ios];
+    pub const ALL: [Self; 5] = [
+        Self::Client,
+        Self::Server,
+        Self::Plugins,
+        Self::Android,
+        Self::Ios,
+    ];
 
     /// The name on the command line.
     #[must_use]
@@ -75,6 +85,7 @@ impl Product {
         match self {
             Self::Client => "client",
             Self::Server => "server",
+            Self::Plugins => "plugins",
             Self::Android => "android",
             Self::Ios => "ios",
         }
@@ -85,6 +96,7 @@ impl Product {
     const fn workspace(self) -> &'static str {
         match self {
             Self::Client | Self::Server | Self::Ios => "",
+            Self::Plugins => included::WORKSPACE,
             Self::Android => "apps/parties-android",
         }
     }
@@ -98,14 +110,22 @@ impl Product {
     /// machine for what runs on computers, and a phone for what runs on
     /// phones. Our crates for those build for a computer too, without most of
     /// what a phone gets: the notices would lack that, and nobody would know.
+    /// A plugin has two parts, and only whoever asks knows which is meant.
     ///
     /// # Errors
     ///
-    /// A [`ReleaseError`] when `rustc` does not say what this machine is.
+    /// A [`ReleaseError`] when `rustc` does not say what this machine is, or
+    /// when none is named for the plugins.
     pub fn target(self, named: Option<&str>) -> Result<String, ReleaseError> {
         let target = match (named, self) {
             (Some(named), _) => named,
             (None, Self::Client | Self::Server) => return host(),
+            (None, Self::Plugins) => {
+                let parts = included::TARGETS.join(" or ");
+                return Err(ReleaseError::refused(format!(
+                    "name the part of the plugins with --target: {parts}"
+                )));
+            }
             (None, Self::Android) => "aarch64-linux-android",
             (None, Self::Ios) => "aarch64-apple-ios",
         };
@@ -122,16 +142,30 @@ impl Product {
     #[must_use]
     pub fn title(self, target: &str) -> &'static str {
         match self {
-            Self::Client if has_an_installer(target) => "the Parties client and its installer",
-            Self::Client => "the Parties client",
-            Self::Server => "the Parties server and partiesctl",
+            Self::Client if has_an_installer(target) => {
+                "the Parties client and its installer,\nand the plugins that come with the Parties server"
+            }
+            Self::Client => "the Parties client\nand the plugins that come with the Parties server",
+            Self::Server => "the Parties server and what comes with it",
+            Self::Plugins => "the plugins that come with the Parties server",
             Self::Android => "the Parties client for Android",
             Self::Ios => "the Parties client for iOS",
         }
     }
 
+    /// What those parts of the plugins are built for that its bills do not name
+    /// and its notices do, because whoever has this product has or gets them. The
+    /// clients for phones run none (docs/architecture/21-plugins.md, section 13).
+    const fn plugin_parts(self) -> &'static [&'static str] {
+        match self {
+            Self::Server => &included::TARGETS,
+            Self::Client => &[plugin::CLIENT_TARGET],
+            Self::Plugins | Self::Android | Self::Ios => &[],
+        }
+    }
+
     /// The names of the bills of materials of its programs, in `version` for
-    /// `target`.
+    /// `target`. A plugin has a version of its own.
     #[must_use]
     pub fn bill_names(self, version: &str, target: &str) -> Vec<String> {
         let programs = self.builds(target).iter().copied().flatten();
@@ -168,6 +202,7 @@ impl Product {
                     binary: "partiesctl",
                 },
             ]],
+            Self::Plugins => &[included::INCLUDED],
             Self::Android => &[&[Program {
                 package: "parties-android",
                 binary: "libparties_android",
@@ -207,6 +242,7 @@ pub struct Papers {
 pub fn papers(product: Product, target: &str) -> Result<Papers, ReleaseError> {
     let beside = match product {
         Product::Client | Product::Server | Product::Ios => Vec::new(),
+        Product::Plugins => plugin::the_c_library(target).into_iter().collect(),
         Product::Android => beside_the_android_library()?,
     };
     papers_with(product, target, &beside)
@@ -232,7 +268,7 @@ fn beside_the_android_library() -> Result<Vec<Part>, ReleaseError> {
 /// The folders of our own crates in the repository. Everything else in it is a
 /// crate of others with a correction of ours (`vendor/`), and has to have the
 /// text of its licence.
-const OURS: [&str; 2] = ["apps", "crates"];
+const OURS: [&str; 3] = ["apps", "crates", "plugins"];
 
 /// The papers of a product that has these things `beside` its crates.
 fn papers_with(product: Product, target: &str, beside: &[Part]) -> Result<Papers, ReleaseError> {
@@ -248,15 +284,29 @@ fn papers_with(product: Product, target: &str, beside: &[Part]) -> Result<Papers
         for program in *programs {
             let of_program = linked.of_program(program.package)?;
             let parts = collect::parts(&of_program, &toolchain, beside)?;
-            let version = of_program.version_of(program.package)?;
+            let version = match product {
+                Product::Plugins => included::version(&root, program)?,
+                _ => of_program.version_of(program.package)?.to_owned(),
+            };
             boms.push((
-                bill_name(program.binary, version, target),
-                sbom::write(program, target, &of_program, &parts)?,
+                bill_name(program.binary, &version, target),
+                sbom::write(program, &version, target, &of_program, &parts)?,
             ));
         }
         everything.add(linked);
     }
-    let parts = collect::parts(&everything, &toolchain, beside)?;
+    // Their bills are made once, where they are built, and not with the programs
+    // for each system.
+    let plugin_parts = product.plugin_parts();
+    everything.add(included::linked(&root, &ours, plugin_parts)?);
+    let mut beside = beside.to_vec();
+    beside.extend(
+        plugin_parts
+            .iter()
+            .copied()
+            .filter_map(plugin::the_c_library),
+    );
+    let parts = collect::parts(&everything, &toolchain, &beside)?;
     let page = if product.has_a_page() {
         let own = collect::read_text(&root.join("LICENSE"))?;
         Some(notices::write_page(&own, &parts))

@@ -614,10 +614,8 @@ mod tests {
         let known: usize = SECTIONS.iter().map(|(_, keys)| keys.len()).sum();
         let named = all.iter().filter(|line| line.contains(" = ")).count();
         // Left out: the data directory, which this file lies in, the
-        // congestion control, the metrics for the whole network, and the folder
-        // of the plugins that come with the server, which is another one on
-        // each system.
-        assert_eq!(named, known - 4);
+        // congestion control, and the metrics for the whole network.
+        assert_eq!(named, known - 3);
         assert_eq!(
             config,
             Config {
@@ -625,6 +623,7 @@ mod tests {
                 public_port: Some(defaults.port),
                 owner_key: Some(owner_key()),
                 metrics_listen: Some(SocketAddr::from(([127, 0, 0, 1], 9187))),
+                plugins: Some(plugins::as_in_the_sample()),
                 ..defaults
             }
         );

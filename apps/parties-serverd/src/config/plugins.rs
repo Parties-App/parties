@@ -88,6 +88,16 @@ impl PluginSettings {
     }
 }
 
+/// What the configuration that comes with a package offers: the defaults, with
+/// the folder that is the one of Linux.
+#[cfg(test)]
+pub(super) fn as_in_the_sample() -> PluginSettings {
+    PluginSettings {
+        included: Some(PathBuf::from(INCLUDED_ON_LINUX)),
+        ..PluginSettings::default()
+    }
+}
+
 fn default_included() -> Option<PathBuf> {
     if cfg!(target_os = "linux") {
         return Some(PathBuf::from(INCLUDED_ON_LINUX));

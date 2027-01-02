@@ -5127,6 +5127,7 @@ dependencies = [
 name = "parties-ui"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "cosmic-text",
  "emojis",
  "image",
@@ -5140,6 +5141,7 @@ dependencies = [
  "parties-l10n-build",
  "parties-perm",
  "parties-plugin-api",
+ "parties-plugin-host",
  "parties-proto",
  "parties-server",
  "parties-store",

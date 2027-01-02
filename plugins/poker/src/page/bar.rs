@@ -25,6 +25,8 @@ pub enum Form {
 const LYING: f32 = 96.0;
 const UPRIGHT: f32 = 148.0;
 const SMALL: f32 = 112.0;
+/// With buttons below what is said, of which each word counts.
+const UPRIGHT_ASKING: f32 = 168.0;
 /// With the slider and its buttons.
 const UPRIGHT_RAISING: f32 = 220.0;
 const SMALL_RAISING: f32 = 156.0;
@@ -44,20 +46,32 @@ pub enum Bar<'a> {
 
 impl Bar<'_> {
     pub fn height(&self, form: Form) -> f32 {
-        let is_raising = matches!(self, Self::Turn(bar) if bar.is_raising());
-        height(form, is_raising)
+        match (self, form) {
+            (_, Form::Lying) => LYING,
+            (Self::Turn(bar), _) => turn_height(form, bar.is_raising()),
+            (Self::Say { say, .. }, Form::Upright) if !say.does.is_empty() => UPRIGHT_ASKING,
+            (_, Form::Upright) => UPRIGHT,
+            (_, Form::Small) => SMALL,
+        }
+    }
+
+    pub fn is_raising(&self) -> bool {
+        matches!(self, Self::Turn(bar) if bar.is_raising())
     }
 
     pub fn drawn(&self, form: Form, width: f32) -> Thing {
         match (self, form) {
             (Self::Turn(bar), Form::Lying) => bar.lying(width),
             (Self::Turn(bar), _) => bar.upright(form),
-            (Self::Say { say, stack, press }, _) => says(say, *stack, *press, form),
+            (Self::Say { say, stack, press }, _) => {
+                says(say, *stack, *press, (form, self.height(form)))
+            }
         }
     }
 }
 
-fn height(form: Form, is_raising: bool) -> f32 {
+/// How high the bar of a turn is.
+pub fn turn_height(form: Form, is_raising: bool) -> f32 {
     match (form, is_raising) {
         (Form::Lying, _) => LYING,
         (Form::Upright, false) => UPRIGHT,
@@ -84,11 +98,11 @@ pub fn lying(all: impl IntoIterator<Item = Thing>) -> Thing {
 }
 
 /// A bar whose things are below each other.
-pub fn upright(form: Form, is_raising: bool, all: impl IntoIterator<Item = Thing>) -> Thing {
+pub fn upright(height: f32, all: impl IntoIterator<Item = Thing>) -> Thing {
     column()
         .key("bar")
         .width(share(1.0))
-        .height(height(form, is_raising))
+        .height(height)
         .padding(12.0)
         .gap(10.0)
         .align(Align::Center)
@@ -100,9 +114,19 @@ pub fn upright(form: Form, is_raising: bool, all: impl IntoIterator<Item = Thing
         .into()
 }
 
-fn says(say: &Say, stack: u64, press: Option<&dyn Fn(talk::Act) -> Press>, form: Form) -> Thing {
-    let strong = text(say.strong.clone()).role(TextRole::Strong).lines(1);
+fn says(
+    say: &Say,
+    stack: u64,
+    press: Option<&dyn Fn(talk::Act) -> Press>,
+    (form, height): (Form, f32),
+) -> Thing {
     let is_lying = form == Form::Lying;
+    // A long name takes a line, and what comes after it is who wins how much.
+    let is_alone = !is_lying && (press.is_none() || say.does.is_empty());
+    let strong = text(say.strong.clone())
+        .role(TextRole::Strong)
+        .lines(if is_alone { 2 } else { 1 });
+    let lines = if form == Form::Small { 2 } else { 3 };
     let does = press.map(|press| {
         let does = say.does.iter().enumerate();
         does.map(move |(nth, does)| {
@@ -118,7 +142,7 @@ fn says(say: &Say, stack: u64, press: Option<&dyn Fn(talk::Act) -> Press>, form:
         .more
         .clone()
         .filter(|_| has_more)
-        .map(|more| text::<Act>(more).ink(ThemeColor::QuietInk).lines(2));
+        .map(|more| text::<Act>(more).ink(ThemeColor::QuietInk).lines(lines));
     let words = column()
         .width(share(1.0))
         .gap(4.0)
@@ -133,7 +157,7 @@ fn says(say: &Say, stack: u64, press: Option<&dyn Fn(talk::Act) -> Press>, form:
         let buttons = row().width(share(1.0)).gap(8.0).with_all(buttons);
         all.push(buttons.into());
     }
-    upright(form, false, all)
+    upright(height, all)
 }
 
 fn does_it(does: Does, stack: u64, press: &dyn Fn(talk::Act) -> Press, is_main: bool) -> Thing {

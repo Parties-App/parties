@@ -20,7 +20,7 @@ use crate::talk::{self, Press};
 /// How high the buttons of the amounts are, beside the table and below it.
 const AMOUNT: f32 = 28.0;
 const AMOUNT_FOR_A_FINGER: f32 = 44.0;
-/// A bar that is narrower says less beside the slider.
+/// A bar that is narrower gives the amounts what room it can, and says less there.
 const NARROW: f32 = 760.0;
 
 pub struct TurnBar<'a> {
@@ -119,21 +119,21 @@ impl TurnBar<'_> {
 
     /// All in one line.
     pub fn lying(&self, width: f32) -> Thing {
-        let mut bar = vec![self.fold().width(92.0), self.call().width(116.0)];
+        let is_narrow = width < NARROW;
+        let fold = self.fold().width(if is_narrow { 72.0 } else { 92.0 });
+        let mut bar = vec![fold, self.call().width(116.0)];
         if let Some(all_in) = self.all_in() {
             bar.extend([line(), all_in.width(128.0)]);
         }
         let Some(range) = self.range() else {
             return bar::lying(bar);
         };
-        let is_narrow = width < NARROW;
         let words = (!is_narrow).then(|| {
             text::<Act>(message("raise-to"))
                 .role(TextRole::Label)
                 .lines(1)
                 // The slider below it is called so.
                 .name("")
-                .width(share(1.0))
         });
         let half = if is_narrow { "half" } else { "half-the-pot" };
         let amounts = row()
@@ -147,7 +147,8 @@ impl TurnBar<'_> {
             .gap(8.0)
             .with(amounts)
             .with(self.slider(&range));
-        bar.extend([line(), chooses.into(), self.raise(&range).width(128.0)]);
+        bar.extend((!is_narrow).then(line));
+        bar.extend([chooses.into(), self.raise(&range).width(128.0)]);
         bar::lying(bar)
     }
 
@@ -175,7 +176,7 @@ impl TurnBar<'_> {
             bar.push(self.slider(range));
             bar.extend((form == Form::Upright).then(|| amounts.into()));
             bar.push(raises.into());
-            return bar::upright(form, true, bar);
+            return bar::upright(bar::turn_height(form, true), bar);
         }
         let opens = range.map(|_| -> Thing {
             button(message("raise"), Act::OpenRaise(self.raising.turn))
@@ -188,7 +189,7 @@ impl TurnBar<'_> {
         let buttons = buttons.map(|button| button.width(share(1.0)));
         let buttons = row().width(share(1.0)).gap(8.0).with_all(buttons);
         bar.push(buttons.into());
-        bar::upright(form, false, bar)
+        bar::upright(bar::turn_height(form, false), bar)
     }
 
     /// "Your turn, 0:06", and below it how much of the time is left.

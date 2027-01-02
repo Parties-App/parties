@@ -1,6 +1,7 @@
 //! The bar of a turn: what it offers, and what goes to the server part.
 
 use parties_plugin::client::Any;
+use parties_plugin::client::build::Weight;
 use parties_plugin::testing::TestPage;
 use poker_rules::{Action, Raise, Stage};
 
@@ -64,12 +65,8 @@ fn each_button_plays_what_it_says() {
         let Any::Button(button) = &page.node(key).element else {
             panic!("a button")
         };
-        let weight = format!("{:?}", button.weight);
-        assert_eq!(
-            weight.ends_with("Primary"),
-            key == "call",
-            "{key}: {weight}"
-        );
+        let is_main = button.weight == Weight::Primary;
+        assert_eq!(is_main, key == "call", "{key}");
         page.press(key);
         plays(&mut page, &state, action);
     }
@@ -230,6 +227,7 @@ fn a_press_counts_once_and_at_once() {
             page.press(key);
             // A finger that comes down twice.
             page.pass(50);
+            page.press_what_was_there(key);
             assert!(!has(&page, key));
             assert_eq!(page.said().len(), 1);
             let bar = super::english::read_out(&page);
@@ -314,8 +312,11 @@ fn the_upright_bar_opens_for_the_amount() {
         page.press("open raise");
         assert!(keys.iter().all(|key| !has(&page, key)));
         assert_eq!(has(&page, "amount all"), size == UPRIGHT);
+        // The table gets the room of the head.
+        assert!(!has(&page, "head") && !has(&page, "open session"));
         page.press("close raise");
         assert!(keys.iter().all(|key| has(&page, key)));
+        assert!(has(&page, "head") && has(&page, "open session"));
     }
     page.press("open raise");
     page.slide("slider", 120.0);

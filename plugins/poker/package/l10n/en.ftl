@@ -48,6 +48,9 @@ seat = { $who }, { $count ->
    *[plays] {""}
 }
 seat-folded = Folded
+# Where there is no room for all figures: 12.3k, 1.2m.
+thousands = { $chips }k
+millions = { $chips }m
 seat-all-in = All in
 seat-away = Away
 seat-no-chips = No chips

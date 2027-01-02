@@ -961,7 +961,7 @@ The page picks by `context.place`:
 | Place | Page |
 |---|---|
 | From 640 by 520 and wider than high | **Wide.** The scene, the bar below it. The balance beside it from 1,040; below that behind the button "Session" |
-| From 340 by 560 | **Upright.** Beside a stream (400 by 708) and on phones (390 by 639) |
+| From 360 by 630 | **Upright.** Beside a stream (400 by 708) and on phones (390 by 639) |
 | From 340 by 404 | **Small.** No table: the others in a row, the cards, the pot, the own cards, the bar |
 | Less | "Poker needs more room", "Make the window larger, or stop watching a stream. The page can also fill the screen.", and "Your turn, 0:06" above it when it is |
 
@@ -1096,9 +1096,16 @@ Buttons and bars take the colours of the client's theme (`theme-color`).
 - **One's own cards stay** after one folded, at 0.35. Those of the others go.
 - **A pot that is shared:** the cards of all who share the main pot rise. All pots go to their winners at once, and there is one number for all of them.
 - **Chips before a seat** are never larger than the middle pile of the drawing, 60 by 40 (45 by 30 with nine at the wide table and on the upright page, 30 by 20 in a row): the largest pile would lie over the cards and over the chips beside it. In the pot it has its size.
-- **Nine at the wide table, and the places of the small page,** have no numbers above. They were reckoned so that nothing lies over anything else, which a test holds, and nobody has looked at them yet: `place.rs` has them.
+- **Nine at the wide table, and the places of the small page,** have no numbers above: `place.rs` has them. A test holds that nothing lies over anything else, and they were looked at in pictures. On the small page the own cards are left of the middle, for the longest names of a hand ("Full house, queens and sevens") take two lines of a plate 158 wide beside them, and one's own bet lies at the right of the cards on the table.
+- **Upright begins at 360 by 630** and not at 340 by 560 as drawn: the client makes no text smaller than it can be read, and below that the two lines of a seat do not fit on its plate any more.
+- **One's own plate upright is 200 wide,** and one's own bet lies beside it at the right. Over the plate it lay at the seat above and looked like a bet of theirs.
+- **Below every picture of a seat is a dark disc,** and below the word "Folded" a dark ground. A picture that is only a letter is half clear, and so is one at 0.28: the rim of the table and the letter were seen through the word. A free seat has the colour of a plate, not that of a slot.
+- **A card that does not count lies below one that does.** Above it, at 0.35, it covered half of the card that won.
+- **In a row** the seat says one thing below the name: what was won, "Folded", "All in", "Away" without the time, or the chips. Where that is too wide, an amount is in thousands or millions, never more than there is ("15.9k", "1.2m"), and in place of a word stand the chips. The name of the seat still says all of it. "No chips" upright is without its time. The cards that rise and fall at the showdown go as much less as they are lower than 62, and with seven or more the backs are 10 by 14, for the letter in the picture.
+- **The turn bar below 760** has "Half" in place of "Half the pot" and no "Raise to", "Fold" is 72 wide and the first line between the buttons is gone: otherwise "Least" is cut at 640.
+- **What one has in the hand** is said when its cards lie there, not while they are dealt.
 - **No seat stands free in a row.** Upright from six opponents on, and on the small page, one sits down by the bar.
-- **The upright bar grows** while one raises, from 148 to 220 (small from 112 to 156), and the table gets smaller for that time. With one height for both, the bar of every other moment would be a third empty. The bar of the wide page keeps its 96.
+- **The upright bar grows** while one raises, from 148 to 220 (small from 112 to 156), and the head with the blinds and "Session" goes for that time, so that the table gets only a little smaller. With buttons below what it says it is 168 high, for three lines. With one height for both, the bar of every other moment would be a third empty. The bar of the wide page keeps its 96.
 - **The small page** leaves out the second line of the bar when there is a button under it.
 - A slider for more than 1,000,000 chips has about a thousand places, each so many small blinds: the client tells no more apart. Both ends are exact.
 

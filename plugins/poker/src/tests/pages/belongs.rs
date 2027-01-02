@@ -156,7 +156,8 @@ impl Reckoned<'_> {
         };
         let counts = won.map(counting);
         for (at, card) in table.board.iter().enumerate() {
-            self.card(*card, self.spots.board[at], 0.0, counts.as_deref(), false);
+            let (at, high) = (self.spots.board[at], self.spots.card.1);
+            self.card(*card, (at, high), 0.0, counts.as_deref(), false);
         }
         for sitting in &self.state.seats {
             let is_player = hand
@@ -171,8 +172,8 @@ impl Reckoned<'_> {
         for seat in table.seats.iter().filter(|seat| seat.bet > 0) {
             let (x, y) = self.place(seat.seat).bet;
             self.all.push(lies(chips(seat.bet, big), (x, y), 0.0, 1.0));
-            self.all
-                .push(lies(&grouped(seat.bet), (x, y + 11.0), 0.0, 1.0));
+            let words = self.bet_words(seat.bet);
+            self.all.push(lies(&words, (x, y + 11.0), 0.0, 1.0));
         }
         let pot: u64 = table.pots.iter().map(|pot| pot.chips).sum();
         if pot > 0 {
@@ -192,6 +193,34 @@ impl Reckoned<'_> {
         self.all.extend(deals.then(|| "dealer".to_owned()));
     }
 
+    /// A number is written shorter when it is wider than what it has: 90, and in
+    /// a row as much as the seat.
+    fn bet_words(&self, chips: u64) -> String {
+        let all = grouped(chips);
+        let figures = chips.to_string().len();
+        let commas = all.len() - figures;
+        let wide = figures as f32 * 7.5 + commas as f32 * 3.4;
+        let seat = self.spots.seat;
+        let room = if seat.plate.is_some() {
+            90.0
+        } else {
+            seat.all.0
+        };
+        if figures < 4 || wide <= 0.83 * room {
+            return all;
+        }
+        let (letter, tenths) = if figures < 7 {
+            ('k', chips / 100)
+        } else {
+            ('m', chips / 100_000)
+        };
+        if tenths < 1_000 && !tenths.is_multiple_of(10) {
+            format!("{}.{}{letter}", tenths / 10, tenths % 10)
+        } else {
+            format!("{}{letter}", grouped(tenths / 10))
+        }
+    }
+
     fn place(&self, seat: Seat) -> crate::page::place::SeatSpots {
         let at = self.seats.iter().position(|one| *one == seat);
         self.spots.seats[at.expect("it is drawn")]
@@ -206,8 +235,9 @@ impl Reckoned<'_> {
             .expect("they play");
         if let Some(own) = table.own.filter(|_| sitting.member == self.me) {
             let [lower, upper] = self.spots.own_cards;
-            self.card(own.cards[0], lower, -6.0, counts, view.folded);
-            self.card(own.cards[1], upper, 6.0, counts, view.folded);
+            let high = self.spots.own_card.1;
+            self.card(own.cards[0], (lower, high), -6.0, counts, view.folded);
+            self.card(own.cards[1], (upper, high), 6.0, counts, view.folded);
             return;
         }
         if view.folded {
@@ -227,7 +257,7 @@ impl Reckoned<'_> {
                 Some(shown) => {
                     let (x, y) = place.shown;
                     let at = (x + side * size.face_gap, y);
-                    self.card(shown.cards[nth], at, 0.0, counts, false);
+                    self.card(shown.cards[nth], (at, size.face.1), 0.0, counts, false);
                 }
                 None => {
                     let (x, y) = place.cards;
@@ -238,11 +268,12 @@ impl Reckoned<'_> {
         }
     }
 
-    /// What counts is 8 higher, and all else 6 lower and pale.
+    /// What counts is 8 higher, and all else 6 lower and pale. Of a card less
+    /// high than 62 it is as much less.
     fn card(
         &mut self,
         card: Card,
-        (x, y): (f32, f32),
+        ((x, y), high): ((f32, f32), f32),
         degrees: f32,
         counts: Option<&[Card]>,
         is_folded: bool,
@@ -253,8 +284,8 @@ impl Reckoned<'_> {
             Some(counts) if counts.contains(&card) && !is_folded => (-8.0, 1.0),
             Some(_) => (6.0, 0.35),
         };
-        self.all
-            .push(lies(&picture(card), (x, y + by), degrees, opacity));
+        let at = (x, y + by * (high / 62.0).min(1.0));
+        self.all.push(lies(&picture(card), at, degrees, opacity));
     }
 }
 

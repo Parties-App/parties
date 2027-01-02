@@ -28,7 +28,8 @@ impl Which {
             Self::Wide {
                 is_beside: width >= BESIDE,
             }
-        } else if fits(340.0, 560.0) {
+        } else if fits(360.0, 630.0) {
+            // With less the texts of a seat do not fit on its plate.
             Self::Upright
         } else if fits(340.0, 404.0) {
             Self::Small
@@ -76,6 +77,8 @@ pub struct Spots {
     pub own_card: Point,
     /// What one has in the hand, and how long one has.
     pub own_plate: (Point, Point),
+    /// How many lines the hand may take on it above something else.
+    pub own_lines: u8,
     /// How large chips are, against what the spec says.
     pub chips: f32,
 }
@@ -151,7 +154,7 @@ const fn wide_seat(at: Point, side: Side, bet: Point) -> SeatSpots {
     }
 }
 
-fn wide(seats: Vec<SeatSpots>, chips: f32, own_plate: (Point, Point)) -> Spots {
+fn wide(seats: Vec<SeatSpots>, chips: f32, own_plate: Point) -> Spots {
     Spots {
         size: (848.0, 576.0),
         cloth: Some(("table-wide.png", at(434.0, 298.0), (704.0, 440.0))),
@@ -165,7 +168,8 @@ fn wide(seats: Vec<SeatSpots>, chips: f32, own_plate: (Point, Point)) -> Spots {
         pot_words: (at(530.0, 370.0), (160.0, 40.0)),
         own_cards: [at(400.0, 478.0), at(466.0, 478.0)],
         own_card: (87.0, 121.0),
-        own_plate,
+        own_plate: (own_plate, (200.0, 46.0)),
+        own_lines: 1,
         chips,
     }
 }
@@ -173,20 +177,20 @@ fn wide(seats: Vec<SeatSpots>, chips: f32, own_plate: (Point, Point)) -> Spots {
 fn wide_of_six() -> Spots {
     use Side::{Left, Right};
     let seats = vec![
-        wide_seat(at(282.0, 498.0), Right, at(282.0, 418.0)),
+        wide_seat(at(282.0, 498.0), Right, at(282.0, 411.0)),
         wide_seat(at(92.0, 290.0), Right, at(200.0, 380.0)),
         wide_seat(at(238.0, 104.0), Right, at(258.0, 200.0)),
         wide_seat(at(434.0, 104.0), Right, at(434.0, 200.0)),
         wide_seat(at(630.0, 104.0), Left, at(610.0, 200.0)),
         wide_seat(at(776.0, 290.0), Left, at(668.0, 380.0)),
     ];
-    wide(seats, 1.0, (at(630.0, 525.0), (200.0, 46.0)))
+    wide(seats, 1.0, at(630.0, 525.0))
 }
 
 fn wide_of_nine() -> Spots {
     use Side::{Left, Right};
     let seats = vec![
-        wide_seat(at(282.0, 498.0), Right, at(282.0, 418.0)),
+        wide_seat(at(282.0, 498.0), Right, at(282.0, 411.0)),
         wide_seat(at(92.0, 346.0), Right, at(184.0, 400.0)),
         wide_seat(at(92.0, 196.0), Right, at(184.0, 250.0)),
         wide_seat(at(238.0, 104.0), Right, at(280.0, 202.0)),
@@ -194,9 +198,9 @@ fn wide_of_nine() -> Spots {
         wide_seat(at(630.0, 104.0), Left, at(588.0, 202.0)),
         wide_seat(at(776.0, 196.0), Left, at(684.0, 250.0)),
         wide_seat(at(776.0, 346.0), Left, at(684.0, 400.0)),
-        wide_seat(at(758.0, 486.0), Left, at(640.0, 440.0)),
+        wide_seat(at(796.0, 486.0), Left, at(664.0, 452.0)),
     ];
-    let mut spots = wide(seats, 0.75, (at(604.0, 525.0), (162.0, 46.0)));
+    let mut spots = wide(seats, 0.75, at(626.0, 525.0));
     spots.seat.bet = (45.0, 30.0);
     spots
 }
@@ -243,15 +247,19 @@ fn upright(seats: Vec<SeatSpots>, seat: SeatSize) -> Spots {
         pot_words: ((235.0, 262.0), (86.0, 34.0)),
         own_cards: [(168.0, 348.0), (221.0, 348.0)],
         own_card: (69.0, 97.0),
-        own_plate: ((195.0, 432.0), (180.0, 44.0)),
+        own_plate: ((195.0, 432.0), (200.0, 44.0)),
+        own_lines: 1,
         chips: 0.75,
     }
 }
 
+/// Beside the own plate, and so not at the seat above it.
+const OWN_BET: Point = (343.0, 432.0);
+
 fn upright_of_six() -> Spots {
     use Side::{Left, Right};
     let seats = vec![
-        upright_seat((195.0, 412.0), Right, (308.0, 400.0)),
+        upright_seat((195.0, 412.0), Right, OWN_BET),
         upright_seat((48.0, 326.0), Right, (72.0, 263.0)),
         upright_seat((48.0, 90.0), Right, (116.0, 148.0)),
         upright_seat((195.0, 46.0), Right, (195.0, 122.0)),
@@ -269,12 +277,15 @@ const SMALL_SEAT: SeatSize = SeatSize {
     plate: None,
     back: (14.0, 20.0),
     back_gap: 8.0,
-    face: (23.0, 32.0),
-    face_gap: 18.0,
-    dealer: 14.0,
+    face: (21.0, 29.0),
+    face_gap: 17.0,
+    dealer: 18.0,
     bet: (30.0, 20.0),
     has_own: false,
 };
+
+/// Seats of a row that are less wide than this stand close together.
+const CLOSE: f32 = 52.0;
 
 /// The bet of the own seat in a page where the others are in a row.
 const fn own_bet(bet: Point) -> SeatSpots {
@@ -292,27 +303,35 @@ fn in_a_row(own: Option<SeatSpots>, others: usize, width: f32) -> (Vec<SeatSpots
     let others = u8::try_from(others).unwrap_or(u8::MAX).max(1);
     let each = (width / f32::from(others)).min(64.0);
     let left = (width - each * f32::from(others)) / 2.0;
-    // At the right of the picture, and not over the next seat.
-    let backs = SMALL_SEAT.back.0 + SMALL_SEAT.back_gap;
-    let beside = ((each - backs) / 2.0).min(12.0);
+    // At the right of the picture, not over the next seat and not over the name.
+    // With many they are smaller, or they would cover the letter in it.
+    let (back, back_gap) = if each < CLOSE {
+        ((10.0, 14.0), 6.0)
+    } else {
+        (SMALL_SEAT.back, SMALL_SEAT.back_gap)
+    };
+    let backs = back.0 + back_gap;
+    let beside = ((each - backs) / 2.0).min(20.0);
     let row = (0..others).map(|place| {
         let x = left + each * (f32::from(place) + 0.5);
         SeatSpots {
             at: (x, 36.0),
             bet: (x, 92.0),
-            cards: (x + beside, 30.0),
-            shown: (x, 90.0),
+            cards: (x + beside, 21.0),
+            shown: (x, 88.0),
         }
     });
     let size = SeatSize {
         all: (each - 2.0, SMALL_SEAT.all.1),
+        back,
+        back_gap,
         ..SMALL_SEAT
     };
     (own.into_iter().chain(row).collect(), size)
 }
 
 fn upright_of_nine(others: usize, has_own: bool) -> Spots {
-    let own = has_own.then(|| own_bet((308.0, 400.0)));
+    let own = has_own.then(|| own_bet(OWN_BET));
     let (seats, size) = in_a_row(own, others, 390.0);
     Spots {
         has_free_seats: false,
@@ -322,7 +341,7 @@ fn upright_of_nine(others: usize, has_own: bool) -> Spots {
 }
 
 fn small(others: usize, has_own: bool) -> Spots {
-    let own = has_own.then(|| own_bet((281.0, 194.5)));
+    let own = has_own.then(|| own_bet((315.0, 172.0)));
     let (seats, seat) = in_a_row(own, others, 340.0);
     Spots {
         size: (340.0, 256.0),
@@ -333,11 +352,13 @@ fn small(others: usize, has_own: bool) -> Spots {
         has_free_seats: false,
         board: [72.0, 121.0, 170.0, 219.0, 268.0].map(|x| (x, 144.0)),
         card: (43.0, 60.0),
-        pot: (59.0, 212.0),
-        pot_words: ((59.0, 230.0), (110.0, 34.0)),
-        own_cards: [(150.0, 216.0), (190.0, 216.0)],
+        pot: (40.0, 212.0),
+        pot_words: ((40.0, 230.0), (78.0, 34.0)),
+        own_cards: [(105.0, 216.0), (145.0, 216.0)],
         own_card: (50.0, 70.0),
-        own_plate: ((281.0, 235.0), (114.0, 42.0)),
+        // The longest names of a hand take two lines here.
+        own_plate: ((260.0, 226.0), (158.0, 58.0)),
+        own_lines: 2,
         chips: 0.75,
     }
 }

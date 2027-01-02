@@ -22,7 +22,7 @@ mod chips;
 mod look;
 mod moment;
 mod motion;
-mod names;
+pub mod names;
 pub mod place;
 mod raise;
 mod say;
@@ -289,7 +289,9 @@ impl Drawn<'_> {
         } else {
             0.0
         };
-        let head = (form != Form::Lying).then(|| self.head());
+        // While one raises, the table needs that room more.
+        let has_head = form != Form::Lying && !bar.is_raising();
+        let head = has_head.then(|| self.head());
         let play = column()
             .key("play")
             .width(share(1.0))
@@ -320,7 +322,7 @@ impl Drawn<'_> {
             let high = height - bar.height(form) - EDGE;
             let wide = if form == Form::Lying { PANEL } else { width };
             all.push(inset(session(true).drawn(wide, high)));
-        } else if !is_beside {
+        } else if has_head || form == Form::Lying && !is_beside {
             all.push(inset(opens_session()));
         }
         all

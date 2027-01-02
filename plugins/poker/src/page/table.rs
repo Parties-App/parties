@@ -2,8 +2,8 @@
 //! own hand. Cards and chips are put on it by `cards` and `chips`.
 
 use parties_plugin::client::build::{
-    Align, Justify, TextRole, column, countdown, image, packed, place, row, scene, share, stack,
-    text,
+    Align, Justify, TextAlign, TextRole, column, countdown, image, packed, place, row, scene,
+    share, stack, text,
 };
 use parties_plugin::text::message;
 use poker_rules::Seat;
@@ -64,7 +64,16 @@ impl Around<'_> {
             self.spots.seat.all.0
         }
     }
+
+    /// How much of that there is for sure, whatever the size of the page.
+    pub fn bet_room(&self) -> f32 {
+        self.bet_width() * LEAST_SCALE
+    }
 }
+
+/// The smallest a scene is drawn with seats in a row. The client makes no text
+/// smaller than it can be read, so that there is less room for it then.
+pub const LEAST_SCALE: f32 = 0.83;
 
 /// How many seats are drawn when some are free.
 const SEATS_DRAWN: usize = 6;
@@ -95,11 +104,12 @@ pub fn scene_of(
         .height(share(1.0))
         .with_all(cloth(&spots))
         .with_all(all_seats(&around, sits_down))
-        .with_all(dealer(&around))
         .with_all(cards::slots(&around))
         .with_all(cards::all(&around))
         .with_all(chips::all(&around))
         .with_all(own_plate(&around))
+        // It lies on the corner of a plate, also of that one.
+        .with_all(dealer(&around))
         .into()
 }
 
@@ -145,20 +155,24 @@ fn dealer(around: &Around<'_>) -> Option<Thing> {
     let size = &around.spots.seat;
     let (x, y) = if around.is_own(dealer.seat) && !size.has_own {
         let ((x, y), (width, height)) = around.spots.own_plate;
-        (x - width / 2.0 + 4.0, y - height / 2.0)
+        (x - width / 2.0 - 2.0, y - height / 2.0 - 4.0)
     } else {
         let spot = around.spot(dealer.seat)?;
         let (width, height) = size.all;
         let low = match size.plate {
-            Some(plate) => height / 2.0 - plate,
-            None => size.picture - height / 2.0 - 4.0,
+            Some(plate) => height / 2.0 - plate - 3.0,
+            // Not over the name below the picture.
+            None => size.picture - height / 2.0 - 10.0,
         };
         let side = if spot.cards.0 >= spot.at.0 { -1.0 } else { 1.0 };
         let far = match size.plate {
-            Some(_) => width / 2.0 - 4.0,
+            Some(_) => width / 2.0 + 2.0,
             None => size.picture / 2.0,
         };
-        (spot.at.0 + side * far, spot.at.1 + low)
+        // Some seats are at the edge of the scene.
+        let edge = size.dealer / 2.0 + 1.0;
+        let x = spot.at.0 + side * far;
+        (x.clamp(edge, around.spots.size.0 - edge), spot.at.1 + low)
     };
     let letter = text("D").role(TextRole::Detail).ink(ink());
     let disc = stack()
@@ -175,24 +189,33 @@ fn dealer(around: &Around<'_>) -> Option<Thing> {
     Some(disc.into())
 }
 
+/// At both sides of what is on the plate of the own hand.
+const OWN_PADDING: f32 = 4.0;
+
 /// What the user has in the hand, and how long they have. Where there is no own
 /// seat it says what a seat would.
 fn own_plate(around: &Around<'_>) -> Option<Thing> {
     let moment = &around.moment;
     let own = moment.own()?;
     let has_seat = around.spots.seat.has_own;
-    let hand = own_hand(moment, own);
-    let second = second_line(moment, own, has_seat);
+    let ((x, y), (width, height)) = around.spots.own_plate;
+    let second = second_line(moment, own, has_seat, width - 2.0 * OWN_PADDING);
+    // Alone it has the room of both.
+    let lines = if second.is_some() {
+        around.spots.own_lines
+    } else {
+        2
+    };
+    let hand = own_hand(moment, own, lines);
     if hand.is_none() && second.is_none() {
         return None;
     }
     let is_lit = moment.own_turn().is_some() || moment.won_by(own).is_some();
-    let ((x, y), (width, height)) = around.spots.own_plate;
     let plate = column()
         .key("own")
         .width(width)
         .height(height)
-        .paddings(0.0, 8.0, 0.0, 8.0)
+        .paddings(0.0, OWN_PADDING, 0.0, OWN_PADDING)
         .align(Align::Center)
         .justify(Justify::Center)
         .fill(plate())
@@ -204,29 +227,33 @@ fn own_plate(around: &Around<'_>) -> Option<Thing> {
     Some(plate.into())
 }
 
-/// "A pair of queens". Not while cards are still to come that are in it.
-fn own_hand(moment: &Moment<'_>, own: &Sitting) -> Option<Thing> {
+/// "A pair of queens". Not while cards are still to come that are in it, be they
+/// those on the table or one's own.
+fn own_hand(moment: &Moment<'_>, own: &Sitting, lines: u8) -> Option<Thing> {
     let view = moment.playing(own)?;
     let table = moment.table()?;
     let has = table.own.as_ref().filter(|_| !view.folded)?;
-    let is_all_there = moment.look.board >= table.board.len() && moment.look.fresh == 0;
+    let look = moment.look;
+    let has_cards = !look.dealt.contains(&own.seat);
+    let is_all_there = has_cards && look.board >= table.board.len() && look.fresh == 0;
     let words = is_all_there.then(|| {
         text(names::hand(has.called))
             .role(TextRole::Label)
             .ink(ivory())
-            .lines(1)
+            .lines(lines)
+            .text_align(TextAlign::Center)
             .key("own hand")
     });
     words.map(Into::into)
 }
 
-fn second_line(moment: &Moment<'_>, own: &Sitting, has_seat: bool) -> Option<Thing> {
+fn second_line(moment: &Moment<'_>, own: &Sitting, has_seat: bool, width: f32) -> Option<Thing> {
     let is_turn = moment.own_turn().is_some();
     if has_seat {
         let time = moment.hand().filter(|_| is_turn)?.time;
         return Some(your_turn(&time));
     }
-    Some(seats::in_one_line(moment, own))
+    Some(seats::in_one_line(moment, own, width))
 }
 
 /// "Your turn", and for how long.

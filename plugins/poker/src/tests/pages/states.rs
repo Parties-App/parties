@@ -4,7 +4,9 @@ use parties_plugin::client::Any;
 use parties_plugin::client::build::{Color, rgb};
 use parties_plugin::server::Value;
 
-use super::room::{Around, UPRIGHT, below, name};
+use super::english::say;
+use super::room::{Around, SMALL, UPRIGHT, below, name};
+use crate::page::names::fitting;
 use crate::table::{PAUSE_MS, SEAT_KEPT_MS};
 use crate::tests::support::{deck, number};
 
@@ -397,6 +399,54 @@ fn the_plate_of_the_hand_is_the_own_seat_where_there_is_none() {
         name(page, "seat 0"),
         "Ada, 1,990 chips, bet 10, dealer, next"
     );
-    assert_eq!(around.words(1, "own hand").as_deref(), Some("High card"));
     assert!(!has_ring(&around, 1, 0), "the bar shows the time");
+    assert!(
+        around.words(1, "own hand").is_none(),
+        "the cards are on their way"
+    );
+    around.pass(1_000);
+    assert_eq!(around.words(1, "own hand").as_deref(), Some("High card"));
+}
+
+/// Between the others in a row there is room for a word or a few figures, and
+/// a number that is cut would say another amount.
+#[test]
+fn an_amount_without_room_is_in_thousands_and_never_more_than_it_is() {
+    let wide = 1_000.0;
+    let narrow = 40.0;
+    for (sign, chips, width, words) in [
+        ("", 1_234_567, wide, "1,234,567"),
+        ("", 9_999, narrow, "9,999"),
+        ("", 999, 0.0, "999"),
+        ("", 1_990, 30.0, "1.9k"),
+        ("", 10_000, narrow, "10k"),
+        ("+", 12_390, narrow, "+12.3k"),
+        ("", 99_999, narrow, "99.9k"),
+        ("", 470_900, narrow, "470k"),
+        ("", 1_290_000, narrow, "1.2m"),
+        ("", 1_000_000_000, narrow, "1,000m"),
+    ] {
+        assert_eq!(say(&fitting(sign, chips, width)), words);
+    }
+}
+
+/// Who folded in a row says so below the picture, and who is away without the
+/// time, for which there is no room.
+#[test]
+fn a_row_says_one_word_of_whoever_does_not_play() {
+    let mut around = Around::dealt(3, two_hands(), &[]);
+    around.size(2, SMALL);
+    around.press(1, "fold");
+    assert_eq!(in_seat(&around, 2, 0), ["Ada", "Folded"]);
+    around.close(3);
+    around.pass(1_000);
+    assert_eq!(in_seat(&around, 2, 2), ["Cleo", "Away"]);
+
+    // Nine beside each other have no room for a word, nor for every figure.
+    let mut around = Around::dealt(9, two_hands(), &[]);
+    around.open(10);
+    around.size(10, SMALL);
+    around.press(4, "fold");
+    assert_eq!(in_seat(&around, 10, 3), ["Dario", "2k"]);
+    assert_eq!(around.seat(10, 3), "Dario, 2,000 chips, folded");
 }

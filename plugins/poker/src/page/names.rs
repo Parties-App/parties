@@ -18,6 +18,35 @@ pub fn grouped(chips: u64) -> String {
     grouped
 }
 
+/// An amount as it is written where there is only so much room: all of it, or if
+/// that would be cut so many thousands or millions, never more than there are.
+/// `sign` stands before it. The name of a seat always says all of it.
+pub fn fitting(sign: &str, chips: u64, width: f32) -> Text {
+    let all = format!("{sign}{}", grouped(chips));
+    let room = all
+        .chars()
+        .map(|one| if one == ',' { COMMA } else { DIGIT });
+    if chips < 1_000 || room.sum::<f32>() <= width {
+        return all.into();
+    }
+    let (words, one) = if chips < 1_000_000 {
+        ("thousands", 1_000)
+    } else {
+        ("millions", 1_000_000)
+    };
+    let (whole, tenths) = (chips / one, chips % one * 10 / one);
+    let amount = if whole < 100 && tenths > 0 {
+        format!("{sign}{whole}.{tenths}")
+    } else {
+        format!("{sign}{}", grouped(whole))
+    };
+    message(words).text("chips", amount).into()
+}
+
+/// How wide a figure and a comma are at most in the smallest text of a page.
+const DIGIT: f32 = 7.5;
+const COMMA: f32 = 3.4;
+
 /// What somebody won or lost, always with its sign: +2,160.
 pub fn signed(chips: i64) -> String {
     let sign = match chips {

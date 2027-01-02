@@ -398,7 +398,8 @@ an activity for somebody who is not in the voice channel.
 
 `page.press("press")` is somebody who has looked at the page. With
 `page.press_at_once("press")` you try what a press means that comes just as the
-page changes.
+page changes, and with `page.press_what_was_there("press")` the second press of a
+finger that comes down twice, on a button the first one took away.
 
 Such a test does not see how a page looks, and not the sandbox with its limits
 of memory and time and of how much may be said in a second. It does not read

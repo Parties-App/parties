@@ -5342,7 +5342,9 @@ be in every picture (`plugin_page_scene_model.rs`). A third one is beside the co
 what several pages have together of the air (`flights/pages_tests.rs`);
 `tests/live_plugin_controls.rs` has what a plugin draws that runs, and
 `tests/live_plugin_page_texts.rs` has the texts of a real package.
-`examples/plugin_page_load.rs` measures. `glass_shell --open page-music` and
+`examples/plugin_page_load.rs` measures. `examples/plugin_play.rs` runs a finished
+package as it is, both parts of it, has members do what a file of steps says and takes
+pictures of their pages: what a plugin looks like is seen with it. `glass_shell --open page-music` and
 `page-poker`, with `-340x404` behind for the least size, show two pages made in
 Rust; `page-table` is the table of poker, whose "Call" has the hand go on, and
 `page-moving`, `page-rings` and `page-wild0` to `page-wild5` are scenes to try.

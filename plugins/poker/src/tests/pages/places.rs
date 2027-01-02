@@ -15,10 +15,11 @@ fn the_page_goes_by_the_room_there_is() {
         ((640.0, 520.0), wide(false)),
         // Not wider than high.
         ((640.0, 640.0), Which::Upright),
-        ((639.0, 560.0), Which::Upright),
+        ((639.0, 640.0), Which::Upright),
         ((400.0, 708.0), Which::Upright),
-        ((340.0, 560.0), Which::Upright),
-        ((340.0, 559.0), Which::Small),
+        ((360.0, 630.0), Which::Upright),
+        ((359.0, 630.0), Which::Small),
+        ((360.0, 629.0), Which::Small),
         // Too low for a table that lies.
         ((1_920.0, 519.0), Which::Small),
         ((340.0, 404.0), Which::Small),

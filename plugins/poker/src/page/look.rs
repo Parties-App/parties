@@ -23,10 +23,11 @@ pub const BUTTON: f32 = 48.0;
 pub mod above {
     pub const CLOTH: i16 = 0;
     pub const SEAT: i16 = 1;
-    pub const CARD: i16 = 2;
-    pub const CHIPS: i16 = 4;
-    pub const WORDS: i16 = 5;
-    pub const TO_PRESS: i16 = 6;
+    pub const PALE_CARD: i16 = 2;
+    pub const CARD: i16 = 3;
+    pub const CHIPS: i16 = 5;
+    pub const WORDS: i16 = 6;
+    pub const TO_PRESS: i16 = 7;
 }
 
 macro_rules! colors {

@@ -13,9 +13,12 @@ use super::names::{card_name, card_picture};
 use super::place::Point;
 use super::table::Around;
 
-/// How far a card that counts rises at the showdown, and another one falls.
+/// How far a card that counts rises at the showdown, and another one falls. A
+/// small one goes less far, or it would lie over the name of its seat.
 const RISES: f32 = 8.0;
 const FALLS: f32 = 6.0;
+/// The least height of a card that goes all of that way.
+const GOES_ALL: f32 = 62.0;
 /// The corner of a card on a card of this width.
 const CORNER: f32 = 11.0 / 120.0;
 
@@ -211,12 +214,13 @@ fn drawn(around: &Around<'_>, card: Lying, counting: Option<&[Card]>) -> Thing {
     let mut is_pale = card.is_pale;
     if let (Some(counting), Some(face)) = (counting, card.face) {
         let nth = counting.iter().position(|one| *one == face);
+        let share = (card.size.1 / GOES_ALL).min(1.0);
         // What is down already stays there.
         if nth.is_some() && !is_pale {
-            y -= RISES;
+            y -= RISES * share;
             node = node.border(turn());
         } else {
-            y += FALLS;
+            y += FALLS * share;
             is_pale = true;
         }
         if around.moment.look.end == End::Shown {
@@ -230,9 +234,12 @@ fn drawn(around: &Around<'_>, card: Lying, counting: Option<&[Card]>) -> Thing {
         let from = place(from_x, from_y).above(card.above);
         node = node.motion(way).comes_from(from).fades_in();
     }
+    let mut above = card.above;
     if is_pale {
         node = node.opacity(PALE);
+        // Not over the other card of the hand: that one would show through.
+        above = above::PALE_CARD;
     }
-    node.place(place(x, y).turned(card.degrees).above(card.above))
+    node.place(place(x, y).turned(card.degrees).above(above))
         .into()
 }

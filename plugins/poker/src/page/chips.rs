@@ -9,7 +9,7 @@ use poker_rules::Seat;
 
 use super::look::{Thing, above, ivory, ivory_quiet};
 use super::motion::{Pile, Spot};
-use super::names::grouped;
+use super::names::{fitting, grouped};
 use super::place::Point;
 use super::table::Around;
 
@@ -97,7 +97,7 @@ fn bet(around: &Around<'_>, seat: Seat) -> Option<Thing> {
     let mut piles = around.moment.look.piles.iter();
     let last = piles.rfind(|pile| pile.at == Spot::Bet(seat))?;
     let (x, low) = around.chips_at(last.at)?;
-    let words = text(grouped(last.chips))
+    let words = text(fitting("", last.chips, around.bet_room()))
         .role(TextRole::Detail)
         .ink(ivory())
         .lines(1)

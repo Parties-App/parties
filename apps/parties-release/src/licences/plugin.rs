@@ -18,6 +18,11 @@ use super::graph::{self, Crate, Id, Linked};
 use super::{Toolchain, notices};
 use crate::{ReleaseError, file, source_root};
 
+/// What the part is built for that runs in the server.
+pub const SERVER_TARGET: &str = "wasm32-wasip2";
+/// What the part is built for that the clients get from it.
+pub const CLIENT_TARGET: &str = "wasm32-unknown-unknown";
+
 /// A part of a plugin, as cargo built it.
 #[derive(Clone, Copy, Debug)]
 pub struct Built<'a> {
@@ -88,9 +93,8 @@ pub fn licences(name: &str, folder: &Path, built: &[Built<'_>]) -> Result<Licenc
     if has_parties {
         beside.push(the_sdk(&root.join("LICENSE"))?);
     }
-    if built.iter().any(|part| part.target.contains("-wasi")) {
-        beside.push(the_c_library());
-    }
+    let targets: BTreeSet<_> = built.iter().map(|part| part.target).collect();
+    beside.extend(targets.into_iter().filter_map(the_c_library));
     let toolchain = Toolchain::of(first.workspace)?;
     let parts = collect::parts(&everything, &toolchain, &beside);
     let parts = parts.map_err(|error| with_advice(error, &others))?;
@@ -213,15 +217,17 @@ fn the_sdk(licence: &Path) -> Result<Part, ReleaseError> {
     ))
 }
 
-/// The library of the target with WASI. Nothing in the toolchain names its
-/// licences.
-fn the_c_library() -> Part {
-    beside(
-        "wasi-libc",
-        "MIT AND BSD-2-Clause",
-        "https://github.com/WebAssembly/wasi-libc",
-        include_str!("../../licences/wasi-libc.txt").replace("\r\n", "\n"),
-    )
+/// The C library in a part for `target`: one with WASI has it. Nothing in the
+/// toolchain names its licences.
+pub(super) fn the_c_library(target: &str) -> Option<Part> {
+    target.contains("-wasi").then(|| {
+        beside(
+            "wasi-libc",
+            "MIT AND BSD-2-Clause",
+            "https://github.com/WebAssembly/wasi-libc",
+            include_str!("../../licences/wasi-libc.txt").replace("\r\n", "\n"),
+        )
+    })
 }
 
 #[cfg(test)]

@@ -29,9 +29,8 @@ pub fn newer(package: &Package) -> Vec<u8> {
     copy(&source().join("package"), folder.path());
     let manifest = folder.file("plugin.toml");
     let old = fs::read_to_string(&manifest).expect("a manifest");
-    let new = old.replace("version = \"1.0.0\"", "version = \"1.1.0\"");
-    assert_ne!(old, new, "the version stands there otherwise");
-    fs::write(&manifest, new).expect("written");
+    let version = package.manifest().face.plugin.version.to_string();
+    fs::write(&manifest, raised(&old, &version)).expect("written");
     // `build` writes these. They are as those of the version before.
     fs::write(folder.file("LICENSES.txt"), "As before.").expect("written");
 
@@ -45,6 +44,24 @@ pub fn newer(package: &Package) -> Vec<u8> {
     };
     let made = parties_pack::pack(folder.path(), given);
     made.expect("the newer poker is packed").bytes
+}
+
+/// The manifest with a higher version in the place of this one.
+fn raised(manifest: &str, version: &str) -> String {
+    let (major, rest) = version.split_once('.').expect("a version");
+    let major = major.parse::<u64>().expect("a number") + 1;
+    let line = |version: &str| format!("version = \"{version}\"");
+    let new = manifest.replace(&line(version), &line(&format!("{major}.{rest}")));
+    assert_ne!(manifest, new, "the version stands there otherwise");
+    new
+}
+
+#[test]
+fn any_version_of_the_poker_has_a_newer_one() {
+    let manifest = |version: &str| format!("version = \"{version}\"\napi = \"1.0\"\n");
+    for (version, newer) in [("1.0.0", "2.0.0"), ("1.1.0", "2.1.0"), ("9.4.2", "10.4.2")] {
+        assert_eq!(raised(&manifest(version), version), manifest(newer));
+    }
 }
 
 fn copy(from: &Path, to: &Path) {

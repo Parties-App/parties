@@ -6,13 +6,11 @@ use std::process::Stdio;
 
 use parties_release::cargo;
 use parties_release::licences::plugin::Built;
+pub(crate) use parties_release::licences::plugin::{CLIENT_TARGET, SERVER_TARGET};
 use serde_json::Value;
 
 use crate::paths::Names;
 use crate::{Error, file};
-
-pub(crate) const SERVER_TARGET: &str = "wasm32-wasip2";
-pub(crate) const CLIENT_TARGET: &str = "wasm32-unknown-unknown";
 
 /// A part that was compiled.
 pub(crate) struct Compiled {

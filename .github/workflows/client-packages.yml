@@ -496,10 +496,12 @@ jobs:
           persist-credentials: false
       - run: python3 .github/scripts/set_version.py "$VERSION"
       # For the licences in the bundle: the toolchain has those of the
-      # standard library, the sources of the crates have theirs. Nothing of
-      # it is compiled or run.
+      # standard library, the sources of the crates have theirs, and so have
+      # those of the plugins. Nothing of it is compiled or run. What is not
+      # fetched here, cargo would download in the step that signs.
       - run: rustup show
       - run: cargo fetch --locked
+      - run: cargo fetch --locked --manifest-path plugins/Cargo.toml
       # The two steps with secrets come before anything that was handed over is
       # on this machine.
       - name: Keychain with the certificate

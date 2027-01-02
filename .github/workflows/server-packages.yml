@@ -1,8 +1,9 @@
 name: Server packages
 
 # The server of 2.0 (docs/architecture) as something to install: .deb and .rpm,
-# a container image, a zip for Windows. It builds and tries them, and publishes
-# nothing (docs/architecture/11-quality-and-release.md, section 5.3).
+# a container image, a zip for Windows, each with the plugins that come with the
+# server. It builds and tries them, and publishes nothing
+# (docs/architecture/11-quality-and-release.md, section 5.3).
 #
 # | Who starts it | What it does |
 # |---|---|
@@ -72,6 +73,9 @@ on:
       - ".github/scripts/test_server_image.py"
       - "apps/parties-serverd/Cargo.toml"
       - "packaging/server/**"
+      # A new version of a plugin. Not its code: nearly every second merge
+      # changes what it is made of, and rust.yml packs it after each of those.
+      - "plugins/poker/package/plugin.toml"
 
 permissions:
   contents: read
@@ -109,11 +113,60 @@ jobs:
           python3 .github/scripts/test_server_image.py
 
   # -------------------------------------------------------------------------
+  # The plugins that come with the server. They are built once, and every
+  # package has the same file. set_version.py does not run here: the version of
+  # the release would change the bytes of a plugin whose own version is the same.
+  # -------------------------------------------------------------------------
+
+  plugins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      packages: ${{ steps.digest.outputs.packages }}
+      bills: ${{ steps.digest.outputs.bills }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # With the two targets for WebAssembly: rust-toolchain.toml names them.
+      - run: rustup show
+      # It says what it reads out of the finished package, by the rules of the
+      # server. An upgrade replaces a file by its name, so no version is in it.
+      - name: Build
+        run: |
+          id=app.parties.poker
+          file="plugins-made/included-plugins/$id.pplug"
+          mkdir -p plugins-made/included-plugins plugins-made/bills
+          cargo run --locked -p parties-pack -- build plugins/poker "$file" | tee "$RUNNER_TEMP/said"
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' plugins/poker/package/plugin.toml)"
+          grep -F "$id $version, " "$RUNNER_TEMP/said"
+          echo "::notice title=Plugin::$id $version, SHA-256 $(sha256sum < "$file" | cut -d ' ' -f 1)"
+      # One for each of the two parts. Its licences are in the package itself,
+      # and in the notices that lie beside the server.
+      - name: Bills of materials
+        run: |
+          for part in wasm32-wasip2 wasm32-unknown-unknown; do
+            cargo run --locked -p parties-release -- licences plugins --target "$part" --out target/licences
+          done
+          cp target/licences/*.cdx.json plugins-made/bills/
+      - id: digest
+        run: |
+          bash .github/scripts/handover.sh digest packages plugins-made/included-plugins
+          bash .github/scripts/handover.sh digest bills plugins-made/bills
+      - uses: actions/upload-artifact@v7
+        with:
+          name: handover-server-plugins
+          path: plugins-made/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  # -------------------------------------------------------------------------
   # Linux: the two packages, and each on a system it is for.
   # -------------------------------------------------------------------------
 
   linux:
-    needs: version
+    needs: [version, plugins]
     strategy:
       fail-fast: false
       matrix:
@@ -147,8 +200,12 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends cmake python3
       - run: python3 .github/scripts/set_version.py "$VERSION"
+      # The tests build plugins, and with RUSTUP_TOOLCHAIN nothing installs the targets of rust-toolchain.toml.
+      - run: rustup target add wasm32-wasip2 wasm32-unknown-unknown
+      # As in rust.yml: a program that fails runs once more, alone, so that a
+      # test that a busy machine breaks does not end a release.
       - name: Test
-        run: cargo test --locked -p parties-serverd -p partiesctl
+        run: python3 .github/scripts/run_tests.py --at-once 2 -p parties-serverd -p partiesctl --locked
       # With debug information, which is then taken out of both: the one of the
       # server is kept for the crash reports.
       - name: Build
@@ -171,6 +228,14 @@ jobs:
           mkdir -p dist
           cargo run --locked -p parties-release -- licences server --out target/licences
           cp target/licences/*.cdx.json dist/
+      # Into target/included-plugins, where both tools look for them.
+      - uses: actions/download-artifact@v7
+        with:
+          name: handover-server-plugins
+          path: target
+      - env:
+          PLUGINS: ${{ needs.plugins.outputs.packages }}
+        run: bash .github/scripts/handover.sh check "$PLUGINS" target/included-plugins
       # `~` sorts below the end of a version for both, so a test version is
       # older than the version it is for. Left alone, cargo-deb writes it for
       # most test versions and not for all, and the .rpm is refused for its
@@ -209,7 +274,7 @@ jobs:
   # The .deb on a machine with a running systemd, from the installation to
   # the purge: the sandbox of the unit is tried here and nowhere else.
   debian-package:
-    needs: [version, linux]
+    needs: [version, plugins, linux]
     strategy:
       fail-fast: false
       matrix:
@@ -222,6 +287,7 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      PLUGINS: ${{ needs.plugins.outputs.packages }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -248,6 +314,15 @@ jobs:
           systemd-analyze verify /usr/lib/systemd/system/parties-server.service
           # Installed, and not started.
           if systemctl is-active parties-server; then exit 1; fi
+      # The same files as in every other package and no other, of root, and the
+      # account of the server reads them. They are no configuration.
+      - name: The plugins with it
+        run: |
+          bash .github/scripts/handover.sh check "$PLUGINS" /usr/share/parties-server/plugins
+          modes="$(stat -c '%U %a' /usr/share/parties-server{,/plugins,/plugins/*} | sort -u)"
+          test "$modes" = $'root 644\nroot 755'
+          sudo -u parties cat /usr/share/parties-server/plugins/* > /dev/null
+          if dpkg-query --show --showformat '${Conffiles}' parties-server | grep -F plugins; then exit 1; fi
       - name: Run
         run: |
           sudo sed -i 's/^#address = .*/address = "127.0.0.1"/' /etc/parties/server.toml
@@ -274,13 +349,17 @@ jobs:
           sudo systemctl start parties-server
           sleep 3
           systemctl is-active parties-server
+      # What lies there as a plugin of ours is replaced, whatever it is.
       - name: Install again, remove, purge
         run: |
+          echo older | sudo tee /usr/share/parties-server/plugins/app.parties.poker.pplug
           sudo apt-get install -y --reinstall "./packages/parties-server-$VERSION-linux-${{ matrix.arch }}.deb"
           sleep 3
           systemctl is-active parties-server
           sudo grep '^address = "127.0.0.1"' /etc/parties/server.toml
+          bash .github/scripts/handover.sh check "$PLUGINS" /usr/share/parties-server/plugins
           sudo apt-get remove -y parties-server
+          test ! -e /usr/share/parties-server
           sudo test -e /var/lib/parties/parties.db
           sudo apt-get purge -y parties-server
           sudo test ! -e /var/lib/parties
@@ -290,12 +369,13 @@ jobs:
   # The .rpm on Fedora, in a container: the files, the account and the
   # dependencies, without systemd.
   fedora-package:
-    needs: [version, linux]
+    needs: [version, plugins, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container: fedora:latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      PLUGINS: ${{ needs.plugins.outputs.packages }}
     steps:
       # The image has no git, which the checkout asks for first.
       - run: dnf install -y git-core
@@ -323,8 +403,19 @@ jobs:
           parties-server check-config | grep -F 'configuration file: /var/lib/parties/server.toml'
           test "$(parties-server --version)" = "parties-server $VERSION"
           partiesctl --version
+          # The plugins, as in the job above.
+          bash .github/scripts/handover.sh check "$PLUGINS" /usr/share/parties-server/plugins
+          modes="$(stat -c '%U %a' /usr/share/parties-server{,/plugins,/plugins/*} | sort -u)"
+          test "$modes" = $'root 644\nroot 755'
+          if rpm -q --configfiles parties-server | grep -F plugins; then exit 1; fi
           rpm -e parties-server
+          test ! -e /usr/share/parties-server
           test -d /var/lib/parties
+          # After going back to a version without plugins, `postun` is told that
+          # one version is left, and the empty folders go all the same.
+          mkdir -p /usr/share/parties-server/plugins
+          sh packaging/server/rpm/postun.sh 1
+          test ! -e /usr/share/parties-server
 
   # -------------------------------------------------------------------------
   # The image. What is tried and what is handed over is one file: the driver
@@ -332,7 +423,7 @@ jobs:
   # -------------------------------------------------------------------------
 
   container:
-    needs: version
+    needs: [version, plugins]
     strategy:
       fail-fast: false
       matrix:
@@ -347,6 +438,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       IMAGE: parties-server:${{ needs.version.outputs.version }}
       FILE: image/parties-server-image-${{ matrix.arch }}.tar
+      PLUGINS: ${{ needs.plugins.outputs.packages }}
     outputs:
       x86_64: ${{ steps.digest.outputs.x86_64 }}
       arm64: ${{ steps.digest.outputs.arm64 }}
@@ -358,6 +450,14 @@ jobs:
           persist-credentials: false
       # The build reads Cargo.toml and Cargo.lock of this folder.
       - run: python3 .github/scripts/set_version.py "$VERSION"
+      - uses: actions/download-artifact@v7
+        with:
+          name: handover-server-plugins
+          path: ${{ runner.temp }}/plugins
+      - run: bash .github/scripts/handover.sh check "$PLUGINS" "$RUNNER_TEMP/plugins/included-plugins"
+      # Given the plugins, the Dockerfile builds none. Were that forgotten, it
+      # would build them with the version of the release in them, and the step
+      # that tries the image would find other bytes.
       - name: Build
         id: build
         env:
@@ -368,6 +468,7 @@ jobs:
           docker buildx create --use --driver docker-container
           docker buildx build -f packaging/server/Dockerfile -t "$IMAGE" \
             --build-arg PARTIES_SENTRY_DSN \
+            --build-context plugins="$RUNNER_TEMP/plugins/included-plugins" \
             --provenance=false --sbom=false \
             --label org.opencontainers.image.version="$VERSION" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
@@ -394,6 +495,11 @@ jobs:
           docker exec server parties-server backup
           docker cp server:/usr/share/doc - | tar -t > documents
           grep -F parties-server/THIRD-PARTY-NOTICES.txt documents
+          # The plugins: of root, anybody reads them, and these files and no other.
+          docker cp server:/usr/share/parties-server - | tar --numeric-owner -tv | tee plugins-listed
+          if grep -vE '^(drwxr-xr-x|-rw-r--r--) 0/0 ' plugins-listed; then exit 1; fi
+          docker cp server:/usr/share/parties-server/plugins "$RUNNER_TEMP/in-the-image"
+          bash .github/scripts/handover.sh check "$PLUGINS" "$RUNNER_TEMP/in-the-image"
           docker stop server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
       - id: digest
@@ -448,7 +554,7 @@ jobs:
       # rust-toolchain.toml selects the toolchain and its components.
       - run: rustup show
       - name: Test
-        run: cargo test --locked -p parties-serverd -p partiesctl
+        run: python .github/scripts/run_tests.py --at-once 2 -p parties-serverd -p partiesctl --locked
       # The debug information is in files of its own, parties_server.pdb for one.
       - name: Build
         env:
@@ -530,10 +636,10 @@ jobs:
           retention-days: 30
 
   windows:
-    needs: [version, windows-programs, windows-programs-signed]
+    needs: [version, plugins, windows-programs, windows-programs-signed]
     # A push has nothing signed.
     if: >-
-      !cancelled() && needs.windows-programs.result == 'success' &&
+      !cancelled() && needs.plugins.result == 'success' && needs.windows-programs.result == 'success' &&
       (inputs.version == '' || needs.windows-programs-signed.result == 'success')
     runs-on: windows-latest
     timeout-minutes: 30
@@ -541,10 +647,16 @@ jobs:
       digest: ${{ steps.digest.outputs.digest }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      PLUGINS: ${{ needs.plugins.outputs.packages }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: handover-server-plugins
+          path: ${{ runner.temp }}/plugins
+      - run: bash .github/scripts/handover.sh check "$PLUGINS" "$RUNNER_TEMP/plugins/included-plugins"
       - uses: actions/download-artifact@v7
         with:
           name: handover-server-windows-programs${{ inputs.version == '' && '-not-signed' || '' }}
@@ -565,6 +677,7 @@ jobs:
           New-Item -ItemType Directory -Path dist, "$env:RUNNER_TEMP/$name" | Out-Null
           Copy-Item "$programs/parties-server.exe", "$programs/partiesctl.exe", "$programs/THIRD-PARTY-NOTICES.txt",
             packaging/server/server.toml, docs/self-hosting.md, LICENSE "$env:RUNNER_TEMP/$name"
+          Copy-Item "$env:RUNNER_TEMP/plugins/included-plugins" "$env:RUNNER_TEMP/$name" -Recurse
           Compress-Archive -Path "$env:RUNNER_TEMP/$name" -DestinationPath "dist/$name.zip"
           Copy-Item "$programs/*.cdx.json" dist
       # What people get, out of the zip.
@@ -606,6 +719,10 @@ jobs:
           if ((.\parties-server.exe --version) -cne "parties-server $env:VERSION") { throw 'It has another version' }
           .\partiesctl.exe --version
           .\parties-server.exe check-config --config server.toml --data-dir data
+      - name: The plugins with it
+        run: |
+          unpacked="$RUNNER_TEMP/tried/parties-server-$VERSION-windows-x86_64"
+          bash .github/scripts/handover.sh check "$PLUGINS" "$unpacked/included-plugins"
 
   # -------------------------------------------------------------------------
   # What goes onto the page "Releases", all in one place. The image goes its
@@ -613,7 +730,7 @@ jobs:
   # -------------------------------------------------------------------------
 
   packages:
-    needs: [version, linux, debian-package, fedora-package, windows]
+    needs: [version, plugins, linux, debian-package, fedora-package, windows]
     # Without `!cancelled()` the job that is left out for a push would leave
     # this one out too.
     if: >-
@@ -641,19 +758,26 @@ jobs:
         with:
           name: handover-server-windows
           path: ${{ runner.temp }}/windows
+      # Of the plugins only the bills: they themselves are in every package.
+      - uses: actions/download-artifact@v7
+        with:
+          name: handover-server-plugins
+          path: ${{ runner.temp }}/plugins
       - id: digest
         env:
           X86_64: ${{ needs.linux.outputs.x86_64 }}
           ARM64: ${{ needs.linux.outputs.arm64 }}
           WINDOWS: ${{ needs.windows.outputs.digest }}
+          BILLS: ${{ needs.plugins.outputs.bills }}
         run: |
           cd "$RUNNER_TEMP"
           scripts="$GITHUB_WORKSPACE/.github/scripts"
           bash "$scripts/handover.sh" check "$X86_64" linux-x86_64
           bash "$scripts/handover.sh" check "$ARM64" linux-arm64
           bash "$scripts/handover.sh" check "$WINDOWS" windows
+          bash "$scripts/handover.sh" check "$BILLS" plugins/bills
           mkdir packages
-          cp linux-x86_64/* linux-arm64/* windows/* packages/
+          cp linux-x86_64/* linux-arm64/* windows/* plugins/bills/* packages/
           bash "$scripts/handover.sh" digest digest packages
       - uses: actions/upload-artifact@v7
         with:

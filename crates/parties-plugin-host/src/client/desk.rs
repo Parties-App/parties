@@ -95,8 +95,10 @@ pub(super) struct Desk {
     said: News,
     /// It asked for what cannot be the name of a sound.
     no_sound: bool,
-    /// The page was told last that it is seen.
+    /// The newest context says that the page is seen, heard or not.
     is_seen: bool,
+    /// So does the one the page heard last.
+    knows_it_is_seen: bool,
     /// Nobody holds the page any more.
     pub(super) closed: bool,
     /// How it ended, once nothing of it is left.
@@ -111,6 +113,7 @@ impl Desk {
         Self {
             inputs,
             is_seen,
+            knows_it_is_seen: is_seen,
             ..Self::default()
         }
     }
@@ -119,6 +122,7 @@ impl Desk {
 
     /// Only the newest counts.
     pub(super) fn context(&mut self, context: Context) {
+        self.is_seen = context.seen;
         self.replace(Input::Context(context));
     }
 
@@ -207,7 +211,7 @@ impl Desk {
         match &input {
             Input::Action(_) => self.actions -= 1,
             Input::Message(data) => self.took(data.len()),
-            Input::Context(context) => self.is_seen = context.seen,
+            Input::Context(context) => self.knows_it_is_seen = context.seen,
             _ => {}
         }
         Some(input)
@@ -247,9 +251,12 @@ impl Desk {
     }
 
     /// Whether the page can have a sound now. `may_cue` hears whether the page
-    /// is seen as far as it knows itself, and is asked last, for it counts.
+    /// is seen, and is asked last, for it counts. A page decides itself when it
+    /// hears that nobody sees it any more, so that holds before it does. That
+    /// somebody sees it again holds once it knows, as its sounds go by that.
     pub(super) fn may_cue(&self, may_cue: impl FnOnce(bool) -> bool) -> bool {
-        self.said.sounds.len() < PAGE_SOUNDS_A_SECOND && may_cue(self.is_seen)
+        self.said.sounds.len() < PAGE_SOUNDS_A_SECOND
+            && may_cue(self.is_seen && self.knows_it_is_seen)
     }
 
     /// Whether this is on its way to the client, for a page that

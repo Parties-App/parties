@@ -316,10 +316,11 @@ interface client {
     wake-after: func(ms: u32);
     /// A sound of the package, by its path below `assets/`, at most three seconds long, at the volume of the client's
     /// own sounds and no louder than they are. False when it was not taken and nobody hears it: no sound can have that
-    /// name; or it is one too much. A page has four at once and four a second, and one in ten seconds while its last
-    /// context says that nobody sees it (`seen`), those included that it had before its connection was lost. One too
-    /// much counts for nothing: try again a little later (`wake-after`). A file that is not in the package, or that no
-    /// client can play, is taken and not heard.
+    /// name; or it is one too much. A page has four at once and four a second, and one in ten seconds while nobody sees
+    /// it, those included that it had before its connection was lost. It is not seen from when its next context says so
+    /// (`seen`), also while that waits to be heard, until it has heard one that says it is. One too much counts for
+    /// nothing: try again a little later (`wake-after`). A file that is not in the package, or that no client can play,
+    /// is taken and not heard.
     cue: func(name: string) -> bool;
 }
 

@@ -181,8 +181,7 @@ impl Calls {
         self.wake_at = Some(Instant::now() + until_woken(ms));
     }
 
-    /// Counts a sound if the page may have one now, as far as it knows whether
-    /// it is seen.
+    /// Counts a sound if the page may have one now, seen or not.
     pub(super) fn may_cue(&self, now: Instant) -> bool {
         let sounding = &self.sounding;
         let may_cue = |is_seen| sounding.take(now, is_seen);

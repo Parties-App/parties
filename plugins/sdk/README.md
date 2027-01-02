@@ -419,7 +419,8 @@ below `assets/` and of a symbol.
   tenth of full scale, -20 dB) is turned down. Four a second are heard, and at most
   four at the same time. Of a page nobody sees (`context.seen` is false: the window
   is in the tray, or shows something else) one in ten seconds is: keep that for
-  what the user should come back for. `cue` says whether the client took it. If it
+  what the user should come back for. This holds from the moment nobody sees it,
+  also if your page has not heard of it yet. `cue` says whether the client took it. If it
   did not and the sound still matters a moment later, ask again (`wake_after`);
   that costs nothing.
 - `LICENSES.txt` is made for you from what is compiled in. Left out is what is

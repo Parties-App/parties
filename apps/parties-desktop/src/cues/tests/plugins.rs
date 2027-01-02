@@ -1,9 +1,11 @@
 //! The sounds of plugins on the output of the cues.
 
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 
 use parties_audio::constants::volume_position_to_gain;
-use parties_audio::device::{CaptureStream, DeviceError, DeviceList};
+use parties_audio::device::{
+    AudioStream, CaptureStream, DeviceError, DeviceInfo, DeviceList, StreamHealth,
+};
 
 use super::*;
 
@@ -47,13 +49,34 @@ fn all_of(backend: &VirtualBackend, is_over: impl Fn() -> bool) -> Vec<f32> {
     played
 }
 
-/// Speakers that do not open the first time, and count how often they are asked.
-struct Refusing {
+/// What is wrong with the speakers, until it is over.
+#[derive(Clone, Copy, Debug)]
+enum Fault {
+    DoNotOpen,
+    DoNotStart,
+}
+
+/// Speakers that do not work at first, and count how often they are asked.
+#[derive(Clone)]
+struct Faulty {
     speakers: VirtualBackend,
+    fault: Fault,
+    works: Arc<AtomicBool>,
     tries: Arc<AtomicU32>,
 }
 
-impl AudioBackend for Refusing {
+impl Faulty {
+    fn new(fault: Fault) -> Self {
+        Self {
+            speakers: VirtualBackend::null(),
+            fault,
+            works: Arc::default(),
+            tries: Arc::default(),
+        }
+    }
+}
+
+impl AudioBackend for Faulty {
     fn devices(&self, direction: Direction) -> Result<DeviceList, DeviceError> {
         self.speakers.devices(direction)
     }
@@ -61,52 +84,80 @@ impl AudioBackend for Refusing {
         self.speakers.open_capture(choice)
     }
     fn open_playback(&mut self, choice: &DeviceChoice) -> Result<PlaybackStream, DeviceError> {
-        if self.tries.fetch_add(1, Ordering::AcqRel) == 0 {
-            return Err(DeviceError::NoDevice(Direction::Playback));
+        self.tries.fetch_add(1, Ordering::AcqRel);
+        let opened = self.speakers.open_playback(choice)?;
+        match self.fault {
+            _ if self.works.load(Ordering::Acquire) => Ok(opened),
+            Fault::DoNotOpen => Err(DeviceError::NoDevice(Direction::Playback)),
+            Fault::DoNotStart => Ok(PlaybackStream {
+                stream: Box::new(Unstarted(opened.stream)),
+                ..opened
+            }),
         }
-        self.speakers.open_playback(choice)
+    }
+}
+
+/// A stream that is open and does not start.
+struct Unstarted(Box<dyn AudioStream>);
+
+impl AudioStream for Unstarted {
+    fn device(&self) -> &DeviceInfo {
+        self.0.device()
+    }
+    fn start(&mut self) -> Result<(), DeviceError> {
+        Err(DeviceError::NoDevice(Direction::Playback))
+    }
+    fn stop(&mut self) -> Result<(), DeviceError> {
+        self.0.stop()
+    }
+    fn health(&self) -> &Arc<StreamHealth> {
+        self.0.health()
     }
 }
 
 /// Each of them would try the device again and write a warning.
 #[test]
-fn where_no_device_opens_only_a_cue_tries_it_again_at_once() {
-    let (speakers, tries) = (VirtualBackend::null(), Arc::new(AtomicU32::new(0)));
-    speakers.record_playback(true);
-    let clock = speakers.clone();
-    let backend = Refusing {
-        speakers: speakers.clone(),
-        tries: Arc::clone(&tries),
-    };
-    let output = CueOutput::start(Box::new(move || CueDevices {
-        backend: Box::new(backend),
-        pace: Some(Box::new(move |frames| clock.advance(frames))),
-    }))
-    .expect("a thread");
-    for _ in 0..PLUGIN_SOUND_QUEUE {
-        output.play_plugin(sound(9_600, 3_000), 1.0, always());
+fn where_no_device_works_only_a_cue_tries_it_again_at_once() {
+    for fault in [Fault::DoNotOpen, Fault::DoNotStart] {
+        let faulty = Faulty::new(fault);
+        faulty.speakers.record_playback(true);
+        let (backend, clock) = (faulty.clone(), faulty.speakers.clone());
+        let output = CueOutput::start(Box::new(move || CueDevices {
+            backend: Box::new(backend),
+            pace: Some(Box::new(move |frames| clock.advance(frames))),
+        }))
+        .expect("a thread");
+        for _ in 0..PLUGIN_SOUND_QUEUE {
+            output.play_plugin(sound(9_600, 3_000), 1.0, always());
+        }
+        // The last of them is taken, so the thread is done with all before it.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while output.of_plugins.load(Ordering::Acquire) > 0 {
+            assert!(Instant::now() < deadline, "{fault:?}: in time");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(faulty.tries.load(Ordering::Acquire), 1, "{fault:?}");
+        faulty.works.store(true, Ordering::Release);
+        output.play(Cue::Mentioned, 1.0);
+        let level = heard(&faulty.speakers);
+        assert!(level >= 0.01, "{fault:?}: the mention is heard");
+        assert_eq!(faulty.tries.load(Ordering::Acquire), 2, "{fault:?}");
+        output.stop();
     }
-    // They are taken in this order.
-    output.play(Cue::Mentioned, 1.0);
-    assert!(heard(&speakers) >= 0.01, "the mention is heard");
-    assert_eq!(tries.load(Ordering::Acquire), 2);
-    output.stop();
 }
 
 #[test]
 fn sounds_of_plugins_try_a_device_again_after_a_while() {
-    let mut backend = Refusing {
-        speakers: VirtualBackend::null(),
-        tries: Arc::default(),
-    };
+    let mut faulty = Faulty::new(Fault::DoNotOpen);
     let mut unopened = Unopened::default();
     assert!(unopened.lets_plugins_try(Instant::now()));
-    assert!(unopened.opens(&mut backend).is_none());
+    assert!(unopened.opens(&mut faulty).is_none());
     let (at, short) = (Instant::now(), Duration::from_secs(1));
     assert!(!unopened.lets_plugins_try(at + PLUGIN_SOUNDS_REST - short));
     assert!(unopened.lets_plugins_try(at + PLUGIN_SOUNDS_REST));
     // Nor do they wait once one is open.
-    assert!(unopened.opens(&mut backend).is_some());
+    faulty.works.store(true, Ordering::Release);
+    assert!(unopened.opens(&mut faulty).is_some());
     assert!(unopened.lets_plugins_try(at));
 }
 

@@ -186,9 +186,10 @@ impl<C: ClientPart> Client<C> {
     /// Plays a sound of the package, by its path below `assets/`: `bell.wav`.
     /// Whether the client takes it: that is four at once and four a second, and
     /// one in ten seconds while nobody sees the page ([`Context::seen`]), those
-    /// included that the page had before its connection was lost. One that is
-    /// not taken is not heard later either: ask again for what should be heard
-    /// all the same. Whether the user has sounds on is not said.
+    /// included that the page had before its connection was lost. That nobody
+    /// sees it counts at once, also where [`Event::Context`] is still on its
+    /// way. One that is not taken is not heard later either: ask again for what
+    /// should be heard all the same. Whether the user has sounds on is not said.
     pub fn cue(&self, sound: &str) -> bool {
         self.outside.cue(sound)
     }

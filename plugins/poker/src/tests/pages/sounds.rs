@@ -177,3 +177,31 @@ fn who_does_not_look_hears_only_their_turn() {
     around.press(1, "check");
     is(&hears(&mut around, 2, 1_500), &[(0, TURN), (0, CARD)]);
 }
+
+/// A page that looks as before is not made anew for what is heard.
+#[test]
+fn a_turn_that_is_asked_for_again_makes_no_new_page() {
+    deal_next([cards()], 1);
+    let mut around = Around::of(2, &[]);
+    around.at(2, |page| page.change(|context| context.seen = false));
+    around.pass(5_000);
+    around.press(1, "call");
+    hears(&mut around, 2, 1_500);
+    around.press(2, "check");
+    // All that moved is at its place. The turn is heard seven seconds later.
+    hears(&mut around, 2, 1_500);
+    let made = around.page(2).nodes().to_vec();
+    // The one before is kept until the next one is there, so each lies elsewhere.
+    let place = around.page(2).nodes().as_ptr();
+    let mut heard = Vec::new();
+    for _ in 0..8_000 {
+        around.pass(1);
+        assert_eq!(around.page(2).nodes().as_ptr(), place);
+        heard.extend(around.at(2, TestPage::cues));
+    }
+    assert_eq!(heard, [TURN]);
+    // It is the page one would make now.
+    around.at(2, |page| page.change(|_| {}));
+    assert_ne!(around.page(2).nodes().as_ptr(), place);
+    assert_eq!(format!("{:?}", around.page(2).nodes()), format!("{made:?}"));
+}

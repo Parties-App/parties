@@ -42,6 +42,9 @@ struct State {
     drawing: Drawing,
     /// How long it takes for each Enter.
     slow_ms: u64,
+    /// How long it works each time it is woken, again and again, and the sound
+    /// it asks for then.
+    rings: Option<(u64, String)>,
 }
 
 thread_local! {
@@ -81,6 +84,15 @@ impl State {
                 return self.obey(&String::from_utf8(data).expect("a text"));
             }
             Input::Members(members) => format!("members:{}", members.len()),
+            Input::Tick if let Some((ms, sound)) = &self.rings => {
+                client::wake_after(0);
+                strain::work(*ms);
+                let at = time::now();
+                let is_taken = client::cue(sound);
+                let said = is_taken.then(|| format!("rang {at}"));
+                client::send(said.as_deref().unwrap_or("quiet").as_bytes());
+                return false;
+            }
             Input::Tick => {
                 self.answer = "awake".to_owned();
                 self.heard.push("tick".to_owned());
@@ -160,6 +172,12 @@ impl State {
                 let count = count.parse::<usize>().expect("a number");
                 let taken = (0..count).filter(|_| client::cue(name)).count();
                 self.heard.push(format!("cued:{taken}"));
+                return false;
+            }
+            "ring" => {
+                let (ms, sound) = how.split_once(' ').expect("a name");
+                self.rings = Some((ms.parse().expect("a number"), sound.to_owned()));
+                client::wake_after(0);
                 return false;
             }
             // It takes so long for each Enter from now on.

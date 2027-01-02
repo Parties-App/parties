@@ -12,6 +12,7 @@ use parties_plugin::server::Value;
 use parties_plugin::{MemberId, ViewId};
 use poker_rules::{Action, Raise, SEATS, Stage};
 
+use super::pages::Reader;
 use super::support::{Game, Random, choice, deal_next, in_the_hand, number, seat};
 use super::telling::Follower;
 use crate::table::{SEAT_KEPT_MS, TELL_EACH_MS};
@@ -43,6 +44,8 @@ struct Walk {
     model: Model,
     random: Random,
     followers: BTreeMap<ViewId, Follower>,
+    /// One of the pages, as somebody has it open.
+    reader: Option<Reader>,
     /// The turns of before, for presses that come too late.
     old: Vec<Turn>,
     people: u64,
@@ -121,6 +124,7 @@ impl Walk {
             model,
             random,
             followers: BTreeMap::new(),
+            reader: None,
             old: Vec::new(),
             people,
             broken: Vec::new(),
@@ -455,11 +459,23 @@ impl Walk {
     /// hears how the hand stands.
     fn follows(&mut self, before: &State) -> State {
         let after = self.game.state();
+        let now = self.game.now();
+        let pages = &self.game.pages;
+        self.reader = self
+            .reader
+            .take()
+            .filter(|one| pages.contains_key(&one.view));
         for (id, page) in &mut self.game.pages {
             // The first is the one it knew already.
             let known = usize::from(self.followers.contains_key(id));
             let follower = self.followers.entry(*id).or_default();
             let last = page.told.last().cloned();
+            if self.reader.is_none() && self.random.once_in(4) {
+                self.reader = Some(Reader::new(*id, page.member, &mut self.random));
+            }
+            if let Some(reader) = self.reader.as_mut().filter(|one| one.view == *id) {
+                reader.reads(now, page.told.iter().skip(known));
+            }
             for state in page.told.drain(..).skip(known) {
                 follower.follow(&state);
                 assert_eq!(state.terms, after.terms);

@@ -22,3 +22,6 @@ serde = { version = "1", features = ["derive"] }
 [dev-dependencies]
 # How long a message is, as the SDK writes it (MIT OR Apache-2.0).
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+# The texts of the package as a client writes them: with this feature without a
+# package around them.
+parties-plugin-api = { path = "../../crates/parties-plugin-api", features = ["fuzzing"] }

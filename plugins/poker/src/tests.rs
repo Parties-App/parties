@@ -8,6 +8,7 @@ mod files;
 mod hands;
 mod kept_seats;
 mod package;
+mod pages;
 mod presses;
 mod seats;
 mod secrets;

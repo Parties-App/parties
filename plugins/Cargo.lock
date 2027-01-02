@@ -321,6 +321,7 @@ name = "poker"
 version = "0.0.0"
 dependencies = [
  "parties-plugin",
+ "parties-plugin-api",
  "poker-rules",
  "postcard",
  "serde",

@@ -11,7 +11,7 @@ use std::time::Duration;
 use parties_plugin_api::page::{Element, Page, Size, Text};
 use parties_plugin_host::client::{
     Context, LoadError, Member, News, Next, OpenPage, PageCode, PageEnd, PageHost, PageHostOptions,
-    PageStart, Sending,
+    PageStart, Sending, Sounding,
 };
 use parties_proto::v2::plugin_text::Kind;
 use tokio::sync::OnceCell;
@@ -88,6 +88,7 @@ pub fn start(code: PageCode, language: &str) -> PageStart {
         context: context(language),
         now: Arc::new(|| NOW),
         sending: Sending::default(),
+        sounding: Sounding::default(),
     }
 }
 

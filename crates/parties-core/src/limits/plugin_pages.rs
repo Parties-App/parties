@@ -8,7 +8,6 @@
 //! | [`MAX_OPEN_PAGES`](super::MAX_OPEN_PAGES), [`MAX_PLUGIN_PAGES`] | One more of a session, or of all of them, is refused with [`RunPageError::TooMany`](crate::RunPageError::TooMany). Those that are still ending count |
 //! | [`MAX_WAITING_SOUNDS`] | A sound is left out: one that is late is not worth hearing |
 //! | [`MAX_KEPT_SOUNDS_LEN`] | A sound for which there is no room beside those of all other pages is read anew each time it is asked for |
-//! | [`UNSEEN_SOUND_EVERY`] | A page nobody sees asks for another sound sooner: it is left out |
 //! | [`MAX_GIVEN_PICTURES_LEN`] | A picture of a plugin that does not fit beside those of all other pages is as one that is not there. A page has those it names, 64 of 512 KiB at most, and what is not freed yet counts |
 //! | [`MAX_GIVEN_PICTURES_LEN_OF_SESSION`] | The same for the pages of one session, so that no party takes the room of the others |
 //! | [`PAGE_PICTURE_AGAIN_AFTER`] | A page asks again for one picture that found no room in this time, and only when there is room for it. One that is not shown meanwhile waits for its turn all the same, for as long as the server remembers that it was asked for |
@@ -33,9 +32,6 @@ pub const MAX_WAITING_SOUNDS: usize = 4;
 /// them again, for all pages together: fourteen of the longest. Those that wait or
 /// play are bounded by their number.
 pub const MAX_KEPT_SOUNDS_LEN: usize = 8 * 1024 * 1024;
-
-/// A page that nobody sees has one sound in this time.
-pub const UNSEEN_SOUND_EVERY: Duration = Duration::from_secs(10);
 
 /// The most bytes of pictures that plugins gave their activities, for all pages
 /// together.

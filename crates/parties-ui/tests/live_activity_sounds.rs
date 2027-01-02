@@ -10,25 +10,19 @@ mod live_support;
 #[path = "../../parties-plugin-host/tests/common/guest.rs"]
 mod guest;
 
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::sync::{Arc, Mutex};
 
 use activity_seat::{Seat, plugin, tells};
 use live_support::{
     Live, POLL, Setup, soon,
-    table::Table,
+    table::{Table, lines},
     video::{host, join},
 };
-use parties_core::PageSound;
+use parties_core::plugin_page::drawing::Size;
+use parties_core::{PageContext, PageSound, PluginPage, RunPage};
 use parties_identity::JoinLink;
-use parties_proto::v2;
+use parties_proto::v2::{self, plugin_text::Kind};
 use parties_ui::live::LiveOptions;
-
-/// What was said of the window is with the page long before that, and so is a sound
-/// that was asked for.
-const SETTLES: Duration = Duration::from_millis(400);
 
 /// A file of one sample.
 fn wav() -> Vec<u8> {
@@ -45,6 +39,7 @@ fn count(heard: &Heard) -> usize {
     heard.lock().expect("the sounds").len()
 }
 
+/// The host is given so many, and the last of them soon.
 async fn hears(heard: &Heard, sounds: usize) {
     let all = async {
         while count(heard) < sounds {
@@ -52,8 +47,69 @@ async fn hears(heard: &Heard, sounds: usize) {
         }
     };
     soon(all).await;
-    tokio::time::sleep(SETTLES).await;
     assert_eq!(count(heard), sounds);
+}
+
+/// The same page where its owner has it, in no window: what a page that nobody sees
+/// says to the others is read here.
+struct Elsewhere(PluginPage);
+
+impl Elsewhere {
+    async fn opens(table: &Table, seat: &Seat) -> Self {
+        let page = table.owner.run_page(RunPage {
+            activity_id: lines(&seat.live.state())[0].activity.id,
+            context: PageContext {
+                place: Size {
+                    width: 800.0,
+                    height: 600.0,
+                },
+                touch: false,
+                dark: true,
+                still: false,
+                seen: true,
+                language: "en".to_owned(),
+            },
+            all_the_same: None,
+            only: None,
+        });
+        let mut page = Self(page.expect("a page"));
+        soon(page.reads("Hello")).await;
+        page
+    }
+
+    async fn reads(&mut self, text: &str) {
+        let is_there = |page: &PluginPage| {
+            let mut texts = page.page().nodes().iter().filter_map(|node| {
+                let text = node.element.text()?.kind.as_ref()?;
+                match text {
+                    Kind::Plain(text) => Some(text),
+                    Kind::Message(_) => None,
+                }
+            });
+            texts.any(|one| one.contains(text))
+        };
+        while !is_there(&self.0) {
+            self.0.next().await.expect("the page goes on");
+        }
+    }
+
+    /// Waits until the page at this seat knows that nobody sees it.
+    async fn hears_it_is_unseen(&mut self, table: &Table, seat: &Seat) {
+        let asks = async {
+            loop {
+                tells(table, seat, "unseen").await;
+                tokio::time::sleep(POLL).await;
+            }
+        };
+        let says = format!("{} pressed unseen", seat.user());
+        let is_said = async {
+            tokio::select! {
+                () = asks => {}
+                () = self.reads(&says) => {}
+            }
+        };
+        soon(is_said).await;
+    }
 }
 
 /// Jonas in the voice room, at a window whose host keeps what it is to play.
@@ -91,6 +147,8 @@ async fn the_sounds_of_a_page_reach_the_host_of_its_window() {
     his.clicks("prompt-accept").await;
     his.reads("Hello Jonas").await;
 
+    let mut hers = Elsewhere::opens(&table, &his).await;
+
     tells(&table, &his, "cue 2 deal.wav").await;
     hears(&heard, 2).await;
     for sound in &*heard.lock().expect("the sounds") {
@@ -99,15 +157,20 @@ async fn the_sounds_of_a_page_reach_the_host_of_its_window() {
     }
 
     his.live.core.set_shown(false);
-    tokio::time::sleep(SETTLES).await;
+    hers.hears_it_is_unseen(&table, &his).await;
     tells(&table, &his, "cue 3 deal.wav").await;
     hears(&heard, 3).await;
     his.live.core.set_shown(true);
-    tokio::time::sleep(SETTLES).await;
     tells(&table, &his, "show").await;
-    his.reads("context:unseen").await;
-    tells(&table, &his, "cue 1 deal.wav").await;
-    hears(&heard, 4).await;
+    // No more of them were taken, so no more are on their way.
+    his.reads("context:unseen cued:1").await;
+    let comes_back = async {
+        while count(&heard) == 3 {
+            tells(&table, &his, "cue 1 deal.wav").await;
+            tokio::time::sleep(POLL).await;
+        }
+    };
+    soon(comes_back).await;
 
     his.clicks("activity-page-close").await;
     his.has_no_page().await;
@@ -121,8 +184,11 @@ async fn the_sounds_of_a_page_reach_the_host_of_its_window() {
         }
     };
     soon(over).await;
+    let before = count(&heard);
     tells(&table, &his, "cue 1 deal.wav").await;
-    tokio::time::sleep(SETTLES).await;
-    assert_eq!(count(&heard), 4);
+    // Where the page is open still it has heard of all of it by then.
+    tells(&table, &his, "answer that was all").await;
+    soon(hers.reads("that was all")).await;
+    assert_eq!(count(&heard), before);
     table.stop(his.live).await;
 }

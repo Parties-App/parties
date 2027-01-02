@@ -5619,7 +5619,10 @@ check of a `parties://` link and its wait for the end of the first run
   like the cues of the desktop shell they are not in the reference of the
   echo canceller yet (section 4). They have four voices and four places in
   the queue of their own, beside those of the cues, so a page never takes
-  the place of "muted" or of a mention.
+  the place of "muted" or of a mention. After a device that did not open
+  they are left out for five seconds (`PLUGIN_SOUNDS_REST`), so that a page
+  does not have it tried and a warning written for each; a cue tries it at
+  once.
   A phone has the same settings with the same defaults, and shows only the
   switches of the three notifications about others: it plays no interface
   sounds and shares nothing.

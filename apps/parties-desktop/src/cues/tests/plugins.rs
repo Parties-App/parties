@@ -3,6 +3,7 @@
 use std::sync::atomic::AtomicU32;
 
 use parties_audio::constants::volume_position_to_gain;
+use parties_audio::device::{CaptureStream, DeviceError, DeviceList};
 
 use super::*;
 
@@ -44,6 +45,69 @@ fn all_of(backend: &VirtualBackend, is_over: impl Fn() -> bool) -> Vec<f32> {
     assert!(is_over(), "in time");
     played.extend(backend.take_played());
     played
+}
+
+/// Speakers that do not open the first time, and count how often they are asked.
+struct Refusing {
+    speakers: VirtualBackend,
+    tries: Arc<AtomicU32>,
+}
+
+impl AudioBackend for Refusing {
+    fn devices(&self, direction: Direction) -> Result<DeviceList, DeviceError> {
+        self.speakers.devices(direction)
+    }
+    fn open_capture(&mut self, choice: &DeviceChoice) -> Result<CaptureStream, DeviceError> {
+        self.speakers.open_capture(choice)
+    }
+    fn open_playback(&mut self, choice: &DeviceChoice) -> Result<PlaybackStream, DeviceError> {
+        if self.tries.fetch_add(1, Ordering::AcqRel) == 0 {
+            return Err(DeviceError::NoDevice(Direction::Playback));
+        }
+        self.speakers.open_playback(choice)
+    }
+}
+
+/// Each of them would try the device again and write a warning.
+#[test]
+fn where_no_device_opens_only_a_cue_tries_it_again_at_once() {
+    let (speakers, tries) = (VirtualBackend::null(), Arc::new(AtomicU32::new(0)));
+    speakers.record_playback(true);
+    let clock = speakers.clone();
+    let backend = Refusing {
+        speakers: speakers.clone(),
+        tries: Arc::clone(&tries),
+    };
+    let output = CueOutput::start(Box::new(move || CueDevices {
+        backend: Box::new(backend),
+        pace: Some(Box::new(move |frames| clock.advance(frames))),
+    }))
+    .expect("a thread");
+    for _ in 0..PLUGIN_SOUND_QUEUE {
+        output.play_plugin(sound(9_600, 3_000), 1.0, always());
+    }
+    // They are taken in this order.
+    output.play(Cue::Mentioned, 1.0);
+    assert!(heard(&speakers) >= 0.01, "the mention is heard");
+    assert_eq!(tries.load(Ordering::Acquire), 2);
+    output.stop();
+}
+
+#[test]
+fn sounds_of_plugins_try_a_device_again_after_a_while() {
+    let mut backend = Refusing {
+        speakers: VirtualBackend::null(),
+        tries: Arc::default(),
+    };
+    let mut unopened = Unopened::default();
+    assert!(unopened.lets_plugins_try(Instant::now()));
+    assert!(unopened.opens(&mut backend).is_none());
+    let (at, short) = (Instant::now(), Duration::from_secs(1));
+    assert!(!unopened.lets_plugins_try(at + PLUGIN_SOUNDS_REST - short));
+    assert!(unopened.lets_plugins_try(at + PLUGIN_SOUNDS_REST));
+    // Nor do they wait once one is open.
+    assert!(unopened.opens(&mut backend).is_some());
+    assert!(unopened.lets_plugins_try(at));
 }
 
 /// It goes the way of the cues, to the speakers of this computer, at the volume it

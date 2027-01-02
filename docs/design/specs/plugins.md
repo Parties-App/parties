@@ -1174,7 +1174,7 @@ Sounds (`cue`), each under a second: a card, chips, "your turn". No music, no fa
 |---|---|---|
 | `sounds/card.wav` | 95 ms of soft noise | Once for each round that is dealt, and once when cards come on the table |
 | `sounds/chips.wav` | 205 ms, three short clicks | Somebody bets, calls or raises; the pots are paid. Once for what happens at once. Not for the blinds |
-| `sounds/turn.wav` | 430 ms, two soft notes that rise, G and D | Once when the turn of the user begins, also when the page is not seen. Of such a page nothing else is heard |
+| `sounds/turn.wav` | 430 ms, two soft notes that rise, G and D | Once when the turn of the user begins, also when the page is not seen, where it can wait up to ten seconds after the one before. Of such a page nothing else is heard |
 
 Each begins with the motion it belongs to, and with less motion with the result. They are quieter than the sounds of the client, and the D is in none of those.
 

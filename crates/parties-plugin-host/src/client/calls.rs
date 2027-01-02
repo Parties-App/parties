@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use parties_plugin_api::page::Cues;
 use parties_proto::limits::{PAGE_MESSAGES_A_SECOND, PAGE_MESSAGES_AT_ONCE};
 use wasmtime::component::HasData;
 use wasmtime::{StoreContextMut, UpdateDeadline};
@@ -12,7 +13,7 @@ use super::open::Shared;
 use crate::bindings::client::parties::plugin::ui;
 use crate::bindings::types;
 use crate::bucket::Bucket;
-use crate::limits::{PAGE_FIRST_CALL, PAGE_SOUNDS_A_SECOND, SLICE, WAKE_AFTER_AT_LEAST};
+use crate::limits::{PAGE_FIRST_CALL, SLICE, WAKE_AFTER_AT_LEAST};
 use crate::memory::Limiter;
 use crate::meter::{Slice, lock};
 
@@ -41,28 +42,44 @@ impl Sending {
 
     /// Counts a message if it may be sent now.
     pub(super) fn take(&self, now: Instant) -> bool {
-        take_one(&mut lock(&self.0), now)
+        let mut bucket = lock(&self.0);
+        let is_there = bucket.saved(now) >= 1.0;
+        if is_there {
+            bucket.take(1.0);
+        }
+        is_there
     }
 }
 
-fn take_one(bucket: &mut Bucket, now: Instant) -> bool {
-    let is_there = bucket.saved(now) >= 1.0;
-    if is_there {
-        bucket.take(1.0);
+/// The sounds one page has had ([`Cues`]). Its owner keeps it for as long as the
+/// page is open, so that a run of its code after a lost connection has no more
+/// of them than the one before would have had.
+#[derive(Clone, Debug)]
+pub struct Sounding {
+    since: Instant,
+    cues: Arc<Mutex<Cues>>,
+}
+
+impl Default for Sounding {
+    fn default() -> Self {
+        Self {
+            since: Instant::now(),
+            cues: Arc::default(),
+        }
     }
-    is_there
+}
+
+impl Sounding {
+    /// Counts a sound if the page may have it now.
+    pub(super) fn take(&self, now: Instant, is_seen: bool) -> bool {
+        let now = now.saturating_duration_since(self.since);
+        lock(&self.cues).takes(now, is_seen)
+    }
 }
 
 /// How long a page sleeps that asked for this.
 fn until_woken(ms: u32) -> Duration {
     Duration::from_millis(ms.into()).max(WAKE_AFTER_AT_LEAST)
-}
-
-/// The sounds a page may ask for.
-fn sounds(now: Instant) -> Bucket {
-    #[expect(clippy::cast_precision_loss, reason = "it is four")]
-    let sounds = PAGE_SOUNDS_A_SECOND as f64;
-    Bucket::new(sounds, sounds, now)
 }
 
 /// The time a call has.
@@ -111,14 +128,14 @@ pub(super) struct Calls {
     pub(super) wake_at: Option<Instant>,
     shared: Arc<Shared>,
     sending: Sending,
-    sounds: Bucket,
+    sounding: Sounding,
     now: PartyTime,
 }
 
 impl Calls {
     pub(super) fn new(
         shared: Arc<Shared>,
-        sending: Sending,
+        (sending, sounding): (Sending, Sounding),
         now: PartyTime,
         limiter: Limiter,
         slice: Arc<Slice>,
@@ -130,7 +147,7 @@ impl Calls {
             wake_at: None,
             shared,
             sending,
-            sounds: sounds(Instant::now()),
+            sounding,
             now,
         }
     }
@@ -164,13 +181,17 @@ impl Calls {
         self.wake_at = Some(Instant::now() + until_woken(ms));
     }
 
-    /// Counts a sound if one may be asked for now.
-    pub(super) fn may_cue(&mut self, now: Instant) -> bool {
-        take_one(&mut self.sounds, now)
+    /// Counts a sound if the page may have one now, as far as it knows whether
+    /// it is seen.
+    pub(super) fn may_cue(&self, now: Instant) -> bool {
+        let sounding = &self.sounding;
+        let may_cue = |is_seen| sounding.take(now, is_seen);
+        self.shared.say(|desk| desk.may_cue(may_cue))
     }
 
-    pub(super) fn cue(&self, name: &str) {
-        self.shared.say(|desk| desk.cue(name));
+    /// Whether this is one the client plays if the package has it.
+    pub(super) fn cue(&self, name: &str) -> bool {
+        self.shared.say(|desk| desk.cue(name))
     }
 
     /// The time of the party.
@@ -220,14 +241,13 @@ mod tests {
         }
     }
 
+    /// Whoever asks for the next run of a page asks for the same page.
     #[test]
-    fn so_many_sounds_are_asked_for_at_once_and_a_second() {
-        let start = Instant::now();
-        let mut sounds = sounds(start);
-        let mut count = |now: Instant| (0..100).filter(|_| take_one(&mut sounds, now)).count();
-        assert_eq!(count(start), 4);
-        assert_eq!(count(start + Duration::from_millis(249)), 0);
-        assert_eq!(count(start + Duration::from_millis(250)), 1);
-        assert_eq!(count(start + Duration::from_secs(60)), 4);
+    fn two_runs_of_a_page_have_the_sounds_of_one() {
+        let sounding = Sounding::default();
+        let start = sounding.since;
+        assert!(sounding.clone().take(start, false));
+        assert!(!sounding.take(start + Duration::from_secs(9), false));
+        assert!(sounding.take(start + Duration::from_secs(10), false));
     }
 }

@@ -279,7 +279,7 @@ impl Page {
         let second = time.and_then(|time| next_second(&time, self.now_ms));
         let pressed = self.pressed.map(|pressed| pressed.until_ms);
         let note = self.film.next_note().filter(|_| context.seen);
-        let turn = self.sounds.turn_at(self.own_turn(me), context.seen);
+        let turn = self.sounds.again_at(self.own_turn(me), self.now_ms);
         [second, pressed, self.film.next(), note, turn]
             .into_iter()
             .flatten()

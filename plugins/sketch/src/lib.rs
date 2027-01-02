@@ -37,6 +37,8 @@ struct State {
     answer: String,
     /// What it heard since it was last asked, a word for each.
     heard: Vec<String>,
+    /// Nobody sees it, and it did not say so to the others yet.
+    is_unseen: bool,
     drawing: Drawing,
     /// How long it takes for each Enter.
     slow_ms: u64,
@@ -68,6 +70,7 @@ impl State {
                     return false;
                 }
                 strain::obey(&context.language);
+                self.is_unseen = !context.seen;
                 if context.seen {
                     "context".to_owned()
                 } else {
@@ -130,7 +133,14 @@ impl State {
                 client::send(heard.as_bytes());
                 return false;
             }
-            // The same, on the page.
+            // A page nobody sees says so to all the others, once.
+            "unseen" => {
+                if std::mem::take(&mut self.is_unseen) {
+                    client::send(b"pressed unseen");
+                }
+                return false;
+            }
+            // What it heard, on the page.
             "show" => self.answer = std::mem::take(&mut self.heard).join(" "),
             // So many messages of so many bytes, and how many were sent.
             "send" => {
@@ -147,9 +157,9 @@ impl State {
             }
             "cue" => {
                 let (count, name) = how.split_once(' ').expect("a name");
-                for _ in 0..count.parse::<usize>().expect("a number") {
-                    client::cue(name);
-                }
+                let count = count.parse::<usize>().expect("a number");
+                let taken = (0..count).filter(|_| client::cue(name)).count();
+                self.heard.push(format!("cued:{taken}"));
                 return false;
             }
             // It takes so long for each Enter from now on.

@@ -47,7 +47,7 @@ pub struct PageContext {
     /// The user asked for less motion.
     pub still: bool,
     /// The window shows it. Of one that is not seen hardly a sound is heard
-    /// ([`UNSEEN_SOUND_EVERY`](crate::limits::UNSEEN_SOUND_EVERY)).
+    /// ([`UNSEEN_SOUND_EVERY`](parties_plugin_api::limits::UNSEEN_SOUND_EVERY)).
     pub seen: bool,
     /// The language of the user, a tag of BCP 47.
     pub language: String,

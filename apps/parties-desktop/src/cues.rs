@@ -23,7 +23,8 @@
 //! The sounds of plugins ([`PluginSound`]) go the same way. The pages say when,
 //! so they have a count of their own among what waits ([`PLUGIN_SOUND_QUEUE`])
 //! and voices of their own in the player: no cue finds its place taken. They are
-//! read before they come here.
+//! read before they come here. Where no device opens, they try none for a while
+//! ([`PLUGIN_SOUNDS_REST`]).
 //!
 //! When the device ran dry anyway, the thread says so in the log
 //! ([`DROPOUT_LOG_INTERVAL`]): that is what a crackling cue sounds like.
@@ -73,6 +74,10 @@ const STALLED: Duration = Duration::from_secs(3);
 /// The least sound queued for the first callbacks of a device, when its
 /// period does not ask for more.
 const LEAD_FLOOR: Duration = Duration::from_millis(30);
+
+/// How long sounds of plugins are left out after a device did not open. Each
+/// would try it again and have a warning in the log, and a page sets their pace.
+const PLUGIN_SOUNDS_REST: Duration = Duration::from_secs(5);
 
 /// How often at most the log says that the device ran dry.
 pub const DROPOUT_LOG_INTERVAL: Duration = Duration::from_secs(10);
@@ -233,6 +238,25 @@ struct Open {
     idle_since: Option<Instant>,
 }
 
+/// When a device last did not open.
+#[derive(Default)]
+struct Unopened(Option<Instant>);
+
+impl Unopened {
+    /// Opens a device, and remembers whether that came to nothing.
+    fn opens(&mut self, backend: &mut dyn AudioBackend) -> Option<Open> {
+        let device = open_device(backend);
+        self.0 = device.is_none().then(Instant::now);
+        device
+    }
+
+    /// Whether a sound of a plugin may try it.
+    fn lets_plugins_try(&self, now: Instant) -> bool {
+        let rested = |at: Instant| now.saturating_duration_since(at) >= PLUGIN_SOUNDS_REST;
+        self.0.is_none_or(rested)
+    }
+}
+
 /// What the thread works with while a device is open.
 struct Mixing {
     player: CuePlayer,
@@ -263,6 +287,7 @@ fn run(
     };
     let mut devices = devices();
     let mut open: Option<Open> = None;
+    let mut unopened = Unopened::default();
     loop {
         if stopped.load(Ordering::Acquire) {
             report_dropouts(mixing.dropouts.flush());
@@ -288,7 +313,7 @@ fn run(
             }
             Some(Command::Play(cue, volume)) => {
                 if open.is_none() {
-                    open = open_device(&mut *devices.backend);
+                    open = unopened.opens(&mut *devices.backend);
                 }
                 if open.is_some() {
                     mixing.player.set_volume(volume);
@@ -297,8 +322,8 @@ fn run(
             }
             Some(Command::PlayPlugin(sound, volume, wanted)) => {
                 of_plugins.fetch_sub(1, Ordering::AcqRel);
-                if open.is_none() && wanted() {
-                    open = open_device(&mut *devices.backend);
+                if open.is_none() && unopened.lets_plugins_try(Instant::now()) && wanted() {
+                    open = unopened.opens(&mut *devices.backend);
                 }
                 // A device may take a second to open.
                 if open.is_some() && wanted() {
@@ -311,6 +336,9 @@ fn run(
         let Some(device) = &mut open else { continue };
         let now = Instant::now();
         if !serve(device, &mut mixing, now, &mut devices.pace) {
+            if !device.started {
+                unopened = Unopened(Some(now));
+            }
             open = None;
             // The rest of a cue is no answer to what happens later.
             mixing.player.stop_all();

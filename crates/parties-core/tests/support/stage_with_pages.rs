@@ -23,7 +23,7 @@ use tokio::sync::mpsc;
 
 use super::page_server::{ACTIVITY, MUSIC, START, Side, playing};
 use super::parts_server::{Fetch, part};
-use super::running::{Drawer, sketch};
+use super::running::{Drawer, sketch, sound};
 use super::support::{Client, Peer, TestServer, soon, wait_for};
 
 /// What the server has, by the hash it is asked for.
@@ -32,13 +32,15 @@ type Files = Arc<Mutex<BTreeMap<Bytes, Bytes>>>;
 /// What was asked for, and when.
 type Asks = Arc<Mutex<Vec<(Bytes, Instant)>>>;
 
-/// This version of the plugin: its page, and a picture of its own.
+/// This version of the plugin: its page, a picture of its own and a sound.
 pub fn edition(turn: u64) -> TestPlugin {
     without_page(turn).with_page(sketch().to_vec())
 }
 
 pub fn without_page(turn: u64) -> TestPlugin {
-    TestPlugin::new(MUSIC, &format!("1.0.{turn}")).with_picture("ace.png", 10_000, turn)
+    TestPlugin::new(MUSIC, &format!("1.0.{turn}"))
+        .with_picture("ace.png", 10_000, turn)
+        .with_file("assets/deal.wav", sound())
 }
 
 pub struct Stage {

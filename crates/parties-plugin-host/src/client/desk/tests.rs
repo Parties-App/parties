@@ -343,21 +343,52 @@ fn a_name_that_is_of_no_sound_is_remembered_and_not_said() {
     let mut desk = desk();
     let long = format!("{}.wav", "a".repeat(5_000));
     for name in ["deal.ogg", "../deal.wav", "", &long] {
-        desk.cue(name);
+        assert!(!desk.cue(name));
         assert!(!desk.has_news());
+        // Nor is it there for whoever asks without being woken.
+        assert_eq!(desk.news(), (News::default(), None));
     }
-    desk.cue("deal.wav");
+    assert!(desk.cue("deal.wav"));
     let (news, _) = desk.news();
     assert_eq!(news.sounds, ["deal.wav"]);
     assert!(news.no_sound);
     assert_eq!(desk.news(), (News::default(), None));
+    // A page is news as well.
+    desk.cue("deal.ogg");
+    desk.publish(Page::default());
+    assert!(desk.news().0.no_sound);
+}
+
+/// By what the page was told last, and not by what waits for it.
+#[test]
+fn a_sound_is_of_a_page_that_is_seen_as_far_as_the_page_knows() {
+    let mut desk = desk();
+    let is_seen = |desk: &Desk| {
+        let mut answer = None;
+        desk.may_cue(|is_seen| {
+            answer = Some(is_seen);
+            true
+        });
+        answer.expect("there is room")
+    };
+    for seen in [false, true] {
+        desk.context(Context {
+            seen,
+            ..context("en")
+        });
+        assert_eq!(is_seen(&desk), !seen);
+        assert!(desk.next().is_some());
+        assert_eq!(is_seen(&desk), seen);
+    }
 }
 
 #[test]
 fn of_sounds_and_pages_nobody_takes_few_wait() {
     let mut desk = desk();
     for _ in 0..100 {
-        desk.cue("deal.wav");
+        if desk.may_cue(|_| true) {
+            desk.cue("deal.wav");
+        }
         desk.publish(Page::default());
         desk.fault(PageFault::Empty);
         desk.fault(PageFault::TooDeep);

@@ -402,9 +402,9 @@ page changes, and with `page.press_what_was_there("press")` the second press of 
 finger that comes down twice, on a button the first one took away.
 
 Such a test does not see how a page looks, and not the sandbox with its limits
-of memory and time and of how much may be said in a second. It does not read
-`plugin.toml`: not what the plugin asks for, and not its settings and channels.
-The documentation of `testing` has the whole list. Nobody checks for you that a message your code names is in
+of memory and time and of how much may be said in a second, sounds excepted. It
+does not read `plugin.toml`: not what the plugin asks for, and not its settings and
+channels. The documentation of `testing` has the whole list. Nobody checks for you that a message your code names is in
 `en.ftl`: what is missing is shown as `{pressed}`. The same is true of a picture
 below `assets/` and of a symbol.
 
@@ -419,7 +419,9 @@ below `assets/` and of a symbol.
   tenth of full scale, -20 dB) is turned down. Four a second are heard, and at most
   four at the same time. Of a page nobody sees (`context.seen` is false: the window
   is in the tray, or shows something else) one in ten seconds is: keep that for
-  what the user should come back for.
+  what the user should come back for. `cue` says whether the client took it. If it
+  did not and the sound still matters a moment later, ask again (`wake_after`);
+  that costs nothing.
 - `LICENSES.txt` is made for you from what is compiled in. Left out is what is
   yours: the crates of the parts, and those in the folder or the workspace of the
   plugin with the same `license` and no other `authors`. A copy of somebody else's

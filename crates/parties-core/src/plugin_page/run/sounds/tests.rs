@@ -1,7 +1,9 @@
-use core::time::Duration;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use parties_audio::sounds::MAX_PLUGIN_SOUND_PEAK;
 use parties_proto::bytes::Bytes;
+use tracing::span::{Attributes, Id, Record};
+use tracing::{Event, Metadata, Subscriber};
 
 use super::*;
 
@@ -25,25 +27,39 @@ fn assets(files: impl IntoIterator<Item = (&'static str, Vec<u8>)>) -> Arc<Plugi
     })
 }
 
-/// A page that is seen asks now.
-fn ask(sounds: &mut Sounds, name: &str, assets: &Arc<PluginAssets>) -> Option<PluginSound> {
-    sounds.ask(name, assets, true, Instant::now())
-}
-
 #[test]
 fn a_sound_is_read_once_and_is_no_louder_than_it_may_be() {
     let mut sounds = Sounds::new(&SoundRoom::default());
     let first = assets([("deal.wav", wav(480, i16::MAX))]);
-    let sound = ask(&mut sounds, "deal.wav", &first).expect("it is heard");
+    let sound = sounds.ask("deal.wav", &first).expect("it is heard");
     assert_eq!(sound.samples().len(), 480);
     let most = MAX_PLUGIN_SOUND_PEAK + 1e-6;
     assert!(sound.samples().iter().all(|sample| *sample <= most));
-    let again = ask(&mut sounds, "deal.wav", &first).expect("it is heard");
+    let again = sounds.ask("deal.wav", &first).expect("it is heard");
     assert_eq!(again.samples().as_ptr(), sound.samples().as_ptr());
     // The same name in another version of the plugin is another sound.
     let other = assets([("deal.wav", wav(10, 1))]);
-    let other = ask(&mut sounds, "deal.wav", &other).expect("it is heard");
+    let other = sounds.ask("deal.wav", &other).expect("it is heard");
     assert_eq!(other.samples().len(), 10);
+}
+
+/// Counts what one thread writes into the log.
+struct Lines(Arc<AtomicU32>);
+
+impl Subscriber for Lines {
+    fn enabled(&self, _: &Metadata<'_>) -> bool {
+        true
+    }
+    fn event(&self, _: &Event<'_>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+    fn new_span(&self, _: &Attributes<'_>) -> Id {
+        Id::from_u64(1)
+    }
+    fn record(&self, _: &Id, _: &Record<'_>) {}
+    fn record_follows_from(&self, _: &Id, _: &Id) {}
+    fn enter(&self, _: &Id) {}
+    fn exit(&self, _: &Id) {}
 }
 
 /// What is not there or cannot be played is silent, and in the log once.
@@ -63,14 +79,20 @@ fn what_cannot_be_played_is_silent_and_told_once() {
     ]);
     for name in ["half", "long", "stereo", "empty", "picture", "missing"] {
         let mut sounds = Sounds::new(&SoundRoom::default());
-        for _ in 0..3 {
-            assert!(!sounds.is_told || name != "whole");
+        let lines = Arc::new(AtomicU32::new(0));
+        tracing::subscriber::with_default(Lines(Arc::clone(&lines)), || {
+            // It is no end of the others.
+            assert!(sounds.ask("whole.wav", &assets).is_some());
+            assert_eq!(lines.load(Ordering::Relaxed), 0);
             let name = format!("{name}.wav");
-            assert_eq!(ask(&mut sounds, &name, &assets), None, "{name}");
-            assert!(sounds.is_told && sounds.kept.is_empty(), "{name}");
-        }
-        // It is no end of the others.
-        assert!(ask(&mut sounds, "whole.wav", &assets).is_some());
+            for _ in 0..3 {
+                assert_eq!(sounds.ask(&name, &assets), None, "{name}");
+                assert_eq!(sounds.kept.len(), 1, "{name}");
+                sounds.no_sound();
+            }
+            assert!(sounds.ask("whole.wav", &assets).is_some());
+        });
+        assert_eq!(lines.load(Ordering::Relaxed), 1, "{name}");
     }
 }
 
@@ -83,7 +105,7 @@ fn all_pages_together_keep_no_more_than_there_is_room_for() {
     let mut pages: Vec<_> = (0..4).map(|_| Sounds::new(&room)).collect();
     for page in &mut pages {
         for name in names {
-            assert!(ask(page, name, &longest).is_some());
+            assert!(page.ask(name, &longest).is_some());
         }
     }
     let kept = |pages: &[Sounds]| {
@@ -97,25 +119,6 @@ fn all_pages_together_keep_no_more_than_there_is_room_for() {
     pages.remove(0);
     let before = kept(&pages);
     let last = pages.last_mut().expect("a page");
-    assert!(ask(last, "a.wav", &longest).is_some());
+    assert!(last.ask("a.wav", &longest).is_some());
     assert!(kept(&pages) > before);
-}
-
-#[test]
-fn of_a_page_nobody_sees_one_sound_is_heard_in_ten_seconds() {
-    let mut sounds = Sounds::new(&SoundRoom::default());
-    let assets = assets([("turn.wav", wav(10, 1))]);
-    let start = Instant::now();
-    let mut heard = |is_seen, ms| {
-        let at = start + Duration::from_millis(ms);
-        sounds.ask("turn.wav", &assets, is_seen, at).is_some()
-    };
-    assert!(heard(true, 0) && heard(true, 1));
-    // The one that was heard before nobody looked any more is not counted.
-    assert!(heard(false, 2));
-    assert!(!heard(false, 3) && !heard(false, 9_000));
-    // Nor does it begin anew with a look at it.
-    assert!(heard(true, 9_500));
-    assert!(!heard(false, 10_001) && heard(false, 10_002));
-    assert!(!heard(false, 20_001));
 }

@@ -162,9 +162,15 @@ fn who_does_not_look_hears_only_their_turn() {
     is(&hears(&mut around, 2, 0), &[]);
     around.press(1, "call");
     is(&hears(&mut around, 2, 1_500), &[(0, TURN)]);
-    // Their next turn comes soon, and a client plays one in ten seconds.
+    // Their next turn comes soon, and a client plays one in ten seconds. It is
+    // asked again and again until it does.
     around.press(2, "check");
-    is(&hears(&mut around, 2, 12_000), &[(8_700, TURN)]);
+    let heard = hears(&mut around, 2, 12_000);
+    let [(at, _)] = heard[..] else {
+        panic!("one sound, and not {heard:?}");
+    };
+    assert!((8_500..8_750).contains(&at), "{at}");
+    is(&heard, &[(at, TURN)]);
     // Back in front of it they hear all of it.
     around.at(2, |page| page.change(|context| context.seen = true));
     around.press(2, "check");

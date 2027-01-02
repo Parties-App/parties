@@ -8,12 +8,12 @@
 use core::convert::Infallible;
 use std::sync::Arc;
 
-use parties_plugin_host::client::{Next, OpenError, PageEnd, PageStart};
+use parties_plugin_host::client::{Next, OpenError, PageEnd, PageStart, Sounding};
 use parties_proto::plugins::page::ArrivedPicture;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::time::{sleep, sleep_until, timeout};
 
 use super::Place;
 use super::code::{UsedCode, words};
@@ -58,6 +58,8 @@ pub(super) struct Driver {
     /// Whether some code of it ran, and what that drew may still be shown.
     pub(super) has_run: bool,
     sounds: Sounds,
+    /// What its runs had of them together.
+    sounding: Sounding,
     /// Free again after all of the above is gone.
     pub(super) place: Place,
 }
@@ -124,6 +126,7 @@ impl Driver {
             closing: None,
             has_run: false,
             sounds: Sounds::new(&place.sounds),
+            sounding: Sounding::default(),
             place,
         }
     }
@@ -324,6 +327,7 @@ impl Driver {
             context: instance::context(instance::me(state), context),
             now: Arc::new(move || clock.now_ms().unwrap_or(0)),
             sending: self.place.sending.clone(),
+            sounding: self.sounding.clone(),
         };
         let page = host.open(start).map_err(|error: OpenError| {
             // There is a place for every page there may be.
@@ -409,10 +413,8 @@ impl Driver {
         let Some(instance) = &self.instance else {
             return;
         };
-        let is_seen = self.context.borrow().seen;
         for name in names {
-            let sound = (self.sounds).ask(name, &instance.assets, is_seen, Instant::now());
-            if let Some(sound) = sound {
+            if let Some(sound) = self.sounds.ask(name, &instance.assets) {
                 self.board
                     .say(|plain| plain.sound(name, sound, &self.board));
             }

@@ -3,10 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use parties_plugin_api::limits::{MAX_PAGE_NODES, MAX_PAGE_TEXT_LEN};
+use parties_plugin_api::limits::{MAX_PAGE_NODES, MAX_PAGE_TEXT_LEN, PAGE_SOUNDS_A_SECOND};
 use parties_plugin_api::page::{Page, PageFault};
-use parties_plugin_host::client::{Context, OpenError, PageEnd};
-use parties_plugin_host::limits::{MAX_HOST_PAGES, MAX_PAGE_FAULTS, PAGE_SOUNDS_A_SECOND};
+use parties_plugin_host::client::{Context, OpenError, PageEnd, PageStart};
+use parties_plugin_host::limits::{MAX_HOST_PAGES, MAX_PAGE_FAULTS};
 use parties_proto::limits::{
     MAX_PAGE_MESSAGES, MAX_PAGE_REQUEST_LEN, PAGE_MESSAGES_A_SECOND, PAGE_MESSAGES_AT_ONCE,
 };
@@ -142,6 +142,8 @@ async fn four_sounds_a_second_and_only_sounds() {
     sketch.settled().await;
     let count = sketch.sounds.len();
     assert_eq!(sketch.sounds, vec!["deal.wav"; count]);
+    // The page knows which were taken.
+    assert_eq!(sketch.ask("heard").await, format!("context cued:{count}"));
     let four = PAGE_SOUNDS_A_SECOND as f64;
     let most = four + start.elapsed().as_secs_f64() * four;
     assert!(
@@ -154,6 +156,38 @@ async fn four_sounds_a_second_and_only_sounds() {
     }
     other.settled().await;
     assert_eq!(other.sounds, ["cards/deal.wav"]);
+    assert_eq!(other.ask("heard").await, "context cued:0 cued:0 cued:1");
+}
+
+/// One in ten seconds, whether its code runs anew or not.
+#[tokio::test]
+async fn a_page_nobody_sees_has_one_sound_and_knows_it() {
+    let host = new_host();
+    let first = start(load(&host).await, "en");
+    let (code, sounding) = (first.code.clone(), first.sounding.clone());
+    let mut sketch = Sketch::with(host.open(first).expect("a page"));
+    let unseen = Context {
+        seen: false,
+        ..context("en")
+    };
+    sketch.page.context(unseen.clone());
+    assert_eq!(sketch.ask("heard").await, "context:unseen");
+    sketch.tell("cue 3 deal.wav");
+    assert_eq!(sketch.ask("heard").await, "cued:1");
+    assert_eq!(sketch.sounds, ["deal.wav"]);
+    sketch.close().await;
+    let again = PageStart {
+        context: unseen,
+        sounding,
+        ..start(code, "en")
+    };
+    let mut sketch = Sketch::with(host.open(again).expect("a page"));
+    sketch.tell("cue 3 deal.wav");
+    assert_eq!(sketch.ask("heard").await, "context:unseen cued:0");
+    // Whoever comes back hears the rest of it.
+    sketch.page.context(context("en"));
+    sketch.tell("cue 1 deal.wav");
+    assert_eq!(sketch.ask("heard").await, "context cued:1");
 }
 
 /// A page that is not seen runs on, and is told so.

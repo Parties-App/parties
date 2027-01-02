@@ -100,8 +100,12 @@ def in_order(programs):
 
 
 def environment(program):
-    """What cargo gives a test program: its folder, and where the libraries of Rust are."""
-    given = dict(os.environ, CARGO_MANIFEST_DIR=program.folder)
+    """What cargo gives a test program: its folder, and where the libraries of Rust are.
+
+    And the toolchain, which rustup gives with cargo: a test that starts cargo in
+    a folder outside the repository gets the one of the repository too.
+    """
+    given = dict(os.environ, CARGO_MANIFEST_DIR=program.folder, RUSTUP_TOOLCHAIN=toolchain())
     places = [os.path.dirname(program.command[0]), *rust_libraries()]
     name = {"win32": "PATH", "darwin": "DYLD_FALLBACK_LIBRARY_PATH"}.get(sys.platform, "LD_LIBRARY_PATH")
     before = given.get(name)
@@ -110,6 +114,13 @@ def environment(program):
         before = "/usr/local/lib:/usr/lib"
     given[name] = os.pathsep.join([*places, *filter(None, [before])])
     return given
+
+
+@functools.cache
+def toolchain():
+    """Its name, which the answer of rustup begins with."""
+    asked = ["rustup", "show", "active-toolchain"]
+    return subprocess.run(asked, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout.split()[0]
 
 
 @functools.cache

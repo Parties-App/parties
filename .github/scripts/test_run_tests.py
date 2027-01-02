@@ -29,6 +29,12 @@ FILES = {
             assert!(std::env::var("CARGO_MANIFEST_DIR").unwrap().ends_with("one"));
         }
 
+        // Cargo knew it when it compiled this.
+        #[test]
+        fn starts_the_same_rust_in_any_folder() {
+            assert_eq!(std::env::var("RUSTUP_TOOLCHAIN").unwrap(), env!("RUSTUP_TOOLCHAIN"));
+        }
+
         #[test]
         #[ignore]
         fn left_out() {}
@@ -79,7 +85,7 @@ class Runs(unittest.TestCase):
         code, said, failures = self.run_it()
         self.assertEqual((code, failures), (0, ""), said)
         # The libraries, the tool, `place` and `bare`, and the documentation.
-        self.assertIn("6 programs, 0 failed, 0 passed only alone; 4 tests passed, 0 failed, 1 ignored", said)
+        self.assertIn("6 programs, 0 failed, 0 passed only alone; 5 tests passed, 0 failed, 1 ignored", said)
         whole = subprocess.run(["cargo", "test", "--workspace"], capture_output=True, encoding="utf-8", check=True)
         ran = lambda text: sorted(line for line in text.split("\n") if line.startswith("test ") and " ... " in line)
         self.assertEqual(ran(said), ran(whole.stdout))
@@ -95,7 +101,7 @@ class Runs(unittest.TestCase):
         self.write("one/tests/broken.rs", BROKEN)
         code, said, failures = self.run_it()
         self.assertEqual(code, 1)
-        self.assertIn("7 programs, 1 failed, 0 passed only alone; 4 tests passed, 1 failed, 1 ignored", said)
+        self.assertIn("7 programs, 1 failed, 0 passed only alone; 5 tests passed, 1 failed, 1 ignored", said)
         self.assertIn("error: failed: one tests/broken.rs\n", said)
         self.assertNotIn("Passed only alone", said)
         self.assertIn("what it says", failures)

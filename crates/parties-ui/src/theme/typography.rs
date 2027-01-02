@@ -26,6 +26,7 @@ use lurq::{
     app::{App, theme::TypographyStyle},
     components::{Text, TextInput, TextOverflow},
     core::Signal,
+    layout::Size,
     layout::text_style::{FontFeature, FontWeight, GenericFamily, TextStyle},
     node::{CursorIcon, color::Color},
     ui::current_theme,
@@ -315,8 +316,11 @@ pub fn text(role: TextRole, color: Color, content: &str) -> Text {
 /// what somebody else draws with, who can change every text of a page at a
 /// time and all the time (a plugin).
 pub(crate) fn text_at_once(role: TextRole, color: Color, content: &str) -> Text {
-    paragraph_at_once(role, color, content)
-        .nowrap()
+    in_one_line(paragraph_at_once(role, color, content))
+}
+
+fn in_one_line(text: Text) -> Text {
+    text.nowrap()
         .text_overflow(TextOverflow::Elipsis)
         .flex_shrink(1.0)
 }
@@ -364,6 +368,41 @@ pub(crate) fn paragraph_at_once(role: TextRole, color: Color, content: &str) -> 
         .foreground(color)
 }
 
+/// [`text_at_once`] in what is drawn smaller than it is laid out: its letters are as
+/// large as the role says, or `least` where that is more.
+pub(crate) fn text_no_smaller(role: TextRole, color: Color, content: &str, least: f32) -> Text {
+    in_one_line(paragraph_no_smaller(role, color, content, least))
+}
+
+/// The same for [`paragraph_at_once`].
+pub(crate) fn paragraph_no_smaller(
+    role: TextRole,
+    color: Color,
+    content: &str,
+    least: f32,
+) -> Text {
+    let style = input_style(role, color);
+    if style.font_size >= least {
+        return paragraph_at_once(role, color, content);
+    }
+    Text::styled(content, no_smaller(style, least)).foreground(color)
+}
+
+/// How large the words are that one of these draws in one line.
+pub(crate) fn size_no_smaller(app: &App, role: TextRole, words: &str, least: f32) -> Size {
+    app.measure_text(
+        words,
+        &no_smaller(input_style(role, Color::new(0, 0, 0, 255)), least),
+    )
+}
+
+fn no_smaller(style: TextStyle, least: f32) -> TextStyle {
+    TextStyle {
+        font_size: style.font_size.max(least),
+        ..style
+    }
+}
+
 /// What a text input draws in: the style of `role` in `ink`. An input takes a
 /// whole style and not the name of a role, so the role is looked up here, in
 /// the theme of what is being rendered: a field has the size of the texts
@@ -400,8 +439,20 @@ pub fn text_input(
     placeholder: Color,
     value: Signal<String>,
 ) -> TextInput {
-    TextInput::styled(value, input_style(role, color))
-        .placeholder_style(input_style(role, placeholder))
+    text_input_no_smaller(role, (color, placeholder), value, 0.0)
+}
+
+/// [`text_input`] in what is drawn smaller than it is laid out, as
+/// [`text_no_smaller`] is.
+pub(crate) fn text_input_no_smaller(
+    role: TextRole,
+    (color, placeholder): (Color, Color),
+    value: Signal<String>,
+    least: f32,
+) -> TextInput {
+    let style = |color| no_smaller(input_style(role, color), least);
+    TextInput::styled(value, style(color))
+        .placeholder_style(style(placeholder))
         .tab_index(0)
         .cursor(CursorIcon::Text)
         .single_line()

@@ -319,3 +319,21 @@ fn on_a_screen_with_more_pixels_a_picture_has_more() {
         drawn(harness, "it").is_some_and(|data| data.width() == 100)
     });
 }
+
+#[test]
+fn in_a_scene_it_is_made_for_what_it_covers_on_the_screen() {
+    let image = Thing::image("it", "cover.png").sized(100.0, 100.0);
+    let image = image.at(200.0, 150.0).placed(|place| place.scale = 1.5);
+    let scene = Thing::scene("scene", 400.0, 300.0).filling().reaching();
+    // The window is twice as large as the scene, and then as large.
+    let mut harness = PageHarness::new(scene.holding([image]));
+    give(&mut harness, &packed("cover.png"), cover(1_000, RED, RED));
+    wait_for(&mut harness, "the large one", |harness| {
+        harness.board.picture_bytes() == 300 * 300 * 4
+    });
+    harness.tree.resize(400, 300);
+    harness.pass();
+    wait_for(&mut harness, "the small one", |harness| {
+        harness.board.picture_bytes() == 150 * 150 * 4
+    });
+}

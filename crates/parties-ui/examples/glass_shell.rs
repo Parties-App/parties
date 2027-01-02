@@ -40,7 +40,7 @@
 //!   user's own screen share over the tiles of the room, or the overlay
 //!   that shows the session as a whole. The overlay goes with any view.
 //! - `--open sound-off|do-not-disturb|no-shortcuts|no-talk-key|keys-<reader>|no-talk-<reader>|talks-in-front`: a state of Settings (`open.rs`).
-//! - `--open page-music|page-poker|updates-<state>|report[-<state>]|reports-<state>|canvas-<n>[-mixed]`: a page, an updater, reports, a canvas.
+//! - `--open page-<name>|updates-<state>|report[-<state>]|reports-<state>|canvas-<n>[-mixed]`: a page, an updater, reports, a canvas.
 //! - `--record <dir>`: record frames of the window into `<dir>` and
 //!   exit: `frame-00.png` and so on, and `sheet.png`, all of them side by
 //!   side in the order they were drawn, with a bar under each that says

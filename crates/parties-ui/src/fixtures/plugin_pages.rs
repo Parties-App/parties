@@ -3,21 +3,26 @@
 
 pub mod hostile;
 pub mod many;
+pub mod moving;
 mod music;
 mod poker;
+pub mod table;
 
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Instant,
 };
 
 use parties_plugin_api::{
     Spent,
     page::{
-        Action, Axis, Button, Clock, Color, Element, Fill, Label, Length, Link, Node, Page,
-        Picture, Progress, Scroll, Slider, Style, Text, TextAlign, TextField, TextRole, ThemeColor,
-        Toggle, Weight,
+        Action, Axis, Button, Clock, Color, Curve, Element, Entrance, Fill, Label, Length, Link,
+        Motion, Node, Page, Picture, Placement, Progress, Scroll, Size, Slider, Style, Text,
+        TextAlign, TextField, TextRole, ThemeColor, Toggle, Weight,
     },
 };
 use parties_proto::{
@@ -33,6 +38,15 @@ use crate::{
 
 /// The time of the party in every fixture: 20:21:00 of a day in 2026.
 pub const PARTY_MS: u64 = 1_798_748_460_000;
+
+/// The corner of a scene, neither turned nor larger.
+const HERE: Placement = Placement {
+    x: 0.0,
+    y: 0.0,
+    degrees: 0.0,
+    scale: 1.0,
+    above: 0,
+};
 
 /// One thing of a page with what lies in it. A page is a list of them; this is
 /// the tree it is made from.
@@ -65,6 +79,11 @@ impl Thing {
 
     pub fn stack(key: impl Into<String>) -> Self {
         Self::new(key, Element::Stack)
+    }
+
+    /// What has places for what lies in it: see [`Self::at`].
+    pub fn scene(key: impl Into<String>, width: f32, height: f32) -> Self {
+        Self::new(key, Element::Scene(Size { width, height }))
     }
 
     /// What scrolls up and down.
@@ -231,6 +250,48 @@ impl Thing {
         self.styled(|style| style.height = Length::Share(1.0))
     }
 
+    /// In a scene, with its middle there.
+    #[must_use]
+    pub fn at(self, x: f32, y: f32) -> Self {
+        self.placed(|place| (place.x, place.y) = (x, y))
+    }
+
+    /// The place it has in a scene is another one: turned, larger, above others.
+    #[must_use]
+    pub fn placed(self, change: impl FnOnce(&mut Placement)) -> Self {
+        self.styled(|style| change(style.place.get_or_insert(HERE)))
+    }
+
+    /// It goes to another place in so many milliseconds.
+    #[must_use]
+    pub fn moving(self, ms: u16) -> Self {
+        self.goes(Motion {
+            ms,
+            delay_ms: 0,
+            curve: Curve::Linear,
+        })
+    }
+
+    #[must_use]
+    pub fn goes(self, motion: Motion) -> Self {
+        self.styled(|style| style.motion = Some(motion))
+    }
+
+    /// New in a scene it comes from there, and is seen so much there.
+    #[must_use]
+    pub fn from(self, (x, y): (f32, f32), opacity: f32) -> Self {
+        let place = Some(Placement { x, y, ..HERE });
+        self.styled(|style| style.entrance = Some(Entrance { place, opacity }))
+    }
+
+    /// Filled with a colour of its own, by which it is found among all that is drawn.
+    #[must_use]
+    pub fn painted(self, rgb: [u8; 3]) -> Self {
+        let [r, g, b] = rgb;
+        let fill = Fill::Solid(Color::Rgba([r, g, b, 255]));
+        self.styled(|style| style.fill = Some(fill))
+    }
+
     #[must_use]
     pub fn gap(self, gap: f32) -> Self {
         self.styled(|style| style.gap = gap)
@@ -333,6 +394,35 @@ pub fn board_of(page: &Arc<Page>, touch: bool) -> PageBoard {
     let now = Instant::now();
     let board = PageBoard::among(given, &PageTurns::by(move || now));
     board.show(page);
+    board
+}
+
+/// A board on which the button with this key has the next of these pages come. It and
+/// what hears the button hold each other: it is there until the program ends.
+pub fn stepping(
+    key: &'static str,
+    touch: bool,
+    page: impl Fn(usize) -> Arc<Page> + Send + Sync + 'static,
+) -> PageBoard {
+    let shown: Arc<OnceLock<PageBoard>> = Arc::default();
+    let (next, steps) = (Arc::clone(&shown), AtomicUsize::new(0));
+    let first = page(0);
+    let acts = move |action: Action| {
+        let is_next = matches!(&action, Action::Pressed(pressed) if pressed == key);
+        if let Some(board) = next.get().filter(|_| is_next) {
+            board.show(&page(steps.fetch_add(1, Ordering::Relaxed) + 1));
+        }
+        true
+    };
+    let board = PageBoard::new(PageGiven {
+        time: Arc::new(|| Some(PARTY_MS)),
+        texts: Arc::new(Told::default()),
+        touch,
+        acts: Arc::new(acts),
+    });
+    board.show(&first);
+    board.set_people(people());
+    shown.get_or_init(|| board.clone());
     board
 }
 

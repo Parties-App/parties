@@ -8,7 +8,7 @@ use parties_ui::{
         plugin_page::{PageBoard, PluginPageView},
         pop_out::PopOutProps,
     },
-    fixtures::plugin_pages::{music_queue, poker_session},
+    fixtures::plugin_pages::{board_of, moving, music_queue, poker_session, stepping, table},
     theme::Tokens,
 };
 
@@ -21,8 +21,8 @@ pub struct Page {
     size: (u32, u32),
 }
 
-/// The page `--open page-music` or `page-poker` names, as large as the window;
-/// or in a frame of its own there, as `page-music-340x404` says: a window of
+/// The page `--open page-music`, `page-poker`, `page-table`, `page-moving`,
+/// `page-rings` or `page-wild<n>` names, as large as the window; or in a frame of its own there, as `page-music-340x404` says: a window of
 /// the client is never as small as a page can be.
 pub fn page(name: Option<&str>, window: Option<(u32, u32)>) -> Option<Page> {
     let name = name?.strip_prefix("page-")?;
@@ -33,7 +33,13 @@ pub fn page(name: Option<&str>, window: Option<(u32, u32)>) -> Option<Page> {
     let board = match name {
         "music" => music_queue(size.0 as f32, false).1,
         "poker" => poker_session(size.0 as f32, false).1,
-        _ => return None,
+        "table" => table::dealing((size.0 as f32, size.1 as f32), false),
+        "moving" => stepping("again", false, |step| moving::full_table(step as u32)),
+        "rings" => board_of(&moving::shares(), false),
+        _ => {
+            let at: usize = name.strip_prefix("wild")?.parse().ok()?;
+            board_of(&moving::wild(*moving::Wild::ALL.get(at)?, 1), false)
+        }
     };
     Some(Page { board, size })
 }

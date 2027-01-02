@@ -12,7 +12,7 @@ use parties_testkit::relay::{ImpairedRelay, LinkImpairment};
 use parties_ui::Command;
 use parties_ui::model::{ActivityLine, RoomId, ShellState};
 
-use super::plugins::{install, listed, member, owner};
+use super::plugins::{install_package, listed, member, owner};
 use super::real::RealServer;
 use super::relay::through;
 use super::video::{host, join};
@@ -32,6 +32,8 @@ pub struct Table {
     pub server: RealServer,
     pub mila: Live,
     pub owner: SessionHandle,
+    /// What the plugin is called everywhere.
+    pub plugin: String,
     /// The voice room, and the text channel the plugin takes orders in.
     pub room: RoomId,
     pub text: u64,
@@ -39,9 +41,14 @@ pub struct Table {
 
 impl Table {
     pub async fn start(seed: u8, plugin: &TestPlugin) -> Self {
+        Self::with_package(seed, POKER, plugin.pack()).await
+    }
+
+    /// The same with the plugin of this name, as the file of its package has it.
+    pub async fn with_package(seed: u8, plugin: &str, package: Vec<u8>) -> Self {
         let server = RealServer::start(seed);
         let (mila, owner) = owner(&server, seed + 1).await;
-        install(&owner, plugin).await;
+        install_package(&owner, package).await;
         let approve = listed(&owner).await[0].approval();
         soon(owner.request(approve)).await.expect("approved");
         let state = owner.state();
@@ -55,12 +62,13 @@ impl Table {
             server,
             mila,
             owner,
+            plugin: plugin.to_owned(),
             room: RoomId(room),
             text,
         };
         table.works_in(&[room, text]).await;
         let enable = v2::EnablePlugin {
-            plugin_id: POKER.to_owned(),
+            plugin_id: table.plugin.clone(),
             enabled: true,
         };
         soon(table.owner.request(enable)).await.expect("turned on");
@@ -71,10 +79,16 @@ impl Table {
     /// The same with a member who holds `permissions` by a role of their own.
     pub async fn with_jonas(seed: u8, plugin: &TestPlugin) -> (Self, Live, u64) {
         let table = Self::start(seed, plugin).await;
-        let none = Permissions::EMPTY;
-        let (jonas, role) = member(&table.server, &table.owner, seed + 2, none).await;
-        table.sits_down(&jonas).await;
+        let (jonas, role) = table.jonas(seed + 2).await;
         (table, jonas, role)
+    }
+
+    /// Jonas in the voice room, with a role of his own that allows nothing.
+    pub async fn jonas(&self, seed: u8) -> (Live, u64) {
+        let none = Permissions::EMPTY;
+        let (jonas, role) = member(&self.server, &self.owner, seed, none).await;
+        self.sits_down(&jonas).await;
+        (jonas, role)
     }
 
     /// Goes into the voice room, and waits until it offers the plugin.
@@ -87,7 +101,7 @@ impl Table {
     /// The plugin works in these channels from now on, and in no other.
     pub async fn works_in(&self, channels: &[u64]) {
         let on = v2::SetPluginChannels {
-            plugin_id: POKER.to_owned(),
+            plugin_id: self.plugin.clone(),
             channel_ids: channels.to_vec(),
         };
         soon(self.owner.request(on)).await.expect("on there");
@@ -95,7 +109,7 @@ impl Table {
 
     pub async fn obeys(&self, order: &str) {
         let run = v2::RunCommand {
-            plugin_id: POKER.to_owned(),
+            plugin_id: self.plugin.clone(),
             channel_id: self.text,
             name: "obey".to_owned(),
             arguments: order.to_owned(),
@@ -106,7 +120,7 @@ impl Table {
     /// The server part of the plugin breaks off, and the server starts it anew.
     pub async fn fails(&self) {
         let run = v2::RunCommand {
-            plugin_id: POKER.to_owned(),
+            plugin_id: self.plugin.clone(),
             channel_id: self.text,
             name: "obey".to_owned(),
             arguments: "trap".to_owned(),

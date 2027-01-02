@@ -986,6 +986,8 @@ The page picks by `context.place`:
 | From 340 by 404 | **Small.** No table: the others in a row, the cards, the pot, the own cards, the bar |
 | Less | "Poker needs more room", "Make the window larger, or stop watching a stream. The page can also fill the screen.", and "Your turn, 0:06" above it when it is |
 
+**As built, in the window:** at 1440 by 900 it is the wide page, with the balance beside it, or behind "Session" when the members are open (832 wide). In the smallest window (688 by 448, or 412 by 448 with the members) it is the small one: the wide one needs 72 more in height.
+
 What goes first when it gets narrower: who watches, the balance, the empty seats, the picture of the table, the stacks of the others. Never: whose turn it is and how long, the pot, one's own cards, the buttons.
 
 ### Structure, wide

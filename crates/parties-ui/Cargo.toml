@@ -155,6 +155,9 @@ parties-encdec = { path = "../parties-encdec" }
 # and a narrow link between a client and the server, so that the numbers
 # they read are not all zero.
 parties-testkit = { path = "../parties-testkit" }
+# Makes the package of a plugin of `plugins/` as its author does, for the tests that
+# play on its pages.
+parties-pack = { path = "../../apps/parties-pack" }
 # A page of a plugin that runs: what a person does on it against what the plugin
 # draws. `parties-server` has the same engine in this build already.
 parties-core = { path = "../parties-core", features = ["run-plugins"] }

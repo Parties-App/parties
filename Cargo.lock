@@ -5139,6 +5139,7 @@ dependencies = [
  "parties-identity",
  "parties-l10n",
  "parties-l10n-build",
+ "parties-pack",
  "parties-perm",
  "parties-plugin-api",
  "parties-plugin-host",

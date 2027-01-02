@@ -100,7 +100,8 @@ async fn what_the_party_changes_is_said_in_the_frame() {
     his.reads("Hello Jonas").await;
 
     install(&table.owner, &plugin("1.1.0", 1)).await;
-    assert_eq!(his.is_over("Poker was updated").await, PageOffer::OpenIt);
+    his.is_over_and_offers("Poker was updated", PageOffer::OpenIt)
+        .await;
     is_all_given_back(notes.path()).await;
     his.clicks("activity-page-again").await;
     his.reads("Hello Jonas").await;
@@ -110,8 +111,8 @@ async fn what_the_party_changes_is_said_in_the_frame() {
     let role = table.owner.state().everyone_role_id;
     let right = Permissions::USE_ACTIVITIES;
     has_right(&table, role, table.room.0, right, false).await;
-    let offer = his.is_over("You cannot open this here any more").await;
-    assert_eq!(offer, PageOffer::Close);
+    let no_more = "You cannot open this here any more";
+    his.is_over_and_offers(no_more, PageOffer::Close).await;
     is_all_given_back(notes.path()).await;
     has_right(&table, role, table.room.0, right, true).await;
     his.opens().await;
@@ -122,7 +123,8 @@ async fn what_the_party_changes_is_said_in_the_frame() {
         enabled: false,
     };
     soon(table.owner.request(off)).await.expect("turned off");
-    assert_eq!(his.is_over("Poker is over").await, PageOffer::Close);
+    his.is_over_and_offers("Poker is over", PageOffer::Close)
+        .await;
     is_all_given_back(notes.path()).await;
     table.stop(his.live).await;
 }
@@ -144,7 +146,7 @@ async fn a_page_that_fails_is_closed_and_opens_again() {
         ("x-trap", "Poker was closed"),
     ] {
         tells(&table, &his, does).await;
-        assert_eq!(his.is_over(says).await, PageOffer::OpenAgain);
+        his.is_over_and_offers(says, PageOffer::OpenAgain).await;
         is_all_given_back(notes.path()).await;
         his.clicks("activity-page-again").await;
         his.reads("Hello Jonas").await;

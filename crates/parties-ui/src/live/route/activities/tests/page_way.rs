@@ -182,10 +182,10 @@ fn a_stream_on_the_way_does_not_take_the_page_back() {
     assert_eq!(window.in_front(), Some(2));
 }
 
-/// A dialog they opened on the way is under their hand when they come, and the page
+/// A question they opened on the way is under their hand when they come, and the page
 /// does not open behind it either.
 #[test]
-fn a_dialog_takes_the_way_to_a_page_back() {
+fn a_question_of_another_kind_takes_the_way_to_a_page_back() {
     let mut window = trusting();
     window.party(|party| allow(party, Permissions::MANAGE_CHANNELS));
     window.open_page(2);

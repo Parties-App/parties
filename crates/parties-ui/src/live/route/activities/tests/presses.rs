@@ -32,6 +32,9 @@ const AHEAD: [Ahead; 5] = [
     Ahead::Start,
 ];
 
+/// The stream that has a window of its own.
+const ELSEWHERE: (UserId, StreamSource) = (UserId(22), StreamSource::Screen);
+
 /// 1 and 2 are of Music, which ends without a question, and 3 is of Poker unless
 /// that is to be started.
 fn with(ahead: Ahead) -> Window {
@@ -41,7 +44,10 @@ fn with(ahead: Ahead) -> Window {
         trust(&mut window, &[POKER]);
     }
     with_attic(&mut window);
-    window.streams(1);
+    window.streams(2);
+    // It is in a window of its own, until they bring it back or leave the channel.
+    window.go(Command::WatchStream(ELSEWHERE.0, ELSEWHERE.1));
+    window.go(Command::PopOutStream(ELSEWHERE));
     window.party(|party| {
         allow(party, Permissions::MANAGE_CHANNELS);
         let third = if ahead == Ahead::Start { MUSIC } else { POKER };
@@ -128,7 +134,7 @@ const GOES: bool = false;
 const STAYS: bool = true;
 
 /// What each press leaves of [`AHEAD`], in its order.
-const PRESSES: [Press; 12] = [
+const PRESSES: [Press; 13] = [
     (
         "the line of another page",
         |window, ahead| {
@@ -186,6 +192,17 @@ const PRESSES: [Press; 12] = [
     (
         "a stream",
         |window, _| window.go(Command::WatchStream(UserId(21), StreamSource::Screen)),
+        [STAYS, STAYS, STAYS, STAYS, GOES],
+    ),
+    (
+        "a stream that is brought back",
+        |window, ahead| {
+            window.go(Command::ReturnStream(ELSEWHERE));
+            // Who goes to another channel has left the streams of this one.
+            let is_on_the_way = matches!(ahead, Ahead::WayToAnother | Ahead::WayToTheSame);
+            let is_back = window.view.watched.has_canvas();
+            assert_eq!(is_back, !is_on_the_way, "{ahead:?}");
+        },
         [STAYS, STAYS, STAYS, STAYS, GOES],
     ),
     (
@@ -299,10 +316,10 @@ fn a_start_opens_nothing_under_a_question() {
     }
 }
 
-/// Also where it is another question, or another dialog.
+/// Also where it is another question.
 #[test]
-fn a_start_opens_nothing_under_another_dialog() {
-    let dialogs: [fn(&mut Window); 2] = [
+fn a_start_opens_nothing_under_another_question() {
+    let questions: [fn(&mut Window); 2] = [
         |window| {
             window.press(ActivityCommand::End(of_party(1)));
             assert!(window.view.prompt.is_some(), "others are there");
@@ -312,7 +329,7 @@ fn a_start_opens_nothing_under_another_dialog() {
             window.view.prompt = Some(Prompt::Confirm(asks));
         },
     ];
-    for (at, opens) in dialogs.into_iter().enumerate() {
+    for (at, opens) in questions.into_iter().enumerate() {
         let mut window = asking();
         trust(&mut window, &[POKER, MUSIC]);
         window.party(|party| {

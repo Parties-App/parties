@@ -208,7 +208,7 @@ pub fn wanted_page(view: &ViewState, sources: &Sources) -> Option<PageWish> {
 
 /// Opens the page of what the user started and what began: that is what they
 /// started it for. Not where they pressed something else since ([`Press`]), look
-/// elsewhere or have a dialog before them. The starts are over with it.
+/// elsewhere or have a question before them. The starts are over with it.
 pub(super) fn begun(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     let shown = room_on_show(view, sources);
     let shown = shown.map(|(party, session, room)| (party, session.key, room));
@@ -348,7 +348,7 @@ fn room_of(data: &PartyData) -> Option<u64> {
 
 /// The user has come into the channel of a page they pressed, or does not come.
 /// It opens only where they still look at the channel: nothing opens under what
-/// they turned to meanwhile, a dialog among it, and nothing after a way that led
+/// they turned to meanwhile, a question among it, and nothing after a way that led
 /// nowhere.
 fn arrival(view: &mut ViewState, sources: &Sources, now_ms: i64) {
     let has_dialog = view.prompt.is_some();

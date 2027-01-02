@@ -1,21 +1,39 @@
 //! What a press of the person takes back of what they pressed before, as far as
 //! that leads to the page of an activity. All of it is said here and nowhere
-//! else, so that the press that came last counts in whatever order they come.
+//! else, so that the press that came last counts in whatever order they come, but for
+//! what is named at the end.
 //!
 //! | Press | The way to a page | The question about one | A start that is not answered |
 //! |---|---|---|---|
 //! | For a page: its line, "Try again", "Open" in the question | goes, this one is in its place | stays | opens its line only |
 //! | The channel the user is in | goes | stays | stays |
 //! | Another channel, or to leave | goes | goes | opens its line only |
-//! | A stream | stays | stays | opens its line only |
+//! | A stream: to watch it, or to bring it back from its own window | stays | stays | opens its line only |
 //! | A start | stays | stays | the earlier one opens its line only, and so does this one beside a way or a question |
 //! | Against a page: "Close", into its line, "End for everybody" | goes if it is that page | goes if it is that page | stays |
 //! | "Cancel" in the question | stays | goes | was taken back by what asked |
 //!
 //! A page opens at once, so after "Try again" nothing is on its way but the page
 //! itself or the question of another maker. What is on show is a matter of no
-//! press: who turned to a text channel, to Home, to another party or to a dialog
+//! press: who turned to a text channel, to Home, to another party or to a question
 //! has nothing opened under that (`route::activity_page`).
+//!
+//! What does not hold yet. Each of these needs a press while the party has not
+//! answered the one before, or a start that did not begin:
+//!
+//! - The line of a page in the channel the user has just left, before the party
+//!   answered that: it takes them for somebody who is there still and does not join
+//!   again. The page opens and closes with the channel. In the same way a press on
+//!   the channel the party named last counts as one on their own, also while they
+//!   are on the way to another.
+//! - A dialog that is no question (sharing, the camera menu, joining with a code and
+//!   the others the window has beside `ViewState::prompt`) stops nothing: a page
+//!   opens behind it.
+//! - To give a stream the whole screen is no press here: what was started before
+//!   opens its page and takes the screen from it.
+//! - A stream leaves the way to a page alone, for that leads out of the channel of
+//!   the stream. Where the way leads back into the channel the user is in, the page
+//!   comes over the stream, though that was pressed last.
 
 use super::{AskedPage, StartNumber, ViewState};
 use crate::live::source::SessionKey;

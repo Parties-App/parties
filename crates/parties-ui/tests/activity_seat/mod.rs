@@ -132,18 +132,27 @@ impl Seat {
     }
 
     /// It is over, with this title, and the frame says it.
-    pub async fn is_over(&mut self, title: &str) -> PageOffer {
+    pub async fn is_over(&mut self, title: &str) {
+        self.ends(title, None).await;
+    }
+
+    /// The same, and it offers this. What can be opened now is known a moment after
+    /// the page is over, when the party has said more: the two are waited for
+    /// together.
+    pub async fn is_over_and_offers(&mut self, title: &str, offer: PageOffer) {
+        self.ends(title, Some(offer)).await;
+    }
+
+    async fn ends(&mut self, title: &str, offer: Option<PageOffer>) {
         let is = |page: &ActivityPage| match &page.stands {
-            PageStands::Over(notice) => notice.title == title,
+            PageStands::Over(notice) => {
+                notice.title == title && offer.is_none_or(|offer| notice.offers == offer)
+            }
             _ => false,
         };
-        let page = self.page(title, is).await;
+        self.page(&format!("{title}, {offer:?}"), is).await;
         self.reads(title).await;
         assert!(!self.window.exists(PRESS), "nothing of the plugin is left");
-        match page.stands {
-            PageStands::Over(notice) => notice.offers,
-            _ => unreachable!("it was over"),
-        }
     }
 
     pub async fn has_no_page(&mut self) {

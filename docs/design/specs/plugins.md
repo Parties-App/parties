@@ -528,6 +528,9 @@ For the two of our own the first sentence is "Poker was made by Parties, and Nig
 - **The keyboard** goes to the frame when the button or the field that had it is gone, and from there with Tab into the bar. It shows no ring there, for nothing in it can be pressed.
   Where the page only broke off, it goes back to the same button or field, with the caret where it was, once the page is live again, unless the user went elsewhere or it is gone.
 - **A page that closes** goes at once, as the last stream on the canvas does: the exit of a stream is for one among several, and a page is alone here.
+- **The last press decides what has the canvas**, and nothing opens under a question. Four cases are not so yet, all of them when the next press comes before the party has answered: the line of a page right after "Leave" in the same channel opens a
+  page that closes at once; a page opens behind a dialog that is no question, as the share dialog and the camera menu; a stream that was just given the whole screen loses it to a page that was started before; and a stream pressed on the way back
+  to a page in the same channel is covered by the page. They are corrected with the next piece of the frame.
 - **The sizes.** 688 by 448 in the smallest window is the page under its bar; with the bar and its line the frame is 688 by 492, and 1108 by 752 at 1440 by 900, both without the list of members.
 - **The card that asks for a key** lies in the side panel, so it is never over a page.
 

@@ -73,8 +73,8 @@ async fn a_page_that_does_not_come_is_given_up_and_one_press_tries_again() {
     his.clicks("prompt-accept").await;
     his.reads("Getting Poker ready").await;
     his.has("activity-page-progress").await;
-    let offer = his.is_over("Poker could not be opened").await;
-    assert_eq!(offer, PageOffer::TryAgain);
+    his.is_over_and_offers("Poker could not be opened", PageOffer::TryAgain)
+        .await;
 
     his.clicks("activity-page-again").await;
     his.page("a page that is made ready", gets_ready).await;
@@ -115,8 +115,9 @@ async fn is_updated(table: &Table, notes: &TempDir, other: &TestPlugin) -> (Impa
     his.page("a page that is made ready", gets_ready).await;
 
     install(&table.owner, other).await;
-    let offer = his.is_over("Poker was updated").await;
-    assert_eq!(offer, PageOffer::OpenIt);
+    // The face of the other comes over the slow link, after the word that it is there.
+    his.is_over_and_offers("Poker was updated", PageOffer::OpenIt)
+        .await;
     let before = relay.downlink_stats().forwarded_bytes;
     relay.clear();
     tokio::time::sleep(Duration::from_secs(1)).await;

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use parties_plugin::MemberId;
 use parties_plugin::text::Timed;
+use poker_rules::SEATS;
 
 use super::super::support::Game;
 use crate::server::{MAX_PRESSES, PRESSES_MS};
@@ -143,7 +144,8 @@ impl Model {
                 let chips = self.chips.get(&member).copied().unwrap_or(0);
                 let is_first = !self.in_the_game.contains(&member);
                 let gets_some = chips == 0 && (is_first || self.buy_in_again);
-                let may_sit = chips > 0 || gets_some || !is_played(before);
+                let has_room = !is_played(before) && before.seats.len() + 1 < SEATS;
+                let may_sit = chips > 0 || gets_some || has_room;
                 if is_free && !self.sits(member) && may_sit {
                     self.chips.entry(member).or_insert(0);
                     if gets_some {
@@ -210,6 +212,8 @@ impl Model {
     pub fn time_is(&mut self, now: u64, before: &State) -> bool {
         if is_played(before) {
             self.level_ms += now - self.now;
+        }
+        if is_played(before) || is_full(before) {
             let sitting = self.seats.values();
             for out in sitting.filter(|member| self.chips[*member] == 0) {
                 *self.out.entry(*out).or_default() += now - self.now;
@@ -332,7 +336,10 @@ impl Model {
                 SEAT_KEPT_MS - sat,
                 "{one:?}"
             );
-            assert_eq!(out.paused_at_ms.is_none(), is_played(state));
+            assert_eq!(
+                out.paused_at_ms.is_none(),
+                is_played(state) || is_full(state)
+            );
         }
         for one in &state.session.people {
             assert_eq!(one.bought_in, self.bought_in[&one.member]);
@@ -375,6 +382,10 @@ impl Model {
     fn now_of(&self, time: &Timed) -> u64 {
         time.paused_at_ms.unwrap_or(self.now)
     }
+}
+
+fn is_full(state: &State) -> bool {
+    state.seats.len() == SEATS
 }
 
 /// A hand runs or is about to start.

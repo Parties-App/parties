@@ -84,7 +84,7 @@ pub struct Sitting {
     /// None for who is there.
     pub away: Option<Away>,
     /// For whoever has no chips: how long the seat is kept for them. It stands
-    /// still while nobody can play.
+    /// still while nobody can play and a seat is free.
     pub out: Option<Timed>,
     /// Gets up when the hand lets them.
     pub leaves: bool,
@@ -128,8 +128,9 @@ pub enum Next {
     Hand(Timed),
     /// Whoever is next in the hand.
     Turn,
-    /// All but one have lost everything, and nobody buys in a second time:
-    /// somebody presses "Play again".
+    /// Of those who sit all but one have lost everything, and nobody buys in a
+    /// second time. Somebody who sits presses "Play again", or somebody with
+    /// chips sits down.
     Game,
 }
 

@@ -70,7 +70,8 @@ pub struct Place {
     /// Since when they are away.
     #[serde(skip)]
     pub away_since: Option<u64>,
-    /// How long they have sat here without chips while others could play.
+    /// How long they have sat here without chips while others could play, or
+    /// while no seat was free.
     #[serde(skip)]
     pub out_ms: u64,
     /// They left in the middle of a hand: until it is over the seat is theirs.

@@ -19,7 +19,8 @@
 //!
 //! They keep the seat for five minutes in which others can play, to buy in, and
 //! then they watch. While nobody can play the time stands still, so those who
-//! wait for somebody to press "Play again" wait at the table.
+//! wait for somebody to press "Play again" wait at the table. Only when all
+//! seats are taken does it run then too, or nobody new could ever come.
 
 mod blinds;
 mod playing;

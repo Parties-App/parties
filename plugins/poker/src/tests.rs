@@ -6,6 +6,7 @@ mod blinds;
 mod cost;
 mod files;
 mod hands;
+mod kept_seats;
 mod package;
 mod presses;
 mod seats;

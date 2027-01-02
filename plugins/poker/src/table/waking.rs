@@ -4,7 +4,7 @@ use std::fmt;
 
 use parties_plugin::MemberId;
 use parties_plugin::text::{Timed, timed};
-use poker_rules::{BadRandomness, Deck, SetupError};
+use poker_rules::{BadRandomness, Deck, SEATS, SetupError};
 
 use super::{Clock, PAUSE_MS, SEAT_KEPT_MS, TELL_EACH_MS, Table};
 use crate::session::{Person, Place};
@@ -107,7 +107,8 @@ impl Table {
             let away = place.away_since.map(|since| since + SEAT_KEPT_MS);
             // One that stands still can be over already.
             let out = self.out(person, place);
-            let out = out.filter(|time| self.clock.runs || time.end_ms <= self.clock.at);
+            let out =
+                out.filter(|time| time.paused_at_ms.is_none() || time.end_ms <= self.clock.at);
             let until = away.into_iter().chain(out.map(|time| time.end_ms)).min()?;
             Some((person.member, until))
         })
@@ -118,17 +119,28 @@ impl Table {
     pub(super) fn out(&self, person: &Person, place: &Place) -> Option<Timed> {
         let start = self.clock.at.saturating_sub(place.out_ms);
         let time = timed(start, start + SEAT_KEPT_MS);
-        (person.chips == 0).then(|| self.clock.reckon(time))
+        (person.chips == 0).then(|| match self.out_runs() {
+            true => time,
+            false => time.paused_at(self.clock.at),
+        })
+    }
+
+    /// Whether the time of those without chips runs: while others can play, and
+    /// while no seat is free for somebody who could.
+    fn out_runs(&self) -> bool {
+        self.clock.runs || self.session.sitting().count() == SEATS
     }
 
     /// Counts the time up to now, if it runs.
     pub(super) fn count_time(&mut self, now: u64) {
         let passed = now.saturating_sub(self.clock.at);
         self.clock.at += passed;
-        if !self.clock.runs {
+        if self.clock.runs {
+            self.session.level_ms += passed;
+        }
+        if !self.out_runs() {
             return;
         }
-        self.session.level_ms += passed;
         for person in &mut self.session.people {
             if let Some(place) = person.place.as_mut().filter(|_| person.chips == 0) {
                 place.out_ms += passed;

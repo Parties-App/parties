@@ -26,6 +26,7 @@ const STEPS: u64 = if cfg!(debug_assertions) { 250 } else { 600 };
 struct Seen {
     hands: u32,
     full_tables: u32,
+    full_and_idle: u32,
     refused: u32,
     timeouts: u32,
     lost_seats: u32,
@@ -68,6 +69,7 @@ fn whatever_everybody_does_the_game_goes_on_and_the_chips_add_up() {
     let Seen {
         hands,
         full_tables,
+        full_and_idle,
         refused,
         timeouts,
         lost_seats,
@@ -81,6 +83,7 @@ fn whatever_everybody_does_the_game_goes_on_and_the_chips_add_up() {
     assert!(u64::from(hands) > 5 * SESSIONS);
     let others = [
         full_tables,
+        full_and_idle,
         refused,
         timeouts,
         lost_seats,
@@ -125,6 +128,11 @@ impl Walk {
             seen,
         };
         walk.model.opens(people);
+        // Some begin where one has won all there is, and nobody does anything.
+        if seed.is_multiple_of(11) {
+            walk.one_wins_everything();
+            return walk;
+        }
         for member in 1..=people {
             walk.opens(member);
             if !walk.random.once_in(5) {
@@ -132,6 +140,45 @@ impl Walk {
             }
         }
         walk
+    }
+
+    /// Nine sit down, and all bet everything until one has it.
+    fn one_wins_everything(&mut self) {
+        self.people = self.people.max(SEATS as u64);
+        for member in 1..=SEATS as u64 {
+            self.opens(member);
+            self.means(member, Act::SitDown(seat(member as u8 - 1)));
+        }
+        while self.have_chips() > 1 {
+            // So long that nobody presses too much, and short for a turn.
+            self.passes(5_000);
+            let stage = self.game.state().hand.map(|hand| hand.seen.table.stage);
+            if let (Some(next), Some(Stage::Next(choices))) = (self.game.next(), stage) {
+                let action = match choices.raise {
+                    Raise::Between { most: to, .. } | Raise::AllIn { to } => Action::RaiseTo(to),
+                    Raise::No => Action::Call,
+                };
+                self.means(next, Act::Play(action));
+            }
+        }
+        while self.game.state().seats.len() == SEATS {
+            self.passes(20_000);
+            self.holds();
+        }
+        self.seen.full_and_idle += 1;
+    }
+
+    fn have_chips(&self) -> usize {
+        let seats = self.game.state().seats.into_iter();
+        seats.filter(|one| one.chips > 0).count()
+    }
+
+    /// Presses it on a page that shows how it is now.
+    fn means(&mut self, member: MemberId, act: Act) {
+        let State { turn, terms, .. } = self.game.state();
+        let page = self.game.pages_of(member)[0];
+        let (seen, stack) = (turn, terms.stack);
+        self.presses_on(page, Press { seen, stack, act });
     }
 
     fn step(&mut self) {
@@ -470,7 +517,9 @@ impl Walk {
         let next = room.expect("the table").table.next_moment();
         let waits = state.next == Next::Players || state.next == Next::Game;
         let is_away = state.seats.iter().any(|one| one.away.is_some());
-        assert!(next.is_some_and(|next| next > now) || (waits && !is_away));
+        // And somebody new finds a seat some day.
+        let is_full = state.seats.len() == SEATS;
+        assert!(next.is_some_and(|next| next > now) || (waits && !is_away && !is_full));
     }
 
     /// Everybody goes. The last hand comes to its end, and nobody sits there
@@ -487,14 +536,7 @@ impl Walk {
         assert!(self.game.state().seats.is_empty());
         for member in [500, 501] {
             self.opens(member);
-            let State { turn, terms, .. } = self.game.state();
-            let press = Press {
-                seen: turn,
-                stack: terms.stack,
-                act: Act::SitDown(seat(member as u8 - 244)),
-            };
-            let page = self.game.pages_of(member)[0];
-            self.presses_on(page, press);
+            self.means(member, Act::SitDown(seat(member as u8 - 244)));
         }
         self.holds();
         let before = self.game.state().turn;

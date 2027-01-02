@@ -1,7 +1,7 @@
 //! Who sits down, gets up, goes away and comes back.
 
 use parties_plugin::MemberId;
-use poker_rules::Seat;
+use poker_rules::{SEATS, Seat};
 
 use super::Table;
 use crate::session::{MAX_PEOPLE, Person, Place, Stake};
@@ -110,17 +110,18 @@ impl Table {
     }
 
     /// Who would sit there without chips may do so only while nobody can play,
-    /// to begin a new game. Else the five minutes of their seat would never be
-    /// over: they could take it again and again.
+    /// to begin a new game, and not on the last seat. Else the five minutes of
+    /// their seat would never be over: they could take it again and again.
     pub(super) fn may_sit_down(&self, member: MemberId) -> bool {
+        let free = SEATS - self.session.sitting().count();
         let may_come = match self.session.person(member) {
             Some(person) => {
                 let has_chips = person.chips > 0 || may_get_chips(person, &self.settings);
-                person.place.is_none() && (has_chips || !self.clock.runs)
+                person.place.is_none() && (has_chips || (!self.clock.runs && free > 1))
             }
             None => self.session.people.len() < MAX_PEOPLE,
         };
-        may_come && self.session.sitting().count() < poker_rules::SEATS
+        may_come && free > 0
     }
 
     /// Who plays a hand has the chips from before it, also when all of them are
